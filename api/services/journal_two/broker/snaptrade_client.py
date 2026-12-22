@@ -324,6 +324,10 @@ async def register_user(uct_user_id: str) -> dict[str, str]:
     return {"snaptrade_user_id": uid, "user_secret": secret}
 
 
+#: The ONLY connection type UCT ever asks SnapTrade for: data access, no trading.
+READ_ONLY_CONNECTION = "read"
+
+
 async def login_redirect_uri(
     snaptrade_user_id: str,
     user_secret: str,
@@ -331,24 +335,29 @@ async def login_redirect_uri(
     custom_redirect: str | None = None,
     reconnect: str | None = None,
     broker: str | None = None,
-    connection_type: str | None = None,
+    connection_type: str = READ_ONLY_CONNECTION,
 ) -> str:
     """Get the SnapTrade Connection-Portal redirect URL for this user.
     `custom_redirect` is the URL SnapTrade returns the browser to after the
     user finishes. `reconnect` is a brokerage-authorization id when fixing a
     broken connection. `broker` pins the portal to one brokerage slug (e.g.
     'SANDBOX' on non-prod keys for the synthetic test brokerage).
-    `connection_type` is 'read' (our default posture) or 'trade'."""
+    ⛔ `connection_type` is ALWAYS sent, and is ALWAYS 'read': data access only. Any other value
+    ('trade', 'trade-if-available') is refused here, before SnapTrade is called, so no caller can
+    ever open a connection that can place an order. Until 2026-12-21 the parameter was left out and
+    read-only rested on SnapTrade's own default; the Privacy Policy, the Google Play Financial
+    features declaration and the App Store label all state read-only, so the code states it too."""
+    if connection_type != READ_ONLY_CONNECTION:
+        raise SnapError(f"UCT links brokerages read-only; connection_type {connection_type!r} is refused")
     sdk = _sdk()
-    kwargs: dict[str, Any] = {"user_id": snaptrade_user_id, "user_secret": user_secret}
+    kwargs: dict[str, Any] = {"user_id": snaptrade_user_id, "user_secret": user_secret,
+                              "connection_type": READ_ONLY_CONNECTION}
     if custom_redirect:
         kwargs["custom_redirect"] = custom_redirect
     if reconnect:
         kwargs["reconnect"] = reconnect
     if broker:
         kwargs["broker"] = broker
-    if connection_type:
-        kwargs["connection_type"] = connection_type
     body = await _call(sdk.authentication.login_snap_trade_user, **kwargs)
     uri = body.get("redirectURI") if isinstance(body, dict) else None
     if not uri:

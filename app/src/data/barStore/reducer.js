@@ -1594,6 +1594,47 @@ function _supersededFrom(state, from, to, keepOlder, ctx) {
   for (const [a, c] of state.sealedSpans || []) if (a < from) spans = addSpan(spans, a, Math.min(c, from))
   return Object.freeze({ ...state, ...kept, sealedSpans: spans, localHoleFrom: finite(state.localHoleFrom) && state.localHoleFrom < from ? state.localHoleFrom : null })
 }
+/**
+ * (`_applyLocal`, a device copy landing) IS THE PUSHED FORMING BAR `dev` BEHIND THE COPY, so that the copy's own row of its
+ * bucket stands in its place? Both of:
+ *   older   the stream wrote it before the moment the copy is complete to (its `rev`: the broadcaster's millisecond clock,
+ *           api/services/bar_broadcaster.py; the copy's `through`, a minute's end). Every trade it holds was then made
+ *           before that minute ended, so the copy's minutes hold it too. A `rev` that is not a time proves nothing: older.
+ *   held    the copy holds that bucket: its closed row (`rows`) or its forming row (`devIn`). A copy with no row of the
+ *           bucket (a regular-hours copy under a pre-market bar, a minute not published yet) takes nothing away.
+ * A copy with no stamp judges nothing.
+ */
+function _pushedBehind(dev, p, rows, devIn) {
+  const through = numOrNull(p.through)
+  if (through == null || revOf(dev.rev) >= through * 1000) return false
+  if (devIn && devIn.t === dev.t) return true
+  for (let i = rows.length - 1; i >= 0 && rows[i].t >= dev.t; i--) if (rows[i].t === dev.t) return true
+  return false
+}
+/**
+ * (`_applyLocal`, a device copy landing) ...AND THE ROWS SUCH A BAR BECAME. A pushed bar the stream closed by opening the
+ * next bucket with no final, and a bar a tick opened or touched, are held as closed rows (`push`, `tick`: devToRow). Both
+ * are what was seen of the bucket while it ran, never its settled bar, and both outrank the device copy's rows in the
+ * merge (`_wins`: a `rev` the copy's rows lack; the tick's rank), so the copy's COMPLETE row of the bucket lost to a part
+ * of it, or to a tick's flat open. `working` without the held `push` / `tick` rows that are, both:
+ *   older   written before the moment the copy is complete to (`rev` against `through`, as `_pushedBehind`; none: older).
+ *           A bucket the copy holds closed ended at or before that moment, so only a frame written after it can be newer.
+ *   held    of a bucket the copy holds CLOSED (`rows`: its closed rows).
+ * A stream FINAL and a server row are the bucket's settled bar and are never touched; nor is anything without a stamp.
+ */
+function _withoutLiveBehind(working, rows, through) {
+  const held = working.bars
+  if (through == null || !held.length || !rows.length) return working
+  const lo = rows[0].t, at = through * 1000
+  let has = null, out = null
+  for (let i = held.length - 1; i >= 0 && held[i].t >= lo; i--) {
+    const b = held[i]
+    if ((b.src !== 'push' && b.src !== 'tick') || revOf(b.rev) >= at) continue
+    if (!has) { has = new Set(); for (const r of rows) has.add(r.t) }
+    if (has.has(b.t)) (out ??= new Set()).add(b)
+  }
+  return out ? { ...working, bars: Object.freeze(held.filter((b) => !out.has(b))) } : working
+}
 function applyLocal(state, action, ctx, source) {
   const out = _applyLocal(state, action, ctx, source)
   if (out === state) return state
@@ -1668,6 +1709,12 @@ export function lakeCopyAddsNothing(state, raw) {
 /** A server answer's result no longer holds the lake's rows alone. */
 function _notLakeOnly(state, out) {
   return out === state || !out.lakeOnly ? out : Object.freeze({ ...out, lakeOnly: false })
+}
+
+/** Do the ascending closed `rows` of a copy hold a row at `t`? (a developing bar's bucket: at or near their end) */
+function _closedAt(rows, t) {
+  for (let i = rows.length - 1; i >= 0 && rows[i].t >= t; i--) if (rows[i].t === t) return true
+  return false
 }
 
 function _applyLocal(state, action, ctx, source) {
@@ -1846,6 +1893,8 @@ function _applyLocal(state, action, ctx, source) {
   const lastRow = rows[rows.length - 1]
   const namedForming = source === 'device' && numOrNull(p.forming_t) === lastRow.t
   if (!lastRow._sealed && (namedForming || bucketEnd(lastRow.t, working) > nowSec)) { devIn = lastRow; rows = rows.slice(0, -1) }
+  // (a device copy: a closed row the stream or a tick left behind yields to the copy's closed row of its bucket)
+  if (source === 'device') working = _withoutLiveBehind(working, rows, numOrNull(p.through))
   let bars = mergeRows(working, rows)
   if (spans !== state.sealedSpans) {
     // Absences inside a restored span are the server's: drop earlier local-only rows there.
@@ -1862,7 +1911,22 @@ function _applyLocal(state, action, ctx, source) {
   // is never dropped here: a push re-sources the bar it touches (PUSH), and a TICK keeps it LOCAL but marks it `ticked`
   // (applyTick), a live observation, the same distinction applyRest makes (review of #2549, P2-L1).
   if (source === 'device' && dev && dev.src === DEV_SRC.LOCAL && !dev.ticked) dev = null
+  // ⛔ (2026-12-21, review of #5761) ...AND A PUSHED BAR THE STREAM LEFT BEHIND YIELDS TO THE DEVICE'S ROW OF ITS BUCKET
+  // (`_pushedBehind`). A row ahead of the selection rides the stream for a while and then leaves it; its last pushed bar
+  // stayed the entry's forming bar, and nothing judged its age again. The device's newer forming row of that bucket was
+  // discarded for it (a 60m bar could paint most of an hour old), and past the roll it was closed INTO the rows with its
+  // millisecond `rev`, where it beat the device's complete row of the bucket (`_wins`: the copy's rows carry none): the
+  // chart drew a closed bar built from part of its bucket. A pushed bar written at or after the moment the copy is
+  // complete to is still the newer word and stays, as ever.
+  else if (source === 'device' && dev && dev.src === DEV_SRC.PUSH && _pushedBehind(dev, p, rows, devIn)) dev = null
+  // ⛔ (2026-12-21, review of #5697: store.deviceFormingUnderTick FT8) ...AND A TICK-OPENED BAR OF A BUCKET THIS COPY HOLDS
+  // CLOSED GOES TOO. It is flat at the first price this page happened to see (provisional, I6: nothing of it locks), and
+  // the device says its bucket ended, with every minute of it. Kept, it was settled INTO the rows below, where a tick
+  // row outranks a copy's (`_wins`), and the flat bar REPLACED the device's complete candle. (A pushed bar is the
+  // server's own frame: not judged by this rule.)
+  else if (source === 'device' && dev && (dev.provisional || dev.src === DEV_SRC.TICK) && _closedAt(rows, dev.t)) dev = null
   let st = { ...working, bars, sealedSpans: spans }
+  let devMerged = false   // (the device's forming row joined a tick-opened bar of its bucket, below)
   if (devIn && (!dev || devIn.t > dev.t)) {
     if (dev) { ({ bars } = closeDeveloping(st, bars)); st = { ...st, bars } }
     dev = fromChartDev(mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) }).bar, devIn.rev, DEV_SRC.LOCAL)
@@ -1870,6 +1934,20 @@ function _applyLocal(state, action, ctx, source) {
     // verified through to replace its extremes (applyRest, restored forming bar).
     const seenMs = numOrNull(p.saved_at ?? p.savedAt)
     if (seenMs != null) dev = Object.freeze({ ...dev, seenAt: Math.floor(seenMs / 1000) })
+  } else if (source === 'device' && devIn && dev && devIn.t === dev.t && (dev.provisional || dev.src === DEV_SRC.TICK)) {
+    // ⛔ (2026-12-21, review of #5697: store.deviceFormingUnderTick) THE DEVICE'S FORMING ROW IS NEVER LOST TO A FLAT TICK
+    // BAR OF ITS OWN BUCKET. A bar a TICK opened is flat at the first price this page happened to see (lib/liveBarMerge
+    // `provisionalOpen`, I6: none of its O/H/L may lock), and since #5697 a device copy seeds beneath one that stands alone
+    // (`liveOnly` above). Kept as it was, the copy's own row of that bucket (the open, the high and the low so far, the
+    // server's minutes) was dropped here, the first frame drew a flat candle after the device's rows, and the server's
+    // answer then filled it in. The bar is the device's row extended by what the ticks showed: its open and volume, the
+    // union of the extremes, the live close. Exactly what the other order leaves (the copy first, the tick folded into
+    // its bar: applyTick), so it is the device's own forming bar, `ticked`. A PUSHED bar (the server's bucket to date,
+    // authoritative as a whole) is not a tick's: this rule never touches it.
+    const row = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) }).bar
+    devMerged = true
+    dev = fromChartDev({ ...row, high: Math.max(row.high, dev.h), low: Math.min(row.low, dev.l), close: dev.c,
+      volume: Math.max(_vol(row.volume), _vol(dev.v)) }, devIn.rev, DEV_SRC.LOCAL, true)
   }
   ;({ bars, developing: dev } = settleDeveloping(st, bars, dev))
   // An interior HOLE in the copy (barsIDB `_intradayGapStart`, reported by persist as
@@ -1911,7 +1989,8 @@ function _applyLocal(state, action, ctx, source) {
     localHoleFrom,
     // ⛔ (2026-12-10) ...and what lies between the copy's newest bar and the candle the live feed was already forming (the
     // feed first, the copy after it): the other order is finalize's
-    ...(!state.restSeen && dev && dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL && bars.length
+    // (a tick-opened bar the device's forming row joined, `devMerged`, was the live feed's candle: judged as before)
+    ...(!state.restSeen && dev && ((dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL) || devMerged) && bars.length
       ? _gapsUnder({ ...working, verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)) }, bars, dev.t) : {}),
     // Restored seals make a since= delta sound (deltaFrom starts after the newest seal).
     ...(spans !== state.sealedSpans ? { needsFull: false } : {}),

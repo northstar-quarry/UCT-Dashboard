@@ -255,7 +255,9 @@ export default function IndicatorChip({
   // (2026-12-17) SEVERAL VALUES ON ONE ROW SAY WHICH IS WHICH, when every one of them has a name of its own and no two
   // share it (a script's outputs, `readout.js` `plotName`). A row whose values are unnamed prints as it always did.
   const rowNames = [typeof chip.plotName === 'string' ? chip.plotName : '', ...moreVals.map((m) => m.name)]
-  const namedRow = moreVals.length > 0 && rowNames.every(Boolean) && new Set(rowNames).size === rowNames.length
+  // (2026-12-21) ...and ONE value says which line it is when its indicator draws other named lines elsewhere
+  // (`chip.plotNameAlone`, `readout.js`): the trend average of a backtest, alone on the price chart's row.
+  const namedRow = (moreVals.length > 0 || chip.plotNameAlone === true) && rowNames.every(Boolean) && new Set(rowNames).size === rowNames.length
   const shortName = (n) => (n.length > VALUE_NAME_MAX ? `${n.slice(0, VALUE_NAME_MAX - 1).trimEnd()}\u2026` : n)
   const nameOf = (n) => (namedRow ? <><span className={styles.chipValName} data-value-name="" title={n}>{shortName(n)}</span>{' '}</> : null)
 
@@ -317,7 +319,21 @@ export default function IndicatorChip({
       e.stopPropagation()
       openMenu(e)
     },
-  } : null
+  } : (interactive ? {
+    // (2026-12-21) THE PHONE SHELL'S CHIP, WHOSE TAP OPENS ITS STUDY EDITOR, IS A NAMED BUTTON TOO. It had no role, no
+    // name and no place in the tab order: on a phone it is a 10 px dot with its words pushed off screen, so a screen
+    // reader met a moving number or nothing. ⛔ Not `aria-haspopup="menu"`: it opens an editor, not a menu.
+    role: 'button',
+    tabIndex: 0,
+    // the label alone: the value beside it moves with the bar, and a name that changes is no name
+    'aria-label': `${label} settings`,
+    onKeyDown: (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return
+      e.preventDefault()
+      e.stopPropagation()
+      onBodyTap(chip)
+    },
+  } : null)
 
   /* ⭐⭐ THE CHIP WEARS ITS PLOT'S COLOUR AGAIN — label and value alike.
    *

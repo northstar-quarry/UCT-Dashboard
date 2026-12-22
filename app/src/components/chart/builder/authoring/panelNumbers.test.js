@@ -149,3 +149,36 @@ describe('a setting is named in plain words, without the numbers of its other ro
     expect(panelNumbers(build({ h: 'close > highest(high, 20)[1]' })).map((n) => n.name)).toContain('Highest lookback')
   })
 })
+
+// ⭐ (2026-12-21, set N N086 x6: "the entry buffer is named 'Entry number'") the fallback name said nothing about the number.
+describe('a number added to a reading, or taken from it, is named for the reading it moves', () => {
+  const names = (d) => panelNumbers(d).map((n) => [n.name, n.value])
+  const label = (output, text) => ({ op: 'rename_output', output, label: text })
+  it('⭐ THE CASE: yesterday\'s high plus a cent, read by two lines, is one number named for the high', () => {
+    const d = build({ entry: 'high[1] + 0.01', stop: 'low[1]', rps: '(high[1] + 0.01) - low[1]' }, label('entry', 'Entry'), label('stop', 'Stop'), label('rps', 'Risk / share'))
+    expect(names(d)).toEqual([['Added to previous High', 0.01]])
+    expect(compare(d)).toEqual([['Added to previous High', true]])
+  })
+  it('added to a study, and taken from a price: the study is said without its own number', () => {
+    expect(names(build({ a: 'rsi(close, 14) + 5' }))).toEqual([['RSI length', 14], ['Added to RSI', 5]])
+    expect(names(build({ a: 'close - 0.5' }))).toEqual([['Subtracted from Close', 0.5]])
+    expect(names(build({ a: '(close + 3) * volume' }))).toEqual([['Added to Close', 3]])
+  })
+  it('two lines that add to the same reading are told apart by their line', () => {
+    const d = build({ a: 'high[1] + 0.01', b: 'high[1] + 0.05' }, label('a', 'Entry'), label('b', 'Target'))
+    expect(names(d)).toEqual([['Added to previous High (Entry)', 0.01], ['Added to previous High (Target)', 0.05]])
+  })
+  it('⛔ CONTROLS: what the rule does not reach keeps the name it had', () => {
+    // a reading taken FROM the number is not "subtracted from" anything
+    expect(names(build({ a: '25 - close' }, label('a', 'Flip')))).toEqual([['Flip number', 25]])
+    // a reading that can only be said with another row's number: no name that would go stale
+    const band = names(build({ a: 'sma(close, 50) * 1.02 + 0.5' }))
+    expect(band.find(([, v]) => v === 0.5)[0]).toMatch(/ number$/)
+    expect(JSON.stringify(band)).not.toMatch(/Added to/)
+    // a multiple and a divisor keep their own words
+    expect(names(build({ a: 'close * 1.5' }))[0][0]).toMatch(/^Multiple of /)
+    expect(names(build({ a: 'volume / 7' }))[0][0]).toMatch(/ divided by$/)
+    // a level a reading is tested against is still a level
+    expect(names(build({ a: 'rsi(close, 14) > 70' })).find(([, v]) => v === 70)[0]).not.toMatch(/Added|Subtracted/)
+  })
+})

@@ -25,7 +25,7 @@ api/flow_worker_main.py::oi_morning_push | other | registered by flow_worker_mai
 api/flow_worker_main.py::oi_snapshot_daily | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
 api/flow_worker_main.py::weekly_flow_push | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
 api/j2_attachments_backup.py::j2_attachments_backup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
-api/main.py::<dynamic@7912> | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::<dynamic@8084> | leader | registered in web's lifespan (api/main.py): _add_compass_job's own add_job, the Compass automation jobs (off unless COMPASS_AUTOMATION_ENABLED=1); runs beside member requests until it is moved
 api/main.py::_buzz_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::_run_index_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::_run_list_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -130,6 +130,7 @@ api/main.py::darkpool_intraday_roll | leader | registered in web's lifespan (api
 api/main.py::darkpool_intraday_scanner | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::darkpool_intraday_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::darkpool_massive_ingest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::darkpool_sectors | leader | registered in web's lifespan (api/main.py), Fri 20:20 ET, a no-op unless DARKPOOL_SECTORS_ENABLED=1; runs beside member requests until it is moved
 api/main.py::desk_article_audit | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::desk_cover_retry | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::desk_daily_session_process | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -180,6 +181,7 @@ api/main.py::indicator_alert_shadow_cycle | leader | registered in web's lifespa
 api/main.py::indicator_alert_silence_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::indicator_find_more | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::indicator_recheck | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::indicator_scans | leader | registered in web's lifespan (api/main.py) by register_indicator_scans_job: members' saved indicator scans over the scan universe at 03:10 ET, outside the session; a candidate for the jobs process
 api/main.py::indicator_support_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::insider_clusters_sec_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::insider_clusters_sec_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -288,6 +290,7 @@ api/main.py::wire_detector | leader | registered in web's lifespan (api/main.py)
 api/main.py::wire_detector_slow | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::wire_freshness_watchdog | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/massive_flatfiles_worker.py::_wrapped | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/account_deletion.py::account_deletion_executor | leader | registered in web's lifespan (api/main.py): self-serve account deletion, every 15 min, one at a time; a tick with nothing due is one SELECT
 api/services/authdb_backup.py::authdb_backup_6h | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/authdb_backup.py::authdb_backup_catchup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/authdb_backup.py::authdb_backup_nightly | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
@@ -316,4 +319,5 @@ api/services/related_peers.py::related_peers_nightly | leader | registered from 
 api/services/store_backup.py::store_backup_catchup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/store_backup.py::store_backup_nightly | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/tombstone_sweep.py::account_tombstone_sweep | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/ugc_reports.py::ugc_report_sla_tick | leader | registered in web's lifespan (api/main.py): hourly, pings ops once for a community report open 20 h (the 24 h review promise)
 api/services/wisdom/registry.py::run_job | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader

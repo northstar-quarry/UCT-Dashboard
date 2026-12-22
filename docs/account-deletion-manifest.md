@@ -49,7 +49,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 
 <!-- BEGIN GENERATED: python tools/account_deletion_manifest.py --write (derived from api/services/journal_two/account_purge.py) -- never hand-edit -->
 
-**166 tables in auth.db** (153 direct by `user_id`, 3 direct by another member key, 1 direct by a key derived from the member's id, 9 indirect).
+**173 tables in auth.db** (158 direct by `user_id`, 3 direct by another member key, 3 direct by a key derived from the member's id, 9 indirect).
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
@@ -84,6 +84,8 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `j2_unified_coach_state` | `user_id` | Direct | `DELETE FROM j2_unified_coach_state WHERE user_id = ?` |
 | `j2_weekly_email_log` | `user_id` | Direct | `DELETE FROM j2_weekly_email_log WHERE user_id = ?` |
 | `j2_notes` | `user_id` | Direct | `DELETE FROM j2_notes WHERE user_id = ?` |
+| `j2_note_tag_index` | `user_id` | Direct | `DELETE FROM j2_note_tag_index WHERE user_id = ?` |
+| `j2_note_task_digest` | `user_id` | Direct | `DELETE FROM j2_note_task_digest WHERE user_id = ?` |
 | `j2_note_folders` | `user_id` | Direct | `DELETE FROM j2_note_folders WHERE user_id = ?` |
 | `j2_note_embeds` | `user_id` | Direct | `DELETE FROM j2_note_embeds WHERE user_id = ?` |
 | `j2_note_mentions` | `user_id` | Direct | `DELETE FROM j2_note_mentions WHERE user_id = ?` |
@@ -214,11 +216,16 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `user_preferences` | `user_id` | Direct | `DELETE FROM user_preferences WHERE user_id = ?` |
 | `import_sessions` | `user_id` | Direct | `DELETE FROM import_sessions WHERE user_id = ?` |
 | `session_evictions` | `user_id` | Direct | `DELETE FROM session_evictions WHERE user_id = ?` |
+| `app_extension_tokens` | `user_id` | Direct | `DELETE FROM app_extension_tokens WHERE user_id = ?` |
+| `app_share_receipts` | `user_id` | Direct | `DELETE FROM app_share_receipts WHERE user_id = ?` |
+| `app_live_activities` | `user_id` | Direct | `DELETE FROM app_live_activities WHERE user_id = ?` |
 | `j2_data_version` | `user_id` | Direct | `DELETE FROM j2_data_version WHERE user_id = ?` |
 | `daily_usage_counters` | `subject` (the member's id) | Direct | `DELETE FROM daily_usage_counters WHERE subject = ?` |
 | `j2_gallery_follows` | `follower_id` (the member's id) | Direct | `DELETE FROM j2_gallery_follows WHERE follower_id = ?` |
 | `j2_gallery_follows` | `author_id` (the member's id) | Direct | `DELETE FROM j2_gallery_follows WHERE author_id = ?` |
-| `indicator_gap_hits` | `member_key` (`_gap_member_key(user_id)`, a keyed hash of the member's id) | Direct | `DELETE FROM indicator_gap_hits WHERE member_key = ?` with `_gap_member_key(user_id)` |
+| `waitlist` | `email` (`_member_email(user_id)`, a key derived from the member's id) | Direct | `DELETE FROM waitlist WHERE email = ?` with `_member_email(user_id)` |
+| `ltr_call_requests` | `email` (`_member_email(user_id)`, a key derived from the member's id) | Direct | `DELETE FROM ltr_call_requests WHERE email = ?` with `_member_email(user_id)` |
+| `indicator_gap_hits` | `member_key` (`_gap_member_key(user_id)`, a key derived from the member's id) | Direct | `DELETE FROM indicator_gap_hits WHERE member_key = ?` with `_gap_member_key(user_id)` |
 
 **user_definitions.db** -- a second database, which no statement on auth.db reaches: **20 tables**, deleted by `api/services/user_definitions_erasure.py` through `user_definitions.purge_user`.
 
@@ -385,6 +392,106 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `reports` | `reporter_id` | **Anonymised** (community.db) | `UPDATE reports SET reporter_id = NULL WHERE reporter_id = ?` ('' where NOT NULL); the rest of each row is kept |
 | `chat_reports` | `reporter_id` | **Anonymised** (community.db) | `UPDATE chat_reports SET reporter_id = NULL WHERE reporter_id = ?` ('' where NOT NULL); the rest of each row is kept |
 
+**workspace_docs.db** -- a second database, which no statement on auth.db reaches: **7 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `workspace_doc_versions` | `user_id` | Direct (workspace_docs.db) | `DELETE FROM workspace_doc_versions WHERE user_id = ?` |
+| `workspace_doc_prune_log` | `user_id` | Direct (workspace_docs.db) | `DELETE FROM workspace_doc_prune_log WHERE user_id = ?` |
+| `workspace_key_guard` | `user_id` | Direct (workspace_docs.db) | `DELETE FROM workspace_key_guard WHERE user_id = ?` |
+| `workspace_parse_failures` | `user_id` | Direct (workspace_docs.db) | `DELETE FROM workspace_parse_failures WHERE user_id = ?` |
+| `workspace_writebacks` | `user_id` | Direct (workspace_docs.db) | `DELETE FROM workspace_writebacks WHERE user_id = ?` |
+| `artifact_versions` | `user_id` | Direct (workspace_docs.db) | `DELETE FROM artifact_versions WHERE user_id = ?` |
+| `artifact_version_prune_log` | `user_id` | Direct (workspace_docs.db) | `DELETE FROM artifact_version_prune_log WHERE user_id = ?` |
+
+**charts_layouts.db** -- a second database, which no statement on auth.db reaches: **2 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `chart_layout_shares` | `user_id` | Direct (charts_layouts.db) | `DELETE FROM chart_layout_shares WHERE user_id = ?` |
+| `charts_layouts` | `user_id` | Direct (charts_layouts.db) | `DELETE FROM charts_layouts WHERE user_id = ?` |
+
+**theme_sets.db** -- a second database, which no statement on auth.db reaches: **1 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `theme_sets` | `user_id` | Direct (theme_sets.db) | `DELETE FROM theme_sets WHERE user_id = ?` |
+
+**wire_feedback.db** -- a second database, which no statement on auth.db reaches: **1 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `wire_feedback` | `user_id` | Direct (wire_feedback.db) | `DELETE FROM wire_feedback WHERE user_id = ?` |
+
+**education.db** -- a second database, which no statement on auth.db reaches: **2 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `edu_video_notes` | `user_id` | Direct (education.db) | `DELETE FROM edu_video_notes WHERE user_id = ?` |
+| `edu_video_progress` | `user_id` | Direct (education.db) | `DELETE FROM edu_video_progress WHERE user_id = ?` |
+
+**patterns.db** -- a second database, which no statement on auth.db reaches: **1 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `pattern_feedback` | `user_id` | Direct (patterns.db) | `DELETE FROM pattern_feedback WHERE user_id = ?` |
+
+**pattern_vision.db** -- a second database, which no statement on auth.db reaches: **1 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`. **3 columns** keep their rows and lose the member's id (NULL, or '' where the column is NOT NULL).
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `pattern_feedback` | `by_user` (the member's id) | Direct (pattern_vision.db) | `DELETE FROM pattern_feedback WHERE by_user = ?` |
+| `pattern_exemplars` | `by_user` | **Anonymised** (pattern_vision.db) | `UPDATE pattern_exemplars SET by_user = NULL WHERE by_user = ?` ('' where NOT NULL); the rest of each row is kept |
+| `gold_review_corrections` | `by_user` | **Anonymised** (pattern_vision.db) | `UPDATE gold_review_corrections SET by_user = NULL WHERE by_user = ?` ('' where NOT NULL); the rest of each row is kept |
+| `rare_preview_verdicts` | `by_user` | **Anonymised** (pattern_vision.db) | `UPDATE rare_preview_verdicts SET by_user = NULL WHERE by_user = ?` ('' where NOT NULL); the rest of each row is kept |
+
+**hub_reports.db** -- a second database, which no statement on auth.db reaches: **1 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `hub_reports` | `user_id` | Direct (hub_reports.db) | `DELETE FROM hub_reports WHERE user_id = ?` |
+
+**client_errors.db** -- a second database, which no statement on auth.db reaches: **1 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `client_errors` | `user_id` | Direct (client_errors.db) | `DELETE FROM client_errors WHERE user_id = ?` |
+
+**flow_explain.db** -- a second database, which no statement on auth.db reaches: **1 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `flow_explain_user_requests` | `user_id` | Direct (flow_explain.db) | `DELETE FROM flow_explain_user_requests WHERE user_id = ?` |
+
+**breadth_custom_metrics.db** -- a second database, which no statement on auth.db reaches: **1 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `metric` | `owner` (the member's id) | Direct (breadth_custom_metrics.db) | `DELETE FROM metric WHERE owner = ?` |
+
+**breadth_custom.db** -- a second database, which no statement on auth.db reaches: **1 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `metric` | `owner` (the member's id) | Direct (breadth_custom.db) | `DELETE FROM metric WHERE owner = ?` |
+
+**indicator_demand.db** -- a second database, which no statement on auth.db reaches: **4 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `demand_rows` | `member_key` (a key derived from the member's id: `indicator_demand.member_key`) | Direct (indicator_demand.db) | deleted where `member_key` is the member's key |
+| `trouble_events` | `member_key` (a key derived from the member's id: `indicator_demand.member_key`) | Direct (indicator_demand.db) | deleted where `member_key` is the member's key |
+| `edit_events` | `member_key` (a key derived from the member's id: `indicator_demand.member_key`) | Direct (indicator_demand.db) | deleted where `member_key` is the member's key |
+| `learning_members` | `member_key` (a key derived from the member's id: `indicator_demand.member_key`) | Direct (indicator_demand.db) | deleted where `member_key` is the member's key |
+
+**ai_search_log.db** -- a second database, which no statement on auth.db reaches: **3 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `ai_search_feedback` | `answer_id` (a key derived from the member's id: `ai_search_log._user_bucket, through ai_search_log.answer_id`) | Direct (ai_search_log.db) | deleted where `answer_id` is the member's key |
+| `ai_search_log` | `user_bucket` (a key derived from the member's id: `ai_search_log._user_bucket`) | Direct (ai_search_log.db) | deleted where `user_bucket` is the member's key |
+| `ai_search_usage` | `bucket` (a key derived from the member's id: `ai_search_log._user_bucket`) | Direct (ai_search_log.db) | deleted where `bucket` is the member's key |
+
 **Deleted WITH the account row** -- 4 tables in auth.db, deleted by `auth._cascade_delete_user` in the same transaction as `DELETE FROM users` (`DELETED_WITH_THE_ACCOUNT_ROW`), so they go if and only if the account goes.
 
 | Table | Owner key | Ownership | How the purge deletes it |
@@ -400,6 +507,19 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 |---|---|---|---|
 | `page_views` | `user_id` | **Anonymised** | clears `user_id` on the member's rows; the rest of each row is kept |
 | `feedback` | `user_id` | **Anonymised** | clears `user_id`, `email` on the member's rows; the rest of each row is kept |
+
+**The admin who acted** -- 8 columns in auth.db (`_STAFF_CLEARED`) that hold the id or email of the admin who wrote or ruled on a row that is not theirs. When that admin's own account is deleted the row stays and the column is cleared (NULL, or '' where it is NOT NULL).
+
+| Table | Column | Ownership | What the purge does |
+|---|---|---|---|
+| `admin_todos` | `created_by` (the admin's email) | **Staff column** | cleared where it is the deleted admin's; the rest of each row is kept |
+| `admin_todos` | `completed_by` (the admin's email) | **Staff column** | cleared where it is the deleted admin's; the rest of each row is kept |
+| `admin_notes` | `admin_email` (the admin's email) | **Staff column** | cleared where it is the deleted admin's; the rest of each row is kept |
+| `support_saved_replies` | `created_by` (the admin's id) | **Staff column** | cleared where it is the deleted admin's; the rest of each row is kept |
+| `ticket_messages` | `sender_id` (the admin's id) | **Staff column** | cleared where it is the deleted admin's; the rest of each row is kept |
+| `j2_template_gallery` | `reviewed_by` (the admin's id) | **Staff column** | cleared where it is the deleted admin's; the rest of each row is kept |
+| `j2_template_gallery` | `hidden_by` (the admin's id) | **Staff column** | cleared where it is the deleted admin's; the rest of each row is kept |
+| `j2_template_gallery_reports` | `resolved_by` (the admin's id) | **Staff column** | cleared where it is the deleted admin's; the rest of each row is kept |
 
 <!-- END GENERATED -->
 
@@ -443,6 +563,15 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
   the purge removed, or whose member is DELETED (a tombstone AND no `users` row -- the sweep's
   rule). ⛔ A tombstone alone is never a refusal: the delete doors write it before the first
   DELETE, and a deletion that then fails leaves a live member whose URL must keep working.
+- The member's loose files (2026-12-21, found by the Google Play / App Store data-disclosure
+  audit; both survived every deletion until then) — `account_deletion.remove_member_files`, run
+  by the one door after the purges and BEFORE the cascade (the `ticket_attachments` rows the
+  cascade deletes are what name the files): the profile picture `<AVATAR_DIR>/<user_id>.webp`
+  (`/api/auth/avatar/{user_id}` serves it with no session, so a deleted member's picture stayed
+  public) and every support-ticket image `<ATTACH_DIR>/<filename>` a row of theirs names (their
+  uploads and what staff attached on their tickets), plus any file still carrying their id as its
+  prefix. Non-fatal and idempotent; neither folder is backed up, so no restore replays it. Rail:
+  `tests/test_account_deletion_member_files.py`.
 - 2FA (`user_totp`, `user_backup_codes`) is deleted inside `auth._cascade_delete_user`, in the
   same transaction as `DELETE FROM users` (`DELETED_WITH_THE_ACCOUNT_ROW`), never by the purge
   that runs before it: a failed cascade leaves the account AND its 2FA; the cascade rolls back
@@ -472,13 +601,55 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
   column; `tests/test_member_store_erasure.py` names each one with its reason, fails by name on
   a new table in either store, and proves after a deletion that the member's id and display name
   appear in no cell of either file.
-- ⛔ NOT purged, by name: `tests/test_alert_erasure.py::KNOWN_UNPURGED` is the census ledger of
-  every member-keyed table any module creates that this purge does not delete (community,
-  AI-search, workspace docs, chart layouts, ...), each with its reason; the census rail fails by
-  name on any table that is neither purged, cascaded, trigger-emptied nor listed.
-- External-party data — SnapTrade's own revoke is unaffected; it runs via the existing broker
-  purge (`journal_two/broker/service.py::purge_on_account_deletion`), which this purge overlaps
-  on the 5 broker tables it covers and extends to the other 9.
+- ⭐ NO MEMBER DATA IS LEFT UNPURGED (Lane X, 2026-12-21). `tests/test_alert_erasure.py::KNOWN_UNPURGED`
+  is the census ledger of every member-keyed table any module creates that this purge does not
+  delete. Until that day it named chart layouts, workspace history, theme sets, Morning Wire and
+  pattern feedback, education notes and progress, hub reports, client error reports and the
+  flow-explain counter as "UNPURGED member data"; `member_store_erasure` now deletes all of them,
+  with the stores the census could not see (a member's custom breadth metrics, keyed by `owner`;
+  what they asked the indicator builder and AI Search, kept under a keyed hash of their id). What
+  the ledger still names is not a member's data (a public author, a process, staff content, a
+  Discord identity nothing links to an account) or is kept only until the deletion has finished
+  (`j2_broker_pending_revokes`). The census reads every spelling of a member column, and columns
+  added by ALTER; it fails by name on any table that is neither purged, cascaded, trigger-emptied
+  nor listed. ⭐ `tests/test_account_deletion_end_to_end.py` does not start from a list at all: it
+  seeds every table of every store for two members from the live schema, deletes one through the
+  self-serve door, and searches every cell, file name and file for that member.
+- ⭐ ROWS THAT HANG OFF A MEMBER'S ROW (2026-12-21). `auth._cascade_delete_user` runs with
+  `PRAGMA foreign_keys=OFF`, so SQLite fires no `ON DELETE CASCADE` during it: a table with no
+  member id that hangs off a member's row was left orphaned unless it was in a hand-typed sweep.
+  `voice_transcripts` (off `voice_sessions`: every word said to the voice assistant, and every
+  reply) was not, and survived every deletion. `auth._delete_dependents` now follows each table's
+  own declared key from the member's rows, deepest first, before the rows go.
+- External-party data — SnapTrade. The member's SnapTrade user is deleted at SnapTrade (which
+  revokes every connection). ⭐ Since 2026-12-21 that is DURABLE: the SnapTrade user id is queued
+  in `j2_broker_pending_revokes` in the same transaction that deletes the local broker rows, the
+  revoke is tried at once, and `broker/pending_revokes.run_due` (every 30 minutes) sends it again
+  until SnapTrade's own user list no longer holds the member. Before that it was one best-effort
+  call: SnapTrade down at that moment meant the link stayed alive there for good.
+
+### Accounts deleted before the purge reached every store: the backfill
+
+An account deleted before a store joined the purge kept its rows there, and the sweep does not revisit most
+stores. `tools/erasure_backfill.py` (logic and rails: `api/services/erasure_backfill.py`,
+`tests/test_erasure_backfill.py`) finishes those deletions:
+
+```sh
+python tools/erasure_backfill.py                  # DRY RUN, the default: counts only, every database opened read-only
+python tools/erasure_backfill.py --find-unknown   # account ids with rows, no account and no tombstone (candidates)
+python tools/erasure_backfill.py --apply          # back up, then delete
+```
+
+It acts on every tombstoned account with no `users` row, plus each `--id` (an account deleted before tombstones
+existed, 2026-09-27). An id that still has an account is refused. `--apply` copies every database it will touch
+(online backup API, `quick_check`) into `<volume>/backups/erasure-backfill-<stamp>/` BEFORE the first delete,
+runs each account through the one deletion door with its tombstone's own time kept, deletes rows whose declared
+ON DELETE CASCADE parent is gone (`voice_transcripts` of a deleted account's sessions), and counts again.
+⚠️ The backup still holds the erased accounts: remove it once the result is verified. ⚠️ One limit: `waitlist`
+and `ltr_call_requests` are keyed by an email address, which a long-deleted account no longer has on record.
+Measured on production 2026-12-22 (read-only): one tombstoned account, nothing left behind in any store; no
+orphaned rows; and one account id with neither an account nor a tombstone that still owns 13 rows (a
+preference, three journal default rows, nine community read markers), which `--find-unknown` lists.
 
 ### Correctly NOT purged
 
