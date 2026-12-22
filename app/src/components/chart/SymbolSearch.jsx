@@ -777,7 +777,12 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
                 onKeyDown={handleInputKey}
                 placeholder="Search symbol or company…"
                 aria-label="Search symbol or company"
+                // a ticker field: no iOS capital-first / "correction" of NVDA into a word, no Android word suggestions (audit #9)
+                autoCapitalize="characters"
+                autoCorrect="off"
+                autoComplete="off"
                 spellCheck={false}
+                enterKeyHint="search"
                 maxLength={120}
               />
               {query && (

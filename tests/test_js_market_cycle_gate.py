@@ -74,6 +74,30 @@ def test_the_steer_says_whose_bars_to_read_keeps_the_asked_parts_and_forbids_a_s
         assert exit_ in row[2], exit_
 
 
+# (2026-12-22, rig N496: six builds of six) THE MEMBER'S STATED RULE WINS OVER THE HELPER'S OWN. Every number of the ask was
+# passed as its option; the one rule with no option ("on until the rally low is undercut") was built from the state, which
+# also ends on a new decline from the uptrend's high, because the steer said to. The option now exists and the steer names it.
+
+def test_the_members_own_exit_is_an_option_and_the_steer_hands_it_over():
+    gate = js._helper_doc()["gated"]["marketCycle"]
+    row = next(r for r in js._helper_doc()["ta"] if r[0].startswith("marketCycle("))
+    said = gate["say"]
+    assert "exit = 'any'" in row[0]
+    assert "exit: 'rallyLow'" in row[2] and "ends ONLY on a low under rallyLow" in row[2]
+    assert "still corrects on the decline" in row[2]                       # the uptrend with no follow-through day keeps its exit
+    assert "'on until the rally low is undercut' -> exit: 'rallyLow'" in said
+    assert "'until the rally low is undercut' passes exit: 'rallyLow', so that nothing else ends it" in said
+    assert "What the member states wins over a default" in said and "never swapped for the default in silence" in said
+    text, _ = js.gated_tools_text("mark the follow-through day and keep it on until the rally low is undercut")
+    assert "exit: 'rallyLow'" in text and "exit = 'any'" in text
+
+
+def test_CONTROL_the_exit_steer_rides_only_with_asks_that_name_the_cycle():
+    assert "rallyLow" not in js.helper_table()
+    text, _ = js.gated_tools_text("arrows when the 8 EMA crosses the 21 EMA and an RSI pane")
+    assert "rallyLow" not in text
+
+
 def test_the_example_is_the_one_the_gate_names_and_reads_the_answer_off_the_helper():
     progs = {p["id"]: p["source"] for p in json.loads(js_examples.EXEMPLARS.read_text(encoding="utf-8"))["programs"]}
     src = progs[js._helper_doc()["gated"]["marketCycle"]["example"]]

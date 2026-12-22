@@ -1,6 +1,6 @@
 // app/src/components/admin/TwitterAccountsPanel.jsx
 //
-// Admin-only management of the curated TwitterAPI.io account list.
+// Admin-only management of the curated X account list.
 // Mirrors the Admin.jsx healthSection visual pattern (uses the same
 // classes from Admin.module.css via inline reference — keeps the panel
 // visually consistent with the rest of /admin without a new stylesheet).

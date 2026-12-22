@@ -86,6 +86,8 @@ import {
 const LEGEND_MODE_MENU_LABELS = { always: 'Always', hold: 'Hold to peek', off: 'Off' }
 import { LONG_PRESS_MS } from './mobile/useLongPress'
 import MoreDoor from './mobile/MoreDoor'
+import useTouchScrub from './chart/useTouchScrub'
+import { rangeSpec, rangeBarCount } from './chart/rangeTabs'
 import { readAngleSnap, saveAngleSnap } from './chart/angleSnap'
 import { haptic } from '../lib/nativeBridge'
 import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W, COMPACT_WATERMARK, compactWatermarkOpacity } from './chart/watermarkPrimitive'
@@ -2122,6 +2124,7 @@ import {
 } from './chart/useNeighborFrames'
 import { BARSTORE } from './chart/barStoreSwitch'
 import { serverNow } from '../lib/serverClock'
+import { rolloutBucket, rolloutOverride } from '../lib/persistence/rolloutBucket'
 import {
   LEGACY_LIVE, devOnScreenSource, liveAfterSetData, liveAfterVolumeSetData,
   useLegacyGapWatchdog, useLegacyLiveReset, useLegacyWriterA, useLegacyPushWriterB, useLegacyHeldPushFold,
@@ -2782,22 +2785,12 @@ export const BARS_PUSH_ROLLOUT_PCT = 100
 
 // Stable per-browser rollout bucket [0,100), assigned once + persisted so a browser's in/out
 // status doesn't flip between renders (or as the dial ramps) — a user won't flap push↔Finnhub.
-function _rolloutBucket() {
-  try {
-    let b = localStorage.getItem('uct.barsPush.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.barsPush.bucket', b) }
-    const n = parseInt(b, 10)
-    return Number.isFinite(n) ? n : 100
-  } catch { return 100 }  // no storage → out of rollout (safe default-off)
-}
-
+// ⛔ A bucket storage cannot hold (a FULL localStorage) is kept for the page: never OUT (lib/persistence/rolloutBucket.js).
 export function _barsPushEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.barsPush.enabled') : null
-    if (ls === '1') return true     // explicit opt-in (canary / power user)
-    if (ls === '0') return false    // explicit opt-out (per-browser revert)
-    return _rolloutBucket() < BARS_PUSH_ROLLOUT_PCT   // default: staged percentage rollout
-  } catch { return false }
+  const ls = rolloutOverride('uct.barsPush.enabled')
+  if (ls === '1') return true     // explicit opt-in (canary / power user)
+  if (ls === '0') return false    // explicit opt-out (per-browser revert)
+  return rolloutBucket('uct.barsPush.bucket') < BARS_PUSH_ROLLOUT_PCT   // default: staged percentage rollout
 }
 
 // Operator/canary helper: set OR clear the canary flag AND dispatch the same-tab event
@@ -2897,15 +2890,10 @@ export const INTRADAY_SMOOTH_SWITCH_PCT = 100
 // the smooth-switch gate; at PCT=0/opt-out barCount is byte-identical (Math.max(fetchDepth,600)).
 export const INTRADAY_DEFAULT_BARS = 3000
 export function _intradaySmoothSwitchEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.intradaySmooth.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.intradaySmooth.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.intradaySmooth.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < INTRADAY_SMOOTH_SWITCH_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.intradaySmooth.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.intradaySmooth.bucket') < INTRADAY_SMOOTH_SWITCH_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctIntradaySmooth = (on) => {
@@ -2959,15 +2947,10 @@ if (typeof window !== 'undefined') {
 // every anchor expression is byte-identical. Ramp = the constant; window.__uctIntradayLoadAnchor.
 export const INTRADAY_LOAD_ANCHOR_PCT = 100
 export function _intradayLoadAnchorEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.intradayLoadAnchor.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.intradayLoadAnchor.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.intradayLoadAnchor.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < INTRADAY_LOAD_ANCHOR_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.intradayLoadAnchor.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.intradayLoadAnchor.bucket') < INTRADAY_LOAD_ANCHOR_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctIntradayLoadAnchor = (on) => {
@@ -2994,15 +2977,10 @@ if (typeof window !== 'undefined') {
 // signal → byte-identical. Ramp = the constant; window.__uctSwitchAbort forces on.
 export const SWITCH_ABORT_PCT = 100
 export function _switchAbortEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.switchAbort.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.switchAbort.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.switchAbort.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < SWITCH_ABORT_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.switchAbort.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.switchAbort.bucket') < SWITCH_ABORT_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctSwitchAbort = (on) => {
@@ -3026,15 +3004,10 @@ if (typeof window !== 'undefined') {
 // Dark: at PCT=0/opt-out the seed is the whitespace point exactly as today → byte-identical.
 export const SEED_LIVE_PCT = 100
 export function _seedLiveEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.seedLive.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.seedLive.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.seedLive.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < SEED_LIVE_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.seedLive.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.seedLive.bucket') < SEED_LIVE_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctSeedLive = (on) => {
@@ -3058,15 +3031,10 @@ if (typeof window !== 'undefined') {
 // 0 → byte-identical. Ramp = the constant; window.__uctSwitchReserve(true) forces on.
 export const SWITCH_RESERVE_PCT = 100
 export function _switchReserveEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.switchReserve.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.switchReserve.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.switchReserve.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < SWITCH_RESERVE_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.switchReserve.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.switchReserve.bucket') < SWITCH_RESERVE_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctSwitchReserve = (on) => {
@@ -3179,15 +3147,10 @@ export function _developingBarISO(tf) {
 // window.__uctIntradayFirstPaint(true); ramp = the constant. Instant revert = 0 / opt-out.
 export const INTRADAY_FIRST_PAINT_PCT = 0
 export function _correctFirstPaintEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.intradayFirstPaint.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.intradayFirstPaint.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.intradayFirstPaint.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < INTRADAY_FIRST_PAINT_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.intradayFirstPaint.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.intradayFirstPaint.bucket') < INTRADAY_FIRST_PAINT_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctIntradayFirstPaint = (on) => {
@@ -4508,6 +4471,10 @@ function StockChartBody({
   // POPOVER, NOT A SECOND MOUNT" rule above). Calls resolve toolbarRef lazily,
   // so they return false (not throw) while no toolbar is mounted.
   toolbarApiRef = null,
+  // (Lane C, phone chart) touchScrub: a still hold scrubs the crosshair (useTouchScrub) instead of opening the menu,
+  // which stays on the ⋯ door; onTouchScrub(bar|null) is the bar under the finger; onPlotDoubleTap: a double-tap on the
+  // plot; rangeFrameRef: {key, tf, at} the range tab a timeframe switch frames (components/chart/rangeTabs.js).
+  touchScrub = false, onTouchScrub = null, onPlotDoubleTap = null, rangeFrameRef = null,
   // Seed the drawing toolbar COLLAPSED on a browser that has never touched its
   // show/hide toggle (localStorage 'uct.chart.toolbar.collapsed' unset). An
   // explicit user choice always wins over this. The phone shell passes true so
@@ -6497,6 +6464,43 @@ function StockChartBody({
   if (viewLockKey && !userViewLockedRef.current && userLockedViewRef.current === null) {
     const _saved = readViewLock()
     if (_saved) { userViewLockedRef.current = true; userLockedViewRef.current = _saved }
+  }
+  // ── (Lane C) Range tabs on the phone chart (components/chart/rangeTabs.js) ──
+  // The window a range tab frames, as a logical width: `n` bars of the range's interval with the newest bar at the
+  // right anchor (the same anchor as every default frame, or the member's own right gap).
+  const _rangeWidth = (n, rows) => {
+    const rsv = _intradayLoadReserve(rows, resolvedTf) || 0
+    // the range's first bar sits on the left edge: n - 1 bar steps from it to the newest, plus the reserve and the gap
+    if (typeof memberGapBars === 'number' && memberGapBars >= 0) return Math.max(1, n - 1) + rsv + memberGapBars
+    return (Math.max(1, n - 1) + rsv) / lastCandlePos(plotWidthOf(chartRef.current, containerRef.current))
+  }
+  // ...and kept as the view lock, as a range button's frame is (applyRange): the next symbol opens on the same range.
+  const _lockRangeView = (from, to, lastIdx) => {
+    if (!carryDragPlacement || replayCutoffRef.current) return
+    const w = to - from
+    const anchorFrac = (lastIdx - from) / w
+    if (!(Number.isFinite(anchorFrac) && w > 0)) return
+    userViewLockedRef.current = true
+    userLockedViewRef.current = { ...(userLockedViewRef.current || {}), anchorFrac, width: w, tf: resolvedTf, hLocked: true }
+    persistViewLock()
+  }
+  // A range tab on the interval already drawn: the loaded rows are reframed at once (no fetch, one paint).
+  const frameRangeRef = useRef(null)
+  frameRangeRef.current = (key) => {
+    try {
+      const r = rangeSpec(key)
+      const ts = chartRef.current?.timeScale()
+      const rows = __heavy.committed.filteredBars
+      if (!r || r.tf !== String(resolvedTf) || !ts || !rows || rows.length < 2) return false
+      const n = rangeBarCount(key, rows)
+      if (!(n > 0)) return false
+      const lastIdx = rows.length - 1
+      const { from, to } = pinNewestRange(lastIdx, _rangeWidth(n, rows), plotWidthOf(chartRef.current, containerRef.current), _intradayLoadReserve(rows, resolvedTf), memberGapBars)
+      userViewMovedRef.current = true   // the member moved the view: a settling switch lets go (applyRange's rule)
+      ts.setVisibleLogicalRange({ from, to })
+      _lockRangeView(from, to, lastIdx)
+      return true
+    } catch { return false }
   }
   // Measure the OUTGOING view as a drift-proof lock: the newest bar's SCREEN
   // FRACTION (a fraction of the visible width, invariant to bar count so deep-
@@ -16054,7 +16058,15 @@ function StockChartBody({
         // ratio is garbage when the two tfs have different bar counts — it snapped the chart
         // to the middle (SMH 1H bug).
         const _w = oldRange ? (oldRange.to - oldRange.from) : null
-        pendingTfReframeRef.current = { tf: resolvedTf, width: (_w > 0 ? _w : null) }
+        // (Lane C) ...unless a range tab asked for this switch: then the range's own window on the new interval
+        // (rangeTabs.rangeBarCount), framed by the same settling guard, re-counted on each settling commit below.
+        const _rf = rangeFrameRef?.current
+        const _rk = _rf && _rf.tf === String(resolvedTf) && performance.now() - (_rf.at || 0) < 15000 ? _rf.key : null
+        if (_rf && (_rk || performance.now() - (_rf.at || 0) >= 15000)) rangeFrameRef.current = null
+        const _rn = _rk ? rangeBarCount(_rk, __heavy.committed.filteredBars) : 0
+        const _rw = _rn > 0 ? _rangeWidth(_rn, __heavy.committed.filteredBars) : 0
+        pendingTfReframeRef.current = _rw > 0 ? { tf: resolvedTf, width: _rw, rangeKey: _rk } : { tf: resolvedTf, width: (_w > 0 ? _w : null) }
+        if (_rw > 0) { const _li = __heavy.committed.filteredBars.length - 1; const _f = pinNewestRange(_li, _rw, plotWidthOf(chart, containerRef.current), 0, memberGapBars); _lockRangeView(_f.from, _f.to, _li) }
       } else if (keepPresentOnSymbolChange && !isFirstLoad && !entryDate && !exactDateRange && !_replayLocked) {
         if (_hLockActive) {
           // Horizontal lock owns the frame across phases (via the anchorFrac branch).
@@ -16315,6 +16327,7 @@ function StockChartBody({
         // between renders re-asserts too, `settleOnMetaLanded`. Today's developing daily bar is in the served history,
         // server-include in api/routers/bars.py, so on daily the loaded last bar IS today.)
         const _pt = pendingTfReframeRef.current
+        if (_pt.rangeKey) { const _rn = rangeBarCount(_pt.rangeKey, __heavy.committed.filteredBars); if (_rn > 0) _pt.width = _rangeWidth(_rn, __heavy.committed.filteredBars) }
         const { from, to } = settlingFrameOf(_pt, { bars: __heavy.committed.filteredBars, tf: resolvedTf, plotWidthPx: plotWidthOf(chart, containerRef.current), dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride })
         try { _setFrame({ from, to }) } catch { /* mid-load */ }
         // The session preview candle is part of SETTLING, not a post-settle live bar.
@@ -20318,6 +20331,17 @@ function StockChartBody({
     }
   }, [showRangeSelector, showVolLegend, verticalLegend, paneLegendKeys, pinPaneLegend, pinPriceChrome, pinPriceTable, pinEndLabel, chartReady])
 
+  // (Lane C) The phone chart's touch scrub and plot double-tap (chart/useTouchScrub.js): a hold scrubs, the menu is the ⋯ door.
+  const touchScrubRef = useRef(touchScrub)
+  touchScrubRef.current = touchScrub
+  const onTouchScrubRef = useRef(onTouchScrub)
+  onTouchScrubRef.current = onTouchScrub
+  const onPlotDoubleTapRef = useRef(onPlotDoubleTap)
+  onPlotDoubleTapRef.current = onPlotDoubleTap
+  const touchAxisWidthOf = useCallback(() => { try { return mainPriceScale()?.width?.() ?? 0 } catch { return 0 } }, [mainPriceScale])
+  useTouchScrub({ enabled: !!touchScrub, chartReady, chartRef, containerRef, seriesRef: candleSeriesRef, activeToolRef,
+    onScrubRef: onTouchScrubRef, onDoubleTapRef: onPlotDoubleTapRef, axisWidthOf: touchAxisWidthOf })
+
   // The ⋯ door's opener (set by the effect below while the chart has a menu to open; null otherwise).
   const chartMenuDoorRef = useRef(null)
   useEffect(() => {
@@ -20547,9 +20571,11 @@ function StockChartBody({
     // Desktop: native right-click fires immediately. Android Chrome ALSO sends a contextmenu for a held touch:
     // after our press fired it is swallowed, and before our timer it opens the menu now (once).
     let lpFiredAt = -Infinity
+    let lastDownTouch = false   // the last press on the plot was a finger (touchScrub: a held finger scrubs)
     const onContextMenu = (e) => {
       const now = performance.now()
       if (now - lpFiredAt < 1500) { e.preventDefault(); return }
+      if (touchScrubRef.current && lastDownTouch) { e.preventDefault(); return }   // Android's held-touch menu: the hold scrubs
       if (lpTimer) { clearLp(); lpFiredAt = now; haptic('light') }
       openMenuAt(e.clientX, e.clientY, e)
     }
@@ -20562,7 +20588,9 @@ function StockChartBody({
     let lpStart = { x: 0, y: 0 }
     const clearLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null } }
     const onPointerDown = (e) => {
+      lastDownTouch = e.pointerType === 'touch'
       if (e.pointerType === 'mouse') return            // mouse uses native contextmenu
+      if (touchScrubRef.current) return               // touch-menu: the phone shell's hold scrubs (useTouchScrub); its menu is the ⋯ door
       if (activeToolRef.current) return                // a drawing tool is armed — don't intercept
       lpStart = { x: e.clientX, y: e.clientY }
       const cx = e.clientX, cy = e.clientY
@@ -22257,7 +22285,7 @@ function StockChartBody({
   }
   useEffect(() => {
     if (typeof onDateNavApi !== 'function') return undefined
-    onDateNavApi({ goToDate, goToYear, stepBar, ensureFullHistory, getDateMeta, applyRange, restoreView, finishSplit, resetView: () => resetViewRef.current?.(), setIndicatorsHidden, autoScale: () => autoScaleRef.current?.(), zoom: (z) => zoomTimeAxis(chartRef.current, !!z?.out, z?.steps), positionCalc, replay: replayDo })
+    onDateNavApi({ goToDate, goToYear, stepBar, ensureFullHistory, getDateMeta, applyRange, restoreView, finishSplit, resetView: () => resetViewRef.current?.(), frameRange: (key) => frameRangeRef.current?.(key) === true, setIndicatorsHidden, autoScale: () => autoScaleRef.current?.(), zoom: (z) => zoomTimeAxis(chartRef.current, !!z?.out, z?.steps), positionCalc, replay: replayDo })
     return () => onDateNavApi(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onDateNavApi, barCount, isValidating, fetchDepth, originLoading])
@@ -24696,7 +24724,8 @@ function StockChartBody({
                  grouping, because `legendChips` walks the INSTANCE list. */
               secondary={ci > 0 && paneRows[ci - 1].chip.instanceId === c.instanceId}
               moreValues={more.length
-                ? more.map((m) => ({ key: m.plotKey, text: chipValueText(m), color: m.color })) : undefined}
+                ? more.map((m) => ({ key: m.plotKey, text: chipValueText(m), color: m.color, name: m.plotName })) : undefined}
+              valueName={c.plotName} valueNameAlone={c.plotNameAlone === true}
               /* ⭐⭐ THE ROW ID IS THE INSTANCE ID, and that is what wires the door
                  with no adapter: `LegendRow` calls `onOpen(rowId, anchor)` and the
                  pane readout hands it straight to `handlePaneRowMenu`, which looks
