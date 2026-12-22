@@ -18,6 +18,7 @@ import worker, {
   classifyToken, readCookie, stripEdgeCookie,
   VALID, MISSING, EXPIRED, INVALID, isDeliberateTierShed, routeToTier, BARS_HEDGE_MS,
   BARS_BREAKER_MS, BARS_BREAKER_PROBE_MS, TIER_BREAKER, makeTierBreaker, hedgeFor, BARS_HISTORY_REV_HEDGE_MS, MEASURED_TIER_P99_MS,
+  BARS_WEB_TIMEOUT_MS, WEB_TIMEOUT_EDGE,
 } from "./worker.js";
 
 // The isolate's breaker is module state: every test starts with it closed.
@@ -809,8 +810,10 @@ test("the probe delay sits above a warm web's answer and far below the history_r
   assert.ok(BARS_BREAKER_PROBE_MS < BARS_HISTORY_REV_HEDGE_MS);
 });
 
-test("the breaker window is long enough to cover a measured tier restart, short enough to come back fast", () => {
-  assert.ok(BARS_BREAKER_MS >= 12000 && BARS_BREAKER_MS <= 60000, String(BARS_BREAKER_MS));
+test("the breaker window outlasts one hedge and is short: an open window is the amplifier (2026-12-22)", () => {
+  // a ~15 s restart costs at most a few hedges per isolate, never one per read; never back to the 20 s that let a
+  // slow-but-alive tier keep many isolates sending every read to web (production incident 2026-12-22)
+  assert.ok(BARS_BREAKER_MS > BARS_HISTORY_REV_HEDGE_MS && BARS_BREAKER_MS <= 10000, String(BARS_BREAKER_MS));
 });
 
 
@@ -906,4 +909,87 @@ test("⭐ every web request for a tier read carries x-bars-edge-fallback; the ti
   await routeToTier(fn, T, W, GET, { breaker: br, probeMs: 200 });
   assert.deepEqual(seen.filter((x) => x.who === "web").map((x) => x.h), ["1", "1"]);
   assert.ok(seen.filter((x) => x.who === "tier").every((x) => x.h === null));
+});
+
+// ── a web 5xx never wins while the tier may still answer (2026-12-22, review of #5988 MED-1) ─────────────────────────
+// web answers an edge-fallback read it cannot start at once with a fast 503 `X-Bars-Shed: web-busy`. Taken as an
+// answer it beat a slow-but-alive tier in the hedge race and opened a FAILED breaker window.
+const WEB_BUSY = { status: 503, headers: { "Retry-After": "2", "X-Bars-Shed": "web-busy", "Cache-Control": "no-store" } };
+
+test("⛔⛔ a web-busy shed (or any web 5xx) does not beat a tier still answering, and does not open the breaker", async () => {
+  for (const [name, web] of [["web-busy", { ms: 5, ...WEB_BUSY }], ["500", { ms: 5, status: 500 }], ["502", { ms: 5, status: 502 }]]) {
+    for (const opts of [{ hedgeMs: 30 }, HR(30)]) {
+      const br = makeTierBreaker(clock().now);
+      const f = fakeFetch({ tier: { ms: 150 }, web });
+      const res = await routeToTier(f.fn, T, W, GET, { ...opts, breaker: br });
+      assert.equal(res.headers.get("X-Bars-Edge"), "tier", name);
+      assert.equal(res.status, 200, name);
+      assert.equal((await res.json()).who, "tier", name);
+      assert.deepEqual(f.calls.map((x) => x.who), ["tier", "web"], name);   // web WAS asked by the hedge
+      assert.equal(br.isOpen(), false, name + ": a web 5xx opened the breaker");
+      assert.equal(br.opens, 0, name);
+    }
+  }
+});
+
+test("⛔ a tier that FAILS while web sheds: web's 503 reaches the browser with its Retry-After, breaker untouched", async () => {
+  for (const tier of [{ ms: 5, status: 502 }, { ms: 5, fail: true }, { ms: 60, status: 500 }]) {
+    const br = makeTierBreaker(clock().now);
+    const f = fakeFetch({ tier, web: { ms: 5, ...WEB_BUSY } });
+    const res = await routeToTier(f.fn, T, W, GET, { hedgeMs: 30, breaker: br });
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get("X-Bars-Shed"), "web-busy");
+    assert.equal(res.headers.get("Retry-After"), "2");
+    assert.equal((await res.json()).who, "web");
+    assert.ok(["web-fallback", "web-hedge"].includes(res.headers.get("X-Bars-Edge")), res.headers.get("X-Bars-Edge"));
+    assert.equal(br.isOpen(), false, "a shed web opened the breaker: the next reads would go to it first");
+  }
+});
+
+test("⭐ a GOOD web answer for a failed tier still opens the breaker (the control)", async () => {
+  const br = makeTierBreaker(clock().now);
+  const f = fakeFetch({ tier: { ms: 5, status: 502 }, web: { ms: 5 } });
+  assert.equal((await routeToTier(f.fn, T, W, GET, { hedgeMs: 30, breaker: br })).headers.get("X-Bars-Edge"), "web-fallback");
+  assert.equal(br.isOpen(), true);
+});
+
+// ── the web leg has its own timeout (2026-12-22) ─────────────────────────────────────────────────────────────────────
+test("⭐⭐ web past its own timeout with a failed tier: a retryable 503, not a wait as long as web takes", async () => {
+  const br = makeTierBreaker(clock().now);
+  const f = fakeFetch({ tier: { ms: 5, status: 502 }, web: { ms: 5000 } });
+  const t0 = Date.now();
+  const res = await routeToTier(f.fn, T, W, GET, { hedgeMs: 1000, breaker: br, webTimeoutMs: 80 });
+  const took = Date.now() - t0;
+  assert.ok(took < 1000, `served after ${took} ms`);
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get("X-Bars-Edge"), WEB_TIMEOUT_EDGE);
+  assert.equal(res.headers.get("X-Bars-Shed"), "edge-timeout");
+  assert.equal(res.headers.get("Retry-After"), "2");
+  assert.ok(res.headers.get("Cache-Control").includes("no-store"));
+  assert.equal(br.isOpen(), false);
+});
+
+test("⭐ web timing out does not end the race: a tier still inside its own timeout is served", async () => {
+  const f = fakeFetch({ tier: { ms: 200 }, web: { ms: 5000 } });
+  const res = await routeToTier(f.fn, T, W, GET, { hedgeMs: 20, timeoutMs: 2000, webTimeoutMs: 50,
+                                                  breaker: makeTierBreaker(clock().now) });
+  assert.equal(res.headers.get("X-Bars-Edge"), "tier");
+  assert.equal((await res.json()).who, "tier");
+});
+
+test("⭐ an open breaker's web leg times out too: the tier is asked at once, not after web's whole wait", async () => {
+  const br = makeTierBreaker(clock().now);
+  br.open("web-fallback");
+  const f = fakeFetch({ tier: { ms: 20 }, web: { ms: 5000 } });
+  const t0 = Date.now();
+  const res = await routeToTier(f.fn, T, W, GET, { hedgeMs: 3000, breaker: br, probeMs: 2000, webTimeoutMs: 60 });
+  const took = Date.now() - t0;
+  // web failing first hands the read to the normal tier path (breakerRead's rule for any web failure)
+  assert.equal(res.headers.get("X-Bars-Edge"), "tier");
+  assert.equal((await res.json()).who, "tier");
+  assert.ok(took < 1000, `served after ${took} ms`);
+});
+
+test("the web timeout sits above the long hedge and at most the tier's own timeout", () => {
+  assert.ok(BARS_WEB_TIMEOUT_MS > BARS_HISTORY_REV_HEDGE_MS && BARS_WEB_TIMEOUT_MS <= 10000, String(BARS_WEB_TIMEOUT_MS));
 });
