@@ -28,6 +28,11 @@ os.environ.setdefault("BARS_JUNK_REMOVE_WORKER", "0")
 # vendor's grouped daily: the worker's nightly build runs it first (`ffseed._nightly`). OFF in tests; its own tests
 # hand their reads in (tests/test_bars_daily_settle.py).
 os.environ.setdefault("BARS_DAILY_SETTLE", "0")
+# (2026-12-21) The full-depth daily pack calls a copy no deeper than one first-paint read WHOLE only when the stored daily
+# is known to reach the series' start (ffseed.series_start_proven: the history route's rule, read from the deep warm's
+# records). The seed tests build packs from a few stored sessions and prove other rules: OFF here; its own tests turn it
+# on (tests/test_ffseed_d_whole_proof.py).
+os.environ.setdefault("FFSEED_D_WHOLE_PROOF", "0")
 
 import pytest
 
