@@ -1,4 +1,6 @@
 """Tests for the IPO-in-last-1-year scan (api/services/scan_ipo.py)."""
+import time
+
 from api.services import scan_ipo as si
 from api.services.cache import cache
 
@@ -101,7 +103,7 @@ def test_ipo_scan_skips_names_not_in_snapshot(monkeypatch):
     _reset()
     with si._LOCK:
         si._state.update(date=si._session_date(),
-                         map={"CBRS": 20260528, "GONE": 20260201}, building=False)
+                         map={"CBRS": 20260528, "GONE": 20260201}, building=False, built_at=time.time())
     snap = {"CBRS": {"last_price": 226.0, "prev_close": 211.0}}  # GONE absent → skipped
 
     class _Client:
@@ -121,7 +123,7 @@ def test_ipo_scan_excludes_etfs(monkeypatch):
     _reset()
     with si._LOCK:
         si._state.update(date=si._session_date(),
-                         map={"CBRS": 20260528, "SNXX": 20260401}, building=False)
+                         map={"CBRS": 20260528, "SNXX": 20260401}, building=False, built_at=time.time())
     snap = {
         "CBRS": {"last_price": 226.0, "prev_close": 211.0},
         "SNXX": {"last_price": 30.0, "prev_close": 29.0},
@@ -144,7 +146,7 @@ def test_ipo_scan_returns_recent_ipos_newest_first(monkeypatch):
     _reset()
     with si._LOCK:
         si._state.update(date=si._session_date(),
-                         map={"AAA": 20251001, "BBB": 20260301}, building=False)
+                         map={"AAA": 20251001, "BBB": 20260301}, building=False, built_at=time.time())
     snap = {
         "AAA": {"last_price": 11.0, "prev_close": 10.0},
         "BBB": {"last_price": 20.0, "prev_close": 25.0},

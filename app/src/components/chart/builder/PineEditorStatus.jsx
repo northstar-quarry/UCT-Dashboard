@@ -339,7 +339,9 @@ export function useRunOnChart(pane, chart, { run = runHereWhenLanded, after = af
   // one run per script per chart identity, never per bar
   // (and per state of the newest bar: a script that waits for the bar is run again when the bar has finished)
   const forming = ctx && ctx.newestBarIsForming === true ? 'forming' : ctx && ctx.newestBarIsForming === false ? 'finished' : 'unknown'
-  const key = runnable ? `${ctx.sym}|${ctx.tf}|${ctx.historyFromListing === true ? 'listing' : 'off'}|${forming}` : null
+  // (and per certain first bar: a script refused while the history loads is run again once TradingView's first bar is held)
+  const start = ctx && ctx.tvRunStart && ctx.tvRunStart.proven === true ? `|${ctx.tvRunStart.t}` : ''
+  const key = runnable ? `${ctx.sym}|${ctx.tf}|${ctx.historyFromListing === true ? 'listing' : 'off'}|${forming}${start}` : null
   // ⛔ the effect depends on the SCRIPT and the CHART'S IDENTITY only. The bars, the runner and the
   // "after first paint" hook are read through a ref: a caller that hands a fresh function (or a
   // fresh bars array) on every render must not start a run on every render.
