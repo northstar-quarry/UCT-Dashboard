@@ -274,3 +274,152 @@ def test_the_live_repair_slices_at_every_hour(store, monkeypatch):
     monkeypatch.setattr(rth, "SLICE_ALL_HOURS", False)
     bars_live_store._put_budgeted(bars_sqlite, "REP", "5", _series(40), time.time())
     assert sizes == [1040], "control: outside the session, one write as before"
+
+
+# ── review of #6038 ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _contender(hold_s=0.3):
+    """Before each slice, another thread takes the store write lock and holds it `hold_s` (a member's write, a push):
+    the slice WAITS that long, and holds the lock for its own few milliseconds only."""
+    def block():
+        took = threading.Event()
+
+        def run():
+            with bars_sqlite._WRITE_LOCK:
+                took.set()
+                time.sleep(hold_s)
+        threading.Thread(target=run, daemon=True).start()
+        took.wait(5)
+    return block
+
+
+def test_m1_a_slice_is_sized_by_its_hold_not_by_its_wait_for_the_lock(store, monkeypatch):
+    """Each slice waits 0.3 s for the lock (more than SLICE_TARGET_S) and holds it a few ms: the slices must GROW to the
+    cap, not shrink toward SLICE_MIN_ROWS (sized by the wall time they collapsed: ~180 transactions for 4,500 rows)."""
+    assert bars_sqlite._WRITE_LOCK.watched()
+    block, sizes = _contender(), []
+    real = bars_sqlite.put_bars
+
+    def put(t, tf, rows, *a, **k):
+        sizes.append(len(rows))
+        block()
+        return real(t, tf, rows, *a, **k)
+    monkeypatch.setattr(bars_sqlite, "put_bars", put)
+    rows = _series(240)                                  # 6,240 rows of one series, written into an empty store
+    bars_fetch._put_bars_bounded("WAIT", "15", rows)
+    assert sizes[1] == 2 * rth.SLICE_FIRST_ROWS, sizes      # quick hold: doubled (the wait would have halved it)
+    assert min(sizes[:-1]) >= rth.SLICE_FIRST_ROWS, sizes
+    assert len(bars_sqlite.get_bars_since("WAIT", "15", 0)) == len(rows)
+
+
+def test_m1_paced_slices_are_sized_by_the_hold_too(store):
+    block, sizes = _contender(), []
+    for part in rth.paced_slices(list(range(6000)), lambda: None):
+        sizes.append(len(part))
+        block()
+        with bars_sqlite._WRITE_LOCK:                    # the slice's own write: a few ms
+            time.sleep(0.002)
+    assert sizes == [500, 1000, 2000, 2000, 500], sizes
+
+
+def test_m2_a_failed_later_slice_still_derives_what_the_earlier_slices_committed(store, monkeypatch):
+    import sqlite3
+    batch = _batch(n_tickers=6, n_days=4)
+    monkeypatch.setattr(bars_sqlite, "MANY_GROUP_ROWS", 200)
+    monkeypatch.setattr(bars_sqlite, "MANY_SLICE_S", 1e-9)  # one group a transaction
+    derived: list = []
+    monkeypatch.setattr(bars_sqlite, "_rederive_above_many",
+                        lambda tf, rows: derived.append(sorted({r[0] for r in rows})))
+    real, calls = bars_sqlite._many_group, []
+
+    def group(c, tf, rows, snapped, ph):
+        calls.append(1)
+        if len(calls) == 2:
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(c, tf, rows, snapped, ph)
+    monkeypatch.setattr(bars_sqlite, "_many_group", group)
+    with pytest.raises(sqlite3.OperationalError):
+        bars_sqlite.put_bars_many("15", batch)
+    held = {t for t in batch if bars_sqlite.get_bars_since(t, "15", 0)}
+    assert held == {"T000", "T001"}, held                 # two slices committed, the third rolled back
+    assert derived == [["T000", "T001"]], derived
+
+
+def _keys(sym):
+    return [int(r[0]) for r in bars_sqlite.get_bars_since(sym, "15", 0)]
+
+
+def _reader_between_slices(monkeypatch, sym, final_keys):
+    """After every slice, read the series as a reader would and record (its holes inside its span, as indices of the
+    final series) -- the store must only ever hold the series it held plus contiguous runs beside it."""
+    states: list = []
+    real = bars_sqlite.put_bars
+    pos = {k: i for i, k in enumerate(final_keys)}
+
+    def put(t, tf, rows, *a, **k):
+        n = real(t, tf, rows, *a, **k)
+        if t.upper() == sym:
+            idx = sorted(pos[x] for x in _keys(sym))
+            states.append(set(range(idx[0], idx[-1] + 1)) - set(idx))
+        return n
+    monkeypatch.setattr(bars_sqlite, "put_bars", put)
+    return states
+
+
+def _q1_fixture(sym):
+    """A stored middle stretch with two holes (two whole sessions), and the full series around it."""
+    days = _sessions(30)
+    full = [b for d in days for b in _day_rows(d)]
+    keys = [int(b["t"]) for b in full]
+    held = [b for d in days[10:20] if d not in (days[12], days[16]) for b in _day_rows(d)]
+    bars_sqlite.put_bars(sym, "15", held)
+    pos = {k: i for i, k in enumerate(keys)}
+    pre = sorted(pos[int(b["t"])] for b in held)
+    pre_holes = set(range(pre[0], pre[-1] + 1)) - set(pre)
+    return full, keys, pre_holes
+
+
+def _assert_no_island_and_newest_hole_first(states, pre_holes):
+    assert len(states) > 3, states
+    for holes in states:
+        assert holes <= pre_holes, f"a slice left a NEW hole (an island): {sorted(holes - pre_holes)[:5]}"
+        filled = pre_holes - holes
+        assert not filled or not holes or max(holes) < min(filled), "a hole was filled before a newer one"
+    assert states[-1] == set()
+
+
+@pytest.fixture
+def one_day_slices(monkeypatch):
+    monkeypatch.setattr(rth, "SLICE_FIRST_ROWS", 26)      # every slice one session: the reader sees each step
+    monkeypatch.setattr(rth, "SLICE_MAX_ROWS", 26)
+    monkeypatch.setattr(rth, "SLICE_MIN_ROWS", 26)
+
+
+def test_q1_a_reader_between_deep_fill_slices_never_sees_an_island(store, monkeypatch, one_day_slices):
+    from unittest.mock import MagicMock
+    full, keys, pre_holes = _q1_fixture("DFL")
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday", lambda *a, **k: [dict(b) for b in full])
+    monkeypatch.setattr(bars_fetch, "_last_intraday_fetch_was_fallback", lambda: False)
+    monkeypatch.setattr(bars_fetch, "_stale_fetch", lambda *a: False)
+    monkeypatch.setattr(bars_fetch, "_record_full_cover", lambda *a: None)
+    monkeypatch.setattr(bars_fetch.cache, "delete_prefix", MagicMock())
+    states = _reader_between_slices(monkeypatch, "DFL", keys)
+    assert bars_fetch._deepfill_once("DFL", "15", len(full)) == len(full) - 208      # 8 sessions were held
+    _assert_no_island_and_newest_hole_first(states, pre_holes)
+    assert _keys("DFL") == keys
+
+
+def test_q1_a_reader_between_bounded_write_slices_never_sees_an_island(store, monkeypatch, one_day_slices):
+    full, keys, pre_holes = _q1_fixture("BND")
+    states = _reader_between_slices(monkeypatch, "BND", keys)
+    bars_fetch._put_bars_bounded("BND", "15", [dict(b) for b in full], on_conflict="ignore")
+    _assert_no_island_and_newest_hole_first(states, pre_holes)
+    assert _keys("BND") == keys
+
+
+def test_q1_a_reader_between_live_repair_slices_never_sees_an_island(store, monkeypatch, one_day_slices):
+    full, keys, pre_holes = _q1_fixture("REP")
+    states = _reader_between_slices(monkeypatch, "REP", keys)
+    bars_live_store._put_budgeted(bars_sqlite, "REP", "15", [dict(b) for b in full], time.time())
+    _assert_no_island_and_newest_hole_first(states, pre_holes)
+    assert _keys("REP") == keys

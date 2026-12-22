@@ -1628,11 +1628,19 @@ def _put_budgeted(bars_sqlite, sym: str, tf: str, rows: list, t0: float) -> None
     if acc is not None:                         # before the first slice: a hard kill still owes its bump (N1)
         rth.mark_pending_bump(acc, sym, tf, min(int(b["t"]) for b in rows))
 
+    if sliced:                                  # each slice beside what the store holds: never an island or a hole
+        try:
+            from api.services.bars_fetch import _adjacent_first
+            rows = _adjacent_first(rows, bars_sqlite.get_first_ts(sym, tf), bars_sqlite.get_last_ts(sym, tf))
+        except Exception:  # noqa: BLE001 - an unreadable store: the rows' own order
+            pass
+
     def _between():
-        rth.rest()                              # the regular session's rest, as before
         give = getattr(bars_sqlite, "between_write_slices", None)
         if give is not None:
-            give()
+            give()                              # the market-hours rest (it holds the session) + a waiting writer first
+        else:
+            rth.rest()
 
     try:
         for part in rth.paced_slices(rows, _between):

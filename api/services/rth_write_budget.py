@@ -158,8 +158,9 @@ def market_rest(now: Optional[datetime] = None) -> None:
 # (`slice_writes`), each sized by the last one's own hold toward SLICE_TARGET_S (`next_slice_rows`, at most
 # SLICE_MAX_ROWS = ROW_CHUNK rows), and between two slices it rests in market hours (`market_rest`, as before) and at
 # every hour gives the lock to a thread already waiting for it (`bars_sqlite.between_write_slices`). What a reader may
-# see of a sliced write is what market hours already showed it (`bars_fetch._put_bars_bounded`): a series that grows
-# forward or backward from its stored span, never an island, a correction never half applied, ONE history bump.
+# see of a sliced write (`bars_fetch._adjacent_first`, every single-series writer): a series that grows forward or
+# backward from its stored span and fills its holes newest first, never an island, a correction never half applied,
+# ONE history bump.
 # Kill switch: BARS_WRITE_SLICE_ALL_HOURS=0 (market hours only, as before).
 SLICE_ALL_HOURS = os.environ.get("BARS_WRITE_SLICE_ALL_HOURS", "1").strip() != "0"
 
@@ -172,11 +173,39 @@ def slice_writes(now: Optional[datetime] = None) -> bool:
     return bool(SLICE_ALL_HOURS) or in_market_hours(now)
 
 
+def hold_mark():
+    """A reading to time ONE slice's hold of the store write lock from (`held_since`): this thread's cumulative hold
+    (`bars_sqlite._WRITE_LOCK.thread_held_s`, a watched lock: BARS_WRITE_LOCK_WATCH_MS, default 500), and the clock.
+    ⛔ (review of #6038, M1) A slice is sized by what it HELD, never by its wall time: the wall time also counts the wait
+    for the lock and the give-way to a live push (up to PUSH_YIELD_MAX_S), so under contention a slice timed by the
+    clock shrinks to SLICE_MIN_ROWS and a 4,500-row write turns into ~180 transactions, each with its rest."""
+    held = None
+    m = sys.modules.get("api.services.bars_sqlite")
+    lk = getattr(m, "_WRITE_LOCK", None) if m is not None else None
+    try:
+        if lk is not None and lk.watched():
+            held = lk.thread_held_s
+    except Exception:  # noqa: BLE001 - the clock below
+        held = None
+    return (held, held() if held is not None else None, time.monotonic())
+
+
+def held_since(mark) -> float:
+    """The seconds this thread HELD the store write lock since `mark` (`hold_mark`); an unwatched lock: the wall time."""
+    held, h0, t0 = mark
+    if held is not None:
+        try:
+            return max(0.0, float(held()) - float(h0))
+        except Exception:  # noqa: BLE001
+            pass
+    return time.monotonic() - t0
+
+
 def paced_slices(rows: list, between: Optional[Callable[[], object]] = None):
-    """`rows` in slices for a writer that writes each one in its own transaction (the caller's loop body): the first
-    SLICE_FIRST_ROWS rows, then each sized by the hold the last one took (`next_slice_rows`, measured from the yield to
-    the next request). Between two slices `between()` runs (default: `market_rest`). Not slicing now (`slice_writes`)
-    or at most SLICE_FIRST_ROWS rows: one slice, `rows` itself."""
+    """`rows` in slices, in their order, for a writer that writes each one in its own transaction (the caller's loop
+    body): the first SLICE_FIRST_ROWS rows, then each sized by what the last one HELD the store write lock
+    (`next_slice_rows`, `held_since`: never the waits). Between two slices `between()` runs (default: `market_rest`).
+    Not slicing now (`slice_writes`) or at most SLICE_FIRST_ROWS rows: one slice, `rows` itself."""
     if not rows:
         return
     if not slice_writes() or len(rows) <= SLICE_FIRST_ROWS:
@@ -187,9 +216,9 @@ def paced_slices(rows: list, between: Optional[Callable[[], object]] = None):
         if i:
             (between or market_rest)()
         part = rows[i:i + size]
-        t0 = time.monotonic()
+        mark = hold_mark()
         yield part
-        size = next_slice_rows(len(part), time.monotonic() - t0)
+        size = next_slice_rows(len(part), held_since(mark))
         i += len(part)
 
 

@@ -355,6 +355,10 @@ class LeaderOnlyLock:
             with self._waiting_lk:
                 self._waiting -= 1
 
+    def watched(self) -> bool:
+        """Does this lock keep its holders' times (`watch_ms`): `thread_held_s` / `thread_wait_s` count."""
+        return self._watch_s is not None
+
     def waiters(self) -> int:
         """How many threads are blocked waiting for the lock right now."""
         return self._waiting

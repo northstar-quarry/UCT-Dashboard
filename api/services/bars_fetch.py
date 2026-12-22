@@ -446,6 +446,12 @@ def _deepfill_once(ticker: str, tf: str, bars: int) -> int:
         _acc = {} if _sliced else None
         if _acc is not None:      # before the first slice: a hard kill mid-fill still owes (and gets) its bump (N1)
             _rth.mark_pending_bump(_acc, ticker_up, tf, min(int(b["t"]) for b in missing))
+        if _sliced:               # each slice beside what the store holds: never an island (`_adjacent_first`)
+            try:
+                missing = _adjacent_first(missing, _sqlite.get_first_ts(ticker_up, tf),
+                                          _sqlite.get_last_ts(ticker_up, tf))
+            except Exception:  # noqa: BLE001 - an unreadable store: newest first (it grows backward, no island)
+                missing = _adjacent_first(missing, None, None)
         try:
             for _part in _rth.paced_slices(missing, _sqlite.between_write_slices):
                 with _provider_write(_t0), _rth.bulk_writes("deepfill"):
@@ -5893,6 +5899,24 @@ def _split_inside(ticker_up: str, tf: str, rows: list, *, date_tf: bool, add_onl
         return 0, [], list(rows)
 
 
+def _adjacent_first(rows: list, first, last, date_tf: bool = False) -> list:
+    """⭐ A SLICED WRITE OF ONE SERIES NEVER SHOWS A READER A HOLE OR AN ISLAND (2026-12-22, review of #6038 Q1). `rows`
+    in the order its slices go in, given the stored series' first and last key: the rows NEWER than the stored tail,
+    oldest first (the series grows forward); then the rows INSIDE the stored span (hole fills, repairs), newest first
+    (the contiguous tail a reader serves, `read_newest`, grows into them); then the rows OLDER than the stored head,
+    newest first (it grows backward). An empty store (`first`/`last` None): newest first. So between two slices the
+    store holds what it held plus a contiguous run beside it: never an island below a gap that a reader's depth count
+    (`_stored_n`) takes for history it cannot serve, and never a fresh hole. Ascending order (the deep fill's, until
+    now) wrote its OLDEST rows first: an island below the stored head until the last slice."""
+    keyed = [(_row_key(b, date_tf), b) for b in rows]
+    if first is None or last is None:
+        return [b for _k, b in sorted(keyed, key=lambda kb: -kb[0])]
+    newer = sorted((kb for kb in keyed if kb[0] > last), key=lambda kb: kb[0])
+    inside = sorted((kb for kb in keyed if first <= kb[0] <= last), key=lambda kb: -kb[0])
+    older = sorted((kb for kb in keyed if kb[0] < first), key=lambda kb: -kb[0])
+    return [b for _k, b in newer + inside + older]
+
+
 def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False,
                       on_conflict: str = "replace") -> int:
     """⭐ A BACKGROUND WRITE THAT NEVER HOLDS THE STORE WRITE LOCK LONG IN MARKET HOURS (2026-12-14; rth_write_budget
@@ -5907,9 +5931,10 @@ def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False
             a no-op, not written (counted as accepted, as put_bars counts it);
           - the REWRITES, with any fills beside them: ONE transaction, so a correction (a split re-basis, a restated
             bar) is never seen half applied;
-          - FILLS with no rewrite beside them (keys the store lacks; nothing anyone holds is replaced): slices, oldest
-            first, like the rows newer than the tail;
-      * rows NEWER than the stored tail: slices, oldest first (the series grows forward, contiguous);
+          - FILLS with no rewrite beside them (keys the store lacks; nothing anyone holds is replaced): slices, NEWEST
+            first (2026-12-22, review of #6038 Q1: the contiguous tail a reader serves grows into them; oldest first
+            left the newest hole open until the last slice);
+      * rows NEWER than the stored tail: slices, oldest first (the series grows forward, contiguous), BEFORE the fills;
       * rows OLDER than the stored head (every row, on an empty store): slices, newest first (it grows backward, never
         an island).
     (2026-12-17) WHY THE SPLIT. bars-api with BARS_DERIVE_FROM_BASE=1, 12:45Z (07:45 ET): five holds of 0.9-6.9 s, all
@@ -5918,7 +5943,8 @@ def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False
     unchanged rows too. An add-only write (`_saved_base_derivation`'s 15m the store lacks, a fallback answer) inside the
     span went in one transaction as well, though it replaces nothing.
     Each slice is sized from the last one's measured hold toward SLICE_TARGET_S (`next_slice_rows`), with
-    `bars_sqlite.between_write_slices()` between two (the market-hours rest, and the lock to a writer already waiting). Slices bump `rev` only; the write makes ONE history bump (`bump_history_once`), marked
+    `bars_sqlite.between_write_slices()` between two (the market-hours rest, and the lock to a writer already
+    waiting). Slices bump `rev` only; the write makes ONE history bump (`bump_history_once`), marked
     before the first slice so a hard kill still owes it (rth_write_budget, N1). Returns the rows accepted, as put_bars.
     (2026-12-17) A BACKGROUND caller's write (the warm loops and the pre-warm: `set_background_caller`) gives way to a
     live push before each of its transactions (`rth_write_budget.bulk_writes`); a member's request never does."""
@@ -5954,6 +5980,7 @@ def _put_bars_bounded_now(ticker: str, tf: str, rows: list, *, date_tf: bool, on
         if rewrites:                                  # a correction: its fills go with it, never seen half applied
             correction = sorted(rewrites + fills, key=lambda b: _row_key(b, date_tf))
             fills = []
+        fills = sorted(fills, key=lambda b: -_row_key(b, date_tf))   # newest hole first (Q1)
     if not newer and not older and (not fills or (not correction and len(fills) <= _rth.SLICE_FIRST_ROWS)):
         one = correction or fills                     # one transaction: put_bars' own history bump, as before
         return n + (_sqlite.put_bars(ticker, tf, one, **kw) if one else 0)
@@ -5962,16 +5989,16 @@ def _put_bars_bounded_now(ticker: str, tf: str, rows: list, *, date_tf: bool, on
     size = _rth.SLICE_FIRST_ROWS
     try:
         parts = 0
-        for group, one in ((correction, True), (fills, False), (newer, False), (older, False)):
+        for group, one in ((correction, True), (newer, False), (fills, False), (older, False)):
             i = 0
             while i < len(group):
                 part = group if one else group[i:i + size]
                 if parts:
                     _sqlite.between_write_slices()     # the market-hours rest; a writer already waiting goes first
-                t0 = _time.monotonic()
+                mark = _rth.hold_mark()               # what the slice HELD, never its waits (review of #6038, M1)
                 n += _sqlite.put_bars(ticker, tf, part, history_acc=acc, **kw)
                 if not one:
-                    size = _rth.next_slice_rows(len(part), _time.monotonic() - t0)
+                    size = _rth.next_slice_rows(len(part), _rth.held_since(mark))
                 i += len(part)
                 parts += 1
     finally:

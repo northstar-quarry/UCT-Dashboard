@@ -4738,59 +4738,69 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
     wrote_snapped: list = []
     same = 0
     done = 0                                             # groups committed so far
-    while done < len(groups):
-        if done:
-            between_write_slices()                       # a writer waiting for the lock takes it before the next slice
-        last_lock_err: sqlite3.OperationalError | None = None
-        for attempt in range(3):
-            c, began = None, False
+    try:
+        while done < len(groups):
+            if done:
+                between_write_slices()                   # a writer waiting for the lock takes it before the next slice
+            last_lock_err: sqlite3.OperationalError | None = None
+            for attempt in range(3):
+                c, began = None, False
+                try:
+                    _rows_n = sum(len(g[0]) + len(g[1]) for g in groups[done:])
+                    _ph = WritePhases(f"put_bars_many tf={tf} rows={_rows_n}"
+                                      + (f" slice={done}/{len(groups)}" if len(groups) > 1 else "")
+                                      + (f" prefetch={_pf_ms:.0f}ms" if _pf_ms is not None and not done else ""))
+                    with _WRITE_LOCK:
+                        _ph.mark("lock")
+                        t_held = time.perf_counter()
+                        c = _conn()
+                        began = _begin_immediate(c)          # the judgement and the write: one transaction
+                        _ph.mark("begin")
+                        k, t_rows, t_snapped, t_same = done, [], [], 0
+                        while k < len(groups):
+                            g_rows, g_snapped, g_same = _many_group(c, tf, groups[k][0], groups[k][1], _ph)
+                            t_rows.extend(g_rows)
+                            t_snapped.extend(g_snapped)
+                            t_same += g_same
+                            k += 1
+                            # a caller's open transaction (`began` False) is never cut: it is the caller's to commit
+                            if began and k < len(groups) and time.perf_counter() - t_held >= slice_s:
+                                break
+                        if not t_rows and not t_snapped:
+                            if began:
+                                c.rollback()                 # nothing to write in this slice: release the write lock
+                                _rolled_back(c)
+                        else:
+                            c.commit()
+                            _committed(c)
+                            _ph.mark("commit")
+                    _ph.done()
+                    if t_rows or t_snapped:
+                        _track({(r[0], tf) for r in t_rows} | {(r[0], tf) for r in t_snapped})
+                    wrote_rows.extend(t_rows)
+                    wrote_snapped.extend(t_snapped)
+                    same += t_same
+                    done = k
+                    last_lock_err = None
+                    break
+                except sqlite3.OperationalError as e:
+                    if began:
+                        _rollback_quietly(c)
+                    if "locked" not in str(e).lower():
+                        raise
+                    last_lock_err = e
+                    time.sleep(0.05 * (attempt + 1))
+            if last_lock_err is not None:
+                raise last_lock_err
+    except BaseException:
+        # ⛔ (review of #6038, M2) a later slice failed: the slices already COMMITTED still get their derive hook, or
+        # their 15m/30m/60m stay stale (a re-push finds the rows stored and hands them to no hook), then the error
+        if (wrote_rows or wrote_snapped) and tf in _DERIVE_BASE_TFS:
             try:
-                _rows_n = sum(len(g[0]) + len(g[1]) for g in groups[done:])
-                _ph = WritePhases(f"put_bars_many tf={tf} rows={_rows_n}"
-                                  + (f" slice={done}/{len(groups)}" if len(groups) > 1 else "")
-                                  + (f" prefetch={_pf_ms:.0f}ms" if _pf_ms is not None and not done else ""))
-                with _WRITE_LOCK:
-                    _ph.mark("lock")
-                    t_held = time.perf_counter()
-                    c = _conn()
-                    began = _begin_immediate(c)          # the judgement and the write: one transaction
-                    _ph.mark("begin")
-                    k, t_rows, t_snapped, t_same = done, [], [], 0
-                    while k < len(groups):
-                        g_rows, g_snapped, g_same = _many_group(c, tf, groups[k][0], groups[k][1], _ph)
-                        t_rows.extend(g_rows)
-                        t_snapped.extend(g_snapped)
-                        t_same += g_same
-                        k += 1
-                        # a caller's open transaction (`began` False) is never cut: it is the caller's to commit
-                        if began and k < len(groups) and time.perf_counter() - t_held >= slice_s:
-                            break
-                    if not t_rows and not t_snapped:
-                        if began:
-                            c.rollback()                 # nothing to write in this slice: release the write lock
-                            _rolled_back(c)
-                    else:
-                        c.commit()
-                        _committed(c)
-                        _ph.mark("commit")
-                _ph.done()
-                if t_rows or t_snapped:
-                    _track({(r[0], tf) for r in t_rows} | {(r[0], tf) for r in t_snapped})
-                wrote_rows.extend(t_rows)
-                wrote_snapped.extend(t_snapped)
-                same += t_same
-                done = k
-                last_lock_err = None
-                break
-            except sqlite3.OperationalError as e:
-                if began:
-                    _rollback_quietly(c)
-                if "locked" not in str(e).lower():
-                    raise
-                last_lock_err = e
-                time.sleep(0.05 * (attempt + 1))
-        if last_lock_err is not None:
-            raise last_lock_err
+                _rederive_above_many(tf, wrote_rows + wrote_snapped)
+            except Exception as e:  # noqa: BLE001 - the write's own error is the one raised
+                _logger.warning(f"[sqlite] put_bars_many tf={tf}: derive hook after a failed slice: {e}")
+        raise
     if (wrote_rows or wrote_snapped) and tf in _DERIVE_BASE_TFS:
         _rederive_above_many(tf, wrote_rows + wrote_snapped)   # put_bars' own hook, for the whole batch at once
     return len(wrote_rows) + len(wrote_snapped) + same
