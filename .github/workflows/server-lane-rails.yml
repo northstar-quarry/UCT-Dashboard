@@ -54,6 +54,7 @@ on:
       # the lane's callers
       - 'api/services/definition_recheck.py'
       - 'api/services/door_build_rules.py'
+      - 'api/services/door_dropped_drawings.py'
       - 'api/services/door_followup_choices.py'
       - 'api/services/door_self*.py'
       - 'api/services/picture_compare.py'
