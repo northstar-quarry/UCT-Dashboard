@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "A formula the chart refuses after its one repair is the script lane's, never shipped (2026-12-22, set m capability-M009; `door_refused_formula`). The reader of the answer's own run, the two call sites (a change to a formula on the bench, a new indicator), the room check, the answer that ships nothing when no script comes, and the switch: each, broken once, must turn its rail red.",
+ "about": "A formula the chart refuses after its one repair is the script lane's, never shipped (2026-12-22, set m capability-M009; `door_refused_formula`). The reader of the answer's own run, the two call sites (a change to a formula on the bench, a new indicator), the room check, the answer that ships nothing when no script comes, and the switch: each, broken once, must turn its rail red. Rework after the rig's verdict: the series cap's repair instruction, the blank script that is never the replacement, and the settings and looks every bench rewrite is told.",
  "mutants": [
   {
    "id": "RF-1",
@@ -60,8 +60,8 @@
    "id": "RF-7",
    "mutant": "a script the door's checks turned down is said as no script at all",
    "file": "api/services/door_refused_formula.py",
-   "from": "                state = CHECKS\n",
-   "to": "                state = NOTHING\n",
+   "from": "            elif isinstance(written, Mapping) and refused(written) is not None:\n                state = CHECKS\n",
+   "to": "            elif isinstance(written, Mapping) and refused(written) is not None:\n                state = NOTHING\n",
    "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_a_script_the_door_turns_down\"",
    "expectRed": "test_a_script_the_door_turns_down_leaves_the_indicator_and_says_so"
   },
@@ -73,6 +73,51 @@
    "to": "                built=lambda w: (dict(w) if isinstance(w.get(\"script\"), Mapping)\n",
    "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_THE_CASE\"",
    "expectRed": "test_THE_CASE_a_change_refused_twice_is_written_by_the_script_lane"
+  },
+  {
+   "id": "RF-9",
+   "mutant": "a script that drew nothing is shipped as the replacement",
+   "file": "api/services/door_refused_formula.py",
+   "from": "            if bench and isinstance(written, Mapping) and written.get(\"ok\") and blank(written, trace):\n",
+   "to": "            if False and bench and isinstance(written, Mapping) and written.get(\"ok\") and blank(written, trace):\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_a_script_that_draws_nothing\"",
+   "expectRed": "test_a_script_that_draws_nothing_is_never_the_replacement"
+  },
+  {
+   "id": "RF-10",
+   "mutant": "the series cap's repair is told nothing of its own",
+   "file": "api/services/door_refused_formula.py",
+   "from": "        return f\"{base} {SERIES_REPAIR_HINT.format(cap=cap)}\"\n",
+   "to": "        return note\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_the_one_repair_is_told\"",
+   "expectRed": "test_the_one_repair_is_told_what_the_series_cap_counts_and_the_rewrite_that_passes"
+  },
+  {
+   "id": "RF-11",
+   "mutant": "the writer of a bench rewrite is not told the settings' values or the lines' looks",
+   "file": "api/services/definition_conversation.py",
+   "from": "           + \". Write that whole indicator with this change in it.\" + door_refused_formula.bench_as_drawn(view))\n",
+   "to": "           + \". Write that whole indicator with this change in it.\")\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_the_writer_is_told\"",
+   "expectRed": "test_the_writer_is_told_each_settings_value_and_each_lines_look"
+  },
+  {
+   "id": "RF-12",
+   "mutant": "a run on the chart's own bars that drew nothing is not read as blank",
+   "file": "api/services/door_refused_formula.py",
+   "from": "            return bool(BLANK_CODES & set(run.get(\"findings\") or ()))\n",
+   "to": "            return False\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_blank_is_decided\"",
+   "expectRed": "test_blank_is_decided_by_the_charts_own_bars_when_they_were_run"
+  },
+  {
+   "id": "RF-13",
+   "mutant": "any refusal by the chart is given the series cap's instruction",
+   "file": "api/services/door_refused_formula.py",
+   "from": "        if not enabled() or not over_series_cap(findings):\n",
+   "to": "        if not enabled():\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_CONTROL_another_refusal\"",
+   "expectRed": "test_CONTROL_another_refusal_keeps_the_note_it_always_had"
   }
  ]
 }

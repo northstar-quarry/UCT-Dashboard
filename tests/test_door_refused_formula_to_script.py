@@ -10,6 +10,7 @@ switch puts the old answer back. Synthetic wording and trees, stubs only, no pai
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -82,6 +83,22 @@ def chart_refuses_high(monkeypatch):
                 "chart-refuses", "budget:series", "the chart refuses to draw it: it reads 9 and the cap is 8")])
         return dsv.Verdict(ran=True, facts=facts)
     monkeypatch.setattr(dsv, "_verify_formula", run)
+
+
+def bench_with_settings():
+    """The bench with two settings at values of the member's own and a line drawn their way."""
+    v = bench()
+    v["definition"]["memberInputs"] = [
+        {"key": "startMonth", "type": "float", "default": 11, "label": {"untrusted_text": "Start month"}},
+        {"key": "startDay", "type": "float", "default": 2, "label": {"untrusted_text": "Start day"}}]
+    v["definition"]["outputs"][0]["presentation"] = {"style": "line", "color": "#F23645", "width": 2, "hidden": False,
+                                                     "lineStyle": "dotted", "paints": []}
+    return v
+
+
+#: a program that runs and draws no number on any bar
+BLANK_JS = REWRITE_JS.replace("return { v: bar.ta.rsi('close', bar.input.len) - bar.ta.ema('high', bar.input.avg) }",
+                              "return { v: null }")
 
 
 def formula_calls(client):
@@ -220,3 +237,94 @@ def test_settle_never_raises_and_keeps_the_indicator_when_the_writer_fails():
     assert r["turn"] == "noop" and r["envelope"] == {"contract": "c/1", "baseRevision": 3, "ops": [],
                                                      "disposition": "unsupported", "reply": r["reply"]}
     assert trace["refused_formula"] == drf.NOTHING
+
+
+# ── the rig's verdict on the first cut (2026-12-22 rework) ───────────────────────────────
+def test_the_one_repair_is_told_what_the_series_cap_counts_and_the_rewrite_that_passes(conv, clean_env, model, lane, chart_refuses_high):
+    client = model([edit(REFUSED_TREE), edit(DRAWN_TREE)])
+    ask(conv, EDIT, bench())
+    told = json.dumps(client.calls[1]["messages"], ensure_ascii=False)
+    for part in ("WHAT IS COUNTED", "A setting counts as one", "YYYYMMDD", "remove_input", "it may read 8"):
+        assert part in told, part
+    assert "var float m = na" not in told                    # the look-back budget's hint says nothing true of this one
+
+
+def test_CONTROL_another_refusal_keeps_the_note_it_always_had(monkeypatch):
+    monkeypatch.delenv(drf.SWITCH, raising=False)
+    lookback = [dsv.Finding("chart-refuses", "budget:lookback", "the chart refuses to draw it: too far back")]
+    series = [dsv.Finding("chart-refuses", "budget:series", "the chart refuses to draw it: reads 9 and the cap is 8")]
+    worded = [dsv.Finding("chart-refuses", "", "the chart refuses to draw it: stop: exceeds the series-reference budget")]
+    note = f"UCT ran this. Fix exactly that. {dsv.BUDGET_REPAIR_HINT}"
+    assert drf.series_repair_note(note, lookback, dsv.BUDGET_REPAIR_HINT) == note
+    assert drf.series_repair_note(note, [dsv.Finding("plots-flat", "v", "flat")], dsv.BUDGET_REPAIR_HINT) == note
+    for found in (series, worded):
+        out = drf.series_repair_note(note, found, dsv.BUDGET_REPAIR_HINT)
+        assert out.startswith("UCT ran this. Fix exactly that. WHAT IS COUNTED") and dsv.BUDGET_REPAIR_HINT not in out
+    monkeypatch.setenv(drf.SWITCH, "off")
+    assert drf.series_repair_note(note, series, dsv.BUDGET_REPAIR_HINT) == note
+
+
+def test_the_writer_is_told_each_settings_value_and_each_lines_look(conv, clean_env, model, lane, chart_refuses_high):
+    client = model([edit(REFUSED_TREE), edit(REFUSED_TREE), js_writes(REWRITE_JS, REWRITE_REPLY), js_writes(REWRITE_JS, REWRITE_REPLY)])
+    r = ask(conv, EDIT, bench_with_settings())
+    assert r["turn"] == "js", r.get("reply")
+    assert tools_called(client) == [dc.TOOL_NAME, dc.TOOL_NAME, sjs.TOOL_NAME]      # and the note starts no repair of its own
+    handed = json.dumps(client.calls[2]["messages"], ensure_ascii=False)
+    for part in ("Start month (`startMonth`) = 11 | Start day (`startDay`) = 2", "whose default is that value",
+                 "RSI: style line / color #F23645 / width 2 / lineStyle dotted", "Keep the colour / width / style"):
+        assert part in handed, part
+    assert "PARTS ASKED" not in handed                       # nothing of the note is read as a part the member asked for
+
+
+def test_the_note_adds_no_part_to_the_request_whatever_a_label_holds():
+    from api.services import ask_parts, output_budget
+    v = bench_with_settings()
+    v["definition"]["memberInputs"][0]["label"] = {"untrusted_text": "Start month, then day; and year plus one also"}
+    v["definition"]["outputs"][0]["label"] = {"untrusted_text": "Highs and lows, both"}
+    note = drf.bench_as_drawn(v)
+    assert "Start month day year one" in note and "Highs lows both" in note
+    assert output_budget.parts_asked("make it 21" + note) == output_budget.parts_asked("make it 21") == 1
+    assert ask_parts.checklist("make it 21" + note) == []
+    assert not re.search(r"\b(?:each|every|latest|now|current|first)\b", note, re.I)      # words the lane's lints read
+
+
+def test_every_bench_rewrite_is_told_them_and_a_bare_bench_is_told_nothing_new():
+    asked = []
+    dc.rewrite_of_bench(lambda words=None: asked.append(words) or {"ok": False}, "make it 21", bench_with_settings())
+    dc.rewrite_of_bench(lambda words=None: asked.append(words) or {"ok": False}, "make it 21", bench())
+    assert "Start month (`startMonth`) = 11" in asked[0] and "color #F23645" in asked[0]
+    assert asked[1].endswith("Write that whole indicator with this change in it. How its lines are drawn: RSI: style "
+                             "line / color #c9a84c / width 1. Keep the colour / width / style of the lines unless the "
+                             "change asked is about them.")
+    assert drf.bench_as_drawn(None) == "" and drf.bench_as_drawn({"definition": {"outputs": [], "memberInputs": []}}) == ""
+
+
+def test_a_script_that_draws_nothing_is_never_the_replacement(conv, clean_env, model, lane, chart_refuses_high):
+    client = model([edit(REFUSED_TREE), edit(REFUSED_TREE)] + [js_writes(BLANK_JS, REWRITE_REPLY)] * 3)
+    r = ask(conv, EDIT, bench())
+    assert tools_called(client)[:3] == [dc.TOOL_NAME, dc.TOOL_NAME, sjs.TOOL_NAME]
+    assert r["turn"] == "noop" and "script" not in r and r["envelope"]["ops"] == [], (r.get("turn"), r.get("reply"))
+    assert "did not pass my checks" in r["reply"] and "Your indicator is unchanged." in r["reply"]
+
+
+def test_blank_is_decided_by_the_charts_own_bars_when_they_were_run():
+    probe = {"js": {"blank_on_probe": True}}
+    assert drf.blank({"ok": True, "script": {}}, probe) is True                                   # no run on the chart's bars
+    assert drf.blank({"ok": True, "verified": {"ok": True, "findings": []}}, probe) is False       # they drew: it ships
+    assert drf.blank({"ok": True, "verified": {"ok": False, "findings": ["plots-empty"]}}, {}) is True
+    assert drf.blank({"ok": True, "verified": {"ok": False, "findings": ["plots-flat"]}}, {}) is False
+    assert drf.blank({"ok": True, "script": {}}, {"js": {}}) is False and drf.blank(None, None) is False
+
+
+def test_the_answer_has_the_shape_the_browser_already_acts_on_for_a_bench_rewrite(conv, clean_env, model, lane, chart_refuses_high):
+    """The browser reads `script.replaces_bench` (`converseClient.js`): the script is then the one later follow-ups edit.
+    It is the same mark, on the same keys, as the hand-off of a change the formula lane declines."""
+    from tests.test_door_capable_lane import declines
+    model([declines("Needs a script: nested_state: the worst drop so far", revision=1), js_writes(REWRITE_JS, REWRITE_REPLY), js_writes(REWRITE_JS, REWRITE_REPLY)])
+    existing = ask(conv, "add the worst drop since January", bench())
+    model([edit(REFUSED_TREE), edit(REFUSED_TREE), js_writes(REWRITE_JS, REWRITE_REPLY), js_writes(REWRITE_JS, REWRITE_REPLY)])
+    mine = ask(conv, EDIT, bench())
+    assert existing["turn"] == mine["turn"] == "js" and existing["script"]["replaces_bench"] is True
+    assert mine["script"]["replaces_bench"] is True and "companion" not in mine["script"]
+    assert set(mine["script"]) == set(existing["script"]) and mine["disposition"] == existing["disposition"]
+    assert mine["envelope"]["ops"] == existing["envelope"]["ops"] == []

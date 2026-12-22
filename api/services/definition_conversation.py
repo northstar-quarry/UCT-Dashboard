@@ -6767,7 +6767,10 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
-                       door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                       # (2026-12-22 rework, set m M009) the series cap's repair is told what is counted and what passed
+                       door_refused_formula.series_repair_note(
+                           door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                           verdict.findings, door_self_verify.BUDGET_REPAIR_HINT),
                        soft={"note": door_self_verify.off_line(verdict.facts, verdict.findings)})
     if _soft_refusal(refused):
         return
@@ -18424,8 +18427,9 @@ def rewrite_of_bench(writer: Any, words: str, view: Any) -> Dict[str, Any]:
     lines = _bench_lines(view)
     if not lines:
         return {"ok": False}
+    # (2026-12-22 rework) with each setting's value and each line's look as they are now (`door_refused_formula.bench_as_drawn`)
     ask = (f"{words}\n\nThe indicator this is about draws: " + "; ".join(lines)
-           + ". Write that whole indicator with this change in it.")
+           + ". Write that whole indicator with this change in it." + door_refused_formula.bench_as_drawn(view))
     return js_with_words(writer, ask)
 
 
