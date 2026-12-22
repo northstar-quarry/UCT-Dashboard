@@ -288,7 +288,7 @@
         "desktop": "No status bar: a desktop window has a title bar, and Home / Ctrl+Home and the scrollbar go to the top."
       },
       "web_fallback": "None needed: in mobile Safari the page scrolls the document only where the document scrolls; the site's tab bar (tap the active tab) is the in-page way to the top.",
-      "added": "2026-12-22 (ios bridge v9: statusBar.onTap; uct-ios lane S, audit #11 shell part). Capacitor SystemBars 'statusTap' (Capacitor's own UIStatusBarManager hook) reaches the page; the page scrolls its top-most scroller (.main, or an open sheet) to the top. Same bridge version: statusBar.setStyle also sets the iOS keyboard's appearance, so the keyboard follows the site's Light / Dark theme."
+      "added": "2026-12-22 (ios bridge v9: statusBar.onTap; uct-ios lane S, audit #11 shell part). Capacitor SystemBars 'statusTap' (Capacitor's own UIStatusBarManager hook) reaches the page; the page scrolls its top-most scroller (an open sheet's `[data-sheet-body]`, else .main) to the top, smooth unless reduced motion, and a pending scroll restore stops (app/src/lib/statusBarTap.js, wired in Layout.jsx). Same bridge version: statusBar.setStyle also sets the iOS keyboard's appearance, so the keyboard follows the site's Light / Dark theme."
     }
   }
 }
