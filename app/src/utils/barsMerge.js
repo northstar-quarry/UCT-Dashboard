@@ -21,6 +21,20 @@ export function mergeDelta(existing, delta) {
   return merged
 }
 
+/**
+ * ⭐ (2026-12-22) THE SERIES-START PART OF A SAVED RECORD'S STAMP: '' for a record written under no statement (every record
+ * before the rule, every symbol outside the server's table: its stamp is the very string it always was), else the
+ * statement (`meta.seriesStart`: `{ own, from }`, data/barStore/seriesStart.js). A record and a write whose parts differ
+ * are NEVER MERGED (barsIDB `_stampKey`, barsMemCache `memPutMonotonic`): the record is replaced. That is how the saved
+ * copy of a reused ticker loses the earlier company's rows for good: the write of the clipped entry carries the
+ * statement, the record it lands on does not, and the one write rule's "deeper stored rows are kept" never sees them.
+ */
+export function seriesStartStamp(meta) {
+  const ss = meta ? meta.seriesStart : null
+  if (!ss || !Number.isSafeInteger(ss.own)) return ''
+  return `|ss:${ss.own}:${Number.isSafeInteger(ss.from) ? ss.from : ss.own}`
+}
+
 // >2% apart at a shared bar = stale / wrong scale (split, wrong company). Owned here so the
 // pack keep-rule, the chart's basis heal and the monotonic writer ask ONE question.
 export function _closeMismatch(a, b) {

@@ -44,11 +44,12 @@
 // every row while the ROW ITSELF is one continuous hover box from the first
 // letter of the label to the last digit of the value, gaps included. Hover is
 // plain CSS `:hover` on that box; there is no hover state in React.
+import { Fragment } from 'react'
 import StickyText from './StickyText'
 import styles from './LegendRow.module.css'
 import { inkCssColour } from '../engine/objectColour'
 import UIcon from '../../ui/UIcon'
-import { LEGEND_ROW_VALUES_MAX } from './legendRows'
+import { LEGEND_ROW_VALUES_MAX, rowNamesItsValues, shortValueName } from './legendRows'
 import { rowMenuAnchor } from './legendMenuPlace'
 
 /**
@@ -219,6 +220,8 @@ export default function LegendRow({
    *  formatted. Each prints after the row's own value in its own line's colour. Absent or
    *  empty, the row is exactly the row it was. */
   moreValues = null,
+  /** The own value's name (`chip.plotName`) and whether it is said alone on its row; `moreValues[].name` are its siblings'. */
+  valueName = '', valueNameAlone = false,
   /** A short static line the row's tooltip carries under its name: what the series IS, when a member could
    *  misread it (Volume: "Volume includes odd-lot trades"). Static text in the `title` attribute only, so it
    *  costs no layout, no fetch and no render work. A read-only row (no `onOpen`) carries it as its whole title. */
@@ -298,6 +301,8 @@ export default function LegendRow({
     .filter((m) => m && typeof m.text === 'string' && m.text)
   const moreVals = moreAll.slice(0, Math.max(0, LEGEND_ROW_VALUES_MAX - (value ? 1 : 0)))
   const moreOver = moreAll.length - moreVals.length
+  const namedRow = vertical && rowNamesItsValues([valueName || '', ...moreVals.map((m) => m.name || '')], valueNameAlone)
+  const nameOf = (n) => (namedRow ? <span className={styles.vValName} data-value-name="" title={n}>{shortValueName(n)}</span> : null)
   const moreInk = (m) => { const c = inkCssColour(m.color); return c ? { '--row-color': c } : undefined }
   const hasActs = interactive && (typeof onToggleHidden === 'function' || typeof onSettings === 'function')
   const actsCount = hasActs
@@ -392,11 +397,12 @@ export default function LegendRow({
           number is always the same crisp white, so the eye lands on it first at
           every hue. */}
       {/* Owner 11-16: the value wears the series colour via --row-color (clamped to the label's lightness); no colour → the shared ink. */}
+      {value && typeof value === 'string' ? nameOf(valueName) : null}
       <span className={styles.vVal} style={valInk}><StickyText k={rowId != null ? `${rowId}|v` : null}>{value}</StickyText></span>
       {/* ⭐ ONE ROW PER NAME — each sibling plot's value, in its own line's colour. Inside
           the row box, so the row stays one continuous hover target. */}
       {moreVals.map((m) => (
-        <span key={m.key} className={styles.vVal} data-more-value={m.key} style={moreInk(m)}><StickyText k={rowId != null ? `${rowId}|${m.key}` : null}>{m.text}</StickyText></span>
+        <Fragment key={m.key}>{nameOf(m.name)}<span className={styles.vVal} data-more-value={m.key} style={moreInk(m)}><StickyText k={rowId != null ? `${rowId}|${m.key}` : null}>{m.text}</StickyText></span></Fragment>
       ))}
       {moreOver > 0 ? <span className={styles.valsOver} data-more-over="">+{moreOver}</span> : null}
       {/* ⛔ THE THIRD CELL IS STILL EMITTED, EMPTY. `.legendVertical` is ONE grid

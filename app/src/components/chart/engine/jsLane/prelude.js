@@ -972,8 +972,35 @@ function deepvue(dvOf, h) {
     liveVal = got ? got.reqs : reqs;
     return liveVal;
   };
+  // ⭐ (2026-12-22, the 5 minute scorecard: this wrapper was 15 to 36% of the slowest programs) WHAT EACH BAR HAS TO DO IS LISTED
+  // ONCE A RUN: which outputs need their value rewritten (a marker, a bar colour, a colour of its own per bar), with their
+  // names and palettes, where every bar walked every output and built every '<key>_color' name.
+  var plan = null;
+  // what a bar's barstate says depends only on its being the first and the last, so a run has at most four of them
+  var states = {};
+  var stateOf = function (first, last) {
+    var k = (first ? 1 : 0) + (last ? 2 : 0);
+    return states[k] || (states[k] = { isfirst: first, islast: last, isconfirmed: !last, isnew: true, isrealtime: last, ishistory: !last, islastconfirmedhistory: false });
+  };
+  var planOf = function () {
+    var p = { outs: [], backs: [], fills: [], bands: [], columns: [], draws: [], tables: [], chars: [] }, k, od;
+    for (k in def.outputs) {
+      od = def.outputs[k];
+      if (od.type === "marker" || od.type === "barcolor" || od.barColor) p.outs.push({ k: k, ck: k + "_color", type: od.type, barColor: !!od.barColor,
+        pv: palettes[k] || NO_PALETTE, absolute: !!(markers[k] && markers[k].absolute) });
+      if (od.type === "background") p.backs.push({ k: k, ck: k + "_color" });
+    }
+    for (k in fillPairs) p.fills.push({ k: k, f: fillPairs[k] });
+    for (k in bands) p.bands.push({ up: k + "Upper", lo: k + "Lower", b: bands[k] });
+    for (k in columnsOf) p.columns.push({ k: k, ck: k + "_color", c: columnsOf[k] });
+    for (k in drawOuts) p.draws.push(k);
+    for (k in tables) p.tables.push(k);
+    for (k in chars) p.chars.push(k);
+    return p;
+  };
   var def = { name: h.name, pane: h.pane, inputs: h.inputs || {}, outputs: h.outputs,
     compute: function (bar) {
+      if (!plan) plan = planOf();
       // (2026-12-21) the settings are one object for the whole run: resolved once, and each bar has its own copy of them (a
       // program that writes to bar.params changes only that bar's, as before)
       if (paramsFor !== bar.input) {
@@ -990,16 +1017,14 @@ function deepvue(dvOf, h) {
       var res = __dvResolution();
       // (2026-12-21) what is the same on every bar of a run sits once on a view between the bar and this bar's (midOf); this
       // bar's own fields are only its settings, its barstate and a source read from one of its own series
-      var mid = midOf(bar, res), vb = Object.create(mid), own = {};
-      own.params = p;
+      var mid = midOf(bar, res), vb = Object.create(mid), own = { params: p }, at;
       var srcName = typeof p.src === "string" ? p.src : "close";
       if (srcName !== "hlcc4" && __BUILTIN.indexOf(srcName) < 0) own.source = __num(__at(srcName, __i));
       drawingsOf(bar);
       cur.live = liveReqs(paramsOf); cur.bar = bar; cur.tf0 = tf0; cur.sym0 = bar.symbol;
       var last = !!bar.isLast;
-      own.barstate = { isfirst: __i === 0, islast: last, isconfirmed: !last, isnew: true, isrealtime: last, ishistory: !last, islastconfirmedhistory: false };
+      own.barstate = stateOf(__i === 0, last);
       var pendingTables = cur.tables = [];
-      own.table = once.table;
       // own properties, never assignments: bar's own readers (session, time, ...) are getters with no setter
       // (2026-12-21) ...which only a name the bar reads with a getter needs; any other is a plain assignment (a defineProperty
       // per name per bar was most of a Deepvue run's own time). Which names those are is asked once a run.
@@ -1009,30 +1034,30 @@ function deepvue(dvOf, h) {
         else vb[ok] = own[ok];
       }
       var r = program().compute(vb);
-      pendingTables.forEach(function (t) { __dvTable(bar, t.id, t.position, t.cells, t.opts); });
+      if (pendingTables.length) pendingTables.forEach(function (t) { __dvTable(bar, t.id, t.position, t.cells, t.opts); });
       if (!r || typeof r !== "object") return r;
       // a declared table output: Deepvue's declarative form returns its cells ({ column, row, text, ...style })
-      for (var tk in tables) {
-        var cellsOf = r[tk];
+      for (at = 0; at < plan.tables.length; at++) {
+        var tk = plan.tables[at], cellsOf = r[tk];
         delete r[tk];
         if (!Array.isArray(cellsOf)) continue;
         __dvTable(bar, tk, tables[tk].position, cellsOf.map(function (q) { return [Math.floor(q.row), Math.floor(q.column), q.text, q]; }), tables[tk]);
       }
-      for (var hk in r) {
-        if (!Object.prototype.hasOwnProperty.call(r, hk)) continue;
-        var hv = r[hk];
-        if (typeof hv === "number" || hv === null) { if (!hist[hk]) hist[hk] = []; hist[hk][__i] = hv; }
+      var hks = Object.keys(r);
+      for (at = 0; at < hks.length; at++) {
+        var hk = hks[at], hv = r[hk];
+        if (typeof hv === "number" || hv === null) (hist[hk] || (hist[hk] = []))[__i] = hv;
       }
-      for (var bnd in bands) { r[bnd + "Upper"] = bands[bnd].upper; r[bnd + "Lower"] = bands[bnd].lower; }
-      for (var ck2 in columnsOf) {
-        var cv = r[ck2];
-        if (typeof cv === "number" && isFinite(cv) && (r[ck2 + "_color"] === undefined || r[ck2 + "_color"] === null)) {
-          var cpick = cv >= 0 ? columnsOf[ck2].up : columnsOf[ck2].down;
-          if (typeof cpick === "string") r[ck2 + "_color"] = cpick;
+      for (at = 0; at < plan.bands.length; at++) { var bnd = plan.bands[at]; r[bnd.up] = bnd.b.upper; r[bnd.lo] = bnd.b.lower; }
+      for (at = 0; at < plan.columns.length; at++) {
+        var co = plan.columns[at], cv = r[co.k];
+        if (typeof cv === "number" && isFinite(cv) && (r[co.ck] === undefined || r[co.ck] === null)) {
+          var cpick = cv >= 0 ? co.c.up : co.c.down;
+          if (typeof cpick === "string") r[co.ck] = cpick;
         }
       }
-      for (var dk2 in drawOuts) {
-        var dd = drawOuts[dk2], dv2 = r[dk2];
+      for (at = 0; at < plan.draws.length; at++) {
+        var dk2 = plan.draws[at], dd = drawOuts[dk2], dv2 = r[dk2];
         delete r[dk2];
         if (dd.kind === "label") {
           var ly = r[dk2 + "_y"];
@@ -1048,19 +1073,21 @@ function deepvue(dvOf, h) {
             borderWidth: dd.borderWidth });
         }
       }
-      for (var fk in fillPairs) {
+      for (at = 0; at < plan.fills.length; at++) {
+        var fk = plan.fills[at].k;
         if (r[fk] !== undefined && r[fk] !== true) continue;
-        var fp = fillPairs[fk], edge = function (n) { var v = r[n]; return typeof v === "number" ? v : (__BUILTIN.indexOf(n) >= 0 ? __at(n, __i) : null); };
-        var ea = edge(fp.a), eb = edge(fp.b);
+        var fp = plan.fills[at].f, ea = r[fp.a], eb = r[fp.b];
+        if (typeof ea !== "number") ea = __BUILTIN.indexOf(fp.a) >= 0 ? __at(fp.a, __i) : null;
+        if (typeof eb !== "number") eb = __BUILTIN.indexOf(fp.b) >= 0 ? __at(fp.b, __i) : null;
         r[fk] = typeof ea === "number" && typeof eb === "number" && isFinite(ea) && isFinite(eb) ? (ea >= eb ? fp.above : fp.below) : null;
       }
       // markers: Deepvue's number (or true) shows one, null hides it; at an absolute location the number is its price.
       // <key>_color colours a line, step, histogram or marker on this bar; a barcolor is a colour or a palette key
-      for (var ok2 in def.outputs) {
-        var od2 = def.outputs[ok2], pv = palettes[ok2] || NO_PALETTE, col = r[ok2 + "_color"];
+      for (at = 0; at < plan.outs.length; at++) {
+        var od2 = plan.outs[at], ok2 = od2.k, pv = od2.pv, col = r[od2.ck];
         if (od2.type === "marker" && r[ok2] !== undefined) {
           var mv = r[ok2];
-          r[ok2] = markers[ok2] && markers[ok2].absolute ? (typeof mv === "number" && isFinite(mv) ? mv : null)
+          r[ok2] = od2.absolute ? (typeof mv === "number" && isFinite(mv) ? mv : null)
             : (mv === true || (typeof mv === "number" && isFinite(mv)) ? true : null);
         }
         if (od2.type === "barcolor") {
@@ -1074,14 +1101,13 @@ function deepvue(dvOf, h) {
         }
       }
       // a background is shaded where its value is set, in its <key>_color when it returns one (Deepvue's form)
-      for (var bk in def.outputs) {
-        if (def.outputs[bk].type !== "background") continue;
-        var on = r[bk];
+      for (at = 0; at < plan.backs.length; at++) {
+        var bk = plan.backs[at].k, bck = plan.backs[at].ck, on = r[bk];
         if (on === undefined) continue;
-        r[bk] = on === null || on === false || on === 0 ? null : (typeof r[bk + "_color"] === "string" ? r[bk + "_color"] : (typeof on === "string" ? on : true));
+        r[bk] = on === null || on === false || on === 0 ? null : (typeof r[bck] === "string" ? r[bck] : (typeof on === "string" ? on : true));
       }
-      for (var ck in chars) {
-        var t = r[ck];
+      for (at = 0; at < plan.chars.length; at++) {
+        var ck = plan.chars[at], t = r[ck];
         if (t === null || t === undefined || t === false || t === "") continue;
         // (2026-12-22) its size in pixels, off the program: a declaration already saved holds the word it was rounded to
         var c = chars[ck], cpx = ((dv.outputs || {})[ck] || {}).size;
@@ -1802,6 +1828,19 @@ function __dayAt(src, back, own) {
   if (typeof ms !== "number" || !isFinite(ms)) return null;
   return src === "time" ? ms : __isoDay(ms);
 }
+// ⭐⭐ (2026-12-22, dev ask multi_timeframe-D004: "the most recent confirmed weekly pivot high": the build read
+// bar.tf('W', 'time') and stopped) THE START OF A FINISHED WEEK OR MONTH: the period whose values bar.tf('W', src, k) reads
+// (the last finished one, k before it), as its calendar start: Monday, or the 1st (ms, or its date as text for 'day').
+// ⛔ The calendar's, not the first session's: our weekly bars are stamped on their last day, so a weekly chart could not
+// say which day a holiday week opened on. The hosts place it exactly as they place the close (the |W|time read), and a
+// period whose close the read does not give has no date.
+function __periodAt(f, src, back) {
+  if (__readsSupplied === null) return null;
+  // both reads are asked before either is judged, so one round gathers them (as __dayAt)
+  var cl = __readAt("", f, "close", back), ms = __num(__readCol("", f, "time", back)[__i]);
+  if (cl === null || ms === null) return null;
+  return src === "time" ? ms : __isoDay(ms);
+}
 function __readAt(sym, tf, src, back) {
   if (__readsSupplied === null) return null;
   src = src === undefined ? "close" : src;
@@ -1964,15 +2003,6 @@ function __otext(v, who) {
   if (s.length > __caps.maxTextChars) __refuse("script:object", who + " is longer than " + __caps.maxTextChars + " characters");
   return s;
 }
-// ⭐⭐ (2026-12-22, rig P5599 r2, N145: a daily build read bar.tf('W', 'time') to find the bar a new week starts on, and
-// stopped) the refusal of a week's or month's date says the served way to find where one starts. ⛔ It comes BEFORE the list
-// of sources and is short: the door's self-check hands the writer a refusal's first 200 characters, cut back to the last
-// '; ' (door_self_verify._threw), and the engine's stack follows the message
-function __periodStartHint(f) {
-  if (f === "W") return "; a new week starts where bar.session.weekday is below the bar before's";
-  if (f === "M") return "; a new month starts where bar.session.day.slice(0, 7) differs from the bar before's";
-  return "";
-}
 function __oput(id, kind, props, who, cells) {
   var was = __objs.get(id);
   // ⭐⭐ (2026-12-22, rig P5599 r2, N414 x2 and N145: "bar.polyline("b325"): the id 'b325' already names a box" and the chart
@@ -2001,6 +2031,10 @@ function __oput(id, kind, props, who, cells) {
 // (2026-12-12, plan V1) a drawing's pane: 'price' stands it on the price chart whatever pane the indicator is in, 'own' (the
 // default) in the indicator's own pane
 function __opane(v, who) { return __oone(v, ["price", "own"], who + "'s pane") === "price" ? true : undefined; }
+// ⭐⭐ (2026-12-22, challenge-X011: 'pane: 'own'' on a line and a label of a program whose home is the price chart, with an RSI
+// in its own pane; they went to the price chart, by its scale, far off it) 'own' asked for BY NAME there is the pane of its
+// own-pane output. Said only by such a program, so every other one's drawings read as before (paneParts.js reads it)
+function __ownPane(v) { return v === "own" && __def.pane === "price" ? true : undefined; }
 function __drop(obj) { var out = {}; for (var k in obj) if (obj[k] !== undefined) out[k] = obj[k]; return out; }
 var __draw = {
   label: function (id, x, y, text, opts) {
@@ -2011,7 +2045,7 @@ var __draw = {
       size: __osize(o.size, who + "'s size"), tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip"),
       text_formatting: __oformat(o, who), textalign: __oone(o.align, ["left", "center", "right"], who + "'s align"),
       offset_x: __onudge(o.offsetX, who + "'s offsetX"), offset_y: __onudge(o.offsetY, who + "'s offsetY"),
-      force_overlay: __opane(o.pane, who) }), who);
+      force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane) }), who);
   },
   box: function (id, x1, y1, x2, y2, opts) {
     var who = "bar.box(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
@@ -2021,7 +2055,7 @@ var __draw = {
       border_width: __owidth(o.width, who + "'s width"), border_style: __oone(o.style, __LINE_STYLES, who + "'s style"),
       extend: __oone(o.extend, __EXTENDS, who + "'s extend"), text: text || undefined,
       text_color: text ? (__colour(o.textColor, who + ".textColor") || undefined) : undefined,
-      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined, force_overlay: __opane(o.pane, who),
+      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined, force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane),
       // ⭐ (2026-12-20, N154) a box from a bar to the SAME bar is that bar: drawn one bar wide, centred on it (Pine's is not)
       bar_wide: x1 === x2 ? true : undefined }), who);
   },
@@ -2030,7 +2064,7 @@ var __draw = {
     return __oput(id, "line", __drop({ x1: __ox(x1, who), y1: __oy(y1), x2: __ox(x2, who), y2: __oy(y2),
       color: __colour(o.color, who + ".color") || undefined, width: __owidth(o.width, who + "'s width"),
       style: __oone(o.style, __LINE_STYLES, who + "'s style"), extend: __oone(o.extend, __EXTENDS, who + "'s extend"),
-      force_overlay: __opane(o.pane, who) }), who);
+      force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane) }), who);
   },
   table: function (id, position, rows, opts) {
     var who = "bar.table(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
@@ -2089,7 +2123,7 @@ var __draw = {
     return __oput(id, "polyline", __drop({ points: pts, line_color: __colour(o.color, who + ".color") || undefined,
       fill_color: __colour(o.fill, who + ".fill") || undefined, line_width: __owidth(o.width, who + "'s width"),
       line_style: __oone(o.style, __LINE_STYLES, who + "'s style"), closed: o.closed === true ? true : undefined,
-      curved: o.curved === true ? true : undefined, force_overlay: __opane(o.pane, who) }), who);
+      curved: o.curved === true ? true : undefined, force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane) }), who);
   },
   remove: function (id) {
     id = __oid(id, "bar.remove");
@@ -2500,7 +2534,12 @@ var __lib = (function () {
   // or until a close distGain% above its own close, and the list starts empty at each new uptrend. 'symbol' runs the whole
   // machine on another declared symbol's bars (an index ETF), on the chart's own bar indexes; a bar that symbol has no bar
   // for changes nothing, and "the session before" is its last bar.
-  var MC_OPTS = ["symbol", "pct", "highLen", "minDay", "maxDay", "gain", "volume", "waive", "distPct", "distLen", "distGain", "distMax"];
+  // (2026-12-22, rig N496, six of six builds) 'exit' is the MEMBER'S OWN END of a confirmed uptrend. Asked to keep a
+  // follow-through day "on until the rally low is undercut", every build read the state above, which also ends on a new
+  // decline from the uptrend's high: the shading stopped with the low never touched. exit: 'rallyLow' drops that second way
+  // out for an uptrend a follow-through day began (and only for it: the opening uptrend and a recovered one have no
+  // follow-through day's low to wait for, so they still correct on the decline, and every state still has an exit).
+  var MC_OPTS = ["symbol", "pct", "highLen", "minDay", "maxDay", "gain", "volume", "waive", "exit", "distPct", "distLen", "distGain", "distMax"];
   function marketCycle(o) {
     o = o === undefined ? {} : o;
     if (o === null || typeof o !== "object") throw new Error("bar.ta.marketCycle takes one object of options: " + MC_OPTS.join(", "));
@@ -2518,6 +2557,8 @@ var __lib = (function () {
     var distGain = o.distGain === null ? null : num("distGain", 5), distMax = int("distMax", 6, 1);
     var waive = o.waive === undefined || o.waive === null || o.waive === false ? null : o.waive;
     if (waive !== null && (typeof waive !== "string" || !waive)) throw new Error("bar.ta.marketCycle: waive is 'halfDay' or the name of a series set with bar.set");
+    var exit = o.exit === undefined || o.exit === null ? "any" : o.exit;
+    if (exit !== "any" && exit !== "rallyLow") throw new Error("bar.ta.marketCycle: exit is 'any' or 'rallyLow', got " + JSON.stringify(exit));
     var sym = null;
     if (o.symbol !== undefined && o.symbol !== null && o.symbol !== "") {
       sym = String(o.symbol).trim().toUpperCase();
@@ -2534,7 +2575,7 @@ var __lib = (function () {
       var ss = __sessionAt ? __sessionAt(t) : null;
       return !!ss && __parts.closeMinute(ss.day) < 960;
     }
-    var key = "__mc|" + [sym, pct, highLen, minDay, maxDay, gain, vol, waive, distPct, distLen, distGain, distMax].join("|");
+    var key = "__mc|" + [sym, pct, highLen, minDay, maxDay, gain, vol, waive, exit, distPct, distLen, distGain, distMax].join("|");
     var r = walk(key, __i, function () {
       return { state: "uptrend", low: null, lowBar: null, floor: 0, top: null, day: null, d1: null, ftdAt: null, wait: false, dist: [], changed: null, pc: null, pv: null };
     }, function (s, t) {
@@ -2552,7 +2593,8 @@ var __lib = (function () {
       if (was === "uptrend" || was === "pressure") {
         s.top = highOf(Math.max(t - highLen + 1, s.floor), t);
         var under = s.low !== null && l < s.low;
-        if (under || (s.top !== null && l <= s.top * (1 - pct / 100))) { s.state = "correction"; lowAt(); s.ftdAt = null; ev.correction = true; ev.failed = under; }
+        var lowOnly = exit === "rallyLow" && s.ftdAt !== null;
+        if (under || (!lowOnly && s.top !== null && l <= s.top * (1 - pct / 100))) { s.state = "correction"; lowAt(); s.ftdAt = null; ev.correction = true; ev.failed = under; }
         else if (s.day !== null) s.day += 1;
       } else if (was === "rally") {
         if (l < s.low) { s.state = "correction"; lowAt(); ev.failed = true; }
@@ -4204,7 +4246,7 @@ function __run(IN) {
   var out = {};
   var typeOf = {};
   var atOf = {};                 // (M3) the value markers, decided once
-  var whoOf = {}, putEarly = [], putLate = [];   // (2026-12-21) each output's name in a refusal, and which pass fills it
+  var whoOf = {}, plain = [], PLAIN = ["line", "step", "histogram", "area", "value", "marker"], putEarly = [], putLate = [];   // (2026-12-21) each output's name in a refusal, and which pass fills it
   for (var k = 0; k < keys.length; k++) {
     var kk = keys[k], odk = __def.outputs[kk] || {}, tk = String(odk.type || "line");
     typeOf[kk] = tk;
@@ -4219,6 +4261,7 @@ function __run(IN) {
     if (tk === "arrow") { out[kk + "__up"] = new Array(n); out[kk + "__down"] = new Array(n); }
     // (2026-12-13, M3) a marker AT A VALUE (Pine's plotshape at location.absolute): where it is drawn (1) and the price (__at)
     if (tk === "marker" && odk.position === "value") { out[kk + "__at"] = new Array(n); atOf[kk] = true; }
+    if (tk !== "fill") plain.push(PLAIN.indexOf(tk) >= 0 && !atOf[kk] ? { col: out[kk], inks: odk.barColor === true ? out[kk + "__color"] : null, ink: null, ready: false } : null);
   }
   var inputs = Object.create(null);
   var decl = __def.inputs || {};
@@ -4314,7 +4357,8 @@ function __run(IN) {
         __refuse("script:tf-back", "bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src === undefined ? "close" : src) + ", " + JSON.stringify(k) + "): k counts closed periods back, a whole number from 0 (the last closed one) to " + __READ_BACK_MAX);
       }
       if (src === "day" || src === "time") {
-        if (f !== "D") throw new Error("bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src) + "): a period's date is read on 'D' only (a finished day's date)" + __periodStartHint(f) + "; on '" + f + "' read open, high, low, close, volume, hl2, hlc3 or ohlc4");
+        if (f === "W" || f === "M") return __periodAt(f, src, back);
+        if (f !== "D") throw new Error("bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src) + "): a period's date is read on 'D', 'W' and 'M' only; on '" + f + "' read open, high, low, close, volume, hl2, hlc3 or ohlc4");
         return __dayAt(src, back, __daily && (n < 2 || __gap < 345600000) ? t : null);   // a daily chart: its own bars
       }
       return __readAt("", f, src, back);
@@ -4337,7 +4381,18 @@ function __run(IN) {
     if (__readsPending) throw new Error("UCT-READS-PENDING: the host is computing this run's reads");
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");
     // (2026-12-21) each pass walks only the outputs it fills (lines and the rest, then fills): every output went through both
-    for (var k2 = 0; k2 < putEarly.length; k2++) __put(putEarly[k2], r ? r[putEarly[k2]] : undefined, false);
+    for (var k2 = 0; k2 < putEarly.length; k2++) {
+      // (2026-12-22) a number, or nothing, into a column that holds just that, in its declared colour: most of what a run
+      // returns. The declared colour is read by '__put' on the first such bar, which refuses one that is no colour.
+      var pv = r ? r[putEarly[k2]] : undefined, pc = plain[k2];
+      if (pc !== null && pc.ready && (typeof pv === "number" || pv === undefined || pv === null)) {
+        pc.col[__i] = typeof pv === "number" && isFinite(pv) ? pv : null;
+        if (pc.inks) pc.inks[__i] = pc.ink;
+        continue;
+      }
+      __put(putEarly[k2], pv, false);
+      if (pc !== null && !pc.ready && (pv === null || pv === undefined || typeof pv === "number")) { pc.ready = true; pc.ink = pc.inks ? pc.inks[__i] : null; }
+    }
     for (var k4 = 0; k4 < putLate.length; k4++) __put(putLate[k4], r ? r[putLate[k4]] : undefined, true);
   }
   __parts.flush();               // 'bar.rows': each table drawn once, from its newest call
@@ -4390,7 +4445,7 @@ function __run(IN) {
               __oadd(idL, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL.slice(fromL, sL + 1),
                 line_color: typeof cL === "number" ? __hex8(cL) : baseL,
                 line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
-                force_overlay: paneL === 2 ? true : undefined }) });
+                force_overlay: paneL === 2 ? true : undefined, own_pane: __ownPane(odL.pane) }) });
             }
             runL++; fromL = sL;
           }
@@ -4415,7 +4470,8 @@ function __run(IN) {
             for (var vF = toF; vF >= sF; vF--) ptsF.push({ x: vF + dF, y: eB[vF] });
             __oadd("ahead:" + keyA + ":" + runs, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsF,
               closed: true, fill_color: __hex8(eC[sF]), line_color: "#00000000", line_width: 1,
-              force_overlay: __aheadPane(__def.outputs[btw[0]] || {}) === 2 ? true : undefined }) });
+              force_overlay: __aheadPane(__def.outputs[btw[0]] || {}) === 2 ? true : undefined,
+                own_pane: __ownPane((__def.outputs[btw[0]] || {}).pane) }) });
             runs++;
           }
           sF = -1;

@@ -17,25 +17,16 @@
 // 'uct.barsHistory.enabled'='0' or window.__uctBarsHistory(false). Spec:
 // docs/superpowers/specs/2026-08-31-edge-deep-history.
 import { isTradingDay, covers } from '../lib/marketClock/sessionCalendar'
+import { rolloutBucket, rolloutOverride } from '../lib/persistence/rolloutBucket'
 
 export const BARS_HISTORY_SPLIT_ROLLOUT_PCT = 100
 
-function _bucket() {
-  try {
-    let b = localStorage.getItem('uct.barsHistory.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.barsHistory.bucket', b) }
-    const n = parseInt(b, 10)
-    return Number.isFinite(n) ? n : 100
-  } catch { return 100 }  // no storage -> out of rollout (safe default-off)
-}
-
 export function barsHistorySplitEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.barsHistory.enabled') : null
-    if (ls === '1') return true     // explicit opt-in (canary)
-    if (ls === '0') return false    // explicit opt-out
-    return _bucket() < BARS_HISTORY_SPLIT_ROLLOUT_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.barsHistory.enabled')
+  if (ls === '1') return true     // explicit opt-in (canary)
+  if (ls === '0') return false    // explicit opt-out
+  // a bucket storage cannot hold (a FULL localStorage) is this page's, never OUT (lib/persistence/rolloutBucket.js)
+  return rolloutBucket('uct.barsHistory.bucket') < BARS_HISTORY_SPLIT_ROLLOUT_PCT
 }
 
 export function setBarsHistorySplitEnabled(on) {
