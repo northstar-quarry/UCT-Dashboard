@@ -184,19 +184,22 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
         conn.close()
 
 
-def _alert_level_now(alert: dict, now_sec: float, prev_close: float | None = None) -> float | None:
+def _move_level(alert: dict, prev_close) -> float | None:
+    """A % move alert's level: the session before's close moved by its percent. None without that close (such an
+    alert cannot be checked this time; it is never compared as if its percent were a price)."""
+    try:
+        pc = float(prev_close)
+        pct = float(alert["target_price"])
+    except (TypeError, ValueError, KeyError):
+        return None
+    if not pc > 0:
+        return None
+    return pc * (1 + pct / 100.0) if alert.get("direction") == "above" else pc * (1 - pct / 100.0)
+
+
+def _alert_level_now(alert: dict, now_sec: float) -> float:
     """The alert's level at `now_sec`. For a trendline, linearly interpolate/extrapolate
-    from the two anchors; for a % move, the session before's close moved by the percent (None
-    without that close: such an alert cannot be checked this time); otherwise the fixed target_price."""
-    if alert.get("alert_type") == PCT_MOVE:
-        try:
-            pc = float(prev_close)
-            pct = float(alert["target_price"])
-        except (TypeError, ValueError, KeyError):
-            return None
-        if not pc > 0:
-            return None
-        return pc * (1 + pct / 100.0) if alert.get("direction") == "above" else pc * (1 - pct / 100.0)
+    from the two anchors; otherwise the fixed target_price. (A % move alert's level is `_move_level`.)"""
     if (alert.get("alert_type") == "trendline"):
         t1, p1 = alert.get("anchor_t1"), alert.get("anchor_p1")
         t2, p2 = alert.get("anchor_t2"), alert.get("anchor_p2")
@@ -508,9 +511,12 @@ def check_alerts_against_prices(price_data: dict,
         current_price = price_data[sym]
         # For a trendline alert the level moves over time; interpolate it at "now". A % move alert's level is
         # the session before's close moved by its percent; without that close it cannot be checked this time.
-        target = _alert_level_now(alert, now_sec, (prev_closes or {}).get(sym))
-        if target is None:
-            continue
+        if alert.get("alert_type") == PCT_MOVE:
+            target = _move_level(alert, (prev_closes or {}).get(sym))
+            if target is None:
+                continue
+        else:
+            target = _alert_level_now(alert, now_sec)
         direction = alert["direction"]
         if alert.get("wait_reset"):
             # An "every time" alert that just went off: armed again only once the price is back across the level.
