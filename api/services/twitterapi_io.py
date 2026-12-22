@@ -39,7 +39,7 @@ TIMEOUT = int(os.environ.get("TWEET_POLL_TIMEOUT_SECONDS", "10"))
 # Which features read SocialData. Each is switched on by its own deploy; SOCIALDATA_PIECES in the environment
 # (a comma list, "all" or "none") overrides this set without one.
 PIECES = ("tape", "search", "capture", "cleanup", "profile", "naaim", "wisdom")
-LIVE_PIECES: frozenset = frozenset({"tape"})
+LIVE_PIECES: frozenset = frozenset(PIECES)
 _FOREGROUND = frozenset({"tape", "capture"})     # served up to the whole daily limit; the rest stop earlier
 _CAPTURE_TIMEOUT_S = 20.0                        # a member is waiting on this one
 WEB_DAILY_USD = 1.0                              # this service's share of the $3 a day the owner approved
@@ -134,6 +134,7 @@ def _normalize_tweet(raw: dict, fallback_handle: str) -> dict:
         "id": tweet_id,
         "author_handle": handle,
         "author_name": author.get("name"),
+        "author_followers": author.get("followers") or 0,
         "text": text,
         "created_at": _parse_created_at(raw.get("createdAt") or raw.get("created_at")),
         "url": url,
