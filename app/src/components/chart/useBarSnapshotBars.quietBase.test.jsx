@@ -96,7 +96,9 @@ describe('a base change that redraws nothing is not rendered in the frame’s ta
     expect(olderRowsStats().quiet - q0, 'each change was scheduled as a transition').toBe(3)
     const now = view.result.current.bars
     expect(now, 'the transition rendered the store’s bars of now').toBe(legacyBars(base1))
-    expect(now).not.toBe(drawn)
+    // (2026-12-21, adapter.js SAME ROWS) ...which are the array the chart drew: a re-sourced row keeps its drawn object
+    expect(now).toBe(drawn)
+    expect(now.map((x) => [x.t, x.o, x.h, x.l, x.c, x.v])).toEqual(base1.bars.map((x) => [x.t, x.o, x.h, x.l, x.c, x.v]))
     expect(barsContentEqual(now, drawn), 'the same candles, bar for bar').toBe(true)
     view.unmount()
   })
