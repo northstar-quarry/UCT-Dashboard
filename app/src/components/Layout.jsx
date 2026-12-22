@@ -39,6 +39,7 @@ import styles from './Layout.module.css'
 import { syncStatusBar, syncThemeColor } from '../lib/statusBar'
 import { hasNativeCapability } from '../lib/nativeBridge'
 import { rememberScroll, flushScrollMemo, savedScroll, restoreScroll } from '../lib/scrollMemo'
+import { wireStatusBarTap } from '../lib/statusBarTap'
 // X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
 // carries neither (ContinuityHost.jsx)
 const ContinuityHost = lazy(() => import('./ContinuityHost'))
@@ -231,6 +232,9 @@ export default function Layout({ children }) {
     window.addEventListener('pagehide', flushScrollMemo)
     return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flushScrollMemo) }
   }, [])
+  // Top-tier audit #11: a tap on the iOS status bar scrolls the top-most scroller (an open sheet's body, else <main>) to
+  // its top, and stops a restore still retrying (lib/statusBarTap.js). A no-op outside the iOS app (bridge v9+).
+  useEffect(() => wireStatusBarTap(() => mainRef.current), [])
   // The page this document opened on (a reload, or the shell reopening the last page): its saved place, given up to
   // ~4 s for the content to arrive, and dropped the moment the member touches or scrolls.
   useLayoutEffect(() => {

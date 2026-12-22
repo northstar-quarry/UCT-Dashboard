@@ -199,6 +199,51 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
     await waitFor(() => expect(note(), 'the present').toBe(null))
     view.unmount()
   })
+  // ⛔ (2026-12-22, goal scorecard OFFHRS1222) BEZ 1m at 5/19/2023 drew the rows under the symbol from before its current listing
+  // (to 1/27/2011) and BTQ 5m at 5/1/2012 those of 12/15/2010, with no word: no day is held before the date (the days start at
+  // the current listing), so the gap was never proved. The symbol's FINAL listing after the date proves it, and the note names
+  // the listing and what the rows shown are, never an issuer (review of #6008, F1).
+  const listed = (sym, ipo) => {
+    localStorage.setItem(`tipo:${sym}`, JSON.stringify({ t: Date.now(), d: ipo }))   // (useTickerIpo's own seed)
+    vi.stubGlobal('fetch', vi.fn((u) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(u).includes(`/api/ticker-ipo/${sym}`) ? { symbol: sym, ...ipo } : {}) })))
+  }
+  const FINAL_2010 = { list_date: '2010-01-04', first_trade_date: '2010-01-04', first_trade_final: true }
+  it('V3e a date before a reused symbol\'s CURRENT LISTING: the earlier rows shown, and the chart says so, naming the listing', async () => {
+    const OLD = quarterHoursOf('2005-06-27', '2005-06-30')
+    const note = () => document.querySelector('[data-view-date-note]')
+    listed('REUSE', FINAL_2010)
+    const view = render(<Chart sym="REUSE" tf="15" bars={OLD} width={78} />)
+    await framedAt(OLD, '2005-06-30', 78)
+    const n = await waitFor(() => { const x = note(); expect(x).toBeTruthy(); return x })
+    expect(n.textContent).toMatch(/^No 15\S* bars at 1\/3\/2006\. REUSE's current listing began 1\/4\/2010; shown: earlier rows under the symbol, to 6\/30\/2005$/)
+    view.unmount()
+  })
+  it('V3e CONTROL a PROVISIONAL listing (first_trade_final false) proves nothing: nothing is said', async () => {
+    const OLD = quarterHoursOf('2005-06-27', '2005-06-30')
+    listed('PROV', { ...FINAL_2010, first_trade_final: false })
+    const view = render(<Chart sym="PROV" tf="15" bars={OLD} width={78} />)
+    await framedAt(OLD, '2005-06-30', 78)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(document.querySelector('[data-view-date-note]')).toBe(null)
+    view.unmount()
+  })
+  it('V3e a gap the DAYS prove (the same company listed again) with a final listing after the date: the listing named too', async () => {
+    const GAP = [...dailyOf('2005-01-03', '2005-06-30'), ...dailyOf('2006-11-01', '2007-12-31')]
+    listed('RELIST', { list_date: '2006-11-01', first_trade_date: '2006-11-01', first_trade_final: true })
+    const view = render(<Chart sym="RELIST" bars={GAP} />)
+    await framedAt(GAP, '2005-06-30', 120)
+    const n = await waitFor(() => { const x = document.querySelector('[data-view-date-note]'); expect(x?.textContent).toMatch(/current listing/); return x })
+    expect(n.textContent).toBe("No 1D bars at 1/3/2006. RELIST's current listing began 11/1/2006; shown: earlier rows under the symbol, to 6/30/2005")
+    view.unmount()
+  })
+  it('V3e CONTROL the same rows with no listing known: an intraday host\'s rows alone prove nothing, nothing is said', async () => {
+    const OLD = quarterHoursOf('2005-06-27', '2005-06-30')
+    const view = render(<Chart sym="NOLIST" tf="15" bars={OLD} width={78} />)
+    await framedAt(OLD, '2005-06-30', 78)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(document.querySelector('[data-view-date-note]')).toBe(null)
+    view.unmount()
+  })
   it('V3d CONTROL rows that end before the date while more are on their way: nothing is said yet', async () => {
     const view = render(<Chart sym="AAA" bars={dailyOf('2005-01-03', '2005-06-30')} pending />)
     await new Promise((r) => setTimeout(r, 300))
