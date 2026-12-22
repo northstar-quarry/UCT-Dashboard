@@ -1278,7 +1278,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         for note in (checked, None if prior else door_self_verify.data_start_line(pine)):   # (an edit does not say it again)
             if note and note not in said:
                 said = said_with_line(said, note)
-        dropped = door_self_verify.dropped_line(verdict)   # (2026-12-10) what the engine could not reproduce
+        dropped = door_self_verify.dropped_line(verdict, said)   # (2026-12-10) what the engine could not reproduce
         if dropped and dropped not in said:
             said = said_with_line(said, dropped)
         facts = door_self_verify.public_facts(verdict)

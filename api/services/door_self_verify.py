@@ -2414,10 +2414,11 @@ def _disclosures(raw: Any) -> List[Dict[str, str]]:
     return out
 
 
-def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
+def dropped_line(verdict: Optional[Verdict], reply: Any = None) -> Optional[str]:
     """(2026-12-10) ONE line naming each thing the engine could not reproduce for the script it ran (its own
     ``meta.disclosures`` sentences, deduplicated, at most ``DROPPED_MAX`` then a count), or None when it reproduced
-    everything or did not run. The member hears what their chart will NOT show before they find it missing."""
+    everything or did not run. The member hears what their chart will NOT show before they find it missing.
+    ``reply``: what the reply says so far, so where the alert conditions live is said once (`door_reply_alerts`)."""
     if verdict is None or not verdict.ran or not verdict.disclosures:
         return None
     notes: List[str] = []
@@ -2439,10 +2440,10 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
         if len(notes) > DROPPED_MAX:
             what += f"; and {len(notes) - DROPPED_MAX} more"
         said.append(DROPPED_LINE.format(what=what))
-    if alerts:
-        names = ", ".join(f"'{a}'" for a in alerts[:DROPPED_MAX]) + (f" and {len(alerts) - DROPPED_MAX} more"
-                                                                    if len(alerts) > DROPPED_MAX else "")
-        said.append(ALERT_CONDITIONS_LINE.format(names=names))
+    from api.services import door_reply_alerts
+    where = door_reply_alerts.alerts_line(alerts, reply)   # (2026-12-21) once, and never over a reply that has said it
+    if where:
+        said.append(where)
     return " ".join(said) or None
 
 
@@ -2450,7 +2451,8 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
 #: which reads as a limitation when alerts never draw anyway") a Pine `alertcondition` draws nothing on TradingView either:
 #: it is said once, as where it lives, never under "Not reproduced". The engine's sentence is read from its one author
 #: (`closedTable.json::_alertconditions`, `ast_table.alert_notes`), never restated here.
-ALERT_CONDITIONS_LINE = "Its alert conditions ({names}) are under Alerts, as on TradingView."
+#: ⭐ (2026-12-21, pine_edit-D001 on PR 5742: "says where the alerts are three times over", "ungrammatical") the sentence
+#: is `door_reply_alerts.alerts_line`: it reads the reply first, and agrees in number
 
 
 def _alert_condition_rx() -> Optional["re.Pattern[str]"]:
