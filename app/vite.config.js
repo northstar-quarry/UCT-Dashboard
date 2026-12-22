@@ -197,6 +197,12 @@ export default defineConfig({
     resolve: { alias: [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }] },
     esbuild: { keepNames: true },
   } : {}),
+  // ⭐⭐ (2026-12-21) QUICKJS IS NEVER PRE-BUNDLED. Pre-bundled into `node_modules/.vite/deps`, its emscripten module asks
+  // for its `.wasm` beside that bundle, where there is none, and the dev server answers with `index.html`: every
+  // JavaScript indicator on every DEV page (the headless `/r/chart` route included) stayed "UCT is running this script" for
+  // ever (`expected magic word 00 61 73 6d, found 3c 21 64 6f`). A production build serves the wasm as an asset and was
+  // never affected. (`engine/__tests__/quickjsNotPrebundled.test.js`; the picture: `tools/chart_parity_draws_cases.json`)
+  optimizeDeps: { exclude: ['quickjs-emscripten-core', '@jitl/quickjs-wasmfile-release-sync'] },
   worker: {
     plugins: () => [memberDoorWorkerPure(), oldSafariRegexFloor()],
     // ⭐ (2026-12-12) a worker is built as ONE file, and Rollup refuses to build one that holds an `import()`: QuickJS's own
