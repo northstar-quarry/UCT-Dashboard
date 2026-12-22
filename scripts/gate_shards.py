@@ -658,6 +658,9 @@ GATE_READ_PATHS = (
     # that landing until 2026-12-22; it is not in the deploy gate's blocking set, so it failed every PR's rails shard.)
     "api/main.py",
     "api/services/watchlist_alert_service.py",
+    # READ BY app/src/__tests__/notebookFirstOpenExcludesBars.test.js (#5938), which takes the Notebook's first-open
+    # roots from the budget file: a changed root list CAN change that rail's result.
+    "docs/notebook/perf-budgets.json",
 )
 
 
