@@ -20,7 +20,15 @@ def test_the_rules_and_pins_are_read_from_the_engines_own_files():
     src = open(sa.BROKER_RULES_JS, encoding="utf-8").read().split("export const BROKER_RULES", 1)[1]
     assert set(rules) == set(re.findall(r"'(B-[A-Z0-9-]+)'\s*:\s*Object\.freeze", src))     # every rule, none dropped
     assert pins == set(json.load(open(sa.PINS_RESOLVED, encoding="utf-8"))["rules"])        # the broker's own ledger
-    assert pins <= set(rules)                                                               # the ledger names no stranger
+    # the ledger names no stranger: a broker rule, or a PRESENTATION rule the same file declares (MK-LOOK, the trade
+    # markers' look, pinned in the ledger since ad84d68f7a; the strategy brief is about broker rules only)
+    whole = open(sa.BROKER_RULES_JS, encoding="utf-8").read()
+    consts = dict(re.findall(r"export const ([A-Z_]+) = '([A-Z][A-Z0-9-]+)'", whole))
+    block = whole.split("export const PRESENTATION_RULES", 1)[1].split("\n})", 1)[0]
+    presentation = {lit or consts[name] for lit, name in
+                    re.findall(r"(?:'([A-Z][A-Z0-9-]+)'|\[([A-Z_]+)\])\s*:\s*Object\.freeze", block)}
+    assert presentation and not presentation & set(rules)
+    assert pins <= set(rules) | presentation
     assert pins and set(rules) - pins                                                       # both sides non-empty
 
 

@@ -121,12 +121,20 @@ def test_the_inside_read_key_and_tree_are_the_charts_spelling():
 
 def test_the_owners_atr_cloud_ports_with_no_difference_to_name():
     """(2026-12-20) its daily read on an intraday chart is now Deepvue's own (the day the bar is inside), so the reply
-    lists no difference for it; a weekly read would still be said (the last completed week)."""
+    lists no difference for it.
+    (2026-12-21, measured) so is a weekly read of the chart's own symbol (the last completed week there as here) and
+    another symbol's daily read (the day the bar is inside): no difference, no note. Only another symbol's weekly or
+    monthly read, which is not measured, is still said (the last completed period)."""
     atr = (Path(__file__).resolve().parent / "fixtures" / "authoring" / "deepvue_atr_cloud.js").read_text(encoding="utf-8")
     assert ssl.port_deepvue(atr)["notes"] == []
     weekly = atr.replace("timeframe: '1D'", "timeframe: '1W'")
     assert weekly != atr
-    assert any("last completed period" in n for n in ssl.port_deepvue(weekly)["notes"])
+    assert not any("last completed period" in n for n in ssl.port_deepvue(weekly)["notes"])
+    other_daily = atr.replace("timeframe: '1D'", "symbol: 'SPY', timeframe: '1D'")
+    assert other_daily != atr
+    assert not any("last completed period" in n for n in ssl.port_deepvue(other_daily)["notes"])
+    other_weekly = atr.replace("timeframe: '1D'", "symbol: 'SPY', timeframe: '1W'")
+    assert any("'daily' read uses the last completed period" in n for n in ssl.port_deepvue(other_weekly)["notes"])
 
 
 WALKS = """var __dvH = { name: "Walks the days", pane: "price", timeframes: ["D"], symbols: [], reqs: { daily: { tf: "D", sym: null } } };
