@@ -2,6 +2,7 @@
 // chart, only where it is true, and the number drawn is never touched (`resetWindows.js`). Counts by hand.
 import { describe, expect, it } from 'vitest'
 import { astLaneColumns as astColumnsFor, resetWindowsReport, chartClockReport } from '../astColumns.js'
+import { interpret } from '../ast/interpret.js'
 import { parseFormula } from '../ast/parse.js'
 import { RESET_WINDOW_NEVER, RESET_WINDOW_SHORT, eventWords } from '../resetWindows.js'
 
@@ -45,8 +46,16 @@ describe('a running value whose window is shorter than the way back to its resta
     expect(resetWindowsReport(cols)[0]).toMatchObject({ barsShort: 460 - 456, restarts: 1 })
   })
   it('changes no value', () => {
-    const bare = run(YTD(100), BARS, { recurrenceOrigin: 'pine' }).a
+    // the reading alone, with nothing that reports on it. (Until engine 131 a Pine document stood in for it here.)
+    const bare = interpret(parseFormula(YTD(100)).ast, BARS, {}, undefined, undefined, { tf: 'D' })
     expect(Array.from(run(YTD(100)).a)).toEqual(Array.from(bare))
+  })
+  it('a Pine document is another matter: the year\'s start is on the chart, so its total is the whole year\'s', () => {
+    let total = NaN
+    const year = BARS.map((b, i) => { total = i > 0 && b.t.slice(0, 4) !== BARS[i - 1].t.slice(0, 4) ? b.v : total + b.v; return total })
+    const pine = Array.from(run(YTD(100), BARS, { recurrenceOrigin: 'pine' }).a)
+    expect(pine.slice(NEW_YEAR)).toEqual(year.slice(NEW_YEAR))
+    expect(pine.slice(0, NEW_YEAR).some(Number.isFinite)).toBe(false)
   })
   it('says the event is not on the chart at all, where it is not', () => {
     const cols = run(YTD(50), BARS.slice(40, 380))

@@ -29,7 +29,9 @@ const BARS = Array.from({ length: N }, (_, i) => {
   const c = 100 + 10 * Math.sin(i / 7) + (i === 3 ? 20 : 0)
   return { t: isoDay(i), o: c, h: c + 1, l: c - 1, c, v: 1000 + i }
 })
-// A `var` that latches on bar 3 and holds: Pine draws it on every bar from 0.
+// A `var` that latches on bar 3 and holds: Pine draws it on every bar from 0. Off the listing it is known from that latch on
+// (engine 131: a reset on the loaded bars, however far back); on bars 0-2 it holds what came before the chart.
+const LATCH = 3
 const SRC = [
   '//@version=5',
   'indicator("c12w wire")',
@@ -95,13 +97,16 @@ describe('3 — the Pine member door declares its recurrences, and computeFor ho
     expect(def.meta.recurrenceOrigin, 'the install door dropped the declaration').toBe(PINE_RECURRENCE_ORIGIN)
     const curtained = firstColumn(computeFor(def, BARS, undefined, { tf: 'D' }))
     const listed = firstColumn(computeFor(def, BARS, undefined, { tf: 'D', historyFromListing: true }))
-    expect(prefixFinite(curtained), 'NON-VACUITY: the curtain was not down to begin with').toBe(0)
+    expect(curtained.slice(0, LATCH).filter(Number.isFinite), 'NON-VACUITY: the curtain was not down to begin with').toEqual([])
+    expect(prefixFinite(curtained)).toBe(W - LATCH)
     expect(prefixFinite(listed)).toBe(W)
     // the formerly curtained bars are Pine's own, bar for bar
     let b = 7
     const pine = BARS.map((bar) => { if (bar.c > 109) b = bar.c; return b })
     expect(listed[0]).toBe(7)
     expect(listed.findIndex((v, i) => v !== pine[i])).toBe(-1)
+    // ...and off the listing every bar from the latch on is the same number
+    expect(curtained.findIndex((v, i) => i >= LATCH && v !== pine[i])).toBe(-1)
   })
 
   it('⛔ a document WITHOUT the declaration keeps the curtain whatever the caller says', () => {
@@ -141,7 +146,7 @@ describe('4 — the binder carries the statement to the series it draws', () => 
   it('⭐ with the statement the curtain lifts on the drawn series; without it, it does not', () => {
     const without = drawnPrefix({})
     const withIt = drawnPrefix({ historyFromListing: true })
-    expect(without, 'NON-VACUITY: points were drawn inside the curtain with no statement').toBe(0)
+    expect(without, 'NON-VACUITY: the bars before the latch were drawn with no statement').toBe(W - LATCH)
     expect(withIt).toBeGreaterThanOrEqual(W)
   })
 })
