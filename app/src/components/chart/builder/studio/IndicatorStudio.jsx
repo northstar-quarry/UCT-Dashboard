@@ -76,7 +76,9 @@ async function rememberReading(memory) {
     return r.ok
   } catch { return false }
 }
-import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
+import { GOALS, EXAMPLE_IDEAS } from './goals'
+import WaitLine from './WaitLine'
+import { useTurnClock } from './useTurnClock'
 import MicButton from './MicButton'
 import { PICTURE_ACCEPT, readPicture } from '../authoring/picturePick'
 import CodeView, { codeLines } from './CodeView'
@@ -124,28 +126,6 @@ function useFloatRect(anchorRef, active) {
     return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true) }
   }, [anchorRef, active])
   return rect
-}
-
-/** ⭐ THE WAIT (audit: "a seconds counter and nothing else"): the steps it is doing, one after another. */
-export function ThinkingSteps({ onStop }) {
-  const [at, setAt] = useState(0)
-  useEffect(() => {
-    const timers = THINKING_AT_MS.slice(1).map((ms, i) => setTimeout(() => setAt(i + 1), ms))
-    return () => timers.forEach(clearTimeout)
-  }, [])
-  return (
-    <div className={styles.thinking} data-testid="create-indicator-working" role="status" aria-live="polite">
-      <ol className={styles.steps}>
-        {THINKING_STEPS.map((s, i) => (
-          <li key={s} className={i < at ? styles.stepDone : i === at ? styles.stepNow : styles.stepNext}
-            data-testid="create-indicator-step" data-state={i < at ? 'done' : i === at ? 'now' : 'next'}>
-            <span className={styles.stepDot} aria-hidden="true" />{s}
-          </li>
-        ))}
-      </ol>
-      <button type="button" className={styles.linkBtn} data-testid="create-indicator-stop" onClick={() => onStop && onStop()}>Stop</button>
-    </div>
-  )
 }
 
 const meaningOf = (said) => saidParts(said).meaning
@@ -351,6 +331,8 @@ export default function IndicatorStudio({
   const conv = useIndicatorConversation({ sym, tf, converse, sessionKey, open, builtIns, chartOf, ...(readHistory ? { readHistory } : {}) })
   const { state, transcript, rb, busy, saving, previewDefinition } = conv
   const [message, setMessage] = useState(() => (!conv.restored && typeof seed === 'string' ? seed : ''))
+  // the wait: what is usual here for this kind of turn, and each answered turn's time kept for the next (`waitWords.js`)
+  const waitClock = useTurnClock(busy, transcript)
   // ⭐⭐ (2026-12-10) A PICTURE OF A CHART FOR THE NEXT TURN (`picturePick.js`), sent through the same conversation as the
   // words: the door reads it beside them and every lane can answer it, scripts with boxes, labels and tables included.
   // "From a screenshot" opens this picker (it once opened the separate picture reader, which offers formulas only).
@@ -1407,7 +1389,7 @@ export default function IndicatorStudio({
             )))}
           </div>
         )}
-        {busy && <ThinkingSteps onStop={conv.stop} />}
+        {busy && <WaitLine onStop={conv.stop} typical={waitClock.typical} kind={waitClock.kind || 'words'} />}
         {!busy && reportsCfg && reportsCfg.reportsEnabled && hasSomethingToSend(transcript) && (
           <button type="button" className={styles.sendLink} data-testid="create-indicator-send-to-uct" onClick={() => setSendOpen(true)}>Something not right? Send this conversation to UCT</button>
         )}

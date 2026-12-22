@@ -183,14 +183,15 @@ describe('refusals and failed builds always offer a next step', () => {
 })
 
 describe('while it thinks', () => {
-  it('shows the steps it is doing, never a seconds counter', async () => {
+  it('says the request left and is being worked on, never a seconds counter and never a made-up step', async () => {
     let release
     const converse = vi.fn(() => new Promise((r) => { release = r }))
     render(<IndicatorStudio settings={mergeChartSettings({})} onChange={() => {}} sym="AAPL" tf="D" onPreview={() => {}} onClose={() => {}} converse={converse} />)
     fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: 'add a 20 ema' } })
     await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) })
     const working = screen.getByTestId('create-indicator-working')
-    expect(screen.getAllByTestId('create-indicator-step').map((s) => s.textContent)[0]).toBe('Reading your idea')
+    expect(screen.getByTestId('create-indicator-wait-stage').textContent).toBe('Sent. The UCT Agent is working on it.')
+    expect(screen.queryByTestId('create-indicator-step')).toBeNull()
     expect(working.textContent).not.toMatch(/\d+s\b/)
     await act(async () => { release({ ok: false, gate: 'http:500', reason: '', notUnderstood: [], unavailable: [] }) })
   })
