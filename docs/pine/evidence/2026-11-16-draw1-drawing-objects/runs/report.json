@@ -3,8 +3,8 @@
   "capture": {
    "scripts": 1192,
    "admitted": 955,
-   "runtimeLane": 309,
-   "hostLane": 388,
+   "runtimeLane": 305,
+   "hostLane": 392,
    "refused": 258,
    "coreOnly": 67
   },
@@ -4585,7 +4585,7 @@
   },
   {
    "capture": "opening-range-initial-balance-opening-price-rddt-1d-2026-10-02",
-   "lane": "runtime",
+   "lane": "host",
    "runtimeOn": "MATCH",
    "production": "MATCH",
    "caps": [
@@ -4600,7 +4600,7 @@
   },
   {
    "capture": "opening-range-initial-balance-opening-price-rddt-1d-2026-11-15",
-   "lane": "runtime",
+   "lane": "host",
    "runtimeOn": "MATCH",
    "production": "MATCH",
    "caps": [
@@ -4615,7 +4615,7 @@
   },
   {
    "capture": "opening-range-initial-balance-opening-price-spy-1d-2026-10-03",
-   "lane": "runtime",
+   "lane": "host",
    "runtimeOn": "MATCH",
    "production": "MATCH",
    "caps": [
@@ -4630,7 +4630,7 @@
   },
   {
    "capture": "opening-range-initial-balance-opening-price-spy-1d-2026-11-15",
-   "lane": "runtime",
+   "lane": "host",
    "runtimeOn": "MATCH",
    "production": "MATCH",
    "caps": [
