@@ -4,8 +4,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { loadSandbox, runScript } from './jsLane/jsSandbox.js'
 import TABLE from './jsLane/helperTable.json'
-import { SERIES, programOf, saidOf, mismatches } from './__tests__/helperReferenceKit.js'
-import { WINDOWS, RECURSIVE, EVENTS, STRUCTURES, columnsOf } from './__tests__/helperReferences.js'
+import { SERIES, HIGHER_SERIES, higherOf, higherProgramOf, dayOfBar, periodStart, programOf, saidOf, mismatches } from './__tests__/helperReferenceKit.js'
+import { WINDOWS, RECURSIVE, EVENTS, STRUCTURES, HIGHER, columnsOf, higherColumnsOf } from './__tests__/helperReferences.js'
 
 const CASES = STRUCTURES
 
@@ -30,6 +30,30 @@ describe(`${CASES.length} cases against their references`, () => {
     const bars = SERIES[name](), whole = said(CASES, bars)
     for (const n of [31, 97]) {
       const cut = said(CASES, bars.slice(0, n))
+      expect(Object.keys(cut).filter((i) => JSON.stringify(cut[i]) !== JSON.stringify(whole[i]))).toEqual([])
+    }
+  })
+})
+
+// ⭐ (2026-12-22) `bar.ta.divergence(osc, { tf })`: the swings of a higher timeframe's finished periods, on the host's reads
+describe('swings on a higher timeframe against their reference', () => {
+  const read = (h, opts) => saidOf(runScript(Q, higherProgramOf(HIGHER, h.tf, opts), { bars: h.bars, reads: h.reads }, LIMITS).alerts)
+  const start = (h) => (ms) => { const d = dayOfBar(ms, h.daily); return { period: periodStart(h.tf, d.day), regular: d.regular } }
+  it.each(Object.keys(HIGHER_SERIES))('%s', (name) => {
+    const h = higherOf(name), got = read(h), S = higherColumnsOf(h.bars, h.rows, start(h))
+    expect(Object.keys(got).length).toBe(h.bars.length)
+    expect(mismatches(got, HIGHER(h.tf), S)).toEqual([])
+    const all = Object.values(got).flatMap((g) => Object.values(g['divergence tf']))
+    for (const k of ['bull', 'bear', 'hiddenBull', 'hiddenBear']) expect(all.filter((d) => d[k]).length, `${name}: ${k}`).toBeGreaterThan(0)      // each of the four is seen
+    expect(mismatches(read(h, { when: 'bar.index % 7 === 3 || bar.isLast' }), HIGHER(h.tf), S)).toEqual([])        // asked on some bars only
+  })
+  it.each(Object.keys(HIGHER_SERIES))('no later bar and no later period changes an earlier answer (%s)', (name) => {
+    const h = higherOf(name), whole = read(h)
+    for (const part of [0.45, 0.8]) {
+      const n = Math.floor(h.bars.length * part), bars = h.bars.slice(0, n), last = bars[n - 1].t * 1000
+      const rows = h.rows.filter((r) => r.t * 1000 <= last), cols = {}
+      const reads = { ...h.reads, read: (key) => (cols[key] ??= key.endsWith('|raw') ? { v: h.reads.read(key).v.slice(0, rows.length) } : { v: h.reads.read(key).v.slice(0, n) }) }
+      const cut = read({ ...h, bars, reads })
       expect(Object.keys(cut).filter((i) => JSON.stringify(cut[i]) !== JSON.stringify(whole[i]))).toEqual([])
     }
   })

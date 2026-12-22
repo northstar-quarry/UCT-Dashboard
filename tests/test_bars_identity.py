@@ -125,10 +125,11 @@ def test_the_second_vendor_census_windows():
 
 
 def test_history_epoch_moves_only_a_corrected_date_series():
-    v = BI._table()["version"]
-    assert v >= 1
-    assert BI.history_epoch("META", "D") == v * BI.EPOCH_STEP
-    assert BI.history_epoch("meta", "M") == v * BI.EPOCH_STEP
+    v = BI._table()["revs"]
+    assert v["IR"] > v["META"] >= 1                                         # each at the version ITS windows last changed
+    assert BI.history_epoch("META", "D") == v["META"] * BI.EPOCH_STEP
+    assert BI.history_epoch("meta", "M") == v["META"] * BI.EPOCH_STEP
+    assert BI.history_epoch("IR", "W") == v["IR"] * BI.EPOCH_STEP
     assert BI.history_epoch("META", "5") == 0 and BI.history_epoch("AAPL", "D") == 0
 
 
@@ -142,8 +143,42 @@ def test_the_table_names_the_measured_windows():
     census = {"ACT", "ADPT", "ALF", "AMR", "BOX", "CAI", "CRC", "FIG", "FRSH", "FSBC", "GIW", "MDA",
               "NINE", "PBA", "RVI", "SE", "SLS", "SOLS", "SUNC", "TLN", "VAL", "VIA"}
     assert {s for s, ws in t.items() if any(w["source"] is None and w["from"] is None for w in ws)} == \
-        {"CCC", "MSGE", "STRC"} | census
+        {"CCC", "MSGE", "STRC"} | census | (set(HANDOVERS) - {"MPT"})
     assert t["ADPT"] == [{"from": None, "until": day("2019-06-27"), "source": None}]
+
+
+#: 2026-12-22: tickers that passed to another company with no long gap. The company's first own day, and the closes
+#: production served on the two sides of it (tools/bars_handover_check.py).
+HANDOVERS = {
+    "AM": ("2019-03-13", 23.86, 12.54), "BEP": ("2010-02-01", 5.2544, 6.3003), "CHRD": ("2010-06-17", 5.04, 14.88),
+    "CNH": ("2013-09-30", 49.96, 10.879), "CR": ("2023-04-04", 114.42, 79.0), "CZR": ("2020-07-21", 12.37, 38.4),
+    "ENR": ("2015-07-01", 131.55, 34.05), "ET": ("2006-12-27", 5.6575, 7.76), "FAF": ("2010-06-02", 32.84, 14.48),
+    "FNF": ("2006-11-10", 22.06, 21.8), "FOX": ("2019-03-19", 51.04, 39.55), "FOXA": ("2019-03-19", 51.36, 40.34),
+    "HHH": ("2011-12-27", 70.21, 14.2831), "INBX": ("2024-05-30", 34.11, 15.86), "IR": ("2020-03-02", 129.04, 32.8),
+    "LAB": ("2011-06-29", 133.35, 16.54), "LAC": ("2023-10-04", 16.19, 11.72), "MAKO": ("2013-12-20", 29.99, 1.2),
+    "MPT": ("2007-07-17", 12.77, 12.75), "NWS": ("2013-07-01", 32.82, 14.87), "NWSA": ("2013-07-01", 32.58, 14.79),
+    "TRON": ("2024-08-14", 11.5, 0.65), "WES": ("2019-02-28", 49.55, 33.46)}
+
+
+def test_a_ticker_that_passed_to_another_company_starts_with_the_company_it_names_today():
+    for sym, (d, old, new) in HANDOVERS.items():
+        eve = (day(d) - dt.timedelta(days=1)).isoformat()
+        bars = [{"t": eve, "c": old}, {"t": d, "c": new}]
+        assert BI.apply(sym, bars, "D", lambda s, tf: []) == bars[1:], sym
+
+
+def test_a_symbol_lent_out_in_the_middle_loses_only_those_days():
+    for sym, lo, hi in (("ET", "2012-03-22", "2013-07-12"), ("HHH", "2021-10-20", "2022-07-18")):
+        eve, last = ((day(d) - dt.timedelta(days=1)).isoformat() for d in (lo, hi))
+        out = BI.apply(sym, [{"t": t, "c": 9.0} for t in (eve, lo, last, hi)], "D", lambda s, tf: [])
+        assert [b["t"] for b in out] == [eve, hi], sym
+
+
+def test_mpt_keeps_its_own_first_years_from_the_symbol_it_traded_as():
+    served = series("2005-06-01", "2007-07-16", 12.9) + series("2007-07-17", "2007-09-28", 12.75)
+    mpw = series("2005-07-08", "2007-09-28", 12.75)
+    out = BI.apply("MPT", served, "D", lambda s, tf: mpw if s == "MPW" else [])
+    assert out[0]["t"] == "2005-07-08" and all(b["c"] == 12.75 for b in out)
 
 
 def test_the_serve_path_applies_it(monkeypatch):

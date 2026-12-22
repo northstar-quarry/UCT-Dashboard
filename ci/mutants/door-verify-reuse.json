@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "the self-check's second run on the chart's longer history takes the first one's result only when it is the same run by construction (2026-12-22, door_verify_reuse.py): equal program text, the same list of bars, reads equal by value, a program that cannot differ between runs; anything else is run.",
+ "mutants": [
+  {
+   "id": "VR-1",
+   "mutant": "the second long run is always made (the duplicate is back)",
+   "file": "api/services/door_self_verify.py",
+   "from": "                    long_made = door_verify_reuse.made(source, longer, given_longer, long_full)",
+   "to": "                    long_made = None",
+   "rail": "python -m pytest tests/test_door_verify_reuse.py -q -p no:cacheprovider",
+   "expectRed": "test_the_verdict_is_identical_and_the_long_run_is_made_once"
+  },
+  {
+   "id": "VR-2",
+   "mutant": "a run of ANOTHER program takes the first run's result (an alert turn's recorder is never run)",
+   "file": "api/services/door_verify_reuse.py",
+   "from": "        if not isinstance(source, str) or source != was_source or UNREPEATABLE.search(source):",
+   "to": "        if not isinstance(source, str) or UNREPEATABLE.search(source):",
+   "rail": "python -m pytest tests/test_door_verify_reuse.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_run_that_carries_a_recorder_is_another_program_and_is_run"
+  },
+  {
+   "id": "VR-3",
+   "mutant": "a program that reads a random number or the clock is not run again",
+   "file": "api/services/door_verify_reuse.py",
+   "from": "        if not isinstance(source, str) or source != was_source or UNREPEATABLE.search(source):",
+   "to": "        if not isinstance(source, str) or source != was_source:",
+   "rail": "python -m pytest tests/test_door_verify_reuse.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_program_that_reads_a_random_number_is_run_both_times"
+  },
+  {
+   "id": "VR-4",
+   "mutant": "equal bars count as the same bars (not the list the first run had)",
+   "file": "api/services/door_verify_reuse.py",
+   "from": "        if rows is not was_rows or not isinstance(result, dict):",
+   "to": "        if rows != was_rows or not isinstance(result, dict):",
+   "rail": "python -m pytest tests/test_door_verify_reuse.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_anything_else_is_run"
+  },
+  {
+   "id": "VR-5",
+   "mutant": "the reads are not compared: a run with other reads takes the first run's result",
+   "file": "api/services/door_verify_reuse.py",
+   "from": "        if not _equal(given, was_given):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_verify_reuse.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_anything_else_is_run"
+  },
+  {
+   "id": "VR-6",
+   "mutant": "the first run's own result is handed over, not a copy",
+   "file": "api/services/door_verify_reuse.py",
+   "from": "        return copy.deepcopy(result)",
+   "to": "        return result",
+   "rail": "python -m pytest tests/test_door_verify_reuse.py -q -p no:cacheprovider",
+   "expectRed": "test_the_same_run_is_handed_a_copy_of_its_result"
+  },
+  {
+   "id": "VR-7",
+   "mutant": "the switch does nothing",
+   "file": "api/services/door_verify_reuse.py",
+   "from": "        if earlier is None or not on():",
+   "to": "        if earlier is None:",
+   "rail": "python -m pytest tests/test_door_verify_reuse.py -q -p no:cacheprovider",
+   "expectRed": "test_the_switch_turns_it_off"
+  },
+  {
+   "id": "VR-8",
+   "mutant": "values are compared by Python's == alone: True is 1 and 1 is 1.0, so a run with other reads takes the first run's result",
+   "file": "api/services/door_verify_reuse.py",
+   "from": "    if type(a) is not type(b):\n        return False\n",
+   "to": "    if False:\n        return False\n",
+   "rail": "python -m pytest tests/test_door_verify_reuse.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_value_of_another_type_is_another_value"
+  }
+ ]
+}

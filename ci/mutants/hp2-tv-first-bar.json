@@ -157,9 +157,9 @@
   {
    "id": "POLYLINE",
    "mutant": "a polyline's points stay in the run's own bars",
-   "file": "app/src/components/chart/engine/tvRunWindow.js",
-   "from": "typeof q.x === 'number' ? { ...q, x: q.x + cut }",
-   "to": "typeof q.x === 'number' ? { ...q }",
+   "file": "app/src/components/chart/engine/calcBarsWindow.js",
+   "from": "Number.isFinite(q.x) ? { ...q, x: q.x + by }",
+   "to": "Number.isFinite(q.x) ? { ...q }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
   },
   {
