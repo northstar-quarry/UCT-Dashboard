@@ -207,14 +207,54 @@ export const ETH_UNASKED_MS = 120_000
  * against A's 2, warm 20/76 against 100/100; to be re-measured).
  * `urgentAtYield` (diagnostics) counts the slices that yielded with an urgent read in flight.
  * Unchanged: a first seed, a seed that does not serve, a hidden page and a re-sync wait as before (_startFeedWhenQuiet).
+ *
+ * ⭐ THE YIELD IS A TASK, NOT A TIMER (2026-12-21, `taskYield`). The replay and the drain gave the thread back with a 0 ms
+ * timer, which a browser clamps to ~4 ms once timers nest: measured in Chromium on production's 12-21 day, the day
+ * file's replay took 1,327 ms with it (428 ms of that the clamp, ~4.5 ms a yield) against 910 ms without, and the day
+ * was drained after 4.2 s against 2.8 s. A MessageChannel message is a task like the page's own request: everything
+ * queued before it (a read's message, a pack open's answer) still runs first, in the order it was queued, without the
+ * wait: a message posted to the worker every 5 ms through the whole catch-up was answered in 5 ms at the median and 11
+ * at the 95th percentile (timer: 3 and 9; the longest single wait 77 against 80). Every TIMER_EVERY-th yield is still
+ * a timer, so work a browser runs only between timer tasks is never starved. No MessageChannel: the timer, as before.
+ *
+ * ⭐ THE NAMES LAST READ (2026-12-21, `_recent`). The feed's catch-up can read the day as a SNAPSHOT in part
+ * (lib/minuteFrames/consumer.js): the shards of the symbols it is told come with its first request. Those are the names
+ * this worker was last asked to read, the member's own asks first (the charts on screen read before the feed starts),
+ * then the background warms (a list's neighbours).
  */
+
+/** Every this-many-th yield of `taskYield` is a 0 ms timer (see the header). */
+export const TIMER_EVERY = 16
+/** The names `_recent` keeps (see the header). */
+export const RECENT_NAMES = 96
+
+/** A function that resolves in a NEW TASK (see the header: THE YIELD IS A TASK, NOT A TIMER). */
+export function taskYield({ channel = typeof MessageChannel === 'function' ? () => new MessageChannel() : null, timer = (fn) => setTimeout(fn, 0), every = TIMER_EVERY } = {}) {
+  let ch = null
+  let n = 0
+  const waiting = []
+  const viaTimer = () => new Promise((resolve) => timer(resolve))
+  if (!channel) return viaTimer
+  return () => {
+    if (++n % every === 0) return viaTimer()
+    try {
+      if (!ch) {
+        ch = channel()
+        ch.port1.onmessage = () => { const r = waiting.shift(); if (r) r() }
+        ch.port1.unref?.()                       // (node: an idle channel never holds a test process open)
+      }
+      return new Promise((resolve) => { waiting.push(resolve); ch.port2.postMessage(0) })
+    } catch { return viaTimer() }
+  }
+}
 
 export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, tabId, timeoutMs = 300, setTimer, clearTimer, liveOpts = {}, engineOpts = {},
   now = () => Date.now(), recheckMinMs = MANIFEST_RECHECK_MIN_MS, successorMs = SUCCESSOR_RECHECK_MS, jitterMs = 0, random = Math.random,
   wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
   feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
   quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null), stamp = opClock } = {}) {
+  downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null), stamp = opClock,
+  yieldTask = taskYield() } = {}) {
   let engine = null
   let disk = null            // the engine's files (io.js), the leader's
   let ready = null
@@ -257,8 +297,23 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** The replay's yield (consumer.js `yieldTo`): a new task, nothing more (the header: never a wait on a read's I/O). */
   async function _yieldBehindUrgent() {
     if (urgentBusy > 0) urgentAtYield++
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await yieldTask()
   }
+  /** THE NAMES LAST READ (see the header), newest first: the member's own asks ahead of the background warms. */
+  const recentUrgent = []
+  const recentWarm = []
+  function _noteRead(req) {
+    const list = req.op === 'read' && req.urgent === true ? recentUrgent : recentWarm
+    for (const sym of req.op === 'read' ? [req.sym] : (req.syms || []).slice(0, RECENT_NAMES)) {
+      if (typeof sym !== 'string' || !sym) continue
+      const i = list.indexOf(sym)
+      if (i === 0) continue
+      if (i > 0) list.splice(i, 1)
+      list.unshift(sym)
+      if (list.length > RECENT_NAMES) list.pop()
+    }
+  }
+  const _recent = () => [...new Set([...recentUrgent, ...recentWarm])]
   /** Start the feed (every start goes through here, so the gate's timing names what started it). */
   function _feedStart(by) {
     if (!feed || feed.running()) return
@@ -415,7 +470,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (engine.ethHeld()) ethOn = true            // (_noteEth: before the page has said so)
       overlay = createLiveOverlay({ nameOf, eth: ethOn, ethNames: () => engine.ethNames() })
       engine.attachLive(overlay)
-      const consumerOpts = { yieldTo: _yieldBehindUrgent, ...(liveOpts.consumerOpts || {}) }
+      const consumerOpts = { yieldTo: _yieldBehindUrgent, priority: _recent, ...(liveOpts.consumerOpts || {}) }
       feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, eth: () => ethOn, ethKeeps: (sym) => overlay.ethKeeps(sym), keep: _dayKeep(keepToday), ...liveOpts, consumerOpts })
     }
     feed.visible(!!visible)
@@ -668,6 +723,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     }
     // ⭐ (2026-11-21, the cold switch) a READ waits for its own timeframe's open, never for all six (engine.openTf)
     if (req && (req.op === 'read' || req.op === 'readMany')) {
+      _noteRead(req)                                      // (the names last read: the day snapshot's first shards)
       if (req.op === 'read') lastReadAt = quietClock()   // a chart's own read (a switch): the page is not quiet
       // (review of #4332) a background warm (a list's neighbours) never pauses a download: only the member's own read
       if (req.op === 'read' && req.urgent === true) lastUrgentAt = lastReadAt

@@ -622,7 +622,40 @@
  *  value is a drawing object's field is the member's setting, as TradingView lists it: #5579 changed what the translator
  *  answers for session-hilo and zero-lag-ma-trend-levels and merged without the number, so saved copies kept the old answer.
  *  Rails: builder/memberPane/drawingOnlyInputs.test.js. */
-export const SCRIPT_ENGINE_VERSION = 119
+/** 120 = (pine/call-run-comma-line) A COMMA LINE WHOSE SEGMENTS ARE WHOLE CALLS IS ITS STATEMENTS (`pine.js::blockStatements`,
+ *  `isCallSegment`): `hline(70), plot(x)`, `a = 2, plot(close * a)` and `plot(close), plot(open)` are the statements Pine runs
+ *  left to right, as bindings on one line already were. The walk that collects outputs read such a line by its first word, so
+ *  the plot after the comma was lost with no refusal naming it (`pine:no-output` on a script that plots), and a line ENDING in
+ *  a comma took the next line's plot with it. Global scope only (where a plot can be written; a line inside a block or a
+ *  function body is left as it was), and all or nothing: an arrow, a method chain, a bare expression or an empty segment
+ *  keeps the line whole. Rails: __tests__/vendorHarness/vendorHarness.callRun.test.js. */
+/** 121 = (pine/broker-value-history, stacked on 120) THE PAST OF A BROKER VALUE IS READ. Broker on, `strategy.position_size[1]` (any `[k]` over an expression that reads the broker) is committed once
+ *  per bar on the line that reads it and read from that series (`pineRuntimeFrontend.js`, `case 'offset'`): the value on each
+ *  bar is the one the broker hands the script there (B-VAL), `[k]` Pine's series subscript over it. It refused
+ *  `pine:strategy-call` with the broker ON, the commonest way a strategy asks "did my position change on this bar". Refused
+ *  in words where the committed value is not certainly the bar's: inside a nested block or a function body, and in a
+ *  strategy that sets `process_orders_on_close` or `calc_on_order_fills` or passes `immediately` (a fill can land after the
+ *  script ran on the bar; `strategyBroker.js::brokerFillsAfterRun`).
+ *  Rails: runtime/__tests__/brokerValueHistory.test.js. */
+/** 122 = (pine/constant-only-asks-runtime) A SCRIPT WHOSE EVERY PLOT IS A CONSTANT IS ASKED OF THE PER-BAR LANE
+ *  (`paneGate.js::runtimeConstantOf`): the host lane translates it and offers no row (`pine:constant-only`), and the door
+ *  answered "declares nothing a chart can draw" without asking the lane that draws a constant and its per-bar colour. And on
+ *  that lane a plot's `show_last` withholds the row by name and its `trackprice` is named on the drawn row
+ *  (`builder/memberPane/outputDrawArgs.js`): neither was read there before, so a constant written with `show_last = 1`
+ *  was a line across the whole chart. Rails: builder/memberPane/constantOnlyRuntime.test.js,
+ *  builder/memberPane/runtimeOutputArguments.test.js. */
+/** 123 = (pine/window-held-colour-function) RUNTIME LANE: A COLOUR RETURNED BY A FUNCTION WHOSE PARAMETER SIZES A WINDOW IS A
+ *  COLOUR (`pineRuntimeFrontend.js::colourSpecialisedColour`): `tone(len) => hh = ta.highest(high, len)` ... is held until a call
+ *  fixes `len`, and `color = tone(20)` was withheld "not an expression this lane reads as a colour" because only a hold for an
+ *  untyped colour parameter was asked. The copy the call compiles answers now; asking is not a call (`simpleSpecialisation`'s
+ *  `asked`). Rails: builder/memberPane/windowHeldColourFunction.test.js. */
+/** 124 = (pine/text-run-fold) A TEXT A FUNCTION BODY BUILDS IN ONE UNBROKEN RUN IS ONE TEXT AT EACH CALL SITE
+ *  (`objectFnInline.js::foldTextRuns`): a text literal, ascending literal-bounded loops over one literal append, plain appends.
+ *  The info-panel helper that pads a label with line breaks lost every label (`pine:state`). And a function's local changed
+ *  only by `+=` (`-=`, `*=`, `/=`, `%=`) is a reassigned local (`bodyNames`): it was read as its FIRST value (`t = "a"`,
+ *  `t += "b"` drew "a"; cells addressed by a `row += 1` counter all sat on the first row). Moves one committed script:
+ *  ict-killzones-pivots-tfo, 12 cells refused by name. Rails: engine/ast/textRunFold.test.js. */
+export const SCRIPT_ENGINE_VERSION = 124
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

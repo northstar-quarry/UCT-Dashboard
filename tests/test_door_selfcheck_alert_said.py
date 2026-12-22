@@ -24,6 +24,10 @@ FACTS = {"sym": "AAPL", "tf": "D", "bars": 1500, "to": "2026-12-11", "lines": 1,
          "events": [{"key": "up", "label": "Cross up", "count": 4, "on": 4, "last": "3 Dec", "back": 6},
                     {"key": "dn", "label": "Cross down", "count": 5, "on": 5, "last": "1 Dec", "back": 8}]}
 ALERTS = "indicator({ name: 'A', outputs: { v: { type: 'line' } }, compute(bar) { if (bar.close > 99) bar.alert('high'); return { v: bar.close } } })"
+# (2026-12-22) the two runs below ask for "above 99": there the 99 is a setting, since as a bare number in the code it is
+# also `hardcoded-asked` (the member named it), which is not what these tests are about
+ALERTS_SET = ALERTS.replace("outputs:", "inputs: { level: { type: 'float', default: 99, label: 'Level' } }, outputs:").replace(
+    "bar.close > 99", "bar.close > bar.input.level")
 NO_ALERT = "indicator({ name: 'A', outputs: { v: { type: 'line' } }, compute(bar) { return { v: bar.close } } })"
 
 
@@ -84,7 +88,7 @@ def test_THE_RUN_an_alert_silent_on_the_short_year_is_counted_on_the_longer_hist
     bars[100]["c"] = 150.0
     monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: bars[-260:])
     monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: bars[-cap:])
-    v = dsv.verify_js(ALERTS, "add an alert when it closes above 99", {"sym": "AAPL", "tf": "D"})
+    v = dsv.verify_js(ALERTS_SET, "add an alert when it closes above 99", {"sym": "AAPL", "tf": "D"})
     assert v.ran and v.facts["bars"] == 1200, (v.skipped, v.facts)
     assert [(e["key"], e["count"]) for e in v.facts["events"]] == [("__alert", 1)]
     assert "`Alert` fired once" in (dsv.line_for(v) or "")
@@ -95,7 +99,7 @@ def test_THE_RUN_an_alert_that_never_fires_is_said_and_is_no_finding(monkeypatch
     bars = _bars(1200)
     monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: bars[-260:])
     monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: bars[-cap:])
-    v = dsv.verify_js(ALERTS, "add an alert when it closes above 99", {"sym": "AAPL", "tf": "D"})
+    v = dsv.verify_js(ALERTS_SET, "add an alert when it closes above 99", {"sym": "AAPL", "tf": "D"})
     assert v.ran and v.ok and v.facts["bars"] == 1200, (v.skipped, v.findings)
     assert "`Alert` has not fired" in (dsv.line_for(v) or "")
 

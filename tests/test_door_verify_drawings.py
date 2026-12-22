@@ -35,9 +35,10 @@ DRAWN = {"lost": None, "causes": [], "ops": 1, "live": {"label": 4, "line": 0, "
 NONE_DRAWN = {"lost": None, "causes": [], "ops": 1, "live": {"label": 0, "line": 0, "box": 0, "table": 0, "other": 0}}
 NO_DRAWINGS = {"lost": None, "causes": [], "ops": 0, "live": None}
 
-LABEL_PINE = ('//@version=5\nindicator("Stack", overlay=true)\ne = ta.ema(close, 8)\nplot(e, "EMA")\n'
+# (2026-12-21) the 8 the ask names is a setting: as a bare number it is also `hardcoded-asked`
+LABEL_PINE = ('//@version=5\nindicator("Stack", overlay=true)\nn = input.int(8, "EMA length")\ne = ta.ema(close, n)\nplot(e, "EMA")\n'
               'st = e > e[1] ? "Bull" : "Bear"\nif st != st[1]\n    label.new(bar_index, high, st)\n')
-SHAPE_PINE = ('//@version=5\nindicator("Stack", overlay=true)\ne = ta.ema(close, 8)\nplot(e, "EMA")\n'
+SHAPE_PINE = ('//@version=5\nindicator("Stack", overlay=true)\nn = input.int(8, "EMA length")\ne = ta.ema(close, n)\nplot(e, "EMA")\n'
               's = e > e[1] ? 1 : -1\nplotshape(s != s[1] and s == 1, "Bull", text="Bull")\n')
 
 
