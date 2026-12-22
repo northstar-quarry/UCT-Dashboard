@@ -216,6 +216,11 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     } else if (o.type === 'marker') {
       // ⭐⭐ a marker whose label shows another output's value (`text: '<key>'`, `plots[].marker.textFrom`)
       const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}
+      // ⭐⭐ (2026-12-21, capability N535: a trade's result on its exit marker read "0", "0.17", "-0.54") a PERCENT output's
+      // value is written as one (`markerPrimitive.percentText`): with its % sign, and with its + or - where the output is
+      // a result (`format: 'signedPercent'`). An output only labelled as a percent counts (`withPercentOf`).
+      const shown = from.textFrom ? withPercentOf(meta.outputs[o.text]) : null
+      const textFormat = shown && shown.format === 'percent' ? { textFormat: shown.signed === true ? 'signedPct' : 'pct' } : {}
       // (2026-12-04, capability matrix B0060) the script's own shape, one the chart draws; else the arrow at the bar
       const shape = MARKER_SHAPES.includes(o.shape) ? { shape: o.shape } : {}
       // (2026-12-09, visual step 13) Pine's plotchar: the character as the marker's text, on a circle unless a shape is named
@@ -229,9 +234,12 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       // (2026-12-16) a signal that names no size and carries no text is drawn at the caller's size (`jsScriptAnswer.MARKER_SIZE`)
       const size = Number.isFinite(o.size) ? { size: o.size }
         : Number.isFinite(marker.size) && !at.at && !char.text && !words.text && !from.textFrom ? { size: marker.size } : {}
+      // ⭐ (2026-12-22) a ported Deepvue program's size in pixels (`prelude.js`, `m.px`): drawn at Deepvue's scale
+      // (`markerPrimitive.dvSide`); a Pine or JavaScript size names a multiplier and never sets it
+      const px = Number.isFinite(o.px) && o.px > 0 ? { px: o.px } : {}
       // (2026-12-15) a marker coloured bar by bar (`barColor: true`): its colour column, as a line's (`binder` colours each glyph)
       const byBar = o.barColor === true ? packed(`${key}__color`) : {}
-      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...edgeOr(marker, o.position), ...shape, ...char, ...words, ...from, ...at, ...size } })
+      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...edgeOr(marker, o.position), ...shape, ...char, ...words, ...from, ...textFormat, ...at, ...size, ...px } })
       if (at.at) plots.push(hidden(at.at, `${label} price`))
       if (o.barColor === true) plots.push(hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'value') {

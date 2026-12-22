@@ -651,7 +651,21 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     // unknown. The binding answers for its own bars instead: a number on a run,
     // NaN on a gap (the chip is dropped and the legend row shows no value), and
     // `undefined` only for a bar it has no row for, which keeps the fallback.
-    if (typeof e.valueAt === 'function' && hoveredTime !== undefined) {
+    // ⭐⭐ (2026-12-21, measured on Deepvue's real charts) A DEEPVUE PROGRAM'S LINE, NOT DRAWN ON THE HOVERED BAR, SHOWS ITS LAST
+    // DRAWN VALUE AT OR BEFORE IT (`gapRuns.carryAtFor`), as Deepvue's legend does; drawn nowhere up to there, no value
+    let carried = false
+    if (!Number.isFinite(value) && typeof e.carryAt === 'function' && hoveredTime !== undefined) {
+      const v = e.carryAt(hoveredTime)
+      if (v !== undefined) {
+        if (!Number.isFinite(v)) continue
+        value = v
+        carried = true
+        // the colour of the bar the value is carried from (a line coloured bar by bar), else the declared one
+        const cc = typeof e.carryColorAt === 'function' ? e.carryColorAt(hoveredTime) : null
+        barColour = typeof cc === 'string' && cc ? cc : null
+      }
+    }
+    if (!carried && typeof e.valueAt === 'function' && hoveredTime !== undefined) {
       const v = e.valueAt(hoveredTime)
       if (v !== undefined) {
         if (!Number.isFinite(v)) continue
@@ -720,7 +734,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       // of its own, or a sibling with no value on this bar): "Pullback backtest Trend EMA 101.20". ⚰️ A backtest's trend
       // average on the price chart read "<the backtest's name> 101.20", as if it were the strategy's result.
       ...(def.compute && def.compute.kind === 'script' && typeof plot.label === 'string' && plot.label.trim() && plot.label !== label
-        && readsSeveralNamedLines(def) ? { plotNameAlone: true } : {}),
+        && readsSeveralNamedLines(def, inputs) ? { plotNameAlone: true } : {}),
       value,
       text: valueHidden ? label : `${label} ${chipValueText({ value, decimals, compact, percent, format, observation, ...(names ? { names } : {}) })}`,
       ...(frameSuffix ? { frameSuffix } : {}),
@@ -1064,6 +1078,8 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
       ...(typeof b.lastColor === 'string' && b.lastColor ? { lastColor: b.lastColor } : {}),
       ...(b.millions === true ? { millions: true } : {}),
       ...(typeof b.valueAt === 'function' ? { valueAt: b.valueAt } : {}),
+      ...(typeof b.carryAt === 'function' ? { carryAt: b.carryAt } : {}),
+      ...(typeof b.carryColorAt === 'function' ? { carryColorAt: b.carryColorAt } : {}),
       ...(typeof b.frame === 'string' && b.frame ? { frame: b.frame } : {}),
       ...(typeof b.observationAt === 'function' ? { observationAt: b.observationAt } : {}) }))
   // ⛔ PER INSTANCE, NEVER PER DEFINITION. `cs.indicators[defId]` is the LEGACY
@@ -1288,12 +1304,14 @@ function withInstanceSuffixes(chips) {
 /** The styles that draw a value a member reads as a number (`jsLane/scriptReadings.js`'s own list, and a dot per bar). */
 const VALUE_LINE_STYLES = new Set(['line', 'histogram', 'area', 'stepline'])
 /** Does this indicator, across ALL of its panes, draw more than one named value line? Then one of them alone on a legend
- *  row has to say which it is. A part's definition (`paneParts`) answers for the whole indicator it belongs to. */
-function readsSeveralNamedLines(def) {
+ *  row has to say which it is. A part's definition (`paneParts`) answers for the whole indicator it belongs to.
+ *  A line is counted when THIS instance draws it: asked through the binder's one answer (`knobBind.js::plotHiddenAt`,
+ *  e97 U6), so a line the instance's display setting hides at this moment is not one of the "several". */
+function readsSeveralNamedLines(def, inputs) {
   const whole = wholeOfPart(def) || def
   const names = new Set()
   for (const p of (Array.isArray(whole.plots) ? whole.plots : [])) {
-    if (!p || p.hidden === true || !(VALUE_LINE_STYLES.has(p.style) || (p.style === 'markers' && !p.marker))) continue
+    if (!p || plotHiddenAt(p, whole, inputs) || !(VALUE_LINE_STYLES.has(p.style) || (p.style === 'markers' && !p.marker))) continue
     if (p.legend && p.legend.hide === true) continue
     if (typeof p.label === 'string' && p.label.trim()) names.add(p.label.trim())
   }

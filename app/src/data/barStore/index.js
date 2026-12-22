@@ -289,7 +289,7 @@ export function createBarStore(o = {}) {
     // IDB and survives the registry's LRU.
     async ensure(key, {
       depth = 0, until = DEFAULT_UNTIL, signal = null, priority = 'urgent', session = 'rth',
-      hydrated = false, warm = false, front = false, full = false, cover = 0, beside = false, race = false,
+      hydrated = false, warm = false, front = false, full = false, cover = 0, beside = false, race = false, wanted = false,
     } = {}) {
       registry.acquire(key)
       try {
@@ -302,7 +302,8 @@ export function createBarStore(o = {}) {
         const startedAt = stamp()
         // `beside` (2026-12-14): a `since=` ask that may go out beside a full read in flight (network `_besideDelta`)
         // `race` (2026-12-19): a warm of a dated window races the lake against the server's `to=` read (network fetchOnce)
-        const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front, full, cover, beside, ...(race ? { race: true } : {}) })
+        // `wanted` (2026-12-22): a warm the member is about to go to asks its lake pieces as a waiting chart's (network fetchOnce)
+        const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front, full, cover, beside, ...(race ? { race: true } : {}), ...(wanted ? { wanted: true } : {}) })
         req.then(() => {
           const cur = registry.peek(key)
           // (after the debounce and at idle, never in the task that handled the answer: persist.writeSoon)
@@ -333,6 +334,8 @@ export function createBarStore(o = {}) {
     primeLake: (key, opts) => (opts ? network.primeLake?.(key, opts) : network.primeLake?.(key)),
     /** Warm the edge's copy of `key`'s whole lake depth, no download (network.lakeEdgeWarm). */
     lakeEdgeWarm: (key, opts) => network.lakeEdgeWarm?.(key, opts) ?? Promise.resolve(0),
+    /** Warm the edge's copy of the pieces several windows of one series read, no download (network.lakeEdgeWarmWindows). */
+    lakeEdgeWarmWindows: (keys, opts) => network.lakeEdgeWarmWindows?.(keys, opts) ?? Promise.resolve(0),
     /** Paint `key` from the lake's newest bars now, if it holds nothing and no answer landed (network.lakeSeed).
      *  `{ awaited: true }`: the caller waits on it to paint (its pieces then decode without yielding). */
     lakeSeed: (key, opts) => network.lakeSeed?.(key, opts) ?? Promise.resolve(false),

@@ -32,8 +32,8 @@
     {
       "id": "ME-4",
       "mutant": "a circle at the edge has no glyph",
-      "from": "mk.edge || mk.stranded ? NATIVE_GLYPH[mk.shape] : null",
-      "to": "mk.stranded ? NATIVE_GLYPH[mk.shape] : null",
+      "from": "mk.edge || mk.stranded || dv !== null ? NATIVE_GLYPH[mk.shape] : null",
+      "to": "mk.stranded || dv !== null ? NATIVE_GLYPH[mk.shape] : null",
       "expectRed": "every shape the chart has is drawn there",
       "file": "app/src/components/chart/engine/markerPrimitive.js",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerGlyphs.test.js"

@@ -19,6 +19,7 @@ import CompareSymbolSearch from '../CompareSymbolSearchLazy'
 // The ticker's long-press menu (color tag, flag, add to list, alert, send to note), behind this sheet's visible ⋯ door.
 import TickerActionsMenu, { useTickerActions } from '../TickerActions'
 import MoreDoor from './MoreDoor'
+import SendToPhone from '../SendToPhone'
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
@@ -240,6 +241,10 @@ function TickerHubBody({ sym, onClose }) {
             <span className={styles.aicon} aria-hidden="true"><UIcon name="columns" size={14} /></span>Compare
           </button>
           <MoreDoor className={styles.moreDoor} label={sym} onOpen={(e) => tickerActions.openMenu(e, sym)} />
+          {/* Send to my phone (Lane P, X8): this hub on the member's own phone, one more action tile. LAST, so its
+              arrival moves no other tile; it draws nothing on a phone or until a phone is connected. */}
+          <SendToPhone ticker={sym} className={styles.action} iconClassName={styles.aicon} label="To my phone"
+            ariaLabel={`Send ${sym} to my phone`} testId="hub-send-to-phone" />
         </div>
         {tickerActions.menu && <TickerActionsMenu menu={tickerActions.menu} onClose={tickerActions.closeMenu} />}
 

@@ -28,6 +28,7 @@ import {
   publishConfirmNoteSentence, publishTarget, publishedSentence, publishedUrl, publishUndoneMs, requestJson,
 } from '../../lib/notePublishLink'
 import LoadFailed from '../LoadFailed'
+import SendToPhone from '../../../../components/SendToPhone'
 import styles from './NoteShareControls.module.css'
 
 // The preview renders with the public pages' own renderer, fetched only when the member asks for a preview.
@@ -461,6 +462,9 @@ export default function SharePanel({ noteId, noteTitle, shareOn, publishOn, onMe
         </section>
       )}
 
+      {/* Send to my phone (Lane P, X8): this note on the member's OWN phone. Not a share: nobody else can open it.
+          Below both tabs, so the sheet's first focus and tab order are unchanged; nothing on a phone. */}
+      {noteId && <SendToPhone path={`/journal/notebook?note=${encodeURIComponent(noteId)}`} title={noteTitle} testId="note-send-to-phone" />}
       <p className={styles.status} role="status" aria-live="polite">{status}</p>
       {publishOn && (
         <PublishConfirmSheet

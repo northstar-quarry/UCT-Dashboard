@@ -53,6 +53,14 @@
 // symbol with rows queued (they come first). While a queue is applied each bucket's upsert is held back and handed over
 // once, its newest state (when the bucket is let go of, before a gap marker, at the end): the sink keeps the newest bar
 // of a (sym, tf, t) and any partial flag, so it holds what it would have.
+//
+// ⭐ ...AND A SYMBOL'S DAY CAN ARRIVE AFTER ITS NEWEST MINUTES (2026-12-21; consumer.js "THE DAY SNAPSHOT"). A device
+// that reads the day as a snapshot has the frames' chain at once and each symbol's rows only when its SHARD lands.
+// `hold(fn)`: while `fn(sym)` says a symbol's earlier rows are still to come, nothing of it is applied: its rows queue
+// (lazy stays on), `ensure` REFUSES it (throws `{ loading: true }`: the reader must not see a day without its morning),
+// `drain` passes it by, and a proof (`applyProven`) is not taken. `preload(sym, rows, g)` then puts those earlier rows
+// (the queue's own layout, the gaps `0..g-1` already marked among them) AHEAD of what queued meanwhile, with the gaps
+// marked since in between, so the symbol's queue reads exactly as if every frame had been applied in order.
 
 import { bucketStartUnix, isRthBar, etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -160,6 +168,9 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
   const queues = new Map()
   const queuedBy = new Map()
   let boundary = -Infinity
+  /** HELD (see the header): `held(sym)` true = its earlier rows are still to come (`preload`). Null: nothing is. */
+  let held = null
+  const isHeld = (sym) => held !== null && held(sym) === true
 
   /** LAZY (see the header): a symbol's queue being applied sees only the gaps marked before its row (null: every gap). */
   let gapsSeen = null
@@ -301,18 +312,24 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
     emit(sym, tf, a)
   }
 
+  /** A new queue for `sym` (lazy): `g0` gaps are marked before its first row. */
+  function _newQueue(sym, g0) {
+    // (its timeframes as its first minute settles them, as one frame at a time does: stateOf)
+    const q = { rows: [], g0, tfs: syms.has(sym) ? null : tfsOf(sym) }
+    queues.set(sym, q)
+    const k = String(sym).toUpperCase()
+    const list = queuedBy.get(k)
+    if (list) list.push(sym); else queuedBy.set(k, [sym])
+    return q
+  }
+
   /** One closed minute of one symbol. `kind` = the frame block's (codec KIND_*). LAZY (see the header): queued. */
   function applyMinute(sym, minute, o, h, l, c, v, av = null, kind = 0) {
     if (lazy) {
       let q = queues.get(sym)
       if (!q) {
         if (accept && !accept(sym)) return
-        // (its timeframes as its first minute settles them, as one frame at a time does: stateOf)
-        q = { rows: [], g0: gaps.length, tfs: syms.has(sym) ? null : tfsOf(sym) }
-        queues.set(sym, q)
-        const k = String(sym).toUpperCase()
-        const list = queuedBy.get(k)
-        if (list) list.push(sym); else queuedBy.set(k, [sym])
+        q = _newQueue(sym, gaps.length)
       }
       q.rows.push(minute, kind, o, h, l, c, v, av == null ? NaN : av)
       return
@@ -395,6 +412,7 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
    *  re-syncs it). Returns how many minutes were proven. */
   function applyProven(sym, rows, ranges, olds = null) {
     if (accept && !accept(sym)) return 0
+    if (isHeld(sym)) return 0          // (held) its day is not all here: the proof is asked again once it is
     _drainOne(sym)                     // (lazy) its queued rows first: the proof is of the state they make
     const mine = provenBy.get(sym) || []
     const fresh = []
@@ -456,6 +474,24 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
     }
     for (const [sym, q] of queues) if (!syms.has(sym)) q.rows.push(GAP_ROW, gi, 0, 0, 0, 0, 0, 0)
     sink.gap?.({ fromMinute, toMinute, ...info })
+    return gi
+  }
+
+  /** ⭐ HELD (see the header): `sym`'s EARLIER rows, ahead of whatever queued for it meanwhile. `rows`: the queue's own
+   *  layout ([minute, kind, o, h, l, c, v, av] flat, a marker row [GAP_ROW, gap index, 0...] where each of the gaps
+   *  `0..marked-1` fell among them, every one of those gaps named). The gaps marked since then and before the first row
+   *  already queued go in between. ⛔ Only for a symbol nothing has been applied of (it was held). */
+  function preload(sym, rows, marked) {
+    if (accept && !accept(sym)) return false
+    if (syms.has(sym)) throw new Error(`preload after ${sym} was applied`)
+    let q = queues.get(sym)
+    const upTo = q ? q.g0 : gaps.length
+    for (let gi = marked; gi < upTo; gi++) rows.push(GAP_ROW, gi, 0, 0, 0, 0, 0, 0)
+    if (q) { for (let i = 0; i < q.rows.length; i++) rows.push(q.rows[i]) } else q = _newQueue(sym, 0)
+    q.rows = rows
+    q.g0 = 0
+    lazy = true
+    return true
   }
 
   /** Gap `gi` marks `s`'s held buckets that span it PARTIAL. */
@@ -517,11 +553,20 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
 
   /** The queued symbol(s) the reader names `name` (its spelling: case, '.' or '-'), applied now (see the header). */
   function ensure(name) {
-    if (!queues.size || typeof name !== 'string') return
+    if (typeof name !== 'string') return
+    // ⛔ HELD (see the header): its day is not all here, so nothing of it may be read (fail closed: the reader's own
+    // spelling is asked, and each queued spelling of it)
+    if (isHeld(name)) throw Object.assign(new Error(`${name}: its day is still loading`), { loading: true })
+    if (!queues.size) return
     const N = name.toUpperCase()
     for (const k of new Set([N, N.replace(/-/g, '.'), N.replace(/\./g, '-')])) {
       const list = queuedBy.get(k)
-      if (list) for (const sym of [...list]) _drainOne(sym)
+      if (list) {
+        for (const sym of [...list]) {
+          if (isHeld(sym)) throw Object.assign(new Error(`${sym}: its day is still loading`), { loading: true })
+          _drainOne(sym)
+        }
+      }
     }
   }
 
@@ -529,17 +574,27 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
    *  many symbols are still queued. */
   function drain(more = () => true) {
     for (const sym of queues.keys()) {
+      if (isHeld(sym)) continue          // (held) its earlier rows are still to come
       _drainOne(sym)
       if (!more()) break
     }
-    if (!queues.size) lazy = false
+    if (!queues.size && held === null) lazy = false
     return queues.size
+  }
+
+  /** How many queued symbols may be applied now (not held). */
+  function drainable() {
+    if (held === null) return queues.size
+    let n = 0
+    for (const sym of queues.keys()) if (!isHeld(sym)) n++
+    return n
   }
 
   function reset() {
     queues.clear()
     queuedBy.clear()
     lazy = false
+    held = null
     boundary = -Infinity
     syms.clear()
     for (const m of open.values()) m.clear()
@@ -548,9 +603,12 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
   }
 
   return {
-    applyMinute, applyFrame, advanceTo, markGap, reset, applyProven, ensure, drain,
+    applyMinute, applyFrame, advanceTo, markGap, reset, applyProven, ensure, drain, preload, drainable,
     /** LAZY ON (see the header): from now on every row is queued by symbol until `drain` (or `ensure`) applies it. */
     lazy() { lazy = true },
+    /** HELD (see the header): `fn(sym)` true = nothing of `sym` is applied yet (lazy stays on). Null: none is held any
+     *  more; the queues drain and rows apply as they come again. */
+    hold(fn) { held = typeof fn === 'function' ? fn : null; if (held) lazy = true; else if (!queues.size) lazy = false },
     /** How many symbols have rows queued. */
     queued: () => queues.size,
     /** The gap minutes proven for `sym` ([[from, to]]; see the header). */
@@ -561,6 +619,6 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
       return { ...stats, symbols, queued: queues.size, gaps: gaps.map((g) => [...g]) }
     },
     /** The held buckets of one symbol (tests and diagnostics). */
-    peek: (sym, tf) => { _drainOne(sym); const sl = syms.get(sym)?.b[tf]; return sl ? { cur: sl.cur && { ...sl.cur }, prev: sl.prev && { ...sl.prev } } : null },
+    peek: (sym, tf) => { if (!isHeld(sym)) _drainOne(sym); const sl = syms.get(sym)?.b[tf]; return sl ? { cur: sl.cur && { ...sl.cur }, prev: sl.prev && { ...sl.prev } } : null },
   }
 }

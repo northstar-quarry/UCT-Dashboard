@@ -1276,7 +1276,9 @@ const OPS = {
     const problem = tableSpecProblem(spec, outputTypes(m))
     if (problem) throw err('table:invalid', problem)
     writeTable(st, spec)
-    st.changes.push({ op: i, kind: was ? 'table-replaced' : 'table-added', position: spec.position, cells: spec.cells.length })
+    // (2026-12-22) `asked`: the corner the assistant wrote, when the table did not get it (`tablePlace.saidOfTables`)
+    st.changes.push({ op: i, kind: was ? 'table-replaced' : 'table-added', position: spec.position, cells: spec.cells.length,
+      ...(op.position && op.position !== spec.position ? { asked: op.position } : {}) })
   },
 
   set_input(st, op, i) {

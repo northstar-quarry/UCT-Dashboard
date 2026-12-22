@@ -26,13 +26,13 @@
 //    already-known band-authoring gap) rather than a fabricated shape.
 
 import { describe, it, expect } from 'vitest'
-import fs from 'node:fs'
 import path from 'node:path'
 
 import { buildDefinition } from './BuilderSheet.jsx'
 import { evaluateFormula } from './FormulaField.jsx'
 import { BUILDER_INPUT_SCOPE, BUILDER_INPUTS } from './builderInputs.js'
 import { validateUserDefinitions } from '../engine/nativeRegistry.js'
+import { holdJsonFile } from './testing/compatHarnessFixtureFile.js'
 
 const ROOT = path.resolve(process.cwd(), '..')
 const rel = (p) => path.join(ROOT, p)
@@ -133,8 +133,7 @@ describe('compat harness Lane 2, Level 3 — placement boundary + colorMode', ()
     expect(defs).toHaveLength(0)
   })
 
-  it('writes the Section-3 compat_harness result for Level 3', () => {
-    fs.mkdirSync(rel(RESULTS_DIR), { recursive: true })
+  it('holds the committed Section-3 compat_harness result for Level 3', () => {
     const result = {
       id: 'visual_fixture/level3_colormode_placement_boundary',
       lane: 'visual_fixture',
@@ -180,10 +179,7 @@ describe('compat harness Lane 2, Level 3 — placement boundary + colorMode', ()
       evidence_artifact_paths: ['app/src/components/chart/engine/defSchema.js#validateColorModes'],
       harness_version: 'compat-harness-v1',
     }
-    fs.writeFileSync(
-      path.join(rel(RESULTS_DIR), 'level3_colormode_placement_boundary.json'),
-      JSON.stringify(result, null, 2) + '\n', 'utf8',
-    )
+    holdJsonFile(path.join(rel(RESULTS_DIR), 'level3_colormode_placement_boundary.json'), result)
     expect(result.id).toBe('visual_fixture/level3_colormode_placement_boundary')
   })
 })

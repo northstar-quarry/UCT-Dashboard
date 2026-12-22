@@ -98,6 +98,26 @@ describe('what stops a run', () => {
     const once = createJsWorkerClient({ factory: () => thread((m) => (++calls === 3 ? { id: m.id, error: { code: 'script:deadline' } } : answerJob(Q, m))) })
     expect((await run(once)).columns.n[9]).toBe(10)
   })
+  it('⭐⭐ a run the clock stops twice keeps the bar it reached (the chart fits a shorter history from it)', async () => {
+    // ⚰️ the second stop settled with a fresh error that named no bar, so the fit could not be made and the member saw the refusal
+    let calls = 0
+    const c = createJsWorkerClient({ factory: () => thread((m) => { calls += 1
+      return { id: m.id, error: { code: 'script:deadline', message: 'the script was stopped after 15 s', reached: 700 + calls, bars: 10 } } }) })
+    const a = await run(c)
+    expect(calls).toBe(2)
+    expect(a.error).toMatchObject({ code: 'script:deadline', reached: 702, bars: 10, message: 'the script was stopped after 15 s' })
+  })
+  it('⭐ a retry the timer ends keeps the bar the first run reported', async () => {
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      const c = createJsWorkerClient({ factory: () => thread((m) => (++calls === 1
+        ? { id: m.id, error: { code: 'script:deadline', message: 'x', reached: 640, bars: 10 } } : null)) })
+      const first = run(c)
+      await vi.advanceTimersByTimeAsync(limitsFor(10).deadlineMs + 5001)
+      expect((await first).error).toMatchObject({ code: 'script:deadline', reached: 640, bars: 10 })
+    } finally { vi.useRealTimers() }
+  })
   it('a worker that never answers is terminated, and the next run is not blocked', async () => {
     vi.useFakeTimers()
     try {
@@ -126,5 +146,26 @@ describe('what stops a run', () => {
     expect(await run(c)).toHaveProperty('unavailable')
     await run(c)
     expect(c.usable()).toBe(false)
+  })
+})
+
+describe('⭐⭐ (2026-12-21) a run stopped by its work, with the bar it reached', () => {
+  it('is asked again on fewer, newest bars, and drawn there', async () => {
+    const n = 11588
+    let calls = 0
+    use((m) => { calls += 1
+      return m.bars.length / 6 === n ? { id: m.id, error: { code: 'script:work-limit', message: 'w', reached: 4000, bars: n } } : answerJob(Q, structuredClone(m)) })
+    const b = bars(n), d = docOf(COUNT, {}), doc = { ...d, id: 'u_wfit' }
+    ask(b, doc)
+    for (let k = 0; k < 3; k++) { await settle(); ask(b, doc) }
+    await settle()
+    const cols = ask(b, doc)
+    const sizes = threads.flatMap((w) => w.posted.map((m) => m.bars.length / 6))
+    expect(sizes[0]).toBe(n)
+    expect(sizes[1]).toBeLessThan(n)
+    expect(sizes[1]).toBeGreaterThanOrEqual(400)
+    expect(calls).toBe(2)
+    expect(columnErrors(cols)).toEqual({})
+    expect(cols.n[n - 1]).toBe(sizes[1])                                 // counted from the first bar of the fitted run
   })
 })

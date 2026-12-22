@@ -15,6 +15,11 @@ export function barTimeMs(t) {
   return null
 }
 
+/** ⭐⭐ (2026-12-21) The chart's symbol as a script reads it (`bar.ticker`): the text, trimmed, upper case; '' for anything
+ *  that is not text. ONE spelling for every host of a run (chart, worker, builder's check), so they cannot differ; the
+ *  prelude spells what it is handed the same way, and so does the server lane (`script_server_lane.run`). */
+export const scriptTicker = (sym) => (typeof sym === 'string' ? sym.trim().toUpperCase() : '')
+
 /** The rows as one typed array (o, h, l, c, v, ms), so a post copies numbers and never objects. NaN is no value. */
 export function packBars(bars) {
   const out = new Float64Array(bars.length * 6)

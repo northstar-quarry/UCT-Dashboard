@@ -281,6 +281,16 @@ def recent(user_id, device_id=None, *, limit: int = READ_LIMIT, window_h: int = 
     return {"enabled": True, "places": out}
 
 
+def device_classes(user_id, client: str) -> set[str]:
+    """The device classes (phone | tablet) the member's `client` app was last seen on, from the places kept. Empty
+    for a member who switched places off or whose app recorded none. Send to my phone words its answer with it
+    ("Sent to your iPad"); it decides nothing else."""
+    with closing(_conn()) as conn:
+        rows = conn.execute("SELECT DISTINCT device_class FROM member_places WHERE user_id = ? AND client = ?",
+                            (str(user_id), str(client))).fetchall()
+    return {r[0] for r in rows}
+
+
 def export_rows(user_id) -> list[dict]:
     """Every place the member has, for the data export."""
     with closing(_conn()) as conn:
