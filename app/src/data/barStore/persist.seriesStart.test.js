@@ -181,7 +181,7 @@ describe('P6: a stitched symbol reloads its stitched rows (review of #5884, item
     const p1 = page(storage)
     p1.registry.dispatch(K, answer([...MID, ...NEW], { start: STITCHED }))
     // the lake joins the stitched predecessor's rows (between `from` and `own`: the lake's alone)
-    p1.registry.dispatch(K, { type: ACTION.LAKE_HIT, key: K, payload: { sym: SYM, bars: [...OLD, ...MID.slice(0, 2)] } })
+    p1.registry.dispatch(K, { type: ACTION.LAKE_HIT, key: K, payload: { sym: SYM, bars: [...OLD, ...MID.slice(0, 2)], lakeFrom: FROM } })
     expect(earlier(p1.registry.peek(K).bars), 'NON-VACUITY: the stitched rows are held').toBe(OLD.length)
     expect(await p1.persist.writeOnce(K)).toBe(true)
     const rec = await idbGet(SYM, '15')

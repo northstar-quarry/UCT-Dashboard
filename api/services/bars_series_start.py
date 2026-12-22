@@ -45,7 +45,12 @@ a missing `series_start` as NO WORD (a dry server, an older build, the store-les
     ON's, so open pages would refuse its answers as older history). Re-arming after a rollback ("0" -> "1") needs a
     NEW table version (version + 1: 2(v+1) > 2v + 1), or the armed answers are older than the rolled-back ones.
   * "dry" / unset (never armed): no field, term 0, the answer exactly as before the rule.
-The table's version stays under 50 (2 x 49 + 1 = 99 terms of EPOCH_STEP stay under serve_epoch's STEP).
+The table's version stays at or under MAX_VERSION, 49 (2 x 49 + 1 = 99 units of EPOCH_STEP stay under serve_epoch's
+STEP; a rail reads the REAL table). IN CODE, NOT ONLY IN A RUNBOOK (review of #5884, M2): a rolled-back version is
+recorded in the table (`rolled_back`, `tools/history_lake/series_start.py rolled-back`), and "1" at a listed version
+is served as "0" with a log line, so re-arming without a new version cannot serve answers older than the rollback's.
+EVERY WORD CARRIES THE SERVER'S TERM (`series_start_term`: `term()`, 2 x version ON, + 1 rolled back): a device keeps
+the highest term it has seen and ignores a word from a lower one (a cached answer: a dated window is cached an hour).
 THE CLIENT HALF (app/src/data/barStore/seriesStart.js, reducer `reduce`): a device that meets `series_start` drops
 every row it holds keyed before `own`, takes no row before it again (before `from` from nobody; between the two from
 the history lake alone), saves the cut, and reads a dated window's settled `no_intraday_history` (which states
@@ -81,9 +86,11 @@ ENV = "BARS_SERIES_START"
 TABLE = Path(__file__).resolve().parents[1] / "data" / "bars_series_start.json"
 INTRADAY_TFS = frozenset(("1", "5", "15", "30", "60"))
 LOG_EVERY_S = 1800.0
-#: Added to a table symbol's served intraday history_rev while the rule is ON, once per table version. Below
-#: serve_epoch's STEP (1e6), the only other intraday term, so the two never cancel (the version stays under 100).
+#: The history term's unit (`history_epoch`: 2 x version x EPOCH_STEP while ON, one more while rolled back). Below
+#: serve_epoch's STEP (1e6), the only other intraday term, so the two never cancel: the table's version stays at or
+#: under MAX_VERSION (2 x 49 + 1 = 99 units; tests/test_bars_series_start.py reads the REAL table's version).
 EPOCH_STEP = 10_000
+MAX_VERSION = 49
 _NY = ZoneInfo("America/New_York")
 _ts = itemgetter(0)
 
@@ -92,9 +99,46 @@ _dry: dict = {}                    # symbol -> [reads that would lose rows, rows
 _logged = {"at": 0.0}
 
 
-def mode() -> str:
+def _switch() -> str:
     m = os.environ.get(ENV, "dry").strip().lower()
     return m if m in ("1", "0") else "dry"
+
+
+def rolled_back_versions() -> frozenset:
+    """The table versions the owner rolled back (the table's `rolled_back`: [version, ...]). A version is rolled back
+    for good: re-arming takes a NEW version (module doc), so "1" at a listed version is served as "0"."""
+    out = set()
+    for v in (_doc().get("rolled_back") or []):
+        try:
+            out.add(int(v))
+        except (TypeError, ValueError):
+            continue
+    return frozenset(out)
+
+
+def _version() -> int:
+    try:
+        return max(1, int(_doc().get("version") or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
+_said_rolled = {"at": -1e18}
+
+
+def mode() -> str:
+    """The rule's EFFECTIVE mode: the switch, except that "1" at a table version listed in `rolled_back` is "0" (review
+    of #5884, M2: the rollback rules in code, never only in a runbook). Said once per LOG_EVERY_S when it applies."""
+    m = _switch()
+    if m == "1" and _version() in rolled_back_versions():
+        now = time.monotonic()
+        if now - _said_rolled["at"] >= LOG_EVERY_S:
+            _said_rolled["at"] = now
+            log.warning("[series-start] %s=1 at table version %s, which the table lists as rolled back: served as 0 "
+                        "(rolled back). Re-arm with a NEW table version (tools/history_lake/series_start.py).",
+                        ENV, _version())
+        return "0"
+    return m
 
 
 @functools.lru_cache(maxsize=1)
@@ -164,11 +208,18 @@ def stated_first(ticker: str, tf: str, first_served):
     return min(int(first_served), hit[1]) if hit else first_served
 
 
-def _version() -> int:
-    try:
-        return max(1, int(_doc().get("version") or 1))
-    except (TypeError, ValueError):
-        return 1
+def term() -> Optional[int]:
+    """THE SERVER'S TERM for what it says about series starts (review of #5884, M1): 2 x version while ON, one more
+    while rolled back, None while dry (it says nothing). Global, not per symbol: it moves only when the mode or the
+    table's version does, and only up (module doc). Every word the contract carries (`series_start` or its negative)
+    is sent beside it (`series_start_term`), so a device ignores a word from an earlier term: a cached answer (a dated
+    window is cached an hour, the settled empty answer five minutes) never writes an old statement back."""
+    m = mode()
+    if m == "1":
+        return 2 * _version()
+    if m == "0":
+        return 2 * _version() + 1
+    return None
 
 
 def history_epoch(ticker: str, tf: str) -> int:
@@ -177,29 +228,24 @@ def history_epoch(ticker: str, tf: str) -> int:
     (dry, never armed; a symbol outside the table; D / W / M)."""
     if str(tf) not in INTRADAY_TFS or start_of(ticker) is None:
         return 0
-    m = mode()
-    if m == "1":
-        return 2 * _version() * EPOCH_STEP
-    if m == "0":
-        return (2 * _version() + 1) * EPOCH_STEP
-    return 0
+    t = term()
+    return 0 if t is None else t * EPOCH_STEP
 
 
 def contract_fields(ticker: str, tf: str) -> dict:
     """What an intraday contract says about where `ticker`'s series starts (module doc): ON, a table symbol
     {"series_start": {"own": the door's key, "from": the stated key}}; ON outside the table, or ROLLED BACK ("0"),
-    the explicit negative {"series_start": None}; dry (never armed) and D / W / M: {} (the contract unchanged)."""
+    the explicit negative {"series_start": None}; each beside the server's `series_start_term` (`term()`); dry (never
+    armed) and D / W / M: {} (the contract unchanged)."""
     if str(tf) not in INTRADAY_TFS:
         return {}
-    m = mode()
-    if m == "0":
-        return {"series_start": None}
-    if m != "1":
+    t = term()
+    if t is None:
         return {}
     key = cut_key(ticker, tf)
     if key is None:
-        return {"series_start": None}
-    return {"series_start": {"own": int(key), "from": int(stated_first(ticker, tf, key))}}
+        return {"series_start": None, "series_start_term": t}
+    return {"series_start": {"own": int(key), "from": int(stated_first(ticker, tf, key))}, "series_start_term": t}
 
 
 def _note_dry(sym: str, rows: int) -> None:
@@ -245,6 +291,7 @@ def _reset_for_tests() -> None:
     with _lock:
         _dry.clear()
         _logged["at"] = 0.0
+        _said_rolled["at"] = -1e18
     for f in (_table, _stitched, _doc):
         clear = getattr(f, "cache_clear", None)      # (a test may have swapped one for a plain function)
         if clear is not None:

@@ -305,3 +305,20 @@ def test_symbol_since_reads_the_same_run_start(since, expected):
     assert symbol_since.current_since(MMA) == expected == I.current_since(MMA)
     assert symbol_since.current_since(AGILENT) is None
     assert symbol_since.build([MMA, AGILENT]) == {"2024-03-28": "MMA"}
+
+
+def test_the_table_keeps_its_version_and_rollbacks_and_a_rollback_is_recorded(tmp_path):
+    """Review of #5884, M2: a rewrite keeps the version and the `rolled_back` list of the file it replaces;
+    `rolled-back` records the current version; `--next-version` re-arms; a version past MAX_VERSION is refused."""
+    from api.services import bars_series_start as B
+    assert S.MAX_VERSION == B.MAX_VERSION
+    out = tmp_path / "t.json"
+    found = {"B": {"since": "2025-05-09", "proof": "holder"}}
+    S._write(out, S.table_doc(found, "2026-12-22", version=3, rolled_back=[2]), indent=0)
+    assert S.main(["rolled-back", "--out", str(out)]) == 0
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    assert doc["version"] == 3 and doc["rolled_back"] == [2, 3]
+    with pytest.raises(SystemExit):
+        S.table_doc(found, "2026-12-22", version=S.MAX_VERSION + 1)
+    with pytest.raises(SystemExit):
+        S.main(["table", "--out", str(out)])                                  # (table needs its inputs)

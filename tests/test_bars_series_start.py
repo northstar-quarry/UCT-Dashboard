@@ -257,7 +257,8 @@ def test_the_server_states_the_first_row_it_serves_never_the_earlier_holders(reu
     stitch_key = int(_dt.datetime(2005, 5, 18, tzinfo=ET).timestamp())      # (before every stored row of the symbol)
     monkeypatch.setattr(bars_series_start, "_stitched", lambda: {"REUSED": ("2005-05-18", stitch_key)})
     assert stamps() == (stitch_key, stitch_key)
-    assert bars_series_start.contract_fields("REUSED", "15") == {"series_start": {"own": START_KEY, "from": stitch_key}}
+    assert bars_series_start.contract_fields("REUSED", "15") == {"series_start": {"own": START_KEY, "from": stitch_key},
+                                                                  "series_start_term": 2 * bars_series_start._version()}
     assert bars_sqlite.get_bars_first("REUSED", "15", 1)[0][0] == listing_first     # the rows still start at the rename
     monkeypatch.delenv(bars_series_start.ENV, raising=False)
     assert stamps() == (stored_first, stored_first)                   # the stitch day is stated only under the rule
@@ -424,3 +425,81 @@ def test_the_rollback_is_a_newer_history_that_states_the_negative(reused, monkey
     # the highest term the table may reach (version 49, rolled back) stays under serve_epoch's step
     monkeypatch.setattr(bars_series_start, "_doc", lambda: {"version": 49})
     assert bars_series_start.history_epoch("REUSED", "15") == 99 * bars_series_start.EPOCH_STEP < serve_epoch.STEP
+
+
+def test_every_word_carries_the_servers_term_and_the_term_only_goes_up(reused, monkeypatch):
+    """Review of #5884, M1. A dated window is cached an hour (`public, max-age=3600`) and the settled empty answer five
+    minutes: a device may take an ARMED answer after a rollback or a new table version. Every word therefore carries
+    the server's term (`series_start_term`, 2 x version ON, + 1 rolled back), the statement and the negative alike, and
+    the empty answer's statement too; the device keeps the highest and ignores a lower one (barStore seriesStart.js)."""
+    from api.services import bar_contract
+    rows = [{"t": b["t"], "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 1} for b in _rth(NEW[-1])]
+
+    def at(value, version=1):
+        monkeypatch.setattr(bars_series_start, "_doc", lambda: {"version": version})
+        if value is None:
+            monkeypatch.delenv(bars_series_start.ENV, raising=False)
+        else:
+            _on(monkeypatch, value)
+        return {s: bar_contract.compute(s, "15", None, rows) for s in ("REUSED", "PLAIN")}
+    dry, on, off, rearmed = at(None), at("1"), at("0"), at("1", version=2)
+    assert all("series_start_term" not in c for c in dry.values()) and bars_series_start.term() is not None
+    terms = [{s: c["series_start_term"] for s, c in d.items()} for d in (on, off, rearmed)]
+    assert terms == [{"REUSED": 2, "PLAIN": 2}, {"REUSED": 3, "PLAIN": 3}, {"REUSED": 4, "PLAIN": 4}]
+    # the term IS the history term's unit count: the two can never disagree about which answer is newer
+    for d, t in ((on, 2), (off, 3), (rearmed, 4)):
+        assert d["REUSED"]["history_epoch"] - dry["REUSED"]["history_epoch"] == t * bars_series_start.EPOCH_STEP
+    # the settled empty answer's statement carries it too
+    at("1", version=2)
+    b = _body(bars_fetch._get_bars_to_response("REUSED", "15", ASK, "2010-03-02"))
+    assert b["series_start"] == {"own": START_KEY, "from": START_KEY} and b["series_start_term"] == 4
+    # D / W / M and dry: no word, no term
+    assert bars_series_start.contract_fields("REUSED", "D") == {}
+    at(None)
+    assert bars_series_start.term() is None and bars_series_start.contract_fields("REUSED", "15") == {}
+
+
+def test_a_rolled_back_version_is_never_armed_again(reused, monkeypatch, caplog):
+    """Review of #5884, M2: the rollback rules in code. A version the table lists as rolled back serves "1" as "0" (the
+    negative, the rolled-back term, nothing cut), with a log line; the next version arms."""
+    from api.services import bar_contract
+    rows = [{"t": b["t"], "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 1} for b in _rth(NEW[-1])]
+    _on(monkeypatch, "1")
+    monkeypatch.setattr(bars_series_start, "_doc", lambda: {"version": 1, "rolled_back": [1]})
+    with caplog.at_level(logging.WARNING, logger=bars_series_start.log.name):
+        assert bars_series_start.mode() == "0"
+        c = bar_contract.compute("REUSED", "15", None, rows)
+        bars_series_start.mode()
+    assert c["series_start"] is None and c["series_start_term"] == 3
+    assert bars_series_start.cut_key("REUSED", "15") is None
+    assert len(_all("REUSED")) == len(OLD + NEW) * ROWS_A_DAY             # nothing cut
+    said = [r for r in caplog.records if "rolled back" in r.getMessage()]
+    assert len(said) == 1 and "version 1" in said[0].getMessage()          # said, and once per LOG_EVERY_S
+    # an unreadable entry is ignored; the next version arms
+    monkeypatch.setattr(bars_series_start, "_doc", lambda: {"version": 2, "rolled_back": [1, "x", None]})
+    assert bars_series_start.mode() == "1" and bars_series_start.rolled_back_versions() == frozenset({1})
+    c = bar_contract.compute("REUSED", "15", None, rows)
+    assert c["series_start"] == {"own": START_KEY, "from": START_KEY} and c["series_start_term"] == 4
+    # "0" and dry are as they were
+    for value, want in (("0", "0"), (None, "dry")):
+        if value is None:
+            monkeypatch.delenv(bars_series_start.ENV, raising=False)
+        else:
+            _on(monkeypatch, value)
+        assert bars_series_start.mode() == want
+
+
+def test_the_real_tables_version_stays_where_the_history_term_can_carry_it():
+    """Review of #5884, M2. The rails above monkeypatch the version; this one reads the SHIPPED table: its version, and
+    every version it lists as rolled back, is 1..MAX_VERSION (49: 2 x 49 + 1 = 99 units stay under serve_epoch's STEP),
+    and its live version is not one it lists as rolled back (arming it would serve "0")."""
+    from api.services import serve_epoch
+    bars_series_start._reset_for_tests()
+    doc = json.loads(bars_series_start.TABLE.read_text(encoding="utf-8"))
+    assert isinstance(doc["version"], int) and 1 <= doc["version"] <= bars_series_start.MAX_VERSION
+    assert isinstance(doc.get("rolled_back"), list)
+    assert all(isinstance(v, int) and 1 <= v <= bars_series_start.MAX_VERSION for v in doc["rolled_back"])
+    assert doc["version"] not in doc["rolled_back"], "the shipped version is rolled back: re-arm with a new version"
+    assert bars_series_start._version() == doc["version"]
+    assert (2 * bars_series_start.MAX_VERSION + 1) * bars_series_start.EPOCH_STEP < serve_epoch.STEP
+    assert (2 * (bars_series_start.MAX_VERSION + 1)) * bars_series_start.EPOCH_STEP >= serve_epoch.STEP   # (the bound is tight)

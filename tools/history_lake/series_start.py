@@ -19,7 +19,16 @@ Two outputs, both from the lake's per-symbol indexes and the vendor's ticker eve
     python tools/history_lake/series_start.py table --index D:/uct-history/publish/v1/index \
         --events D:/uct-history/ref/ticker_events.jsonl
 
-Run `holders` first (the table reads its file). An index already published with a cut keeps saying so in its
+Run `holders` first (the table reads its file).
+
+THE TABLE'S VERSION AND ITS ROLLBACKS (review of #5884, M2; api/services/bars_series_start.py's module doc). The
+`version` multiplies the server's history term, which only ever goes up: a rewrite keeps the version and the
+`rolled_back` list of the file it replaces. After a rollback (BARS_SERIES_START=0), record it:
+
+    python tools/history_lake/series_start.py rolled-back        # the current version joins `rolled_back`
+
+and re-arm only with a NEW version: `table ... --next-version` (the server serves "1" at a listed version as "0", with
+a log line). The version stays at or under bars_series_start.MAX_VERSION (49). An index already published with a cut keeps saying so in its
 `identity` block, so the table does not shrink once the lake applies the cuts.
 """
 from __future__ import annotations
@@ -142,7 +151,11 @@ def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str,
     return dict(sorted(out.items()))
 
 
-def table_doc(found: Dict[str, dict], today: str) -> dict:
+#: The newest version the server's history term can carry (bars_series_start.MAX_VERSION, 2 x 49 + 1 units).
+MAX_VERSION = 49
+
+
+def table_doc(found: Dict[str, dict], today: str, version: int = 2, rolled_back=()) -> dict:
     by_day: Dict[str, List[str]] = {}
     for t, s in found.items():
         by_day.setdefault(s["since"], []).append(t)
@@ -151,7 +164,9 @@ def table_doc(found: Dict[str, dict], today: str) -> dict:
     for t, s in found.items():
         if s.get("from") and s["from"] < s["since"]:
             stitched.setdefault(s["from"], []).append(t)
-    return {"version": 2, "generated": today,
+    if not 1 <= int(version) <= MAX_VERSION:
+        raise SystemExit(f"table version {version} is outside 1..{MAX_VERSION} (the server's history term)")
+    return {"version": int(version), "rolled_back": sorted({int(v) for v in rolled_back}), "generated": today,
             "how": "tools/history_lake/series_start.py table over the lake's indexes, the vendor's ticker events and "
                    "prior_holders.json: the first day of each symbol's current company, for the symbols an EARLIER "
                    "company's bars sit under (identity.py: the events name the other company, or the symbol was "
@@ -176,12 +191,23 @@ def _write(path: Path, doc: dict, indent=None) -> None:
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("what", choices=("holders", "table"))
-    ap.add_argument("--index", type=Path, required=True, help="the published v1/index folder")
-    ap.add_argument("--events", type=Path, required=True, help="ref/ticker_events.jsonl")
+    ap.add_argument("what", choices=("holders", "table", "rolled-back"))
+    ap.add_argument("--index", type=Path, help="the published v1/index folder (holders, table)")
+    ap.add_argument("--events", type=Path, help="ref/ticker_events.jsonl (holders, table)")
+    ap.add_argument("--next-version", action="store_true", help="table: write the next version (re-arming after a "
+                    "rollback, or a table the devices must take as a newer history)")
     ap.add_argument("--env", type=Path, help="holders: the .env holding MASSIVE_API_KEY")
     ap.add_argument("--out", type=Path, help="write here (default: the file the repo reads)")
     args = ap.parse_args(argv)
+    if args.what == "rolled-back":
+        out = args.out or TABLE
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        doc["rolled_back"] = sorted({int(v) for v in (doc.get("rolled_back") or [])} | {int(doc.get("version") or 1)})
+        _write(out, doc, indent=0)
+        print(f"version {doc['version']} recorded as rolled back -> {out}; re-arm with `table --next-version`")
+        return 0
+    if not args.index or not args.events:
+        raise SystemExit(f"{args.what} needs --index and --events")
     indexes = read_indexes(args.index)
     records = identity.load_records(args.events)
     today = _dt.date.today().isoformat()
@@ -195,8 +221,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"{len(cands)} symbols asked, {len(doc['holders'])} answered -> {out}")
         return 0
     found = starts(indexes, records, identity.load_holders())
-    doc = table_doc(found, today)
     out = args.out or TABLE
+    try:
+        prev = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        prev = {}
+    version = int(prev.get("version") or 2) + (1 if args.next_version else 0)
+    doc = table_doc(found, today, version=version, rolled_back=prev.get("rolled_back") or ())
     _write(out, doc, indent=0)
     print(f"{len(found)} symbols {doc['counts']} over {len(doc['start'])} days -> {out}")
     return 0
