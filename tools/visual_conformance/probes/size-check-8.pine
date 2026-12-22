@@ -1,0 +1,126 @@
+//@version=6
+strategy("Size Check 8", overlay = false, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 10, max_labels_count = 500)
+
+mode = int(math.floor(bar_index / 8) % 14)
+phase = bar_index % 8
+var float far = na
+var float near = na
+if phase == 1
+    far := math.round(close * 0.015 / syminfo.mintick)
+    near := math.round(close * 0.007 / syminfo.mintick)
+if mode == 0 and phase == 1
+    strategy.entry("L0", strategy.long)
+if mode == 0 and phase == 3
+    strategy.close("L0")
+    strategy.entry("S0", strategy.short, qty = 4)
+if mode == 1 and phase == 1
+    strategy.entry("L1", strategy.long)
+if mode == 1 and phase == 3
+    strategy.entry("S1", strategy.short, qty = 4)
+    strategy.close("L1")
+if mode == 2 and phase == 1
+    strategy.entry("L2", strategy.long)
+if mode == 2 and phase >= 1 and phase < 6
+    strategy.exit("A2", "L2", qty = 3, loss = far)
+    strategy.exit("B2", "L2", qty = 7, loss = far)
+if mode == 3 and phase == 1
+    strategy.entry("L3", strategy.long)
+if mode == 3 and phase >= 1 and phase < 6
+    strategy.exit("B3", "L3", qty = 7, loss = far)
+    strategy.exit("A3", "L3", qty = 3, loss = far)
+if mode == 4 and phase == 1
+    strategy.entry("L4", strategy.long)
+if mode == 4 and phase >= 1 and phase < 6
+    strategy.exit("A4", "L4", qty = 3, profit = far)
+    strategy.exit("B4", "L4", qty = 7, profit = far)
+if mode == 5 and phase == 1
+    strategy.entry("L5", strategy.long)
+if mode == 5 and phase >= 1 and phase < 6
+    strategy.exit("B5", "L5", qty = 7, profit = far)
+    strategy.exit("A5", "L5", qty = 3, profit = far)
+if mode == 6 and phase == 1
+    strategy.entry("L6", strategy.long)
+if mode == 6 and phase >= 1 and phase < 6
+    strategy.exit("A6", "L6", qty = 3, profit = near)
+    strategy.exit("B6", "L6", qty = 7, loss = near)
+if mode == 7 and phase == 1
+    strategy.entry("S7", strategy.short)
+if mode == 7 and phase == 3
+    strategy.close("S7")
+    strategy.entry("L7", strategy.long, qty = 4)
+if mode == 8 and phase == 1
+    strategy.entry("S8", strategy.short)
+if mode == 8 and phase == 3
+    strategy.entry("L8", strategy.long, qty = 4)
+    strategy.close("S8")
+if mode == 9 and phase == 1
+    strategy.entry("S9", strategy.short)
+if mode == 9 and phase >= 1 and phase < 6
+    strategy.exit("A9", "S9", qty = 3, loss = far)
+    strategy.exit("B9", "S9", qty = 7, loss = far)
+if mode == 10 and phase == 1
+    strategy.entry("S10", strategy.short)
+if mode == 10 and phase >= 1 and phase < 6
+    strategy.exit("B10", "S10", qty = 7, loss = far)
+    strategy.exit("A10", "S10", qty = 3, loss = far)
+if mode == 11 and phase == 1
+    strategy.entry("S11", strategy.short)
+if mode == 11 and phase >= 1 and phase < 6
+    strategy.exit("A11", "S11", qty = 3, profit = far)
+    strategy.exit("B11", "S11", qty = 7, profit = far)
+if mode == 12 and phase == 1
+    strategy.entry("S12", strategy.short)
+if mode == 12 and phase >= 1 and phase < 6
+    strategy.exit("B12", "S12", qty = 7, profit = far)
+    strategy.exit("A12", "S12", qty = 3, profit = far)
+if mode == 13 and phase == 1
+    strategy.entry("S13", strategy.short)
+if mode == 13 and phase >= 1 and phase < 6
+    strategy.exit("A13", "S13", qty = 3, profit = near)
+    strategy.exit("B13", "S13", qty = 7, loss = near)
+if phase == 6
+    strategy.close_all()
+
+plot(mode, "X01_mode")
+plot(time, "S01_time_CONTROL")
+plot(bar_index, "S02_bar_index_CONTROL")
+plot(strategy.position_size, "S03_position_size")
+plot(strategy.position_avg_price, "S04_position_avg_price")
+plot(strategy.opentrades, "S05_opentrades")
+plot(strategy.closedtrades, "S06_closedtrades")
+plot(strategy.netprofit, "S07_netprofit")
+plot(strategy.equity, "S08_equity")
+plot(strategy.openprofit, "S09_openprofit")
+_nc = strategy.closedtrades
+plot(_nc > 0 ? strategy.closedtrades.entry_time(_nc - 1) : na, "S10_c0_entry_time")
+plot(_nc > 0 ? strategy.closedtrades.exit_time(_nc - 1) : na, "S11_c0_exit_time")
+plot(_nc > 0 ? strategy.closedtrades.entry_bar_index(_nc - 1) : na, "S12_c0_entry_bar_index")
+plot(_nc > 0 ? strategy.closedtrades.exit_bar_index(_nc - 1) : na, "S13_c0_exit_bar_index")
+plot(_nc > 0 ? strategy.closedtrades.entry_price(_nc - 1) : na, "S14_c0_entry_price")
+plot(_nc > 0 ? strategy.closedtrades.exit_price(_nc - 1) : na, "S15_c0_exit_price")
+plot(_nc > 0 ? strategy.closedtrades.size(_nc - 1) : na, "S16_c0_size")
+plot(_nc > 0 ? strategy.closedtrades.profit(_nc - 1) : na, "S17_c0_profit")
+plot(_nc > 0 ? strategy.closedtrades.commission(_nc - 1) : na, "S18_c0_commission")
+plot(_nc > 1 ? strategy.closedtrades.entry_time(_nc - 2) : na, "S19_c1_entry_time")
+plot(_nc > 1 ? strategy.closedtrades.exit_time(_nc - 2) : na, "S20_c1_exit_time")
+plot(_nc > 1 ? strategy.closedtrades.entry_bar_index(_nc - 2) : na, "S21_c1_entry_bar_index")
+plot(_nc > 1 ? strategy.closedtrades.exit_bar_index(_nc - 2) : na, "S22_c1_exit_bar_index")
+plot(_nc > 1 ? strategy.closedtrades.entry_price(_nc - 2) : na, "S23_c1_entry_price")
+plot(_nc > 1 ? strategy.closedtrades.exit_price(_nc - 2) : na, "S24_c1_exit_price")
+plot(_nc > 1 ? strategy.closedtrades.size(_nc - 2) : na, "S25_c1_size")
+plot(_nc > 1 ? strategy.closedtrades.profit(_nc - 2) : na, "S26_c1_profit")
+plot(_nc > 1 ? strategy.closedtrades.commission(_nc - 2) : na, "S27_c1_commission")
+plot(_nc > 2 ? strategy.closedtrades.entry_time(_nc - 3) : na, "S28_c2_entry_time")
+plot(_nc > 2 ? strategy.closedtrades.exit_time(_nc - 3) : na, "S29_c2_exit_time")
+plot(_nc > 2 ? strategy.closedtrades.entry_bar_index(_nc - 3) : na, "S30_c2_entry_bar_index")
+plot(_nc > 2 ? strategy.closedtrades.exit_bar_index(_nc - 3) : na, "S31_c2_exit_bar_index")
+plot(_nc > 2 ? strategy.closedtrades.entry_price(_nc - 3) : na, "S32_c2_entry_price")
+plot(_nc > 2 ? strategy.closedtrades.exit_price(_nc - 3) : na, "S33_c2_exit_price")
+plot(_nc > 2 ? strategy.closedtrades.size(_nc - 3) : na, "S34_c2_size")
+plot(_nc > 2 ? strategy.closedtrades.profit(_nc - 3) : na, "S35_c2_profit")
+plot(_nc > 2 ? strategy.closedtrades.commission(_nc - 3) : na, "S36_c2_commission")
+var int _seen = 0
+if _nc > _seen
+    for _i = _seen to _nc - 1
+        label.new(bar_index, high, strategy.closedtrades.entry_id(_i) + ">" + strategy.closedtrades.exit_id(_i) + ":" + strategy.closedtrades.exit_comment(_i), style = label.style_label_down)
+    _seen := _nc

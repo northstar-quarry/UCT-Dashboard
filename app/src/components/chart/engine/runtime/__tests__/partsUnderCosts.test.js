@@ -103,7 +103,7 @@ const SHORT = 'if bar_index == 1\n    strategy.entry("L", strategy.short)\n'
 const EXITS = (...lines) => `if bar_index == 2\n${lines.map((l) => `    ${l}\n`).join('')}`
 const SIZE = 'plot(strategy.position_size)\n'
 /** each closed trade in its own order: the command that closed it, its units, its price */
-const show = (r) => r.trades.map((t, i) => [r.orders.find((o) => o.closed.includes(i)).id, t.qty, t.exit.price])
+const show = (r) => r.trades.filter((t) => t.exit).map((t, i) => [r.orders.find((o) => o.closed.includes(i)).id, t.qty, t.exit.price])
 
 describe('[B-QTY-COST] a percent size under both costs', () => {
   it('a long buys at the close plus the slippage, a short sells at the close less it, the fee in both', () => {
@@ -111,8 +111,13 @@ describe('[B-QTY-COST] a percent size under both costs', () => {
     expect(served(decl(PCT, BOTH) + LONG + SIZE, { bars: B() }).cols[0][2]).toBe(494)
     expect(served(decl(PCT, BOTH) + SHORT + SIZE, { bars: B() }).cols[0][2]).toBe(-495)
   })
-  it('refused still: slippage alone on a short, a cash size, a limit entry, a per-order fee, a second entry beside an open trade', () => {
-    stops(decl(PCT, SLIP) + SHORT + SIZE, { bars: B() }, 'W9-K4', /percent-of-equity default size under/)
+  it('[B-QTY-SLIP] slippage alone: a long at the close plus it, a short with no trade open at the close less it (size-check-6)', () => {
+    // 50,000 / 100.1 = 499.5; 50,000 / 99.9 = 500.5; the close alone gives 500 for both
+    expect(served(decl(PCT, SLIP) + LONG + SIZE, { bars: B() }).cols[0][2]).toBe(499)
+    expect(served(decl(PCT, 'slippage = 30') + SHORT + SIZE, { bars: B() }).cols[0][2]).toBe(-501)
+  })
+  it('refused still: a short beside an open trade under slippage alone, a cash size, a limit entry, a per-order fee, a second entry', () => {
+    stops(decl(PCT, SLIP) + SHORT + 'if bar_index == 3\n    strategy.entry("M", strategy.short)\n' + SIZE, { bars: B() }, 'W9-K4', /percent-of-equity default size under/)
     stops(decl('default_qty_type = strategy.cash, default_qty_value = 5000', BOTH) + LONG + SIZE, { bars: B() }, 'W9-K1', /cash default size under/)
     stops(decl(PCT, BOTH) + 'if bar_index == 1\n    strategy.entry("L", strategy.long, limit = 99.5)\n' + SIZE, { bars: B() }, 'W9-K1', /default size under/)
     stops(decl(PCT, 'commission_type = strategy.commission.cash_per_order, commission_value = 1, slippage = 10') + LONG + SIZE, { bars: B() }, 'W9-K3')
@@ -169,11 +174,23 @@ describe('[B-PART-COST] a part closed under both costs', () => {
     expect(a.commission).toBeCloseTo(1.001 + 1.019, 9)
     expect(b.commission).toBeCloseTo(2.002 + 0.02 * b.exit.price, 9)
   })
-  it('refused still: either cost alone, a stated quantity, a short, a trailing stop, a per-contract fee', () => {
+  it('each cost alone: the fee alone is split by units and nothing slips; the slippage alone moves a stop part and no limit part (size-check-4, -5)', () => {
+    // 10 units bought at 100 pay 10; the half takes 5 of it
+    const fee = parts('strategy.exit("A", "L", qty_percent = 50, stop = 98)', [100, 100.5, 97, 99], FEE).trades
+    expect([fee[0].qty, fee[0].exit.price]).toEqual([5, 98])
+    expect(fee[0].commission).toBeCloseTo(5 + 4.9, 9)
+    const slip = parts('strategy.exit("A", "L", qty_percent = 50, stop = 98)', [100, 100.5, 97, 99], SLIP).trades
+    expect([slip[0].exit.price, slip[0].commission]).toEqual([97.9, 0])
+    expect(parts('strategy.exit("A", "L", qty_percent = 50, limit = 104)', [100, 105, 99.5, 104], SLIP).trades[0].exit.price).toBe(104)
+    expect(parts('strategy.close("L", qty_percent = 50)', [102, 103, 101, 102], FEE).trades[0].exit.price).toBe(102)
+    expect(parts('strategy.close("L", qty_percent = 50)', [102, 103, 101, 102], SLIP).trades[0].exit.price).toBe(101.9)
+  })
+  it('refused still: a stated quantity, a short, a trailing stop, a per-contract fee', () => {
     const half = EXITS('strategy.exit("A", "L", qty_percent = 50, limit = 104)')
-    stops(decl(N(10), FEE) + LONG + half + SIZE, { bars: B() }, 'W9-K1', /partial `strategy.exit` with a commission/)
-    stops(decl(N(10), SLIP) + LONG + half + SIZE, { bars: B() }, 'W9-K4', /partial `strategy.exit` with a slippage/)
-    stops(decl(N(10), FEE) + LONG + EXITS('strategy.close("L", qty_percent = 50)') + SIZE, { bars: B() }, 'W9-K1', /partial `strategy.close` with a commission/)
+    stops(decl(N(10), FEE) + LONG + EXITS('strategy.exit("A", "L", qty = 5, limit = 104)') + SIZE, { bars: B() }, 'W9-K1', /partial `strategy.exit` with a commission/)
+    for (const costs of [FEE, SLIP]) {
+      stops(decl(N(10), costs) + SHORT + EXITS('strategy.close("L", qty_percent = 50)') + SIZE, { bars: B() }, 'W9-K4', /only a long's part is witnessed/)
+    }
     stops(decl(N(10), BOTH) + LONG + EXITS('strategy.exit("A", "L", qty = 5, limit = 104)') + SIZE, { bars: B() }, 'W9-K4', /partial `strategy.exit` with a slippage/)
     stops(decl(N(10), BOTH) + LONG + EXITS('strategy.close("L", qty = 5)') + SIZE, { bars: B() }, 'W9-K4', /partial `strategy.close` with a slippage/)
     stops(decl(N(10), BOTH) + SHORT + EXITS('strategy.close("L", qty_percent = 50)') + SIZE, { bars: B() }, 'W9-K4', /only a long's part is witnessed/)
@@ -194,11 +211,54 @@ describe('[B-SAME-STOP] a half and the rest on one stop', () => {
     const BA = EXITS('strategy.exit("B", "L", qty_percent = 50, stop = 98)', 'strategy.exit("A", "L", stop = 98)')
     expect(show(served(decl(N(9), BOTH) + LONG + BA + SIZE, { bars: B([95, 96, 94, 95]) }))).toEqual([['B', 4, 94.9], ['A', 5, 94.9]])
   })
-  it('refused still: with no costs, on a short, and a stop beside a take-profit at one price', () => {
-    stops(decl(N(10)) + LONG + TWO + SIZE, { bars: B([100, 100.5, 97, 99]) }, 'Q-S1d', /2 orders sit at the same price 98/)
-    stops(decl(N(10)) + LONG + TWO + SIZE, { bars: B([95, 96, 94, 95]) }, 'Q-S1d', /2 orders fill on the same opening tick/)
-    stops(decl(N(10), BOTH) + SHORT + EXITS('strategy.exit("A", "L", qty_percent = 50, stop = 102)', 'strategy.exit("B", "L", stop = 102)') + SIZE,
-      { bars: B([100, 103, 99.5, 101]) }, 'Q-S1d', /2 orders sit at the same price 102/)
+  it('with no costs, long and short, stops and limits, inside a bar and at an open past the level (size-check-8)', () => {
+    const at = (side, leg, lvl, bar) => show(served(decl(N(10)) + side
+      + EXITS(`strategy.exit("B", "L", qty_percent = 40, ${leg} = ${lvl})`, `strategy.exit("A", "L", ${leg} = ${lvl})`) + SIZE, { bars: B(bar) }))
+    expect(at(LONG, 'stop', 98, [100, 100.5, 97, 99])).toEqual([['B', 4, 98], ['A', 6, 98]])
+    expect(at(LONG, 'stop', 98, [95, 96, 94, 95])).toEqual([['B', 4, 95], ['A', 6, 95]])
+    expect(at(LONG, 'limit', 104, [100, 105, 99.5, 104])).toEqual([['B', 4, 104], ['A', 6, 104]])
+    expect(at(LONG, 'limit', 104, [106, 107, 105, 106])).toEqual([['B', 4, 106], ['A', 6, 106]])
+    expect(at(SHORT, 'stop', 102, [100, 103, 99.5, 101])).toEqual([['B', 4, 102], ['A', 6, 102]])
+    expect(at(SHORT, 'limit', 96, [100, 100.5, 95, 97])).toEqual([['B', 4, 96], ['A', 6, 96]])
+    expect(at(SHORT, 'limit', 96, [94, 95, 93, 94])).toEqual([['B', 4, 94], ['A', 6, 94]])
+  })
+  it('refused still: a stop beside a limit entry at one price, a per-order fee, and a short\'s two parts under a slippage', () => {
+    stops(decl(N(10)) + LONG + EXITS('strategy.exit("A", "L", stop = 98)', 'strategy.entry("M", strategy.long, limit = 98)') + SIZE,
+      { bars: B([100, 100.5, 97, 99]) }, 'Q-S1d', /2 orders sit at the same price 98/)
+    // a stop and a take-profit of one trade at one price, met by an open at that price
+    stops(decl(N(10)) + LONG + EXITS('strategy.exit("A", "L", qty_percent = 50, stop = 98)', 'strategy.exit("B", "L", limit = 98)') + SIZE,
+      { bars: B([98, 98.5, 97, 98]) }, 'Q-S1d', /2 orders fill on the same opening tick/)
+    stops(decl(N(10), 'commission_type = strategy.commission.cash_per_order, commission_value = 1') + LONG + TWO + SIZE, { bars: B([100, 100.5, 97, 99]) }, 'W9-K3')
+    stops(decl(N(10), SLIP) + SHORT + EXITS('strategy.exit("A", "L", qty_percent = 50, stop = 102)', 'strategy.exit("B", "L", stop = 102)') + SIZE,
+      { bars: B([100, 103, 99.5, 101]) }, 'W9-K4', /only a long's part is witnessed/)
+  })
+})
+
+describe('[B-ENTER-CLOSE] an opposite entry placed before the close of the trade it reverses', () => {
+  const both = (close) => LONG + `if bar_index == 2\n    strategy.entry("S", strategy.short, qty = 4)\n    ${close}\n` + SIZE
+  it('is one order of both sizes at the next open; the close then finds nothing (size-check-8, rows 1 and 8)', () => {
+    const r = served(decl(N(10)) + both('strategy.close("L")'), { bars: B() })
+    expect(show(r)).toEqual([['S', 10, 100]])
+    expect(r.cols[0].slice(2, 5)).toEqual([10, -4, -4])
+    expect(r.orders.filter((o) => o.status === 'filled').map((o) => o.id)).toEqual(['L', 'S'])
+  })
+  it('refused still: a partial close, a second open trade, and either cost', () => {
+    stops(decl(N(10)) + LONG + 'if bar_index == 2\n    strategy.entry("L", strategy.long)\nif bar_index == 4\n    strategy.entry("S", strategy.short, qty = 4)\n    strategy.close("L")\n' + SIZE,
+      { bars: B() }, 'Q-S1d', /2 orders fill on the same opening tick/)
+    stops(decl(N(10)) + both('strategy.close("L", qty_percent = 50)'), { bars: B() }, 'Q-S1d', /2 orders fill on the same opening tick/)
+    stops(decl(N(10), FEE) + both('strategy.close("L")'), { bars: B() }, 'Q-S1d', /2 orders fill on the same opening tick/)
+    stops(decl(N(10), SLIP) + both('strategy.close("L")'), { bars: B() }, 'Q-S1d', /2 orders fill on the same opening tick/)
+  })
+})
+
+describe('[B-CLOSE-PCT] a percentage of one long trade, by strategy.close', () => {
+  it('rests on its own pin; a stated quantity, a short and a size over two trades keep the unpinned B-CLOSE-QTY', () => {
+    const asked = (src) => { const u = served(src, { bars: B() }).used; return [u.includes('B-CLOSE-PCT'), u.includes('B-CLOSE-QTY')] }
+    const cl = (a) => EXITS(`strategy.close("L", ${a})`) + SIZE
+    expect(asked(decl(N(10)) + LONG + cl('qty_percent = 50'))).toEqual([true, false])
+    expect(asked(decl(N(10)) + LONG + cl('qty = 5'))).toEqual([false, true])
+    expect(asked(decl(N(10)) + SHORT + cl('qty_percent = 50'))).toEqual([false, true])
+    expect(asked(decl(N(10)) + LONG + 'if bar_index == 2\n    strategy.entry("L", strategy.long)\nif bar_index == 4\n    strategy.close("L", qty_percent = 50)\n' + SIZE)).toEqual([false, true])
   })
 })
 
@@ -208,6 +268,8 @@ describe('each rule stands on its own capture', () => {
       'B-QTY-COST': [decl(PCT, BOTH) + LONG + SIZE, B()],
       'B-QTY-PART': [decl(N(3)) + LONG + EXITS('strategy.close("L", qty_percent = 50)') + SIZE, B()],
       'B-PART-COST': [decl(N(10), BOTH) + LONG + EXITS('strategy.close("L", qty_percent = 50)') + SIZE, B()],
+      'B-CLOSE-PCT': [decl(N(10)) + LONG + EXITS('strategy.close("L", qty_percent = 50)') + SIZE, B()],
+      'B-ENTER-CLOSE': [decl(N(10)) + LONG + 'if bar_index == 2\n    strategy.entry("S", strategy.short, qty = 4)\n    strategy.close("L")\n' + SIZE, B()],
       'B-SAME-STOP': [decl(N(10), BOTH) + LONG + EXITS('strategy.exit("A", "L", qty_percent = 50, stop = 98)', 'strategy.exit("B", "L", stop = 98)') + SIZE, B([100, 100.5, 97, 99])],
     }
     for (const [rule, [src, bars]] of Object.entries(cases)) {

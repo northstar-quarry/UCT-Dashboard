@@ -1322,7 +1322,7 @@ export function makeBroker(cfg, data) {
    * at one level are another case and stay refused. Returns the orders in fill order, or null.
    */
   const sameStop = (list) => {
-    if (!(costsSeen && list.length > 1 && list.every((g) => g.kind === 'exit' && (g.leg === 'sl' || g.leg === 'tp') && g.leg === list[0].leg
+    if (!(list.length > 1 && list.every((g) => g.kind === 'exit' && (g.leg === 'sl' || g.leg === 'tp') && g.leg === list[0].leg
       && !g.maybe && g.t === list[0].t && g.level === list[0].level && g.x.res.has(g.t)) && new Set(list.map((g) => g.x)).size === list.length)) return null
     rule('B-SAME-STOP')
     return list.slice().sort((a, b) => exits.indexOf(a.x) - exits.indexOf(b.x))
@@ -1381,7 +1381,7 @@ export function makeBroker(cfg, data) {
     // 118.76 fills P2's 2 units, then P1's 2). Served only where the last-placed command is also the nearest, as pinned.
     const stopOrder = n > 1 && mode === 'open' && markets.length + cls.length === 0 ? sameStop(gaps) : null
     let gapOrder = null
-    if (n > 1 && !oneCommand && !entryQueue && !stopOrder && mode === 'open' && markets.length + cls.length === 0
+    if (n > 1 && !oneCommand && !entryQueue && mode === 'open' && markets.length + cls.length === 0
       && gaps.every((g) => g.kind === 'exit' && g.leg === 'tp' && !g.maybe && g.t === gaps[0].t && g.x.res.has(g.t))
       && new Set(gaps.map((g) => g.x)).size === gaps.length) {
       const byCall = gaps.slice().sort((a, b) => exits.indexOf(b.x) - exits.indexOf(a.x))
@@ -1396,7 +1396,7 @@ export function makeBroker(cfg, data) {
     const closeEnter = closeAndEntry && cls[0].placed < markets[0].placed
     // ⭐⭐ [B-ENTER-CLOSE] (2026-12-22) the other way round, the entry placed first: it reverses the position in ONE order, and the close
     // of the trade it closed finds nothing (size-check-8 rows 1 and 8: 10 long, `S` 4 then the close, one fill of 14). A whole close
-    const enterClose = closeAndEntry && markets[0].placed < cls[0].placed && !cls[0].spec && open.length === 1 && costsSeen && !costOn && !slipTicks
+    const enterClose = closeAndEntry && markets[0].placed < cls[0].placed && !cls[0].spec && open.length === 1 && !costOn && !slipTicks
     if (n > 1 && !oneCommand && !entryQueue && !gapOrder && !stopOrder && !closeEnter && !enterClose) {
       const where = atClose ? 'closing tick' : mode === 'vertex' ? 'tick' : 'opening tick'
       throw new BrokerRefusal(`${n} orders fill on the same ${where}, and the order TradingView fills them in is not stated`, 'Q-S1d')
