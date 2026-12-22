@@ -27,7 +27,7 @@ describe('QuickJS stays out of the dependency pre-bundle', () => {
     // the package the JavaScript lane actually imports: excluding another variant would exclude nothing
     const fs = await import('node:fs')
     const path = await import('node:path')
-    const lane = path.resolve(__dirname, 'jsSandbox.js')
+    const lane = path.resolve(__dirname, '../jsLane/jsSandbox.js')
     const src = fs.readFileSync(lane, 'utf8')
     expect(src).toContain('@jitl/quickjs-wasmfile-release-sync')
   })
