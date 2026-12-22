@@ -274,3 +274,28 @@ def test_every_window_is_settled_ordered_and_short():
         assert (date.fromisoformat(last) - date.fromisoformat(first)).days <= 7
     named = sum(len(ITP.window_tickers(w)) for w in ITP.WINDOWS) + len(ITP.WINDOWS)
     assert named * len(ITP.TFS) <= 400                                   # the vendor budget holds the sample
+
+
+def test_the_lake_as_built_is_compared_bar_for_bar_and_a_repaired_high_shows(tmp_path):
+    from tools.history_lake import piece as P
+    day = "2026-06-26"
+    dd, rows = _day(tmp_path)
+    held = {}
+    for series in ("15", "60e"):
+        rec, offs = BLD.aggregate(dd, series)
+        j = dd.names.index("AAA")
+        bars = {k: np.array(rec[k][offs[j]:offs[j + 1]]) for k in P.COLUMNS}
+        if series == "60e":                                               # the build's own volume rule
+            fifteen, foffs = BLD.aggregate(dd, "15")
+            sub = fifteen[foffs[j]:foffs[j + 1]]
+            BLD.server_volume.apply("60e", rec[offs[j]:offs[j + 1]], np.array([0, offs[j + 1] - offs[j]]), sub,
+                                    np.array([0, sub.size]),
+                                    lambda t: BLD.bucketing.series_bucket_starts(t, "60e", day))
+            bars["v"] = np.array(rec["v"][offs[j]:offs[j + 1]])
+        if series == "15":
+            bars["h"][3] += 50_000                                        # a spike repair would move a high
+        blob = P.encode_piece("AAA", series, P.period_of(series, day), bars)
+        held[series] = ITP.piece_day_bars(P.decode_piece(blob), day)
+    recs = ITP.compare_pieces(rows["AAA"], day, held)
+    bad = [(r["tf"], r["class"]) for r in recs if r["class"] != "equal"]
+    assert bad == [("15", "price_extreme")]

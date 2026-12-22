@@ -29,7 +29,8 @@ Every bucket of the union is classified (`classify`):
     rounding                 prices differ at 4 dp but by under 1e-4 raw (a 4th-decimal rounding edge)
     price_extreme            only the high and/or low differ (an extreme print kept by one side)
     price_first_last         the open and/or close differ (another first / last trade)
-    volume_grain             prices equal, volume off by no more than the bucket's minute count (fraction truncation)
+    volume_grain             prices equal, volume off by one share, or (30m / 60m) by no more than the bucket's 15m
+                             parts (bars-api's rule truncates each part: fraction truncation, not a print)
     volume_vendor_more       prices equal, REST holds more shares (prints the minutes do not carry: odd lots, ...)
     volume_vendor_less       prices equal, REST holds fewer shares
 
@@ -41,6 +42,7 @@ do not: the minutes cannot reproduce it, whatever the resample does).
     python tools/intraday_truth_parity.py extract  --cache DIR [--raw C:/D-drive/uct-history/raw]   # heavy: day files
     python tools/intraday_truth_parity.py vendor   --cache DIR [--env .../uct-intelligence/.env] [--max-requests 400]
     python tools/intraday_truth_parity.py compare  --cache DIR [--json out.json]
+    python tools/intraday_truth_parity.py pieces   --cache DIR [--packs C:/D-drive/uct-history/packs-7]  # lake as built
 
 `extract` reads each sampled day file ONCE (run it under the heavy lock) and keeps only the sampled tickers' minutes.
 `vendor` spends at most `--max-requests` paced REST reads (`--rps`, default 1.6), caches every answer under the cache
@@ -221,7 +223,7 @@ def vendor_grain(bar: dict) -> dict:
 
 def classify(lake: Optional[dict], vendor: Optional[dict], inside: bool = True, minutes: int = 1) -> Tuple[str, list]:
     """(class, differing fields) of one bucket. `inside`: the bucket starts inside the session; `minutes`: the
-    bucket's minute count in the file (the volume_grain tolerance: a fraction of a share lost per minute)."""
+    number of truncated parts (the volume_grain tolerance: under a share lost per part)."""
     if lake is None and vendor is None:
         raise ValueError("an empty bucket")
     if lake is None:
@@ -297,7 +299,7 @@ def compare_ticker_day(minutes: np.ndarray, day: str, vendor: Dict[str, List[dic
                 lb[ctx.mid0] = lake_grain(full)
                 lb[ctx.mid0]["v_parts"] = pv
                 lb[ctx.mid0]["rth"] = lake_grain(rth) if rth is not None else None
-            counts = {ctx.mid0: int(minutes.shape[0])}
+            counts = {}
         else:
             bars = resample(minutes, series, day)
             pv = parts_volume(minutes, series, day, PARTS_OF[tf]) if tf in PARTS_OF else {}
@@ -306,11 +308,11 @@ def compare_ticker_day(minutes: np.ndarray, day: str, vendor: Dict[str, List[dic
                 g = lake_grain(r)
                 g["v_parts"] = pv.get(int(r[0]), g["v"]) if pv else g["v"]
                 lb[g["t"]] = g
-            if tf == "1":
-                counts = {k: 1 for k in lb}
-            else:
-                b = bucketing.series_bucket_starts(minutes[:, 0], series, day) if minutes.shape[0] else []
-                counts = Counter(int(x) for x in b)
+            counts = {}
+            if tf in ("30", "60") and minutes.shape[0]:
+                # the volume_grain tolerance: bars-api's rule loses under a share per 15m part of the bucket
+                parts = resample(minutes, "15", day)
+                counts = Counter(int(x) for x in bucketing.series_bucket_starts(parts[:, 0], series, day))
         keys = sorted(set(lb) | set(vb))
         inside = dict(zip(keys, bucketing.inside_session(np.array(keys, dtype=np.int64)).tolist())) if keys else {}
         if tf == "D":
@@ -621,6 +623,82 @@ def cmd_compare(args) -> int:
     return 1 if bad else 0
 
 
+def piece_day_bars(decoded: dict, day: str) -> np.ndarray:
+    """A decoded lake piece's bars of ET date `day` as int64 [t, o, h, l, c, v, n] at 1e-6."""
+    h = decoded["header"]
+    ps, vs = int(h["pscale"]), int(h["vscale"])
+    ctx = bucketing.day_context(bucketing.to_ymd(day))
+    t = np.asarray(decoded["t"], dtype=np.int64)
+    m = (t >= ctx.mid0) & (t < ctx.mid1)
+    cols = [t[m]] + [np.asarray(decoded[k], dtype=np.int64)[m] * (SCALE // ps) for k in PRICES] + \
+        [np.asarray(decoded["v"], dtype=np.int64)[m] * (SCALE // vs), np.asarray(decoded["n"], dtype=np.int64)[m]]
+    return np.stack(cols, axis=1) if m.any() else np.zeros((0, 7), dtype=np.int64)
+
+
+def compare_pieces(minutes: np.ndarray, day: str, held: Dict[str, np.ndarray]) -> List[dict]:
+    """The lake as BUILT (`held`: {series: the piece's bars of the day}) against the resample of the same minutes,
+    at the server's grain; 30 / 60 / 60e volumes are bars-api's rule in both (server_volume.py)."""
+    out = []
+    for series, bars in held.items():
+        mine = resample(minutes, series, day)
+        pv = parts_volume(minutes, series, day, "15") if series in ("30", "60", "60e") else {}
+        a = {int(r[0]): lake_grain(r, pv.get(int(r[0])) if pv else None) for r in mine}
+        b = {int(r[0]): lake_grain(r) for r in bars}
+        for k in sorted(set(a) | set(b)):
+            x, y = a.get(k), b.get(k)
+            if x is None:
+                cls = "piece_only"
+            elif y is None:
+                cls = "resample_only"
+            else:
+                cls = classify(x, dict(y, raw=y["raw"]))[0]
+            out.append({"tf": series, "t": k, "class": cls})
+    return out
+
+
+def cmd_pieces(args) -> int:
+    """The lake as built (`--packs`: the daily builder's pack tree) against the resample of the cached minutes."""
+    from tools.history_lake import pack, piece
+    cache, root = Path(args.cache), Path(args.packs)
+    plan = json.loads((cache / "plan.json").read_text())
+    counts: Dict[str, Counter] = defaultdict(Counter)
+    readers: Dict[Tuple[str, str], object] = {}
+    compared = 0
+    for wid, entry in plan["windows"].items():
+        for d in entry["days"]:
+            lp = cache / "lake" / f"{d}.json"
+            if not lp.exists():
+                continue
+            doc = json.loads(lp.read_text())
+            for t, _ in entry["tickers"]:
+                minutes = np.array(doc["rows"].get(t, []), dtype=np.int64).reshape(-1, 7)
+                held = {}
+                for series in ("5", "15", "30", "60", "60e"):
+                    key = (series, piece.period_of(series, d))
+                    if key not in readers:
+                        readers[key] = pack.PackReader.open(root, *key)
+                    r = readers[key]
+                    blob = r.get(t) if r is not None else None
+                    if blob is None:
+                        continue
+                    held[series] = piece_day_bars(piece.decode_piece(blob), d)
+                if not held:
+                    continue
+                compared += 1
+                for rec in compare_pieces(minutes, d, held):
+                    counts[rec["tf"]][rec["class"]] += 1
+    for r in readers.values():
+        if r is not None:
+            r.close()
+    summary = {"ticker_days": compared, "per_series": {k: dict(v) for k, v in counts.items()}}
+    print(json.dumps(summary, indent=1))
+    if args.json:
+        _write_json(Path(args.json), summary)
+    if not compared:
+        return 2
+    return 1 if any(c != "equal" for v in counts.values() for c in v) else 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -637,8 +715,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     c.add_argument("--cache", required=True)
     c.add_argument("--json")
     c.add_argument("--records", help="every bucket's record (local only: carries no prices)")
+    pc = sub.add_parser("pieces")
+    pc.add_argument("--cache", required=True)
+    pc.add_argument("--packs", default="C:/D-drive/uct-history/packs-7")
+    pc.add_argument("--json")
     args = ap.parse_args(argv)
-    return {"extract": cmd_extract, "vendor": cmd_vendor, "compare": cmd_compare}[args.cmd](args)
+    return {"extract": cmd_extract, "vendor": cmd_vendor, "compare": cmd_compare, "pieces": cmd_pieces}[args.cmd](args)
 
 
 if __name__ == "__main__":
