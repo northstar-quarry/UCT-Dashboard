@@ -11,6 +11,7 @@ import { isIndicatorEnabled } from '../components/chart/engine/instanceControls'
 import { ENGINE_OWNED } from '../components/chart/engine/flipState'
 import usePreferences, { parsePref } from '../hooks/usePreferences'
 import useChartIndicatorBus from '../hooks/useChartIndicatorBus'
+import ChartIndicatorBusGate from '../components/voice/ChartIndicatorBusGate'
 
 // ─── 🐛 THE VOICE BUS WAS DEAD, AND IT WAS MEASURED ─────────────────────────
 //
@@ -235,6 +236,141 @@ describe('⭐ and a chart LISTENS — the half that had never existed', () => {
   })
 })
 
+// ─── THE LISTENER IS LOADED ON THE FIRST ASK, AND THE FIRST ASK IS NOT LOST ──
+//
+// (2026-12-21) What the voice layer mounts is `ChartIndicatorBusGate`, not the hook: the hook's chart-engine
+// imports were 759 KB compressed on every page of every paid member. The gate hears the bus with `chartBus.js`
+// alone and loads the real listener on the first add-indicator event. These cases mount THE GATE, the shipped
+// arrangement, and assert the SETTINGS moved: an event that only loaded code and changed nothing is the dead bus
+// again, one layer up.
+
+function mountGate(seed, gateProps) {
+  const posts = []
+  global.fetch = vi.fn(async (url, opts) => {
+    if (opts && opts.method === 'POST') {
+      posts.push(JSON.parse(opts.body))
+      return { ok: true, json: async () => ({ ok: true }) }
+    }
+    return { ok: true, json: async () => (seed || {}) }
+  })
+  const view = renderHook(() => usePreferences(), {
+    wrapper: ({ children }) => (<><ChartIndicatorBusGate {...(gateProps || {})} />{children}</>),
+  })
+  return { ...view, posts }
+}
+
+describe('⭐ the gate: the listener loads on the first ask, and nothing asked meanwhile is dropped', () => {
+  it('the FIRST voice addIndicator, heard before the listener exists, still turns the indicator on', async () => {
+    const H = mountGate()
+    await waitFor(() => expect(H.result.current.loading).toBe(false))
+    expect(isIndicatorEnabled(settingsOf(H), 'atr', ENGINE_OWNED), 'precondition').toBe(false)
+
+    await act(async () => { addIndicator('ATR') })
+
+    await waitFor(() => expect(isIndicatorEnabled(settingsOf(H), 'atr', ENGINE_OWNED)).toBe(true))
+    await waitFor(() => expect(H.posts.length).toBeGreaterThanOrEqual(1))
+    expect(H.posts[0].key).toBe('chart_settings')
+    expect(isIndicatorEnabled(mergeChartSettings(H.posts[H.posts.length - 1].value), 'atr', ENGINE_OWNED),
+      'the write did not survive a read-merge round trip').toBe(true)
+  })
+
+  it('two asks in the same breath BOTH land: the second arrives while the code is still loading', async () => {
+    const H = mountGate()
+    await waitFor(() => expect(H.result.current.loading).toBe(false))
+
+    // one synchronous turn: the listener cannot have mounted between these two
+    await act(async () => { addIndicator('rsi'); addIndicator('williamsR') })
+
+    await waitFor(() => {
+      const cs = settingsOf(H)
+      expect(isIndicatorEnabled(cs, 'rsi', ENGINE_OWNED), 'the first ask').toBe(true)
+      expect(isIndicatorEnabled(cs, 'williamsR', ENGINE_OWNED), 'the ask that arrived during the load').toBe(true)
+    })
+  })
+
+  it('an ask AFTER the listener is up is written ONCE: the gate has stopped collecting', async () => {
+    const H = mountGate()
+    await waitFor(() => expect(H.result.current.loading).toBe(false))
+    await act(async () => { addIndicator('atr') })
+    await waitFor(() => expect(isIndicatorEnabled(settingsOf(H), 'atr', ENGINE_OWNED)).toBe(true))
+    await waitFor(() => expect(H.posts.length).toBeGreaterThanOrEqual(1))
+    const before = H.posts.length
+
+    await act(async () => { addIndicator('rsi') })
+
+    await waitFor(() => expect(isIndicatorEnabled(settingsOf(H), 'rsi', ENGINE_OWNED)).toBe(true))
+    await waitFor(() => expect(H.posts.length).toBe(before + 1))
+    // …and it stays one: a gate that kept replaying would write again on the next turn
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(H.posts.length, 'the ask was written more than once').toBe(before + 1)
+  })
+
+  it('an alias the chart cannot honour still writes nothing, through the gate too', async () => {
+    const SEED = JSON.stringify({ indicators: { rsi: { enabled: true } } })
+    const H = mountGate({ chart_settings: SEED })
+    await waitFor(() => expect(H.result.current.loading).toBe(false))
+    await act(async () => { addIndicator('ma9') })
+    await act(async () => { await new Promise(r => setTimeout(r, 80)) })
+    expect(H.result.current.prefs.chart_settings).toBe(SEED)
+    expect(H.posts, 'a refused alias must not cost a request').toEqual([])
+  })
+
+  it('a load that FAILS takes nothing down, and the next ask loads the listener and lands', async () => {
+    // offline, or a build replaced under the page: the import rejects. It must not reach an error boundary (the
+    // probe below is still rendering), and it must not wedge the gate shut for the rest of the session.
+    let calls = 0
+    const load = () => (++calls === 1
+      ? Promise.reject(new Error('Failed to fetch dynamically imported module'))
+      : import('../components/voice/ChartIndicatorBusListener'))
+    const H = mountGate(undefined, { load })
+    await waitFor(() => expect(H.result.current.loading).toBe(false))
+
+    await act(async () => { addIndicator('atr') })
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(calls).toBe(1)
+    expect(H.result.current.loading, 'the page under the gate is gone').toBe(false)
+    expect(isIndicatorEnabled(settingsOf(H), 'atr', ENGINE_OWNED), 'nothing could have written').toBe(false)
+
+    await act(async () => { addIndicator('rsi') })
+    await waitFor(() => expect(isIndicatorEnabled(settingsOf(H), 'rsi', ENGINE_OWNED)).toBe(true))
+    expect(calls).toBe(2)
+    // the ask that failed was let go, not replayed minutes later behind the member's back
+    expect(isIndicatorEnabled(settingsOf(H), 'atr', ENGINE_OWNED)).toBe(false)
+  })
+
+  it('after the hand-over the gate collects NOTHING: a second take is empty, so no ask can be replayed twice', async () => {
+    // The listener's replay runs again whenever React runs its effect again (the development double-run, a remount).
+    // What it gets then must be empty, or an ask already heard live is put on the bus a second time.
+    let take = null
+    const Fake = ({ takeQueued }) => { take = takeQueued; return null }
+    const H = mountGate(undefined, { load: async () => ({ default: Fake }) })
+    await waitFor(() => expect(H.result.current.loading).toBe(false))
+
+    await act(async () => { addIndicator('atr'); addIndicator('rsi') })
+    await waitFor(() => expect(take, 'the listener was never mounted').toBeTypeOf('function'))
+    expect(take().map(d => d.indicator), 'what arrived before the listener, in order').toEqual(['atr', 'rsi'])
+
+    await act(async () => { addIndicator('macd') })
+    expect(take(), 'the gate is still collecting after it handed over').toEqual([])
+  })
+
+  it('the gate unsubscribes on unmount', async () => {
+    const H = mountGate()
+    await waitFor(() => expect(H.result.current.loading).toBe(false))
+    const removed = []
+    const realRemove = window.removeEventListener.bind(window)
+    vi.spyOn(window, 'removeEventListener').mockImplementation((n, f, o) => {
+      removed.push(n); return realRemove(n, f, o)
+    })
+    H.unmount()
+    expect(removed).toContain(CHART_BUS_EVENTS.ADD_INDICATOR)
+    const before = H.posts.length
+    await act(async () => { addIndicator('ATR') })
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(H.posts.length).toBe(before)
+  })
+})
+
 // ─── THE RAIL THAT WAS RED AT d2733adc ──────────────────────────────────────
 
 const ROOT = (() => {
@@ -315,7 +451,9 @@ describe('the bus has a SHIPPED subscriber, AND something shipped mounts it', ()
       'nothing in the shipped tree subscribes to the chart bus. `addIndicator()` emits an event ' +
       'nobody hears, and the server has ALREADY told the user "Adding <x>." — so the assistant ' +
       'reports success and the chart does not move.',
-    ).toEqual(['app/src/hooks/useChartIndicatorBus.js'])
+    // (2026-12-21) TWO, and the second is argued for in its own header: `ChartIndicatorBusGate` hears only the FIRST ask
+    // (with `chartBus.js` alone), loads the real listener and goes quiet. The hook stays the one subscriber that WRITES.
+    ).toEqual(['app/src/components/voice/ChartIndicatorBusGate.jsx', 'app/src/hooks/useChartIndicatorBus.js'])
   })
 
   // ⛔ THE RAIL THAT KEEPS THE BUNDLE FIX. Deriving the vocabulary inside
@@ -353,6 +491,35 @@ describe('the bus has a SHIPPED subscriber, AND something shipped mounts it', ()
     expect(mounters(),
       'the chart-bus listener is defined and never mounted (or mounted twice). One mount, in the ' +
       'paid-only voice layer, which is exactly where the emitter can fire.',
-    ).toEqual(['app/src/components/voice/GlobalVoiceLayer.jsx'])
+    // (2026-12-21) the one mount moved from `GlobalVoiceLayer` to `ChartIndicatorBusListener`, the lazy chunk the gate
+    // loads. Still exactly one.
+    ).toEqual(['app/src/components/voice/ChartIndicatorBusListener.jsx'])
+  })
+
+  it('⭐ …and the mount is REACHED: the voice layer draws the gate, the gate loads the listener on demand', () => {
+    // A listener in a chunk nothing loads is the dead bus a third time. Two shipped edges, comments stripped.
+    const src = (f) => stripComments(fs.readFileSync(path.join(ROOT, f), 'utf8'))
+    expect(/<ChartIndicatorBusGate\s*\/>/.test(src('app/src/components/voice/GlobalVoiceLayer.jsx')),
+      'GlobalVoiceLayer no longer draws <ChartIndicatorBusGate />: nothing hears a voice add-indicator').toBe(true)
+    expect(/=\s*\(\)\s*=>\s*import\(\s*['"]\.\/ChartIndicatorBusListener['"]\s*\)/.test(src('app/src/components/voice/ChartIndicatorBusGate.jsx')),
+      'the gate no longer loads ChartIndicatorBusListener on demand: the real listener is never mounted').toBe(true)
+  })
+
+  // ⛔ THE RAIL THAT KEEPS THE PHONE FIX (2026-12-21). `GlobalVoiceLayer` is fetched on EVERY page of every paid member.
+  // While it imported the hook directly, the indicator catalog and both registries came with it: 759 KB compressed,
+  // 2.7 MB to parse, measured on production on Today, Journal, Community and Settings, against 13 KB for the voice layer
+  // itself. Restoring the direct import is a one-line, tidy-looking edit and every behavioural case above stays green.
+  it('⛔ neither the voice layer nor the gate statically imports the chart module graph', () => {
+    const HEAVY = /hooks\/useChartIndicatorBus|utils\/chartBusIndicators|components\/chart\/|\.\.\/chart\/|engine\//
+    const staticImports = (f) => [...stripComments(fs.readFileSync(path.join(ROOT, f), 'utf8'))
+      .matchAll(/^\s*import[^;\n]*from\s+['"]([^'"]+)['"]/gm)].map(m => m[1])
+    for (const f of ['app/src/components/voice/GlobalVoiceLayer.jsx', 'app/src/components/voice/ChartIndicatorBusGate.jsx']) {
+      expect(staticImports(f).filter(spec => HEAVY.test(spec)),
+        `${f} statically imports the chart module graph again: it rides the voice chunk onto every page`).toEqual([])
+    }
+    // …and the probe can see such an import when there IS one (the line this rail removed).
+    expect([..."import useChartIndicatorBus from '../../hooks/useChartIndicatorBus'"
+      .matchAll(/^\s*import[^;\n]*from\s+['"]([^'"]+)['"]/gm)].map(m => m[1]).filter(spec => HEAVY.test(spec)),
+    ).toEqual(['../../hooks/useChartIndicatorBus'])
   })
 })
