@@ -188,14 +188,29 @@ def safe_path(url) -> str:
 
 
 def build_payload(title: str, body: str, *, url=None, category: str = "general",
-                  interruption_level: str = "active", badge: Optional[int] = None) -> bytes:
-    """The notification JSON. Truncated, never refused (web_push.build_payload's rule)."""
+                  interruption_level: str = "active", badge: Optional[int] = None,
+                  actions: Optional[dict] = None) -> bytes:
+    """The notification JSON. Truncated, never refused (web_push.build_payload's rule).
+
+    `actions` (lane N, `app_alert_actions.describe`): the notification's buttons. `aps.category` names the button
+    set the app registered (View chart / Dismiss, plus Snooze 1 hour on an indicator alert) and `uct` gains the ids
+    those buttons need. An app that does not know the category shows the notification with no buttons, as before.
+    """
     alert = {"title": str(title or "UCT alert")[:120], "body": str(body or "")[:400]}
     aps: dict = {"alert": alert, "sound": "default", "thread-id": str(category)[:64],
                  "interruption-level": interruption_level}
     if badge is not None:
         aps["badge"] = max(0, int(badge))
-    doc = {"aps": aps, "uct": {"v": 1, "kind": str(category)[:64], "url": safe_path(url)}}
+    uct: dict = {"v": 1, "kind": str(category)[:64], "url": safe_path(url)}
+    if actions:
+        from api.services import app_alert_actions
+        acts = app_alert_actions.clean(actions)
+        if acts:
+            aps["category"] = acts["category"]
+            for key in ("alert", "chart", "snooze"):
+                if acts.get(key):
+                    uct[key] = acts[key]
+    doc = {"aps": aps, "uct": uct}
     raw = json.dumps(doc, separators=(",", ":")).encode("utf-8")
     while len(raw) > MAX_PAYLOAD_BYTES and alert["body"]:
         alert["body"] = alert["body"][: len(alert["body"]) // 2]

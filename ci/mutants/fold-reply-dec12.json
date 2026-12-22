@@ -33,10 +33,10 @@
    "id": "FR-4",
    "mutant": "a mark's meaning is folded before an assumption",
    "file": "app/src/components/chart/builder/studio/foldReply.js",
-   "from": "[(s) => DRAWN.test(s), WITH_MEANING], [(s) => DECIDES.test(s), DECIDES_ROOM], ",
-   "to": "[(s) => DECIDES.test(s), DECIDES_ROOM], ",
+   "from": "[(s) => DRAWN.test(s), WITH_MEANING], [(s) => oneSentence(s) && CANNOT.test(s), DECIDES_ROOM], ",
+   "to": "[(s) => oneSentence(s) && CANNOT.test(s), DECIDES_ROOM], ",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
-   "expectRed": "what is drawn"
+   "expectRed": "the exit markers, the second pane and the alert are in view"
   },
   {
    "id": "FR-5",
@@ -51,10 +51,46 @@
    "id": "FR-6",
    "mutant": "what decides the result is folded away again (2026-12-16)",
    "file": "app/src/components/chart/builder/studio/foldReply.js",
-   "from": "[(s) => DECIDES.test(s), DECIDES_ROOM], [(s) => MUST_KNOW.test(s), SHOWN]",
-   "to": "[(s) => MUST_KNOW.test(s), SHOWN]",
+   "from": "[(s) => DECIDES.test(s), DECIDES_ROOM], [isCaveat, DECIDES_ROOM], ",
+   "to": "[isCaveat, DECIDES_ROOM], ",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReply.test.js",
    "expectRed": "This is a simulation with no commissions or slippage"
+  },
+  {
+   "id": "FR-7",
+   "mutant": "what the build leaves out is folded away again (2026-12-21)",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": ", [isCaveat, DECIDES_ROOM]",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReplyCaveat.test.js",
+   "expectRed": "Reaching the target does not end the trade"
+  },
+  {
+   "id": "FR-8",
+   "mutant": "what the build cannot know waits behind what was chosen",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "[(s) => oneSentence(s) && CANNOT.test(s), DECIDES_ROOM], ",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReplyCaveat.test.js",
+   "expectRed": "cannot know comes before what was chosen"
+  },
+  {
+   "id": "FR-9",
+   "mutant": "\"It never loosens\" is shown without the stop it speaks of",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": " || (/^\\s*It\\b/.test(s) && !IT_IS_THE_INDICATOR.test(s))",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReplyCaveat.test.js",
+   "expectRed": "It never loosens"
+  },
+  {
+   "id": "FR-10",
+   "mutant": "a list sent on one line is cut between its items",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "INLINE_ITEM.test(s) && INLINE_LIST.test(all[all.length - 1])",
+   "to": "false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReplyCaveat.test.js",
+   "expectRed": "an item of a list sent on one line"
   }
  ]
 }

@@ -277,7 +277,7 @@ import { tourCardsOf, claimTour, tourClaimed } from './chart/legend/indicatorTou
 import { readoutPageHint } from './chart/legend/readoutPageHint'
 import CompassAssistButton from './voice/CompassAssistButton'
 import { needsScriptForUpgrade, UPGRADE_NOTICE_LABEL } from './chart/builder/memberPane/savedScriptUpgrade'
-import { kindOf as definitionKindOf, copyVerdict } from './chart/builder/definitionActions'
+import { kindOf as definitionKindOf, copyVerdict, editDoorOf } from './chart/builder/definitionActions'
 // ⭐ P1 — INFO VALUES: a header reference `{instanceId, plotKey, format}` to an
 // installed output, read from the binder's own latest value (`infoValueResolve`).
 import { addInfoValue, removeInfoValue, hasInfoValue, infoValueAddRefusal, infoValuesOf } from './chart/engine/infoValues'
@@ -22494,6 +22494,7 @@ function StockChartBody({
             return !!key && storedPaneSizes(cs)[key] !== undefined
           })(),
           definitionKind: defKind,
+          definitionEditor: editDoorOf(def),
           canModify: (() => { try { return !!toolbarRef.current?.canModifyWithIntelligence?.() } catch { return false } })(),
           copyRefusal: copyCheck && !copyCheck.ok ? copyCheck.reason : undefined,
           // ⭐⭐ SAVED-SCRIPT AUTO-UPGRADE — a script saved before its source was kept.
