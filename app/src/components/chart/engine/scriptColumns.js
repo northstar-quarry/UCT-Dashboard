@@ -31,6 +31,7 @@ import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawing
 import DRAWING_BOUNDS from './jsLane/drawingBounds.json'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
+import { portReadsOf, dataFieldKey, DEEPVUE_READ_FIELDS } from './jsLane/deepvueReads.js'
 import { scriptWindowOf, onChartBars } from './jsLane/scriptWindow.js'
 import { SCRIPT_MAX_BARS, SCRIPT_PAGE_BARS, limitsFor, TICK_STEPS } from './jsLane/scriptLimits.js'
 import { HOST_PENDING_KEY, realignOnTime } from './hostLaneAsync.js'
@@ -98,7 +99,14 @@ function columnKey(cols) {
 // the door makes a formula's (`tf(sym(<id>, close), 'D')`, the last FINISHED day on each bar). Read at the chart's
 // minutes, the chart asked `/api/bars/<id>?tf=60`, the server answered DAILY rows, and the exact time join matched
 // none: the indicator drew nothing (coverage 0/1982). Its daily bars come from `dailyReadSupply.js::treesOf`.
-export function dataReadDefinition(def, id, daily = false) {
+export function dataReadDefinition(def, id, daily = false, field = 'close') {
+  if (field !== 'close') {
+    // (2026-12-22) a breadth read's other prices, read exactly as its close is (a ported Deepvue program's `.open`, `.high`, `.low`)
+    const d = dataReadDefinition(def, id, daily)
+    const leaf = { type: 'sym', value: id, args: [{ type: 'series', name: field }] }
+    return { ...d, id: `${d.id}:${field}`, compute: { ...d.compute, fn: `${d.compute.fn}:${field}`,
+      ast: daily ? { ...d.compute.ast, args: [leaf] } : leaf } }
+  }
   const read = { type: 'sym', value: id, args: [{ type: 'series', name: 'close' }] }
   const tree = daily ? dailyDataTree(id) : read
   return { schemaVersion: 1, id: `__script-data:${def && def.id}:${id}${daily ? ':D' : ''}`, version: 1,
@@ -151,8 +159,11 @@ function dataColumns(def, bars, ctx, computeFor) {
   }
   const out = {}
   const missing = []
-  for (const id of ids) {
-    const cols = computeFor(dataReadDefinition(def, id, daily), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
+  const breadth = Object.values(portReadsOf(def) || {})
+  const reads = ids.flatMap((id) => (breadth.includes(id) ? DEEPVUE_READ_FIELDS : ['close']).map((field) => [id, field]))
+  for (const [id, field] of reads) {
+    if (missing.includes(id)) continue                       // settled as absent: blank, once
+    const cols = computeFor(dataReadDefinition(def, id, daily, field), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const report = otherSymbolReport(cols)
     const rows = report && Array.isArray(report.refused) ? report.refused : []
     const settled = rows.find((r) => !otherSymbolPending(r))
@@ -171,7 +182,7 @@ function dataColumns(def, bars, ctx, computeFor) {
     const c = cols.v
     if (rows.length || !c) return { pending: true }
     if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `the data read ${id} could not be computed on this chart` } }
-    out[id] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))
+    out[dataFieldKey(id, field)] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))
   }
   return { columns: out, missing }
 }
@@ -262,8 +273,8 @@ export function readSupply(def, bars, ctx, computeFor) {
   // close; the post-market's with extended hours on) and began where the chart's history did. On a daily chart each day
   // shows the last COMPLETED week (`interpret.js`), so placing that column on the day each chart bar is inside is the
   // same last completed week, never the forming one. Held equal by jsLaneWeeksOnDays.test.js and its server twin.
-  const weeksOnDays = (tf, field, back) => {
-    const cols = computeFor(readDefinition(def, '', tf, field, back, false), frame.bars, {},
+  const weeksOnDays = (tf, field, back, rows = frame.bars) => {
+    const cols = computeFor(readDefinition(def, '', tf, field, back, false), rows, {},
       { ...(ctx || {}), tf: 'D', hostPane: undefined, dailyFrame: undefined, intrabarDays: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${tf} could not be computed` }
@@ -305,6 +316,19 @@ export function readSupply(def, bars, ctx, computeFor) {
     const placed = placeOn ? placeOn(perDay) : perDay
     return placed && placed.length === bars.length ? { v: Array.from(placed, (v) => (Number.isFinite(v) ? v : null)) } : null
   }
+  // ⭐⭐ (2026-12-22, dev ask multi_timeframe-D004) THE START OF THE WEEK OR MONTH A CLOSE IS OF (`bar.tf('W', 'time', k)`):
+  // the close's own read, on the same rows with each row's prices replaced by the start of its period (Monday, or the 1st),
+  // so it is placed, moved back and blanked exactly as the close is. Server twin: script_server_lane.period_starts.
+  const periodStarts = (tf, back) => {
+    const dated = (rows) => rows.map((row) => { const at = periodStartMs(row && isoDay(row.t), tf); return { ...row, o: at, h: at, l: at, c: at } })
+    if (frame && typeof frame.place === 'function') return weeksOnDays(tf, 'close', back, dated(frame.bars))
+    if (isBelowADay(ctx && ctx.tf)) return { v: new Array(bars.length).fill(null) }      // no days held: no date, never a guess
+    const own = ownTimeframeRead(tf, ctx && ctx.tf)
+    const cols = computeFor(readDefinition(def, '', own ? '' : tf, 'close', back, false), dated(bars), {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    const err = columnErrors(cols).v
+    if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the start of the period ${tf} could not be computed` }
+    return cols.v && cols.v.length === bars.length ? { v: Array.from(cols.v, (v) => (Number.isFinite(v) ? v : null)) } : null
+  }
   const read = (key) => {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
     const k = parseReadKey(key)
@@ -314,6 +338,7 @@ export function readSupply(def, bars, ctx, computeFor) {
       return v ? { v } : { guard: SCRIPT_INTRABARS_CHART, message: INTRABARS_CHART_SENTENCE }
     }
     const { sym, tf, field, back, inside } = k
+    if (k.start) return periodStarts(tf, back) || { guard: 'script:runtime', message: `the read ${key} could not be computed on this chart` }
     if (missing.includes(sym)) return { v: k.raw && field !== 'index' ? [] : new Array(bars.length).fill(null) }
     if (k.raw) {
       // ⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays, and the day each chart bar is inside (`READ_RAW`)
@@ -407,6 +432,12 @@ export const SCRIPT_INTRABARS_CHART = 'script:intrabars-chart'
 const INTRABARS_CHART_SENTENCE = "bar.intrabars('D') reads the days inside a weekly or monthly bar (on a daily chart, the day "
   + "itself); this chart's bars are shorter than a day, so it reads none: a daily value there is bar.tf('D')"
 const INTRABAR_PICK = { open: 'o', high: 'h', low: 'l', close: 'c', volume: 'v' }
+/** The calendar start of the week (Monday) or month (the 1st) a day is in, in ms, or NaN for no day. */
+export function periodStartMs(iso, code) {
+  if (!iso) return NaN
+  const at = Date.parse(`${code === 'M' ? `${iso.slice(0, 7)}-01` : iso.slice(0, 10)}T00:00:00Z`)
+  return code === 'M' ? at : at - ((new Date(at).getUTCDay() + 6) % 7) * 86400000
+}
 const PERIOD_KEY = { W: (iso) => tfBucket(iso, 'W'), M: (iso) => iso.slice(0, 7) }
 
 /** ⭐⭐ (2026-12-13) THE DAYS INSIDE EACH CHART BAR (`bar.intrabars('D', field)`): per chart bar, `field` of every daily bar
@@ -538,7 +569,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   const at = scriptDocumentAt(def, inputs)
   const whole = scriptHasReads(at) ? scriptReadRefusal(at) : null
   if (whole) return errorColumns(def, whole.guard, whole.message)
-  const dataSupply = dataColumns(def, list, ctx, computeFor)
+  const dataSupply = dataColumns(at, list, ctx, computeFor)   // (2026-12-22) a port's setting may name a data read
   if (dataSupply.refused) return errorColumns(def, dataSupply.refused.guard, dataSupply.refused.message)
   if (dataSupply.pending) return {}
   const data = dataSupply.columns
@@ -604,8 +635,10 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
       ? withColumnErrors(columns, Object.fromEntries(missing.map((k) => [k, { guard: 'script:output-missing',
         message: `the script does not return an output named \`${k}\`` }])))
       : columns
-    if (noData.length) {
-      withOtherSymbolReport(entry.columns, { served: [], refused: noData.map((t) => ({ ticker: t,
+    // (2026-12-22) `breadth`: UCT's own counts a ported program read this run, said on its strip (`externalReadNotices`)
+    const breadth = r.meta && Array.isArray(r.meta.breadth) ? r.meta.breadth : []
+    if (noData.length || breadth.length) {
+      withOtherSymbolReport(entry.columns, { served: breadth, refused: noData.map((t) => ({ ticker: t,
         code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
     }
     // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them

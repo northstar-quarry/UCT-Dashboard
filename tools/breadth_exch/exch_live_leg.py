@@ -317,17 +317,7 @@ for D in todo:
     if probs:
         status["refused"] = {"session": D, "reason": "VALIDATION", "detail": probs[:30]}
         break
-    us_par = {"exact": 0, "mismatch": [], "missing": 0}
-    for (u, m), v in vals.items():
-        if u != "us" or m == "unchanged":
-            continue
-        pv = PROWS.get((D, m))
-        if pv is None:
-            us_par["missing"] += 1
-        elif pv == v:
-            us_par["exact"] += 1
-        else:
-            us_par["mismatch"].append([m, v, pv])
+    us_par = lc.us_parity(vals, PROWS, D, PPUB[D][1].get("absent_by_rule"))
     if us_par["mismatch"] or us_par["missing"]:
         if A.mode == "append":
             status["refused"] = {"session": D, "reason": "US_PARITY", "detail": us_par}

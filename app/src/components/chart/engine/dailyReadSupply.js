@@ -32,12 +32,15 @@ import { formulaDataReadOf } from './ast/parse.js'
 import { dataReadsOnDailyBars, dataFreshnessRecordOf, markDataFreshness, placeDataReadRows, scriptDataReadsOf } from './otherSymbols'
 import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
 // ⭐⭐ (2026-12-01) a JavaScript indicator's declared reads are the formula lane's trees (`jsLane/scriptReads.js`)
-import { scriptReadTrees, scriptReadsOf } from './jsLane/scriptReads.js'
+import { scriptReadTrees, scriptReadsOf, scriptDocumentAt } from './jsLane/scriptReads.js'
+import { portReadsOf } from './jsLane/deepvueReads.js'
 
 /** The document as the binding at `inputs` draws it (its knob arms pruned; a knob test reads inputs only), or the saved
  *  document when no inputs are given. */
 function boundAt(def, inputs) {
   if (inputs === undefined || inputs === null) return def
+  // (2026-12-22) a ported Deepvue program's symbol setting may name market breadth, whose daily bars are then needed here
+  if (portReadsOf(def)) return scriptDocumentAt(def, inputs)
   return boundDocument(def, bindConstsFor({ inputs }))
 }
 

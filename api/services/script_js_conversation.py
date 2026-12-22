@@ -449,7 +449,7 @@ def with_pane_note(reply: str, source: Any) -> str:
 
 # ⭐⭐ (2026-12-06 exam class D) A DRAWING LIMIT THE LANE DOES NOT HAVE IS NEVER SAID. A reply claimed a cap ("only
 # the last 50 labels are kept") for a program that keeps every one: the JavaScript lane's ONE cap is
-# `drawingBounds.json`'s maxDrawings (alive at once). A FACT read off the reply and the program: a sentence stating a
+# `drawingBounds.json`'s maxDrawings (the newest kept, of each kind). A FACT read off the reply and the program: a sentence stating a
 # number as a cap on drawings is dropped when that number is neither the lane's cap nor written in the program (a
 # member-asked "keep the last 20" is in the source as 20).
 _DRAW_NOUN = r"(?:labels?|lines?|boxes|box|drawings?|shapes?|markers?|objects?|arrows?|tables?)"
