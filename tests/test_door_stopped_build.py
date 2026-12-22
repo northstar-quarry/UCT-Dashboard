@@ -1,7 +1,9 @@
 """⭐⭐ (2026-12-22) A build the door's own check saw STOP on the member's chart (`door_stopped_build`): repaired whenever
-a call fits the turn, with the engine's words; an earlier build that runs ships before it; with the calls used, one more
-repair inside the member's wait; and when it ships all the same, the reply says it stopped, why in plain words, and that
-"fix it" repairs it, which the follow-up is then told. The scripts and asks below are written for this file."""
+a call of the lane's own fits the turn, before any lesser repair, with the engine's words and the line that raised
+them; an earlier build that runs ships before it; a follow-up whose repair fails keeps the indicator the member had;
+a first build ships with a reply that leads with "does not run yet", why in plain words, and that "fix it" repairs
+it, which the follow-up is then told. A financial read the chart's timeframe is not served is sent back by name.
+`DOOR_STOPPED_BUILD=off` turns it all off. The scripts and asks below are written for this file."""
 from __future__ import annotations
 
 import datetime as dt
@@ -124,7 +126,7 @@ def test_CONTROL_an_unknown_error_is_quoted_whole_words_and_never_invented():
 @quickjs
 def test_the_reply_of_a_stopped_build_says_it_stopped_why_and_how_to_have_it_repaired():
     said = stop.reply_for(check(ONE_NAME))
-    assert stop.STOPPED_MARK in said and "not drawing here yet" in said
+    assert said.startswith("This indicator does not run yet") and stop.STOPPED_MARK in said
     assert "two different kinds of drawing under one name ('hi')" in said and "\"fix it\"" in said
     assert stop.reply_for(check(RUNS)) is None                           # CONTROL: a build that runs keeps its reply
 
@@ -156,7 +158,7 @@ def model(monkeypatch):
     monkeypatch.setattr(dc, "_record_spend", lambda *a, **k: None)
     monkeypatch.setattr(dc, "forced_tool_choice_unsupported", lambda: False)
     monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(BARS))
-    monkeypatch.delenv(stop.EXTRA_ENV, raising=False)
+    monkeypatch.delenv(stop.ON_ENV, raising=False)
     return seen
 
 
@@ -191,6 +193,9 @@ def test_THE_TURN_a_build_that_stopped_is_repaired_past_the_hint_budget_with_the
     assert r["ok"] and len(model["messages"]) == 2
     note = sent(model, 2)
     assert note.startswith("[js:verify]") and "the id 'hi' already names a label" in note
+    assert "does not run at all" in note and "fix this before anything else" in note
+    line = next(n for n, text in enumerate(ONE_NAME.splitlines(), 1) if "bar.line('hi'" in text)
+    assert f"comes from line {line} of the program: `" in note and "bar.line('hi'" in note.split("comes from line")[1]
     assert r["script"]["source"] == RUNS and r["verified"]["ok"] and r["reply"].startswith(CLAIMS[:40])
     assert stop.STOPPED_MARK not in r["reply"] and "stopped_reply" not in trace["js"]
     assert trace["js"]["stopped_repair"] == 2                             # the lane's own second call, not one past it
@@ -215,7 +220,8 @@ def test_THE_TURN_no_room_for_a_repair_the_reply_says_it_stopped_and_nothing_it_
     assert r["ok"] and len(model["messages"]) == 1 and r["script"]["source"] == ONE_NAME
     assert r["verified"]["findings"][0] == "runtime-error"
     said = r["reply"]
-    assert said.startswith("This indicator stopped with an error on this chart, so it is not drawing here yet.")
+    assert said.startswith("This indicator does not run yet: it stopped with an error on this chart, so it draws "
+                           "nothing here.")
     assert "two different kinds of drawing under one name ('hi')" in said and "Reply \"fix it\"" in said
     for claimed in ("red triangle", "marks each new", "short line", "High lookback"):
         assert claimed not in said                                       # neither the writer's account nor a settings line
@@ -234,42 +240,236 @@ def test_THE_TURN_CONTROL_a_build_that_runs_keeps_the_writers_reply_and_its_repl
 
 
 @quickjs
-def test_THE_TURN_a_repair_that_stops_on_another_line_gets_one_more_call_inside_the_members_wait(model, monkeypatch):
+def test_THE_TURN_a_first_build_whose_repair_stops_too_leads_with_the_fact_and_never_gets_a_third_call(model, monkeypatch):
     from api.services import script_js_conversation as sjs
-    monkeypatch.setattr(sjs, "shape_extra_fits", lambda: True)
+    monkeypatch.setattr(sjs, "shape_extra_fits", lambda: True)           # room for one more would not be taken
     model["answers"] += [answer(ONE_NAME), answer(WEEK_DATE), answer(RUNS)]
     trace = {}
     r = turn(trace=trace)
-    assert len(model["messages"]) == 3 == sjs.MAX_CALLS + 1
+    assert len(model["messages"]) == 2 == sjs.MAX_CALLS
     assert "already names a label" in sent(model, 2)
-    assert "a period's date is read on 'D' only" in sent(model, 3)       # the second stop's own words, not the first's
-    assert r["script"]["source"] == RUNS and r["verified"]["ok"] and stop.STOPPED_MARK not in r["reply"]
-    assert trace["js"]["stopped_repair"] == 3
+    assert r["ok"] and r["script"]["source"] == WEEK_DATE and r["verified"]["ok"] is False
+    said = r["reply"]
+    assert said.startswith("This indicator does not run yet") and "date of a week or a month" in said
+    assert "red triangle" not in said and "Reply \"fix it\"" in said     # nothing presented as working
+    assert trace["js"]["stopped_reply"] is True and model["reply_calls"] == 0
+
+
+PRIOR = {"lane": "js", "source": RUNS, "name": "New highs"}
+EARLIER = [{"role": "member", "text": ASK}, {"role": "assistant", "text": CLAIMS}]
+CHANGE = "also label the newest one with its price"
 
 
 @quickjs
-@pytest.mark.parametrize("how", ["no time left", "switched off"])
-def test_THE_TURN_CONTROL_no_call_past_the_lanes_own_when_it_would_not_fit_or_is_switched_off(model, monkeypatch, how):
-    from api.services import script_js_conversation as sjs
-    monkeypatch.setattr(sjs, "shape_extra_fits", lambda: how != "no time left")
-    if how == "switched off":
-        monkeypatch.setenv(stop.EXTRA_ENV, "off")
-    model["answers"] += [answer(ONE_NAME), answer(WEEK_DATE), answer(RUNS)]
-    r = turn()
-    assert len(model["messages"]) == 2 and r["script"]["source"] == WEEK_DATE
-    assert stop.STOPPED_MARK in r["reply"] and "date of a week or a month" in r["reply"]
-    assert "red triangle" not in r["reply"]
+def test_THE_FOLLOW_UP_a_change_that_stops_twice_is_not_applied_the_member_keeps_the_indicator_they_had(model):
+    model["answers"] += [answer(ONE_NAME, "The newest high now carries its price."),
+                         answer(WEEK_DATE, "The newest high now carries its price.")]
+    trace = {}
+    r = turn(CHANGE, trace=trace, turns=EARLIER, prior=PRIOR)
+    assert len(model["messages"]) == 2
+    assert r["ok"] and r["unchanged"] is True and "script" not in r        # the browser keeps the working indicator
+    said = r["reply"]
+    assert said.startswith("I did not apply that change: the new version stopped with an error")
+    assert "date of a week or a month" in said and "I left the indicator as it was." in said
+    assert "Nothing in the script changed" not in said and "carries its price" not in said
+    assert stop.STOPPED_MARK not in said                                  # the kept indicator did not stop: no "fix it" turn
+    assert r["envelope"]["reply"] == said and trace["js"]["stopped_kept_prior"] is True
+    assert model["reply_calls"] == 0
 
 
 @quickjs
-def test_THE_TURN_one_more_call_and_no_more_a_third_build_that_stops_ships_saying_so(model, monkeypatch):
+def test_THE_FOLLOW_UP_with_no_room_for_a_repair_the_change_is_not_applied_either(model, monkeypatch):
+    late_first_call(monkeypatch, repair_fits=False)
+    model["answers"] += [answer(ONE_NAME, "The newest high now carries its price.")]
+    r = turn(CHANGE, turns=EARLIER, prior=PRIOR)
+    assert len(model["messages"]) == 1 and r["unchanged"] is True and "script" not in r
+    assert "two different kinds of drawing under one name ('hi')" in r["reply"]
+
+
+@quickjs
+def test_THE_FOLLOW_UP_CONTROL_an_indicator_that_itself_stopped_is_replaced_and_says_it_does_not_run_yet(model):
+    """"fix it" after a first build that stopped: there is no working indicator to keep, so the new version ships
+    where the next "fix it" can reach it."""
+    model["answers"] += [answer(WEEK_DATE), answer(ONE_NAME.replace("'hi'", "'top'"))]
+    r = turn("fix it", turns=STOPPED_TURNS, prior={"lane": "js", "source": ONE_NAME, "name": "New highs"})
+    assert len(model["messages"]) == 2 and "unchanged" not in r
+    assert r["script"]["source"] == ONE_NAME.replace("'hi'", "'top'")
+    assert r["reply"].startswith("This indicator does not run yet") and "under one name ('top')" in r["reply"]
+
+
+@quickjs
+def test_THE_FOLLOW_UP_CONTROL_a_change_that_runs_is_applied_as_before(model):
+    changed = RUNS.replace("'High'", "'High ' + bar.high")
+    model["answers"] += [answer(changed, "The newest high now carries its price.")]
+    trace = {}
+    r = turn(CHANGE, trace=trace, turns=EARLIER, prior=PRIOR)
+    assert r["script"]["source"] == changed and "unchanged" not in r and "did not apply" not in r["reply"]
+    assert not any(k.startswith("stopped") for k in trace["js"])
+
+
+def test_the_kept_reply_is_only_for_a_follow_up_whose_own_indicator_is_not_broken():
+    threw = SimpleNamespace(ran=True, findings=[F("runtime-error", "it stops with an error on these bars (zones is not defined)")])
+    fine = SimpleNamespace(ran=True, findings=[])
+    unrun = SimpleNamespace(ran=False, findings=[])
+    said = stop.kept_reply(PRIOR, threw, lambda src: fine)
+    assert said.startswith("I did not apply that change") and "a name or a value that is not there" in said
+    assert stop.kept_reply(PRIOR, threw, lambda src: unrun)              # not known to stop: the member keeps it
+    assert stop.kept_reply(None, threw, lambda src: fine) is None        # CONTROL: a first build has nothing to keep
+    assert stop.kept_reply(PRIOR, fine, lambda src: fine) is None        # CONTROL: the new version runs
+    assert stop.kept_reply(PRIOR, threw, lambda src: threw) is None      # CONTROL: the old one stops too
+    assert stop.kept_reply({**PRIOR, "problem": "refused"}, threw, lambda src: fine) is None
+
+    def broken(_source):
+        raise RuntimeError("no bars")
+    assert stop.kept_reply(PRIOR, threw, broken) is None                 # a check that fails: the new version ships, said
+
+
+# ------------------------------------------------------------------------- the stop gets the turn's one repair, first
+
+@quickjs
+def test_THE_ORDER_a_draft_that_stopped_gets_the_repair_before_a_lesser_one(model):
+    """An empty reply is asked for once while a call is left, before the self-check's repair: that call is the turn's
+    only repair, and a draft that does not run needs it more."""
+    model["answers"] += [answer(ONE_NAME, ""), answer(RUNS)]
+    trace = {}
+    r = turn(trace=trace)
+    assert len(model["messages"]) == 2
+    note = sent(model, 2)
+    assert note.startswith("[js:verify]") and "already names a label" in note
+    assert "empty_reply" not in trace["js"] and trace["js"]["stopped_repair"] == 2
+    assert r["script"]["source"] == RUNS and r["verified"]["ok"]
+
+
+@quickjs
+def test_THE_ORDER_CONTROL_a_draft_that_runs_with_an_empty_reply_is_asked_for_its_reply_as_before(model):
+    model["answers"] += [answer(RUNS, ""), answer(RUNS)]
+    trace = {}
+    turn(trace=trace)
+    assert trace["js"]["empty_reply"] is True and "[js:verify]" not in sent(model, 2)
+    assert not any(k.startswith("stopped") for k in trace["js"])
+
+
+def test_the_stop_is_named_first_in_a_note_that_names_three_findings():
+    facts = {"bars": 160, "sym": "AAPL", "tf": "D"}
+    lesser = [F("hardcoded-length", "its lengths are fixed"), F("never-fires", "`A` never fired"),
+              F("plots-flat", "`B` is flat")]
+    found = lesser + [F("runtime-error", "it stops with an error on these bars (zones is not defined)")]
+    assert [f.code for f in stop.first(found)] == ["runtime-error", "hardcoded-length", "never-fires", "plots-flat"]
+    assert "zones is not defined" in dsv.repair_note(facts, stop.first(found))
+    assert "zones is not defined" not in dsv.repair_note(facts, found)   # CONTROL: as found, it is the fourth and unsaid
+    assert stop.first(lesser) == lesser and stop.first(None) == []
+
+
+@pytest.mark.parametrize("words, source, line", [
+    ("bar.tf(\"W\", \"time\"): a period's date is read on 'D' only",
+     "compute(b) {\n  const d = b.tf('D', 'close')\n  const wt = b.tf('W', 'time')\n  return {}\n}", (3, "const wt = b.tf('W', 'time')")),
+    ("bar.polyline(\"b325\"): the id 'b325' already names a box",
+     "compute(bar) {\n  bar.box('b' + n, 1, 2, 3, 4)\n  bar.polyline('b' + n, pts)\n}", (3, "bar.polyline('b' + n, pts)")),
+    ("inputs.htf: a choice setting needs options: a list of 2 to 30 texts",
+     "inputs: {\n  len: { type: 'int' },\n  htf: { type: 'choice', options: ['D'] },\n},\ncompute(bar) { return bar.input.htf }",
+     (3, "htf: { type: 'choice', options: ['D'] },")),
+    ("zones is not defined", "compute(bar) {\n  const z = 1\n  return { a: zones.length }\n}", (3, "return { a: zones.length }")),
+    ("the stop must be below the entry for a long", "compute(bar) {\n  return {}\n}", None),   # CONTROL: names nothing
+    ("bar.tf(\"W\", \"time\"): a period's date", "compute(bar) {\n  return { a: bar.close }\n}", None),   # CONTROL: not there
+])
+def test_the_line_that_raised_the_engines_message_is_read_from_what_the_message_names(words, source, line):
+    assert stop.offending_line(source, words) == line
+
+
+def test_the_repair_note_of_a_stop_says_it_does_not_run_and_a_note_of_anything_else_is_untouched():
+    threw = [F("runtime-error", "it stops with an error on these bars (Error: zones is not defined at compute (<input>:4))")]
+    said = stop.repair_note("[js:verify] it stops.", "compute(bar) {\n  return zones\n}", threw)
+    assert said.startswith("[js:verify] it stops. This build does not run at all")
+    assert said.endswith("comes from line 2 of the program: `return zones`.")
+    assert stop.repair_note("[js:verify] it stops.", "compute(bar) {}", threw).endswith("fix this before anything else.")
+    assert stop.repair_note("[js:verify] flat.", "x", [F("plots-flat")]) == "[js:verify] flat."     # CONTROL
+
+
+# ------------------------------------------------------------------------------ switched off, and a build that runs
+
+@quickjs
+def test_THE_SWITCH_off_a_stopped_build_ships_as_it_did_before_this_module(model, monkeypatch):
+    monkeypatch.setenv(stop.ON_ENV, "off")
+    late_first_call(monkeypatch)
+    model["answers"] += [answer(ONE_NAME), answer(RUNS)]
+    trace = {}
+    r = turn(trace=trace)
+    assert len(model["messages"]) == 1 and r["script"]["source"] == ONE_NAME
+    assert r["reply"].startswith(CLAIMS[:40]) and "some or all of it may not draw" in r["reply"]
+    assert "does not run yet" not in r["reply"] and not any(k.startswith("stopped") for k in trace["js"])
+    assert model["reply_calls"] == 1
+    assert not stop.on() and not stop.stopped([F("runtime-error")])
+    assert stop.unserved_problem(["EV-X"], {"sym": "COST", "tf": "W"}, lambda: READS) is None
+
+
+@quickjs
+def test_THE_SWITCH_CONTROL_a_build_that_runs_is_answered_the_same_on_and_off_with_the_same_calls(model, monkeypatch):
+    got = {}
+    for how in ("on", "off"):
+        monkeypatch.setenv(stop.ON_ENV, how)
+        model["messages"].clear()
+        model["reply_calls"] = 0
+        model["answers"][:] = [answer(RUNS)]
+        r = turn()
+        r["verified"] = {k: v for k, v in r["verified"].items() if k != "ms"}
+        got[how] = ({k: v for k, v in r.items() if k not in ("usage", "cost_usd", "tokens")},
+                    len(model["messages"]), model["reply_calls"])
+    assert got["on"] == got["off"] and got["on"][1:] == (1, 1)
+
+
+# ------------------------------------------------------------- a financial read this chart's timeframe is not served
+
+READS = {"EV-X": {"family": "financial", "charts": ["D"]}, "EV-Y": {"family": "financial", "charts": ["D", "W", "M"]},
+         "EV-Z": {"family": "financial"}, "VIX9": {"family": "index", "charts": ["D"]},
+         "EV-V": {"family": "financial", "charts": ["D", "W"]}}
+
+
+def test_a_financial_read_served_on_other_charts_only_is_a_problem_on_this_chart_by_name():
+    weekly, daily = {"sym": "COST", "tf": "W"}, {"sym": "COST", "tf": "D"}
+    said = stop.unserved_problem(["EV-Y", "EV-X"], weekly, lambda: READS)
+    assert said.startswith("data lists EV-X, which is served on a daily chart only, and this chart is weekly")
+    assert "EV-Y" not in said and "`not_built`" in said
+    assert "served on a daily or weekly chart only, and this chart is monthly" in \
+        stop.unserved_problem(["EV-V"], {"sym": "COST", "tf": "1M"}, lambda: READS)
+    # CONTROLS: served here; a daily chart; an intraday chart (read another way); no list; another family; no chart
+    assert stop.unserved_problem(["EV-Y", "EV-V"], weekly, lambda: READS) is None
+    assert stop.unserved_problem(["EV-X"], daily, lambda: READS) is None
+    assert stop.unserved_problem(["EV-X"], {"sym": "COST", "tf": "5"}, lambda: READS) is None
+    assert stop.unserved_problem(["EV-Z", "VIX9", "NOPE", 7], weekly, lambda: READS) is None
+    assert stop.unserved_problem(["EV-X"], None, lambda: READS) is None
+
+    def broken():
+        raise RuntimeError("no catalogue")
+    assert stop.unserved_problem(["EV-X"], weekly, broken) is None
+
+
+def test_THE_CATALOGUE_the_earnings_day_count_is_served_on_a_daily_chart_only_and_the_quarters_on_all_three():
+    """The chart's rule reads this same list (`otherSymbols.js::financialDecision`): if the catalogue changes, the two
+    ids this file's turn test names change with it."""
+    reads = dconv.formula_data_reads()
+    assert reads["EV-FRD-D0"]["family"] == "financial" and reads["EV-FRD-D0"]["charts"] == ["D"]
+    assert stop.unserved_problem(["EV-FRD-D0"], {"sym": "COST", "tf": "W"}, dconv.formula_data_reads)
+    assert stop.unserved_problem(["EV-FED-Q0"], {"sym": "COST", "tf": "W"}, dconv.formula_data_reads) is None
+
+
+@quickjs
+@pytest.mark.parametrize("tf, sent_back", [("W", True), ("D", False)])
+def test_THE_TURN_a_read_the_weekly_chart_is_not_served_is_sent_back_before_it_is_offered(model, monkeypatch, tf, sent_back):
     from api.services import script_js_conversation as sjs
-    monkeypatch.setattr(sjs, "shape_extra_fits", lambda: True)
-    again = ONE_NAME.replace("'hi'", "'top'")
-    model["answers"] += [answer(ONE_NAME), answer(WEEK_DATE), answer(again), answer(RUNS)]
-    r = turn()
-    assert len(model["messages"]) == 3 and r["script"]["source"] == again
-    assert stop.STOPPED_MARK in r["reply"] and "under one name ('top')" in r["reply"]
+    reads = RUNS.replace("inputs:", "data: ['EV-FRD-D0'],\n  inputs:")
+    assert sjs.declared_data(reads) == ["EV-FRD-D0"]
+    monkeypatch.setitem(CHART, "tf", tf)
+    real = dsv.verify_js                                                 # (reading the series itself is not this test's)
+    monkeypatch.setattr(dsv, "verify_js", lambda source, *a, **k: real(RUNS, *a, **k))
+    model["answers"] += [answer(reads), answer(RUNS)]
+    trace = {}
+    r = turn(trace=trace)
+    notes = [sent(model, n) for n in range(2, len(model["messages"]) + 1)]
+    named = [n for n in notes if "EV-FRD-D0, which is served on a daily chart only" in n]
+    if sent_back:
+        assert len(named) == 1 and named[0].startswith("[js:shape] data lists") and r["script"]["source"] == RUNS
+    else:
+        assert not named                                                 # CONTROL: a daily chart is served it
 
 
 @quickjs
@@ -337,3 +537,29 @@ def test_the_error_is_added_only_after_a_reply_that_said_it_stopped_and_never_ov
     def broken(_source):
         raise RuntimeError("no bars")
     assert stop.with_problem(prior, STOPPED_TURNS, broken) is prior      # a check that fails changes nothing
+
+
+# ------------------------------------------------------------------------------------------------ a member's words
+
+def test_what_a_member_reads_of_a_stopped_build_is_plain():
+    import re
+    from api.services import door_finding_words as words
+    from api.services import door_lints
+    codes = sorted(set(dsv.MEMBER_FACTS) | set(door_lints.REPAIRS) | set(words.MEMBER_WORDS))
+    code_said = re.compile(r"(?<![\w-])(?:" + "|".join(re.escape(c) for c in codes) + r")(?![\w-])")
+
+    def not_plain(text):
+        return list(words.machine_words(text)) + code_said.findall(text) + (["<code>"] if words.reads_as_code(text) else [])
+    engine = ["bar.polyline(\"b325\"): the id 'b325' already names a box on this chart; one id is one drawing",
+              "bar.tf(\"W\", \"time\"): a period's date is read on 'D' only (a finished day's date)",
+              "bar.box(\"z9\"): more than 500 drawings at once; delete old ones with bar.remove(id), or reuse an id",
+              "bar.table(\"t\"): more than 400 table cells", "bar.symbol('QQQ') is not declared in the indicator's symbols list",
+              "inputs.htf: a choice setting needs options: a list of 2 to 30 texts (each at most 40 characters)",
+              "zones is not defined", "x.map is not a function", "bar.state.levels[3] is undefined",
+              "the stop must be below the entry for a long", ""]
+    for said in engine:
+        why = stop.plain(said)
+        for reply in (stop.REPLY.format(mark=stop.STOPPED_MARK, why=why), stop.KEPT_REPLY.format(why=why)):
+            assert not_plain(reply) == [], (said, reply)
+    assert stop.plain("bar.state.levels[3] is undefined") == stop.UNSAID                 # code is never quoted
+    assert "<code>" in not_plain("the chart's engine reported \"bar.state.levels[3] is undefined\"")   # CONTROL: it would fail

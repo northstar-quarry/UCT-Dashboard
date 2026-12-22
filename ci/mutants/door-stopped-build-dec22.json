@@ -1,13 +1,13 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-22) a build the door's own check saw stop on the member's chart: repaired whenever a call fits, a build of the turn that runs ships before it, one more repair inside the member's wait, and otherwise a reply that says it stopped, never what it was said to draw.",
+ "about": "(2026-12-22) a build the door's own check saw stop on the member's chart: repaired whenever a call of the lane's own fits, before any lesser repair, with the line that raised the engine's message; a build of the turn that runs ships before it; a follow-up keeps the indicator it had; a first build's reply leads with the fact; a financial read the chart's timeframe is not served is sent back by name.",
  "mutants": [
   {
    "id": "SB-1",
    "mutant": "a build that stopped past the hint budget gets no repair while a call is left",
    "file": "api/services/script_js_conversation.py",
-   "from": "                            and (dconv.another_call_fits(\"js_repair\") if extra_state[\"attempts\"] < MAX_CALLS",
-   "to": "                            and (False if extra_state[\"attempts\"] < MAX_CALLS",
+   "from": "                    if extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\"):\n                        fallback = fallback if fallback is not None else (answer, reply, source)",
+   "to": "                    if False and dconv.another_call_fits(\"js_repair\"):\n                        fallback = fallback if fallback is not None else (answer, reply, source)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
    "expectRed": "test_THE_TURN_a_build_that_stopped_is_repaired_past_the_hint_budget_with_the_engines_words"
   },
@@ -40,21 +40,21 @@
   },
   {
    "id": "SB-5",
-   "mutant": "a repair that stops on another line gets no further call",
+   "mutant": "a stopped build gets a call past the lane's own",
    "file": "api/services/script_js_conversation.py",
-   "from": "                    if (not stopped_extra and not shape_extra and door_stopped_build.extra_on()",
-   "to": "                    if (False and not shape_extra and door_stopped_build.extra_on()",
+   "from": "                    if extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\"):\n                        fallback = fallback if fallback is not None else (answer, reply, source)",
+   "to": "                    if extra_state[\"attempts\"] < MAX_CALLS + 1 and dconv.another_call_fits(\"js_repair\"):\n                        shape_extra = 1\n                        fallback = fallback if fallback is not None else (answer, reply, source)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
-   "expectRed": "test_THE_TURN_a_repair_that_stops_on_another_line_gets_one_more_call_inside_the_members_wait"
+   "expectRed": "test_THE_TURN_a_first_build_whose_repair_stops_too_leads_with_the_fact_and_never_gets_a_third_call"
   },
   {
    "id": "SB-6",
-   "mutant": "the one more call is made whether or not it ends inside the member's wait",
+   "mutant": "a follow-up whose change stopped replaces the indicator the member had",
    "file": "api/services/script_js_conversation.py",
-   "from": "                                 else shape_extra_fits())):",
-   "to": "                                 else True)):",
+   "from": "                if kept_said:\n                    trace[\"js\"][\"stopped_kept_prior\"] = True",
+   "to": "                if False:\n                    trace[\"js\"][\"stopped_kept_prior\"] = True",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
-   "expectRed": "test_THE_TURN_CONTROL_no_call_past_the_lanes_own_when_it_would_not_fit_or_is_switched_off"
+   "expectRed": "test_THE_FOLLOW_UP_a_change_that_stops_twice_is_not_applied_the_member_keeps_the_indicator_they_had"
   },
   {
    "id": "SB-7",
@@ -94,12 +94,111 @@
   },
   {
    "id": "SB-11",
-   "mutant": "the switch for the one more call is ignored",
+   "mutant": "the switch is ignored",
    "file": "api/services/door_stopped_build.py",
    "from": "not in (\"0\", \"off\", \"false\", \"no\")",
    "to": "not in (\"0\",)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
-   "expectRed": "test_THE_TURN_CONTROL_no_call_past_the_lanes_own_when_it_would_not_fit_or_is_switched_off"
+   "expectRed": "test_THE_SWITCH_off_a_stopped_build_ships_as_it_did_before_this_module"
+  },
+  {
+   "id": "SB-12",
+   "mutant": "a lesser repair takes the turn's one call from a draft that stopped",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if stopped_now:\n                hint_fits = False\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_THE_ORDER_a_draft_that_stopped_gets_the_repair_before_a_lesser_one"
+  },
+  {
+   "id": "SB-13",
+   "mutant": "an empty reply is asked for before a draft that stopped is repaired",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    and not stopped_now and dconv.another_call_fits(\"js_repair\")):",
+   "to": "                    and dconv.another_call_fits(\"js_repair\")):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_THE_ORDER_a_draft_that_stopped_gets_the_repair_before_a_lesser_one"
+  },
+  {
+   "id": "SB-14",
+   "mutant": "the stop is left where it was found among the findings",
+   "file": "api/services/door_stopped_build.py",
+   "from": "        return _stopped_findings(found) + [f for f in found if getattr(f, \"code\", None) != STOPPED_CODE]",
+   "to": "        return found",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_the_stop_is_named_first_in_a_note_that_names_three_findings"
+  },
+  {
+   "id": "SB-15",
+   "mutant": "the repair is not told the line that raised the engine's message",
+   "file": "api/services/door_stopped_build.py",
+   "from": "        if at:\n            said += f\" The engine's message comes from line",
+   "to": "        if False:\n            said += f\" The engine's message comes from line",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_THE_TURN_a_build_that_stopped_is_repaired_past_the_hint_budget_with_the_engines_words"
+  },
+  {
+   "id": "SB-16",
+   "mutant": "the line is found by the call alone, whatever text it was made with",
+   "file": "api/services/door_stopped_build.py",
+   "from": "            if call.group(3):\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_the_line_that_raised_the_engines_message_is_read_from_what_the_message_names"
+  },
+  {
+   "id": "SB-17",
+   "mutant": "a follow-up keeps an indicator that itself stops",
+   "file": "api/services/door_stopped_build.py",
+   "from": "        if _stopped_findings(getattr(check(source), \"findings\", None)):\n            return None\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_the_kept_reply_is_only_for_a_follow_up_whose_own_indicator_is_not_broken"
+  },
+  {
+   "id": "SB-18",
+   "mutant": "a first build is answered as a change that was not applied",
+   "file": "api/services/door_stopped_build.py",
+   "from": "        if not isinstance(prior, Mapping) or prior.get(\"problem\"):\n            return None\n        source = prior.get(\"source\")\n        if not isinstance(source, str) or not source.strip():\n            return None\n        if _stopped",
+   "to": "        source = prior.get(\"source\") if isinstance(prior, Mapping) else \"\"\n        if _stopped",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_the_kept_reply_is_only_for_a_follow_up_whose_own_indicator_is_not_broken"
+  },
+  {
+   "id": "SB-19",
+   "mutant": "a read this chart's timeframe is not served is offered all the same",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                           or door_stopped_build.unserved_problem(declared_data(source), chart, dconv.formula_data_reads))",
+   "to": "                           or None)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_THE_TURN_a_read_the_weekly_chart_is_not_served_is_sent_back_before_it_is_offered"
+  },
+  {
+   "id": "SB-20",
+   "mutant": "a read served on this chart is sent back too",
+   "file": "api/services/door_stopped_build.py",
+   "from": "            if not served or here in served:\n",
+   "to": "            if not served:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_a_financial_read_served_on_other_charts_only_is_a_problem_on_this_chart_by_name"
+  },
+  {
+   "id": "SB-21",
+   "mutant": "an error whose words are code is quoted to the member",
+   "file": "api/services/door_stopped_build.py",
+   "from": "        if door_finding_words.reads_as_code(text) or door_finding_words.machine_words(text):\n            return UNSAID\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_what_a_member_reads_of_a_stopped_build_is_plain"
+  },
+  {
+   "id": "SB-22",
+   "mutant": "the reply of a stopped first build does not lead with the fact",
+   "file": "api/services/door_stopped_build.py",
+   "from": "REPLY = (\"This indicator does not run yet: it {mark}, so it draws nothing here. What went wrong: {why}. \"",
+   "to": "REPLY = (\"Done. One note: it {mark}, so it draws nothing here. What went wrong: {why}. \"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_THE_TURN_no_room_for_a_repair_the_reply_says_it_stopped_and_nothing_it_was_said_to_draw"
   }
  ]
 }
