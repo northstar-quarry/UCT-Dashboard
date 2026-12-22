@@ -798,6 +798,11 @@ def presentation_errors(definition: Mapping[str, Any]) -> list:
         _check_hidden_when(plot, path, fp, out)
         _check_line_style_when(plot, path, fp, out)
         _check_displace_input(plot, path, fp, inputs, out)
+        # (pine/show-last-drawn) `plots[].showLast` -- how many of the newest bars are drawn (Pine `show_last = N`); the
+        # column keeps every bar. Mirrors `defSchema.js`.
+        if "showLast" in plot and not (_is_int(plot["showLast"]) and plot["showLast"] >= 0):
+            _err(out, f"{path}.showLast", "plot-show-last",
+                 f"{path}.showLast: expected a non-negative whole number of bars", fp)
     # e98 E2 -- an input's `activeWhen`, in exactly two shapes
     _check_input_active_when(definition, out)
     # DIV-4 -- a PAINT (never a plot) may also name a colour column the per-bar run computes

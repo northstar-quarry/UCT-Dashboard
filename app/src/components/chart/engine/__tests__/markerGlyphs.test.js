@@ -106,11 +106,12 @@ describe("Pine's location.top / location.bottom: one row along the pane's edge",
     expect(centres(marks(TOP))).toEqual([[10, 10], [30, 10], [40, 10]])
     expect(centres(marks(BOTTOM))).toEqual([[10, 190], [30, 190], [40, 190]])
   })
-  it('the row stands in the margin the scale keeps, against the data', () => {
+  it('the bottom row stands in the margin the scale keeps, against the data; the top row 10 px under the top (2026-12-22)', () => {
     const m = { ...moving, margins: { top: 0.3, bottom: 0.2 } }
-    expect(centres(marks(TOP), m)[0][1]).toBe(0.3 * 200 - GLYPH_GAP - GLYPH_PX / 2)
+    // ⭐ (2026-12-22, flag-top) the top row stands where Deepvue's does, whatever the scale's margin (`flagTopRow.test.js`)
+    expect(centres(marks(TOP), m)[0][1]).toBe(10)
     expect(centres(marks(BOTTOM), m)[0][1]).toBe(200 - (0.2 * 200 - GLYPH_GAP - GLYPH_PX / 2))
-    expect(edgeRowY('top', 12, 200, { top: 0.01 })).toBe(10)        // a margin too thin for the mark: the edge itself
+    expect(edgeRowY('bottom', 12, 200, { bottom: 0.01 })).toBe(190)  // a margin too thin for the mark: the edge itself
   })
   it('every shape the chart has is drawn there, none falls out', () => {
     for (const shape of MARKER_SHAPES) {
@@ -136,6 +137,81 @@ describe("Pine's location.top / location.bottom: one row along the pane's edge",
     const all = marks(TOP)
     expect(marksInView(all, { from: 2, to: 3 }).map((m) => m.time)).toEqual([3])
     for (const r of [null, { from: '2026-01-01', to: '2026-02-01' }, { from: { year: 2026 }, to: { year: 2026 } }]) expect(marksInView(all, r)).toHaveLength(3)
+  })
+})
+
+// ⭐ (2026-12-22, N041) a signal true on every bar drew one solid band along the pane's edge
+import { createBinder } from '../binder'
+import { createFakeChart } from './fakeChart'
+describe("a JavaScript indicator's edge row: its marks stand apart", () => {
+  const N = 60
+  const times = Array.from({ length: N }, (_, i) => i + 1)
+  const ROW = { shape: 'circle', size: 1, position: 'aboveBar', positionApprox: true }
+  const list = markersFor({ column: times.map(() => 1), times, marker: ROW, color: '#f00' })
+  /** Draws an attached glyph primitive at a zoom and a scroll; the bars whose marks were drawn, in drawing order. */
+  const painter = (prim) => {
+    const rows = times.map((time) => ({ time, high: 110, low: 90, close: 100 }))
+    const view = { px: 4, scroll: 0, from: 1, to: N }
+    const ts = {
+      options: () => ({ barSpacing: view.px }), getVisibleRange: () => ({ from: view.from, to: view.to }),
+      timeToCoordinate: (t) => view.scroll + t * view.px,
+    }
+    prim.attached({ chart: { timeScale: () => ts }, series: { data: () => rows, priceScale: () => ({ options: () => ({}) }), priceToCoordinate: (p) => 500 - p } })
+    return (v = {}) => {
+      Object.assign(view, { scroll: 0, from: 1, to: N }, v)
+      const { ctx, calls } = recorder()
+      prim.paneViews()[0].renderer().draw({ useMediaCoordinateSpace: (f) => f({ context: ctx, mediaSize: { width: 800, height: 400 } }) })
+      return calls.filter((c) => c[0] === 'arc').map((c) => Math.round((c[1] - view.scroll) / view.px))
+    }
+  }
+  const layerOf = (marks, opts) => {
+    let prim = null
+    const layer = createMarkerLayer(vi.fn(), {}, (p) => { prim = p })
+    layer.set(marks, opts)
+    return { layer, draw: painter(prim) }
+  }
+  it('60 marks in a row: 15 at 4 px a bar, all 60 at 20 px, all from one list; without the gate, 60 at both', () => {
+    expect(list).toHaveLength(N)
+    const { draw } = layerOf(list, { spaceEdges: true })
+    const zoomedOut = draw({ px: 4 })
+    expect(zoomedOut).toHaveLength(15)
+    expect(zoomedOut).toContain(N)                           // the newest is always drawn
+    expect(draw({ px: 20 })).toHaveLength(N)
+    expect(draw({ px: 4 })).toEqual(zoomedOut)
+    const pine = layerOf(list).draw
+    expect([pine({ px: 4 }).length, pine({ px: 20 }).length]).toEqual([N, N])
+  })
+  it('a pan keeps the same bars marked, also when the newest is off the plot', () => {
+    const { draw } = layerOf(list, { spaceEdges: true })
+    const all = draw({ px: 4 })
+    for (const to of [59, 58, 57, 40]) expect(draw({ px: 4, scroll: (N - to) * 4 + 0.3, to }), `to ${to}`).toEqual(all.filter((t) => t <= to))
+  })
+  it("the side is the drawn one (Deepvue's px), each row has its own spacing, and a mark on its bar is never dropped", () => {
+    const px7 = markersFor({ column: times.map(() => 1), times, marker: { ...ROW, px: 7 }, color: '#f00' })
+    expect(layerOf(px7, { spaceEdges: true }).draw({ px: 4 })).toHaveLength(30)       // 0.83 x 7 + 2 = 7.81 px: every second bar
+    const both = times.flatMap((time) => [{ time, shape: 'circle', edge: 'top' }, { time, shape: 'circle', edge: 'bottom' }])
+    expect(layerOf(both, { spaceEdges: true }).draw({ px: 4 })).toHaveLength(30)
+    const onBars = times.map((time) => ({ time, shape: 'circle', position: 'aboveBar', px: 7 }))
+    expect(layerOf(onBars, { spaceEdges: true }).draw({ px: 4 })).toHaveLength(N)
+  })
+  it("on the chart: a JavaScript indicator's row is spaced (unless Label spacing is off), a Pine one's is not", () => {
+    const drawn = (compute, presentation) => {
+      const fake = createFakeChart()
+      let prim = null
+      const def = { id: 'u_row', schemaVersion: 2, label: 'row', inputs: [], ...(compute ? { compute } : {}),
+        plots: [{ key: 'on', label: 'On', style: 'markers', color: '#ff9800', legend: { decimals: 2 }, marker: ROW }] }
+      createBinder({ chart: fake.chart, LWC: fake.LWC }).sync({
+        enabled: true, instances: [{ instanceId: 'inst:u_row:1', defId: 'u_row', inputs: {}, ...(presentation ? { presentation } : {}) }],
+        registry: { getDefinition: () => def, computeFor: () => ({ on: Float64Array.from(times, () => 1) }), hasAnyFinite: () => true, columnKeys: () => ['on'] },
+        bars: times.map((t) => ({ t, o: 100, h: 110, l: 90, c: 100, v: 1 })), adjustTime: (t) => t, plan: { fresh: true },
+        applyData: (series, data) => series.setData(data), resolvePlacement: () => ({ paneIndex: 0, scaleId: 'right', scaleOptions: {} }),
+        priceSeries: () => ({ attachPrimitive: (p) => { prim = p } }), createSeriesMarkers: () => ({ setMarkers: () => {} }),
+      })
+      return painter(prim)({ px: 4 }).length
+    }
+    expect(drawn({ kind: 'script' })).toBe(15)
+    expect(drawn({ kind: 'script' }, { labelSpacing: false })).toBe(N)
+    expect(drawn(null)).toBe(N)
   })
 })
 

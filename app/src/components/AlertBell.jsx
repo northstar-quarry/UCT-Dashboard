@@ -207,7 +207,9 @@ export default function AlertBell() {
         void Promise.all(batch.map((a) => {
           const path = safeInternalPath(a.data?.research_url, window.location.origin)
           const n = { title: stripMarkdown(a.title), body: stripMarkdown(a.message), tag: a.id != null ? `uct-alert-${a.id}` : undefined }
-          return showDesktopNotification({ ...n, path: path ? hubLinkHere(path, hereRef.current) : null }).then((shown) => {
+          // `actions`: the server's buttons for this row (View chart / Dismiss / Snooze 1 hour, as on the phones);
+          // the shell draws and runs them (capability `notification-actions`), an older one ignores them.
+          return showDesktopNotification({ ...n, path: path ? hubLinkHere(path, hereRef.current) : null, actions: a.actions }).then((shown) => {
             if (shown === null) showBrowserNotification(n.title, n.body, undefined, { tag: n.tag, onClick: path ? () => navigate(hubLinkHere(path, hereRef.current)) : undefined })
             return shown
           })

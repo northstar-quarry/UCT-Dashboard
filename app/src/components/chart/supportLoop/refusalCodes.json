@@ -375,6 +375,7 @@
   "runtime:operator",
   "runtime:other-symbol-column",
   "runtime:other-symbol-needs",
+  "runtime:output-argument",
   "runtime:output-map",
   "runtime:plot-id",
   "runtime:presentation",

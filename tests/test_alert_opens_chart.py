@@ -37,7 +37,7 @@ def clean_alert_store(monkeypatch):
 def pushes(monkeypatch):
     sent = []
     monkeypatch.setattr(wls, "_push_channel",
-                        lambda uid, title, msg, url, tag=None, category=None: sent.append((uid, url, category)))
+                        lambda uid, title, msg, url, tag=None, category=None, actions=None: sent.append((uid, url, category)))
     return sent
 
 

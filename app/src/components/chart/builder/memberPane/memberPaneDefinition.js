@@ -28,7 +28,7 @@ import { printFormula, translatePine, lexPine, blockStatements, parseWholeExpres
 import { withAlphaByte } from '../../designTokens'
 import { DEFAULT_SERIES_COLOUR } from '../../engine/pinePalette'
 import { THEME_FG } from '../../engine/objectTheme'
-import { paneGate, paneObjectsGate, runtimeRouteOf, runtimeFallbackOf, everyOutputAuthorHidden } from '../../engine/ast/paneGate'
+import { paneGate, paneObjectsGate, runtimeRouteOf, runtimeFallbackOf, runtimeConstantOf, everyOutputAuthorHidden } from '../../engine/ast/paneGate'
 import { runtimePaneEnabled } from '../../engine/runtimePaneGate'
 import { strategyBrokerEnabled } from '../../engine/strategyBrokerGate'
 import { registerStrategyBrokerGate } from '../../engine/strategyBrokerGateRegistry'
@@ -55,6 +55,7 @@ import { runtimeOwnObjectsOf, valueBuildDefersToDrawing } from './runtimeObjects
 import { runtimeFamilyLedger, FAMILY_WORDS } from './runtimeFamilyLedger'
 // ⭐⭐ ENGINE 53 — ONE row pairing for both lanes (the runtime document and the run half).
 import { pairRunRows } from './runRowPairing'
+import { outputDrawArgPlan } from './outputDrawArgs'
 import { runtimeInputSpecsOf, plotColourInputAt } from '../../engine/runtime/runtimeInputs'
 import { runtimeKillOf, runtimeNotGradedOf, runtimeSourceHash, runtimeFormingRefusalOf } from '../../engine/runtimeKill'
 import { hostKnownDivergenceOf } from '../../engine/hostKnownDivergence'
@@ -62,6 +63,7 @@ import { heldWithholdsOf, heldWithholdSentence, heldDrawingsNote, objectFamilies
   HELD_WITHHOLDS_STAMP, heldWithholdsStamp, heldRefusalReason } from '../../engine/heldWithholds'
 import { hostLaneCostOf } from '../../engine/hostLaneCost'
 import { sameDrawnSurface } from './costRoute'
+import { readsAsPercent, withPercentRead } from './declaredFormat'
 import { objectLossNote, RUN_HALF_DRAWING_SENTENCE } from '../../engine/ast/objectLoss'
 // ⭐ ENGINE 53 — the run half's door reads the store's cap as the save door counts it.
 import { DOCUMENT_BYTE_BUDGET } from '../../engine/ast/graphDocument'
@@ -744,7 +746,10 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // verbatim (see `runtimeLaneDefinition`).
     if (runtimePaneEnabled()) {
       const routed = runtimeRouteOf(t)
-      if (routed || runtimeFallbackOf(t)) {
+      // ⭐⭐ (2026-12-21) …AND A SCRIPT WHOSE EVERY PLOT IS A CONSTANT IS ASKED OF IT TOO (`runtimeConstantOf`): the
+      // host lane translated it and offers no row (a constant is not a column to screen on), while the per-bar lane
+      // draws a constant and computes its colour. Its decline leaves this refusal as it was.
+      if (routed || runtimeFallbackOf(t) || runtimeConstantOf(t)) {
         return withDrawingForm(runtimeLaneDefinition({
           source, id, name, t, hostReason: gate.reason, hostGuard: gate.guard, routed, no,
         }), { source, id, name, t, enumInputs })
@@ -1376,6 +1381,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // the member is told why.
   const withheld = new Set()
   drawable.forEach((o, i) => {
+    // ⭐ (pine/show-last-drawn) the row draws its last N bars only (`pine.js::outputShowLast`)
+    if (o && Number.isInteger(o.showLast) && o.showLast >= 0 && rows[i]) rows[i].showLast = o.showLast
     const d = o && o.displace
     if (!Number.isInteger(d) || d >= 0) return
     rows[i].displace = d
@@ -1663,6 +1670,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   }
   // ⭐⭐ B1 — THE PAINTS RIDE ON THE DOCUMENT (`defSchema.validatePaints`), and
   // only when there are any, so every other document keeps its exact shape.
+  // a number its script calls a percent reads as one (`declaredFormat.js`); set on the built plots, as the colour below is
+  definition.plots = withPercentRead(definition.plots, new Set(drawable.flatMap((o, i) => (readsAsPercent(o, t) ? [keyAt(i)] : []))))
   if (docPaints.length) definition.paints = docPaints
   // ⭐⭐ ENGINE 58 — a withheld colour's name rides on its built plot
   // (`buildDefinition` projects only the fields it knows).
@@ -3099,6 +3108,20 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // author (`display = display.none` at the inputs' defaults) or withheld by name (`runtimeCandlePresentation`).
   // `candlesNotDrawn` on the answer, for a reader that grades a candle (the vendor harness).
   const candlesNotDrawn = []
+  // ⭐⭐ (2026-12-21) THE ARGUMENTS OF A PLOT THE HOST TRANSLATION NAMES AND NO OUTPUT RECORD CARRIES (`outputDrawArgs.js`):
+  // `show_last` changes what is on the pane: a window the host translation reads is on the record and the row carries it
+  // (`showLast`, engine 125); one it cannot read withholds the row by name. `trackprice` adds a price line to a plot
+  // drawn as TradingView draws it, and the row says what it is drawn without.
+  // ⚰️ None was read on this lane: a constant written with `show_last = 1` was a line across the whole chart.
+  // ⛔ One this reader cannot pin to a row: a withholding one declines the document by name, a naming one is said
+  // for the document.
+  const drawArgs = outputDrawArgPlan(source, t && t.outputs)
+  const drawArgLabel = new Map()
+  const drawArgLost = drawArgs.unplaced.find((u) => u.withholds)
+  if (drawArgLost) {
+    return decline('runtime:output-argument', `\`${drawArgLost.arg} =\` on a \`${drawArgLost.call}\` (line ${drawArgLost.line}) `
+      + 'changes which bars the plot is drawn on, and this lane could not tell which of its rows that is')
+  }
   for (const { o, index } of ofKind) {
     const ord = seen.get(o.kind) || 0
     seen.set(o.kind, ord + 1)
@@ -3124,6 +3147,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     // ⭐ WS-E — a leftward `offset` is carried (`runtimeRowShift`), the rest withheld.
     const shift = runtimeRowShift(o, shiftCtx)
     if (!shift.ok) { withheld.push({ label, why: shift.why, o }); continue }
+    if (drawArgs.withheld.has(o)) { withheld.push({ label, why: drawArgs.withheld.get(o), o }); continue }
+    if (drawArgs.named.has(o)) drawArgLabel.set(o, label)
     const out = runOutputOf.get(index)
     const pres = runtimeRowPresentation(o, t && t.version, probe.outputs[out])
     if (!pres.ok) { withheld.push({ label, why: pres.why, o }); continue }
@@ -3322,6 +3347,9 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       ...lineStyleRowOf(o, typeof p.style === 'string' ? p.style : 'line', lineStyleNotes),
       // ⭐ WS-E — a leftward `offset`, drawn by the binder as a host row's is.
       ...(Number.isInteger(displace) && displace < 0 ? { displace } : {}),
+      // ⭐ (pine/show-last-drawn) `show_last = N`, from the host row as the host lane's rows carry it: a candle's is
+      // its own fact (`runtimeCandlePresentation`, withheld by name)
+      ...(!candle && o && Number.isInteger(o.showLast) && o.showLast >= 0 ? { showLast: o.showLast } : {}),
       // ⭐ e98 E3 — marked for `settleDisplaceInputs` (non-enumerable: never written as it stands)
       ...(displaceSetting ? { [DISPLACE_PENDING]: displaceSetting } : {}),
       // The host output this row draws — the vendor harness and the pane's
@@ -3536,6 +3564,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // ⭐ W4-T13 - a candle row names its price and colour columns, set on the built plot for the
   // same reason (`buildDefinition` projects only the fields the host lane's rows carry).
   definition.plots = definition.plots.map((pl) => (pl && candleOf.has(pl.key) ? { ...pl, ...candleOf.get(pl.key) } : pl))
+  // a number its script calls a percent reads as one, as on the host document (`declaredFormat.js`)
+  definition.plots = withPercentRead(definition.plots, new Set(drawnRows.flatMap(({ o, candle }, i) => (!candle && readsAsPercent(o, t) ? [keyAt(i)] : []))))
   // ⭐⭐ ENGINE 58 — and a withheld colour's name (see the host lane's).
   definition.plots = withColourWithheld(definition.plots, rows)
   // ⭐⭐ e96 — the levels, after every row, as on the host document.
@@ -3580,6 +3610,15 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   for (const n of lineStyleNotes) notes.push(n)
   // ⭐ e98 E2 — a setting's `active =` this chart does not grey, by the setting's name
   for (const n of inputActiveNotes) notes.push(n)
+  // (2026-12-21) a drawn row's `trackprice`, by the row's name (`outputDrawArgs.js`)
+  for (const { o } of drawnRows) {
+    if (!o || !drawArgs.named.has(o)) continue
+    const rowName = drawArgLabel.get(o) || o.title || o.kind
+    notes.push({ name: rowName, note: `\`${rowName}\` is drawn, with one difference: ${drawArgs.named.get(o).join('; ')}.` })
+  }
+  for (const u of drawArgs.unplaced) {
+    notes.push({ name: `\`${u.call}\` (line ${u.line})`, note: `A \`${u.call}\` on line ${u.line}: ${u.sentence}.` })
+  }
   for (const w of withheld) {
     notes.push({
       name: w.label,

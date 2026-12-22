@@ -380,6 +380,7 @@ from api.routers import etf as etf_router
 from api.routers import waitlist as waitlist_router  # pre-launch COMING SOON capture
 from api.routers import ai_consent as ai_consent_router  # App Store 5.1.2(i): AI consent yes/no
 from api.routers import member_places as member_places_router  # Lane Y4: last places, "Pick up where you left off" (D5)
+from api.routers import send_to_phone as send_to_phone_router  # Lane P (X8): send what I am looking at to my phone
 from api.routers import ltr_call_request as ltr_call_request_router  # /live-trading-room call requests
 # landing_analytics existed but was never mounted, so the landing page's track()
 # calls and the /admin/landing-analytics page had no backend at all.
@@ -5480,41 +5481,19 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] Admin promotion (non-fatal): {e}")
 
-    # 7/8 one-shot migration — purge any reconcile_* rows from flow.db. These
-    # were inserted via the (now-removed) /api/flow-reconcile/insert endpoint
-    # as manual BBS backfills. Principle established 7/7 session: Massive is
-    # the source of truth for LiveFlow migration; every reconcile row papers
-    # over a real pipeline gap. Router mount + source_clause read paths were
-    # removed in the same commit as this migration. Idempotent — DELETE with
-    # no matches on subsequent boots is a no-op. Safe to leave in indefinitely
-    # as a defensive belt against any accidental future reinsertion.
+    # 7/8 one-shot migration — purge any reconcile_* rows from flow.db (rows the removed
+    # /api/flow-reconcile/insert endpoint wrote as manual BBS backfills).
+    # ⚰️ It ran HERE, inline, on every boot until 2026-12-22, and its `LIKE` count walks the whole
+    # `idx_flow_source` index scattered across the 1.65 GB file: cold, that held the leader (and so
+    # every follower, and so the whole deploy) for up to 65 s and members saw 502s (Lane V).
+    # Now: once per volume, off the boot path, recorded by a marker beside flow.db.
+    # `api/services/flow_reconcile_purge.py` holds the evidence; rails: tests/test_flow_reconcile_purge.py.
     try:
-        import sqlite3 as _sq
-        # ⛔ `FLOW_DB_PATH`, NOT THE LITERAL. About twenty flow modules read this
-        # var; this one call site did not, so a local backend connected to the
-        # owner's live `C:\\data\\flow.db` on boot and left `-wal`/`-shm` beside
-        # it. Caught by a runtime probe, not by the census -- the census had
-        # already counted the literal as pinned, because another module reads
-        # the var. A defensive one-shot is exactly where a literal survives.
-        _flow_db = os.environ.get("FLOW_DB_PATH", "/data/flow.db")
-        with _sq.connect(_flow_db, timeout=30) as _conn:
-            _cur = _conn.execute(
-                "SELECT COUNT(*) FROM flow WHERE source LIKE 'reconcile_%'"
-            )
-            _n_before = _cur.fetchone()[0]
-            if _n_before:
-                _cur = _conn.execute(
-                    "DELETE FROM flow WHERE source LIKE 'reconcile_%'"
-                )
-                _conn.commit()
-                print(f"[startup] Purged {_cur.rowcount} reconcile_* row(s) "
-                      f"from flow.db (one-shot 7/8 migration)")
-            else:
-                # Post-first-run steady state — leave a quiet trace to confirm
-                # the migration is still wired without spamming logs.
-                pass
+        from api.services import flow_reconcile_purge as _frp
+        _frp.start()
     except Exception as e:
-        print(f"[startup] Reconcile purge migration (non-fatal): {e}")
+        print(f"[startup] Reconcile purge scheduling (non-fatal): {e}")
+    _boot_mark("store-inits")
 
     # Initialize tweets.db schema unconditionally -- the schema is tiny and
     # idempotent. Frontend tweet UI (VITE_TWITTER_UI_ENABLED, default ON)
@@ -12833,7 +12812,7 @@ def _quiet_reload_enabled() -> bool:
 
 
 @app.get("/api/health")
-def health():
+def health(request: Request):
     """⭐ (2026-11-30) A web FOLLOWER answers this itself (`web_follower_proxy.FOLLOWER_ROUTES`): measured, the leader's
     answer waited up to 1-5 s for the GIL behind its ~200 background threads, so the banner and the monitors read a
     busy leader as a slow site. Every field describes the PROCESS that answered (`web.role`/`web.pid` say which);
@@ -12847,6 +12826,9 @@ def health():
         # N1 (review of #3466): on a follower the newer of its cached and the volume's date (the push rewrites both).
         vol = _volume_wire_date()
         wire_date = max((d for d in (wire_date, vol) if d), default=None)
+    # The frontend the asker was SERVED: web-front's stamp when it passed this request on, else this process's own build
+    # (api/services/build_manifest.served_build; rails: tests/test_health_served_build.py).
+    served = _served_build(request)
     # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
@@ -12856,11 +12838,11 @@ def health():
         # Pod resource observability (2026-06-09 thread-exhaustion incident).
         "thread_count": threading.active_count(),
         "rss_mb": _process_rss_mb(),
-        # The frontend this process was built with. The update watcher reads /build.json
+        # The frontend the asker was served (see `served` above). The update watcher reads /build.json
         # first and falls back to this.
-        "build_id": _bundle_build_id(),
+        "build_id": served[0],
         # ...and when it was built: an open page applies a build by itself only when it is LATER than its own.
-        "built_at": _bundle_built_at(),
+        "built_at": served[1],
         # The commit this process runs, so a frontend release can wait for its backend.
         "commit": _deployed_commit(),
         # May an open page apply a newer build by itself at a quiet moment (app/src/lib/quietReload.js)? The kill switch.
@@ -12874,6 +12856,16 @@ def health():
         # leader's own boot / bg_lane (they replace this process's, with their age).
         **_follower_leader_health(follower),
     }
+
+
+def _served_build(request) -> tuple:
+    """(build_id, built_at) of the frontend the asker was served; never raises (a health answer)."""
+    try:
+        from api.services import build_manifest as _build_manifest
+
+        return _build_manifest.served_build(request.headers.get, _bundle_build_id(), _bundle_built_at())
+    except Exception:
+        return _bundle_build_id(), _bundle_built_at()
 
 
 def _follower_leader_health(follower: bool) -> dict:
@@ -13238,6 +13230,7 @@ app.include_router(auth_router.router)
 app.include_router(waitlist_router.router)
 app.include_router(ai_consent_router.router)
 app.include_router(member_places_router.router)
+app.include_router(send_to_phone_router.router)
 app.include_router(ltr_call_request_router.router)
 app.include_router(landing_analytics_router.router)
 app.include_router(support_status_router.router)
@@ -13564,6 +13557,8 @@ from api.routers import device_login as device_login_router  # noqa: E402  (iOS 
 app.include_router(device_login_router.router)
 from api.routers import app_extensions as app_extensions_router  # noqa: E402  (iOS/Android lane X11: widgets + share)
 app.include_router(app_extensions_router.router)
+from api.routers import app_live_activity as app_live_activity_router  # noqa: E402  (uct-ios lane L: lock-screen watch, dark)
+app.include_router(app_live_activity_router.router)
 from api.routers import data_exports as data_exports_router  # noqa: E402  (FT-041/042/043, dark)
 app.include_router(data_exports_router.router)
 from api.routers import skill_file as skill_file_router  # noqa: E402  (TERM-061/BRK-06/FT-040, T-16: public skill file + whitelist)

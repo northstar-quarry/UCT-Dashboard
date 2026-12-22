@@ -54,8 +54,20 @@ describe('the shadow-census setup imports stay UI-free (they load before every t
     }
     expect(bad).toEqual([])
   })
-  it('self-test: the rail sees the regression shape (stepTargets.js reaches StockChart.jsx)', () => {
-    const via = importClosure(path.join(HERE, 'stepTargets.js'))
-    expect([...via.keys()].some(f => /components\/StockChart\.jsx$/.test(rel(f)))).toBe(true)
+  // ⭐ (2026-12-22) THE CONTROL STARTS FROM A MODULE WHOSE JOB IS TO DRAW THE CHART, so it reaches StockChart.jsx for as long
+  // as the product has a chart, and the walk is proved able to find the UI the real check must refuse: through a default
+  // import, a relative path with no extension, and more than one hop (the member's pane → its memo → StockChart.jsx).
+  // ⚰️ It started from stepTargets.js, the 12-01 regression's own chain, which reaches StockChart.jsx only through
+  // authoring/model.js → BuilderSheet.jsx: a module cycle, and an accident of the builder's imports. Cutting that cycle (the
+  // second half of #5894) ends the chain and turns such a control red although nothing it guards has broken, so the control
+  // does not depend on it.
+  it('self-test: the walk reaches StockChart.jsx from the modules that draw the chart, and calls it UI', () => {
+    for (const [from, hops] of [['../../components/chart/pane/ChartPane.jsx', 3], ['../../pages/ChartRender.jsx', 2]]) {
+      const via = importClosure(path.join(HERE, from))
+      const chart = [...via.keys()].find(f => /^components\/StockChart\.jsx$/.test(rel(f)))
+      expect(chart, from).toBeTruthy()
+      expect(isUi(chart)).toBe(true)
+      expect(chainTo(via, chart).split(' → ').length, chainTo(via, chart)).toBeGreaterThanOrEqual(hops)
+    }
   })
 })

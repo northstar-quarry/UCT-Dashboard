@@ -1,0 +1,103 @@
+"""Each tweet feature reads SocialData only when its own piece is switched on, and a post is only
+treated as deleted on proof (2026-12-21: TwitterAPI.io shut down)."""
+import os
+from unittest.mock import patch
+
+import pytest
+
+from api.services import breadth_naaim, socialdata, twitterapi_io as tio
+from api.services.wisdom.capture import x_backfill
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    monkeypatch.setenv("SOCIALDATA_API_KEY", "sd-key")
+    monkeypatch.delenv("SOCIALDATA_OFF", raising=False)
+    monkeypatch.delenv("SOCIALDATA_PIECES", raising=False)
+    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "old-key")
+    monkeypatch.setattr(socialdata, "BUDGET", socialdata.Budget(1.0))
+
+
+@pytest.fixture
+def sd_calls(monkeypatch):
+    calls = []
+
+    def get(path, params=None, *, timeout=None, background=False):
+        calls.append({"path": path, "params": params, "background": background, "timeout": timeout})
+        return socialdata.Response(200, {"tweets": [], "status": "success", "data": {}})
+    monkeypatch.setattr(socialdata, "get", get)
+    monkeypatch.setattr("requests.get", lambda *a, **k: pytest.fail("reached the dead vendor"))
+    return calls
+
+
+CALLS = {
+    "tape": lambda: tio.search_roster_since(["DeItaone"], since_id="5"),
+    "search": lambda: tio.search_tweets("$NVDA"),
+    "capture": lambda: tio.get_tweets_by_ids(["1"]),
+    "cleanup": lambda: tio._request_tweets_by_ids(["1"], "cleanup"),
+    "profile": lambda: tio.get_user_profile_image("TSDR_Trading"),
+    "naaim": lambda: breadth_naaim.fetch_week("2026-12-16", pages=1),
+    "wisdom": lambda: x_backfill.fetch_page("from:TSDR_Trading since_time:1 until_time:2"),
+}
+
+
+def test_every_piece_has_a_call_site():
+    assert set(CALLS) == set(tio.PIECES)
+
+
+@pytest.mark.parametrize("piece", tio.PIECES)
+def test_a_piece_switched_on_reads_socialdata(monkeypatch, sd_calls, piece):
+    monkeypatch.setattr(x_backfill, "require_gate", lambda: None)
+    monkeypatch.setenv("SOCIALDATA_PIECES", piece)
+    CALLS[piece]()
+    assert sd_calls and all(c["background"] is (piece not in ("tape", "capture")) for c in sd_calls)
+    assert [p for p in tio.PIECES if tio.piece_live(p)] == [piece]
+
+
+def test_the_switch_reads_the_environment_then_the_code(monkeypatch):
+    monkeypatch.setattr(tio, "LIVE_PIECES", frozenset({"tape"}))
+    assert tio.piece_live("tape") and not tio.piece_live("search")
+    monkeypatch.setenv("SOCIALDATA_PIECES", "none")
+    assert not tio.piece_live("tape")
+    monkeypatch.setenv("SOCIALDATA_PIECES", "all")
+    assert all(tio.piece_live(p) for p in tio.PIECES)
+    monkeypatch.setenv("SOCIALDATA_OFF", "1")
+    assert not any(tio.piece_live(p) for p in tio.PIECES)
+    with pytest.raises(ValueError):
+        tio.piece_live("typo")
+
+
+def test_a_network_failure_is_the_callers_usual_error(monkeypatch):
+    monkeypatch.setenv("SOCIALDATA_PIECES", "all")
+    monkeypatch.setattr(socialdata, "_call", lambda *a: (_ for _ in ()).throw(ConnectionError("socialdata: timeout")))
+    for call in (CALLS["tape"], CALLS["search"], CALLS["capture"], CALLS["profile"]):
+        with pytest.raises(tio.TwitterApiTransientError):
+            call()
+
+
+# ---- deletion: a member-visible post goes only on proof
+
+def _lookup(returned):
+    return lambda batch, piece: [{"id": i} for i in batch if i in returned]
+
+
+def test_a_missing_post_is_deleted_only_when_its_own_page_is_404(monkeypatch):
+    monkeypatch.setenv("SOCIALDATA_PIECES", "cleanup")
+    monkeypatch.setattr(tio, "_request_tweets_by_ids", _lookup({"1"}))
+    answers = {"2": True, "3": False, "4": None}
+    monkeypatch.setattr(socialdata, "is_gone", lambda i: answers[i])
+    assert tio.find_deleted_tweet_ids(["1", "2", "3", "4"]) == {"2"}
+
+
+def test_when_nothing_loads_nothing_is_deleted(monkeypatch):
+    monkeypatch.setenv("SOCIALDATA_PIECES", "cleanup")
+    monkeypatch.setattr(tio, "_request_tweets_by_ids", _lookup(set()))
+    monkeypatch.setattr(socialdata, "is_gone", lambda i: True)
+    with pytest.raises(tio.TwitterApiTransientError):
+        tio.find_deleted_tweet_ids(["1", "2"])
+
+
+def test_the_spend_file_lives_on_the_volume_only():
+    assert tio.WEB_DAILY_USD <= 1.0
+    path = socialdata.Budget(1.0, None).path
+    assert path is None or os.path.isdir(os.path.dirname(path))

@@ -70,5 +70,7 @@ def test_every_text_check_a_lane_adds_to_its_findings_is_asked_here():
         for block in re.findall(r"(?:found = \(?list\(verdict\.findings\)|offered = \()(.*?)\n\s*(?:if|#)", source, re.S):
             joined |= set(re.findall(r"\b([a-z_]+)\(", block))
     joined -= {"get", "isinstance", "chart_of", "list"}
+    # (2026-12-21) reads the RUN's record, not text: asked of the served builds by `test_door_table_blanks`' own rail
+    joined -= {"mostly_blank"}
     assert {"offered_parts", "missing_conditions"} <= joined, joined
     assert joined <= set(CHECKS), f"ask these of our own builds too: {sorted(joined - set(CHECKS))}"

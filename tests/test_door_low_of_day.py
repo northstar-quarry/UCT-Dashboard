@@ -53,7 +53,7 @@ def test_the_finding_reaches_the_repair_and_the_member_in_plain_words():
     v = dsv.with_lints(dsv.Verdict(ran=True, facts={"bars": 260, "sym": "AAPL", "tf": "D"}), "js", ONE_BAR["js"], OWNER)
     assert [f.code for f in v.findings] == ["day-from-one-bar"]
     assert "REGULAR SESSION" in dsv.repair_note(v.facts, v.findings, lane="js")
-    assert "not the day's" in dsv.member_sentence(v.findings[0])
+    assert "not the whole day's" in dsv.member_sentence(v.findings[0])
 
 
 @pytest.mark.parametrize("lane", ["js", "script", "formula"])

@@ -86,7 +86,7 @@ import { constCompareFold, pineConstCompareExact, constantTreeValue } from '../p
 import { CLOCK_FIELDS } from '../runtime/program.js'
 // ⭐⭐ S1 — the strategy broker: its vocabulary, the declaration / argument reader, the gate.
 import { BROKER_VALUE_NAMES, BROKER_TRADE_FNS, BROKER_ORDER_OPS, BROKER_OPS } from '../runtime/broker.js'
-import { readStrategyDeclaration, orderArgsOf, readRiskCall, StrategyOptionError } from './strategyBroker.js'
+import { readStrategyDeclaration, orderArgsOf, readRiskCall, StrategyOptionError, brokerFillsAfterRun } from './strategyBroker.js'
 // W9-T1 - the build flag is NOT read here: this module is in the server compute closure, which bakes
 // no VITE_* name (serverBundle.rail, hostNeutralClosure.rail). The member door (memberPaneDefinition.js,
 // outside the closure) registers the reader; the server never does, so the broker is dark there.
@@ -2131,6 +2131,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐ W9 ARMED ROUTE — how many order commands the broker build lowered: a strategy whose orders are its
    *  only output (no plot, no drawing) is a program in broker mode. */
   let brokerOrdersLowered = 0
+  /** ⭐⭐ Engine 121 — where this build first read the PAST of a broker value (`strategy.position_size[1]`), and
+   *  whether anything in it lets a fill land on a bar AFTER the script ran there (`brokerFillsAfterRun`). */
+  let brokerHistoryAt = null
+  let brokerImmediately = false
 
   /** How many drawing-as-value creates this build has lowered. ⛔ THIS LANE'S
    *  OWN ORDINAL — see `runtime/handles.js`: it is NOT the object program's
@@ -11479,6 +11483,30 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           slotHistoryGuard(hoisted.slot, offAt)
           return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
         }
+        // ⭐⭐ ENGINE 121 — THE PAST OF A BROKER VALUE (`strategy.position_size[1]`, `(strategy.opentrades > 0)[1]`) IS
+        // COMMITTED HERE, the way a colour's and another symbol's past are: the expression is declared into a slot on
+        // this line (`hoistCommittedSeries`) and `[k]` reads that slot's ring. Pine reference, `[]`: "Series subscript.
+        // Provides access to previous values of series expr1"; the value on each bar is the one the broker hands the
+        // script there (B-VAL), so this adds no broker rule. ⚰️ It took the column path below, which holds no broker,
+        // and refused `pine:strategy-call` with the broker ON: "did the position change on this bar" is the commonest
+        // strategy idiom, and our own probe s2-scale-out stopped on it (docs/pine/evidence/2026-12-12-ordinary-strategies-aapl).
+        // ⛔ Refused by name where the committed value is not certainly the bar's: inside a function body (committed
+        // per call, not per bar), on a line with no place to commit one (a nested block), and in a strategy whose
+        // fills can land on a bar after the script ran there (`brokerFillsAfterRun`, asked once the whole script is read).
+        if (brokerMode && !inRequestValue && holdsBrokerRead(node.arg, scope)) {
+          const hoisted = owner === null ? hoistCommittedSeries(node.arg, scope, 'broker history') : null
+          if (!hoisted) {
+            note('runtime:strategy-value')
+            throw new RuntimeRefusal('runtime:strategy-value', 'the past of a `strategy.*` value is read from a series '
+              + 'this lane commits once per bar on the line that reads it, and this line has no place to commit one '
+              + '(inside a nested block or a function body)', offAt)
+          }
+          const hb = foldOffset(node.n, offAt, scope)
+          if (hb === 0) return read(hoisted.slot)
+          slotHistoryGuard(hoisted.slot, offAt)
+          if (brokerHistoryAt === null) brokerHistoryAt = offAt
+          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
+        }
         const offExpr = node.n && typeof node.n === 'object' ? node.n.expr : null
         // ⭐⭐ (2026-11-18, WS-C Q1 M2 / M3 + Q-MBB, captured) — AN OFFSET THAT DOES NOT FOLD IS READ BAR BY BAR,
         // DECLARATION OR NOT. It took this path only under a declared `max_bars_back` (`mbbDynamicColumn`), so the
@@ -16017,6 +16045,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           out.push(exprStmt(brokerCall(word, placed.map((n) => (n === null ? null : lowerExpr(n, scope))), 'void'), 0))
           brokerOrdersLowered += 1
+          // engine 121: an `immediately` argument can fill on the bar's own close, after the script ran there
+          if (placed[BROKER_OPS[word].params.indexOf('immediately')] != null) brokerImmediately = true
           continue
         }
         // ⛔⛔ W9 open question 9.7 (2026-11-07) — WITH THE BROKER DARK THE ORDER IS
@@ -17936,7 +17966,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  request's value (a request re-lowers its helpers per symbol, `carriesColumn`).
    *
    *  @returns the specialised function's index, or `null` = the held refusal stands */
-  const simpleSpecialisation = (node, scope, held) => {
+  const simpleSpecialisation = (node, scope, held, asked = false) => {
+    // ⭐ (2026-12-21) `asked`: `holdsColour` ASKING whether this call's copy returns a colour (`colourSpecialisedColour`).
+    // The copy is compiled and shared by key exactly as for a call; what the question leaves alone is the count of
+    // CALLS served and the refusal named for a call, because the call itself is still to come where the question stands.
+    const say = asked ? () => {} : note
     // ⭐ C47 — and a definition held on a `switch` over one of its parameters
     // (`simpleSwitch`): the arm a FIXED TEXT argument selects is fixed per call
     // site, exactly as the window a fixed number sizes is.
@@ -17997,7 +18031,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (err.drawArmParam === true) {
         // ⭐ A6 — named after the parameter, and carried to the CALLER's call site when the argument is
         // the caller's own parameter, as the `switch` and conditional-history forms are
-        note('runtime:object-op')
+        say('runtime:object-op')
         const dr = new RuntimeRefusal('runtime:object-op',
           `\`${p}\` decides whether a drawing in one arm of \`?:\` in \`${node.name}\` is made, and this call passes a value `
           + 'that is not fixed before bar 0 — Pine makes it only on the calls that arm is taken, and what TradingView draws '
@@ -18007,7 +18041,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return dr
       }
       if (err.condParam === true) {
-        note('runtime:conditional-history')
+        say('runtime:conditional-history')
         const cr = new RuntimeRefusal('runtime:conditional-history',
           `\`${p}\` decides a branch of \`${node.name}\` that reads ${err.condWhat || 'history'} (kept per call site), and this call passes `
           + 'a value that is not fixed before bar 0, so that branch does not run on every call — '
@@ -18020,7 +18054,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐ C47 — the same refusal for a `switch` arm: named after the parameter,
         // and carried to the CALLER's call site when the argument is the
         // caller's own parameter (`f(x, simple string m) => g(x, m)`).
-        note('runtime:block-value')
+        say('runtime:block-value')
         const sw = new RuntimeRefusal('runtime:block-value',
           q === 'simple' || q === 'const'
             ? `\`${p}\` is declared \`${q}\` in \`${node.name}\` and selects the arm of a \`switch\` there, `
@@ -18031,7 +18065,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (blockedBy.has(p)) sw.frameName = blockedBy.get(p)
         return sw
       }
-      note('runtime:history-dynamic-offset')
+      say('runtime:history-dynamic-offset')
       const refusal = new RuntimeRefusal('runtime:history-dynamic-offset',
         q === 'simple' || q === 'const'
           ? `\`${p}\` is declared \`${q}\` in \`${node.name}\`, and this call passes a value `
@@ -18068,6 +18102,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (let round = 0; ; round += 1) {
       const rec = compileSpecialisation(node, def, consts, series, checked)
       if (!rec.error) {
+        if (asked) return rec.index
         diagnostics.specialisedCalls = (diagnostics.specialisedCalls || 0) + 1
         if (series.size) diagnostics.seriesSpecialisedCalls = (diagnostics.seriesSpecialisedCalls || 0) + 1
         if (checked.size) diagnostics.checkedSpecialisedCalls = (diagnostics.checkedSpecialisedCalls || 0) + 1
@@ -18366,12 +18401,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  verdict (`record.colour`), or false where no copy can be compiled for this call. */
   const colourSpecialisedColour = (node, scope) => {
     const held = deferredFnRefusals.get(node.name)
-    if (!held || held.guard !== 'runtime:colour' || !Array.isArray(held.colourParams)) return false
+    if (!held) return false
+    // ⭐⭐ (2026-12-21) — AND A DEFINITION HELD FOR A WINDOW ONE OF ITS PARAMETERS SIZES (C35, `simpleSpecialisation`)
+    // ANSWERS THROUGH THE COPY THIS CALL COMPILES TOO. `tone(len) =>` / `hh = ta.highest(len)` / `close > hh[1] ?
+    // color.green : color.red` is held at `runtime:history-dynamic-offset` until a call fixes `len`; the call
+    // `tone(20)` compiles a copy whose result is a colour (`record.colour`, the same verdict a shared frame's
+    // record carries), and the plot it colours was withheld "not an expression this lane reads as a colour"
+    // because only a `runtime:colour` hold was asked. The call arm's own order: the window copy first.
+    const heldColour = held.guard === 'runtime:colour' && Array.isArray(held.colourParams)
+    const heldWindow = held.guard === 'runtime:history-dynamic-offset'
+    if (!heldColour && !heldWindow) return false
     try {
       let n = node
       if (fnParamNamesByName.has(n.name)) n = bindNamedUserArgs(n, scope)
       if (fnDefaultsByName.has(n.name)) n = completeUserArgs(n, scope)
-      const idx = colourSpecialisation(n, scope, held)
+      const idx = heldWindow ? simpleSpecialisation(n, scope, held, true) : colourSpecialisation(n, scope, held)
       const rec = idx === null ? null : functions[idx]
       return !!(rec && rec.colour === true && !rec.valueless)
     } catch {
@@ -18755,6 +18799,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // lane's own authority (`syminfo.*`, settled per symbol at bind), first on every bar.
     if (brokerMode) {
       if (!brokerDecl) throw new RuntimeRefusal('runtime:strategy-option', 'no strategy() declaration was read', null)
+      // ⭐⭐ Engine 121 — the past of a broker value is the value the script read on the bar before ONLY when no fill
+      // lands on a bar after the script ran there. `process_orders_on_close`, `calc_on_order_fills` and a close
+      // placed `immediately` each fill on the bar's own close tick (B-POC, B-FILLS, B-IMMEDIATELY): whether
+      // TradingView's `[1]` then holds the value before that fill or after it is not stated and not captured.
+      const fillsAfterRun = brokerFillsAfterRun(brokerDecl, brokerImmediately)
+      if (brokerHistoryAt !== null && fillsAfterRun) {
+        note('runtime:strategy-value')
+        throw new RuntimeRefusal('runtime:strategy-value', `the past of a \`strategy.*\` value in a strategy that ${fillsAfterRun}: `
+          + 'an order can then fill on a bar after the script has run there, and whether the next bar reads the value '
+          + 'from before that fill or after it has not been measured on TradingView', brokerHistoryAt)
+      }
       const at = { line: 1, column: 1 }
       statements = [exprStmt(brokerCall('#symbol', [
         lowerExpr({ type: 'name', name: 'syminfo.mintick', tok: at }, root),

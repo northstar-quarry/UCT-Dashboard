@@ -144,6 +144,12 @@ def settled_window(ticker: str, tf: str, bars: int, to_str: str):
         # rows the store holds at or before the cutoff are the slow path's to serve, whatever the vendor says
         y, m, d = (int(x) for x in to_day.split("-"))
         to_key = int(_dt.datetime(y, m, d, 23, 59, 59, tzinfo=_NY).timestamp())
+        # (2026-12-22) another company's bars sit under this symbol before its run (`bars_series_start`): the vendor
+        # would answer "has", after a wait. `_get_bars_to_response` settles that window itself, with no vendor read.
+        from api.services import bars_series_start as _start
+        _key = _start.cut_key(sym, tf)
+        if _key is not None and to_key < _key:
+            return None
         if _bf._sqlite.get_bars_before(sym, tf, 1, to_key):
             return None
         if _probe(sym, tf, _run_start_key(since) - 1) != "none":

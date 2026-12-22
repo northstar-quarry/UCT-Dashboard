@@ -35,6 +35,14 @@ const NATIVE_FEATURE_METHODS = {
   'quick-actions': ['quickActions.setRecent'],
   'widgets': ['widgets.reload'],
   'share-target': [],
+  // bridge v6 (uct-ios lane N): an alert notification has View chart / Dismiss / Snooze 1 hour buttons, drawn and
+  // handled natively. No methods: the page only needs to know the app has them (hasNativeCapability).
+  'notification-actions': [],
+  // bridge v7 (uct-ios lane L): "Watch a ticker" on the phone's Lock Screen. iPhone: a Live Activity (Lock Screen +
+  // Dynamic Island, iOS 16.2+); Android: one silent ongoing notification. The page starts it, feeds it the prices it
+  // already shows and ends it (lib/lockScreenWatch.js); the shell owns the surface.
+  'live-activity': ['liveActivity.isAvailable', 'liveActivity.start', 'liveActivity.update', 'liveActivity.end',
+    'liveActivity.getState', 'liveActivity.onChange'],
 }
 
 const noop = () => {}
@@ -259,6 +267,23 @@ export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickAc
  *  (bridge v5 `widgets`; the shell coalesces, carries no data). A no-op everywhere else. */
 export const reloadNativeWidgets = () => fire('widgets', 'widgets.reload')
 export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]) }
+
+// The lock-screen watch (bridge v7, capability `live-activity`; uct-ios docs/live-activity.md). Every call answers
+// null (or a no-op) in a browser, the desktop app and a phone app older than v7: callers go through
+// lib/lockScreenWatch.js, which draws nothing without the capability.
+/** { available, reason }: reason 'os' (too old), 'disabled' (switched off in the phone's settings), 'permission'
+ *  (Android 13+: starting a watch asks). */
+export const getLiveWatchAvailability = () => ask('live-activity', 'liveActivity.isAvailable')
+/** Start a watch ({ symbol, last, changePct, asOf, level?, levelKind? }): { active, id, reason }. Replaces a running one. */
+export const startLiveWatch = (quote) => ask('live-activity', 'liveActivity.start', [quote])
+/** Feed the running watch ({ last?, changePct?, asOf?, level? }; level null = the alert is gone): { active }. */
+export const updateLiveWatch = (patch) => ask('live-activity', 'liveActivity.update', [patch])
+/** End the running watch: { ended }. */
+export const endLiveWatch = (reason = 'stopped') => ask('live-activity', 'liveActivity.end', [{ reason }])
+/** { active, id, symbol, startedAt, endsAt, push }: push = what the server needs to reach this watch, or null. */
+export const getLiveWatchState = () => ask('live-activity', 'liveActivity.getState')
+/** Called with { type: 'token' | 'ended', id, symbol, reason, push }; returns an unsubscribe. */
+export const onLiveWatchChange = (cb) => listen('live-activity', 'liveActivity.onChange', cb)
 
 /**
  * A link the app was opened with while it was running (phone: a universal link / App Link, or a home-screen quick

@@ -10,6 +10,7 @@
 // disagree about what they mean:
 //
 //   kindOf(def)            what the definition is — 'user' (editable) | 'builtin' | 'other'
+//   editDoorOf(def)        where a 'user' definition is edited by hand — 'formula' | 'script' | null
 //   createCustomCopy(...)  DUPLICATE AS A NEW INDICATOR: a new, independent, user-owned
 //                          definition (a user definition is forked by the server; a
 //                          parity-approved built-in is copied as a formula). The source
@@ -28,12 +29,40 @@ import { customizability } from './builtinForks'
 
 const USER_ID_RE = /^u_[0-9a-f]{12}$/
 
-/** 'user' — a stored formula the member owns; 'builtin' — a UCT native; 'other'. */
+/** The compute kinds of a SCRIPT build: `script` (the JavaScript lane) and `runtime` (a Pine script run bar by bar). */
+const SCRIPT_KINDS = new Set(['script', 'runtime'])
+
+/**
+ * ⭐⭐ (2026-12-21) AN INDICATOR THE MEMBER BUILT AS A SCRIPT IS THEIR OWN TOO. The doors below were offered for a
+ * formula only, so a build the assistant wrote as a script could not be reopened, changed, shared or copied from the
+ * chart. ⛔ A copy installed from another member's share (`origin`, written by the server on install) is NOT counted:
+ * it keeps the doors it had.
+ */
+export function ownScript(def) {
+  return !!(def && def.compute && SCRIPT_KINDS.has(def.compute.kind) && USER_ID_RE.test(String(def.id || ''))
+    && !(def.origin && typeof def.origin === 'object'))
+}
+
+/** 'user' — a stored formula or script the member owns; 'builtin' — a UCT native; 'other'. */
 export function kindOf(def) {
   if (!def || !def.compute) return 'other'
   if (def.compute.kind === 'native') return 'builtin'
   if (def.compute.kind === 'ast' && USER_ID_RE.test(String(def.id || ''))) return 'user'
+  if (ownScript(def)) return 'user'
   return 'other'
+}
+
+/**
+ * WHERE THE MEMBER'S OWN INDICATOR IS EDITED BY HAND, for the "Edit" door of each surface:
+ *   'formula' — the formula builder (a formula);
+ *   'script'  — the builder's script tab, on its stored script (a Pine script);
+ *   null      — nowhere by hand: a JavaScript build is changed by asking (the Modify door opens the conversation
+ *               on it), so a second door to the same place is not drawn.
+ */
+export function editDoorOf(def) {
+  if (kindOf(def) !== 'user') return null
+  if (def.compute.kind === 'ast') return 'formula'
+  return def.compute.kind === 'runtime' ? 'script' : null
 }
 
 /** Can this definition get a custom copy? `{ok}` or `{ok: false, reason}` (member words). */

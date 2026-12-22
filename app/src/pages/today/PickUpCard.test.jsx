@@ -3,9 +3,9 @@ import { useEffect } from 'react'
 import { render, screen, waitFor, act, cleanup } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
-import { vi, beforeEach, afterEach, test, expect } from 'vitest'
+import { vi, beforeEach, afterEach, describe, test, expect } from 'vitest'
 import { AuthContext } from '../../context/AuthContext'
-import PickUpCard from './PickUpCard'
+import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
 import { PICKUP_DISMISSED_KEY, PLACE_DEVICE_KEY } from '../../lib/places'
 
 let body
@@ -32,11 +32,11 @@ function Where() {
   useEffect(() => { seen.where = l.pathname + l.search + l.hash })
   return null
 }
-const mount = (user = { id: 'u1' }) => render(
+const mount = (user = { id: 'u1' }, onSettled = undefined) => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
     <MemoryRouter initialEntries={['/today']}>
       <AuthContext.Provider value={{ user, loading: false }}>
-        <PickUpCard /><Where />
+        <PickUpCard onSettled={onSettled} /><Where />
       </AuthContext.Provider>
     </MemoryRouter>
   </SWRConfig>,
@@ -55,6 +55,20 @@ test('lists the other devices\' places, newest first, and a tap opens the exact 
   expect(rows.map((b) => b.getAttribute('data-pickup-url'))).toEqual(['/charts?sym=NVDA&tf=D', '/morning-wire#top-picks'])
   await act(async () => { rows[0].click() })
   expect(seen.where).toBe('/charts?sym=NVDA&tf=D')
+})
+
+// QA pass 4 (2026-12-21), seen live on the App Review account: a place recorded before its page had a title was stored
+// as the site's own, and this card offered "UCT Intelligence: Coming soon" on the first screen after sign-in.
+test('a place stored under the site\'s own name is shown as its page, never as "Coming soon"', async () => {
+  body.places.unshift({ url: '/calendar', title: 'UCT Intelligence: Coming soon', at: body.places[0].at + 60, device_class: 'tablet', client: 'android', device_label: 'your Android tablet' })
+  mount()
+  await waitFor(() => expect(card()).toBeTruthy())
+  expect(card().textContent).not.toMatch(/coming soon/i)
+  const first = card().querySelector('button[data-pickup-url="/calendar"]')
+  expect(first.textContent).toMatch(/UCT Terminal/)
+  expect(first.textContent).toMatch(/On your Android tablet/)
+  // CONTROL: the rows that had real titles are untouched
+  expect(card().textContent).toMatch(/NVDA 1D chart/)
 })
 
 test('dismiss hides it until a newer place exists', async () => {
@@ -85,4 +99,83 @@ test('nothing when switched off, when there is nothing, or signed out', async ()
   mount(null)
   await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
   expect(urls).toEqual([])
+})
+
+// ⭐ QA pass 4 (2026-12-21): the card keeps its room while it loads, so it no longer pushes Today down when it arrives
+// (a 0.2 layout shift on a phone profile, measured on the live site).
+describe('the card holds its room while its places load', () => {
+  const hold = () => document.querySelector('[data-today-pickup-hold]')
+  const pending = () => { let release; globalThis.fetch = vi.fn(() => new Promise((res) => { release = () => res(new Response(JSON.stringify(body), { status: 200 })) })); return () => release() }
+
+  test('a device that drew two rows last time holds two rows of room, empty, then the card takes its place', async () => {
+    localStorage.setItem('uct.pickup.rows', '2')
+    const release = pending()
+    mount()
+    await waitFor(() => expect(hold()).toBeTruthy())
+    expect(hold().style.getPropertyValue('--pickup-rows')).toBe('2')
+    expect(hold().getAttribute('aria-hidden')).toBe('true')
+    expect(hold().textContent).toBe('')
+    expect(card()).toBeNull()
+    await act(async () => { release() })
+    await waitFor(() => expect(card()).toBeTruthy())
+    expect(hold()).toBeNull()
+  })
+
+  test('a device that never drew the card holds nothing', async () => {
+    pending()
+    mount()
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(hold()).toBeNull()
+    expect(card()).toBeNull()
+  })
+
+  test('what was drawn is remembered for next time: the row count, and 0 once there is no card', async () => {
+    expect(pickUpUnknownHere(), 'a device that never had an answer').toBe(true)
+    mount()
+    await waitFor(() => expect(card()).toBeTruthy())
+    await waitFor(() => expect(localStorage.getItem('uct.pickup.rows')).toBe('2'))
+    cleanup()
+    body.places = []
+    mount()
+    // Lane M3 (2026-12-22): '0', not removed: a missing key is how Today tells a device's first launch (Today.jsx)
+    await waitFor(() => expect(localStorage.getItem('uct.pickup.rows')).toBe('0'))
+    expect(pickUpUnknownHere()).toBe(false)
+    expect(card()).toBeNull()
+  })
+
+  test('onSettled is called once the card knows what it is: answered, failed, or no read to make', async () => {
+    const release = pending()
+    const settled = vi.fn()
+    mount({ id: 'u1' }, settled)
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(settled, 'not while the answer is on its way').not.toHaveBeenCalled()
+    await act(async () => { release() })
+    await waitFor(() => expect(settled).toHaveBeenCalled())
+    cleanup()
+    globalThis.fetch = vi.fn(async () => new Response('nope', { status: 500 }))
+    const failed = vi.fn()
+    mount({ id: 'u1' }, failed)
+    await waitFor(() => expect(failed).toHaveBeenCalled())
+    cleanup()
+    const signedOut = vi.fn()
+    mount(null, signedOut)
+    await waitFor(() => expect(signedOut).toHaveBeenCalled())
+  })
+
+  test('a read that fails holds nothing (the room is not kept open for a card that will not come)', async () => {
+    localStorage.setItem('uct.pickup.rows', '3')
+    globalThis.fetch = vi.fn(async () => new Response('nope', { status: 500 }))
+    mount()
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+    await waitFor(() => expect(hold()).toBeNull())
+    expect(card()).toBeNull()
+  })
+
+  test('a signed-out visitor holds nothing, whatever the device remembers', async () => {
+    localStorage.setItem('uct.pickup.rows', '3')
+    mount(null)
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(hold()).toBeNull()
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
 })

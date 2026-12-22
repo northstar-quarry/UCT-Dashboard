@@ -757,7 +757,15 @@ export function createNetwork({
     if (lastDelta.size > 1000) lastDelta.delete(lastDelta.keys().next().value)
     // `&warm=1` (a best-effort warm the server may skip / shed under load) exactly where the
     // legacy warmers send it; never on a subscriber's own poll.
-    const url = barsUrl(r.key, { bars, since: delta ? from - 1 : null, session }) + (warm ? '&warm=1' : '')
+    // ⚡ (2026-12-22, the date sweeps 12-21/12-22) ...NOR ON THE DATE BOX'S READ-AHEAD OF THE FRONT CHART'S OWN WINDOW
+    // (`r.wantedWarm`, fetchOnce `wanted`): Go waits on exactly this read ~150-220 ms later. The server serves a `&warm=1`
+    // on its warm lane (six serve slots, a fast 503 + Retry-After when full, a cold window's fetch slot not waited for, never
+    // the bars tier): the first ask of a dated window answered in 199-3000 ms as a warm (TTFB p50 267, p90 991, n 17) and
+    // 63-214 ms as a chart's ask (p50 157, p90 208, n 132), the browser's queue ~2 ms in both. MMIT 30m, JHCB 1m, TRN 1m:
+    // the read-ahead left 181-201 ms before Enter and landed 75-149 ms after it. The read stays a warm in every other way
+    // (its rank, the race, its lake pieces' lane); only the server is asked as a chart would ask. One read per date typed
+    // whole, the one Go makes anyway (it joins it); the rows beside the front keep `&warm=1`.
+    const url = barsUrl(r.key, { bars, since: delta ? from - 1 : null, session }) + (warm && !r.wantedWarm ? '&warm=1' : '')
     const viaLake = _windowFromLake(r, p) ? { fetch: (signal, rec) => _windowRead(r, url, bars, priority, signal, { warm, front, rec }), viaLake: true } : null
     // (FIX F diagnostics) a date window read with no lake path (no lake, or this record's lake read fell back): the origin
     // answers, and the held rows are not looked at either
@@ -1053,7 +1061,12 @@ export function createNetwork({
     // answers this read, and the record keeps asking the lake (`windowLakeOff` stays off)
     let transient = false
     const askedGen = registry.getSnapshot(r.key).gen   // (F-H) the life this read's answer lands in
-    const lake = Promise.resolve().then(() => history.windowBars(r.key, { bars, signal, newest: plainHeld, wanted: () => !warm || !!rec?.wantPlain || _onScreen(r.key), rank: () => _lakeRank(r.key) })).then(
+    // ⚡ (2026-12-22, the date sweeps 12-20/12-21) ...and of a warm the member is about to go to (`r.wantedWarm`, fetchOnce
+    // `wanted`: the date box's read-ahead of the front chart's own window). Its pieces waited their turn among the eight
+    // background places beside the primes of the rows around it, each a first read at the edge (100-640 ms): ECC 1m at
+    // 2016-06-11 sent 8 of its pieces 75-180 ms before Enter and the rest one by one as a place came free, 1.8 s in all,
+    // and Go waited on every one of them. They are the pieces the chart waits on ~200 ms later: asked at once.
+    const lake = Promise.resolve().then(() => history.windowBars(r.key, { bars, signal, newest: plainHeld, wanted: () => !warm || !!rec?.wantPlain || !!r.wantedWarm || _onScreen(r.key), rank: () => _lakeRank(r.key) })).then(
       (got) => {
         if (got && got.newestUnknown && plainHeld) transient = true
         return got && Array.isArray(got.bars) && got.bars.length && _windowSeamOk(r.key, got)
@@ -2667,6 +2680,15 @@ export function createNetwork({
       if (!history?.edgeWarm || !(lakeCarriesKey(key) || lakeCarriesWindow(key))) return Promise.resolve(0)
       try { return Promise.resolve(history.edgeWarm(key, opts)).catch(() => 0) } catch { return Promise.resolve(0) }
     },
+    /** Warm the EDGE's copy of the pieces several windows of one series read (historyFeed `edgeWarmWindows`: HEADs, no
+     *  body; the date box's draft before its year is whole, chart/dateWarm `ahead`). Only the windows whose read asks the
+     *  lake (`lakeCarriesWindow`). Resolves the pieces asked; never rejects. */
+    lakeEdgeWarmWindows(windowKeys, opts) {
+      if (!history?.edgeWarmWindows) return Promise.resolve(0)
+      const carried = (windowKeys || []).filter((k) => lakeCarriesWindow(k))
+      if (!carried.length) return Promise.resolve(0)
+      try { return Promise.resolve(history.edgeWarmWindows(carried, opts)).catch(() => 0) } catch { return Promise.resolve(0) }
+    },
     /**
      * ⭐ LAKE FIRST PAINT (2026-11-17). A chart with nothing saved in this browser waits on the bar
      * server's first answer, and a cold read there can take seconds (FROG 5m: `bars(sqlite)=1523`,
@@ -3199,10 +3221,13 @@ export function createNetwork({
     // `race` (2026-12-19, the date box's read-ahead: chart/dateWarm): a WARM of a dated window does not wait on the lake first
     // (`_windowReadOne`): it races the lake against the server's `to=` read at once (`_windowRace`, no head start), the first
     // whole answer lands. Sticks to the record (a later chart's read of the key races anyway).
-    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false, race = false } = {}) {
+    // `wanted` (2026-12-22, the date box's read-ahead of the FRONT chart's own window): the lake pieces of this warm are asked
+    // as a waiting chart's (`_windowReadOne`: at once, never among the background places). Sticks to the record too.
+    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false, race = false, wanted = false } = {}) {
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
       if (race) r.raceWarm = true
+      if (wanted) r.wantedWarm = true
       r.depth = Math.max(r.depth, depth || 0)
       // ⛔ (review of #3093) THE ONE GUARD: a D/W/M key's cover never sticks beyond one page (DATE_COVER_MAX); the cover page
       // and every tail read it from here, and the deep join brings the rest of a dated need

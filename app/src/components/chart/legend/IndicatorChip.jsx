@@ -3,7 +3,7 @@ import StickyText from './StickyText'
 import UIcon from '../../ui/UIcon'
 import useLongPress from '../../mobile/useLongPress'
 import styles from './IndicatorChip.module.css'
-import { chipValueText as formatChipValue } from '../engine/readout'
+import { chipValueText as formatChipValue, NAME_ONLY_KEY } from '../engine/readout'
 import { inkCssColour } from '../engine/objectColour'
 import { RowActs } from './LegendRow'
 import { LEGEND_ROW_VALUES_MAX } from './legendRows'
@@ -255,7 +255,9 @@ export default function IndicatorChip({
   // (2026-12-17) SEVERAL VALUES ON ONE ROW SAY WHICH IS WHICH, when every one of them has a name of its own and no two
   // share it (a script's outputs, `readout.js` `plotName`). A row whose values are unnamed prints as it always did.
   const rowNames = [typeof chip.plotName === 'string' ? chip.plotName : '', ...moreVals.map((m) => m.name)]
-  const namedRow = moreVals.length > 0 && rowNames.every(Boolean) && new Set(rowNames).size === rowNames.length
+  // (2026-12-21) ...and ONE value says which line it is when its indicator draws other named lines elsewhere
+  // (`chip.plotNameAlone`, `readout.js`): the trend average of a backtest, alone on the price chart's row.
+  const namedRow = (moreVals.length > 0 || chip.plotNameAlone === true) && rowNames.every(Boolean) && new Set(rowNames).size === rowNames.length
   const shortName = (n) => (n.length > VALUE_NAME_MAX ? `${n.slice(0, VALUE_NAME_MAX - 1).trimEnd()}\u2026` : n)
   const nameOf = (n) => (namedRow ? <><span className={styles.chipValName} data-value-name="" title={n}>{shortName(n)}</span>{' '}</> : null)
 
@@ -317,7 +319,21 @@ export default function IndicatorChip({
       e.stopPropagation()
       openMenu(e)
     },
-  } : null
+  } : (interactive ? {
+    // (2026-12-21) THE PHONE SHELL'S CHIP, WHOSE TAP OPENS ITS STUDY EDITOR, IS A NAMED BUTTON TOO. It had no role, no
+    // name and no place in the tab order: on a phone it is a 10 px dot with its words pushed off screen, so a screen
+    // reader met a moving number or nothing. ⛔ Not `aria-haspopup="menu"`: it opens an editor, not a menu.
+    role: 'button',
+    tabIndex: 0,
+    // the label alone: the value beside it moves with the bar, and a name that changes is no name
+    'aria-label': `${label} settings`,
+    onKeyDown: (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return
+      e.preventDefault()
+      e.stopPropagation()
+      onBodyTap(chip)
+    },
+  } : null)
 
   /* ⭐⭐ THE CHIP WEARS ITS PLOT'S COLOUR AGAIN — label and value alike.
    *
@@ -346,6 +362,17 @@ export default function IndicatorChip({
   const fallback = !chip.hidden && !valueText && fallbackValue && typeof fallbackValue.text === 'string'
     && fallbackValue.text ? fallbackValue : null
 
+  // ⭐ (2026-12-22, owner ruling) A PLOT WITH NO VALUE ON THIS BAR SAYS SO: a muted "∅" in its value cell, as TradingView
+  // and Deepvue print an na value. ⚰️ The cell was empty, and an empty cell reads as broken. Never on a hidden chip, one
+  // still computing, one with its last known value to show (A8), or a name-only chip (it has no value: a markers-only
+  // program's row).
+  // Only a chip that SAYS it has no value (`value: null`, or a non-finite number), and whose text is its bare label: a chip
+  // that carries its value in `text` alone (an older shape) prints that text, as before.
+  const saysNoValue = chip.value === null || (typeof chip.value === 'number' && !Number.isFinite(chip.value))
+  const na = saysNoValue && !valueText && !fallback && !chip.hidden && chip.computed !== false
+    && chip.plotKey !== NAME_ONLY_KEY && (chip.text == null || chip.text === chip.label)
+  const naCell = na ? <span className={styles.chipValNa} data-na-value="" title="No value on this bar">{'\u2205'}</span> : null
+
   // The value, as its own ink. Absent (hidden / off-cursor / never computed) the
   // chip prints `chip.text`, which in that case IS the bare label.
   let body
@@ -364,13 +391,13 @@ export default function IndicatorChip({
           ? <>{' '}<span className={styles.chipVal}>{valueText}</span></>
           : (fallback
             ? <>{' '}<span className={`${styles.chipVal} ${styles.chipValStale}`} data-stale-value="">{fallback.text}</span></>
-            : null)}
+            : (naCell ? <>{' '}{naCell}</> : null))}
       </>
     )
   } else {
     body = valueText
       ? <>{chip.label}{' '}{nameOf(chip.plotName)}<span className={styles.chipVal}>{valueText}</span></>
-      : chip.text
+      : (naCell ? <>{chip.text}{' '}{naCell}</> : chip.text)
   }
 
   // The inline chip's extra values. ⛔ Nothing is appended when there are none, so the
@@ -442,7 +469,7 @@ export default function IndicatorChip({
               number is always the same crisp white, so the eye lands on it first at
               every hue. */}
         <span className={styles.chipGridVal}>{valueText ? nameOf(chip.plotName) : null}{valueText ? <StickyText k={chip.instanceId != null ? `${chip.instanceId}|v` : null}>{valueText}</StickyText> : (fallback
-          ? <span className={styles.chipValStale} data-stale-value="">{fallback.text}</span> : null)}</span>
+          ? <span className={styles.chipValStale} data-stale-value="">{fallback.text}</span> : naCell)}</span>
         {/* ⭐ ONE ROW PER NAME — each sibling plot's value, in its own line's colour (its own
             `--chip-color`, so the value's lightness clamp reads this plot's colour, not the
             row's). Inside the row box, so the row stays one continuous hover target. */}

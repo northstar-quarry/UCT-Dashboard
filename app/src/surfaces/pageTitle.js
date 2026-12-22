@@ -67,6 +67,11 @@ export const MEMBER_PAGE_TITLES = [
   ['/research', brandedTitle('Research')],
   // QA pass 3 follow-up (O11): its top bar already read "Delete account"; its tab kept "Coming soon".
   ['/account/delete', brandedTitle('Delete account')],
+  // QA pass 4 (2026-12-21): the menu's "UCT Terminal" opens /terminal, and a member the Terminal does not admit
+  // (the App Review account's cohort) is sent on to /calendar, which no nav entry names: a cold open kept the
+  // build-time title, and Today on the reviewer's second device offered "UCT Intelligence: Coming soon". The
+  // name is the menu's and the phone top bar's own (MobileNav ROUTE_TITLES).
+  ['/calendar', brandedTitle('UCT Terminal')],
 ]
 export const EXPLICIT_TITLES = [
   ['/journal/notebook', NOTEBOOK_TITLE],

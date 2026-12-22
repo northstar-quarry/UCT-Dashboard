@@ -169,7 +169,9 @@ export async function checkJs(source, chart) {
   try {
     const Q = await loadSandbox()
     const bars = (chart && Array.isArray(chart.bars) ? chart.bars : []).slice(-5000)
-    const r = runScript(Q, source, { bars, data: {} })
+    // (2026-12-21) on the chart's own symbol, as the chart runs it (`bar.ticker`): the studio's chart or the box's
+    const ticker = chart && (typeof chart.symbol === 'string' ? chart.symbol : chart.ctx && chart.ctx.sym)
+    const r = runScript(Q, source, { bars, data: {}, ticker })
     const outs = Object.keys(r.meta.outputs || {})
     if (!outs.length) return { ok: false, error: 'the program declares no outputs' }
     // ⭐⭐ (2026-11-30, gap #1) a declaration the chart would refuse (over the fetch budget, a spelling the store cannot
@@ -209,7 +211,7 @@ export async function settleJs(res, resend, { chart, cancelled = () => false, wo
   if (!check.ok) {
     return { definition: null, entry: { role: 'uct', kind: 'script-js', said,
       lines: [`The chart could not run this indicator: ${check.error}`,
-        ...(rounds ? [`The assistant rewrote it ${rounds === 1 ? 'once' : `${rounds} times`}.`] : [])],
+        ...(rounds ? [`The UCT Agent rewrote it ${rounds === 1 ? 'once' : `${rounds} times`}.`] : [])],
       jsScript: { source: script.source, name: script.name || '', runs: false, ...(script.replacesBench ? { replacesBench: true } : {}), ...(script.companion ? { companion: true } : {}) } } }
   }
   const built = definitionFromScript({ source: script.source, data: script.data, name: script.name, reply: said }, check.meta)

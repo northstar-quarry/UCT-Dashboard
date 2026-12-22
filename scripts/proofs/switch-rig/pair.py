@@ -1,0 +1,265 @@
+"""ONE PAIR of a cloud A/B (one GitHub job): the base build and the candidate build timed AT THE SAME TIME on this
+runner, then both sessions signed out, both browser profiles removed, and a checked copy of the rows exported.
+
+    python scripts/proofs/switch-rig/pair.py --pair N --base-dist DIR --cand-dist DIR --raw DIR --out DIR
+        [--minutes 12] [--seed N] [--device slow|normal] [--aa] [--chrome-version X.Y.Z.W] [--run-id ID]
+    python scripts/proofs/switch-rig/pair.py --signout-leftovers --raw DIR     (the workflow's `if: always()` step)
+
+Both sides run sweep.mjs with the same seed (the same tickers), each in its own new browser profile under --raw, each
+on its own DevTools port. WHICH SIDE IS FIRST ALTERNATES BY PAIR: in an odd pair the base build takes slot 1 (and
+the first bench account), in an even pair the candidate does, so a difference between the two slots or the two
+accounts cancels over an even number of pairs (the owner PC's pairs-conc.sh rule).
+
+ACCOUNTS. BENCH_EMAIL / BENCH_PASSWORD and, when set, BENCH_EMAIL_2 / BENCH_PASSWORD_2: slot 1 signs in as the first,
+slot 2 as the second (one account: both sides share it, which --isolate browser allows). Each sweep is handed ONLY its
+own account's login; this script never prints, writes or passes on the command line any of them.
+
+THE END OF EVERY RUN, whatever happened (a `finally`): a sweep that did not confirm its own sign-out has its session
+signed out from its profile (signout.mjs), then BOTH profiles are deleted and proved gone. The raw folders are never
+uploaded: export_rows.py copies an allowlist of text files into --out/pair-<N>/<side>/, scrubbed and then checked,
+and that folder (with pair.json, written here) is the artifact.
+
+Exit: 0 both sides exported rows and signed out; 1 a side has no rows or ended wrongly; 3 a credential shape survived
+the scrub (that file is not exported) or a session could not be signed out.
+Standard library only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import export_rows  # noqa: E402
+
+# the device packs a returning member's browser holds, less xD: a NEW device takes these at once when their timeframe is
+# on screen (sweep.mjs seedBoard), while xD (the daily bars of the symbols outside the cap universe, which a --popular
+# sweep never opens) always waits the app's random 0-10 minute start
+PACKS = "1,5,15,30,60,D,W,M,x1,x5,x15,x30,x60"
+MAIN_WAIT_MIN = 15
+# slow = the PC rig's low-end tier (3x CPU throttle, deviceMemory 4, 4 cores), with the throttle CHOSEN per runner so its
+# timed loop takes ~470 ms as on the PC (sweep.mjs --cpu-target-ms: the runners are not one CPU). slow-soft = the same
+# without Chrome's software GL (a measurement of the rig's own CPU cost). normal = the runner as it is.
+SLOW = ["--cpu-target-ms", "470", "--device-memory", "4", "--cores", "4"]
+TIERS = {"slow": SLOW, "slow-soft": [*SLOW, "--chrome-flag=--disable-gpu"], "normal": []}
+SIDES = ("base", "cand")
+
+
+def accounts() -> list[tuple[str, str]]:
+    out = []
+    for sfx in ("", "_2"):
+        e, p = os.environ.get("BENCH_EMAIL" + sfx), os.environ.get("BENCH_PASSWORD" + sfx)
+        if e and p:
+            out.append((e, p))
+    return out
+
+
+def clean_env() -> dict:
+    """This process's environment without ANY login: a sweep is then given its own account's and no other."""
+    return {k: v for k, v in os.environ.items() if not export_rows.CRED_ENV.match(k)}
+
+
+def ended_as(stop_why) -> str:
+    s = str(stop_why or "")
+    if "minute limit" in s:
+        return "limit"
+    if s.startswith("the tickers are done") or s.startswith("every ticker"):
+        return "tickers"
+    for mark, name in (("STOP file", "stop-file"), ("SIG", "signal"), ("browser is gone", "browser-gone"), ("page crashed", "page-crashed"), ("error", "error")):
+        if mark in s:
+            return name
+    return "unknown"
+
+
+def sign_out_leftover(profile: str, port: int, chrome_version: str) -> str:
+    """The session a dead sweep left in `profile`, signed out through the page (no cookie is read here). Returns a status word."""
+    if not os.path.isdir(profile):
+        return "no-profile"
+    cmd = ["node", os.path.join(HERE, "signout.mjs"), "--profile", profile, "--port", str(port)]
+    if chrome_version:
+        cmd += ["--chrome-version", chrome_version]
+    try:
+        r = subprocess.run(cmd, env=clean_env(), capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"failed ({type(e).__name__})"
+    for line in (r.stdout or "").splitlines():
+        if line.startswith("leftover session:"):
+            return line.split(":", 1)[1].strip()[:80]
+    return f"failed (exit {r.returncode})"
+
+
+def remove(path: str) -> bool:
+    for _ in range(8):
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.exists(path):
+            return True
+        time.sleep(1.5)
+    return not os.path.exists(path)
+
+
+def leftovers(raw: str, chrome_version: str) -> int:
+    """Every profile still under `raw` (a pair that was killed): signed out, then deleted. 0 when none is left."""
+    bad = 0
+    names = sorted(n for n in (os.listdir(raw) if os.path.isdir(raw) else []) if n.startswith("prof-"))
+    for i, n in enumerate(names):
+        p = os.path.join(raw, n)
+        st = sign_out_leftover(p, 9360 + i, chrome_version)
+        gone = remove(p)
+        print(f"leftover profile {n}: session {st}; profile {'removed' if gone else 'STILL ON DISK'}")
+        if not gone or st.startswith("failed"):
+            bad += 1
+    if not names:
+        print("no leftover profile: every sweep closed its own browser")
+    return bad
+
+
+def tail_of(path: str, n: int = 25) -> list[str]:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = [x.rstrip("\n") for x in f]
+    except OSError:
+        return []
+    keep = [x for x in lines if any(m in x for m in ("required packs", "main packs", "isolation:", "build:", "CPU throttle", "device store", "SURFACE", "run stopped", "HARD STOP", "RIG ERROR", "up:"))][:20]
+    return keep + ["   ..."] + lines[-n:]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pair", type=int)
+    ap.add_argument("--base-dist")
+    ap.add_argument("--cand-dist")
+    ap.add_argument("--raw", required=True)
+    ap.add_argument("--out")
+    ap.add_argument("--minutes", type=int, default=12)
+    ap.add_argument("--seed", type=int, default=1797480000)
+    ap.add_argument("--device", choices=sorted(TIERS), default="slow")
+    ap.add_argument("--aa", action="store_true")
+    ap.add_argument("--chrome-version", default="")
+    ap.add_argument("--run-id", default="local")
+    ap.add_argument("--signout-leftovers", action="store_true")
+    a = ap.parse_args()
+    if a.signout_leftovers:
+        return 3 if leftovers(a.raw, a.chrome_version) else 0
+    if a.pair is None or not a.base_dist or not a.cand_dist or not a.out:
+        ap.error("--pair, --base-dist, --cand-dist and --out are required")
+    if not 1 <= a.minutes <= 60:
+        ap.error("--minutes 1-60")
+    accts = accounts()
+    if not accts:
+        print("::error::BENCH_EMAIL / BENCH_PASSWORD are not set (repository secrets)")
+        return 1
+    os.makedirs(a.raw, exist_ok=True)
+    pair_out = os.path.join(a.out, f"pair-{a.pair}")
+    os.makedirs(pair_out, exist_ok=False)
+    base_slot = 1 if a.pair % 2 else 2
+    slots = {"base": base_slot, "cand": 3 - base_slot}
+    dists = {"base": a.base_dist, "cand": a.cand_dist}
+    run_tag = "".join(c for c in str(a.run_id) if c.isalnum() or c in "-_")[:24] or "local"
+    procs, logs, profiles = {}, {}, {}
+    t0 = time.time()
+    record = {"pair": a.pair, "aa": bool(a.aa), "device": a.device, "minutes": a.minutes, "seed": a.seed, "slots": slots,
+              "accounts": len(accts), "account": {s: (slots[s] - 1) % len(accts) + 1 for s in SIDES}, "sides": {},
+              "runner": {"name": "github" if os.environ.get("GITHUB_ACTIONS") else "local", "cores": os.cpu_count()}}
+    code = 0
+    try:
+        for side in sorted(SIDES, key=lambda s: slots[s]):
+            email, password = accts[(slots[side] - 1) % len(accts)]
+            env = clean_env()
+            env.update({"BENCH_EMAIL": email, "BENCH_PASSWORD": password, "CLICK_REST_MS": "200", "RIG_SLOT": str(slots[side])})
+            profiles[side] = os.path.join(a.raw, f"prof-{side}")
+            cmd = ["node", os.path.join(HERE, "sweep.mjs"), "--full", "--popular", "--surfaces", "charts", "--minutes", str(a.minutes), "--seed", str(a.seed),
+                   "--out", os.path.join(a.raw, side), "--dist", dists[side], "--slot", str(slots[side]), "--tag", f"r{run_tag}-p{a.pair}-{side}",
+                   "--profile", profiles[side], "--require-packs", PACKS, "--main-wait", str(MAIN_WAIT_MIN), *TIERS[a.device]]
+            if a.chrome_version:
+                cmd += ["--chrome-version", a.chrome_version]
+            logs[side] = open(os.path.join(a.raw, f"{side}.stdout.log"), "w", encoding="utf-8")
+            procs[side] = subprocess.Popen(cmd, env=env, stdout=logs[side], stderr=subprocess.STDOUT, start_new_session=(os.name != "nt"))
+            print(f"pair {a.pair}: {side} started in slot {slots[side]} (account {record['account'][side]} of {len(accts)})", flush=True)
+        # the sweep's own clock ends it (--minutes, plus the wait for its packs); this is only the backstop
+        deadline = t0 + (a.minutes + MAIN_WAIT_MIN + 12) * 60
+        while any(p.poll() is None for p in procs.values()) and time.time() < deadline:
+            time.sleep(5)
+        for side, p in procs.items():
+            if p.poll() is None:
+                print(f"pair {a.pair}: {side} is past the backstop: asked to stop", flush=True)
+                p.send_signal(signal.SIGTERM)
+        end = time.time() + 120
+        while any(p.poll() is None for p in procs.values()) and time.time() < end:
+            time.sleep(2)
+    finally:
+        for side, p in procs.items():
+            if p.poll() is None:
+                p.kill()
+                p.wait(timeout=30)
+        for f in logs.values():
+            f.close()
+        # every session signed out, every profile gone: first what each sweep says of itself, then the leftovers
+        for side in SIDES:
+            if side not in procs:
+                continue
+            said = ""
+            try:
+                with open(os.path.join(a.raw, f"{side}.stdout.log"), encoding="utf-8", errors="replace") as f:
+                    said = f.read()
+            except OSError:
+                pass
+            signed_in = "sign-in status 200" in said
+            signed_out = "sign-out status 200" in said
+            how = "by the sweep" if signed_out else "never signed in" if not signed_in else ""
+            if signed_in and not signed_out:
+                st = sign_out_leftover(profiles[side], 9350 + slots[side], a.chrome_version)
+                how = f"from its profile afterwards ({st})"
+                signed_out = "-> logout 200" in st or st.startswith("me 401")
+            gone = remove(profiles[side])
+            record["sides"][side] = {"exit": procs[side].returncode, "signedIn": signed_in, "signedOut": bool(signed_out or not signed_in), "signOut": how, "profileRemoved": gone}
+            if (signed_in and not signed_out) or not gone:
+                code = 3
+                print(f"::error::pair {a.pair} {side}: session signed out: {signed_out}; profile removed: {gone}")
+    # ── the export: the allowlist, scrubbed, checked
+    for side in SIDES:
+        rec = record["sides"].setdefault(side, {})
+        raw_side = os.path.join(a.raw, side)
+        if not os.path.isdir(raw_side):
+            rec.update({"rows": 0, "ended": "never-started"})
+            code = code or 1
+            continue
+        wrote, refused = export_rows.export(raw_side, os.path.join(pair_out, side))
+        for r in refused:
+            print(f"::error::pair {a.pair} {side}: {r}")
+        if refused:
+            code = 3
+        meta = {}
+        try:
+            with open(os.path.join(pair_out, side, "rig-meta.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            meta = {}
+        rec.update({"rows": wrote.get("results.jsonl", 0), "exported": sorted(wrote), "refused": len(refused), "ended": ended_as(meta.get("stopWhy")) if meta else "no-record",
+                    "meta": {k: meta.get(k) for k in ("chrome", "runner", "tier", "packsWaitSec", "mainWaitSec", "calib", "rows", "isolation", "served", "load", "seed", "minutes")}})
+        if not rec["rows"] or rec["ended"] not in ("limit", "tickers"):
+            code = code or 1
+        print(f"── pair {a.pair} {side}: exit {rec.get('exit')}, ended by {rec['ended']}, {rec['rows']} rows, packs held after {meta.get('packsWaitSec')} s, session signed out {rec.get('signOut') or '-'}")
+        for line in tail_of(os.path.join(pair_out, side, "log.txt")):
+            print("   | " + line)
+    record["wallMin"] = round((time.time() - t0) / 60, 1)
+    record["exit"] = code
+    tmp = os.path.join(pair_out, "pair.json.tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(record, f, indent=1)
+    if export_rows.violations(open(tmp, encoding="utf-8").read()):
+        os.remove(tmp)
+        print(f"::error::pair {a.pair}: pair.json held a credential shape: not written")
+        return 3
+    os.replace(tmp, os.path.join(pair_out, "pair.json"))
+    print(f"pair {a.pair} done in {record['wallMin']} min, exit {code}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
