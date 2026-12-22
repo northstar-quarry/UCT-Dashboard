@@ -207,6 +207,22 @@ def test_each_bar_is_the_chart_as_it_stood_when_that_bar_closed(on, shape, name)
         assert got == [next((x["c"] for x in reversed(rth) if x["t"] <= b["t"]), None) for b in bars]
 
 
+@pytest.mark.parametrize("tf", ["1", "15", "30", "60"])
+def test_every_intraday_timeframe_is_cut_and_proven_at_its_own_buckets(on, tf):
+    """The 60 minute buckets are the store's own (`bucket_60_et_unix_seconds`): they start at half past."""
+    from api.services.bars_fetch import bucket_60_et_unix_seconds as hour
+    w = on()
+    starts = list(range(at(FULL, 9, 30), at(FULL, 16), int(tf) * 60))
+    if tf == "60":
+        starts = sorted({hour(t) for t in range(at(FULL, 9, 30), at(FULL, 16), 300)})
+    w.live["QQQ"] = [{"t": t, "o": 1.0, "h": 2.0 + k, "l": 0.5, "c": 1.0 + k, "v": 1} for k, t in enumerate(starts)]
+    bars = [{"t": t, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1} for t in starts]
+    w.through["QQQ"] = at(FULL, 10, 30)                                                # 10:30 exactly
+    n = {"1": 60, "15": 4, "30": 2, "60": starts.index(hour(at(FULL, 10, 30)))}[tf]
+    assert w.column(formula(TREES["close"]), bars, tf=tf) == [1.0 + k for k in range(n)] + [None] * (len(starts) - n)
+    assert w.requests[-1][0] == tf
+
+
 def test_a_later_spike_moves_nothing_before_it(on):
     w = on()
     bars, fn = session(FULL, 1), formula(TREES["high5"])
@@ -220,8 +236,10 @@ def test_a_later_spike_moves_nothing_before_it(on):
 
 def test_a_symbol_that_did_not_trade_today_has_no_value_and_never_yesterdays(on):
     w = on()
-    w.live["QQQ"] = session(weekdays_before(FULL, 1)[0], 7, 300.0)
-    assert w.column(formula(TREES["close"]), session(FULL, 1)) == [None] * 78
+    yday = weekdays_before(FULL, 1)[0]
+    w.live["QQQ"] = session(yday, 7, 300.0)
+    got = w.column(formula(TREES["close"]), session(yday, 2) + session(FULL, 1))
+    assert got == [b["c"] for b in w.live["QQQ"]] + [None] * 78                       # yesterday's are held, and stay yesterday's
     assert w.column(formula(ABOVE_AVERAGE), session(FULL, 1)) == [None] * 78          # not 0.0, a "no"
 
 
@@ -251,6 +269,13 @@ def test_an_alert_whose_own_bars_begin_late_still_reads_the_other_symbols_whole_
     assert w.column(formula(mixed), bars) == [None] * 58
 
 
+def test_a_row_of_an_earlier_day_never_stands_for_today():
+    yday = weekdays_before(FULL, 1)[0]
+    held = {"bars": session(yday, 7), "since": at(yday, 0), "through": at(FULL, 20)}
+    rows = ads.other_day_so_far(session(yday, 2) + session(FULL, 1), held, daily(FULL, 4), lambda: None, FULL, "5")
+    assert None not in rows[:78] and rows[78:] == [None] * 78
+
+
 def test_a_day_not_held_from_its_open_has_no_day_so_far():
     bars, qqq = session(FULL, 1), session(FULL, 7)
     held = {"bars": qqq[20:], "since": qqq[20]["t"], "through": at(FULL, 20)}
@@ -278,7 +303,8 @@ def test_the_short_history_gives_the_whole_historys_number_holes_included(on):
     qqq = daily(FULL, 6)
     del qqq[-4]                                                                       # QQQ misses a day AMD traded
     holed = [dict(r) for r in rows]
-    holed[-3]["c"] = None
+    for k in (-3, -5, -6):
+        holed[k]["c"] = None                                                          # more than one spare row could hide
     for own_rows in (rows, holed):
         for tree in (call("sma", CLOSE, 20), call("lowest", LOW, 7), op("/", op("+", HIGH, LOW), {"type": "num", "value": 2}), call("ema", CLOSE, 9),
                      {"type": "sym", "value": "QQQ", "args": [call("sma", CLOSE, 20)]}, call("sma", {"type": "sym", "value": "QQQ", "args": [CLOSE]}, 5)):
@@ -457,12 +483,12 @@ def test_a_failed_or_slow_request_is_not_ready_and_holds_nothing_back(on, monkey
     assert {i for i, *_ in r.fired} == {1, 2} and out["errors"] == 0
     assert took < 1.5 and [i for i, _s in r.order][-1] == 0                           # the one that waits is judged last
     assert all(s - t0 < 0.3 for i, s in r.order if i)                                 # ...and the others did not wait for it
-    w.fail = None
     n = len(w.requests)
     r.run(t + 490)
     assert len(w.requests) == n                                                       # still one in flight: no second one
     gate.set()
     time.sleep(0.2)
+    w.fail = broken                                                                   # nothing newer comes: only the late answer
     del r.fired[:]
     r.run(t + 550)
     assert 0 in {i for i, *_ in r.fired}                                              # the late answer was taken

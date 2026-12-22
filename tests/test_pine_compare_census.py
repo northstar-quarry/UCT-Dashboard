@@ -29,7 +29,8 @@ DECLARED = {
     # U-DAILY (e96): +2, a daily read's child on the daily bars and the tree with its leaves, both on the caller's opts
     # (2026-12-21) +1: a read of the day the bar is inside, each of today's bars on the finished days plus its own day so far
     # (``today_values``), the same daily read's child on the caller's opts
-    "api/services/ast_interpret.py": ("inherits", 8),
+    # (2026-12-22) +1: the same read with another symbol's day so far beside it (``_last_lean``), on the caller's opts too
+    "api/services/ast_interpret.py": ("inherits", 9),
     "api/services/definition_concierge.py": ("native", 1),
     # SETH (#2491): the fixed LIBRARY's hand-built screen trees (the persisted native shape), never a Pine document
     "api/services/setup_history_calc.py": ("native", 1),

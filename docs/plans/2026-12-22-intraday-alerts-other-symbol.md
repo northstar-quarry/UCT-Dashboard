@@ -1,4 +1,71 @@
-# Intraday alerts that read another symbol's day as it forms: DESIGN ONLY, not built
+# Intraday alerts that read another symbol's day as it forms: BUILT, switched off
+
+**Decision (2026-12-22): option 1, accept the small capped load on the web leader.** Built the same day behind
+`ALERT_OTHER_SYMBOLS_INTRADAY_ENABLED` (default off, set nowhere). "What was built" is the current state; everything after
+it is the design as it was decided on, kept for its reasons.
+
+## What was built
+
+| part | where |
+|---|---|
+| service-only `GET /internal/stored-bars` (tf, up to 12 symbols, since): stored bars and the proven time; the store only | `api/bars_api_main.py`, `api/services/stored_bars_window.py`, `bars_live_store.covers` |
+| which symbols, the one request per timeframe per round, the cap, the refusals, the log line | `api/services/alert_other_symbols.py` |
+| the other symbol's day so far, cut at each alert bar | `alert_daily_supply.other_day_so_far` |
+| that row beside the finished days; only the bars and daily rows the answer needs | `ast_interpret._interpret_daily_reads`, `today_values` |
+| reads at the alert's own timeframe, and no value from the first bar not proven | `alert_user_series` (`_live_others`, `_until_ready`) |
+| the round | `indicator_alert_evaluator._run_one_cycle` |
+| tests | `tests/test_alert_other_symbols.py` |
+
+**Where it differs from the design below, and why**
+
+* **"Has a bar at `t`" means a bar proven through its close.** bars-api writes a 5-minute bar while it is still filling. Taking
+  it as soon as it exists would give a close the chart does not have when the bar closes, against the parity rule. So
+  readiness is one test, the proof reaching the bar's close. The other rows of the table are as written.
+* **Which symbols are wanted is learned from each alert's own evaluation**, because a script names its reads only while it
+  runs and settings can change them. Arming an alert teaches it too. After a web boot the first round asks for nothing;
+  its bars are judged one round later by the catch-up.
+* **15, 30 and 60 minutes are built from the stored 5 minutes at the time of the request.** The stored ones are brought up to
+  date only when a member reads them.
+* **The other symbol is asked for from the start of the first alert bar's day**, so its day is whole even when the alert's own
+  symbol first trades late.
+* **A script is still calculated on all its bars.** It may remember what it read on any of them, so computing only the judged
+  bars could change its answer. It gets the shorter daily history. A formula computes only the judged bars where the read
+  reaches the result through operators and fixed offsets alone; otherwise all of them.
+* **A slow request can still delay some alerts, once a round and by at most 2.5 s**: those evaluated after the first alert that
+  needs the answer. Alerts that need another symbol, and their groups, are put last, so an alert that needs none waits only
+  when it shares its symbol and timeframe with one that does and a second such group follows.
+
+**1-minute alerts** depend on bars-api covering that symbol at 1 minute. The route never queues that coverage (it would ask the
+vendor), so on a symbol no member has open at 1 minute the alert stays "not ready" and says so.
+
+**Calculation, measured** (synthetic data, 4-core Linux container, not production; use the ratios): one alert, two reads (QQQ's price today above its own 20-day average), 400
+five-minute bars, 600 daily bars, answers forgotten before "first".
+
+| one alert, two reads | first after a boot | later rounds |
+|---|---|---|
+| before, or switch off (own symbol) | 559 ms | 11.5 ms |
+| on, own symbol, formula, the judged bar | 12.6 ms | about 12 ms |
+| on, own symbol, script (every bar) | 65 ms | 12.3 ms |
+| on, QQQ, formula, the judged bar | 23 ms | 19 ms |
+| on, QQQ, formula, 30 bars to catch up | 22 ms | 20 ms |
+| on, QQQ, script (every bar) | 147 ms | 21 ms |
+
+The same answers either way (tested). A read through an average that runs over all history (`ema`) keeps its full cost in a
+script. Later rounds are not cheaper than before: 100 such formula alerts on QQQ are about 2 s of leader time a minute.
+
+The request, 12 symbols: 5 minutes, first round 8 ms on bars-api and 7 ms to take in on web (304 KB), later rounds 0.3 ms and
+0.1 ms (7 KB); 60 minutes, 77 ms and 3 ms, then 1.4 ms and 0.1 ms. Network time not included.
+
+**Turning it on.** Deploy bars-api with the route, then set the variable to 1 on web. `BARS_ORIGIN_URL` and `PUSH_SECRET` must be
+set there, and bars-api's stored watch list updated for the new file (`python tools/railway_stored_settings.py --apply
+--service bars-api`). Watch one line per round: `[alert-other-symbols] symbols= over_cap= requests= failed= bars= request_ms= alerts=
+calc_ms=`. **Turning it off:** 0 on web. Those alerts go back to the old refusals; nothing is left to clean up.
+
+**Not checked:** production (web's load, request times, bars-api's coverage now), and a chart's vendor daily bar against summed
+5-minute bars. The tests build the chart's day from the same 5-minute bars, where close agrees exactly. On real data volume may
+differ, and the closing auction's official price can differ from the last 5-minute close on the day's final bar.
+
+# The design as decided
 
 2026-12-22. Read against master `6b47423d5` plus #5942 (`d927a94a6`, open at the time of writing). No product code changed.
 
