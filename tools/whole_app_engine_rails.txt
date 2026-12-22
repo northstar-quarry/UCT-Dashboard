@@ -86,11 +86,15 @@
 # every kind the helper returns).
 # 2026-12-20 (SEC-15): + jsLaneDeepvueDailyInside.test.js, which reads tests/fixtures/authoring/deepvue_atr_cloud.js
 # (the owner's Deepvue ATR% cloud, run as written on 5 minute bars).
+# 2026-12-22: + jsLaneDeepvueBreadth.test.js, which reads tests/fixtures/deepvue_breadth/ (landed unlisted with #5953; the
+# equivalence rail was red on every engine PR until it was listed).
 # 2026-12-20: + jsLaneAxisLabel, jsLaneCssColours, jsLaneLabelNudge, jsLaneOneBarBox and jsLaneScalarCross .test.js, which
 # read tests/fixtures/js_drawings_parity.json (and jsLaneAxisLabel api/data/script_lane_contract.md); they landed
 # unlisted and the equivalence rail went red on master.
 # 2026-12-20: + ast/memberNoteText.test.js, which reads app/src/components/chart/pane/AttachedPineDisclosures.jsx (landed unlisted with #5565).
 # 2026-12-22: + jsLaneBases.test.js and jsLaneMarketCycle.test.js, which read api/data/js_capability_examples.json, and jsLaneWeeksOnDays.test.js, which reads tests/fixtures/deepvue/periods_inside.json; they landed unlisted (#5599, #5580, #5671) and the equivalence rail went red on master.
+# 2026-12-22 (#5909): + jsLaneTradeGateAsks.test.js, which reads tests/fixtures/js_trade_gate_asks.json (the asks the
+# trade helper's trigger is held to, shared with tests/test_js_trade_gate_asks.py).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
 src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
@@ -166,6 +170,7 @@ src/components/chart/engine/jsLaneBarcolorChar.test.js
 src/components/chart/engine/jsLaneBases.test.js
 src/components/chart/engine/jsLaneChartPatterns.test.js
 src/components/chart/engine/jsLaneCssColours.test.js
+src/components/chart/engine/jsLaneDeepvueBreadth.test.js
 src/components/chart/engine/jsLaneDeepvueDailyInside.test.js
 src/components/chart/engine/jsLaneDrawings.test.js
 src/components/chart/engine/jsLaneHistogramBase.test.js
@@ -186,6 +191,7 @@ src/components/chart/engine/jsLaneRankedTable.test.js
 src/components/chart/engine/jsLaneScalarCross.test.js
 src/components/chart/engine/jsLaneStepColour.test.js
 src/components/chart/engine/jsLaneTimeParity.test.js
+src/components/chart/engine/jsLaneTradeGateAsks.test.js
 src/components/chart/engine/jsLaneWeeksOnDays.test.js
 src/components/chart/engine/nativeRegistry.test.js
 src/components/chart/engine/paneLayout.test.js

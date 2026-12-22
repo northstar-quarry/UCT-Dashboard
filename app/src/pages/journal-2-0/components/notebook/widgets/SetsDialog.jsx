@@ -171,10 +171,8 @@ export default function SetsDialog({ onClose, uid }) {
   useEffect(() => {
     alive.current = true
     loadSets({ fresh: true, uid }).then((d) => { if (alive.current) setDoc(d) })
-    // The back button closes the dialog rather than moving the page under it (Sheet keeps no history entry).
-    const back = () => onClose?.()
-    window.addEventListener('popstate', back)
-    return () => { alive.current = false; window.removeEventListener('popstate', back) }
+    // The back button closes the dialog through the Sheet's own history entry (components/mobile/useSheetHistory.js).
+    return () => { alive.current = false }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every edit is an updater over a FRESH read (saveSets), so another tab's change is never dropped.

@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-22) bar.ta.linreg, correlation, percentile and median read a long window without building or sorting it on every bar, and answer exactly what they answered.",
+  "mutants": [
+    {
+      "id": "WH-1",
+      "mutant": "a newer equal value stands before the older one (0 and -0 change places)",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "s.splice(__upperBound(s, v), 0, v); }\n  while (m.lo < lo) s",
+      "to": "s.splice(__lowerBound(s, v), 0, v); }\n  while (m.lo < lo) s",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "repeated values"
+    },
+    {
+      "id": "WH-2",
+      "mutant": "the newest of equal values is dropped, not the oldest",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "s.splice(__lowerBound(s, a[m.lo++]), 1);",
+      "to": "s.splice(__upperBound(s, a[m.lo++]) - 1, 1);",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "repeated values"
+    },
+    {
+      "id": "WH-3",
+      "mutant": "a window asked for on an earlier bar answers from the later one",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (!m || m.a !== a || m.hi > hi || m.lo > lo || hi - m.hi > (len >> 3) + 1)",
+      "to": "if (!m || m.a !== a || m.lo > lo && m.hi <= hi || hi - m.hi > (len >> 3) + 1)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "back on an earlier bar"
+    },
+    {
+      "id": "WH-4",
+      "mutant": "this bar has no value and the window answers all the same",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  if (typeof v !== \"number\" || !isFinite(v)) return false;\n  var m = __gapMemo[src];",
+      "to": "  var m = __gapMemo[src];",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "set again after the ask"
+    },
+    {
+      "id": "WH-5",
+      "mutant": "a gap in the window is not seen",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  return m.bad < lo;\n",
+      "to": "  return true;\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "random prices"
+    },
+    {
+      "id": "WH-6",
+      "mutant": "a gap before what was looked at is not seen when the length grows",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "m.i > j - 1 || m.from > lo || m.i",
+      "to": "m.i > j - 1 || m.i",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "a length that grows"
+    },
+    {
+      "id": "WH-7",
+      "mutant": "this bar's own value is not in the window",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "at: __upperBound(s, a[j]), cur: a[j] };",
+      "to": "at: s.length, cur: s[s.length - 1] };",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "random prices"
+    },
+    {
+      "id": "WH-8",
+      "mutant": "linreg adds the window newest first: other last digits",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "v = w[at + k]; sy += v; sxy += k * v;",
+      "to": "v = w[at + len - 1 - k]; sy += v; sxy += (len - 1 - k) * v;",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "random prices"
+    },
+    {
+      "id": "WH-9",
+      "mutant": "correlation adds its squares newest first: other last digits",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "u = x[ax + q] - mx; v = y[ay + q] - my;",
+      "to": "u = x[ax + len - 1 - q] - mx; v = y[ay + len - 1 - q] - my;",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "random prices"
+    },
+    {
+      "id": "WH-10",
+      "mutant": "a level in correlation is read from the series' own bar",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "y = __window(b, len, __i); ay = 0; }",
+      "to": "y = __window(b, len, __i); }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "a constant in place"
+    },
+    {
+      "id": "WH-11",
+      "mutant": "every length ever asked for keeps its window",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (!m && ++__sortedN > __SORTED_MAX)",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "the windows held stay few"
+    },
+    {
+      "id": "WH-12",
+      "mutant": "the window is sorted again on every bar",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "hi - m.hi > (len >> 3) + 1) {",
+      "to": "hi - m.hi > -1) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWindowHelpers.test.js",
+      "expectRed": "the windows held stay few"
+    }
+  ]
+}

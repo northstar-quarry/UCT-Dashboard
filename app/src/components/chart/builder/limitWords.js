@@ -9,7 +9,10 @@
 //   20 library listings      `api/services/user_definitions.py` LISTINGS_PER_MEMBER_MAX    -> `LISTING_LIMIT_LINE`
 //   6 remembered messages    `converseClient.CONVERSE_LIMITS.maxSnippets`                  -> `memoryNote`
 //   2,000-character message  `converseClient.CONVERSE_LIMITS.maxMessage`   } `converseClient.messageLengthNote`
-//   24,000-character paste   `codePaste.IMPORT_MAX_CHARS`                  } (the count under the message box)
+//   24,000-character paste   `codePaste.IMPORT_MAX_CHARS`                  } (the count under the message box): Pine,
+//                            and any pasted code that is rewritten or changed
+//   60,000-character paste   `codePaste.JS_PASTE_MAX_CHARS`, the JavaScript engine's own limit (`scriptLimits.js`): a
+//                            JavaScript indicator pasted on its own and opened exactly as written
 
 import { CONVERSE_LIMITS } from './authoring/converseClient'
 

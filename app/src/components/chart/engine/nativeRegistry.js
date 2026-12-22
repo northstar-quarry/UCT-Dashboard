@@ -84,6 +84,7 @@ function scriptLaneUnavailable(def) {
   return withColumnErrors({}, errs)
 }
 import { withScriptReadings } from './jsLane/scriptReadings.js'
+import { breadthNotice, portReadsOf } from './jsLane/deepvueReads.js'
 import { withMeaningfulReadings } from './memberReadings.js'
 import {
   validateDefinition,
@@ -198,7 +199,7 @@ import { runtimePaneEnabled, runtimePaneBuilt, runtimePanePermitted } from './ru
 // never imported by the compute closure.
 import './lowerTfGate.js'
 import { runtimeWarmupOf, RUNTIME_OBJECTS_KEY, withRunHalfState, carriesRunHalf, runHalfOf } from './runtime/runtimeObjects'
-import { parsePartId, partDefinition, partDefinitionsOf, isMultiPane, wholeOfPart } from './paneParts'
+import { parsePartId, partDefinition, partDefinitionsOf, partDrawings, isMultiPane, wholeOfPart } from './paneParts'
 import { LIMIT_NAMES } from './runtime/limits'
 import { registeredObjectRuntimeValues, inputsAtDefaults, registerObjectComputeFor } from './objectRuntimeSeam.js'
 import { manifestAtDefaults } from './paramLiteral.js'
@@ -2368,8 +2369,8 @@ export function runtimeRunPendingOf(def, cols) {
   if (!def || !def.compute || !cols) return null
   if (def.compute.kind === 'script') return _scriptLane ? _scriptLane.pendingOf(def, cols) : null
   if (def.compute.kind === 'runtime') {
-    if (Object.keys(cols).length !== 0 || runtimeErrorStopOf(cols)) return null
-    if (Object.keys(columnErrors(cols) || {}).length) return null
+    // ⛔ own names, not keys: a script that only draws lands with no column, its picture beside them (non-enumerable)
+    if (Object.getOwnPropertyNames(cols).length !== 0) return null
     return { what: 'values', sentence: RUNTIME_COMPUTING_SENTENCE }
   }
   const half = runHalfOf(cols)
@@ -2464,6 +2465,9 @@ export function externalReadNotices(def, columns) {
     return out
   }
   const other = otherSymbolReport(columns)
+  // ⭐⭐ (2026-12-22) a ported Deepvue program's market breadth is UCT's own count: said on the indicator, never silent
+  const breadth = portReadsOf(def) ? breadthNotice(other && other.served) : null
+  if (breadth) out.push(breadth)
   for (const r of (other && other.refused) || []) {
     if (otherSymbolPending(r)) continue
     out.push({ code: r.code, reason: r.reason })
@@ -2647,11 +2651,16 @@ function closedBarsAnswer(def, bars, inputs, ctx, sentence) {
   return withOvernightTail(cols, bars.length, bars.length - 1, [], { code: RUNTIME_FORMING_GUARD, reason: sentence })
 }
 
+/** Where the reason of a runtime document with no outputs is kept (`reasonFor`). */
+const WHOLE_RUN_KEY = '__run'
+
 function runtimeColumnsOrReasons(def, bars, inputs, ctx) {
   let closedCut = null
   const keys = Object.keys((def.compute && def.compute.outputs) || {})
+  // ⛔ (2026-12-22, dev ask X074) a script that only DRAWS has no output to key a reason by, and its refusal was the bare
+  // `{}` of a run in flight: the strip said "still computing" for good. Its reason stands under a key no plot can have.
   const reasonFor = (guard, message) => withColumnErrors({},
-    Object.fromEntries(keys.map((k) => [k, { guard, message }])))
+    Object.fromEntries((keys.length ? keys : [WHOLE_RUN_KEY]).map((k) => [k, { guard, message }])))
   // ⭐⭐ WS-I (S6) — EVERY RUN RE-ASKS THE PER-MEMBER PERMISSION AND THE KILL LIST.
   // Once the lane is loaded nothing below consulted either again, so a switch-off
   // (or a kill) that reached this tab — the latch's one-way revocation, the lists'
@@ -3374,18 +3383,26 @@ export function computeFor(def, bars, inputs, ctx) {
 registerObjectComputeFor(computeFor)
 
 const _partCols = new WeakMap()
-/** A non-home part's view of its whole's columns: the same columns and every marker on them (errors, pending, reads)
- *  except the drawings, which the home part draws. The home part reads the record itself. Same object per record. */
+/** A part's view of its whole's columns: the same columns and every marker on them (errors, pending, reads), and the
+ *  drawings that are its own (`paneParts.partDrawings`: nearly always the home part's, all of them). A part that draws the
+ *  whole run's drawings reads the record itself. Same object per record and part. */
 function partColumns(cols, part) {
-  if (!cols || typeof cols !== 'object' || (part.partOf && part.partOf.home)) return cols
-  let hit = _partCols.get(cols)
+  if (!cols || typeof cols !== 'object') return cols
+  const all = cols[RUNTIME_OBJECTS_KEY]
+  let byPart = _partCols.get(cols)
+  // (a record's drawings may be put on it after it was first read)
+  if (!byPart || byPart.all !== all) { byPart = { all, parts: new Map() }; _partCols.set(cols, byPart) }
+  let hit = byPart.parts.get(part.id)
   if (hit) return hit
+  const mine = partDrawings(all, part)
+  if (part.partOf && part.partOf.home && mine === (all || null)) return cols
   hit = {}
   for (const k of Reflect.ownKeys(cols)) {
     if (k === RUNTIME_OBJECTS_KEY) continue
     Object.defineProperty(hit, k, Object.getOwnPropertyDescriptor(cols, k))
   }
-  _partCols.set(cols, hit)
+  if (mine) Object.defineProperty(hit, RUNTIME_OBJECTS_KEY, { value: mine, enumerable: false, configurable: true })
+  byPart.parts.set(part.id, hit)
   return hit
 }
 

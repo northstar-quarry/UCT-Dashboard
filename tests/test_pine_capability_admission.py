@@ -1814,6 +1814,9 @@ def test_A9_an_unreadable_admission_refuses_never_admits(monkeypatch, on):
 def test_A9_a_closed_bar_only_script_runs_only_where_the_lane_evaluates_closed_bars(tmp_path, monkeypatch, on):
     _with_realtime_row(tmp_path, monkeypatch, scope="closed-bar-history")
     _server_armed(monkeypatch)
+    # two sources, two fresh runs: after a slow first run (a GC pause inside it) the second is refused
+    # as "still being checked" until the cool-down ends. A lane rail, not the cool-down's.
+    monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)
     assert rt.CLOSED_BAR_LANES == frozenset({"alert", "sweep"})
     row = _member_row(RT_SCRIPT)
     for lane in ("alert", "sweep"):
@@ -1833,10 +1836,16 @@ def test_A9_the_server_lane_and_the_pane_agree_on_every_source(tmp_path, monkeyp
     _with_realtime_row(tmp_path, monkeypatch, scope="closed-bar-history")
     _server_armed(monkeypatch)
     monkeypatch.delenv(rt.ALLOW_ENV, raising=False)
+    # a fresh run per source: no cool-down, or the pane can answer "still being checked" and a lane,
+    # asked a moment later, the real answer (they then disagree by timing alone)
+    monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)
     sources = [MEMBER_COPY, UNADMITTED_SCRIPT, RT_SCRIPT, ADX["compute"]["source"],
                MEMBER_COPY + POLYLINE_SNIPPET]
     for src in sources:
-        pane = rt.not_graded(src) is None
+        sentence = rt.not_graded(src)
+        # every source was really judged: "pending" everywhere would agree about nothing
+        assert "still being checked" not in (sentence or ""), src[-40:]
+        pane = sentence is None
         for lane in ("alert", "sweep"):
             assert (rt.server_lane_refusal(_member_row(src), lane=lane) is None) is pane, (lane, src[-40:])
 

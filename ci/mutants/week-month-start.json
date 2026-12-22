@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, dev ask multi_timeframe-D004) bar.tf('W' | 'M', 'time', k) is the calendar start of the finished period whose values the same read gives, in both lanes.",
+ "mutants": [
+  {
+   "id": "WM-1",
+   "mutant": "the start is the first of ISO days, not Monday",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "((new Date(at).getUTCDay() + 6) % 7)",
+   "to": "new Date(at).getUTCDay()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWeekMonthStart.test.js",
+   "expectRed": "starts on that Monday"
+  },
+  {
+   "id": "WM-2",
+   "mutant": "a month starts on the day itself",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "code === 'M' ? `${iso.slice(0, 7)}-01` : iso.slice(0, 10)",
+   "to": "iso.slice(0, 10)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWeekMonthStart.test.js",
+   "expectRed": "THE CASE, M"
+  },
+  {
+   "id": "WM-3",
+   "mutant": "k is ignored in the browser",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "weeksOnDays(tf, 'close', back, dated(frame.bars))",
+   "to": "weeksOnDays(tf, 'close', 0, dated(frame.bars))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWeekMonthStart.test.js",
+   "expectRed": "below a day it is read off the daily bars"
+  },
+  {
+   "id": "WM-4",
+   "mutant": "below a day with no daily bars a date is guessed from the intraday bars",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "if (isBelowADay(ctx && ctx.tf)) return { v: new Array(bars.length).fill(null) }      // no days held",
+   "to": "if (false) return { v: new Array(bars.length).fill(null) }      // no days held",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWeekMonthStart.test.js",
+   "expectRed": "without them there is no date"
+  },
+  {
+   "id": "WM-5",
+   "mutant": "another symbol's week is read as the chart's own",
+   "file": "app/src/components/chart/engine/jsLane/scriptReads.js",
+   "from": "return !sym && (tf === 'W' || tf === 'M') ? { base: `|${tf}|close`",
+   "to": "return (tf === 'W' || tf === 'M') ? { base: `|${tf}|close`",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneWeekMonthStart.test.js",
+   "expectRed": "the key is the chart"
+  },
+  {
+   "id": "WM-6",
+   "mutant": "the server: the start is not Monday",
+   "file": "api/services/script_server_lane.py",
+   "from": "d - _dt.timedelta(days=d.weekday())",
+   "to": "d",
+   "rail": "python -m pytest tests/test_script_lane_week_month_start.py -q -p no:cacheprovider",
+   "expectRed": "test_the_read_itself_with_no_script"
+  },
+  {
+   "id": "WM-7",
+   "mutant": "the server: a month starts on the day itself",
+   "file": "api/services/script_server_lane.py",
+   "from": "d.replace(day=1) if code == \"M\" else ",
+   "to": "",
+   "rail": "python -m pytest tests/test_script_lane_week_month_start.py -q -p no:cacheprovider",
+   "expectRed": "test_the_read_itself_with_no_script"
+  },
+  {
+   "id": "WM-8",
+   "mutant": "the server: k is ignored",
+   "file": "api/services/script_server_lane.py",
+   "from": "\"\" if own else code, \"close\", back), dated(",
+   "to": "\"\" if own else code, \"close\", 0), dated(",
+   "rail": "python -m pytest tests/test_script_lane_week_month_start.py -q -p no:cacheprovider",
+   "expectRed": "test_the_read_itself_with_no_script"
+  },
+  {
+   "id": "WM-9",
+   "mutant": "the server: the alert lane reads it off the intraday bars alone",
+   "file": "api/services/alert_user_series.py",
+   "from": "frame = None if why is not None else frame",
+   "to": "frame = None",
+   "rail": "python -m pytest tests/test_script_lane_week_month_start.py -q -p no:cacheprovider",
+   "expectRed": "test_the_alert_lane_hands_it_the_daily_bars"
+  }
+ ]
+}
