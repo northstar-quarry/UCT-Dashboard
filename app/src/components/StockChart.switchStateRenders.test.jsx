@@ -203,9 +203,14 @@ async function scanHeldSwitches(M, tf) {
   const r = render(view('AAA'))
   await wait(2500)
   expect(candle()?.points.length, 'AAA painted').toBeGreaterThan(100)
+  // the key this chart reads on `tf` (its session): the one of the two the mounted chart holds
+  const keyOf = (sym, ext) => M.chartKeyFor({ sym, resolvedTf: tf, showExtended: ext, replayCutoff: null, hasOverride: false })
+  const ext = M.store.isActive(keyOf('AAA', true))
+  expect(M.store.isActive(keyOf('AAA', ext)), 'the mounted chart holds the key the test prepares the next one under').toBe(true)
   const out = []
+  let prevHeld = M.store.getSnapshot(keyOf('AAA', ext))?.bars?.length ?? 0
   for (const sym of ['BBB', 'CCC', 'DDD']) {
-    const key = M.chartKeyFor({ sym, resolvedTf: tf, showExtended: false, replayCutoff: null, hasOverride: false })
+    const key = keyOf(sym, ext)
     M.store.registry.acquire(key)
     await act(async () => { await M.store.ensure(key, { priority: 'urgent' }) })
     await wait(400)
@@ -215,7 +220,8 @@ async function scanHeldSwitches(M, tf) {
     const press = S.renders
     const drawnInPress = lastClose()
     await wait(2500)
-    out.push({ sym, held, press, renders: S.renders, drawnInPress, painted: lastClose() })
+    out.push({ sym, held, longer: held > prevHeld, press, renders: S.renders, drawnInPress, painted: lastClose() })
+    prevHeld = held
   }
   r.unmount()
   console.log(`[held switch renders] ${tf} ${JSON.stringify(out)}`)
@@ -296,7 +302,10 @@ describe('a switch onto rows the store holds: the body renders ONCE in the press
       for (const s of out) {
         expect(s.held, `${s.sym}: non-vacuity, the store held its rows before the press`).toBeGreaterThan(100)
         expect(s.drawnInPress, `${s.sym}: drawn by the press itself`).toBe(100 * SYMS[s.sym])
-        expect(s.press, `${tf} ${s.sym}: StockChart body renders inside the press`).toBe(HELD_PRESS_RENDERS)
+        // (onto a LONGER row this harness adds one: its mocked library reports the visible range synchronously, inside the
+        // chart's draw, and the old view's right edge reads as "off the last bar" once (`lastBarOff`, the header). The
+        // real library reports the range from its own frame, after the press: the probe saw no such write in one.)
+        expect(s.press, `${tf} ${s.sym}: StockChart body renders inside the press`).toBe(HELD_PRESS_RENDERS + (s.longer ? 1 : 0))
         expect(s.renders, `${tf} ${s.sym}: body renders until the chart is still`).toBeLessThanOrEqual(HELD_MAX_RENDERS[tf])
         expect(s.painted, `${s.sym} still drawn`).toBe(100 * SYMS[s.sym])
       }
