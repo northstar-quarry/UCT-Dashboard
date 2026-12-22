@@ -1,0 +1,110 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "One-line code is code, and a JavaScript paste opened as written may be as long as the JavaScript engine runs (2026-12-22). A whole JavaScript indicator on fewer than five lines is code (registration, a compute, four statements); a paste between the script limit and the engine limit never reaches a model call. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "OL-1",
+      "mutant": "the registration is ignored: one-line code is chat again",
+      "file": "api/services/code_paste.py",
+      "from": "    if not _code_shaped(message):\n        return _whole_program(message)",
+      "to": "    if not _code_shaped(message):\n        return None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_code_paste_one_line.py"
+    },
+    {
+      "id": "OL-2",
+      "mutant": "the registration is not needed: any one line with a compute and four statements is code",
+      "file": "api/services/code_paste.py",
+      "from": "    if _DEEPVUE_OWN.search(text):\n        return DEEPVUE\n    if _UCT_JS_MARK.search(text) and _UCT_JS_COMPUTE.search(text):\n        return UCT_JS\n    return None",
+      "to": "    if _UCT_JS_MARK.search(text) and _UCT_JS_COMPUTE.search(text):\n        return UCT_JS\n    return DEEPVUE",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_code_paste_one_line.py"
+    },
+    {
+      "id": "OL-3",
+      "mutant": "the statement threshold is dropped: a sentence that quotes the registration becomes code",
+      "file": "api/services/code_paste.py",
+      "from": "    if _statements(text) < MIN_CODE_STATEMENTS or not _COMPUTE_PART.search(text):",
+      "to": "    if not _COMPUTE_PART.search(text):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_code_paste_one_line.py"
+    },
+    {
+      "id": "OL-4",
+      "mutant": "a compute is not needed: the registration and two more statements are code",
+      "file": "api/services/code_paste.py",
+      "from": "    if _statements(text) < MIN_CODE_STATEMENTS or not _COMPUTE_PART.search(text):",
+      "to": "    if _statements(text) < MIN_CODE_STATEMENTS:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_code_paste_one_line.py"
+    },
+    {
+      "id": "OL-5",
+      "mutant": "the JavaScript paste limit is the script limit again (24,000)",
+      "file": "api/services/code_paste.py",
+      "from": "    return js_max_chars() if kind in JS_KINDS else import_max_chars()",
+      "to": "    return import_max_chars()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_code_paste_one_line.py"
+    },
+    {
+      "id": "OL-6",
+      "mutant": "the model-call guard is removed: a paste between the limits goes on to the writers",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if code_paste.over_writer_cap(words):\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_code_paste_one_line.py"
+    },
+    {
+      "id": "OL-7",
+      "mutant": "a paste between the limits starts the turn's spec call",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if carried_picture is None and not code_paste.over_writer_cap(message):",
+      "to": "            if carried_picture is None:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_code_paste_one_line.py"
+    },
+    {
+      "id": "OL-8",
+      "mutant": "the no-call route keeps the script limit for every kind",
+      "file": "api/services/paste_open.py",
+      "from": "        if kind is None or len(words) > code_paste.paste_max_chars(kind):",
+      "to": "        if kind is None or len(words) > code_paste.import_max_chars():",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_code_paste_one_line.py"
+    },
+    {
+      "id": "OL-9",
+      "mutant": "a line's start reads on through blank lines again (quadratic)",
+      "file": "api/services/code_paste.py",
+      "from": "_UCT_JS_MARK = re.compile(r\"(?m)^[^\\S\\n]*indicator\\s*\\(\\s*\\{\")",
+      "to": "_UCT_JS_MARK = re.compile(r\"(?m)^\\s*indicator\\s*\\(\\s*\\{\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_code_paste_one_line.py"
+    },
+    {
+      "id": "OL-10",
+      "mutant": "the browser's mirror ignores the registration: one-line code is chat there",
+      "file": "app/src/components/chart/builder/authoring/codePaste.js",
+      "from": "  if (!codeShaped(message)) return wholeProgram(message)",
+      "to": "  if (!codeShaped(message)) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/codePaste.test.js"
+    },
+    {
+      "id": "OL-11",
+      "mutant": "the browser's mirror drops the statement threshold",
+      "file": "app/src/components/chart/builder/authoring/codePaste.js",
+      "from": "  if (statements(text) < MIN_CODE_STATEMENTS || !COMPUTE_PART.test(text)) return null",
+      "to": "  if (!COMPUTE_PART.test(text)) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/codePaste.test.js"
+    },
+    {
+      "id": "OL-12",
+      "mutant": "the browser counts a JavaScript paste against the script limit again",
+      "file": "app/src/components/chart/builder/authoring/codePaste.js",
+      "from": "  return kind === DEEPVUE || kind === UCT_JS ? JS_PASTE_MAX_CHARS : IMPORT_MAX_CHARS",
+      "to": "  return IMPORT_MAX_CHARS",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/codePaste.test.js"
+    },
+    {
+      "id": "OL-13",
+      "mutant": "the window drops a JavaScript answer longer than the Pine limit",
+      "file": "app/src/components/chart/builder/authoring/converseClient.js",
+      "from": "  if (s.source.length > JS_PASTE_MAX_CHARS || typeof s.pine === 'string') return {}",
+      "to": "  if (s.source.length > SCRIPT_LIMITS.maxChars || typeof s.pine === 'string') return {}",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/codePaste.test.js"
+    }
+  ]
+}

@@ -6,6 +6,8 @@ import { NoteRailLeft, NoteRailRight } from './NoteVideoRails'
 vi.mock('../../../../components/TickerPopup', () => ({
   default: ({ children }) => <button type="button">{children}</button>,
 }))
+// the chips' stand-in (TickerPopupDoor) reads the member's tags, which need the app's AuthProvider
+vi.mock('../../../../hooks/useTickerTags', () => ({ default: () => ({ getTag: () => null }) }))
 vi.mock('../../../../components/RsBadge', () => ({ default: () => null }))
 
 const INSIGHTS = {

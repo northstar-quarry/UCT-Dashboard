@@ -242,9 +242,9 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
         # (2026-12-13) a helper on a higher timeframe: allowed wherever that timeframe's own read is
         return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "helper": True}
     if len(parts) == 4 and parts[3] == READ_RAW:
-        if sym or tf != "D" or field not in RAW_FIELDS:
+        if tf != "D" or field not in RAW_FIELDS:
             return None
-        return {"base": f"|{tf}|close", "sym": "", "tf": tf, "field": field, "back": 0, "raw": True}
+        return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "raw": True}
     if len(parts) == 4 and parts[3] == READ_INSIDE:
         # (2026-12-20) the day the bar is inside: a daily read (any symbol), or (2026-12-21) a weekly or monthly read of the
         # chart's own symbol, the period the bar is inside (``scriptReads.js::parseReadKey``)
@@ -264,17 +264,22 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
 
 
 def daily_raw_column(field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]], chart_tf: Any,
-                     newest_final: bool) -> List[Any]:
+                     newest_final: bool, sym_bars: Optional[List[Mapping[str, Any]]] = None) -> List[Any]:
     """⭐⭐ (2026-12-20, SEC-06) one ``|D|<field>|raw`` answer, for every server lane that holds the daily bars (the alert
     lane, the door's self-check): each field one value per DAILY bar (``time`` in ms, ``_ms``), ``index`` per chart bar
-    the day it is inside, -1 where that day is not held (``scriptColumns.js``, the twin)."""
+    the day it is inside, -1 where that day is not held (``scriptColumns.js``, the twin). (2026-12-22) ``sym_bars``: another
+    symbol's daily bars, the arrays then ITS rows and ``index`` its row of that day, -1 on a day it did not trade."""
     from api.services import ast_interpret
     if field == "index":
         at, _stale = ast_interpret.daily_read_placement(list(frame_bars), list(chart_bars), chart_tf, newest_final, inside=True)
+        if sym_bars is not None:
+            row_on = {ast_interpret._iso_day(r.get("t")): j for j, r in enumerate(sym_bars)}
+            return [row_on.get(ast_interpret._iso_day(frame_bars[j].get("t")), -1) if isinstance(j, int) and j >= 0 else -1
+                    for j in at]
         return [j if isinstance(j, int) and j >= 0 else -1 for j in at]
     short = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}.get(field)
     out: List[Any] = []
-    for r in frame_bars:
+    for r in (frame_bars if sym_bars is None else sym_bars):
         x = _ms(r.get("t")) if field == "time" else r.get(short)
         out.append(x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None)
     return out

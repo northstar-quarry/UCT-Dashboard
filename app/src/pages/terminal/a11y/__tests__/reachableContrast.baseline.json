@@ -320,7 +320,7 @@
       "why": "the text ink is already --danger-ink/--success-ink but the rule dims it (opacity) or sits it on its own tinted --loss/--gain chip"
     },
     "pages/charts/ChartsWorkspace.module.css": {
-      "count": 64,
+      "count": 63,
       "inks": [
         "#0a5c22",
         "#12202c",
