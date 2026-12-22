@@ -2120,6 +2120,7 @@ import {
 import { BARSTORE } from './chart/barStoreSwitch'
 import { serverNow } from '../lib/serverClock'
 import { noteRender } from '../lib/renderCause'
+import { useKeyedState } from './chart/useKeyedState'
 import {
   LEGACY_LIVE, devOnScreenSource, liveAfterSetData, liveAfterVolumeSetData,
   useLegacyGapWatchdog, useLegacyLiveReset, useLegacyWriterA, useLegacyPushWriterB, useLegacyHeldPushFold,
@@ -5466,7 +5467,12 @@ function StockChartBody({
 
   // { data, x, y } while an earnings popover is open (null = closed).
   // (earningsEvents itself is derived AFTER filteredBars is declared — see below.)
-  const [earningsPopup, setEarningsPopup] = useState(null)
+  // ⭐ (2026-12-22, one pass per press) IT BELONGS TO THE SYMBOL AND TIMEFRAME IT WAS OPENED ON (`chart/useKeyedState.js`):
+  // another symbol or timeframe reads `null` in the render that changes it. The effect that stood below
+  // (`setEarningsPopup(null)` on [sym, resolvedTf]) wrote state after every switch's commit: a second update of this
+  // whole body in the press, for a popover that is nearly always closed already.
+  const symTfKey = `${sym}\u0000${resolvedTf}`
+  const [earningsPopup, setEarningsPopup] = useKeyedState(symTfKey, null)
 
   // The INSTANCE whose settings dialog is open (null = closed). One instance id,
   // never a defId: "RSI(7) settings" and "RSI(14) settings" are two different
@@ -7676,7 +7682,10 @@ function StockChartBody({
   // reason it was extracted — a second lane with its own series source and its
   // own inputs — is exactly what Phase C's server lane needs.
 
-  const [activeTool, setActiveTool] = useState(null)
+  // (2026-12-22, one pass per press) the armed tool and the selected drawing belong to the symbol and timeframe they
+  // were set on (`chart/useKeyedState.js`): a switch reads `null` in its own render, where an effect on
+  // [sym, resolvedTf] wrote both after the commit, a second update of this body in every press.
+  const [activeTool, setActiveTool] = useKeyedState(symTfKey, null)
   const activeToolRef = useRef(activeTool)
   activeToolRef.current = activeTool
   const [positionTool, setPositionTool] = useState({ entry: '', stop: '', target: '', risk: 200, direction: 'long' })
@@ -7707,7 +7716,7 @@ function StockChartBody({
   // The drawing bar's 45° snap (touch has no Shift key; a keyboard holds Shift). Remembered on this device.
   const [angleSnap, setAngleSnapState] = useState(readAngleSnap)
   const setAngleSnap = useCallback((on) => { setAngleSnapState(!!on); saveAngleSnap(!!on) }, [])
-  const [selectedId, setSelectedId] = useState(null)
+  const [selectedId, setSelectedId] = useKeyedState(symTfKey, null)
   // the date replay's ← / → read it at key time: a selected drawing owns the arrows (it is nudged instead)
   const selectedIdRef = useRef(selectedId)
   selectedIdRef.current = selectedId
@@ -20901,8 +20910,8 @@ function StockChartBody({
     return () => { try { chart.unsubscribeCrosshairMove(sub) } catch { /* chart gone */ } clear() }
   }, [chartReady, _nextEarnOn])
 
-  // Close the earnings popover when the symbol or timeframe changes out from under it.
-  useEffect(() => { setEarningsPopup(null) }, [sym, resolvedTf])
+  // (The earnings popover closes when the symbol or timeframe changes out from under it: it is keyed state, see
+  // `earningsPopup` above. No effect.)
 
   // ── IPO badge click → "First trade" tag ──
   // Same pixel hit-test approach as the earnings badge (LWC has no marker-click
@@ -21444,11 +21453,8 @@ function StockChartBody({
     return vis.subscribe(follow)
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps -- one board for life; the refs and chartId are read when it fires
 
-  // ── Clear drawing selection on symbol/tf change ──
-  useEffect(() => {
-    setActiveTool(null)
-    setSelectedId(null)
-  }, [sym, resolvedTf])
+  // ── Clear drawing selection on symbol/tf change ── (keyed state: `activeTool` / `selectedId` above read `null`
+  // under a new symbol or timeframe in the render that changes it. No effect.)
 
   // ── Writer C (realtimeCandle registry) → chart/legacyLiveWriters.js; inert under BARSTORE (P3-S2) ──
   useLegacyRegistryWriterC({
