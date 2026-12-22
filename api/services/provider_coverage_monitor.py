@@ -441,6 +441,11 @@ def _sample_tickers(n: int) -> list[str]:
         warm = []
         prefix = "earnings_intel_"
         for k in cache.keys_with_prefix(prefix):
+            # ⛔ `earnings_intel_v18::AMD` is ANOTHER family (earnings_intel._KIND) under the same prefix. Read as a
+            # ticker it was "V18::AMD", which no vendor knows, so every such pick counted as a missing name, industry
+            # and target: the standing "ticker_name 93%" breach of 2026-12-22 was this sampler.
+            if "::" in k:
+                continue
             t = k[len(prefix):].upper()
             if t and t not in have:
                 warm.append(t)
