@@ -92,6 +92,12 @@ def _store_tweets(handle: str, tweets: list[dict], since_id: Optional[str]) -> t
                 primary = None
             tweet_store.upsert_tweet(tweet, tickers, primary)
             stored += 1
+            # A tweet can alert the members whose rules it matches (dark; evaluated off this thread).
+            try:
+                from api.services.alert_taxonomy import news_match
+                news_match.on_tweet(tweet, tickers, primary)
+            except Exception:
+                logger.exception("[tweet_poll] %s tweet %s alert hook failed", handle, tweet.get("id"))
             # FT-080: label (never copy the text of) the tweet for the polarity
             # split. A no-op while SOCIAL_POLARITY_ENABLED is off; never fatal.
             try:
