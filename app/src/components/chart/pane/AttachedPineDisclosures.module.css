@@ -40,10 +40,13 @@
   line-height: 14px;
 }
 
-.panelGrown { max-height: min(45vh, 280px); }
+/* opened: above the chart's own floating buttons (they go up to 31) */
+.panelGrown { max-height: min(45vh, 280px); z-index: 40; }
 
 .notes {
-  flex: 1 1 auto;
+  /* only as wide as its text: "N more" follows it. ⛔ Never at the right edge, where the Compass orb and the joystick float
+     over the pane and took the tap (measured on /charts at 820 px, 2026-12-22). */
+  flex: 0 1 auto;
   align-self: stretch;
   min-width: 0;
   margin: 0;
@@ -124,7 +127,9 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     white-space: normal;
+    max-width: 46ch;      /* a tablet's line wraps before it reaches the joystick */
   }
+  .full { max-width: 56ch; }
   .lineOpen { display: block; }
   .why,
   .more,

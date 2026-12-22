@@ -36,6 +36,7 @@ import { calcBarsWindowSentence, calcBarsRequestSentence, calcBarsFormingSentenc
 import { TABLES_FIT } from '../engine/objectTableDom'
 import { hlineNotReproducedNote, hlineWithheldNote } from '../engine/hlineLevels'
 import { CALC_BARS_DRAWINGS_NOTE, drawingFormWithheldNote, memberPaneDefinition, strategyBacktestNote, withInputActive } from '../builder/memberPane/memberPaneDefinition'
+import { DRAW_ARGS } from '../builder/memberPane/outputDrawArgs'
 
 const idOf = (n) => (plainNoteOf(n) || {}).id
 const loss = (o) => objectLossNote({ verdict: 'partial', dropped: 5, attempted: 12, removes: [], readerNames: [], ...o })
@@ -70,7 +71,7 @@ const PRODUCED = [
   ['depends:history', requirementNote('window_dependent', null)],
   ['depends:extreme', requirementNote('extreme_dependent', 500)],
   ['tables:scaled', { name: 'Tables', note: TABLES_FIT.memberNote }],
-  ['strategy:no-backtest', strategyBacktestNote('off')],
+  ['no-backtest', strategyBacktestNote('off')],
   ['part:read-back', { name: 'Not drawn on this chart', note: drawingFormWithheldNote({ title: 'Level', line: 4 }) }],
   ['look:level', { name: 'Max', note: hlineNotReproducedNote({ title: 'Max', reason: 'r' }) }],
   ['part:not-drawn', { name: 'Max', note: hlineWithheldNote({ title: 'Max', reason: 'r' }) }],
@@ -83,7 +84,7 @@ const CODED = [
   ...Object.entries(CHART_CLOCK_WITHHELD).map(([code, say]) => [null, code, say('30')]),
   ...LISTING_LATER_NOTES.map((code) => ['clock:from-listing', code, LISTING_UNVERIFIED_NOTE('W')]),
   ...LISTING_LATER_NOTES.map((code) => ['clock:early-bars', code, EARLY_BARS_PLAIN]),
-  ['request:forming', TF_LIVE_FORMING_CODE, TF_LIVE_FORMING_SENTENCE],
+  ['longer:forming', TF_LIVE_FORMING_CODE, TF_LIVE_FORMING_SENTENCE],
   ['loading:history', FIRST_PAGE_CODE, FIRST_PAGE_NOTE],
   ['index-history', INDEX_HISTORY_CODE, INDEX_HISTORY_NOTE],
   ['window:js', SCRIPT_WINDOW_CODE, scriptWindowSentence('2007-01-30', 5000)],
@@ -153,13 +154,13 @@ describe('each producer sentence has its plain line', () => {
 // every fixed part the table looks for must be in one of the producers, as written (string joins and escapes undone).
 describe('every fixed part the table looks for is still in a producer', () => {
   const DIR = path.resolve(process.cwd(), 'src/components/chart')
-  const PRODUCERS = ['builder/memberPane/memberPaneDefinition.js', 'engine/nativeRegistry.js', 'engine/hostLaneAsync.js',
+  const PRODUCERS = ['builder/memberPane/memberPaneDefinition.js', 'builder/memberPane/outputDrawArgs.js', 'engine/nativeRegistry.js', 'engine/hostLaneAsync.js',
     'engine/ast/interpret.js', 'engine/ast/objectLoss.js', 'engine/ast/symbolSubstitution.js', 'engine/ast/closedTable.json',
     'engine/pineFinancial.js', 'engine/pineBreadth.js', 'engine/runtimeErrorText.js', 'engine/scriptColumns.js', 'engine/binder.js',
     'engine/jsLane/scriptStops.js', 'engine/hlineLevels.js', 'pane/AttachedPineDisclosures.jsx']
   const written = PRODUCERS.map((f) => fs.readFileSync(path.join(DIR, f), 'utf8')
     .replace(/['"`]\s*\n?\s*\+\s*['"`]/g, '').replace(/\\(['"`])/g, '$1')).join('\n')
-  const OPEN_PRS = /^(?:stop:tv-start|trade-arrows)/                 // their producers are on #6011 and #6018
+  const OPEN_PRS = /^(?:stop:tv-start|tv-first-bar|trade-arrows)/                 // their producers are on #6011 and #6018
   const LIVE = new Set(every.map(([id]) => id).filter(Boolean))      // driven by the producer itself, above
   const parts = PLAIN_NOTES.filter((e) => e.has && !OPEN_PRS.test(e.id) && !LIVE.has(e.id)).flatMap((e) => e.has.map((h) => [e.id, h]))
   it('is not vacuous', () => {
@@ -180,8 +181,12 @@ describe('the lines made from a title, a date or a list', () => {
     [{ name: 'Base', text: '`Base` is drawn with a solid line: why.' }, '"Base" is drawn as a solid line, not in the script\'s own line style.'],
     [{ name: 'Base', text: '`Base` is drawn at the bar that computed it: why.' }, '"Base" is not shifted sideways the way the script asks.'],
     [{ name: 'Base', text: '`Base` is drawn, with one difference: why.' }, '"Base" is drawn with one difference from TradingView.'],
+    [{ name: 'Base', text: `\`Base\` is drawn, with one difference: ${DRAW_ARGS.trackprice.note}.` }, '"Base" is drawn without the price line TradingView adds across the scale.'],
+    [{ name: '`plot` (line 7)', text: `A \`plot\` on line 7: ${DRAW_ARGS.trackprice.note}.` }, 'The plot on line 7 is drawn without its price line across the scale.'],
+    [{ name: '`plot` (line 7)', text: `A \`plot\` on line 7: ${DRAW_ARGS.show_last.why}.` }, "The plot on line 7 shows only its last bars on TradingView. We can't read how many."],
     [{ name: '`bgcolor` (line 34)', text: '`bgcolor` (line 34) takes its colour from running the script bar by bar, the way TradingView does.' }, "A background color (line 34) shows only from the symbol's first day, at the script's own settings."],
     [{ name: 'Arrows', text: '`Arrows` is not drawn: TradingView draws a `plotarrow` as up and down arrows.' }, '"Arrows" is left out: up and down arrows are not available yet.'],
+    [{ name: 'x', text: '`fill` (Max Level / hline 2) is not drawn: why.' }, 'The fill between "Max Level" and level 2 is left out: this chart can\'t draw it yet.'],
     [{ name: 'hline 1', text: '`hline 1`: style not reproduced: why.' }, "Level 1 is drawn as a plain line, not in the script's own style."],
   ])('%#', (n, said) => { expect(plainNoteOf(n).short).toBe(said) })
 })
@@ -190,7 +195,7 @@ describe('the sentences of the open PRs', () => {
   const HEAD = 'This script depends on the bar it starts from, so it is drawn only from the first bar TradingView uses. '
   it.each([
     ['data:company-timeframe', { code: 'other-symbol:financial-timeframe', text: 'Days since the last report (`EV-FRD-D0`) is not served on a weekly chart (daily charts only), so it is left blank; the rest of this indicator still draws' }],
-    ['tv-first-bar', { code: 'chart:tv-first-bar', text: 'Calculated from Jan 2, 2025, the first bar TradingView uses on this chart.' }],
+    ['tv-first-bar', { text: 'Calculated from Jan 2, 2025, the first bar TradingView uses on this chart.' }],
     ['stop:tv-start-short', { text: `not drawn on this chart (runtime:history-start): ${HEAD}That bar is older than the history loaded here, which starts on Jan 2, 2025.` }],
     ['stop:tv-start-view', { text: `not drawn on this chart (runtime:history-start): ${HEAD}In replay, on a fixed range of dates or with overnight trading shown, this chart does not hold the bars TradingView counts.` }],
     ['stop:tv-start', { text: `not drawn on this chart (runtime:history-start): ${HEAD}This symbol has too many gaps in its trading for us to be certain which bar that is.` }],

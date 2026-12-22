@@ -35,6 +35,9 @@ const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 
 /** The thing a "`X` ..." sentence is about: the script's own title in quotes, or a drawing call in words. */
 export function subjectOf(t) {
+  // two fills of one script are two notes: each names the levels it lies between
+  const between = /^`fill` \((.+?) \/ (.+?)\) is not drawn/.exec(t)
+  if (between) return `The fill between ${between.slice(1).map((n) => (/^hline \d+$/.test(n) ? n.replace('hline', 'level') : `"${cut(n, 24)}"`)).join(' and ')}`
   const m = /^\W{0,2}`([^`]+)`(?:\s+"([^"]+)")?(?:\s*\((line \d+)\))?/.exec(t)
   if (!m) return 'Part of this script'
   if (m[2]) return `"${cut(m[2], 28)}"`
@@ -56,6 +59,8 @@ const LISTING_CODES = ['bar-index:window', 'bar-index:early-bars', 'running-tota
   'bar-index:first-bar', 'var-origin:window', 'var-origin:bars', 'window-extreme:left-edge',
   'request:htf-first-period-partial', 'stoch:left-edge', 'rci:left-edge']
 
+// ⛔ An id is this table's own name, never shaped like a refusal code (a guard namespace, a colon, a word):
+// tools/support_loop/refusal_codes.py would read it as one.
 const E = (id, tier, match, short) => Object.freeze({ id, tier, ...match, short })
 
 // ─── the drawing note: one note made of several parts (`objectLoss.js`), so the line says its strongest part ─────
@@ -143,13 +148,13 @@ export const PLAIN_NOTES = Object.freeze([
   E('clock:close-weekend', MISSING, { code: 'time-close:weekend-bars' }, 'Week and month closes are left out for symbols that trade on weekends.'),
   E('daily:day-missing', LIMITED, { code: 'daily-read:day-not-held' }, 'Bars whose daily data isn\'t loaded are left out. Other bars are drawn.'),
   E('daily:none', MISSING, { code: 'daily-read:no-daily-bars' }, 'Daily values are left out in this view. They are drawn on an intraday chart.'),
-  E('request:timeframe', MISSING, { code: 'request:other-timeframe' }, 'Values from another timeframe are left out here. Switch to a daily chart.'),
-  E('request:first-period', LIMITED, { code: 'request:htf-first-period-partial' }, 'The first week, month or longer bar is incomplete here, so its values are left out.'),
-  E('request:first-period-ahead', LIMITED, { code: 'request:htf-lookahead-first-period-partial' }, 'The first longer period is incomplete on this chart, so its values are left out.'),
-  E('request:holidays', LIMITED, { code: 'request:htf-venue-calendar' }, 'Some weekly or monthly values around holidays are left out for this symbol.'),
-  E('request:intraday-hours', MISSING, { code: 'request:htf-intraday-session' }, 'Longer intraday values are left out: they are not available for these trading hours.'),
-  E('request:newest', LIMITED, { code: 'request:htf-newest-unconfirmed' }, 'The newest bar is left out until the next one arrives. Earlier bars are drawn.'),
-  E('request:forming', LIMITED, { code: 'request:htf-lookahead-forming-unmeasured' }, 'The bar still forming is left out. Every finished bar is drawn.'),
+  E('longer:timeframe', MISSING, { code: 'request:other-timeframe' }, 'Values from another timeframe are left out here. Switch to a daily chart.'),
+  E('longer:first-period', LIMITED, { code: 'request:htf-first-period-partial' }, 'The first week, month or longer bar is incomplete here, so its values are left out.'),
+  E('longer:first-period-ahead', LIMITED, { code: 'request:htf-lookahead-first-period-partial' }, 'The first longer period is incomplete on this chart, so its values are left out.'),
+  E('longer:holidays', LIMITED, { code: 'request:htf-venue-calendar' }, 'Some weekly or monthly values around holidays are left out for this symbol.'),
+  E('longer:intraday-hours', MISSING, { code: 'request:htf-intraday-session' }, 'Longer intraday values are left out: they are not available for these trading hours.'),
+  E('longer:newest', LIMITED, { code: 'request:htf-newest-unconfirmed' }, 'The newest bar is left out until the next one arrives. Earlier bars are drawn.'),
+  E('longer:forming', LIMITED, { code: 'request:htf-lookahead-forming-unmeasured' }, 'The bar still forming is left out. Every finished bar is drawn.'),
   E('history:first-bars', LIMITED, { code: 'history:before-chart' }, 'The first bars are left out: they need older bars than this chart has loaded.'),
   E('count:all', MISSING, { code: 'bar-index:window' }, 'Values that count from the symbol\'s first bar are left out: that bar isn\'t loaded.'),
   E('count:early', LIMITED, { code: 'bar-index:early-bars' }, 'Some early bars are left out: their bar count is lower here than on TradingView.'),
@@ -180,7 +185,7 @@ export const PLAIN_NOTES = Object.freeze([
   E('newest:overnight', LIMITED, { code: 'runtime:request-overnight' }, 'Overnight bars are left out: another symbol it reads has none.'),
   E('newest:forming', LIMITED, { code: 'pane:forming-ungraded' }, 'The newest bar is left out until it has finished. Earlier bars are drawn.'),
   E('loading:history', INFO, { code: 'chart:first-page' }, 'Loading older history. The newest bars are drawn first.'),
-  E('tv-first-bar', INFO, { code: 'chart:tv-first-bar' }, (t) => `Starts on ${first(/Calculated from ([A-Z][a-z]+ \d+, \d{4})/, t)}, the first bar TradingView uses here.`),
+  E('tv-first-bar', INFO, { has: ['Calculated from', 'the first bar TradingView uses on this chart'] }, (t) => `Starts on ${first(/Calculated from ([A-Z][a-z]+ \d+, \d{4})/, t)}, the first bar TradingView uses here.`),
   E('index-history', LIMITED, { code: 'index-history:vendor-prefix' }, 'Older intraday index closes can differ slightly from TradingView\'s.'),
 
   // ─── data an indicator reads ─────────────────────────────────────────────────────────────
@@ -215,7 +220,7 @@ export const PLAIN_NOTES = Object.freeze([
   E('drawings:from-run', INFO, { name: 'Drawings', has: ['are made by the same bar-by-bar run', 'whose result is not known exactly is not drawn'] }, 'Drawings are made the way TradingView makes them. A kind we can\'t match is left out.'),
   E('drawings', MISSING, { name: 'Drawings' }, drawingShort),
   E('about:bar-by-bar', ABOUT, { name: 'Drawn bar by bar', has: ['This script is drawn by running it bar by bar, the way TradingView does'] }, 'This script runs bar by bar, the way TradingView runs it.'),
-  E('strategy:no-backtest', MISSING, { has: ['This script is a strategy, and its backtest is not run on this chart'] }, 'This is a strategy, but its backtest doesn\'t run here, so there is no report.'),
+  E('no-backtest', MISSING, { has: ['This script is a strategy, and its backtest is not run on this chart'] }, 'This is a strategy, but its backtest doesn\'t run here, so there is no report.'),
   E('parts:not-drawn', MISSING, { has: ['This script also writes', 'does not draw here yet'] }, (t) => {
     const what = (first(/This script also writes (.+?), which a script/, t) || '').replace(/colour/g, 'color')
     const said = `Not drawn yet: ${what}.`
@@ -244,6 +249,9 @@ export const PLAIN_NOTES = Object.freeze([
   E('look:color', LIMITED, { has: ['colour not reproduced:'] }, (t) => `${subjectOf(t)} isn't in the script's color. You can pick a color in its settings.`),
   E('look:level', LIMITED, { has: ['style not reproduced:'] }, (t) => `${subjectOf(t).replace(/^"/, 'The level "')} is drawn as a plain line, not in the script's own style.`),
   E('look:shift', LIMITED, { has: ['is drawn at the bar that computed it'] }, (t) => `${subjectOf(t)} is not shifted sideways the way the script asks.`),
+  E('look:price-line', LIMITED, { has: ['is drawn, with one difference:', 'its `trackprice` adds a price line'] }, (t) => `${subjectOf(t)} is drawn without the price line TradingView adds across the scale.`),
+  E('look:price-line-by-line', LIMITED, { has: ['` on line ', 'its `trackprice` adds a price line'] }, (t) => `The plot on line ${first(/ on line (\d+)/, t)} is drawn without its price line across the scale.`),
+  E('look:last-bars', LIMITED, { has: ['` on line ', 'its `show_last` draws it on the last bars only'] }, (t) => `The plot on line ${first(/ on line (\d+)/, t)} shows only its last bars on TradingView. We can't read how many.`),
   E('look:difference', LIMITED, { has: ['is drawn, with one difference:'] }, (t) => `${subjectOf(t)} is drawn with one difference from TradingView.`),
   E('paint:from-run', MISSING, { has: ['takes its colour from running the script bar by bar'] }, (t) => `${subjectOf(t)} shows only from the symbol's first day, at the script's own settings.`),
   E('repaint:next', LIMITED, { has: ['can move until the next bar arrives'] }, 'A point can still move until the next bar arrives.'),

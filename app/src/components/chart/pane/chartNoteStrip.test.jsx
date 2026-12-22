@@ -2,6 +2,7 @@
 // The strip: what it says first, what it never loses, the space it keeps, and when it draws again.
 import fs from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 // `lineCountOf` is asked exactly once per render of the strip: its calls ARE the render count
@@ -152,6 +153,9 @@ describe('the space it keeps', () => {
     const touch = css.slice(css.indexOf('@media (max-width: 1024px), (pointer: coarse)'))
     expect(touch).toContain('--note-row: var(--tap-min)')
     expect(touch).toMatch(/\.why,\s*\.more,\s*\.retry \{ min-width: var\(--tap-min\); min-height: var\(--tap-min\); \}/)
+    // "N more" follows the text: at the right edge the joystick and the Compass orb cover it
+    expect(css).toMatch(/\.notes \{[^}]*flex: 0 1 auto/)
+    expect(touch).toMatch(/\.line \{[^}]*max-width: 46ch/)
     expect(css).toMatch(/:focus-visible \{\s*outline: 2px solid var\(--ut-gold\)/)
   })
 })
