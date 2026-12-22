@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "door_in_view (2026-12-22): a build none of whose drawings, lines or marks is on the bars and at the prices a member sees on open has its reply open with that fact; anything in view says nothing; a script that drew and took its drawings off before the last bar is not sent to a repair as one that draws nothing.",
+ "mutants": [
+  {
+   "id": "NIV-1",
+   "mutant": "the price band is padded so far that nothing is ever off the prices on screen",
+   "file": "api/services/door_in_view.py",
+   "from": "VIEW_PAD = 0.15\n",
+   "to": "VIEW_PAD = 50.0\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_zone_below_the_prices_on_screen_is_said_with_its_range"
+  },
+  {
+   "id": "NIV-2",
+   "mutant": "a line or mark on the newest bars no longer counts as in view (a false alarm over a visible build)",
+   "file": "api/services/door_in_view.py",
+   "from": "            if shown and shown[-1] >= first:\n                seen = True\n",
+   "to": "            if shown and shown[-1] >= first + 10 ** 9:\n                seen = True\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_anything_in_view_or_not_placed_for_certain_says_nothing"
+  },
+  {
+   "id": "NIV-3",
+   "mutant": "a drawing at the prices on screen no longer counts as in view",
+   "file": "api/services/door_in_view.py",
+   "from": "        reaching = [o for o in over if not (o[2] >= band_lo and o[1] <= band_hi)]",
+   "to": "        reaching = [o for o in over if True or not (o[2] >= band_lo and o[1] <= band_hi)]",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_anything_in_view_or_not_placed_for_certain_says_nothing"
+  },
+  {
+   "id": "NIV-4",
+   "mutant": "a script that drew and took its drawings off is again called one whose drawings draw nothing",
+   "file": "api/services/door_self_verify.py",
+   "from": "    if door_in_view.drew_before(drawings):\n        return []\n",
+   "to": "    if False and door_in_view.drew_before(drawings):\n        return []\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_line_taken_off_before_the_last_bar_is_not_a_build_that_draws_nothing"
+  },
+  {
+   "id": "NIV-5",
+   "mutant": "the turn never opens the reply with the fact",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_in_view.lead(said, verdict, trace[\"js\"])\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_the_reply_opens_with_the_fact_and_no_further_model_call_is_made"
+  },
+  {
+   "id": "NIV-6",
+   "mutant": "the fact is not read again on the chart's longer history before it is said",
+   "file": "api/services/door_self_verify.py",
+   "from": " or door_in_view.unconfirmed(v.facts)):\n",
+   "to": "):\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_the_fact_is_read_again_on_the_longer_history_before_it_is_said"
+  },
+  {
+   "id": "NIV-7",
+   "mutant": "one stray drawing off the prices among many in view earns a sentence",
+   "file": "api/services/door_in_view.py",
+   "from": "SOME_OFF_SHARE = 0.25\n",
+   "to": "SOME_OFF_SHARE = 0.0\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_one_stray_drawing_off_the_prices_among_many_in_view_says_nothing"
+  },
+  {
+   "id": "NIV-8",
+   "mutant": "the scale is given far more room than a chart has, so nothing is ever off the prices on screen",
+   "file": "api/services/door_in_view.py",
+   "from": "SCALE_INNER = 1.0\n",
+   "to": "SCALE_INNER = 1000.0\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_zone_below_the_prices_on_screen_is_said_with_its_range"
+  }
+ ]
+}

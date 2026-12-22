@@ -34,6 +34,7 @@ from api.services import door_repair_log, door_self_verify
 from api.services import door_followup_kept                  # (2026-12-22) an add-or-show follow-up keeps the rest's results
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
+from api.services import door_in_view                       # (2026-12-22) nothing it draws is in view: said first
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -2643,6 +2644,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
+            # ⭐⭐ (2026-12-22) nothing it draws is on the bars a member sees on open: the reply opens with that fact
+            said = door_in_view.lead(said, verdict, trace["js"])
             # ⭐⭐ (2026-12-22) an add-or-show follow-up that still moved a part that was there: said, never silence
             moved = door_followup_kept.said_line(verdict.facts) if prior else None
             if moved and moved not in said:
