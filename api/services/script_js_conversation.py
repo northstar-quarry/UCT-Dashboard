@@ -283,7 +283,8 @@ def system_blocks(named: Optional[str] = None) -> List[Dict[str, Any]]:
             + "\n\n" + (door_build_rules.js_core_text() if gate else door_build_rules.text("js"))
             + "\n\n" + capability_registry.prompt_text("js")     # ⭐⭐ (2026-12-10) what each lane draws, generated
             + "\n\n" + CLARIFY_RULE)                             # ⭐⭐ (2026-12-13) a vague new ask gets ONE question
-    blocks = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+    from api.services import door_cache              # (2026-12-22) the lifetime asked for: an hour (DOOR_CACHE_TTL)
+    blocks = [{"type": "text", "text": text, "cache_control": door_cache.mark()}]
     # (2026-12-16) the tools this ask names ride beside the request itself (`_messages`); here, the rules they replace
     extra = door_build_rules.js_gated_text(named, without=gated_tools_text(named)[1]) if gate else ""
     if extra:
@@ -2727,10 +2728,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if not (in_tokens or out_tokens or cache_read or cache_write):
                 spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
             else:
-                from api.services import door_call_shape
+                from api.services import door_cache, door_call_shape
                 spent = cost_guard.record(market_date, f"concierge:{user_id}",
                                       door_call_shape.answered_by(msg, dc.MODEL), in_tokens, out_tokens,
-                                          cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+                                          cache_read_tokens=cache_read, cache_creation_tokens=cache_write,
+                                          **door_cache.hour_priced(usage))
                 dc._record_spend(user_id, market_date, spent)
             extra_state["cost"] += spent
             calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens, "cache_read_tokens": cache_read,
