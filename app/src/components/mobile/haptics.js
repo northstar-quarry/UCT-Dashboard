@@ -22,8 +22,9 @@ function fire(nativeKind, pattern) {
 }
 
 export const tap = () => fire('selection', 10)            // light selection/toggle
+export const light = () => fire('light', 8)               // a pull-to-refresh arming, a snap into place
 export const impact = () => fire('medium', 18)            // swipe-action / long-press open
 export const success = () => fire('success', [10, 40, 12])
 export const warn = () => fire('warning', [22, 60, 22])
 
-export default { tap, impact, success, warn }
+export default { tap, light, impact, success, warn }
