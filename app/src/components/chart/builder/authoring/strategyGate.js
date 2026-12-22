@@ -84,7 +84,7 @@ export function armedStrategyVerdict({ source, door, bars, ctx }) {
   out.run = { ok: true, trades: rec.trades.length, orders: rec.orders.length, rulesUsed: [...rec.rulesUsed].sort() }
   const mk = memberTradeMarkers(cols) || {}
   out.markers = { status: mk.status || null, guard: mk.guard || null, capture: mk.capture || null,
-    disclosed: mk.status === 'refused' && typeof mk.sentence === 'string' && mk.sentence.length > 0 }
+    disclosed: (mk.status === 'refused' || mk.status === 'partial') && typeof mk.sentence === 'string' && mk.sentence.length > 0 }
   if (!(mk.status === 'ok' || out.markers.disclosed)) { out.wall = `markers:${mk.status || 'unstated'}`; return out }
   out.transfers = true
   return out

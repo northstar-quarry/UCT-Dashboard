@@ -59,6 +59,7 @@ import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefus
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { windowEndOf } from './historyFeed'
+import { seriesStartOf, provenLakeFloor } from './seriesStart'
 import { _closeMismatch } from '../../utils/barsMerge'
 // (the date-window diagnostics' switch: the device diagnostics' key, the one the rig sets; diag.js imports nothing)
 import { DEVICE_DIAG_KEY } from '../deviceStore/diag'
@@ -381,6 +382,10 @@ export const PARTIAL_RETRY_MS = Object.freeze([5000, 15000, 60000, 120000, 30000
 /** The first PARTIAL_RETRY_MS step that is jittered (the 60 s one and every step after it). */
 export const PARTIAL_JITTER_FROM = 2
 
+/** (review of #5884, M3) the lake door's proof mark of a read (seriesStart.js `_proven`), carried onto the action: the
+ *  reducer takes a lake row between a stitched symbol's `from` and `own` only from a read that carries it */
+const _lakeMark = (got) => (got && Number.isSafeInteger(got.lakeFrom) && Number.isSafeInteger(got.lakeOwn) ? { lakeFrom: got.lakeFrom, lakeOwn: got.lakeOwn } : null)
+
 export function createNetwork({
   registry, request = barsLaneRequest, promote = promoteLaneRequest,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
@@ -691,6 +696,60 @@ export function createNetwork({
     if (shortAnswered.size > 2000) shortAnswered.delete(shortAnswered.keys().next().value)
   }
 
+  /**
+   * ⭐ (2026-12-22, the client half of #5858) A WINDOW AT A DATE BEFORE THE SYMBOL'S SERIES STARTS IS ANSWERED, FOR GOOD, WITH
+   * THE SERIES' FIRST ROWS. The server settles such a window empty (`no_data`, reason `no_intraday_history`) and sends the
+   * first rows it serves beside it (`earliest.bars`) and, while its series-start rule is on, where the series starts
+   * (`series_start`, seriesStart.js). The client read none of it: the generic "no bars at this date" note, and the same
+   * question again every NO_DATA_POLL_MS for as long as the chart stayed there. Read as what it is: those rows ARE the
+   * window's answer (a full answer carrying the statement), so the chart frames the first bar with its own note ("no bars
+   * at <date>: showing the earliest", StockChart `anchorEarliest`: the before-the-listing landing), and a window that
+   * holds rows is read once (`_nextDelay`: no repeat).
+   * ⛔ Only the server's settled word: that reason, rows beside it, a stated start, and the window's cutoff before the
+   * day the series BEGINS (`from`: a date between a stitched predecessor's first day and the symbol's own is the lake's to
+   * answer, and stays the empty answer it was). Anything else: null, and the answer is handled as before.
+   * ⛔ (review of #5884, item 7) A STITCHED SYMBOL'S FIRST ROWS ARE THE LAKE'S. The server's `earliest` rows are its first
+   * served rows, at `own` (META: 2022-06), not the series' first rows at `from` (FB's 2012-05): landed as "the earliest",
+   * they would frame 2022 as the start of a series that begins in 2012. For such a symbol the window lands the lake's
+   * first rows from `from` (`_seriesFirstRows`, through the lake door's floor), and when the lake cannot give them it
+   * is not settled by this rule (the empty answer it was): never the server's rows called the earliest.
+   */
+  function _beforeStartRows(p, json, key) {
+    if (!p?.window || !isIntradayTf(p.tf) || json.reason !== 'no_intraday_history') return null
+    const ss = seriesStartOf(json)
+    const rows = json.earliest && Array.isArray(json.earliest.bars) ? json.earliest.bars : null
+    if (!ss || !rows || !rows.length) return null
+    const end = windowEndOf(p.window.to)
+    if (end == null || !(end < ss.from)) return null
+    const statement = { own: ss.own, from: ss.from }
+    // (the server's term travels with its word: seriesStart.js `seriesStartTermOf`)
+    const term = Number.isSafeInteger(json.series_start_term) ? { series_start_term: json.series_start_term } : null
+    if (ss.from >= ss.own) return { ticker: p.sym, tf: p.tf, bars: rows, series_start: statement, ...term }
+    // (only a stitched symbol's landing waits on the lake: every other answer is judged in this task, as before)
+    return _seriesFirstRows(p, key, ss, rows.length)
+      .then((first) => (first ? { ticker: p.sym, tf: p.tf, bars: first, series_start: statement, source: 'lake', lakeFrom: ss.from, lakeOwn: ss.own, ...term } : null))
+  }
+  /** The first `n` rows of a stitched symbol's series, from `from` on, as the lake serves them through the lake door's
+   *  floor (seriesStart.js `withSeriesFloor`: no row before `from`, none before `own` from an index not made under the
+   *  plan), read as a window a little after `from`; or null: no lake, a failed read, or rows that do not begin before
+   *  `own` (the lake does not hold the predecessor's rows: they are not the series' first). */
+  async function _seriesFirstRows(p, key, ss, n) {
+    if (!history?.windowBars) return null
+    const at = key.indexOf('@to=')
+    const plain = at > 0 ? key.slice(0, at) : key
+    const perDay = Math.max(1, Math.ceil(23400 / (PERIOD_SEC[p.tf] || 900)))      // (regular-session rows a day)
+    const days = Math.ceil(n / perDay) + 7
+    let got = null
+    try { got = await history.windowBars(`${plain}@to=${ss.from + days * 86400}`, { bars: (days + 1) * perDay * 3 }) } catch { got = null }
+    // ⛔ (review of #5884, M3) judged against THIS answer's statement, not the page's table: this runs before the answer is
+    // noted, so the lake door's wrapper may not know the statement yet and hands the feed's rows through unjudged
+    let floor = ss.own
+    try { floor = await provenLakeFloor(history, plain, ss) } catch { floor = ss.own }
+    const bars = got && Array.isArray(got.bars) ? got.bars.filter((b) => b && b.t >= floor) : []
+    if (!bars.length || !(bars[0].t < ss.own)) return null
+    return bars.slice(0, n)
+  }
+
   // `full`: never a `since=` delta (the switch's one re-ask of an own answer still behind: prefetch._askOwn)
   // `fullRead`: the full read a failed edge history queued (F1: its settle, and no other tail's, ends `fullDue`)
   function _tailJob(r, priority, { warm = false, front = false, full = false, side = false, fullRead: asked = false, newest = false, besideJob = false } = {}) {
@@ -774,6 +833,10 @@ export function createNetwork({
     const plainDgAt = steady()
     return _send(r, 'tail', url, priority, async (json) => {
       if (plainDg) { plainDg.ms = Math.round(steady() - plainDgAt); plainDg.rows = Array.isArray(json?.bars) ? json.bars.length : null }
+      // ⭐ (2026-12-22) A DATE BEFORE THE SERIES STARTS IS SETTLED, AND SHOWS THE FIRST BARS (`_beforeStartRows`)
+      let early = json?.no_data ? _beforeStartRows(p, json, r.key) : null
+      if (early && typeof early.then === 'function') early = await early
+      if (early) json = early
       if (json?.no_data) {
         _noteEnd(r.key, 'no-data')
         registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: 'no_data', terminal: true, reason: typeof json.reason === 'string' ? json.reason : null } })
@@ -824,7 +887,7 @@ export function createNetwork({
       _noteAnsweredKind(r.key, delta ? 'since' : p?.window ? 'to' : stage ? (isDateTf(p.tf) ? 'full+history' : 'full+to') : 'full')
       const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
         ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
-        ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars } : { json: landed.server, asked: landed.asked } } : {}) })
+        ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars, ..._lakeMark(landed.lake) } : { json: landed.server, asked: landed.asked } } : {}) })
       // ⛔⛔ (2026-11-30) A RISE THE REDUCER STAGED (reducer `_riseNeverShrinks`: the re-read did not cover the held span) keeps
       // the held frame under the OLD history_rev: nothing is deepened here (a window at the new rev would only ask another
       // full read); after the backoff (reducer RISE_RETRY_POLLS: deltas merge meanwhile) a poll's delta asks the full read,
@@ -991,7 +1054,10 @@ export function createNetwork({
     const from = rows[0].t + 86400, to = rows[rows.length - 1].t - 86400
     const daily = registry.peek(`${p.sym}_D`)?.bars
     if (daily?.length && !_dailyAgrees(daily, rows.filter((b) => b.t < from || b.t > to))) return { gate: 'daily-disagrees' }
-    return { rows: { ticker: p.sym, tf: p.tf, bars: rows, source: 'lake' } }
+    // (review of #5884, M3) rows the plain entry holds between a stitched symbol's `from` and `own` were admitted under its
+    // statement, from a proven lake read only (reducer `_lakeProven`): they carry that statement's proof on to the window
+    const held = s.seriesStart && s.seriesStart.from < s.seriesStart.own ? { lakeFrom: s.seriesStart.from, lakeOwn: s.seriesStart.own } : null
+    return { rows: { ticker: p.sym, tf: p.tf, bars: rows, source: 'lake', ...held } }
   }
   /**
    * ⭐ (2026-12-13, FIX F step 1) THE DATE-WINDOW DIAGNOSTICS: a jump to a date waited on the origin (171-1239 ms; BIIB 60m at
@@ -1070,7 +1136,7 @@ export function createNetwork({
       (got) => {
         if (got && got.newestUnknown && plainHeld) transient = true
         return got && Array.isArray(got.bars) && got.bars.length && _windowSeamOk(r.key, got)
-          ? { ticker: p.sym, tf: p.tf, bars: got.bars, source: 'lake' } : null
+          ? { ticker: p.sym, tf: p.tf, bars: got.bars, source: 'lake', ..._lakeMark(got) } : null
       },
     ).catch((e) => { if (signal?.aborted) throw e; return null })   // the caller's abort; any other failure falls back
     lake.catch(() => {})
@@ -1961,7 +2027,8 @@ export function createNetwork({
       if (joinT == null || !got.bars.some((b) => b.t === joinT)) return { fallback: true, gap: true }
       // the same seam rule as the server's window: another price basis at the join is refused whole
       if (prependOlder(before.bars, got.bars) === before.bars) return { fallback: true }
-      const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, payload: { bars: got.bars } })
+      // (`lake`: the lake's rows, the only ones a reused ticker's entry takes between its `from` and `own`: reducer `_lakeRows`)
+      const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, lake: true, payload: { bars: got.bars, ..._lakeMark(got) } })
       return { ok: true, added: after.depth - before.depth, source: 'lake' }
     }
   }
@@ -2863,7 +2930,7 @@ export function createNetwork({
             return false
           }
           const before = cur.bars.length
-          registry.dispatch(key, { type: ACTION.LAKE_HIT, key, payload: { sym: parseKey(key)?.sym, bars: got.bars } })
+          registry.dispatch(key, { type: ACTION.LAKE_HIT, key, payload: { sym: parseKey(key)?.sym, bars: got.bars, ..._lakeMark(got) } })
           const after = registry.peek(key)
           // (review of #3038) a load whose rows the reducer refused (another price basis, a lake ending before the held
           // oldest bar: a hole) proves nothing about the whole history

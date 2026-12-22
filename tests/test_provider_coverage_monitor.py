@@ -137,6 +137,19 @@ def test_history_write_and_prune_do_not_raise(tmp_path, monkeypatch):
 
 
 # ── warm-biased sampling ────────────────────────────────────────────────────────
+def test_the_versioned_cache_family_is_never_sampled_as_a_ticker(monkeypatch):
+    from api.services import earnings_intel
+    from api.services.cache import cache
+    pcm = _mod()
+    keys = ["earnings_intel_WARMA", earnings_intel._KIND + "::AMD", earnings_intel._KIND + "::GETY"]
+    assert all(k.startswith("earnings_intel_") for k in keys)       # the collision this pins
+    monkeypatch.setattr(cache, "keys_with_prefix", lambda p: [k for k in keys if k.startswith(p)])
+    monkeypatch.setattr(pcm, "_load_universe", lambda: ["COLD1", "COLD2"])
+    out = pcm._sample_tickers(25)
+    assert "WARMA" in out
+    assert not [t for t in out if ":" in t], out
+
+
 def test_sample_prefers_warm_and_bounds_cold_tail(monkeypatch):
     pcm = _mod()
     monkeypatch.setattr(pcm, "_COLD_TAIL", 2)
@@ -316,3 +329,62 @@ def test_mutation_control_raising_floor_creates_a_defect(monkeypatch):
     monkeypatch.setitem(pcm._FIELD_SPECS["ticker_name"], "floor", 0.999)
     d = pcm._evaluate_field("ticker_name", 0.95, 25, baseline=None, provider_moved=False)
     assert d is not None and d["kind"] == "floor_breach"
+
+
+# ── the floor is judged on pooled readings (2026-12-22: ~120 alerts in 48 h from sampling noise) ──
+def _cycle_with_name_rate(monkeypatch, pcm, k):
+    """One cycle where `k` of 25 names resolve; every other field healthy."""
+    syms = [f"T{i}" for i in range(25)]
+    healthy = {"observed": 1.0, "sample": 25, "missing": []}
+    monkeypatch.setattr(pcm, "_sample_tickers", lambda n: syms)
+    monkeypatch.setattr(pcm, "_intel_map", lambda s: {x: {"price_target": {"x": 1}, "consensus": {"y": 1},
+                                                          "beat_history": [1, 2, 3, 4]} for x in s})
+    monkeypatch.setattr(pcm, "_meta_map", lambda s: {x: {"name": "N" if i < k else None, "industry": "I"}
+                                                     for i, x in enumerate(s)})
+    for fn in ("_transcript_rate", "_analyst_actions_rate"):
+        monkeypatch.setattr(pcm, fn, lambda s: dict(healthy))
+    for fn in ("_calendar_hour_rate", "_calendar_forward_multisource_rate", "_enrichment_with_em_rate",
+               "_implied_fiscal_rate"):
+        monkeypatch.setattr(pcm, fn, lambda: dict(healthy))
+    monkeypatch.setattr(pcm, "_day_metrics_rate", lambda field: dict(healthy))
+    monkeypatch.setattr(pcm, "_denial_snapshot", lambda: {"finnhub": 0, "alphavantage": None})
+    return pcm.run_cycle()
+
+
+def test_a_rate_that_wobbles_around_its_floor_alerts_once_not_every_crossing(tmp_path, monkeypatch):
+    """The 14 production readings of 2026-12-22 (oldest first): 6 separate crossings of the 95% floor."""
+    pcm = _mod()
+    _isolate_db(monkeypatch, pcm, tmp_path)
+    alerts = []
+    monkeypatch.setattr(pcm, "_alert", lambda newly: alerts.append([d["field"] for d in newly]))
+    for k in (22, 24, 23, 23, 23, 22, 23, 25, 23, 22, 21, 25, 23, 24):
+        _cycle_with_name_rate(monkeypatch, pcm, k)
+    assert alerts == [["ticker_name"]]
+
+
+def test_one_low_reading_inside_a_healthy_run_is_not_an_alert_but_a_far_one_is(tmp_path, monkeypatch):
+    pcm = _mod()
+    _isolate_db(monkeypatch, pcm, tmp_path)
+    alerts = []
+    monkeypatch.setattr(pcm, "_alert", lambda newly: alerts.append([d["field"] for d in newly]))
+    for k in (25, 25, 25, 25, 23, 25):
+        _cycle_with_name_rate(monkeypatch, pcm, k)
+    assert alerts == []
+    _cycle_with_name_rate(monkeypatch, pcm, 18)          # 72%: a real partial outage, said on its first cycle
+    assert alerts == [["ticker_name"]]
+
+
+def test_one_regression_is_one_discord_post(monkeypatch):
+    """It went out twice until 2026-12-22: the chart-health page and this embed."""
+    from api.services import chart_health_alerts, discord_notify, provider_coverage_monitor as m
+    pages, embeds = [], []
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://example.invalid/hook")
+    monkeypatch.setattr(chart_health_alerts, "_page_discord", lambda key, msg: pages.append(key))
+    monkeypatch.setattr(discord_notify, "_send_webhook", lambda e, *a, **k: embeds.append(e["title"]))
+    chart_health_alerts.clear()
+    m._alert([{"field": "ticker_name", "observed": 0.5, "floor": 0.95, "kind": "floor_breach"}])
+    assert (pages, len(embeds)) == ([], 1)
+    assert [a["alert_key"] for a in chart_health_alerts.list_recent()] == ["provider_coverage_regression"]
+    chart_health_alerts.emit("another_key", "critical", "x")
+    assert pages == ["another_key"], "control: a normal critical still pages here"
+    chart_health_alerts.clear()

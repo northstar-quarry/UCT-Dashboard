@@ -331,10 +331,40 @@ def _ids_of(closed, *, also=frozenset(), many=True):
 
 
 def _route_ids() -> frozenset:
-    """The names `definition_conversation.routes_of` may write: its flags, and a need the capability registry declares."""
-    from api.services import capability_registry, definition_conversation
-    return frozenset({*definition_conversation.ROUTE_FLAGS, "check:unfinished", "need:words",
-                      *(f"need:{n['id']}" for n in capability_registry.needs())})
+    """The names `definition_conversation.routes_of` may write, read from the producer's own tuples (`route_names`): its
+    route flags, a need the capability registry declares, the unfinished-check tag and the JavaScript lane's step flags.
+    ⭐⭐ (2026-12-22) the `js:*` tags were not in this set, and one refused name drops the whole field: a turn that took
+    any JavaScript step (most turns) stored no routes at all."""
+    from api.services import definition_conversation
+    return definition_conversation.route_names()
+
+
+def route_tags(routes: Any) -> Optional[str]:
+    """A turn's route names as the store takes them: each name once, in the order written, at most `LEARNED_MAX_IDS` (the
+    first ones; the bound the rule below already holds). `routes_of` writes `check:unfinished` once per lane whose
+    check did not finish, and a repeated name is not a second fact. Names only: the rule still refuses anything that is
+    not one of the producer's closed names. None for nothing. Never raises."""
+    try:
+        if not isinstance(routes, str):
+            return None
+        return ",".join(list(dict.fromkeys(p for p in routes.split(",") if p))[:LEARNED_MAX_IDS]) or None
+    except Exception:  # noqa: BLE001 -- a count never fails a turn
+        return None
+
+
+_GATE_NAME = re.compile(r"[a-z_-]{2,32}:[a-z0-9_-]{2,48}")
+
+
+def _outcome_ok(value: str) -> bool:
+    """A turn's outcome: one of the door's own turn kinds (`definition_conversation.TURN_KINDS`), or a gate's name
+    (``lane:reason``). ⭐⭐ (2026-12-22) "js" and "script" are turn kinds and were refused: the commonest outcome of
+    all was never stored."""
+    try:
+        from api.services import definition_conversation
+        return value in definition_conversation.TURN_KINDS or _GATE_NAME.fullmatch(value) is not None
+    except Exception:  # noqa: BLE001 -- unreadable: refuse the value, never raise
+        log.exception("[indicator-telemetry] the turn kinds could not be read")
+        return False
 
 
 _VALUE_RULES: dict = {
@@ -350,7 +380,7 @@ _VALUE_RULES: dict = {
         "conversation_id": re.compile(_CONV_ID),
         "access": frozenset({"admin", "cohort"}),
         "disposition": frozenset({"change", "answer", "clarify", "unsupported", "none"}),
-        "outcome": re.compile(r"(patch|question|noop|[a-z_-]{2,32}:[a-z0-9_-]{2,48})"),
+        "outcome": _outcome_ok,
         "failure_class": FAILURE_CLASSES,
         "unsupported_category": UNSUPPORTED_CATEGORIES,
         "repair_gate": re.compile(r"[a-z_-]{2,32}:[a-z0-9_-]{2,48}"),

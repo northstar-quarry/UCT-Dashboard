@@ -68,6 +68,7 @@
       "api/services/setup_tags.py",
       "api/services/single_stock_etfs.py",
       "api/services/spike_share.py",
+      "api/services/stored_bars_window.py",
       "api/services/theme_engine/comovement.py",
       "api/services/theme_index.py",
       "api/services/uct_agent/marketdata/analyst_ratings_read.py",
@@ -900,6 +901,24 @@
     "api/services/spike_share.py": {
       "classification": "positional",
       "calls": [
+        {
+          "function": "get_bars_since"
+        }
+      ],
+      "evidence": {
+        "pattern": "int-subscript",
+        "index": 0
+      }
+    },
+    "api/services/stored_bars_window.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars_since"
+        },
+        {
+          "function": "get_bars_since"
+        },
         {
           "function": "get_bars_since"
         }

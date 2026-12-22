@@ -193,6 +193,50 @@ function installed(registry, form) {
   return _installed.get(form)
 }
 
+/** The ordinary form, installed, where it is built and exists; else the document itself. */
+const formOr = (registry, form, def) => (form && form !== ORDINARY_PENDING && installed(registry, form)) || def
+
+// ─── HISTORY PARITY: THE RUN FIRST, WHERE THE CHART HOLDS TRADINGVIEW'S FIRST BAR (`tvRunWindow.js`) ─────────────────
+// There the saved document runs from TradingView's own first bar, so the run is the picture and the ordinary form is not
+// asked. ⛔ A CHANGE NEVER TAKES AWAY WHAT A MEMBER SEES: a document whose run stops there all the same (a size limit, a
+// request it cannot be handed) is answered by its ordinary form, as before; asked once per document, settings and start.
+const _stopped = new WeakMap()             // the saved document -> the runs of it that stopped
+const _tvViews = new WeakMap()             // registry -> start -> its view
+const TV_VIEWS = 32
+function tvView(registry, start) {
+  let byStart = _tvViews.get(registry)
+  if (!byStart) { byStart = new Map(); _tvViews.set(registry, byStart) }
+  if (byStart.has(start)) return byStart.get(start)
+  const runKey = (inputs) => `${start}|${JSON.stringify(inputs || {})}`
+  const stopped = (def, inputs) => !!(_stopped.get(def) && _stopped.get(def).has(runKey(inputs)))
+  const formFor = (id, inputs) => {
+    const def = registry.getDefinition(id)
+    if (!isRunFromListing(def) || !stopped(def, inputs)) return def
+    const form = ordinaryFormOf(def, inputs)
+    return formOr(registry, form, def)
+  }
+  const view = {
+    ...registry,
+    getDefinition: (id) => formFor(id, null),
+    definitionFor: (inst) => formFor(inst.defId, inst.inputs),
+    computeFor: (def, bars, inputs, c) => {
+      if (!isRunFromListing(def)) return registry.computeFor(def, bars, inputs, c)
+      if (stopped(def, inputs) && ordinaryFormOf(def, inputs) === ORDINARY_PENDING) return {}
+      const cols = registry.computeFor(def, bars, inputs, c)
+      const stop = typeof registry.runtimeRunStopOf === 'function' ? registry.runtimeRunStopOf(def, cols) : null
+      if (stop && stop.waiting !== true && !stopped(def, inputs)) {
+        if (!_stopped.has(def)) _stopped.set(def, new Set())
+        _stopped.get(def).add(runKey(inputs))
+        if (ordinaryFormOf(def, inputs) !== null) _landed()
+      }
+      return cols
+    },
+  }
+  byStart.set(start, view)
+  if (byStart.size > TV_VIEWS) byStart.delete(byStart.keys().next().value)
+  return view
+}
+
 const _forms = new WeakMap()
 /**
  * The registry one chart reads: the page's own where the run can draw (or nothing is registered), else the same one with
@@ -200,13 +244,14 @@ const _forms = new WeakMap()
  */
 export function registryForChart(registry, ctx) {
   if (!registry || typeof registry.getDefinition !== 'function' || !_builder || !chartWantsOrdinaryForm(ctx)) return registry
+  if (ctx.tvRunStart && ctx.tvRunStart.proven === true) return tvView(registry, `${ctx.sym}|${ctx.tf}|${ctx.tvRunStart.t}`)
   let view = _forms.get(registry)
   if (!view) {
     const real = (id) => registry.getDefinition(id)
     const formFor = (id, inputs) => {
       const def = real(id)
       const form = ordinaryFormOf(def, inputs)
-      return (form && form !== ORDINARY_PENDING && installed(registry, form)) || def
+      return formOr(registry, form, def)
     }
     view = {
       ...registry,

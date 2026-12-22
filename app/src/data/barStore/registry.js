@@ -25,8 +25,9 @@
 //     Invalidation rule of the base view: it is replaced on EVERY non-dev change (baseRev,
 //     status, meta, identity) and on invalidate; it is never older than the last such change.
 
-import { reduce, initialState, invalidate as invalidateState, refreshStatus, isDevOnlyChange } from './reducer'
-import { parseKey, isDateTf, ACTION } from './types'
+import { reduce, initialState, invalidate as invalidateState, refreshStatus, isDevOnlyChange, seriesStartAnswered } from './reducer'
+import { parseKey, isDateTf, isIntradayTf, ACTION } from './types'
+import { createSeriesStarts, seriesStartTermOf } from './seriesStart'
 import { BAR_BUDGET_DESKTOP, noteKeyEvicted } from '../../lib/barBudget'
 
 // ⭐ (review of #2935, E1) EVERY ENTRY LIFE HAS ITS OWN GENERATIONS. An action carries the `gen` read when its work began
@@ -121,11 +122,14 @@ export const DEFAULT_RECENT_SYMBOLS = BAR_BUDGET_DESKTOP.recentSymbols
  * @param {(fn: Function) => any} [opts.idle]   where the eviction a LAST UNSUBSCRIBE asks for runs (default: idle time;
  *                                              never in the press's task that unmounted the old row's chart)
  * @param {(fn: Function, ms: number) => any} [opts.setTimer] [opts.clearTimer]  the handoff hold's bound (holdUntilShown)
+ * @param {ReturnType<typeof createSeriesStarts>} [opts.seriesStarts]  where each symbol's intraday series starts, as the
+ *                                              server stated it (seriesStart.js; default: the page's, kept in localStorage)
  */
 export function createRegistry({
   maxKeys = DEFAULT_MAX_KEYS, barBudget = DEFAULT_BAR_BUDGET, recentSymbols = DEFAULT_RECENT_SYMBOLS,
   depthCaps = DEFAULT_DEPTH_CAPS, ctx = () => ({}), frame = defaultDevTick, idle = defaultIdle,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
+  seriesStarts = createSeriesStarts(),
 } = {}) {
   /** @type {Map<string, {state:object, base:object, refs:number, subs:Set<{cb:Function, wake:string, pending?:boolean}>, used:number}>} */
   const entries = new Map()
@@ -174,7 +178,39 @@ export function createRegistry({
   const ctxFor = (key, extra) => {
     const p = parseKey(key)
     const shown = (entries.get(key)?.subs.size ?? 0) > 0
-    return { ...ctx(), ...(extra || {}), depthCap: shown ? undefined : (depthCaps[p?.tf] ?? undefined) }
+    // (2026-12-22) `seriesStart`: where the symbol's intraday series starts, when the server has stated it on any key of
+    // the symbol (seriesStart.js). An empty table (every server whose rule is dry) adds nothing to the ctx.
+    const start = p && seriesStarts.size() && isIntradayTf(p.tf) ? seriesStarts.get(p.sym) : null
+    // (review of #5884, M1) `seriesStartTerm`: the highest term the page has seen; a word from a lower one is no word
+    const term = p && isIntradayTf(p.tf) ? (seriesStarts.term?.() ?? 0) : 0
+    return { ...ctx(), ...(extra || {}), depthCap: shown ? undefined : (depthCaps[p?.tf] ?? undefined), ...(start ? { seriesStart: start } : null), ...(term ? { seriesStartTerm: term } : null) }
+  }
+  /**
+   * ⭐ (2026-12-22) A SERIES START IS THE SYMBOL'S, NOT THE KEY'S. A server answer just changed what entry `key` holds as its
+   * symbol's statement (reducer `reduce`: the answer stated one, another one, or the server's explicit negative): the page's
+   * table takes it, and every OTHER intraday entry of the symbol held here (its other timeframes, its windows at a date,
+   * the rows a hidden layer holds) is told in this same task, so none of them goes on holding the earlier company's rows
+   * until its own next answer. Only a server answer speaks (REST_FULL / REST_DELTA); an entry that merely took the
+   * table's statement (a copy, a frame) changes nothing here.
+   */
+  function _noteStart(key, action, before) {
+    // (review of #5884, item 1) the answer's word as the entry TOOK it (reducer `seriesStartAnswered`), judged against the
+    // TABLE, not against the entry: a fresh entry that never carried the table's statement still clears it on the
+    // server's explicit negative, and tells the symbol's other entries, in this same dispatch
+    // (review of #5884, M1) noted with the answer's own term: the table ignores a word of an earlier term than the page has
+    // seen (a cached answer from before a rollback or a new table version never writes its statement back). The entry's
+    // own half is the reducer's (`ctx.seriesStartTerm`).
+    const start = seriesStartAnswered(before, action)
+    if (start === undefined) return
+    const p = parseKey(key)
+    if (!p || !isIntradayTf(p.tf)) return
+    if (!seriesStarts.note(p.sym, start, seriesStartTermOf(action.payload))) return
+    for (const [k, e] of [...entries]) {
+      if (k === key) continue
+      const q = parseKey(k)
+      if (!q || q.sym !== p.sym || !isIntradayTf(q.tf)) continue
+      _set(k, e, reduce(e.state, { type: ACTION.SERIES_START, key: k, start }, ctxFor(k)))
+    }
   }
 
   function _entry(key) {
@@ -327,6 +363,8 @@ export function createRegistry({
       return end
     },
     refs(key) { return entries.get(key)?.refs ?? 0 },
+    /** Where `sym`'s intraday series starts, as the server stated it (`{ own, from }`, seriesStart.js), or null. */
+    seriesStart(sym) { return seriesStarts.size() ? seriesStarts.get(sym) : null },
     /** Subscribe to one key's snapshot changes (`wake`: 'all' | 'base' | 'dev', see header).
      *  Returns the unsubscribe function. */
     subscribe(key, cb, { wake = 'all' } = {}) {
@@ -353,7 +391,9 @@ export function createRegistry({
     dispatch(key, action, extraCtx) {
       const e = _entry(key)
       e.used = ++clock
+      const before = e.state
       _set(key, e, reduce(e.state, action, ctxFor(key, extraCtx)))
+      _noteStart(key, action, before)
       _evict(key)
       return entries.get(key)?.state ?? e.state
     },
@@ -367,7 +407,9 @@ export function createRegistry({
     feed(key, action, extraCtx) {
       const e = entries.get(key)
       if (!e) return null
+      const before = e.state
       _set(key, e, reduce(e.state, action, ctxFor(key, extraCtx)))
+      _noteStart(key, action, before)
       _evict(key)
       return entries.get(key)?.state ?? null
     },

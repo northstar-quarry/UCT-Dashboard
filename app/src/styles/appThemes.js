@@ -1,3 +1,5 @@
+import { SYSTEM_THEME, resolveSystemTheme } from '../lib/theme/systemTheme'
+
 /* ── UCT App Themes ──────────────────────────────────────────────────────────
    A catalog of app-wide visual "skins" (the app-theme sibling of the /charts UCT
    Chart Themes). Each theme restyles the page chrome only — background/surface/
@@ -274,6 +276,10 @@ export function writeThemeCache(themeValue) {
       const th = APP_THEME_BY_ID[uctThemeId(themeValue)]
       if (th) { dataTheme = th.family === 'light' ? 'light' : 'oled'; vars = th.tokens }
       else dataTheme = 'oled'   // retired uct id → OLED, matching Layout's fallback
+    } else if (themeValue === SYSTEM_THEME) {
+      // System: the head script resolves it against the device at load, so a device that changed overnight paints right.
+      localStorage.setItem(THEME_CACHE_KEY, JSON.stringify({ dataTheme: resolveSystemTheme(themeValue), vars: null, auto: true }))
+      return
     } else {
       dataTheme = themeValue === 'light' ? 'light' : themeValue === 'oled' ? 'oled' : 'dark'
     }

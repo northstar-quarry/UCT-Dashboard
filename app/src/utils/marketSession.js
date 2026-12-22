@@ -15,6 +15,7 @@ import { etWallDate } from './etWall'
 // ⛔ (2026-12-10) EVERY DEFAULT CLOCK IN THIS MODULE IS THE SERVER'S (lib/serverClock; lib/oneClock.test.js): a member's PC
 // 48 s fast called a bar closed while it was still forming
 import { serverNow } from '../lib/serverClock'
+import { rolloutBucket, rolloutOverride } from '../lib/persistence/rolloutBucket'
 
 const _pad = (n) => String(n).padStart(2, '0')
 
@@ -387,15 +388,10 @@ function _etDateOfUnix(unixSec) {
 // and all weekend. Per browser, 'uct.intradayComplete.enabled' = '0' still opts out.
 export const INTRADAY_COMPLETENESS_PCT = 100
 export function _intradayCompletenessOn() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.intradayComplete.enabled') : null
-    if (ls === '1') return true     // explicit opt-in (canary)
-    if (ls === '0') return false    // explicit opt-out
-    let b = localStorage.getItem('uct.intradayComplete.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.intradayComplete.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < INTRADAY_COMPLETENESS_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.intradayComplete.enabled')
+  if (ls === '1') return true     // explicit opt-in (canary)
+  if (ls === '0') return false    // explicit opt-out
+  return rolloutBucket('uct.intradayComplete.bucket') < INTRADAY_COMPLETENESS_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctIntradayComplete = (on) => {

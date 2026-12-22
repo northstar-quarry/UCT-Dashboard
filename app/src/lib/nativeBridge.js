@@ -43,6 +43,18 @@ const NATIVE_FEATURE_METHODS = {
   // already shows and ends it (lib/lockScreenWatch.js); the shell owns the surface.
   'live-activity': ['liveActivity.isAvailable', 'liveActivity.start', 'liveActivity.update', 'liveActivity.end',
     'liveActivity.getState', 'liveActivity.onChange'],
+  // bridge v8 (uct-ios lane A1, "native feel"): the store's own rating sheet (iOS App Store, Google Play), asked for
+  // only at a positive moment the page picks (lib/reviewPrompt.js); the shell keeps its own cap on top.
+  'store-review': ['review.request'],
+  // bridge v8: the phone's text size (iOS Dynamic Type, Android font scale) as { scale, category }; the page scales
+  // its type tokens from it, clamped (lib/systemTextSize.js).
+  'text-size': ['textSize.get', 'textSize.onChange'],
+  // bridge v9 (uct-ios lane S): the member tapped the iOS status bar ("scroll to the top"). iOS only (Android has no
+  // such gesture); the page scrolls its top-most scroller, because the document itself never scrolls.
+  'status-bar-tap': ['statusBar.onTap'],
+  // bridge v10 (uct-ios lane R2): the iPad's hold-Command shortcut list. The page names its keys, the app lists them
+  // and hands a press back as { id }. iOS only; the page answers the same keys itself everywhere.
+  'key-commands': ['keyCommands.set', 'keyCommands.onCommand'],
 }
 
 const noop = () => {}
@@ -284,6 +296,28 @@ export const endLiveWatch = (reason = 'stopped') => ask('live-activity', 'liveAc
 export const getLiveWatchState = () => ask('live-activity', 'liveActivity.getState')
 /** Called with { type: 'token' | 'ended', id, symbol, reason, push }; returns an unsubscribe. */
 export const onLiveWatchChange = (cb) => listen('live-activity', 'liveActivity.onChange', cb)
+
+// "Native feel" (bridge v8, capabilities `store-review` and `text-size`). null / a no-op in a browser, the desktop app
+// and a phone app older than v8.
+/** Ask the shell for the store's rating sheet: { requested, reason }. Callers go through lib/reviewPrompt.js, which
+ *  picks the moment; never call this from a click (Apple: the sheet is never a response to a button). */
+export const requestStoreReview = () => ask('store-review', 'review.request')
+/** The phone's text size: { scale (1 = the default), category ('' on Android) }. */
+export const getSystemTextSize = () => ask('text-size', 'textSize.get')
+/** Called with { scale, category } when the member changes the phone's text size; returns an unsubscribe. */
+export const onSystemTextSizeChange = (cb) => listen('text-size', 'textSize.onChange', cb)
+
+// Status-bar tap (bridge v9, capability `status-bar-tap`, iOS only). A no-op in a browser, the desktop app, Android
+// and an iPhone app older than v9.
+/** Called (no argument) each time the member taps the iOS status bar; returns an unsubscribe. The caller scrolls the
+ *  top-most scroller (an open sheet, else `.main`) to the top. */
+export const onStatusBarTap = (cb) => listen('status-bar-tap', 'statusBar.onTap', cb)
+
+// Hardware-keyboard menu (bridge v10, capability `key-commands`, iOS only). null / a no-op elsewhere.
+/** Show these shortcuts in the iPad's hold-Command list: [{ id, title, input, modifiers: ['command', ...] }]. */
+export const setNativeKeyCommands = (list) => ask('key-commands', 'keyCommands.set', [list])
+/** Called with { id } when one of them is pressed; returns an unsubscribe. */
+export const onNativeKeyCommand = (cb) => listen('key-commands', 'keyCommands.onCommand', cb)
 
 /**
  * A link the app was opened with while it was running (phone: a universal link / App Link, or a home-screen quick

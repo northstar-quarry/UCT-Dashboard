@@ -9,6 +9,9 @@
 // GRAMMAR   + - * / ^, parentheses, decimal numbers, unary minus. `÷ × − –` are read as `/ * - -`.
 //   * `-` IS ALSO A TICKER CHARACTER (BRK-B, BTC-USD). Unspaced, `X-Y` is ONE ticker only when Y is a share-class shape
 //     (one letter, or USD / USDT / WS / WT / UN / RT, or a preferred's PA..PZ, or a delisted name's year / OLD); otherwise it subtracts (QQQ-SPY). With spaces it always subtracts.
+//     A warrant's SERIES letter belongs to it too: `X-WS-A` / `X-WT-B` is ONE ticker (the universe lists NE-WS beside
+//     NE-WS-A; read as `(NE-WS)-A`, A = Agilent, the chart drew a spread near -156, 2026-12-22). Only that shape takes a
+//     second part (`X-B-C` still subtracts C from X-B); the spread is written `NE-WS-(A)`.
 //   * `^` IS ALSO AN INDEX PREFIX (^VIX): a prefix where a value is expected, a power after one.
 // CANONICAL  upper-case, no spaces, only the parentheses the meaning needs. One spelling is one symbol everywhere (the
 //   drawings, the watchlist row, the link groups). A subtraction that would read back as a ticker keeps its parentheses
@@ -21,6 +24,9 @@ const HAS_OP = /[/*+^()÷×−–-]/
 const TICKER = /^[A-Z$][A-Z0-9.:$_&]*$/
 // (P + a letter: a preferred share, `BAC-PL`. A year, or OLD: UCT's own names for a delisted company whose ticker was used again, `ANS-2008`, `BSC-OLD`)
 const CLASS_SUFFIX = /^(?:[A-Z]|USDT?|WS|WT|UN|RT|P[A-Z]|OLD|(?:19|20)\d\d)$/
+// the second part a warrant suffix takes: its series letter (`NE-WS-A`)
+const SERIES_AFTER = /^(?:WS|WT)$/
+const SERIES = /^[A-Z]$/
 const NUMBER = /^(?:\d+\.?\d*|\.\d+)(?![A-Z0-9.:])/
 const WORD = /^[A-Z0-9$][A-Z0-9.:$_&]*/
 
@@ -51,7 +57,11 @@ function tokenize(text) {
       let end = i + caret.length + sym.length
       if (s[end] === '-') {
         const suffix = WORD.exec(s.slice(end + 1))
-        if (suffix && CLASS_SUFFIX.test(suffix[0])) { sym += `-${suffix[0]}`; end += 1 + suffix[0].length }
+        if (suffix && CLASS_SUFFIX.test(suffix[0])) {
+          sym += `-${suffix[0]}`; end += 1 + suffix[0].length
+          const series = SERIES_AFTER.test(suffix[0]) && s[end] === '-' ? WORD.exec(s.slice(end + 1)) : null
+          if (series && SERIES.test(series[0])) { sym += `-${series[0]}`; end += 1 + series[0].length }
+        }
       }
       if (!TICKER.test(sym.split('-')[0]) && !/[A-Z]/.test(sym)) return null
       if (/[:.]$/.test(sym)) return null

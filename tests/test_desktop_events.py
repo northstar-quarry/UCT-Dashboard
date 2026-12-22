@@ -403,3 +403,56 @@ def test_the_update_required_screen_is_a_phone_event_only(store):
     assert out == {"stored": 1, "dropped": 0, "invalid": 0}
     assert [(r["client"], r["event"]) for r in _rows(store)] == [("ios", "update_required")]
     assert de.record_events([_ev(event="update_required")], user_id=None, ip="1.1.1.1", now=NOW)["invalid"] == 1
+
+
+# ── Launch timing (uct-ios lane S, 2026-12-22): launch_ms on a cold start's launch_ok ─────────────
+
+def test_launch_ms_is_stored_on_launch_ok_and_nothing_else(store):
+    out = de.record_events([_ios(launch_ms=1843), _ios(), _ios(launch_ms=None)],
+                           user_id=None, ip="1.1.1.1", now=NOW, client="ios")
+    assert out == {"stored": 3, "dropped": 0, "invalid": 0}
+    assert [r["launch_ms"] for r in _rows(store)] == [1843, None, None]
+
+
+@pytest.mark.parametrize("value", [0, -5, de.LAUNCH_MS_MAX + 1, 1843.5, "1843", True, [1843], {"ms": 1}])
+def test_a_launch_ms_outside_its_range_refuses_the_event(store, value):
+    out = de.record_events([_ios(launch_ms=value)], user_id=None, ip="1.1.1.1", now=NOW, client="ios")
+    assert out["invalid"] == 1
+    assert not store.exists() or _rows(store) == []
+
+
+def test_launch_ms_rides_only_on_launch_ok(store):
+    out = de.record_events([_ios(event="load_failed", error_code="net_522", launch_ms=900)],
+                           user_id=None, ip="1.1.1.1", now=NOW, client="ios")
+    assert out["invalid"] == 1
+    assert de.record_events([_ev(launch_ms=de.LAUNCH_MS_MAX)], user_id=None, ip="1.1.1.1", now=NOW)["stored"] == 1
+
+
+def test_an_older_store_gains_the_launch_ms_column(store):
+    c = sqlite3.connect(store)
+    c.executescript(de._SCHEMA.replace(",\n    launch_ms     INTEGER", ""))
+    c.execute("INSERT INTO desktop_events (created_at, event, shell_version, os, rate_key, client) VALUES (?,?,?,?,?,?)",
+              (NOW, "launch_ok", "1.0.0", "ios-18.2", "k", "ios"))
+    c.commit()
+    assert "launch_ms" not in {r[1] for r in c.execute("PRAGMA table_info(desktop_events)")}   # control
+    c.close()
+    de._initialised.discard(str(store))
+    de.record_events([_ios(launch_ms=1500)], user_id=None, ip="1.1.1.1", now=NOW, client="ios")
+    assert [r["launch_ms"] for r in _rows(store)] == [None, 1500]
+
+
+def test_summary_and_digest_give_the_launch_time_per_app_and_version(store):
+    times = [900, 1200, 1500, 1800, 2100, 2400, 2700, 3000, 3300, 9000]
+    de.record_events([_ios(launch_ms=t) for t in times], user_id=None, ip="1.1.1.1", now=NOW, client="ios")
+    de.record_events([_ios(os="android-15", launch_ms=2000)], user_id=None, ip="2.2.2.2", now=NOW, client="android")
+    de.record_events([_ios()], user_id=None, ip="3.3.3.3", now=NOW, client="ios")   # untimed: not counted
+    s = de.summary(hours=24, now=NOW + 60)
+    assert s["launch_ms"] == [
+        {"client": "ios", "shell_version": "1.0.0", "n": 10, "p50_ms": 2100, "p90_ms": 3300},
+        {"client": "android", "shell_version": "1.0.0", "n": 1, "p50_ms": 2000, "p90_ms": 2000},
+    ]
+    text = de.digest_text(s)
+    assert "iOS app 1.0.0 launch: median 2.1 s, p90 3.3 s (10 timed)" in text
+    assert "Android app 1.0.0 launch: median 2.0 s, p90 2.0 s (1 timed)" in text
+    # The window still applies.
+    assert de.summary(hours=1, now=NOW + 2 * 3600)["launch_ms"] == []

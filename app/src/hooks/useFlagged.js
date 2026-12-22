@@ -1,4 +1,5 @@
 import { reloadNativeWidgets } from '../lib/nativeBridge'
+import { notePositiveMoment } from '../lib/reviewMoments'
 import { useState, useEffect, useCallback, useMemo, useRef, useContext } from 'react'
 import { AuthContext } from '../context/AuthContext'
 import { readSuccessBody } from '../lib/responseBody'
@@ -45,6 +46,7 @@ function flushFlagOps() {
       if (res.ok && res.body && Array.isArray(res.body.items)) {
         ackFlagOps(sent)
         if (add.length || remove.length) reloadNativeWidgets() // Flagged is the phone widget's list
+        if (add.length) notePositiveMoment('watchlist_add') // the phone app may ask for a store rating (lib/reviewPrompt.js)
         applyServerFlagged(res.body.items.map((i) => i?.sym).filter(Boolean), userId)
         _hydratedFor = userId
         if (_flushAgain || hasPendingFlagOps()) { _flushAgain = false; scheduleFlush() }

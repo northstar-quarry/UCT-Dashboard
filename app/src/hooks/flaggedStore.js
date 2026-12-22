@@ -12,6 +12,11 @@
 // An op is cleared only by an ack for THAT op (same seq): a newer op on the same symbol made while the send was in
 // flight survives the older ack (clearing on an ack for older words is how offline systems lose the newest ones).
 
+import { safeSetItem } from '../lib/persistence/safeStorage'
+
+// ⛔ EVERY WRITE GOES THROUGH safeSetItem (2026-12-22). A full localStorage (the per-ticker caches filled it) made each
+// setItem here throw: a toggle was silently lost before it reached the outbox, and applyServerFlagged threw inside
+// the sync's .then. safeSetItem evicts caches (never member data) to make room, and never throws.
 export const FLAGGED_STORAGE_KEY = 'uct_flagged'
 export const FLAGGED_SYNC_EVENT = 'uct:flagged-changed'
 // The outbox: { seq, ops: { SYM: { op: 'add' | 'remove', seq } } }. One op per symbol: the LAST intent wins.
@@ -35,7 +40,7 @@ export function readFlagged() {
 }
 
 function writeCache(arr) {
-  localStorage.setItem(FLAGGED_STORAGE_KEY, JSON.stringify(arr))
+  safeSetItem(FLAGGED_STORAGE_KEY, JSON.stringify(arr))
   window.dispatchEvent(new Event(FLAGGED_SYNC_EVENT))
 }
 
@@ -45,18 +50,25 @@ export function readPending() {
   return { seq: Number(v.seq) || 0, ops: v.ops }
 }
 
+/** True when the outbox is stored (or emptied). ⛔ A caller must not act as if an op were queued when this is false. */
 function writePending(p) {
-  if (!Object.keys(p.ops).length) localStorage.removeItem(FLAGGED_PENDING_KEY)
-  else localStorage.setItem(FLAGGED_PENDING_KEY, JSON.stringify(p))
+  if (!Object.keys(p.ops).length) { try { localStorage.removeItem(FLAGGED_PENDING_KEY) } catch { /* blocked */ } return true }
+  return safeSetItem(FLAGGED_PENDING_KEY, JSON.stringify(p))
 }
 
+/** Queue the ops; true when they are in the outbox (or there was nothing to queue). */
 function recordOps(adds, removes) {
-  if (!adds.length && !removes.length) return
+  if (!adds.length && !removes.length) return true
   const p = readPending()
   for (const s of adds) p.ops[norm(s)] = { op: 'add', seq: ++p.seq }
   for (const s of removes) p.ops[norm(s)] = { op: 'remove', seq: ++p.seq }
-  writePending(p)
+  return writePending(p)
 }
+
+// The account whose legacy cache could NOT be queued on this page (the store was full even after evicting caches).
+// Until its adoption succeeds (retried on the next load: the owner mark stays unset), a server answer is laid OVER
+// that cache, never in place of it: the server has never heard of those flags.
+let _adoptPendingFor = null
 
 /** A member's (or the Agent's) deliberate write: the cache becomes `arr`, and the DIFFERENCE is queued for the server. */
 export function writeFlagged(arr) {
@@ -64,7 +76,8 @@ export function writeFlagged(arr) {
   const next = Array.isArray(arr) ? arr : []
   const prevSet = new Set(prev.map(norm))
   const nextSet = new Set(next.map(norm))
-  recordOps([...nextSet].filter((s) => !prevSet.has(s)), [...prevSet].filter((s) => !nextSet.has(s)))
+  // ⛔ No queued op, no cache change: the UI never shows a toggle that the next server answer would revert.
+  if (!recordOps([...nextSet].filter((s) => !prevSet.has(s)), [...prevSet].filter((s) => !nextSet.has(s)))) return
   writeCache(next)
 }
 
@@ -103,6 +116,8 @@ export function ackFlagOps(sent) {
 export function applyServerFlagged(serverSyms, ownerId) {
   const { ops } = readPending()
   const want = new Set((serverSyms || []).map(norm).filter(Boolean))
+  const adoptPending = ownerId != null && _adoptPendingFor === String(ownerId)
+  if (adoptPending) for (const s of readFlagged()) { const k = norm(s); if (k) want.add(k) }
   for (const [sym, o] of Object.entries(ops)) {
     if (o?.op === 'add') want.add(sym)
     else if (o?.op === 'remove') want.delete(sym)
@@ -118,7 +133,7 @@ export function applyServerFlagged(serverSyms, ownerId) {
     if (want.has(k) && !seen.has(k)) { out.push(k); seen.add(k) }
   }
   for (const k of want) if (!seen.has(k)) { out.push(k); seen.add(k) }
-  if (ownerId != null) localStorage.setItem(FLAGGED_OWNER_KEY, String(ownerId))
+  if (ownerId != null && !adoptPending) safeSetItem(FLAGGED_OWNER_KEY, String(ownerId))
   const prev = readFlagged()
   if (prev.length !== out.length || prev.some((s, i) => s !== out[i])) writeCache(out)
 }
@@ -138,10 +153,18 @@ export function adoptLegacyCache(userId) {
   }
   const cached = readFlagged()
   const { ops } = readPending()
-  recordOps(cached.map(norm).filter((s) => s && !ops[s]), [])
-  // Mark it now: the adds are in the outbox, which survives a failed send, so a retry never re-adopts.
-  if (userId != null) localStorage.setItem(FLAGGED_OWNER_KEY, String(userId))
+  // ⛔ Mark it only once the adds ARE in the outbox (which survives a failed send, so a retry never re-adopts). Marked
+  // without them, the first server answer replaced this cache and the legacy flags were gone for good.
+  if (!recordOps(cached.map(norm).filter((s) => s && !ops[s]), [])) {
+    _adoptPendingFor = userId != null ? String(userId) : null
+    return
+  }
+  _adoptPendingFor = null
+  if (userId != null) safeSetItem(FLAGGED_OWNER_KEY, String(userId))
 }
+
+/** Tests only. */
+export function __resetFlaggedStoreForTests() { _adoptPendingFor = null }
 
 export function flaggedOwner() {
   return localStorage.getItem(FLAGGED_OWNER_KEY)
@@ -154,9 +177,9 @@ export function snapshotFlagState() {
 
 export function restoreFlagState(snap) {
   if (!snap) return
-  if (snap.pending == null) localStorage.removeItem(FLAGGED_PENDING_KEY)
-  else localStorage.setItem(FLAGGED_PENDING_KEY, snap.pending)
-  if (snap.cache == null) localStorage.removeItem(FLAGGED_STORAGE_KEY)
-  else localStorage.setItem(FLAGGED_STORAGE_KEY, snap.cache)
+  if (snap.pending == null) { try { localStorage.removeItem(FLAGGED_PENDING_KEY) } catch { /* blocked */ } }
+  else safeSetItem(FLAGGED_PENDING_KEY, snap.pending)
+  if (snap.cache == null) { try { localStorage.removeItem(FLAGGED_STORAGE_KEY) } catch { /* blocked */ } }
+  else safeSetItem(FLAGGED_STORAGE_KEY, snap.cache)
   window.dispatchEvent(new Event(FLAGGED_SYNC_EVENT))
 }

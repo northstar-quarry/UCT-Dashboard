@@ -112,8 +112,12 @@ const TickerCombobox = forwardRef(function TickerCombobox({
         aria-label={placeholder}
         placeholder={placeholder}
         value={query}
-        spellCheck={false}
+        // a ticker field: no iOS capital-first / "correction" of NVDA into a word, no Android word suggestions (audit #9)
+        autoCapitalize="characters"
+        autoCorrect="off"
         autoComplete="off"
+        spellCheck={false}
+        enterKeyHint="search"
         maxLength={RATIO_MAX_LENGTH}
         autoFocus={autoFocus}
         onFocus={() => setOpen(true)}

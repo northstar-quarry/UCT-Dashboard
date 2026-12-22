@@ -26,6 +26,7 @@ import { isBelowADay, DAILY_READ_NO_DAILY_BARS, isoDay, tfBucket } from './ast/i
 import { barTimeMs, scriptTicker } from './jsLane/packBars.js'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf, storeTickerOf, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
 import { formulaDataReadOf } from './ast/parse.js'
+import { financialChartsOf, financialReadOf, financialTimeframeCode } from './pineFinancial.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
 import DRAWING_BOUNDS from './jsLane/drawingBounds.json'
@@ -120,7 +121,11 @@ export function dataReadDefinition(def, id, daily = false, field = 'close') {
 // nothing either. A declared read (a UCT data read or another symbol) whose bars are SETTLED as absent (the fetch answered
 // no data, or failed) is handed to the script as a column of blanks (`null` on every bar: the prelude's "cannot be
 // computed"), and the strip names it (`withOtherSymbolReport` -> `nativeRegistry.externalReadNotices`). A read still
-// loading still waits; a read refused for any other reason (a plan, a spelling, a timeframe) still refuses the run.
+// loading still waits; a read refused for any other reason (a plan, a spelling) still refuses the run.
+// ⭐⭐ (2026-12-22, scoring run X056) AND A READ NOT SERVED ON THIS CHART'S TIMEFRAME is the same: COST weekly drew nothing,
+// its whole pane included, because the earnings read one marker used was served on a daily chart only. It is blank, and
+// the strip says it is not served on this timeframe. ⛔ On the chart only: an alert or a scan has no strip to say it on,
+// so the server lane keeps refusing such a read by name (`ast_data_supply.lane_refusal`).
 const NO_DATA_STATUSES = new Set([SOURCE_STATUS.NO_DATA, SOURCE_STATUS.ERROR])
 
 /** Is this settled refusal of `ticker` a read whose bars simply are not there (`NO_DATA_STATUSES`)? */
@@ -131,12 +136,31 @@ function hasNoData(ticker, code, ctx) {
   return !!(entry && NO_DATA_STATUSES.has(String(entry.status || '')))
 }
 
-/** The member's words for a read with no data: its short name (`10Y Treasury Constant Maturity Yield`), else the ticker. */
-export function missingReadSentence(ticker) {
+/** A read's short name (`10Y Treasury Constant Maturity Yield`) and its ticker, else the ticker. */
+function readName(ticker) {
   const read = formulaDataReadOf(ticker)
   const words = read && typeof read.words === 'string' ? read.words.split(/\s\(|,\s/)[0].trim() : ''
-  const name = words ? `${words} (\`${ticker}\`)` : `\`${ticker}\``
-  return `${name} has no data here, so it is left blank; the rest of this indicator still draws`
+  return words ? `${words} (\`${ticker}\`)` : `\`${ticker}\``
+}
+
+/** The member's words for a read with no data. */
+export function missingReadSentence(ticker) {
+  return `${readName(ticker)} has no data here, so it is left blank; the rest of this indicator still draws`
+}
+
+/** The settled refusals that are about this chart's timeframe alone. */
+const NOT_ON_THIS_TIMEFRAME = new Set([OTHER_SYMBOL_REFUSAL.FINANCIAL_TIMEFRAME, OTHER_SYMBOL_REFUSAL.EVENT_TIMEFRAME])
+/** The move across a report, UCT's own read of what `bar.earnings().gap` is on a daily chart. */
+const EARNINGS_GAP_READ = 'EV-FRG-D0'
+const CHART_WORDS = { D: 'daily', W: 'weekly', M: 'monthly' }
+
+/** The member's words for a read this chart's timeframe does not serve, naming the charts that do. */
+export function timeframeReadSentence(ticker, tf) {
+  const here = CHART_WORDS[financialTimeframeCode(tf)]
+  const on = financialChartsOf(financialReadOf(ticker)).map((c) => CHART_WORDS[c])
+  const list = on.length > 1 ? `${on.slice(0, -1).join(', ')} and ${on[on.length - 1]}` : on[0]
+  return `${readName(ticker)} is not served on ${here ? `a ${here} chart` : 'this timeframe'} (${list} charts only), so it `
+    + 'is left blank; the rest of this indicator still draws'
 }
 
 /**
@@ -159,6 +183,7 @@ function dataColumns(def, bars, ctx, computeFor) {
   }
   const out = {}
   const missing = []
+  const unserved = {}                                        // of those, the ones this timeframe does not serve: id -> code
   const breadth = Object.values(portReadsOf(def) || {})
   const reads = ids.flatMap((id) => (breadth.includes(id) ? DEEPVUE_READ_FIELDS : ['close']).map((field) => [id, field]))
   for (const [id, field] of reads) {
@@ -167,9 +192,11 @@ function dataColumns(def, bars, ctx, computeFor) {
     const report = otherSymbolReport(cols)
     const rows = report && Array.isArray(report.refused) ? report.refused : []
     const settled = rows.find((r) => !otherSymbolPending(r))
-    if (settled !== undefined && hasNoData(id, settled.code, ctx)) {   // ⭐⭐ (2026-12-13) blank, named, never the whole run
+    const offTimeframe = settled !== undefined && NOT_ON_THIS_TIMEFRAME.has(settled.code)
+    if (offTimeframe || (settled !== undefined && hasNoData(id, settled.code, ctx))) {   // blank, named, never the whole run
       out[id] = new Array(bars.length).fill(null)
       missing.push(id)
+      if (offTimeframe) unserved[id] = settled.code
       continue
     }
     const err = columnErrors(cols).v
@@ -184,7 +211,7 @@ function dataColumns(def, bars, ctx, computeFor) {
     if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `the data read ${id} could not be computed on this chart` } }
     out[dataFieldKey(id, field)] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))
   }
-  return { columns: out, missing }
+  return { columns: out, missing, unserved }
 }
 
 let _frameSerial = 1
@@ -273,8 +300,8 @@ export function readSupply(def, bars, ctx, computeFor) {
   // close; the post-market's with extended hours on) and began where the chart's history did. On a daily chart each day
   // shows the last COMPLETED week (`interpret.js`), so placing that column on the day each chart bar is inside is the
   // same last completed week, never the forming one. Held equal by jsLaneWeeksOnDays.test.js and its server twin.
-  const weeksOnDays = (tf, field, back) => {
-    const cols = computeFor(readDefinition(def, '', tf, field, back, false), frame.bars, {},
+  const weeksOnDays = (tf, field, back, rows = frame.bars) => {
+    const cols = computeFor(readDefinition(def, '', tf, field, back, false), rows, {},
       { ...(ctx || {}), tf: 'D', hostPane: undefined, dailyFrame: undefined, intrabarDays: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${tf} could not be computed` }
@@ -316,6 +343,19 @@ export function readSupply(def, bars, ctx, computeFor) {
     const placed = placeOn ? placeOn(perDay) : perDay
     return placed && placed.length === bars.length ? { v: Array.from(placed, (v) => (Number.isFinite(v) ? v : null)) } : null
   }
+  // ⭐⭐ (2026-12-22, dev ask multi_timeframe-D004) THE START OF THE WEEK OR MONTH A CLOSE IS OF (`bar.tf('W', 'time', k)`):
+  // the close's own read, on the same rows with each row's prices replaced by the start of its period (Monday, or the 1st),
+  // so it is placed, moved back and blanked exactly as the close is. Server twin: script_server_lane.period_starts.
+  const periodStarts = (tf, back) => {
+    const dated = (rows) => rows.map((row) => { const at = periodStartMs(row && isoDay(row.t), tf); return { ...row, o: at, h: at, l: at, c: at } })
+    if (frame && typeof frame.place === 'function') return weeksOnDays(tf, 'close', back, dated(frame.bars))
+    if (isBelowADay(ctx && ctx.tf)) return { v: new Array(bars.length).fill(null) }      // no days held: no date, never a guess
+    const own = ownTimeframeRead(tf, ctx && ctx.tf)
+    const cols = computeFor(readDefinition(def, '', own ? '' : tf, 'close', back, false), dated(bars), {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    const err = columnErrors(cols).v
+    if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the start of the period ${tf} could not be computed` }
+    return cols.v && cols.v.length === bars.length ? { v: Array.from(cols.v, (v) => (Number.isFinite(v) ? v : null)) } : null
+  }
   const read = (key) => {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
     const k = parseReadKey(key)
@@ -325,6 +365,7 @@ export function readSupply(def, bars, ctx, computeFor) {
       return v ? { v } : { guard: SCRIPT_INTRABARS_CHART, message: INTRABARS_CHART_SENTENCE }
     }
     const { sym, tf, field, back, inside } = k
+    if (k.start) return periodStarts(tf, back) || { guard: 'script:runtime', message: `the read ${key} could not be computed on this chart` }
     if (missing.includes(sym)) return { v: k.raw && field !== 'index' ? [] : new Array(bars.length).fill(null) }
     if (k.raw) {
       // ⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays, and the day each chart bar is inside (`READ_RAW`)
@@ -418,6 +459,12 @@ export const SCRIPT_INTRABARS_CHART = 'script:intrabars-chart'
 const INTRABARS_CHART_SENTENCE = "bar.intrabars('D') reads the days inside a weekly or monthly bar (on a daily chart, the day "
   + "itself); this chart's bars are shorter than a day, so it reads none: a daily value there is bar.tf('D')"
 const INTRABAR_PICK = { open: 'o', high: 'h', low: 'l', close: 'c', volume: 'v' }
+/** The calendar start of the week (Monday) or month (the 1st) a day is in, in ms, or NaN for no day. */
+export function periodStartMs(iso, code) {
+  if (!iso) return NaN
+  const at = Date.parse(`${code === 'M' ? `${iso.slice(0, 7)}-01` : iso.slice(0, 10)}T00:00:00Z`)
+  return code === 'M' ? at : at - ((new Date(at).getUTCDay() + 6) % 7) * 86400000
+}
 const PERIOD_KEY = { W: (iso) => tfBucket(iso, 'W'), M: (iso) => iso.slice(0, 7) }
 
 /** ⭐⭐ (2026-12-13) THE DAYS INSIDE EACH CHART BAR (`bar.intrabars('D', field)`): per chart bar, `field` of every daily bar
@@ -559,6 +606,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   if (reads.refused) return errorColumns(def, reads.refused.guard, reads.refused.message)
   if (reads.pending) return {}
   const noData = [...(dataSupply.missing || []), ...(reads.missing || [])]
+  const unserved = dataSupply.unserved || {}
   // (whether the newest bar is forming joins the key: a drawing written on it is marked by it, gap #2)
   const forming = ctx && typeof ctx.newestBarIsForming === 'boolean' ? ctx.newestBarIsForming : null
   // ⭐⭐ (2026-12-21) the chart's own symbol, the run's `bar.ticker`. It is part of what a run answers, so it is part of the
@@ -617,9 +665,14 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
       : columns
     // (2026-12-22) `breadth`: UCT's own counts a ported program read this run, said on its strip (`externalReadNotices`)
     const breadth = r.meta && Array.isArray(r.meta.breadth) ? r.meta.breadth : []
-    if (noData.length || breadth.length) {
-      withOtherSymbolReport(entry.columns, { served: breadth, refused: noData.map((t) => ({ ticker: t,
-        code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
+    // (2026-12-22) `gapBlank`: the run asked `bar.earnings().gap` on a chart of weeks or months, where it is left blank
+    const gapBlank = !!(r.meta && r.meta.gapBlank === true) && !noData.includes(EARNINGS_GAP_READ)
+    const blank = gapBlank ? [...noData, EARNINGS_GAP_READ] : noData
+    const off = gapBlank ? { ...unserved, [EARNINGS_GAP_READ]: OTHER_SYMBOL_REFUSAL.FINANCIAL_TIMEFRAME } : unserved
+    if (blank.length || breadth.length) {
+      withOtherSymbolReport(entry.columns, { served: breadth, refused: blank.map((t) => (off[t]
+        ? { ticker: t, code: off[t], reason: timeframeReadSentence(t, ctx && ctx.tf) }
+        : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
     }
     // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them
     const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming, dropped: r.dropped, kept: DRAWING_BOUNDS.maxDrawings })
