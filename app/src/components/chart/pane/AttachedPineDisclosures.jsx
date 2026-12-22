@@ -57,6 +57,7 @@ import { runtimeBudgetStoppedFor, retryRuntimeBudgetStops, onRuntimeBudgetStopsC
 import { chartClockNotesFor, onChartClockChange } from '../engine/chartClockNotice'
 import { indexHistoryNotesFor, onIndexHistoryChange } from '../engine/indexHistoryNotice'
 import { objectRenderDropsFor, onObjectRenderDropsChange } from '../engine/objectRenderNotice'
+import { tradeMarkerNoteFor, onTradeMarkersChange } from '../engine/tradeMarkerNotice'
 import { DRAWING_NOTE_NAME, withRenderDrops } from '../engine/ast/objectLoss'
 import { TABLES_FIT } from '../engine/objectTableDom'
 import * as defaultRegistry from '../engine/nativeRegistry'
@@ -157,6 +158,22 @@ export function attachedBudgetStops(settings, registry = defaultRegistry, offere
     const def = typeof registry.getDefinition === 'function' ? registry.getDefinition(inst.defId) : null
     const name = (def && def.meta && def.meta.name) || 'This script'
     out.push({ name, note: `${name} — stopped by this chart's time budget, and not run again on its next bars`, retry: inst.defId })
+  }
+  return out
+}
+
+/** ⭐⭐ (2026-12-22) — the drawn strategies whose trade markers are not all on the chart, each with the reason
+ *  (`engine/runtime/tradeMarkers.js` owns the words). A bind-time fact, like the stops above: the binder publishes it. */
+export function attachedTradeMarkerNotes(settings, registry = defaultRegistry, scope = '') {
+  const instances = (settings && Array.isArray(settings.indicatorInstances)) ? settings.indicatorInstances : []
+  const out = []
+  for (const inst of instances) {
+    if (!inst || typeof inst !== 'object' || inst.hidden || typeof inst.instanceId !== 'string') continue
+    const sentence = tradeMarkerNoteFor(inst.instanceId, scope)
+    if (!sentence) continue
+    const def = typeof registry.getDefinition === 'function' ? registry.getDefinition(inst.defId) : null
+    const note = `${(def && def.meta && def.meta.name) || 'This script'} — ${sentence}`
+    if (!out.some((n) => n.note === note)) out.push({ name: 'Trade markers', note })
   }
   return out
 }
@@ -299,6 +316,14 @@ export default function AttachedPineDisclosures({
     [settings, registry, generation, stopTick, noticeScope],
   )
 
+  const [markTick, setMarkTick] = useState(0)
+  useEffect(() => onTradeMarkersChange(() => setMarkTick((n) => n + 1)), [])
+  const markNotes = useMemo(
+    () => attachedTradeMarkerNotes(noted, registry, noticeScope),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [noted, registry, generation, markTick, noticeScope],
+  )
+
   // ⭐⭐ C36 — THE OTHER DISCLOSURE THAT IS NOT A PROPERTY OF THE DOCUMENT: an
   // attached indicator whose `time(<timeframe>)` is withheld on THIS chart (it is
   // not daily; its daily bars include a weekend; no capture measured its
@@ -337,6 +362,7 @@ export default function AttachedPineDisclosures({
   const all = [
     ...stopped,
     ...rows,
+    ...markNotes,
     // C49 — a withheld `request.security` rides the same store; it is named as what it is
     ...clockNotes.map((n) => ({ name: `${n.code.startsWith('request:') ? 'Request' : 'Time'} (${n.code})`, note: n.reason })),
     ...indexNotes.map((n) => ({ name: 'Index history', note: n.reason })),
