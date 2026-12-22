@@ -357,7 +357,7 @@ def test_a_rewrite_never_moves_the_version_back_or_loses_a_rollback(tmp_path, mo
     assert S._history(fresh) == (5, {3, 4})
     assert S._history(lagging) == (5, {3, 4})
     monkeypatch.setattr(S, "read_indexes", lambda p: {})
-    monkeypatch.setattr(S, "starts", lambda *a: found)
+    monkeypatch.setattr(S, "starts", lambda *a, **k: found)
     monkeypatch.setattr(S.identity, "load_records", lambda p: [])
     monkeypatch.setattr(S.identity, "load_holders", lambda *a: {})
     for out, nxt, want in ((fresh, False, 5), (lagging, True, 6)):
@@ -387,7 +387,7 @@ def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_
     argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl")]
 
     def run(found):
-        monkeypatch.setattr(S, "starts", lambda *a: found)
+        monkeypatch.setattr(S, "starts", lambda *a, **k: found)
         assert S.main(argv) == 0
         return json.loads(repo.read_text(encoding="utf-8"))
     same = run(dict(was))

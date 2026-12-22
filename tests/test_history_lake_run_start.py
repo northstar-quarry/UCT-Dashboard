@@ -15,6 +15,8 @@ Numbers-only fixtures for the cases the coverage audit measured (C:/uct-runs/bui
   NOREC a symbol with no events record: judged on its holder record against the ids read for it now.
 """
 import json
+
+import pytest
 import sys
 from pathlib import Path
 
@@ -271,9 +273,16 @@ def test_the_shipped_keep_list_is_readable_and_carries_its_evidence():
         assert sym in keep and keep[sym].get("verdict") != "cut", sym
     assert keep["CAPS"]["verdict"] == "cut"                       # a different business behind the same CIK
     assert "NOT THE CIK" in json.loads(I.KEEP_FILE.read_text(encoding="utf-8"))["policy"]
+    # the re-review's verdicts (r2 of #6041): five shipped cuts that are other businesses, four misses it found, and
+    # the owner-confirmed keeps
+    for sym in ("BCC", "COHR", "IHS", "MEME", "SUN", "CZR", "SBB", "VXX", "AACIW"):
+        assert keep[sym]["verdict"] == "cut", sym
+    for sym in ("ADT", "BJ", "KMI", "PFGC", "WMG", "GPOR", "SDRL", "NECB", "SNDK"):
+        assert sym in keep and keep[sym].get("verdict") != "cut", sym
     for sym, k in keep.items():
         assert len(k["asof"]) == 10 and k["holder"] and k["current"] and k["basis"], sym
-        assert k["dark_days"] >= I.DARK_DAYS, sym
+        assert k.get("verdict") in (None, "cut"), sym
+        assert k["dark_days"] >= I.DARK_DAYS or k.get("verdict") == "cut", sym     # a keep is a long-dark return
 
 
 def test_the_same_business_is_its_name_not_its_first_letters():
@@ -292,3 +301,57 @@ def test_the_same_business_is_its_name_not_its_first_letters():
     # a fund or a note under its issuer's CIK, another name: the CIK is the issuer's, the record cannot say (DARK)
     fund = held("2016-03-29", "1100663", "ISHARES IBONDS MAR 2016 CORPORATE EX-FINANCIALS ETF", "INDEX")
     assert I.holder_says(fund, {"name": "iShares iBonds Dec 2036 Term Corporate ETF", "cik": "1100663"}) is None
+
+
+SAME_AGAIN = held("2019-06-28", "0000000999", "SAMECORP HOLDINGS INC")       # the same name under a new CIK: DOUBT
+
+
+def test_a_shipped_cut_never_leaves_on_a_doubt_alone():
+    """(re-review r2 of #6041) BCC, COHR, IHS, MEME, SUN were right cuts the new rule could only doubt: a cut in the
+    table devices hold leaves it only by a reviewed keep-list KEEP, never on a doubt (or a missing proof) alone."""
+    idx, shipped = lake(), {"SAME": ("2020-08-03", "2020-08-03"), "OLD": ("2015-01-02", "2012-01-03")}
+    holders = {"SAME": SAME_AGAIN}
+    d = {}
+    found = S.starts(idx, RECORDS, holders, shipped=shipped, doubts=d, keep={})
+    assert found["SAME"] == {"since": "2020-08-03", "proof": "shipped"}
+    assert found["OLD"] == {"since": "2015-01-02", "proof": "shipped", "from": "2012-01-03"}   # gone from the lake
+    assert d["SAME"]["kind"] == "same-name" and d["SAME"]["same_cik"] is False and d["SAME"]["dark_days"] == 402
+    assert "SAME" not in S.starts(idx, RECORDS, holders, keep={})                          # not shipped: not cut
+    kept = S.starts(idx, RECORDS, holders, shipped=shipped, keep={"SAME": {"asof": "2019-06-28"}})
+    assert "SAME" not in kept and "OLD" in kept                                             # a reviewed KEEP only
+    cut = S.starts(idx, RECORDS, holders, shipped=shipped, keep={"SAME": {"asof": "2019-06-28", "verdict": "cut"}})
+    assert cut["SAME"] == {"since": "2020-08-03", "proof": "holder"}
+    assert S.table_doc(found, "2026-12-22")["counts"]["shipped"] == 2
+
+
+def test_a_same_name_return_under_a_new_cik_needs_a_verdict_before_a_table_ships(tmp_path, monkeypatch):
+    """(re-review r2 of #6041) About 1 in 3 long-dark same-name returns under a new CIK is a collision (an acquirer
+    that took the name: COHR, SUN): the table refuses until each has a keep-list verdict, and lists them."""
+    d = {}
+    full(lake(), holders={"SAME": SAME_AGAIN}, keep={}, doubts=d)
+    assert I.needs_verdict(d) == ["SAME"]
+    for change in ({"same_cik": True}, {"dark_days": I.DARK_DAYS - 1}, {"kind": "same-ids"}, {"kind": "short-gap"}):
+        assert I.needs_verdict({"SAME": dict(d["SAME"], **change)}) == [], change
+    unknown = dict(d["SAME"], holder_cik=None, same_cik=False)                       # a CIK not shown the same
+    assert I.needs_verdict({"SAME": unknown}) == ["SAME"]
+    d2 = {}
+    full(lake(), holders={"SAME": SAME_AGAIN}, keep={"SAME": {"asof": "2019-06-28"}}, doubts=d2)
+    assert I.needs_verdict(d2) == []                                                 # reviewed: no longer a doubt
+    repo = tmp_path / "repo.json"
+    S._write(repo, S.table_doc({"B": {"since": "2025-05-09", "proof": "holder"}}, "2026-12-22", version=5), indent=0)
+    before = repo.read_bytes()
+    monkeypatch.setattr(S, "TABLE", repo)
+    monkeypatch.setattr(S, "read_indexes", lambda p: {})
+    monkeypatch.setattr(S.identity, "load_records", lambda p: [])
+    monkeypatch.setattr(S.identity, "load_holders", lambda *a: {})
+
+    def starts(*a, doubts=None, **k):
+        doubts.update(d)
+        return {"B": {"since": "2025-05-09", "proof": "holder"}}
+    monkeypatch.setattr(S, "starts", starts)
+    with pytest.raises(SystemExit) as no:
+        S.main(["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl")])
+    assert "REFUSED: 1 same-name" in str(no.value) and "SAME(asof 2019-06-28, back 2020-08-03)" in str(no.value)
+    assert repo.read_bytes() == before                                               # nothing written
+    d.clear()
+    assert S.main(["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl")]) == 0

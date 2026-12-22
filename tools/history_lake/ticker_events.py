@@ -101,6 +101,20 @@ def newest_read(path: Path) -> Optional[float]:
     return float(identity.et_midnight(max(days))) if days else path.stat().st_mtime
 
 
+def staged_waiting(root: Path) -> Optional[float]:
+    """Epoch since which a staged change (ref/ticker_events.next.jsonl with a pending diff) has waited for `promote`;
+    None when nothing waits."""
+    ref = Path(root) / "ref"
+    if not (ref / STAGED).exists():
+        return None
+    try:
+        diff = json.loads((ref / DIFF).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    w = diff.get("waiting_since") if diff.get("pending") else None
+    return float(w) if isinstance(w, (int, float)) else None
+
+
 def trading_now(indexes: Dict[str, dict], days: int = TRADING_DAYS) -> List[str]:
     """The symbols whose own bars reach the last `days` calendar days before the lake's newest bar."""
     last = {t: s[-1][1] for t, d in indexes.items() if (s := identity._own_spans(d))}
@@ -219,6 +233,10 @@ def refresh(root: Path, indexes: Dict[str, dict], read: Callable[[str], Optional
     live_path, staged_path = ref / identity.EVENTS_FILE, ref / STAGED
     today = today or _dt.date.today().isoformat()
     live = read_all(live_path)
+    try:
+        prev = json.loads((ref / DIFF).read_text(encoding="utf-8")) if staged_path.exists() else {}
+    except (OSError, ValueError):
+        prev = {}
     records = read_all(staged_path) if staged_path.exists() else dict(live)
     file_day = (_dt.date.fromtimestamp(live_path.stat().st_mtime).isoformat() if live_path.exists() else "0000-00-00")
     todo = plan(records, trading_now(indexes), identity.current_runs(indexes, _usable_list(records)), limit, file_day)
@@ -226,8 +244,10 @@ def refresh(root: Path, indexes: Dict[str, dict], read: Callable[[str], Optional
     write_all(staged_path, records)
     diff = plan_diff(indexes.keys(), live, records)
     n = {k: len(v) for k, v in diff.items()}
-    out = dict(st, plan_diff=n, staged=str(staged_path), at=today,
-               pending=bool(any(n.values()) or st["downgrades"]))
+    pending = bool(any(n.values()) or st["downgrades"])
+    # since when a staged change has waited for a person (kept night after night until `promote`; re-review of #6041)
+    waiting = (prev.get("waiting_since") if prev.get("pending") else None) or clock() if pending else None
+    out = dict(st, plan_diff=n, staged=str(staged_path), at=today, pending=pending, waiting_since=waiting)
     tmp = ref / (DIFF + ".tmp")
     tmp.write_text(json.dumps(dict(out, diff=diff), indent=1) + "\n", encoding="utf-8")
     os.replace(tmp, ref / DIFF)

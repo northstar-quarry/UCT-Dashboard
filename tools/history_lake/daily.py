@@ -257,7 +257,7 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
             tmp = root / "daily-status.json.tmp"
             tmp.write_text(json.dumps(status, indent=1), encoding="utf-8")
             os.replace(tmp, root / "daily-status.json")
-        log(f"[lake-daily] exit {code}: {json.dumps({k: status.get(k) for k in ('step', 'days', 'ok', 'reason')})}")
+        log(summary_line(code, status))
         return code
 
     years = sorted({today.year, today.year - 1} if today.month == 1 else {today.year})
@@ -323,6 +323,13 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
     return _after_publish(root, code, status, after, log=log, now=now, dry_run=dry_run)
 
 
+def summary_line(code: int, status: dict) -> str:
+    """The run's last line in daily.log, the one the morning check reads (runbook: history-lake-daily.md). It carries
+    step 9's `alert` too (re-review of #6041 M2: no webhook is set on the production PC)."""
+    keys = ("step", "days", "ok", "reason") + (("alert",) if status.get("alert") else ())
+    return f"[lake-daily] exit {code}: {json.dumps({k: status.get(k) for k in keys})}"
+
+
 def _after_publish(root: Path, code: int, status: dict, after: Optional[Callable], *, log, now, dry_run) -> int:
     """Step 9, OUTSIDE the lease and after finish() wrote the run's status (review of #6041 M1): only after a verified
     publish. Its result, and any alert line, are written into daily-status.json again. Never changes `code`."""
@@ -339,6 +346,7 @@ def _after_publish(root: Path, code: int, status: dict, after: Optional[Callable
         os.replace(tmp, Path(root) / "daily-status.json")
     except OSError as e:
         log(f"[lake-daily] daily-status.json not rewritten after step 9 ({type(e).__name__})")
+    log(summary_line(code, status))                    # the run's summary again, last, with step 9's alert
     return code
 
 
@@ -562,7 +570,8 @@ def nightly(root: Path, status: dict, *, log: Callable[[str], None] = print, now
                 alerts.append("series-start coverage: master's table could not be read")
             else:
                 rep = series_coverage.run(root, indexes, table, now=t, log=log,
-                                          poster=lambda text: series_coverage.post(text, env))
+                                          poster=lambda text: series_coverage.post(text, env),
+                                          refresh_on=ticker_events.enabled(env))
                 done["coverage"] = {k: rep[k] for k in ("covered", "kept", "misses", "events_stale", "alert")}
                 done["coverage"].update(new_misses=len(rep["new_misses"]), doubts=len(rep["doubts"]),
                                         posted=rep.get("posted"))
@@ -580,9 +589,8 @@ def nightly(root: Path, status: dict, *, log: Callable[[str], None] = print, now
                                        log=log, clock=now)
             done["events"] = {k: st[k] for k in ("asked", "new", "changed", "failed", "stopped", "plan_diff", "pending")}
             done["events"]["downgrades"] = len(st["downgrades"])
-            if st["pending"]:
-                alerts.append(f"ticker events STAGED for review: plan diff {st['plan_diff']}, "
-                              f"{len(st['downgrades'])} downgrades kept out (ref/{ticker_events.DIFF})")
+            # a staged change is said in the log each night; it ALERTS (coverage check) only once it has waited
+            # more than 7 days for `promote` (re-review of #6041: never a permanent alert)
         except Exception as e:  # noqa: BLE001 - the live file stands; the coverage check reports its age
             done["events"] = {"error": type(e).__name__}
             log(f"[lake-daily] ticker events not refreshed ({type(e).__name__})")

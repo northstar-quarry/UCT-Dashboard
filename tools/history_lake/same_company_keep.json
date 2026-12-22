@@ -1,9 +1,21 @@
 {
- "version": 2,
+ "version": 3,
  "generated": "2026-12-22",
- "policy": "IDENTITY FOLLOWS THE BUSINESS, NOT THE CIK (owner decision 2026-12-22, review of #6041). A same-company return keeps its intraday history however long it was away and whatever its ids became (HTZ, DG, LAUR, SSNC, HLT, JRVR); a new CIK alone never proves a reuse. A different business behind the same symbol is cut, even under the same CIK (CAPS, a reverse-merger shell). The daily chart's listing_break cut is NOT matched on intraday.",
+ "policy": "IDENTITY FOLLOWS THE BUSINESS, NOT THE CIK (owner decision 2026-12-22, review of #6041). A same-company return keeps its intraday history however long it was away and whatever its ids became (HTZ, DG, LAUR, SSNC, HLT, JRVR); a new CIK alone never proves a reuse. A different business behind the same symbol is cut, even under the same CIK (CAPS, a reverse-merger shell). The daily chart's listing_break cut is NOT matched on intraday. Every same-name return under a CIK not shown to be the same, after 150+ dark days, needs a verdict here before a table ships (series_start.py table refuses and lists them), and a cut already in the shipped table leaves it only by a reviewed keep entry here, never on a doubt alone.",
  "how": "The reviewed returns after 150+ days with no bars, each with its evidence: the prior-holder record (tools/history_lake/prior_holders.json, as of the last bar before the run, `asof`) and the current record. An entry KEEPS the symbol's history (identity.plan never cuts it by HOLDER or DARK while its record is of the listed `asof` day; series_coverage.py counts it as kept); an entry with \"verdict\": \"cut\" CUTS it at its run (a different business the ids cannot tell apart). An entry whose `asof` no longer matches (a new gap, a new holder read) stops applying. The rule itself leaves every same-name record it cannot prove as DOUBT (never cut, named every night by the coverage check) until it is reviewed here. Add an entry only with its evidence, in a reviewed PR.",
  "keep": {
+  "AACIW": {
+   "asof": "2025-10-29",
+   "back": "2026-03-27",
+   "dark_days": 149,
+   "holder": "Armada Acquisition Corp. II Warrant",
+   "holder_cik": "2044009",
+   "holder_type": "WARRANT",
+   "current": "Armada Acquisition Corp. III Warrant",
+   "current_cik": "2092897",
+   "basis": "re-review r2 of #6041 (2026-12-22): the Armada Acquisition Corp. II warrant, then the Armada Acquisition Corp. III warrant after a 149-day gap: another SPAC's warrant",
+   "verdict": "cut"
+  },
   "ACFN": {
    "asof": "2015-07-23",
    "back": "2025-07-24",
@@ -14,6 +26,28 @@
    "current": "Acorn Energy, Inc. Common Stock",
    "current_cik": "0000880984",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
+  },
+  "ADT": {
+   "asof": "2016-04-29",
+   "back": "2018-01-19",
+   "dark_days": 630,
+   "holder": "ADT CORP",
+   "holder_cik": "1546640",
+   "holder_type": "CS",
+   "current": "ADT Inc.",
+   "current_cik": "1703056",
+   "basis": "re-review r2 of #6041 (2026-12-22): Apollo LBO 2016, merged with Protection 1, re-IPO as ADT Inc. 2018: the same business (owner-confirmed keep)"
+  },
+  "AMCR": {
+   "asof": "2007-06-13",
+   "back": "2019-06-11",
+   "dark_days": 4381,
+   "holder": "AMCOR LTD ADR",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "Amcor plc Ordinary Shares",
+   "current_cik": "1748790",
+   "basis": "re-review r2 of #6041 (2026-12-22): Amcor Ltd's US ADR, then Amcor plc (Amcor redomiciled with the Bemis deal, 2019): the same business; the review read it as a true doubt"
   },
   "ASTI": {
    "asof": "2016-02-24",
@@ -36,6 +70,29 @@
    "current": "Azul S.A. American Depositary Shares, each representing two (2) Common Shares",
    "current_cik": "0001432364",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "BCC": {
+   "asof": "2004-10-29",
+   "back": "2013-02-06",
+   "dark_days": 3022,
+   "holder": "BOISE CASCADE CORP",
+   "holder_cik": "12978",
+   "holder_type": "CS",
+   "current": "Boise Cascade Company",
+   "current_cik": "1328581",
+   "basis": "re-review r2 of #6041 (2026-12-22): the listed Boise Cascade Corp renamed itself OfficeMax (OMX) in 2004 and sold its paper/forest assets to Madison Dearborn; today's BCC is that carve-out (IPO 2013-02-06): the old BCC chart is OMX's",
+   "verdict": "cut"
+  },
+  "BJ": {
+   "asof": "2011-09-30",
+   "back": "2018-06-28",
+   "dark_days": 2463,
+   "holder": "BJ'S WHOLESALE CLUB",
+   "holder_cik": "1037461",
+   "holder_type": "CS",
+   "current": "BJs Wholesale Club Holdings, Inc. Common Stock",
+   "current_cik": "1531152",
+   "basis": "re-review r2 of #6041 (2026-12-22): 2011 LBO (LGP/CVC), 2018 re-IPO: the same business (owner-confirmed keep)"
   },
   "BTE": {
    "asof": "2020-12-03",
@@ -115,6 +172,18 @@
    "current_cik": "0001270436",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "COHR": {
+   "asof": "2022-06-30",
+   "back": "2022-09-08",
+   "dark_days": 70,
+   "holder": "Coherent Inc",
+   "holder_cik": "21510",
+   "holder_type": "CS",
+   "current": "Coherent Corp.",
+   "current_cik": "820318",
+   "basis": "re-review r2 of #6041 (2026-12-22): II-VI bought Coherent Inc (2022-07-01) and took its name; today's COHR is II-VI (CIK 820318, the old Coherent was 21510), its history IIVI's",
+   "verdict": "cut"
+  },
   "CORZ": {
    "asof": "2022-12-30",
    "back": "2024-01-24",
@@ -125,6 +194,18 @@
    "current": "Core Scientific, Inc. Common Stock",
    "current_cik": "0001839341",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "CZR": {
+   "asof": "2005-06-13",
+   "back": "2012-02-08",
+   "dark_days": 2431,
+   "holder": "CAESARS ENTERTAINMENT,INC.",
+   "holder_cik": null,
+   "holder_type": "CS",
+   "current": "Caesars Entertainment, Inc. Common Stock",
+   "current_cik": "1590895",
+   "basis": "re-review r2 of #6041 (2026-12-22): the pre-2005 CZR was Caesars Entertainment Inc (ex Park Place), bought by Harrah's in 2005; Harrah's later took the name, and the name passed again (Eldorado, CIK 1590895): not the old holder's line",
+   "verdict": "cut"
   },
   "DAL": {
    "asof": "2005-10-12",
@@ -214,6 +295,17 @@
    "current_cik": "0001326200",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "GPOR": {
+   "asof": "2020-11-25",
+   "back": "2021-05-18",
+   "dark_days": 174,
+   "holder": "Gulfport Energy Corp.",
+   "holder_cik": "1555074",
+   "holder_type": "CS",
+   "current": "Gulfport Energy Corporation",
+   "current_cik": "874499",
+   "basis": "re-review r2 of #6041 (2026-12-22): out of Chapter 11 in 2021 with new equity: the same company, the HTZ precedent (owner-confirmed keep)"
+  },
   "GSAT": {
    "asof": "2012-12-20",
    "back": "2014-04-21",
@@ -258,6 +350,18 @@
    "current_cik": "0001657853",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "IHS": {
+   "asof": "2016-07-12",
+   "back": "2021-10-14",
+   "dark_days": 1920,
+   "holder": "IHS INC CL-A COM STK",
+   "holder_cik": "1316360",
+   "holder_type": "CS",
+   "current": "IHS Holding Limited",
+   "current_cik": "1876183",
+   "basis": "re-review r2 of #6041 (2026-12-22): IHS Inc (Englewood, information services) merged into IHS Markit (INFO) in 2016; today's IHS is IHS Towers (Lagos), NYSE since 2021-10: another business sharing the name",
+   "verdict": "cut"
+  },
   "INTZ": {
    "asof": "2006-10-11",
    "back": "2020-10-09",
@@ -291,6 +395,17 @@
    "current_cik": "0001620459",
    "basis": "owner policy 2026-12-22 (review of #6041): the same business back under a NEW CIK after an LBO / re-IPO keeps its history (identity follows the business, not the CIK)"
   },
+  "KMI": {
+   "asof": "2007-05-30",
+   "back": "2011-02-11",
+   "dark_days": 1353,
+   "holder": "KINDER MORGAN,INC",
+   "holder_cik": "1031188",
+   "holder_type": "CS",
+   "current": "Kinder Morgan, Inc.",
+   "current_cik": "1506307",
+   "basis": "re-review r2 of #6041 (2026-12-22): 2007 management LBO, 2011 re-IPO: the same business (owner-confirmed keep)"
+  },
   "LAUR": {
    "asof": "2007-08-17",
    "back": "2017-02-01",
@@ -313,6 +428,18 @@
    "current_cik": "0001047716",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "MEME": {
+   "asof": "2023-12-12",
+   "back": "2025-10-08",
+   "dark_days": 666,
+   "holder": "Roundhill MEME ETF",
+   "holder_cik": "1776878",
+   "holder_type": "ETF",
+   "current": "Roundhill Meme Stock ETF",
+   "current_cik": null,
+   "basis": "re-review r2 of #6041 (2026-12-22): the first Roundhill MEME ETF closed; Roundhill Meme Stock ETF is a new fund, inception 2025-10-08: a closed fund's bars are not the new fund's",
+   "verdict": "cut"
+  },
   "NATR": {
    "asof": "2005-11-17",
    "back": "2009-10-12",
@@ -323,6 +450,39 @@
    "current": "Nature's Sunshine Products Inc.",
    "current_cik": "0000275053",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
+  },
+  "NE": {
+   "asof": "2020-07-30",
+   "back": "2021-06-09",
+   "dark_days": 314,
+   "holder": "Noble Corporation",
+   "holder_cik": "1458891",
+   "holder_type": "CS",
+   "current": "Noble Corporation plc",
+   "current_cik": "1895262",
+   "basis": "re-review r2 of #6041 (2026-12-22): Noble Corporation out of Chapter 11 (2021), the parent then redomiciled as Noble Corporation plc (2022, the Maersk Drilling deal): the same company, the GPOR / SDRL precedent"
+  },
+  "NECB": {
+   "asof": "2015-12-24",
+   "back": "2021-07-13",
+   "dark_days": 2028,
+   "holder": "NORTHEAST COMMUNITY BANCORP, INC.",
+   "holder_cik": "1354772",
+   "holder_type": null,
+   "current": "Northeast Community Bancorp, Inc.",
+   "current_cik": "1847398",
+   "basis": "re-review r2 of #6041 (2026-12-22): the same bank, its 2021 second-step conversion (the LSBK shape) (owner-confirmed keep)"
+  },
+  "NEON": {
+   "asof": "2008-12-31",
+   "back": "2012-05-01",
+   "dark_days": 1217,
+   "holder": "NEONODE INC. COM",
+   "holder_cik": "1072978",
+   "holder_type": null,
+   "current": "Neonode Inc. Common Stock",
+   "current_cik": "87050",
+   "basis": "re-review r2 of #6041 (2026-12-22): Neonode Inc, off the exchange 2009-2012 and back under its own CIK lineage: the same company; the review read it as a true doubt"
   },
   "NLST": {
    "asof": "2018-09-26",
@@ -367,6 +527,17 @@
    "current": "Office Properties Income Trust Common shares of beneficial interest",
    "current_cik": "0001456772",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "PFGC": {
+   "asof": "2008-05-23",
+   "back": "2015-10-01",
+   "dark_days": 2687,
+   "holder": "PERFORMANCE FOOD GROUP CO",
+   "holder_cik": "908254",
+   "holder_type": null,
+   "current": "Performance Food Group Company",
+   "current_cik": "1618673",
+   "basis": "re-review r2 of #6041 (2026-12-22): 2008 Blackstone/Wellspring LBO, 2015 re-IPO: the same business (owner-confirmed keep)"
   },
   "POCI": {
    "asof": "2005-12-23",
@@ -423,6 +594,18 @@
    "current_cik": "0001140215",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "SBB": {
+   "asof": "2006-10-03",
+   "back": "2007-01-25",
+   "dark_days": 114,
+   "holder": "SUSSEX BANCORP",
+   "holder_cik": "1028954",
+   "holder_type": null,
+   "current": "ProShares Short SmallCap600",
+   "current_cik": "1576151",
+   "basis": "re-review r2 of #6041 (2026-12-22): Sussex Bancorp up to 2006-10, then ProShares Short SmallCap600 from 2007-01: another issuer (the first review's 'mis-dated' call on this cut is withdrawn)",
+   "verdict": "cut"
+  },
   "SCOR": {
    "asof": "2017-02-07",
    "back": "2018-06-01",
@@ -445,6 +628,17 @@
    "current_cik": "0001349436",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "SDRL": {
+   "asof": "2020-06-19",
+   "back": "2022-10-14",
+   "dark_days": 847,
+   "holder": "Seadrill Limited Common Stock",
+   "holder_cik": "1744866",
+   "holder_type": "CS",
+   "current": "Seadrill Limited",
+   "current_cik": "1737706",
+   "basis": "re-review r2 of #6041 (2026-12-22): out of Chapter 11 in 2022, relisted on NYSE: the same company, the HTZ precedent (owner-confirmed keep)"
+  },
   "SFD": {
    "asof": "2013-09-26",
    "back": "2025-01-28",
@@ -455,6 +649,17 @@
    "current": "Smithfield Foods, Inc. Common Stock",
    "current_cik": "0000091388",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "SKIL": {
+   "asof": "2010-05-26",
+   "back": "2021-06-14",
+   "dark_days": 4037,
+   "holder": "SKILLSOFT PLC ADR",
+   "holder_cik": "1094451",
+   "holder_type": null,
+   "current": "Skillsoft Corp.",
+   "current_cik": "1774675",
+   "basis": "re-review r2 of #6041 (2026-12-22): SkillSoft PLC (taken private 2010), back as Skillsoft Corp via Churchill Capital II in 2021: the same business, the LBO shape; the review read it as a true doubt"
   },
   "SMCI": {
    "asof": "2018-08-22",
@@ -467,6 +672,17 @@
    "current_cik": "0001375365",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "SNDK": {
+   "asof": "2016-05-11",
+   "back": "2025-02-24",
+   "dark_days": 3210,
+   "holder": "SANDISK CORP",
+   "holder_cik": "1000180",
+   "holder_type": null,
+   "current": "Sandisk Corporation Common Stock",
+   "current_cik": "2023554",
+   "basis": "re-review r2 of #6041 (2026-12-22): SanDisk Corp, held by WDC as SanDisk LLC from 2016, spun off as Sandisk Corp in 2025: a subsidiary period shaped like an LBO, the softest keep (owner-confirmed keep)"
+  },
   "SSNC": {
    "asof": "2005-11-23",
    "back": "2010-03-31",
@@ -477,6 +693,18 @@
    "current": "SS&C Technologies Inc",
    "current_cik": "0001402436",
    "basis": "owner policy 2026-12-22 (review of #6041): the same business back under a NEW CIK after an LBO / re-IPO keeps its history (identity follows the business, not the CIK)"
+  },
+  "SUN": {
+   "asof": "2012-10-04",
+   "back": "2014-10-27",
+   "dark_days": 753,
+   "holder": "SUNOCO,INC",
+   "holder_cik": "95304",
+   "holder_type": "CS",
+   "current": "SUNOCO LP",
+   "current_cik": null,
+   "basis": "re-review r2 of #6041 (2026-12-22): ETP acquired Sunoco Inc in 2012; today's SUN is the former Susser Petroleum Partners (SUSP), which took the name and ticker 2014-10-27: another issuer",
+   "verdict": "cut"
   },
   "TGEN": {
    "asof": "2020-06-18",
@@ -533,6 +761,29 @@
    "current_cik": "0001111335",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "VXX": {
+   "asof": "2019-01-29",
+   "back": "2019-05-02",
+   "dark_days": 92,
+   "holder": "iPath S&P 500 VIX Short-Term Futures ETN due 1/30/2019",
+   "holder_cik": null,
+   "holder_type": "ETN",
+   "current": "iPath Series B S&P 500 VIX Short-Term Futures ETN",
+   "current_cik": "312070",
+   "basis": "re-review r2 of #6041 (2026-12-22): the original VXX note matured 2019-01-30; the Series B note is another security with its own price series",
+   "verdict": "cut"
+  },
+  "WMG": {
+   "asof": "2011-07-19",
+   "back": "2020-06-03",
+   "dark_days": 3242,
+   "holder": "WARNER MUSIC GROUP CORP",
+   "holder_cik": "1352801",
+   "holder_type": "CS",
+   "current": "Warner Music Group Corp. Class A Common Stock",
+   "current_cik": "1319161",
+   "basis": "re-review r2 of #6041 (2026-12-22): 2011 Access Industries LBO, 2020 re-IPO: the same business (owner-confirmed keep)"
+  },
   "WORX": {
    "asof": "2026-04-13",
    "back": "2026-10-07",
@@ -544,6 +795,17 @@
    "current_cik": "0001674227",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "WZRD": {
+   "asof": "2024-05-08",
+   "back": "2025-06-25",
+   "dark_days": 413,
+   "holder": "Opportunistic Trader ETF",
+   "holder_cik": "1683471",
+   "holder_type": "ETF",
+   "current": "Opportunistic Trader ETF",
+   "current_cik": "1771146",
+   "basis": "re-review r2 of #6041 (2026-12-22): the Opportunistic Trader ETF under the same name in a new trust: the same fund; the review read it as a true doubt"
+  },
   "XTLB": {
    "asof": "2009-04-16",
    "back": "2013-07-15",
@@ -554,6 +816,28 @@
    "current": "XTL Biopharmaceuticals Ltd. American Depositary Shares",
    "current_cik": "0001023549",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
+  },
+  "ZCBB": {
+   "asof": "2026-06-09",
+   "back": "2026-12-14",
+   "dark_days": 188,
+   "holder": "Global X Zero Coupon Bond 2031 ETF",
+   "holder_cik": null,
+   "holder_type": "ETF",
+   "current": "Global X Zero Coupon Bond 2031 ETF",
+   "current_cik": null,
+   "basis": "re-review r2 of #6041 (2026-12-22): the same Global X Zero Coupon Bond 2031 ETF (identical name), a thin new fund; the first review named its cut a false cut"
+  },
+  "ZCBE": {
+   "asof": "2026-04-10",
+   "back": "2026-11-27",
+   "dark_days": 231,
+   "holder": "Global X Zero Coupon Bond 2033 ETF",
+   "holder_cik": null,
+   "holder_type": "ETF",
+   "current": "Global X Zero Coupon Bond 2033 ETF",
+   "current_cik": null,
+   "basis": "re-review r2 of #6041 (2026-12-22): the same Global X Zero Coupon Bond 2033 ETF (identical name), a thin new fund; the first review named its cut a false cut"
   }
  }
 }

@@ -16,8 +16,11 @@ gap the vendor dates no change at) carries its `why`: it is FLAGGED for review, 
 It also reports:
   cuts_run      a table day after the first bar of the symbol's current run (it would hide the current company's own
                 rows: the BEZ shape the other way round); a new one alerts (the state's `known_cuts`);
-  events_stale  the newest SUCCESSFUL read in ref/ticker_events.jsonl (its records' `fetched`; the file's mtime only
-                when no record carries one) is older than EVENTS_MAX_AGE_DAYS (7).
+  events_stale  the events need a person. Refresh OFF: the newest SUCCESSFUL read in the LIVE ref/ticker_events.jsonl
+                (its records' `fetched`; the file's mtime only when no record carries one) is older than
+                EVENTS_MAX_AGE_DAYS (7). Refresh ON (ticker_events.py stages, never writes the live file): a staged
+                diff has waited more than 7 days for `promote` (the live file's age is then not counted).
+                It alerts ONCE per episode (the state's `stale_for`), never every night (re-review of #6041).
 
 Off with LAKE_SERIES_COVERAGE=0 (daily.py reads it). Read-only: it writes only its report and its state beside the lake.
 
@@ -98,7 +101,8 @@ def table_days(doc: dict) -> Dict[str, str]:
 
 def check(indexes: Dict[str, dict], table: dict, keep: Dict[str, dict], *, events_read_at: Optional[float],
           now: float, known: Iterable[str] = (), known_cuts: Iterable[str] = (),
-          reasons: Optional[Dict[str, dict]] = None) -> dict:
+          reasons: Optional[Dict[str, dict]] = None, refresh_on: bool = False,
+          staged_since: Optional[float] = None) -> dict:
     """The report (pure: tests/test_history_lake_series_coverage.py). `reasons`: identity.plan's doubts."""
     reasons = reasons or {}
     starts = table_days(table)
@@ -135,13 +139,18 @@ def check(indexes: Dict[str, dict], table: dict, keep: Dict[str, dict], *, event
     new = [m for m in misses if m["t"] not in known]
     known_cuts = set(known_cuts)
     new_cuts = [c for c in cuts_run if c["t"] not in known_cuts]
-    age = None if events_read_at is None else round((now - events_read_at) / 86400, 1)
-    stale = age is None or age > EVENTS_MAX_AGE_DAYS
+    if refresh_on:
+        age = None if staged_since is None else round((now - staged_since) / 86400, 1)
+        stale = age is not None and age > EVENTS_MAX_AGE_DAYS
+    else:
+        age = None if events_read_at is None else round((now - events_read_at) / 86400, 1)
+        stale = age is None or age > EVENTS_MAX_AGE_DAYS
     return {"at": round(now), "newest_bar": identity.et_day_of(newest) if newest else None,
             "long_dark_recent": len(covered) + len(kept) + len(misses), "covered": len(covered), "kept": len(kept),
             "misses": len(misses), "new_misses": new, "miss_symbols": [m["t"] for m in misses],
             "doubts": [m for m in misses if m.get("doubt")],
             "cuts_run": cuts_run, "new_cuts_run": new_cuts, "events_age_days": age, "events_stale": stale,
+            "events_mode": "staged" if refresh_on else "live",
             "alert": bool(new or new_cuts or stale)}
 
 
@@ -156,8 +165,13 @@ def summary(rep: dict) -> str:
     if rep["new_cuts_run"]:
         bits.append(f"table days inside a current run ({len(rep['new_cuts_run'])} new): "
                     + " ".join(f"{c['t']}@{c['table']}" for c in rep["new_cuts_run"][:10]))
-    if rep["events_stale"]:
+    if rep["events_stale"] and rep.get("events_mode") == "staged":
+        bits.append(f"a staged ticker-events change has waited {rep['events_age_days']} days for review (over "
+                    f"{EVENTS_MAX_AGE_DAYS}): read ref/ticker_events.next-diff.json, then `ticker_events.py promote --yes`")
+    elif rep["events_stale"]:
         bits.append(f"ticker_events.jsonl is {rep['events_age_days']} days old (over {EVENTS_MAX_AGE_DAYS})")
+    if rep.get("stale_repeat"):
+        bits[-1] += " (said before)"
     return "; ".join(bits)
 
 
@@ -180,7 +194,8 @@ def _write(path: Path, doc: dict) -> None:
 
 def run(root: Path, indexes: Dict[str, dict], table: dict, *, now: Optional[float] = None,
         log: Callable[[str], None] = print, poster: Callable[[str], bool] = post,
-        keep: Optional[Dict[str, dict]] = None, holders: Optional[Dict[str, dict]] = None) -> dict:
+        keep: Optional[Dict[str, dict]] = None, holders: Optional[Dict[str, dict]] = None,
+        refresh_on: Optional[bool] = None) -> dict:
     """Check, write <root>/series-coverage.json, remember the misses, alert on new ones. Never raises on the alert.
     `holders` (identity.load_holders()): the plan's doubts are named on the misses (None: the shipped records)."""
     if __package__ in (None, ""):
@@ -203,9 +218,16 @@ def run(root: Path, indexes: Dict[str, dict], table: dict, *, now: Optional[floa
                       runs=runs, keep=keep, dark=identity.dark_symbols(indexes, records, runs=runs), doubts=doubts)
     except Exception as e:  # noqa: BLE001 - the misses are still counted; only their reasons are missing
         log(f"[lake-daily] coverage: doubts not computed ({type(e).__name__})")
+    refresh_on = ticker_events.enabled() if refresh_on is None else refresh_on
+    read_at, since = ticker_events.newest_read(events), ticker_events.staged_waiting(root)
     rep = check(indexes, table, keep, now=now, known=(state or {}).get("known") or (),
                 known_cuts=(state or {}).get("known_cuts") or (), reasons=doubts,
-                events_read_at=ticker_events.newest_read(events))
+                events_read_at=read_at, refresh_on=refresh_on, staged_since=since)
+    # one alert per stale episode (the read it measured, or the staged change it waits on), never every night
+    episode = (["staged", since] if refresh_on else ["live", read_at]) if rep["events_stale"] else None
+    if episode is not None and (state or {}).get("stale_for") == episode:
+        rep["stale_repeat"] = True
+        rep["alert"] = bool(rep["new_misses"] or rep["new_cuts_run"])
     if state is None:
         # the first run: today's misses are the baseline (they are the audit's, already reported); only later ones alert
         rep["baseline_seeded"] = True
@@ -215,7 +237,7 @@ def run(root: Path, indexes: Dict[str, dict], table: dict, *, now: Optional[floa
     _write(root / STATE, {"known": sorted(set((state or {}).get("known") or ()) | set(rep["miss_symbols"])),
                           "known_cuts": sorted(set((state or {}).get("known_cuts") or ())
                                                | {c["t"] for c in rep["cuts_run"]}),
-                          "at": round(now)})
+                          "stale_for": episode, "at": round(now)})
     text = summary(rep)
     rep["line"] = text
     log(("[lake-daily] ALERT " if rep["alert"] else "[lake-daily] ") + text)

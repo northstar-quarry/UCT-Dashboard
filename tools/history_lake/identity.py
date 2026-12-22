@@ -341,9 +341,11 @@ def _proven(T: str, record: Optional[dict], h: Optional[dict], run: Optional[dic
         if not (record.get("cik") or record.get("composite_figi")):
             return None                     # no events record and no current one to compare with: never on doubt
     says = holder_says(h, record)
-    why = None
+    why, kind = None, "short-gap"
     if says == DOUBT:
         why = "the same name under ids that cannot prove another company"
+        hn = _name_norm(h.get("name"))
+        kind = "same-name" if len(hn) >= 3 and hn == _name_norm(record.get("name")) else "same-ids"
     elif says is False and run["first"] - run["last"] < DARK_DAYS * 86400:
         # a short gap proves a handover only where the vendor dates a change AT it
         anchor = since if since is not None else (h.get("current") or {}).get("list_date")
@@ -355,9 +357,25 @@ def _proven(T: str, record: Optional[dict], h: Optional[dict], run: Optional[dic
     elif says is None and T in dark:
         return "dark"
     if why is not None and doubts is not None:
-        doubts[T] = {"asof": h["asof"], "back": et_day_of(run["first"]), "why": why, "holder": h.get("name"),
-                     "current": record.get("name")}
+        hc, cc = _cik(h.get("cik")), _cik(record.get("cik"))
+        doubts[T] = {"asof": h["asof"], "back": et_day_of(run["first"]), "why": why, "kind": kind,
+                     "dark_days": round((run["first"] - run["last"]) / 86400), "holder": h.get("name"),
+                     "holder_cik": hc, "current": record.get("name"), "current_cik": cc,
+                     "same_cik": bool(hc and cc and hc == cc)}
     return None
+
+
+def _cik(v) -> Optional[str]:
+    s = str(v or "").strip().lstrip("0")
+    return s or None
+
+
+def needs_verdict(doubts: Dict[str, dict]) -> List[str]:
+    """(re-review of #6041) The doubts a table may not ship over: the same business by its name under a NEW CIK (or
+    one side's CIK unknown: nothing shows it is the same) after a long-dark gap (DARK_DAYS+). About 1 in 3 of them is a collision (a short brand name; an acquirer that
+    took the name: COHR, SUN), so each needs a reviewed keep-list verdict (keep, or "verdict": "cut")."""
+    return sorted(t for t, d in doubts.items()
+                  if d.get("kind") == "same-name" and not d.get("same_cik") and (d.get("dark_days") or 0) >= DARK_DAYS)
 
 
 def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,

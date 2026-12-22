@@ -357,3 +357,71 @@ def test_step_9_never_runs_after_a_failed_or_skipped_publish(tmp_path):
 def test_main_wires_the_nightly_pass():
     import inspect
     assert "after=nightly" in inspect.getsource(D.main)
+
+
+# ── re-review r2 of #6041: staleness is an episode, never a permanent alert; the summary line carries the alert ──
+
+def _cov(tmp_path, now, refresh_on=False):
+    return C.run(tmp_path, lake(), CLEAN, now=now, log=lambda _l: None, poster=lambda _t: False, keep=KEEP, holders={},
+                 refresh_on=refresh_on)
+
+
+def test_a_stale_live_file_alerts_once_per_episode_when_the_refresh_is_off(tmp_path):
+    _ref(tmp_path, [{"ticker": "SPY", "status": "ok", "events": []}], fetched="2026-11-16")
+    C.run(tmp_path, lake(), CLEAN, now=NOW, log=lambda _l: None, poster=lambda _t: False, keep=KEEP, holders={},
+          refresh_on=False)                                                   # the first run seeds the baseline
+    (tmp_path / C.STATE).unlink()
+    first = _cov(tmp_path, NOW)
+    assert first["events_stale"] is True and first["alert"] is True and first["events_mode"] == "live"
+    again = _cov(tmp_path, NOW + DAY)
+    assert again["events_stale"] is True and again["alert"] is False and "(said before)" in again["line"]
+    _ref(tmp_path, [{"ticker": "SPY", "status": "ok", "events": []}], fetched="2026-12-21")
+    assert _cov(tmp_path, NOW + 2 * DAY)["events_stale"] is False                       # a fresh read: the episode ends
+    assert _cov(tmp_path, NOW + 10 * DAY)["alert"] is True                              # stale again: a new episode
+
+
+def test_with_the_refresh_on_only_a_staged_change_waiting_over_7_days_alerts(tmp_path):
+    _ref(tmp_path, [{"ticker": "SPY", "status": "ok", "events": []}], fetched="2026-11-16")   # live 36 days old
+    (tmp_path / C.STATE).write_text(json.dumps({"known": ["MISS", "OLD"], "known_cuts": []}), encoding="utf-8")
+    assert _cov(tmp_path, NOW, refresh_on=True)["events_stale"] is False            # the live file's age: not counted
+    (tmp_path / "ref" / T.STAGED).write_text("", encoding="utf-8")
+    (tmp_path / "ref" / T.DIFF).write_text(json.dumps({"pending": True, "waiting_since": NOW - 3 * DAY}), encoding="utf-8")
+    assert _cov(tmp_path, NOW, refresh_on=True)["alert"] is False
+    late = _cov(tmp_path, NOW + 5 * DAY, refresh_on=True)
+    assert late["events_stale"] is True and late["alert"] is True and "waited 8.0 days for review" in late["line"]
+    assert _cov(tmp_path, NOW + 6 * DAY, refresh_on=True)["alert"] is False         # said once
+    (tmp_path / "ref" / T.DIFF).write_text(json.dumps({"pending": False, "waiting_since": None}), encoding="utf-8")
+    assert _cov(tmp_path, NOW + 7 * DAY, refresh_on=True)["events_stale"] is False
+
+
+def test_a_staged_change_keeps_its_waiting_day_until_it_is_promoted(tmp_path):
+    _ref(tmp_path, [META, FBETF], fetched="2026-11-16")
+    idx = {"META": doc("META", ("2022-06-09", "2026-12-21")), "FB": doc("FB", ("2012-05-18", "2026-12-21"))}
+    moved = lambda t: dict(FBETF, events=[{"date": "2025-07-01", "ticker": "FB"}]) if t == "FB" else None  # noqa: E731
+    st = T.refresh(tmp_path, idx, moved, limit=10, today="2026-12-22", log=lambda _l: None, clock=lambda: 100.0)
+    assert st["pending"] is True and st["waiting_since"] == 100.0 and T.staged_waiting(tmp_path) == 100.0
+    st = T.refresh(tmp_path, idx, moved, limit=10, today="2026-12-23", log=lambda _l: None, clock=lambda: 200.0)
+    assert st["waiting_since"] == 100.0                                               # still the first night's
+    assert T.promote(tmp_path, yes=True, log=lambda _l: None) == 0 and T.staged_waiting(tmp_path) is None
+    st = T.refresh(tmp_path, idx, lambda t: None, limit=10, today="2026-12-24", log=lambda _l: None, clock=lambda: 300.0)
+    assert st["pending"] is False and st["waiting_since"] is None and T.staged_waiting(tmp_path) is None
+
+
+def test_a_pending_staged_change_alone_is_no_nightly_alert(tmp_path):
+    got, status, _l = _pass(tmp_path, _night(0), env={"LAKE_EVENTS_REFRESH": "1"},       # SPY's ok record: a downgrade
+                            reader=lambda: (lambda tk: {"ticker": tk, "status": "not_found", "events": []}))
+    assert got["events"]["pending"] is True and got["events"]["downgrades"] == 1 and "alert" not in status                # said in the log, not alerted
+
+
+def test_the_runs_summary_line_carries_the_alert_and_is_written_last():
+    assert D.summary_line(0, {"step": "verify", "ok": True, "reason": "published"}) == \
+        '[lake-daily] exit 0: {"step": "verify", "days": null, "ok": true, "reason": "published"}'
+    said, st = [], {"step": "verify", "ok": True, "reason": "published through 2026-12-21"}
+
+    def after(root, status, **k):
+        status["alert"] = "series-start coverage: x"
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        D._after_publish(Path(tmp), D.EXIT_OK, st, after, log=said.append, now=lambda: 0, dry_run=False)
+    assert said[-1].startswith("[lake-daily] exit 0: ") and json.loads(said[-1].split(": ", 1)[1])["alert"] == \
+        "series-start coverage: x"

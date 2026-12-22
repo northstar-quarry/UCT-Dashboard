@@ -147,14 +147,20 @@ def holders_doc(candidates: Dict[str, str], read: Callable[[str, str], Optional[
             "holders": holders}
 
 
-def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str, dict]) -> Dict[str, dict]:
-    """{symbol: {"since": day, "proof": "events" | "holder" | "dark"}} for every symbol whose own bars before its
-    run are another company's: the plans that cut (and hold such bars), and the indexes already published cut."""
+def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str, dict],
+           shipped: Optional[Dict[str, tuple]] = None, doubts: Optional[dict] = None,
+           keep: Optional[Dict[str, dict]] = None) -> Dict[str, dict]:
+    """{symbol: {"since": day, "proof": "events" | "holder" | "dark" | "shipped"}} for every symbol whose own bars
+    before its run are another company's: the plans that cut (and hold such bars), and the indexes already published
+    cut. `shipped` (`_days` of the table devices hold): a cut there never LEAVES on a doubt or a missing proof; only a
+    reviewed keep-list "keep" entry removes it (re-review of #6041: BCC, COHR, IHS, MEME, SUN were correct cuts the
+    new rule could only doubt). Such a cut stays at its shipped day with "proof": "shipped". `doubts`: filled."""
     records = list(records)
+    keep = identity.load_keep() if keep is None else keep
     out: Dict[str, dict] = {}
     runs = identity.current_runs(indexes, records)
-    plans = identity.plan(records, have=indexes.keys(), holders=holders, runs=runs, keep=identity.load_keep(),
-                          dark=identity.dark_symbols(indexes, records, runs=runs))
+    plans = identity.plan(records, have=indexes.keys(), holders=holders, runs=runs, keep=keep,
+                          dark=identity.dark_symbols(indexes, records, runs=runs), doubts=doubts)
     for t, p in plans.items():
         if p["cut"] and any(first < identity.et_midnight(p["since"]) for first, _l in identity._own_spans(indexes[t])):
             out[t] = {"since": p["since"], "proof": p.get("proof") or "events"}
@@ -166,6 +172,12 @@ def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str,
             out[t] = {"since": ident["since"], "proof": ident.get("proof") or "events"}
             if ident.get("stitched"):
                 out[t]["from"] = ident["stitched"][0]["from"]
+    for t, (since, frm) in (shipped or {}).items():
+        if t in out or (t in keep and keep[t].get("verdict") != "cut"):
+            continue                                   # still cut, or reviewed back into its own history
+        out[t] = {"since": since, "proof": "shipped"}
+        if frm < since:
+            out[t]["from"] = frm
     return dict(sorted(out.items()))
 
 
@@ -178,6 +190,9 @@ def table_doc(found: Dict[str, dict], today: str, version: int = 2, rolled_back=
     for t, s in found.items():
         by_day.setdefault(s["since"], []).append(t)
     n = {k: sum(1 for s in found.values() if s["proof"] == k) for k in ("events", "holder", "dark")}
+    held = sum(1 for s in found.values() if s["proof"] == "shipped")
+    if held:
+        n["shipped"] = held                            # shipped cuts no proof removed (`starts`)
     stitched: Dict[str, List[str]] = {}
     for t, s in found.items():
         if s.get("from") and s["from"] < s["since"]:
@@ -305,10 +320,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         _write(out, doc, indent=1)
         print(f"{len(cands)} symbols asked, {len(doc['holders'])} answered -> {out}")
         return 0
-    found = starts(indexes, records, identity.load_holders())
     out = args.out or TABLE
-    version, rolled = _history(out)
     prev = _latest(out)
+    doubts: Dict[str, dict] = {}
+    found = starts(indexes, records, identity.load_holders(), shipped=_days(prev), doubts=doubts)
+    unreviewed = identity.needs_verdict(doubts)
+    if unreviewed:
+        raise SystemExit(f"REFUSED: {len(unreviewed)} same-name return(s) under a new CIK after {identity.DARK_DAYS}+ "
+                         f"dark days have no keep-list verdict (tools/history_lake/same_company_keep.json, keep or "
+                         f"\"verdict\": \"cut\", with evidence): " + " ".join(
+                             f"{t}(asof {doubts[t]['asof']}, back {doubts[t]['back']})" for t in unreviewed))
+    version, rolled = _history(out)
     left, earlier = widened(prev, found)
     bump = args.next_version or bool(left or earlier)
     if bump and not args.next_version:
