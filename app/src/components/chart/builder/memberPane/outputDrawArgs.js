@@ -9,11 +9,14 @@
 // record, so the per-bar lane drew the plot as if they were not written, and
 // said nothing:
 //
-//   show_last    only the last N bars are drawn           → the row is WITHHELD by name
+//   show_last    only the last N bars are drawn           → CARRIED when the window is read, else the row is WITHHELD by name
 //   trackprice   a price line is added across the scale   → the row is drawn, the line NAMED
 //
-// `show_last` changes WHAT IS ON THE PANE (a full-width line where TradingView
-// draws one bar), so nothing is drawn for that row rather than the wrong picture.
+// (engine 125) A `show_last` the host translation folds to a whole number is on the
+// output record (`showLast`, `pine.js::outputShowLast`) and the row is drawn on its
+// last N bars, as on the host lane. One it cannot fold (a window computed per bar)
+// is on no record: `show_last` changes WHAT IS ON THE PANE (a full-width line where
+// TradingView draws one bar), so nothing is drawn for that row rather than the wrong picture.
 // `trackprice` leaves the plot as TradingView draws it and misses an addition,
 // which the member is told.
 //
@@ -40,7 +43,9 @@ export const DRAW_ARG_CALLS = Object.freeze(['plot', 'plotshape', 'plotchar'])
 export const DRAW_ARGS = Object.freeze({
   show_last: Object.freeze({
     effect: 'withheld',
-    why: 'its `show_last` draws it on the last bars only on TradingView, which this pane does not apply',
+    why: 'its `show_last` draws it on the last bars only on TradingView, and the window is not a number this pane can read',
+    /** the window the host translation read is on the record: the row is drawn on its last bars, nothing is withheld */
+    carried: (o) => Number.isInteger(o.showLast) && o.showLast >= 0,
   }),
   trackprice: Object.freeze({
     effect: 'named',
@@ -169,6 +174,7 @@ export function outputDrawArgPlan(source, outputs) {
     }
     const o = owners[0]
     if (spec.effect === 'withheld') {
+      if (spec.carried && spec.carried(o)) continue
       if (!withheld.has(o)) withheld.set(o, spec.why)
     } else {
       named.set(o, [...(named.get(o) || []), spec.note])

@@ -3062,7 +3062,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // `candlesNotDrawn` on the answer, for a reader that grades a candle (the vendor harness).
   const candlesNotDrawn = []
   // ⭐⭐ (2026-12-21) THE ARGUMENTS OF A PLOT THE HOST TRANSLATION NAMES AND NO OUTPUT RECORD CARRIES (`outputDrawArgs.js`):
-  // `show_last` changes what is on the pane, so that row is withheld by name; `trackprice` adds a price line to a plot
+  // `show_last` changes what is on the pane: a window the host translation reads is on the record and the row carries it
+  // (`showLast`, engine 125); one it cannot read withholds the row by name. `trackprice` adds a price line to a plot
   // drawn as TradingView draws it, and the row says what it is drawn without.
   // ⚰️ None was read on this lane: a constant written with `show_last = 1` was a line across the whole chart.
   // ⛔ One this reader cannot pin to a row: a withholding one declines the document by name, a naming one is said
