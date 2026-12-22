@@ -651,7 +651,21 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     // unknown. The binding answers for its own bars instead: a number on a run,
     // NaN on a gap (the chip is dropped and the legend row shows no value), and
     // `undefined` only for a bar it has no row for, which keeps the fallback.
-    if (typeof e.valueAt === 'function' && hoveredTime !== undefined) {
+    // ⭐⭐ (2026-12-21, measured on Deepvue's real charts) A DEEPVUE PROGRAM'S LINE, NOT DRAWN ON THE HOVERED BAR, SHOWS ITS LAST
+    // DRAWN VALUE AT OR BEFORE IT (`gapRuns.carryAtFor`), as Deepvue's legend does; drawn nowhere up to there, no value
+    let carried = false
+    if (!Number.isFinite(value) && typeof e.carryAt === 'function' && hoveredTime !== undefined) {
+      const v = e.carryAt(hoveredTime)
+      if (v !== undefined) {
+        if (!Number.isFinite(v)) continue
+        value = v
+        carried = true
+        // the colour of the bar the value is carried from (a line coloured bar by bar), else the declared one
+        const cc = typeof e.carryColorAt === 'function' ? e.carryColorAt(hoveredTime) : null
+        barColour = typeof cc === 'string' && cc ? cc : null
+      }
+    }
+    if (!carried && typeof e.valueAt === 'function' && hoveredTime !== undefined) {
       const v = e.valueAt(hoveredTime)
       if (v !== undefined) {
         if (!Number.isFinite(v)) continue
@@ -1064,6 +1078,8 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
       ...(typeof b.lastColor === 'string' && b.lastColor ? { lastColor: b.lastColor } : {}),
       ...(b.millions === true ? { millions: true } : {}),
       ...(typeof b.valueAt === 'function' ? { valueAt: b.valueAt } : {}),
+      ...(typeof b.carryAt === 'function' ? { carryAt: b.carryAt } : {}),
+      ...(typeof b.carryColorAt === 'function' ? { carryColorAt: b.carryColorAt } : {}),
       ...(typeof b.frame === 'string' && b.frame ? { frame: b.frame } : {}),
       ...(typeof b.observationAt === 'function' ? { observationAt: b.observationAt } : {}) }))
   // ⛔ PER INSTANCE, NEVER PER DEFINITION. `cs.indicators[defId]` is the LEGACY

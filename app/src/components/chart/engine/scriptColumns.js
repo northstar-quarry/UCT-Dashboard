@@ -31,7 +31,7 @@ import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawing
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
 import { scriptWindowOf, onChartBars } from './jsLane/scriptWindow.js'
-import { SCRIPT_MAX_BARS, SCRIPT_PAGE_BARS } from './jsLane/scriptLimits.js'
+import { SCRIPT_MAX_BARS, SCRIPT_PAGE_BARS, limitsFor, TICK_STEPS } from './jsLane/scriptLimits.js'
 import { HOST_PENDING_KEY, realignOnTime } from './hostLaneAsync.js'
 
 export const SCRIPT_COMPUTING_SENTENCE = 'UCT is running this script on this chart; it is drawn when that finishes'
@@ -46,6 +46,22 @@ let _install = null             // {load} -> a promise of {Q, run, ScriptLaneErr
 /** ⭐⭐ (2026-12-12) the background worker, where the host installed one and it still starts: a run then reads every bar the
  *  chart loads and never freezes it. Without one (a test, a browser that cannot start it) a run is the page's. */
 const workerClient = () => (_install && _install.client && _install.client.usable() ? _install.client : null)
+// ⭐⭐ (2026-12-22) A SANDBOX THAT CANNOT LOAD ENDS IN ITS REFUSAL, in a bounded number of asks, and a later load clears it.
+//  · the worker answering `unavailable` is asked again at most SANDBOX_WORKER_TRIES times for one run; then that run is the
+//    page's, whatever the worker client says of itself (its own count of lost workers is not this lane's bound);
+//  · the page's load is tried once more after SANDBOX_RETRY_MS, then the run is refused (`script:sandbox-unavailable`,
+//    said to the member by `jsLane/scriptStops.js`);
+//  · a load that succeeds later (another chart's run, `warmScriptLane`) drops every refusal it made, and the chart asks again.
+export const SANDBOX_WORKER_TRIES = 2
+export const SANDBOX_RETRY_MS = 1500
+const workerLost = new Map()       // memo key -> times the worker answered `unavailable` for that run
+let _loadFailures = 0              // page loads that failed in a row
+function sandboxLoaded(S) {
+  _sandbox = S                     // (loaded once, it is never loaded again: the failure count no longer matters)
+  let dropped = false
+  for (const [k, e] of memo) if (e.error && e.error.code === SCRIPT_SANDBOX_FAILED_GUARD) { memo.delete(k); dropped = true }
+  return dropped
+}
 export function installScriptSandbox(install) { _install = install && typeof install.load === 'function' ? install : null }
 /** The bars a run on the page reads. ⭐ (2026-12-20) a host with no frame to keep (the rig's node oracle) installs
  *  `maxBars` and reads as deep as the worker does; the member's page keeps `SCRIPT_PAGE_BARS`.
@@ -259,7 +275,11 @@ export function readSupply(def, bars, ctx, computeFor) {
     const periods = [], periodOf = new Array(rows.length)
     let last = null
     rows.forEach((row, j) => {
-      const k = tfBucket(isoDay(row.t), tf)
+      // (2026-12-21) a row whose day cannot be read (a time in milliseconds, none at all) is in no period: it has no value,
+      // as on the server (`periods_on_rows`). ⚰️ `tfBucket(null)` threw, and the whole read with it.
+      const iso = row && isoDay(row.t)
+      if (!iso) { periodOf[j] = -1; return }
+      const k = tfBucket(iso, tf)
       if (!last || last.k !== k) { last = { k, t: row.t, o: row.o, h: row.h, l: row.l, c: row.c, v: 0 }; periods.push(last) }
       if (Number.isFinite(row.h)) last.h = Number.isFinite(last.h) ? Math.max(last.h, row.h) : row.h
       if (Number.isFinite(row.l)) last.l = Number.isFinite(last.l) ? Math.min(last.l, row.l) : row.l
@@ -274,7 +294,7 @@ export function readSupply(def, bars, ctx, computeFor) {
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${tf} could not be computed` }
     const c = cols.v
     if (!c || c.length !== pbars.length) return null
-    const perDay = Float64Array.from(rows, (_, j) => (Number.isFinite(c[periodOf[j]]) ? c[periodOf[j]] : NaN))
+    const perDay = Float64Array.from(rows, (_, j) => (periodOf[j] >= 0 && Number.isFinite(c[periodOf[j]]) ? c[periodOf[j]] : NaN))
     const placed = placeOn ? placeOn(perDay) : perDay
     return placed && placed.length === bars.length ? { v: Array.from(placed, (v) => (Number.isFinite(v) ? v : null)) } : null
   }
@@ -421,14 +441,14 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const most = workerClient() ? SCRIPT_MAX_BARS : pageBars()
   // (a page run is synchronous: a stop that fits a shorter history is run again at once, at most FIT_TRIES times)
   for (let pass = 0; ; pass += 1) {
-    const fit = fitted.get(fitKeyOf(def, inputs, ctx))
+    const fit = fitOf(fitKeyOf(def, inputs, ctx))
     const cap = fit ? Math.min(most, fit.bars) : most
     const win = scriptWindowOf(all, cap)
     const cols = win === all ? windowColumns(def, all, inputs, ctx, computeFor)
       // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
       // are computed on those bars too, which no longer start at the symbol's first bar.
       : onChartBars(windowColumns(def, win, inputs, { ...(ctx || {}), historyFromListing: false }, computeFor), win, all, !!fit && cap < most)
-    const again = fitted.get(fitKeyOf(def, inputs, ctx))
+    const again = fitOf(fitKeyOf(def, inputs, ctx))
     if (pass >= FIT_TRIES || !again || again === fit) return cols
   }
 }
@@ -442,9 +462,45 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
 // the clock instead (a page run's 4 s), the bars it reached are the bars that fit in that time. A loop that never ends
 // reaches about as far on any history, so its refit is smaller each time and ends under FIT_MIN: refused, as before.
 const FIT_SHARE = 0.85
-const FIT_MIN = 500
+// ⭐ (2026-12-21) 400: Deepvue draws these programs on its ~420 bars of 5 minute history; a fit it would draw is never refused
+const FIT_MIN = 400
 const FIT_TRIES = 2
 const fitted = new Map()             // fitKeyOf -> { bars, tries }
+// ⭐ (2026-12-21) A FIT OUTLIVES A RELOAD OF THE TAB (sessionStorage, keyed by fitKeyOf, which holds the source's hash): a
+// reload no longer pays the stopped run on the whole history (~5 s) before the fitted one. A store that cannot be read or
+// written is no store (the fit is then this page's only, as before).
+const FIT_STORE = 'uct.jsLane.fit|'
+function fitStore() { try { return globalThis.sessionStorage || null } catch { return null } }
+function fitOf(k) {
+  const held = fitted.get(k)
+  if (held) return held
+  try {
+    const raw = fitStore() && fitStore().getItem(FIT_STORE + k)
+    const v = raw ? JSON.parse(raw) : null
+    if (v && Number.isInteger(v.bars) && v.bars >= FIT_MIN && Number.isInteger(v.tries)) { fitted.set(k, v); return v }
+  } catch { /* no store */ }
+  return undefined
+}
+function keepFit(k, v) {
+  fitted.set(k, v)
+  try { if (fitStore()) fitStore().setItem(FIT_STORE + k, JSON.stringify(v)) } catch { /* no store */ }
+}
+/** ⭐⭐ (2026-12-21) The most bars a program whose work is c*i on bar i fits, stopped by its work at bar `reached` of `n`.
+ *  Its work through bar W is c*W^2/2, the budget of a run on W bars `limitsFor(W).ticks * TICK_STEPS`: so c is
+ *  2*budget(n)/reached^2, and W the most bars whose work is within their own budget. ⚰️ reached^2/n took the budget as
+ *  linear in the bars, and below 5,000 bars it is not (a 25,000-tick floor): a 1,200-bar chart stopped at bar 531 fitted
+ *  199 bars (refused), where 531 fit. */
+function fitForWork(n, reached) {
+  const budget = (w) => limitsFor(w).ticks * TICK_STEPS
+  const c = 2 * budget(n) / (reached * reached)
+  let lo = 0, hi = n
+  while (lo < hi) {                     // the work less the budget only grows past where it first exceeds it
+    const mid = Math.ceil((lo + hi) / 2)
+    if (c * mid * mid / 2 <= budget(mid)) lo = mid
+    else hi = mid - 1
+  }
+  return lo
+}
 function fitKeyOf(def, inputs, ctx) {
   const source = def && def.compute && typeof def.compute.source === 'string' ? def.compute.source : ''
   return `${def && def.id}|${hashText(source)}|${ctx && ctx.tf}|${JSON.stringify(inputs || {})}`
@@ -454,11 +510,11 @@ function fitAfterStop(def, inputs, ctx, n, error) {
   const work = error && error.code === 'script:work-limit'
   if (!error || (!work && error.code !== 'script:deadline') || !Number.isInteger(error.reached) || error.reached <= 0) return false
   const k = fitKeyOf(def, inputs, ctx)
-  const prev = fitted.get(k)
+  const prev = fitOf(k)
   const tries = (prev ? prev.tries : 0) + 1
-  const bars = Math.floor(FIT_SHARE * (work ? error.reached * error.reached / n : error.reached))
+  const bars = Math.floor(FIT_SHARE * (work ? fitForWork(n, error.reached) : error.reached))
   if (tries > FIT_TRIES || bars < FIT_MIN || bars >= n) return false
-  fitted.set(k, { bars, tries })
+  keepFit(k, { bars, tries })
   return true
 }
 
@@ -495,7 +551,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     entry.error = { code: SCRIPT_SANDBOX_FAILED_GUARD, message: 'a JavaScript indicator is drawn on the chart, and this view does not run one' }
     return errorColumns(def, entry.error.code, entry.error.message)
   }
-  const client = workerClient()
+  const client = (workerLost.get(key) || 0) < SANDBOX_WORKER_TRIES ? workerClient() : null
   if (client) {
     const pane = paneOf(def, inputs, ctx)
     // ⛔ a waiting run gives way only to a newer one of the SAME chart picture (a new bar, a moved setting), never to the
@@ -506,6 +562,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
       reads: reads.supply ? { symbols: reads.supply.symbols, timeframes: reads.supply.timeframes } : null,
       read: reads.supply ? reads.supply.read : null }).then((a) => {
       // a newer run of this pane took its place, or the worker is gone: the key is asked again (then on the page)
+      if (a.unavailable) { if (workerLost.size > 4 * MEMO_MAX) workerLost.clear(); workerLost.set(key, (workerLost.get(key) || 0) + 1) }
       if (a.superseded || a.unavailable) memo.delete(key)
       else { entry.state = 'done'; if (a.error) { entry.error = a.error; fitAfterStop(def, inputs, ctx, list.length, a.error) } else landed(a); if (entry.columns) rememberPicture(pane, list, entry.columns) }
       if (!a.superseded) notifyColumnsLanded()
@@ -545,10 +602,17 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     finish(_sandbox)                     // loaded: the run is synchronous and bounded by its deadline
     return entry.error ? errorColumns(def, entry.error.code, entry.error.message) : entry.columns
   }
-  _install.load().then((S) => { _sandbox = S; finish(S); notifyColumnsLanded() }).catch((e) => {
-    entry.error = { code: SCRIPT_SANDBOX_FAILED_GUARD, message: `the script sandbox could not load (${(e && e.message) || e})` }
-    entry.state = 'done'
-    notifyColumnsLanded()
+  const load = () => _install.load().then((S) => { sandboxLoaded(S); finish(S); notifyColumnsLanded() })
+  load().catch((e) => {
+    _loadFailures += 1
+    const refuse = (err) => {
+      entry.error = { code: SCRIPT_SANDBOX_FAILED_GUARD, message: `the script sandbox could not load (${(err && err.message) || err})` }
+      entry.state = 'done'
+      notifyColumnsLanded()
+    }
+    if (_loadFailures > 1) return refuse(e)
+    // once more, after a moment: a load can fail for a reason that passes (a dropped chunk, a busy tab)
+    setTimeout(() => { load().catch((e2) => { _loadFailures += 1; refuse(e2) }) }, SANDBOX_RETRY_MS)
   })
   return {}
 }
@@ -563,10 +627,12 @@ export function scriptRunPendingOf(def, cols) {
 }
 
 /** For tests: forget every memoised run (the loaded sandbox is kept). */
-export function resetScriptColumns() { memo.clear(); pictures.clear(); fitted.clear() }
+export function resetScriptColumns() { memo.clear(); pictures.clear(); fitted.clear(); workerLost.clear(); _loadFailures = 0 }
+/** For tests: forget the loaded sandbox too, so a load can be made to fail again. */
+export function forgetScriptSandboxForTests() { _sandbox = null }
 /** For tests and the warm path: load the sandbox now, so the next ask runs synchronously. */
 export async function warmScriptLane() {
   if (!_install) throw new Error('the script sandbox is not installed (jsLane/install.js)')
-  _sandbox = await _install.load()
+  if (sandboxLoaded(await _install.load())) notifyColumnsLanded()
   return _sandbox
 }

@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "OUTPUT DRAW ARGUMENTS (2026-12-21): a row drawn bar by bar takes its presentation from the host translation's output record, and `show_last` and `trackprice` (the two the host translation names as not carried, `pine:chart-only`) are in no record, so the per-bar lane drew the plot as if they were not written and said nothing (a constant written with `show_last = 1` was a line across the whole chart). `outputDrawArgs.js` reads them off the source; `memberPaneDefinition.js::runtimeLaneDocument` withholds a `show_last` row by name and names `trackprice` on the drawn row. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "DA-1",
+   "mutant": "a row written with `show_last` is drawn whole again (the withhold is never applied)",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "    if (drawArgs.withheld.has(o)) { withheld.push({ label, why: drawArgs.withheld.get(o), o }); continue }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
+   "expectRed": "two plots, one written with `show_last`: one row, one sentence"
+  },
+  {
+   "id": "DA-2",
+   "mutant": "a drawn row's `trackprice` is never said (silent again)",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "    if (!o || !drawArgs.named.has(o)) continue\n",
+   "to": "    if (!o || drawArgs.named.has(o)) continue\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
+   "expectRed": "plot(trackprice =): named"
+  },
+  {
+   "id": "DA-3",
+   "mutant": "`show_last` is only named, and the row is drawn across the whole chart",
+   "file": "app/src/components/chart/builder/memberPane/outputDrawArgs.js",
+   "from": "    effect: 'withheld',\n    why: 'its `show_last` draws it on the last bars only on TradingView, which this pane does not apply',",
+   "to": "    effect: 'named',\n    note: 'its `show_last` draws it on the last bars only on TradingView, which this pane does not apply',",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
+   "expectRed": "plot(show_last =): withheld"
+  },
+  {
+   "id": "DA-4",
+   "mutant": "an argument of an inner call is read as the plot's own (depth is not checked)",
+   "file": "app/src/components/chart/builder/memberPane/outputDrawArgs.js",
+   "from": "} else if (ctx && depth === 1 && Object.hasOwn(DRAW_ARGS, word)",
+   "to": "} else if (ctx && depth >= 1 && Object.hasOwn(DRAW_ARGS, word)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
+   "expectRed": "not a word in a text or a comment, not an argument of an inner call"
+  },
+  {
+   "id": "DA-5",
+   "mutant": "the first call on a line owns every argument written on that line (the call's own column is not compared)",
+   "file": "app/src/components/chart/builder/memberPane/outputDrawArgs.js",
+   "from": "  if (o.column === rec.callColumn) return true\n",
+   "to": "  if (o.column <= rec.callColumn) return true\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
+   "expectRed": "by the call's own place: the second call on a line, never the first"
+  },
+  {
+   "id": "DA-6",
+   "mutant": "an argument switched off by `false` is treated as written on",
+   "file": "app/src/components/chart/builder/memberPane/outputDrawArgs.js",
+   "from": "if (!(OFF_WHEN_FALSE.has(word) && value === 'false')) {",
+   "to": "if (true) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
+   "expectRed": "`trackprice = false` adds no line on TradingView either, and says nothing"
+  },
+  {
+   "id": "DA-8",
+   "mutant": "an argument whose call no output record stands for is dropped without a word (not reported as unplaced)",
+   "file": "app/src/components/chart/builder/memberPane/outputDrawArgs.js",
+   "from": "    if (owners.length !== 1) {\n      unplaced.push(",
+   "to": "    if (owners.length !== 1) {\n      continue\n      unplaced.push(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
+   "expectRed": "a call no output record stands for is not pinned on a neighbour: it is unplaced"
+  },
+  {
+   "id": "DA-7",
+   "mutant": "an untitled row is named by its bare call name, so two rows share one name",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "    const rowName = drawArgLabel.get(o) || o.title || o.kind\n",
+   "to": "    const rowName = o.title || o.kind\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
+   "expectRed": "a row with no title is named as its withheld neighbours are (`plot 2`), never by a bare call name twice"
+  }
+ ]
+}

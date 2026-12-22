@@ -39,6 +39,23 @@ describe('the same for a JavaScript table, whose program names the corner', () =
     expect(meta(1, { words: 'a table of returns' })).toEqual({ tableCorner: 'free' })
     expect([meta(1, { words: 'a table at the bottom left' }), meta(1, {}), cornerMetaOf('indicator({})', { words: 'x' })]).toEqual([{}, {}, {}])
   })
+  // (2026-12-21, rig asks strategy-D005, capability N535) a results table is written as rows: `bar.rows(id, position, rows)`
+  const ROWS = (n, at = 'null') => `indicator({ compute(bar) { const s = bar.trade.stats(); if (bar.isLast && s) bar.rows('results', ${at}, [['Trades', s.trades, 'shares'], ['Win rate', ${n}, 'pct']], { header: ['Backtest', 'Value'] }); return {} } })`
+  it('a table written as rows is free in the same way', () => {
+    expect(cornerMetaOf(ROWS(1), { words: 'backtest it and show the results in a table' })).toEqual({ tableCorner: 'free' })
+    expect(cornerMetaOf(ROWS(1, "'top_right'"), { words: 'backtest it with a results table' })).toEqual({ tableCorner: 'free' })
+    expect(cornerMetaOf(ROWS(2), { words: 'add a results table', prior: 'indicator({})' })).toEqual({ tableCorner: 'free' })
+  })
+  it('⛔ CONTROL: a rows table the member placed, one whose words are not known, and one placed before keep their corner', () => {
+    expect(cornerMetaOf(ROWS(1, "'bottom_left'"), { words: 'results table at the bottom left' })).toEqual({})
+    expect(cornerMetaOf(ROWS(1), {})).toEqual({})
+    expect(cornerMetaOf(ROWS(4), { words: 'make the wins green', prior: ROWS(3, "'bottom_left'") })).toEqual({})   // placed in an earlier turn
+  })
+  it('⛔ CONTROL: a program that only reads rows, or names them in a comment or a string, draws no table', () => {
+    for (const src of ['indicator({ compute(bar) { const rows = bar.state.rows || []; return { v: rows.length } } })',
+      'indicator({ compute(bar) { const t = tableRows(bar); return { v: t } } })',
+      'indicator({ compute(bar) { return { v: bar.rowsSeen } } })']) expect(cornerMetaOf(src, { words: 'a line' })).toEqual({})
+  })
   it('through a rewrite it keeps what it was, also one saved and opened again', () => {
     expect(meta(3, { words: 'make it green', prior: JS(2) })).toEqual({})
     scriptOfDefinition({ compute: { kind: 'script', source: JS(2) }, meta: { name: 'x', tableCorner: 'free' } })

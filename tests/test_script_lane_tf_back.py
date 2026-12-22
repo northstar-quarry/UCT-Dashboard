@@ -182,7 +182,7 @@ def test_a_deepvue_program_walks_the_daily_bars_on_an_intraday_alert(qjs, monkey
     5 minute bar's index is the day it is inside and the program reads the day before's close."""
     from api.services import alert_daily_supply
     days, daily, five = _five_and_days()
-    monkeypatch.setattr(alert_daily_supply, "frame_for", lambda sym, o, d, bars: ({"bars": daily, "symbols": {}, "newestFinal": True}, None))
+    monkeypatch.setattr(alert_daily_supply, "frame_for", lambda sym, o, d, bars, **kw: ({"bars": daily, "symbols": {}, "newestFinal": True}, None))
     port = WALKS
     definition = {"id": DEF_ID, "compute": {"kind": "script", "source": port, "timeframes": ["D"], "symbols": []}}
     supply = aus._script_reads_supply(definition, {"|D|close": object()}, five, "5", "NVDA")
@@ -269,7 +269,7 @@ def test_a_weekly_read_on_an_intraday_alert_is_computed_on_the_daily_bars(qjs, m
     from datetime import date, timedelta
     from api.services import alert_daily_supply
     days, daily, last, five = _weeks_fixture()
-    monkeypatch.setattr(alert_daily_supply, "frame_for", lambda sym, o, d, bars: ({"bars": daily, "symbols": {}, "newestFinal": True}, None))
+    monkeypatch.setattr(alert_daily_supply, "frame_for", lambda sym, o, d, bars, **kw: ({"bars": daily, "symbols": {}, "newestFinal": True}, None))
     week = lambda iso: (date.fromisoformat(iso) - timedelta(days=date.fromisoformat(iso).weekday())).isoformat()
 
     def closes_through(iso):
@@ -303,6 +303,6 @@ def test_a_weekly_read_on_an_intraday_alert_is_computed_on_the_daily_bars(qjs, m
 
 def test_a_weekly_read_with_no_daily_bars_held_is_the_resampled_read_as_before(monkeypatch):
     from api.services import alert_daily_supply
-    monkeypatch.setattr(alert_daily_supply, "frame_for", lambda *a: (None, ("daily-read:no-daily-bars", "none held")))
+    monkeypatch.setattr(alert_daily_supply, "frame_for", lambda *a, **kw: (None, ("daily-read:no-daily-bars", "none held")))
     assert aus._weeks_on_days_read({"tf": "W", "field": "close", "back": 0}, [], "5", "NVDA") is None
     assert aus._weeks_on_days_read({"tf": "W", "field": "close", "back": 0}, [], "D", "NVDA") is None

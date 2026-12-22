@@ -125,7 +125,7 @@ import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from '
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
 import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle, plotHiddenByMember, plotColorOverride, plotLineWidthOverride,
   plotLineStyleOverride } from './presentation'
-import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor } from './gapRuns'
+import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor, carryAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
@@ -965,6 +965,19 @@ function lastOhlcClose(payload) {
   const bars = payload && Array.isArray(payload.bars) ? payload.bars : []
   for (let i = bars.length - 1; i >= 0; i--) if (bars[i] && Number.isFinite(bars[i].c)) return bars[i].c
   return undefined
+}
+
+/** A Deepvue port's LINE outputs carry their last drawn value in the legend (`gapRuns.carryAtFor`); every other plot,
+ *  a Deepvue marker included, and every other indicator reads the bar it is on, as before. */
+const CARRIED_STYLES = new Set(['line', 'stepline', 'step', 'area'])
+// (a reading-only value, `type: 'value', legend: true`, is drawn as no line: not carried; Deepvue was not measured for one)
+const carriesInLegend = (b) => !!b && !!b.plot && CARRIED_STYLES.has(b.plot.style) && b.plot.readingOnly !== true
+  && fitsWholeLines(b.def)
+const carryAtMemo = new WeakMap()
+function carryAtOf(points) {
+  let f = carryAtMemo.get(points)
+  if (!f) { f = carryAtFor(points); carryAtMemo.set(points, f) }
+  return f
 }
 
 const valueAtMemo = new WeakMap()
@@ -3838,7 +3851,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const gapBreak = breaksAtGaps(b, instances, columns.get(b.key))
       // a split line's runs are split from EVERY bar (its run series stay whole); every other line's points are
       // built from the first bar it is handed (`drawStartOf`)
-      const points = pointsFor(b, columns.get(b.key), gapBreak)
+      // (a carried line's points are every bar's, so a plot window cannot cut its last drawn value off: `carryAtFor`)
+      const legendCarried = carriesInLegend(b) && !isOhlcPayload(columns.get(b.key))
+      const points = pointsFor(b, columns.get(b.key), gapBreak || legendCarried)
+      const carry = legendCarried ? carryAtOf(points) : null
       const split = gapBreak ? splitFor(points) : null
       // ⭐ 2026-11-13 — ONLY THE ROWS FROM THE WINDOW START ARE HANDED TO THE RENDERER
       // (`plotWindow.js`; `ctx.plotWindowFrom`, a bar time, absent = every row). The
@@ -3958,10 +3974,14 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // Carried on the BINDING because that is the only place the column and
         // the series are both in hand; `readout.js` is pure and gets no other
         // route to the value legacy reads off `indicatorData`.
-        lastValue: isOhlcPayload(columns.get(b.key)) ? lastOhlcClose(columns.get(b.key)) : lastPointValue(points),
+        // ⭐ (2026-12-21) a carried line's fallback is its last DRAWN value (off the crosshair, as Deepvue's legend), never a
+        // blank last point
+        lastValue: isOhlcPayload(columns.get(b.key)) ? lastOhlcClose(columns.get(b.key))
+          : carry && carry.last ? carry.last.value : lastPointValue(points),
         // ⭐ (2026-12-20, drive DV5502 lane_specific-D006: "the legend swatch stays purple while the line itself draws teal or
         // red") a line coloured bar by bar: the newest point's colour, for the chip when no hovered point says one
-        ...(isOhlcPayload(columns.get(b.key)) || !lastPointColor(points) ? {} : { lastColor: lastPointColor(points) }),
+        ...(carry && carry.last ? (carry.last.color ? { lastColor: carry.last.color } : {})
+          : isOhlcPayload(columns.get(b.key)) || !lastPointColor(points) ? {} : { lastColor: lastPointColor(points) }),
         // ⭐ …AND THE ONE BEFORE IT, for the one live writer that steps a
         // recurrence: an average's EMA on the developing bar is
         // `c·k + prev·(1-k)`, and on a same-bucket tick `prev` is THIS value, not
@@ -3980,6 +4000,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐ 2026-10-01 — a `sparse` plot is a gap-breaking line too (above), so a
         // blank bar answers NaN and its chip is dropped there.
         ...(gapBreak ? { valueAt: valueAtOf(points) } : {}),
+        // ⭐⭐ (2026-12-21) a Deepvue port's line: the legend's value at a bar it is not drawn on (`carryAtFor`)
+        ...(carry ? { carryAt: carry, carryColorAt: carry.colorAt } : {}),
         ...(isOhlcPayload(columns.get(b.key)) ? { valueAt: ohlcValueAtOf(columns.get(b.key), adjustTime) } : {}),
         // The legend's OBSERVATION PERIOD for an economic passthrough (`Aug 2026`).
         ...(econObs.has(b.instanceId) ? { observationAt: observationAtOf(econObs.get(b.instanceId), bars, adjustTime) } : {}),

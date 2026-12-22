@@ -4108,7 +4108,25 @@ export function blockStatements(toks, indents, indent) {
     // exactly as a binding one does. Pine runs the comma-joined statements of a
     // line left to right, which is what two lines do; the all-or-nothing rule
     // above is unchanged (one segment of any other shape and nothing splits).
-    if (parts.length > 1 && parts.every((p) => isBindingSegment(p) || isReassignSegment(p))) {
+    //
+    // ⭐⭐ CALL-RUN — `hline(70), hline(30), plot(x)` AND `len = input(14), plot(sma(close, len))`:
+    // ONE WHOLE CALL is a statement segment too (`isCallSegment`). Pine runs a comma line's
+    // statements left to right (User Manual, "Script structure": statements on one line are
+    // separated by commas). ⚰️ Left whole, the value walk dispatched the line by its FIRST word
+    // and never saw the rest: `hline(70), plot(x)` lost its plot with no refusal naming it
+    // (`pine:no-output` on a script that plots), and a line ending in a comma (`hline(70),
+    // hline(30),`, as published v1-v4 scripts end theirs) took the NEXT line's `plot` with it,
+    // because a trailing comma keeps the statement open (`danglesIntoNextLine`). The drawing
+    // reader already runs such a line as its statements (`objectFnInline.js::splitCommaStatements`,
+    // measured against TradingView's label count), and so does the per-bar lane; this is the same
+    // reading for the walk that collects outputs. ⛔ Still all or nothing: an arrow, a method chain,
+    // a bare expression or an empty segment, and the line is left exactly as it was.
+    // ⛔ GLOBAL SCOPE ONLY (`indent === 0`), which is where a plot can be written at all. Inside a block
+    // or a function body the line is left to the lanes that run statements, under their own gates: a
+    // function ending `a = x, g(a)` returns its LAST statement, and the drawing door refuses that
+    // shape by name until it is proven (`__tests__/p3WsaDarkGate.test.js`, `fnComma`).
+    const callRun = indent === 0
+    if (parts.length > 1 && parts.every((p) => (callRun && isCallSegment(p)) || isBindingSegment(p) || isReassignSegment(p))) {
       for (const part of parts) out.push({ header: part, body: [], sub: [] })
       continue
     }
@@ -4294,6 +4312,25 @@ function isBindingSegment(toks) {
 function isReassignSegment(toks) {
   if (toks.length < 3 || toks[0].kind !== 'ident') return false
   return toks[1].kind === 'punct' && MUTATORS.has(toks[1].value)
+}
+
+/** ⭐⭐ CALL-RUN — is this token run ONE WHOLE CALL, `name(…)` and nothing after its closing
+ *  bracket? `hline(70)`, `label.delete(l)`, `plot(x, color = c)`. ⛔ Not a call with anything
+ *  after it (`f(x).g()`, `f(x) + 1`, `f(x) => x`): that is not a statement this split can name.
+ *  (A block word cannot reach here: its line carries a block, and such a line never splits.) */
+function isCallSegment(toks) {
+  if (toks.length < 3 || toks[0].kind !== 'ident' || !isPunct(toks[1], '(')) return false
+  let depth = 0
+  for (let i = 1; i < toks.length; i += 1) {
+    const tok = toks[i]
+    if (tok.kind !== 'punct') continue
+    if (tok.value === '(' || tok.value === '[') depth += 1
+    else if (tok.value === ')' || tok.value === ']') {
+      depth -= 1
+      if (depth === 0) return i === toks.length - 1
+    }
+  }
+  return false
 }
 
 /** The index of the first token at bracket depth 0 matching `pred`, or -1. */
@@ -7300,6 +7337,20 @@ function historyReadBufferOf(source) {
 
 function foldWindow(node) {
   const v = constantValueOf(node)
+  // ⭐⭐ (2026-12-21, rig P5755 pine_edit-D005) A TIMEFRAME CHOICE BETWEEN COMPUTED WHOLE NUMBERS. `ta.highest(high,
+  // timeframe.isweekly ? wk : math.round(wk * 252 / 52))` (wk an input) cannot fold here: the selector is a clock
+  // name, known only once a chart is chosen. Each ARM can: an input is folded to its default, so an arm worked out from
+  // it is a fixed number. Folding the arms leaves `isweekly ? 52 : 252`, which the bind-time escape below accepts
+  // (`isBindFoldableLength`: a clock selector over two literals). Before this, only an arm that was ALREADY a bare
+  // literal or input passed, and an arm such as `math.round(...)` or `math.max(1, ...)` refused the whole length with
+  // "a Pine length has to reach the engine as a plain whole number", which TradingView compiles. An arm that does not
+  // fold to a whole number of at least 0 is left as it was, so it meets the same refusal as before.
+  if (v === null && node && node.type === 'op' && node.name === '?:' && (node.args || []).length === 3) {
+    const [selector, whenTrue, whenFalse] = node.args
+    const a = foldWindow(whenTrue)
+    const b = foldWindow(whenFalse)
+    return a === whenTrue && b === whenFalse ? node : cOp('?:', [selector, a, b])
+  }
   if (v === null || !Number.isInteger(v) || v < 0) return node
   const out = cNum(v)
   // ⭐⭐ TRACK F (DEC-006) — CARRY A PARAMETER TAG THROUGH THE FOLD, WHEN THE

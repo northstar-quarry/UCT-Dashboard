@@ -22,24 +22,26 @@
   align-self: center;
 }
 
-/* RS is higher = stronger. Leadership reads green→gold; laggards read red. */
+/* RS is higher = stronger. Leadership reads green→gold; laggards read red.
+   QA L10: the text inks are theme tokens (the literal pale inks read 1.6:1 on the light theme): --success-ink /
+   --danger-ink for green / red text, the per-theme --ut-gold for gold, and a mix of the two for the tier between. */
 .lead {
-  color: var(--gain);
+  color: var(--success-ink);
   background: rgba(74, 222, 128, 0.15);
   border-color: rgba(74, 222, 128, 0.42);
 }
 .strong {
-  color: #b7d98a;
+  color: color-mix(in srgb, var(--success-ink) 55%, var(--ut-gold));
   background: rgba(140, 190, 90, 0.13);
   border-color: rgba(140, 190, 90, 0.34);
 }
 .neutral {
-  color: var(--gold-ink, #dcbb5e);
+  color: var(--ut-gold);
   background: rgba(220, 187, 94, 0.12);
   border-color: var(--accent);
 }
 .lag {
-  color: #f0938c;
+  color: var(--danger-ink);
   background: rgba(248, 113, 113, 0.13);
   border-color: rgba(248, 113, 113, 0.38);
 }
