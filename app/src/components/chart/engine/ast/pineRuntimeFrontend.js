@@ -17966,7 +17966,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  request's value (a request re-lowers its helpers per symbol, `carriesColumn`).
    *
    *  @returns the specialised function's index, or `null` = the held refusal stands */
-  const simpleSpecialisation = (node, scope, held) => {
+  const simpleSpecialisation = (node, scope, held, asked = false) => {
+    // ⭐ (2026-12-21) `asked`: `holdsColour` ASKING whether this call's copy returns a colour (`colourSpecialisedColour`).
+    // The copy is compiled and shared by key exactly as for a call; what the question leaves alone is the count of
+    // CALLS served and the refusal named for a call, because the call itself is still to come where the question stands.
+    const say = asked ? () => {} : note
     // ⭐ C47 — and a definition held on a `switch` over one of its parameters
     // (`simpleSwitch`): the arm a FIXED TEXT argument selects is fixed per call
     // site, exactly as the window a fixed number sizes is.
@@ -18027,7 +18031,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (err.drawArmParam === true) {
         // ⭐ A6 — named after the parameter, and carried to the CALLER's call site when the argument is
         // the caller's own parameter, as the `switch` and conditional-history forms are
-        note('runtime:object-op')
+        say('runtime:object-op')
         const dr = new RuntimeRefusal('runtime:object-op',
           `\`${p}\` decides whether a drawing in one arm of \`?:\` in \`${node.name}\` is made, and this call passes a value `
           + 'that is not fixed before bar 0 — Pine makes it only on the calls that arm is taken, and what TradingView draws '
@@ -18037,7 +18041,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return dr
       }
       if (err.condParam === true) {
-        note('runtime:conditional-history')
+        say('runtime:conditional-history')
         const cr = new RuntimeRefusal('runtime:conditional-history',
           `\`${p}\` decides a branch of \`${node.name}\` that reads ${err.condWhat || 'history'} (kept per call site), and this call passes `
           + 'a value that is not fixed before bar 0, so that branch does not run on every call — '
@@ -18050,7 +18054,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐ C47 — the same refusal for a `switch` arm: named after the parameter,
         // and carried to the CALLER's call site when the argument is the
         // caller's own parameter (`f(x, simple string m) => g(x, m)`).
-        note('runtime:block-value')
+        say('runtime:block-value')
         const sw = new RuntimeRefusal('runtime:block-value',
           q === 'simple' || q === 'const'
             ? `\`${p}\` is declared \`${q}\` in \`${node.name}\` and selects the arm of a \`switch\` there, `
@@ -18061,7 +18065,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (blockedBy.has(p)) sw.frameName = blockedBy.get(p)
         return sw
       }
-      note('runtime:history-dynamic-offset')
+      say('runtime:history-dynamic-offset')
       const refusal = new RuntimeRefusal('runtime:history-dynamic-offset',
         q === 'simple' || q === 'const'
           ? `\`${p}\` is declared \`${q}\` in \`${node.name}\`, and this call passes a value `
@@ -18098,6 +18102,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (let round = 0; ; round += 1) {
       const rec = compileSpecialisation(node, def, consts, series, checked)
       if (!rec.error) {
+        if (asked) return rec.index
         diagnostics.specialisedCalls = (diagnostics.specialisedCalls || 0) + 1
         if (series.size) diagnostics.seriesSpecialisedCalls = (diagnostics.seriesSpecialisedCalls || 0) + 1
         if (checked.size) diagnostics.checkedSpecialisedCalls = (diagnostics.checkedSpecialisedCalls || 0) + 1
@@ -18396,12 +18401,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  verdict (`record.colour`), or false where no copy can be compiled for this call. */
   const colourSpecialisedColour = (node, scope) => {
     const held = deferredFnRefusals.get(node.name)
-    if (!held || held.guard !== 'runtime:colour' || !Array.isArray(held.colourParams)) return false
+    if (!held) return false
+    // ⭐⭐ (2026-12-21) — AND A DEFINITION HELD FOR A WINDOW ONE OF ITS PARAMETERS SIZES (C35, `simpleSpecialisation`)
+    // ANSWERS THROUGH THE COPY THIS CALL COMPILES TOO. `tone(len) =>` / `hh = ta.highest(len)` / `close > hh[1] ?
+    // color.green : color.red` is held at `runtime:history-dynamic-offset` until a call fixes `len`; the call
+    // `tone(20)` compiles a copy whose result is a colour (`record.colour`, the same verdict a shared frame's
+    // record carries), and the plot it colours was withheld "not an expression this lane reads as a colour"
+    // because only a `runtime:colour` hold was asked. The call arm's own order: the window copy first.
+    const heldColour = held.guard === 'runtime:colour' && Array.isArray(held.colourParams)
+    const heldWindow = held.guard === 'runtime:history-dynamic-offset'
+    if (!heldColour && !heldWindow) return false
     try {
       let n = node
       if (fnParamNamesByName.has(n.name)) n = bindNamedUserArgs(n, scope)
       if (fnDefaultsByName.has(n.name)) n = completeUserArgs(n, scope)
-      const idx = colourSpecialisation(n, scope, held)
+      const idx = heldWindow ? simpleSpecialisation(n, scope, held, true) : colourSpecialisation(n, scope, held)
       const rec = idx === null ? null : functions[idx]
       return !!(rec && rec.colour === true && !rec.valueless)
     } catch {

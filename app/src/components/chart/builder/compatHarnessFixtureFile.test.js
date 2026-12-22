@@ -7,7 +7,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { holdJsonFile, holdCaseInFile, WRITE_ENV } from './compatHarnessFixtureFile.js'
+import { holdJsonFile, holdCaseInFile, WRITE_ENV } from './testing/compatHarnessFixtureFile.js'
 
 let dir
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compat-fixture-')); vi.stubEnv(WRITE_ENV, '') })

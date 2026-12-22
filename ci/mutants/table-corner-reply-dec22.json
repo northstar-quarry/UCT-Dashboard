@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, set n capability-N086) a reply never names a corner the table did not get; a corner the member named is kept and said.",
+ "mutants": [
+  {
+   "id": "TC-1",
+   "mutant": "the change does not say which corner the assistant asked for",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "...(op.position && op.position !== spec.position ? { asked: op.position } : {}) })",
+   "to": "})",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/tablePlace.reply.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "TC-2",
+   "mutant": "the member reads the reply as the assistant wrote it",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "{ said: saidOf(saidOfTables(turn.reply, result.changes)) }",
+   "to": "{ said: saidOf(turn.reply) }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/tablePlace.reply.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "TC-3",
+   "mutant": "a corner the table did get is taken out of the reply too",
+   "file": "app/src/components/chart/builder/authoring/tablePlace.js",
+   "from": "const corner = asked && drawn && asked !== drawn ? saidAs(asked) : null",
+   "to": "const corner = asked ? saidAs(asked) : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/tablePlace.reply.test.js",
+   "expectRed": "CONTROL: nothing else in the reply is touched"
+  },
+  {
+   "id": "TC-4",
+   "mutant": "a reply that still names the corner is left as it is",
+   "file": "app/src/components/chart/builder/authoring/tablePlace.js",
+   "from": "return named && !out.includes(line) ? `${out.trimEnd()} ${line}` : out",
+   "to": "return out",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/tablePlace.reply.test.js",
+   "expectRed": "set right in one sentence"
+  },
+  {
+   "id": "TC-5",
+   "mutant": "the member's own corner goes to the chart to choose",
+   "file": "app/src/components/chart/builder/authoring/tablePlace.js",
+   "from": "if (given && (words === undefined || words === null || namesAPlace(words))) return given",
+   "to": "if (given && (words === undefined || words === null)) return given",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/tablePlace.reply.test.js",
+   "expectRed": "CONTROL: the member named the corner"
+  }
+ ]
+}
