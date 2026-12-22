@@ -1309,14 +1309,16 @@ export function makeBroker(cfg, data) {
   /**
    * ⭐⭐ [B-SAME-STOP] (2026-12-22) two or more exit commands on ONE long trade, each holding its own reserved part, whose stop-losses
    * stand at one level: that level (or the open past it) closes them all, each its own part (size-check-3, NYSE:RDDT 1D: 9 trades with a
-   * half and a rest on one stop, 8 of them stopped out at one price in two parts). The LAST-PLACED fills first, as [B-EXIT-GAP-ORDER].
+   * half and a rest on one stop, 8 of them stopped out at one price in two parts). The FIRST-PLACED fills first: witnessed at a bar's
+   * open, for two orders of one side, kind and level (`docs/pine/evidence/2026-12-11-mk2-fill-order`, S0-S3; a stop and a limit at one
+   * level, S6-S9 of `-mk3-`, are another case and stay refused). ⚠️ The same order INSIDE a bar is taken from that, not yet witnessed.
    * Served under a commission and a slippage together, which is what the capture ran. Returns the orders in fill order, or null.
    */
   const sameStop = (list) => {
     if (!(bothCosts && list.length > 1 && list.every((g) => g.kind === 'exit' && g.leg === 'sl' && !g.maybe && g.t.dir > 0
       && g.t === list[0].t && g.level === list[0].level && g.x.res.has(g.t)) && new Set(list.map((g) => g.x)).size === list.length)) return null
     rule('B-SAME-STOP')
-    return list.slice().sort((a, b) => exits.indexOf(b.x) - exits.indexOf(a.x))
+    return list.slice().sort((a, b) => exits.indexOf(a.x) - exits.indexOf(b.x))
   }
   /** ⭐⭐ W9-T6 — ONE TICK'S FILLS, for the three ticks a market order can fill on:
    *  - `open`: the next bar's open ([B-FILL] / [B-MARKET], [B-GAP], [B-IMMEDIATE]);
@@ -1367,9 +1369,9 @@ export function makeBroker(cfg, data) {
       && markets.every((m) => m.kind === 'entry' && m.type === 'market' && !m.immediate)
     // ⭐⭐ [B-EXIT-GAP-ORDER] (2026-12-06, coverage C) the take-profits of SEVERAL exit commands on ONE trade, each
     // holding its own reserved part ([B-EXIT-QTY]), that one opening tick gaps through, and nothing else on that tick:
-    // TradingView fills them the LAST-PLACED command first, which on every such tick served is also the level NEAREST
-    // the open first. WITNESSED by w9-x2-partial (2025-06-05, entry 110.87: P1 at 112.87 and P2 at 115.87, placed in
-    // that order, the open 118.76 fills P2's 2 units, then P1's 2). The two readings are served only where they agree.
+    // TradingView fills the level NEAREST the open first, whatever the placement (`2026-12-11-mk2-fill-order`, S4 and S5).
+    // WITNESSED by w9-x2-partial (2025-06-05, entry 110.87: P1 at 112.87 and P2 at 115.87, placed in that order, the open
+    // 118.76 fills P2's 2 units, then P1's 2). Served only where the last-placed command is also the nearest, as pinned.
     let gapOrder = null
     if (n > 1 && !oneCommand && !entryQueue && mode === 'open' && markets.length + cls.length === 0
       && gaps.every((g) => g.kind === 'exit' && g.leg === 'tp' && !g.maybe && g.t === gaps[0].t && g.x.res.has(g.t))

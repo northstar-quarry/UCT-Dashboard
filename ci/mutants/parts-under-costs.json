@@ -211,10 +211,10 @@
   },
   {
    "id": "PARTCOST-24",
-   "mutant": "the first-placed of two commands on one stop filled first",
+   "mutant": "the last-placed of two commands on one stop filled first",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "exits.indexOf(b.x) - exits.indexOf(a.x))\n  }",
-   "to": "exits.indexOf(a.x) - exits.indexOf(b.x))\n  }",
+   "from": "exits.indexOf(a.x) - exits.indexOf(b.x))\n  }",
+   "to": "exits.indexOf(b.x) - exits.indexOf(a.x))\n  }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
    "expectRed": "one level closes both"
   },

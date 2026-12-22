@@ -184,12 +184,15 @@ describe('[B-PART-COST] a part closed under both costs', () => {
 
 describe('[B-SAME-STOP] a half and the rest on one stop', () => {
   const TWO = EXITS('strategy.exit("A", "L", qty_percent = 50, limit = 110, stop = 98)', 'strategy.exit("B", "L", stop = 98)')
-  it('one level closes both, each its own part, the last placed first; so does an open past it', () => {
+  it('one level closes both, each its own part, the first placed first; so does an open past it', () => {
     const walk = served(decl(N(9), BOTH) + LONG + TWO + SIZE, { bars: B([100, 100.5, 97, 99]) })
-    expect(show(walk)).toEqual([['B', 5, 97.9], ['A', 4, 97.9]])
+    expect(show(walk)).toEqual([['A', 4, 97.9], ['B', 5, 97.9]])
     expect(walk.cols[0][3]).toBe(0)
     const gap = served(decl(N(9), BOTH) + LONG + TWO + SIZE, { bars: B([95, 96, 94, 95]) })
-    expect(show(gap)).toEqual([['B', 5, 94.9], ['A', 4, 94.9]])
+    expect(show(gap)).toEqual([['A', 4, 94.9], ['B', 5, 94.9]])
+    // the order is the placement's, never the ids': B placed first fills first (mk2-fill-order S1)
+    const BA = EXITS('strategy.exit("B", "L", qty_percent = 50, stop = 98)', 'strategy.exit("A", "L", stop = 98)')
+    expect(show(served(decl(N(9), BOTH) + LONG + BA + SIZE, { bars: B([95, 96, 94, 95]) }))).toEqual([['B', 4, 94.9], ['A', 5, 94.9]])
   })
   it('refused still: with no costs, on a short, and a stop beside a take-profit at one price', () => {
     stops(decl(N(10)) + LONG + TWO + SIZE, { bars: B([100, 100.5, 97, 99]) }, 'Q-S1d', /2 orders sit at the same price 98/)
