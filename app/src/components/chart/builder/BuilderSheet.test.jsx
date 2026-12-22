@@ -1376,4 +1376,55 @@ describe('🔴 deleting a saved formula asks first', () => {
     expect(screen.queryByRole('button', { name: /^Confirm delete/ })).toBeNull()
     expect(H.requests.filter((r) => r.method === 'DELETE')).toHaveLength(0)
   })
+
+  // ⭐⭐ (2026-12-21) the answer of the delete was ignored: a refused or unreachable delete closed the question and
+  // said nothing, and the formula simply stayed.
+  const withDeleteAnswer = (answer) => {
+    const sent = []
+    global.fetch = vi.fn(async (url, init = {}) => {
+      const method = init.method || 'GET'
+      if (method === 'DELETE') { sent.push(String(url)); return answer() }
+      if (method === 'GET') {
+        return { ok: true, status: 200, json: async () => ({ definitions: [{
+          def_id: 'u_bbbbbbbbbbbb', version: 1, rev: 1,
+          definition: { meta: { name: 'Keep me' }, compute: { source: 'close > open' } },
+        }] }) }
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) }
+    })
+    return sent
+  }
+  const confirmDelete = async () => {
+    mount()
+    await flush(); await flush()
+    fireEvent.click(screen.getByRole('button', { name: /^Delete Keep me$/ }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /^Confirm delete Keep me$/ }))
+    await flush(); await flush()
+  }
+
+  it.each([
+    ['the server refused', () => ({ ok: false, status: 409, json: async () => ({ detail: 'It is used by a saved scan.' }) }),
+      'It was not deleted. It is used by a saved scan.'],
+    ['the server could not be reached', () => { throw new TypeError('Failed to fetch') },
+      'It was not deleted. Could not reach the server — check your connection and try again.'],
+  ])('a delete that did not happen says so in its row (%s)', async (_, answer, line) => {
+    const sent = withDeleteAnswer(answer)
+    await confirmDelete()
+    expect(sent).toHaveLength(1)
+    const said = screen.getByTestId('builder-delete-problem')
+    expect(said.textContent).toBe(line)
+    expect(said.getAttribute('role')).toBe('alert')
+    // asking again clears the line
+    fireEvent.click(screen.getByRole('button', { name: /^Delete Keep me$/ }))
+    await flush()
+    expect(screen.queryByTestId('builder-delete-problem')).toBeNull()
+  })
+
+  it('CONTROL: a delete that happened says nothing', async () => {
+    const sent = withDeleteAnswer(() => ({ ok: true, status: 200, json: async () => ({ ok: true }) }))
+    await confirmDelete()
+    expect(sent).toHaveLength(1)
+    expect(screen.queryByTestId('builder-delete-problem')).toBeNull()
+  })
 })

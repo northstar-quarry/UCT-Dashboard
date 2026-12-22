@@ -241,4 +241,5 @@
   .dialog { border-radius: 12px; }
   .searchInput { font-size: 16px; } /* avoid iOS zoom on focus */
   .dialogFoot { display: none; }
+  .hintKey { display: none; } /* QA pass 4: an "Esc" key beside the field on a phone (the foot's key hints were already hidden) */
 }
