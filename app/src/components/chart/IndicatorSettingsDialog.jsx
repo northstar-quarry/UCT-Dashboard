@@ -55,6 +55,7 @@ import { findInstance, setInstanceInput, setInstanceHidden,
          instanceDotSizeReading, DOT_SIZE_MIXED,
          saveInstanceAsDefault, resetInstanceToUctDefault, memberDefaultState,
          withIndicatorDefaultsOf } from './engine/instanceControls'
+import { dotSizeOptions } from './engine/asDrawn'
 import { memberDefaultNote, saveDefaultIsNoop, SAVE_DEFAULT_LABEL, RESET_DEFAULT_LABEL } from './memberDefaultCopy'
 // ⭐ 2a-12 — the preset readers moved into the engine (`presetsOf`, `detectPreset`,
 // `CUSTOM_PRESET`) so this dialog and the phone sheet read ONE copy. The id is
@@ -867,11 +868,11 @@ export default function IndicatorSettingsDialog({ open, instanceId, settings, on
                       onChange={(e) => setDotSize(e.target.value)}
                     >
                       {dotSize === DOT_SIZE_MIXED && <option value={DOT_SIZE_MIXED} disabled>Mixed</option>}
-                      {DOT_SIZE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      {dotSizeOptions(DOT_SIZE_OPTIONS, def, dotPlots).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
                   </span>
                   <span className={styles.tip} id={`${uid}-dot-tip`}>
-                    How large this copy&apos;s dots draw. Default keeps the size the indicator declares.
+                    How large this copy&apos;s dots draw. Default, or &quot;As drawn&quot;, keeps the size the indicator declares.
                   </span>
                 </div>
               </div>

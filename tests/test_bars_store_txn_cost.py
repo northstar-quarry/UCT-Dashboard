@@ -315,14 +315,19 @@ def test_the_neighbour_reads_are_primary_key_seeks(store):
     assert bs.ohlcv_layout(c) == "clustered"
     plan = [r[3] for r in c.execute("EXPLAIN QUERY PLAN " + bs._neighbour_sql(2), ["A", "B", "5", 9, "5", 9])]
     seeks = [p for p in plan if re.match(r"SEARCH (TABLE )?ohlcv USING PRIMARY KEY", p)]
-    assert len(seeks) == 2, plan
+    # back from the tail; past the series: the rest of its ticker, then the tickers after it (2026-12-21: a row-value
+    # range `((ticker,tf)>(?,?))` also reads SEARCH here and walks the whole series: tests/test_bars_live_push_cost.py)
+    assert [p.split("PRIMARY KEY ")[1] for p in seeks] == ["(ticker=? AND tf=?)", "(ticker=? AND tf>?)",
+                                                           "(ticker>?)"], plan
     assert not [p for p in plan if re.match(r"SCAN (TABLE )?ohlcv", p)], plan
 
 
 # ── what the neighbour read COSTS, not only what its plan is called (2026-12-18) ─────────────────────────────────────
-# bars-api's push warm read 337 MB to warm 11 series, which looked like this query scanning. It does not: on both
-# layouts, with SQLite's own statistics or none, it reads ~4 pages a series (logical reads, measured), at any position in
-# the key order. But a plan line that says SEARCH does not bound the work by itself: an ORDER BY the key cannot serve
+# bars-api's push warm read 337 MB to warm 11 series, which looked like this query scanning. ⛔ CORRECTED 2026-12-21:
+# it was. The 12-18 reading ("~4 pages a series, at any position in the key order") was taken on series of 150 rows;
+# the row-value range walked the whole series it was for (tests/test_bars_live_push_cost.py rails that by the series'
+# own length). The rail below still holds for the REST of the table: a plan line that says SEARCH does not bound the
+# work by itself: an ORDER BY the key cannot serve
 # (`ORDER BY ts`) still plans `SEARCH ohlcv USING PRIMARY KEY ((ticker,tf)>(?,?))` and then sorts EVERY row after the
 # series to keep 128. So the work is railed directly: SQLite's VM steps for one series stay a small fraction of one
 # pass over the table, wherever the series sits.

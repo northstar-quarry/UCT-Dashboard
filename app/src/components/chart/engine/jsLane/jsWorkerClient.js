@@ -102,7 +102,8 @@ export function createJsWorkerClient({ factory = defaultFactory, setTimer = setT
         worker.onmessage = (ev) => onAnswer(ev.data)
         worker.onerror = (ev) => { if (ev && ev.preventDefault) ev.preventDefault(); crashed(String((ev && ev.message) || 'the worker failed')) }
       }
-      worker.postMessage({ id: job.id, source: job.source, bars: job.bars, inputs: job.inputs, data: job.data, reads: job.reads, have: job.have })
+      worker.postMessage({ id: job.id, source: job.source, bars: job.bars, inputs: job.inputs, data: job.data, reads: job.reads, have: job.have,
+        ticker: job.ticker })   // (2026-12-21) the chart's symbol, the run's `bar.ticker`
     } catch (e) { return crashed(String((e && e.message) || e)) }
     timer = setTimer(() => { if (busy === job) { stop(); clockStopped(job) } }, limitsFor(job.n).deadlineMs + GRACE_MS)
     return undefined

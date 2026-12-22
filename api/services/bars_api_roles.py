@@ -291,7 +291,8 @@ class LeaderOnlyLock:
         `[bars-write-lock] waited Nms for X (held by Y)`   an acquisition that waited longer than watch_ms
         `[bars-write-lock] held Nms by X (cpu=.. runq=.. off=.. read=..)`   a hold longer than watch_ms, with what the
                                                      holder did with it (`usage_split`, read at its acquisition)
-    and keeps each thread's cumulative wait (`thread_wait_s`) so a caller can report the wait inside its own span.
+    and keeps each thread's cumulative wait (`thread_wait_s`) and hold (`thread_held_s`) so a caller can report the
+    wait and the hold inside its own span.
     ⛔ NOTHING IS LOGGED WHILE THE LOCK IS HELD (review of #3453, L1): a log emit can block (a full stdout pipe), and
     blocking every writer exactly when the lock is already slow would make the instrument the outage. A wait is
     stashed on the acquiring thread and emitted after that thread's release; the hold is measured, the record cleared
@@ -364,6 +365,8 @@ class LeaderOnlyLock:
             return None
         held = (None if self._held_at is None
                 else (time.perf_counter() - self._held_at, self._holder, self._held_usage))
+        if held is not None:
+            self._tl.held_s = getattr(self._tl, "held_s", 0.0) + held[0]
         self._holder = self._held_at = self._held_usage = None
         pending = getattr(self._tl, "pending_wait", None)
         self._tl.pending_wait = None
@@ -413,6 +416,11 @@ class LeaderOnlyLock:
     def thread_wait_s(self) -> float:
         """This thread's cumulative wait on the lock (watched locks only; 0.0 otherwise)."""
         return getattr(self._tl, "wait_s", 0.0)
+
+    def thread_held_s(self) -> float:
+        """This thread's cumulative time HOLDING the lock, counted at each release (watched locks only; 0.0
+        otherwise). Two readings around a span give the hold inside it (`bars_live_store.ingest`)."""
+        return getattr(self._tl, "held_s", 0.0)
 
     def __enter__(self):
         self.acquire()
