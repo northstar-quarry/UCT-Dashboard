@@ -1,0 +1,115 @@
+{
+  "_readme": [
+    "DRAWS cases (2026-12-21): run with `py tools/chart_parity.py --cases-file tools/chart_parity_draws_cases.json --same-build --base-a <dev server>`.",
+    "A case here claims that an indicator's DRAWINGS are on the chart, gated by `expectObjectsB` (the exact object ids side B's layers hold, none on side A, and a picture that changed).",
+    "Kept out of chart_parity_cases.json on purpose: that file is the Flip program's exact-count corpus (every live case signs an exact `expect` and prices every region, and its counters and provenance lists are closed). A draws case whose baseline cannot hold a count still says so in `unsignedPixelsReason` instead.",
+    "Rails: tests/test_chart_parity_js_draws.py.",
+    "`presets.classic_flat` is a COPY of the corpus' own (the fonts the gate's font check knows); tests/test_chart_parity_js_draws.py fails the moment the two differ."
+  ],
+  "defaults": {
+    "sym": "PARITY",
+    "tf": "D",
+    "fixedbars": "ramp200",
+    "w": 1200,
+    "h": 620,
+    "bars": 200,
+    "tolerance": 0,
+    "preset": "classic_flat"
+  },
+  "cases": [
+    {
+      "name": "js_script_draws_line_label_table",
+      "why": "(2026-12-21) A JAVASCRIPT INDICATOR DRAWS ON /r/chart: its line, its label and its table. Until this case, no JavaScript indicator drew on a DEV-served page at all: vite pre-bundled QuickJS into node_modules/.vite/deps, its emscripten module asked for its .wasm beside that bundle, the dev server answered with index.html, and both the worker and the page sandbox aborted ('expected magic word 00 61 73 6d, found 3c 21 64 6f'); the lane read 'unavailable' as 'ask again', so the chart said 'UCT is running this script' for ever and every Deepvue picture program was blind (fixed: vite.config.js optimizeDeps.exclude, rail app/src/components/chart/engine/jsLane/quickjsNotPrebundled.test.js). The definition is read from app/src/pages/parityDefs/js_draw_rail.json through ?userdefsfile= (made by the product's own jsScriptAnswer.definitionFromScript), the door for a definition too long for a URL. Gated three ways: the exact object ids side B's layers hold (expectObjectsB: the runtime object list), none of them on side A, and the exact pixel count (a picture that is not the baseline).",
+      "settings": {},
+      "userDefsFile": "js_draw_rail",
+      "instancesB": [
+        {
+          "instanceId": "inst:u_7a11d4a3c0de:0",
+          "defId": "u_7a11d4a3c0de",
+          "defVersion": 1,
+          "inputs": {},
+          "hidden": false
+        }
+      ],
+      "expectObjectsB": {
+        "ids": [
+          "js:railLabel",
+          "js:railTable"
+        ]
+      },
+      "priceLine": false,
+      "expectProvenance": [
+        [
+          null,
+          "inst:u_7a11d4a3c0de:0::x"
+        ]
+      ],
+      "unsignedPixelsReason": "The baseline cannot hold an exact count still: measured 2026-12-21 on a dev build, side A alone flips by 2,329 px (the future-axis whitespace series sometimes never lands under ?fixedbars=; ast_user_formula_sma20 flips by the same 2,329 px), so B-vs-A read 47,066 / 47,070 / 49,205 / 49,208 across 16 runs with B's own picture identical in every run. The claim gated here is that the drawings are ON the chart.",
+      "_measuredFrom": "chart_parity.py --base-a http://localhost:5191 --same-build --repeat 5 --cases js_script_draws_line_label_table on build 54a7e39cca33 (dev, QuickJS not pre-bundled): B's layers hold js:railLabel and js:railTable in every run, A holds none, changed 47,066-49,208. Fail-proof: with the QuickJS exclude removed from vite.config.js the run draws nothing and the case FAILS on its object list."
+    }
+  ],
+  "presets": {
+    "classic_flat": {
+      "_why": "The 'Classic Dark' preset (= CHART_DEFAULTS) with the four MA overlays and the watermark removed, so the indicator under test is the dominant ink on the canvas and a diff is attributable to it rather than to an EMA that happens to cross it. Volume keeps its own pane because a pane-count change is itself a regression worth catching.",
+      "chartType": "candles",
+      "background": "#0e0f0d",
+      "bgMode": "solid",
+      "textColor": "#706b5e",
+      "textSize": 11,
+      "grid": {
+        "color": "rgba(46,49,39,0.25)",
+        "visible": true
+      },
+      "crosshair": {
+        "color": "#706b5e",
+        "style": 1,
+        "width": 1,
+        "magnet": false
+      },
+      "candleColorMode": "netchange",
+      "candles": {
+        "upColor": "#1ae51a",
+        "downColor": "#c41f2d",
+        "upBorder": "#1ae51a",
+        "downBorder": "#c41f2d",
+        "upWick": "#1ae51a",
+        "downWick": "#c41f2d",
+        "thinBars": true
+      },
+      "overlays": [],
+      "volume": {
+        "visible": true,
+        "upColor": "#1ae51a",
+        "downColor": "#c41f2d",
+        "hvcEnabled": true,
+        "separatePane": true,
+        "paneHeightPct": 22,
+        "labelVisible": true,
+        "maPeriod": 50,
+        "barStyle": "columns"
+      },
+      "watermark": {
+        "visible": false
+      },
+      "swingLabels": {
+        "enabled": false
+      },
+      "markers": {
+        "earnings": false,
+        "splits": false,
+        "dividends": false,
+        "news": false
+      },
+      "signature": {
+        "darkPoolLevels": false,
+        "gexWalls": false,
+        "flowSignals": false
+      },
+      "heikinAshi": false,
+      "logScale": false,
+      "percentScale": false,
+      "showPatterns": false,
+      "comparisonSymbols": []
+    }
+  }
+}
