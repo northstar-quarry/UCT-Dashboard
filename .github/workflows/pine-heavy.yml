@@ -115,6 +115,8 @@ on:
       - 'api/services/named_indicators.py'
       # (2026-12-12) tests/test_house_gallery_builds.py, a census file, imports the door's self-check (#4909)
       - 'api/services/door_self_verify.py'
+      # (2026-12-22) tests/test_door_selfcheck_data.py, a census file, imports the self-check's data reads (#5772)
+      - 'api/services/door_selfcheck_data.py'
       # (2026-12-12) tests/test_door_chart_reads.py, a census file, imports the door's chart-read placer (#5081)
       - 'api/services/door_chart_reads.py'
       - 'api/routers/bars.py'
