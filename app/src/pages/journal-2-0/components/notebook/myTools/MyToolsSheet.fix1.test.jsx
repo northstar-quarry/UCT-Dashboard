@@ -199,7 +199,8 @@ describe('closing and navigating', () => {
     fireEvent.click(within(rowOf('Net P&L by setup')).getByRole('button', { name: /^Used in 3 notes/ }))
     fireEvent.click(await screen.findByRole('link', { name: /Weekly review/ }), { button: 0 })
     expect(screen.getByTestId('where')).toHaveTextContent('/journal/notebook?note=n1')
-    expect(push).not.toHaveBeenCalled()
+    // No pushState of a URL: the Sheet's own same-URL history entry (useSheetHistory, no URL argument) is not one.
+    expect(push.mock.calls.filter((c) => c.length > 2)).toEqual([])
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
