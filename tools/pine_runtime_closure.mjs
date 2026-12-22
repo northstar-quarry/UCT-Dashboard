@@ -66,6 +66,8 @@ export const CLOCK = /\b(?:Date|performance)\.now\s*\(|\bnew\s+Date\s*\(\s*\)|(?
  *  anywhere is a finding, and so is an entry here that no longer matches (no stale list). */
 export const ALLOWED_CLOCKS = Object.freeze([
   { file: `${ENGINE}/ast/pine.js`, line: 'const wallNow = () => Date.now()' },
+  // (2026-12-22) which day a week or month still being made has reached: a host says it in `ctx.today`
+  { file: `${ENGINE}/pineFinancial.js`, line: 'const wallNow = () => Date.now()' },
   { file: `${ENGINE}/runtime/runtimeColumns.js`, line: "const hostNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())" },
   { file: `${ENGINE}/runtime/vm.js`, line: "const defaultNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())" },
 ])
