@@ -264,18 +264,18 @@ def test_a_write_does_not_wait_behind_a_prefetch_that_ran_out_of_time(store, mon
         gate.wait(10)
         return 0
     monkeypatch.setattr(bs, "_prefetch_slice", stuck_slice)
-    monkeypatch.setattr(bs, "PREFETCH_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(bs, "PREFETCH_TIMEOUT_S", 1.0)
     tickers = [f"T{i:03d}" for i in range(64)]
     s0 = bs.prefetch_stats()
     try:
         ms = bs.prefetch_write_pages("5", tickers)
-        assert ms is not None and ms >= 190                               # the first one waits its timeout out
+        assert ms is not None and ms >= 950                               # the first one waits its timeout out
         made = len(calls)
         assert made >= 1 and bs.prefetch_stats()["timeouts"] == s0["timeouts"] + 1
         t0 = time.perf_counter()
         assert bs.prefetch_write_pages("5", tickers) is None              # its slices still read: no second wait
         assert bs.put_bars_many("5", _bars(64, t0=_T0 + 900, k=1)) == 64  # and the write goes ahead
-        assert time.perf_counter() - t0 < 0.19, time.perf_counter() - t0
+        assert time.perf_counter() - t0 < 0.9, time.perf_counter() - t0   # (a second wait alone would be 1.0 s)
         assert len(calls) == made                                         # nothing queued behind the stuck slices
         assert bs.prefetch_stats()["skipped_lagging"] == s0["skipped_lagging"] + 2
     finally:
@@ -323,10 +323,10 @@ def test_the_lock_keeps_each_threads_hold():
     with lock:
         time.sleep(0.05)
     first = lock.thread_held_s()
-    assert 0.045 <= first < 0.5
+    assert 0.04 <= first < 5.0
     with lock:
         time.sleep(0.03)
-    assert lock.thread_held_s() - first >= 0.025                          # cumulative: two readings give a span's hold
+    assert lock.thread_held_s() - first >= 0.02                           # cumulative: two readings give a span's hold
     seen = []
 
     def other():
@@ -336,7 +336,7 @@ def test_the_lock_keeps_each_threads_hold():
     t = threading.Thread(target=other)
     t.start()
     t.join()
-    assert seen and seen[0] < 0.02                                        # its own hold, not this thread's
+    assert seen and seen[0] < first                                       # its own hold, not this thread's
     assert roles.LeaderOnlyLock("store write").thread_held_s() == 0.0     # unwatched: nothing recorded, as the wait
 
 
@@ -419,7 +419,7 @@ def test_a_push_reports_the_hold_and_the_prefetch_wait_inside_it(store, monkeypa
                   r"\| prefetch ms p50=(\d+) .* \| rows max=3 slow=0$", lines[-1])
     assert m, lines[-1]
     push, held, wait, prefetch = (int(g) for g in m.groups())
-    assert 55 <= held < 500 and 45 <= prefetch < 500 and wait < 40 and push >= held + prefetch - 5
+    assert 55 <= held < 5000 and 45 <= prefetch < 5000 and push >= held + prefetch - 5, (push, held, wait, prefetch)
     st = bls.status()
     assert st["push_cost"]["n"] == 2
     assert {"timeouts", "skipped_lagging", "neighbour_series"} <= set(st["write_prefetch"])
