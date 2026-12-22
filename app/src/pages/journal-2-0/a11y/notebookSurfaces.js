@@ -167,6 +167,7 @@ export const SURFACES = Object.freeze({
   'components/notebook/UnlinkedMentions.jsx': { coveredBy: 'editor-thesis' },
   'components/notebook/NoteVideoHero.jsx': { recipe: 'video-hero' },
   'components/notebook/NoteVideoRails.jsx': { recipe: 'video-rails' },
+  'components/notebook/TickerPopupDoor.jsx': { coveredBy: 'video-rails' },
   'components/notebook/HeroImagePicker.jsx': { recipe: 'hero-image' },
   'components/notebook/DocumentTextStatus.jsx': { recipe: 'document-text-status' },
   'components/notebook/LinkedNotesPanel.jsx': { recipe: 'linked-notes-panel' },

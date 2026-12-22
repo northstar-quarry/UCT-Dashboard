@@ -28,14 +28,20 @@ const priceMapOf = (series, rectOf) => {
   return { series, band, toY: (p) => { const y = series.priceToCoordinate(p); return y === null || y === undefined ? null : y + top } }
 }
 
+/** The series this instance's drawings are placed by, and the candles where that is not the price chart (else null). */
+export function drawingHosts(mine, candles) {
+  const own = drawingHost(mine, candles)
+  return { own, over: paneIndexOf(own) === paneIndexOf(candles) ? null : candles }
+}
+
 /**
  * Where one instance's drawings go: `own` (its pane, its scale) and, when that is not the price chart, `over` (the price
  * chart, for what asked for it). `follow` is every series whose scale those two read.
  */
 export function drawingMaps(mine, candles, rectOf) {
-  const host = drawingHost(mine, candles)
+  const { own: host, over: onPrice } = drawingHosts(mine, candles)
   const own = priceMapOf(host, rectOf)
-  const over = paneIndexOf(host) === paneIndexOf(candles) ? null : priceMapOf(candles, rectOf)
+  const over = onPrice ? priceMapOf(candles, rectOf) : null
   return { own, over, follow: over ? [host, candles] : [host] }
 }
 

@@ -18,6 +18,7 @@
 
 import { withoutGuardIds } from '../../engine/ast/guardIdText'
 import { FAILURE_WORDS, accessState, retryCannotHelp } from '../authoring/failureWords'
+import { busyWords } from './busyWords'
 
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 
@@ -256,10 +257,11 @@ function partsOf(words) {
  * @param {string[]} [p.lines]     what the pipeline would have said
  * @param {string} [p.words]       the member's request
  * @param {string} [p.kind]        the entry kind (`refusal` | `unsupported` | `stopped`)
+ * @param {number|null} [p.stoppedLeftS]  on a `rate:busy` answer: seconds a request given up here may still run (`stoppedTurn.js`)
  * @returns {{text: string, steps: {label: string, message?: string, action?: string}[], tone: 'cant'|'retry'|'quiet'}}
  *   ⛔ `steps` is never empty for a refusal: there is always a next step.
  */
-export function friendlyRefusal({ gate = null, reason = '', lines = [], words = '', kind = 'refusal' } = {}) {
+export function friendlyRefusal({ gate = null, reason = '', lines = [], words = '', kind = 'refusal', stoppedLeftS = null } = {}) {
   const g = String(gate || '')
   const first = plainText((Array.isArray(lines) && lines[0]) || reason)
   if (kind === 'stopped') {
@@ -308,6 +310,13 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
   if (g === 'model:transport' || g === 'model:unavailable' || /^http:(0|5\d\d)$/.test(g) || /^internal:/.test(g)) {
     return { tone: 'retry', text: FAILURE_WORDS.unavailable,
       steps: [...again, { label: 'Browse UCT’s built-in indicators', action: 'library' }] }
+  }
+  // ⭐⭐ (2026-12-22) ONE REQUEST AT A TIME, SAID AS WHAT IT IS (`busyWords.js`): it read "You're sending requests faster than
+  // the UCT Agent can take them. Wait a minute, then" (the closing words cut), most often just after a Stop, when the
+  // stopped request is still finishing on the door. The same words can be sent again in one press.
+  if (g === 'rate:busy') {
+    return { tone: 'retry', text: busyWords(stoppedLeftS),
+      steps: again.length ? again : [{ label: 'Describe it a different way', action: 'describe', words }] }
   }
   if (g === 'http:429') {
     return { tone: 'retry', text: first || 'You’ve sent a lot of requests this hour. Try again in a few minutes.',

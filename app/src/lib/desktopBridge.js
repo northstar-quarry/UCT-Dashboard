@@ -152,12 +152,18 @@ export function setDesktopBadge(count) {
 const asPath = (p) => (typeof p === 'string' && p.length <= 512 && /^\/(?!\/)/.test(p) && !/[\\\u0000-\u001f]/.test(p) ? p : null)
 
 /**
- * An alert notification shown by the desktop shell: { title, body, path, tag }. A click brings the app forward (from
- * the tray too) and routes this page to `path`. The shell shows each `tag` once, whichever tab asks first, so every tab
- * may ask. Resolves true when it was shown now, false when the shell had already shown that tag, and null when the
- * shell cannot (outside the app, an older shell, any failure): the caller then uses the Notification API itself.
+ * An alert notification shown by the desktop shell: { title, body, path, tag, actions }. A click brings the app forward
+ * (from the tray too) and routes this page to `path`. The shell shows each `tag` once, whichever tab asks first, so
+ * every tab may ask. `actions` (the bell row's, the server's api/services/app_alert_actions.py `describe`): a shell with
+ * `notification-actions` (0.1.23+) draws the phone apps' buttons (View chart / Snooze 1 hour / Dismiss) and runs them
+ * itself; an older shell drops the key, so it is always sent. It crosses as the server served it: the shell copies only
+ * its four keys and checks each value as the server's `clean` does (uct-desktop shared/notify-shape.ts toAlertActions,
+ * in its preload AND its main process). No check here on purpose: this module is in the Notebook's first-open chunk,
+ * which had 98 B of byte budget left (docs/notebook/perf-budgets.json). Resolves true when it was shown now, false when
+ * the shell had already shown that tag, and null when the shell cannot (outside the app, an older shell, any failure):
+ * the caller then uses the Notification API itself.
  */
-export async function showDesktopNotification({ title, body, path, tag } = {}) {
+export async function showDesktopNotification({ title, body, path, tag, actions } = {}) {
   if (!hasDesktopFeature('alert-notify')) return null
   try {
     const shown = await getBridge().showNotification({
@@ -165,6 +171,7 @@ export async function showDesktopNotification({ title, body, path, tag } = {}) {
       body: String(body ?? '').slice(0, 500),
       path: asPath(path),
       tag: typeof tag === 'string' && tag ? tag.slice(0, 80) : null,
+      actions,
     })
     return typeof shown === 'boolean' ? shown : null
   } catch {

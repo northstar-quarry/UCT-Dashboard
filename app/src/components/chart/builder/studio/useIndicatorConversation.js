@@ -37,6 +37,7 @@ import { writeSession, clearSession, holdInDock, releaseDock } from '../authorin
 import { logStudioAction, logReadingFlip } from '../authoring/studioTelemetry'
 import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName'
 import { withWhatChanged, priorProgram } from './whatChanged'
+import { noteGivenUp, withStillFinishing } from './stoppedTurn'
 // ⭐ M3 S1 — the turn / Undo / Save / restore steps live in `authoring/authoringSession.js`
 // (moved verbatim) so the dock and UCT Agent run ONE pipeline. This hook is the React
 // wrapper: it holds the state, numbers the transcript entries and keeps the session.
@@ -207,7 +208,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
           // ⭐ a script answer is run on THIS chart before the dock says it runs (`runsHere.js`)
           ...(typeof chartOf === 'function' ? { chartOf } : {}) })
       // (2026-12-21) what this follow-up changed, read off the indicator before and after it (`whatChanged.js`)
-      return take(withWhatChanged(out, { before: before.working, priorJs: priorProgram(prior, script, open && open.def), tf }))
+      // (2026-12-22) a `rate:busy` answer just after a Stop says the stopped request is still finishing (`stoppedTurn.js`)
+      return take(withStillFinishing(withWhatChanged(out, { before: before.working, priorJs: priorProgram(prior, script, open && open.def), tf })))
     } finally {
       if (abortRef.current === ctl) abortRef.current = null
       setBusy(false)
@@ -242,7 +244,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
         { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName,
           keepCreateLabel: keepAssistantLabel, ...(choice.readings ? { readings: choice.readings } : {}),
           ...(typeof chartOf === 'function' ? { chartOf } : {}) })
-      return take(out && out.changed && out.state && stateRef.current === cur ? { ...out, state: stackFlipOn(out.state, cur) } : out)
+      return take(withStillFinishing(out && out.changed && out.state && stateRef.current === cur ? { ...out, state: stackFlipOn(out.state, cur) } : out))
     } finally {
       if (abortRef.current === ctl) abortRef.current = null
       setBusy(false)
@@ -255,10 +257,11 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const ctl = abortRef.current
     if (!ctl || ctl.signal.aborted) return false
     ctl.abort()
+    noteGivenUp()                                   // the door goes on with it: the next answer may be "busy" (`stoppedTurn.js`)
     return true
   }, [])
   // A dock closed mid-turn gives the request up too: nothing is left to apply it to.
-  useEffect(() => () => { if (abortRef.current) abortRef.current.abort() }, [])
+  useEffect(() => () => { if (abortRef.current) { abortRef.current.abort(); noteGivenUp() } }, [])
 
   const undo = useCallback(() => {
     const cur = stateRef.current

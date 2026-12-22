@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, rig grades: jargon) what the check says to a member, and the sentence about a table's corner, hold none of the check's own vocabulary.",
+ "mutants": [
+  {
+   "id": "PW-1",
+   "mutant": "the day's low from one candle is said to the member in the repair call's words",
+   "file": "api/services/door_finding_words.py",
+   "from": "    \"day-from-one-bar\": lambda f: DAY_FROM_ONE_CANDLE_SAID,",
+   "to": "    \"day-from-one-bar\": lambda f: f.sentence,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_words_are_plain.py",
+   "expectRed": "test_THE_CASE_the_days_low_from_one_candle_is_said_plainly"
+  },
+  {
+   "id": "PW-2",
+   "mutant": "the look-ahead finding keeps the check's own evidence (a bar number, a raw value)",
+   "file": "api/services/door_finding_words.py",
+   "from": "    \"lookahead\": past_changes,",
+   "to": "    \"lookahead\": lambda f: f.sentence,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_words_are_plain.py",
+   "expectRed": "test_THE_RAIL_no_member_sentence_holds_the_checks_vocabulary"
+  },
+  {
+   "id": "PW-3",
+   "mutant": "a number the member named is said as fixed in the code",
+   "file": "api/services/door_finding_words.py",
+   "from": "    return said.replace(\"fixed in the code\", \"fixed in the script\")",
+   "to": "    return said",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_words_are_plain.py",
+   "expectRed": "test_THE_RAIL_no_member_sentence_holds_the_checks_vocabulary"
+  },
+  {
+   "id": "PW-4",
+   "mutant": "the rail no longer reads the words \"fewest bars\"",
+   "file": "api/services/door_finding_words.py",
+   "from": "r\"\\bfewest bars\\b|\\bfallback\\b|",
+   "to": "r\"\\bfallback\\b|",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_words_are_plain.py",
+   "expectRed": "test_the_rail_reads_each_machine_word"
+  },
+  {
+   "id": "PW-5",
+   "mutant": "the table's corner is said as the corner that hides the fewest bars",
+   "file": "app/src/components/chart/builder/authoring/tablePlace.js",
+   "from": "export const LEAST_COVERED = 'whichever corner covers the least of your chart'",
+   "to": "export const LEAST_COVERED = 'the corner that hides the fewest bars'",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_words_are_plain.py",
+   "expectRed": "test_THE_CASE_the_tables_corner_is_said_plainly"
+  },
+  {
+   "id": "PW-6",
+   "mutant": "the script contract the writer copies from says the fewest bars again",
+   "file": "api/data/script_lane_contract.md",
+   "from": "the table in whichever corner covers the least of the chart and moves it as the chart pans",
+   "to": "the table in the corner that hides the fewest bars and moves it as the chart pans",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_member_words_are_plain.py",
+   "expectRed": "test_THE_RAIL_no_table_sentence_a_member_or_the_writer_reads_says_fewest_bars"
+  }
+ ]
+}

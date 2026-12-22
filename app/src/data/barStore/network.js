@@ -816,7 +816,15 @@ export function createNetwork({
     if (lastDelta.size > 1000) lastDelta.delete(lastDelta.keys().next().value)
     // `&warm=1` (a best-effort warm the server may skip / shed under load) exactly where the
     // legacy warmers send it; never on a subscriber's own poll.
-    const url = barsUrl(r.key, { bars, since: delta ? from - 1 : null, session }) + (warm ? '&warm=1' : '')
+    // ⚡ (2026-12-22, the date sweeps 12-21/12-22) ...NOR ON THE DATE BOX'S READ-AHEAD OF THE FRONT CHART'S OWN WINDOW
+    // (`r.wantedWarm`, fetchOnce `wanted`): Go waits on exactly this read ~150-220 ms later. The server serves a `&warm=1`
+    // on its warm lane (six serve slots, a fast 503 + Retry-After when full, a cold window's fetch slot not waited for, never
+    // the bars tier): the first ask of a dated window answered in 199-3000 ms as a warm (TTFB p50 267, p90 991, n 17) and
+    // 63-214 ms as a chart's ask (p50 157, p90 208, n 132), the browser's queue ~2 ms in both. MMIT 30m, JHCB 1m, TRN 1m:
+    // the read-ahead left 181-201 ms before Enter and landed 75-149 ms after it. The read stays a warm in every other way
+    // (its rank, the race, its lake pieces' lane); only the server is asked as a chart would ask. One read per date typed
+    // whole, the one Go makes anyway (it joins it); the rows beside the front keep `&warm=1`.
+    const url = barsUrl(r.key, { bars, since: delta ? from - 1 : null, session }) + (warm && !r.wantedWarm ? '&warm=1' : '')
     const viaLake = _windowFromLake(r, p) ? { fetch: (signal, rec) => _windowRead(r, url, bars, priority, signal, { warm, front, rec }), viaLake: true } : null
     // (FIX F diagnostics) a date window read with no lake path (no lake, or this record's lake read fell back): the origin
     // answers, and the held rows are not looked at either

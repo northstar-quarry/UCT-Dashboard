@@ -1075,9 +1075,9 @@ export default function ChartsWorkspace({ hidden = false, routeHidden = false, r
 // ⛔ Kept out of the hook call's default so the empty list is one stable identity.
 const NO_MAIN_BOARD_WIDGETS = []
 const BOARD_HIDDEN_STYLE = { display: 'none' }
-// Board chrome the workspace screenshot leaves out (resize handles, the merged-mode drag grip, the
-// resize placeholder): CSS-module names, handed to the lazy capture so it imports no stylesheet.
-const SHOT_EXCLUDE_CLASSES = [styles.rzHandle, styles.rzPlaceholder, styles.mergedGrip]
+// Board chrome the workspace screenshot leaves out (resize handles, the resize placeholder): CSS-module
+// names, handed to the lazy capture so it imports no stylesheet.
+const SHOT_EXCLUDE_CLASSES = [styles.rzHandle, styles.rzPlaceholder]
 // The save dot's tooltip (owner 11-16: the resting words left the row; the dot says them on hover).
 const SAVE_STATE_TIPS = {
   auto: 'Saves automatically',
@@ -5393,7 +5393,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             i: w.id, x: w.x, y: w.y, w: w.w, h: w.h,
             minW: defaults.minW || 4, minH: defaults.minH || 3,
             // Per-item override: a fully-free widget stays draggable in merged mode
-            // (via its own grip below); everything else inherits the grid default.
+            // (by its own header row: see the note under WidgetHost below); everything else inherits the grid default.
             ...(isStandalone(w) ? { isDraggable: true } : {}),
           }
         }),
@@ -5482,16 +5482,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               onPopOut={h.onPopOut ? cellHandlersFor(h, w.id).onPopOut : undefined}
               onFloat={FLOAT_BUTTON_ON && h.onFloat ? cellHandlersFor(h, w.id).onFloat : undefined}
             />
-            {/* Merged mode: a FULLY-FREE widget (no shared edge) gets a small drag grip
-                so it can be moved even though the header chrome is hidden. Carries the
-                RGL draggableHandle class; per-item isDraggable (above) re-enables drag. */}
-            {isStandalone(w) && (
-              <div
-                className={`${styles.mergedGrip} charts-widget-drag-handle`}
-                title="Drag to move"
-                aria-label="Drag to move widget"
-              >⠿</div>
-            )}
+            {/* Merged mode: a FULLY-FREE widget (no shared edge) moves by its OWN header row, like an unmerged one:
+                per-item isDraggable (above) re-enables the drag, and the row the widget wears on this board (a chart's
+                integrated toolbar row, ChartIdentityRow; any other widget's UCT header, WidgetHeader) carries the
+                RGL draggableHandle class with its controls exempt (draggableCancel). ⛔ (2026-12-22) NO overlay grip:
+                the old `.mergedGrip` (absolute, top-centre, invisible until hover but hit-testable) sat ON the chart
+                toolbar, so wherever the ticker name's width laid out the go-to-date box, its calendar caret, ▶ or a
+                timeframe under the widget's centre, a member's click there started a widget drag instead (the
+                chart-switch rig: 16 of 29 covered date boxes in one night). Board chrome holds no drag handle of
+                its own (ChartsWorkspace.mergedGrip.test.jsx). */}
             {/* Custom resize handles. Unmerged: all 8. Merged: only the handles whose
                 edges are FREE (not a seam) — so a widget can still be resized from an
                 edge/corner that touches empty space or the grid boundary, while a shared

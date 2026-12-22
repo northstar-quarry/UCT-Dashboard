@@ -67,6 +67,66 @@ def built_at(dist: str) -> str:
     return ""
 
 
+#: ⭐ THE BUILD THE ASKER WAS SERVED, NOT THE BUILD `web` WAS MADE WITH (Lane V, 2026-12-22). Members are served the
+#: frontend by web-front, which redeploys only when its own watch paths change; `web` redeploys on its own. So `web`'s
+#: `/api/health` `build_id` named a bundle no page loads (measured: health `assets/index-Dnt6v8Hy.js` -> 404, while
+#: the page, its preload header and /build.json named `assets/index-DajDDEdh.js` -> 200), and `app/src/lib/buildVersion.js`
+#: falls back to that field whenever /build.json fails. web-front therefore stamps the build IT serves on every
+#: `/api/health` request it passes to `web` (and drops any copy a client sent, on every path); `web` answers with the
+#: stamped values when they are well formed and with its own build otherwise (asked directly, `web` serves its own).
+FRONT_BUILD_HEADER = "x-uct-front-build"
+FRONT_BUILT_AT_HEADER = "x-uct-front-built-at"
+FRONT_STAMP_HEADERS = (FRONT_BUILD_HEADER, FRONT_BUILT_AT_HEADER)
+#: The paths web-front stamps (matched exactly, no query string).
+STAMPED_PATHS = ("/api/health",)
+
+_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+_AT_CHARS = frozenset("0123456789-:.TZ")
+
+
+def valid_build_id(value) -> bool:
+    """An entry path as `entry_build_id` writes it: `assets/<name>.js`, one segment, plain characters."""
+    if not isinstance(value, str) or not (len("assets/x.js") <= len(value) <= 200):
+        return False
+    rest = value[len("assets/"):]
+    return value.startswith("assets/") and value.endswith(".js") and ".." not in rest and set(rest) <= _ID_CHARS
+
+
+def valid_built_at(value) -> bool:
+    """A build time as `built_at` returns it (`2026-12-09T22:04:05.123Z`)."""
+    return (isinstance(value, str) and 20 <= len(value) <= 40 and value[4] == "-" and value[10] == "T"
+            and value.endswith("Z") and set(value) <= _AT_CHARS)
+
+
+def front_stamp(dist: str) -> list:
+    """The request headers web-front adds to a STAMPED_PATHS request: [(name, value)] as latin-1 bytes; [] when its
+    build cannot be read (then `web` answers with its own)."""
+    try:
+        build, at = entry_build_id(dist), built_at(dist)
+        if not valid_build_id(build):
+            return []
+        out = [(FRONT_BUILD_HEADER.encode("latin-1"), build.encode("latin-1"))]
+        if valid_built_at(at):
+            out.append((FRONT_BUILT_AT_HEADER.encode("latin-1"), at.encode("latin-1")))
+        return out
+    except Exception:
+        return []
+
+
+def served_build(header, own_build_id: str, own_built_at: str) -> tuple:
+    """(build_id, built_at) for `/api/health`: the front door's stamp when it is well formed, else this process's own.
+    `header(name)` reads one request header (None when absent). A stamped build with a malformed time answers "" for
+    the time, never this process's: the two always describe ONE build."""
+    try:
+        build = header(FRONT_BUILD_HEADER)
+        if valid_build_id(build):
+            at = header(FRONT_BUILT_AT_HEADER)
+            return build, (at if valid_built_at(at) else "")
+    except Exception:
+        pass
+    return own_build_id, own_built_at
+
+
 def early_hint_link(dist: str) -> str:
     """The `Link` header for the app shell: entry script, its static imports, then its CSS.
 

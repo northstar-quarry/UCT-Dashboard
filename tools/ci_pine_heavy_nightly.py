@@ -43,6 +43,10 @@ ISSUE_TITLE = "pine-heavy nightly red on master"
 NOT_LEGS = frozenset({"pine heavy", "nightly"})
 FAILED_CONCLUSIONS = frozenset({"failure", "timed_out", "cancelled", "startup_failure"})
 MAX_TESTS_PER_LEG = 25
+# (2026-12-22) a leg that fails a CHECK rather than a test (the equivalence rail's `##[error]MISSING ...` lines) says why
+# in its runner errors: at most this many a leg, each cut to this many characters
+MAX_ERRORS_PER_LEG = 10
+MAX_ERROR_CHARS = 240
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z\s?")
@@ -50,6 +54,9 @@ _STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z\s?")
 # default reporter (` FAIL  src/x.test.js > describe > it`)
 _PYTEST = re.compile(r"^(?:FAILED|ERROR) (\S+)")
 _VITEST = re.compile(r"^\s*FAIL\s+(\S.*?)\s*$")
+# a runner error line (`echo "::error::..."` prints as `##[error]...`); the runner's own closing line says nothing
+_ERROR = re.compile(r"^##\[error\](.*)$")
+_RUNNER_EXIT = re.compile(r"^Process completed with exit code \d+\.?$")
 
 Gh = Callable[[list[str]], str]
 # what a failed `gh` call raises: its own non-zero exit, or no `gh` at all
@@ -67,22 +74,59 @@ def failing_tests(log: str) -> list[str]:
     return out
 
 
+def error_lines(log: str) -> list[str]:
+    """The runner errors a job's log prints (its `##[error]` lines), in order, once each, cut to MAX_ERROR_CHARS; never
+    the runner's own "Process completed with exit code N"."""
+    out: list[str] = []
+    for raw in log.splitlines():
+        m = _ERROR.match(_STAMP.sub("", _ANSI.sub("", raw)).rstrip())
+        text = m.group(1).strip() if m else ""
+        if not text or _RUNNER_EXIT.match(text):
+            continue
+        text = text if len(text) <= MAX_ERROR_CHARS else text[:MAX_ERROR_CHARS - 1] + "\u2026"
+        if text not in out:
+            out.append(text)
+    return out
+
+
 def failing_legs(jobs: list[dict]) -> list[dict]:
     """The run's legs that did not pass (a skipped leg is not a failure)."""
     return [j for j in jobs if j.get("name") not in NOT_LEGS and j.get("conclusion") in FAILED_CONCLUSIONS]
 
 
-def red_body(run_url: str, legs: list[tuple[str, str, list[str]]], footer: str | None = None) -> str:
+def _leg(leg) -> tuple[str, str, list[str], list[str]]:
+    """A leg as (name, conclusion, tests, errors): errors only where the log names no test (a 3-tuple has none)."""
+    name, conclusion, tests, *rest = leg
+    return name, conclusion, tests, (rest[0] if rest and not tests else [])
+
+
+def leg_says(conclusion: str, tests: list[str], errors: list[str]) -> str:
+    """One leg in one line, for its annotation."""
+    if tests:
+        return f"{conclusion}: " + ", ".join(tests[:MAX_TESTS_PER_LEG])
+    if errors:
+        more = len(errors) - MAX_ERRORS_PER_LEG
+        return (f"{conclusion}: its log names no failing test; its errors: " + " | ".join(errors[:MAX_ERRORS_PER_LEG])
+                + (f" | ... and {more} more" if more > 0 else ""))
+    return f"{conclusion}: its log names no failing test"
+
+
+def red_body(run_url: str, legs: list[tuple], footer: str | None = None) -> str:
     lines = [f"The scheduled pine heavy run over master is red: {run_url}", ""]
     if not legs:
         lines.append("No leg reported a failure, so the verdict job itself failed: read the run.")
-    for name, conclusion, tests in legs:
+    for name, conclusion, tests, errors in map(_leg, legs):
         lines.append(f"- **{name}** ({conclusion})")
         shown = tests[:MAX_TESTS_PER_LEG]
         lines.extend(f"  - `{t}`" for t in shown)
         if len(tests) > len(shown):
             lines.append(f"  - ... and {len(tests) - len(shown)} more (the job's log has them all)")
-        if not tests:
+        if not tests and errors:
+            lines.append("  - (its log names no failing test; its errors:)")
+            lines.extend(f"  - `{e}`" for e in errors[:MAX_ERRORS_PER_LEG])
+            if len(errors) > MAX_ERRORS_PER_LEG:
+                lines.append(f"  - ... and {len(errors) - MAX_ERRORS_PER_LEG} more (the job's log has them all)")
+        elif not tests:
             lines.append("  - (its log names no failing test: read the job)")
     lines += ["", footer or "Opened by the `nightly` job (tools/ci_pine_heavy_nightly.py). The next green scheduled run closes it."]
     return "\n".join(lines)
@@ -102,15 +146,21 @@ def has_issues(gh: Gh, repo: str) -> bool | None:
     return {"true": True, "false": False}.get(out)
 
 
-def read_legs(gh: Gh, repo: str, run_id: str) -> list[tuple[str, str, list[str]]] | None:
-    """The run's failing legs with the tests their logs name; None: the run's jobs could not be read."""
+def read_legs(gh: Gh, repo: str, run_id: str) -> list[tuple[str, str, list[str], list[str]]] | None:
+    """The run's failing legs with the tests their logs name, and where they name none, the runner errors they print;
+    None: the run's jobs could not be read."""
     try:
         # one page: a run has 23 jobs, well under 100 (`--paginate` would print one array per page)
         jobs = json.loads(gh(["api", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100",
                               "--jq", "[.jobs[] | {id, name, conclusion}]"]) or "[]")
     except (*GH_ERRORS, ValueError):
         return None
-    return [(j["name"], j["conclusion"], failing_tests(job_log(gh, repo, j["id"]))) for j in failing_legs(jobs)]
+    legs = []
+    for j in failing_legs(jobs):
+        log = job_log(gh, repo, j["id"])
+        tests = failing_tests(log)
+        legs.append((j["name"], j["conclusion"], tests, [] if tests else error_lines(log)))
+    return legs
 
 
 def job_log(gh: Gh, repo: str, job_id) -> str:
@@ -154,9 +204,8 @@ def on_the_run_page(verdict: str, run_id: str, run_url: str, gh: Gh, repo: str, 
                       [*lead, f"::error::pine heavy is red on master and its jobs could not be read: {run_url}"], 1)
     body = red_body(run_url, legs, footer=f"Said by the `nightly` job (tools/ci_pine_heavy_nightly.py) on the run's "
                                           f"page, not in an issue ({why}).")
-    errs = [f"::error title=pine heavy red on master: {_cmd(n)}::"
-            + _cmd(f"{c}: " + (", ".join(t[:MAX_TESTS_PER_LEG]) if t else "its log names no failing test"))
-            for n, c, t in legs] or [f"::error::pine heavy is red on master and no leg failed: the verdict job did. {run_url}"]
+    errs = [f"::error title=pine heavy red on master: {_cmd(n)}::" + _cmd(leg_says(c, t, e))
+            for n, c, t, e in map(_leg, legs)] or [f"::error::pine heavy is red on master and no leg failed: the verdict job did. {run_url}"]
     return Notice(f"red on the run's page ({why})", body, [*lead, *errs], 1)
 
 

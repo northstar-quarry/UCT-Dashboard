@@ -551,3 +551,92 @@ class TestDoor:
     def test_bad_bodies(self, body, status):
         u, s, tok = _minted()
         assert _client().post(self.URL, json=body, headers={"Authorization": f"Bearer {tok}"}).status_code == status
+
+
+# ── the desktop app (uct-desktop `notification-actions`, 0.1.23) ────────────────────────────────────
+
+class TestDesktop:
+    """The desktop app draws the SAME buttons on its own Windows toast. Its bell reads `actions` from each
+    `GET /api/alerts` row (`for_bell_row`), and its shell runs Dismiss / Snooze with the member's session cookie
+    through `POST /api/alerts/action`, which calls the same `perform`."""
+    URL = "/api/alerts/action"
+
+    @pytest.fixture
+    def door(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(pf, "dispatch", lambda *a, **k: calls.append((a, k)) or True)
+        monkeypatch.setattr(wls, "_get_user_email", lambda uid: None)
+        return calls
+
+    def test_the_bell_row_gets_the_buttons_its_push_got(self, door, monkeypatch):
+        """One rule: what the phone push carried is what the desktop toast draws, for every kind of fire."""
+        monkeypatch.setattr(ias, "claim_delivery", lambda alert_id: True)
+        aid = _indicator("u1")
+        wls.deliver_alert_payload("u1", "NVDA", "NVDA RSI above 70", "RSI is 71", source="indicator_alert",
+                                  extra_data={"alert_id": aid, "tf": "D"})
+        wls.deliver_alert_payload("u1", "AMD", "AMD: guidance raised", "…", source="catalyst_alert")
+        wls._deliver_alert({"id": "a1b2c3d4e5f6", "user_id": "u1", "sym": "AKAM", "direction": "above",
+                            "target_price": 95.0}, 96.25)
+        rows = alerts_svc.get_alerts(user_id="u1")
+        pushed = {kw["actions"]["alert"]: kw["actions"] for _a, kw in door}
+        assert len(pushed) == 3
+        for row in rows:
+            assert aa.for_bell_row(row) == pushed[row["id"]]
+        snoozable = [aa.for_bell_row(r) for r in rows if r["type"] == "indicator_alert"]
+        assert snoozable == [{"category": "UCT_ALERT_SNOOZE", "chart": "/charts?sym=NVDA&tf=D",
+                              "alert": snoozable[0]["alert"], "snooze": f"indicator:{aid}"}]
+
+    def test_no_single_ticker_no_buttons_and_never_raises(self, door):
+        wls.deliver_alert_payload("u1", "MARKET", "3 catalysts on your lists", "…", source="catalyst_digest")
+        assert aa.for_bell_row(alerts_svc.get_alerts(user_id="u1")[0]) is None
+        for bad in (None, "x", 7, {"type": "price_alert", "data": "nope"}, {"data": {"symbol": "../etc"}}):
+            assert aa.for_bell_row(bad) is None
+
+    def test_the_feed_serves_actions_without_touching_the_shared_rows(self, door):
+        u = _member()
+        s = auth_service.create_session(u["id"], user_agent=APP_UA, ip_address="203.0.113.5")
+        wls._deliver_alert({"id": "a1b2c3d4e5f6", "user_id": u["id"], "sym": "AKAM", "direction": "above",
+                            "target_price": 95.0}, 96.25)
+        wls.deliver_alert_payload(u["id"], "MARKET", "digest", "…", source="catalyst_digest")
+        r = _client(cookie=s).get("/api/alerts?limit=20")
+        assert r.status_code == 200
+        by_type = {row["type"]: row["actions"] for row in r.json()}
+        assert by_type["price_alert"] == {"category": "UCT_ALERT", "chart": "/charts?sym=AKAM&alert=a1b2c3d4e5f6",
+                                          "alert": next(x["id"] for x in r.json() if x["type"] == "price_alert")}
+        assert by_type["catalyst_digest"] is None
+        assert all("actions" not in row for row in cache.get(alerts_svc._user_key(u["id"])) or [])
+
+    def test_dismiss_and_snooze_with_the_cookie(self):
+        u = _member()
+        s = auth_service.create_session(u["id"], user_agent=APP_UA, ip_address="203.0.113.5")
+        bell, other = _bell(u["id"]), _bell(u["id"], "Alert: AMD 150")
+        aid = _indicator(u["id"])
+        c = _client(cookie=s)
+        r = c.post(self.URL, json={"action": "dismiss", "alert_id": bell})
+        assert r.status_code == 200 and r.json() == {"ok": True, "read": True, "unread": 1}
+        assert r.headers["cache-control"] == "no-store"
+        r = c.post(self.URL, json={"action": "snooze", "target": f"indicator:{aid}", "minutes": 60, "alert_id": other})
+        assert r.status_code == 200 and r.json()["read"] is True and r.json()["unread"] == 0
+        assert ias.snooze_active(ias.get(aid)) is True
+
+    def test_no_cookie_is_401_and_another_members_alert_is_404(self):
+        me = _member()
+        mine = _indicator(me["id"])
+        bell = _bell(me["id"])
+        assert _client().post(self.URL, json={"action": "dismiss", "alert_id": bell}).status_code == 401
+        other = _member()
+        s2 = auth_service.create_session(other["id"], user_agent=APP_UA, ip_address="203.0.113.6")
+        c = _client(cookie=s2)
+        r = c.post(self.URL, json={"action": "snooze", "target": f"indicator:{mine}"})
+        assert r.status_code == 404 and r.json() == {"detail": "Alert not found"}
+        assert ias.get(mine)["snooze_until"] is None
+        r = c.post(self.URL, json={"action": "dismiss", "alert_id": bell})
+        assert r.status_code == 200 and r.json()["read"] is False
+        assert alerts_svc.get_alerts(user_id=me["id"])[0]["read"] is False
+
+    def test_bad_requests_are_400_like_the_phones_door(self):
+        u = _member()
+        s = auth_service.create_session(u["id"], user_agent=APP_UA, ip_address="203.0.113.5")
+        c = _client(cookie=s)
+        for body in ({"action": "delete", "alert_id": "a_1"}, {"action": "dismiss"}, {"action": "snooze", "target": "price:5"}):
+            assert c.post(self.URL, json=body).status_code == 400
