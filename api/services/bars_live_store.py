@@ -2361,32 +2361,44 @@ def _daily_final_due(now: datetime) -> bool:
     return t is None or time.monotonic() - t >= FINAL_RETRY_S
 
 
+def final_grouped(iso: str, held: int, *, adjusted: bool = False,
+                  activity: str = "bars_live_store.daily_final") -> tuple:
+    """The vendor's GROUPED daily of the session `iso`, with OTC, ONE call: (its rows as `daily_rows_from_snapshot`
+    gives them, None) when the answer is PROVEN to be that session's whole market (status OK, one page, every row stamped
+    that session, at least FINAL_MIN_SHARE of the `held` rows the caller's store holds of it); else (None, why), and the
+    caller writes nothing. ONE proof for both stores: bars-api's post-close pass (`_daily_final_once`, unadjusted: the
+    snapshot's basis) and the worker's before its packs are built (ffseed_daily_final, adjusted: its store's basis)."""
+    from api.services import massive_adapter
+    from api.services.bars_daily_holes import session_of_grouped_row
+    data = massive_adapter.get(
+        f"/v2/aggs/grouped/locale/us/market/stocks/{iso}", data_class="bars", activity=activity,
+        params={"adjusted": "true" if adjusted else "false", "include_otc": "true"}).value or {}
+    got = data.get("results") or []
+    if (data.get("status") != "OK" or data.get("next_url") or not got
+            or len(got) < FINAL_MIN_SHARE * held
+            or any(session_of_grouped_row(r) != iso for r in got)):
+        return None, f"unproven ({len(got)} rows, {held} held)"
+    return daily_rows_from_snapshot(
+        ({"ticker": r.get("T"), "day": {k: r.get(k) for k in ("o", "h", "l", "c", "v")}} for r in got),
+        int(iso.replace("-", ""))), None
+
+
 def _daily_final_once(last: Optional[dict] = None, now: Optional[datetime] = None) -> int:
     """The post-close re-read of today's daily rows (block above). Returns rows written; -1 when the answer was not
     proven (nothing written, asked again later)."""
-    from api.services import bars_sqlite, massive_adapter
-    from api.services.bars_daily_holes import session_of_grouped_row
-    from api.services.vendor_symbols import app_symbol
+    from api.services import bars_sqlite
     last = _last_daily if last is None else last
     now = now or datetime.now(_ET)
     today = int(now.strftime("%Y%m%d"))
     _final["tried_at"] = time.monotonic()
     iso = now.strftime("%Y-%m-%d")
-    data = massive_adapter.get(
-        f"/v2/aggs/grouped/locale/us/market/stocks/{iso}", data_class="bars",
-        activity="bars_live_store.daily_final",
-        params={"adjusted": "false", "include_otc": "true"}).value or {}
-    got = data.get("results") or []
     stored = {t: (float(o), float(h), float(l), float(c), int(v or 0)) for t, o, h, l, c, v in bars_sqlite._conn().execute(
         "SELECT ticker, o, h, l, c, v FROM ohlcv WHERE tf='D' AND ts=?", (today,)).fetchall()}
-    if (data.get("status") != "OK" or data.get("next_url") or not got
-            or len(got) < FINAL_MIN_SHARE * len(stored)
-            or any(session_of_grouped_row(r) != iso for r in got)):
-        _final["result"] = f"unproven ({len(got)} rows, {len(stored)} held)"
+    vendor, why = final_grouped(iso, len(stored))
+    if vendor is None:
+        _final["result"] = why
         _log.info("[bars-live] daily final %s: %s", today, _final["result"])
         return -1
-    vendor = daily_rows_from_snapshot(
-        ({"ticker": r.get("T"), "day": {k: r.get(k) for k in ("o", "h", "l", "c", "v")}} for r in got), today)
     rows = [r for r in vendor if r[0] in stored and stored[r[0]] != tuple(r[2:7])]
     n = _write_daily(rows)
     for r in rows:

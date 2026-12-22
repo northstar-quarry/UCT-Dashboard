@@ -2224,7 +2224,16 @@ def build_and_publish(**kw) -> dict:
         if tf == "D" and wm_exceptions_enabled():               # for the W / M exceptions below
             _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-ext-D" if is_v2_entry(entry) else "ext-D", data)
 
+    wm_first = kw.pop("wm_first", True)
     built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
+    # ⭐ (2026-12-22) D AND ITS W / M IN ONE MANIFEST (ffseed_wm_exceptions.before_publish: a device that took a new D from
+    # a manifest naming no W / M sent every weekly / monthly chart to the server until it read the manifest again). The
+    # packs are up; the manifest waits for the W / M exceptions of this build (about half an hour, devices keep the build
+    # before meanwhile). Never raises; where they cannot be built now, the manifest goes out without them and `wm_step`
+    # adds them, as before. `wm_first=False`: a caller with no time for them (ffseed_preopen, near the open).
+    if wm_first and wm_exceptions_enabled() and "D" in built["manifest"]["tfs"]:
+        from api.services import ffseed_wm_exceptions
+        ffseed_wm_exceptions.before_publish(built["manifest"], *_wm_dailies(built["manifest"]))
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
     _prove_no_rows_after_publish()
@@ -2638,6 +2647,11 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     ffseed_daily_catchup.before_build(asof)    # (FFSEED_DAILY_CATCHUP) dailies the D pack would call stale: asked once
     from api.services import ffseed_daily_quiet
     ffseed_daily_quiet.before_build(asof)    # (FFSEED_DAILY_QUIET, dry) the vendor's daily proves the D pack's quiet names
+    # ⛔ LAST, RIGHT BEFORE THE PACKS ARE READ (2026-12-22): the as-of session's daily rows at the vendor's own daily bar,
+    # so the D pack's newest row (and the week / month a device builds from it) is the row the server serves. Every pass
+    # above takes minutes; a read made before them would be that much older than bars-api's.
+    from api.services import ffseed_daily_final
+    ffseed_daily_final.before_build(asof, now)    # (FFSEED_DAILY_FINAL) one vendor read, proven or nothing written
     from api.services import ffseed_parallel
     with ffseed_parallel.nightly_packs():
         m = build_and_publish(asof=asof)
@@ -2752,6 +2766,17 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     return None
 
 
+def _wm_dailies(m: dict) -> tuple:
+    """(dailies, dailies_v2) for ffseed_wm_exceptions: the D packs of build `m`, main then ext, one at a time (this
+    worker's local copy, else R2: `_base_pack`), and (DUAL-PUBLISH) the version 2 D packs, where `m` names any."""
+    def dailies(mm: dict = m):
+        for entry, name in ((mm["tfs"]["D"], "D"), ((mm.get("ext") or {}).get("D"), "ext-D")):
+            data = _base_pack(entry, m["build"], name) if entry else None
+            if data is not None:
+                yield data
+    return dailies, lambda: dailies(v2_view(m))
+
+
 def wm_step(now: Optional[datetime] = None) -> bool:
     """(2026-12-10) THE W / M EXCEPTIONS (ffseed_wm_exceptions), when the published build of the last session has none yet:
     a tick's LAST work, so every build's publish, marker and force token are down first and a restart in here repeats
@@ -2765,16 +2790,11 @@ def wm_step(now: Optional[datetime] = None) -> bool:
             or "D" not in m["tfs"] or (m["tfs"].get("W") or {}).get("exceptions")):
         return False
 
-    def dailies(mm: dict = m):
-        for entry, name in ((mm["tfs"]["D"], "D"), ((mm.get("ext") or {}).get("D"), "ext-D")):
-            data = _base_pack(entry, m["build"], name) if entry else None
-            if data is not None:
-                yield data
     from api.services import ffseed_wm_exceptions
     _building.set()                    # (the history pre-warm waits for this too)
     try:
         # DUAL-PUBLISH: the version 2 D packs (the manifest's `v2` entries, where it names any) beside the version 1 ones
-        return "W" in ffseed_wm_exceptions.after_publish(m, dailies, lambda: dailies(v2_view(m)))["tfs"]
+        return "W" in ffseed_wm_exceptions.after_publish(m, *_wm_dailies(m))["tfs"]
     finally:
         _building.clear()
 
