@@ -1099,10 +1099,43 @@ def _label_chars(spec: Mapping[str, Any]) -> int:
     return n + (NUMBER_LABEL_CHARS if spec.get("textFrom") else 0)
 
 
+#: ⭐⭐ (2026-12-21, rig ask capability N535: "the self-check found the overlapping result labels but offered the fix to the
+#: member") THE CHECK SAYS ONLY AN OVERLAP THE CHART STILL SHOWS. The chart now writes the text of one output's marks a row
+#: apart where two would overlap, up to this many rows out (`markerTextRows.js::MAX_ROWS_OUT`), for every mark it draws
+#: with its own glyphs. ⛔ Not the chart library's four shapes, which write their own text, nor a label bubble (its words
+#: are inside it), nor the texts of two DIFFERENT outputs (each output is painted alone): those overlap as before and are
+#: still said. `tests/test_door_labels_overlap_agrees.py` reads the chart's own numbers, so the two cannot drift.
+MARK_TEXT_ROWS_OUT = 3
+LIBRARY_MARK_SHAPES = frozenset({"circle", "square", "arrowUp", "arrowDown"})
+BUBBLE_MARK_SHAPES = frozenset({"labelUp", "labelDown"})
+
+
+def chart_sets_mark_text_apart(spec: Mapping[str, Any]) -> bool:
+    """Does the chart itself keep this output's mark texts off each other? Only a shape it is known to draw with its own
+    glyphs: a mark whose shape is not told (an older check, a missing field) is counted as overlapping, as before."""
+    shape = spec.get("shape")
+    return isinstance(shape, str) and bool(shape) and shape not in LIBRARY_MARK_SHAPES and shape not in BUBBLE_MARK_SHAPES
+
+
+def marks_the_chart_cannot_set_apart(bars: Sequence[int], width: float) -> set:
+    """Of ONE output's labelled bars (in order, each text ``width`` bars wide): the ones still overlapping once the chart
+    has set them apart. Each text takes the first row, from its own outward, whose last text ends before it; with none
+    free it stays where it was, on the text of its own row."""
+    last: List[Optional[int]] = [None] * (MARK_TEXT_ROWS_OUT + 1)
+    hit: set = set()
+    for i in bars:
+        row = next((r for r, at in enumerate(last) if at is None or i - at >= width), None)
+        if row is None:
+            hit.update((last[0], i))
+            row = 0
+        last[row] = i
+    return hit
+
+
 def check_labels_overlap(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
     """⭐⭐ (2026-12-11, lane V) ADVICE: text labels on one side of the bars, in the bars in view, closer than their
     widths at the default zoom overlap into noise. The look may change text length, size or side; never which bars are
-    marked."""
+    marked. (2026-12-21) Not the texts the chart sets apart itself (`chart_sets_mark_text_apart`)."""
     sides: Dict[str, List[tuple]] = {}
     for key, spec in _outputs(meta).items():
         if spec.get("type") != "marker" or spec.get("hidden"):
@@ -1119,9 +1152,14 @@ def check_labels_overlap(meta: Mapping[str, Any], columns: Mapping[str, Any]) ->
     for side, marks in sides.items():
         marks.sort(key=lambda m: m[0])
         hit: set = set()
-        for (i, wi, _, _), (j, wj, _, _) in zip(marks, marks[1:]):
+        for (i, wi, ki, si), (j, wj, kj, _) in zip(marks, marks[1:]):
+            if ki == kj and chart_sets_mark_text_apart(si):
+                continue                                  # one output's own texts: counted row by row, below
             if j - i < (wi + wj) / 2:
                 hit.update((i, j))
+        for key in dict.fromkeys(m[2] for m in marks if chart_sets_mark_text_apart(m[3])):
+            own = [m for m in marks if m[2] == key]
+            hit |= marks_the_chart_cannot_set_apart([m[0] for m in own], own[0][1])
         if hit:
             key, spec = marks[0][2], marks[0][3]
             out.append(Finding("labels-overlap", key,
@@ -1471,6 +1509,10 @@ def check_pane_empty(meta: Mapping[str, Any], columns: Mapping[str, Any], drawin
     return [Finding("pane-empty", next(iter(outs)), "nothing it declares shows a value on any bar")]
 
 
+#: (2026-12-21) the places of this many of an event's newest fires are kept in the run's record
+RECENT_FIRES = 60
+
+
 def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: Any = None) -> Dict[str, Any]:
     """(2026-12-10, plan step 4) WHAT THE RUN DREW, small: each output's type, label, colour, defined and distinct
     values and (for a marker, background or bar colour) the bars it fired on, and the engine's drawing facts as given
@@ -1486,6 +1528,8 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
                    "distinct": len({round(v, 9) for v in vals[:2000]})}
             if row["type"] in EVENT_TYPES + ("barcolor",):
                 row["fired"] = len(_fired(col))
+                # (2026-12-21) how far back from the newest bar its newest fires are, oldest first (`picture_reads`)
+                row["recent"] = [len(col) - 1 - i for i in _fired(col)[-RECENT_FIRES:]]
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:

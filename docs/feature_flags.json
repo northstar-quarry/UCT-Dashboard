@@ -4942,6 +4942,45 @@
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-21: the preset passes are boot-relative (150 s, then every 240 s plus the pass), so a deploy's third pass landed at +711-852 s, inside the post-deploy slow-round window in both runs measured that day (one pass 103 s, beside both 503s). The boot-delayed terminal warms (IVH/FED/RSL/FTD/OIC/INS) were measured instead and left as they are: FTD's build 0.15 s, FED 0.6 s, RSL and INS no-ops ('warm', 'held'), OIC in the jobs process, IVH's 11 s index at +480-510 s, outside the window; in the lane they would move INTO it (settle 600 s). Restored copies (restore_presets) are served to about +1350 s. Rails: tests/test_scan_period_snapshot_reuse.py."
     },
+    "WEB_CLOSE_LISTENER_AT_SIGNAL": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/serve_dual.py::close_listener_at_signal, read once at the shutdown signal (multi-process serve-dual only)",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (at SIGTERM/SIGINT the serve-dual parent closes its copy of the listening sockets right after the supervisor's own handler; the workers close theirs as uvicorn's shutdown starts, so a connection made during the drain is refused at once); 0 = the parent keeps its copy until it exits (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21: at the 23:18Z swap six member reads waited ~18.5 s and got a 502. Read on the pod: PID 1 (the serve-dual parent) and the four workers hold port 8080 and nothing else does, so after the workers stopped accepting the port kept LISTENING with nobody to accept: connections queued in the backlog and were reset when the parent exited (web-front logged 'upstream error (ReadError)'). A refused connection is what web-front's FRONT_HOLD_SECONDS hold waits out. Rails: tests/test_deploy_swap_invisible.py (mutation-proved)."
+    },
+    "WEB_LONG_POLL_ENDS_AT_SIGNAL": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/web_roles.py::long_poll_should_end, read on every look of a long-poll loop (api/routers/breadth_monitor.py: internal/queue, internal/drill-queue, a member's older-day drill)",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (from the process's first shutdown signal a long-poll answers its 'nothing yet' at once: the runner's held reads return their empty list, the member's older-day drill its existing 503); 0 = each waits out its own deadline (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21: the breadth runner keeps a 25 s held read open on the leader nearly all the time, so at a deploy the leader's hand-off port was held to its cap ('held 15.8s (cap)', drill-queue cancelled at 15 s) and the pod exited 18.6 s after SIGTERM (10-13 s on other days). web has a volume, so the new container starts only after the old one exits: these seconds were the member-facing gap. Rails: tests/test_deploy_swap_invisible.py (mutation-proved)."
+    },
+    "FRONT_HOLD_BROKEN_READS": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/front_app.py::broken_reads_held, read when a proxied request's connection to web breaks before any answer",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web-front"
+      ],
+      "default": "unset = on, and only when FRONT_HOLD_SECONDS is set (a GET/HEAD with no body, outside HOLD_EXEMPT_PREFIXES, whose connection broke before the answer started, ReadError / RemoteProtocolError / WriteError, is held and tried again within the same budget, like a connect failure); 0 = answer 502 'upstream-error' at once (before 2026-12-21). A write is never sent twice either way.",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21: web-front logged 'GET ... -> upstream error (ReadError)' for the six swap reads (and the old container's closed keep-alive connections are the same failure); the new container answered ~7 s after those 502s. Rails: tests/test_deploy_swap_invisible.py (mutation-proved)."
+    },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ticker_search_index.py::_skip_vendor_marked, read at each index build",
@@ -5019,6 +5058,30 @@
       "owner": "owner",
       "owner_decision": "2026-12-19: no free trial anywhere; the web must match the iOS app (UCT iOS app plan v2, PR-0). The 7-day card-required trial (2026-07-12) is retired from every checkout created from now on.",
       "note": "Days of free trial (subscription_data.trial_period_days) a NEW checkout asks Stripe for, only for a member who has never held a Stripe subscription; clamped 0..30, unparseable = 0. Members already trialing in Stripe are untouched (status trialing still maps to plan pro). Way back without a deploy: railway variables --service web --set STRIPE_TRIAL_DAYS=7 (the site copy says Subscribe either way; the trial would be an unadvertised bonus until the copy is reverted). Rails: tests/test_stripe_checkout_trial.py, app/src/pages/noFreeTrial.test.js."
+    },
+    "MINUTE_FRAMES_SNAPSHOT": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/minute_frame_publisher.py::_snapshot_on, read once when stream-ingest's publisher is built",
+      "kind": "switch",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on",
+      "values": ["1 / unset = the day snapshot is written and head.json names it (`snap`)", "0 = none is written, head.json says `snap: null`, every device reads today.bin as before"],
+      "owner": "chart speed (zero-network switch)",
+      "note": "The DAY SNAPSHOT (api/services/minute_snapshot.py, PRs #5764 / #5765): the day's minute frames symbol-major, in 256 shards, so a page opened mid-session reads the frame chain and the shards its charts need (0.5 MB) instead of today.bin (44 MB at 14:30 ET). ON by default wherever the minute-frame publisher runs (MINUTE_FRAMES_ENABLED=1, stream-ingest); set nowhere. It is the off switch for EVERY client at once, with no client deploy: 0 on stream-ingest and no head names a snapshot. Costs one ~8.5 MB object a minute to R2 (see MINUTE_FRAMES_SNAP_EVERY), written by a thread of its own, never through the frames' upload queue. Rails: tests/test_minute_snapshot.py."
+    },
+    "MINUTE_FRAMES_SNAP_EVERY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/minute_frame_publisher.py::_snap_every_env, read once when stream-ingest's publisher is built",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 1 (a snapshot with every frame)",
+      "values": ["1 = every minute (a device then reads at most the one or two minute files published since)", "N = every Nth frame (5 = with today.bin's roll): one upload in N, and each mid-session open reads up to N minute files more (~145 KB each)"],
+      "owner": "chart speed (zero-network switch)",
+      "note": "How often the publisher writes the day snapshot while MINUTE_FRAMES_SNAPSHOT is on. The trade is stream-ingest's upload (8.5 MB a snapshot at 14:30 ET, ~8 GB a day at 1) against the minute files every page open has to read on top of the snapshot. Unreadable values read as 1. Rails: tests/test_minute_snapshot.py (S3)."
     }
   }
 }

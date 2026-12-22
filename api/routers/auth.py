@@ -2188,6 +2188,45 @@ DELETED_WITH_THE_ACCOUNT_ROW = (
 )
 
 
+#: How deep `_delete_dependents` follows a chain of foreign keys below a member's own row.
+_DEPENDENT_DEPTH = 4
+
+
+def _delete_dependents(conn, fks: dict, parent: str, parent_where: str, user_id: str,
+                       depth: int = 0, seen: frozenset = frozenset()) -> None:
+    """Delete (or, for ON DELETE SET NULL, detach) the rows that hang off `parent`'s rows selected by
+    `parent_where`, through each table's own declared foreign key, deepest first.
+
+    ⛔ WHY (Lane X, 2026-12-21). The cascade below runs with `PRAGMA foreign_keys=OFF`, and with it off
+    SQLite fires NO `ON DELETE CASCADE`. A table that carries no member id and hangs off a member's row
+    (`voice_transcripts` off `voice_sessions`: every word the member said to the voice assistant and every
+    reply) was therefore left behind, orphaned, by every account deletion, unless someone remembered to add
+    it to the hand-typed orphan sweep. This reads the same PRAGMA the walk reads, so a new table that
+    declares the key is covered the day it lands. `fks` is every table's `PRAGMA foreign_key_list`, read once
+    by the caller. `parent_where` always holds exactly one `?`: the member."""
+    if depth >= _DEPENDENT_DEPTH:
+        return
+    for child, keys in fks.items():
+        if child in ("users", parent):
+            continue
+        for fk in keys:
+            if fk[2] != parent or (child, fk[3]) in seen:
+                continue
+            to_col = fk[4]
+            if not to_col:          # a key declared without a column references the parent's primary key
+                pk = [c[1] for c in conn.execute(f'PRAGMA table_info("{parent}")').fetchall() if c[5]]
+                if len(pk) != 1:
+                    continue
+                to_col = pk[0]
+            where = f'"{fk[3]}" IN (SELECT "{to_col}" FROM "{parent}" WHERE {parent_where})'
+            action = (fk[6] or "").upper()
+            if action == "CASCADE":
+                _delete_dependents(conn, fks, child, where, user_id, depth + 1, seen | {(child, fk[3])})
+                conn.execute(f'DELETE FROM "{child}" WHERE {where}', (user_id,))
+            elif action == "SET NULL":
+                conn.execute(f'UPDATE "{child}" SET "{fk[3]}" = NULL WHERE {where}', (user_id,))
+
+
 def _cascade_delete_user(conn, user_id: str) -> None:
     """Delete a user and EVERY row referencing them, across all tables that
     declare an actual foreign key to users(id).
@@ -2224,12 +2263,14 @@ def _cascade_delete_user(conn, user_id: str) -> None:
     try:
         tables = [r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+        fks = {t: conn.execute(f'PRAGMA foreign_key_list("{t}")').fetchall() for t in tables}
         for t in tables:
             if t == "users":
                 continue
-            ref_cols = {fk[3] for fk in conn.execute(f'PRAGMA foreign_key_list("{t}")').fetchall()
-                        if fk[2] == "users"}
+            ref_cols = {fk[3] for fk in fks[t] if fk[2] == "users"}
             for col in ref_cols:
+                # What hangs off these rows by a declared key goes first, while the rows that name it exist.
+                _delete_dependents(conn, fks, t, f'"{col}" = ?', user_id)
                 conn.execute(f'DELETE FROM "{t}" WHERE "{col}" = ?', (user_id,))
         # Grandchildren that reference tickets/watchlists (not users) — now orphaned.
         for orphan_sql in (
