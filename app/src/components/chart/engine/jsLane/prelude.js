@@ -1548,18 +1548,33 @@ function __extremeSliding(a, src, len, j, up) {
 function __flat(a, from, len) { var v = a[from], k = from + len - 1; while (k > from && a[k] === v) k--; return k === from; }
 function __mean(w) { var n = w.length, m = 0; for (var k = 0; k < n; k++) m += w[k]; return __flat(w, 0, n) ? w[0] : m / n; }
 function __sma(src, len, j) { var s = __total(src, len, j); return s === null ? null : s / Math.floor(len); }
-// a recursive average, caught up over every bar to j: alpha * x + (1 - alpha) * prev, seeded by the first full sma
+// ⭐⭐ (2026-12-22) THE ONE PLACE A PORTED DEEPVUE PROGRAM'S HELPERS ANSWER OTHERWISE than a script written for this site,
+// whose helpers are TradingView's as measured (closedTable.json, tests/fixtures/vendor/divergences.json). True while the
+// program running is a ported one: it keeps the answers it has always had here, because Deepvue has not been measured on
+//   1. hma: its last average is round(sqrt(len)) long (TradingView: the floor)
+//   2. ema, rma and all built on them start again after a missing value (TradingView: carry on from the average before it)
+//   3. rsi of a price that has never moved is 50 (TradingView: 100)
+// A Deepvue measurement of one of them takes that one out of here where Deepvue answers as TradingView does (its readers
+// are hma, __recursive, rsi and supertrend), or makes this side Deepvue's own answer where it is a third one.
+function __portedAnswers() { return __dvMade !== null && __def === __dvMade; }
+// a recursive average, caught up over every bar to j: alpha * x + (1 - alpha) * the average before, seeded by the mean of
+// the first 'len' values there are. A bar with no value has no average and changes nothing: the next one carries on
 function __recursive(kind, src, len, alpha, j) {
   var key = kind + "|" + src + "|" + len;
   var m = __memo[key];
-  if (!m) { m = __memo[key] = { i: -1, v: null, vals: [] }; }
+  if (!m) { m = __memo[key] = { i: -1, v: null, vals: [], n: 0, sum: 0, restarts: __portedAnswers() }; }
   while (m.i < j) {
     var t = m.i + 1;
     var x = __at(src, t);
-    var v;
-    if (m.v === null) v = __sma(src, len, t);
-    else v = x === null ? null : alpha * x + (1 - alpha) * m.v;
-    m.v = v; m.vals[t] = v; m.i = t;
+    var v = null;
+    if (m.restarts) v = m.v = m.v === null ? __sma(src, len, t) : x === null ? null : alpha * x + (1 - alpha) * m.v;
+    else if (m.v !== null) { if (x !== null) v = m.v = alpha * x + (1 - alpha) * m.v; }
+    else {
+      var need = Math.floor(len);
+      if (!(need >= 1)) throw new Error("a length must be a whole number of at least 1");
+      if (x !== null) { m.sum += x; if (++m.n === need) v = m.v = m.sum / need; }
+    }
+    m.vals[t] = v; m.i = t;
   }
   return __num(m.vals[j]);
 }
@@ -1582,7 +1597,8 @@ var __ta = {
     __series("__dn|" + src, function (j) { var a = __at(src, j), b = __at(src, j - 1); return a === null || b === null ? null : Math.max(b - a, 0); });
     var u = __recursive("rma", "__up|" + src, len, 1 / len, __i), d = __recursive("rma", "__dn|" + src, len, 1 / len, __i);
     if (u === null || d === null) return null;
-    return d === 0 ? (u === 0 ? 50 : 100) : 100 - 100 / (1 + u / d);
+    if (d === 0) return u === 0 && __portedAnswers() ? 50 : 100;      // no loss is 100, a price that never moved too
+    return 100 - 100 / (1 + u / d);
   },
   tr: function () { var h = __at("high", __i), l = __at("low", __i), pc = __at("close", __i - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); },
   atr: function (len) { __series("__tr", function (j) { var h = __at("high", j), l = __at("low", j), pc = __at("close", j - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); }); return __recursive("rma", "__tr", len, 1 / len, __i); },
@@ -2438,23 +2454,28 @@ var __lib = (function () {
     return k >= 0 ? __at(src, list[k]) : null;
   }
   // ── TradingView's ta.supertrend(factor, atrPeriod) on hl2 and ta.atr; 'dir' is 1 while price is above it (TradingView's -1)
+  // (2026-12-22) a missing bar goes through its published lines as any other, a comparison with no value being false: the
+  // line stands, and the bar after it starts below (direction 1 while the ATR one bar back has no value), as on the first bar
   function supertrend(factor, len) {
     factor = factor === undefined ? 3 : factor; len = whole(len === undefined ? 10 : len, "supertrend", 1);
     __ta.atr(len);
     var r = walk("__st|" + factor + "|" + len, __i, function () { return { up: null, dn: null, st: null, dir: null }; }, function (s, t) {
       var atr = __recursive("rma", "__tr", len, 1 / len, t), atr1 = t > 0 ? __recursive("rma", "__tr", len, 1 / len, t - 1) : null;
       var h = __at("high", t), l = __at("low", t), c = __at("close", t), c1 = __at("close", t - 1);
-      if (atr === null || h === null || l === null || c === null) { s.up = null; s.dn = null; s.st = null; return null; }
-      var mid = (h + l) / 2, lo = mid - factor * atr, hi = mid + factor * atr;
+      var gap = atr === null || h === null || l === null;
+      if ((gap || c === null) && (__portedAnswers() || (gap && !s.on))) { s.up = null; s.dn = null; s.st = null; return null; }
+      s.on = true;
+      var mid = gap ? null : (h + l) / 2, lo = gap ? null : mid - factor * atr, hi = gap ? null : mid + factor * atr;
       var pLo = s.dn === null ? 0 : s.dn, pHi = s.up === null ? 0 : s.up, pSt = s.st;
-      lo = lo > pLo || (c1 !== null && c1 < pLo) ? lo : pLo;
-      hi = hi < pHi || (c1 !== null && c1 > pHi) ? hi : pHi;
+      if (!((lo !== null && lo > pLo) || (c1 !== null && c1 < pLo))) lo = pLo;
+      if (!((hi !== null && hi < pHi) || (c1 !== null && c1 > pHi))) hi = pHi;
       var dir;
       if (atr1 === null) dir = 1;
-      else if (pSt === pHi) dir = c > hi ? -1 : 1;
-      else dir = c < lo ? 1 : -1;
+      else if (pSt === pHi) dir = c !== null && c > hi ? -1 : 1;
+      else dir = c !== null && c < lo ? 1 : -1;
       s.dn = lo; s.up = hi; s.st = dir === -1 ? lo : hi;
-      return { value: s.st, dir: -dir };
+      // (2026-12-22) an upper band of 0 is no band yet (Pine's nz() of none, with no close before it): no line there, never 0
+      return s.st === null || (dir === 1 && hi === 0) ? null : { value: s.st, dir: -dir };
     });
     return r ? copy(r) : { value: null, dir: null };
   }
@@ -2659,7 +2680,7 @@ var __lib = (function () {
   }
   function hma(src, len) {
     len = whole(len, "hma", 2);
-    var half = Math.floor(len / 2), root = Math.max(1, Math.round(Math.sqrt(len))), name = "__hma|" + src + "|" + len;
+    var half = Math.floor(len / 2), root = __portedAnswers() ? Math.round(Math.sqrt(len)) : Math.floor(Math.sqrt(len)), name = "__hma|" + src + "|" + len;
     __series(name, function (j) { var a = wmaAt(src, half, j), b = wmaAt(src, len, j); return a === null || b === null ? null : 2 * a - b; });
     return wmaAt(name, root, __i);
   }
@@ -2835,7 +2856,8 @@ var __lib = (function () {
   }
   function kcw(src, len, mult, useTR) {
     var k = kc(src, len, mult, useTR);
-    return k.basis === null || k.basis === 0 ? null : (k.upper - k.lower) / k.basis;
+    // (2026-12-22) the average is known a bar before its range is, and after a gap too: no width there, never 0
+    return k.basis === null || k.basis === 0 || k.upper === null ? null : (k.upper - k.lower) / k.basis;
   }
   // ── ta.bbw(series, length, mult): the Bollinger band width over the basis, IN PERCENT (population deviation, as bb)
   function bbw(src, len, mult) {
