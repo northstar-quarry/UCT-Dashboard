@@ -91,13 +91,20 @@ describe("⭐ C11c — pro-trading-art draws TradingView's double tops and botto
     expectTradingViews(oLines, oLabels, vLines, vLabels, 0, 0)
   })
 
-  it("a window NOT from the listing: the curtain withholds the first triplet; every other object is TradingView's", () => {
+  it("a window NOT from the listing: the first top and the first bottom are withheld; every other object is TradingView's", () => {
     const { cap, run, oLines, oLabels } = runPta(false)
     const vLines = cap.objects.records.lines
     const vLabels = cap.objects.records.labels
-    expect(oLines).toHaveLength(6)
-    expect(oLabels).toHaveLength(12)
-    expectTradingViews(oLines, oLabels, vLines.slice(1), vLabels.slice(2), 3, 2)
+    // TradingView's first bottom (189.02, its third triplet) too, since engine 131: it is drawn or not by a comparison
+    // with the bottom before it, which came before anything this chart can know. Every other one is drawn.
+    const known = (_, i) => i !== 0 && i !== 2
+    const wantLines = vLines.filter(known)
+    const wantLabels = vLabels.filter((_, i) => known(_, Math.floor(i / 2)))
+    expect(wantLines.map((l) => l.y1)).not.toContain(189.02)
+    expect(oLines.map((l) => [l.props.y1, l.props.y2])).toEqual(wantLines.map((l) => [l.y1, l.y2]))
+    expect(oLabels.map((l) => [l.props.y, l.props.text])).toEqual(wantLabels.map((l) => [l.y, l.t]))
+    // and the bars they stand on, in TradingView's order
+    expect(denseRank(oLines.flatMap((l) => [l.props.x1, l.props.x2]))).toEqual(denseRank(wantLines.flatMap((l) => [l.x1, l.x2])))
     expect(run.stats.withheldUnknown).toBeGreaterThan(0)
   })
 })

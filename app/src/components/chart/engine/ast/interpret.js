@@ -1245,32 +1245,25 @@ function lastUnsettled(read, bars, inputs, budget, scalars, opts, valueOf) {
  *  way, so the event is a reset though its test reads the value. Returns that body, or null for any other. ⛔ Only from a
  *  seed that is a number: from `na` the comparison is false for ever. Where `price` is `na` the two differ, so the caller
  *  holds nothing from there to the next event (`heldColumn`: a number or nothing). */
-const RESTATED = new WeakMap()
 function restatedReset(body, seed, bind, reads, same) {
   if (resetsKey(seed) !== 'held') return null
-  if (RESTATED.has(body)) return RESTATED.get(body)
   const isSelf = (x) => !!x && x.type === 'series' && x.name === bind
-  const answer = () => {
-    if (!body || body.type !== 'op' || body.name !== '?:' || !Array.isArray(body.args) || body.args.length !== 3) return null
-    const parts = []
-    const split = (x) => { if (x && x.type === 'op' && x.name === '&&') x.args.forEach(split); else parts.push(x) }
-    let price = body
-    // `if a` around `if b`: both hold, and either one's other arm keeps the value
-    while (price && price.type === 'op' && price.name === '?:' && price.args.length === 3 && isSelf(price.args[2])) {
-      split(price.args[0])
-      price = price.args[1]
-    }
-    if (price === body || reads(price)) return null
-    const moved = (x) => !!x && x.type === 'op' && x.name === '!=' && x.args.length === 2
-      && ((isSelf(x.args[0]) && same(x.args[1], price)) || (isSelf(x.args[1]) && same(x.args[0], price)))
-    const rest = parts.filter((x) => !moved(x))
-    if (!rest.length || rest.length === parts.length || rest.some(reads)) return null
-    const event = rest.reduce((a, b) => ({ type: 'op', name: '&&', args: [a, b] }))
-    return { type: 'op', name: '?:', args: [event, price, { type: 'series', name: bind }] }
+  if (!body || body.type !== 'op' || body.name !== '?:' || !Array.isArray(body.args) || body.args.length !== 3) return null
+  const parts = []
+  const split = (x) => { if (x && x.type === 'op' && x.name === '&&') x.args.forEach(split); else parts.push(x) }
+  let price = body
+  // `if a` around `if b`: both hold, and either one's other arm keeps the value
+  while (price && price.type === 'op' && price.name === '?:' && price.args.length === 3 && isSelf(price.args[2])) {
+    split(price.args[0])
+    price = price.args[1]
   }
-  const out = answer()
-  RESTATED.set(body, out)
-  return out
+  if (price === body || reads(price)) return null
+  const moved = (x) => !!x && x.type === 'op' && x.name === '!=' && x.args.length === 2
+    && ((isSelf(x.args[0]) && same(x.args[1], price)) || (isSelf(x.args[1]) && same(x.args[0], price)))
+  const rest = parts.filter((x) => !moved(x))
+  if (!rest.length || rest.length === parts.length || rest.some(reads)) return null
+  const event = rest.reduce((a, b) => ({ type: 'op', name: '&&', args: [a, b] }))
+  return { type: 'op', name: '?:', args: [event, price, { type: 'series', name: bind }] }
 }
 
 /** ⭐⭐ (engine 131, coordinator ruling 2026-12-22) `max(a, <the time of the symbol's first bar>)`, or null: `{a, time}`. The symbol's

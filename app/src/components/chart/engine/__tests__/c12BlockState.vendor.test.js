@@ -129,24 +129,25 @@ describe('C12 — a `var` before its warm-up is unknown, not `na` (market-struct
   const seqOfOurs = (run) => [...run.live].sort((a, b) => a.id - b.id)
     .map((o) => (o.family === 'line' ? `line@${o.props.y1}` : `${o.props.text}@${o.props.y}`))
 
-  it('⭐ every object we draw is TradingView\'s, in order, word and level — its last 23 of 28', () => {
+  it('⭐ every object we draw is TradingView\'s, in order, word and level — its last 24 of 28', () => {
     const run = ourRun(capture)
     const vendor = seqOfVendor()
     const ours = seqOfOurs(run)
     expect(vendor.length).toBe(28)
-    expect(ours.length).toBe(23)
+    // 24 since engine 131: `HH@230.41` is made before bar 250 and its word is decided by a reset on the loaded bars
+    expect(ours.length).toBe(24)
     expect(ours).toEqual(vendor.slice(vendor.length - ours.length))
     expect(run.stats.withheldUnknown).toBeGreaterThan(0)
   })
 
-  it('⭐ the five we withhold are all read off `prevHigh`/`prevLow` before bar 250 — the first vendor BOS sits at bar 2 of the sequence', () => {
+  it('⭐ the four we withhold are all read off `prevHigh`/`prevLow` before bar 250 — the first vendor BOS sits at bar 2 of the sequence', () => {
     const vendor = seqOfVendor()
-    // LH, LL, the 78.08 break (line + BOS), HH — TradingView's first five, whose
-    // word or level is decided by a `var` the object lane cannot compute there
+    // LH, LL and the 78.08 break (line + BOS): TradingView's first four, whose word or level is decided by a `var`
+    // the object lane cannot compute there. The fifth, HH, is drawn since engine 131.
     expect(vendor.slice(0, 5)).toEqual(['LH@78.08', 'LL@49.13', 'line@78.08', 'BOS@78.08', 'HH@230.41'])
   })
 
-  it('⛔ CONTROL — read as Pine\'s `na`, the warm-up draws a WRONG word: "LH" where TradingView says "HH"', () => {
+  it('⛔ CONTROL — read as Pine\'s `na`, the warm-up is a WRONG picture: the first two labels with the break between them and the next missing', () => {
     const door = enterMemberDoor(capture.source.text)
     try {
       const bars = toProductBars(capture)
@@ -157,8 +158,9 @@ describe('C12 — a `var` before its warm-up is unknown, not `na` (market-struct
         barCount: bars.length, readNode: reader.readNode, readTime: (i) => bars[i].t,
       })
       const ours = seqOfOurs(run)
-      expect(ours).toContain('LH@230.41')
-      expect(seqOfVendor()).not.toContain('LH@230.41')
+      // (until engine 131 it also drew `LH@230.41`, where TradingView says HH)
+      expect(ours.slice(0, 3)).toEqual(['LH@78.08', 'LL@49.13', 'HH@230.41'])
+      expect(seqOfVendor().slice(0, 5)).toEqual(['LH@78.08', 'LL@49.13', 'line@78.08', 'BOS@78.08', 'HH@230.41'])
     } finally {
       registry.uninstallUserDefinition(HARNESS_DEF_ID)
     }
