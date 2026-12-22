@@ -6,7 +6,7 @@
 // dropped (a key no chart held, a neighbour row, never is).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, idleLand, DEEPEN_IDLE_TIMEOUT_MS, BG_LAND_TYPING_QUIET_MS, BG_LAND_TYPING_MAX_MS } from './network'
+import { createNetwork, idleLand, DEEPEN_IDLE_TIMEOUT_MS, BG_LAND_TYPING_QUIET_MS, BG_LAND_TYPING_MAX_MS, lastTextInput } from './network'
 import { keyOf } from './types'
 import { bucketStartUnix } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -257,6 +257,28 @@ describe('a background window does not land while a ticker is being typed', () =
     w.runIdle()
     await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
     expect(oldest(w)).toBe(OPEN - 900)
+  })
+})
+
+// (the mixed-pattern diag pair: held past Enter, the NEW symbol's windows landed ~0.4 s later, in the next press's preparation)
+describe('lastTextInput: a text still being typed', () => {
+  it('a typed character counts until any other key or a pointer press follows it (Enter, an arrow, a click)', () => {
+    lastTextInput()                                       // the page's press clock binds on first use
+    const fire = (type) => window.dispatchEvent(new Event(type))
+    fire('keydown'); fire('input')                        // a character: its keydown, then its input
+    expect(lastTextInput()).toBe(Date.now())
+    vi.setSystemTime(Date.now() + 200)
+    expect(lastTextInput(), 'still the last press').toBe(Date.now() - 200)
+    fire('keydown')                                       // Enter: a key that types nothing
+    expect(lastTextInput(), 'Enter ends it').toBe(-Infinity)
+    vi.setSystemTime(Date.now() + 50)
+    fire('keydown'); fire('input')
+    expect(lastTextInput(), 'typing again').toBe(Date.now())
+    vi.setSystemTime(Date.now() + 50)
+    fire('pointerdown')
+    expect(lastTextInput(), 'a pointer press ends it').toBe(-Infinity)
+    fire('input')                                         // a paste: text with no key
+    expect(lastTextInput(), 'a paste is text').toBe(Date.now())
   })
 })
 

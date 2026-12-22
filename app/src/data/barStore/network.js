@@ -303,7 +303,6 @@ export const TYPED_JOIN_QUIET_MS = 220
 /** The longest continuous typing holds a typed warm's join back. */
 export const TYPED_JOIN_HOLD_MAX_MS = 2000
 let _lastTypedInput = -Infinity
-let _lastTextInput = -Infinity
 let _typedClock = false
 function _ensureTypedClock() {
   if (_typedClock || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
@@ -311,18 +310,29 @@ function _ensureTypedClock() {
   const note = () => { _lastTypedInput = Date.now() }
   const o = { capture: true, passive: true }
   // `input` (a character typed into the search, a paste), never a raw key listener; and a press of the pointer
-  window.addEventListener('input', () => { _lastTextInput = Date.now(); note() }, o)
+  window.addEventListener('input', note, o)
   window.addEventListener('pointerdown', note, o)
 }
 /** The last text input or pointer press on the page (ms), the typed join's quiet clock. */
 export function lastTypedInput() { _ensureTypedClock(); return _lastTypedInput }
-/** The last text input alone (ms): a character typed, a paste. Never a pointer press: a drag of the chart is not typing
- *  (`_landBackground`'s hold; a pan's own windows must land as they always did). */
-export function lastTextInput() { _ensureTypedClock(); return _lastTextInput }
+const _TEXT_ONLY = Object.freeze(['input'])
+const _KEY_OR_POINTER = Object.freeze(['keydown', 'pointerdown'])
+/**
+ * The last typed character (ms; a paste too) WHILE IT IS STILL THE PAGE'S LAST PRESS, else -Infinity: `_landBackground`'s
+ * hold is for a text being typed, and any other key or a pointer press after the character ends that (lib/pressClock: a
+ * typed character's own keydown comes before its `input`).
+ *   - Enter: the switch is made, and the NEW symbol's windows land in their first idle time, as they always did (held
+ *     past it, they landed ~0.4 s later, in the preparation of the member's next press);
+ *   - a pointer press: a drag of the chart is not typing (StockChart.panRenders: a pan's own windows landed inside it).
+ */
+export function lastTextInput() {
+  const text = lastPress(_TEXT_ONLY)
+  return text >= lastPress(_KEY_OR_POINTER) ? text : -Infinity
+}
 
 /** A background deepening's window lands within this long even when the page is never idle. */
 export const DEEPEN_IDLE_TIMEOUT_MS = 1000
-/** No background window lands within this long of a typed character (`_landBackground`, `lastTextInput`): past the gap
+/** No background window lands within this long of a typed character still being typed (`_landBackground`, `lastTextInput`): past the gap
  *  between a ticker's last letter and its Enter on a slow device (170-330 ms at 3-4x CPU; the live readouts' flush waits
  *  the same 600 ms for the same reason, components/chart/liveUiQueue LIVE_UI_TYPED_HOLD_MS). */
 export const BG_LAND_TYPING_QUIET_MS = 600
@@ -438,7 +448,8 @@ export function createNetwork({
   // (an awaited caller, or one without a signal), so the typed signal's abort no longer cancels the shared load
   const lakeTyped = new Map()
   // the quiet clock listens from the store's creation (a keystroke before the first typed load must count)
-  if (lastInput === lastTypedInput || lastText === lastTextInput) _ensureTypedClock()
+  if (lastInput === lastTypedInput) _ensureTypedClock()
+  if (lastText === lastTextInput) _ensurePressClock()
   if (lastPress === lastPagePress) _ensurePressClock()
   /** key -> was its last tail request a `since=` delta (bounded, oldest out): `askedDelta` */
   const lastDelta = new Map()
@@ -1663,7 +1674,7 @@ export function createNetwork({
       // ⭐ (2026-12-22, typed switches on the slow-device rig: the shown chart's depth, asked once presses were quiet, landed
       // BETWEEN THE KEYS of the next ticker, a join and a full re-derivation of every chart on the key, 60-85 ms each at 3x
       // CPU, in front of the typed name's device read and of Enter) ...AND NEVER WHILE A TICKER IS BEING TYPED: idle time
-      // within BG_LAND_TYPING_QUIET_MS of a typed character (`lastText`: text input alone, never a pointer press) is the
+      // within BG_LAND_TYPING_QUIET_MS of a typed character (`lastText`: one no other key or pointer press has followed) is the
       // gap between two keys, so the window waits for the rest of that quiet and for idle time again, BG_LAND_TYPING_MAX_MS
       // at most from its first idle time. What is asked is unchanged, and so is the order: a job queued for the key
       // meanwhile lands it first (`_flushIdle`: `now`), and Enter leaving the key drops it by the rule above.
