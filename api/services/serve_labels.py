@@ -42,6 +42,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     "delta-async-heal": ("deadline", "delta served now, tail heal running in background"),
     "delta-deadline":   ("deadline", "delta/date-delta heal hit its ceiling; served what is held"),
     "deep-filling":     ("deadline", "deep intraday pan: the stored rows served at once (filling), the depth landing in the background (2026-12-14)"),
+    "cut-filling":      ("deadline", "a thin series cut at an unproven gap: the newest run served (filling) while the fetch that may prove the gap runs (2026-12-19)"),
     "sd-deadline":      ("deadline", "same-day tail fetch hit its ceiling (unverified tail)"),
     "sd-partial":       ("deadline", "same-day tail fetch returned partial coverage"),
     "stale-swr":        ("stale",    "stale-while-revalidate: cached rows served, refresh behind"),

@@ -10087,7 +10087,19 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
         # Serve the stale data immediately (no spinner) and refresh in the background.
         # The browser's SWR will revalidate after a short TTL and pick up fresh data.
         stale_payload = {"ticker": ticker_up, "tf": tf, "bars": _fmt_sqlite_bars(stored_rows, tf, ticker_up)}
-        _cset(cache_key, stale_payload, 12)  # short TTL so next poll gets fresh
+        # ⭐ (2026-12-19) A CUT FIRST ANSWER WHOSE PROOF IS BEING FETCHED SAYS SO. Measured on production: the first
+        # reads of a thin series (APAC/ARCLW/IACQU, 6 of 30 sampled marks series) answered the newest island only
+        # (`read_newest` cut at an unproven > 7 d gap: FJDIR 60m 1 row, DAAQU 60m 1, XCBE 60m 1) as a plain 200; the
+        # full fetch this read kicks proved the gap a few seconds later and every later read held the whole series
+        # (68 / 110 / 295 rows). A chart reads once per mount, so the member kept the cut copy. Now such an answer is
+        # `filling` (`_deep_filling_response`: Retry-After 3, no-store, never memory-cached or edge-kept): the client asks
+        # again (barStore `_armFillRetry`, bounded rounds) and gets what the fetch proved. ⛔ The cut rule is unchanged:
+        # a gap the fetch does not prove is still cut, only re-asked a bounded number of times.
+        _cut_pending = (is_partial and tf in _INTRADAY_TFS_SET and bool(stored_rows)
+                        and len(stored_rows) < _stored_n)
+        _proof_pending = False
+        if not _cut_pending:
+            _cset(cache_key, stale_payload, 12)  # short TTL so next poll gets fresh
 
         with _inflight_lock:
             # Only spawn a bg refresh if this key isn't already in flight AND we
@@ -10096,15 +10108,18 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
             # retries shortly, so freshness lags at most one poll instead of
             # the pod melting down under an unbounded thread pile-up.
             if _roles.defer_to_leader("swr-delta", cache_key):
-                pass                       # a follower: the stale payload answers, the leader refreshes
-            elif cache_key not in _inflight and _bg_delta_sem.acquire(blocking=False):
+                _proof_pending = True      # a follower: the stale payload answers, the leader refreshes
+            elif cache_key in _inflight:
+                _proof_pending = True      # this key's refresh is already running
+            elif _bg_delta_sem.acquire(blocking=False):
+                _proof_pending = True
                 _bg_ev = _threading.Event()
                 _inflight[cache_key] = _bg_ev
 
                 def _bg_delta(
                     _key=cache_key, _sym=ticker_up, _tf=tf, _bars=bars,
                     _last_ts=last_ts, _stored=stored_rows, _ev=_bg_ev, _dtf=date_tf,
-                    _partial=is_partial,
+                    _partial=is_partial, _cut=_cut_pending,
                 ):
                     try:
                         if _partial:
@@ -10155,7 +10170,9 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                         # the serve already read — this skips a redundant multi-thousand-row
                         # get_bars().fetchall() (SQLite-C holds the GIL) on every idle poll,
                         # which is the dominant bg-delta contention under a warm flood.
-                        fresh_rows = read_newest(_sym, _tf, _bars) if new else _stored
+                        # (2026-12-19) ...and when the served read was CUT: a fetch can prove the gap with no new row
+                        # (`note_provider_span` on a clean answer), so the cut rows are never re-cached as the answer.
+                        fresh_rows = read_newest(_sym, _tf, _bars) if (new or _cut) else _stored
                         fresh_payload = {
                             "ticker": _sym, "tf": _tf,
                             "bars": _fmt_sqlite_bars(fresh_rows or _stored, _tf, _sym),
@@ -10197,7 +10214,15 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
                     # the stale payload is still served below.
                     _bg_delta_sem.release()
                     _inflight.pop(cache_key, None)
+                    _proof_pending = False
 
+        if _cut_pending:
+            if _proof_pending:
+                _time_ck("stale_return")
+                resp = _deep_filling_response(stale_payload)
+                _mark_serve("cut-filling")
+                return resp
+            _cset(cache_key, stale_payload, 12)
         if not _sd_ran_partial:           # keep `sd-partial` / `sd-deadline` visible
             _mark_serve("stale-swr")
         _time_ck("stale_return")
