@@ -675,6 +675,8 @@ def test_every_service_reports_its_mode_term_and_high_water(reused, monkeypatch,
     assert {k: st[k] for k in ("switch", "mode", "term", "high_water", "version")} == \
         {"switch": "1", "mode": "1", "term": 4, "high_water": 4, "version": 2}
     assert st["hw_path"] == str(hw) and isinstance(st["hw_on_volume"], bool)
+    import os as _os
+    assert st["hw_state"] == "ok" and st["pid"] == _os.getpid()          # (r3: each answer is ONE process's view)
     monkeypatch.setattr(bars_series_start.os.path, "ismount", lambda d: str(d) == str(hw.parent.resolve()))
     assert bars_series_start._on_volume(hw) is True
     monkeypatch.setattr(bars_series_start.os.path, "ismount", lambda d: False)
@@ -704,3 +706,119 @@ def test_a_symbol_that_leaves_the_table_keeps_its_history_term(reused, monkeypat
     assert bars_series_start.history_epoch("reused", "5") == 6 * bars_series_start.EPOCH_STEP
     assert bars_series_start.history_epoch("REUSED", "D") == 0 and bars_series_start.history_epoch("PLAIN", "15") == 0
     assert bars_series_start.contract_fields("REUSED", "15") == {"series_start": None, "series_start_term": 6}
+
+
+# ---- review of #5949, round 3 ------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The module's clock, stepped by hand (re-reads every HW_REREAD_S, retries every HW_RETRY_S)."""
+    import time as _time
+    from types import SimpleNamespace
+    now = [1000.0]
+    monkeypatch.setattr(bars_series_start, "time",
+                        SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: None, time=_time.time))
+    return now
+
+
+@pytest.fixture
+def flaky(monkeypatch, hw):
+    """`fails["n"]` reads of the high-water file raise `fails["err"]` (EIO by default), then reads work again."""
+    import errno
+    real = bars_series_start.Path.read_text
+    fails = {"n": 0, "err": OSError(errno.EIO, "EIO")}
+
+    def read_text(self, *a, **k):
+        if str(self) == str(hw) and fails["n"] > 0:
+            fails["n"] -= 1
+            raise fails["err"]
+        return real(self, *a, **k)
+    monkeypatch.setattr(bars_series_start.Path, "read_text", read_text)
+    return fails
+
+
+ARMED_WORD = {"own": START_KEY, "from": START_KEY}
+
+
+def test_every_process_re_reads_the_high_water_and_converges_upward(reused, monkeypatch, hw, clock):
+    """N1: a process read the file once and never again, so one process's term could differ from its siblings' for
+    good. Now each re-reads it every HW_REREAD_S and keeps the highest term it knew."""
+    assert _served(monkeypatch, "1", 2) == ("1", 4, ARMED_WORD)
+    hw.write_text('{"term": 5}', encoding="utf-8")                     # a sibling process rolled back
+    clock[0] += bars_series_start.HW_REREAD_S / 2
+    assert _served(monkeypatch, "1", 2)[:2] == ("1", 4)                # (a minute at most)
+    clock[0] += bars_series_start.HW_REREAD_S
+    assert _served(monkeypatch, "1", 2) == ("0", 5, None)              # converged upward
+    hw.unlink()                                                         # a file lost under a running process
+    clock[0] += bars_series_start.HW_REREAD_S
+    assert _served(monkeypatch, "1", 2)[:2] == ("0", 5)                # never forgets a term it knew
+
+
+def test_an_os_error_reading_the_high_water_retries_and_never_rolls_back(reused, monkeypatch, hw, clock, flaky, caplog):
+    """N1: one EIO at one process's first read failed it CLOSED: that process alone served 2v+1 and rewrote the file,
+    a rollback nobody asked for. An OS error is not a corrupt file: the process keeps the term it knows, never writes
+    over a file it cannot read, and tries again after HW_RETRY_S."""
+    hw.write_text('{"term": 5}', encoding="utf-8")
+    flaky["n"] = 10 ** 6
+    with caplog.at_level(logging.ERROR, logger=bars_series_start.log.name):
+        assert _served(monkeypatch, "1", 2) == ("1", 4, ARMED_WORD)    # no rollback served
+    assert any("cannot be read" in r.getMessage() for r in caplog.records)
+    assert bars_series_start.status()["hw_state"] == "unread"
+    flaky["n"] = 0
+    assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 5      # never written over (and never lowered)
+    clock[0] += bars_series_start.HW_RETRY_S
+    assert _served(monkeypatch, "1", 2) == ("0", 5, None)              # read again: the file's term stands
+    assert bars_series_start.status()["hw_state"] == "ok"
+
+
+def test_a_single_failed_read_is_retried_at_once(reused, monkeypatch, hw, clock, flaky):
+    hw.write_text('{"term": 5}', encoding="utf-8")
+    flaky["n"] = bars_series_start.HW_READ_TRIES - 1
+    assert _served(monkeypatch, "1", 2) == ("0", 5, None)
+
+
+def test_a_permission_error_never_fails_closed_while_the_switch_is_unset(reused, monkeypatch, hw, clock, flaky):
+    """N4: EACCES (or ENOTDIR) on the path counted as a present but unreadable file: dry served "0" at 2v+1 and every
+    table symbol's history_rev rose. Unset stays unset."""
+    import errno
+    hw.write_text('{"term": 4}', encoding="utf-8")
+    flaky["n"], flaky["err"] = 10 ** 6, PermissionError(errno.EACCES, "EACCES")
+    assert _served(monkeypatch, None, 2) == ("dry", None, "absent")
+    flaky["n"] = 0
+    assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 4
+
+
+def test_a_term_served_from_the_floor_is_kept_on_the_volume(reused, monkeypatch, hw):
+    """N2: a term served from BARS_SERIES_START_HW_MIN was never written: removing the knob before the next version
+    served LOWER than devices held. It is written; the knob can go once every service shows it."""
+    monkeypatch.setenv(bars_series_start.HW_MIN_ENV, "9")
+    assert _served(monkeypatch, "1", 3) == ("0", 9, None)
+    assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 9
+    monkeypatch.delenv(bars_series_start.HW_MIN_ENV)
+    bars_series_start._reset_for_tests()                                # (a restart without the knob)
+    assert _served(monkeypatch, "1", 3) == ("0", 9, None)
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "fork"), reason="the pod is Linux: fcntl")
+def test_a_failed_lock_closes_its_file(monkeypatch, hw):
+    """N5: ENOLCK from flock left the lock file's handle open (once per process)."""
+    import errno
+    import fcntl
+
+    def no_locks(fd, op):
+        raise OSError(errno.ENOLCK, "ENOLCK")
+    monkeypatch.setattr(fcntl, "flock", no_locks)
+    lk = bars_series_start._FileLock(hw)
+    with pytest.raises(OSError):
+        lk.__enter__()
+    assert lk.f is not None and lk.f.closed
+
+
+def test_a_retired_dotted_symbol_keeps_its_term_under_the_apps_spelling(reused, monkeypatch):
+    """N3: `_by_symbol` answers BRK.B as BRK-B too; `retired` does the same."""
+    monkeypatch.setattr(bars_series_start, "_table", lambda: {})
+    monkeypatch.setattr(bars_series_start, "_doc", lambda: {"version": 3, "retired": "BRK.B"})
+    _on(monkeypatch, "1")
+    for spelling in ("BRK.B", "BRK-B", "brk-b"):
+        assert bars_series_start.history_epoch(spelling, "15") == 6 * bars_series_start.EPOCH_STEP, spelling

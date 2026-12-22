@@ -295,7 +295,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     bump = args.next_version or bool(left or earlier)
     if bump and not args.next_version:
         print(f"the next version is FORCED: {len(left)} symbol(s) leave the table ({' '.join(left[:10])}), "
-              f"{len(earlier)} start(s) move earlier ({' '.join(earlier[:10])})")
+              f"{len(earlier)} start(s) move earlier ({' '.join(earlier[:10])}). Ship it only while "
+              "BARS_SERIES_START is 1 or unset, NEVER while 0 (2(v+1)+1 then sits above the re-armed 2(v+1): "
+              "one more version spent); each version spends one of 49 (docs/runbooks/series-start-arming.md).")
     retired = set(str(prev.get("retired") or "").split()) | set(left)
     doc = table_doc(found, today, version=version + (1 if bump else 0), rolled_back=rolled, retired=retired)
     _write(out, doc, indent=0)
