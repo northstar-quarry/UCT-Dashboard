@@ -12,6 +12,10 @@
 //   E2  the widget hands the popover's rest to restWarm (source rail: ChartWidget is not mounted here).
 //   L1  (review of #3748) a rest never stops a live typed draft (CONTROL: a rest replaces a rest; typed replaces a rest);
 //   U1  the popover's rest timer dies with it (unmount, Escape).
+//   P1  (2026-12-22) a day PRESSED (pointer down, primary button) is named to `onWarm` at once, before its click, as the
+//       popover field's whole date is (the host's front read-ahead); CONTROL: a hover, a secondary-button press and a
+//       day out of range name nothing to `onWarm`, and a calendar given no `onWarm` (Breadth, Scanner) calls nothing (R6);
+//   P2  ChartDateNav: the pressed day reaches the host's onDraft before the click picks it, and the pick keeps that draft.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import ChartDateNav, { CalendarPopover, CALENDAR_REST_MS } from './ChartDateNav'
@@ -114,9 +118,33 @@ describe('the calendar popover names the day rested on', () => {
     fireEvent.mouseEnter(day(5))
     fireEvent.focus(day(6))
     fireEvent.change(screen.getByLabelText('Go to a date'), { target: { value: '03142006' } })
+    fireEvent.pointerDown(day(7), { button: 0 })
     expect(vi.getTimerCount()).toBe(0)
     tick(1000)
     expect(p.onPickDate).not.toHaveBeenCalled()
+  })
+})
+
+describe('a day pressed is read ahead from the press (2026-12-22)', () => {
+  it('P1: the press names the day to onWarm at once, before the click; CONTROL: hover, secondary button, out of range', () => {
+    const onWarm = vi.fn()
+    const onRest = vi.fn()
+    const p = popover({ onWarm, onRest, minMs: Date.UTC(2026, 10, 3) })
+    fireEvent.mouseEnter(day(5))
+    tick(CALENDAR_REST_MS - 1)
+    expect(onWarm, 'CONTROL: a hover is no date picked').not.toHaveBeenCalled()
+    fireEvent.pointerDown(day(5), { button: 2 })
+    expect(onWarm, 'CONTROL: a secondary-button press picks nothing').not.toHaveBeenCalled()
+    fireEvent.pointerDown(day(5), { button: 0 })
+    expect(onWarm.mock.calls).toEqual([['11/5/2026', Date.UTC(2026, 10, 5)]])
+    expect(p.onPickDate, 'the press only reads ahead: the click picks').not.toHaveBeenCalled()
+    tick(1000)
+    expect(onRest, 'the press ends the rest it would duplicate').not.toHaveBeenCalled()
+    fireEvent.click(day(5))
+    expect(p.onPickDate).toHaveBeenCalledWith(Date.UTC(2026, 10, 5))
+    expect(onWarm).toHaveBeenCalledTimes(1)
+    fireEvent.pointerDown(day(1), { button: 0 })
+    expect(onWarm, 'CONTROL: a day out of range (disabled) names nothing').toHaveBeenCalledTimes(1)
   })
 })
 
@@ -137,6 +165,18 @@ describe('ChartDateNav hands the popover to its host', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(onDraft).toHaveBeenLastCalledWith('', null)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('P2: a pressed day reaches onDraft before the click picks it, and the pick keeps that draft', () => {
+    const onDraft = vi.fn()
+    const nav = { goToDate: vi.fn(), goToYear: vi.fn() }
+    render(<ChartDateNav paneRef={{ current: { getDateMeta: meta } }} nav={nav} onDraft={onDraft} onRest={vi.fn()} />)
+    fireEvent.click(screen.getByLabelText('Pick a date or year'))
+    fireEvent.pointerDown(day(5), { button: 0 })
+    expect(onDraft.mock.calls).toEqual([['11/5/2026', Date.UTC(2026, 10, 5)]])
+    expect(nav.goToDate).not.toHaveBeenCalled()
+    fireEvent.click(day(5))
+    expect(nav.goToDate).toHaveBeenCalledWith(Date.UTC(2026, 10, 5))
+    expect(onDraft, 'the pick does not end the read-ahead it is about to read').toHaveBeenCalledTimes(1)
   })
   it('a pick does not end the draft (the jump reads what the warm brought in)', () => {
     const onDraft = vi.fn()
