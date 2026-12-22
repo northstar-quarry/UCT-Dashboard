@@ -23,6 +23,7 @@ over the store) to the chart's own depth, and the proof the newest of them is fi
 """
 from __future__ import annotations
 
+import contextvars
 import datetime as _dt
 import threading
 from contextlib import contextmanager
@@ -85,6 +86,25 @@ def arming():
         yield
     finally:
         _ARMING.on = before
+
+
+def is_arming() -> bool:
+    return bool(getattr(_ARMING, "on", False))
+
+
+#: the first of the alert's bars whose value is read this evaluation (`judging`); None: every bar's
+_JUDGED: "contextvars.ContextVar[Optional[int]]" = contextvars.ContextVar("alert_judged_from", default=None)
+
+
+@contextmanager
+def judging(first: Optional[int]):
+    """Inside: only the values of bars ``first`` and later are read, so a read of the day a bar is inside may be left
+    uncomputed on the bars before them (``ast_interpret._interpret_daily_reads``)."""
+    token = _JUDGED.set(first)
+    try:
+        yield
+    finally:
+        _JUDGED.reset(token)
 
 
 def finished(ticker: str, day: str, depth: int) -> Tuple[List[Dict[str, Any]], Optional[Tuple[str, str]]]:
@@ -167,6 +187,54 @@ def forming_row(bars: Sequence[Mapping[str, Any]], day: str) -> Optional[Dict[st
     return next((r for r in reversed(running_rows(bars, day)) if r is not None), None)
 
 
+def other_day_so_far(bars: Sequence[Mapping[str, Any]], held: Dict[str, Any], finished_rows: Sequence[Mapping[str, Any]],
+                     official_newest, newest_day: str, tf: str) -> List[Optional[Dict[str, Any]]]:
+    """⭐⭐ (2026-12-22) ANOTHER SYMBOL'S DAY SO FAR, one row per bar of the alert: ``running_rows`` over that symbol's OWN bars
+    (``held``, ``alert_other_symbols.series``), cut at each alert bar: its last regular-session row of that day at or before the
+    bar's time, never a later one. A bar it did not trade in keeps its last row of the day; before its first trade of the day,
+    or before the open, None. The two exceptions of ``_day_so_far`` hold: after the close the stored row of the day once it is
+    finished, and a day not held from its open has none (but its bar that ends at the close reads the finished row)."""
+    from zoneinfo import ZoneInfo
+    from api.services.indicator_alert_evaluator import bar_close_epoch
+    ny = ZoneInfo("America/New_York")
+    stored = {day_of(r.get("t")): r for r in finished_rows or []}
+    if "rows" not in held:
+        held["rows"] = running_rows(held["bars"])          # kept until the next answer: every alert on it reads the same
+    theirs, rows = held["bars"], held["rows"]
+    out: List[Optional[Dict[str, Any]]] = []
+    j, row, official = 0, None, {}
+    for b in bars:
+        sec, d = _seconds(b.get("t")), day_of(b.get("t"))
+        while j < len(theirs) and theirs[j]["t"] <= sec:
+            row = rows[j]
+            j += 1
+        at = _dt.datetime.fromtimestamp(sec, ny)
+        minute, close = at.hour * 60 + at.minute, _session_close(d)
+        if minute < _OPEN:
+            out.append(None)
+            continue
+        opened = at.replace(hour=_OPEN // 60, minute=_OPEN % 60, second=0, microsecond=0).timestamp()
+        whole = held["since"] is not None and held["since"] <= opened
+        mine = row if whole and row is not None and row["t"] == d else None
+        if minute >= close or (not whole and (bar_close_epoch(b.get("t"), tf) or 0) >= opened + (close - _OPEN) * 60):
+            if d not in official:
+                official[d] = official_newest() if d == newest_day else stored.get(d)
+            if official[d] is not None:
+                mine = dict(official[d], t=d)
+        out.append(mine)
+    return out
+
+
+def _day_start(t: Any) -> Optional[int]:
+    """Unix seconds of midnight in New York on the day of ``t``."""
+    from zoneinfo import ZoneInfo
+    sec = _seconds(t)
+    if sec is None:
+        return None
+    return int(_dt.datetime.fromtimestamp(sec, ZoneInfo("America/New_York")).replace(hour=0, minute=0, second=0,
+                                                                                     microsecond=0).timestamp())
+
+
 def _official_today(ticker: str, day: str, depth: int) -> Optional[Dict[str, Any]]:
     """The stored row of ``day`` once it is proven finished (the provider was asked on a later day), else None."""
     asked = asked_on(ticker)
@@ -229,29 +297,40 @@ def _day_so_far(bars: Sequence[Mapping[str, Any]], finished_rows: Sequence[Mappi
 
 
 def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: Sequence[Mapping[str, Any]],
-              forming: bool = False, forming_others: Sequence[str] = (), own_names: Sequence[str] = ()):
+              forming: bool = False, forming_others: Sequence[str] = (), own_names: Sequence[str] = (),
+              tf: Optional[str] = None):
     """``({"bars", "symbols", "newestFinal"[, "today"]}, None)`` for ``ast_interpret`` (``opts["frames"]["D"]``), or
     ``(None, (code, sentence))``. ``others``: the other symbols its daily reads name; ``data_reads``: the UCT data reads
     among them, placed on these daily bars as on a daily chart. One read not in hand and nothing is computed.
     ``bars`` is always the FINISHED days. ``forming``: a read of the day the bar is inside is among them, so ``today``
     is handed beside them: ``{"day", "rows": running_rows(...) (one per alert bar), "own": names}``, each of today's bars
     read on the finished days plus ITS OWN row (``ast_interpret.today_values``). After the close, the stored row once it
-    is proven finished stands for the whole session. ``forming_others``: another symbol read that way, refused by name.
+    is proven finished stands for the whole session. ``forming_others``: another symbol read that way, refused by name; with
+    ``ALERT_OTHER_SYMBOLS_INTRADAY_ENABLED`` on, its own bars at the alert's timeframe ``tf`` (``alert_other_symbols``) are
+    its ``today["others"]``, and a bar its feed is not proven through has no row at all.
     ``own_names``: the names the alert's own symbol is read under (a read naming it reads today too)."""
-    from api.services import ast_data_supply
+    from api.services import alert_other_symbols, ast_data_supply
     from api.services.alert_user_series import store_ticker
+    supplied = bool(tf) and alert_other_symbols.enabled()
     day = day_of(bars[-1].get("t")) if bars else None
     if day is None:
         return None, (NO_BARS, "the alert's own bars carry no readable time")
     depth = depth_for(bars)
+    for t in forming_others if supplied else ():
+        # from the start of its first bar's day: that day so far is held from its open, wherever the alert's own bars begin
+        alert_other_symbols.want(store_ticker(t), tf, _day_start(bars[0].get("t")))
     own, why = finished(store_ticker(sym), day, depth)
     if why:
         return None, why
-    if forming_others:
+    if supplied:
+        why = next((w for w in (alert_other_symbols.refusal(store_ticker(t)) for t in forming_others) if w), None)
+        if why:
+            return None, why
+    elif forming_others:
         return None, (NOT_FINISHED, "this indicator reads %s's day as it forms, built from that symbol's own bars of the day, "
                                     "and this alert holds only %s's" % (", ".join(sorted(forming_others)), sym))
     today: Optional[Dict[str, Any]] = None
-    if forming:
+    if forming or forming_others:
         rows = _day_so_far(bars, own, lambda: _official_today(store_ticker(sym), day, depth), day)
         today = {"day": day, "rows": rows, "own": [str(n).upper() for n in own_names if n]}
     symbols: Dict[str, list] = {}
@@ -259,6 +338,14 @@ def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: 
         symbols[t], why = finished(store_ticker(t), day, depth)
         if why:
             return None, why
+    if today is not None and supplied:
+        today["judged"], today["lean"] = _JUDGED.get(), True
+        keys = {t: store_ticker(t) for t in forming_others}
+        today["others"] = {t: other_day_so_far(bars, alert_other_symbols.series(k, tf), symbols.get(t) or [],
+                                               lambda k=k: _official_today(k, day, depth), day, str(tf)) for t, k in keys.items()}
+        cut = alert_other_symbols.unready_from(bars, tf, list(keys.values()))
+        for col in (today["rows"], *today["others"].values()):
+            col[cut:] = [None] * (len(bars) - cut)
     if data_reads:
         got, refused = ast_data_supply.supply(data_reads, own, tf="D", symbol=sym)
         if refused:
