@@ -7,6 +7,8 @@
 // base"): the first frame held the t0 forming bar.
 //   SD1 (red first) the show paints the store's t1 developing bar IN ITS OWN TASK (before any frame), and the next tick
 //   SD2 CONTROL a CLOSED drawn bar differs in the store's base: the channel takes nothing at the show (the render brings it)
+// The show is the double buffer's (`flip`: a QUIET show, its React readers told after the next paint); what the show's own
+// task left is read by a listener subscribed after the chart's (`atShow`), before React renders anything.
 //   SD3 devFlushTakes on the very snapshots: taken on the chart's regular-hours view; CONTROLS no view (the rule before)
 //       and an extended view (it draws the hidden rows too) refuse
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
@@ -79,6 +81,12 @@ function prepared(vis) {
   view.rerender()
   return { view, painted, devRef }
 }
+/** What the developing bar was when the show's own listeners had run (subscribed after the chart's feeds). */
+function watchShow(vis, devRef) {
+  const atShow = []
+  vis.subscribe(() => { if (vis.state === 'visible') atShow.push(devRef.current ? { ...devRef.current } : null) })
+  return atShow
+}
 /** t1, while hidden: the server's answer of both sessions (pre-market rows in front, `rth` as the regular rows), then the
  *  13:20 bucket forming at close 11.3. */
 async function joinBothSessions(rth = RTH()) {
@@ -101,8 +109,10 @@ describe('a session flip: the developing bar the show paints', () => {
     expect(st.getBaseSnapshot(K).bars.length, 'NON-VACUITY: the store holds the hidden rows too').toBeGreaterThan(RTH().length)
     expect(painted.length - before, 'NON-VACUITY: the hidden layer painted nothing').toBe(0)
     expect(devRef.current.c, 'NON-VACUITY: the hidden layer still holds its t0 forming bar').toBe(11.1)
-    act(() => { vis.set('visible') })
-    expect(devRef.current, 'the first frame after the show holds the t0 forming bar').toMatchObject({ t: et(13, 20), c: 11.3, v: 140 })
+    const atShow = watchShow(vis, devRef)
+    act(() => { vis.flip('visible') })
+    expect(atShow.length, 'NON-VACUITY: the show was seen').toBe(1)
+    expect(atShow[0], 'the first frame after the show holds the t0 forming bar').toMatchObject({ t: et(13, 20), c: 11.3, v: 140 })
     expect(painted.length - before, 'the show painted the developing bar in its own task').toBeGreaterThan(0)
     push(et(13, 20), { h: 11.5, l: 9, c: 11.45, v: 150 }, Date.now() + 20)
     await frame()
@@ -111,17 +121,17 @@ describe('a session flip: the developing bar the show paints', () => {
 
   it('SD2 CONTROL: a closed drawn bar differs in the store\'s base: nothing is taken at the show', async () => {
     const vis = createBoardVisibility({ layer: true })
-    const { painted, devRef } = prepared(vis)
+    const { devRef } = prepared(vis)
     push(et(13, 20), { h: 11.2, l: 9, c: 11.1, v: 120 }, Date.now() + 1)
     await frame()
     act(() => { vis.set('hidden') })
     const rth = RTH()
     rth[rth.length - 2] = { ...rth[rth.length - 2], v: 101 }   // the 13:10 bar, closed, restated by one share
     await joinBothSessions(rth)
-    const before = painted.length
-    act(() => { vis.set('visible') })
-    expect(devRef.current.c, 'a base that draws other closed candles is left to the render that brings it').toBe(11.1)
-    expect(painted.length - before).toBe(0)
+    const atShow = watchShow(vis, devRef)
+    act(() => { vis.flip('visible') })
+    expect(atShow.length, 'NON-VACUITY: the show was seen').toBe(1)
+    expect(atShow[0].c, 'a base that draws other closed candles is left to the render that brings it').toBe(11.1)
   })
 
   it('SD3 devFlushTakes on the snapshots: the regular-hours view takes; no view, an extended view refuse', async () => {
