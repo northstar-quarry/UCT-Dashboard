@@ -667,6 +667,34 @@ def clip_before_floor(bars: List[dict], tf: str, floor_iso: str = PACK_FLOOR_ISO
     return kept, True
 
 
+# ⭐ (2026-12-21) WHOLE NEEDS A PROOF WHERE THE STORE IS NO DEEPER THAN ONE FIRST-PAINT READ. `daily_full_window` calls a
+# copy whole when the store "holds nothing older" (fewer rows than it was asked for). That is a statement about THIS
+# worker's store, and a store that holds only what one first-paint fetch brought (FIRST_PAINT_READ["D"] rows or fewer)
+# has never been asked for its history: build 20261219T1041Z named LXP (599 rows from 2024-06; the series starts 1993),
+# NATH, PCRX, QRVO, LBRDK, CCO, NWE, BLFS, HTO (599 of 5,124) ... WHOLE: at least 16 of the main D pack's tickers
+# (read 2026-12-21 against /api/bars-history), 13 of them series that had ended. A device then draws the short copy as
+# the whole series and asks no deep join (barStore `wholeFrom`). Two days later this worker's store held their whole
+# history (LXP 8,312 rows), so the next build carries it: by the store's luck, not by a rule.
+# So such a copy is whole only when the stored daily is KNOWN to reach the series' start, by the history route's own
+# rule (routers/bars `_history_known_complete`: the deep graft landed, the deep warm persisted that the series starts
+# there, or the first bar is the listing). Otherwise it is packed PARTIAL: the device joins its history from the server,
+# whose own ask starts the deep warm that proves or deepens it, and a later build names it whole. A copy deeper than
+# one first-paint read keeps the rule above (a deeper read has landed: 320 main dailies sit at the vendor's floor,
+# unproven and as deep as the server serves them). Counted (`unproven`), each named on a line. Read only, no provider
+# call. FFSEED_D_WHOLE_PROOF=0 turns it off (read per build).
+def d_whole_proof_enabled() -> bool:
+    return os.environ.get("FFSEED_D_WHOLE_PROOF", "1").strip() != "0"
+
+
+def series_start_proven(sym: str) -> bool:
+    """Is the stored daily of `sym` KNOWN to reach the series' start (the history route's own rule)? Any doubt: no."""
+    try:
+        from api.routers import bars as _r
+        return bool(_r._history_known_complete(str(sym).upper(), "D"))
+    except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+        return False
+
+
 def daily_is_full(n: int) -> bool:
     """Is a D depth of `n` the full-depth mode (deeper than the chart's first-paint read)?"""
     return int(n) > FIRST_PAINT_READ["D"]
@@ -1066,7 +1094,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              thin: Optional[Callable[[str], bool]] = None,
              tally: Optional[frozenset] = None,
              series_from: Optional[Callable[[str, str, int], Optional[int]]] = None,
-             per_symbol: Optional[dict] = None, v1: bool = False) -> Tuple[bytes, dict]:
+             per_symbol: Optional[dict] = None, v1: bool = False,
+             whole_proof: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal. `per_symbol` (a dict,
     when given) is told what each symbol added to the stats (`_counted`). `v1` (DUAL-PUBLISH, `v1_of`): the format
     version 1 pack, every series clipped at 1970 (V1_FLOOR_ISO) and named partial, exactly as before 2026-12-19.
@@ -1099,7 +1128,12 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     (2026-12-20) A QUIET SESSION'S 1m (`quiet_1m(symbol, its last row's start)`, the build passes
     `ffseed_onemin.known_quiet`): a 1m symbol whose rows end before the as-of session is packed when the 1m pass proved
     that session had no trade for it and its rows whole through their last day (ffseed_onemin, A QUIET SESSION'S 1m),
-    counted `quiet`, where it was `stale`. Only beside `complete_1m` (the pack stays `proven`)."""
+    counted `quiet`, where it was `stale`. Only beside `complete_1m` (the pack stays `proven`).
+
+    (2026-12-21) THE FULL-DEPTH DAILY: a copy no deeper than one first-paint read is WHOLE only when
+    `whole_proof(symbol)` says the stored daily reaches the series' start (see WHOLE NEEDS A PROOF above; default
+    `series_start_proven`, with the default read and gate, unless FFSEED_D_WHOLE_PROOF=0); else PARTIAL, counted
+    `unproven`."""
     n = depth if depth is not None else depth_for(tf)
     asof_ymd = int(asof.strftime("%Y%m%d"))
     wm = tf in WM_TFS
@@ -1109,6 +1143,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              "incomplete": 0, "reach_last": 0}
     if full:
         stats["partial"] = 0
+    if (whole_proof is None and tf == "D" and full and complete is None and read is store_read
+            and d_whole_proof_enabled()):
+        whole_proof = series_start_proven
+    if whole_proof is not None and tf == "D" and full:
+        stats["unproven"] = 0
     recent = None
     if wm:
         stats["underived"] = 0
@@ -1185,6 +1224,17 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                     continue
             elif full:
                 bars, whole = daily_full_window(sym, n, asof_ymd, read=read)
+                if whole and whole_proof is not None and 0 < len(bars) <= FIRST_PAINT_READ["D"]:
+                    try:
+                        proven = bool(whole_proof(sym))
+                    except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+                        proven = False
+                    if not proven:
+                        whole = False
+                        stats["unproven"] += 1
+                        log.warning("[ffseed] %s tf=D: %d bars, no deeper than a first-paint read, and the store is not "
+                                    "known to reach the series' start: packed PARTIAL (the device joins its history)",
+                                    sym, len(bars))
             else:
                 bars, every_row = seed_window_all(sym, tf, n, asof_ymd, read=read)
         except OldGridSeries:
