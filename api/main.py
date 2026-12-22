@@ -12811,6 +12811,14 @@ def _quiet_reload_enabled() -> bool:
         return False
 
 
+def _series_start_status() -> dict:
+    try:
+        from api.services import bars_series_start
+        return bars_series_start.status()
+    except Exception as e:  # noqa: BLE001 - health answers whatever happens
+        return {"error": type(e).__name__}
+
+
 @app.get("/api/health")
 def health(request: Request):
     """⭐ (2026-11-30) A web FOLLOWER answers this itself (`web_follower_proxy.FOLLOWER_ROUTES`): measured, the leader's
@@ -12850,6 +12858,8 @@ def health(request: Request):
         # The background lane (api/services/bg_lane.py): knobs in force and, per sweep, items run,
         # busy/paused seconds and when its first and latest item ran. Counters only.
         "bg_lane": _bg_lane_stats(),
+        # The series-start rule's mode / term / high-water (review of #5949 r2, F3): bars-api, worker and web must agree.
+        "series_start": _series_start_status(),
         # web in several processes: which process answered and how many there are (the single process: no key).
         **_web_process_health(),
         # A follower answers this (review of #3466, F1/F2): what its BACKGROUND ping last saw of the leader, and the

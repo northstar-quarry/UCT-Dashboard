@@ -350,3 +350,36 @@ def test_a_rewrite_never_moves_the_version_back_or_loses_a_rollback(tmp_path, mo
         S.main(["rolled-back", "--out", str(lagging)])
     assert S.main(["rolled-back", "--out", str(repo)]) == 0
     assert json.loads(repo.read_text(encoding="utf-8"))["rolled_back"] == [3, 4, 5]
+
+
+def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_keeps_a_tombstone(tmp_path, monkeypatch):
+    """Review of #5949 r2, F4/F5: at the same version a device keeps its "whole from" claims at the old start (a short
+    chart), and a leaving symbol's history term would fall to 0. The tool bumps the version for either, and keeps the
+    leaving symbol in `retired` (its term stays); a symbol back in the table leaves `retired`."""
+    repo = tmp_path / "repo.json"
+    was = {"B": {"since": "2025-05-09", "proof": "holder"}, "C": {"since": "2024-03-28", "proof": "dark"},
+           "D": {"since": "2024-06-03", "proof": "dark", "from": "2020-01-02"}}
+    S._write(repo, S.table_doc(was, "2026-12-22", version=5, rolled_back=[4], retired=["E"]), indent=0)
+    monkeypatch.setattr(S, "TABLE", repo)
+    monkeypatch.setattr(S, "read_indexes", lambda p: {})
+    monkeypatch.setattr(S.identity, "load_records", lambda p: [])
+    monkeypatch.setattr(S.identity, "load_holders", lambda *a: {})
+    argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl")]
+
+    def run(found):
+        monkeypatch.setattr(S, "starts", lambda *a: found)
+        assert S.main(argv) == 0
+        return json.loads(repo.read_text(encoding="utf-8"))
+    same = run(dict(was))
+    assert same["version"] == 5 and same["retired"] == "E"                     # nothing widened: no bump
+    later = run({**was, "B": {"since": "2025-06-02", "proof": "holder"}})
+    assert later["version"] == 5                                                # a start moving LATER: no bump
+    assert S.widened(later, {**was})[1] == ["B"]
+    earlier = run(dict(was))                                                    # B back to 05-09: earlier
+    assert earlier["version"] == 6
+    stitched = run({**was, "D": {"since": "2024-06-03", "proof": "dark", "from": "2019-01-02"}})
+    assert stitched["version"] == 7                                             # the stitched start moved earlier
+    gone = run({k: v for k, v in was.items() if k != "C"})
+    assert gone["version"] == 8 and gone["retired"] == "C E"
+    back = run({**{k: v for k, v in was.items() if k != "C"}, "E": {"since": "2023-01-03", "proof": "dark"}})
+    assert back["version"] == 8 and back["retired"] == "C"                     # (E back in; C stays retired)

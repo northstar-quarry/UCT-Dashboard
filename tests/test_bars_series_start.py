@@ -579,3 +579,125 @@ def test_a_wrong_order_is_served_rolled_back_never_below_what_devices_hold(reuse
 def test_a_never_armed_server_writes_no_high_water_and_changes_nothing(reused, monkeypatch, hw):
     assert _served(monkeypatch, None, 2) == ("dry", None, "absent")
     assert not hw.exists() and bars_series_start.high_water() == 0
+
+
+# ---- review of #5949, round 2 ------------------------------------------------------------------------------------
+
+
+def test_a_present_but_unreadable_high_water_fails_closed_and_is_repaired(reused, monkeypatch, hw, caplog):
+    """F1 / F7: a torn write, a foreign file, a term out of range: never read as 0 (that served below what devices
+    hold). Served as "0" at 2 x version + 1 with an ERROR line, the file rewritten, and the next version arms."""
+    for bad in ('{"term": 5', '{"term": true}', '{"term": 500}', "[]", '{"term": -3}'):
+        hw.write_text(bad, encoding="utf-8")
+        bars_series_start._reset_for_tests()
+        with caplog.at_level(logging.ERROR, logger=bars_series_start.log.name):
+            caplog.clear()
+            assert _served(monkeypatch, "1", 2) == ("0", 5, None), bad
+        assert any("unreadable" in r.getMessage() for r in caplog.records), bad
+        assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 5, bad       # repaired
+        assert _served(monkeypatch, "1", 3)[:2] == ("1", 6), bad
+    # a missing file is no high-water (never armed), not a corrupt one
+    hw.unlink()
+    bars_series_start._reset_for_tests()
+    assert _served(monkeypatch, None, 2) == ("dry", None, "absent") and not hw.exists()
+
+
+def test_the_high_water_is_written_under_an_os_lock_from_a_tmp_file_of_its_own(monkeypatch, hw):
+    """F1: bars-api runs 14 processes and web 4; their first writes after a deploy race. Each writes its own tmp file
+    (pid and thread in the name), fsync'd, under an OS lock across processes (fcntl on the pod)."""
+    import os as _os
+    import threading as _th
+    moved = []
+    real_replace = _os.replace
+    monkeypatch.setattr(_os, "replace", lambda a, b: (moved.append(str(a)), real_replace(a, b))[1])
+    locked = []
+    try:
+        import fcntl
+        real_flock = fcntl.flock
+        monkeypatch.setattr(fcntl, "flock", lambda fd, op: (locked.append(op), real_flock(fd, op))[1])
+    except ImportError:
+        fcntl = None
+    synced = []
+    real_fsync = _os.fsync
+    monkeypatch.setattr(_os, "fsync", lambda fd: (synced.append(fd), real_fsync(fd))[1])
+    bars_series_start._raise_hw(4)
+    assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 4
+    assert any(m.endswith(f".{_os.getpid()}.{_th.get_ident()}.tmp") for m in moved), moved
+    assert synced, "the high-water is fsync'd"
+    if fcntl is not None:
+        assert fcntl.LOCK_EX in locked and fcntl.LOCK_UN in locked
+
+
+def _race(path, terms):
+    import os as _os
+    _os.environ[bars_series_start.HW_ENV] = path
+    bars_series_start._reset_for_tests()
+    for t in terms:
+        bars_series_start._raise_hw(t)
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "fork"), reason="the pod is Linux: fork + fcntl")
+def test_processes_racing_on_the_first_write_leave_one_readable_highest_term(hw):
+    import multiprocessing as mp
+    ctx = mp.get_context("fork")
+    procs = [ctx.Process(target=_race, args=(str(hw), list(range(1 + i % 2, 98, 2)))) for i in range(8)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join(60)
+    assert all(p.exitcode == 0 for p in procs)
+    assert bars_series_start._read_hw(hw) == 97
+
+
+def test_a_floor_no_volume_can_lose(reused, monkeypatch, hw):
+    """F2: 2r + 1 for every version the table lists as rolled back (git's record), and the recovery knob, are never
+    served below, whatever the volume holds (here: nothing, a lost volume)."""
+    assert _served(monkeypatch, "0", 2, rolled=(3,))[:2] == ("0", 7)
+    hw.unlink(missing_ok=True)
+    bars_series_start._reset_for_tests()
+    monkeypatch.setenv(bars_series_start.HW_MIN_ENV, "8")
+    assert _served(monkeypatch, "1", 3) == ("0", 9, None)                # 6 below the knob's 8: rolled back at 9
+    assert _served(monkeypatch, "1", 5) == ("1", 10, {"own": START_KEY, "from": START_KEY})
+    monkeypatch.setenv(bars_series_start.HW_MIN_ENV, "100000")          # (clamped: never past the history budget)
+    assert bars_series_start.floor() == bars_series_start.MAX_TERM
+
+
+def test_every_service_reports_its_mode_term_and_high_water(reused, monkeypatch, hw):
+    """F3: bars-api, worker and web must agree (a device keeps one term for all of them): each one's health answer
+    carries `status()`, and a high-water off a mounted volume is said."""
+    st = bars_series_start.status()
+    assert st["mode"] == "dry" and st["term"] is None and st["high_water"] == 0 and not hw.exists()
+    _served(monkeypatch, "1", 2)
+    st = bars_series_start.status()
+    assert {k: st[k] for k in ("switch", "mode", "term", "high_water", "version")} == \
+        {"switch": "1", "mode": "1", "term": 4, "high_water": 4, "version": 2}
+    assert st["hw_path"] == str(hw) and isinstance(st["hw_on_volume"], bool)
+    monkeypatch.setattr(bars_series_start.os.path, "ismount", lambda d: str(d) == str(hw.parent.resolve()))
+    assert bars_series_start._on_volume(hw) is True
+    monkeypatch.setattr(bars_series_start.os.path, "ismount", lambda d: False)
+    assert bars_series_start._on_volume(hw) is False
+    from pathlib import Path as _P
+    from tests.test_desktop_contract import health_response_keys
+    root = _P(__file__).resolve().parents[1]
+    assert "series_start" in health_response_keys((root / "api" / "main.py").read_text(encoding="utf-8"))
+    for f in ("api/bars_api_main.py", "api/worker_main.py"):
+        assert '"series_start": _series_start_status()' in (root / f).read_text(encoding="utf-8"), f
+
+
+def test_a_high_water_off_a_volume_is_said(reused, monkeypatch, hw, caplog):
+    monkeypatch.setattr(bars_series_start.os.path, "ismount", lambda d: False)
+    with caplog.at_level(logging.ERROR, logger=bars_series_start.log.name):
+        _served(monkeypatch, "1", 2)
+    assert any("NOT on a mounted volume" in r.getMessage() for r in caplog.records)
+
+
+def test_a_symbol_that_leaves_the_table_keeps_its_history_term(reused, monkeypatch):
+    """F4: a symbol the table retired keeps term x STEP (it never falls to 0: open pages would refuse its answers as
+    an older history); its contract states the negative; a symbol never listed stays at 0."""
+    monkeypatch.setattr(bars_series_start, "_table", lambda: {})
+    monkeypatch.setattr(bars_series_start, "_doc", lambda: {"version": 3, "retired": "REUSED"})
+    _on(monkeypatch, "1")
+    assert bars_series_start.history_epoch("REUSED", "15") == 6 * bars_series_start.EPOCH_STEP
+    assert bars_series_start.history_epoch("reused", "5") == 6 * bars_series_start.EPOCH_STEP
+    assert bars_series_start.history_epoch("REUSED", "D") == 0 and bars_series_start.history_epoch("PLAIN", "15") == 0
+    assert bars_series_start.contract_fields("REUSED", "15") == {"series_start": None, "series_start_term": 6}

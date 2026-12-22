@@ -155,7 +155,7 @@ def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str,
 MAX_VERSION = 49
 
 
-def table_doc(found: Dict[str, dict], today: str, version: int = 2, rolled_back=()) -> dict:
+def table_doc(found: Dict[str, dict], today: str, version: int = 2, rolled_back=(), retired=()) -> dict:
     by_day: Dict[str, List[str]] = {}
     for t, s in found.items():
         by_day.setdefault(s["since"], []).append(t)
@@ -179,13 +179,52 @@ def table_doc(found: Dict[str, dict], today: str, version: int = 2, rolled_back=
                             "(identity.py STITCH), by the day that stitched series begins: the device holds the "
                             "company's bars from there, so the server never states its own first row as the series' "
                             "start for them.",
-            "stitched": {d: " ".join(sorted(v)) for d, v in sorted(stitched.items())}}
+            "stitched": {d: " ".join(sorted(v)) for d, v in sorted(stitched.items())},
+            "retired": " ".join(sorted(set(retired) - set(found)))}
+
+
+def _days(doc: dict) -> Dict[str, tuple]:
+    """{symbol: (since, from)} of a table document (`from` = `since` unless stitched earlier)."""
+    out: Dict[str, tuple] = {}
+    for day, syms in (doc.get("start") or {}).items():
+        for t in str(syms).split():
+            out[t] = (day, day)
+    for day, syms in (doc.get("stitched") or {}).items():
+        for t in str(syms).split():
+            if t in out and day < out[t][1]:
+                out[t] = (out[t][0], day)
+    return out
+
+
+def _latest(out: Path) -> dict:
+    """The table document with the highest version of the file replaced and the repo's table (the repo's on a tie)."""
+    best: dict = {}
+    for path in dict.fromkeys((Path(TABLE), Path(out))):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and int(doc.get("version") or 0) > int(best.get("version") or 0):
+            best = doc
+    return best
+
+
+def widened(prev: dict, found: Dict[str, dict]):
+    """(review of #5949 r2, F4/F5) The symbols that LEAVE the table, and those whose start (`since` or the stitched
+    `from`) moves EARLIER: at the same version a device keeps its "whole from" claims at the old start (a short chart)
+    and the leaving symbol's history term falls. Either forces the next version."""
+    old = _days(prev)
+    new = {t: (s["since"], s["from"] if s.get("from") and s["from"] < s["since"] else s["since"]) for t, s in found.items()}
+    left = sorted(set(old) - set(new))
+    earlier = sorted(t for t in new if t in old and (new[t][0] < old[t][0] or new[t][1] < old[t][1]))
+    return left, earlier
 
 
 def _history(out: Path):
     """(version, rolled_back) a rewrite must keep: the HIGHEST version and EVERY rolled-back version of the file it
-    replaces AND of the repo's table (review of #5949, M1: a new --out path, or a lagging checkout, read alone gave
-    version 2 and an empty list: the term would go backwards and devices would ignore every word)."""
+    replaces AND of the repo's table (review of #5949, M1: a new --out path, or an --out file behind the repo's table,
+    read alone gave version 2 and an empty list). ⚠️ A checkout that is ITSELF behind master is not seen here (both
+    files are behind): git's merge and the table rail (`version >= max(rolled_back)`) are what catch that."""
     version, rolled = 2, set()
     for path in dict.fromkeys((Path(out), Path(TABLE))):
         try:
@@ -251,7 +290,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     found = starts(indexes, records, identity.load_holders())
     out = args.out or TABLE
     version, rolled = _history(out)
-    doc = table_doc(found, today, version=version + (1 if args.next_version else 0), rolled_back=rolled)
+    prev = _latest(out)
+    left, earlier = widened(prev, found)
+    bump = args.next_version or bool(left or earlier)
+    if bump and not args.next_version:
+        print(f"the next version is FORCED: {len(left)} symbol(s) leave the table ({' '.join(left[:10])}), "
+              f"{len(earlier)} start(s) move earlier ({' '.join(earlier[:10])})")
+    retired = set(str(prev.get("retired") or "").split()) | set(left)
+    doc = table_doc(found, today, version=version + (1 if bump else 0), rolled_back=rolled, retired=retired)
     _write(out, doc, indent=0)
     print(f"{len(found)} symbols {doc['counts']} over {len(doc['start'])} days -> {out}")
     return 0

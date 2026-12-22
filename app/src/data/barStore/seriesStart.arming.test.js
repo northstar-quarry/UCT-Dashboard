@@ -214,3 +214,27 @@ describe('A3: the lake\'s rows between `from` and `own` need the lake door\'s pr
     expect('lakeFrom' in (await withSeriesFloor(proven, () => ARMED).olderBars(K, MID.at(-1).t))).toBe(false)
   })
 })
+
+describe('A4: a start that moves earlier, or goes, drops the "whole from" claims (review of #5949 r2, F4/F5)', () => {
+  const EARLIER = { own: etMidnightEpoch('2021-06-01'), from: etMidnightEpoch('2021-06-01') }
+  const whole = () => {
+    const s0 = reduce(initialState(K, CTX), { type: ACTION.SERIES_START, key: K, start: ARMED }, CTX)
+    const s1 = reduce(s0, { ...answer(K, '15', [...MID, ...NEW], { start: ARMED, rev: ON, series_from: MID[0].t }), gen: s0.gen }, CTX)
+    expect(s1.wholeFrom, 'NON-VACUITY: the entry holds a whole-series claim at the old start').toBe(MID[0].t)
+    return s1
+  }
+  it('an earlier `own`, an earlier stitched `from`, or no statement: the claim goes, so the chart asks for the new days', () => {
+    for (const next of [EARLIER, { own: OWN, from: FROM }, null]) {
+      const s = reduce(whole(), { type: ACTION.SERIES_START, key: K, start: next }, CTX)
+      expect(s.wholeFrom ?? null, JSON.stringify(next)).toBe(null)
+      expect(s.serverFrom ?? null, JSON.stringify(next)).toBe(null)
+    }
+  })
+  it('the same statement, or one that moves later, keeps what still holds', () => {
+    const s1 = whole()
+    expect(reduce(s1, { type: ACTION.SERIES_START, key: K, start: ARMED }, CTX)).toBe(s1)
+    const later = etMidnightEpoch('2021-07-01')
+    const s2 = reduce(s1, { type: ACTION.SERIES_START, key: K, start: { own: later, from: later } }, CTX)
+    expect(s2.seriesStart).toEqual({ own: later, from: later })
+  })
+})
