@@ -87,6 +87,38 @@ describe('the JavaScript lane: one value alone on a legend row', () => {
     expect(rowText(paneChips(src, 'u_names00004', { up: 102, lo: 98 })).text).toBe('Bands Upper band 102.00 Lower band 98.00')
     expect(rowText(paneChips(src, 'u_names00005', { lo: 98 }))).toEqual({ text: 'Bands Lower band 98.00', names: ['Lower band'] })
   })
+  // (2026-12-22) which lines an indicator "draws" is asked of the binder's one answer (`knobBind.js::plotHiddenAt`, e97
+  // U6): a line the instance's display setting hides at this moment is not drawn, though its `hidden` is not true.
+  describe('a line a display setting hides is not one of the "several named lines"', () => {
+    /** The backtest, its equity line shown only while the `show` setting is on; the chips of an instance at `inputs`. */
+    const chipsAt = (id, inputs) => {
+      const def = withScriptReadings(definitionFromScript({ source: BACKTEST }, runScript(Q, BACKTEST, { bars: BARS }).meta, { id }))
+      def.inputs = [...(def.inputs || []), { key: 'show', type: 'int', default: 1 }]
+      const eq = def.plots.find((p) => p.key === 'eq')
+      eq.hiddenWhen = { type: 'op', name: '!', args: [{ type: 'series', name: 'show' }] }
+      expect(eq.hidden).not.toBe(true)
+      const parts = partDefinitionsOf(def)
+      expect(parts.length).toBeGreaterThan(1)
+      const defs = new Map([[def.id, def], ...parts.map((p) => [p.id, p])])
+      const price = parts.find((d) => d.plots.some((p) => p.key === 'ema'))
+      const iid = partInstanceId('i1', price.partOf.part)
+      return engineChips([{ defId: price.id, plotKey: 'ema', series: {}, lastValue: 101.2, instanceId: iid }], null,
+        (k) => defs.get(k) || null, parts.map((d) => ({ instanceId: partInstanceId('i1', d.partOf.part), defId: d.id, inputs })))
+    }
+    it('⭐ hidden by its setting: the one line left is the indicator\'s only line, so its row reads as a one-line indicator', () => {
+      const [ema] = chipsAt('u_names00010', { show: 0 })
+      expect(ema.plotName).toBe('Trend EMA')
+      expect(ema.plotNameAlone).toBeUndefined()
+      expect(rowText([ema])).toEqual({ text: 'Pullback backtest 101.20', names: [] })
+    })
+    it('⛔ CONTROL: the same definition with the setting on (and at its default) draws both, and the line is named', () => {
+      for (const inputs of [{ show: 1 }, {}]) {
+        const [ema] = chipsAt('u_names00011', inputs)
+        expect(ema.plotNameAlone, JSON.stringify(inputs)).toBe(true)
+        expect(rowText([ema]).text).toBe('Pullback backtest Trend EMA 101.20')
+      }
+    })
+  })
   it('⛔ CONTROL: a chip that carries a name but not the flag prints no name alone (any other lane\'s chip)', () => {
     const chip = { defId: 'u_x', instanceId: 'x', plotKey: 'a', label: 'Keltner', color: '#fff', decimals: 2, value: 433.92, hidden: false, text: 'Keltner 433.92', plotName: 'Upper band' }
     expect(rowText([chip])).toEqual({ text: 'Keltner 433.92', names: [] })

@@ -266,6 +266,31 @@ export function runtimeFallbackOf(t) {
   return (Array.isArray(t.refusals) && t.refusals.length > 0) || !!t.refusal
 }
 
+/** The host translation's notice that every column it would offer holds one number on every bar (`pine.js`). */
+export const CONSTANT_ONLY_GUARD = 'pine:constant-only'
+
+/** ⭐⭐ (2026-12-21) MAY THE RUNTIME LANE BE ASKED ABOUT A SCRIPT WHOSE EVERY PLOT IS A CONSTANT?
+ *
+ *  The host lane TRANSLATES such a script (`ok: true`, nothing refused) and then offers no row: a plot that reads no
+ *  bar is hidden as `'constant'`, which is its judgement about SCREENING (`pine:constant-only`, "nothing here a chart
+ *  or a screen could move on"). So `runtimeFallbackOf` is false, and the door answered "declares nothing a chart can
+ *  draw" without asking the lane that DRAWS a constant (`memberPaneDefinition.js::paneHides`: "the runtime lane draws
+ *  it (B7)"), computes its per-bar colour and runs the script's drawings. ⚰️ `plot(1, color = up ? green : red,
+ *  style = plot.style_columns)`, a heat row whose colour is the whole indicator, was refused as nothing to draw.
+ *
+ *  True when the translation is `ok`, carries the `pine:constant-only` notice, and refused nothing else. It decides
+ *  only that the lane is ASKED: its own refusals, budgets, kill list, allowlist and admission decide the rest, and
+ *  any decline leaves the member the host sentence exactly as before.
+ *  ⛔ Not a script that draws nothing for another reason (`pine:no-output`, `pine:presentation-only`): the runtime
+ *  lane would be asked the same question.
+ *
+ *  @returns {boolean} */
+export function runtimeConstantOf(t) {
+  if (!t || typeof t !== 'object' || t.mode !== PANE_LANE || t.ok !== true) return false
+  const refusals = Array.isArray(t.refusals) ? t.refusals : []
+  return refusals.length > 0 && refusals.every((r) => !!r && r.guard === CONSTANT_ONLY_GUARD)
+}
+
 /** ⭐ The same decision as a predicate, for a call site that only branches.
  *  Derived from `paneGate` rather than restated — two authorities over one
  *  value is the defect this module exists to prevent. */

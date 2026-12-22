@@ -26,6 +26,7 @@ const STORE = path.join(process.cwd(), 'src/components/chart/engine/__fixtures__
 const DIRS = ['corpus/committed', 'app/src/components/chart/engine/runtime/__fixtures__/hostParity/corpus', 'app/src/components/chart/engine/ast/__fixtures__/e96GetterArith']
 /** Constructs the corpus does not hold: add a line when a change would otherwise move nothing here. */
 const PROBES = {
+  'probe/call-run-comma-line': '//@version=4\nstudy("t")\na = 2, plot(close * a)\nhline(70), hline(30), \nplot(sma(close, 5)), plot(open)\n',
   'probe/pivot-in-own-function-in-block': '//@version=6\nindicator("t")\nown(x) => ta.pivothigh(x, 2, 2)\nfloat b = na\nif close > open\n    b := own(high)\nplot(b)\n',
   'probe/top-level-call-in-block': '//@version=6\nindicator("t")\nn = ta.barssince(close > close[5])\nfloat v = na\nif close > open\n    v := n\nplot(v)\n',
   'probe/cross': '//@version=6\nindicator("t")\nvar float s = 0.0\ns := s + close\nplot(ta.cross(math.round(close), math.round(ta.sma(close, 5))) ? 1 : 0)\nplot(ta.cross(s, close) ? 1 : 0)\n',
@@ -33,6 +34,8 @@ const PROBES = {
   'probe/else-arm-draw': '//@version=6\nindicator("t", overlay = true)\ndown = close < open\nl1 = down ? na : line.new(bar_index, low, bar_index, high)\nb2 = down ? na : box.new(bar_index, high, bar_index, low)\nf4() =>\n    ln = down ? na : line.new(bar_index, open, bar_index, close)\n    ln\nf4()\nplot(na(l1) ? 1 : 0)\n',
   'probe/block-local-history': '//@version=6\nindicator("t")\nvar float s = 0.0\nif close > open\n    a = high - low\n    s := a[2] + s\nplot(s)\n',
   'probe/force-overlay': '//@version=6\nindicator("t")\nr = ta.rsi(close, 14)\nplot(r)\nif ta.crossunder(r, 40)\n    label.new(bar_index, low, "L", force_overlay = true)\n    line.new(bar_index, r, bar_index + 1, r)\n    box.new(bar_index, high, bar_index + 1, low, force_overlay = true)\n',
+  'probe/constant-only': '//@version=6\nindicator("t")\nplot(1, "Heat", color = close > open ? color.green : color.red, style = plot.style_columns)\nplot(50, "Mid", show_last = 5)\n',
+  'probe/window-held-colour': '//@version=6\nindicator("t")\ntone(len) =>\n    hh = ta.highest(high, len)\n    close > hh[1] ? color.green : color.red\nplot(close, "Row", color = tone(3))\n',
 }
 const BARS = Array.from({ length: 300 }, (_, i) => { const c = 100 + 10 * Math.sin(i / 9) + i / 20; return { t: 1700000000 + i * 86400, o: c - 0.5, h: c + 1, l: c - 1.5, c, v: 1e6 + i * 1000 } })
 

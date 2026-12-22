@@ -141,10 +141,19 @@ describe('O1 G8 — comma-joined reassignments split exactly as separate lines',
     expect(sigOf(host(one))).toBe(sigOf(host(two)))
   })
 
-  it('⛔ ALL OR NOTHING — a segment of any other shape keeps the line whole', () => {
-    // `x := close, plot(x)`: the second segment is a call, not a binding — the line is
-    // not split (unchanged), so it is NOT the two-line program.
+  it('⭐ CALL-RUN (engine 120) — a reassignment and a whole call on one line are the two-line program', () => {
+    // `x := close, plot(x)`: one whole call is a statement segment too, at global scope
+    // (`pine.js::isCallSegment`; values: `vendorHarness.callRun.test.js`). ⚰️ Left whole, the plot was lost.
     const one = v5('x = 0.0', 'x := close, plot(x, "x")')
+    const two = v5('x = 0.0', 'x := close', 'plot(x, "x")')
+    expect(sigOf(host(one))).toBe(sigOf(host(two)))
+    expect(host(one).ok).toBe(true)
+  })
+
+  it('⛔ ALL OR NOTHING — a segment of any other shape keeps the line whole', () => {
+    // `x := close, close > open`: the second segment is a bare expression, neither a binding,
+    // a reassignment nor a whole call — the line is not split, so it is NOT the two-line program.
+    const one = v5('x = 0.0', 'x := close, close > open', 'plot(x, "x")')
     const two = v5('x = 0.0', 'x := close', 'plot(x, "x")')
     expect(sigOf(host(one))).not.toBe(sigOf(host(two)))
   })

@@ -359,6 +359,10 @@ GATE_READ_PATHS = (
     # READ BY app/src/components/chart/builder/doorVerify/doorVerifyDrawings.dayLow.test.js (7a3f14b7bd, 2026-12-12),
     # which readFileSync's this file for the day-low rule text: a rule change here CAN change a suite result. Exact path.
     "api/services/door_build_rules.py",
+    # READ BY app/src/components/chart/engine/__tests__/enumerationSites.test.js (#5834, 2026-12-21), which reads
+    # HELPER_SAID, the script lane's `bar.ta` helpers as a member is told them: a change here CAN change a suite result.
+    # It landed unlisted and the read-set rail went red on master (2026-12-22). Exact path.
+    "api/services/door_finding_words.py",
     # READ BY app/src/components/chart/engine/jsLaneRankedTable.test.js and jsLaneChartPatterns.test.js (2026-12-16),
     # which run the worked examples the writer is handed: a change to an example CAN change a suite result. Exact path.
     "api/data/js_capability_examples.json",
@@ -422,6 +426,7 @@ GATE_READ_PATHS = (
     # generators the rails execute, and the artifacts they byte-compare
     "tools/hub_surface_matrix.mjs",
     "tools/chart_parity_cases.json",
+    "tools/chart_parity_draws_cases.json",   # (2026-12-22) parityCorpusDefsInstall.test.js reads both case files
     # ⛔ THE PINE PARITY CORPUS IS READ, NOT JUST NAMED.
     # `pineBoxCreateDrop.test.js` does a real fs.readFileSync on
     # `mid_engagement__01-zeiierman-trend-pressure.pine`, so a change to a
