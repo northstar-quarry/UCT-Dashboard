@@ -468,6 +468,31 @@ def _bust_series_cache(ticker_up: str, tf: str) -> None:
     cache.delete_prefix(f"bars_{ticker_up}_{tf}_")
 
 
+def _deepfill_marker(ticker_up: str, tf: str, bars: int) -> str:
+    """The key `_maybe_kick_deepfill` throttles on: one deep fill per (ticker, tf, depth tier) per `_DEEPFILL_TTL`."""
+    return f"deepfill_{ticker_up}_{tf}_{_depth_tier(bars)}"
+
+
+#: (2026-12-22) While a read's own fetch of the view's depth runs (`_own_depth_fetch`), the deep fill of that depth tier
+#: waits this long, so the read's re-polls (mem hits on the short stale payload) do not kick it beside the fetch. A
+#: fetch that lands stamps the full `_DEEPFILL_TTL` (`_stands_for_deepfill`); one that fails leaves only this hold.
+_OWN_FETCH_DEEPFILL_HOLD_S = int(_os.environ.get("BARS_OWN_FETCH_DEEPFILL_HOLD_S", "60"))
+
+
+def _stands_for_deepfill(ticker_up: str, tf: str, bars: int, raw) -> None:
+    """A request's own provider fetch of `bars` rows of (ticker, tf) just landed and was stored: it did the view's deep
+    fill. Every cached size of the key is stale (`_bust_series_cache`), and when the answer passes the deep fill's own
+    gates (Massive, not a fallback vendor; not stale) the deep fill of that depth tier is VERIFIED for `_DEEPFILL_TTL`,
+    as if it had run: the next read must not ask the provider for the same depth a third time."""
+    _bust_series_cache(ticker_up, tf)
+    try:
+        if (str(tf) in _INTRADAY_TFS_SET and raw and not _stale_fetch(raw)
+                and not _last_intraday_fetch_was_fallback()):
+            cache.set(_deepfill_marker(ticker_up, tf, bars), 1, ttl=_DEEPFILL_TTL)
+    except Exception:                      # noqa: BLE001 - an unstamped marker only costs the deep fill it replaced
+        pass
+
+
 _rth.register("deepfill", lambda _t, _tf, _b: _deepfill_once(_t, _tf, _b))   # a deferred fill, after the session
 
 
@@ -502,7 +527,7 @@ def _maybe_kick_deepfill(ticker: str, tf: str, bars: int) -> None:
     if not _DEEPFILL_ENABLED or tf not in ("1", "5", "15", "30", "60"):
         return
     ticker_up = ticker.upper()
-    marker = f"deepfill_{ticker_up}_{tf}_{_depth_tier(bars)}"
+    marker = _deepfill_marker(ticker_up, tf, bars)
     if cache.get(marker) is not None:
         return
     if _roles.is_follower():
@@ -531,7 +556,15 @@ def _maybe_kick_deepfill(ticker: str, tf: str, bars: int) -> None:
         finally:
             _deepfill_sem.release()
 
-    _threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"deepfill-{ticker_up}-{tf}").start()
+    try:
+        _threading.Thread(target=_cpu_pin.bg(_run), daemon=True, name=f"deepfill-{ticker_up}-{tf}").start()
+    except Exception:
+        # ⛔ (review of #6019) a thread that never started never releases its slot: two of them (`BARS_DEEPFILL_MAX`)
+        # turned the deep fill off for the process, silently. Give the slot and the marker back, then re-raise (the
+        # caller logs it).
+        _deepfill_sem.release()
+        cache.invalidate(marker)
+        raise
 
 # ── Usage-driven intraday hot-set ─────────────────────────────────────────────
 # The prewarmer only refreshes intraday for a static ticker_list[:200].
@@ -8960,7 +8993,7 @@ def _do_cold_fetch(ticker_up: str, tf: str, bars: int, date_tf: bool) -> None:
                 with _provider_write(_t0):
                     _put_fetched_intraday(ticker_up, tf, raw)   # fallback = add-only
                 _record_full_cover(ticker_up, tf, raw, _t0)
-                _bust_series_cache(ticker_up, tf)            # as the deep fill this fetch stands for did
+                _stands_for_deepfill(ticker_up, tf, bars, raw)   # it did the view's deep fill
             if _deep:
                 _mark_history_complete(ticker_up, tf, bars)
         elif not raw and _clean:
@@ -9375,7 +9408,7 @@ def _start_bounded_fetch_intraday(ticker_up: str, tf: str, bars: int):
                     _put_fetched_intraday(ticker_up, tf, raw)   # fallback = add-only
                 _record_full_cover(ticker_up, tf, raw, _t0)
                 _mark_history_complete(ticker_up, tf, bars)  # refuses a fallback answer
-                _bust_series_cache(ticker_up, tf)            # as the deep fill this fetch stands for did
+                _stands_for_deepfill(ticker_up, tf, bars, raw)   # it did the view's deep fill
         except Exception as _e:           # noqa: BLE001
             import logging as _log_bf
             _log_bf.getLogger(__name__).warning(
@@ -9801,10 +9834,22 @@ def serve_warm_from_cache(ticker: str, tf: str, bars: int):
         return None
 
 
-def _own_depth_fetch() -> None:
+def _own_depth_fetch(ticker_up: str, tf: str, bars: int) -> None:
     """THIS request started (or joined) a provider fetch of the very depth it asked for, in this process: its own deep
-    fill would ask the provider for the same rows and write them a second time (`_get_bars_inner`)."""
+    fill would ask the provider for the same rows and write them a second time (`_get_bars_inner`). Until that fetch
+    lands, the deep fill of the tier is held (`_OWN_FETCH_DEEPFILL_HOLD_S`; never shortening a marker already set)."""
     _req_ctx.own_depth_fetch = True
+    try:
+        if str(tf) in _INTRADAY_TFS_SET:
+            marker = _deepfill_marker(ticker_up, tf, bars)
+            if cache.get(marker) is None:
+                cache.set(marker, 1, ttl=_OWN_FETCH_DEEPFILL_HOLD_S)
+    except Exception:                      # noqa: BLE001 - no hold: a re-poll may kick the deep fill, as before
+        pass
+
+
+#: the kick's failures are logged once per process (`_get_bars_inner`): every intraday read passes there
+_deepfill_kick_fault_logged = False
 
 
 def _get_bars_inner(ticker: str, tf: str, bars: int):
@@ -9835,8 +9880,14 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):
         if ask is not None and not own:
             try:
                 _maybe_kick_deepfill(*ask)
-            except Exception:              # noqa: BLE001 - a best-effort background kick never fails an answer
-                pass
+            except Exception as _kick_e:   # noqa: BLE001 - a best-effort background kick never fails an answer
+                global _deepfill_kick_fault_logged
+                if not _deepfill_kick_fault_logged:
+                    _deepfill_kick_fault_logged = True
+                    import logging as _log_kick
+                    _log_kick.getLogger(__name__).warning(
+                        "[deepfill] kick failed %s tf=%s (logged once per process): %s: %s",
+                        ask[0], ask[1], type(_kick_e).__name__, _kick_e)
 
 
 def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
@@ -10016,7 +10067,7 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
                                 if _fresh_needed else None)
                     _deep_ev = _kick_deep_depth(ticker_up, tf, bars)
                     if _deep_ev is not None and deep_job_depth(ticker_up, tf, bars) >= int(bars):
-                        _own_depth_fetch()   # the deep job fetches this depth (a shallower one of the tier does not)
+                        _own_depth_fetch(ticker_up, tf, bars)   # the deep job fetches this depth (a shallower one does not)
                     _deep_tail_ok = (not _fresh_needed) or (
                         _tail_ev is not None
                         and _tail_ev.wait(timeout=_bounded_wait(_REQUEST_DEADLINE_SECONDS)))
@@ -10056,7 +10107,7 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
                 # reads the repaired tail and whatever depth has landed.
                 if (_kick_deep_depth(ticker_up, tf, bars) is not None
                         and deep_job_depth(ticker_up, tf, bars) >= int(bars)):
-                    _own_depth_fetch()
+                    _own_depth_fetch(ticker_up, tf, bars)
                 return _deep_filling_response(
                     {"ticker": ticker_up, "tf": tf, "bars": _fmt_sqlite_bars(stored_rows, tf, ticker_up)})
 
@@ -10203,7 +10254,7 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
                                     with _provider_write(_fetch_t0):
                                         _put_fetched_intraday(_sym, _tf, new)   # fallback = add-only
                                     _record_full_cover(_sym, _tf, new, _fetch_t0)
-                                    _bust_series_cache(_sym, _tf)   # as the deep fill this fetch stands for did
+                                    _stands_for_deepfill(_sym, _tf, _bars, new)   # it did the view's deep fill
                                 # Mark full history loaded so a request larger
                                 # than the stock's lifetime doesn't re-fetch every
                                 # poll (the len>=bars*0.9 gate would never pass).
@@ -10263,7 +10314,7 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
                         name=f"bars-bg-{ticker_up}-{tf}{'-partial' if is_partial else ''}",
                     ).start()
                     if is_partial:
-                        _own_depth_fetch()   # the full fetch of `bars` above: the deep fill's very ask
+                        _own_depth_fetch(ticker_up, tf, bars)   # the full fetch of `bars` above: the deep fill's very ask
                 except Exception:
                     # Thread couldn't start (e.g. process at its thread ceiling).
                     # Undo the slot + inflight reservation so we don't leak them;
@@ -10388,7 +10439,7 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
             _mark_serve("cold-bg")
             _cold_done = _kick_cold_fetch(ticker_up, tf, bars, date_tf)
             if _cold_done is not None and cold_fetch_depth(ticker_up, tf) >= int(bars):
-                _own_depth_fetch()           # the cold job fetches this depth (a shallower one in flight does not)
+                _own_depth_fetch(ticker_up, tf, bars)   # the cold job fetches this depth (a shallower one does not)
             _cold_shed = True   # reuse the warming-503 return path below
             raw = None
             # ⭐ (2026-11-28) WAIT BRIEFLY FOR THE JOB ITSELF (`_cold_first_wait_s`): a cold provider fetch is

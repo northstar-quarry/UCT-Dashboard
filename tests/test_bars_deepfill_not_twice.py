@@ -23,6 +23,13 @@ from tests.bars_window_waits import _bars_window_waits_as_the_rails_were_written
 from tests.bars_pinned_clock import IN_SESSION, pin_bars_clock
 
 STEP = 900
+
+
+@pytest.fixture(autouse=True)
+def _no_source_left_over():
+    """Which vendor answered is a thread-local `_fetch_intraday` sets; these rails stub it, so nothing an earlier
+    file's fetch left on this thread may decide whether an answer verifies the deep fill."""
+    bars_fetch._set_intraday_source(None)
 TAIL = (IN_SESSION // STEP) * STEP - STEP
 
 
@@ -70,13 +77,14 @@ def served(monkeypatch):
     """A 15m series answered by `_get_bars_inner` in session, with every deep-fill kick, provider fetch and cache bust
     recorded. `set_rows(n)` sets the store (n=0: cold)."""
     pin_bars_clock(monkeypatch, IN_SESSION)
-    rec = {"kicks": [], "fetches": [], "busts": [], "order": []}
+    rec = {"kicks": [], "fetches": [], "busts": [], "order": [], "ttls": {}}
     store = _Store([])
     for name in ("get_last_ts", "get_first_ts", "get_bars", "get_bars_since", "put_bars"):
         monkeypatch.setattr(bars_fetch._sqlite, name, getattr(store, name))
     mem = {}
     monkeypatch.setattr(bars_fetch.cache, "get", lambda k: mem.get(k))
-    monkeypatch.setattr(bars_fetch.cache, "set", lambda k, v, ttl=None: mem.__setitem__(k, v))
+    monkeypatch.setattr(bars_fetch.cache, "set",
+                        lambda k, v, ttl=None: (mem.__setitem__(k, v), rec["ttls"].__setitem__(k, ttl)))
     monkeypatch.setattr(bars_fetch.cache, "invalidate", lambda k: mem.pop(k, None))
     monkeypatch.setattr(bars_fetch.cache, "delete_prefix",
                         lambda p: rec["busts"].append(p) or [mem.pop(k) for k in list(mem) if k.startswith(p)])
@@ -107,7 +115,11 @@ def served(monkeypatch):
     def set_rows(n):
         store.rows[:] = _rows(n)
     rec["set_rows"] = set_rows
-    return rec
+    rec["mem"] = mem
+    yield rec
+    # ⛔ every background fetch a rail started has ended BEFORE monkeypatch puts the real store back: a daemon thread
+    # still writing then would write fixture rows into a real store (the MSTR class, `_maybe_kick_deepfill`)
+    assert _until(lambda: not bars_fetch._inflight), "a background fetch outlived its rail"
 
 
 def _saturate(sem):
@@ -138,6 +150,7 @@ def test_a_partial_read_whose_full_fetch_starts_kicks_no_deep_fill(served, monke
     monkeypatch.setattr(bars_fetch, "_needs_fresh", lambda ts, tf, ticker=None: False)
     bars_fetch._get_bars_inner("THIN", "15", 600)
     assert _until(lambda: ("THIN", "15", 600) in served["fetches"]), "the read's own full fetch of the depth runs"
+    assert _until(lambda: not bars_fetch._inflight), "the read's background fetch ends inside the rail"
     assert served["kicks"] == [], "a second provider fetch of the same depth (the deep fill) was kicked"
 
 
@@ -265,3 +278,115 @@ def test_a_deep_read_joining_a_shallower_job_of_its_tier_still_kicks_the_deep_fi
     monkeypatch.setattr(bars_fetch, "_start_bounded_fetch_intraday", lambda t, tf, b: pytest.fail("joined, not started"))
     bars_fetch._get_bars_inner("PAN", "15", 4000)
     assert served["kicks"] == [("PAN", "15", 4000)], "the job of the tier fetches 1300 rows, not the 4000 asked"
+
+
+
+# ── review of #6019: the own fetch VERIFIES the deep fill, so the next read does not fetch the depth a third time ──────
+
+def _marker(t, bars):
+    return bars_fetch._deepfill_marker(t, "15", bars)
+
+
+def test_a_partial_reads_full_fetch_that_lands_verifies_the_deep_fill_for_its_ttl(served, monkeypatch):
+    served["set_rows"](40)
+    monkeypatch.setattr(bars_fetch, "_needs_fresh", lambda ts, tf, ticker=None: False)
+    bars_fetch._get_bars_inner("THIN", "15", 600)
+    assert _until(lambda: not bars_fetch._inflight)
+    assert served["ttls"].get(_marker("THIN", 600)) == bars_fetch._DEEPFILL_TTL, \
+        "the full fetch did the deep fill; the next read would ask the provider for the same depth again"
+
+
+def test_while_the_own_fetch_runs_the_deep_fill_is_held_briefly_never_for_its_ttl(served, monkeypatch):
+    served["set_rows"](40)
+    monkeypatch.setattr(bars_fetch, "_needs_fresh", lambda ts, tf, ticker=None: False)
+    gate = threading.Event()
+    real = bars_fetch._fetch_intraday
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday", lambda *a, **k: gate.wait(5) and real(*a, **k))
+    try:
+        bars_fetch._get_bars_inner("THIN", "15", 600)
+        # a re-poll inside this window is a mem hit on the short stale payload: the hold keeps its kick away
+        assert served["ttls"].get(_marker("THIN", 600)) == bars_fetch._OWN_FETCH_DEEPFILL_HOLD_S
+    finally:
+        gate.set()
+
+
+def test_a_fallback_vendors_answer_never_verifies_the_deep_fill(served, monkeypatch):
+    served["set_rows"](40)
+    monkeypatch.setattr(bars_fetch, "_needs_fresh", lambda ts, tf, ticker=None: False)
+    monkeypatch.setattr(bars_fetch, "_last_intraday_fetch_was_fallback", lambda: True)
+    bars_fetch._get_bars_inner("THIN", "15", 600)
+    assert _until(lambda: not bars_fetch._inflight)
+    assert served["ttls"].get(_marker("THIN", 600)) == bars_fetch._OWN_FETCH_DEEPFILL_HOLD_S, \
+        "the deep fill fills only from Massive: another vendor's rows must leave it owed"
+
+
+def test_the_cold_job_that_lands_busts_the_cached_sizes_and_verifies_the_deep_fill(served):
+    bars_fetch._do_cold_fetch("CJOB", "15", 600, False)
+    assert "bars_CJOB_15_" in served["busts"]
+    assert served["ttls"].get(_marker("CJOB", 600)) == bars_fetch._DEEPFILL_TTL
+
+
+def test_the_deep_job_that_lands_busts_the_cached_sizes_and_verifies_the_deep_fill(served):
+    ev = bars_fetch._start_bounded_fetch_intraday("DJOB", "15", 2000)
+    assert ev is not None and ev.wait(5)
+    assert "bars_DJOB_15_" in served["busts"]
+    assert served["ttls"].get(_marker("DJOB", 2000)) == bars_fetch._DEEPFILL_TTL
+
+
+def test_a_deep_read_while_another_request_repairs_the_key_kicks_no_deep_fill(served, monkeypatch):
+    served["set_rows"](40)
+    monkeypatch.setattr(bars_fetch, "_needs_fresh", lambda ts, tf, ticker=None: False)
+    running = threading.Event()
+    monkeypatch.setattr(bars_fetch, "_deep_jobs",
+                        {("PAN", "15", bars_fetch._depth_tier(2000)): (running, time.monotonic(), 2000)})
+    other = threading.Event()
+    bars_fetch._inflight["bars_PAN_15_2000"] = other            # another request of the key is in the deep branch
+    try:
+        r = bars_fetch._get_bars_inner("PAN", "15", 2000)
+    finally:
+        bars_fetch._inflight.pop("bars_PAN_15_2000", None)
+        other.set()
+    assert bars_fetch.get_serve_layer() == "deep-filling" and r.headers.get("Retry-After") == "3"
+    assert served["kicks"] == []
+
+
+def test_a_deep_fill_thread_that_cannot_start_gives_its_slot_and_marker_back(monkeypatch):
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)   # the guard under test elsewhere; the slot logic here
+    monkeypatch.setattr(bars_fetch, "_DEEPFILL_ENABLED", True)
+    mem = {}
+    monkeypatch.setattr(bars_fetch.cache, "get", lambda k: mem.get(k))
+    monkeypatch.setattr(bars_fetch.cache, "set", lambda k, v, ttl=None: mem.__setitem__(k, v))
+    monkeypatch.setattr(bars_fetch.cache, "invalidate", lambda k: mem.pop(k, None))
+
+    class _NoStart:
+        def __init__(self, *a, **k):
+            pass
+
+        def start(self):
+            raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(bars_fetch._threading, "Thread", _NoStart)
+    free = _saturate(bars_fetch._deepfill_sem)
+    _release(bars_fetch._deepfill_sem, free)
+    for _ in range(free + 1):                                    # more failures than there are slots
+        with pytest.raises(RuntimeError):
+            bars_fetch._maybe_kick_deepfill("NOTHR", "15", 600)
+    after = _saturate(bars_fetch._deepfill_sem)
+    _release(bars_fetch._deepfill_sem, after)
+    assert after == free, "a thread that never started kept its deep-fill slot: the deep fill dies for the process"
+    assert _marker("NOTHR", 600) not in mem, "a kick that never ran must not throttle the next view for 6 h"
+
+
+def test_a_failing_kick_is_logged_once_per_process(served, monkeypatch, caplog):
+    served["set_rows"](700)
+    monkeypatch.setattr(bars_fetch, "_needs_fresh", lambda ts, tf, ticker=None: False)
+    monkeypatch.setattr(bars_fetch, "_deepfill_kick_fault_logged", False)
+
+    def boom(*a, **k):
+        raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(bars_fetch, "_maybe_kick_deepfill", boom)
+    with caplog.at_level("WARNING", logger=bars_fetch.__name__):
+        bars_fetch._get_bars_inner("FULL", "15", 600)
+        bars_fetch._get_bars_inner("FULL", "15", 600)
+    said = [r for r in caplog.records if "[deepfill] kick failed" in r.getMessage()]
+    assert len(said) == 1, f"the swallowed kick failure must be said once, not {len(said)} times"
+
