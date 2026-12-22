@@ -138,10 +138,16 @@ _MAX_PAGES = int(os.environ.get("TWEET_SEARCH_MAX_PAGES", "10"))
 _OVERLAP_S = 180
 
 
-#: After an outage longer than this the search may read _CATCH_UP_PAGES instead of _MAX_PAGES, which would drop the
-#: oldest of the missed tweets for good. It never asks for tweets the 7-day expiry would delete the same night.
+#: After an outage longer than this the tape reads what it missed in stretches, oldest first, and saves after each. One
+#: long search would keep only the newest _MAX_PAGES pages, and (measured 2026-12-22) deep pages fail now and then, in
+#: spells, so it would mostly end in an error and buy everything again. A failed stretch is asked for again after a
+#: pause, _STRETCH_RETRIES times in one run. Nothing older than the 7-day expiry is asked for.
 _CATCH_UP_AFTER_S = 3600
-_CATCH_UP_PAGES = 100
+_STRETCH_S = 3 * 3600
+_STRETCHES = 80
+_STRETCH_RETRIES = 5
+_STRETCH_PAUSE_S = 30
+_STRETCH_PAGES = 40
 _KEEP_S = 7 * 86400
 
 
@@ -154,9 +160,12 @@ def _overlap_from(since_id: str) -> str:
     return str(max(min(int(since_id), _id_at(now - _OVERLAP_S)), _id_at(now - _KEEP_S)))
 
 
-def _pages_for(since_id: Optional[str]) -> int:
-    behind = since_id and twitterapi_io.piece_live("tape") and int(since_id) < _id_at(time.time() - _CATCH_UP_AFTER_S)
-    return max(_MAX_PAGES, _CATCH_UP_PAGES) if behind else _MAX_PAGES
+def _stretch_end(since_id: Optional[str]) -> Optional[int]:
+    """When the tape is behind: the unix time the next stretch ends. None when it is up to date."""
+    if not since_id or not twitterapi_io.piece_live("tape"):
+        return None
+    now, start = time.time(), ((int(_overlap_from(since_id)) >> 22) + 1288834974657) / 1000
+    return None if now - start < _CATCH_UP_AFTER_S else int(min(start + _STRETCH_S, now - _OVERLAP_S))
 
 
 #: The dashboard's own tweet alerts (the relay has its own). A refusal lasts until somebody acts, so it alerts at
@@ -205,16 +214,19 @@ def _roster_search(key: str, handles: list[str]) -> tuple[list[dict], Optional[s
     state = tweet_store.get_search_state(key) or {}
     since_id = state.get("since_id")
     since_unix = None if since_id else int(time.time()) - _FIRST_RUN_LOOKBACK_S
+    until, pages, bound = _stretch_end(since_id), _MAX_PAGES, {}
+    if until:
+        pages, bound = max(_MAX_PAGES, _STRETCH_PAGES), {"until_unix": until}
     tweets, complete = twitterapi_io.search_roster_since(
         handles, since_id=_overlap_from(since_id) if since_id and twitterapi_io.piece_live("tape") else since_id,
-        since_unix=since_unix, max_pages=_pages_for(since_id))
-    cursor = since_id
+        since_unix=since_unix, max_pages=pages, **bound)
+    cursor = str(_id_at(until)) if until else since_id        # a stretch nobody posted in still counts as read
     for t in tweets:
         if _is_newer(str(t["id"]), cursor):
             cursor = str(t["id"])
     if not complete:
         logger.warning("[tweet_poll] %s burst exceeded %d pages; oldest tweets of "
-                       "this window were not fetched", key, _pages_for(since_id))
+                       "this window were not fetched", key, pages)
     return tweets, cursor, complete
 
 
@@ -300,7 +312,21 @@ def poll_all_accounts() -> list[dict]:
         if not accounts or not _search_lock.acquire(blocking=False):
             return []
         try:
-            return poll_all_via_search(accounts)
+            out = poll_all_via_search(accounts)
+            retries = 0
+            for _ in range(_STRETCHES):
+                if not _stretch_end((tweet_store.get_search_state(_SEARCH_KEY) or {}).get("since_id")):
+                    break
+                failed = {s["status"] for s in out} - {"ok"}
+                if failed:
+                    retries += 1
+                    if failed != {"error"} or retries > _STRETCH_RETRIES:
+                        break
+                    time.sleep(_STRETCH_PAUSE_S)
+                more = {s["handle"]: s for s in poll_all_via_search(accounts)}
+                out = [{**s, "stored": s["stored"] + more[s["handle"]]["stored"], "status": more[s["handle"]]["status"]}
+                       for s in out]
+            return out
         finally:
             _search_lock.release()
     if mode == "shadow" and accounts:
