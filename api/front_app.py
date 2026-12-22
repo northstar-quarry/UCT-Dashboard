@@ -421,7 +421,14 @@ def create_app(dist: str | None = None, upstream: str | None = None,
         if scope.get("query_string"):
             target += "?" + scope["query_string"].decode("latin-1")
 
-        headers = [(k, v) for k, v in request.headers.raw if k.decode("latin-1").lower() not in HOP_BY_HOP]
+        headers = [(k, v) for k, v in request.headers.raw
+                   if k.decode("latin-1").lower() not in HOP_BY_HOP
+                   and k.decode("latin-1").lower() not in build_manifest.FRONT_STAMP_HEADERS]
+        if scope["path"] in build_manifest.STAMPED_PATHS:
+            # `web`'s health names the build THIS door serves (build_manifest.served_build), not the one `web` was built with.
+            if state.get("stamp") is None:
+                state["stamp"] = build_manifest.front_stamp(dist)
+            headers += state["stamp"]
         has_body = (request.headers.get("transfer-encoding") is not None
                     or (request.headers.get("content-length") or "0").strip() not in ("", "0"))
         started = time.perf_counter()
