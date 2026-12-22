@@ -58,6 +58,40 @@ describe('anchorHistoryDone', () => {
     expect(say({ settledRows: null, ownRows: HOURS }), '...intraday ones prove nothing').toBe(false)
     expect(say({ ...d, dateMs: at('2016-05-14'), settledRows: () => DAYS }), 'a weekend').toBe(false)
   })
+  // (2026-12-22, goal scorecard OFFHRS1222) BEZ 1m at 5/19/2023: the window's rows end 1/27/2011; BEZ's current listing began
+  // 2/10/2026 and its days start 2/11/2026. No day at or before the date, so only the listing can prove the gap.
+  it('anchorGapProved: a date before the symbol\'s CURRENT LISTING (a reused symbol), its final listing the witness', () => {
+    const at = (iso) => Date.parse(`${iso}T00:00:00Z`)
+    const MIN = [{ t: at('2011-01-27') / 1000 + 20 * 3600 }]
+    const NEW_DAYS = [{ t: '2026-02-11' }, { t: '2026-02-12' }]
+    const say = (o) => anchorGapProved({ dateMs: at('2023-05-19'), barMs: at('2011-01-27') + 20 * 3600e3, tf: '1',
+      toMs: (v) => (typeof v === 'number' ? v * 1000 : at(v)), settledRows: (tf) => (tf === 'D' ? NEW_DAYS : MIN), listedMs: at('2026-02-10'), ...o })
+    expect(say({}), 'BEZ 1m').toBe(true)
+    expect(say({ tf: '5' }), 'BTQ 5m').toBe(true)
+    expect(say({ listedMs: null }), 'no listing known: the days alone cannot prove it (the rule before)').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? null : MIN) , listedMs: null }), '...nor with no days held').toBe(false)
+    expect(say({ listedMs: at('1996-12-05') }), 'a listing before the date (MGLD) proves nothing').toBe(false)
+    expect(say({ listedMs: at('2023-05-19') }), 'listed ON the date: not after it').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? NEW_DAYS : null) }), 'its window filling, failed or a saved copy').toBe(false)
+    expect(say({ barMs: at('2023-05-17') + 20 * 3600e3 }), 'a bar days before the date: no gap, nothing said').toBe(false)
+    expect(say({ settledRows: null, ownRows: MIN }), 'a host\'s own intraday bars, with the listing').toBe(true)
+    // (review of #6008, F2) a held day at or before the date CONTRADICTS the listing (an uplisting after OTC trading, a vendor
+    // list_date later than real trading): the days decide, as before the listing witness
+    const HELD = [{ t: '2023-05-16' }, ...NEW_DAYS]
+    expect(say({ settledRows: (tf) => (tf === 'D' ? HELD : MIN) }), 'a held day 3 days before the date: the listing is not believed').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? [{ t: '2023-05-19' }, ...NEW_DAYS] : MIN) }), '...a held day ON the date too').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? [] : MIN) }), 'no day held at all: the listing stands').toBe(true)
+    const D = { tf: 'D', barMs: at('2011-01-27'), settledRows: () => [{ t: '2011-01-27' }, ...NEW_DAYS] }
+    expect(say(D), 'D: its own days hold the bar shown, so the day rule decides (and proves it)').toBe(true)
+    expect(say({ ...D, settledRows: () => [{ t: '2011-01-27' }, { t: '2023-05-10' }, ...NEW_DAYS] }), 'D: a day near the date, no gap').toBe(false)
+  })
+  it('StockChart passes the symbol\'s FINAL listing to the gap proof and names it in the note, never an issuer', () => {
+    const src = readFileSync(resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
+    expect(src).toMatch(/const _listedMs = _firstTradeDate \? _dateToMs\(_firstTradeDate\) : null/)
+    expect(src).toMatch(/anchorGapProved\(\{[^}]*listedMs: _listedMs,/)
+    expect(src).toMatch(/current listing began \$\{_mdy\(_firstTradeDate\)\}; shown: earlier rows under the symbol, to \$\{_mdy\(_gapBar\.t\)\}/)
+    expect(src, '(review of #6008, F1) "first traded" claims more than a final first_trade_date proves').not.toMatch(/first traded \$\{/)
+  })
   it('StockChart decides its note with this function, passing the store\'s deepPending', () => {
     const src = readFileSync(resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
     expect(src).toMatch(/const _anchorHistoryDone = anchorHistoryDone\(\{/)

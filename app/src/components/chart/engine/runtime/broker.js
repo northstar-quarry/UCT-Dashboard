@@ -298,6 +298,7 @@ export function makeBroker(cfg, data) {
    * the rows' `opened` / `closed` lists from them.
    */
   const log = []
+  let fillsLogged = 0
   /** the row whose fill is closing trades right now (`closeTrade` / `closePart` stamp it as `xid`) */
   let closingRow = null
   /** A label as the log keeps it: `undefined` (not passed) and '' are no comment; a text is kept; anything
@@ -307,7 +308,8 @@ export function makeBroker(cfg, data) {
     : typeof v === 'string' ? { text: v, recorded: true } : { text: null, recorded: false })
   const logRow = (fields) => {
     const r = { n: log.length + 1, ...fields, placedTime: timeOf(nowBar), modifiedTime: null, triggerTime: null,
-      status: 'placed', why: null, endTime: null, fillTime: null, fillPrice: null, fillQty: null, rule: null, leg: null }
+      status: 'placed', why: null, endTime: null, fillTime: null, fillPrice: null, fillQty: null, rule: null, leg: null,
+      fillSeq: null, fillTick: null }
     log.push(r)
     return r
   }
@@ -326,6 +328,10 @@ export function makeBroker(cfg, data) {
     r.fillPrice = price
     r.fillQty = qty
     r.rule = fillRule
+    // the place of this fill among all fills, and the tick it was made on (`open`, `path`, `poc`, `vertex`, or `now` for a close
+    // the script asked for at once): the trade markers stack by the one and ask the other (`tradeMarkers.js`)
+    r.fillSeq = (fillsLogged += 1)
+    r.fillTick = fillRule === 'B-IMMEDIATELY' ? 'now' : costTick
     if (leg) {
       r.leg = leg
       // R6 `strategy.exit` `comment_profit` / `_loss` / `_trailing`: "the Strategy Tester and the chart show this text
@@ -2611,6 +2617,7 @@ export function makeBroker(cfg, data) {
       placedTime: r.placedTime, modifiedTime: r.modifiedTime, triggerTime: r.triggerTime,
       status: r.status, why: r.why, endTime: r.endTime,
       fillTime: r.fillTime, fillPrice: num(r.fillPrice), fillQty: num(r.fillQty), rule: r.rule, leg: r.leg,
+      fillSeq: r.fillSeq, fillTick: r.fillTick,
       opened: opened.get(r.n) || [],
       closed: closedBy.get(r.n) || [],
     }))

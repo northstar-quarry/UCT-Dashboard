@@ -278,6 +278,17 @@
       },
       "web_fallback": "The browser's own zoom and font-size settings, as on any website. No attribute is set, so the type tokens keep their base sizes.",
       "added": "2026-12-22 (ios + android bridge v8: textSize.get / textSize.onChange; uct-ios lane A1. The phone's text size as one scale (iOS Dynamic Type category, Android fontScale; Android pins the WebView's own textZoom to 100 so it applies once). The page clamps it to 0.9-1.25 and scales the type tokens only (app/src/lib/systemTextSize.js, the 'System text size' block of styles/tokens.css): dense tables keep their literal px and canvas charts never change.)"
+    },
+    "status-bar-tap": {
+      "platforms": [
+        "ios"
+      ],
+      "not_applicable": {
+        "android": "Android has no tap-the-status-bar gesture: a tap there belongs to the system and opens the notification shade (uct-ios contract `unsupported`). The tab bar's tap-the-active-tab already scrolls to the top.",
+        "desktop": "No status bar: a desktop window has a title bar, and Home / Ctrl+Home and the scrollbar go to the top."
+      },
+      "web_fallback": "None needed: in mobile Safari the page scrolls the document only where the document scrolls; the site's tab bar (tap the active tab) is the in-page way to the top.",
+      "added": "2026-12-22 (ios bridge v9: statusBar.onTap; uct-ios lane S, audit #11 shell part). Capacitor SystemBars 'statusTap' (Capacitor's own UIStatusBarManager hook) reaches the page; the page scrolls its top-most scroller (an open sheet's `[data-sheet-body]`, else .main) to the top, smooth unless reduced motion, and a pending scroll restore stops (app/src/lib/statusBarTap.js, wired in Layout.jsx). Same bridge version: statusBar.setStyle also sets the iOS keyboard's appearance, so the keyboard follows the site's Light / Dark theme."
     }
   }
 }

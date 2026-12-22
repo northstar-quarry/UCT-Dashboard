@@ -58,6 +58,15 @@ export function layerOpenedSince(el, beneath) {
   return false
 }
 
+/** The topmost showing layer that COVERS the page: an open Sheet, a modal dialog, a native <dialog>. A non-modal
+ *  popup (`[data-escape-layer]`: a menu, a popover) does not cover it, so it is not counted. Last in document order
+ *  wins, the rule above. null when the page itself is on top (the iOS status-bar tap, lib/statusBarTap.js). */
+export function topmostCoveringLayer() {
+  const layers = [...document.querySelectorAll('[data-sheet-panel],[aria-modal="true"],dialog[open]')]
+  for (let i = layers.length - 1; i >= 0; i--) if (isShowing(layers[i])) return layers[i]
+  return null
+}
+
 /** Whether any layer is open above the page (for a page-level surface, which is not a layer
  *  itself). `within` (optional) is the surface's own root: a layer inside it is its own. */
 export function modalLayerOpen(within = null) {
