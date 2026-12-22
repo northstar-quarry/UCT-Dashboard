@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Member-experience audit of 2026-12-21, item 7 (and the Delete/Remove wording of item 17): a member renames and deletes their own saved indicator from Your indicators, asked in the row; a rename changes only the name (the script goes back with a script document, against the version read); a delete or rename that did not happen says so; the chart's own menu says Remove from chart.",
+ "mutants": [
+  {
+   "id": "OWN-1",
+   "mutant": "a renamed script document is saved without its script (the store would drop its stamp and its script)",
+   "file": "app/src/components/chart/builder/ownIndicator.js",
+   "from": "    ...(script ? { pineSource: script } : {}),",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/YourIndicatorManage.test.jsx",
+   "expectRed": "goes back with its script"
+  },
+  {
+   "id": "OWN-2",
+   "mutant": "a script document whose script cannot be sent back is renamed anyway",
+   "file": "app/src/components/chart/builder/ownIndicator.js",
+   "from": "  if (!script && (row.has_pine_source === true",
+   "to": "  if (false && (row.has_pine_source === true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/YourIndicatorManage.test.jsx",
+   "expectRed": "is NOT renamed"
+  },
+  {
+   "id": "OWN-3",
+   "mutant": "a rename overwrites a newer version instead of being refused",
+   "file": "app/src/components/chart/builder/ownIndicator.js",
+   "from": "    ...(Number.isInteger(row.version) ? { baseVersion: row.version } : {}),",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/YourIndicatorManage.test.jsx",
+   "expectRed": "against the version that was read"
+  },
+  {
+   "id": "OWN-4",
+   "mutant": "a delete that failed reads as done",
+   "file": "app/src/components/chart/builder/ownIndicator.js",
+   "from": "  return res && res.ok ? { ok: true } : { ok: false, error: notDeletedLine(res) }",
+   "to": "  return { ok: true }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/YourIndicatorManage.test.jsx",
+   "expectRed": "did not happen"
+  },
+  {
+   "id": "OWN-5",
+   "mutant": "the builder's delete ignores its answer again",
+   "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+   "from": "    setDeleteProblem(res && res.ok ? null : { defId, text: notDeletedLine(res) })",
+   "to": "    setDeleteProblem(null)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/BuilderSheet.test.jsx -t \"did not happen\"",
+   "expectRed": "did not happen"
+  },
+  {
+   "id": "OWN-6",
+   "mutant": "taking an indicator off the chart is called Delete",
+   "file": "app/src/components/chart/legend/chipMenu.js",
+   "from": "export const REMOVE_FROM_CHART_LABEL = 'Remove from chart'",
+   "to": "export const REMOVE_FROM_CHART_LABEL = 'Delete'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/YourIndicatorManage.test.jsx",
+   "expectRed": "Remove from chart"
+  }
+ ]
+}

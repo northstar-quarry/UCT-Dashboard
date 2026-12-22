@@ -266,7 +266,7 @@ import { lastFinitePoint, endLabelText, endLabelPlacement } from './chart/engine
 import { declutterMoves, avoidOverlapIdsOf } from './chart/engine/labelDeclutter'
 import { plotWindowDisabled, plotWindowRows, plotWindowStart, plotWindowTooNarrow } from './chart/engine/plotWindow'
 import chipStyles from './chart/legend/IndicatorChip.module.css'
-import { chipMenuItems, paneMenuItems, presetLabelOf, CHIP_MENU_GROUPS } from './chart/legend/chipMenu'
+import { chipMenuItems, paneMenuItems, presetLabelOf, CHIP_MENU_GROUPS, REMOVE_FROM_CHART_LABEL } from './chart/legend/chipMenu'
 // ⭐ Owner 11-16 (Option C) — Volume's legend row is managed like an indicator's: its menu is
 // `chipMenuItems` for a synthetic Volume chip, through this adapter (kept out of chipMenu.js).
 import { volumeMenuItems, volumeMenuCaps, withVolumeDisplay, withVolumePaneHeightReset, VOLUME_ABOUT, VOLUME_SOURCE_NOTE } from './chart/legend/volumeChip'
@@ -22364,7 +22364,7 @@ function StockChartBody({
             // ⚰️ THIS ROW USED TO ARM. One click now (owner, 2026-09-14): it is
             // red, destructive-styled, alone below a rule and last in the menu,
             // which is the protection a plot-management action warrants.
-            { key: 'remove', label: 'Delete', icon: 'trash', danger: true,
+            { key: 'remove', label: REMOVE_FROM_CHART_LABEL, icon: 'trash', danger: true,
               onClick: () => { close(); legendRowRemove(rid) } },
           ]
           return (

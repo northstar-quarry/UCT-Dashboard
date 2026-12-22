@@ -39,7 +39,7 @@ const quiet = (e) => { e.stopPropagation() }
 /** The wrapper that does that takes no room in the row of buttons. */
 const NO_BOX = Object.freeze({ display: 'contents' })
 
-export default function YourIndicatorActions({ def, doors, className, actionClassName }) {
+export default function YourIndicatorActions({ def, doors, className, actionClassName, children = null }) {
   const [sharing, setSharing] = useState(false)
   if (!def || !doors) return null
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
@@ -68,6 +68,8 @@ export default function YourIndicatorActions({ def, doors, className, actionClas
           title="Send a link to this indicator, or publish it to the library"
           onClick={stop(() => setSharing(true))}>Share</button>
       )}
+      {/* ⭐ (2026-12-21) the row's own Rename and Delete (`YourIndicatorManage`), handed in by the list */}
+      {children}
       {sharing && (
         <span data-testid="your-indicator-share-window" style={NO_BOX} onClick={quiet} onMouseDown={quiet}
           onPointerDown={quiet} onKeyDown={quiet}>
