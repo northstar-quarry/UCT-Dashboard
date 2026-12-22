@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { rolloutBucket, rolloutOverride } from '../../lib/persistence/rolloutBucket'
 
 // Journal 2.0 P4 runtime shell kill-switch. Mirrors the Phase-C bars-push gate
 // (`StockChart.jsx` `uct.barsPush.enabled`) EXACTLY: an explicit per-browser
@@ -23,26 +24,15 @@ const SHELL_KEY = 'uct.j2.shell'          // explicit override: 'v5' | 'v8'
 const BUCKET_KEY = 'uct.j2.shell.bucket'  // stable per-browser rollout bucket
 export const J2_SHELL_EVENT = 'uct-j2shell-change'
 
-// Stable per-browser rollout bucket [0,100), assigned once + persisted so a
-// browser's in/out status doesn't flip between renders (or as the dial ramps).
-function _rolloutBucket() {
-  try {
-    let b = localStorage.getItem(BUCKET_KEY)
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem(BUCKET_KEY, b) }
-    const n = parseInt(b, 10)
-    return Number.isFinite(n) ? n : 100
-  } catch { return 100 }  // no storage → out of rollout (safe default = legacy)
-}
-
 // Resolve the active shell: explicit 'v8'/'v5' override wins, else the staged
 // percentage rollout keyed by the stable bucket. Never throws.
 export function resolveJ2Shell() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem(SHELL_KEY) : null
-    if (ls === 'v8') return 'v8'   // explicit legacy (instant per-browser revert)
-    if (ls === 'v5') return 'v5'   // explicit new (canary / power user)
-    return _rolloutBucket() < J2_SHELL_ROLLOUT_PCT ? 'v5' : 'v8'  // default: staged rollout
-  } catch { return 'v8' }  // storage unavailable → safest fallback = legacy shell
+  const ls = rolloutOverride(SHELL_KEY)
+  if (ls === 'v8') return 'v8'   // explicit legacy (instant per-browser revert)
+  if (ls === 'v5') return 'v5'   // explicit new (canary / power user)
+  // default: staged rollout, keyed by the stable per-browser bucket. ⛔ A bucket storage cannot hold (a FULL
+  // localStorage) is this page's, never the legacy shell by default (lib/persistence/rolloutBucket.js).
+  return rolloutBucket(BUCKET_KEY) < J2_SHELL_ROLLOUT_PCT ? 'v5' : 'v8'
 }
 
 // Operator/canary helper: set the shell override AND dispatch the same-tab event

@@ -224,18 +224,21 @@
  * (hub/HubRoot.jsx), and its pill runs beside it at the same height
  * (hub/HubChip.jsx). The bottom toolbar below is 1 + 5 + 44 + max(5px, safe-area)
  * px tall (`.toolbar`), so the hub reaches 102 + safe-area - max(5px, safe-area)
- * px up into the chart: over the time axis, the newest bars and the last pane's
- * price-axis value. While the hub is on screen (html[data-hub-engaged], written by
- * HubRoot) the chart stops above it, with 4 px to spare, so the value a member
- * reads last is never under the pill. The floating buttons also tuck while the
+ * px up from the toolbar's top edge. Since 2026-12-22 the first thing above the
+ * toolbar is the range row (`.rangeRow`, 1D…All, top-tier audit #7), then the
+ * chart. While the hub is on screen (html[data-hub-engaged], written by HubRoot)
+ * the RANGE ROW stops above it, with 4 px to spare, and the chart above that, so
+ * neither a range tab (the mobile WebKit capture showed 5Y and All under the pad)
+ * nor the time axis, the newest bars and the last pane's price-axis value are
+ * ever under the pill. The band between the row and the toolbar is the hub's. The floating buttons also tuck while the
  * chart is touched (hooks/useChartTouchTuck.js); this inset is for the resting read.
  *
  * Phone only (≤640 px): the tablet shell docks its companion panel instead, and a
- * member without the hub keeps every pixel. Rail: chartBottomInset.test.js, which
- * derives the overlap from the hub's and the toolbar's own declarations. */
+ * member without the hub keeps every pixel. Rail: chartTouchTuck.wire.test.jsx (B3),
+ * which derives the overlap from the hub's and the toolbar's own declarations. */
 @media (max-width: 640px) {
-  :global(html[data-hub-engaged]) .shell:not(.tabletShell) .paneWrap {
-    padding-bottom: calc(106px + env(safe-area-inset-bottom, 0px) - max(5px, env(safe-area-inset-bottom, 0px)));
+  :global(html[data-hub-engaged]) .shell:not(.tabletShell) .rangeRow {
+    margin-bottom: calc(106px + env(safe-area-inset-bottom, 0px) - max(5px, env(safe-area-inset-bottom, 0px)));
   }
 }
 
@@ -1392,3 +1395,71 @@
 /* ⛔ THE ONE BADGE THAT CHANGES WHETHER YOU SHOULD TAP THE ROW AT ALL. */
 .symBadge_delisted { background: rgba(255, 91, 91, 0.16); color: #ff8b8b; }
 .resultRowDelisted .resultTicker, .resultRowDelisted .resultName { opacity: 0.62; }
+
+/* ── Range tabs (Lane C, top-tier audit #7) ───────────────────────────────
+   1D 1W 1M 3M YTD 1Y 5Y All under the chart, Robinhood's row. Eight equal
+   tabs with no gap, so each is a 44 px target down to a 360 px phone (the
+   mobile WebKit gate measures the element's own box). Quiet until chosen: the
+   active range is the one gold touch (UCT Signature "the mix"). */
+.rangeRow {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+}
+.rangeTabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+}
+.rangeTab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.rangeTabActive {
+  color: var(--ut-gold);
+  background: color-mix(in srgb, var(--ut-gold) 14%, transparent);
+}
+@media (pointer: coarse) {
+  .rangeTab { transition: transform 90ms ease, background-color 90ms ease; }
+  .rangeTab:active { transform: scale(0.94); }
+}
+
+/* The scrub readout (audit #6): while a hold scrubs the chart, the strip's
+   name line is the bar's date and time, and the quote is that bar's. */
+.scrubTime { color: var(--text); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.quoteScrub .price { color: var(--text-bright); }
+
+/* Full screen (audit #6): the chart shell takes the whole screen, over the
+   app's bars and the hub, under every sheet (--z-modal). The strip, range row
+   and toolbar stay (the readout, the ranges and the way out, which is the
+   toolbar door that led in). A rotated phone keeps the landscape rules above. */
+.shell.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-fab) + 1);
+  height: 100vh;
+  height: 100dvh;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
