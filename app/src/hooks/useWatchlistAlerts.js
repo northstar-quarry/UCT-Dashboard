@@ -1,6 +1,7 @@
 import useSWR, { mutate as globalMutate } from 'swr'
 import { useAuth } from '../context/AuthContext'
 import { failureDetail, readSuccessBody } from '../lib/responseBody'
+import { notePositiveMoment } from '../lib/reviewMoments'
 
 const fetcher = url => fetch(url).then(r => r.ok ? r.json() : [])
 
@@ -42,6 +43,7 @@ export async function createPriceAlert(body) {
   const alert = read.ok && read.body?.id ? read.body : null
   if (alert) globalMutate(ALERTS_WIDGET_KEY, (cur) => (Array.isArray(cur) ? [alert, ...cur] : cur), { revalidate: true })
   revalidateAllAlerts()
+  notePositiveMoment('alert_created') // the phone app may ask for a store rating a moment later (lib/reviewPrompt.js)
   return { ok: true, alert }
 }
 

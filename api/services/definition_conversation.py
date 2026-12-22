@@ -16913,6 +16913,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         # the corrector (`tests/test_door_a_publishers_number_uct_has_no_name_for.py`, red on master since 12-01)
         if calls:
             result = with_held_data_said(result)                       # ⭐⭐ never "UCT has no <data it holds>"
+            from api.services import door_reply_facts                  # noqa: PLC0415 -- (2026-12-22) nor a false reason
+            result = door_reply_facts.with_reason_true(result, chart)  # beside UCT's own "UCT holds it" line
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
         result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where

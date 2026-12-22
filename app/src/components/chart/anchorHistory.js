@@ -60,13 +60,24 @@ export function anchorInGap(dateMs, barMs, tf) {
  * @param {Array|null} o.ownRows  a host's own bars, all of them in (no store), or null
  * @param {(tf: string) => Array|null} o.settledRows  the rows held for a timeframe, only where settled (prefetch settledRows)
  * @param {(t: any) => number} o.toMs  a bar's time in ms
+ * @param {number|null} [o.listedMs]  the symbol's FINAL first-trade day (`/api/ticker-ipo`, first_trade_final), in ms, or null
  */
-export function anchorGapProved({ dateMs, barMs, tf, ownRows = null, settledRows, toMs }) {
+export function anchorGapProved({ dateMs, barMs, tf, ownRows = null, settledRows, toMs, listedMs = null }) {
   const intraday = !['days', 'weeks', 'months'].includes(parseTf(tf)?.unit)   // (a custom one too: 2h, 4h)
   if (!anchorInGap(dateMs, barMs, tf)) return false
   const own = ownRows ?? settledRows?.(tf)
   if (!own?.length) return false
   const days = !intraday ? own : ownRows ? null : settledRows?.('D')
+  // ⭐ (2026-12-22, the goal scorecard OFFHRS1222: BEZ 1m at 5/19/2023 drew 1/27/2011, BTQ 5m at 5/1/2012 drew 12/15/2010, and
+  // said nothing) A DATE BEFORE THE SYMBOL'S CURRENT LISTING. A reused symbol's intraday rows run on under it from before its
+  // current listing (BEZ's end 1/27/2011; its current listing began 2/10/2026), while its days start at that listing
+  // (listing_break): no day is held at or before the date, so the rule below can never prove the gap and the chart drew the
+  // earlier rows as if they were the date's. The listing is the second witness, ONLY where the held days agree with it: no
+  // held day at or before the date (none held, or all after it). A held day there (an uplisting after OTC trading, a vendor
+  // `list_date` later than real trading) contradicts it, and the rule below decides as before (review of #6008, F2). Only a
+  // FINAL listing (StockChart `_firstTradeDate`; never a provisional one), only after the date (a listing before it, MGLD's
+  // 1996 over bars from 2022, proves nothing), and the rows settled, as above. Days are oldest first (the loop below too).
+  if (Number.isFinite(listedMs) && listedMs > dateMs && !(days?.length && toMs(days[0]?.t) <= dateMs)) return true
   if (!days?.length) return false
   let before = NaN
   let after = NaN

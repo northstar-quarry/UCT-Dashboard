@@ -29,6 +29,7 @@
   "canonicalise:timeframe",
   "chart:first-page",
   "chart:scalar-current-only",
+  "chart:tv-first-bar",
   "door:not-installed",
   "engine:error",
   "engine:withheld",
