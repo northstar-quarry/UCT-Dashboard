@@ -6,6 +6,8 @@ import { buildDoc, uploadImage } from './hooks/useFloor'
 import Input from '../components/ui/Input'
 import Textarea from '../components/ui/Textarea'
 import { resolveCashtags } from '../lib/tickerResolver'
+import { useHasNoHover } from '../hooks/useBreakpoint'
+import { detailsPlaceholder } from './composerHint'
 
 const FLAIRS = ['Question', 'Discussion', 'Trade Idea', 'Lesson', 'Deep Dive']
 
@@ -16,6 +18,7 @@ function extractTickers(text) {
 }
 
 export default function Composer({ onClose, onSubmit }) {
+  const noHover = useHasNoHover()
   const [flair, setFlair] = useState('Question')
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
@@ -90,7 +93,7 @@ export default function Composer({ onClose, onSubmit }) {
           </div>
           <Input aria-label="Title" className="field" placeholder="An interesting, specific title — a real question or topic"
             value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
-          <Textarea aria-label="Details" className="field" placeholder="Add detail, context, your levels, or your thinking. Use $TICKER to tag symbols, or paste an image with Ctrl+V. Leave a blank line between paragraphs."
+          <Textarea aria-label="Details" className="field" placeholder={detailsPlaceholder(noHover)}
             value={body} onChange={(e) => setBody(e.target.value)} onPaste={onPaste} />
 
           {/* image attachment previews */}

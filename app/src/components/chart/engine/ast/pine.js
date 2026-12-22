@@ -31073,6 +31073,8 @@ function translatePineResult(source, opts = {}) {
   let overlay = null
   // PRICE-SCALE JOIN: which scale the declaration puts the script on (`declarationScale`).
   let declScale = null
+  // How the declaration says every plot's number reads (`declarationFormat`): `'percent'`, or null.
+  let declFormat = null
   const levels = []
   /** ⭐⭐ e96 — every `hline(…)` the script writes, bare (`hline(70)`) or bound to a handle
    *  (`h = hline(70)`), in source order: its arguments and the scope they were written in.
@@ -31770,6 +31772,7 @@ function translatePineResult(source, opts = {}) {
       // here in the tokens and was walked past.
       overlay = declarationOverlay(toks)
       declScale = declarationScale(toks)
+      declFormat = declarationFormat(toks)
       notes.push(noteOf('pine:declaration',
         'the indicator() declaration decides how a chart draws, and a screen reads none of it',
         first))
@@ -31792,6 +31795,8 @@ function translatePineResult(source, opts = {}) {
       for (const argName of DECLARATION_PRESENTATION_ARGS) {
         const a = callNamedArgToks(toks, argName)
         if (!a) continue
+        // (a percent format IS carried, `presentation.format`, so it is not listed as left behind)
+        if (argName === 'format' && declFormat) continue
         notes.push(noteOf('pine:chart-only', chartOnlyNote(word, { arg: argName }), a.nameTok))
       }
       continue
@@ -31810,6 +31815,7 @@ function translatePineResult(source, opts = {}) {
         title = firstString ? firstString.value : null
         overlay = declarationOverlay(toks)
         declScale = declarationScale(toks)
+        declFormat = declarationFormat(toks)
         notes.push(noteOf('pine:strategy-chart', STRATEGY_CHART_NOTE, first))
         calcBarsDeclared(toks, word)
         continue
@@ -34196,6 +34202,8 @@ function translatePineResult(source, opts = {}) {
       overlay,
       // Present only when the declaration passes `scale =`, so every other result keeps its shape.
       ...(declScale ? { scale: declScale } : {}),
+      // Present only when the declaration passes `format = format.percent` (`declarationFormat`).
+      ...(declFormat ? { format: declFormat } : {}),
       levels,
       // ⭐ e96 — the `hline`s this door could not read, by ordinal and reason; present only when there are any.
       ...(levelsWithheld.length ? { levelsWithheld } : {}),
@@ -37566,6 +37574,12 @@ function outputPresentation(args, ctx) {
   // ⭐⭐ (2026-12-14, set d picture-D005) `histbase`: where a histogram's bars grow from (`presentation.histogramBaseline`)
   const hb = numberValue((arg('histbase') || {}).value)
   if (hb !== null) pres.base = hb
+  // `plot(..., format = format.percent)`: this one plot's number reads as a percent, whatever the declaration says; any
+  // other format constant it names keeps it off the declaration's percent (`PLOT_FORMATS`). Absent stays absent.
+  const fmt = kind === 'plot' ? arg('format') : null
+  if (fmt && fmt.value && fmt.value.type === 'name' && Object.prototype.hasOwnProperty.call(PLOT_FORMATS, fmt.value.name)) {
+    pres.format = PLOT_FORMATS[fmt.value.name]
+  }
 
   // ⭐⭐ C3A — A MARKER CALL'S `style=` IS A SHAPE, NOT A PLOT STYLE.
   //
@@ -37835,6 +37849,19 @@ function declarationScale(toks) {
   }
   return 'other'
 }
+
+/** `indicator(..., format = format.percent)`: every plot's number reads as a percent on the legend and the scale.
+ *  `'percent'` for exactly that constant; `null` for an absent argument, another constant or an expression (the chart
+ *  then formats the number its own way, as before, and the argument is listed as chart-only). */
+function declarationFormat(toks) {
+  const a = callNamedArgToks(toks, 'format')
+  if (!a) return null
+  const v = a.value
+  return v.length === 1 && v[0].kind === 'ident' && v[0].value === 'format.percent' ? 'percent' : null
+}
+/** What a plot's own `format =` says: a percent, or a format that is not one (which keeps the plot off the
+ *  declaration's percent). `format.inherit` is the declaration's, so it is not listed. */
+const PLOT_FORMATS = Object.freeze({ 'format.percent': 'percent', 'format.price': 'other', 'format.volume': 'other', 'format.mintick': 'other' })
 
 /** ⭐⭐ P0 0H (2026-10-05) — ONE NAMED ARGUMENT OF THE FIRST CALL IN A STATEMENT,
  *  as its value tokens, or `null` when the call does not pass it.

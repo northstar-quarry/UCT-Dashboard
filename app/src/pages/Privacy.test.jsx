@@ -114,7 +114,11 @@ test('never claims activity data is anonymous — page views are stored per acco
 
 test('states how long deleted data can survive in backups', () => {
   renderWithProviders(<Privacy />)
-  expect(screen.getByText(/can remain in those\s+copies for up to 7 days/)).toBeInTheDocument()
+  // 14 since PR #5762 (the backups keep 14 days: store_backup.RETAIN, J2_ATTACHMENT_BACKUP_RETAIN_DAYS); this
+  // line still said 7 and was red on master. DeleteAccountInfo.test.jsx holds the number to the code.
+  expect(screen.getByText(/can remain in those\s+copies for up to 14 days/)).toBeInTheDocument()
+  expect(screen.getByText(/a backup that is restored deletes deleted accounts again before it is used/))
+    .toBeInTheDocument()
 })
 
 test('covers the Browser Capture extension — the Chrome Web Store listing points here', () => {

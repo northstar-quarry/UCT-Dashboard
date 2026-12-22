@@ -53,6 +53,9 @@ const DeletionBanner = lazy(() => import('./DeletionBanner').catch(() => ({ defa
 // The page's one general toast (lib/appToast.js): lib/ code with no screen of its own says a sentence through it.
 const AppToast = lazy(() => import('./AppToast').catch(() => ({ default: () => null })))
 const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() => ({ default: () => null })))
+// The phone app's lock-screen watch (uct-ios lane L): keeps a running watch fed while the app is open. Fetched only
+// in a shell with the `live-activity` capability; off first load.
+const LockScreenWatchHost = lazy(() => import('./mobile/LockScreenWatchHost').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
   const location = useLocation()
@@ -351,6 +354,7 @@ export default function Layout({ children }) {
           <Suspense fallback={null}><ContinuityHost /></Suspense>
           <CommandPaletteGate ref={paletteRef} />
           {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
+          {hasNativeCapability('live-activity') && <Suspense fallback={null}><LockScreenWatchHost /></Suspense>}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />

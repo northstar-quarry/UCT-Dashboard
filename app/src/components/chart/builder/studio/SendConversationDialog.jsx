@@ -79,7 +79,7 @@ export default function SendConversationDialog({
         ) : (
           <>
             <p className={styles.privacy} data-testid="send-conversation-privacy">
-              This sends the conversation below to UCT: what you wrote, what UCT Intelligence
+              This sends the conversation below to UCT: what you wrote, what the UCT Agent
               answered, and the indicator as it stands. We keep it only to improve Create Indicator,
               and you can withdraw it, which deletes it, at any time.
             </p>

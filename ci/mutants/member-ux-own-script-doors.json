@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Member-experience audit of 2026-12-21, item 1: an indicator the member built as a script (JavaScript lane, or a Pine script run bar by bar) has the same doors as a formula on the legend chip, in the inspector and in Your indicators; a copy installed from another member's share, a built-in and an unstored script keep the doors they had.",
+ "mutants": [
+  {
+   "id": "OSD-1",
+   "mutant": "the member's own script is not their own again",
+   "file": "app/src/components/chart/builder/definitionActions.js",
+   "from": "  if (ownScript(def)) return 'user'\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ownScriptDoors.test.jsx",
+   "expectRed": "a JavaScript build the member saved"
+  },
+  {
+   "id": "OSD-2",
+   "mutant": "a script copied from another member's share gets the owner's doors",
+   "file": "app/src/components/chart/builder/definitionActions.js",
+   "from": "\n    && !(def.origin && typeof def.origin === 'object'))",
+   "to": ")",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ownScriptDoors.test.jsx",
+   "expectRed": "copied from another member"
+  },
+  {
+   "id": "OSD-3",
+   "mutant": "a Pine script's hand editor is called a formula",
+   "file": "app/src/components/chart/legend/chipMenu.js",
+   "from": "label: editor === 'script' ? 'Edit script' : 'Edit formula'",
+   "to": "label: 'Edit formula'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ownScriptDoors.test.jsx",
+   "expectRed": "a Pine script"
+  },
+  {
+   "id": "OSD-4",
+   "mutant": "a JavaScript build in Your indicators gets a formula door that has no formula to open",
+   "file": "app/src/components/chart/YourIndicatorActions.jsx",
+   "from": "  const editor = def.compute ? editDoorOf(def) : 'formula'",
+   "to": "  const editor = 'formula'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ownScriptDoors.test.jsx",
+   "expectRed": "a JavaScript build"
+  }
+ ]
+}

@@ -12,6 +12,12 @@
 // them equal to api/services/account_deletion.py (the wait), api/j2_attachments_backup.py and
 // api/services/store_backup.py (the backups). The "what is deleted / kept" lists follow
 // docs/account-deletion-manifest.md, which is generated from the purge code. Change the code, change this page.
+//
+// ⭐ 2026-12-21 (Lane X): the "Not yet removed automatically" paragraph is GONE because it stopped being true.
+// Every store it named is erased by the automatic deletion now, and tests/test_account_deletion_end_to_end.py
+// proves it by deleting a real account and searching every database and file for the member. What is still
+// kept is listed below, and nothing else is: do not add a "we remove it by hand" line for account data again
+// without a code reason. The one hand-removed item left is NOT account data (see "Stored outside your account").
 import { Link } from 'react-router-dom'
 import styles from './Legal.module.css'
 import { CONTACT } from './Help'
@@ -24,6 +30,8 @@ export const DELETION = Object.freeze({
   backupDays: 14,
   /** The sentence the form asks for (account_deletion.CONFIRMATION). */
   sentence: 'delete my account',
+  /** How long a spoken reply's audio stays in the cache (voice_audio_cache.CACHE_TTL_SECONDS). */
+  voiceCacheDays: 7,
 })
 
 export default function DeleteAccountInfo() {
@@ -89,7 +97,8 @@ export default function DeleteAccountInfo() {
           <li>
             <strong>Your account</strong>: email address, display name, profile picture, password hash,
             two-factor setup, sign-in sessions, saved device sign-ins, notification registrations,
-            preferences and your sign-in and activity history.
+            preferences and your sign-in and activity history. If you joined our waiting list or asked
+            for a call with the same email address before you had an account, that entry is deleted too.
           </li>
           <li>
             <strong>Your journal and notebook</strong>: trades, positions, daily notes, notes and folders,
@@ -99,16 +108,25 @@ export default function DeleteAccountInfo() {
           <li>
             <strong>Brokerage connections</strong>: the connection is revoked at SnapTrade, and the
             positions, balances and transactions we imported, and the encrypted connection key, are
-            deleted.
+            deleted. We tell SnapTrade to delete its record of you as well. If SnapTrade cannot be
+            reached at that moment, we ask again every 30 minutes until it confirms.
           </li>
           <li>
             <strong>Watchlists, tags, alerts and saved work</strong>: watchlists, flags and colour tags,
-            price and scan alerts, alert webhooks, saved indicators and formulas, and your own data series.
+            price and scan alerts, alert webhooks, saved indicators and formulas, your own data series,
+            saved chart layouts with their earlier versions and share links (the links stop working),
+            saved colour themes, and breadth measures you wrote.
           </li>
           <li>
             <strong>AI and voice history</strong>: Compass and assistant conversations, coaching reviews,
-            AI Search threads and saved answers, voice transcripts, and the search index built from your
-            notes.
+            AI Search threads and saved answers, voice transcripts, the search index built from your
+            notes, and our own log of the questions you asked AI Search and the indicator builder.
+          </li>
+          <li>
+            <strong>Ratings, learning and reports</strong>: ratings and notes you left on Morning Wire
+            sections and chart patterns, your progress and notes on education videos, problem reports
+            you sent from the app, and the technical error reports and usage counts that carry your
+            account number.
           </li>
           <li>
             <strong>Community</strong>: your profile, votes, reactions, bookmarks, notifications and the
@@ -134,8 +152,12 @@ export default function DeleteAccountInfo() {
           <li>
             <strong>Records with your identity removed.</strong> Page-view counts and feedback you sent us
             are kept without your account number or email address. Totals that count toward limits shared
-            by all members (for example the day's AI usage) keep their amounts but not your identity. These
-            no longer identify you and are kept indefinitely.
+            by all members (for example the day's AI usage) keep their amounts but not your identity. A
+            request you typed into the indicator builder can stay in our list of common requests, as text
+            with nothing that links it to you. Weekly Study leaderboards that have already closed keep
+            your score, shown as "Member". These no longer identify you and are kept indefinitely. Audio
+            of replies the voice assistant spoke is cached for up to {DELETION.voiceCacheDays} days under
+            a code made from the words spoken, not under your account, and then removed.
           </li>
           <li>
             <strong>A deletion marker.</strong> We keep your internal account number and the time of
@@ -148,18 +170,18 @@ export default function DeleteAccountInfo() {
             deleted accounts are deleted from it again automatically.
           </li>
           <li>
-            <strong>Not yet removed automatically.</strong> A few records kept outside the main account
-            database are not erased by the automatic deletion yet: saved chart layouts and their history,
-            saved colour themes, ratings and notes you left on Morning Wire sections and chart patterns,
-            your progress and notes on education videos, and technical error and usage logs that carry your
-            account number. Say so in your request, or email <a href={mail}>{CONTACT.email}</a> at any time,
-            and we remove them by hand within {DELETION.graceDays} days.
+            <strong>Stored outside your account.</strong> Two things are not linked to your account, so
+            deleting it cannot find them. When you created your account or changed your plan, a short
+            notice with your email address was posted to our private staff channel. And if you used our
+            chart command in Discord, the settings you saved there are stored under your Discord ID (its
+            activity log clears itself after 30 days). Email <a href={mail}>{CONTACT.email}</a> and we
+            delete both within {DELETION.graceDays} days.
           </li>
           <li>
             <strong>Records held by others.</strong> Our payment provider keeps records of past payments as
             the law requires. Content you chose to send to an AI feature may be kept by that AI provider
-            for up to 30 days under its own terms. Emails you sent us stay in our mailbox until you ask us
-            to delete them.
+            for up to 30 days under its own terms. Our email delivery provider keeps its own record of
+            the emails we sent you. Emails you sent us stay in our mailbox until you ask us to delete them.
           </li>
         </ul>
 
