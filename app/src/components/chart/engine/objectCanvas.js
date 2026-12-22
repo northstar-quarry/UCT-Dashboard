@@ -405,6 +405,10 @@ function levelBars(state) {
  *  neither's: it is text its author placed, and Deepvue draws it exactly there, whatever it lies on (`bareShifts`). */
 const EVERY_BAR = Object.freeze({ has: () => true })
 const bareText = (lb) => lb.style === 'none' || isClearColour(lb.color)
+/** ⭐ (2026-12-22, read off Deepvue's own charts: 140's "S1" on its line, 591's crosses 12 px over a high and under a low) A
+ *  PORTED LABEL OF STYLE `none`, one line of text, IS CENTRED ON ITS POINT, as a `text_outline` is; every other `none` label ends
+ *  at it, as TradingView's does (`noneTop`). ⛔ Two lines or more: no Deepvue picture shows one, so it stands as it did. */
+const endsAtPoint = (state, lb, lines) => lb.style === 'none' && !(state.ported && lines === 1)
 const isPointerName = (lb) => !!(lb.text && lb.color && LABEL_ANCHOR[lb.style] && LABEL_ANCHOR[lb.style].dy !== 0 && !SHAPE_STYLES.has(lb.style))
 
 /** The distance each label's body moves (`spreadLabels`), for the labels with a body above or below their bar. */
@@ -518,7 +522,7 @@ function bareShifts(state, { xy, top, bottom, right }) {
     const rows = labelLines(lb.text).length - 1
     const { dy } = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
     // its first line's top, where the painter puts it: over the point, or centred in the body nobody sees
-    const y0 = p.y + (lb.offset_y || 0) + (lb.style === 'none' ? g.noneTop - rows * g.pitch
+    const y0 = p.y + (lb.offset_y || 0) + (endsAtPoint(state, lb, rows + 1) ? g.noneTop - rows * g.pitch
       : dy * ((g.bodyH + rows * g.pitch) / 2 + (POINTER_STYLES.has(lb.style) ? g.pointerV : 0)) + g.centredTop - (rows / 2) * g.pitch)
     const key = `${lb.x}|${lb.y}`
     if (!at.has(key)) at.set(key, { y0: Infinity, y1: -Infinity, anchorY: p.y, of: [] })
@@ -938,10 +942,10 @@ export function paintObjects(ctx, state, m) {
     }
     if (lb.style === 'none' || lb.style === 'text_outline') {
       // TEXT ALONE — no body (a `none` label's colour is its shape's, and it has none).
-      // `none`: the block ENDS at the anchor (its last line's top at `noneTop`);
+      // `none`: the block ENDS at the anchor (its last line's top at `noneTop`), but for a port's (`endsAtPoint`);
       // `text_outline`: the block is CENTRED on the anchor (a one-line text's top at `centredTop`)
       if (text) {
-        const lineTop = lb.style === 'none'
+        const lineTop = endsAtPoint(state, lb, n)
           ? (i) => y + stagger + g.noneTop - (n - 1 - i) * g.pitch
           : (i) => y + stagger + g.centredTop + (i - (n - 1) / 2) * g.pitch
         const tx = p.x + textInFromLeft(lines, p.x, ctx.textAlign)
@@ -955,7 +959,7 @@ export function paintObjects(ctx, state, m) {
       }
       ctx.restore()
       seen(p.x, y)
-      const top = text ? (lb.style === 'none' ? y + g.noneTop - (n - 1) * g.pitch : y + g.centredTop - ((n - 1) / 2) * g.pitch) : y
+      const top = text ? (endsAtPoint(state, lb, n) ? y + g.noneTop - (n - 1) * g.pitch : y + g.centredTop - ((n - 1) / 2) * g.pitch) : y
       takes(lb, Math.min(y, top), Math.max(y, top + (text ? n * g.pitch : 0)))
       drawn.label += 1
       continue

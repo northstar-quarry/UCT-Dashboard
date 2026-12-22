@@ -2,7 +2,7 @@
 out of 100 on each thing a member would notice.
 
     py -3.12 tools/deepvue_scorecard.py --corpus <dir of Deepvue .js programs> [--bars C:/data/bars.db] [--symbol NVDA]
-        [--budget-ms 1500] [--reviewed <file>] [--out <file>]
+        [--budget-ms 1500] [--reviewed <file>] [--out <file>] [--more-bars <dir of <SYMBOL>_5.json>]
 
 The corpus is local (community programs, never committed): this tool only reads it, and writes its input and results to a
 temporary folder (or --out). The bar store is opened read-only.
@@ -15,7 +15,8 @@ Scores (each the share of the WHOLE corpus that passes, so 100 is every program)
   clean       the chart acceptance check (chartAcceptance.js) finds nothing on either chart at three zooms; a finding a
               person has reviewed as the program's own design is listed in --reviewed ({"<program>|<tf>|<code>|<plot>":
               "why"}) and shown apart, never silently passed
-  fast 5m     the background worker's own run (runScript) at the full 5 minute depth finishes within --budget-ms
+  fast 5m     the background worker's own run (runScript) at the full 5 minute depth takes at most --budget-ms of PROCESSOR
+              time, the median of five runs: a clock measured how busy the computer was (84, then 64, on the same programs)
 """
 from __future__ import annotations
 
@@ -60,7 +61,16 @@ def _declared(src: str) -> list[str]:
     return re.findall(r'"([^"]+)"', s.group(1)) if s else []
 
 
-def build_input(corpus: str, bars_db: str, symbol: str) -> tuple[dict, dict]:
+def _more_bars(folder: str, sym: str, first: int, last: int) -> list[dict]:
+    """``<folder>/<SYMBOL>_5.json`` ([{t, o, h, l, c, v}], as /api/bars answers), the bars from ``first`` to ``last``."""
+    path = os.path.join(folder, f"{sym}_5.json") if folder else ""
+    if not path or not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        return [b for b in json.load(fh) if first <= b["t"] <= last]
+
+
+def build_input(corpus: str, bars_db: str, symbol: str, more: str = "") -> tuple[dict, dict]:
     ports, refused = {}, {}
     for name in sorted(os.listdir(corpus)):
         if not name.endswith(".js"):
@@ -80,7 +90,9 @@ def build_input(corpus: str, bars_db: str, symbol: str) -> tuple[dict, dict]:
             d = _bars(db, sym, "D", 600)
             if not d:
                 continue
-            others[sym] = {"D": d, "5": [b for b in _bars(db, sym, "5", 8000) if b["t"] >= first5]}
+            # a symbol whose store rows do not cover the chart's window is read from --more-bars, when that holds it
+            held = [b for b in _bars(db, sym, "5", 8000) if b["t"] >= first5]
+            others[sym] = {"D": d, "5": held or _more_bars(more, sym, first5, own["5"][-1]["t"] if own["5"] else 0)}
     finally:
         db.close()
     return {"symbol": symbol, "ports": ports, "bars": own, "others": others}, refused
@@ -133,9 +145,9 @@ def score(results: dict, refused: dict, total: int, budget_ms: int, reviewed: di
                 clean = False
         if clean:
             passed["clean"].append(name)
-        ms = row.get("workerMs")
+        ms = row.get("workerCpuMs")
         if row.get("workerStop") or not isinstance(ms, int) or ms > budget_ms:
-            fails["fast 5m"].append(f"{name}: {row.get('workerStop') or ''} {ms} ms on {row.get('workerBars')} bars".replace("  ", " "))
+            fails["fast 5m"].append(f"{name}: {row.get('workerStop') or ''} {ms} ms of processor time on {row.get('workerBars')} bars".replace("  ", " "))
         else:
             passed["fast 5m"].append(name)
     scores = {k: round(100 * len(passed[k]) / total_of[k]) if total_of[k] else 0 for k in SCORES}
@@ -151,6 +163,7 @@ def main() -> int:
     ap.add_argument("--symbol", default="NVDA")
     ap.add_argument("--budget-ms", type=int, default=1500)
     ap.add_argument("--reviewed", default=None, help="reviewed findings (default: scorecard_reviewed.json beside the corpus)")
+    ap.add_argument("--more-bars", default="", help="a local folder of <SYMBOL>_5.json for symbols the store has no 5m bars of")
     ap.add_argument("--out", default=None, help="write the full results here (default: a temporary folder)")
     ap.add_argument("--rescore", default=None, help="score a finished run's folder again (its in.json and raw.json)")
     a = ap.parse_args()
@@ -166,7 +179,7 @@ def main() -> int:
             inp = json.load(fh)
         refused = json.load(open(ref_path, encoding="utf-8")) if os.path.exists(ref_path) else {}
     else:
-        inp, refused = build_input(a.corpus, a.bars, a.symbol)
+        inp, refused = build_input(a.corpus, a.bars, a.symbol, a.more_bars)
         with open(in_path, "w", encoding="utf-8") as fh:
             json.dump(inp, fh)
         with open(ref_path, "w", encoding="utf-8") as fh:
@@ -189,7 +202,7 @@ def main() -> int:
             reviewed = json.load(fh)
     scores, detail = score(results, refused, total, a.budget_ms, reviewed, inp["others"])
 
-    print(f"Deepvue scorecard: {total} programs, {a.symbol}, fast = within {a.budget_ms} ms at "
+    print(f"Deepvue scorecard: {total} programs, {a.symbol}, fast = within {a.budget_ms} ms of processor time at "
           f"{len(inp['bars']['5'])} 5m bars")
     for k in SCORES:
         print(f"  {k:<12} {scores[k]:>3}/100   ({len(detail['fails'][k])} short)")
