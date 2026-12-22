@@ -4,11 +4,11 @@
 //      inside; D1b the same rows: nothing differs
 //   D2 a regular-hours chart: rows its view hides are not counted (the store's pre-market and after-hours rows)
 //   D3 CONTROL an extended chart counts them
-//   D4 pendingCurrentDetail: a feed waiting its gap (its path, its wait, later changes folded in), a hidden pass still
+//   D4 pendingCurrentDetail: a feed waiting its gap (its path, its wait), a hidden pass still
 //      applying ('work'), nothing waiting
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { drawnRowsDiff } from './doubleBuffer'
-import { addPendingCurrent, createBoardVisibility, forwardWhileCurrent, pendingCurrentDetail, HIDDEN_FEED_MIN_GAP_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests } from './boardVisibility'
+import { drawnRowsDiff, pendingCurrentDetail } from './doubleBuffer'
+import { addPendingCurrent, createBoardVisibility, forwardWhileCurrent, HIDDEN_FEED_MIN_GAP_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests } from './boardVisibility'
 
 // 2026-12-14 (Mon) and 2026-12-15 (Tue), regular sessions 09:30-16:00 ET = 14:30-21:00 UTC
 const open = (d) => Date.UTC(2026, 11, d, 14, 30) / 1000
@@ -75,19 +75,19 @@ describe('pendingCurrentDetail: what a hidden current layer has waiting', () => 
     const notify = vi.fn()
     const f = forwardWhileCurrent(v, notify)
     f.cb()
-    expect(pendingCurrentDetail(v)).toEqual([{ kind: 'feed', age: 0, path: 'slow', wait: 0, more: 0, ran: null }])
+    expect(pendingCurrentDetail(v)).toEqual([{ kind: 'feed', age: 0, path: 'slow', wait: 0, ran: null }])
     await vi.advanceTimersByTimeAsync(0)
     expect(notify).toHaveBeenCalledTimes(1)
     expect(pendingCurrentDetail(v), 'run: nothing waits').toEqual([])
-    // inside the gap: waits for its end; two more changes fold into it
+    // inside the gap: waits for its end (two more changes fold into it)
     f.cb()
     await vi.advanceTimersByTimeAsync(300)
     f.cb(); f.cb()
-    expect(pendingCurrentDetail(v)).toEqual([{ kind: 'feed', age: 300, path: 'slow', wait: HIDDEN_FEED_MIN_GAP_MS, more: 2, ran: null }])
+    expect(pendingCurrentDetail(v)).toEqual([{ kind: 'feed', age: 300, path: 'slow', wait: HIDDEN_FEED_MIN_GAP_MS, ran: null }])
     // a hidden pass still applying beside it
     const off = addPendingCurrent(v, () => {})
     await vi.advanceTimersByTimeAsync(40)
-    expect(pendingCurrentDetail(v)).toEqual([{ kind: 'feed', age: 340, path: 'slow', wait: HIDDEN_FEED_MIN_GAP_MS, more: 2, ran: null }, { kind: 'work', age: 40 }])
+    expect(pendingCurrentDetail(v)).toEqual([{ kind: 'feed', age: 340, path: 'slow', wait: HIDDEN_FEED_MIN_GAP_MS, ran: null }, { kind: 'work', age: 40 }])
     off()
     await vi.advanceTimersByTimeAsync(HIDDEN_FEED_MIN_GAP_MS)
     expect(notify).toHaveBeenCalledTimes(2)
@@ -103,7 +103,7 @@ describe('pendingCurrentDetail: what a hidden current layer has waiting', () => 
     await vi.advanceTimersByTimeAsync(0)
     expect(typeof done).toBe('function')
     await vi.advanceTimersByTimeAsync(120)
-    expect(pendingCurrentDetail(v)).toEqual([{ kind: 'feed', age: 120, path: 'slow', wait: 0, more: 0, ran: 120 }])
+    expect(pendingCurrentDetail(v)).toEqual([{ kind: 'feed', age: 120, path: 'slow', wait: 0, ran: 120 }])
     done()
     expect(pendingCurrentDetail(v)).toEqual([])
     f.stop()

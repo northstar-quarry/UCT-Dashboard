@@ -28,7 +28,7 @@
 
 import { flushSync } from 'react-dom'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
-import { createBoardVisibility, hasPendingCurrent, pendingCurrentDetail, whenInputQuiet, pressPreRenderAllowed, timePressRender } from './boardVisibility'
+import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender } from './boardVisibility'
 import { registerPressChart, pressPreRenderFits, enqueueRowPrep, dropRowPrep, stagedRowFor } from './pressBoard'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
@@ -48,7 +48,7 @@ import { swapLayerDom } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, drawnRowsProof, drawnRowsDiff, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, drawnRowsProof, drawnRowsDiff, pendingCurrentDetail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
@@ -89,7 +89,7 @@ const _storeBars = (key, report) => {
  *  snapshot; 'none' = the key is not held), the two lengths, and whether the first and last bar agree. Read-only, and
  *  only on a refusal. doubleBufferStats().log[].view.stale
  *  (2026-12-22) ...and EXACTLY what: `diff` (doubleBuffer drawnRowsDiff: the rows the chart draws, walked by bar time),
- *  `src` (where the store's snapshot of now came from, and its tail's status) and `work` (boardVisibility
+ *  `src` (where the store's snapshot of now came from, and its tail's status) and `work` (doubleBuffer
  *  pendingCurrentDetail of the layer `vis`: what it has waiting, and for how long). */
 export function refusedBarsDetail(report, pending = null, vis = null) {
   try {

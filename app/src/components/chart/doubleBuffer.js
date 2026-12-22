@@ -27,7 +27,7 @@ import { lastCandlePos } from './rightMargin'
 import { MIN_BAR_SPACING } from './zoomOutLimit'
 import { isIntradayTf } from '../../data/barStore/types'
 import { afterPaint } from '../../utils/afterPaint'
-import { whenInputQuiet, noteTransitionStarved, transitionsStarve, __resetTransitionStarveForTests } from './boardVisibility'
+import { whenInputQuiet, noteTransitionStarved, transitionsStarve, pendingCurrentMeta, __resetTransitionStarveForTests } from './boardVisibility'
 import { isDesktopApp } from '../../lib/desktopBridge'
 import { sessionBarsOf } from './chartDerived'
 
@@ -333,6 +333,21 @@ export function drawnRowsDiff(now, report) {
     }
   }
   return out
+}
+
+/** (diagnostics: read on a refused press, doubleBufferStats().log[].view.stale.work) THE WORK A CURRENT LAYER HAS WAITING, one
+ *  record each (boardVisibility pendingCurrentMeta): `kind` 'feed' (a store change its chart has not rendered:
+ *  forwardWhileCurrent) or 'work' (a hidden pass still applying: addPendingCurrent); `age`: ms since it began to wait; a
+ *  feed's `path` ('press' | 'prompt' | 'small' | 'slow'), `wait` (the gap it was given, ms) and `ran` (ms since its render
+ *  was asked of React and has not committed; null: not asked yet). Clocks only. */
+export function pendingCurrentDetail(vis) {
+  if (!vis) return []
+  const now = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()
+  return pendingCurrentMeta(vis).map((m) => {
+    if (!m) return { kind: 'work', age: null }
+    if (!m.path) return { kind: 'work', age: Math.round(now - m.at) }
+    return { kind: 'feed', age: Math.round(now - m.at), path: m.path, wait: Math.round(m.wait || 0), ran: m.ran == null ? null : Math.round(now - m.ran) }
+  })
 }
 
 /** (PR 2.1) The view check of a TIMEFRAME press: a timeframe switch keeps the outgoing zoom WIDTH in bars and pins the
