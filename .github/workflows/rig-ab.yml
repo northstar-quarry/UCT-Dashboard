@@ -46,7 +46,7 @@
 
 name: rig ab
 # the PC script finds its dispatched run by this title
-run-name: rig ab ${{ inputs.tag || format('check #{0}', github.event.pull_request.number) }}
+run-name: "rig ab ${{ inputs.tag || format('check pr {0}', github.event.pull_request.number) }}"
 
 on:
   workflow_dispatch:
@@ -131,6 +131,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: The scrub, the verdict and the driver can each fail
         run: |
           set -euo pipefail
