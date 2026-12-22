@@ -776,26 +776,26 @@ _ALERT_PURPOSE = re.compile(
     r"|(?:kept\s+|there\s+|included\s+)?(?:for|to\s+support|to\s+allow|to\s+enable|to\s+power)\s+(?:an?\s+)?alerts?)"
     r"(?:\s+on\s+it)?\b", re.I)
 _ALERT_CODE = re.compile(r"\balert(?:condition)?\s*\(", re.I)
-#: The true reason a Pine script here keeps a plot it does not show (`pine_authoring` "no-plot": a script with no
-#: plot is refused).
-HIDDEN_PLOT_REASON = " because a script here must plot at least one value"
+#: ⚰️ (2026-12-21) `HIDDEN_PLOT_REASON` (" because a script here must plot at least one value") was the reason said in
+#: place of an invented one. It is no longer true: a drawing-only Pine script runs here as it is (the member pane's
+#: objects-only lane, `objectsOnlyPaneGate.js`, armed on web), and rule 11 of `pine_authoring` no longer asks for a
+#: hidden plot. An invented purpose is now cut and no reason is put in its place.
 
 
 def hidden_plot_reasons_cut(reply: Any, source: Any) -> str:
-    """The reply with each reason it gives a hidden plot ("so the script can be used in alerts") replaced by the true
-    one, when the program sets no alert (`alertcondition(` / `alert(`). A program that does set one keeps the words.
-    Never raises (the reply as it came)."""
+    """The reply without each reason it gives a hidden plot ("so the script can be used in alerts"), when the program
+    sets no alert (`alertcondition(` / `alert(`). A program that does set one keeps the words. Never raises (the reply
+    as it came)."""
     if not isinstance(reply, str) or not reply.strip():
         return reply if isinstance(reply, str) else ""
     try:
         code = re.sub(r"//[^\n]*", "", str(source or ""))
         if _ALERT_CODE.search(code):
             return reply
-        pine = bool(re.search(r"\bindicator\s*\(", code)) and bool(re.search(r"\bplot\s*\(", code))
         out = []
         for s in re.split(r"(?<=[.!?])(\s+)", reply):
             if _HIDDEN_WORDS.search(s) and _ALERT_PURPOSE.search(s):
-                s = _ALERT_PURPOSE.sub(HIDDEN_PLOT_REASON if pine else "", s, count=1)
+                s = _ALERT_PURPOSE.sub("", s, count=1)
             out.append(s)
         return "".join(out)
     except Exception:                              # noqa: BLE001

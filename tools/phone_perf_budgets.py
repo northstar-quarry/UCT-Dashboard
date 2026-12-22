@@ -8,7 +8,13 @@ budget (CLAUDE.md, "First-open bytes are a budget").
    downloads, from Vite's build manifest (`build.manifest: true`):
      * `entry`: the static import closure of index.html (every page pays it);
      * each route: the static import closure of the route's lazy root(s) MINUS the entry
-       closure (what tapping into that route adds).
+       closure (what tapping into that route adds);
+     * `always_mounted`: the static closure of the lazy chunks the app SHELL mounts on every
+       page (the voice layer, the command palette, the bar-pack client...) MINUS the entry
+       closure. They are neither the entry nor a route, so until 2026-12-22 no line counted
+       them: the voice layer came to carry the chart engine through one hook, 759 KB compressed
+       on every page, and nothing moved (QA pass 4, #5818). Only what such a chunk imports
+       STATICALLY counts; what it lazy-loads later is on demand, which is the fix, not the cost.
    The chunk list is derived from the import graph on every run, never typed
    (`tools/notebook_perf_budgets.py` owns that walk; this file reuses it). A root the manifest
    does not know is exit 3: a budget that measured nothing did not pass.
@@ -89,6 +95,17 @@ def measure_bytes(budgets: dict, dist: Path) -> dict:
     entry_keys = set(nb.static_closure(manifest, [nb.ENTRY]))
     raw, gz = js_gz(manifest, dist, entry_keys)
     out = {"entry": {"raw": raw, "gz": gz}, "routes": {}}
+    am = budgets.get("always_mounted")
+    if am is not None:
+        roots = resolve_roots(manifest, am.get("roots") or [])
+        if not roots:
+            raise nb.Unevaluable("always_mounted has no roots: a budget that measured nothing did not pass")
+        keys = set(nb.static_closure(manifest, roots)) - entry_keys
+        a_raw, a_gz = js_gz(manifest, dist, keys)
+        per_root = sorted(((js_gz(manifest, dist, set(nb.static_closure(manifest, [r])) - entry_keys)[1], r) for r in roots),
+                          reverse=True)
+        out["always_mounted"] = {"raw": a_raw, "gz": a_gz, "chunks": len(keys), "roots": len(roots),
+                                 "largest": [[g, r] for g, r in per_root[:3]]}
     for route, spec in budgets.get("routes", {}).items():
         keys = set(nb.static_closure(manifest, resolve_roots(manifest, spec["roots"]))) - entry_keys
         r_raw, r_gz = js_gz(manifest, dist, keys)
@@ -103,6 +120,15 @@ def check_bytes(budgets: dict, measured: dict) -> list[str]:
         raise nb.Unevaluable("budget file has no entry.max_gz")
     if measured["entry"]["gz"] > e["max_gz"]:
         breaches.append(f"entry: {measured['entry']['gz']:,} B gz > max {e['max_gz']:,} B")
+    am = budgets.get("always_mounted")
+    if am is None or "max_gz" not in am:
+        raise nb.Unevaluable("budget file has no always_mounted.max_gz (the lazy chunks the shell mounts on every page)")
+    have_am = measured.get("always_mounted")
+    if have_am is None:
+        breaches.append("always mounted: not measured")
+    elif have_am["gz"] > am["max_gz"]:
+        top = ", ".join(f"{r} {g:,} B" for g, r in have_am["largest"])
+        breaches.append(f"always mounted: {have_am['gz']:,} B gz > max {am['max_gz']:,} B (largest: {top})")
     for route, spec in budgets.get("routes", {}).items():
         have = measured["routes"].get(route)
         if have is None:
@@ -200,6 +226,9 @@ def main(argv=None) -> int:
             breaches += check_bytes(budgets, out["bytes"])
             e = out["bytes"]["entry"]
             print(f"entry: {e['gz']:,} B gz ({e['raw']:,} raw) / max {budgets['entry']['max_gz']:,}")
+            a = out["bytes"]["always_mounted"]
+            print(f"always mounted: +{a['gz']:,} B gz ({a['roots']} roots, {a['chunks']} chunks) / max "
+                  f"{budgets['always_mounted']['max_gz']:,}")
             for r, m in out["bytes"]["routes"].items():
                 mx = budgets["routes"][r].get("max_gz")
                 print(f"  {r:16} +{m['gz']:,} B gz ({m['chunks']} chunks) / max {mx:,}" if mx else

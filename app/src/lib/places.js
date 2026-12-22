@@ -169,8 +169,21 @@ export function placeFor(loc, d, docTitle = '') {
   // only a title a PAGE set (ownPageTitle): never index.html's own, whatever it says this month
   const base = mine?.title || ownPageTitle(docTitle)
   let title = base
-  if (pathname === WIRE_PATH && mine?.anchorLabel) title = `${base || 'Morning Wire'}, ${sentence(mine.anchorLabel)}`
+  if (pathname === WIRE_PATH && mine?.anchorLabel) title = wireSectionTitle(mine.anchorLabel, base || 'Morning Wire')
   return { url: `${pathname}${loc?.search || ''}${anchor ? `#${anchor}` : ''}`, title: title || pathLabel(pathname) || pathname }
+}
+
+/**
+ * The place ON SCREEN now: `placeFor`, with the Morning Wire's section read from the page (the section a reader has
+ * scrolled to is the place, and it is in no URL). One reading for the recorder and for "Send to my phone".
+ */
+export function placeOnScreen(loc, d, docTitle = typeof document !== 'undefined' ? document.title : '') {
+  let detail = d
+  if (loc?.pathname === WIRE_PATH) {
+    const s = wireSectionOnScreen()
+    if (s) detail = { path: WIRE_PATH, anchor: s.anchor, anchorLabel: s.label }
+  }
+  return placeFor(loc, detail, docTitle)
 }
 
 /** The Wire section on screen: the last segment heading above 35% of the viewport, as `{ anchor, label }`. */
@@ -185,10 +198,18 @@ export function wireSectionOnScreen(doc = typeof document !== 'undefined' ? docu
     else break
   }
   if (!best) return null
-  const label = Array.from(best.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').trim()
-    || best.textContent || ''
-  return { anchor: best.id.slice(WIRE_SECTION_PREFIX.length), label: label.replace(/[^\p{L}\p{N}&' -]+/gu, ' ').trim() }
+  return { anchor: best.id.slice(WIRE_SECTION_PREFIX.length), label: wireSectionLabel(best) }
 }
+
+/** A Wire segment title's own words ("TOP PICKS"), without the controls injected into it. */
+export function wireSectionLabel(el) {
+  const label = Array.from(el?.childNodes || []).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').trim()
+    || el?.textContent || ''
+  return label.replace(/[^\p{L}\p{N}&' -]+/gu, ' ').trim()
+}
+
+/** "TOP PICKS" -> "Morning Wire, Top picks": a Wire section's title as a place. Pure. */
+export const wireSectionTitle = (label, base = 'Morning Wire') => (label ? `${base}, ${sentence(label)}` : base)
 
 /** Should this place go to the server now? (a new place, or the same one after RESEND_SAME_MS). Pure. */
 export function shouldSend(place, last, now) {

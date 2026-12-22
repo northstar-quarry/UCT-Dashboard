@@ -1016,6 +1016,10 @@ def _make_value_fn(def_id: str, plot_key: str,
     # (`alert_daily_supply`). A symbol or a UCT series read ONLY there is never loaded at the alert's own timeframe.
     reads_daily = _lane.tree_reads_daily(tree)
     _daily: dict = {}
+    _daily_nodes: dict = {}                 # sig -> the daily read nodes themselves (their `inside` flag)
+
+    def _daily_sig(params: Optional[Mapping]) -> tuple:
+        return tuple(sorted((k, repr(v)) for k, v in {**dict(params or {}), **_inputs_for(definition, params)}.items()))
 
     def daily_of(params: Optional[Mapping]) -> Optional[tuple]:
         """What the tree THESE settings bind reads daily: ``(children, tickers inside, tickers beside)``, or None: a daily
@@ -1025,13 +1029,15 @@ def _make_value_fn(def_id: str, plot_key: str,
         run_tree, why = tree_for(params)
         if why or run_tree is None:
             return None
-        sig = tuple(sorted((k, repr(v)) for k, v in {**dict(params or {}), **_inputs_for(definition, params)}.items()))
+        sig = _daily_sig(params)
         if sig not in _daily:
             bound = tree_at_settings(run_tree, definition, params)
             found: list = []
             rest = _lane._with_daily_leaves(bound, found)
             if len(_daily) > 32:
                 _daily.clear()
+                _daily_nodes.clear()
+            _daily_nodes[sig] = [n for n, _name in found]
             _daily[sig] = ([n["args"][0] for n, _name in found], tuple(_lane.daily_read_symbols(bound)),
                            set(_external_reads(rest)[0])) if found else None
         return _daily[sig]
@@ -1166,6 +1172,13 @@ def _make_value_fn(def_id: str, plot_key: str,
     def daily_frame(bars: list, tf: Optional[str], sym: Optional[str], params: Optional[Mapping] = None) -> tuple:
         """``(frame, None)`` or ``(None, (code, sentence))``: the finished daily bars this plot's daily reads need here."""
         children, daily_syms, _beside = daily_of(params)
+        # ⭐⭐ (2026-12-21) a read of the day the bar is INSIDE (``inside``) reads today as it forms (``frame_for``'s
+        # ``forming``): its own symbol's from the alert's own bars, another symbol's refused by name
+        inside_nodes = [n for n in _daily_nodes.get(_daily_sig(params), []) if isinstance(n, Mapping) and n.get("inside")]
+        # (2026-12-21) a read naming the alert's OWN symbol (``NVDA|D|close|now`` on an NVDA alert) is its own day
+        own_names = {str(sym or "").strip().upper(), str(store_ticker(sym) if sym else "").strip().upper()} - {""}
+        inside_syms = sorted({t for n in inside_nodes for t in _lane.daily_read_symbols(n)} - own_names)
+        forming = any(set(_lane.daily_read_symbols(n)) <= own_names for n in inside_nodes)
         if not _lane.is_below_a_day(tf):
             return None, (DAILY_READ_ON_DAYS, "it reads a daily value the way a chart below a day shows it (the last "
                                               "finished day on each bar), and this alert is on bars of a day or longer")
@@ -1173,7 +1186,8 @@ def _make_value_fn(def_id: str, plot_key: str,
             return None, (_lane.DAILY_READ_NO_DAILY_BARS, "this run names no symbol to read daily bars of")
         from api.services import alert_daily_supply
         frame, why = alert_daily_supply.frame_for(
-            sym, [t for t in daily_syms if t not in data_syms], [t for t in daily_syms if t in data_syms], list(bars or []))
+            sym, [t for t in daily_syms if t not in data_syms], [t for t in daily_syms if t in data_syms], list(bars or []),
+            forming=forming, forming_others=inside_syms, own_names=sorted(own_names))
         if why is not None:
             return None, why
         for child in children:
@@ -1933,6 +1947,8 @@ def _daily_raw_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: lis
     if not _lane.is_below_a_day(tf) or not sym:
         return {"guard": _lane.DAILY_READ_NO_DAILY_BARS, "message": "this indicator walks the daily bars (the timeframe 'D') "
                 "on a chart below a day, and this run holds no daily bars beside its own"}
+    # ⛔ (2026-12-21) never the forming day: the walk is ONE array for every bar, so today's row in it would be the day as
+    # of the newest bar on every bar of today (look-ahead); a day-so-far per bar (``running_rows``) cannot be one array
     frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
     if why is not None:
         return {"guard": why[0], "message": why[1]}
@@ -1973,12 +1989,15 @@ def _periods_inside_read(k: Mapping[str, Any], bars: list, tf: Optional[str], sy
             return None
         if not sym:
             return {"guard": ssl.GUARD_RUN, "message": f"the read {k['tf']} of the period a bar is inside needs the alert's symbol"}
-        frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
-        if why is not None or not frame.get("bars"):
-            return {"guard": ssl.GUARD_RUN, "message": "this indicator reads the period each bar is in, built from the daily "
-                                                       "bars, and none are held for this alert"}
+        # (2026-12-21) the week or month the bar is inside reads today as it forms (``frame_for``'s ``forming``)
+        frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []), forming=True)
+        if why is not None:
+            return {"guard": why[0], "message": why[1]}                  # the browser's own codes (day-not-held, no bars)
+        if not frame.get("bars"):
+            return {"guard": alert_daily_supply.NO_BARS, "message": "this indicator reads the period each bar is in, built "
+                                                                    "from the daily bars, and none are held for this alert"}
         return {"v": ssl.periods_inside(k["tf"], k["field"], frame["bars"], list(bars or []), tf,
-                                        frame.get("newestFinal") is True)}
+                                        frame.get("newestFinal") is True, (frame.get("today") or {}).get("rows"))}
     except _lane.TableRefusal as exc:
         return {"guard": getattr(exc, "guard", None) or ssl.GUARD_RUN, "message": str(exc)[:300]}
 

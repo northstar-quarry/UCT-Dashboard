@@ -319,7 +319,21 @@ export default function IndicatorChip({
       e.stopPropagation()
       openMenu(e)
     },
-  } : null
+  } : (interactive ? {
+    // (2026-12-21) THE PHONE SHELL'S CHIP, WHOSE TAP OPENS ITS STUDY EDITOR, IS A NAMED BUTTON TOO. It had no role, no
+    // name and no place in the tab order: on a phone it is a 10 px dot with its words pushed off screen, so a screen
+    // reader met a moving number or nothing. ⛔ Not `aria-haspopup="menu"`: it opens an editor, not a menu.
+    role: 'button',
+    tabIndex: 0,
+    // the label alone: the value beside it moves with the bar, and a name that changes is no name
+    'aria-label': `${label} settings`,
+    onKeyDown: (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return
+      e.preventDefault()
+      e.stopPropagation()
+      onBodyTap(chip)
+    },
+  } : null)
 
   /* ⭐⭐ THE CHIP WEARS ITS PLOT'S COLOUR AGAIN — label and value alike.
    *

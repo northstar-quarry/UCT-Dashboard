@@ -245,6 +245,7 @@ import { withPreviewInstance, stripPreview } from './chart/builder/studio/chartP
 import * as engineRegistry from './chart/engine/nativeRegistry'
 import { expandPaneParts, parsePartId, hiddenPanesOf } from './chart/engine/paneParts'
 import IndicatorChip from './chart/legend/IndicatorChip'
+import { phoneTapOpensMenu } from './chart/legend/phoneChipTap'
 // ⭐ THE LEGEND ROW FOR THE THINGS THAT ARE NOT ENGINE INSTANCES — the MA
 // overlays and the volume pane. They became removable with `chartDefaults`'s
 // overlay tombstone, so they get the eye / gear / ✕ the chips have always had.
@@ -340,6 +341,7 @@ import { captureFollow, applyFollow } from './chart/followNewest'
 import { conflationTimeScaleOptions } from './chart/conflationSwitch'
 import { barsHistorySplitEnabled } from '../utils/barsHistorySplit'
 import { LIVE_PERIOD_SECONDS } from '../lib/liveBarMerge'
+import { PERIOD_SECONDS, buildFutureWhitespace } from './chart/futureWhitespace'
 import { publishChartReadout } from '../lib/chartReadoutStore'
 import { shouldApplyRange, rangeFitsBars, rangeBarsEnd, viewMostlyBars } from '../pages/charts/grid/rangeGuard'
 // The engine's "nothing to draw" answer. Module-scope and frozen so a chart with
@@ -2006,7 +2008,7 @@ import { memPeek } from '../utils/barsMemCache'
 import { timingStart, timingMark, timingMarkPaint, timingMarkEmpty } from '../utils/intradayTiming'
 import { axisPinWidth } from './chart/axisWidth'
 import { makeLiveSane } from './chart/liveTickBaseline'
-import { isCurrentEnoughForPaint, dailyMissingSessionsForPaint, DAILY_PAINT_MAX_GAP, isHolidayISO, intradayBarCurrentness, isCurrentnessSettled } from '../utils/marketSession'
+import { isCurrentEnoughForPaint, dailyMissingSessionsForPaint, DAILY_PAINT_MAX_GAP, intradayBarCurrentness, isCurrentnessSettled } from '../utils/marketSession'
 import { tradingSessionTodayET } from './chart/tradingTodayMemo'   // isTradingSessionTodayET, one answer per minute
 import { tailRetriesExhausted, liveBadgeState } from '../utils/intradayTailPoll'
 import { parseTf, tfLabel } from './chart/timeframes'
@@ -3213,7 +3215,6 @@ function _etPeriodStartISO(tf) {
 
 // ─── Bar period computation (for real-time new candle creation) ──────────────
 
-const PERIOD_SECONDS = { '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600 }
 
 // computeBarTime: the shared chart/barTime.js one (imported above) — this file's
 // duplicate floored 60m to clock hours, off the server's session grid.
@@ -3244,50 +3245,6 @@ export function bucketSlot(tf, dateStr) {
   return s
 }
 
-// Build empty whitespace points extending the time axis past the last candle.
-// `lastLwcTime` is the LWC time of the newest bar (a number for intraday, a
-// 'YYYY-MM-DD' string for D/W/M — the SAME format the candle series uses, so the
-// slots align exactly). Generates at least `minCount` future slots; when
-// `targetSlot` is given (the upcoming-earnings day, string tfs only) it keeps
-// going until that slot is included so the marker has a real coordinate. Capped
-// so a far-out estimate can never balloon the series.
-function buildFutureWhitespace(lastLwcTime, tf, minCount, targetSlot = null) {
-  const HARD_CAP = 260
-  const out = []
-  if (typeof lastLwcTime === 'number') {
-    const step = PERIOD_SECONDS[tf] || 300
-    const n = Math.min(HARD_CAP, Math.max(1, minCount))
-    for (let i = 1; i <= n; i++) out.push({ time: lastLwcTime + i * step })
-    return out
-  }
-  const base = String(lastLwcTime).slice(0, 10)
-  const [y, m, d] = base.split('-').map(Number)
-  if (!y || !m || !d) return out
-  let cur = Date.UTC(y, m - 1, d)                          // UTC midnight of the last bar's day
-  const fmt = (ms) => new Date(ms).toISOString().slice(0, 10)
-  let made = 0, guard = 0
-  while (guard++ < HARD_CAP * 8) {
-    if (tf === 'M') {
-      const dt = new Date(cur)
-      cur = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 1)
-    } else if (tf === 'W') {
-      cur += 7 * 86400000                                  // +7 days from a Friday → next Friday (UTC, DST-proof)
-    } else {
-      cur += 86400000
-      const dow = new Date(cur).getUTCDay()
-      if (dow === 0 || dow === 6) continue                 // daily: business days only, to match the bars
-      if (isHolidayISO(fmt(cur))) continue                 // ...and skip NYSE full holidays (no bar exists on a
-                                                           // closed weekday like Labor Day → no phantom axis slot)
-    }
-    const slot = fmt(cur)
-    if (slot <= base) continue
-    out.push({ time: slot })
-    made++
-    if (made >= minCount && (!targetSlot || slot >= targetSlot)) break
-    if (out.length >= HARD_CAP) break
-  }
-  return out
-}
 
 // ─── Series type helpers ─────────────────────────────────────────────────────
 
@@ -8603,7 +8560,8 @@ function StockChartBody({
     chipHandlers && chipHandlers.onBodyTap ? { ...chipHandlers, onBodyTap: undefined } : chipHandlers
   ), [chipHandlers])
   const chipHandlersFor = (c) => (
-    chipReadoutHandlers !== chipHandlers && c && declaresReadout(engineRegistry.getDefinition(c.defId))
+    // (2026-12-21) ...and a chip of an indicator the member made: its menu is one tap away (`legend/phoneChipTap.js`)
+    chipReadoutHandlers !== chipHandlers && c && phoneTapOpensMenu(engineRegistry.getDefinition(c.defId), declaresReadout)
       ? chipReadoutHandlers
       : chipHandlers
   )
@@ -10845,10 +10803,20 @@ function StockChartBody({
   // (a function, so a landed earnings estimate between renders extends the axis too: `_onMetaLanded`)
   const _futureWsSigRef = useRef(null)   // what the future-axis series holds (`_applyFutureWs`)
   const _futureWsHeldRef = useRef(null)  // ...as times: { key: sym|tf|slot, next, last } (an append extends it)
+  // ⭐⭐ (2026-12-22, look-the-same (c)) A WRITE THAT FOUND NO CHART IS OWED, NOT DROPPED. The chart is made by the first
+  // `updateChart` pass that has bars, and the effect below that writes this axis is declared ABOVE it: on the commit where
+  // the bars land it ran first, found no chart and returned, nothing re-fired it, and the axis landed only if a metadata
+  // answer happened to re-call it later (1 run in 5 on /r/chart?fixedbars=, whose fixture lands after mount: the first
+  // frame flipped by one series). The pass that makes the chart pays the debt at its end, after its own series (the order
+  // a chart that existed first writes them in). Rail: `StockChart.futureAxisOwed.test.jsx`.
+  const _futureWsOwedRef = useRef(false)
   const _applyFutureWs = (events) => {
     const chart = chartRef.current
+    _futureWsOwedRef.current = !chart
     if (!chart) return
-    const clear = () => { _futureWsSigRef.current = null; try { futureWsSeriesRef.current?.setData([]) } catch { /* series gone */ } }
+    // (2026-12-22) a line that holds nothing (`_futureWsSigRef` null: never written, or cleared) is not cleared again: one
+    // library call per empty pass of a switch, and how many empty passes a switch makes is timing, not intent.
+    const clear = () => { if (_futureWsSigRef.current === null) return; _futureWsSigRef.current = null; try { futureWsSeriesRef.current?.setData([]) } catch { /* series gone */ } }
     // ⛔ (2026-11-29, master red StockChart.libraryWork: AAA D -> 30m, 7 -> 8 setData, after #3156) A TIMEFRAME HOLD KEEPS
     // THE OLD FRAME, AXIS INCLUDED. While a switch holds, the chart is handed no bars and updateChart keeps the previous
     // timeframe's series on screen; clearing the future-axis line there was one wasted FULL update (the time scale rebuilt)
@@ -16532,6 +16500,10 @@ function StockChartBody({
     prevBarsTfRef.current = resolvedTf   // …and of which timeframe (the same render's own tf)
     // Baseline for the next render plan — the bars this paint actually put on screen.
     prevPaintBarsRef.current = __heavy.committed.displayBars
+    // (the future axis a call before this chart existed could not write: `_futureWsOwedRef`). Only a pass WITH bars pays it:
+    // with none there is no axis to write, the call would only clear an empty line (one more library call per switch,
+    // StockChart.closeSkip / libraryWork / metaSettle / windowAnchor pin them), and the bars' own effect finds the chart.
+    if (_futureWsOwedRef.current && __heavy.committed.filteredBars?.length) { try { _applyFutureWsRef.current?.(_metaNowRef.current().earningsEvents) } catch { /* the next pass */ } }
     // ⚠️ `userDefsGeneration` IS A DEPENDENCY ON MODULE STATE, AND IT IS
     // REDUNDANT TODAY. This body resolves every instance through
     // `engineRegistry.getDefinition`, and a user's saved definition is installed
@@ -25007,6 +24979,7 @@ function StockChartBody({
               onDownload={handleDownload}
               onCopy={handleCopyImage}
               onShare={handleCopyShareUrl}
+              phone={{ symbol: sym, tf: resolvedTf }}
               onClose={() => setScreenshotPopoverOpen(false)}
             />
           )}

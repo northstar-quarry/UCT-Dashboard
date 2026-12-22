@@ -177,8 +177,10 @@ describe('the date-anchored window start on the real chart: the same picture, fe
   it('3. FULL updates per step, index step -> date anchor (pinned)', () => {
     const got = work.index.filter((s) => s.label !== 'unmount').map((s, i) => `${s.label} ${s.full} -> ${work.date[i].full}`)
     expect(got).toEqual([
-      'AAA 1 -> 1',    // the first load (the future-axis line is not set yet)
-      'BBB 2 -> 1',    // the future-axis line's first set, then the window's first date moved (index step only)
+      'AAA 2 -> 2',    // the first load, and the future-axis line's first set
+      'BBB 1 -> 0',    // the window's first date moved (index step only)
+      // (until 2026-12-22 'AAA 1 -> 1' and 'BBB 2 -> 1': the line's first set waited for this switch because its effect
+      // ran before the chart existed. The FULL update moved to the load, it did not grow (2026-12-22, look-the-same (c): a future-axis write that found no chart is OWED and paid by the pass that makes it, `_futureWsOwedRef`))
       'CCC 1 -> 0',
       'DDD 1 -> 1',    // 1,200 bars: no window, both
       'AAA 1 -> 1',    // back to a window, both

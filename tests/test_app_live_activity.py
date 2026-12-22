@@ -334,7 +334,7 @@ class TestPlan:
         assert la.MIN_PUSH_SECONDS == 60
 
     def test_nothing_shown_changed_waits_for_the_keep_fresh_interval(self):
-        shown = la.shown_key(la.state_of(_row(), _quote(), now=T))
+        shown = json.dumps(la.state_of(_row(), _quote(), now=T))
         row = _row(last_sent_at=T - 149, last_shown=shown)
         assert la.plan([row], {"NVDA": _quote()}, now=T) == []
         row["last_sent_at"] = T - 150
@@ -389,7 +389,7 @@ class TestDeliver:
         assert req["doc"]["aps"]["content-state"]["last"] == 181.25
         row = la.list_for_user("u1")[0]
         assert (row["sent_count"], row["last_sent_at"], row["last_status"]) == (1, T, 200)
-        assert row["last_shown"] == la.shown_key(req["doc"]["aps"]["content-state"])
+        assert la.last_state_of(row) == req["doc"]["aps"]["content-state"], "the row remembers what it showed"
         # the very next cycle is inside the minute: nothing more
         assert la.on_quotes({"NVDA": _quote(price=181.9)}, T + 30, run_inline=True) == 0
         assert len(sends.apns) == 1
@@ -505,22 +505,51 @@ class TestDeliver:
 # ── expiry ──────────────────────────────────────────────────────────────────────────────────────
 
 class TestSweep:
-    def test_an_expired_watch_is_ended_once_and_removed(self, monkeypatch):
+    def test_an_expired_watch_is_ended_once_with_the_last_numbers_it_showed(self, monkeypatch):
         _arm(monkeypatch)
         sends = _Sends().install(monkeypatch)
         _reg(ends_at=T + 3600)
         _reg(activity_id=WATCH2, token=TOKEN2, symbol="AMD", level=None, level_kind=None, now=T)
+        assert la.on_quotes({"NVDA": _quote(price=183.4, change_pct=3.6, at=T + 600)}, T + 600, run_inline=True) == 1
         assert la.sweep(T + 3599, run_inline=True) == 0
         assert la.sweep(T + 3600, run_inline=True) == 1
-        (req,) = sends.apns
+        _update, req = sends.apns
         assert req["token"] == TOKEN and req["priority"] == 5
-        assert req["doc"]["aps"]["event"] == "end"
-        assert req["doc"]["aps"]["content-state"] == {"phase": "closed", "level": 185.0, "levelKind": "above"}
+        aps = req["doc"]["aps"]
+        assert aps["event"] == "end"
+        # ⛔ a push REPLACES the whole state on iPhone: the end carries the price, not an empty state
+        state = dict(aps["content-state"])
+        state.pop("session", None)   # the session word of the last update rides along when the clock gave one
+        assert state == {"last": 183.4, "changePct": 3.6, "asOf": T + 600, "level": 185.0, "levelKind": "above",
+                         "phase": "closed"}
+        assert aps["dismissal-date"] == T + 3600 + 15 * 60, "'Session ended' stays readable for 15 minutes"
         assert [r["activity_id"] for r in la.list_for_user("u1")] == [WATCH2]
         assert la.sweep(T + 3601, run_inline=True) == 0
-        assert len(sends.apns) == 1
+        assert len(sends.apns) == 2, "one update, one end, and nothing after"
         # an expired watch is no longer a watched symbol, and gets no update
         assert la.watched_symbols(T + 9 * 3600) == []
+
+    def test_a_watch_the_server_never_pushed_to_is_removed_at_once_never_blanked(self, monkeypatch):
+        """Fed only by the page (no evaluator cycle ever reached it): the server holds no numbers for it. An end
+        with an empty state would replace a real price with "--" on the Lock Screen, so it dismisses at once."""
+        _arm(monkeypatch)
+        sends = _Sends().install(monkeypatch)
+        _reg(ends_at=T + 3600)
+        assert la.sweep(T + 3600, run_inline=True) == 1
+        (req,) = sends.apns
+        aps = req["doc"]["aps"]
+        assert aps["event"] == "end" and aps["content-state"] == {"phase": "closed"}
+        assert aps["dismissal-date"] == T + 3600, "now: removed, not lingering"
+        assert la.list_for_user("u1") == []
+
+    def test_what_a_row_remembers_is_read_back_checked(self):
+        assert la.last_state_of({"last_shown": None}) is None
+        for junk in ("", "181.25|2.41|185.0|live", "{not json", "[1]", '{"last":"x"}', '{"last":-1}', 7):
+            assert la.last_state_of({"last_shown": junk}) is None, junk
+        got = la.last_state_of({"last_shown": json.dumps({"last": 181.25, "changePct": 9999, "asOf": 12, "level": 185.0,
+                                                         "levelKind": "sideways", "phase": "exploded", "session": "lunch",
+                                                         "extra": "<script>"})})
+        assert got == {"last": 181.25, "phase": "live"}
 
     def test_with_push_off_expired_rows_still_go_and_nothing_is_sent(self, monkeypatch):
         _arm(monkeypatch)

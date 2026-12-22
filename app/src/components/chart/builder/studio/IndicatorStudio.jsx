@@ -51,6 +51,7 @@ import useIndicatorConversation from './useIndicatorConversation'
 import { claimPreview, releasePreview, installPreview, removePreview } from './previewChannel'
 import { withPendingInputs } from './editPreview'
 import { hasSomethingToSend } from './sendConversation'
+import { GO_BACK, STEPS_NAME, VERSIONS_NAME, GO_BACK_RULE, historyLabel, placeWords, READING_TITLES, PREVIEW_CHIP, PREVIEW_NAME, takenToMean, EDIT_FORMULA } from './studioWords'
 import { escapeLeaves, replyAnnouncement, returnFocusTo, chipName } from './dockKeys'
 import { menuKeyDown, focusFirstRow } from '../../menuKeys'
 import ReportIssueButton from './ReportIssueButton'
@@ -179,7 +180,7 @@ function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy, pr
     <div ref={ref} className={styles.popover} role="dialog" aria-label={`Change: ${chip.text}`} data-testid="create-indicator-flip-pop"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <p className={styles.popLabel}>
-        {memberWords ? <>You said “{memberWords}”. </> : null}{chip.topic ? `${chip.topic} reads:` : 'It reads:'}
+        {memberWords ? <>You said “{memberWords}”. </> : null}{takenToMean(chip.topic)}
       </p>
       <ul className={styles.popList}>
         {rows.map((r) => (
@@ -213,7 +214,7 @@ function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy, pr
 }
 
 /** ⭐ Design A: how the tool read the ask, as chips derived from the definition (Read as / Defaults / Limits). */
-const READING_ROWS = [['readAs', 'Read as'], ['defaults', 'Defaults'], ['limits', 'Limits']]
+const READING_ROWS = [['readAs', READING_TITLES.readAs], ['defaults', READING_TITLES.defaults], ['limits', READING_TITLES.limits]]
 function ReadingRows({ groups, press = null, openChipId = null, busy = false }) {
   if (!groups) return null
   const rows = READING_ROWS.filter(([k]) => groups[k] && groups[k].length)
@@ -269,7 +270,7 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
           <>
             <span className={styles.lead}>Showing</span>
             <span className={styles.chip} data-testid="create-indicator-chip" data-kind="standin">{standInName}</span>
-            <span className={`${styles.chip} ${styles.chipGhost}`}>a stand-in: add it from the conversation</span>
+            <span className={`${styles.chip} ${styles.chipGhost}`}>{PREVIEW_CHIP}</span>
           </>
         ) : !built ? (
           <>
@@ -1216,7 +1217,7 @@ function StudioBody({
       <div className={styles.cardStats}>
         {fire && <span data-testid="create-indicator-fire-count" data-count={fire.count}><b>{firedWords(fire)}</b></span>}
         {fire && lastWords(fire) && <span>{lastWords(fire)}</span>}
-        <span>{state.working.placement && state.working.placement.target === 'price' ? 'On the price chart' : 'In its own pane'}</span>
+        <span data-testid="create-indicator-place">{placeWords(!!(state.working.placement && state.working.placement.target === 'price'))}</span>
       </div>
       {emptyLines.length > 0 && (
         <div className={styles.cardWarn} data-testid="create-indicator-empty-on-chart" role="note">
@@ -1240,7 +1241,7 @@ function StudioBody({
         {editMode && <button type="button" className={styles.ghost} data-testid="create-indicator-save-as-new" disabled={!conv.canSaveAsNew}
           title="Keep the saved one as it is and save this as a new indicator" onClick={saveAsNew}>Save as new</button>}
         {canOpenEditor && <button type="button" className={styles.ghost} data-testid="create-indicator-edit-formula" onClick={openEditor}
-          title={editMode ? 'Open it in the formula editor' : 'Open this draft in the formula editor. Your conversation is kept.'}>Open in editor</button>}
+          title={editMode ? 'Open it in the formula editor' : 'Open this draft in the formula editor. Your conversation is kept.'}>{EDIT_FORMULA}</button>}
       </div>
       {!onChange && !editMode && <p className={styles.replyNote} data-testid="create-indicator-no-chart">No chart can be changed from here, so it can be saved to My Indicators but not added.</p>}
       <div className={styles.cardLinks}>
@@ -1251,7 +1252,7 @@ function StudioBody({
         {historyAvailable && (
           <button type="button" className={styles.linkBtn} data-testid="create-indicator-card-versions" aria-expanded={historyOpen}
             disabled={busy || saving || (!conv.canUndo && !hasSavedVersions)} onClick={() => setHistoryOpen((v) => !v)}>
-            {hasSavedVersions ? `Versions (${open.version})` : `Earlier steps (${stepCount})`}
+            {historyLabel({ savedVersions: hasSavedVersions ? open.version : 0, steps: stepCount })}
           </button>
         )}
         <ReportIssueButton className={styles.linkBtn} request={memberWordsOf(buildEntry) || lastMemberWords(transcript)} outcome="built" />
@@ -1329,7 +1330,7 @@ function StudioBody({
   const strip = (
     <div ref={stripRef} className={styles.stripHost} data-studio-part="strip-host">
       <RuleStrip rule={rule} built={!!state.working} onChip={setOpenChip} openChipId={openChip} busy={busy || saving}
-        compact={floating} standInName={standIn ? plainText((standIn.meta && standIn.meta.name) || 'Stand-in') : null}
+        compact={floating} standInName={standIn ? plainText((standIn.meta && standIn.meta.name) || PREVIEW_NAME) : null}
         popover={chipNow ? <ChipPopover chip={chipNow} rows={flipRows} onPick={pickFlip} busy={busy || saving}
           onSet={(s, v) => conv.setNumber(s, v)} onClose={() => setOpenChip(null)} memberWords={memberWordsOf(buildEntry)} problem={readProblem}
           remember={chipNow.reading && chipNow.reading.choices.some((c) => c.memory) ? { on: rememberPick, set: setRememberPick } : null} /> : null}
@@ -1519,25 +1520,27 @@ function StudioBody({
 
       {historyOpen && historyAvailable && (
         <div className={styles.history} role="region" data-testid="create-indicator-history"
-          aria-label={hasSavedVersions ? 'Earlier steps and saved versions' : 'Earlier steps'}
+          aria-label={hasSavedVersions ? `${STEPS_NAME} and ${VERSIONS_NAME.toLowerCase()}` : STEPS_NAME}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setHistoryOpen(false) } }}>
           <div className={styles.historyHead}>
-            <span>{stepCount >= 2 ? 'Earlier steps' : 'Saved versions'}</span>
+            <span>{stepCount >= 2 ? STEPS_NAME : VERSIONS_NAME}</span>
             <button type="button" className={styles.linkBtn} data-testid="create-indicator-history-close" onClick={() => setHistoryOpen(false)}>Close</button>
           </div>
+          <p className={styles.replyNote} data-testid="create-indicator-history-rule">{GO_BACK_RULE}</p>
           {stepCount >= 2 && (
             <ol className={styles.historyList} reversed>
               {[...conv.steps].reverse().map((st) => (
                 <li key={st.index} className={styles.historyRow} data-testid="create-indicator-history-step" data-step={st.step}>
                   <span className={styles.historyWhat}>Step {st.step}: {st.empty ? 'before anything was built' : plainText(st.name || (st.lines[0] || 'Indicator'))}</span>
                   <button type="button" className={styles.ghost} disabled={!conv.canUndo} data-testid="create-indicator-history-go"
-                    onClick={() => { if (conv.goBackTo(st.index)) setHistoryOpen(false) }}>Go back</button>
+                    aria-label={`${GO_BACK}: step ${st.step}`} onClick={() => { if (conv.goBackTo(st.index)) setHistoryOpen(false) }}>{GO_BACK}</button>
                 </li>
               ))}
             </ol>
           )}
           {hasSavedVersions && (
             <div data-testid="create-indicator-versions">
+              {stepCount >= 2 && <div className={styles.historyHead}><span>{VERSIONS_NAME}</span></div>}
               {conv.savedVersionsError ? <p className={styles.replyNote} role="alert" data-testid="create-indicator-versions-error">{conv.savedVersionsError}</p>
                 : !conv.savedVersions ? <p className={styles.replyNote} data-testid="create-indicator-versions-loading">Reading the saved versions…</p>
                   : (
@@ -1593,7 +1596,7 @@ function StudioBody({
         <button type="button" className={styles.linkBtn} data-testid="create-indicator-undo" disabled={!conv.canUndo} onClick={conv.undo}>Undo</button>
         {historyAvailable && (
           <button type="button" className={styles.linkBtn} data-testid="create-indicator-history-toggle" aria-expanded={historyOpen}
-            disabled={busy || saving || (!conv.canUndo && !hasSavedVersions)} onClick={() => setHistoryOpen((v) => !v)}>History</button>
+            disabled={busy || saving || (!conv.canUndo && !hasSavedVersions)} onClick={() => setHistoryOpen((v) => !v)}>{historyLabel({ savedVersions: hasSavedVersions ? open.version : 0, steps: stepCount, count: false })}</button>
         )}
         <button type="button" className={styles.linkBtn} data-testid="create-indicator-cancel" onClick={editMode ? askOrCancel : (hasBench ? () => setBenchAsk(ASK_DISCARD) : cancel)}
           title={started ? 'Throw this draft away and close' : 'Close'}>{editMode ? (conv.dirty ? 'Discard' : 'Cancel') : (started ? 'Discard' : 'Cancel')}</button>
