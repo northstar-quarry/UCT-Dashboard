@@ -23,6 +23,22 @@ series at the listing. Two callers ask more:
 D / W / M are not touched (their own rules: `listing_break`, `bars_identity`), and a read inside
 `bars_corrections.raw_reads()` (a read-modify-write caller) sees the rows as stored.
 
+WHAT THE SERVER STATES (review of #5858). `held_from` / `series_from` (and the device packs' copy of it) are the first
+row the DOOR serves (`bars_sqlite.get_first_served_ts`), never the earlier holder's first stored row: a client
+proves "nothing older" only when its first row is at or before that key. For a symbol the lake also STITCHES a
+predecessor into (the table's `stitched`: META from FB's 2012 bars), the stated key is the day the stitched series
+begins (`stated_first`): the device holds the company's bars from there, the server's own rows start at the rename,
+so the server never claims its first row is the series' start and the device's stitched bars stay the authority.
+The bar contract carries `series_start` ({"own": the door's key, "from": the stated key}) and a per-symbol term in
+`history_rev` (`history_epoch`: EPOCH_STEP x the table's version) for a table symbol while the rule is ON, so a
+device can tell a copy taken before the rule from one taken after.
+⛔ NOT YET ENOUGH TO ARM: the client does not read `series_start` yet. A device that already holds an earlier
+holder's rows keeps them through a `history_rev` rise (reducer: an end never deletes held rows older than its
+window). Arming waits for the client half.
+
+A SERIES THAT REACHES ITS START IS WHOLE (`bars_fetch._whole_from_listing`): fewer rows than asked is all there is
+once the provider has answered a stretch from the listing day on, so no deep fetch re-pulls the earlier holder's rows.
+
 ONE SWITCH, BARS_SERIES_START, read on every call: "dry" (the default: nothing changes; the reads that WOULD lose
 rows are counted per symbol and logged on `[series-start] (dry)` every LOG_EVERY_S) | "1" (the rule) | "0" (off,
 nothing counted). Never raises.
@@ -48,6 +64,9 @@ ENV = "BARS_SERIES_START"
 TABLE = Path(__file__).resolve().parents[1] / "data" / "bars_series_start.json"
 INTRADAY_TFS = frozenset(("1", "5", "15", "30", "60"))
 LOG_EVERY_S = 1800.0
+#: Added to a table symbol's served intraday history_rev while the rule is ON, once per table version. Below
+#: serve_epoch's STEP (1e6), the only other intraday term, so the two never cancel (the version stays under 100).
+EPOCH_STEP = 10_000
 _NY = ZoneInfo("America/New_York")
 _ts = itemgetter(0)
 
@@ -62,15 +81,17 @@ def mode() -> str:
 
 
 @functools.lru_cache(maxsize=1)
-def _table() -> dict:
-    """{symbol: (day, epoch seconds of 00:00 New York time on it)}, the app's spelling beside the vendor's
-    (BRK-B and BRK.B)."""
+def _doc() -> dict:
     try:
         doc = json.loads(TABLE.read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def _by_symbol(days: dict) -> dict:
     out = {}
-    for day, syms in (doc.get("start") or {}).items():
+    for day, syms in (days or {}).items():
         try:
             y, m, d = (int(x) for x in str(day).split("-"))
             key = int(_dt.datetime(y, m, d, tzinfo=_NY).timestamp())
@@ -80,6 +101,19 @@ def _table() -> dict:
             out[s.upper()] = (str(day), key)
             out[s.upper().replace(".", "-")] = (str(day), key)
     return out
+
+
+@functools.lru_cache(maxsize=1)
+def _table() -> dict:
+    """{symbol: (day, epoch seconds of 00:00 New York time on it)}, the app's spelling beside the vendor's
+    (BRK-B and BRK.B)."""
+    return _by_symbol(_doc().get("start"))
+
+
+@functools.lru_cache(maxsize=1)
+def _stitched() -> dict:
+    """{symbol: (day, key)} of the table symbols the lake stitches a predecessor into: the day that series begins."""
+    return _by_symbol(_doc().get("stitched"))
 
 
 def start_of(ticker: str) -> Optional[tuple]:
@@ -101,6 +135,36 @@ def cut_day(ticker: str, tf: str) -> Optional[str]:
         return None
     hit = start_of(ticker)
     return hit[0] if hit else None
+
+
+def stated_first(ticker: str, tf: str, first_served):
+    """The key the server STATES as the series' first (`held_from`, `series_from`), given the first row the door
+    serves. A symbol the lake stitches a predecessor into states the day the stitched series begins (never later
+    than the row itself); every other symbol, and every symbol while the rule is not ON, states the row's key."""
+    if first_served is None or cut_key(ticker, tf) is None:
+        return first_served
+    hit = _stitched().get(str(ticker or "").upper())
+    return min(int(first_served), hit[1]) if hit else first_served
+
+
+def history_epoch(ticker: str, tf: str) -> int:
+    """What to add to `ticker`'s served history_rev at `tf`: EPOCH_STEP x the table's version for an intraday
+    series of a table symbol while the rule is ON, else 0."""
+    if cut_key(ticker, tf) is None:
+        return 0
+    try:
+        return max(1, int(_doc().get("version") or 1)) * EPOCH_STEP
+    except (TypeError, ValueError):
+        return EPOCH_STEP
+
+
+def contract_fields(ticker: str, tf: str) -> dict:
+    """{"series_start": {"own": the door's key, "from": the stated key}} for an intraday series of a table symbol
+    while the rule is ON, else {} (the contract is unchanged)."""
+    key = cut_key(ticker, tf)
+    if key is None:
+        return {}
+    return {"series_start": {"own": int(key), "from": int(stated_first(ticker, tf, key))}}
 
 
 def _note_dry(sym: str, rows: int) -> None:
@@ -146,6 +210,7 @@ def _reset_for_tests() -> None:
     with _lock:
         _dry.clear()
         _logged["at"] = 0.0
-    clear = getattr(_table, "cache_clear", None)
-    if clear is not None:
-        clear()
+    for f in (_table, _stitched, _doc):
+        clear = getattr(f, "cache_clear", None)      # (a test may have swapped one for a plain function)
+        if clear is not None:
+            clear()

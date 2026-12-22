@@ -3244,8 +3244,22 @@ def get_first_ts(ticker: str, tf: str) -> int | None:
     return row[0] if row and row[0] is not None else None
 
 
+def get_first_served_ts(ticker: str, tf: str) -> int | None:
+    """The smallest key the read door SERVES for (ticker, tf): `get_first_ts`, but never a row before the symbol's
+    current company (`_series_floor`). What the server may state as the first row it holds of the series
+    (`held_from`, `series_from`): a key no served row can reach proves nothing to a client and never can."""
+    floor = _series_floor(ticker, tf)
+    if not floor:
+        return get_first_ts(ticker, tf)
+    row = _conn().execute(
+        "SELECT MIN(ts) FROM ohlcv WHERE ticker=? AND tf=? AND ts>=?",
+        (ticker.upper(), tf, floor),
+    ).fetchone()
+    return row[0] if row and row[0] is not None else None
+
+
 def _series_floor(ticker: str, tf: str) -> int:
-    """The smallest key `get_bars_first` may return: the first day of the symbol's current company for an intraday
+    """The smallest key `get_bars_first` / `get_first_served_ts` may return: the first day of the symbol's current company for an intraday
     series another company's rows sit under (`bars_series_start.cut_key`: the read door's own rule, for the one
     read that asks for the OLDEST rows and so cannot be cut after the read), else 0. Rows as stored (0) inside
     `bars_corrections.raw_reads()`."""

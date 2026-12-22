@@ -440,15 +440,20 @@ def proven_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[s
     base = identity.plan(records, have=indexes.keys())
     if mode == "0":
         return base
-    full = identity.plan(records, have=indexes.keys(), holders=identity.load_holders(),
-                         dark=identity.dark_symbols(indexes, records))
+    try:
+        full = identity.plan(records, have=indexes.keys(), holders=identity.load_holders(),
+                             dark=identity.dark_symbols(indexes, records))
+    except Exception as e:  # noqa: BLE001 - the daily publish never fails on the new proofs: the events' plan stands
+        say(f"identity: the earlier-holder proofs could not be computed ({type(e).__name__}: {e}); "
+            "only the cuts the events prove are applied")
+        return base
     more = {t: p for t, p in full.items() if p.get("proof")}
     n_dark = sum(1 for p in more.values() if p["proof"] == "dark")
     label = "identity" if mode == "1" else "identity (dry)"
     names = " ".join(t + "@" + p["since"] for t, p in more.items())
     say(f"{label}: {len(more)} symbols held by an earlier company the events cannot name "
-        f"({n_dark} dark {identity.DARK_DAYS} days before the run, {len(more) - n_dark} by a prior-holder record)"
-        + (": " + names if names else ""))
+        f"({len(more) - n_dark} a prior-holder record names another company, {n_dark} no record can say and dark "
+        f"{identity.DARK_DAYS} days before the run)" + (": " + names if names else ""))
     return full if mode == "1" else base
 
 

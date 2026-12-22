@@ -3,12 +3,13 @@
 Two outputs, both from the lake's per-symbol indexes and the vendor's ticker events:
 
   holders   tools/history_lake/prior_holders.json: for every symbol whose bars stop at least HOLDER_MIN_DAYS (21)
-            but under identity.DARK_DAYS (150) calendar days before its current run (the handovers DARK cannot
-            settle: B, COHR, AI), who held it on the day of its last bar before the run, per the vendor's
-            reference AS OF that day (/v3/reference/tickers/{ticker}?date=). identity.plan cuts the symbol only
-            when that record names ANOTHER company. Read-only; the key is read from --env and never printed.
-  table     api/data/bars_series_start.json: every symbol identity.plan cuts (the events' own cuts, DARK,
-            HOLDER) that holds bars before its run, keyed by the run's first day. bars-api reads it
+            calendar days before its current run, who held it on the day of its last bar before the run, per the
+            vendor's reference AS OF that day (/v3/reference/tickers/{ticker}?date=). A day the vendor holds no
+            record of is written too (no name, no ids): the symbol was asked about. identity.plan reads them
+            (`holder_says`). Read-only; the key is read from --env and never printed.
+  table     api/data/bars_series_start.json: every symbol identity.plan cuts (the events' own cuts, HOLDER,
+            DARK) that holds bars before its run, keyed by the run's first day; and, for the ones the lake
+            also STITCHES a predecessor into, the day the stitched series begins. bars-api reads it
             (api/services/bars_series_start.py): a symbol's intraday rows before that day are never served as
             its own. The lake's publish makes the same plans from the same inputs (publish.proven_plans), so a
             device's pieces and the server's rows start on the same day.
@@ -65,12 +66,10 @@ def et_day(epoch: int) -> str:
 
 
 def holder_candidates(indexes: Dict[str, dict], records: Iterable[dict]) -> Dict[str, str]:
-    """{symbol: the ET day of its last bar before the run} for the symbols dark at least HOLDER_MIN_DAYS and
-    under identity.DARK_DAYS before their current run."""
-    records = list(records)
-    long_dark = identity.dark_symbols(indexes, records)
-    short = identity.dark_symbols(indexes, records, days=HOLDER_MIN_DAYS)
-    return {t: et_day(d["last"]) for t, d in sorted(short.items()) if t not in long_dark}
+    """{symbol: the ET day of its last bar before the run} for every symbol dark at least HOLDER_MIN_DAYS before
+    its current run (the long-dark ones too: DARK alone cuts nothing, review of #5858)."""
+    short = identity.dark_symbols(indexes, list(records), days=HOLDER_MIN_DAYS)
+    return {t: et_day(d["last"]) for t, d in sorted(short.items())}
 
 
 def _key(env: Path) -> str:
@@ -104,18 +103,21 @@ def vendor_asof(key: str) -> Callable[[str, str], Optional[dict]]:
 
 
 def holders_doc(candidates: Dict[str, str], read: Callable[[str, str], Optional[dict]], today: str) -> dict:
-    """The prior-holder document: one record per candidate the vendor answered for."""
+    """The prior-holder document: one record per candidate asked about. A day the vendor holds no record of is a
+    record with no name and no ids (the symbol WAS asked about; a failed read raises and writes nothing)."""
     holders = {}
     for sym, day in candidates.items():
-        res = read(sym, day)
-        if res:
-            holders[sym] = {"asof": day, "name": res.get("name"), "cik": res.get("cik") or None,
-                            "composite_figi": res.get("composite_figi") or None}
-    return {"version": 1, "generated": today,
+        res = read(sym, day) or {}
+        holders[sym] = {"asof": day, "name": res.get("name"), "cik": res.get("cik") or None,
+                        "composite_figi": res.get("composite_figi") or None, "type": res.get("type") or None,
+                        "list_date": res.get("list_date") or None}
+    return {"version": 2, "generated": today,
             "how": "tools/history_lake/series_start.py holders: who held each symbol on the day of its last bar "
-                   "before its current run, per the vendor's reference as of that day. Only symbols dark "
-                   f"{HOLDER_MIN_DAYS} to {identity.DARK_DAYS} days before the run are read. identity.plan cuts a "
-                   "symbol only when this record names another company (CIK, or FIGI where a CIK is missing).",
+                   f"before its current run, per the vendor's reference as of that day. Every symbol dark "
+                   f"{HOLDER_MIN_DAYS} days or more before the run is read. identity.holder_says reads a record: "
+                   "another company (CIK, or FIGI where a CIK is missing) cuts the symbol; the same company's own "
+                   "shares keep its history; a record that cannot say cuts only a symbol dark "
+                   f"{identity.DARK_DAYS} days.",
             "holders": holders}
 
 
@@ -129,10 +131,14 @@ def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str,
     for t, p in plans.items():
         if p["cut"] and any(first < identity.et_midnight(p["since"]) for first, _l in identity._own_spans(indexes[t])):
             out[t] = {"since": p["since"], "proof": p.get("proof") or "events"}
+            if p["segments"]:
+                out[t]["from"] = p["segments"][0]["from"]      # the lake stitches a predecessor in from this day
     for t, doc in indexes.items():
         ident = doc.get("identity") or {}
         if t not in out and ident.get("cut") and isinstance(ident.get("since"), str):
             out[t] = {"since": ident["since"], "proof": ident.get("proof") or "events"}
+            if ident.get("stitched"):
+                out[t]["from"] = ident["stitched"][0]["from"]
     return dict(sorted(out.items()))
 
 
@@ -141,7 +147,11 @@ def table_doc(found: Dict[str, dict], today: str) -> dict:
     for t, s in found.items():
         by_day.setdefault(s["since"], []).append(t)
     n = {k: sum(1 for s in found.values() if s["proof"] == k) for k in ("events", "holder", "dark")}
-    return {"version": 1, "generated": today,
+    stitched: Dict[str, List[str]] = {}
+    for t, s in found.items():
+        if s.get("from") and s["from"] < s["since"]:
+            stitched.setdefault(s["from"], []).append(t)
+    return {"version": 2, "generated": today,
             "how": "tools/history_lake/series_start.py table over the lake's indexes, the vendor's ticker events and "
                    "prior_holders.json: the first day of each symbol's current company, for the symbols an EARLIER "
                    "company's bars sit under (identity.py: the events name the other company, or the symbol was "
@@ -149,7 +159,12 @@ def table_doc(found: Dict[str, dict], today: str) -> dict:
                    "Keyed by day, the vendor's spelling (BRK.B), symbols space-separated. Read by "
                    "api/services/bars_series_start.py.",
             "counts": n,
-            "start": {d: " ".join(sorted(v)) for d, v in sorted(by_day.items())}}
+            "start": {d: " ".join(sorted(v)) for d, v in sorted(by_day.items())},
+            "stitched_how": "of those, the symbols the lake also STITCHES an earlier symbol of the same company into "
+                            "(identity.py STITCH), by the day that stitched series begins: the device holds the "
+                            "company's bars from there, so the server never states its own first row as the series' "
+                            "start for them.",
+            "stitched": {d: " ".join(sorted(v)) for d, v in sorted(stitched.items())}}
 
 
 def _write(path: Path, doc: dict, indent=None) -> None:

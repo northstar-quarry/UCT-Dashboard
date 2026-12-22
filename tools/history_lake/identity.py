@@ -31,29 +31,34 @@ AN EARLIER HOLDER THE EVENTS FILE CANNOT NAME (2026-12-22). The events file hold
 delisted earlier holder makes no claim and its bars stayed in front of the current company's: MMA served
 Municipal Mortgage & Equity's 2003-2008 minutes as Mixed Martial Arts Group's (listed 2024-03-28), B served
 Barnes Group's as Barrick's. Measured over the lake, 2026-12-21: 922 symbols (364 of the charted universe).
-Two more proofs cut a symbol at the day its current run began (`since`), each beside the vendor's event:
+Every symbol whose bars stop at least 21 days before its current run is asked about: who held it on the day of
+its last bar before the run, per the vendor's reference AS OF that day (`prior_holders.json`, written by
+series_start.py; `holder_says`). A symbol is cut at the day its run began (`since`) on one of two proofs:
 
-  DARK    nobody traded the symbol for DARK_DAYS (150) calendar days before the run's first bar, while it holds
-          bars before that (`dark_symbols`, read from the lake's own entries). 150 days is the product's standing
-          rule for the daily chart, the RS Rating and the screener: "a gap this long starts a new listing whatever
-          the price did" (api/services/listing_break.GAP_STANDALONE_DAYS, pinned by test), so a symbol's minutes
-          and its daily chart start at the same listing.
-  HOLDER  a prior-holder record (`prior_holders.json`, written by series_start.py: the vendor's reference AS OF the
-          last bar before the run) names ANOTHER company: a different CIK, or a different FIGI where a CIK is
-          missing. For the short handovers DARK cannot see (B 104 days, COHR 70, AI 47).
+  HOLDER  the record names ANOTHER company: a different CIK, or a different FIGI where a CIK is missing (B: Barnes
+          Group before Barrick, dark 104 days; S: Sprint before SentinelOne).
+  DARK    the record cannot say (the vendor holds no record of that day, or one with no CIK and no FIGI: MMA's
+          "MUNICIPAL MTG & EQTY LLC") AND nobody traded the symbol for DARK_DAYS (150) calendar days before the
+          run's first bar (`dark_symbols`). 150 days is the product's standing rule for the daily chart, the RS
+          Rating and the screener: "a gap this long starts a new listing whatever the price did"
+          (api/services/listing_break.GAP_STANDALONE_DAYS, pinned by test): the daily chart already cuts that
+          stretch.
+The SAME company keeps its history however long it was away (review of #5858: HTZ, CBL, BTU, DAL, DG, SFD came
+back under their own symbols after 150+ days; DARK alone would have cut them).
 
 NEVER CUT ON DOUBT: no usable record (`current_since` None: 25,001 lake symbols, the delisted ones), bars that
 run up to the run's first day (2,211: the vendor dates a rename, a reverse split or a holding-company change of
 the SAME security there: WEN 2011, RL 2011, GEVO 2018; and the rare same-day handover, AA 2016, which these
-sources cannot tell from them), a short dark stretch whose prior holder is the same company or unknown (RGA's
-2008 share-class interlude, SPRB's months off the exchange). Nothing is deleted: the pieces stay in the packs
-and an index entry is dropped or given `from`, exactly as for a cut the events prove.
+sources cannot tell from them), a symbol nobody asked the vendor about, a short dark stretch whose prior holder
+is unknown. Nothing is deleted: the pieces stay in the packs and an index entry is dropped or given `from`,
+exactly as for a cut the events prove.
 """
 from __future__ import annotations
 
 import copy
 import datetime as _dt
 import json
+import re
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 from zoneinfo import ZoneInfo
@@ -148,6 +153,36 @@ def load_holders(path: Optional[Path] = None) -> Dict[str, dict]:
     return out
 
 
+#: Reference types of a company's own shares. A fund, a note or a preferred shares its issuer's CIK with every
+#: other one of that issuer (IBCB: the 2016 iBonds fund and the 2036 one), so "the same CIK" says nothing there.
+_COMPANY_TYPES = frozenset(("CS", "ADRC", "OS"))
+
+
+def _name_key(name) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(name or "").lower())[:5]
+
+
+def holder_says(h: Optional[dict], record: dict) -> Optional[bool]:
+    """What a prior-holder record says of `record`'s company: False (ANOTHER company held the symbol), True (the
+    SAME company did), None (it cannot say).
+    ⛔ THE SAME IDS ARE NOT YET THE SAME COMPANY (2026-12-22, measured on the 59 long-dark symbols whose ids
+    matched). The vendor's CURRENT record of a recycled symbol can carry the earlier holder's CIK and FIGI (INT:
+    "Corgi INTC 2x Daily ETF" under World Fuel Services' ids; SIX, HLTH, GOGL the same), its as-of read answers a
+    day it has no record of with the current record, and a fund or a note shares its issuer's CIK. So "same" is
+    said only of a company's own shares (`_COMPANY_TYPES`) whose name starts as the current one's does, in a
+    record that was listed by that day. Anything less cannot say."""
+    if h is None:
+        return None
+    same = _same_company((h.get("cik") or None, h.get("composite_figi") or None), _who(record))
+    if same is not True:
+        return same
+    key = _name_key(h.get("name"))
+    if (h.get("type") in _COMPANY_TYPES and len(key) == 5 and key == _name_key(record.get("name"))
+            and not str(h.get("list_date") or "") > h["asof"]):
+        return True
+    return None
+
+
 def _own_spans(doc: dict) -> List[tuple]:
     """[(first, last), ...] of the symbol's OWN entries (never a stitched one) in its finest series."""
     series = doc.get("series") or {}
@@ -185,8 +220,9 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
          holders: Optional[Dict[str, dict]] = None, dark: Optional[Iterable[str]] = None) -> Dict[str, dict]:
     """{symbol: {"since": date, "cut": bool, "segments": [{"sym", "from", "until"}, ...oldest first]}}
     for the symbols with anything to change. `have`: the lake's symbols (others are skipped).
-    `holders` (`load_holders`) and `dark` (`dark_symbols`): the two proofs of an earlier holder the events cannot
-    name; a cut one of them proves carries `"proof": "holder" | "dark"`."""
+    `holders` (`load_holders`) and `dark` (`dark_symbols`): the proofs of an earlier holder the events cannot name
+    (`holder_says`); a cut one of them proves carries `"proof": "holder" | "dark"`. A symbol with no holder record
+    was never asked about and is never cut by either."""
     have = set(have) if have is not None else None
     holders = holders or {}
     dark = set(dark) if dark is not None else set()
@@ -213,12 +249,12 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
         since = ev[i][0]
         cut = any(d < since and t != T and _same_company(w, me) is False for d, w, t in claims.get(T, ()))
         proof = None
-        if not cut:
-            h = holders.get(T)
-            if h is not None and h["asof"] < since and _same_company(
-                    (h.get("cik") or None, h.get("composite_figi") or None), me) is False:
+        h = holders.get(T)
+        if not cut and h is not None and h["asof"] < since:
+            says = holder_says(h, r)
+            if says is False:
                 cut, proof = True, "holder"
-            elif T in dark:
+            elif says is None and T in dark:
                 cut, proof = True, "dark"
 
         segments: List[dict] = []

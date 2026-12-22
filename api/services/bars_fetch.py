@@ -4477,7 +4477,11 @@ def series_from(ticker: str, src: str, asked: int) -> int | None:
         from api.services import histfull_marker as _hfm
         first = _bs.get_first_ts(tk, src)
         if first is not None and _hfm.recorded_first(tk, src) == int(first):
-            return int(first)
+            # (2026-12-22) the proof is on the store's first row AS STORED; the key STATED is the first row the door
+            # serves (the lake's series start where it stitches a predecessor): `bars_series_start`
+            from api.services import bars_series_start as _start
+            served = _start.stated_first(tk, src, _bs.get_first_served_ts(tk, src))
+            return int(served) if served is not None else None
     except Exception:  # noqa: BLE001 - no claim
         return None
     return None
@@ -7745,11 +7749,17 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
     # answers with the earlier holder's bars, the run never grows, and the window would fill for good. The listing day
     # is the floor: nothing before it is asked for, and reaching it ends the fill "listing" (final).
     from api.services import bars_series_start as _series_start
+    # ⛔ (review of #5858, D1) ONLY A LISTING FLOOR MOVES THE FIRST ROUND. Clamped for every symbol, a cutoff before the
+    # provider's own floor (AAPL 15m `to=2001-01-05`) asked for 2003-09-01..2001-01-05, and the vendor answers an
+    # inverted range HTTP 400 ("The parameter 'to' cannot be a time that occurs before 'from'", read 2026-12-22): a
+    # raise, the 20 s fail key, a warming 503 for good. A symbol outside the table walks exactly as it always did.
     floor_ymd, floor_why = _INTRADAY_FLOOR_YMD, "floor"
     _listed = _series_start.cut_day(ticker_up, tf)
     if _listed and _listed > floor_ymd:
         floor_ymd, floor_why = _listed, "listing"
-    lo_ymd = max(lo_ymd, floor_ymd)
+        if hi_ymd < floor_ymd:
+            return "listing", 0            # the whole window lies before the listing: nothing to ask for
+        lo_ymd = max(lo_ymd, floor_ymd)
     empty_rounds = 0
     empty_days = 0
     run = []
@@ -8018,6 +8028,28 @@ def _to_window_filling_response(resp_ticker: str, tf: str, bars_out: list, ticke
     r = JSONResponse(content=content, headers={"Cache-Control": "no-store"})
     r.headers["Retry-After"] = "3"
     return r
+
+
+def _whole_from_listing(ticker_up: str, tf: str) -> bool:
+    """A SERIES THAT REACHES ITS PROVEN START IS WHOLE (review of #5858, A5). The read door starts a reused symbol's
+    intraday series at its current company (`bars_series_start`), so a deep ask reads fewer rows than asked for good.
+    Judged partial, it started a deep vendor fetch on every expiry of the depth marker, re-pulling the earlier
+    holder's rows each time. True only while the rule is ON for the symbol AND the provider has answered a stretch
+    that begins at or before the listing day and runs past the series' first served row (`proven_spans`: nothing of
+    this company is missing between the two). No such proof (a store that holds only recent rows): False, and the
+    depth is fetched as for any other series. Never raises."""
+    try:
+        from api.services import bars_series_start as _series_start
+        key = _series_start.cut_key(ticker_up, tf)
+        if key is None:
+            return False
+        first = _sqlite.get_bars_first(ticker_up, tf, 1)
+        if not first:
+            return False
+        first_t = int(first[0][0])
+        return any(lo <= key and first_t <= hi for lo, hi in proven_spans(ticker_up, tf))
+    except Exception:  # noqa: BLE001 - no proof
+        return False
 
 
 def _window_read(ticker_up: str, tf: str, bars: int, to_key: int):
@@ -9860,7 +9892,8 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
         # backfill of a stock with fewer bars than requested) — then it's NOT
         # partial; only a delta is needed. Without this guard such a chart would
         # re-run the full yfinance/Massive pull on every poll forever.
-        is_partial = _depth_n < bars * 0.9 and not _history_complete(ticker_up, tf, bars)
+        is_partial = (_depth_n < bars * 0.9 and not _history_complete(ticker_up, tf, bars)
+                      and not _whole_from_listing(ticker_up, tf))
 
         # Deep INTRADAY pan-backfill (bars >= _DEEP_REQUEST_THRESHOLD on an intraday TF, more than the store holds).
         # ⭐⭐ THE DEPTH IS FETCHED IN THE BACKGROUND AND NEVER AWAITED (2026-12-14). This branch used to hold the

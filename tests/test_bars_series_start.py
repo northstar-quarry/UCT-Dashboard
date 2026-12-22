@@ -201,6 +201,118 @@ def test_the_rule_never_deletes_a_stored_row(reused, monkeypatch):
     assert all(r[0] >= START_KEY for r in bars_sqlite.get_bars_since("REUSED", "60", 0))     # and still not served
 
 
+def test_a_cutoff_before_the_vendors_floor_never_asks_for_an_inverted_range(reused, monkeypatch):
+    """Review of #5858, D1. A 15m chart sent to 2001 (a daily chart anchored there, switched to 15m): the first round
+    is the window asked for, never 2003-09-01..2001-01-05 (the vendor answers an inverted range HTTP 400: a raise, a
+    fail key, a warming 503 for good). For a symbol OUTSIDE the table, dry and armed alike."""
+    to_key = int(_dt.datetime(2001, 1, 5, 23, 59, 59, tzinfo=ET).timestamp())
+    for value in (None, "1"):
+        if value is None:
+            monkeypatch.delenv(bars_series_start.ENV, raising=False)
+        else:
+            _on(monkeypatch, value)
+        reused.clear()
+        why, n = bars_fetch._fill_to_window(bars_fetch._fetch_intraday_range, "PLAIN", "15", ASK, to_key,
+                                            "2000-12-01", "2001-01-05")
+        assert (why, n) == ("floor", 0), (value, why, n)
+        assert reused == [("PLAIN", "15", "2000-12-01", "2001-01-05")], (value, reused)
+        assert all(lo <= hi for _t, _tf, lo, hi in reused)
+    # a table symbol asked for a window that ends before its listing: nothing is asked for at all
+    _on(monkeypatch)
+    reused.clear()
+    assert bars_fetch._fill_to_window(bars_fetch._fetch_intraday_range, "REUSED", "15", ASK, to_key,
+                                      "2000-12-01", "2001-01-05") == ("listing", 0)
+    assert reused == []
+
+
+def test_the_server_states_the_first_row_it_serves_never_the_earlier_holders(reused, monkeypatch):
+    """Review of #5858, A1. A client proves "nothing older" only when its first row is at or before `held_from` /
+    `series_from`: stated as the earlier holder's first stored row, no served row could ever reach it."""
+    stored_first = bars_sqlite.get_first_ts("REUSED", "15")
+    listing_first = _rth(NEW[0])[0]["t"]
+    assert stored_first == _rth(OLD[0])[0]["t"] < START_KEY <= listing_first
+    # a full fetch 5,000 rows deep is recorded, with the store's first row as it stood (`series_from`'s own proof)
+    from api.services import histfull_marker
+    from api.services.cache import cache
+    monkeypatch.setenv("BARS_HISTFULL_PERSIST", "1")
+    cache.set("histfull_REUSED_15", 5000, ttl=600)
+    histfull_marker.record("REUSED", "15", 5000)
+    assert histfull_marker.recorded_first("REUSED", "15") == stored_first
+
+    def stamps():
+        payload = {"bars": [{"t": listing_first}]}
+        bars_router._stamp_held_from(payload, "REUSED", "15", None)
+        return payload.get("held_from"), bars_fetch.series_from("REUSED", "15", 5000)
+    monkeypatch.delenv(bars_series_start.ENV, raising=False)
+    assert bars_sqlite.get_first_served_ts("REUSED", "15") == stored_first
+    assert stamps() == (stored_first, stored_first)                   # dry: as before
+    _on(monkeypatch)
+    assert bars_sqlite.get_first_served_ts("REUSED", "15") == listing_first
+    assert stamps() == (listing_first, listing_first)
+    assert bars_sqlite.get_first_served_ts("PLAIN", "15") == stored_first      # outside the table: as stored
+    with bars_corrections.raw_reads():
+        assert bars_sqlite.get_first_served_ts("REUSED", "15") == stored_first
+    # A4: where the lake STITCHES a predecessor in, the device holds the company's bars from the stitch on: the server
+    # states the day that series begins, so its own first row (the rename day) is never read as the series' start
+    stitch_key = int(_dt.datetime(2005, 5, 18, tzinfo=ET).timestamp())      # (before every stored row of the symbol)
+    monkeypatch.setattr(bars_series_start, "_stitched", lambda: {"REUSED": ("2005-05-18", stitch_key)})
+    assert stamps() == (stitch_key, stitch_key)
+    assert bars_series_start.contract_fields("REUSED", "15") == {"series_start": {"own": START_KEY, "from": stitch_key}}
+    assert bars_sqlite.get_bars_first("REUSED", "15", 1)[0][0] == listing_first     # the rows still start at the rename
+    monkeypatch.delenv(bars_series_start.ENV, raising=False)
+    assert stamps() == (stored_first, stored_first)                   # the stitch day is stated only under the rule
+
+
+def test_the_contract_carries_the_series_start_and_its_own_history_term_only_under_the_rule(reused, monkeypatch):
+    """Review of #5858, A2 (the server's half): a device can tell a copy taken before the rule from one after."""
+    from api.services import bar_contract
+    monkeypatch.setattr(bars_series_start, "_doc", lambda: {"version": 3})
+    rows = [{"t": b["t"], "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 1} for b in _rth(NEW[-1])]
+
+    def contract(sym, tf="15"):
+        return bar_contract.compute(sym, tf, None, rows)
+    monkeypatch.delenv(bars_series_start.ENV, raising=False)
+    dry = contract("REUSED")
+    assert "series_start" not in dry and bars_series_start.history_epoch("REUSED", "15") == 0
+    _on(monkeypatch)
+    on = contract("REUSED")
+    assert on["series_start"] == {"own": START_KEY, "from": START_KEY}
+    assert bars_series_start.history_epoch("REUSED", "15") == 3 * bars_series_start.EPOCH_STEP
+    assert on["history_rev"] - dry["history_rev"] == 3 * bars_series_start.EPOCH_STEP == on["history_epoch"] - dry["history_epoch"]
+    # nothing else moves: a symbol outside the table, and the daily series of a table symbol
+    plain = contract("PLAIN")
+    assert "series_start" not in plain and plain["history_epoch"] == dry["history_epoch"]
+    assert bars_series_start.history_epoch("REUSED", "D") == 0 and bars_series_start.contract_fields("REUSED", "D") == {}
+    from api.services import serve_epoch
+    assert bars_series_start.EPOCH_STEP * 99 < serve_epoch.STEP       # the two intraday terms can never cancel
+
+
+def test_a_series_that_reaches_its_proven_start_is_whole(reused, monkeypatch):
+    """Review of #5858, A5. Fewer rows than asked is all there is once the provider answered a stretch from the listing
+    day on: judged partial, a deep fetch re-pulled the earlier holder's rows on every expiry of the depth marker."""
+    import inspect
+    listing_first = _rth(NEW[0])[0]["t"]
+    # (two symbols no other rail has asked the provider about: the span proofs live for the process)
+    monkeypatch.setattr(bars_series_start, "_table", lambda: {"WHOLE1": (START, START_KEY)})
+    for sym in ("WHOLE1", "OUTSIDE1"):
+        _put(sym, OLD)
+        _put(sym, NEW)
+    _on(monkeypatch)
+    assert bars_fetch._whole_from_listing("WHOLE1", "15") is False              # no proof yet: fetched as any series
+    bars_fetch.note_provider_span("WHOLE1", "15", listing_first + 86400, listing_first + 30 * 86400)
+    assert bars_fetch._whole_from_listing("WHOLE1", "15") is False              # a stretch that starts after the listing
+    bars_fetch.note_provider_span("WHOLE1", "15", START_KEY - 400 * 86400, listing_first + 30 * 86400)
+    assert bars_fetch._whole_from_listing("WHOLE1", "15") is True
+    bars_fetch.note_provider_span("OUTSIDE1", "15", START_KEY - 400 * 86400, listing_first + 30 * 86400)
+    assert bars_fetch._whole_from_listing("OUTSIDE1", "15") is False            # outside the table
+    monkeypatch.delenv(bars_series_start.ENV, raising=False)
+    assert bars_fetch._whole_from_listing("WHOLE1", "15") is False              # dry: the depth judgement is as it was
+    # the judgement itself reads it (a source rail: the non-dated path needs a live provider to run end to end)
+    src = inspect.getsource(bars_fetch).replace("\r\n", "\n")
+    assert ("is_partial = (_depth_n < bars * 0.9 and not _history_complete(ticker_up, tf, bars)\n"
+            "                      and not _whole_from_listing(ticker_up, tf))") in src
+
+
 def test_the_table_reads_both_spellings_and_only_intraday(monkeypatch, tmp_path):
     p = tmp_path / "t.json"
     p.write_text(json.dumps({"start": {"2016-01-04": "BRK.B REUSED", "not-a-day": "BAD"}}), encoding="utf-8")
@@ -220,10 +332,12 @@ def test_the_table_reads_both_spellings_and_only_intraday(monkeypatch, tmp_path)
 
 
 def test_the_shipped_table_names_the_measured_cases_and_leaves_the_same_company_alone():
-    """Real records, 2026-12-21. Cut: MMA (dark 16 years), SFD, B and AI (a prior-holder record names Barnes Group,
-    Arlington Asset), META (the events name the Roundhill ETF). Untouched: WEN, RL and GEVO (the vendor dates a
-    rename or a reverse split of the SAME security), RGA and SPRB (a short dark stretch, the same company before
-    it), AA (a same-day handover: these sources cannot tell it from a rename), AAPL."""
+    """Real records, 2026-12-22. Cut: MMA (dark 16 years, and the vendor's record of 2008 has no id), S, B and AI (a
+    prior-holder record names Sprint, Barnes Group, Arlington Asset), META (the events name the Roundhill ETF).
+    Untouched: WEN, RL and GEVO (the vendor dates a rename or a reverse split of the SAME security), RGA and SPRB (a
+    short dark stretch, the same company before it), HTZ, CBL, SFD, DAL and DG (the same company back under its
+    symbol after 150+ days: review of #5858), AA (a same-day handover: these sources cannot tell it from a rename),
+    AAPL."""
     doc = json.loads(bars_series_start.TABLE.read_text(encoding="utf-8"))
     by_sym = {}
     for day, syms in doc["start"].items():
@@ -232,7 +346,11 @@ def test_the_shipped_table_names_the_measured_cases_and_leaves_the_same_company_
             assert s not in by_sym, s
             by_sym[s] = day
     assert sum(doc["counts"].values()) == len(by_sym) >= 900
-    assert {s: by_sym[s] for s in ("MMA", "SFD", "B", "AI", "META")} == {
-        "MMA": "2024-03-28", "SFD": "2025-01-28", "B": "2025-05-09", "AI": "2020-12-08", "META": "2022-06-09"}
-    for same in ("WEN", "RL", "GEVO", "RGA", "SPRB", "AA", "AAPL", "SPY"):
+    assert {s: by_sym[s] for s in ("MMA", "S", "B", "AI", "META")} == {
+        "MMA": "2024-03-28", "S": "2021-06-29", "B": "2025-05-09", "AI": "2020-12-08", "META": "2022-06-09"}
+    for same in ("WEN", "RL", "GEVO", "RGA", "SPRB", "HTZ", "CBL", "SFD", "DAL", "DG", "AA", "AAPL", "SPY"):
         assert same not in by_sym, same
+    # the symbols the lake also stitches a predecessor into are table symbols, and their series begins EARLIER
+    stitched = {s: day for day, syms in doc["stitched"].items() for s in syms.split()}
+    assert stitched and all(s in by_sym and day < by_sym[s] for s, day in stitched.items())
+    assert stitched["META"] == "2012-05-18"

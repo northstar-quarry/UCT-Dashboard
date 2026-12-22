@@ -1,163 +1,7599 @@
 {
- "version": 1,
+ "version": 2,
  "generated": "2026-12-21",
- "how": "tools/history_lake/series_start.py holders: who held each symbol on the day of its last bar before its current run, per the vendor's reference as of that day. Only symbols dark 21 to 150 days before the run are read. identity.plan cuts a symbol only when this record names another company (CIK, or FIGI where a CIK is missing).",
+ "how": "tools/history_lake/series_start.py holders: who held each symbol on the day of its last bar before its current run, per the vendor's reference as of that day. Every symbol dark 21 days or more before the run is read. identity.holder_says reads a record: another company (CIK, or FIGI where a CIK is missing) cuts the symbol; the same company's own shares keep its history; a record that cannot say cuts only a symbol dark 150 days.",
  "holders": {
+  "AAAP": {
+   "asof": "2018-02-09",
+   "name": "Advanced Accelerator Applications S.A. American Depositary Shares",
+   "cik": "0001611787",
+   "composite_figi": "BBG00K6FMBQ8",
+   "type": "ADRC",
+   "list_date": null
+  },
+  "AAC": {
+   "asof": "2023-11-06",
+   "name": "Ares Acquisition Corporation",
+   "cik": "0001829432",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-03-25"
+  },
   "AACI": {
    "asof": "2025-10-29",
    "name": "Armada Acquisition Corp. II Class A Ordinary Shares",
    "cik": "0002044009",
-   "composite_figi": null
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2025-06-24"
+  },
+  "AB": {
+   "asof": "2003-10-14",
+   "name": "CANNON EXPRESS INC",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": "1992-03-09"
+  },
+  "ABAT": {
+   "asof": "2011-11-15",
+   "name": "ADVANCED BATTERY TECHNOLOGIES INC",
+   "cik": "0000745651",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ABCS": {
+   "asof": "2013-03-15",
+   "name": "GUGGENHEIM ABC HIGH DIVIDEND ETF",
+   "cik": "0001364089",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "ABI": {
+   "asof": "2014-05-06",
+   "name": "SAFETY FIRST TR SER 09-2 GTD PRCPL PRTCTD TR CTF LKD TO DJIA",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "ACCL": {
+   "asof": "2014-04-29",
+   "name": "ACCELRYS INC",
+   "cik": "0001002388",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ACEL": {
+   "asof": "2009-01-05",
+   "name": "ALFACELL CORP",
+   "cik": "0000708717",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ACFN": {
+   "asof": "2015-07-23",
+   "name": "ACORN ENERGY INC COM STK",
+   "cik": "0000880984",
+   "composite_figi": "BBG000CMY866",
+   "type": null,
+   "list_date": null
+  },
+  "ACI": {
+   "asof": "2016-01-11",
+   "name": "ARCH COAL, INC.",
+   "cik": "0001037676",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ACII": {
+   "asof": "2022-12-01",
+   "name": "Atlas Crest Investment Corp. II",
+   "cik": "0001838614",
+   "composite_figi": "BBG00Z47MJD2",
+   "type": "CS",
+   "list_date": "2021-03-29"
+  },
+  "ACMR": {
+   "asof": "2011-11-18",
+   "name": "A.C.MOORE ARTS & CRAFTS INC",
+   "cik": "0001385534",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ACR": {
+   "asof": "2006-07-25",
+   "name": "AMERICAN RETIREMENT CORP.",
+   "cik": "0000787784",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2006-02-07"
+  },
+  "ACT": {
+   "asof": "2020-10-30",
+   "name": "AdvisorShares Vice ETF",
+   "cik": "0001408970",
+   "composite_figi": "BBG00JGGJ4N1",
+   "type": "ETF",
+   "list_date": null
+  },
+  "ACTS": {
+   "asof": "2016-12-19",
+   "name": "Actions Semiconductor Co., Ltd.",
+   "cik": "0001342068",
+   "composite_figi": null,
+   "type": "ADRC",
+   "list_date": null
+  },
+  "ACTU": {
+   "asof": "2010-11-02",
+   "name": "ACTUATE CORPORATION",
+   "cik": "0001066194",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ADCT": {
+   "asof": "2010-12-09",
+   "name": "ADC TELECOMMUNICATIONS INC",
+   "cik": "0000061478",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ADPT": {
+   "asof": "2017-04-19",
+   "name": "Adeptus Health Inc.",
+   "cik": "0001602367",
+   "composite_figi": "BBG00G9JXDM4",
+   "type": "CS",
+   "list_date": null
+  },
+  "ADRX": {
+   "asof": "2007-06-13",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ADT": {
+   "asof": "2016-04-29",
+   "name": "ADT CORP",
+   "cik": "0001546640",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AEC": {
+   "asof": "2015-08-06",
+   "name": "ASSOCIATED ESTATES REALTY CORP",
+   "cik": "0001204560",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AERO": {
+   "asof": "2009-05-01",
+   "name": "AERO GROW INTERNATIONAL, INC. COM STK",
+   "cik": "0001316644",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AFGE": {
+   "asof": "2019-11-26",
+   "name": "American Financial Group, Inc  6 \ufffd% Subordinated Debentures due 2054",
+   "cik": "0001042046",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": "2014-09-24"
+  },
+  "AGCC": {
+   "asof": "2005-08-09",
+   "name": "ANCHOR GLASS CONTAINER CORPORATION (NEW)",
+   "cik": "0001052163",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AGEM": {
+   "asof": "2013-10-04",
+   "name": "EGSHARES GEMS COMPOSITE ETF",
+   "cik": "0001450501",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "AGIX": {
+   "asof": "2008-10-13",
+   "name": "ATHEROGENICS INC",
+   "cik": "0001107601",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AGX": {
+   "asof": "2003-11-24",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AHD": {
+   "asof": "2011-04-27",
+   "name": "ATLAS ENERGY L P  COM UNITS REPSTG LTD PARTNER INT (DE)",
+   "cik": "0001347218",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AHR": {
+   "asof": "2009-12-01",
+   "name": "ANTHRACITE CAP INC",
+   "cik": "0001050112",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
   },
   "AI": {
    "asof": "2020-10-23",
    "name": "Arlington Asset Investment Corp.",
    "cik": "0001209028",
-   "composite_figi": "BBG000BD1373"
+   "composite_figi": "BBG000BD1373",
+   "type": "CS",
+   "list_date": null
+  },
+  "AIB": {
+   "asof": "2024-05-08",
+   "name": "AIB Acquisition Corporation Class A Ordinary Shares",
+   "cik": "0001882963",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2022-02-23"
+  },
+  "AII": {
+   "asof": "2008-02-22",
+   "name": "ALDABRA 2 ACQUISITION CORP COM",
+   "cik": "0001391390",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
   },
   "AIM": {
    "asof": "2025-04-04",
    "name": "AIM ImmunoTech Inc.",
    "cik": "0000946644",
-   "composite_figi": "BBG000JL6Z80"
+   "composite_figi": "BBG000JL6Z80",
+   "type": "CS",
+   "list_date": "1995-11-02"
+  },
+  "AIP": {
+   "asof": "2011-12-21",
+   "name": "HADERA PAPER LTD SHS (ISRAEL)",
+   "cik": "0000005337",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AIQ": {
+   "asof": "2017-08-18",
+   "name": "Alliance Healthcare Services, Inc.",
+   "cik": "0000817135",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AIS": {
+   "asof": "2012-06-14",
+   "name": "ANTARES PHARMA INC",
+   "cik": "0001016169",
+   "composite_figi": "BBG000N8K8B4",
+   "type": "CS",
+   "list_date": null
+  },
+  "AIX": {
+   "asof": "2006-04-17",
+   "name": "ACCESS INTEGRATED TECHNOLOGIES INC",
+   "cik": "0000886475",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AKTS": {
+   "asof": "2024-12-17",
+   "name": "AKOUSTIS TECHNOLOGIES, INC.",
+   "cik": "0001584754",
+   "composite_figi": "BBG005WX3H09",
+   "type": "CS",
+   "list_date": "2014-07-04"
+  },
+  "ALA": {
+   "asof": "2006-11-30",
+   "name": "ALCATEL ADS(EACH REP 1 ORD SH)",
+   "cik": "0000886125",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ALAB": {
+   "asof": "2008-02-22",
+   "name": "ALABAMA NATL BANCORP(DEL)",
+   "cik": "0000926966",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ALC": {
+   "asof": "2013-07-11",
+   "name": "ASSISTED LIVING CONCEPTS INC NEW CL A COM STK (NV)",
+   "cik": "0000929994",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ALLE": {
+   "asof": "2004-04-08",
+   "name": "ALLEGIANT BANCORP INC",
+   "cik": "0000852642",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ALM": {
+   "asof": "2012-02-14",
+   "name": "ALABAMA POWER COMPANY 5.875% SR NTS DUE 4/01/2047",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "ALOY": {
+   "asof": "2010-11-09",
+   "name": "ALLOY INC COM STK",
+   "cik": "0001080359",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ALTL": {
+   "asof": "2015-07-06",
+   "name": "ROYAL BK SCOTLAND PLC LARGE CAP ALTERNATOR ETN",
+   "cik": "0000729153",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "AMA": {
+   "asof": "2008-04-08",
+   "name": "MORGAN STLY 8% SPARQS LKD TO ARCHER DANIELS MIDLD 4/28/08",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AMAC": {
+   "asof": "2011-12-22",
+   "name": "AMER MEDICAL ALERT CORP",
+   "cik": "0000700721",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AMCI": {
+   "asof": "2023-02-08",
+   "name": "AMCI Acquisition Corp. II Class A Common Stock",
+   "cik": "0001843724",
+   "composite_figi": "BBG00ZCX69R1",
+   "type": "CS",
+   "list_date": "2021-09-24"
+  },
+  "AMH": {
+   "asof": "2006-11-14",
+   "name": "AMERUS GROUP CO CL-A",
+   "cik": "0001051767",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AMID": {
+   "asof": "2019-07-22",
+   "name": "American Midstream Partners, LP",
+   "cik": "0001513965",
+   "composite_figi": "BBG00JS033J7",
+   "type": "CS",
+   "list_date": null
+  },
+  "AMLX": {
+   "asof": "2018-04-19",
+   "name": "Amplify YieldShares Oil Hedged MLP Income ETF",
+   "cik": "0001633061",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "AMPH": {
+   "asof": "2010-11-30",
+   "name": "AMER PHYSICIANS SVC GRP INC",
+   "cik": "0000724024",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AMPL": {
+   "asof": "2013-01-18",
+   "name": "AMPAL AMERN ISRAEL CORP CL A NEW (NY)",
+   "cik": "0000731859",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AMPX": {
+   "asof": "2008-05-07",
+   "name": "AMPEX CORP CL-A COM STK (NEW)",
+   "cik": "0000887433",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AMR": {
+   "asof": "2019-09-23",
+   "name": "Alta Mesa Resources, Inc. Class A Common Stock",
+   "cik": "0001690769",
+   "composite_figi": "BBG00KD92776",
+   "type": "CS",
+   "list_date": "2016-08-18"
+  },
+  "AMZG": {
+   "asof": "2015-05-11",
+   "name": "AMERICAN EAGLE ENERGY CORP NEW COM STK (NV)",
+   "cik": "0001282613",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ANL": {
+   "asof": "2009-02-17",
+   "name": "AMERICAN LAND LEASE,INC",
+   "cik": "0000804138",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ANTX": {
+   "asof": "2018-04-30",
+   "name": "Anthem, Inc.",
+   "cik": "0001156039",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "ANV": {
+   "asof": "2015-03-10",
+   "name": "ALLIED NEVADA GOLD CORP",
+   "cik": "0001376610",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "APC": {
+   "asof": "2019-08-08",
+   "name": "Anadarko Petroleum",
+   "cik": "0000773910",
+   "composite_figi": "BBG001BJKHS3",
+   "type": "CS",
+   "list_date": null
+  },
+  "API": {
+   "asof": "2015-05-08",
+   "name": "ADVANCED PHOTONIX INC CL-A",
+   "cik": "0000869986",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "APLX": {
+   "asof": "2007-10-25",
+   "name": "APPLIX INC",
+   "cik": "0000932112",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "APMI": {
+   "asof": "2023-08-10",
+   "name": "AxonPrime Infrastructure Acquisition Corporation Class A Common Stock",
+   "cik": "0001857662",
+   "composite_figi": "BBG011QPW5R6",
+   "type": "CS",
+   "list_date": "2021-10-04"
+  },
+  "APP": {
+   "asof": "2015-10-05",
+   "name": "AMERICAN APPAREL INC COM",
+   "cik": "0001336545",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "APXT": {
+   "asof": "2021-07-01",
+   "name": "Apex Technology Acquisition Corporation Class A Common Stock",
+   "cik": "0001777921",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ARCL": {
+   "asof": "2012-05-17",
+   "name": "ARCHIPELAGO LEARNING INC COM STK (DE)",
+   "cik": "0001470699",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ARCP": {
+   "asof": "2015-07-30",
+   "name": "AMERICAN RLTY CAP PPTYS INC",
+   "cik": "0001410997",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ARKY": {
+   "asof": "2025-03-25",
+   "name": "ARK 21Shares Active Bitcoin Ethereum Strategy ETF",
+   "cik": null,
+   "composite_figi": "BBG01K3MZNQ5",
+   "type": "ETF",
+   "list_date": "2023-11-15"
+  },
+  "ARM": {
+   "asof": "2011-03-29",
+   "name": "ARVINMERITOR INC",
+   "cik": "0001113256",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ARMH": {
+   "asof": "2016-09-02",
+   "name": "ARM HOLDINGS PLC ADS",
+   "cik": "0001057997",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ARP": {
+   "asof": "2016-07-12",
+   "name": "ATLAS RESOURCE PARTNERS L P COM UIT REPSTG LTD PTNRS",
+   "cik": "0001532750",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ARRY": {
+   "asof": "2019-07-30",
+   "name": "Array Biopharma Inc",
+   "cik": "0000711665",
+   "composite_figi": "BBG00D8FGWS1",
+   "type": "CS",
+   "list_date": null
+  },
+  "ARX": {
+   "asof": "2014-09-12",
+   "name": "AEROFLEX HLDG CORP (DE)",
+   "cik": "0001487990",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ASIA": {
+   "asof": "2014-01-15",
+   "name": "ASIAINFO-LINKAGE INC COM STK (DE)",
+   "cik": "0001100969",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ASO": {
+   "asof": "2009-07-30",
+   "name": "AIRSHARES EU CARBON ALLOWANCES FUND",
+   "cik": null,
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "ASTT": {
+   "asof": "2008-03-26",
+   "name": "ASAT HLDGS LTD SPONS ADR (HK)",
+   "cik": "0001102384",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ASTX": {
+   "asof": "2013-10-10",
+   "name": "ASTEX PHARMACEUTICALS, INC COM",
+   "cik": "0000919722",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AT": {
+   "asof": "2021-05-14",
+   "name": "Atlantic Power Corporation",
+   "cik": "0001419242",
+   "composite_figi": "BBG005MD79T7",
+   "type": "CS",
+   "list_date": null
+  },
+  "ATC": {
+   "asof": "2022-08-16",
+   "name": "Atotech Limited",
+   "cik": "0001762459",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-02-04"
+  },
+  "ATCX": {
+   "asof": "2023-04-18",
+   "name": "Atlas Technical Consultants, Inc. Class A Common Stock",
+   "cik": "0001751143",
+   "composite_figi": "BBG00MZZGBS3",
+   "type": "CS",
+   "list_date": "2019-01-07"
+  },
+  "ATHR": {
+   "asof": "2011-05-24",
+   "name": "ATHEROS COMMUNICATIONS INC",
+   "cik": "0001140486",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ATS": {
+   "asof": "2008-08-06",
+   "name": "APT SATELITTE HLDG ADS (8 COM)",
+   "cik": "0001027229",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ATTO": {
+   "asof": "2023-07-21",
+   "name": "Atento S.A.",
+   "cik": "0001606457",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2014-10-02"
+  },
+  "AUGT": {
+   "asof": "2007-06-13",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AVIR": {
+   "asof": "2018-02-13",
+   "name": "Aviragen Therapeutics, Inc Common Stock",
+   "cik": "0000072444",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AVIV": {
+   "asof": "2015-04-01",
+   "name": "AVIV REIT INC COM STK (MD)",
+   "cik": "0001438236",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AVL": {
+   "asof": "2015-12-17",
+   "name": "Avalon Rare Metals, Inc. Ordinary Shares (Canada)",
+   "cik": "0001362898",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AVNC": {
+   "asof": "2007-06-28",
+   "name": "ADVANCIS PHARMACEUTICAL CORP",
+   "cik": "0001161924",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AVO": {
+   "asof": "2005-06-07",
+   "name": "ADVANCED MEDICAL OPTICS INC.",
+   "cik": "0001357326",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AVR": {
+   "asof": "2009-03-27",
+   "name": "AVENTINE RENEWABLE ENERGY HOLDINGS INC. COM",
+   "cik": "0001285043",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AVTR": {
+   "asof": "2012-02-15",
+   "name": "AVATAR HOLDINGS INC",
+   "cik": "0000039677",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "AYA": {
+   "asof": "2017-07-31",
+   "name": "Amaya Inc. Common Stock",
+   "cik": "0001635327",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AZR": {
+   "asof": "2007-01-03",
+   "name": "AZTAR CORP",
+   "cik": "0000852807",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "AZUL": {
+   "asof": "2025-05-28",
+   "name": "Azul S.A. American Depositary Shares (each representing three preferred shares)",
+   "cik": "0001432364",
+   "composite_figi": "BBG007NH4TT2",
+   "type": "ADRC",
+   "list_date": "2017-04-11"
   },
   "B": {
    "asof": "2025-01-24",
    "name": "Barnes Group Inc.",
    "cik": "0000009984",
-   "composite_figi": "BBG000BCSCB1"
+   "composite_figi": "BBG000BCSCB1",
+   "type": "CS",
+   "list_date": "1963-10-14"
+  },
+  "BALT": {
+   "asof": "2015-07-17",
+   "name": "BALTIC TRADING LIMITED COMMON STOCK",
+   "cik": "0001474042",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BAR": {
+   "asof": "2015-06-19",
+   "name": "DIREXION SHS ETF TR II DAILY GOLD BULL 3X SHS (DE)",
+   "cik": null,
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": "2014-04-10"
+  },
+  "BBC": {
+   "asof": "2007-03-20",
+   "name": "BODISEN BIOTECH INC",
+   "cik": "0001178552",
+   "composite_figi": "BBG006651122",
+   "type": null,
+   "list_date": null
+  },
+  "BBDC": {
+   "asof": "2005-04-20",
+   "name": "BRANTLEY CAPITAL CORPORATION",
+   "cik": "0001021009",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BBHL": {
+   "asof": "2006-05-12",
+   "name": "BB HOLDINGS LTD.",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BBLU": {
+   "asof": "2016-03-24",
+   "name": "BLUE EARTH, INC. COMMON STOCK",
+   "cik": "0001499717",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BCC": {
+   "asof": "2004-10-29",
+   "name": "BOISE CASCADE CORP",
+   "cik": "0000012978",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BCHP": {
+   "asof": "2015-10-30",
+   "name": "EGA EMERGING GLOBAL SHS TR EGSHARES BLUE CHIP ETF (DE)",
+   "cik": "0001450501",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "BCOM": {
+   "asof": "2020-09-04",
+   "name": "B Communications Ltd",
+   "cik": "0001402606",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BDJ": {
+   "asof": "2004-04-29",
+   "name": "MORGAN STANLEY \"BRIDGES4/30/04",
+   "cik": "0000895421",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BE": {
+   "asof": "2008-11-14",
+   "name": "BEARINGPOINT INC.",
+   "cik": "0001113247",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BEAM": {
+   "asof": "2014-04-30",
+   "name": "BEAM INC COM STK (DE)",
+   "cik": "0000789073",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BEAT": {
+   "asof": "2021-02-08",
+   "name": "BioTelemetry, Inc.",
+   "cik": "0001009215",
+   "composite_figi": "BBG005P4C1P9",
+   "type": "CS",
+   "list_date": null
+  },
+  "BEC": {
+   "asof": "2011-06-29",
+   "name": "BECKMAN COULTER,INC.",
+   "cik": "0000840467",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BEP": {
+   "asof": "2010-01-29",
+   "name": "S&P 500 COVERED CALL FUND INC",
+   "cik": "0001307155",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2001-10-16"
+  },
+  "BETA": {
+   "asof": "2004-07-15",
+   "name": "BETA OIL & GAS INC",
+   "cik": "0001059324",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BFAM": {
+   "asof": "2008-05-28",
+   "name": "BRIGHT HORIZONS FLMY SLTS INC",
+   "cik": "0001025702",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BFC": {
+   "asof": "2008-12-09",
+   "name": "BLACKROCK CALIF INSD MUNI 2008",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2002-01-29"
+  },
+  "BFLY": {
+   "asof": "2013-05-22",
+   "name": "BLUEFLY INC COM STK",
+   "cik": "0001030896",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BGC": {
+   "asof": "2018-06-05",
+   "name": "General Cable Corporation",
+   "cik": "0000886035",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BGS": {
+   "asof": "2003-12-29",
+   "name": "MORGAN STLY  S&P 500 INDX GUARDED EQTY 12/31/03",
+   "cik": "0000895421",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BGY": {
+   "asof": "2004-09-27",
+   "name": "BRITISH ENERGY PLC ADS(RP 75 ORD SHS)",
+   "cik": "0001100790",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BHM": {
+   "asof": "2007-08-03",
+   "name": "MERRILL CALL MITTS 8/3/07",
+   "cik": "0000065100",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BIGY": {
+   "asof": "2022-04-28",
+   "name": "Defiance Next Gen Big Data ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": "2021-07-14"
+  },
+  "BIOA": {
+   "asof": "2018-02-08",
+   "name": "BioAmber Inc.",
+   "cik": "0001534287",
+   "composite_figi": "BBG005ZN1JV2",
+   "type": "CS",
+   "list_date": null
+  },
+  "BIOT": {
+   "asof": "2023-02-02",
+   "name": "Biotech Acquisition Company Class A Ordinary Shares",
+   "cik": "0001825413",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-03-18"
+  },
+  "BIT": {
+   "asof": "2003-12-17",
+   "name": "BIO IMAGING TECHNOLOGIES INC",
+   "cik": "0000822418",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BITA": {
+   "asof": "2020-11-04",
+   "name": "Bitauto Holdings Limited",
+   "cik": "0001499781",
+   "composite_figi": "BBG00JQDNGC7",
+   "type": "ADRC",
+   "list_date": null
+  },
+  "BIV": {
+   "asof": "2004-08-19",
+   "name": "BIOENVISION INC",
+   "cik": "0001028205",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BJ": {
+   "asof": "2011-09-30",
+   "name": "BJ'S WHOLESALE CLUB",
+   "cik": "0001037461",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BL": {
+   "asof": "2007-04-30",
+   "name": "BLAIR CORPORATION",
+   "cik": "0000071525",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BLND": {
+   "asof": "2013-05-31",
+   "name": "UBS AG LONDON BRH ETRACS DOW JONES UBS COMMODITY",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "BLOX": {
+   "asof": "2016-11-04",
+   "name": "Infoblox Inc",
+   "cik": "0001223862",
+   "composite_figi": "BBG00D8FL2R2",
+   "type": "CS",
+   "list_date": null
+  },
+  "BLUW": {
+   "asof": "2021-09-09",
+   "name": "Blue Water Acquisition Corp. Class A Common Stock",
+   "cik": "0001817944",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BMA": {
+   "asof": "2005-09-29",
+   "name": "MERRILL LYNCH MKT IDX TARGET-TERM (MITTS",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BMM": {
+   "asof": "2006-02-09",
+   "name": "BIMINI MORTGAGE MANAGEMENT INC",
+   "cik": "0001275477",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BMN": {
+   "asof": "2007-11-02",
+   "name": "BIMINI CAPITAL MANAGMENT, INC.",
+   "cik": "0001275477",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BMR": {
+   "asof": "2016-01-27",
+   "name": "BIOMED REALTY TRUST INC",
+   "cik": "0000790816",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BN": {
+   "asof": "2007-01-09",
+   "name": "BANTA CORP",
+   "cik": "0000009801",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BNKU": {
+   "asof": "2024-07-24",
+   "name": "MicroSectorsTM U.S. Big Banks Index 3X Leveraged ETNs",
+   "cik": "0000927971",
+   "composite_figi": null,
+   "type": "ETN",
+   "list_date": "2019-04-03"
+  },
+  "BNT": {
+   "asof": "2008-07-22",
+   "name": "BENTLEY PHARMACEUTICALS INC",
+   "cik": "0000821616",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BOLD": {
+   "asof": "2020-01-14",
+   "name": "Audentes Therapeutics, Inc",
+   "cik": "0001628738",
+   "composite_figi": "BBG00DGX0ND6",
+   "type": "CS",
+   "list_date": null
+  },
+  "BOOT": {
+   "asof": "2012-08-16",
+   "name": "LACROSSE FOOTWEAR INC",
+   "cik": "0000919443",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BOT": {
+   "asof": "2007-07-12",
+   "name": "CBOT HOLDINGS, INC. CL-A COM STK",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BOW": {
+   "asof": "2007-10-26",
+   "name": "BOWATER INC",
+   "cik": "0000743368",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BOX": {
+   "asof": "2013-04-24",
+   "name": "SEACUBE CONTAINER LEASING LTD (BMU)",
+   "cik": "0001487999",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BPH": {
+   "asof": "2008-04-17",
+   "name": "MERRILL LYN ACCEL RTN BEAR MKT NTS PHLX HSG SEC IDX 4/18/08",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BPI": {
+   "asof": "2019-04-12",
+   "name": "Bridgepoint Education Inc",
+   "cik": "0001305323",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BR": {
+   "asof": "2006-03-31",
+   "name": "BURLINGTON RESOURCES INC",
+   "cik": "0000833320",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BRBI": {
+   "asof": "2007-09-21",
+   "name": "BLUE RIVER BANCSHARES INC",
+   "cik": "0001055870",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BREW": {
+   "asof": "2020-09-29",
+   "name": "Craft Brew Alliance, Inc.",
+   "cik": "0000892222",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BREZ": {
+   "asof": "2024-05-28",
+   "name": "Breeze Holdings Acquisition Corp. Common Stock",
+   "cik": "0001817640",
+   "composite_figi": "BBG00Y057MH9",
+   "type": "CS",
+   "list_date": "2020-12-23"
+  },
+  "BRKH": {
+   "asof": "2024-12-17",
+   "name": "BurTech Acquisition Corp. Class A Common Stock",
+   "cik": "0001871638",
+   "composite_figi": "BBG0127JV6Z9",
+   "type": "CS",
+   "list_date": "2022-01-31"
+  },
+  "BRKL": {
+   "asof": "2025-08-29",
+   "name": "Brookline Bancorp Inc",
+   "cik": "0001049782",
+   "composite_figi": "BBG000BFYGX4",
+   "type": "CS",
+   "list_date": "1998-03-25"
+  },
+  "BRX": {
+   "asof": "2004-07-29",
+   "name": "MORGAN STLY DOW JONES EURO STOXX 50 BD INDX",
+   "cik": "0000895421",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "BSL": {
+   "asof": "2009-05-19",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BSM": {
+   "asof": "2008-04-21",
+   "name": "BSD MEDICAL CORP (DEL)",
+   "cik": "0000320174",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BSP": {
+   "asof": "2014-09-05",
+   "name": "AMERN STRATEGIC INCM PORTF II",
+   "cik": "0000886984",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BSR": {
+   "asof": "2009-06-12",
+   "name": "BEAR STEARNS COS INC  LKD TO PERF OF ALERIAN MLP SEL IND",
+   "cik": "0000777001",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "BST": {
+   "asof": "2008-02-12",
+   "name": "CLAYMORE EXCHANGE TRD FD CLAYMORE/BIR LEADERS 50 ETF",
+   "cik": "0001483824",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BSY": {
+   "asof": "2010-05-19",
+   "name": "BRITISH SKY BRDCSTNG ADS (EACH REPTG 4 ORD SHS)",
+   "cik": "0000932789",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BTA": {
+   "asof": "2026-02-20",
+   "name": "Blackrock Long-Term Municipal Advantage Trust",
+   "cik": "0001343793",
+   "composite_figi": "BBG000BWS336",
+   "type": "FUND",
+   "list_date": "2006-02-24"
+  },
+  "BTQ": {
+   "asof": "2010-12-15",
+   "name": "MORGAN STANLEY BUFFERED PLUS DUE 12/20/2010 BASED SPX",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "BTU": {
+   "asof": "2016-04-13",
+   "name": "PEABODY ENERGY CORP COM STK NEW (DE)",
+   "cik": "0001064728",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BUD": {
+   "asof": "2008-11-18",
+   "name": "ANHEUSER BUSCH COS INC",
+   "cik": "0000310569",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1980-04-18"
+  },
+  "BULL": {
+   "asof": "2004-01-14",
+   "name": "BULL RUN CORP NEW",
+   "cik": "0000319697",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BUR": {
+   "asof": "2018-04-26",
+   "name": "Burcon NutraScience Corporation",
+   "cik": "0001158399",
+   "composite_figi": "BBG000FBKCM5",
+   "type": "CS",
+   "list_date": "2013-04-15"
   },
   "BURU": {
    "asof": "2026-07-17",
    "name": "Nuburu, Inc.",
    "cik": "0001814215",
-   "composite_figi": "BBG00XY98XV5"
+   "composite_figi": "BBG00XY98XV5",
+   "type": "CS",
+   "list_date": "2023-02-01"
   },
   "BV": {
    "asof": "2018-01-31",
    "name": "Bazaarvoice, Inc.",
    "cik": "0001330421",
-   "composite_figi": null
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BVAL": {
+   "asof": "2020-07-30",
+   "name": "Brand Value ETF",
+   "cik": "0000810972",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "BVS": {
+   "asof": "2004-05-27",
+   "name": "BAYVIEW CAP I 9.76% CUM CAP",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "BXDC": {
+   "asof": "2013-01-10",
+   "name": "BARCLAYS SHORT C LEVERAGED S&P 500 TR ETN",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "BZ": {
+   "asof": "2013-10-25",
+   "name": "BOISE INC COM STK (DE)",
+   "cik": "0001475448",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "BZZ": {
+   "asof": "2010-04-07",
+   "name": "CITIGROUP FDG INC BUFFER NTS BASED FINCL SEL SECTOR SPDR",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "CAL": {
+   "asof": "2010-09-30",
+   "name": "CONTL AIRLINES INC CL-B",
+   "cik": "0000319687",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1984-07-12"
+  },
+  "CAM": {
+   "asof": "2016-04-01",
+   "name": "CAMERON INTERNATIONAL CORPORATION",
+   "cik": "0000941548",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
   },
   "CAMP": {
    "asof": "2024-06-11",
    "name": "CalAmp Corp.",
    "cik": "0000730255",
-   "composite_figi": "BBG000BDYB06"
+   "composite_figi": "BBG000BDYB06",
+   "type": "CS",
+   "list_date": "1983-12-13"
+  },
+  "CARS": {
+   "asof": "2005-12-16",
+   "name": "CAPITAL AUTOMOIVE REIT",
+   "cik": "0001049316",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CART": {
+   "asof": "2019-12-31",
+   "name": "Carolina Trust BancShares",
+   "cik": "0001676667",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CAS": {
+   "asof": "2022-06-07",
+   "name": "Cascade Acquisition Corp.",
+   "cik": "0001822309",
+   "composite_figi": "BBG00YDF5J19",
+   "type": "CS",
+   "list_date": "2021-01-15"
+  },
+  "CAST": {
+   "asof": "2012-03-30",
+   "name": "ChinaCast Education Corporation Common Stock",
+   "cik": "0001261888",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CATG": {
+   "asof": "2006-07-27",
+   "name": "CAMBRIDGE ANTIBODY TECH GR ADS",
+   "cik": "0001067386",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CBC": {
+   "asof": "2011-01-26",
+   "name": "CAPITOL BANCORP LTD",
+   "cik": "0000840264",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CBK": {
+   "asof": "2019-04-17",
+   "name": "Christopher & Banks Corporation",
+   "cik": "0000883943",
+   "composite_figi": "BBG000KNSCG2",
+   "type": "CS",
+   "list_date": null
+  },
+  "CBL": {
+   "asof": "2020-11-02",
+   "name": "CBL& Associates Properties, Inc.",
+   "cik": "0000910612",
+   "composite_figi": "BBG00JRSWWX5",
+   "type": "CS",
+   "list_date": null
+  },
+  "CBNK": {
+   "asof": "2016-10-21",
+   "name": "CHICOPEE BANCORP INC COM STK",
+   "cik": "0001355786",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CBRG": {
+   "asof": "2024-11-18",
+   "name": "Chain Bridge I Class A Ordinary Shares",
+   "cik": "0001845149",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-12-31"
+  },
+  "CBRX": {
+   "asof": "2015-04-10",
+   "name": "COLUMBIA LABORATORIE INC NEW",
+   "cik": "0000821995",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CC": {
+   "asof": "2008-11-10",
+   "name": "CIRCUIT CITY STORES, INC.",
+   "cik": "0000104599",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CCB": {
+   "asof": "2005-06-30",
+   "name": "CHASE CAP VIII 8.25% SER-H",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "CCS": {
+   "asof": "2012-06-22",
+   "name": "COMCAST CORPORATION NEW NOTES 05/15/2056 (PA)",
+   "cik": "0001166691",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "CDX": {
+   "asof": "2005-09-13",
+   "name": "CATELLUS DEVELOPMENT CORP (REIT)",
+   "cik": "0000865937",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CE": {
+   "asof": "2004-02-26",
+   "name": "CONCORD EFS INC",
+   "cik": "0000740112",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CEFZ": {
+   "asof": "2020-03-26",
+   "name": "ETRACS Monthly Pay 2xLeveraged Closed-End Fund ETN Series B due December 10, 2043",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETN",
+   "list_date": null
+  },
+  "CEG": {
+   "asof": "2012-03-12",
+   "name": "CONSTELLATION ENRGY GP(HLDG CO",
+   "cik": "0001004440",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CF": {
+   "asof": "2004-08-31",
+   "name": "CHARTER ONE FINANCIAL,INC",
+   "cik": "0000819692",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CGNT": {
+   "asof": "2018-04-20",
+   "name": "Cogentix Medical, Inc.",
+   "cik": "0000894237",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CGRO": {
+   "asof": "2021-04-05",
+   "name": "Collective Growth Corporation Class A Common Stock",
+   "cik": "0001799611",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CGV": {
+   "asof": "2013-01-31",
+   "name": "CGG VERITAS ADS RPTSTG 1 ORD SH",
+   "cik": "0001037962",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CHA": {
+   "asof": "2021-01-08",
+   "name": "China Telecom Corporation, LTD",
+   "cik": "0001191255",
+   "composite_figi": "BBG00K5SZVR2",
+   "type": "ADRC",
+   "list_date": null
+  },
+  "CHAD": {
+   "asof": "2023-02-17",
+   "name": "Direxion Daily CSI 300 China A Share Bear 1X Shares",
+   "cik": "0001424958",
+   "composite_figi": "BBG008HBDZZ9",
+   "type": "ETF",
+   "list_date": null
+  },
+  "CHAI": {
+   "asof": "2024-05-23",
+   "name": "Defiance Israel Fixed Income ETF",
+   "cik": "0001539639",
+   "composite_figi": "BBG01KG3N4H8",
+   "type": "ETF",
+   "list_date": "2023-12-13"
+  },
+  "CHIP": {
+   "asof": "2009-11-10",
+   "name": "VERICHIP CORPORATION COM",
+   "cik": "0001347022",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CHRS": {
+   "asof": "2012-06-14",
+   "name": "CHARMING SHOPPES INC",
+   "cik": "0000019353",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CIFC": {
+   "asof": "2016-11-21",
+   "name": "CIFC LLC Common Shares",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CIR": {
+   "asof": "2023-10-17",
+   "name": "CIRCOR International, Inc",
+   "cik": "0001091883",
+   "composite_figi": "BBG000C37Q68",
+   "type": "CS",
+   "list_date": "1999-10-19"
+  },
+  "CLBR": {
+   "asof": "2025-07-15",
+   "name": "Colombier Acquisition Corp. II",
+   "cik": "0001995413",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2024-01-11"
+  },
+  "CLIM": {
+   "asof": "2022-12-08",
+   "name": "Climate Real Impact Solutions II Acquisition Corporation",
+   "cik": "0001835713",
+   "composite_figi": "BBG00YVVJ5M6",
+   "type": "CS",
+   "list_date": "2021-03-19"
+  },
+  "CLST": {
+   "asof": "2005-03-15",
+   "name": "CELLSTAR CORPORATION-NEW",
+   "cik": "0000913590",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CLUB": {
+   "asof": "2020-09-23",
+   "name": "Town Sports International Holdings, Inc.",
+   "cik": "0001281774",
+   "composite_figi": "BBG000HGM6Z9",
+   "type": "CS",
+   "list_date": null
+  },
+  "CMDT": {
+   "asof": "2018-10-10",
+   "name": "iShares Commodity Optimized Trust",
+   "cik": "0001100663",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "CMPX": {
+   "asof": "2006-02-24",
+   "name": "COMPEX TECHNOLOGIES INC",
+   "cik": "0000064578",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CNM": {
+   "asof": "2005-06-10",
+   "name": "COLONIAL NY INSD MNI FD SBI",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CNR": {
+   "asof": "2022-07-22",
+   "name": "Cornerstone Building Brands, Inc.",
+   "cik": "0000883902",
+   "composite_figi": "BBG000FV4RD6",
+   "type": "CS",
+   "list_date": "1992-04-03"
+  },
+  "CNXC": {
+   "asof": "2017-11-28",
+   "name": "CNX Coal Resources LP",
+   "cik": "0001637558",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "COCO": {
+   "asof": "2015-02-13",
+   "name": "CORINTHIAN  COLLEGES INC",
+   "cik": "0001066134",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "COHN": {
+   "asof": "2011-01-21",
+   "name": "COHEN & CO INC (MD)",
+   "cik": "0001270436",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2004-03-17"
   },
   "COHR": {
    "asof": "2022-06-30",
    "name": "Coherent Inc",
    "cik": "0000021510",
-   "composite_figi": "BBG000BG1DH3"
+   "composite_figi": "BBG000BG1DH3",
+   "type": "CS",
+   "list_date": "1990-03-26"
+  },
+  "COIN": {
+   "asof": "2011-07-06",
+   "name": "CONVERTED ORGANICS INC COM STK",
+   "cik": "0001366340",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "COLL": {
+   "asof": "2005-02-17",
+   "name": "COLLINS INDS INC",
+   "cik": "0000021759",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "COMB": {
+   "asof": "2006-11-07",
+   "name": "COMMUNITY BANCSHARES INC DEL",
+   "cik": "0000752195",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "COMT": {
+   "asof": "2010-12-22",
+   "name": "COMAMTECH INC COM STK (CDA)",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CONX": {
+   "asof": "2024-05-03",
+   "name": "CONX Corp. Class A Common Stock",
+   "cik": "0001823000",
+   "composite_figi": "BBG00XS14F06",
+   "type": "CS",
+   "list_date": "2020-12-21"
+  },
+  "COOL": {
+   "asof": "2024-06-24",
+   "name": "Corner Growth Acquisition Corp. Class A Ordinary Shares",
+   "cik": "0001829953",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-02-08"
+  },
+  "CORZ": {
+   "asof": "2022-12-30",
+   "name": "Core Scientific, Inc. Common Stock",
+   "cik": "0001839341",
+   "composite_figi": "BBG00Z5H4460",
+   "type": "CS",
+   "list_date": "2022-01-20"
+  },
+  "COSO": {
+   "asof": "2003-12-30",
+   "name": "COMMERCESOUTH INC",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "COWS": {
+   "asof": "2012-09-05",
+   "name": "DIREXION DAILY AGRIBUSINESS BEAR 2X SHARES",
+   "cik": "0001424958",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "CPSL": {
+   "asof": "2014-05-23",
+   "name": "CHINA PRECISION STEEL INC COM STK NEW (DE)",
+   "cik": "0001044577",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CPST": {
+   "asof": "2021-04-21",
+   "name": "Capstone Turbine Corp",
+   "cik": "0001009759",
+   "composite_figi": "BBG000BB0C78",
+   "type": "CS",
+   "list_date": null
   },
   "CQP": {
    "asof": "2006-10-27",
    "name": "CITIGROUP FDG INC PREM MAND ADR LKD PETRO CHINA EXP 10/30/08",
    "cik": null,
-   "composite_figi": null
+   "composite_figi": null,
+   "type": null,
+   "list_date": "2005-10-31"
+  },
+  "CRAN": {
+   "asof": "2004-10-25",
+   "name": "CROWN ANDERSEN INC",
+   "cik": "0000778808",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CRDT": {
+   "asof": "2017-08-16",
+   "name": "WisdomTree Trust WisdomTree Strategic Corporate Bond Fund",
+   "cik": "0001350487",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "CSCS": {
+   "asof": "2004-03-01",
+   "name": "MERRILL LYNCH & CO INC 7% CALLABLE STRIDES",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CSM": {
+   "asof": "2007-11-16",
+   "name": "MORGAN STANLEY PLUS LKD TO AMEX CHINA 11/20/2007",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CSR": {
+   "asof": "2011-09-15",
+   "name": "CHINA SECURITY & SURVEILLANCE TECH INC. COM SHARES (DE)",
+   "cik": "0001384206",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1997-10-17"
+  },
+  "CSRA": {
+   "asof": "2018-04-03",
+   "name": "CSRA Inc.",
+   "cik": "0001646383",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CSRE": {
+   "asof": "2015-08-12",
+   "name": "CSR PLC SPON ADR (UK)",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CSTL": {
+   "asof": "2007-07-10",
+   "name": "CASTELLE",
+   "cik": "0000908605",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CTY": {
+   "asof": "2020-12-11",
+   "name": "QWEST CORPORATION 6.125%  NOTES DUE 2053",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "CUB": {
+   "asof": "2021-05-24",
+   "name": "Cubic Corporation",
+   "cik": "0000026076",
+   "composite_figi": "BBG00JRQ0MC9",
+   "type": "CS",
+   "list_date": null
+  },
+  "CURE": {
+   "asof": "2006-02-17",
+   "name": "CURATIVE HEALTH SERVICES INC",
+   "cik": "0001238631",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "CV": {
+   "asof": "2012-06-27",
+   "name": "CENTRAL VT PUB SVC CORP",
+   "cik": "0000018808",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CVI": {
+   "asof": "2006-05-26",
+   "name": "LEHMAN ABS CORP SERIES 2001-23, CLASS A-1",
+   "cik": "0001267753",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "CVRT": {
+   "asof": "2013-02-26",
+   "name": "POWERSHARES CONVERTIBLE PORTFOLIO",
+   "cik": "0001378872",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "CWH": {
+   "asof": "2014-07-31",
+   "name": "COMMONWEALTH REIT COM SHS BENEFICIAL INT",
+   "cik": "0000803649",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "CWS": {
+   "asof": "2011-06-15",
+   "name": "CHINA WIND SYSTEMS, INC. NEW COMMON STOCK",
+   "cik": "0000819926",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "CXM": {
+   "asof": "2014-01-23",
+   "name": "CARDIUM THERAPEUTICS INC NEW",
+   "cik": "0000772320",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DAL": {
+   "asof": "2005-10-12",
+   "name": "DELTA AIR LINES INC DEL",
+   "cik": "0000027904",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1967-07-03"
   },
   "DBD": {
    "asof": "2023-05-30",
    "name": "Diebold Nixdorf Incorporated",
    "cik": "0000028823",
-   "composite_figi": "BBG000BGYDX9"
+   "composite_figi": "BBG000BGYDX9",
+   "type": "CS",
+   "list_date": "1964-04-27"
+  },
+  "DBX": {
+   "asof": "2009-12-29",
+   "name": "MORGAN STLY DOW JNS EURO STOXX 50 IDX BRIDGES 12/30/09",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "DCAP": {
+   "asof": "2025-06-12",
+   "name": "Unity Wealth Partners Dynamic Capital Appreciation & Options ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": "2024-07-23"
+  },
+  "DCTH": {
+   "asof": "2017-09-14",
+   "name": "Delcath Systems Inc",
+   "cik": "0000872912",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2000-10-19"
+  },
+  "DDI": {
+   "asof": "2010-03-24",
+   "name": "WISDOMTREE TR INTL INDUSTRIAL SECTOR FD",
+   "cik": "0001350487",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "DECT": {
+   "asof": "2007-06-13",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DELL": {
+   "asof": "2013-10-29",
+   "name": "DELL INC",
+   "cik": "0000826083",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DERM": {
+   "asof": "2020-02-19",
+   "name": "Dermira, Inc.",
+   "cik": "0001557883",
+   "composite_figi": "BBG00GST18L8",
+   "type": "CS",
+   "list_date": null
+  },
+  "DES": {
+   "asof": "2004-11-29",
+   "name": "DESC SA DE CV ADR RP20 SR B SHS",
+   "cik": "0001061287",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DFP": {
+   "asof": "2012-05-25",
+   "name": "DELPHI FINL GROUP, INC 7.376% FXD TO FLTNG RT JR SUB",
+   "cik": "0000859139",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "DG": {
+   "asof": "2007-07-06",
+   "name": "DOLLAR GENERAL CORP",
+   "cik": "0000029534",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DGIN": {
+   "asof": "2007-02-06",
+   "name": "DIGITAL INSIGHT CORPORATION",
+   "cik": "0001037275",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DHC": {
+   "asof": "2005-10-04",
+   "name": "COVANTA HOLDING CORPORATION",
+   "cik": "0000225648",
+   "composite_figi": "BBG00JNKC647",
+   "type": null,
+   "list_date": "1999-10-13"
+  },
+  "DHDG": {
+   "asof": "2020-03-13",
+   "name": "WisdomTree Dynamic Currency Hedged International Quality Dividend Growth Fund",
+   "cik": null,
+   "composite_figi": "BBG00F40X7Q1",
+   "type": "ETF",
+   "list_date": null
+  },
+  "DIAL": {
+   "asof": "2012-11-23",
+   "name": "DIAL GLOBAL INC COM CLASS A",
+   "cik": "0000813828",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "DICE": {
+   "asof": "2023-08-08",
+   "name": "DICE Therapeutics, Inc. Common Stock",
+   "cik": "0001645569",
+   "composite_figi": "BBG00WLPGWQ4",
+   "type": "CS",
+   "list_date": "2021-09-15"
+  },
+  "DISK": {
+   "asof": "2010-02-02",
+   "name": "IMAGE ENTERTAINMENT INC",
+   "cik": "0000216324",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DIV": {
+   "asof": "2007-10-10",
+   "name": "JOHN HANCK PATRIOT SEL DVD TST",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DJP": {
+   "asof": "2005-04-25",
+   "name": "MORGAN STLY",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DKL": {
+   "asof": "2010-09-29",
+   "name": "SATURNS FORD MOTOR CO 2003-5 8.125% UTS",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "DMAX": {
+   "asof": "2006-07-07",
+   "name": "DRUGMAX INC",
+   "cik": "0000921878",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DMX": {
+   "asof": "2008-04-30",
+   "name": "I-TRAX INC NEW",
+   "cik": "0001110189",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DOLE": {
+   "asof": "2013-11-01",
+   "name": "DOLE FOOD CO INC NEW CMN STK (DE)",
+   "cik": "0000802555",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DOW": {
+   "asof": "2017-08-31",
+   "name": "Dow Chemical",
+   "cik": "0000029915",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DPC": {
+   "asof": "2010-03-24",
+   "name": "WISDOMTREE TR INTL CONSUMER DESCRETIONARY SECTOR FD",
+   "cik": "0001350487",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "DRAM": {
+   "asof": "2017-06-23",
+   "name": "Dataram Corp",
+   "cik": "0001504698",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DRAY": {
+   "asof": "2023-01-06",
+   "name": "Macondray Capital Acquisition Corp. I Class A Ordinary Shares",
+   "cik": "0001852771",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-08-19"
+  },
+  "DRIV": {
+   "asof": "2015-02-12",
+   "name": "DIGITAL RIVER INC.",
+   "cik": "0001062530",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DRS": {
+   "asof": "2008-10-22",
+   "name": "DRS TECHNOLOGIES INC",
+   "cik": "0000028630",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DRVN": {
+   "asof": "2016-04-11",
+   "name": "HIGHLAND FDS I  HFR EVENT-DRIVEN ETF (DE)",
+   "cik": "0001354917",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "DSC": {
+   "asof": "2010-12-17",
+   "name": "SPDR DOW JONES SMALL CAP  ETF",
+   "cik": "0001064642",
+   "composite_figi": "BBG000KMRJ98",
+   "type": "INDEX",
+   "list_date": null
+  },
+  "DSCO": {
+   "asof": "2016-04-18",
+   "name": "DISCOVERY LABORATORIES INC NEW (DE)",
+   "cik": "0000946486",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
   },
   "DSI": {
    "asof": "2006-06-26",
    "name": "MERRILL STRAT RET NTS INDL 2006",
    "cik": null,
-   "composite_figi": null
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DSL": {
+   "asof": "2008-11-24",
+   "name": "DOWNEY FINANCIAL CORP(HLDG CO)",
+   "cik": "0000935063",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DSP": {
+   "asof": "2009-10-14",
+   "name": "SP ACQUISITION HOLDINGS INC COM STK (DE)",
+   "cik": "0001393718",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DSPC": {
+   "asof": "2023-01-20",
+   "name": "AXS De-SPAC ETF",
+   "cik": null,
+   "composite_figi": "BBG0193D7HR3",
+   "type": "ETF",
+   "list_date": "2021-05-19"
+  },
+  "DT": {
+   "asof": "2010-06-18",
+   "name": "DEUTSCHE TELEKOM AG ADS (1ORD)",
+   "cik": "0000946770",
+   "composite_figi": "BBG000HMCQQ3",
+   "type": "CS",
+   "list_date": null
+  },
+  "DTB": {
+   "asof": "2005-02-02",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DTG": {
+   "asof": "2012-11-19",
+   "name": "DOLLAR THRIFTY AUTOMTV GRP INC",
+   "cik": "0001049108",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "DTH": {
+   "asof": "2005-02-02",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "DTK": {
+   "asof": "2018-01-17",
+   "name": "Deutsche Bank Contingent Cap Tst",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "DUKH": {
+   "asof": "2021-10-06",
+   "name": "Duke Energy Corporation 5.125% Junior Subordinated Debentures due January 15, 2073",
+   "cik": "0001326160",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "DUSA": {
+   "asof": "2012-12-20",
+   "name": "DUSA PHARMACEUTICALS INC",
+   "cik": "0000879993",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "DV": {
+   "asof": "2017-05-23",
+   "name": "DeVry Education Group Inc.",
+   "cik": "0001368622",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
   },
   "DXF": {
    "asof": "2024-09-16",
    "name": "Dunxin Financial Holdings Limited American Depositary Shares, each representing four hundred and eighty (480) Ordinary Shares",
    "cik": "0001499494",
-   "composite_figi": "BBG0018LQMW0"
+   "composite_figi": "BBG0018LQMW0",
+   "type": "ADRC",
+   "list_date": "2010-11-23"
+  },
+  "DYN": {
+   "asof": "2018-04-06",
+   "name": "Dynegy, Inc.",
+   "cik": "0001379895",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "EAGL": {
+   "asof": "2019-03-15",
+   "name": "Platinum Eagle Acquisition Corp. Class A Ordinary Shares",
+   "cik": "0001712189",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "EASY": {
+   "asof": "2007-08-17",
+   "name": "EASYLINK SERVICES CORP CL-A NEW",
+   "cik": "0001081661",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "EBC": {
+   "asof": "2008-01-07",
+   "name": "CITIGROUP FDG INC ELKS LK TO BEST BUY CO INC",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "EBI": {
+   "asof": "2010-08-16",
+   "name": "EVERGREEN INTERNATIONAL BALANCED INCOME FUND",
+   "cik": "0001336593",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "EC": {
+   "asof": "2006-06-09",
+   "name": "ENGELHARD CORP",
+   "cik": "0000352947",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ECC": {
+   "asof": "2008-04-04",
+   "name": "CITGROUP FDG INC 8% ELKS LD TO CHESAPEAKE ENRG CORP 2008",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "EDEN": {
+   "asof": "2009-06-26",
+   "name": "EDEN BIOSCIENCE CORPORATION NEW COM",
+   "cik": "0000930095",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "EDF": {
+   "asof": "2010-06-22",
+   "name": "CITIGROUP FDG INC ELKS BASED UPON INTEL CORP COM",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "EDGE": {
+   "asof": "2019-03-15",
+   "name": "Edge Therapeutics, Inc. Common Stock",
+   "cik": "0001472091",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "EDV": {
+   "asof": "2006-09-19",
+   "name": "CONS EDISON  7.50% (PINES)",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "EE": {
+   "asof": "2020-07-29",
+   "name": "El Paso Electric Company",
+   "cik": "0000031978",
+   "composite_figi": "BBG00KD93J42",
+   "type": "CS",
+   "list_date": null
+  },
+  "EGLE": {
+   "asof": "2024-04-08",
+   "name": "Eagle Bulk Shipping Inc.",
+   "cik": "0001322439",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2005-06-23"
+  },
+  "EHC": {
+   "asof": "2009-04-03",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "EKG": {
+   "asof": "2009-09-03",
+   "name": "CITIGRP FNDG INC ELKS BSD UPON EXXON MOBIL CORP",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "ELA": {
+   "asof": "2016-08-17",
+   "name": "ENTERGY LOUSIANA LLC 1ST MTG BD 5.875 SER DUE 6/15/41 (TX)",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": "1986-02-05"
+  },
+  "ELC": {
+   "asof": "2012-01-20",
+   "name": "EASTERN LIGHT CAPITAL, INCORPORATED (DEL)",
+   "cik": "0001021422",
+   "composite_figi": "BBG000CBC9W3",
+   "type": "CS",
+   "list_date": null
+  },
+  "ELE": {
+   "asof": "2007-12-06",
+   "name": "ENDESA S.A. ADS(RP1 SH CP STK)",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ELOX": {
+   "asof": "2023-10-13",
+   "name": "Eloxx Pharmaceuticals, Inc. Common Stock",
+   "cik": "0001035354",
+   "composite_figi": "BBG000BGGWS3",
+   "type": "CS",
+   "list_date": "1998-12-11"
+  },
+  "EMA": {
+   "asof": "2007-03-09",
+   "name": "EMAGIN CORPORATION NEW",
+   "cik": "0001046995",
+   "composite_figi": "BBG000DNYVN3",
+   "type": null,
+   "list_date": null
+  },
+  "EMAG": {
+   "asof": "2021-10-15",
+   "name": "VanEck Vectors Emerging Markets Aggregate Bond ETF",
+   "cik": "0001137360",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "EMBX": {
+   "asof": "2007-01-19",
+   "name": "EMBREX INC",
+   "cik": "0000878725",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "EMC": {
+   "asof": "2016-09-06",
+   "name": "EMC CORPORATION",
+   "cik": "0001124610",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ENO": {
+   "asof": "2005-06-22",
+   "name": "ENODIS PLC",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ENRG": {
+   "asof": "2024-02-20",
+   "name": "SoFi Smart Energy ETF",
+   "cik": null,
+   "composite_figi": "BBG011WTSRT6",
+   "type": "ETF",
+   "list_date": "2021-07-21"
+  },
+  "ENTL": {
+   "asof": "2018-02-27",
+   "name": "Entellus Medical, Inc. Common Stock",
+   "cik": "0001374128",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ENTX": {
+   "asof": "2005-02-14",
+   "name": "ENTRX CORPORATION",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "EP": {
+   "asof": "2012-05-24",
+   "name": "EL PASO CORP",
+   "cik": "0001066107",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "EPC": {
+   "asof": "2010-04-20",
+   "name": "CITIGROUP FDG INC ELKS BASED UPON APPLE INC (DE)",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": "2000-04-04"
+  },
+  "EQ": {
+   "asof": "2009-06-30",
+   "name": "EMBARQ CORPORATION",
+   "cik": "0001350031",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "EQIN": {
+   "asof": "2012-10-09",
+   "name": "RUSSELL EQUITY INCOME ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "EQL": {
+   "asof": "2007-11-05",
+   "name": "CITIGROUP FUNDING INC EQUITY LKD SECS-ELKS BASED",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "EQLT": {
+   "asof": "2019-04-25",
+   "name": "Workplace Equality Portfolio",
+   "cik": "0001414040",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "EQTY": {
+   "asof": "2004-07-19",
+   "name": "EQUITY OIL CO",
+   "cik": "0000033325",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ERO": {
+   "asof": "2018-04-12",
+   "name": "Barclays Bank PLC iPath EUR/USD Exchange Rate ETN",
+   "cik": "0000312070",
+   "composite_figi": "BBG000BFBQ58",
+   "type": "ETN",
+   "list_date": "2017-10-20"
+  },
+  "EROC": {
+   "asof": "2015-10-08",
+   "name": "EAGLE ROCK ENERGY PARTNERS, L.P. COM UNITS RPTNG LTD PRTNR",
+   "cik": "0001364541",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ES": {
+   "asof": "2013-05-24",
+   "name": "ENERGYSOLUTIONS INC. COM",
+   "cik": "0001393744",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2007-11-14"
+  },
+  "ESI": {
+   "asof": "2016-09-06",
+   "name": "ITT EDUCATIONAL SERVICES INC",
+   "cik": "0000922475",
+   "composite_figi": "BBG000BBVCN6",
+   "type": "CS",
+   "list_date": "2013-09-27"
+  },
+  "ESSC": {
+   "asof": "2022-11-11",
+   "name": "East Stone Acquisition Corporation Ordinary Shares",
+   "cik": "0001760683",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2020-03-17"
+  },
+  "ETS": {
+   "asof": "2006-03-01",
+   "name": "ENTERASYS NETWORKS, INC. (NEW)",
+   "cik": "0000846909",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ETX": {
+   "asof": "2008-08-06",
+   "name": "MER LYNCH & CO INC MED TM NT SER C ACC RET LKD DJ EURO STOXX",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "EU": {
+   "asof": "2015-02-11",
+   "name": "WISDOMTREE EURO DEBT FUND",
+   "cik": "0001360025",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "EVAC": {
+   "asof": "2014-01-09",
+   "name": "EDWARDS GROUP LTD ADR (CYM)",
+   "cik": "0001544175",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "EVER": {
+   "asof": "2017-06-08",
+   "name": "Everbank Financial Corp",
+   "cik": "0001502749",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
   },
   "EVG": {
    "asof": "2004-09-28",
    "name": "EVERGREEN RESOURCES INC",
    "cik": "0000353943",
-   "composite_figi": null
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "EVLV": {
+   "asof": "2019-07-16",
+   "name": "EVINE Live Inc.",
+   "cik": "0000870826",
+   "composite_figi": "BBG00JRQC3C8",
+   "type": "CS",
+   "list_date": null
+  },
+  "EVO": {
+   "asof": "2019-01-18",
+   "name": "Eaton Vance Ohio Municipal Income Trust",
+   "cik": "0001074686",
+   "composite_figi": null,
+   "type": "FUND",
+   "list_date": "2008-05-05"
+  },
+  "EYE": {
+   "asof": "2009-02-26",
+   "name": "ADVANCED MEDICAL OPTICS INC.",
+   "cik": "0001357326",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
   },
   "EZM": {
    "asof": "2006-10-31",
    "name": "EUROZINC MINING CORP",
    "cik": "0001092840",
-   "composite_figi": null
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FA": {
+   "asof": "2009-01-08",
+   "name": "FAIRCHILD CORP CL-A",
+   "cik": "0000009779",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "FAB": {
+   "asof": "2004-05-14",
+   "name": "FIRSTFED AMERICAN BANCORP INC.",
+   "cik": "0001023640",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FAC": {
+   "asof": "2018-04-06",
+   "name": "First Acceptance Corp.",
+   "cik": "0001017907",
+   "composite_figi": "BBG000CY5YQ3",
+   "type": "CS",
+   "list_date": null
+  },
+  "FACT": {
+   "asof": "2023-07-17",
+   "name": "Freedom Acquisition I Corp. Redeemable warrant",
+   "cik": "0001838987",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-04-19"
+  },
+  "FBK": {
+   "asof": "2004-12-03",
+   "name": "FIRST CITY BANK",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FBTC": {
+   "asof": "2008-10-21",
+   "name": "FIRST BANCTRUST CORP.",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FCAL": {
+   "asof": "2013-05-31",
+   "name": "FIRST CALIF FINL GROUP INC COM STK (CA)",
+   "cik": "0000840216",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "FCTR": {
+   "asof": "2008-06-06",
+   "name": "FIRST CHARTER CORP",
+   "cik": "0000717306",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FDT": {
+   "asof": "2008-09-29",
+   "name": "FEDERAL TRUST CORP",
+   "cik": "0000842640",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FEAC": {
+   "asof": "2020-12-16",
+   "name": "Flying Eagle Acquisition Corp.",
+   "cik": "0001801661",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "FEP": {
+   "asof": "2010-02-24",
+   "name": "FRANKLIN ELECTRONIC PUBLISHERS",
+   "cik": "0000356841",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "FFF": {
+   "asof": "2005-06-10",
+   "name": "FORTUNE 500 INDEX FUND",
+   "cik": "0001064642",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FG": {
+   "asof": "2020-06-01",
+   "name": "FGL Holdings Ordinary Shares",
+   "cik": "0001585064",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
   },
   "FIG": {
    "asof": "2025-05-23",
    "name": "Simplify Macro Strategy ETF",
    "cik": "0001810747",
-   "composite_figi": "BBG017H2K4B7"
+   "composite_figi": "BBG017H2K4B7",
+   "type": "ETF",
+   "list_date": "2022-05-17"
+  },
+  "FISN": {
+   "asof": "2012-02-16",
+   "name": "GLOBAL X FISHING INDUSTRY ETF",
+   "cik": "0001432353",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "FIXT": {
+   "asof": "2024-10-17",
+   "name": "Procure Disaster Recovery Strategy ETF",
+   "cik": null,
+   "composite_figi": "BBG017SJJJ54",
+   "type": "ETF",
+   "list_date": "2022-06-01"
+  },
+  "FIXX": {
+   "asof": "2024-03-25",
+   "name": "Homology Medicines, Inc. Common Stock",
+   "cik": "0001661998",
+   "composite_figi": "BBG00CTTJWQ9",
+   "type": "CS",
+   "list_date": "2018-03-28"
+  },
+  "FLDR": {
+   "asof": "2010-01-29",
+   "name": "FLANDERS CORP",
+   "cik": "0000799526",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FLOW": {
+   "asof": "2022-04-04",
+   "name": "SPX FLOW, Inc.",
+   "cik": "0001641991",
+   "composite_figi": "BBG007FL7ZD2",
+   "type": "CS",
+   "list_date": "2015-09-14"
+  },
+  "FLXN": {
+   "asof": "2021-11-18",
+   "name": "Flexion Therapeutics, Inc.",
+   "cik": "0001419600",
+   "composite_figi": "BBG00HXSR5D9",
+   "type": "CS",
+   "list_date": null
+  },
+  "FLY": {
+   "asof": "2021-08-02",
+   "name": "Fly Leasing Limited",
+   "cik": "0001407298",
+   "composite_figi": "BBG00JYGRW87",
+   "type": "ADRC",
+   "list_date": null
+  },
+  "FLYT": {
+   "asof": "2022-01-14",
+   "name": "Direxion Flight to Safety Strategy ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": "2020-02-05"
+  },
+  "FLYX": {
+   "asof": "2011-10-10",
+   "name": "DIREXION AIRLINE SHARES ETF",
+   "cik": "0001424958",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "FMAR": {
+   "asof": "2011-08-31",
+   "name": "FIRST MARINER BANCORP",
+   "cik": "0000946090",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "FMKT": {
+   "asof": "2004-06-30",
+   "name": "FREEMARKETS INC",
+   "cik": "0000949968",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FNG": {
+   "asof": "2019-10-04",
+   "name": "AdvisorShares New Tech and Media ETF",
+   "cik": "0001408970",
+   "composite_figi": "BBG00KDXRK86",
+   "type": "ETF",
+   "list_date": null
+  },
+  "FNX": {
+   "asof": "2006-06-12",
+   "name": "FNX MNG CO INC",
+   "cik": "0001191679",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FOIL": {
+   "asof": "2018-04-06",
+   "name": "iPath\ufffd Pure Beta Aluminum ETN",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETN",
+   "list_date": null
+  },
+  "FOXX": {
+   "asof": "2006-03-01",
+   "name": "FOX & HOUND RESTAURANT GROUP",
+   "cik": "0001035374",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FPI": {
+   "asof": "2009-07-27",
+   "name": "FIRST TRUST TAX ADVANTAGE PFD INCM FD COM SH BENE INT",
+   "cik": "0001356750",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "FRPT": {
+   "asof": "2011-12-19",
+   "name": "FORCE PROTECTION, INC NEW",
+   "cik": "0001032863",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FRSH": {
+   "asof": "2019-05-22",
+   "name": "Papa Murphy's Holdings, Inc",
+   "cik": "0001592379",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "FSBC": {
+   "asof": "2020-04-30",
+   "name": "FSB Bancorp, Inc. Common Stock",
+   "cik": "0001667939",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "FTG": {
+   "asof": "2005-12-29",
+   "name": "FARMSTEAD TELEPHONE GRP (NEW)",
+   "cik": "0000804331",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FTPA": {
+   "asof": "2023-03-15",
+   "name": "FTAC Parnassus Acquisition Corp. Class A Common Stock",
+   "cik": "0001839972",
+   "composite_figi": "BBG00ZTZS1L7",
+   "type": "CS",
+   "list_date": "2021-05-03"
+  },
+  "FTS": {
+   "asof": "2003-12-26",
+   "name": "FOOTSTAR INC.",
+   "cik": "0001011308",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "FUSE": {
+   "asof": "2021-09-22",
+   "name": "Fusion Acquisition Corp.",
+   "cik": "0001807846",
+   "composite_figi": "BBG00Z6SQ2H3",
+   "type": "CS",
+   "list_date": null
+  },
+  "FWAC": {
+   "asof": "2023-08-25",
+   "name": "Fifth Wall Acquisition Corp. III Class A Ordinary Shares",
+   "cik": "0001847874",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-05-25"
+  },
+  "G": {
+   "asof": "2005-09-30",
+   "name": "GILLETTE CO",
+   "cik": "0000041499",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "GASZ": {
+   "asof": "2014-01-22",
+   "name": "NATURAL GAS CONTANGO ETN DUE 6/14/2041",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "GBC": {
+   "asof": "2011-08-19",
+   "name": "MORGAN STANLEY CAP PROT NTS BSD ON GLBL BASKET OF INDICES",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "GBND": {
+   "asof": "2005-08-16",
+   "name": "GENERAL BINDING CORP",
+   "cik": "0000040461",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "GBUG": {
+   "asof": "2022-12-14",
+   "name": "Pacer iPath Gold ETNs",
+   "cik": "0000312070",
+   "composite_figi": "BBG00VP14FZ5",
+   "type": "ETN",
+   "list_date": "2019-10-08"
+  },
+  "GCOR": {
+   "asof": "2005-04-21",
+   "name": "GENENCOR INTERNATIONAL INC",
+   "cik": "0001113099",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "GCT": {
+   "asof": "2008-06-11",
+   "name": "GMH COMMUNITIES TRUST",
+   "cik": "0001293200",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "GDT": {
+   "asof": "2006-04-21",
+   "name": "GUIDANT CORP",
+   "cik": "0000929987",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "GEG": {
+   "asof": "2012-12-18",
+   "name": "GENERAL ELECTRIC CAP CORP NTS",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": "1999-06-11"
+  },
+  "GENT": {
+   "asof": "2014-03-07",
+   "name": "GENTIUM SPA ADS",
+   "cik": "0001314755",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "GFR": {
+   "asof": "2007-09-28",
+   "name": "GREAT AMERICAN FINL RES,INC",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "GGOV": {
+   "asof": "2017-09-06",
+   "name": "ProShares German Sovereign/Sub-Sovereign ETF",
+   "cik": "0001174610",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "GHC": {
+   "asof": "2009-10-07",
+   "name": "GLOBAL CONSUMER ACQUISITION CORP COM",
+   "cik": "0001406251",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1972-06-01"
+  },
+  "GIC": {
+   "asof": "2010-07-09",
+   "name": "MORGAN STANLEY CAP PRTCD NT LKD TO INTL INDX BSKT 7/20/2010",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": "1995-06-27"
+  },
+  "GIW": {
+   "asof": "2022-12-23",
+   "name": "GigInternational1, Inc. Common Stock",
+   "cik": "0001848795",
+   "composite_figi": "BBG0105WRBH0",
+   "type": "CS",
+   "list_date": "2021-07-09"
+  },
+  "GIX": {
+   "asof": "2021-06-09",
+   "name": "GigCapital2, Inc. Common Stock",
+   "cik": "0001770141",
+   "composite_figi": "BBG00XJFVWC5",
+   "type": "CS",
+   "list_date": null
+  },
+  "GL": {
+   "asof": "2004-04-27",
+   "name": "GREAT LAKES REIT INC.SBI",
+   "cik": "0000889905",
+   "composite_figi": null,
+   "type": null,
+   "list_date": "1980-12-31"
+  },
+  "GLBL": {
+   "asof": "2023-01-03",
+   "name": "Cartesian Growth Corporation Class A Ordinary Share",
+   "cik": "0001838615",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-04-16"
+  },
+  "GLDN": {
+   "asof": "2008-02-28",
+   "name": "GOLDEN TELECOM INC",
+   "cik": "0001089874",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "GLDW": {
+   "asof": "2019-09-09",
+   "name": "SPDR Long Dollar Gold Trust",
+   "cik": "0001222333",
+   "composite_figi": "BBG00HMNL3J7",
+   "type": null,
+   "list_date": null
+  },
+  "GLOW": {
+   "asof": "2020-03-06",
+   "name": "Glowpoint Inc.",
+   "cik": "0000746210",
+   "composite_figi": "BBG00S7P5VY4",
+   "type": "CS",
+   "list_date": null
+  },
+  "GM": {
+   "asof": "2009-06-01",
+   "name": "GEN MOTORS CORP",
+   "cik": "0000040730",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "GNMX": {
+   "asof": "2020-02-03",
+   "name": "Aevi Genomic Medicine, Inc.",
+   "cik": "0001138776",
+   "composite_figi": "BBG00FM5MK56",
+   "type": "CS",
+   "list_date": null
+  },
+  "GOGL": {
+   "asof": "2025-08-19",
+   "name": "Golden Ocean Group Limited Common Stock",
+   "cik": "0001029145",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1997-02-07"
+  },
+  "GOLF": {
+   "asof": "2012-07-24",
+   "name": "GOLFSMITH INTERNATIONAL HOLDINGS INC COM STK",
+   "cik": "0001202273",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "GPAC": {
+   "asof": "2024-07-08",
+   "name": "Global Partner Acquisition Corp II Class A Ordinary Share",
+   "cik": "0001831979",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-03-04"
+  },
+  "GPOR": {
+   "asof": "2020-11-25",
+   "name": "Gulfport Energy Corp.",
+   "cik": "0001555074",
+   "composite_figi": "BBG00JNJYYY2",
+   "type": "CS",
+   "list_date": null
+  },
+  "GPRO": {
+   "asof": "2012-07-31",
+   "name": "GEN-PROBE INC NEW",
+   "cik": "0000820237",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "GRAN": {
+   "asof": "2011-10-21",
+   "name": "BANK OF GRANITE CORP",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "GRIN": {
+   "asof": "2024-08-15",
+   "name": "Grindrod Shipping Holdings Ltd. Ordinary Shares",
+   "cik": "0001725293",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2018-06-18"
+  },
+  "GRN": {
+   "asof": "2018-04-12",
+   "name": "iPath Global Carbon ETN",
+   "cik": "0000893818",
+   "composite_figi": "BBG000GL8PY4",
+   "type": "ETN",
+   "list_date": null
+  },
+  "GRNB": {
+   "asof": "2012-09-19",
+   "name": "GREENE BANCSHARES INC COM STK (TN)",
+   "cik": "0000764402",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "GRO": {
+   "asof": "2016-11-02",
+   "name": "Agria Corp",
+   "cik": "0001413257",
+   "composite_figi": null,
+   "type": "ADRC",
+   "list_date": null
+  },
+  "GSC": {
+   "asof": "2020-08-31",
+   "name": "GS Connect S&P GSCI Enhanced Commodity Total Return Strategy Index ETN (maturity subject to postpone",
+   "cik": null,
+   "composite_figi": "BBG000RSWMZ6",
+   "type": "ETN",
+   "list_date": null
+  },
+  "GSGO": {
+   "asof": "2014-08-27",
+   "name": "ALPS ETF TR GS MOMENTUM BUILDER GROWTH MKTS EQ & US TRES",
+   "cik": "0001414040",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "GSLC": {
+   "asof": "2004-04-30",
+   "name": "GUARANTY FINL CORP",
+   "cik": "0001084717",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "GSOL": {
+   "asof": "2017-08-28",
+   "name": "Global Sources Ltd",
+   "cik": "0001110650",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "GTEC": {
+   "asof": "2011-04-04",
+   "name": "GLOBAL DEFENSE TECHNOLOGY & SYS INC COM STK (DE)",
+   "cik": "0001471038",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "GTIP": {
+   "asof": "2016-08-23",
+   "name": "ISHARES TR  GLOBAL INFLATION LKD BD ETF",
+   "cik": "0001100663",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "GTOP": {
+   "asof": "2008-08-15",
+   "name": "GENITOPE CORP",
+   "cik": "0001028358",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "GVI": {
+   "asof": "2004-04-29",
+   "name": "VI GROUP PLC",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "HAWK": {
+   "asof": "2018-06-15",
+   "name": "Blackhawk Network Holdings, Inc. Common Stock",
+   "cik": "0001411488",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "HBTA": {
+   "asof": "2012-10-16",
+   "name": "RUSSELL 1000 HIGH BETA ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "HCA": {
+   "asof": "2006-11-17",
+   "name": "HCA INC",
+   "cik": "0000732872",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "HCAC": {
+   "asof": "2020-12-21",
+   "name": "Hennessy Capital Acquisition Corp. IV Class A Common Stock",
+   "cik": "0001750153",
+   "composite_figi": "BBG00YCNKNM4",
+   "type": "CS",
+   "list_date": null
+  },
+  "HCC": {
+   "asof": "2015-10-27",
+   "name": "HCC INSURANCES HOLDINGS INC",
+   "cik": "0000798085",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "HCM": {
+   "asof": "2009-04-17",
+   "name": "HANOVER CAP MTG HLDGS INC",
+   "cik": "0001040719",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "HCOW": {
+   "asof": "2004-01-02",
+   "name": "HORIZON ORGANIC HOLDING CORP",
+   "cik": "0000751085",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "HERO": {
+   "asof": "2016-06-14",
+   "name": "HERCULES OFFSHORE INC COM STK",
+   "cik": "0001330849",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "HHH": {
+   "asof": "2022-07-15",
+   "name": "ETFMG Real Estate Tech ETF",
+   "cik": null,
+   "composite_figi": "BBG0133BSYJ9",
+   "type": "ETF",
+   "list_date": "2021-10-20"
+  },
+  "HIS": {
+   "asof": "2013-11-15",
+   "name": "BLACKROCK HIGH INCM SHS SHS BEN INT",
+   "cik": "0000830474",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "HIT": {
+   "asof": "2012-04-26",
+   "name": "HITACHI LTD ADR (10COM)NEW",
+   "cik": "0000047710",
+   "composite_figi": "BBG000BL54X0",
+   "type": "CS",
+   "list_date": null
+  },
+  "HLN": {
+   "asof": "2007-10-23",
+   "name": "HILTON HOTELS CORP 8% QUARTERLY INTEREST BDS 8/15/01",
+   "cik": "0000047580",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "HLTH": {
+   "asof": "2024-06-05",
+   "name": "Cue Health Inc. Common Stock",
+   "cik": "0001628945",
+   "composite_figi": "BBG00LDMHH68",
+   "type": "CS",
+   "list_date": "2021-09-24"
+  },
+  "HMH": {
+   "asof": "2014-08-12",
+   "name": "HELIOS MULTI-SECTOR HIGH INCOME FD, INC",
+   "cik": "0001343602",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "HMR": {
+   "asof": "2010-01-15",
+   "name": "SPORTS PPTYS ACQUISITION CORP COM STK (DE)",
+   "cik": "0001412203",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "HOMZ": {
+   "asof": "2004-12-15",
+   "name": "HOME PRODUCTS INTL INC",
+   "cik": "0000814457",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "HTZ": {
+   "asof": "2020-10-29",
+   "name": "Hertz Global Holdings, Inc.",
+   "cik": "0001657853",
+   "composite_figi": "BBG00D5SHJH6",
+   "type": "CS",
+   "list_date": null
+  },
+  "HXF": {
+   "asof": "2004-04-23",
+   "name": "SHELBOURNE PROPS III",
+   "cik": "0001106038",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "HYAC": {
+   "asof": "2026-04-08",
+   "name": "Haymaker Acquisition Corp. 4",
+   "cik": "0001970509",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2023-09-15"
+  },
+  "HYG": {
+   "asof": "2004-05-10",
+   "name": "CORTS TST STRUCTURED PRDS CP 6% VERIZON MD DBS",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "HYI": {
+   "asof": "2009-06-15",
+   "name": "HIGH YIELD INCOME FUND INC",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "HYP": {
+   "asof": "2009-06-15",
+   "name": "HIGH YIELD PLUS FUND INC (THE)",
+   "cik": "0000828990",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "HYPR": {
+   "asof": "2004-09-22",
+   "name": "HYPERFEED TECHNOLGIES INC",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "IAM": {
+   "asof": "2018-11-21",
+   "name": "I-AM Capital Acquisition Company Common Stock",
+   "cik": "0001708410",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IBCA": {
+   "asof": "2015-02-10",
+   "name": "INTERVEST BANCSHARES CORP COM",
+   "cik": "0000927807",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "IBCB": {
+   "asof": "2016-03-29",
+   "name": "ISHARES IBONDS MAR 2016 CORPORATE EX-FINANCIALS ETF",
+   "cik": "0001100663",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "IBD": {
+   "asof": "2005-02-18",
+   "name": "INTERACTIVE BRAND DEVELOPMENT INC",
+   "cik": "0000842927",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "IBIT": {
+   "asof": "2023-04-26",
+   "name": "Defiance Daily Short Digitizing the Economy ETF",
+   "cik": null,
+   "composite_figi": "BBG018KQ0KQ8",
+   "type": "ETF",
+   "list_date": "2022-09-08"
+  },
+  "IBTA": {
+   "asof": "2021-11-30",
+   "name": "iShares iBonds Dec 2021 Term Treasury ETF",
+   "cik": "0001100663",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "ICOP": {
+   "asof": "2011-01-12",
+   "name": "ICOP DIGITAL INC COM STK (CO)",
+   "cik": "0001094572",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "IDEV": {
+   "asof": "2009-03-23",
+   "name": "INDEVUS PHARMACEUTICALS INC",
+   "cik": "0000854222",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "IDR": {
+   "asof": "2006-10-26",
+   "name": "INTRAWEST CORP",
+   "cik": "0001035146",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IFLO": {
+   "asof": "2009-11-23",
+   "name": "I-FLOW CORP",
+   "cik": "0000857728",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "IFS": {
+   "asof": "2007-08-30",
+   "name": "INFRASOURCE SERVICES INC",
+   "cik": "0001276827",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IG": {
+   "asof": "2015-10-23",
+   "name": "IGI LABORATORIES INC COM",
+   "cik": "0000352998",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IGI": {
+   "asof": "2005-10-31",
+   "name": "IMAGISTICS INTL INC.",
+   "cik": "0001137019",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IGLD": {
+   "asof": "2019-11-29",
+   "name": "Internet Gold-Golden Lines Ltd",
+   "cik": "0001090159",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IHI": {
+   "asof": "2004-11-29",
+   "name": "INFORMATION HLDGS INC",
+   "cik": "0001063744",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IHS": {
+   "asof": "2016-07-12",
+   "name": "IHS INC CL-A COM STK",
+   "cik": "0001316360",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IMA": {
+   "asof": "2010-07-16",
+   "name": "ALERE INC COM",
+   "cik": "0001145460",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IMC": {
+   "asof": "2012-10-12",
+   "name": "INVESCO VALUE MUNI BD TR COM SHS BENE INT",
+   "cik": "0000861185",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IMF": {
+   "asof": "2014-05-30",
+   "name": "WESTERN ASSET INFLATION MTGMT FUND INC. COM",
+   "cik": "0001370027",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IMRX": {
+   "asof": "2008-10-21",
+   "name": "IMARX THERAPEUTICS INC COMMON STOCK (DE)",
+   "cik": "0001123695",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "IND": {
+   "asof": "2016-08-11",
+   "name": "ING GROEP N.V.% ING PERPETUAL DEBT SECS",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "INFL": {
+   "asof": "2014-12-31",
+   "name": "DEUTSCHE BK AG LONDON BRH  POWERSHARES DB US INFLATION",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "INFO": {
+   "asof": "2022-02-25",
+   "name": "IHS Markit Ltd. Common Shares",
+   "cik": "0001316360",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2005-11-11"
+  },
+  "INGN": {
+   "asof": "2008-12-08",
+   "name": "INTROGEN THERAPEUTICS INC",
+   "cik": "0001018710",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "INGR": {
+   "asof": "2006-11-29",
+   "name": "INTERGRAPH CORP",
+   "cik": "0000351145",
+   "composite_figi": null,
+   "type": null,
+   "list_date": "1997-12-11"
+  },
+  "INMD": {
+   "asof": "2012-09-20",
+   "name": "INTEGRAMED AMERICA INC",
+   "cik": "0000935113",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "INOV": {
+   "asof": "2021-11-23",
+   "name": "Inovalon Holdings, Inc. Class A Common Stock",
+   "cik": "0001619954",
+   "composite_figi": "BBG0086BQ574",
+   "type": "CS",
+   "list_date": null
+  },
+  "INR": {
+   "asof": "2020-03-30",
+   "name": "Market Vectors-Rupee",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETN",
+   "list_date": null
+  },
+  "INSP": {
+   "asof": "2012-06-06",
+   "name": "INFOSPACE INC NEW COM STK",
+   "cik": "0001068875",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "INSW": {
+   "asof": "2012-01-10",
+   "name": "INSWEB CORPORATION",
+   "cik": "0001077370",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "INT": {
+   "asof": "2023-06-15",
+   "name": "World Fuel Services Corporation",
+   "cik": "0000789460",
+   "composite_figi": "BBG000BM3CJ8",
+   "type": "CS",
+   "list_date": "1990-07-30"
+  },
+  "INTA": {
+   "asof": "2004-01-09",
+   "name": "INTASYS CORPORATION NEW",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "INTL": {
+   "asof": "2020-07-02",
+   "name": "INTL FCStone Inc.",
+   "cik": "0001524408",
+   "composite_figi": "BBG00KD90LV0",
+   "type": "CS",
+   "list_date": null
+  },
+  "INV": {
+   "asof": "2013-03-11",
+   "name": "INNOVARO INC ,COM STK",
+   "cik": "0001098482",
+   "composite_figi": "BBG000BK53Y3",
+   "type": "CS",
+   "list_date": null
+  },
+  "INVN": {
+   "asof": "2017-05-17",
+   "name": "Invensense Inc",
+   "cik": "0001294924",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "INVX": {
+   "asof": "2008-08-01",
+   "name": "INNOVEX INC",
+   "cik": "0000050601",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ION": {
+   "asof": "2008-02-15",
+   "name": "ION MEDIA NETWORKS, INC",
+   "cik": "0000923877",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "IPX": {
+   "asof": "2007-07-19",
+   "name": "INTERPOOL INC",
+   "cik": "0000898777",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "IQM": {
+   "asof": "2012-10-12",
+   "name": "INVESCO QUALITY MUNI  SECURITIES COM SHS BENE INT",
+   "cik": "0000898496",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ITG": {
+   "asof": "2019-02-28",
+   "name": "Investment Technology Group Inc",
+   "cik": "0000920424",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ITGR": {
+   "asof": "2004-07-09",
+   "name": "INTEGRITY MEDIA INC",
+   "cik": "0000922865",
+   "composite_figi": null,
+   "type": null,
+   "list_date": "2000-09-28"
+  },
+  "ITWO": {
+   "asof": "2010-01-28",
+   "name": "I2 TECHNOLOGIES, INC. NEW",
+   "cik": "0001009304",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "IVA": {
+   "asof": "2010-12-22",
+   "name": "VALUERICH, INC",
+   "cik": "0001349892",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "JADE": {
+   "asof": "2013-07-30",
+   "name": "LJ INTL INC",
+   "cik": "0001046692",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "JAVA": {
+   "asof": "2010-01-26",
+   "name": "SUN MICROSYSTEMS INC COM (NEW)",
+   "cik": "0000709519",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "JBI": {
+   "asof": "2013-12-18",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "JBS": {
+   "asof": "2009-06-16",
+   "name": "CORPORATE BACKED CALL TR CTFS J C PENNEY DEB BACKED SER 2007",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "JCAP": {
+   "asof": "2020-11-05",
+   "name": "Jernigan Capital, Inc.",
+   "cik": "0001622353",
+   "composite_figi": "BBG00JVQSH35",
+   "type": "CS",
+   "list_date": null
+  },
+  "JEF": {
+   "asof": "2013-02-28",
+   "name": "JEFFERIES GROUP INC(NEW)",
+   "cik": "0001084580",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1968-10-07"
+  },
+  "JHDG": {
+   "asof": "2019-03-14",
+   "name": "WisdomTree Japan Hedged Quality Dividend Growth Fund",
+   "cik": "0001350487",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "JHMU": {
+   "asof": "2022-10-24",
+   "name": "John Hancock Multifactor Utilities ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "JIVE": {
+   "asof": "2017-06-09",
+   "name": "Jive Software, Inc.",
+   "cik": "0001462633",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "JONE": {
+   "asof": "2018-11-26",
+   "name": "Jones Energy, Inc.",
+   "cik": "0001573166",
+   "composite_figi": "BBG00JVJK4Q3",
+   "type": "CS",
+   "list_date": null
+  },
+  "JPHY": {
+   "asof": "2023-01-31",
+   "name": "JPMorgan Research Enhanced High Yield ETF",
+   "cik": "0001485894",
+   "composite_figi": "BBG00DRLJ353",
+   "type": "ETF",
+   "list_date": "2016-09-15"
+  },
+  "JPST": {
+   "asof": "2004-09-09",
+   "name": "JPS INDUSTRIE INC.",
+   "cik": "0000846615",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "JUSA": {
+   "asof": "2023-09-08",
+   "name": "JPMorgan ActiveBuilders U.S. Large Cap Equity ETF",
+   "cik": "0001485894",
+   "composite_figi": "BBG011HVC0H7",
+   "type": "ETF",
+   "list_date": "2021-07-08"
+  },
+  "KE": {
+   "asof": "2004-06-30",
+   "name": "KOGER EQUITY INC",
+   "cik": "0001007280",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "KEYS": {
+   "asof": "2007-10-12",
+   "name": "KEYSTONE AUTOMOTIVE INDS INC",
+   "cik": "0001012393",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "KG": {
+   "asof": "2011-02-28",
+   "name": "KING PHARMACEUTICALS,INC",
+   "cik": "0001047699",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "KGS": {
+   "asof": "2010-10-04",
+   "name": "QUICKSILVER GAS SERVICES LP",
+   "cik": "0001389030",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "KIDS": {
+   "asof": "2009-01-07",
+   "name": "PARENT COMPANY (THE) COM",
+   "cik": "0001325118",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "KMI": {
+   "asof": "2007-05-30",
+   "name": "KINDER MORGAN,INC",
+   "cik": "0001031188",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "KNO": {
+   "asof": "2012-09-18",
+   "name": "STRUCTURED PRODUCTS CORP (CORTS) CL-A",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "KOOL": {
+   "asof": "2019-10-31",
+   "name": "Cesca Therapeutics Inc.",
+   "cik": "0000811212",
+   "composite_figi": "BBG00PD5VZ42",
+   "type": "CS",
+   "list_date": null
+  },
+  "KRT": {
+   "asof": "2005-04-18",
+   "name": "KRAMONT REALTY TRUST SBI",
+   "cik": "0001111205",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "KSA": {
+   "asof": "2013-03-28",
+   "name": "STRUCTURED PROD 8.50% (CORTS)",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "KTB": {
+   "asof": "2007-02-12",
+   "name": "CORTS TR BELLSOUTH DEB 7%\"95\"",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "KTEC": {
+   "asof": "2018-03-20",
+   "name": "Key Technology Inc",
+   "cik": "0000906193",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "KWT": {
+   "asof": "2017-09-29",
+   "name": "VanEck Vectors Solar Energy ETF",
+   "cik": "0001137360",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": "2008-04-23"
+  },
+  "LALT": {
+   "asof": "2019-02-19",
+   "name": "Invesco Multi-Strategy Alternative ETF",
+   "cik": "0001418144",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "LANV": {
+   "asof": "2006-06-30",
+   "name": "LANVISION SYSTEMS INC",
+   "cik": "0001008586",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LAUR": {
+   "asof": "2007-08-17",
+   "name": "LAUREATE EDUCATION INC",
+   "cik": "0000912766",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LAZR": {
+   "asof": "2025-12-23",
+   "name": "Luminar Technologies, Inc. Class A Common Stock",
+   "cik": "0001758057",
+   "composite_figi": "BBG00MS90LK2",
+   "type": "CS",
+   "list_date": "2020-12-03"
+  },
+  "LB": {
+   "asof": "2021-08-02",
+   "name": "L Brands, Inc.",
+   "cik": "0000701985",
+   "composite_figi": "BBG007PXXS79",
+   "type": "CS",
+   "list_date": null
+  },
+  "LCAP": {
+   "asof": "2022-05-23",
+   "name": "Lionheart Acquisition Corp. II Class A Common Stock",
+   "cik": "0001802450",
+   "composite_figi": "BBG00WK5X0K6",
+   "type": "CS",
+   "list_date": "2020-10-13"
+  },
+  "LDRH": {
+   "asof": "2016-07-12",
+   "name": "LDR HOLDINGS CORP COM STK",
+   "cik": "0001348324",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LDRI": {
+   "asof": "2020-02-14",
+   "name": "Invesco LadderRite 0-5 Year Corporate Bond ETF",
+   "cik": "0001378872",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
   },
   "LEA": {
    "asof": "2009-07-02",
    "name": "LEAR CORP",
    "cik": "0000842162",
-   "composite_figi": null
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1994-04-06"
+  },
+  "LEND": {
+   "asof": "2021-06-25",
+   "name": "Amplify CrowdBureau Online Lending and Digital Banking ETF",
+   "cik": "0001633061",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "LENS": {
+   "asof": "2019-04-24",
+   "name": "Presbia PLC Ordinary Shares",
+   "cik": "0001591096",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "LGCY": {
+   "asof": "2019-06-27",
+   "name": "Legacy Reserves Inc. Common Stock",
+   "cik": "0001735828",
+   "composite_figi": "BBG00KN2RK10",
+   "type": "CS",
+   "list_date": null
+  },
+  "LGN": {
+   "asof": "2010-04-19",
+   "name": "LODGIAN INC NEW",
+   "cik": "0001066138",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "LI": {
+   "asof": "2007-09-28",
+   "name": "LAIDLAW INTERNATIONAL INC NEW",
+   "cik": "0000737874",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "LIFE": {
+   "asof": "2024-06-04",
+   "name": "aTyr Pharma, Inc. Common Stock",
+   "cik": "0001339970",
+   "composite_figi": "BBG001J2P692",
+   "type": "CS",
+   "list_date": "2015-05-07"
+  },
+  "LIME": {
+   "asof": "2016-08-30",
+   "name": "LIME ENERGY CO.NEW  COMMON STOCK",
+   "cik": "0001065860",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LINE": {
+   "asof": "2016-05-23",
+   "name": "LINN ENERGY LLC COM UTS REP LTD LIABILITY CO INTS",
+   "cik": "0001326428",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LINK": {
+   "asof": "2007-06-13",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LITE": {
+   "asof": "2003-09-19",
+   "name": "VLPS LIGHTING SERVICES INTL INC",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LOGO": {
+   "asof": "2018-09-28",
+   "name": "Global X Iconic U.S. Brands ETF",
+   "cik": "0001432353",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "LOOP": {
+   "asof": "2012-04-30",
+   "name": "LOOPNET INC COM STK",
+   "cik": "0001405277",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LPA": {
+   "asof": "2007-11-02",
+   "name": "LAPOLLA INDUSTRIES, INC.",
+   "cik": "0000875296",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LRE": {
+   "asof": "2015-10-05",
+   "name": "LRR ENERGY LP",
+   "cik": "0001519632",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "LSE": {
+   "asof": "2013-11-05",
+   "name": "CAPLEASE, INC",
+   "cik": "0001057689",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "LTM": {
+   "asof": "2020-06-09",
+   "name": "LATAM Airlines Group S.A American Depositary Shares (Each representing 1 Common Share)",
+   "cik": "0001047716",
+   "composite_figi": "BBG000JJBNH6",
+   "type": "ADRC",
+   "list_date": null
+  },
+  "LVWR": {
+   "asof": "2009-05-22",
+   "name": "LIVEWIRE MOBILE INC COM (DEL)",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LYNX": {
+   "asof": "2005-03-02",
+   "name": "LYNX THERAPEUTICS INC NEW",
+   "cik": "0000913275",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "LZ": {
+   "asof": "2011-09-16",
+   "name": "LUBRIZOL CORP",
+   "cik": "0000060751",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MAIN": {
+   "asof": "2006-06-30",
+   "name": "MAIN STREET RESTAURANT GROUP INC",
+   "cik": "0000847466",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MAIR": {
+   "asof": "2008-07-03",
+   "name": "MAIR HOLDINGS INC COM",
+   "cik": "0000835768",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MAKO": {
+   "asof": "2013-12-17",
+   "name": "MAKO SURGICAL CORP COM",
+   "cik": "0001324691",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MANU": {
+   "asof": "2006-07-05",
+   "name": "MANUGISTICS GROUP INC",
+   "cik": "0000908440",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MAX": {
+   "asof": "2005-09-16",
+   "name": "MERCURY AIR GROUP INC (NEW)",
+   "cik": "0000052532",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MB": {
+   "asof": "2019-02-14",
+   "name": "MINDBODY, Inc. Class A Common Stock",
+   "cik": "0001458962",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MBC": {
+   "asof": "2014-06-06",
+   "name": "CITIGROUP FDG INC 3% MINIMUM CPN PRIN PRTCD BSD UPON RUSSELL",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "MBLY": {
+   "asof": "2017-08-31",
+   "name": "Mobileye N.V.",
+   "cik": "0001607310",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MBND": {
+   "asof": "2013-08-30",
+   "name": "MULTIBAND CORP NEW COM (MN)",
+   "cik": "0000732412",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MBS": {
+   "asof": "2009-12-15",
+   "name": "MORGAN STLY STRATEGIC TOTAL RETN SEC BASED ON CBOE S&P 500",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "MC": {
+   "asof": "2008-09-30",
+   "name": "MATSUSHITA ELEC INDL LTD",
+   "cik": "0000063271",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MCB": {
+   "asof": "2009-07-01",
+   "name": "MRG STALEY DEAN WTR (BRIDGES) S&P MIDCP",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "MCH": {
+   "asof": "2004-11-30",
+   "name": "MILLENNIUM CHEMICALS INC.",
+   "cik": "0001018099",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MCVT": {
+   "asof": "2025-08-25",
+   "name": "Mill City Ventures III, Ltd. Common Stock",
+   "cik": "0001425355",
+   "composite_figi": "BBG000BPHJ92",
+   "type": "CS",
+   "list_date": "2009-02-24"
+  },
+  "MDA": {
+   "asof": "2017-10-09",
+   "name": "MacDonald, Dettwiler and Assoc",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MDST": {
+   "asof": "2007-04-30",
+   "name": "MID-STATE BANCSHARES",
+   "cik": "0001027324",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MEDI": {
+   "asof": "2007-06-18",
+   "name": "MEDIMMUNE INC",
+   "cik": "0000873591",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MEDX": {
+   "asof": "2009-09-01",
+   "name": "MEDAREX INC",
+   "cik": "0000874255",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MEM": {
+   "asof": "2008-02-11",
+   "name": "MCF CORPORATION COM NEW",
+   "cik": "0000826683",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MEME": {
+   "asof": "2023-12-12",
+   "name": "Roundhill MEME ETF",
+   "cik": "0001776878",
+   "composite_figi": "BBG013YVNPV1",
+   "type": "ETF",
+   "list_date": "2021-12-08"
+  },
+  "MEMS": {
+   "asof": "2013-09-17",
+   "name": "MEMSIC INC COM STK (DE)",
+   "cik": "0001568552",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "METG": {
+   "asof": "2005-03-31",
+   "name": "META GROUP INC",
+   "cik": "0001000015",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MFP": {
+   "asof": "2007-04-17",
+   "name": "MORGAN STLY BEAR MKT PLUS LKD THE PHLX HSG SECT IDX 04/20/07",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MGOL": {
+   "asof": "2025-02-19",
+   "name": "MGO Global Inc. Common Stock",
+   "cik": "0001902794",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2023-01-13"
+  },
+  "MGR": {
+   "asof": "2017-07-12",
+   "name": "Affiliated Managers Group, Inc.",
+   "cik": "0001004434",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "MHX": {
+   "asof": "2006-05-02",
+   "name": "MERISTAR HOSPITALITY CORP",
+   "cik": "0001012967",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MHY": {
+   "asof": "2016-08-26",
+   "name": "WESTERN ASSET MANAGED HIGH INCOM FD INC. COM",
+   "cik": "0000895523",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MIC": {
+   "asof": "2022-07-20",
+   "name": "Macquarie Infrastructure Holdings, LLC",
+   "cik": "0001845290",
+   "composite_figi": "BBG005JSJ6D8",
+   "type": "CS",
+   "list_date": "2004-12-16"
+  },
+  "MIG": {
+   "asof": "2015-07-07",
+   "name": "MEADOWBROOK INSURANCE GRP INC",
+   "cik": "0000949156",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1995-11-21"
+  },
+  "MIR": {
+   "asof": "2010-12-03",
+   "name": "MIRANT CORP COM",
+   "cik": "0001010775",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MLPI": {
+   "asof": "2020-11-23",
+   "name": "UBS E-TRACS Alerian MLP Infrastructure ETN",
+   "cik": "0001114446",
+   "composite_figi": null,
+   "type": "ETN",
+   "list_date": null
+  },
+  "MMA": {
+   "asof": "2008-02-05",
+   "name": "MUNICIPAL MTG & EQTY LLC GWT",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MMD": {
+   "asof": "2004-04-01",
+   "name": "MOORE MEDICAL CORP",
+   "cik": "0000074691",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MMI": {
+   "asof": "2012-05-21",
+   "name": "MOTOROLA MOBILITY HLDGS INC COM STK NEW (DE)",
+   "cik": "0001495569",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MMK": {
+   "asof": "2007-01-31",
+   "name": "MINCO MINING & METALS CORP(F)",
+   "cik": "0001020825",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MN": {
+   "asof": "2022-10-20",
+   "name": "MANNING & NAPIER, INC.",
+   "cik": "0001524223",
+   "composite_figi": "BBG001VGY0M5",
+   "type": "CS",
+   "list_date": "2011-11-18"
+  },
+  "MNA": {
+   "asof": "2008-04-18",
+   "name": "MERRILL LYNC ACCELERATED RTN NTS LKD TO S&P 500  *%2008",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MNR": {
+   "asof": "2022-02-25",
+   "name": "Monmouth Real Estate Investment Corp",
+   "cik": "0000067625",
+   "composite_figi": "BBG00JRSWBJ7",
+   "type": "CS",
+   "list_date": "1981-08-28"
+  },
+  "MNTN": {
+   "asof": "2024-11-27",
+   "name": "Everest Consolidator Acquisition Corporation",
+   "cik": "0001863719",
+   "composite_figi": "BBG014FP36M7",
+   "type": "CS",
+   "list_date": "2022-01-14"
+  },
+  "MNY": {
+   "asof": "2004-07-07",
+   "name": "MONY GROUP INC(THE)",
+   "cik": "0001069822",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MOBI": {
+   "asof": "2016-11-16",
+   "name": "Sky-mobi Limited ADS",
+   "cik": "0001500252",
+   "composite_figi": null,
+   "type": "ADRC",
+   "list_date": null
+  },
+  "MODL": {
+   "asof": "2012-08-17",
+   "name": "MMODAL INC, COM STK",
+   "cik": "0001441567",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MPC": {
+   "asof": "2005-01-20",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MPG": {
+   "asof": "2017-04-05",
+   "name": "Metaldyne Performance Group Inc.",
+   "cik": "0001616817",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MRA": {
+   "asof": "2007-11-20",
+   "name": "MERRILL LYNCH ACCEL RTN NTS LKD D.J. IND 00/00/07",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MRBK": {
+   "asof": "2007-03-02",
+   "name": "MERCANTILE BANKSHARES CORP",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MRDN": {
+   "asof": "2018-04-30",
+   "name": "Meridian Waste Solutions, Inc Common Stock",
+   "cik": "0000949721",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MRLN": {
+   "asof": "2022-01-19",
+   "name": "Marlin Business Services Corp",
+   "cik": "0001260968",
+   "composite_figi": "BBG00L43P406",
+   "type": "CS",
+   "list_date": "2003-11-12"
+  },
+  "MRM": {
+   "asof": "2010-02-03",
+   "name": "MERRIMAC INDUSTRIES INC",
+   "cik": "0000706864",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MRNA": {
+   "asof": "2012-02-01",
+   "name": "MARINA BIOTECH INC COM STK (DE)",
+   "cik": "0000737207",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MRP": {
+   "asof": "2008-12-29",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MRT": {
+   "asof": "2019-05-16",
+   "name": "MedEquities Realty Trust, Inc.",
+   "cik": "0001616314",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MSC": {
+   "asof": "2015-05-26",
+   "name": "BK AMER MITTS LKD TO D.J. INDUSTRIAL AVG 05/29/2015",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "MSGR": {
+   "asof": "2023-04-21",
+   "name": "Direxion mRNA ETF",
+   "cik": null,
+   "composite_figi": "BBG013PV1Z16",
+   "type": "ETF",
+   "list_date": "2021-12-09"
+  },
+  "MSI": {
+   "asof": "2008-01-28",
+   "name": "MOVIE STAR INC",
+   "cik": "0000093631",
+   "composite_figi": null,
+   "type": null,
+   "list_date": "1991-09-20"
+  },
+  "MTA": {
+   "asof": "2010-11-11",
+   "name": "MAGYAR TELEKOM TELECOMMUNICATIONS PLC SPON ADR",
+   "cik": "0001047564",
+   "composite_figi": "BBG000JM73W1",
+   "type": "CS",
+   "list_date": null
+  },
+  "MTAL": {
+   "asof": "2025-10-10",
+   "name": "MAC Copper Limited",
+   "cik": "0001950246",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-09-20"
   },
   "MUSA": {
    "asof": "2013-04-12",
    "name": "METALS USA HOLDINGS CORP COM",
    "cik": "0001362491",
-   "composite_figi": null
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MWH": {
+   "asof": "2007-05-16",
+   "name": "MORGAN STANLELY HG INCM TARGET SEC LK WYNN RESORTS 5/20/2007",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "MX": {
+   "asof": "2007-09-14",
+   "name": "METSO CRP ADS (REP 1 SHS)",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "MYND": {
+   "asof": "2019-07-17",
+   "name": "MYnd Analytics, Inc. Common Stock",
+   "cik": "0000822370",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NANO": {
+   "asof": "2019-10-25",
+   "name": "Nanometrics Inc",
+   "cik": "0000704532",
+   "composite_figi": "BBG00DHT8N91",
+   "type": "CS",
+   "list_date": null
+  },
+  "NARA": {
+   "asof": "2011-11-30",
+   "name": "NARA BANCORP INC",
+   "cik": "0001128361",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NATL": {
+   "asof": "2016-11-10",
+   "name": "National Interstate Corporation",
+   "cik": "0001301106",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NECB": {
+   "asof": "2015-12-24",
+   "name": "NORTHEAST COMMUNITY BANCORP, INC.",
+   "cik": "0001354772",
+   "composite_figi": null,
+   "type": null,
+   "list_date": "2006-07-06"
+  },
+  "NET": {
+   "asof": "2004-06-30",
+   "name": "NETWORKS ASSOCIATES INC",
+   "cik": "0000890801",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NETL": {
+   "asof": "2012-02-16",
+   "name": "NETLOGIC MICROSYSTEMS INC",
+   "cik": "0001135711",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NEU": {
+   "asof": "2003-10-31",
+   "name": "NEUBERGER BERMAN INC",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": "1999-10-06"
+  },
+  "NEWP": {
+   "asof": "2016-04-29",
+   "name": "NEWPORT CORP",
+   "cik": "0000225263",
+   "composite_figi": null,
+   "type": null,
+   "list_date": "2004-02-04"
+  },
+  "NEXM": {
+   "asof": "2010-09-13",
+   "name": "NEXMED INC COM STK (NV)",
+   "cik": "0000069671",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NEXT": {
+   "asof": "2008-01-24",
+   "name": "NEXTEST SYSTEMS CORPORATION COM STK",
+   "cik": "0001167896",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NGEN": {
+   "asof": "2009-03-20",
+   "name": "NANOGEN INC",
+   "cik": "0001030339",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NHS": {
+   "asof": "2007-06-20",
+   "name": "MORGAN STANLEY % HITS LKD TO NEWMONT MNG CORP 6/20/2007",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": "2003-07-29"
   },
   "NINE": {
    "asof": "2026-02-02",
    "name": "Nine Energy Service, Inc.",
    "cik": "0001532286",
-   "composite_figi": "BBG004M28MF9"
+   "composite_figi": "BBG004M28MF9",
+   "type": "CS",
+   "list_date": "2018-01-19"
+  },
+  "NIO": {
+   "asof": "2016-04-08",
+   "name": "NUVEEN MUNICIPAL OPPORTUNITY FUND INC",
+   "cik": "0000878242",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NIQ": {
+   "asof": "2023-06-23",
+   "name": "NUVEEN INTERMEDIATE DURATION QUALITY MUNICIPAL TERM FUND",
+   "cik": "0001564584",
+   "composite_figi": "BBG003WMJZR2",
+   "type": "FUND",
+   "list_date": "2013-02-08"
+  },
+  "NMAR": {
+   "asof": "2013-03-28",
+   "name": "NAUTILUS MARINE ACQUISITION CORP COM STK (MHL)",
+   "cik": "0001507154",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NMB": {
+   "asof": "2014-06-06",
+   "name": "NUVEEN MASSACHUSETTS DIV ADV",
+   "cik": "0001090120",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NMBL": {
+   "asof": "2017-04-13",
+   "name": "Nimble Storage, Inc.",
+   "cik": "0001452751",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NML": {
+   "asof": "2007-06-27",
+   "name": "MERRILL NIKKEI (MITTS) DUE MARCH 2007",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": "1999-07-12"
+  },
+  "NMP": {
+   "asof": "2013-01-04",
+   "name": "NUVEEN (MI) PREM INCM MUNI FD",
+   "cik": "0000890897",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NOBL": {
+   "asof": "2009-05-12",
+   "name": "NOBLE INTERNATIONAL LTD",
+   "cik": "0001034258",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NORD": {
+   "asof": "2017-09-01",
+   "name": "Nord Anglia Education, Inc.",
+   "cik": "0001492966",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NOVT": {
+   "asof": "2007-06-13",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NOW": {
+   "asof": "2011-01-04",
+   "name": "AIG INC NIKKEI 225 INDEX MITTS",
+   "cik": "0000005272",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "NP": {
+   "asof": "2022-07-05",
+   "name": "Neenah, Inc. Common Stock",
+   "cik": "0001296435",
+   "composite_figi": "BBG00D7BVX48",
+   "type": "CS",
+   "list_date": "2004-11-17"
+  },
+  "NPT": {
+   "asof": "2016-04-08",
+   "name": "NUVEEN PREM INSD MUNI FD-4 INC",
+   "cik": "0000896061",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NRGU": {
+   "asof": "2024-07-24",
+   "name": "MicroSectors US Big Oil 3x Leveraged ETN",
+   "cik": "0000927971",
+   "composite_figi": null,
+   "type": "ETN",
+   "list_date": "2019-04-10"
+  },
+  "NSI": {
+   "asof": "2005-06-22",
+   "name": "NUTRI/SYSTEM INC.",
+   "cik": "0001096376",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NSP": {
+   "asof": "2007-11-14",
+   "name": "NATURAL RESOURCE PARTNERS LP SUB UT LTD PART INT NEW",
+   "cik": "0001171486",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1997-01-29"
+  },
+  "NSTR": {
+   "asof": "2009-06-19",
+   "name": "NORTHSTAR NEUROSCIENCE INC COM STK",
+   "cik": "0000716054",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NTR": {
+   "asof": "2007-09-10",
+   "name": "NEW YORK MORTGAGE TRUST INC",
+   "cik": "0001273685",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1989-11-02"
+  },
+  "NTST": {
+   "asof": "2007-04-10",
+   "name": "NETSMART TECHNOLOGIES INC",
+   "cik": "0001110339",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NTSX": {
+   "asof": "2007-08-23",
+   "name": "NEW 360 COM STK (CA)",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NU": {
+   "asof": "2015-02-18",
+   "name": "NORTHEAST UTILITIES",
+   "cik": "0000072741",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NUCL": {
+   "asof": "2014-10-14",
+   "name": "ISHARES GLOBAL NUCLEAR ENERGY ETF",
+   "cik": "0001100663",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NVC": {
+   "asof": "2014-06-06",
+   "name": "NUVEEN CALIF SELECT QUAL MUNI",
+   "cik": "0000874142",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NVT": {
+   "asof": "2008-07-09",
+   "name": "NAVTEQ CORPORATION",
+   "cik": "0000834208",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NXE": {
+   "asof": "2013-04-05",
+   "name": "NUVEEN ARIZONA DIV ADVANTAGE MUNI FD 3",
+   "cik": "0001177212",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "NXT": {
+   "asof": "2008-12-15",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NXUS": {
+   "asof": "2006-02-17",
+   "name": "NEXUS TELOCATION SYS LTD NEW (ISRAEL)",
+   "cik": "0000920532",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "NYM": {
+   "asof": "2010-11-23",
+   "name": "NYMAGIC INC",
+   "cik": "0000847431",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "OBT": {
+   "asof": "2013-12-06",
+   "name": "ORBITAL CORPORATION LTD SPONSORED ADR (AUSTRALIA)",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "OGN": {
+   "asof": "2007-03-22",
+   "name": "MERRILL LYNCH STRATEGIC RET. NOTES - OIL&NATURAL GAS 3/28/07",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "OIG": {
+   "asof": "2023-08-28",
+   "name": "Orbital Infrastructure Group, Inc. Common Stock",
+   "cik": "0001108967",
+   "composite_figi": "BBG000FX80Q3",
+   "type": "CS",
+   "list_date": "1996-05-15"
+  },
+  "OILT": {
+   "asof": "2015-02-13",
+   "name": "OILTANKING PARTNERS L P UIT LTD PARTNERSHIP INT (DE)",
+   "cik": "0001516007",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "OILU": {
+   "asof": "2020-03-27",
+   "name": "ProShares UltraPro 3x Crude Oil ETF",
+   "cik": "0001174610",
+   "composite_figi": "BBG00KDGJZ98",
+   "type": null,
+   "list_date": null
+  },
+  "ONG": {
+   "asof": "2023-04-21",
+   "name": "Direxion Daily Oil Services Bull 2X Shares",
+   "cik": null,
+   "composite_figi": "BBG014JD0830",
+   "type": "ETF",
+   "list_date": "2011-04-21"
+  },
+  "ONTX": {
+   "asof": "2024-04-02",
+   "name": "Onconova Therapeutics, Inc.",
+   "cik": "0001130598",
+   "composite_figi": "BBG000R338X6",
+   "type": "CS",
+   "list_date": "2013-07-25"
+  },
+  "OPBK": {
+   "asof": "2004-05-10",
+   "name": "OPTIMUMBANK.COM",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "OPEN": {
+   "asof": "2014-07-23",
+   "name": "OPENTABLE,INC COMMON STOCK",
+   "cik": "0001125914",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "OPI": {
+   "asof": "2025-10-06",
+   "name": "Office Properties Income Trust Common Shares of Beneficial Interest",
+   "cik": "0001456772",
+   "composite_figi": "BBG000BB7JQ5",
+   "type": "CS",
+   "list_date": "2009-06-03"
+  },
+  "OSPR": {
+   "asof": "2018-08-23",
+   "name": "Osprey Energy Acquisition Corp. Class A",
+   "cik": "0001703785",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PAAC": {
+   "asof": "2020-06-16",
+   "name": "Proficient Alpha Acquisition Corp. Common Stock",
+   "cik": "0001764711",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PAB": {
+   "asof": "2008-11-25",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PAL": {
+   "asof": "2015-04-16",
+   "name": "NORTH AMERICAN PALLADIUM LTD",
+   "cik": "0000887701",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PAM": {
+   "asof": "2007-08-17",
+   "name": "PACIFIC CMA INC",
+   "cik": null,
+   "composite_figi": "BBG000BZL130",
+   "type": null,
+   "list_date": "1990-09-18"
+  },
+  "PATH": {
+   "asof": "2014-02-21",
+   "name": "NUPATHE INC COM STK",
+   "cik": "0001375200",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PAX": {
+   "asof": "2009-11-16",
+   "name": "PROSPECT ACQUISITION CORPORATION COM",
+   "cik": "0001415362",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PAY": {
+   "asof": "2018-08-17",
+   "name": "Verifone Systems Inc",
+   "cik": "0001312073",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PBF": {
+   "asof": "2008-10-21",
+   "name": "PIONEER MUNICIPAL AND EQTY INCM TR",
+   "cik": "0001267150",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PCAP": {
+   "asof": "2009-12-02",
+   "name": "PATRIOT CAPITAL FUNDING, INC.",
+   "cik": "0001321560",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PCI": {
+   "asof": "2021-12-10",
+   "name": "PIMCO Dynamic Credit and Mortgage Income Fund",
+   "cik": "0001558629",
+   "composite_figi": "BBG003PGSGN9",
+   "type": "FUND",
+   "list_date": "2013-01-29"
+  },
+  "PCOR": {
+   "asof": "2004-01-16",
+   "name": "PINNACOR",
+   "cik": "0001106917",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PCPC": {
+   "asof": "2022-12-14",
+   "name": "Periphas Capital Partnering Corporation",
+   "cik": "0001824993",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-02-01"
+  },
+  "PCS": {
+   "asof": "2013-04-30",
+   "name": "METROPCS COMMUNICATIONS INC COM (DE)",
+   "cik": "0001283699",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PCT": {
+   "asof": "2004-09-01",
+   "name": "PROVIDENT CAP TR II 8.34% SUB",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "PCTY": {
+   "asof": "2005-12-23",
+   "name": "PARTY CITY CORP",
+   "cik": "0001005972",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PD": {
+   "asof": "2007-03-19",
+   "name": "PHELPS DODGE CORP",
+   "cik": "0000078066",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PDD": {
+   "asof": "2010-08-20",
+   "name": "CITIGROUP GLOBAL MARKETS% PRINC PROTECT NTSLKD DJIA",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "PDO": {
+   "asof": "2014-09-10",
+   "name": "PYRAMID OIL CO",
+   "cik": "0000081318",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PEX": {
+   "asof": "2009-06-02",
+   "name": "APEX BIOVENTURES ACQUISITION CORPORATION COM",
+   "cik": "0001368613",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PFGC": {
+   "asof": "2008-05-23",
+   "name": "PERFORMANCE FOOD GROUP CO",
+   "cik": "0000908254",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
   },
   "PFH": {
    "asof": "2020-05-18",
    "name": "Corporate Asset Backed Corporation CABCO Trust for J.C. Penney Debentures (7 5/8% Debentures due Mar",
    "cik": null,
-   "composite_figi": null
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "PGZ": {
+   "asof": "2009-05-18",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PHAR": {
+   "asof": "2004-05-12",
+   "name": "PHARMANETICS INC.",
+   "cik": "0001072546",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PHR": {
+   "asof": "2013-05-07",
+   "name": "PRUDENTIAL FINANCIAL INC JR SUB NTS 12/31/2068",
+   "cik": "0001137774",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "PILL": {
+   "asof": "2017-03-31",
+   "name": "Direxion Daily Pharmaceutical & Medical Bull 2X Shares",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "PINC": {
+   "asof": "2025-11-24",
+   "name": "Premier, Inc. Class A",
+   "cik": "0001577916",
+   "composite_figi": "BBG000G7QX50",
+   "type": "CS",
+   "list_date": "2013-09-26"
+  },
+  "PJT": {
+   "asof": "2011-08-16",
+   "name": "PREFERREDPLUS TR SER GEC-1 TR CTF CL A",
+   "cik": "0001160865",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "PL": {
+   "asof": "2015-01-30",
+   "name": "PROTECTIVE LIFE CORP",
+   "cik": "0000355429",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PLA": {
+   "asof": "2011-03-04",
+   "name": "PLAYBOY ENTRPRS INC(HLDG CO) B",
+   "cik": "0001072341",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PLAY": {
+   "asof": "2007-01-05",
+   "name": "PORTAL PLAYER, INC.",
+   "cik": "0001297633",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PLTM": {
+   "asof": "2015-12-18",
+   "name": "FIRST TRUST ISE GLOBAL PLATINUM INDEX FD",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": "2010-03-12"
+  },
+  "PMT": {
+   "asof": "2005-02-25",
+   "name": "PUTNAM MASTER INCOME TR SBI",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PMTR": {
+   "asof": "2007-01-05",
+   "name": "PEMSTAR INC.",
+   "cik": "0000924829",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "POCI": {
+   "asof": "2005-12-23",
+   "name": "PRECISION OPTICS INC NEW",
+   "cik": "0000867840",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PONO": {
+   "asof": "2023-02-03",
+   "name": "Pono Capital Corp Class A Common Stock",
+   "cik": "0001855631",
+   "composite_figi": "BBG011FT9PL8",
+   "type": "CS",
+   "list_date": "2021-10-08"
+  },
+  "POW": {
+   "asof": "2023-01-12",
+   "name": "Powered Brands Class A Ordinary Shares",
+   "cik": "0001829427",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-03-03"
+  },
+  "PPC": {
+   "asof": "2008-12-01",
+   "name": "PILGRIM'S PRIDE CORP COM",
+   "cik": "0000802481",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1987-12-30"
+  },
+  "PPI": {
+   "asof": "2009-12-04",
+   "name": "CITIGROUP FDG INC PRINC PROT EQTY LKD NTS MSCI EAFE IDX '09",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "PPLC": {
+   "asof": "2020-09-25",
+   "name": "PortfolioPlus S&P 500 ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "PR": {
+   "asof": "2006-08-25",
+   "name": "PRICE COMMUNICATNS CP VTG(COMM",
+   "cik": "0000355787",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PRCS": {
+   "asof": "2007-06-13",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PRG": {
+   "asof": "2006-02-10",
+   "name": "PARAGON REAL EST EQTY & INV TST(COMMON)",
+   "cik": "0000928953",
+   "composite_figi": null,
+   "type": null,
+   "list_date": "1984-09-07"
+  },
+  "PRH": {
+   "asof": "2020-09-22",
+   "name": "PRUDENTIAL FINANCIAL, INC. 5.70%  DUE 2053",
+   "cik": "0001137774",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "PRI": {
+   "asof": "2004-04-23",
+   "name": "COX COMMUN",
+   "cik": "0000025305",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PRME": {
+   "asof": "2019-09-13",
+   "name": "First Trust Heitman Global Prime Real Estate ETF",
+   "cik": "0001517936",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "PRS": {
+   "asof": "2011-12-19",
+   "name": "PRIMUS GUARANTY LTD",
+   "cik": "0001170593",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PRTO": {
+   "asof": "2020-01-09",
+   "name": "Proteon Therapeutics, Inc.",
+   "cik": "0001359931",
+   "composite_figi": "BBG00JRZVG83",
+   "type": "CS",
+   "list_date": null
+  },
+  "PS": {
+   "asof": "2021-04-05",
+   "name": "Pluralsight, Inc. Class A Common Stock",
+   "cik": "0001725579",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PSAI": {
+   "asof": "2007-08-31",
+   "name": "PEDIATRIC SERVICES OF AMER INC",
+   "cik": "0000893430",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PSC": {
+   "asof": "2010-01-27",
+   "name": "CITIGROUP GLOBAL MARKETS PRINC PROT NTS LKD TO S&P 500 2010",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "PSTL": {
+   "asof": "2013-02-26",
+   "name": "POWERSHARES GLOBAL STEEL PORTFOLIO",
+   "cik": "0001378872",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PSTR": {
+   "asof": "2015-09-09",
+   "name": "POSTROCK ENERGY CORP COM STK (DE) NEW",
+   "cik": "0001473061",
+   "composite_figi": "BBG000G915F3",
+   "type": null,
+   "list_date": null
+  },
+  "PTA": {
+   "asof": "2008-10-02",
+   "name": "PENN TREATY AMERICAN CORPORATION NEW",
+   "cik": "0000814181",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PULS": {
+   "asof": "2014-10-16",
+   "name": "PULSE ELECTRONICS CORP COM STK (PA)NEW",
+   "cik": "0000096763",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "PUMP": {
+   "asof": "2006-02-17",
+   "name": "ANIMAS CORP DEL",
+   "cik": "0001033660",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PVAL": {
+   "asof": "2020-08-14",
+   "name": "Principal Contrarian Value Index ETF",
+   "cik": "0001572661",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "PWER": {
+   "asof": "2013-07-25",
+   "name": "POWER-ONE INC COM STK NEW (DE)",
+   "cik": "0001042825",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "PWP": {
+   "asof": "2011-06-15",
+   "name": "POWERSHARES DYNAMIC MID CAP VALUE PORTFOLIO",
+   "cik": "0001209466",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "PY": {
+   "asof": "2003-11-24",
+   "name": "PECHINEY ADS (ORD SHS-A)",
+   "cik": "0001003467",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "Q": {
+   "asof": "2017-11-14",
+   "name": "Quintiles IMS Holdings, Inc",
+   "cik": "0001478242",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "QLTI": {
+   "asof": "2016-11-29",
+   "name": "QLT Inc",
+   "cik": "0000827809",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "QLTY": {
+   "asof": "2015-08-17",
+   "name": "QUALITY DISTR INC FLA",
+   "cik": "0000922863",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "QMAR": {
+   "asof": "2008-04-15",
+   "name": "QUINTANA MARITIME LTD (MARSHALL ISLANDS)",
+   "cik": "0000732857",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "QQQM": {
+   "asof": "2012-10-12",
+   "name": "GLOBAL X NASDAQ 400 MID CAP ETF",
+   "cik": "0001432353",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "QTI": {
+   "asof": "2025-01-27",
+   "name": "QT Imaging Holdings, Inc. Common Stock",
+   "cik": "0001844505",
+   "composite_figi": "BBG00ZLKV5F2",
+   "type": "CS",
+   "list_date": "2024-03-05"
+  },
+  "RA": {
+   "asof": "2012-10-01",
+   "name": "RAILAMERICA INC (DE)",
+   "cik": "0000887637",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "RAA": {
+   "asof": "2010-09-10",
+   "name": "BLACKROCK(CA)INVT QUAL MUNI TR",
+   "cik": "0000902722",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "RAC": {
+   "asof": "2003-11-05",
+   "name": "RAMPART CAPITAL CORP",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "RACK": {
+   "asof": "2009-05-15",
+   "name": "RACKABLE SYSTEMS, INC.",
+   "cik": "0001316625",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "RAIN": {
+   "asof": "2024-01-25",
+   "name": "Rain Oncology Inc. Common Stock",
+   "cik": "0001724979",
+   "composite_figi": "BBG00KZVG7T4",
+   "type": "CS",
+   "list_date": "2021-04-23"
+  },
+  "RAM": {
+   "asof": "2023-03-21",
+   "name": "Aries I Acquisition Corporation Class A Ordinary Share",
+   "cik": "0001841867",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-07-09"
+  },
+  "RARE": {
+   "asof": "2007-10-01",
+   "name": "RARE HOSPITALITY INTL INC",
+   "cik": "0000883976",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "RC": {
+   "asof": "2013-01-11",
+   "name": "GRUPO RADIO CENTRO SAB DE CV SPONSORED ADR",
+   "cik": "0000906526",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "REA": {
+   "asof": "2010-05-21",
+   "name": "RYDEX 2X S&P ENERGY ETF",
+   "cik": "0001208211",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "REAL": {
+   "asof": "2005-02-23",
+   "name": "REALIABILITY INC",
+   "cik": "0000034285",
+   "composite_figi": "BBG000BS0NF8",
+   "type": null,
+   "list_date": null
+  },
+  "REED": {
+   "asof": "2023-02-15",
+   "name": "Reeds, Inc. Common Stock",
+   "cik": "0001140215",
+   "composite_figi": "BBG000PFYR56",
+   "type": "CS",
+   "list_date": "2006-12-29"
+  },
+  "REF": {
+   "asof": "2007-04-25",
+   "name": "REFAC NEW",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "RELY": {
+   "asof": "2017-11-27",
+   "name": "Real Industry, Inc.",
+   "cik": "0000038984",
+   "composite_figi": "BBG00GQ319R9",
+   "type": "CS",
+   "list_date": null
+  },
+  "REMC": {
+   "asof": "2005-10-12",
+   "name": "REMEC, INC.",
+   "cik": "0000769874",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "REMG": {
+   "asof": "2023-04-05",
+   "name": "SPDR Bloomberg SASB Emerging Markets ESG Select ETF",
+   "cik": null,
+   "composite_figi": "BBG014H7H8C7",
+   "type": "ETF",
+   "list_date": "2022-02-09"
+  },
+  "RFL": {
+   "asof": "2010-05-21",
+   "name": "RYDEX 2X S&P FINANCIALS ETF",
+   "cik": "0001208211",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
   },
   "RGA": {
    "asof": "2008-09-12",
    "name": "REINSURANCE GROUP OF AMER INC",
    "cik": "0000898174",
-   "composite_figi": null
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1993-05-07"
+  },
+  "RGC": {
+   "asof": "2018-02-28",
+   "name": "Regal Entertainment Group",
+   "cik": "0001168696",
+   "composite_figi": "BBG00K663ZT3",
+   "type": "CS",
+   "list_date": null
+  },
+  "RIGS": {
+   "asof": "2005-05-13",
+   "name": "RIGGS NATIONAL CORP",
+   "cik": "0000350847",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "RISE": {
+   "asof": "2020-10-30",
+   "name": "Sit Rising Rate ETF",
+   "cik": "0001610940",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "RIV": {
+   "asof": "2009-06-25",
+   "name": "RIVERA HOLDINGS CORP",
+   "cik": "0000899647",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "RJET": {
+   "asof": "2016-03-07",
+   "name": "REPUBLIC AWYS HLDGS INC",
+   "cik": "0001159154",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "RKT": {
+   "asof": "2015-07-01",
+   "name": "ROCK-TENN COMPANY CL-A",
+   "cik": "0000230498",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "RMI": {
+   "asof": "2007-01-29",
+   "name": "ROTONICS MFG INC",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "RMIX": {
+   "asof": "2010-05-07",
+   "name": "U.S. CONCRETE INC",
+   "cik": "0001307784",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "RML": {
+   "asof": "2006-08-01",
+   "name": "RUSSELL CORPORATION (DELAWARE)",
+   "cik": "0000085812",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "RMM": {
+   "asof": "2010-05-21",
+   "name": "RYDEX 2X S&P MIDCAP 400 ETF",
+   "cik": "0001208211",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "RNIN": {
+   "asof": "2013-05-30",
+   "name": "WIRELESS RONIN TECHNOLOGIES, INC COM STK",
+   "cik": "0001356093",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ROAD": {
+   "asof": "2003-12-11",
+   "name": "ROADWAY CORPORATION",
+   "cik": "0001141496",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ROBO": {
+   "asof": "2005-12-07",
+   "name": "ROBO GROUP T.E.K. LTD",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ROC": {
+   "asof": "2023-06-20",
+   "name": "ROC Energy Acquisition Corp. Common Stock",
+   "cik": "0001884516",
+   "composite_figi": "BBG013FX4TF9",
+   "type": "CS",
+   "list_date": "2021-12-29"
+  },
+  "RODM": {
+   "asof": "2012-05-31",
+   "name": "RODMAN & RENSHAW CAPITAL GROUP INC COM STK (DE)",
+   "cik": "0001054303",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ROMA": {
+   "asof": "2013-12-06",
+   "name": "ROMA FINANCIAL CORPORATION COM STK",
+   "cik": "0001355823",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "RPRX": {
+   "asof": "2018-01-31",
+   "name": "Repros Therapeutics Inc.",
+   "cik": "0000897075",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "RSF": {
+   "asof": "2008-12-26",
+   "name": "RMK STRATEGIC INCOME FUND INC",
+   "cik": "0001275902",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "RTX": {
+   "asof": "2008-10-06",
+   "name": "MERRILL LYNCH ACC RET NTS BEAR MKT NTS LKD RUSSELL 2000 IND",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": "1951-05-25"
+  },
+  "RUM": {
+   "asof": "2006-03-21",
+   "name": "CRUZAN INTERNATIONAL INC.",
+   "cik": "0000098544",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "RVI": {
+   "asof": "2022-04-06",
+   "name": "Retail Value Inc. Common Shares",
+   "cik": "0001735184",
+   "composite_figi": "BBG00L31HTW0",
+   "type": "CS",
+   "list_date": "2018-06-25"
+  },
+  "RYAN": {
+   "asof": "2006-10-31",
+   "name": "RYANS RESTAURANT GROUP INC",
+   "cik": "0000355622",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "S": {
+   "asof": "2020-04-01",
+   "name": "Sprint  Corporation",
+   "cik": "0000101830",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SAIL": {
+   "asof": "2022-08-15",
+   "name": "SailPoint Technologies Holdings, Inc. Common Stock",
+   "cik": "0001627857",
+   "composite_figi": "BBG00J0BBZL0",
+   "type": "CS",
+   "list_date": "2017-11-17"
+  },
+  "SAJ": {
+   "asof": "2010-08-24",
+   "name": "AKTIEBOLAGET SVENSK EXPORT PUB ACCEL RTN LKD S&P 500 8/27/10",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "SAX": {
+   "asof": "2006-12-01",
+   "name": "SAXON CAPITAL INC",
+   "cik": "0001279493",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SAY": {
+   "asof": "2010-10-13",
+   "name": "SATYAM COMPUTER SERVICES LTD ADR",
+   "cik": "0001106056",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SBND": {
+   "asof": "2016-09-19",
+   "name": "DEUTSCHE BK AG LONDON DB 3X SHORT US TREAS BD ETN",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "SCA": {
+   "asof": "2021-02-11",
+   "name": "Stellus Capital Investment Corporation 5.75% Notes due 2022",
+   "cik": "0001551901",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "SCAP": {
+   "asof": "2020-04-08",
+   "name": "AdvisorShares Cornerstone Small Cap ETF",
+   "cik": "0001408970",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "SCHK": {
+   "asof": "2006-06-20",
+   "name": "SCHICK TECHNOLOGIES INC",
+   "cik": "0001014507",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "SCIN": {
+   "asof": "2019-06-14",
+   "name": "Columbia India Small Cap ETF",
+   "cik": "0001450501",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "SCM": {
+   "asof": "2007-08-30",
+   "name": "SWISSCOM AG ADS(RP 1/10 REG SH",
+   "cik": null,
+   "composite_figi": "BBG000BD0D72",
+   "type": "CS",
+   "list_date": null
+  },
+  "SCOP": {
+   "asof": "2009-03-11",
+   "name": "SCOPUS VIDEO NETWORKS LTD ORD SHS",
+   "cik": "0001342575",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SD": {
+   "asof": "2016-01-06",
+   "name": "SANDRIDGE ENERGY, INC.",
+   "cik": "0001349436",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SDA": {
+   "asof": "2015-03-26",
+   "name": "BANK AMER CORP MRKT INDEX TARGET TRM SEC LNK DJ INDL AVGE",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "SDRL": {
+   "asof": "2020-06-19",
+   "name": "Seadrill Limited Common Stock",
+   "cik": "0001744866",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SE": {
+   "asof": "2017-02-24",
+   "name": "Spectra Energy Corp Wi",
+   "cik": "0001373835",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SEA": {
+   "asof": "2020-02-14",
+   "name": "Invesco Shipping ETF",
+   "cik": "0000914208",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "SEMG": {
+   "asof": "2019-12-04",
+   "name": "SEMGROUP CORPORATION",
+   "cik": "0001489136",
+   "composite_figi": "BBG00JZ382S0",
+   "type": "CS",
+   "list_date": null
+  },
+  "SEMI": {
+   "asof": "2016-12-02",
+   "name": "SunEdison Semiconductor Limited",
+   "cik": "0001585854",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SENEB": {
+   "asof": "2004-11-04",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SES": {
+   "asof": "2020-05-15",
+   "name": "Synthesis Energy Systems Inc.",
+   "cik": "0001375063",
+   "composite_figi": "BBG000D7YF08",
+   "type": "CS",
+   "list_date": null
+  },
+  "SEV": {
+   "asof": "2023-07-20",
+   "name": "Sono Group N.V. Common Shares",
+   "cik": "0001840416",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-11-17"
+  },
+  "SFB": {
+   "asof": "2014-12-31",
+   "name": "STIFEL FINL CORP SR NT 6.70% (DE)",
+   "cik": "0000720672",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": "2012-02-08"
+  },
+  "SFBC": {
+   "asof": "2008-02-29",
+   "name": "SLADES FERRY BANCORP",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SFD": {
+   "asof": "2013-09-26",
+   "name": "SMITHFIELD FOODS,INC",
+   "cik": "0000091388",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SFM": {
+   "asof": "2008-05-22",
+   "name": "STRUCTURED PRODS CRP TIERS SER S&P 2003-10 08",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SG": {
+   "asof": "2021-02-25",
+   "name": "Sirius International Insurance Group, Ltd. Common Share",
+   "cik": "0001744894",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SGP": {
+   "asof": "2009-11-03",
+   "name": "SCHERING PLOUGH CORP",
+   "cik": "0000310158",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SHE": {
+   "asof": "2010-05-24",
+   "name": "Shengkai Innovations, Inc. Common Stock",
+   "cik": "0001327364",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SHLD": {
+   "asof": "2021-10-08",
+   "name": "VictoryShares Protect America ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "SHOP": {
+   "asof": "2005-08-29",
+   "name": "SHOPPING.COM LTD",
+   "cik": "0001108482",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SHOT": {
+   "asof": "2025-10-09",
+   "name": "Safety Shot, Inc. Common Stock",
+   "cik": "0001760903",
+   "composite_figi": "BBG00VJHSMT3",
+   "type": "CS",
+   "list_date": "2020-10-30"
+  },
+  "SI": {
+   "asof": "2023-05-10",
+   "name": "Silvergate Capital Corporation",
+   "cik": "0001312109",
+   "composite_figi": "BBG00MMM95S7",
+   "type": "CS",
+   "list_date": "2019-11-07"
+  },
+  "SII": {
+   "asof": "2010-08-27",
+   "name": "SMITH INTERNATIONAL INC",
+   "cik": "0000721083",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2009-07-21"
+  },
+  "SIX": {
+   "asof": "2024-07-01",
+   "name": "Six Flags Entertainment Corp.",
+   "cik": "0000701374",
+   "composite_figi": "BBG000F4W0M4",
+   "type": "CS",
+   "list_date": "2010-06-21"
+  },
+  "SIXD": {
+   "asof": "2015-10-28",
+   "name": "6D GLOBAL TECHNOLOGIES, INC. COMMON STOCK",
+   "cik": "0001382219",
+   "composite_figi": "BBG000JWL932",
+   "type": null,
+   "list_date": null
+  },
+  "SKOR": {
+   "asof": "2012-08-17",
+   "name": "IQ SOUTH KOREA SMALL CAP ETF",
+   "cik": "0001415995",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "SLBT": {
+   "asof": "2012-09-27",
+   "name": "RUSSELL 2000 LOW BETA ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "SLDR": {
+   "asof": "2016-03-24",
+   "name": "ALPS ETF TR SECTOR LEADERS ETF (DE)",
+   "cik": "0001414040",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "SLI": {
+   "asof": "2016-06-01",
+   "name": "S L INDUSTRIES INC (DELAWARE)",
+   "cik": "0000089270",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SLVR": {
+   "asof": "2023-09-27",
+   "name": "SilverSPAC Inc. Class A Ordinary Share",
+   "cik": "0001842644",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-11-01"
+  },
+  "SLVY": {
+   "asof": "2012-10-16",
+   "name": "RUSSELL 2000 LOW VOLATILITY ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "SMA": {
+   "asof": "2014-12-04",
+   "name": "SYMMETRY MEDICAL INC",
+   "cik": "0000887211",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SMC": {
+   "asof": "2010-07-26",
+   "name": "BANK AMER CORP ACCELERATED RETURN NT LKD TO S&P 500 INDEX",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "SMHD": {
+   "asof": "2020-03-20",
+   "name": "ETRACS Monthly Pay 2xLeveraged US Small Cap High Dividend ETN",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETN",
+   "list_date": null
+  },
+  "SMLL": {
+   "asof": "2020-09-25",
+   "name": "Direxion Daily Small Cap Bull 2X Shares",
+   "cik": "0001424958",
+   "composite_figi": "BBG00X5TXP33",
+   "type": "ETF",
+   "list_date": null
+  },
+  "SMPL": {
+   "asof": "2015-02-27",
+   "name": "SIMPLICITY BANCORP INC",
+   "cik": "0001412109",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SMRT": {
+   "asof": "2020-08-21",
+   "name": "Stein Mart Inc",
+   "cik": "0000884940",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SMTI": {
+   "asof": "2005-01-31",
+   "name": "SMTEK INTERNATIONAL INC",
+   "cik": "0000026987",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SN": {
+   "asof": "2019-02-19",
+   "name": "Sanchez Energy Corporation",
+   "cik": "0001528837",
+   "composite_figi": "BBG00G2BW1K7",
+   "type": "CS",
+   "list_date": null
+  },
+  "SND": {
+   "asof": "2007-07-20",
+   "name": "MORGAN STLY PLUS LKD TO S&P 500 INDEX",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SNDK": {
+   "asof": "2016-05-11",
+   "name": "SANDISK CORP",
+   "cik": "0001000180",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SNK": {
+   "asof": "2012-06-21",
+   "name": "BANK OF AMERICA CORP SPX CAPPED LVRGD INDEX RTN NTS",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "SNOW": {
+   "asof": "2017-07-31",
+   "name": "Intrawest Resorts Holdings, Inc.",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SOC": {
+   "asof": "2009-08-06",
+   "name": "STONELEIGH PARTNERS ACQUISITION CORP",
+   "cik": "0001345715",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SONO": {
+   "asof": "2012-03-29",
+   "name": "SONOSITE INC",
+   "cik": "0001055355",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SPAX": {
+   "asof": "2025-04-04",
+   "name": "Robinson Alternative Yield Pre-merger SPAC ETF",
+   "cik": "0001387131",
+   "composite_figi": "BBG011KFSFH8",
+   "type": "ETF",
+   "list_date": "2021-06-23"
+  },
+  "SPBC": {
+   "asof": "2014-10-15",
+   "name": "SP BANCORP, INC COM STK",
+   "cik": "0001493182",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": "2010-11-01"
+  },
+  "SPCH": {
+   "asof": "2005-09-20",
+   "name": "SPORT CHALET INC",
+   "cik": "0000892907",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SPCM": {
+   "asof": "2023-06-02",
+   "name": "Sound Point Acquisition Corp I, Ltd Class A Ordinary Share",
+   "cik": "0001880968",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2022-04-22"
+  },
+  "SPD": {
+   "asof": "2010-03-23",
+   "name": "AB SVENSK EXPORTKREDIT SPX ARN",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "SPLS": {
+   "asof": "2017-09-12",
+   "name": "Staples Inc",
+   "cik": "0000791519",
+   "composite_figi": "BBG004BX3JR2",
+   "type": "CS",
+   "list_date": null
+  },
+  "SPOT": {
+   "asof": "2004-08-18",
+   "name": "PANAMSAT CORP",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
   },
   "SPRB": {
    "asof": "2025-04-28",
    "name": "Spruce Biosciences, Inc. Common Stock",
    "cik": "0001683553",
-   "composite_figi": "BBG00HYZ1522"
+   "composite_figi": "BBG00HYZ1522",
+   "type": "CS",
+   "list_date": "2020-10-09"
+  },
+  "SPRO": {
+   "asof": "2015-12-22",
+   "name": "SMARTPROS LTD COM STK",
+   "cik": "0001289863",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SR": {
+   "asof": "2015-03-03",
+   "name": "STANDARD REGISTER CO  (NEW)",
+   "cik": "0000093456",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1950-04-03"
+  },
+  "SRG": {
+   "asof": "2008-10-14",
+   "name": "SEANERGY MARITIME CORP COM STK (MH )",
+   "cik": "0001390707",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SRL": {
+   "asof": "2005-06-02",
+   "name": "SEAR ROEBUCK ACCEP CORP 7.4% NT",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": "1992-07-21"
+  },
+  "SSK": {
+   "asof": "2009-03-25",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SSM": {
+   "asof": "2010-05-03",
+   "name": "MERRILL LYN STARS LKD TO THE S&P 500",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "SSTI": {
+   "asof": "2010-04-08",
+   "name": "SILICON STORAGE TECHNOLOGY INC",
+   "cik": "0000855906",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "STEN": {
+   "asof": "2009-02-11",
+   "name": "STEN CORPORATION",
+   "cik": "0000350557",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "STLR": {
+   "asof": "2018-12-13",
+   "name": "Stellar Acquisition III Inc.",
+   "cik": "0001665300",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "STRD": {
+   "asof": "2007-03-28",
+   "name": "STRATEGIC DISTRIBUTION INC-NEW",
+   "cik": "0000073822",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "STRN": {
+   "asof": "2022-12-15",
+   "name": "86260J102 NASDAQ PILLAR Stran & Company, Inc. Common Stock",
+   "cik": "0001872525",
+   "composite_figi": "BBG0019ZS5F2",
+   "type": "CS",
+   "list_date": "2021-11-09"
+  },
+  "STRZ": {
+   "asof": "2011-04-21",
+   "name": "STAR BUFFET INC",
+   "cik": "0001043156",
+   "composite_figi": "BBG000BZDHD3",
+   "type": null,
+   "list_date": null
+  },
+  "STXX": {
+   "asof": "2016-03-24",
+   "name": "ALPS ETF TRSTOXX EUROPE 600 ETF (DE)",
+   "cik": "0001414040",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "SUN": {
+   "asof": "2012-10-04",
+   "name": "SUNOCO,INC",
+   "cik": "0000095304",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2012-09-20"
+  },
+  "SUNS": {
+   "asof": "2022-03-31",
+   "name": "SLR Senior Investment Corp. Common Stock",
+   "cik": "0001508171",
+   "composite_figi": "BBG00JRQ19L7",
+   "type": "CS",
+   "list_date": "2011-02-25"
+  },
+  "SURG": {
+   "asof": "2015-10-15",
+   "name": "SYNERGETICS USA, INC.",
+   "cik": "0000836429",
+   "composite_figi": null,
+   "type": null,
+   "list_date": "2007-05-08"
+  },
+  "SVM": {
+   "asof": "2007-07-24",
+   "name": "SERVICEMASTER CO(THE)",
+   "cik": "0001052045",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SWIM": {
+   "asof": "2009-06-11",
+   "name": "THINKORSWIM GROUP INC COMMON STOCK",
+   "cik": "0001145124",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "SWP": {
+   "asof": "2020-05-14",
+   "name": "Stanley Black & Decker, Inc. Corporate Units",
+   "cik": "0000093556",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "SY": {
+   "asof": "2010-07-29",
+   "name": "SYBASE INC",
+   "cik": "0000768262",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SYM": {
+   "asof": "2008-01-11",
+   "name": "SYMS CORP",
+   "cik": "0000724742",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "SYNX": {
+   "asof": "2009-08-14",
+   "name": "SYNERGX SYS INC",
+   "cik": "0000823130",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TACO": {
+   "asof": "2022-03-07",
+   "name": "Del Taco Restaurants, Inc. Common Stock",
+   "cik": "0001585583",
+   "composite_figi": "BBG00HBWCB83",
+   "type": "CS",
+   "list_date": "2014-01-08"
+  },
+  "TAGS": {
+   "asof": "2009-08-20",
+   "name": "TARRANT APPAREL GROUP",
+   "cik": "0000944948",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TAPR": {
+   "asof": "2020-11-30",
+   "name": "iPath Inverse US Treasury Composite ETN",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "TAX": {
+   "asof": "2018-08-01",
+   "name": "Liberty Tax, Inc. Class A",
+   "cik": "0001528930",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TBI": {
+   "asof": "2004-05-21",
+   "name": "BROWN (TOM) INC-NEW-",
+   "cik": "0000014803",
+   "composite_figi": null,
+   "type": null,
+   "list_date": "1990-03-26"
+  },
+  "TCHI": {
+   "asof": "2015-07-06",
+   "name": "ROYAL BK SCOTLAND PLC CHINA TRENDPILOT EXCHANGE",
+   "cik": "0000729153",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "TCRX": {
+   "asof": "2018-10-04",
+   "name": "THL Credit, Inc.",
+   "cik": "0001464963",
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "TDAC": {
+   "asof": "2021-10-29",
+   "name": "Trident Acquisitions Corp. Common Stock",
+   "cik": "0001673481",
+   "composite_figi": "BBG00YG4YSK8",
+   "type": "CS",
+   "list_date": null
+  },
+  "TDV": {
+   "asof": "2015-05-18",
+   "name": "DEUTSCHE X-TRACKERS 2040 TARGET DATE ETF",
+   "cik": null,
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "TEK": {
+   "asof": "2007-11-21",
+   "name": "TEKTRONIX INC",
+   "cik": "0000096879",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TEM": {
+   "asof": "2006-07-28",
+   "name": "TELEFONICA MOVILES ADS (1ORD)",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TFC": {
+   "asof": "2011-09-30",
+   "name": "SHELTON GTR CHINA FD SH BEN INT (MA)",
+   "cik": "0000836267",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1991-04-24"
+  },
+  "TGE": {
+   "asof": "2020-04-17",
+   "name": "Tallgrass Energy, LP Class A Shares",
+   "cik": "0001633651",
+   "composite_figi": "BBG00JS02M51",
+   "type": "CS",
+   "list_date": null
+  },
+  "THOR": {
+   "asof": "2020-01-22",
+   "name": "Synthorx, Inc. Common Stock",
+   "cik": "0001609727",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TIER": {
+   "asof": "2019-06-14",
+   "name": "TIER REIT, Inc.",
+   "cik": "0001176373",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TIGR": {
+   "asof": "2015-10-08",
+   "name": "TIGERLOGIC CORPORATION COM STK (DE)",
+   "cik": "0000820738",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TII": {
+   "asof": "2010-08-25",
+   "name": "TELMEX INTERNACIONAL S A B DE CV ADS (REP 20 SER L SHS)",
+   "cik": "0001436223",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TINY": {
+   "asof": "2017-03-24",
+   "name": "Harris & Harris Group Inc",
+   "cik": "0000714504",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TKO": {
+   "asof": "2009-11-12",
+   "name": "TELKONET INC",
+   "cik": "0001094084",
+   "composite_figi": "BBG000D0M6C3",
+   "type": "CS",
+   "list_date": null
+  },
+  "TLG": {
+   "asof": "2007-10-31",
+   "name": "TARGET LOGISTICS INC",
+   "cik": "0001009480",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TLN": {
+   "asof": "2016-12-05",
+   "name": "Talen Energy Corporation",
+   "cik": "0001622536",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TLS": {
+   "asof": "2007-04-20",
+   "name": "TELSTRA CRP LTD ADS(RP 5 ORD)",
+   "cik": null,
+   "composite_figi": "BBG000C014D1",
+   "type": "CS",
+   "list_date": null
+  },
+  "TLX": {
+   "asof": "2010-11-16",
+   "name": "TRANS LUX CORPORATION",
+   "cik": "0000099106",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TMAR": {
+   "asof": "2004-12-16",
+   "name": "TRICO MARINE SERVICES INC",
+   "cik": "0000943861",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TMB": {
+   "asof": "2009-09-04",
+   "name": "TELEMIG CELULR PRT ADS RPTNG  2PFD: 1 ADS SH",
+   "cik": "0001066118",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TMS": {
+   "asof": "2013-10-16",
+   "name": "TMS INTERNATIONAL CORP CLASS A COM STK",
+   "cik": "0001491501",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TMTS": {
+   "asof": "2021-10-28",
+   "name": "Spartacus Acquisition Corporation Class A Common Stock",
+   "cik": "0001822553",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TNL": {
+   "asof": "2010-11-12",
+   "name": "TECHNITROL INC.",
+   "cik": "0000096763",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2006-07-19"
+  },
+  "TOPT": {
+   "asof": "2008-01-02",
+   "name": "TOP TANKERS INC",
+   "cik": "0001296484",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TOUS": {
+   "asof": "2004-11-08",
+   "name": "TECHNICAL OLYMPIC USA INC",
+   "cik": "0001046578",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TP": {
+   "asof": "2006-12-01",
+   "name": "TNT N.V. SPON ADR (EA REPTG 1 ORD SHS NOMINAL VAL EURO 0.48)",
+   "cik": "0001062573",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TPC": {
+   "asof": "2008-02-21",
+   "name": "Suncom Wireless Holdings, Inc. New Common Stock, Class A",
+   "cik": "0001091973",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1995-08-14"
+  },
+  "TPR": {
+   "asof": "2005-07-25",
+   "name": "TRANSPRO,INC.",
+   "cik": "0000948844",
+   "composite_figi": null,
+   "type": null,
+   "list_date": "2000-10-05"
+  },
+  "TPUT": {
+   "asof": "2009-08-19",
+   "name": "BARZEL INDS INC COM STK (DE)",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TRAD": {
+   "asof": "2011-06-10",
+   "name": "TRADESTATION GROUP INC",
+   "cik": "0001111559",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TRIN": {
+   "asof": "2009-09-10",
+   "name": "THOMSON REUTERS PLC SPONSORED ADR (UK)",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TRIO": {
+   "asof": "2013-06-24",
+   "name": "TRIO MERGER CORP (DE)",
+   "cik": "0001514732",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TRMD": {
+   "asof": "2013-07-19",
+   "name": "TORM A/S AMERICAN DEPOSITARY SHARES",
+   "cik": "0001562050",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TRND": {
+   "asof": "2015-07-06",
+   "name": "ROYAL BK SCOTLAND PLC RBS US LARGE CAP TRENDPILOT ETNS",
+   "cik": null,
+   "composite_figi": null,
+   "type": "SP",
+   "list_date": null
+  },
+  "TRSY": {
+   "asof": "2014-03-10",
+   "name": "PIMCO BROAD U.S. TREASURY INDEX FUND ETF",
+   "cik": "0001450011",
+   "composite_figi": null,
+   "type": "INDEX",
+   "list_date": null
+  },
+  "TRU": {
+   "asof": "2013-01-29",
+   "name": "TORCH ENERGY ROYALTY TRUST",
+   "cik": "0000912030",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TSCM": {
+   "asof": "2011-01-26",
+   "name": "THESTREET.COM INC",
+   "cik": "0000935113",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "TSIB": {
+   "asof": "2022-11-30",
+   "name": "Tishman Speyer Innovation Corp. II Class A common stock",
+   "cik": "0001832737",
+   "composite_figi": "BBG00Z1R3KW8",
+   "type": "CS",
+   "list_date": "2021-04-05"
+  },
+  "TSL": {
+   "asof": "2017-03-13",
+   "name": "Trina Solar Limited",
+   "cik": "0001382158",
+   "composite_figi": null,
+   "type": "ADRC",
+   "list_date": null
+  },
+  "TSLI": {
+   "asof": "2023-06-16",
+   "name": "GraniteShares 1x Short TSLA Daily ETF",
+   "cik": "0001689873",
+   "composite_figi": "BBG0193CN414",
+   "type": "ETS",
+   "list_date": null
+  },
+  "TT": {
+   "asof": "2008-06-05",
+   "name": "TRANE INC",
+   "cik": "0000836102",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1948-06-09"
+  },
+  "TW": {
+   "asof": "2016-01-04",
+   "name": "TOWERS WATSON & CO COM STK CL A (DE)",
+   "cik": "0001103126",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "TWLV": {
+   "asof": "2024-06-07",
+   "name": "Twelve Seas Investment Company II Class A Common Stock",
+   "cik": "0001819498",
+   "composite_figi": "BBG00Z4HNJM9",
+   "type": "CS",
+   "list_date": "2021-04-19"
+  },
+  "UBND": {
+   "asof": "2017-08-11",
+   "name": "WisdomTree Western Asset Unconstrained Bond Fund",
+   "cik": "0001350487",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "UBT": {
+   "asof": "2004-02-04",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "UCL": {
+   "asof": "2005-08-10",
+   "name": "UNOCAL CORP DEL",
+   "cik": "0000716039",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "UDI": {
+   "asof": "2005-06-24",
+   "name": "UNITED DEFENSE INDS",
+   "cik": "0001051719",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "UGLD": {
+   "asof": "2020-07-02",
+   "name": "VelocitySharesTM 3x Long Gold ETN linked to the S&P GSCI Gold Index ER",
+   "cik": null,
+   "composite_figi": "BBG0025KWJN3",
+   "type": "ETF",
+   "list_date": null
+  },
+  "UN": {
+   "asof": "2020-11-27",
+   "name": "Unilever NV New York Registry Shares",
+   "cik": null,
+   "composite_figi": "BBG00JR3V1L2",
+   "type": "CS",
+   "list_date": null
+  },
+  "USL": {
+   "asof": "2003-12-03",
+   "name": "US LIQUIDS INC",
+   "cik": "0001041095",
+   "composite_figi": "BBG000BFTMC0",
+   "type": null,
+   "list_date": null
+  },
+  "USLV": {
+   "asof": "2020-07-02",
+   "name": "VelocitySharesTM 3x Long Silver ETN linked to the S&P GSCI Silver Index ER",
+   "cik": null,
+   "composite_figi": "BBG0025L2QC0",
+   "type": "ETF",
+   "list_date": null
+  },
+  "USMD": {
+   "asof": "2016-09-30",
+   "name": "USMD HLDGS INC COM STK (DE)",
+   "cik": "0001507881",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "UST": {
+   "asof": "2009-01-05",
+   "name": "UST INC",
+   "cik": "0000811669",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "V": {
+   "asof": "2006-08-03",
+   "name": "VIVENDI ADS (REPTG 1 ORD  SH)",
+   "cik": "0001127055",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "VAL": {
+   "asof": "2020-08-17",
+   "name": "Valaris plc Class A Ordinary Share",
+   "cik": "0000314808",
+   "composite_figi": null,
+   "type": "ADRC",
+   "list_date": null
   },
   "VBR": {
    "asof": "2003-09-24",
    "name": "VARSITY BRANDS INC.",
    "cik": null,
-   "composite_figi": null
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "VEA": {
+   "asof": "2003-11-14",
+   "name": null,
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "VELO": {
+   "asof": "2022-12-20",
+   "name": "Velocity Acquisition Corp. Class A Common Stock",
+   "cik": "0001832371",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2021-04-15"
+  },
+  "VG": {
+   "asof": "2022-07-20",
+   "name": "Vonage Holdings Corporation",
+   "cik": "0001272830",
+   "composite_figi": "BBG000BRB5D9",
+   "type": "CS",
+   "list_date": "2006-05-24"
+  },
+  "VIA": {
+   "asof": "2024-06-13",
+   "name": "Via Renewables, Inc. Class A Common Stock",
+   "cik": "0001606268",
+   "composite_figi": "BBG006KZRKT1",
+   "type": "CS",
+   "list_date": "2014-07-29"
+  },
+  "VIG": {
+   "asof": "2005-08-25",
+   "name": "VAN KAMP CAP INVT GRD MNITST",
+   "cik": "0000849135",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "VII": {
+   "asof": "2023-12-14",
+   "name": "7GC & Co. Holdings Inc. Class A common stock",
+   "cik": "0001826011",
+   "composite_figi": "BBG00YG9XLK3",
+   "type": "CS",
+   "list_date": "2021-02-12"
+  },
+  "VIST": {
+   "asof": "2012-08-01",
+   "name": "VIST FINANCIAL CORP",
+   "cik": "0000775662",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "VITL": {
+   "asof": "2008-10-29",
+   "name": "VITAL SIGNS INC",
+   "cik": "0000865846",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "VJET": {
+   "asof": "2024-03-22",
+   "name": "VOXELJET AG American Depositary Shares (each representing one Ordinary Share)",
+   "cik": "0001582581",
+   "composite_figi": "BBG005915XN3",
+   "type": "ADRC",
+   "list_date": "2013-10-18"
+  },
+  "VNT": {
+   "asof": "2007-05-08",
+   "name": "COMP ANONIMA NAC TEL ADS (CL-D",
+   "cik": "0001030562",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "VOLT": {
+   "asof": "2022-04-25",
+   "name": "Volt Information Sciences, Inc.",
+   "cik": "0001512162",
+   "composite_figi": "BBG000JCSL96",
+   "type": "CS",
+   "list_date": "1990-03-26"
+  },
+  "VOT": {
+   "asof": "2006-01-27",
+   "name": "VAN KP CAP MUNI OPP TST II",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "VRC": {
+   "asof": "2005-03-11",
+   "name": "VARCO INTERNATIONAL INC(NEW)",
+   "cik": "0000102993",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
   },
   "VRM": {
    "asof": "2024-11-29",
    "name": "Vroom, Inc. Common Stock",
    "cik": "0001580864",
-   "composite_figi": "BBG009NGKQ45"
+   "composite_figi": "BBG009NGKQ45",
+   "type": "CS",
+   "list_date": "2020-06-09"
+  },
+  "VSNT": {
+   "asof": "2012-12-20",
+   "name": "VERSANT CORP NEW",
+   "cik": "0000865917",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "VTG": {
+   "asof": "2015-09-11",
+   "name": "VANTAGE DRILLING COMPANY ORD SHS (KY)",
+   "cik": "0001419428",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "VTP": {
+   "asof": "2005-12-02",
+   "name": "VAN KP CAP TST INV GRD PA MNI",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "VTS": {
+   "asof": "2007-01-12",
+   "name": "VERITAS DGC INC.",
+   "cik": "0000028866",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "VYM": {
+   "asof": "2006-02-24",
+   "name": "DEL MINN MUNI FD III",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "WAVE": {
+   "asof": "2010-07-22",
+   "name": "NEXTWAVE WIRELESS INC COM STK (DE)",
+   "cik": "0001374993",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "WBIE": {
+   "asof": "2021-05-14",
+   "name": "WBI BullBear Rising Income 3000 ETF",
+   "cik": null,
+   "composite_figi": "BBG00HNLWMD2",
+   "type": "ETF",
+   "list_date": null
   },
   "WBUY": {
    "asof": "2025-01-28",
    "name": "WEBUY GLOBAL LTD. Ordinary Shares",
    "cik": "0001946703",
-   "composite_figi": null
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "2023-10-19"
+  },
+  "WEST": {
+   "asof": "2012-09-05",
+   "name": "WESTINGHOUSE SOLAR INC COM STK (DE)",
+   "cik": "0001347452",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
   },
   "WF": {
    "asof": "2019-01-10",
    "name": "Woori Bank",
    "cik": null,
-   "composite_figi": null
+   "composite_figi": null,
+   "type": "ADRC",
+   "list_date": null
+  },
+  "WH": {
+   "asof": "2014-09-15",
+   "name": "WSP HOLDINGS LTD ADR NEW",
+   "cik": null,
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "WINC": {
+   "asof": "2025-08-22",
+   "name": "Western Asset Short Duration Income ETF",
+   "cik": "0001645194",
+   "composite_figi": "BBG00N8V1KX0",
+   "type": "ETF",
+   "list_date": "2019-02-08"
+  },
+  "WINN": {
+   "asof": "2012-03-09",
+   "name": "WINN-DIXIE STORES INC COM NEW",
+   "cik": "0000107681",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "WLTH": {
+   "asof": "2023-06-09",
+   "name": "LifeGoal Wealth Builder ETF",
+   "cik": null,
+   "composite_figi": "BBG0129G7JW5",
+   "type": "ETF",
+   "list_date": "2021-09-09"
+  },
+  "WMG": {
+   "asof": "2011-07-19",
+   "name": "WARNER MUSIC GROUP CORP",
+   "cik": "0001352801",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "WMS": {
+   "asof": "2013-10-17",
+   "name": "WMS INDS INC",
+   "cik": "0000350077",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "WOOF": {
+   "asof": "2017-09-12",
+   "name": "VCA Inc.",
+   "cik": "0000817366",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "WORX": {
+   "asof": "2026-04-13",
+   "name": "SC WORX Corp",
+   "cik": "0001674227",
+   "composite_figi": "BBG00DLMHF89",
+   "type": "CS",
+   "list_date": "2016-10-06"
+  },
+  "WPP": {
+   "asof": "2016-01-20",
+   "name": "WAUSAU PAPER CORP.",
+   "cik": "0000105076",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": "1990-03-26"
+  },
+  "WRD": {
+   "asof": "2019-01-31",
+   "name": "WildHorse Resource Development",
+   "cik": "0000828916",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "WSBK": {
+   "asof": "2004-09-01",
+   "name": "WILSHIRE STATE BANK (CA)",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "WTID": {
+   "asof": "2020-03-25",
+   "name": "UBS ETRACS - ProShares Daily 3x Inverse Crude ETN",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETN",
+   "list_date": null
+  },
+  "WTIU": {
+   "asof": "2020-04-08",
+   "name": "UBS ETRACS - ProShares Daily 3x Long Crude ETN",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETN",
+   "list_date": null
   },
   "WW": {
    "asof": "2025-05-15",
    "name": "WW International, Inc. Common Stock",
    "cik": "0000105319",
-   "composite_figi": "BBG000DY6735"
+   "composite_figi": "BBG000DY6735",
+   "type": "CS",
+   "list_date": "2001-11-15"
+  },
+  "XDIV": {
+   "asof": "2021-12-10",
+   "name": "U.S. Equity Ex-Dividends Fund - Series 2027",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "XE": {
+   "asof": "2017-09-05",
+   "name": "Elkhorn S&P MidCap Energy Portfolio",
+   "cik": null,
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "XIDE": {
+   "asof": "2013-06-21",
+   "name": "EXIDE TECHNOLOGIES NEW COM",
+   "cik": "0000813781",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "XONE": {
+   "asof": "2021-11-11",
+   "name": "The ExOne Company",
+   "cik": "0001561627",
+   "composite_figi": "BBG007F5WFT6",
+   "type": "CS",
+   "list_date": null
+  },
+  "XTND": {
+   "asof": "2005-10-26",
+   "name": "EXTENDED SYSTEMS INC",
+   "cik": "0001051490",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "XZO": {
+   "asof": "2007-11-19",
+   "name": "MORGAN STANLEY PLUS BSD PHLX OIL SECT",
+   "cik": null,
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ZAP": {
+   "asof": "2009-12-23",
+   "name": "ZAPATA CORP (NEW)",
+   "cik": "0000109177",
+   "composite_figi": null,
+   "type": "CS",
+   "list_date": null
+  },
+  "ZBIO": {
+   "asof": "2020-03-27",
+   "name": "ProShares UltraPro Short NASDAQ Biotechnology",
+   "cik": "0001174610",
+   "composite_figi": null,
+   "type": "ETF",
+   "list_date": null
+  },
+  "ZINC": {
+   "asof": "2016-02-10",
+   "name": "HORSEHEAD HLDG CORP COM STK (DE)",
+   "cik": "0001086762",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
+  },
+  "ZIP": {
+   "asof": "2013-03-14",
+   "name": "ZIPCAR INC COM STK (DE)",
+   "cik": "0001131457",
+   "composite_figi": null,
+   "type": null,
+   "list_date": null
   }
  }
 }
