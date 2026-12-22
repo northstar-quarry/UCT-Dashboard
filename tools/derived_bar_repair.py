@@ -17,6 +17,11 @@ split basis: the split repair's, never written here); otherwise it differs, and 
     `bars_fetch._local_derived_tail` and `_derive_volume` refuse a thinner bucket). Listed, never written.
 Left out, counted: `no_base` (no 15m row under the bucket), `head` (the 15m series starts inside the bucket), `open`
 (a bucket of the cutoff session or later: it may still be forming; default cutoff = today, Eastern).
+Every finding names its PART of the day: `rth` (the regular session), `ext` (04:00-20:00 ET outside it) or `overnight`
+(20:00-04:00 ET, which no chart session draws). The plan holds the parts of --parts (default rth,ext); the summary counts
+all three (`parts`). Measured on the worker 2026-12-22 (8 tickers of the diagnosis, 10 days): every RTH 30m / 60m row
+equals its 15m (the night pass had rewritten the frozen hours); the 60 differing rows were all overnight 21:00 ET buckets
+whose 15m gained a late print after the 30m / 60m were made (GOOG 12-15 21:00: 29,710 against 62,733).
 
 DRY (the default) is READ-ONLY: one `mode=ro` SQLite connection (`PRAGMA query_only`), indexed range reads per ticker, a
 pause between tickers, no write connection, no vendor call, no network. It prints a JSON summary and, with --plan, writes
@@ -64,6 +69,17 @@ LOG_DDL = (f"CREATE TABLE IF NOT EXISTS {LOG_TABLE} (run TEXT NOT NULL, ticker T
            "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, o2 REAL, h2 REAL, l2 REAL, c2 REAL, "
            "v2 INTEGER, at REAL NOT NULL, undone REAL, PRIMARY KEY (run, ticker, tf, ts)) WITHOUT ROWID")
 TOP = 30
+PARTS = ("rth", "ext", "overnight")
+
+
+def part_of(t: int) -> str:
+    """`rth` | `ext` | `overnight` for a bucket starting at `t` (rth_calendar's open and close, early closes too)."""
+    from api.services import rth_calendar as cal
+    d = datetime.fromtimestamp(int(t), ET)
+    m = d.hour * 60 + d.minute
+    if cal.RTH_OPEN_MIN <= m < cal.rth_close_min(int(d.strftime("%Y%m%d"))):
+        return "rth"
+    return "ext" if 4 * 60 <= m < 20 * 60 else "overnight"
 
 
 def session_ymd(t: int) -> int:
@@ -126,15 +142,16 @@ def compare(tf: str, stored: Iterable[tuple], base: Iterable[tuple], cutoff_ymd:
             continue
         kind = "fix" if int(d.get("v") or 0) >= int(row[5] or 0) else "base_short"
         counts[kind] += 1
-        found.append({"t": t, "kind": kind, "old": [row[1], row[2], row[3], row[4], row[5]],
+        found.append({"t": t, "kind": kind, "part": part_of(t), "old": [row[1], row[2], row[3], row[4], row[5]],
                       "new": [d["o"], d["h"], d["l"], d["c"], int(d.get("v") or 0)]})
     return counts, found
 
 
 def scan(db_path: str, *, days: int, cutoff_ymd: int, symbols: Optional[List[str]] = None, after: str = "",
          limit: int = 0, pause_s: float = 0.002, now: Optional[float] = None, connect=ro_connect,
-         plan_out=None) -> dict:
-    """The dry run (module doc). `plan_out`: a text file the `fix` rows go to, one JSON line each."""
+         plan_out=None, parts: Iterable[str] = ("rth", "ext")) -> dict:
+    """The dry run (module doc). `plan_out`: a text file the `fix` rows of `parts` go to, one JSON line each."""
+    parts = frozenset(parts)
     now = float(now if now is not None else time.time())
     hi = int(now)
     lo = hi - int(days) * 86400
@@ -144,7 +161,9 @@ def scan(db_path: str, *, days: int, cutoff_ymd: int, symbols: Optional[List[str
         if limit:
             syms = syms[: int(limit)]
         out = {"db": db_path, "days": int(days), "cutoff": int(cutoff_ymd), "tickers": 0, "tickers_to_fix": 0,
-               "tfs": {tf: dict.fromkeys(KINDS, 0) for tf in TFS}, "by_session": {}, "top": [], "plan_rows": 0}
+               "tfs": {tf: dict.fromkeys(KINDS, 0) for tf in TFS}, "by_session": {}, "top": [], "plan_rows": 0,
+               "parts": {p: {tf: {"fix": 0, "base_short": 0} for tf in TFS} for p in PARTS},
+               "plan_parts": sorted(parts)}
         top: List[dict] = []
         for sym in syms:
             out["tickers"] += 1
@@ -159,14 +178,16 @@ def scan(db_path: str, *, days: int, cutoff_ymd: int, symbols: Optional[List[str
                 for k, n in counts.items():
                     out["tfs"][tf][k] += n
                 for f in found:
+                    out["parts"][f["part"]][tf][f["kind"]] += 1
                     day = str(session_ymd(f["t"]))
                     slot = out["by_session"].setdefault(day, {"fix": 0, "base_short": 0})
                     slot[f["kind"]] += 1
                     dv = int(f["new"][4]) - int(f["old"][4] or 0)
                     top.append({"sym": sym, "tf": tf, "t": f["t"], "et": datetime.fromtimestamp(f["t"], ET)
-                                .strftime("%Y-%m-%d %H:%M"), "kind": f["kind"], "dv": dv, "old": f["old"],
+                                .strftime("%Y-%m-%d %H:%M"), "kind": f["kind"], "part": f["part"], "dv": dv,
+                                "old": f["old"],
                                 "new": f["new"]})
-                    if f["kind"] == "fix":
+                    if f["kind"] == "fix" and f["part"] in parts:
                         any_fix = True
                         if plan_out is not None:
                             plan_out.write(json.dumps({"sym": sym, "tf": tf, "t": f["t"], "old": f["old"],
@@ -274,6 +295,7 @@ def main(argv=None) -> int:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--pause", type=float, default=0.002, help="seconds between tickers")
     ap.add_argument("--plan", default=None, help="write the `fix` rows here (JSONL)")
+    ap.add_argument("--parts", default="rth,ext", help="the parts of the day the plan holds (rth, ext, overnight)")
     ap.add_argument("--json", default=None, help="write the summary here")
     ap.add_argument("--apply", default=None, metavar="PLAN", help="write a reviewed plan's rows")
     ap.add_argument("--plan-sha256", default=None)
@@ -303,7 +325,7 @@ def main(argv=None) -> int:
     plan_f = open(a.plan, "w", encoding="utf-8", newline="\n") if a.plan else None
     try:
         out = scan(db, days=a.days, cutoff_ymd=cutoff, symbols=syms, after=a.after, limit=a.limit, pause_s=a.pause,
-                   plan_out=plan_f)
+                   plan_out=plan_f, parts=[p.strip() for p in a.parts.split(",") if p.strip()])
     finally:
         if plan_f is not None:
             plan_f.close()
@@ -316,7 +338,7 @@ def main(argv=None) -> int:
     if a.json:
         Path(a.json).write_text(text, encoding="utf-8")
     print(text)
-    return 1 if any(out["tfs"][tf]["fix"] for tf in TFS) else 0
+    return 1 if out["tickers_to_fix"] else 0
 
 
 if __name__ == "__main__":

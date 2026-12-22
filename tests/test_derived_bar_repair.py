@@ -178,3 +178,25 @@ def test_apply_refuses_outside_quiet_hours_a_pending_split_and_an_unreviewed_pla
     t = at(21, 9, 30)
     assert tuple(sq._conn().execute("SELECT o,h,l,c,v FROM ohlcv WHERE ticker='UBER' AND tf='60' AND ts=?",
                                     (t,)).fetchone()) == FROZEN
+
+
+def test_an_overnight_bucket_is_counted_and_planned_only_when_asked(store):
+    """The worker's measured residue (2026-12-22): overnight 21:00 ET buckets whose 15m gained a late print. Counted under
+    `parts.overnight`; the default plan (rth, ext) leaves them out; asked for, they are planned."""
+    sq = store
+    night = [fifteen(257.7, 257.8, 256.3, 257.6, 39773, at(15, 21, 0)),
+             fifteen(257.6, 257.7, 257.1, 257.3, 5409, at(15, 21, 15))]
+    sq.put_bars("GOOG", "15", [dict(b) for b in night])
+    sq.put_bars("GOOG", "30", [{"t": at(15, 21, 0), "o": 257.4, "h": 257.7, "l": 257.1, "c": 257.3, "v": 12159}])
+    sq._conn().commit()
+    assert dr.part_of(at(15, 21, 0)) == "overnight" and dr.part_of(at(21, 9, 30)) == "rth"
+    assert dr.part_of(at(21, 8, 0)) == "ext" and dr.part_of(at(21, 16, 0)) == "ext"
+    plan = io.StringIO()
+    out = dr.scan(sq._DB_PATH, days=10, cutoff_ymd=CUTOFF, now=NOW, pause_s=0, plan_out=plan)
+    assert out["parts"]["overnight"]["30"]["fix"] == 1
+    assert out["parts"]["rth"]["60"]["fix"] == 1                          # UBER's frozen hour
+    assert [json.loads(x)["sym"] for x in plan.getvalue().splitlines()] == ["UBER"]
+    plan = io.StringIO()
+    dr.scan(sq._DB_PATH, days=10, cutoff_ymd=CUTOFF, now=NOW, pause_s=0, plan_out=plan,
+            parts=("rth", "ext", "overnight"))
+    assert sorted(json.loads(x)["sym"] for x in plan.getvalue().splitlines()) == ["GOOG", "UBER"]
