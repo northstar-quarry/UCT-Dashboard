@@ -48,6 +48,58 @@ function StatusPill({ status }) {
   )
 }
 
+const CARD_COLUMNS = [
+  ['posts', 'Posts', 'Posts in the last 7 days, reposts not counted'],
+  ['with_ticker', 'Name a stock', 'Posts that name at least one stock'],
+  ['first', 'First', 'Posted a story before any other followed account that also had it'],
+  ['shared', 'Shared', 'Stories at least one other followed account also posted'],
+  ['beat_tx', 'Beat TX', 'Posted at least 15 seconds before the headline reached us from Trade Exchange'],
+  ['on_tx', 'Also on TX', 'Stories Trade Exchange also carried'],
+  ['alone', 'Only here', 'No other followed account or Trade Exchange carried it: exclusive, or noise'],
+  ['median_reactions', 'Typical reactions', 'Likes plus twice the reposts when we saved it, seconds after posting'],
+]
+
+function Scorecard() {
+  const [open, setOpen] = useState(false)
+  const { data, error } = useSWR(open ? '/api/admin/twitter-scorecard?days=7' : null, fetcher, { revalidateOnFocus: false })
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} style={{ fontSize: 12 }}>
+        {open ? 'Hide account scorecard' : 'Account scorecard'}
+      </button>
+      {open && error && <div style={{ color: '#f87171', fontSize: 12, marginTop: 6 }}>The scorecard did not load.</div>}
+      {open && !error && !data && <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>Comparing a week of posts...</div>}
+      {open && data && (
+        <div style={{ overflowX: 'auto', marginTop: 6 }}>
+          <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign: 'left', padding: '4px 8px' }}>Account</th>
+                {CARD_COLUMNS.map(([key, label, title]) => (
+                  <th key={key} title={title} style={{ textAlign: 'right', padding: '4px 8px' }}>{label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.accounts.map((a) => (
+                <tr key={a.handle}>
+                  <td style={{ padding: '4px 8px' }}>@{a.handle}</td>
+                  {CARD_COLUMNS.map(([key]) => (
+                    <td key={key} style={{ textAlign: 'right', padding: '4px 8px' }}>{a[key]}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
+            {data.posts} posts compared with {data.headlines} Trade Exchange headlines.
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function TwitterAccountsPanel() {
   const { data: accounts, mutate } = useSWR(
     '/api/admin/twitter-accounts',
@@ -239,6 +291,7 @@ export default function TwitterAccountsPanel() {
           {' · '}MTD estimated cost: <b>${stats.mtd_estimated_cost_usd?.toFixed(2) ?? '0.00'}</b>
         </div>
       )}
+      <Scorecard />
     </div>
   )
 }
