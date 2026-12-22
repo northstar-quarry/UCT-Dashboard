@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef, Sus
 import { lazyDeferrable } from '../utils/lazyWithRetry'
 import { useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
+import useIdleWhen from '../hooks/useIdleWhen'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import styles from './Breadth.module.css'
 import PositioningTab from './positioning/PositioningTab'
@@ -995,12 +996,12 @@ export default function Breadth() {
       })
       .catch(() => {})
   }, [liveBreadth])
-  useEffect(() => {
-    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 2500))
-    const cancel = window.cancelIdleCallback || clearTimeout
-    const id = idle(preloadDrillModal)
-    return () => cancel(id)
-  }, [])
+  // ⭐ (2026-12-21, phone speed pass) …ONCE THIS PAGE'S OWN SHEET IS IN. A page still waiting on its rows is "idle" to
+  // the browser, so this used to fire at once, and the window's code (the charts workspace: about 2.5 MB compressed)
+  // downloaded and compiled beside the page's own first content on a phone (speed rule 4: background work never
+  // competes with the first paint). A hover or a tap on a cell still starts it at once (prefetchCell above).
+  const sheetIn = data !== undefined
+  useIdleWhen(sheetIn, preloadDrillModal)
   // (owner 2026-12-10, "load instantly when clicking on them") the Positioning tab's overview is warmed into this
   // device's kept answers while the member is on another tab, so even a first click paints at once (lib/lastGood)
   useEffect(() => {

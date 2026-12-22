@@ -178,6 +178,26 @@ export function sameRun(a, b) {
  * last-value fallback. `NaN` -- a row that is a GAP: the legend prints no
  * number, because the last known value is not the value there.
  */
+/**
+ * ⭐⭐ (2026-12-21, MEASURED on Deepvue's real AMD charts, 1D and 5m) The value a Deepvue program's LINE shows in the legend
+ * at one bar's time: the line's LAST drawn value at or before that bar. Deepvue's legend carries a line over the bars it
+ * is not drawn on: #535's protective stop read 512.00 on the last 5 minute bar, where the line was blank (last drawn 12-18
+ * 15:15); #500's closed trade kept its entry, stop and target on the exit bar; #78's offset lines their last values.
+ * A marker is not carried (#535's 512.12 exit marker did not show). `undefined` -- no row at that time (the caller keeps
+ * its fallback); `NaN` -- the line is drawn nowhere up to there (no value, the chip is dropped). Built once per points
+ * array, read in O(1).
+ */
+export function carryAtFor(points) {
+  const byTime = new Map()
+  let last = NaN
+  for (const p of (Array.isArray(points) ? points : [])) {
+    if (!p || p.time === undefined) continue
+    if (valued(p)) last = p.value
+    byTime.set(p.time, last)
+  }
+  return (time) => (byTime.has(time) ? byTime.get(time) : undefined)
+}
+
 export function valueAtFor(points) {
   const byTime = new Map()
   for (const p of (Array.isArray(points) ? points : [])) {

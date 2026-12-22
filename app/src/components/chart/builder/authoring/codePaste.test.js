@@ -41,13 +41,13 @@ describe('pasted code is counted against the import cap, and sent whole', () => 
   it('over the import cap it is an alert in the member words', () => {
     const p = paste(IMPORT_MAX_CHARS + 10)
     expect(messageLengthNote(p).over).toBe(true)
-    expect(messageLengthNote(p).text).toMatch(/characters of pasted code: the limit for pasted code is 24,000/)
+    expect(messageLengthNote(p).text).toMatch(/characters of pasted code: the limit for pasted code is 24,000\. Shorten it by [\d,]+ to send it\./)
   })
   it('chat over the chat limit is still the chat alert', () => {
     const chat = 'Plot the 20 day average and color it green when it rises. '.repeat(50).slice(0, 2400)
     expect(chat.length).toBe(2400)
     expect(codeKindOf(chat)).toBeNull()
-    expect(messageLengthNote(chat)).toEqual({ over: true, text: `2,400 characters: the limit is ${CONVERSE_LIMITS.maxMessage.toLocaleString('en-US')}. Shorten it to send it.` })
+    expect(messageLengthNote(chat)).toEqual({ over: true, text: `2,400 characters: the limit is ${CONVERSE_LIMITS.maxMessage.toLocaleString('en-US')}. Shorten it by 400 to send it.` })
   })
   it('the paste goes out whole', () => {
     const p = paste(3262)
