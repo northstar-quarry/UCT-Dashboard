@@ -321,6 +321,9 @@ def test_a_shipped_cut_never_leaves_on_a_doubt_alone():
     assert "SAME" not in kept and "OLD" in kept                                             # a reviewed KEEP only
     cut = S.starts(idx, RECORDS, holders, shipped=shipped, keep={"SAME": {"asof": "2019-06-28", "verdict": "cut"}})
     assert cut["SAME"] == {"since": "2020-08-03", "proof": "holder"}
+    # a cut verdict of another gap (its asof no longer the record's) proves nothing now, and removes nothing either
+    stale = S.starts(idx, RECORDS, holders, shipped=shipped, keep={"SAME": {"asof": "2011-01-03", "verdict": "cut"}})
+    assert stale["SAME"] == {"since": "2020-08-03", "proof": "shipped"}
     assert S.table_doc(found, "2026-12-22")["counts"]["shipped"] == 2
 
 
