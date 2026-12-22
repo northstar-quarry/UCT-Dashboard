@@ -2052,7 +2052,11 @@ AFTER_PINE_NOTE = (
 RUN_FACTS_ENV = "DOOR_QUESTION_RUN_FACTS"
 RUN_FACTS_NOTE = ("These are the working build's real numbers on the member's chart data as UCT holds it. When the member "
                   "asks what it reads now, or when something last happened, answer from them, and say the date of the bar "
-                  "the number is from: the member's live chart can hold a newer bar, where the number will have moved.")
+                  "the number is from: the member's live chart can hold a newer bar, where the number will have moved. "
+                  # (2026-12-21, set m M032: 30 grade notes "hedges between two causes instead of checking the bars")
+                  "When the member asks why it did not fire, say what these numbers show happened: which condition "
+                  "was not met and since when, in the member's words (never a code name). Never \"most likely\", and "
+                  "never two possible causes where the numbers settle it; a part they do not show is said as not checked.")
 _QUESTION_LEAD = re.compile(r"^(?:what|why|when|where|how|which|is|are|does|do|did|can|could|should|will|would|explain|"
                             r"tell\s+me)\b", re.I)
 _EDIT_LEAD = re.compile(r"^(?:make|change|add|remove|set|use|switch|turn|put|move|rename|delete|drop|replace|increase|"
