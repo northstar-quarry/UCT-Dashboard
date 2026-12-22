@@ -108,12 +108,14 @@ def test_only_a_symbol_dark_before_its_current_run_is_dark():
             "2024-03": e("2024-03-28", "2024-03-28")}}}
         return set(I.dark_symbols({"MMA": doc}, [MMA]))
     assert edge(150) == {"MMA"} and edge(149) == set()
-    # an entry that spans the run's first day hides where its bars stop: never dark, whatever is quiet AFTER it
-    # (here the symbol prints nothing for 248 days after 2024-03-29: that is not a handover before the run)
+    # an entry that spans the event day: the run is where the BARS start it (2026-12-22, the BEZ shape: the event day
+    # can sit inside the current run), and what is quiet AFTER the event day is never read (here the symbol prints
+    # nothing for 248 days after 2024-03-29: that is not a handover before the run)
     spans = {"MMA": {"v": 1, "symbol": "MMA", "series": {"1": {
         "2003-09": e("2003-09-10", "2003-09-30"), "2024Q1": e("2024-01-02", "2024-03-29"),
         "2024-12": e("2024-12-02", "2024-12-31")}}}}
-    assert I.dark_symbols(spans, [MMA]) == {}
+    assert I.dark_symbols(spans, [MMA]) == {"MMA": {"last": I.et_midnight("2003-09-30") + 16 * 3600,
+                                                    "first": I.et_midnight("2024-01-02") + 9 * 3600 + 1800}}
     # a stitched entry is another symbol's piece: it is never read as this symbol's own bars
     stitched = lake()
     stitched["MMA"]["series"]["1"] = {"2024-03": e("2024-03-28", "2024-03-28"),
@@ -121,11 +123,18 @@ def test_only_a_symbol_dark_before_its_current_run_is_dark():
     assert I.dark_symbols(stitched, [MMA]) == {}
 
 
+def full(records, idx, **k):
+    """identity.plan as the publish and the table call it: the bars' runs and the dark set from them."""
+    runs = I.current_runs(idx, records)
+    k.setdefault("dark", I.dark_symbols(idx, records, runs=runs))
+    return I.plan(records, have=idx.keys(), runs=runs, **k)
+
+
 def test_the_plan_cuts_on_a_second_proof_and_never_on_doubt():
     idx = lake()
     base = I.plan(RECORDS, have=idx.keys())
     assert base == {}                                        # the events alone name nobody: the known limit
-    p = I.plan(RECORDS, have=idx.keys(), holders=HOLDERS, dark=I.dark_symbols(idx, RECORDS))
+    p = full(RECORDS, idx, holders=HOLDERS)
     assert p == {"B": {"since": "2025-05-09", "cut": True, "segments": [], "proof": "holder"},
                  "MMA": {"since": "2024-03-28", "cut": True, "segments": [], "proof": "dark"}}
     # RGA's prior holder is RGA; a holder with no CIK and no FIGI cannot tell; a record dated on or after the run
@@ -133,21 +142,23 @@ def test_the_plan_cuts_on_a_second_proof_and_never_on_doubt():
     for h in ({"asof": "2025-01-24", "name": "?", "cik": None, "composite_figi": None},
               {"asof": "2025-05-09", "name": "Barnes Group Inc.", "cik": "0000009984", "composite_figi": None},
               {"asof": "2025-01-24", "name": "Barrick", "cik": "0000756894", "composite_figi": "BBG00OTHER00"}):
-        assert "B" not in I.plan(RECORDS, have=idx.keys(), holders={"B": h}), h
+        assert "B" not in full(RECORDS, idx, holders={"B": h}), h
     # DARK alone cuts nothing (review of #5858): a symbol nobody asked the vendor about is left as it is
-    assert I.plan(RECORDS, have=idx.keys(), dark=I.dark_symbols(idx, RECORDS)) == {}
-    assert "MMA" not in I.plan(RECORDS, have=idx.keys(), holders={"B": HOLDERS["B"]}, dark={"MMA"})
+    assert full(RECORDS, idx) == {}
+    assert "MMA" not in full(RECORDS, idx, holders={"B": HOLDERS["B"]}, dark={"MMA"})
     # a FIGI settles it only where a CIK is missing
-    assert I.plan(RECORDS, have=idx.keys(), holders={"B": {"asof": "2025-01-24", "cik": None,
-                                                           "composite_figi": "BBG000BCSCB1"}})["B"]["proof"] == "holder"
+    assert full(RECORDS, idx, holders={"B": {"asof": "2025-01-24", "cik": None,
+                                             "composite_figi": "BBG000BCSCB1"}})["B"]["proof"] == "holder"
     # a noisy record is never planned, whatever the proofs say
-    assert "A" not in I.plan(RECORDS, have=idx.keys(), dark={"A"},
-                             holders={"A": {"asof": "2004-01-30", "cik": "1", "composite_figi": None}})
+    # (2026-12-22: a noisy record's EVENTS are never read; its symbol is judged on the bars and the holder record alone
+    # when its bars are recent. A's stopped in 2012: never judged.)
+    assert "A" not in full(RECORDS, idx, dark={"A"},
+                           holders={"A": {"asof": "2004-01-30", "cik": "1", "composite_figi": None}})
 
 
 def test_apply_starts_the_cut_symbols_at_their_run_and_leaves_every_other_index_alone():
     idx = lake()
-    plans = I.plan(RECORDS, have=idx.keys(), holders=HOLDERS, dark=I.dark_symbols(idx, RECORDS))
+    plans = full(RECORDS, idx, holders=HOLDERS)
     st = I.apply(idx, plans)
     assert sorted(idx["MMA"]["series"]["1"]) == ["2024-03", "2024-04"]
     assert sorted(idx["MMA"]["series"]["15"]) == ["2024"]
@@ -211,7 +222,7 @@ def test_the_same_company_keeps_its_history_however_long_it_was_away():
     dark = I.dark_symbols(idx, recs)
     assert set(dark) == {"HTZ", "INT"}
     assert I.holder_says(HTZ_THEN, HTZ) is True
-    p = I.plan(recs, have=idx.keys(), holders={"HTZ": HTZ_THEN, "INT": INT_THEN}, dark=dark)
+    p = full(recs, idx, holders={"HTZ": HTZ_THEN, "INT": INT_THEN})
     assert "HTZ" not in p                                   # Hertz's own shares, the same CIK: nothing is cut
     # the same ids are not yet the same company: INT's CURRENT record carries World Fuel Services' ids
     assert I.holder_says(INT_THEN, INT) is None
@@ -221,7 +232,7 @@ def test_the_same_company_keeps_its_history_however_long_it_was_away():
                    {"list_date": "2021-06-30"}):
         h = dict(HTZ_THEN, **change)
         assert I.holder_says(h, HTZ) is None, change
-        assert I.plan(recs, have=idx.keys(), holders={"HTZ": h}, dark=dark)["HTZ"]["proof"] == "dark", change
+        assert full(recs, idx, holders={"HTZ": h})["HTZ"]["proof"] == "dark", change
     assert I.holder_says(dict(HTZ_THEN, list_date="2006-11-16"), HTZ) is True
     assert I.holder_says(dict(HTZ_THEN, cik="0000047129"), HTZ) is False        # another CIK: another company
     assert I.holder_says(None, HTZ) is None
@@ -269,7 +280,7 @@ def test_the_server_table_is_the_lakes_plan_and_survives_the_cut_being_published
     assert doc["start"] == {"2024-03-28": "MMA", "2025-05-09": "B"}
     assert doc["counts"] == {"events": 0, "holder": 1, "dark": 1} and doc["stitched"] == {}
     # once the lake has applied the cuts, the indexes hold no earlier bar to measure: their identity block says it
-    I.apply(idx, I.plan(RECORDS, have=idx.keys(), holders=HOLDERS, dark=I.dark_symbols(idx, RECORDS)))
+    I.apply(idx, full(RECORDS, idx, holders=HOLDERS))
     assert S.starts(idx, RECORDS, {}) == found
 
 
@@ -284,7 +295,7 @@ def test_the_table_names_the_day_a_stitched_series_begins():
     doc = S.table_doc(found, "2026-12-22")
     assert doc["start"] == {"2026-07-10": "INT"} and doc["stitched"] == {"2024-01-02": "INT"}
     # ... and it still does once the lake has published the cut and the stitch
-    I.apply(idx, I.plan([renamed], have=idx.keys(), holders={"INT": INT_THEN}, dark=I.dark_symbols(idx, [renamed])))
+    I.apply(idx, full([renamed], idx, holders={"INT": INT_THEN}))
     assert S.starts(idx, [renamed], {}) == found
 
 

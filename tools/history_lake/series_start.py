@@ -67,9 +67,18 @@ def et_day(epoch: int) -> str:
 
 def holder_candidates(indexes: Dict[str, dict], records: Iterable[dict]) -> Dict[str, str]:
     """{symbol: the ET day of its last bar before the run} for every symbol dark at least HOLDER_MIN_DAYS before
-    its current run (the long-dark ones too: DARK alone cuts nothing, review of #5858)."""
-    short = identity.dark_symbols(indexes, list(records), days=HOLDER_MIN_DAYS)
-    return {t: et_day(d["last"]) for t, d in sorted(short.items())}
+    its current run (the long-dark ones too: DARK alone cuts nothing, review of #5858). The run is where the BARS
+    start it (identity.current_runs, 2026-12-22: BEZ's event day sits four months into its run), and a symbol with no
+    usable events record is asked about too when its bars are recent."""
+    runs = identity.current_runs(indexes, list(records), gap_days=HOLDER_MIN_DAYS)
+    return {t: et_day(d["last"]) for t, d in sorted(runs.items())}
+
+
+def needs_current(indexes: Dict[str, dict], records: Iterable[dict], candidates: Iterable[str]) -> List[str]:
+    """The candidates with no events record at all: their CURRENT reference record is read too (`current`), the ids a
+    prior holder is compared with (a noisy record carries its own)."""
+    have = {r.get("ticker") for r in records}
+    return sorted(t for t in candidates if t not in have)
 
 
 def _key(env: Path) -> str:
@@ -102,15 +111,23 @@ def vendor_asof(key: str) -> Callable[[str, str], Optional[dict]]:
     return read
 
 
-def holders_doc(candidates: Dict[str, str], read: Callable[[str, str], Optional[dict]], today: str) -> dict:
+def _ref(res: dict) -> dict:
+    return {"name": res.get("name"), "cik": res.get("cik") or None, "composite_figi": res.get("composite_figi") or None,
+            "type": res.get("type") or None, "list_date": res.get("list_date") or None}
+
+
+def holders_doc(candidates: Dict[str, str], read: Callable[[str, str], Optional[dict]], today: str,
+                current: Iterable[str] = ()) -> dict:
     """The prior-holder document: one record per candidate asked about. A day the vendor holds no record of is a
-    record with no name and no ids (the symbol WAS asked about; a failed read raises and writes nothing)."""
+    record with no name and no ids (the symbol WAS asked about; a failed read raises and writes nothing). For the
+    `current` symbols (no events record) the record of `today` is read too, as `current`: the ids to compare with,
+    and its `list_date` a WITNESS of a new listing (never a cut day: CRTO's is 2026-07-29, trading since 2013)."""
     holders = {}
+    current = set(current)
     for sym, day in candidates.items():
-        res = read(sym, day) or {}
-        holders[sym] = {"asof": day, "name": res.get("name"), "cik": res.get("cik") or None,
-                        "composite_figi": res.get("composite_figi") or None, "type": res.get("type") or None,
-                        "list_date": res.get("list_date") or None}
+        holders[sym] = dict(asof=day, **_ref(read(sym, day) or {}))
+        if sym in current:
+            holders[sym]["current"] = _ref(read(sym, today) or {})
     return {"version": 2, "generated": today,
             "how": "tools/history_lake/series_start.py holders: who held each symbol on the day of its last bar "
                    f"before its current run, per the vendor's reference as of that day. Every symbol dark "
@@ -126,8 +143,9 @@ def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str,
     run are another company's: the plans that cut (and hold such bars), and the indexes already published cut."""
     records = list(records)
     out: Dict[str, dict] = {}
-    plans = identity.plan(records, have=indexes.keys(), holders=holders,
-                          dark=identity.dark_symbols(indexes, records))
+    runs = identity.current_runs(indexes, records)
+    plans = identity.plan(records, have=indexes.keys(), holders=holders, runs=runs, keep=identity.load_keep(),
+                          dark=identity.dark_symbols(indexes, records, runs=runs))
     for t, p in plans.items():
         if p["cut"] and any(first < identity.et_midnight(p["since"]) for first, _l in identity._own_spans(indexes[t])):
             out[t] = {"since": p["since"], "proof": p.get("proof") or "events"}
@@ -189,7 +207,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not args.env:
             raise SystemExit("holders needs --env")
         cands = holder_candidates(indexes, records)
-        doc = holders_doc(cands, vendor_asof(_key(args.env)), today)
+        doc = holders_doc(cands, vendor_asof(_key(args.env)), today, current=needs_current(indexes, records, cands))
         out = args.out or identity.HOLDERS_FILE
         _write(out, doc, indent=1)
         print(f"{len(cands)} symbols asked, {len(doc['holders'])} answered -> {out}")

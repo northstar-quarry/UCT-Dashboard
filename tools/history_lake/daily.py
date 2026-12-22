@@ -20,6 +20,9 @@ WHAT ONE RUN DOES (idempotent; nothing new -> nothing done):
   7. read the live index of a reference symbol back from the bucket: its newest 1m bar must reach the
      newest folded day, or the run fails
   8. write <root>/daily-status.json
+  9. NIGHTLY, once a night after a verified publish, outside US market hours (`_nightly`, 2026-12-22): refresh a bounded
+     slice of ref/ticker_events.jsonl (ticker_events.py; LAKE_EVENTS_REFRESH=0 turns it off), then the read-only
+     series-start coverage check (series_coverage.py; LAKE_SERIES_COVERAGE=0 turns it off). Neither ever fails the run.
 
 Exit: 0 published or already current; 1 a step failed; 3 nothing new to fold but the lake is more
 than one trading day behind (the vendor has not published a day yet, or the download failed).
@@ -232,13 +235,14 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
         runner: Callable = _run, read_index: Callable = _bucket_index, today: Optional[_dt.date] = None,
         log: Callable[[str], None] = print, now: Callable[[], float] = time.time, state=None,
         holder: str = "pc", refold: Sequence[str] = (),
-        spike_fetch: Optional[Callable[[Path], dict]] = None) -> int:
+        spike_fetch: Optional[Callable[[Path], dict]] = None, after: Optional[Callable] = None) -> int:
     """`state` (lake_state.LakeState, main() passes one): the R2 lease both writers take around build and
     publish, the shared references and the shared ledger. None: no coordination (the rails, --no-lease).
     `refold`: held days to fold again this run (`--refold`), any year whose day file is on disk.
     `spike_fetch(folder)` (main() passes spike_repairs.fetch): mirrors bars-api's spike-repair objects into
     `folder` and returns {day: digest}; the build lays them over the bars (build.py --spike-repairs) and the plan
-    folds again every held day whose repairs changed (`repaired`). None, or a fetch that fails: neither."""
+    folds again every held day whose repairs changed (`repaired`). None, or a fetch that fails: neither.
+    `after(root, status, log=, now=)` (main() passes `nightly`): run after a verified publish (step 9). None: nothing."""
     root = Path(root)
     tree_dir = root / tree
     today = today or _dt.date.today()
@@ -303,7 +307,8 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
         try:
             return _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=state,
                          holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                         rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None)
+                         rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None,
+                         after=after)
         finally:
             try:
                 state.release()
@@ -311,7 +316,8 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
                 log(f"[lake-daily] lease not released ({type(e).__name__}); it expires on its own")
     return _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=None,
                  holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                 rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None)
+                 rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None,
+                         after=after)
 
 
 #: How long the PC may hold the lake: a build and a publish can each take hours on its disk.
@@ -338,7 +344,7 @@ def _sync_refs(root: Path, state, holder: str, splits_fresh: bool, log) -> Optio
 
 
 def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, *, state, holder, runner,
-          read_index, log, now, dry_run, rebuild=False, spike_dir=None) -> int:
+          read_index, log, now, dry_run, rebuild=False, spike_dir=None, after=None) -> int:
     if state is not None:
         # ⛔ EVERY PACK THE BUCKET HOLDS STAYS IN EVERY INDEX (publish.refuse_lost_history refuses a publish that would
         # drop one). Until 2026-12-17 a PC lacking a pack stopped here; the PC that took the job over on 2026-12-06
@@ -365,7 +371,7 @@ def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish,
         # (packs already there at their size are skipped; indexes are rewritten).
         return _publish_and_verify(root, tree, bucket, prefix, lake_last, None, status, finish,
                                    runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                                   state=state)
+                                   state=state, after=after)
 
     status["step"] = "backup"
     backup = root / f"backup-{_dt.datetime.fromtimestamp(now()).strftime('%Y%m%d-%H%M')}"
@@ -399,12 +405,12 @@ def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish,
         ledger_last = days[-1]
     return _publish_and_verify(root, tree, bucket, prefix, max(ledger_last, days[-1]), t0, status, finish,
                                runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                               state=state)
+                               state=state, after=after)
 
 
 def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through: str, built_at: Optional[float],
                         status: dict, finish: Callable, *, runner: Callable, read_index: Callable,
-                        log: Callable, now: Callable, dry_run: bool, state=None) -> int:
+                        log: Callable, now: Callable, dry_run: bool, state=None, after=None) -> int:
     """Publish every tree, read the reference index back, and only then record what the bucket holds."""
     status["step"] = "publish"
     local_ledger = json.loads((root / tree / "ledger.json").read_text(encoding="utf-8"))
@@ -462,7 +468,97 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
     tmp = root / "daily-state.json.tmp"
     tmp.write_text(json.dumps({"published_through": through, "at": now()}), encoding="utf-8")
     os.replace(tmp, root / "daily-state.json")
+    if after is not None:
+        after(root, status, log=log, now=now)
     return finish(EXIT_OK, ok=True, reason=f"published through {through}")
+
+
+# ── the nightly read-only checks (step 9) ───────────────────────────────────────────────────────────────────────
+
+#: Once a night: the first verified publish at least this long after the last nightly pass...
+NIGHTLY_EVERY_S = 20 * 3600
+#: ... and never in these local hours (the production PC is on Central time: US market hours, no heavy local work).
+NIGHTLY_QUIET_HOURS = (8, 16)
+NIGHTLY_STAMP = "daily-nightly.json"
+#: Where master's table is read (run_daily.cmd exports only tools/history_lake; the repo it fetched holds the rest).
+REPO_ENV = "LAKE_REPO"
+REPO_DEFAULT = r"C:\Users\Patrick\uct-dashboard"
+KEY_FILE = Path(r"C:\Users\Patrick\uct-intelligence\.env")
+TABLE_PATH = "api/data/bars_series_start.json"
+
+
+def master_table(env=os.environ) -> Optional[dict]:
+    """origin/master's api/data/bars_series_start.json (the repo run_daily.cmd fetched), else a checkout's own copy."""
+    try:
+        out = subprocess.run(["git", "-C", env.get(REPO_ENV) or REPO_DEFAULT, "show", f"origin/master:{TABLE_PATH}"],
+                             capture_output=True, timeout=60)
+        if out.returncode == 0:
+            return json.loads(out.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    local = HERE.parents[1] / TABLE_PATH
+    try:
+        return json.loads(local.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def nightly(root: Path, status: dict, *, log: Callable[[str], None] = print, now: Callable[[], float] = time.time,
+            env=os.environ, read_table: Callable[[], Optional[dict]] = None, events_reader: Callable = None,
+            read_indexes: Callable = None) -> Optional[dict]:
+    """Step 9. Returns what it did (also in status["nightly"]), or None when it is not the night's turn. Never raises."""
+    root = Path(root)
+    t = now()
+    try:
+        last = float(json.loads((root / NIGHTLY_STAMP).read_text(encoding="utf-8")).get("at") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        last = 0.0
+    hour = _dt.datetime.fromtimestamp(t).hour
+    if NIGHTLY_QUIET_HOURS[0] <= hour < NIGHTLY_QUIET_HOURS[1] or t - last < NIGHTLY_EVERY_S:
+        return None
+    done: dict = {}
+    status["nightly"] = done
+    try:
+        # imported here: nothing in step 9 can stop a daily run from starting (identity needs the tz database)
+        if __package__ in (None, ""):
+            import series_coverage  # type: ignore[no-redef]
+            import ticker_events  # type: ignore[no-redef]
+        else:
+            from . import series_coverage, ticker_events
+        indexes = (read_indexes or series_coverage.read_indexes)(root / "publish" / "v1" / "index")
+    except Exception as e:  # noqa: BLE001 - reported; the run's publish stands
+        done["error"] = f"not run ({type(e).__name__})"
+        log(f"[lake-daily] nightly: {done['error']}")
+        return done
+    if ticker_events.enabled(env):
+        try:
+            read = events_reader() if events_reader else ticker_events.vendor_events(ticker_events.key_from(KEY_FILE, env))
+            done["events"] = ticker_events.run(root, indexes, read, limit=ticker_events.budget(env), log=log)
+        except Exception as e:  # noqa: BLE001 - the old file stands; the coverage check reports its age
+            done["events"] = {"error": type(e).__name__}
+            log(f"[lake-daily] ticker events not refreshed ({type(e).__name__})")
+    else:
+        done["events"] = "off"
+    if series_coverage.enabled(env):
+        try:
+            table = (read_table or (lambda: master_table(env)))()
+            if table is None:
+                done["coverage"] = {"error": "no table"}
+                log("[lake-daily] ALERT series-start coverage: master's table could not be read")
+            else:
+                rep = series_coverage.run(root, indexes, table, now=t, log=log,
+                                          poster=lambda text: series_coverage.post(text, env))
+                done["coverage"] = {k: rep[k] for k in ("covered", "kept", "misses", "events_stale", "alert")}
+                done["coverage"]["new_misses"] = len(rep["new_misses"])
+        except Exception as e:  # noqa: BLE001 - reported
+            done["coverage"] = {"error": type(e).__name__}
+            log(f"[lake-daily] ALERT series-start coverage check failed ({type(e).__name__})")
+    else:
+        done["coverage"] = "off"
+    tmp = root / (NIGHTLY_STAMP + ".tmp")
+    tmp.write_text(json.dumps({"at": t, "did": done}), encoding="utf-8")
+    os.replace(tmp, root / NIGHTLY_STAMP)
+    return done
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -490,7 +586,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return spike_repairs.fetch(publish.s3_client_from_env(), a.bucket, folder)
     return run(a.root, a.tree, a.bucket, a.prefix, dry_run=a.dry_run, state=state,
                holder=lake_state.holder_name("pc"), refold=expand_days(a.refold),
-               spike_fetch=None if a.no_spike_repairs else spike_fetch)
+               spike_fetch=None if a.no_spike_repairs else spike_fetch, after=nightly)
 
 
 if __name__ == "__main__":
