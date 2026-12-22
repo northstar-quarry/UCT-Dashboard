@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "2026-12-22 a follow-up on the member's working Pine script stays Pine (api/services/pine_followup.py): the two follow-ups the intent read took for a new indicator edit the script, an edit of a script the chart already could not draw is not rebuilt in JavaScript, and a rebuild says it is no longer Pine. Every rule, broken once, must turn its rail red.",
+ "about": "2026-12-22 a follow-up on the member's Pine script stays Pine only when the chart draws all of it (api/services/pine_followup.py): the two follow-ups the intent read took for a new indicator edit the script; an edit the chart draws ships; one it does not draw, of a script it never drew, is rewritten in JavaScript and says so; one that broke a script it drew is not applied. Every rule, broken once, must turn its rail red.",
  "mutants": [
   {
    "id": "PF-INTENT",
@@ -12,31 +12,94 @@
    "expectRed": "test_THE_CASE_a_follow_up_about_its_own_table"
   },
   {
-   "id": "PF-KEPT",
-   "mutant": "an edit of a script the chart already could not draw is rebuilt in JavaScript again",
+   "id": "PF-A-COST",
+   "mutant": "the carried script is checked on every edit, also one the chart draws",
    "file": "api/services/pine_followup.py",
-   "from": "        kept = before > 0 and before >= _level(edited_tags)\n",
-   "to": "        kept = False\n",
-   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_THE_CASE_an_edit_of_a_pine_script_the_chart_already",
-   "expectRed": "test_THE_CASE_an_edit_of_a_pine_script_the_chart_already"
+   "from": "        if not after:\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_A_an_edit_the_chart_draws",
+   "expectRed": "test_A_an_edit_the_chart_draws"
   },
   {
-   "id": "PF-WORSE",
-   "mutant": "a script that lost a part is kept as Pine when the edit loses all of it",
+   "id": "PF-A-COUNT",
+   "mutant": "an edit the chart draws is no longer counted as the Pine edit that shipped",
    "file": "api/services/pine_followup.py",
-   "from": "        kept = before > 0 and before >= _level(edited_tags)\n",
-   "to": "        kept = before > 0\n",
-   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_THE_CASE_an_edit_that_newly_loses",
-   "expectRed": "test_THE_CASE_an_edit_that_newly_loses"
+   "from": "                        \"pine_followup_edit\" if self.checked else \"pine_followup_unchecked\")\n",
+   "to": "                        \"pine_followup_unchecked\")\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_A_an_edit_the_chart_draws",
+   "expectRed": "test_A_an_edit_the_chart_draws"
   },
   {
-   "id": "PF-SAID",
-   "mutant": "a rebuild no longer says the script changed language",
+   "id": "PF-C",
+   "mutant": "an edit that broke a script the chart drew is applied or rewritten again",
    "file": "api/services/pine_followup.py",
-   "from": "        said = sc.said_with_line(written.get(\"reply\"), REBUILT_LINE, sjs.REPLY_MAX_CHARS)\n",
-   "to": "        said = written.get(\"reply\")\n",
-   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_THE_CASE_an_edit_that_newly_loses",
-   "expectRed": "test_THE_CASE_an_edit_that_newly_loses"
+   "from": "        return self.live and self.after > 0 and self.before == 0\n",
+   "to": "        return False\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_C_an_edit_that_broke",
+   "expectRed": "test_C_an_edit_that_broke"
+  },
+  {
+   "id": "PF-C-BEFORE",
+   "mutant": "an edit is refused whatever the chart made of the script the member had",
+   "file": "api/services/pine_followup.py",
+   "from": "        return self.live and self.after > 0 and self.before == 0\n",
+   "to": "        return self.live and self.after > 0 and self.before is not None\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_B_a_script_the_chart_never_drew",
+   "expectRed": "test_B_a_script_the_chart_never_drew"
+  },
+  {
+   "id": "PF-UNKNOWN",
+   "mutant": "a carried script whose check did not run is taken to draw",
+   "file": "api/services/pine_followup.py",
+   "from": "        if not verdict.ran:\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_B_a_carried_script_that_could_not_be_checked",
+   "expectRed": "test_B_a_carried_script_that_could_not_be_checked"
+  },
+  {
+   "id": "PF-B-SAID",
+   "mutant": "a rewrite no longer says what it is",
+   "file": "api/services/pine_followup.py",
+   "from": "                                     self.line(script.get(\"source\") if isinstance(script, Mapping) else None),\n",
+   "to": "                                     \"\",\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_B_a_script_the_chart_never_drew",
+   "expectRed": "test_B_a_script_the_chart_never_drew"
+  },
+  {
+   "id": "PF-B-DOES",
+   "mutant": "a script the chart draws in part is said not to run at all",
+   "file": "api/services/pine_followup.py",
+   "from": "does=\"run\" if self.before == 2 else \"draw all of\"",
+   "to": "does=\"run\"",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_B_a_script_the_chart_never_drew",
+   "expectRed": "test_B_a_script_the_chart_never_drew"
+  },
+  {
+   "id": "PF-STRATEGY",
+   "mutant": "a strategy's rewrite says nothing of whose trade numbers it shows",
+   "file": "api/services/pine_followup.py",
+   "from": "        if isinstance(self.prior, Mapping) and self.prior.get(\"strategy\") is True:\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_B_a_strategys_rewrite",
+   "expectRed": "test_B_a_strategys_rewrite"
+  },
+  {
+   "id": "PF-LEFT",
+   "mutant": "a rewrite is said to leave out what its own source names",
+   "file": "api/services/pine_followup.py",
+   "from": " if sets.search(code) and not named.search(js)]\n",
+   "to": " if sets.search(code)]\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_B_a_strategys_rewrite",
+   "expectRed": "test_B_a_strategys_rewrite"
+  },
+  {
+   "id": "PF-OFF",
+   "mutant": "the kill switch no longer turns the ruling off",
+   "file": "api/services/pine_followup.py",
+   "from": "        if (not on() or not isinstance(prior, Mapping) or prior.get(\"lane\") != \"pine\"\n",
+   "to": "        if (not isinstance(prior, Mapping) or prior.get(\"lane\") != \"pine\"\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_THE_KILL_SWITCH",
+   "expectRed": "test_THE_KILL_SWITCH"
   },
   {
    "id": "PF-BUILDS",

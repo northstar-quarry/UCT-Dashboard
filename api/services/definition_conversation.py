@@ -16553,7 +16553,8 @@ def reset_conversation_usage() -> None:
 #: each route fires for members, to set beside what the recorded canary turns gave. Counts only: nothing reads them back.
 ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_to_js", "named_pine_kept",
                "patch_lane_limit_rerouted", "unserved_stands", "no_room_for_script_lane", "no_second_lane_after_timeout",
-               "handed_off", "pine_followup_edit", "pine_followup_kept")
+               "handed_off", "pine_followup_read", "pine_followup_edit", "pine_followup_cannot_run",
+               "pine_followup_edit_refused", "pine_followup_undrawn", "pine_followup_unchecked")
 
 
 #: the JavaScript lane's step flags `routes_of` names when they fired (closed: a key is code, its value is never read out)
@@ -18934,7 +18935,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         intent = (carried_intent(message, stand_in, chart, can_add, earlier=snippets) if stand_in is not None
                   else CARRIED_EDIT)
         if intent == CARRIED_NEW and pine_followup.edits_it(message, prior, chart, can_add):
-            trace["pine_followup_edit"] = True     # (2026-12-22) a change of the member's Pine script: `pine_followup`
+            trace["pine_followup_read"] = True     # (2026-12-22) a change of the member's Pine script: `pine_followup`
             intent = CARRIED_EDIT
         if intent == CARRIED_NEW:
             trace["carried_new"] = True
@@ -19266,20 +19267,22 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # edit of a carried Pine script the member's chart still cannot draw (`door_self_verify.chart_cannot_draw`, after
         # the lane's own repair) is written by the JavaScript lane from that script; never when the words name Pine.
         edited = script()
+        # ⭐⭐ (2026-12-22) the member's Pine is kept only when the chart draws all of it (`pine_followup.ruling`): an edit
+        # that broke a script the chart drew is not applied; a rewrite of one it never drew says what it is
+        ruled = pine_followup.ruling(pine_prior, edited, words, chart, user_id, trace)
+        if ruled.not_applied:
+            return ruled.kept(edited, revision)
         if (js_open and edited.get("ok") and isinstance(edited.get("script"), Mapping) and not asks_for_pine(words)
                 and door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings"))
-                and another_call_fits() and not (cancelled is not None and cancelled.is_set())
-                # (2026-12-22) ...unless the chart could not draw the Pine script the member already had (`pine_followup`)
-                and not pine_followup.stays_pine(pine_prior, (trace.get("script") or {}).get("verify_findings"), words,
-                                                 chart, user_id, trace)):
+                and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
             trace["withheld_to_js"] = True
             trace["handed_off"] = True
             source = str(edited["script"].get("pine") or pine_prior["source"])[:sjs.MAX_SOURCE_CHARS]
             written = js(words=f"{words}\n\nThe indicator this is about is this Pine script, which this chart cannot draw. "
                                f"Write that whole indicator with this change in it:\n{source}", prior=None)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
-                return pine_followup.rebuilt(written)   # (2026-12-22) said plainly: it is no longer a Pine script
-        return edited
+                return ruled.rebuilt(written)           # (2026-12-22) said plainly: a rewrite, and why
+        return ruled.shipped(edited)
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script
     # word, and it is also how members ask for anything: "draw vwap bands" went to a paid script while "show vwap
     # bands" got the one-tap offer, and "draw ATR Bands" was improvised where UCT has the indicator. The same holds
