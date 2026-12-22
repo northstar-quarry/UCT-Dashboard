@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createNetwork, idleLand, DEEPEN_IDLE_TIMEOUT_MS, BG_LAND_TYPING_QUIET_MS, BG_LAND_TYPING_MAX_MS, lastTextInput } from './network'
 import { keyOf } from './types'
+import { __resetPressClockForTests } from '../../lib/pressClock'
 import { bucketStartUnix } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 
@@ -279,6 +280,95 @@ describe('lastTextInput: a text still being typed', () => {
     expect(lastTextInput(), 'a pointer press ends it').toBe(-Infinity)
     fire('input')                                         // a paste: text with no key
     expect(lastTextInput(), 'a paste is text').toBe(Date.now())
+  })
+})
+
+// The rails above pass their own clock. These run the network on the APP'S clocks (no `lastText` given: lib/pressClock via
+// `lastTextInput`), with the page's own events: a typed character holds, the presses that end the hold, and what never holds.
+describe("the typing hold on the page's own press clock", () => {
+  beforeEach(() => { __resetPressClockForTests() })
+  afterEach(() => { __resetPressClockForTests() })
+  const fire = (type, init) => window.dispatchEvent(type === 'keydown' ? new KeyboardEvent(type, init) : new Event(type))
+  /** A typed character as the page sees it: its keydown, then its input. */
+  const typeChar = (ch = 'N') => { fire('keydown', { key: ch }); fire('input') }
+  const ENTER = ['Enter', () => fire('keydown', { key: 'Enter' })]
+  const ARROW = ['an arrow', () => fire('keydown', { key: 'ArrowDown' })]
+  const POINTER = ['a pointer press', () => fire('pointerdown')]
+  /** A window whose bytes are in and that waits for idle, on a network given no clock of the test's own. */
+  async function waitingOnPage() {
+    const w = world()
+    w.registry.acquire(key)
+    w.net.fetchOnce(key)
+    await vi.advanceTimersByTimeAsync(20)
+    const bg = w.net.scrollBack(key, { priority: 'grid' })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(oldest(w)).toBe(OPEN)                          // the bytes are in, waiting for idle
+    return { w, bg }
+  }
+
+  it('a typed character holds the window; it lands in the first idle time after the quiet', async () => {
+    const { w, bg } = await waitingOnPage()
+    typeChar()
+    await vi.advanceTimersByTimeAsync(100)
+    w.runIdle()                                           // idle time 100 ms after a character: the gap between two keys
+    await vi.advanceTimersByTimeAsync(5)
+    expect(oldest(w)).toBe(OPEN)                          // held
+    expect(w.idleQ.length).toBe(0)
+    await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS - 100 - 5 - 1)
+    expect(w.idleQ.length).toBe(0)                        // 1 ms before the quiet ends: still nothing asked of idle time
+    await vi.advanceTimersByTimeAsync(1)
+    expect(w.idleQ.length).toBe(1)                        // the quiet is over: the first idle time after it...
+    expect(oldest(w)).toBe(OPEN)
+    w.runIdle()
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 900)                    // ...lands it, whole
+  })
+
+  it.each([ENTER, ARROW, POINTER])('%s after the character ends the hold at once: the window lands in the next idle time', async (_, press) => {
+    const { w, bg } = await waitingOnPage()
+    typeChar()
+    await vi.advanceTimersByTimeAsync(100)
+    press()
+    w.runIdle()                                           // 100 ms after the character, well inside its quiet
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 900)
+  })
+
+  it.each([POINTER, ARROW])('%s with no text typed holds nothing: the window lands in its first idle time (a pan, an arrow switch)', async (_, press) => {
+    const { w, bg } = await waitingOnPage()
+    press()
+    await vi.advanceTimersByTimeAsync(100)
+    w.runIdle()
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 900)
+  })
+
+  it('CONTROL: held or not, the same windows are asked and the same rows join (only WHEN changes)', async () => {
+    const once = async (typing) => {
+      __resetPressClockForTests()
+      vi.setSystemTime(T0)
+      const { w, bg } = await waitingOnPage()
+      if (typing) typeChar()
+      await vi.advanceTimersByTimeAsync(100)
+      w.runIdle()
+      await vi.advanceTimersByTimeAsync(5)
+      if (typing) {
+        expect(oldest(w), 'held').toBe(OPEN)
+        await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS)
+        w.runIdle()
+      }
+      const res = await bg
+      await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS + 50)
+      w.runIdle()
+      return { res, bars: w.registry.getSnapshot(key).bars, asked: w.request.mock.calls.map((c) => c[0]), older: w.history.olderBars.mock.calls.map(([k, beforeT, o]) => [k, beforeT, o?.bars]) }
+    }
+    const plain = await once(false)
+    const held = await once(true)
+    expect(plain.res).toMatchObject({ ok: true, added: 3 })
+    expect(held.res).toEqual(plain.res)
+    expect(held.bars).toEqual(plain.bars)                 // every row, every price and volume
+    expect(held.asked).toEqual(plain.asked)               // the server: the same requests, no more
+    expect(held.older).toEqual(plain.older)               // the lake: the same windows, no more
   })
 })
 
