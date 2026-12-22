@@ -953,6 +953,13 @@ def _build_app() -> FastAPI:
     app = FastAPI(title="UCT Worker", docs_url=None, redoc_url=None,
                   lifespan=_worker_lifespan)
 
+    def _series_start_status():
+        try:
+            from api.services import bars_series_start
+            return bars_series_start.status()
+        except Exception as e:  # noqa: BLE001 - health answers whatever happens
+            return {"error": type(e).__name__}
+
     def _health_payload():
         # The worker NEVER pulls (it's the producer), so .last_sync_ts is
         # always empty here. We expose .last_upload_ts instead so an
@@ -1013,6 +1020,8 @@ def _build_app() -> FastAPI:
             "pine_financial_sweep_warm": _pine_financial_warm_health(),
             # Chart-data synthetic monitor (P0a): last cycle, open alerts, age.
             "chart_monitor": _chart_monitor_health(),
+            # The series-start rule's mode / term / high-water (review of #5949 r2, F3): must agree with bars-api, web.
+            "series_start": _series_start_status(),
         }
 
     # /api/health is exposed so the worker satisfies the shared
