@@ -25,12 +25,13 @@ binding (the same engine family the chart's wasm build is), so one source answer
 """
 from __future__ import annotations
 
+import datetime as _dt
 import functools
 import json
 import math
 import pathlib
 import re
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
                 / "jsLane" / "prelude.js")
@@ -202,7 +203,7 @@ def read_ahead() -> int:
     return int(_cross_context()["scriptReadAhead"])
 
 
-_PLAIN_READ = re.compile(r"^([^|]*)\|([^|]+)\|(open|high|low|close|volume)(?:\|([1-9][0-9]*))?$")
+_PLAIN_READ = re.compile(r"^([^|]*)\|([^|]+)\|(open|high|low|close|volume|time)(?:\|([1-9][0-9]*))?$")
 
 
 def with_reads_ahead(keys: Sequence[str]) -> List[str]:
@@ -260,6 +261,10 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
         back = int(parts[3])
         if back > read_back_max() or not tf:
             return None
+    if field == "time":
+        # (2026-12-22) the start of a finished week or month of the chart's own symbol: allowed wherever its values are
+        return ({"base": f"|{tf}|close", "sym": "", "tf": tf, "field": field, "back": back, "start": True}
+                if not sym and tf in ("W", "M") else None)
     return {"base": f"{sym}|{tf}|{field}", "sym": sym, "tf": tf, "field": field, "back": back}
 
 
@@ -299,6 +304,38 @@ def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str
         v = col[j] if isinstance(j, int) and 0 <= j < len(col) else None
         out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
     return out
+
+
+def period_start_ms(iso: Optional[str], code: str) -> Optional[float]:
+    """The calendar start of the week (Monday) or month (the 1st) a day is in, in ms (``scriptColumns.js::periodStartMs``)."""
+    if not iso:
+        return None
+    d = _dt.date.fromisoformat(iso[:10])
+    d = d.replace(day=1) if code == "M" else d - _dt.timedelta(days=d.weekday())
+    return float((d - _dt.date(1970, 1, 1)).days * 86400000)
+
+
+def period_starts(code: str, back: int, chart_bars: List[Mapping[str, Any]], chart_tf: Any,
+                  frame: Optional[Mapping[str, Any]] = None) -> List[Any]:
+    """⭐⭐ (2026-12-22, dev ask multi_timeframe-D004) THE START OF THE WEEK OR MONTH A CLOSE IS OF (``bar.tf('W', 'time', k)``):
+    the close's own read, on the same rows with each row's prices replaced by the start of its period, so it is placed, moved
+    back and blanked exactly as the close is (``scriptColumns.js::periodStarts``, the twin). ``frame``: the symbol's daily
+    bars, below a day; without them no bar has a date."""
+    from api.services import ast_interpret
+
+    def dated(rows: Iterable[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+        out = []
+        for r in rows:
+            at = period_start_ms(ast_interpret._iso_day(r.get("t")), code)
+            out.append({**r, "o": at, "h": at, "l": at, "c": at})
+        return out
+    if ast_interpret.is_below_a_day(chart_tf):
+        if not frame or not frame.get("bars"):
+            return [None] * len(chart_bars)
+        return weeks_on_days(code, "close", back, dated(frame["bars"]), chart_bars, chart_tf, frame.get("newestFinal") is True)
+    own = own_timeframe_read(code, chart_tf)
+    col = ast_interpret.interpret(read_tree("", "" if own else code, "close", back), dated(chart_bars), opts={"tf": chart_tf})
+    return [v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None for v in col]
 
 
 def periods_on_rows(code: str, field: str, rows: List[Mapping[str, Any]]) -> List[Any]:
@@ -528,6 +565,17 @@ def _table_blanks(drawings: Any) -> Any:
         return door_table_blanks.blanks(drawings)
     except Exception:                                  # noqa: BLE001 -- nothing is read
         return None
+
+
+def _placed(drawings: Any, bars: int, dropped: Any) -> Dict[str, Any]:
+    """(2026-12-22) ``{"placed": where the run's boxes and lines start}`` for a picture build's compare
+    (`door_picture_facts.placed`); {} when there is nothing to keep, or the switch is off."""
+    try:
+        from api.services import door_picture_facts
+        spots = door_picture_facts.placed(drawings, bars, dropped)
+        return {"placed": spots} if spots else {}
+    except Exception:                                  # noqa: BLE001 -- nothing is kept
+        return {}
 
 
 def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
@@ -836,6 +884,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "tables": table_reads(drawings),
                          "blank": _table_blanks(drawings),
                          "newest": newest_placed(drawings),
+                         **_placed(drawings, len(rows), parsed.get("dropped")),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}

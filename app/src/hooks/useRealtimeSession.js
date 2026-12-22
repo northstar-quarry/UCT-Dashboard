@@ -15,6 +15,7 @@ import {
   functionCallOutputEvent,
   responseCreateEvent,
 } from '../utils/realtimeEventHandlers'
+import { safeSetItem } from '../lib/persistence/safeStorage'
 
 const SILENCE_TIMEOUT_MS = 60_000
 const HEARTBEAT_MS = 30_000
@@ -176,7 +177,7 @@ export default function useRealtimeSession() {
             console.warn('[voice] no read-aloud plan for content', action.content)
           }
         } else if (action.type === 'switch_account' && action.account_id) {
-          localStorage.setItem('uct.j2.selectedAccountId', action.account_id)
+          safeSetItem('uct.j2.selectedAccountId', action.account_id)   // a full store never throws out of the voice handler
           window.dispatchEvent(new StorageEvent('storage', {
             key: 'uct.j2.selectedAccountId',
             newValue: action.account_id,
