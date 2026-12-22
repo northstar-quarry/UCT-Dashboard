@@ -14,7 +14,7 @@
  */
 import { useCallback, useRef, useState } from 'react'
 import ChartPane from '../chart/pane/ChartPane'
-import { RANGE_TABS, activeRange, planRange } from '../chart/rangeTabs'
+import { RANGE_TABS, STOCK_PAGE_RANGE_KEY, activeRange, loadRange, planRange, saveRange, rangeTf } from '../chart/rangeTabs'
 import { quoteSessionLine } from '../../lib/quoteSession'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import useMobileSWR from '../../hooks/useMobileSWR'
@@ -80,18 +80,23 @@ export function RangeTabs({ active, onPick }) {
   )
 }
 
-/** Session line, the chart and its range tabs. Opens on the daily chart with no range lit (what the hub showed
- *  before); a range tab frames its window on the interval already drawn at once, or on the switch to its interval,
- *  the phone chart's own path (MobileChartsApp pickRange): never a default frame first and the range after it. */
+/** Session line, the chart and its range tabs. A range tab frames its window on the interval already drawn at once, or
+ *  on the switch to its interval, the phone chart's own path (MobileChartsApp pickRange): never a default frame first
+ *  and the range after it.
+ *  Lane R1 #3: the last range picked is remembered on this device (`STOCK_PAGE_RANGE_KEY`, the phone chart's own
+ *  loadRange/saveRange, under the stock page's own key), and the page opens on it: that range's interval from the
+ *  FIRST paint (read before mount, never a daily chart first), with its tab lit, exactly as the phone chart opens on
+ *  its remembered range. Nothing remembered = the daily chart with no range lit, as before. */
 export function StockChartBlock({ sym, row, chartProps }) {
-  const [tf, setTf] = useState('D')
-  const [rangeKey, setRangeKey] = useState(null)
+  const [rangeKey, setRangeKey] = useState(() => loadRange(undefined, STOCK_PAGE_RANGE_KEY))
+  const [tf, setTf] = useState(() => rangeTf(rangeKey) || 'D')
   const rangeFrameRef = useRef(null)
   const dateNavRef = useRef(null)
   const onDateNavApi = useCallback((api) => { dateNavRef.current = api }, [])
   const pickRange = (key) => {
     const plan = planRange(key, tf)
     if (!plan) return
+    saveRange(plan.key, undefined, STOCK_PAGE_RANGE_KEY)
     setRangeKey(plan.key)
     if (!plan.switchTf) {
       dateNavRef.current?.frameRange?.(plan.key)

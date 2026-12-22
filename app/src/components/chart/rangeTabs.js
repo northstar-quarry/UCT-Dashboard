@@ -136,14 +136,18 @@ export function rangeBarCount(key, rows) {
 // ── the member's last range (Robinhood remembers it) ────────────────────────
 
 export const RANGE_STORAGE_KEY = 'uct.charts.mobileRange'
+/** The stock page's own last range (Lane R1 #3): a surface of its own, so a pick there never moves the phone chart's. */
+export const STOCK_PAGE_RANGE_KEY = 'uct.stockPage.range'
 
-export function loadRange(storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
-  try { return rangeSpec(storage?.getItem(RANGE_STORAGE_KEY))?.key ?? null } catch { return null }
+const LS = () => (typeof localStorage !== 'undefined' ? localStorage : null)
+
+export function loadRange(storage = LS(), name = RANGE_STORAGE_KEY) {
+  try { return rangeSpec(storage?.getItem(name))?.key ?? null } catch { return null }
 }
 
-export function saveRange(key, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+export function saveRange(key, storage = LS(), name = RANGE_STORAGE_KEY) {
   try {
-    if (rangeSpec(key)) storage?.setItem(RANGE_STORAGE_KEY, key)
-    else storage?.removeItem(RANGE_STORAGE_KEY)
+    if (rangeSpec(key)) storage?.setItem(name, key)
+    else storage?.removeItem(name)
   } catch { /* private mode: the range is not remembered */ }
 }

@@ -183,6 +183,12 @@ function TickerHubBody({ sym, onClose }) {
           >
             <span className={styles.aicon} aria-hidden="true"><UIcon name="bell" size={14} /></span>Alert
           </button>
+          {/* Lane R1 #3: Add to list has its own button (it was only inside the ⋯ menu). It opens the SAME menu
+              (TickerActionsMenu) already on its list picker, so the lists, New list and the cache writes are one. */}
+          <button type="button" className={styles.action} data-testid="hub-add-to-list"
+            onClick={(e) => tickerActions.openMenu(e, sym, { section: 'list' })}>
+            <span className={styles.aicon} aria-hidden="true"><UIcon name="plus" size={14} /></span>Add to list
+          </button>
           {/* Dark until S7_FILING_WATCH_ENABLED; gate owned by useFilingWatch. */}
           {filingWatch.enabled && (
           <button
