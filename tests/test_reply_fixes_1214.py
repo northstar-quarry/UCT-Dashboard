@@ -19,8 +19,14 @@ def test_a_number_from_the_members_earlier_turn_is_not_listed_as_chosen():
 
 
 def test_CONTROL_an_assistants_number_is_still_listed():
-    turns = [{"role": "assistant", "text": "I could use 14."}]
+    turns = [{"role": "assistant", "text": "I could use a longer one."}]
     assert reply_voice.unstated_settings(JS_SRC, "go", "", "js", turns) == ["Lower level -1", "Length 14"]
+
+
+def test_an_assistants_number_said_on_an_earlier_turn_is_not_listed_again():
+    # (2026-12-21, triage #7) the conversation has already said it: the line names only what is new to the member
+    turns = [{"role": "assistant", "text": "I could use 14."}]
+    assert reply_voice.unstated_settings(JS_SRC, "go", "", "js", turns) == ["Lower level -1"]
 
 
 # ---- (2026-12-14) the drawing-cap note: never twice, and by the setting's label ----

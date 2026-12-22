@@ -12,7 +12,7 @@ export default function Privacy() {
         <h2>Who we are</h2>
         <p>
           UCT Intelligence ("the Service") is operated by Uncharted Territory LLC, Minnesota, USA ("we", "us",
-          "our"). This policy covers the website, the desktop app and the iPhone and iPad app. Questions about
+          "our"). This policy covers the website, the desktop app and the iPhone, iPad and Android apps. Questions about
           it, or about your data, go to{' '}
           <a href="mailto:patrick@uctintelligence.com">patrick@uctintelligence.com</a>.
         </p>
@@ -29,8 +29,11 @@ export default function Privacy() {
         <h3>Content You Create</h3>
         <p>
           We store what you put into the Service so we can show it back to you: notebook
-          notes and their attachments, trade journal entries, watchlists, alerts, settings,
-          and any audio you record for dictation or voice features.
+          notes and the images and files you attach to them (documents, audio and video
+          included), trade journal entries and screenshots, a profile picture if you add one,
+          posts and images you share in the community, messages you send to support,
+          watchlists, alerts and settings. Audio you record or upload for dictation and voice
+          notes is turned into text and is not kept; the text is.
         </p>
         <p>
           While you edit a note, the Notebook also keeps a working copy in your browser's
@@ -56,7 +59,9 @@ export default function Privacy() {
           SnapTrade. We receive read-only account data (positions, balances, and
           transactions) so we can import your trades. We never receive or store your
           brokerage login credentials, and the connection key we hold is encrypted at rest.
-          You can disconnect at any time from Settings.
+          The connection cannot place trades or move money. If you use AI coaching, the trades
+          and positions it reviews, including imported ones, are sent to our AI provider as
+          described in Section 3. You can disconnect at any time from Settings.
         </p>
 
         <h3>Activity Data</h3>
@@ -118,9 +123,10 @@ export default function Privacy() {
             journal are not.
           </li>
           <li><strong>SnapTrade</strong> — brokerage connections, only if you connect a broker</li>
+          <li><strong>Discord</strong> — our private staff channel: a short notice with your email address is posted there when you create an account or your plan changes. If you use our chart command in a Discord server, Discord also sends us your Discord ID and the command</li>
           <li><strong>Apple</strong> — delivers push notifications to the iPhone and iPad app (Apple Push Notification service), only if you allow notifications</li>
           <li><strong>Google</strong> — delivers push notifications to the Android app (Firebase Cloud Messaging), only if you allow notifications; it receives a device token and the notification itself</li>
-          <li><strong>Sentry</strong> — error monitoring and crash reports from the iPhone and iPad app, set not to store IP addresses</li>
+          <li><strong>Sentry</strong> — error monitoring: crash reports from the iPhone, iPad and Android apps, and error reports from the website with personal details removed first (no account, email, IP address or page content); set not to store IP addresses</li>
         </ul>
         <p>
           Under their commercial API terms, Anthropic and OpenAI do not use the content we
@@ -129,7 +135,9 @@ export default function Privacy() {
           do not have a separate zero-data-retention agreement with either company. Audio you
           upload for a voice note is held on our servers only until it is transcribed, and is
           never stored in your notes. Each provider has its own privacy policy governing how it
-          handles data, and we share only what each one needs to do its job.
+          handles data, and we share only what each one needs to do its job. If you give an AI
+          feature an image or a document (for example a chart screenshot, or a file for the voice
+          assistant to read), it is sent to the provider that powers that feature.
         </p>
         <p>
           Nothing you type, say, upload or store is sent to Anthropic, OpenAI or Perplexity until you say yes: the
@@ -166,33 +174,35 @@ export default function Privacy() {
           </li>
         </ul>
 
-        <h2>5. The iPhone and iPad App</h2>
-        <p>The app shows the same Service as the website. In addition:</p>
+        <h2>5. The iPhone, iPad and Android Apps</h2>
+        <p>The apps show the same Service as the website. In addition:</p>
         <ul>
           <li>
-            <strong>Push notifications</strong> — if you allow notifications, Apple gives the app a device
-            token. We store it with your account so we can send the alerts you choose, through Apple's push
-            service. Turn notifications off in the app or in iOS Settings, or sign out, and we stop using it.
+            <strong>Push notifications</strong> — if you allow notifications, Apple (iPhone and iPad) or Google
+            (Android) gives the app a device token. We store it with your account so we can send the alerts you
+            choose, through that company's push service. Turn notifications off in the app or in your device's
+            settings, or sign out, and we stop using it.
           </li>
           <li>
-            <strong>Face ID and passcode</strong> — if you turn on the app lock, iOS checks your face, finger or
-            passcode on the device. We never receive your face data, fingerprints or passcode; the app only
+            <strong>Face ID, fingerprint and passcode</strong> — if you turn on the app lock, your device checks
+            your face, finger or passcode. We never receive your face data, fingerprints or passcode; the app only
             learns whether the check passed.
           </li>
           <li>
-            <strong>Staying signed in</strong> — the app can keep a device sign-in credential in the iOS
-            Keychain on that device, so it can sign you back in. It never leaves that device except to sign you
-            in to us, and it is removed when you sign out of the app.
+            <strong>Staying signed in</strong> — the app can keep a device sign-in credential in the device's
+            secure storage (the iOS Keychain or the Android Keystore), so it can sign you back in. It never
+            leaves that device except to sign you in to us, and it is removed when you sign out of the app.
           </li>
           <li>
-            <strong>Crash reports</strong> — if the app crashes, a technical report (device model, iOS version,
-            app version and details of the error) is sent to Sentry. It does not include your name, email or
-            content, and Sentry is set not to store IP addresses.
+            <strong>Crash reports</strong> — if the app crashes, a technical report (device model, operating
+            system version, app version, details of the error and a random ID for that installation) is sent to
+            Sentry. It does not include your name, email, account or content, and Sentry is set not to store IP
+            addresses.
           </li>
           <li>
             <strong>App health</strong> — the app sends us short technical events, such as "app opened",
             "page failed to load" or "update installed", with a random install ID created by the app (not an
-            Apple advertising or device identifier), so we can tell the app is working. They contain no
+            advertising or device identifier), so we can tell the app is working. They contain no
             content.
           </li>
           <li>
@@ -200,18 +210,27 @@ export default function Privacy() {
             is handled as described in Section 3 (OpenAI).
           </li>
         </ul>
-        <p>The app has no advertising and does not track you across other apps or websites.</p>
+        <p>The apps have no advertising and do not track you across other apps or websites.</p>
 
         <h2>6. Cookies and Local Storage</h2>
         <p>
           We use a single httpOnly session cookie (<code>uct_session</code>) to
-          maintain your login state (in the iPhone and iPad app, the app keeps the same cookie). This cookie
+          maintain your login state (in the iPhone, iPad and Android apps, the app keeps the same cookie). This cookie
           is essential for authentication and cannot be used for tracking across other websites.
         </p>
         <p>
           We also use your browser's local storage to remember preferences on your device
           and to keep the Notebook working copy described above. We do not use advertising
-          cookies, analytics trackers, or any third-party tracking scripts.
+          cookies, analytics trackers, or any third-party tracking scripts. The measurements we
+          take ourselves are the activity data described in Section 1, page-load speed timings
+          that carry no account or IP address (only the country the request came from), and
+          reports of errors in the page.
+        </p>
+        <p>
+          Some pages show a video player from YouTube, a chart you chose to embed from
+          TradingView, or the public profile picture of a trader's social account. When you open
+          one, your browser connects to the company that serves it, which receives your IP address
+          and may set its own cookies under its own privacy policy.
         </p>
 
         <h2>7. Data Retention</h2>
@@ -221,12 +240,13 @@ export default function Privacy() {
           <li><strong>Your content</strong> (notes and their unsaved drafts, trade journal, watchlists, alerts, saved AI Search answers and AI conversation history) — retained until you delete it or your account is deleted. An unsaved draft is kept so you can continue it on another device, and is removed once its words are saved, restored or discarded. A note you delete goes to Trash, where you can restore it for 30 days; after that it is removed permanently.</li>
           <li><strong>Activity data</strong> (a record of the actions you take and pages you open, including the IP address of the request) — kept for 1 year for security and support, then deleted automatically; you can ask us to delete it sooner</li>
           <li>
-            <strong>Backups</strong> — we copy our account database about every six hours and
-            keep a rolling set of recent copies. Something you delete can remain in those
-            copies for up to 7 days before it is overwritten.
+            <strong>Backups</strong> — we copy our account database about every six hours, and
+            our other data stores and your attached files every night, and keep a rolling set of
+            recent encrypted copies. Something you delete can remain in those copies for up to 14
+            days before it is overwritten.
           </li>
           <li><strong>Data sent to AI providers</strong> — kept by the provider only as their terms allow (see Section 3)</li>
-          <li><strong>Deleted accounts</strong> — when you ask us to delete your account, your account and its data are deleted within 30 days of the request; copies in our backups are overwritten within 7 days after that</li>
+          <li><strong>Deleted accounts</strong> — when you ask us to delete your account, your account and its data are deleted within 30 days of the request (a request made in Settings is carried out on day 30, and you can cancel it until then); copies in our backups are overwritten within 14 days after that, and a backup that is restored deletes deleted accounts again before it is used. Every part of our service that stores data under your account is erased by this deletion. What is deleted, and the few things that are kept, are listed on the <Link to="/delete-account">Delete your account</Link> page</li>
         </ul>
 
         <h2>8. Data Security</h2>
@@ -250,7 +270,8 @@ export default function Privacy() {
         <p>
           You can delete your account in Settings &gt; Account &amp; security &gt; Delete account, on the
           website or in the app, or by emailing us from the address on your account. Your account and its
-          data are deleted within 30 days of your request, and we confirm by email. To exercise any of these
+          data are deleted within 30 days of your request, and we confirm by email; the steps and what is deleted
+          and kept are on the <Link to="/delete-account">Delete your account</Link> page. To exercise any of these
           rights, contact us at{' '}
           <a href="mailto:patrick@uctintelligence.com">patrick@uctintelligence.com</a>. More help:{' '}
           <Link to="/help">Help and support</Link>.

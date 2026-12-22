@@ -47,6 +47,9 @@ _HYDRATE = "copies the credential env-var NAMES from User scope into the process
 ENV_HYDRATION_ONLY = {
     "scripts/rth-open.ps1": _HYDRATE,
     "scripts/rth-close.ps1": _HYDRATE,
+    "scripts/proofs/switch-rig/pair.py": "hands each sweep.mjs it starts ONE bench account's login in that child's environment; "
+                                         "never signs in (the sweep signs in and out through speed-rig/launch.mjs, and pair.py "
+                                         "signs out, from its profile, any session a dead sweep left: signout.mjs)",
 }
 
 _SANDBOX = "signs in only as a throwaway @local.dev account on a loopback sandbox it (or its launcher) owns"
