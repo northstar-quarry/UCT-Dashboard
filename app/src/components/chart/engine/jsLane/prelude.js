@@ -1327,11 +1327,20 @@ function __window(src, len, j) {
 }
 // ⭐ (2026-12-12) the same sum in the same order as over '__window', without building the list: a 170-bar average of a
 // 11,588-bar chart took a second, most of it in those lists. null where any bar of the window has no value
+var __HOST_TOTAL_SRC = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
+var __HOST_TOTAL_LEN_MAX = 4096, __HOST_TOTAL_COLS_MAX = 64;
+var __hostTotals = {}, __hostTotalsN = 0;
 function __total(src, len, j) {
   len = Math.floor(len);
   if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
   if (j - len + 1 < 0) return null;
   if (typeof src === "number") { var w = __window(src, len, j); if (!w) return null; var t = 0; for (var q = 0; q < len; q++) t += w[q]; return t; }
+  // (2026-12-21) the chart's own prices: their window sums made once by the host, the same sums ('jsRun.js::__uctHostTotals')
+  if (__running && len <= __HOST_TOTAL_LEN_MAX && __HOST_TOTAL_SRC.indexOf(src) >= 0 && typeof __uctHostTotals === "function") {
+    var key = src + "|" + len, col = __hostTotals[key];
+    if (col === undefined && __hostTotalsN < __HOST_TOTAL_COLS_MAX) { col = __hostTotals[key] = new Float64Array(__uctHostTotals(src, len)); __hostTotalsN++; }
+    if (col !== undefined) { var hv = col[j]; return hv === undefined || hv !== hv ? null : hv; }
+  }
   var a = __src(src), s = 0;
   for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; s += v; }
   return s;
