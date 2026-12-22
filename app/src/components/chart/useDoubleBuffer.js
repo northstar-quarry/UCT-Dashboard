@@ -41,7 +41,7 @@ import { chartKeyFor } from './useBarSnapshotBars'
 // pane's typed device lane (pane/ChartPane `covers`) asks too: ONE rule for the lane that names and the flip that shows
 import { shadowWhole, reportWindow } from './shadowWhole'
 export { shadowWhole, reportWindow }
-import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
+import { subscribeScanNeighbors, scanNeighborsFor, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap } from './flipReady'
 import { swapLayerDom } from './boardLayer'
@@ -264,6 +264,31 @@ const _now = () => (typeof performance !== 'undefined' && performance.now ? perf
 // (fast PC: the transition commits within the next task or two, long before RETARGET_STARVE_MS: nothing changes)
 /** How long a re-target's transition may stay uncommitted before it is committed as a plain update. */
 export const RETARGET_STARVE_MS = 250
+// ⭐⭐ (2026-12-22, the slow-PC rig, #5802's build, off hours: after 66 of 141 presses the hidden layer of one chart was first
+// re-targeted to the FRONT'S OWN symbol at its habitual timeframe (1M), p50 148 ms after the press's re-target was scheduled,
+// because the list had not yet named the rows around the row just pressed; that pass held the page's re-target lane until
+// it reported, p50 549 ms at 3x CPU, and only then did the two charts take the row ahead, one after the other: the second
+// was issued p50 1,479 ms after the press and reported ~460 ms later, against presses ~2 s apart) THE HABITUAL TIMEFRAME
+// WAITS FOR THE LIST. A front that is a row a list NAMED around the symbol this widget just left (an arrow, a click on a
+// row beside it) is a row of that list: the list names the rows around it in the commit that selects it. Until it does,
+// LIST_NAME_WAIT_MS at most, the hidden layer is not sent to the habitual timeframe (a pass the row ahead then replaces);
+// the list's publish re-plans as ever, and with none by then the habitual timeframe is taken as before. Nothing about what
+// a layer may be flipped to changes: only which row it is sent to first. A typed ticker (named by no list row) and a
+// widget no list walks take the habitual timeframe at once, as before.
+/** How long the habitual timeframe waits for the list to name the rows around a row it named. */
+export const LIST_NAME_WAIT_MS = 1000
+/** Is `f` a row a LIST named around `from` (scanNeighborsFor: its rows; a typed name only when a list row named it)? */
+export function listNamedRow(from, f) {
+  if (!from || !f) return false
+  const u = String(f).toUpperCase()
+  let order = []
+  try { order = scanNeighborsFor(from) } catch { order = [] }
+  if (!order.includes(u)) return false
+  let typed = null
+  try { typed = typedNextFor(from) } catch { typed = null }
+  if (typed == null || String(typed).toUpperCase() !== u) return true
+  try { return typedNextFromRow(from) === true } catch { return false }
+}
 /** The typed name's expiry re-plan waits this long past TYPED_NEXT_MS (typedNextFor reads `<=`: at the very ms it stands). */
 export const TYPED_EXPIRY_PAD_MS = 20
 /** (2026-12-03) How long a pressed timeframe button names its timeframe for the hidden layer (`prepareTf`): its click lands
@@ -969,9 +994,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // symbol at it, in the press's task, ahead of the row ahead, and the click that follows flips. { sym, tf, at } or null.
   const tfIntentRef = useRef(null)
   const tfIntentRunRef = useRef(null)
+  // (LIST_NAME_WAIT_MS) the front's symbol, the one it came from, and when it changed
+  const cameFromRef = useRef({ sym: null, from: null, at: 0 })
   useEffect(() => {
+    if (cameFromRef.current.sym !== (frontSym || null)) cameFromRef.current = { sym: frontSym || null, from: cameFromRef.current.sym, at: _now() }
     if (!eligible || !slotOk || !frontSym) return undefined
     let alive = true
+    let listTimer = 0   // the re-plan at the end of the habitual timeframe's wait for the list (LIST_NAME_WAIT_MS)
     // ⛔ (2026-12-13, pressBoard PRESS_RENDER_MAX_CHARTS) this chart is one a press on a row of its list pre-renders
     // (the typed door below re-targets it in the press's task): counted while it holds its shadow on a shown board
     // (its `mark`: a press on a staged board's row aims this chart's hidden layer again, as a republished name would; only a
@@ -1005,7 +1034,19 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (typedAt != null) typedTimer = setTimeout(() => { typedTimer = 0; if (alive) schedule() }, Math.max(0, typedAt + TYPED_NEXT_MS - Date.now()) + TYPED_EXPIRY_PAD_MS)
       const ti = tfIntentRef.current
       const namedTf = ti && ti.sym === f && ftf != null && String(ti.tf) !== String(ftf) && _now() - ti.at <= TF_INTENT_MS && !cutoffRef.current ? String(ti.tf) : null
-      const full = namedTf ? [{ sym: f, tf: namedTf }] : shadowTargetsFor(f, ftf, habit)
+      // ⭐ (2026-12-22, LIST_NAME_WAIT_MS) the front is a row a list named around the symbol it came from, and no list has
+      // named the rows around it yet: the habitual timeframe waits for that (one re-plan at the wait's end)
+      clearTimeout(listTimer); listTimer = 0
+      let habitNow = habit
+      if (!namedTf && habit.length && !shadowTargetsFor(f, ftf, []).length) {
+        const cf = cameFromRef.current
+        const left = cf.sym === f && cf.from ? cf.at + LIST_NAME_WAIT_MS - _now() : 0
+        if (left > 0 && listNamedRow(cf.from, f)) {
+          habitNow = []
+          listTimer = setTimeout(() => { listTimer = 0; if (alive) schedule() }, left + TYPED_EXPIRY_PAD_MS)
+        }
+      }
+      const full = namedTf ? [{ sym: f, tf: namedTf }] : shadowTargetsFor(f, ftf, habitNow)
       // (review of #3744) the layer HOLDING the target is hot: its feed keeps the short gap (boardVisibility `vis.hot`)
       markHot(handles, b, full)
       // (review of #3008, F4) under a replay cutoff a hidden pane still on the front's own symbol (a habitual timeframe
@@ -1185,7 +1226,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       } else { dropRowPrep(owner); schedule() }
     })
     return () => {
-      alive = false; offPress(); dropRowPrep(owner); clearTimeout(typedTimer); typedTimer = 0; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
+      alive = false; offPress(); dropRowPrep(owner); clearTimeout(typedTimer); typedTimer = 0; clearTimeout(listTimer); listTimer = 0; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
       // ⛔⛔ (lead ruling 2026-12-02) THE HOLDS OUTLIVE THE RE-TARGET THAT ISSUED THEM. A press re-plans, and the re-target
       // it abandons never commits: its layer keeps the old row, its props never change, so its chart never re-renders,
       // yet React may already have rendered it with the issued row (refs written while rendering). Such a layer reports
