@@ -668,6 +668,11 @@ def next_schedule_value_used(source: Any) -> bool:
 PROBE_PRICE = 1000.0
 
 
+#: ⭐⭐ (2026-12-21) the symbol the probe's made-up bars are "of" (`bar.ticker`): a name no setting holds, so a program
+#: that draws only on the tickers a member types is as quiet here as on a chart of another symbol (never '' === '')
+PROBE_TICKER = "UCTPROBE"
+
+
 def _probe_bars(n: int = 160) -> List[Dict[str, Any]]:
     import math
     out, price = [], PROBE_PRICE
@@ -831,7 +836,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     # bars, as a short history is, then a value held for 5 bars at a time), so a throw on a data read is repaired here.
     columns = _probe_data_columns(declared_data(source), len(bars))
     try:
-        result = ssl.run(source, bars, data_columns=columns) if columns else ssl.run(source, bars)
+        result = ssl.run(source, bars, data_columns=columns, ticker=PROBE_TICKER) if columns else \
+            ssl.run(source, bars, ticker=PROBE_TICKER)
     except ssl.ScriptRefused as refused:
         if refused.guard == ssl.GUARD_RUN:
             return f"the program stops with an error when UCT runs it: {str(refused.sentence)[:200]}", None
@@ -848,8 +854,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
         # a line that appears once the member types a setting ("type your average cost and the line appears"): run
         # again with each blank setting filled; only what is still empty then is a problem
         try:
-            again = ssl.run(source, bars, inputs=_typed_in(meta, bars), data_columns=columns) if columns else \
-                ssl.run(source, bars, inputs=_typed_in(meta, bars))
+            again = ssl.run(source, bars, inputs=_typed_in(meta, bars), data_columns=columns, ticker=PROBE_TICKER) \
+                if columns else ssl.run(source, bars, inputs=_typed_in(meta, bars), ticker=PROBE_TICKER)
             empty = output_problem(again.get("meta") or meta, again.get("columns") or {},
                                    (again.get("drawings") or {}).get("count") or 0, len(bars))
         except Exception:                                  # noqa: BLE001 -- the probe never blocks a turn

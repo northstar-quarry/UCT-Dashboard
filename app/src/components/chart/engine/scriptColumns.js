@@ -23,7 +23,7 @@ import { withColumnErrors, columnErrors, otherSymbolReport, withOtherSymbolRepor
 import { notifyColumnsLanded } from './serverCompute.js'
 import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, scriptDocumentAt, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
 import { isBelowADay, DAILY_READ_NO_DAILY_BARS, isoDay, tfBucket } from './ast/interpret'
-import { barTimeMs } from './jsLane/packBars.js'
+import { barTimeMs, scriptTicker } from './jsLane/packBars.js'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf, storeTickerOf, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
 import { formulaDataReadOf } from './ast/parse.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
@@ -519,7 +519,10 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   const noData = [...(dataSupply.missing || []), ...(reads.missing || [])]
   // (whether the newest bar is forming joins the key: a drawing written on it is marked by it, gap #2)
   const forming = ctx && typeof ctx.newestBarIsForming === 'boolean' ? ctx.newestBarIsForming : null
-  const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}|f:${forming}`
+  // ⭐⭐ (2026-12-21) the chart's own symbol, the run's `bar.ticker`. It is part of what a run answers, so it is part of the
+  // key: two symbols whose bars agree at both ends never share a run.
+  const ticker = scriptTicker(ctx && ctx.sym)
+  const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}|f:${forming}|s:${ticker}`
   const hit = memo.get(key)
   if (hit && hit.state === 'done') return hit.error ? errorColumns(def, hit.error.code, hit.error.message) : hit.columns
   if (hit) return pendingPicture(paneOf(def, inputs, ctx), list)
@@ -538,7 +541,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     // same instance on another symbol or timeframe: the binder prepares neighbours under the instance's own pane
     // (`binder.js`, `prepare`), and one of those must not take the visible chart's place in the queue
     const slot = JSON.stringify([ctx && ctx.hostPane, def.id, ctx && ctx.sym, ctx && ctx.tf])
-    client.run({ pane: slot, n: list.length, source, bars: _install.pack(list), inputs: inputs || {}, data,
+    client.run({ pane: slot, n: list.length, source, bars: _install.pack(list), inputs: inputs || {}, data, ticker,
       reads: reads.supply ? { symbols: reads.supply.symbols, timeframes: reads.supply.timeframes } : null,
       read: reads.supply ? reads.supply.read : null }).then((a) => {
       // a newer run of this pane took its place, or the worker is gone: the key is asked again (then on the page)
@@ -550,7 +553,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   }
   const finish = (S) => {
     try {
-      landed(S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ...(reads.supply ? { reads: reads.supply } : {}) }))
+      landed(S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ticker, ...(reads.supply ? { reads: reads.supply } : {}) }))
     } catch (e) {
       entry.error = e instanceof S.ScriptLaneError ? { code: e.code, message: e.message, ...(Number.isInteger(e.reached) ? { reached: e.reached } : {}) }
         : { code: 'script:runtime', message: String((e && e.message) || e) }

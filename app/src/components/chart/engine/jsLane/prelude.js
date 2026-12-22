@@ -3835,6 +3835,11 @@ function __run(IN) {
   };
   __parts.add(bar, __session, __daily, t);
   __lib.add(bar);
+  // ⭐⭐ (2026-12-21, set n N044: a planner for trades the member types in asked "is this trade on this chart" by comparing
+  // another symbol's close to this bar's close, 6 of 8 builds, because a program could not read where it runs) bar.ticker:
+  // the symbol of the chart, scan row or alert this run is for, upper case, as the host handed it ('IN.ticker'). '' where
+  // the host names none (never null: a program may call a string's methods on it), so no typed ticker ever equals it.
+  Object.defineProperty(bar, "ticker", { value: typeof IN.ticker === "string" ? IN.ticker.trim().toUpperCase() : "", enumerable: false });
   __running = true;
   __trades.reset();
   __xs = {};

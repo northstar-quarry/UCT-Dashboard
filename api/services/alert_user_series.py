@@ -2005,7 +2005,7 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
     try:
         probe = ssl.run(source, rows, script_inputs_for(definition, params),
                         _script_reads_supply(definition, read_fns, rows, tf, sym),
-                        _script_data_supply(data_fns, rows, tf, None))
+                        _script_data_supply(data_fns, rows, tf, None), ticker=sym)
     except ssl.ScriptRefused as exc:
         said = ssl.ALERT_TOO_MUCH_WORK if exc.guard == ssl.GUARD_DEADLINE else exc.sentence
         raise AdmissionRefused("lane", f"{def_id!r}: {said}") from exc
@@ -2037,7 +2037,7 @@ def _script_start_note(source: str, rows: list, probe: Mapping[str, Any], defini
     try:
         later = ssl.run(source, half, script_inputs_for(definition, params),
                         _script_reads_supply(definition, read_fns, half, tf, sym),
-                        _script_data_supply(data_fns, half, tf, None))
+                        _script_data_supply(data_fns, half, tf, None), ticker=sym)
     except ssl.ScriptRefused:
         return None
     return ssl.STARTS_NOTE if ssl.depends_on_start(probe, later) else None
@@ -2069,8 +2069,11 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
         return _at_reads[key]
 
     def column(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None, sym: Optional[str] = None,
-               data: Optional[Mapping[str, list]] = None) -> list:
+               data: Optional[Mapping[str, list]] = None, ticker: Optional[str] = None) -> list:
         # ``data``: the UCT data columns a scan already placed (`scan_script.ScanData`); an alert's are placed here
+        # ⭐⭐ (2026-12-21) ``ticker``: the symbol these bars are of, the run's ``bar.ticker``. `call_series` hands it to
+        # EVERY script plot (``takes_ticker``), also one that declares no read and so is called with the bars alone; a
+        # caller that passes ``sym`` (a scan row, an alert's message) names the same symbol there.
         rows = list(bars or [])
         # ⭐⭐ (2026-12-12) the member's settings, every type, and the reads its symbol / timeframe settings name
         at = script_document_at(definition, params)
@@ -2080,7 +2083,7 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
         reads = read_fns if at is definition else _reads_at(at)
         try:
             r = ssl.run(source, rows, script_inputs_for(definition, params), _script_reads_supply(at, reads, rows, tf, sym),
-                        _script_data_supply(data_fns, rows, tf, sym) if data is None else data)
+                        _script_data_supply(data_fns, rows, tf, sym) if data is None else data, ticker=ticker or sym)
         except ssl.ScriptRefused as exc:
             if exc.guard != ssl.GUARD_DEADLINE:
                 raise
@@ -2105,9 +2108,11 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
         return ([None] * (len(rows) - len(col))) + col
 
     def fn(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
-           sym: Optional[str] = None) -> Optional[float]:
-        return _last_finite(column(bars, params, tf, sym))
+           sym: Optional[str] = None, ticker: Optional[str] = None) -> Optional[float]:
+        return _last_finite(column(bars, params, tf, sym, ticker=ticker))
 
+    fn.takes_ticker = True                              # type: ignore[attr-defined]
+    column.takes_ticker = True                          # type: ignore[attr-defined]
     column.__name__ = f"_script_column_{def_id}_{plot_key}"
     fn.__name__ = f"_script_value_{def_id}_{plot_key}"
     fn.column = column                                  # type: ignore[attr-defined]
@@ -2320,11 +2325,14 @@ def call_series(f: Any, bars: list, params: Mapping, *, tf: Optional[str] = None
     # answers no value (closed lane only), so this branch is what lets it fire at all.
     if getattr(f, "reads_benchmark", False):
         return f(bars, params, tf=tf, sym=sym)
+    # ⭐⭐ (2026-12-21) a JavaScript plot is told which symbol its bars are of (``bar.ticker``) on every one of these
+    # shapes: the arguments it was called with before are the same, so no read it makes is computed differently.
+    own = {"ticker": sym} if getattr(f, "takes_ticker", False) else {}
     if getattr(f, "reads_data", None) or getattr(f, "reads_daily", None) is not None:
-        return f(bars, params, tf=tf, sym=sym)
+        return f(bars, params, tf=tf, sym=sym, **own)
     if getattr(f, "reads_symbols", None):
-        return f(bars, params, tf=tf)
-    return f(bars, params)
+        return f(bars, params, tf=tf, **own)
+    return f(bars, params, **own)
 
 
 def _stored_row(user_id: Any, def_id: str, version: Any = None) -> Optional[dict]:
