@@ -143,7 +143,9 @@ describe('the probe on real React', () => {
     const Ctx = React.createContext('a')
     let setTheme = null
     function Reader() { const v = React.useSyncExternalStore(store.subscribe, store.get); return React.createElement('b', null, v) }
-    const Themed = React.memo(function Themed() { return React.createElement('u', null, React.useContext(Ctx)) })
+    // (a declaration, looked up by its own name: a named function EXPRESSION under a same-named const can be renamed by the transform)
+    function ThemedBody() { return React.createElement('u', null, React.useContext(Ctx)) }
+    const Themed = React.memo(ThemedBody)
     function Shell() {
       const [theme, set] = React.useState('a')
       setTheme = set
@@ -162,13 +164,13 @@ describe('the probe on real React', () => {
     const reader = a.commits.flatMap((c) => c.c).filter(([tid]) => tid === idOf('Reader'))
     expect(reader).toHaveLength(1)
     expect(reader[0][1]).toMatch(/^ses:0@\d+$/)
-    expect(a.commits.flatMap((c) => c.c).some(([tid]) => tid === idOf('Themed') || tid === idOf('Shell'))).toBe(false)
+    expect(a.commits.flatMap((c) => c.c).some(([tid]) => tid === idOf('ThemedBody') || tid === idOf('Shell'))).toBe(false)
 
     sync(() => setTheme('b'))
     const b = RC.take()
     expect(el.textContent).toBe('2b')
     const rows = b.commits.flatMap((c) => c.c)
-    expect(rows.find(([tid]) => tid === idOf('Themed'))[1]).toMatch(/^ctx:\d+$/)
+    expect(rows.find(([tid]) => tid === idOf('ThemedBody'))[1]).toMatch(/^ctx:\d+$/)
     expect(rows.find(([tid]) => tid === idOf('Shell'))[1]).toBe('st:0')
     // the provider whose value moved is named by the component that rendered it
     expect(b.commits.flatMap((c) => c.pv)).toEqual([[expect.any(Number), idOf('Shell')]])
