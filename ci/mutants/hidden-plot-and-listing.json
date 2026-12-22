@@ -5,7 +5,7 @@
       "id": "B1",
       "mutant": "the self-check says every chart starts at the listing",
       "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
-      "from": "const chartReachesListing = (tf) => tf === 'D'\n",
+      "from": "const chartReachesListing = (where) => !!where && where.tf === 'D' && where.fromListing !== false\n",
       "to": "const chartReachesListing = () => true\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
       "expectRed": "the chart refuses it"
@@ -14,7 +14,7 @@
       "id": "B2",
       "mutant": "no chart does, so a daily script is called refused",
       "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
-      "from": "const chartReachesListing = (tf) => tf === 'D'\n",
+      "from": "const chartReachesListing = (where) => !!where && where.tf === 'D' && where.fromListing !== false\n",
       "to": "const chartReachesListing = () => false\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
       "expectRed": "is checked on a daily chart"
@@ -41,7 +41,7 @@
       "id": "B5",
       "mutant": "an intraday chart's withheld boxes are called not checked",
       "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
-      "from": "host.run.live.length || !chartReachesListing(where.tf) ? null",
+      "from": "host.run.live.length || !chartReachesListing(where) ? null",
       "to": "host.run.live.length ? null",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
       "expectRed": "on an intraday chart none is drawn"
@@ -50,7 +50,7 @@
       "id": "B6",
       "mutant": "a daily chart's unknown boxes are called not drawn",
       "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
-      "from": "host.run.live.length || !chartReachesListing(where.tf) ? null",
+      "from": "host.run.live.length || !chartReachesListing(where) ? null",
       "to": "true ? null",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
       "expectRed": "not checked"

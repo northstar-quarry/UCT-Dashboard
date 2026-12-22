@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-21) a plot that reads a drawing back, on a chart that does not start at the listing: the door's drawing form (memberPaneDefinition.js::withDrawingForm), the chart that asks for it (ordinaryForm.js, listingSeed.js::listingOutOfReachOf).",
+ "mutants": [
+  {
+   "id": "D1",
+   "mutant": "a daily chart whose listing is out of reach never asks for the form it can draw",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "    || ctx.listingOutOfReach === true\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingForm.test.js",
+   "expectRed": "one whose listing is known to be out of reach"
+  },
+  {
+   "id": "D2",
+   "mutant": "any refused plot gets a drawing form, whether or not it reads a drawing",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "    const readsDrawing = (r) => !!r && r.guard === DRAWING_READ_GUARD\n",
+   "to": "    const readsDrawing = (r) => !!r\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingForm.test.js",
+   "expectRed": "a plot of a number carried in an array"
+  },
+  {
+   "id": "D3",
+   "mutant": "a drawing form is held to the run's picture, so it is never drawn",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "  const drawn = same || _drawingForms.has(form)\n",
+   "to": "  const drawn = same\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingForm.test.js",
+   "expectRed": "the labels are TradingView's own"
+  },
+  {
+   "id": "D4",
+   "mutant": "a non-final answer puts the listing out of reach",
+   "file": "app/src/components/chart/engine/listingSeed.js",
+   "from": "  return ipo.first_trade_final === true && ipo.history_from_first_trade === false\n",
+   "to": "  return ipo.history_from_first_trade === false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingForm.test.js",
+   "expectRed": "only on a settled answer that says so"
+  },
+  {
+   "id": "D5",
+   "mutant": "a script with a background beside the plot gets a drawing form",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "    if (((t.presentation && t.presentation.paints) || []).length) return run\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingForm.test.js",
+   "expectRed": "a background beside it"
+  },
+  {
+   "id": "D6",
+   "mutant": "the withheld plot is not named",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "disclosures: [...((form.meta && form.meta.disclosures) || []), ...notes]",
+   "to": "disclosures: [...((form.meta && form.meta.disclosures) || [])]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingForm.test.js",
+   "expectRed": "with the plot named"
+  }
+ ]
+}

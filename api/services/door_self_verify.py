@@ -372,7 +372,8 @@ FORMULA_TIMEFRAME = "interpret:timeframe"
 #: what the member is told of each, in place of the engine's own words
 REFUSED_SAYS = {
     HISTORY_START: ("the chart can't draw this script yet: it carries values from bar to bar since the symbol's first day, and "
-                    "this chart's bars don't reach back that far"),
+                    "this chart's bars don't reach back that far; a daily chart that starts on the symbol's first trading "
+                    "day can draw it"),
     PINE_OTHER_TIMEFRAME: ("the chart does not draw what this script takes from the daily timeframe: a Pine script here reads "
                            "daily values on a daily chart only"),
     FORMULA_TIMEFRAME: "the chart refuses to draw it: it reads a timeframe that is not above this chart's own",
@@ -2627,6 +2628,28 @@ def read_exchange(sym: str) -> Optional[str]:
     return got.strip() if isinstance(got, str) and got.strip() else None
 
 
+def chart_off_listing(answer: Any, sym: str, tf: str, lookup: Any) -> bool:
+    """⭐⭐ (2026-12-21) Did the engine's run REST ON THE LISTING (``fromListing``: a bar-by-bar script, started at these
+    bars' first bar as the symbol's first day) where the member's daily chart is KNOWN not to start there
+    (``listing_history.chart_from_listing``: held facts only, ``False`` on a final decision the store confirms)? That
+    chart refuses the run whole (``runtime:history-start``), so a pass here was a pass on another chart. Not known, or
+    any other run: False, and the answer stands as it did (not known is LOGGED: the pass then rests on a start nobody
+    vouched for, and a pod, or a rig sandbox, with no ``ticker_ipo_cache`` passes every such script). Never raises."""
+    if not (isinstance(answer, Mapping) and answer.get("ok") is True and answer.get("fromListing") is True):
+        return False
+    from api.services import listing_history
+    if tf != listing_history.LISTING_TF:
+        return False
+    known = lookup.ask(None, listing_history.chart_from_listing, sym)
+    if known is None:
+        # (2026-12-21, rig drive P5800: the store held no first-trade answer, and nothing in the trace said this check
+        # had passed the script on a start it could not vouch for) said once per check, for whoever reads the log
+        logger.info("[self-verify] %s %s: the run started at the symbol's listing, and where the member's chart starts "
+                    "is not held here (no final first-trade answer the store confirms), so it was not checked as that "
+                    "chart (listing: not known)", sym, tf)
+    return known is False
+
+
 def daily_supply(lookup: Any, sym: str, keys: Sequence[Any], rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     """⭐⭐ (2026-12-12) The DAILY bars a build reads on an intraday chart (``keys``: the chart's symbol first, then any other),
     as the chart fetches them beside its own, and whether the newest of them is a finished day: it is when the chart's
@@ -3664,6 +3687,12 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                        "listingDepthBars": bars_window.HISTORY_WINDOW_BARS}
         answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf, "cut": cut,
                           "rerunMs": int(RERUN_SKIP_S * 1000)})
+        if lane == "pine" and chart_off_listing(answer, sym, tf, lookup):
+            # ⭐⭐ (2026-12-21, set d pine_edit-D004: 35 saved builds passed here and were refused whole by the chart) that
+            # run started at the listing, and the member's daily chart of this symbol does not: run as that chart runs it
+            payload = {**payload, "chartFromListing": False}
+            answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf, "cut": cut,
+                              "rerunMs": int(RERUN_SKIP_S * 1000)})
         if answer and (answer.get("runtimeError") or answer.get("skip") in COMPUTE_THREW):
             # ⭐⭐ (2026-12-10) the chart's own run of this build STOPS on these bars, on either lane: a finding
             return _threw(v, answer.get("why"), started)

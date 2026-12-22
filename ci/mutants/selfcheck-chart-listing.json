@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-21) the self-check runs a bar-by-bar script as the member's daily chart runs it: listing_history.chart_from_listing, door_self_verify.chart_off_listing, and the engine's `fromListing` / `chartFromListing` (doorVerifyDrawings.js).",
+ "mutants": [
+  {
+   "id": "S1",
+   "mutant": "the check never asks again as the chart that does not start at the listing",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if lane == \"pine\" and chart_off_listing(answer, sym, tf, lookup):\n",
+   "to": "        if False and chart_off_listing(answer, sym, tf, lookup):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
+   "expectRed": "test_IT_RUNS_the_script_the_members_chart_refuses_is_caught"
+  },
+  {
+   "id": "S2",
+   "mutant": "the chart is said not to start at the listing without the resolved fact",
+   "file": "api/services/listing_history.py",
+   "from": "    return False if ipo.get(\"history_from_first_trade\") is False else None\n",
+   "to": "    return False\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
+   "expectRed": "a final answer from before the history fact was kept"
+  },
+  {
+   "id": "S3",
+   "mutant": "a decision that is not final is taken as known",
+   "file": "api/services/listing_history.py",
+   "from": "    if not (isinstance(ipo, Mapping) and ipo.get(\"first_trade_final\") is True):\n",
+   "to": "    if not isinstance(ipo, Mapping):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
+   "expectRed": "still resolving"
+  },
+  {
+   "id": "S4",
+   "mutant": "the engine ignores the server's word and runs every daily chart from the listing",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "const chartReachesListing = (where) => !!where && where.tf === 'D' && where.fromListing !== false\n",
+   "to": "const chartReachesListing = (where) => !!where && where.tf === 'D'\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.dailyListing.test.js",
+   "expectRed": "the check is the chart's own answer for the script"
+  },
+  {
+   "id": "S5",
+   "mutant": "a run from the listing does not say so",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "...(rested ? { fromListing: true } : {}), ",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.dailyListing.test.js",
+   "expectRed": "SAYS the run rested on the listing"
+  },
+  {
+   "id": "S6",
+   "mutant": "every daily run says it rested on the listing",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "const rested = ran && def.meta && def.meta.runtimeHistory === 'listing' && chartReachesListing(where)",
+   "to": "const rested = chartReachesListing(where)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.dailyListing.test.js",
+   "expectRed": "does not run from the listing"
+  },
+  {
+   "id": "S7",
+   "mutant": "the listing is asked on any timeframe",
+   "file": "api/services/door_self_verify.py",
+   "from": "    if tf != listing_history.LISTING_TF:\n        return False\n    known = lookup.ask(None, listing_history.chart_from_listing, sym)\n",
+   "to": "    known = lookup.ask(None, listing_history.chart_from_listing, sym)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
+   "expectRed": "not a daily chart"
+  },
+  {
+   "id": "S8",
+   "mutant": "a pass that rests on a start nobody vouched for leaves no word in the log",
+   "file": "api/services/door_self_verify.py",
+   "from": "    if known is None:\n        # (2026-12-21, rig drive P5800",
+   "to": "    if False:\n        # (2026-12-21, rig drive P5800",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
+   "expectRed": "test_CONTROL_without_the_file_the_pass_stands_and_the_log_says_what_it_rested_on"
+  },
+  {
+   "id": "S9",
+   "mutant": "the member is not told which chart draws the script",
+   "file": "api/services/door_self_verify.py",
+   "from": "this chart's bars don't reach back that far; a daily chart that starts on the symbol's first trading \"\n                    \"day can draw it\"),",
+   "to": "this chart's bars don't reach back that far\"),",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
+   "expectRed": "test_THE_WORDS_say_why_and_what_chart_draws_it"
+  },
+  {
+   "id": "S10",
+   "mutant": "not known is taken as a chart that does not start at its listing",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return known is False\n",
+   "to": "    return known is not True\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
+   "expectRed": "test_THE_DOOR_CONTROL_not_known_or_a_chart_from_its_listing_gets_the_reply_as_written"
+  }
+ ]
+}
