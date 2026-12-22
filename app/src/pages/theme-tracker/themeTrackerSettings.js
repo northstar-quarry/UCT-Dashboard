@@ -77,6 +77,12 @@ export function mergeThemeTrackerSettings(saved) {
   }
 }
 
+/** The bright ink a custom canvas names for itself (`--tt-ink-bright`): the app's `--text-bright` of the theme family
+ *  the canvas belongs to. `onDark` is the dark themes' value and `onLight` the Light theme's, as `styles/tokens.css`
+ *  declares them (themeTrackerSettings.canvasInk.test.js holds the two equal to that file), so a dark tracker on a dark
+ *  theme looks exactly as it did. */
+export const CANVAS_INK_BRIGHT = Object.freeze({ onDark: '#f8f7f3', onLight: '#0b0e11' })
+
 /** Build the inline CSS-variable style object applied to the tracker's page root.
  *
  *  Unlike the watchlist (which always emits its vars), each var here is emitted
@@ -134,6 +140,11 @@ export function themeTrackerStyleVars(s) {
     if (rgb) {
       // Faint per-row separator (much lighter than a full divider).
       vars['--tt-row-divider'] = luminance(rgb) > 0.5 ? 'rgba(0, 0, 0, 0.10)' : 'rgba(255, 255, 255, 0.05)'
+      // The canvas's own BRIGHT ink (2026-12-22). The period tabs, the column heads, the basis switch and "Customize"
+      // read the app's --text-bright, which belongs to the APP theme, not to this canvas: on the Light theme a tracker
+      // that keeps a dark canvas (the phone chart view's) drew them near-black on near-black, and a white canvas on a
+      // dark theme drew them near-white on white. The canvas names its ink; those rules read it first.
+      vars['--tt-ink-bright'] = luminance(rgb) > 0.5 ? CANVAS_INK_BRIGHT.onLight : CANVAS_INK_BRIGHT.onDark
     }
   }
   return vars

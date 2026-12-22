@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-21) a big ask that fits one answer is built whole; a heavy one, a short clock and the kill switch keep the seven-part rule.",
+ "mutants": [
+  {
+   "id": "WH-1",
+   "mutant": "a big ask of any weight is built whole",
+   "file": "api/services/whole_ask.py",
+   "from": "or cost(message) > WHOLE_MAX_COST:",
+   "to": ":",
+   "rail": "python -m pytest tests/test_door_big_ask_built_whole.py -q -p no:cacheprovider -k \"test_CONTROL_the_seventeen\"",
+   "expectRed": "test_CONTROL_the_seventeen"
+  },
+  {
+   "id": "WH-2",
+   "mutant": "the kill switch is ignored",
+   "file": "api/services/whole_ask.py",
+   "from": "not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "not in ()",
+   "rail": "python -m pytest tests/test_door_big_ask_built_whole.py -q -p no:cacheprovider -k \"test_CONTROL_the_kill_switch\"",
+   "expectRed": "test_CONTROL_the_kill_switch"
+  },
+  {
+   "id": "WH-3",
+   "mutant": "a short clock still builds whole",
+   "file": "api/services/whole_ask.py",
+   "from": "return left >= WHOLE_MIN_CALL_S",
+   "to": "return True",
+   "rail": "python -m pytest tests/test_door_big_ask_built_whole.py -q -p no:cacheprovider -k \"test_CONTROL_a_call_with_a_short_clock\"",
+   "expectRed": "test_CONTROL_a_call_with_a_short_clock"
+  },
+  {
+   "id": "WH-4",
+   "mutant": "the writer is never told to build a fitting big ask whole",
+   "file": "api/services/output_budget.py",
+   "from": "if whole_ask.fits(message):",
+   "to": "if False:",
+   "rail": "python -m pytest tests/test_door_big_ask_built_whole.py -q -p no:cacheprovider -k \"test_a_big_ask_of_short_rows\"",
+   "expectRed": "test_a_big_ask_of_short_rows"
+  },
+  {
+   "id": "WH-5",
+   "mutant": "a bare value weighs as much as a name",
+   "file": "api/services/whole_ask.py",
+   "from": "if not [w for w in words if w.lower() not in _VALUE_WORDS]:",
+   "to": "if False:",
+   "rail": "python -m pytest tests/test_door_big_ask_built_whole.py -q -p no:cacheprovider -k \"test_a_piece_weighs\"",
+   "expectRed": "test_a_piece_weighs"
+  },
+  {
+   "id": "WH-6",
+   "mutant": "an ask that cannot be read weighs nothing",
+   "file": "api/services/whole_ask.py",
+   "from": "return float(output_budget.parts_asked(message))",
+   "to": "return 0.0",
+   "rail": "python -m pytest tests/test_door_big_ask_built_whole.py -q -p no:cacheprovider -k \"test_CONTROL_an_ask_that_cannot_be_read\"",
+   "expectRed": "test_CONTROL_an_ask_that_cannot_be_read"
+  }
+ ]
+}

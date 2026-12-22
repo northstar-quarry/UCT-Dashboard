@@ -3234,12 +3234,43 @@ def get_first_ts(ticker: str, tf: str) -> int | None:
     this series actually reach?". A row COUNT cannot answer that — see
     `deep_history_warm._already_deep`, where a count-based depth test silently
     stopped working once Massive's own 2003-09-10 floor grew past the threshold.
+    ⚠️ The key AS STORED, another company's rows under a reused symbol included (`bars_series_start`): the store's
+    own bookkeeping (stamps, heals, audits) reads this. The first ROWS a chart may draw are `get_bars_first`'s.
     """
     row = _conn().execute(
         "SELECT MIN(ts) FROM ohlcv WHERE ticker=? AND tf=?",
         (ticker.upper(), tf),
     ).fetchone()
     return row[0] if row and row[0] is not None else None
+
+
+def get_first_served_ts(ticker: str, tf: str) -> int | None:
+    """The smallest key the read door SERVES for (ticker, tf): `get_first_ts`, but never a row before the symbol's
+    current company (`_series_floor`). What the server may state as the first row it holds of the series
+    (`held_from`, `series_from`): a key no served row can reach proves nothing to a client and never can."""
+    floor = _series_floor(ticker, tf)
+    if not floor:
+        return get_first_ts(ticker, tf)
+    row = _conn().execute(
+        "SELECT MIN(ts) FROM ohlcv WHERE ticker=? AND tf=? AND ts>=?",
+        (ticker.upper(), tf, floor),
+    ).fetchone()
+    return row[0] if row and row[0] is not None else None
+
+
+def _series_floor(ticker: str, tf: str) -> int:
+    """The smallest key `get_bars_first` / `get_first_served_ts` may return: the first day of the symbol's current company for an intraday
+    series another company's rows sit under (`bars_series_start.cut_key`: the read door's own rule, for the one
+    read that asks for the OLDEST rows and so cannot be cut after the read), else 0. Rows as stored (0) inside
+    `bars_corrections.raw_reads()`."""
+    try:
+        from api.services import bars_corrections as _cor
+        from api.services import bars_series_start as _start
+        if _cor._raw.get():
+            return 0
+        return int(_start.cut_key(ticker, tf) or 0)
+    except Exception:  # noqa: BLE001 - the stored rows still read
+        return 0
 
 
 def get_count(ticker: str, tf: str) -> int:
@@ -3358,9 +3389,14 @@ def _door(ticker: str, tf: str, rows):
     compare-and-set, the ONE applier the serve path also runs), so every reader of the store API -- the chart, RS
     Rating, the screener, the alert evaluator -- reads one authority. A read-modify-write caller (split repair, the
     audits) reads inside `bars_corrections.raw_reads()` and gets the rows exactly as stored, so a correction is never
-    written into a row. Never raises; intraday rows pass untouched."""
-    if not rows or tf not in ("D", "W", "M"):
+    written into a row. Never raises.
+    INTRADAY rows (2026-12-22): the rows keyed before the symbol's current company (`bars_series_start.clip`: another
+    company's bars under a reused symbol) are not read; every other intraday row passes untouched."""
+    if not rows:
         return rows
+    if tf not in ("D", "W", "M"):
+        from api.services import bars_series_start as _start
+        return _start.clip(ticker, tf, rows)
     try:
         from api.services import bars_corrections as _cor
         return _cor.apply_rows(ticker, tf, rows)
@@ -3597,8 +3633,8 @@ def get_bars_first(ticker: str, tf: str, max_bars: int) -> list[tuple]:
     """The series' FIRST max_bars rows held, oldest-first (a past-date window before its first bar: the earliest bars
     the chart shows beside the empty answer, bars_fetch._get_bars_to_response). D/W/M rows pass the read door."""
     return _door(ticker, tf, _conn().execute(
-        "SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? ORDER BY ts ASC LIMIT ?",
-        (ticker.upper(), tf, int(max_bars)),
+        "SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? ORDER BY ts ASC LIMIT ?",
+        (ticker.upper(), tf, _series_floor(ticker, tf), int(max_bars)),
     ).fetchall())
 
 

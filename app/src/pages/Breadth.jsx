@@ -3,7 +3,6 @@ import { lazyDeferrable } from '../utils/lazyWithRetry'
 import { useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
 import useIdleWhen from '../hooks/useIdleWhen'
-import { useIsPhone } from '../hooks/useBreakpoint'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import styles from './Breadth.module.css'
 import PositioningTab from './positioning/PositioningTab'
@@ -601,8 +600,6 @@ const maStackTitle = (col) => `${maStackSym(col)} above its ${col.maLabels.slice
 const loadDrillModal = () => import('./breadth/drill/BreadthDrillModal')
 const BreadthDrillModal = lazyDeferrable(loadDrillModal)
 function preloadDrillModal() { loadDrillModal().catch(() => {}) }
-/** On the phone layout the window's code is fetched this long after the sheet is in (then at an idle moment). */
-const PHONE_HEAD_START_WAIT_MS = 4000
 // The READING-ONLY window: a Monitor cell with no stock list behind it (a ratio, a percent, a
 // market-wide reading, any cell off UCT) opens its History instead of a list. Its own small
 // chunk, preloaded on hover like the scan window.
@@ -1003,14 +1000,16 @@ export default function Breadth() {
   // the browser, so this used to fire at once, and the window's code (the charts workspace: about 2.5 MB compressed)
   // downloaded and compiled beside the page's own first content on a phone (speed rule 4: background work never
   // competes with the first paint). A hover or a tap on a cell still starts it at once (prefetchCell above).
-  // ⭐ (2026-12-22, owner's decision) ON A PHONE THERE IS NO EARLY HEAD START. Measured there (4x CPU, interleaved A/B):
-  // fetched as soon as the sheet was in, the window's code compiled for 1.7 s straight after the rows drew, so the page
-  // was not interactive until 8.1 s against 6.4 s with no head start at all. On the phone layout it waits
-  // PHONE_HEAD_START_WAIT_MS after the sheet, then for an idle moment. A tap on a cell still starts it at once
-  // (pointerenter fires on touch-down: prefetchCell).
+  // ⚰️ (2026-12-22, tried for one deploy and taken back) HOLDING THE HEAD START BACK ON A PHONE COST THE FIRST CELL TAP.
+  // #5865 made the phone layout wait 4 s after the sheet, then for an idle moment. Measured on that build (2c8cca5903,
+  // Chromium phone profile, 4x CPU + Fast 4G, interleaved): the page was interactive as soon as it was usable (4.9 s,
+  // where the head start had left a 1.5 s gap), but the scan window opened 1.3 s later for a cell tapped as soon as the
+  // Monitor tab drew (5.9 s against 4.5 s) and 2.1 s later for one tapped 3 s after (3.5 s against 1.4 s). The rule it
+  // shipped under was "keep it only if the first tap is not visibly slower". It is, so the head start is back for every
+  // layout (numbers and method: the pull request that took it back). A later try should start it when the
+  // Monitor tab is chosen (a phone lands on Today, which has no cells), and be measured the same way before it ships.
   const sheetIn = data !== undefined
-  const isPhone = useIsPhone()
-  useIdleWhen(sheetIn, preloadDrillModal, { afterMs: isPhone ? PHONE_HEAD_START_WAIT_MS : 0 })
+  useIdleWhen(sheetIn, preloadDrillModal)
   // (owner 2026-12-10, "load instantly when clicking on them") the Positioning tab's overview is warmed into this
   // device's kept answers while the member is on another tab, so even a first click paints at once (lib/lastGood)
   useEffect(() => {
