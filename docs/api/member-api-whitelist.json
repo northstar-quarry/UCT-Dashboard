@@ -292,6 +292,14 @@
       "limit": "600/minute",
       "method": "GET",
       "params": "",
+      "path": "/api/app/push/available",
+      "rate_limit_family": "auth",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
       "path": "/api/app/push/config",
       "rate_limit_family": "auth",
       "tier": "paid"
@@ -3931,6 +3939,22 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "kind",
+      "path": "/api/me/drafts",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{kind}, {key}",
+      "path": "/api/me/drafts/{kind}/{key}",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "device_id",
       "path": "/api/me/places",
       "rate_limit_family": "member-workspace",
@@ -3941,6 +3965,14 @@
       "method": "GET",
       "params": "",
       "path": "/api/me/places/settings",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/me/send-to-phone",
       "rate_limit_family": "member-workspace",
       "tier": "member"
     },

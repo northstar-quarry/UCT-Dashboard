@@ -134,6 +134,28 @@ or of its own 15m decides nothing):
     whose native 15m and own 5m disagree on it (`absent_vendor_mixed`), another basis (`absent_basis`): kept as it is.
   `dry` flags and arbitrates (vendor reads included) and writes and publishes nothing for these bars; THE ABSENT LINE
   (`_log_absent`) and the largest cases (`ABSENT_CASES`) say what `1` would do.
+SUB-FLOOR ADOPT (2026-12-22, `PACK_RECONCILE_ADOPT` = 0 | dry (the default: counted) | 1, written only beside
+PACK_RECONCILE=1). WHY. A device paints its pack and repaints when /api/bars answers ANY other value (the client compares
+rows exactly, Object.is on o / h / l / c / v), and a prepared hidden layer is refused `stale`. Everything above acts only
+past the noise floor, so a bar whose four prices are the same at the store's grain and whose volume differs by less than
+max(FLOOR_SHARES, FLOOR_REL) was never flagged, never arbitrated and never installed (the one writer carries only the
+newest session and the days a build changed): it stayed different for as long as the pack reached back. The production
+parity of 2026-12-22 (tools/ffseed_intraday_parity.py, build 20261222T0422Z, 160 main tickers, pack vs /api/bars) found
+them the larger part of every difference: 60m 9,206 of 14,440 differing rows, 30m 6,868 of 7,829, 15m 531 of 1,173, 5m
+268 of 837 (a share or a few, both stores' 30m / 60m derived from different bases and roundings). The vendor cannot
+arbitrate them (it is below its own floor) and nothing is more right either way, so the decided authority holds: for a
+packed closed bar THE WORKER'S ROW IS THE ROW (docs/charts/one-writer.md section 2). For every such bar of a 5m / 15m /
+30m / 60m pack (any label; never the extended 60m, which bars-api resamples from its 15m and does not store, never 1m or
+D, which the one writer never writes either), whose stored row is not EXACTLY the pack's, bars-api writes the pack's bar
+over its row: `one_writer._write` (undo log FIRST, reason ADOPT_REASON; one `put_bars` per series and pack at the run's
+instant; the served caches cleared), at most `adopt_max()` rows a run (`capped` past it). Left as they are, counted: a
+high or low not the same price at the grain (`hl`: a wick, the arbitration's and the spike repair's, never adopted), a
+pack bar the write door would change (`off_grain`: a price past PRICE_DP or a fraction of a share; the door would store
+another value than the device holds). Another basis, a flag, a missing or absent bar: never (they are the rest of this
+module's). `dry`: the same comparison, counted per pack (`adopt` in each pack's stats and the run's `adopt` line),
+nothing written. Off: PACK_RECONCILE_ADOPT=0; `undo_adopt()` puts back the symbols of the newest adoption
+(`reseal_backfill.restore_changes` since its instant: every change to those series since then, the run's own
+arbitration included, which the next run makes again).
 """
 from __future__ import annotations
 
@@ -264,6 +286,30 @@ ABSENT_REASON = "pack-reconcile-absent"
 DROP = "drop:"
 #: (BARS BARS-API LACKS) the absent cases a run logs line by line (the largest packed volume first)
 ABSENT_CASES = 50
+
+
+#: (SUB-FLOOR ADOPT) the undo log's reason for a bars-api row made the pack's
+ADOPT_REASON = "pack-reconcile-adopt"
+#: (SUB-FLOOR ADOPT) the rows one run writes at most (PACK_RECONCILE_ADOPT_MAX); past it, counted only (`capped`)
+ADOPT_MAX_DEFAULT = 600_000
+#: (SUB-FLOOR ADOPT) the timeframes a row is adopted in: the one writer's own (`one_writer.WRITE_TFS`)
+ADOPT_TFS = ("5", "15", "30", "60")
+#: (SUB-FLOOR ADOPT) the newest adoption `undo_adopt` puts back: {marker, at, symbols}
+_ADOPTED_FILE = "pack_reconcile_adopted.json"
+
+
+def adopt_mode() -> str:
+    """(2026-12-22) PACK_RECONCILE_ADOPT: "0" (nothing) | "dry" (the default: counted) | "1" (written, with
+    PACK_RECONCILE=1 only). Module doc, SUB-FLOOR ADOPT."""
+    m = os.environ.get("PACK_RECONCILE_ADOPT", "dry").strip().lower()
+    return m if m in ("0", "1") else "dry"
+
+
+def adopt_max() -> int:
+    try:
+        return max(0, int(os.environ.get("PACK_RECONCILE_ADOPT_MAX", ADOPT_MAX_DEFAULT)))
+    except ValueError:
+        return ADOPT_MAX_DEFAULT
 
 
 #: the 8th field of a published row: the pack lacked this key; the worker may insert it (settle_share.apply_day)
@@ -431,6 +477,112 @@ def _verdict(pack: dict, mine: tuple, hl: bool = False) -> Optional[str]:
     return None
 
 
+def _on_grain(b: dict) -> bool:
+    """(SUB-FLOOR ADOPT) The pack's bar as the store's write door keeps it (`bars_sqlite._grained`): every price at
+    PRICE_DP decimals, whole shares. Another bar would be stored as another value than the device holds."""
+    try:
+        v = float(b.get("v") or 0)
+        return all(round(float(b[k]), 4) == float(b[k]) for k in "ohlc") and v == int(v)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _adoptable(b: dict, m: tuple) -> Optional[str]:
+    """(SUB-FLOOR ADOPT) What to do with pack bar `b` and this store's row `m` (ts, o, h, l, c, v) once `_verdict` said
+    None (under the noise floor, same basis): None when the row IS the bar exactly (what /api/bars serves is what the
+    device holds), "hl" when its high or low is not the same price at the grain (a wick: never adopted), "off_grain"
+    when the write door would store another value than the pack's (`_on_grain`), else "adopt"."""
+    try:
+        if all(float(b[k]) == float(m[i]) for k, i in (("o", 1), ("h", 2), ("l", 3), ("c", 4))) and \
+                float(b.get("v") or 0) == float(m[5] or 0):
+            return None
+    except (TypeError, ValueError):
+        return "off_grain"
+    if _hl_differs(b["h"], b["l"], m[2], m[3]):
+        return "hl"
+    return "adopt" if _on_grain(b) else "off_grain"
+
+
+class _Adopter:
+    """(SUB-FLOOR ADOPT, `1`) Writes one series' adopted rows through the one writer's door (`one_writer._write`: undo
+    log first, reason ADOPT_REASON, the served caches cleared), at most `left` rows a run. Never raises: a full undo log
+    stops it (`stopped`), a failed series is counted (`failed`) and left as it is."""
+
+    def __init__(self, left: int, at: float):
+        self.left, self.at = int(left), float(at)
+        self.stopped: Optional[str] = None
+        self.capped = self.failed = 0
+        self.symbols: set = set()
+
+    def __call__(self, sym: str, tf: str, held: Dict[int, tuple], rows: List[list]) -> int:
+        from api.services import one_writer
+        if self.stopped or self.left <= 0:
+            self.capped += len(rows)
+            return 0
+        if len(rows) > self.left:
+            self.capped += len(rows) - self.left
+            rows = rows[:self.left]
+        try:
+            n = one_writer._write(sym, tf, held, rows, self.at, reason=ADOPT_REASON)
+        except one_writer.Stop as e:
+            self.stopped = "undo-log-full"
+            log.error("[pack-reconcile] adopt stopped: %s", e)
+            return 0
+        except Exception as e:  # noqa: BLE001 - this series stays as it is; the next run compares it again
+            self.failed += 1
+            log.warning("[pack-reconcile] adopting %s %sm failed: %s", sym, tf, type(e).__name__)
+            return 0
+        self.left -= len(rows)
+        self.symbols.add(str(sym).upper())
+        return n
+
+
+def _adopt_summary(packs: List[dict], adopter: Optional[_Adopter], marker: Optional[str]) -> dict:
+    """(SUB-FLOOR ADOPT) The run's totals over its packs (`symbols`: symbol-packs), one log line, and on `1` the symbols
+    written for `undo_adopt` (`_ADOPTED_FILE`)."""
+    tot = {"mode": adopt_mode(), "rows": 0, "symbols": 0, "written": 0, "hl": 0, "off_grain": 0}
+    for p in packs:
+        for k, v in (p.get("adopt") or {}).items():
+            tot[k] = tot.get(k, 0) + int(v or 0)
+    if adopter is not None:
+        tot.update(capped=adopter.capped, failed=adopter.failed, stopped=adopter.stopped,
+                   tickers_written=len(adopter.symbols))
+        if adopter.symbols:
+            _write_json(_ADOPTED_FILE, {"marker": marker, "at": adopter.at, "symbols": sorted(adopter.symbols)})
+    log.warning("[pack-reconcile] adopt %s %s", marker, json.dumps(tot, sort_keys=True))
+    return tot
+
+
+def undo_adopt() -> dict:
+    """THE OFF SWITCH'S SECOND HALF (SUB-FLOOR ADOPT): after PACK_RECONCILE_ADOPT=0, put back every series of the
+    newest adoption's symbols as it stood before its instant (`reseal_backfill.restore_changes(sym, since=at)`: every
+    change since then, the same run's arbitration included; refused while a reseal, cleanup or settle runs) and clear
+    the served caches. bars-api's leader (Railway ssh): `python -c "from api.services import pack_reconcile as p;
+    print(p.undo_adopt())"`. {marker, at, restored: {sym: {tf: n}}, skipped, refused}."""
+    from api.services import one_writer
+    from api.services import reseal_backfill as _rb
+    it = _read_json(_ADOPTED_FILE)
+    if not it.get("symbols"):
+        return {"error": "no adoption recorded"}
+    res = {"marker": it.get("marker"), "at": it.get("at"), "restored": {}, "skipped": {}, "refused": {}}
+    for sym in it["symbols"]:
+        with one_writer.authority_bypass():
+            r = _rb.restore_changes(sym, since=float(it["at"]))
+        if r.get("refused"):
+            res["refused"][sym] = r["refused"]
+            continue
+        res["restored"][sym] = r.get("restored") or {}
+        if r.get("skipped"):
+            res["skipped"][sym] = r["skipped"]
+        for tf in ADOPT_TFS:
+            one_writer._invalidate(sym, tf)
+    if not res["refused"]:
+        _drop(_ADOPTED_FILE)
+    log.warning("[pack-reconcile] undo of the adoption %s at %s: %d symbols restored, %d refused", res["marker"],
+                res["at"], len(res["restored"]), len(res["refused"]))
+    return res
+
+
 def _rth_key(t: int) -> bool:
     """A key of the regular session (the main / ext packs hold those only: `ffseed.is_rth_bar`, the same calendar)."""
     from api.services import rth_calendar as cal
@@ -468,7 +620,8 @@ def _sign(dv: int) -> str:
 
 
 def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watch=(),
-                 stop: Optional[Callable[[], Optional[str]]] = None, room: Optional[int] = None) -> dict:
+                 stop: Optional[Callable[[], Optional[str]]] = None, room: Optional[int] = None,
+                 adopt: Optional[Callable[[str, str, Dict[int, tuple], List[list]], int]] = None) -> dict:
     """One pack against this store. Appends each flagged bar to `out["flags"]` ({sym, pack, tf, t, packed, stored,
     dv, sign}) and each probe's facts to `out["probes"]`; returns the pack's counts. `label`: main | ext | eth | eth-ext
     (`is_eth`: eth 60 = the 15m resampled). `stop()`: a reason to stop now (the deadline, the quiet window), asked every symbol.
@@ -476,12 +629,16 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
     short of rows, not of trades. Over `breaker_pct()` of the compared bars flagged: an ERROR (`breaker`); the flags
     stay, every one past the noise floor (review HIGH, 4).
     (2026-12-18, FLAG CAP) `room`: the flags this pack may still add (None: no cap). A flag past it is never kept (a
-    missing / absent bar still counts toward its breaker); the pack stops there (`cut` "flags", `capped`)."""
+    missing / absent bar still counts toward its breaker); the pack stops there (`cut` "flags", `capped`).
+    (2026-12-22, SUB-FLOOR ADOPT) each pack of ADOPT_TFS but the extended 60m counts its bars under the floor whose row
+    is not exactly the pack's (`adopt` in its stats, unless PACK_RECONCILE_ADOPT=0); with `adopt` (`run` passes an
+    `_Adopter` on 1 / 1) each symbol's are written through it: the comparison's only write."""
     from api.services import bars_sqlite
     from api.services import ffseed_format as fmt
     c = conn or bars_sqlite._conn()
     tr = fmt.read_trailer(data)
     eth60 = is_eth(label) and tf == "60"
+    adopting = tf in ADOPT_TFS and not eth60 and adopt_mode() != "0"
     hl, missing = hl_on() and tf != "D", missing_on() and tf != "D"
     absent = absent_mode() != "0" and tf in COMPARE_TFS
     st = {"pack": label, "tf": tf, "symbols": 0, "bars": 0, "absent": 0, "basis": 0, "flagged": 0, "eth_partial": 0,
@@ -492,6 +649,8 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
         st.update(missing=0, missing_breaker=False)
     if absent:
         st.update(absent_flagged=0, absent_outside=0, absent_breaker=False)
+    if adopting:
+        st["adopt"] = {"rows": 0, "symbols": 0, "written": 0, "hl": 0, "off_grain": 0}
     lacking: List[dict] = []
     gaps: List[dict] = []
     n_lacking = n_gaps = 0
@@ -520,11 +679,18 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
         st["symbols"] += 1
         lo, hi = int(served[0]["t"]), int(served[-1]["t"])
         mine = _eth_hours(c, sym, lo, hi) if eth60 else _stored(c, sym, tf, lo, hi)
+        take: List[list] = []                           # (SUB-FLOOR ADOPT) this symbol's rows to make the pack's
         for b in served:
             st["bars"] += 1
             t = int(b["t"])
             m = mine.get(t)
             v = None if m is None else _verdict(b, m, hl)
+            if adopting and m is not None and v is None:
+                a = _adoptable(b, m)
+                if a == "adopt":
+                    take.append([t, float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(float(b.get("v") or 0))])
+                elif a:
+                    st["adopt"][a] += 1
             if m is not None and v != "basis":
                 d0 = int(round(float(m[5] or 0))) - int(round(float(b.get("v") or 0)))
                 if d0:
@@ -563,6 +729,11 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                     st["flagged_hl"] += 1
                 if keep():
                     out["flags"].append(f)
+        if take:
+            st["adopt"]["rows"] += len(take)
+            st["adopt"]["symbols"] += 1
+            if adopt is not None:
+                st["adopt"]["written"] += int(adopt(sym, tf, mine, take) or 0)
         if missing:
             # (BARS THE PACK LACKS) bars-api's rows inside this symbol's packed span that the pack does not hold
             packed = {int(b["t"]) for b in served}
@@ -1492,6 +1663,10 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
             return None
         watch = probes()
         refused = load_refused(get)
+        # (SUB-FLOOR ADOPT) written only on 1 / 1, at this run's instant, inside the comparison (a resumed comparison
+        # adopts nothing more: its first attempt wrote what it found)
+        adopter = (_Adopter(adopt_max(), float(now if now is not None else time.time()))
+                   if m == "1" and adopt_mode() == "1" else None)
         compared, progress = _load_progress(marker)
         if compared is not None:                        # an earlier attempt of this marker finished the comparison
             acc, packs = compared["acc"], compared["packs"]
@@ -1515,7 +1690,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                     continue
                 flags0 = len(acc["flags"])
                 room = fair_share(cap - len(acc["flags"]), sharing) if shares else None
-                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop, room=room)
+                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop, room=room, adopt=adopter)
                 del data
                 if shares:
                     sharing -= 1
@@ -1545,6 +1720,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                     _drop(_COMPARED_FILE)
                     log.warning("[pack-reconcile] comparison of %s not saved for a resume: %d flags (cap %d)", marker,
                                 len(acc["flags"]), RESUME_MAX_FLAGS)
+        adopted = _adopt_summary(packs, adopter, marker)
         # (2026-12-17, OWN LOOP) said BEFORE the arbitration, so a run a deploy kills there is still seen
         log.warning("[pack-reconcile] compared %s: %d flags, %d packs (%d cut), %s in %.0f s; arbitration resumes %d "
                     "symbols", marker, len(acc["flags"]), len(packs), sum(1 for p in packs if p.get("cut")),
@@ -1593,7 +1769,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
               "absent_outside": sum(int(p.get("absent_outside") or 0) for p in packs),
               "absent_breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("absent_breaker")],
               "dv_hist": {f"{p['pack']}:{p['tf']}": p.get("dv_hist") for p in packs if p.get("dv_hist")},
-              "breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("breaker")],
+              "breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("breaker")], "adopt": adopted,
               "bytes_raw": len(raw), "bytes_gz": len(body), "ms": round((time.monotonic() - t0) * 1000.0, 1),
               "cpu_s": round(time.thread_time() - cpu0, 2), "rss_peak_kb": _rss_peak_kb(),
               "window_checks": checks["window"], "stopped": stopped, "cut": bool(stopped), "uploaded": ok,

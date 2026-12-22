@@ -81,6 +81,15 @@
 // refused while PARTIAL (a bucket that spans a gap) or STALE (`bad`); a proof clears `partial` only, and only once the
 // symbol has no regular-session gap left unproven.
 //
+// ⭐ THE REPLAY IS LAZY (2026-12-21; lib/minuteFrames/consumer.js `lazyReplay`). After a catch-up the rollup may still
+// QUEUE a symbol's rows (its bars here are not all applied yet) while `through` is already the newest frame's: every read
+// (and `why`) first asks `ensure(sym)` (liveFeed: that consumer's rollup.ensure), which applies them, so a read never sees
+// a symbol short of the frames `through` names. A symbol whose rows could not be applied is refused ('replay').
+// ⭐ ...AND THE DAY CAN COME AS A SNAPSHOT (consumer.js "THE DAY SNAPSHOT"): the frames' chain at once, each symbol's rows
+// with its shard. `ensure` then THROWS for a symbol whose shard is not in yet (`loading`): refused here ('loading'), so a
+// symbol is never read through a `through` its rows do not reach. Its daily row comes with its shard too (`daily`, not
+// `full`), and the consumer's `dailyOk` is the chain's: the same word a device that read every frame has.
+//
 // ⭐ JOINED ONLY ACROSS ONE NIGHT. A symbol's overlay is appended only when its seed window ends at the
 // session right before the overlay's day (the seed entry's `asof`); a seed built after today's close
 // already holds today (the overlay is not used), and an older seed would leave a whole session missing
@@ -164,16 +173,29 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
   }
   let ethList = null
   const _listed = (name) => ethList === null || ethList.has(name)
+  /** THE REPLAY IS LAZY (see the header): asked with a symbol's name before any read of it, so the rollup applies the rows
+   *  it still queues for it (liveFeed: the consumer's rollup.ensure). Null: nothing is queued anywhere. */
+  let ensure = null
   const dailyRows = new Map()    // SYM (the seed's name) → { o, h, l, c, v }: the server's day row (FLAG_DAILY)
   let dailyOk = false            // the consumer vouches: those rows are the server's current ones
   const stats = { upserts: 0, kept: 0, gaps: 0, stale: 0, resets: 0 }
 
   const keyOf = (sym, tf) => `${tf}|${sym}`
+  /** _put's lookup of the symbol it was last handed (see there); forgotten whenever a map of series is emptied. */
+  const _last = { into: null, sym: null, by: null }
 
   function _put(sym, tf, bar, into = series) {
-    const k = keyOf(sym, tf)
-    let s = into.get(k)
-    if (!s) { s = newSeries(); into.set(k, s) }
+    // ⭐ (2026-12-21, the catch-up's replay: ~6 puts a row, ~9.7 M a day) the rollup hands one symbol's timeframes in a
+    // row: its series are looked up by key once per symbol, not built as a string and hashed every put
+    let s
+    if (_last.into === into && _last.sym === sym) s = _last.by[tf]
+    else { _last.into = into; _last.sym = sym; _last.by = Object.create(null) }
+    if (!s) {
+      const k = keyOf(sym, tf)
+      s = into.get(k)
+      if (!s) { s = newSeries(); into.set(k, s) }
+      _last.by[tf] = s
+    }
     const t = bar.t
     const T = s.cols.t
     // bars arrive in time order almost always: check the end first, then search
@@ -185,7 +207,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
     }
     if (!(i < s.n && T[i] === t)) {
       if (s.n === s.cap) grow(s)
-      for (const k2 of COLS) s.cols[k2].copyWithin(i + 1, i, s.n)
+      if (i < s.n) for (const k2 of COLS) s.cols[k2].copyWithin(i + 1, i, s.n)
       s.n++
     }
     // ⭐ Prices at the SERVER's grain (price.js: Python's round(x, 4), what /api/bars stores), so a bar painted
@@ -196,7 +218,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
     stats.kept++
   }
 
-  function _ethClear() { ethSeries.clear(); ethWhole = ethOn; ethList = ethOn ? _listNow() : null }
+  function _ethClear() { _last.into = null; ethSeries.clear(); ethWhole = ethOn; ethList = ethOn ? _listNow() : null }
   _ethClear()
 
   /** The rollup's sink (lib/minuteFrames/rollup.js header). */
@@ -261,6 +283,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
       gapList.length = 0
       provenOf.clear()
       avAll = true
+      _last.into = null
       series.clear()
       _ethClear()
       dailyRows.clear()
@@ -439,10 +462,19 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
     const out = m === N ? cols : Object.fromEntries(COLS.map((k) => [k, cols[k].slice(0, m)]))
     return { res: forming ? { cols: out, through, forming } : { cols: out, through }, why: 'ok' }
   }
-  const _any = (sym, tf, seedAsof) => (isEthSlot(tf) ? _readEth(sym, tf.slice(1), seedAsof) : _read(sym, tf, seedAsof))
+  function _any(sym, tf, seedAsof) {
+    if (ensure) {
+      // ⛔ a symbol whose queued rows could not be applied is never read: what it holds may be half of them
+      // (`loading`: the day came as a snapshot and this symbol's shard is not in yet, lib/minuteFrames/consumer.js)
+      try { ensure(sym) } catch (e) { return { res: null, why: e?.loading === true ? 'loading' : 'replay' } }
+    }
+    return isEthSlot(tf) ? _readEth(sym, tf.slice(1), seedAsof) : _read(sym, tf, seedAsof)
+  }
 
   return {
     sink,
+    /** THE REPLAY IS LAZY (see the header): `fn(name)` applies the rows the rollup still queues for `name`; null: none. */
+    setEnsure(fn) { ensure = typeof fn === 'function' ? fn : null },
     /** Keep (or stop keeping) today's extended-hours bars. Turned on mid-day, they are handed out from the next replay of
      *  the day on (`clear` / a day's reset): what has passed was not kept. */
     setEth(on) {
@@ -459,14 +491,14 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
      * with `cols` null) when the server's whole daily set has no row dated today for it and the minutes agree (header).
      */
     read: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).res,
-    /** Diagnostics: 'ok', or the rule that made read() answer null: no-day | tf | other-session | gap | bad-series. */
+    /** Diagnostics: 'ok', or the rule that made read() answer null: no-day | tf | other-session | gap | bad-series | replay | loading. */
     why: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).why,
     /** Are `sym`'s extended-hours bars kept today? (the rollup's `only`: the one list, `ethList`) */
     ethKeeps(sym) { if (!ethOn) return false; const name = nameOf(sym); return !!name && _listed(name) },
     /** The day held and the newest minute applied (unix minute), for diagnostics and freshness. */
     state: () => ({ day, lastMinute, gapRth, gapAny, provenSymbols: provenOf.size, series: series.size, ethSeries: ethSeries.size, dailyRows: dailyRows.size, dailyOk, ...stats }),
     /** Drop everything (a re-sync replays the day into a clean overlay). */
-    clear() { day = null; lastMinute = null; earlyMinute = null; gapRth = false; gapAny = false; gapOpen = false; gapList.length = 0; provenOf.clear(); avAll = true; series.clear(); _ethClear(); dailyRows.clear(); dailyOk = false },
+    clear() { day = null; lastMinute = null; earlyMinute = null; gapRth = false; gapAny = false; gapOpen = false; gapList.length = 0; provenOf.clear(); avAll = true; _last.into = null; series.clear(); _ethClear(); dailyRows.clear(); dailyOk = false },
     get day() { return day },
   }
 }

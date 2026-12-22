@@ -30,13 +30,13 @@
 // pending, so a future session with the font issue resolved can measure it.
 
 import { describe, it, expect } from 'vitest'
-import fs from 'node:fs'
 import path from 'node:path'
 
 import { buildDefinition } from './BuilderSheet.jsx'
 import { evaluateFormula } from './FormulaField.jsx'
 import { BUILDER_INPUT_SCOPE, BUILDER_INPUTS } from './builderInputs.js'
 import { validateUserDefinitions } from '../engine/nativeRegistry.js'
+import { holdJsonFile, holdCaseInFile } from './compatHarnessFixtureFile.js'
 
 const ROOT = path.resolve(process.cwd(), '..')
 const rel = (p) => path.join(ROOT, p)
@@ -117,8 +117,7 @@ describe('compat harness Lane 2, Level 2 fixture — multi-plot + guide levels',
     expect(defs).toHaveLength(0)
   })
 
-  it('writes the Section-3 compat_harness result AND registers a pending live-pixel case', () => {
-    fs.mkdirSync(rel(RESULTS_DIR), { recursive: true })
+  it('holds the committed Section-3 compat_harness result AND the pending live-pixel case to what it builds', () => {
 
     const validation = validateUserDefinitions([doc])
     const installsCleanly = validation.errors.length === 0
@@ -161,17 +160,12 @@ describe('compat harness Lane 2, Level 2 fixture — multi-plot + guide levels',
       evidence_artifact_paths: ['tools/chart_parity_cases.json#ast_user_formula_multiplot_rsi'],
       harness_version: 'compat-harness-v1',
     }
-    fs.writeFileSync(
-      path.join(rel(RESULTS_DIR), 'level2_multi_plot_guides.json'),
-      JSON.stringify(result, null, 2) + '\n', 'utf8',
-    )
+    holdJsonFile(path.join(rel(RESULTS_DIR), 'level2_multi_plot_guides.json'), result)
 
-    // Register (or refresh) the chart_parity.py case for a FUTURE live run --
+    // The chart_parity.py case registered for a FUTURE live run (held, not rewritten: `compatHarnessFixtureFile.js`) --
     // deliberately WITHOUT `expect`/`regions`, since no live measurement has
     // succeeded in this session (RISK-027). `chart_parity.py` treats a case
     // with no `expect` as unmeasured rather than as a false pass/fail.
-    const casesDoc = JSON.parse(fs.readFileSync(rel(CASES_PATH), 'utf8'))
-    const cases = Array.isArray(casesDoc) ? casesDoc : casesDoc.cases
     const CASE_NAME = 'ast_user_formula_multiplot_rsi'
     const newCase = {
       name: CASE_NAME,
@@ -211,10 +205,7 @@ describe('compat harness Lane 2, Level 2 fixture — multi-plot + guide levels',
       userDefs: [doc],
       priceLine: false,
     }
-    const idx = cases.findIndex((c) => c.name === CASE_NAME)
-    if (idx >= 0) cases[idx] = newCase
-    else cases.push(newCase)
-    fs.writeFileSync(rel(CASES_PATH), JSON.stringify(casesDoc, null, 2) + '\n', 'utf8')
+    holdCaseInFile(rel(CASES_PATH), newCase)
 
     expect(result.id).toBe('visual_fixture/level2_multi_plot_guides')
   })

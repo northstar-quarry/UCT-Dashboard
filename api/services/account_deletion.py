@@ -5,11 +5,15 @@ account must let them delete it, in the app, without a support ticket or an emai
 `delete_account_now(conn, user_id, actor=...)` is the whole deletion, in order:
   1. the TOMBSTONE first (`auth._record_deletion_tombstone_or_refuse`): no tombstone, nothing is
      deleted (a restore of an older backup would bring the account back);
-  2. the broker purge (encrypted credentials + a best-effort revoke at SnapTrade), non-fatal;
+  2. the broker purge (encrypted credentials + the revoke at SnapTrade, queued first so a failed
+     call is retried until SnapTrade confirms it: `broker.pending_revokes`), non-fatal;
   3. the journal purge, which also erases the member's community data (PR-7a), non-fatal: the
      tombstone makes a restore's replay finish whatever it could not;
   4. Stripe: the subscription is cancelled now, no proration (owner ruling: no refund), non-fatal;
-  5. `auth._cascade_delete_user`: every auth.db row and the account row, in one transaction.
+  5. the member's loose files (`remove_member_files`): their profile picture and the images on their
+     support tickets, which live in their own folders and which no table delete reaches, non-fatal.
+     Before the cascade, because the `ticket_attachments` rows it deletes are what name the files;
+  6. `auth._cascade_delete_user`: every auth.db row and the account row, in one transaction.
 Both admin doors and the self-serve executor call it, and `tests/test_account_deletion_one_door.py`
 fails if anything else calls `_cascade_delete_user`.
 
@@ -34,10 +38,12 @@ range 0-30; owner decision 2026-12-19 "wait 30 days, then erase"):
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 FLAG_ENV = "ACCOUNT_SELF_DELETE_ENABLED"
 GRACE_ENV = "ACCOUNT_DELETION_GRACE_DAYS"
@@ -52,6 +58,7 @@ REVOKE_AT_REQUEST = (
     ("sessions", "user_id"),
     ("web_push_subscriptions", "user_id"),
     ("app_push_devices", "user_id"),
+    ("app_live_activities", "user_id"),   # a running lock-screen watch is a push credential too (lane L)
 )
 
 STATUSES = ("ticket", "scheduled", "running", "canceled", "completed", "failed")
@@ -82,12 +89,21 @@ def _now() -> datetime:
 
 # ── the one door ────────────────────────────────────────────────────────────────────────
 
-def delete_account_now(conn, user_id: str, *, actor: str) -> dict:
+def delete_account_now(conn, user_id: str, *, actor: str, keep_existing_tombstone: bool = False) -> dict:
     """Delete one account completely. Raises HTTPException(500) when the tombstone cannot be
-    recorded (nothing deleted). See the module docstring for the steps."""
+    recorded (nothing deleted). See the module docstring for the steps.
+
+    `keep_existing_tombstone` (the erasure backfill, `erasure_backfill.apply`): an account that was already
+    deleted has its tombstone, with the time it was deleted. Recording it again would overwrite that time
+    with today's, so the tombstone already there is used as it stands; an id with none gets one as usual."""
     from api.routers.auth import _cascade_delete_user, _record_deletion_tombstone_or_refuse
 
-    tomb = _record_deletion_tombstone_or_refuse(conn, user_id)
+    tomb = None
+    if keep_existing_tombstone:
+        from api.services import account_tombstones
+        tomb = account_tombstones.existing(conn, user_id)
+    if tomb is None:
+        tomb = _record_deletion_tombstone_or_refuse(conn, user_id)
     report: dict = {"user_id": user_id, "actor": actor, "journal_two_purge": None, "stripe": None}
     try:
         from api.services.journal_two.broker import service as _broker_service
@@ -103,9 +119,99 @@ def delete_account_now(conn, user_id: str, *, actor: str) -> dict:
         print(f"[account-delete] journal_two purge failed (non-fatal): {e}")
         report["journal_two_purge"] = {"ok": False, "errors": [str(e)]}
     report["stripe"] = cancel_subscription_now(conn, user_id)
+    try:
+        report["files"] = remove_member_files(conn, user_id)
+    except Exception as e:  # noqa: BLE001 -- non-fatal by design; a re-run removes what is left
+        print(f"[account-delete] member files removal failed (non-fatal): {e}")
+        report["files"] = {"ok": False, "errors": [str(e)]}
     _cascade_delete_user(conn, user_id)
     report["deleted"] = True
     return report
+
+
+# ── the member's loose files ────────────────────────────────────────────────────────────
+
+#: A member id that is safe to use as a file-name prefix (ours are UUIDs). Anything else is refused,
+#: so an id can never widen the match to another member's files.
+_SAFE_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
+
+
+def remove_member_files(conn, user_id: str) -> dict:
+    """Remove the member's files that are neither auth.db rows nor under the journal attachment tree
+    (found 2026-12-21, the store data-disclosure audit: both survived every deletion):
+      * their profile picture, `<AVATAR_DIR>/<user_id>.webp`, which `/api/auth/avatar/{user_id}`
+        serves to anyone without a session, so a deleted member's picture stayed public;
+      * the images on their support tickets, `<ATTACH_DIR>/<filename>`: every file a
+        `ticket_attachments` row of theirs names (their own uploads, and what staff attached on
+        their tickets), plus any file still carrying their id as its prefix (rows already gone).
+    The cascade deletes the rows; this deletes the bytes, and must run before it. Idempotent.
+    Also the member's entries in the retired personal trade log file (`_scrub_legacy_trades`).
+    Returns {ok, avatar, support_attachments, legacy_trades, errors}; never raises for a missing file or
+    folder."""
+    out: dict = {"ok": True, "avatar": 0, "support_attachments": 0, "legacy_trades": 0, "errors": []}
+    uid = str(user_id or "")
+    if not _SAFE_ID.fullmatch(uid):
+        out["ok"] = False
+        out["errors"].append("member id is not a safe file-name prefix; no file was touched")
+        return out
+
+    def _unlink(path: Path, key: str) -> None:
+        try:
+            if path.is_file():
+                path.unlink()
+                out[key] += 1
+        except OSError as e:
+            out["ok"] = False
+            out["errors"].append(f"{path.name}: {e}")
+
+    from api.routers import avatar
+    _unlink(Path(avatar.AVATAR_DIR) / f"{uid}.webp", "avatar")
+
+    from api.services import support_attachments
+    names: set[str] = set()
+    try:
+        names.update(r[0] for r in conn.execute(
+            "SELECT filename FROM ticket_attachments WHERE user_id = ? "
+            "OR ticket_id IN (SELECT id FROM support_tickets WHERE user_id = ?)", (uid, uid)).fetchall())
+    except sqlite3.OperationalError as e:
+        if "no such table" not in str(e).lower():
+            raise
+    # Read at call time, and never through `_dir()`: that creates the folder and writes a marker.
+    for folder in (Path(support_attachments.ATTACH_DIR), support_attachments._fallback_dir()):
+        if not folder.is_dir():
+            continue
+        found = {n for n in names if n and Path(n).name == n}
+        found.update(p.name for p in folder.glob(f"{uid}_*"))
+        for name in sorted(found):
+            _unlink(folder / name, "support_attachments")
+    out["legacy_trades"] = _scrub_legacy_trades(uid, out)
+    return out
+
+
+def _scrub_legacy_trades(uid: str, out: dict) -> int:
+    """`TRADES_FILE` (default /data/trades.json): the personal trade log retired on 2026-06-02. Nothing
+    writes it any more, but where the file still exists each entry carries its member's `user_id`, and the
+    data export still reads it. The member's entries are removed and the file is rewritten atomically.
+    A missing or unreadable file is left alone."""
+    import json
+    path = Path(os.environ.get("TRADES_FILE", "/data/trades.json"))
+    try:
+        if not path.is_file():
+            return 0
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(rows, list):
+            return 0
+        kept = [r for r in rows if not (isinstance(r, dict) and str(r.get("user_id")) == uid)]
+        removed = len(rows) - len(kept)
+        if removed:
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(kept), encoding="utf-8")
+            os.replace(tmp, path)
+        return removed
+    except (OSError, ValueError) as e:
+        out["ok"] = False
+        out["errors"].append(f"{path.name}: {e}")
+        return 0
 
 
 # ── Stripe ──────────────────────────────────────────────────────────────────────────────
@@ -225,7 +331,9 @@ def schedule(conn, user: dict, reason: str = "", *, now: datetime | None = None)
     conn.commit()
     revoke_access(conn, user["id"])
     set_renewal(conn, user["id"], renew=False)
-    _discord(f"**{user.get('email')}** asked to delete their account "
+    # ⛔ No email address and no member id in this notice (Lane X, 2026-12-21): a message in the staff
+    # channel is a copy the deletion cannot reach afterwards.
+    _discord("A member asked to delete their account "
              + ("now." if days == 0 else f"(erased {when:%Y-%m-%d})."))
     if days == 0:
         result = run_one(conn, rid, now=now)
@@ -314,6 +422,10 @@ def register_jobs(scheduler) -> None:
     from apscheduler.triggers.interval import IntervalTrigger
     scheduler.add_job(execute_due, IntervalTrigger(minutes=15), id="account_deletion_executor",
                       replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=600)
+    # The SnapTrade revokes a deletion queued and SnapTrade has not confirmed yet (every 30 minutes).
+    # Registered here, with the executor that queues them, so the two can never be armed apart.
+    from api.services.journal_two.broker import pending_revokes
+    pending_revokes.register_jobs(scheduler)
 
 
 # ── messages ────────────────────────────────────────────────────────────────────────────

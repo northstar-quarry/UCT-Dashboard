@@ -25,6 +25,15 @@
 // through the day file, which holds the repaired minutes. Not bound by RESYNC_MAX_PER_DAY (a repair is the publisher's
 // own word, rare), but taken at most REPAIR_RESYNCS_PER_REPAIR times per repair, RESYNC_MIN_MS apart: a day file that
 // does not hold what the head declared can never make a device re-read it every minute.
+// ⭐ (2026-12-21) THE REPLAY IS LAZY (consumer.js `lazyReplay`, on here): the overlay is pointed at the CURRENT consumer's
+// rollup (`overlay.setEnsure`), so a read applies the rows it still queues for that symbol; a replaced or stopped
+// consumer's rollup is asked nothing.
+// ⭐ (2026-12-21) THE DAY SNAPSHOT (consumer.js `snapshot`, on here): a consumer that holds nothing of the day reads the
+// head's snapshot in part (the frames' chain and the shards of the symbols last read here, `priority`) instead of the
+// whole day file. The overlay asks the CONSUMER (`ensure`): it refuses a symbol whose shard is not in yet and asks for
+// that shard. A snapshot that stops answering after its chain was applied (`snapLost`) starts the feed over, at most
+// SNAP_LOSSES_MAX times IN A ROW (a snapshot read whole, `snapLoaded`, clears the count: two losses hours apart never
+// turn snapshots off until the page is reloaded); after that this feed's consumers read the day file, as before.
 
 import { createMinuteFrameConsumer } from '../../lib/minuteFrames/consumer'
 import { etDateLabel } from '../../components/chart/barTime'
@@ -34,6 +43,8 @@ export const VISIBLE_FRESH_MS = 90_000
 export const RESYNC_MIN_MS = 120_000
 export const RESYNC_MAX_PER_DAY = 6
 export const REPAIR_RESYNCS_PER_REPAIR = 2
+/** Snapshots lost after their chain was applied (consumer.js `snapLost`) before this feed stops reading snapshots. */
+export const SNAP_LOSSES_MAX = 2
 const RESYNCABLE = new Set(['not-received', 'link-mismatch'])
 
 /**
@@ -67,6 +78,14 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
   const resyncs = { day: null, n: 0, reasons: [] }
   /** The publisher's declared repairs taken: repairedAt -> { n, at } (see the header). */
   const repairsTaken = new Map()
+  /** THE DAY SNAPSHOT (see the header): how many were lost; past SNAP_LOSSES_MAX the next consumers read the day file. */
+  let snapLosses = 0
+
+  /** A consumer's snapshot stopped answering after its chain was applied: start over (the day file after too many). */
+  function onSnapLost() {
+    snapLosses++
+    api.resync('snapshot', { force: true })
+  }
 
   /** The consumer says the publisher repaired every gap this device holds: re-sync from the day file (bounded). */
   function onRepaired(info) {
@@ -100,6 +119,10 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
       daily: (info) => { if (live()) overlay.sink.daily?.(info) },
       // a patch proved this symbol's part of a publisher hole (consumer.js, rollup.applyProven): it reads again (live.js)
       proven: (...a) => { if (live()) overlay.sink.proven?.(...a) },
+      // every shard of the snapshot this consumer read the day from is in: the losses before it are forgotten
+      snapLoaded: () => { if (live()) snapLosses = 0 },
+      // the snapshot this consumer read the day from is gone before all of it was in (consumer.js): start over
+      snapLost: () => { if (live()) Promise.resolve().then(() => { if (live()) onSnapLost() }).catch(() => {}) },
       // the publisher repaired the hole this device holds (consumer.js): start over from the day file that has it
       repaired: (info) => { if (live()) Promise.resolve().then(() => onRepaired(info)).catch(() => {}) },
       gap(info) {
@@ -124,9 +147,15 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
 
   function _create() {
     const gen = ++generation
-    return mod.createMinuteFrameConsumer({
-      sink: _sinkFor(gen), keep: _keepFor(gen), isVisible, now: clock, rollup: { tfs: ethKeeps || eth() === true ? [...STORED_TFS, '60e'] : [...STORED_TFS], ...(ethKeeps ? { only: { '60e': ethKeeps } } : {}), ...(accept ? { accept } : {}) }, ...consumerOpts,
+    const c = mod.createMinuteFrameConsumer({
+      sink: _sinkFor(gen), keep: _keepFor(gen), isVisible, now: clock, rollup: { tfs: ethKeeps || eth() === true ? [...STORED_TFS, '60e'] : [...STORED_TFS], ...(ethKeeps ? { only: { '60e': ethKeeps } } : {}), ...(accept ? { accept } : {}) },
+      lazyReplay: true, snapshot: snapLosses < SNAP_LOSSES_MAX, ...consumerOpts,
     })
+    // THE REPLAY IS LAZY (consumer.js): a read of a symbol applies the rows this consumer's rollup still queues for it
+    // (the consumer's own `ensure` when it has one: it also knows a symbol whose snapshot shard is not in yet)
+    const ensure = typeof c?.ensure === 'function' ? c.ensure : c?.rollup?.ensure
+    overlay.setEnsure?.(typeof ensure === 'function' ? (name) => { if (gen === generation) ensure(name) } : null)
+    return c
   }
 
   const api = {
@@ -170,9 +199,9 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
       consumer.start()
       return true
     },
-    stop() { generation++; consumer?.stop(); consumer = null; starting = null; keep?.close() },
+    stop() { generation++; consumer?.stop(); consumer = null; starting = null; overlay.setEnsure?.(null); keep?.close() },
     running: () => !!consumer,
-    status: () => ({ running: !!consumer, visible: isVisible(), resyncs: { ...resyncs, reasons: [...resyncs.reasons] },
+    status: () => ({ running: !!consumer, visible: isVisible(), snapLosses, resyncs: { ...resyncs, reasons: [...resyncs.reasons] },
       consumer: consumer?.status?.() ?? null, overlay: overlay.state(), ...(keep ? { keep: keep.status() } : {}) }),
   }
   return api

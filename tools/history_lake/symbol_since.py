@@ -19,24 +19,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools.history_lake.identity import _events, load_records  # noqa: E402
+from tools.history_lake.identity import MIN_SINCE, current_since, load_records  # noqa: E402,F401
 
 OUT = Path(__file__).resolve().parents[2] / "api" / "data" / "bars_symbol_since.json"
-#: The vendor's intraday history starts 2003-09; its events' first dates cluster on its own floor (2003-09-10): a run
-#: that starts there says nothing a window could use.
-MIN_SINCE = "2003-10-01"
-
-
-def current_since(record: dict):
-    """The first day of the record's current run on its own ticker, or None (no events, or the newest names another)."""
-    ev = _events(record)
-    t = record.get("ticker")
-    if not ev or ev[-1][1] != t:
-        return None
-    i = len(ev) - 1
-    while i > 0 and ev[i - 1][1] == t:
-        i -= 1
-    return ev[i][0]
+# (`current_since` and `MIN_SINCE` are identity.py's: one rule for the run's first day, here and in the lake's cuts)
 
 
 def build(records) -> dict:

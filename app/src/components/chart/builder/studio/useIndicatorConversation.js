@@ -36,6 +36,7 @@ import { withoutOffer } from '../authoring/builtInOffer'
 import { writeSession, clearSession, holdInDock, releaseDock } from '../authoring/conversationSessions'
 import { logStudioAction, logReadingFlip } from '../authoring/studioTelemetry'
 import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName'
+import { withWhatChanged, priorProgram } from './whatChanged'
 // ⭐ M3 S1 — the turn / Undo / Save / restore steps live in `authoring/authoringSession.js`
 // (moved verbatim) so the dock and UCT Agent run ONE pipeline. This hook is the React
 // wrapper: it holds the state, numbers the transcript entries and keeps the session.
@@ -197,19 +198,21 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     abortRef.current = ctl
     setBusy(true)
     try {
-      return take(await modelTurn(before, () => stateRef.current, words,
+      const out = await modelTurn(before, () => stateRef.current, words,
         // ⭐ a new indicator keeps the assistant's name only where the derived one is unreadable
         { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName, keepCreateLabel: keepAssistantLabel,
           ...(script ? { script } : {}),
           ...(asNew ? { asNew: true } : {}),
           ...(picture ? { image: picture } : {}),
           // ⭐ a script answer is run on THIS chart before the dock says it runs (`runsHere.js`)
-          ...(typeof chartOf === 'function' ? { chartOf } : {}) }))
+          ...(typeof chartOf === 'function' ? { chartOf } : {}) })
+      // (2026-12-21) what this follow-up changed, read off the indicator before and after it (`whatChanged.js`)
+      return take(withWhatChanged(out, { before: before.working, priorJs: priorProgram(prior, script, open && open.def), tf }))
     } finally {
       if (abortRef.current === ctl) abortRef.current = null
       setBusy(false)
     }
-  }, [busy, converseTracked, gateCtx, sym, tf, say, take, chartOf])
+  }, [busy, converseTracked, gateCtx, sym, tf, say, take, chartOf, open])
 
   /**
    * ⭐⭐ G5 IN THE DOCK (2026-12-01, ruling C) — A CHOICE THE TOOL MADE, CHANGED BY ONE TAP. The flip's request

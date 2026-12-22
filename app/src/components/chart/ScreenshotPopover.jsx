@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import UIcon from '../ui/UIcon';
+import SendToPhone from '../SendToPhone';
 import styles from './ScreenshotPopover.module.css';
 
 
-export default function ScreenshotPopover({ onDownload, onCopy, onShare, onClose, title = 'Share Chart' }) {
+export default function ScreenshotPopover({ onDownload, onCopy, onShare, onClose, title = 'Share Chart', phone = null }) {
   const [status, setStatus] = useState('');  // 'copied', 'shared', 'copy-failed'
 
   async function handleCopy() {
@@ -45,6 +46,12 @@ export default function ScreenshotPopover({ onDownload, onCopy, onShare, onClose
           <span className={styles.icon}><UIcon name="link" size={16} /></span>
           <span>Copy Share URL</span>
         </button>
+        {/* Send to my phone (Lane P, X8): this chart, its symbol and timeframe, on the member's own phone. Draws
+            nothing on a phone or until a phone is connected. `phone` = { symbol, tf }. */}
+        {phone?.symbol && (
+          <SendToPhone chart={phone} className={styles.action} iconClassName={styles.icon} iconSize={16}
+            onSent={onClose} testId="chart-send-to-phone" />
+        )}
       </div>
 
       {status === 'copied' && <div className={styles.status}>Image copied <UIcon name="check" size={12} style={{ verticalAlign: '-1px' }} /></div>}

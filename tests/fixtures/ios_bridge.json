@@ -2,7 +2,7 @@
   "platform": "ios",
   "global": "uctNative",
   "origin": "https://uctintelligence.com",
-  "bridgeVersion": 5,
+  "bridgeVersion": 7,
   "properties": ["platform", "bridgeVersion", "shellVersion", "capabilities", "billingMode"],
   "methods": [
     "ready", "getAppInfo", "onRoute", "onResume", "onPause",
@@ -17,9 +17,10 @@
     "badge.set", "badge.clear",
     "session.enroll", "session.recover", "session.signOut", "session.status",
     "quickActions.setRecent",
-    "widgets.reload"
+    "widgets.reload",
+    "liveActivity.isAvailable", "liveActivity.start", "liveActivity.update", "liveActivity.end", "liveActivity.getState", "liveActivity.onChange"
   ],
-  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode", "site-events", "badge", "session-keeper", "quick-actions", "widgets", "share-target"],
+  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode", "site-events", "badge", "session-keeper", "quick-actions", "widgets", "share-target", "notification-actions", "live-activity"],
   "features": {
     "core": ["ready", "getAppInfo", "onRoute", "onResume", "onPause"],
     "native-push": ["push.getPermission", "push.requestPermission", "push.register", "push.onToken", "push.onRegistrationError", "push.onTap", "push.onForeground", "push.clearDelivered", "push.getToken"],
@@ -36,7 +37,9 @@
     "session-keeper": ["session.enroll", "session.recover", "session.signOut", "session.status"],
     "quick-actions": ["quickActions.setRecent"],
     "widgets": ["widgets.reload"],
-    "share-target": []
+    "share-target": [],
+    "notification-actions": [],
+    "live-activity": ["liveActivity.isAvailable", "liveActivity.start", "liveActivity.update", "liveActivity.end", "liveActivity.getState", "liveActivity.onChange"]
   },
   "values": {
     "platform": "ios",

@@ -41,8 +41,10 @@ import {
   POLICY_OPTIONS, DEFAULT_POLICY, compileTriggerPolicy, policyOf, policyLabel,
   takesTriggerPolicy, signalAlertGate, outputTypeForAddress,
 } from './engine/triggerPolicy'
-import { NATIVE_TFS, tfLabel } from './timeframes'
+import { NATIVE_TFS, tfLabel, isNativeTf } from './timeframes'
+import { startingAlertTf, chartTfNote, alertSetLine, ALERTS_RUN_LINE } from './alertFormWords'
 import UIcon from '../ui/UIcon'
+import { tabStays, focusBack } from './dialogKeys'
 
 // Timeframes are NOT an indicator list — they are the bar sizes the evaluator
 // reads from `bars_sqlite`. But they are not a list to write down HERE either.
@@ -122,7 +124,7 @@ function fmtTriggeredAt(epochSec) {
  *   which is exactly what every mount site had before a producer existed.
  */
 export default function IndicatorAlertPopover({
-  sym, onClose, chartInstances = [], initial = null, chartId = null,
+  sym, onClose, chartInstances = [], initial = null, chartId = null, chartTf = null,
 }) {
   const ownSym = sym ? String(sym).toUpperCase() : ''
   // ⭐ THE CHART ID REACHES THE REQUEST. `useIndicatorAlerts` turns it into
@@ -171,7 +173,12 @@ export default function IndicatorAlertPopover({
   // actually supplies a chart id — a "this chart only" box on a surface with no
   // chart identity would scope an alert to nothing.
   const [chartOnly, setChartOnly] = useState(false)
-  const [tf, setTf] = useState('D')
+  // ⭐⭐ (2026-12-21) THE FORM STARTS ON THE CHART'S OWN TIMEFRAME (`chartTf`). It started on Daily whatever the chart
+  // showed, so a member on a 5-minute chart who pressed "Add Alert" armed a Daily alert without being told. A chart
+  // timeframe alerts cannot be checked on (a custom one: 2m, 45m...) starts on Daily as before and SAYS SO.
+  const [tf, setTf] = useState(() => startingAlertTf(chartTf, isNativeTf))
+  // ⭐ WHAT WAS JUST SET, said in place: the alert, the symbol and the timeframe. A new row lower down was the only sign.
+  const [confirmed, setConfirmed] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   // ⭐ WHY THE LAST ATTEMPT WAS REFUSED — the server's own sentence, held so it
   // can be rendered. The create path writes three of them (the price-alias
@@ -181,10 +188,17 @@ export default function IndicatorAlertPopover({
   // button flicker.
   const [submitError, setSubmitError] = useState(null)
   const firstFieldRef = useRef(null)
+  // (2026-12-21) A DIALOG IN MORE THAN NAME (`dialogKeys.js`): Tab stays inside it, Escape closes it, and when it
+  // closes focus goes back to what opened it (the bell, a legend chip, the save receipt), or to the bell when that
+  // is gone (a menu row that has closed).
+  const rootRef = useRef(null)
+  const [opener] = useState(() => (typeof document !== 'undefined' && document.activeElement !== document.body ? document.activeElement : null))
 
   useEffect(() => {
     firstFieldRef.current?.focus()
-  }, [])
+    const host = rootRef.current ? rootRef.current.parentElement : null
+    return () => { setTimeout(() => focusBack(opener, () => (host ? host.querySelector('button') : null)), 0) }
+  }, [opener])
 
   const byIndicator = useMemo(
     () => new Map(catalog.map((e) => [e.indicator, e])),
@@ -433,8 +447,17 @@ export default function IndicatorAlertPopover({
       payload.threshold = num
     }
     setSubmitting(true)
+    setConfirmed(null)
+    // the words of the alert as the form shows them now, kept for the confirmation (the form may change before the answer)
+    const what = {
+      name: labelForAlert({ indicator: plot }),
+      condition: isSignal ? policyLabel(policy) : conditionLabelForAlert({ indicator: plot, condition }),
+      threshold: !isSignal && needsThreshold ? payload.threshold : null,
+      sym: ownSym, tf: tfLabel(tf),
+    }
     try {
       const res = await createIndicatorAlert(payload)
+      if (res.ok) setConfirmed(alertSetLine(what))
       // ⛔ WHAT THE SERVER SAID, NOT A RESTATEMENT OF IT. Paraphrasing a refusal
       // here would be a second source of truth for one decision, and the two rot
       // apart the first time a gate is reworded. `createIndicatorAlert` is
@@ -446,7 +469,13 @@ export default function IndicatorAlertPopover({
   }
 
   return (
-    <div className={styles.popover} role="dialog" aria-label="Indicator alerts" data-guide="chart.alertsPopover">
+    <div ref={rootRef} className={styles.popover} role="dialog" aria-label={ownSym ? `Indicator alerts for ${ownSym}` : 'Indicator alerts'}
+      data-guide="chart.alertsPopover" data-testid="indicator-alert-dialog"
+      onKeyDown={(e) => {
+        // Escape is this form's, not the chart's behind it (an open pick list takes its own Escape before the page sees it)
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose?.(); return }
+        tabStays(e, rootRef.current)
+      }}>
       <div className={styles.header}>
         <span className={styles.title}>
           Indicator Alerts
@@ -689,6 +718,9 @@ export default function IndicatorAlertPopover({
             ))}
           </select>
         </div>
+        {chartTfNote(chartTf, isNativeTf, tfLabel) && (
+          <p className={styles.runsNote} data-testid="alert-chart-tf-note">{chartTfNote(chartTf, isNativeTf, tfLabel)}</p>
+        )}
 
         {/* ⭐ WHICH CHART THIS ALERT BELONGS TO (spec §5 / Task 12). Rendered
             only where a chart id exists, unchecked by default, so a surface
@@ -727,6 +759,12 @@ export default function IndicatorAlertPopover({
         >
           {submitting ? 'Adding…' : 'Add Alert'}
         </button>
+        {confirmed && (
+          <div className={styles.confirmed} role="status" data-testid="alert-set-confirmation">{confirmed}</div>
+        )}
+        {/* ⭐ ONE PLAIN SENTENCE ABOUT WHEN AN ALERT IS CHECKED (`alertFormWords.ALERTS_RUN_LINE`): what the server does,
+            no more (`api/services/indicator_alert_evaluator.py`, `watchlist_alert_service.deliver_alert_payload`). */}
+        <p className={styles.runsNote} data-testid="alert-runs-note">{ALERTS_RUN_LINE}</p>
       </form>
 
       {/* ═══ SAVED, AND NOT OFFERED — WITH THE REASON ═══════════════════════

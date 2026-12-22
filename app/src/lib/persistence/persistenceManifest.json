@@ -4245,6 +4245,17 @@
       ]
     },
     {
+      "key": "uct.pickup.rows",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "internal",
+      "label": "Pick up card height while it loads",
+      "files": [
+        "app/src/pages/today/PickUpCard.jsx"
+      ]
+    },
+    {
       "key": "uct.placeDevice",
       "store": "localStorage",
       "scope": "device-local",

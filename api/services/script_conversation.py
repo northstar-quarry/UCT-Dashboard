@@ -1278,7 +1278,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         for note in (checked, None if prior else door_self_verify.data_start_line(pine)):   # (an edit does not say it again)
             if note and note not in said:
                 said = said_with_line(said, note)
-        dropped = door_self_verify.dropped_line(verdict)   # (2026-12-10) what the engine could not reproduce
+        dropped = door_self_verify.dropped_line(verdict, said)   # (2026-12-10) what the engine could not reproduce
         if dropped and dropped not in said:
             said = said_with_line(said, dropped)
         facts = door_self_verify.public_facts(verdict)
@@ -1481,6 +1481,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # rewrote most of the member's script is sent back ONCE to keep what was not asked about
         if problem is None and prior and unchanged(prior.get("source"), pine):
             trace["script"]["unchanged"] = True
+            from api.services import already_there  # noqa: PLC0415 -- (2026-12-21) nothing changed: no "now", no "I added"
+            reply = already_there.without_change_claims(reply)
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra(), prior=prior)
         from api.services import definition_conversation as _dct
         hint_fits = _dct.soft_repair_fits("pine_repair")    # (2026-12-06 exam class A) a hint never runs a turn long
@@ -1503,6 +1505,13 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
             note = rewrite_note(prior.get("source"), pine, "script")
+            # ⭐⭐ (2026-12-21, rig grades "edit side effects") a kept input's bounds or a titled plot's look that moved
+            # with no word of the member's asking for it is named in the same note (`edit_keeps_rest`)
+            from api.services import edit_keeps_rest
+            side = edit_keeps_rest.unasked_changes(prior.get("source"), pine, message, "pine")
+            if side:
+                trace["script"]["edit_side_effects"] = side
+                note = edit_keeps_rest.with_changes(note, side, "script")
             if note:
                 rewrite_repaired = True
                 fallback = (answer, reply, pine)
@@ -1603,6 +1612,28 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                                                        "input": answer or {}}]},
                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
                                                   "content": door_check.repair_note(found)}]},
+                ]
+                continue
+        # ⭐⭐ (2026-12-21, rig grades "found, and shipped unrepaired") the Pine lane's half of the JavaScript lane's rule: an
+        # output that shows nothing on the whole history (`door_self_verify.SHOWS_NOTHING_CODES`) is repaired whenever a
+        # repair call fits the turn, not only inside the hint budget; this script is the fallback, and its note is said
+        # only then (`door_pine_silence.repair_wanted`)
+        if (problem is None and not hint_fits and not verify_repaired and fallback is None and attempts < MAX_SCRIPT_CALLS
+                and tool_use_id):
+            from api.services import door_pine_silence
+            verdict = verified(pine)
+            if door_pine_silence.repair_wanted(verdict) and _dct.another_call_fits("pine_repair"):
+                verify_repaired = True
+                fallback = (answer, reply, pine)
+                trace["script"]["verify_repaired"] = [f.code for f in verdict.findings]
+                trace["script"]["verify_silence_repair"] = True
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": door_self_verify.repair_note(verdict.facts,
+                                                                                          list(verdict.findings),
+                                                                                          lane="script")}]},
                 ]
                 continue
         if problem is None:

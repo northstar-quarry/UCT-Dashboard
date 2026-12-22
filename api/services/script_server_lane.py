@@ -49,6 +49,10 @@ GUARD_DATA = "script:server-data"
 GUARD_OWN_DATA = "own-data:private"
 GUARD_RUN = "script:runtime"
 GUARD_DEADLINE = "script:deadline"
+#: ⭐ (2026-12-21) what an alert says of a script stopped by the clock: the chart fits such a program to its newest bars
+#: (``scriptColumns.js::fitAfterStop``); an alert does not yet, and says so instead of "ran past 2 s"
+ALERT_TOO_MUCH_WORK = (f"this indicator is too much work for an alert over {MAX_BARS:,} bars; the chart draws it over its "
+                       "newest bars")
 #: the ids of the paths the sandbox draws for a line shifted ahead (`prelude.js::__run`)
 AHEAD_ID = "ahead:"
 #: ⭐⭐ (2026-12-14, set d multi_timeframe-D004) the read rounds ran out: a limit of THIS run's supply, not the program's
@@ -242,8 +246,9 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
             return None
         return {"base": f"|{tf}|close", "sym": "", "tf": tf, "field": field, "back": 0, "raw": True}
     if len(parts) == 4 and parts[3] == READ_INSIDE:
-        # (2026-12-20) the day the bar is inside: a daily read only (``scriptReads.js::parseReadKey``)
-        if tf != "D":
+        # (2026-12-20) the day the bar is inside: a daily read (any symbol), or (2026-12-21) a weekly or monthly read of the
+        # chart's own symbol, the period the bar is inside (``scriptReads.js::parseReadKey``)
+        if not (tf == "D" or (not sym and tf in ("W", "M"))):
             return None
         base = f"{sym}|{tf}|close" if read_helper(field) else f"{sym}|{tf}|{field}"
         return {"base": base, "sym": sym, "tf": tf, "field": field, "back": 0, "inside": True,
@@ -288,6 +293,64 @@ def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str
     for j in at:
         v = col[j] if isinstance(j, int) and 0 <= j < len(col) else None
         out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
+    return out
+
+
+def periods_on_rows(code: str, field: str, rows: List[Mapping[str, Any]]) -> List[Any]:
+    """⭐⭐⭐ (2026-12-21, MEASURED on Deepvue's real chart: community 284 on AMD daily read the week holding the bar) a
+    Deepvue weekly or monthly read of the chart's symbol, one value per DAILY row: the rows grouped into weeks or months as
+    the resamplers bucket them (``ast_interpret._tf_bucket``), the read computed on those periods (a past one complete, the
+    forming one so far), each day its own period's value (``scriptColumns.js::periodsInside``, the twin)."""
+    from api.services import ast_interpret
+    periods: List[Dict[str, Any]] = []
+    period_of: List[Optional[int]] = []
+    last_key: Any = object()
+    for row in rows:
+        iso = ast_interpret._iso_day(row.get("t"))
+        if iso is None:
+            # (2026-12-21) a row whose day cannot be read is in no period: no value (``periodsInside``, the twin, skips it)
+            period_of.append(None)
+            continue
+        key = ast_interpret._tf_bucket(iso, code)
+        if not periods or key != last_key:
+            periods.append({"t": row.get("t"), "o": row.get("o"), "h": row.get("h"), "l": row.get("l"), "c": row.get("c"), "v": 0})
+            last_key = key
+        p = periods[-1]
+        h, lo, c, v = row.get("h"), row.get("l"), row.get("c"), row.get("v")
+        if isinstance(h, (int, float)) and math.isfinite(h):
+            p["h"] = h if not (isinstance(p["h"], (int, float)) and math.isfinite(p["h"])) else max(p["h"], h)
+        if isinstance(lo, (int, float)) and math.isfinite(lo):
+            p["l"] = lo if not (isinstance(p["l"], (int, float)) and math.isfinite(p["l"])) else min(p["l"], lo)
+        if isinstance(c, (int, float)) and math.isfinite(c):
+            p["c"] = c
+        if isinstance(v, (int, float)) and math.isfinite(v):
+            p["v"] += v
+        period_of.append(len(periods) - 1)
+    if not periods:
+        return []
+    col = ast_interpret.interpret(read_tree("", "", field, 0), periods, opts={"tf": code})
+    out: List[Any] = []
+    for k in period_of:
+        v = col[k] if k is not None and k < len(col) else None
+        out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
+    return out
+
+
+def periods_inside(code: str, field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
+                   chart_tf: Any, newest_final: bool, today: Optional[Sequence[Optional[Mapping[str, Any]]]] = None
+                   ) -> List[Any]:
+    """The same read below a day: each chart bar the value of the day it is inside (``periods_on_rows``). ``today``: one
+    day-so-far row per chart bar (``alert_daily_supply.running_rows``), so each of today's bars reads its period through
+    ITSELF and never a later bar (``ast_interpret.today_values``)."""
+    from api.services import ast_interpret
+    rows = [dict(b) for b in frame_bars]
+    per_day = periods_on_rows(code, field, rows)
+    at, _stale = ast_interpret.daily_read_placement(rows, list(chart_bars), chart_tf, newest_final, inside=True)
+    out = [per_day[j] if isinstance(j, int) and 0 <= j < len(per_day) else None for j in at]
+    if today is not None and len(today) == len(out):
+        vals = ast_interpret.today_values(("periods", code, field), rows, today,
+                                          lambda rs: (periods_on_rows(code, field, rs) or [None])[-1])
+        out = list(vals)                                   # every bar its own day so far, or no value
     return out
 
 
@@ -453,6 +516,15 @@ def table_reads(drawings: Any, tables: int = 2, rows: int = 12) -> List[List[Lis
     return out
 
 
+def _table_blanks(drawings: Any) -> Any:
+    """(2026-12-21) how much of the run's table reads n/a (`door_table_blanks.blanks`); None when it cannot be read."""
+    try:
+        from api.services import door_table_blanks
+        return door_table_blanks.blanks(drawings)
+    except Exception:                                  # noqa: BLE001 -- nothing is read
+        return None
+
+
 def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
     ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
@@ -568,9 +640,15 @@ def port_deepvue(source: str) -> Dict[str, Any]:
     return {"source": ported, "notes": [str(n) for n in got.get("notes") or []]}
 
 
+def chart_ticker(sym: Any) -> str:
+    """⭐⭐ (2026-12-21) The symbol a run is for, as the script reads it (``bar.ticker``): the text, trimmed, upper case; ''
+    for anything that is not text. The twin of the chart's ``packBars.js::scriptTicker``."""
+    return sym.strip().upper() if isinstance(sym, str) else ""
+
+
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
-        raw_drawings: bool = False) -> Dict[str, Any]:
+        raw_drawings: bool = False, ticker: Optional[str] = None) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
@@ -579,7 +657,9 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     those are computed (only those: never the whole declared set unless the rounds run out) and the script runs again,
     every run under the same limits. A read the reader refuses (or one the script did not declare) stops the run under
     its own guard. ``data_columns`` (2026-12-01): ``{id: [value|None per bar]}``, each declared UCT data read as the formula lane
-    computed it on these bars (``bar.data``). Raises ``ScriptRefused`` by name."""
+    computed it on these bars (``bar.data``). ``ticker`` (2026-12-21): the symbol these bars are of, read by the script as
+    ``bar.ticker`` (`chart_ticker`, the chart's own spelling); without one ``bar.ticker`` is ''. Raises ``ScriptRefused``
+    by name."""
     import quickjs
     if not isinstance(source, str) or not source.strip():
         raise ScriptRefused(GUARD_RUN, "the indicator has no source")
@@ -610,7 +690,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
                "inputs": dict(inputs or {}), "caps": drawing_caps(),
                "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},
-               **({"reads": supplied} if supplied is not None else {})}
+               **({"reads": supplied} if supplied is not None else {}),
+               **({"ticker": chart_ticker(ticker)} if chart_ticker(ticker) else {})}
     for rnd in range(MAX_READ_ROUNDS + 1):
         if supplied is not None and rnd == MAX_READ_ROUNDS:
             for key in allowed:                      # the rounds ran out: every declared read, once, for the last run
@@ -660,6 +741,13 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     else:
         raise ScriptRefused(GUARD_READ_ROUNDS, "the script kept asking for reads it had already been given")
     parsed = json.loads(out)
+    # (2026-12-21, capability N535) the run's bar.trade book as the engine kept it: the closed trades (their entry and exit
+    # bars, newest 500) and the one still open, so a check can tell the bars a position was held on
+    try:
+        book = json.loads(ctx.eval("JSON.stringify(typeof __trades === 'object' ? "
+                                   "{closed: __trades.api.trades(500), open: __trades.api.open} : null)"))
+    except Exception:  # noqa: BLE001 -- a book the context cannot hand over is no book
+        book = None
     cols = {}
     for k, col in (parsed.get("columns") or {}).items():
         cols[k] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
@@ -674,10 +762,12 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     alerts = {int(k): [str(m) for m in said] for k, said in said_by_bar.items()
               if str(k).isdigit() and isinstance(said, list)}
     return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
+            "trades": book if isinstance(book, dict) else None,
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
                          "tables": table_reads(drawings),
+                         "blank": _table_blanks(drawings),
                          "newest": newest_placed(drawings),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)

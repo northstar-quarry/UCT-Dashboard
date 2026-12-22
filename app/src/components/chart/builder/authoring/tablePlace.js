@@ -20,7 +20,11 @@ export function cornerOfTable(given, had, words) {
 // ─── the JavaScript lane: the corner is written in the program, so "nobody named it" is kept beside it ───
 /** On a stored definition's `meta`: the corner its program names was nobody's wish. */
 export const FREE_CORNER = 'free'
-const drawsTable = (source) => typeof source === 'string' && /\bbar\s*\.\s*table\s*\(/.test(source)
+// ⭐⭐ (2026-12-21, rig asks strategy-D005, capability N535: "the backtest table floats over the top of the price pane") ... AND
+// A TABLE WRITTEN AS ROWS. A program draws a table with `bar.table(...)` or with `bar.rows(...)` (label, value, format: every
+// results table of a model-trade build). Only the first was seen here, so a rows table kept the top right whatever stood
+// there: 27 of the 166 table builds in the rig's arms of 19-21 Dec.
+const drawsTable = (source) => typeof source === 'string' && /\bbar\s*\.\s*(?:table|rows)\s*\(/.test(source)
 const free = new Set()
 /** Remember a program whose corner is free, so the next turn's rewrite of it knows (the program itself goes to the server as it is). */
 export const rememberCorner = (source, meta) => { if (meta && meta.tableCorner === FREE_CORNER && typeof source === 'string') free.add(source) }

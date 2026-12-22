@@ -77,6 +77,8 @@ from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read
 from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
+from api.services import already_there                           # (2026-12-21) a follow-up asking for what is there
+from api.services import followup_edits                          # ⭐⭐ (2026-12-21) a follow-up that changes the script stays an edit
 from api.services import door_call_times                         # (2026-12-12) the seconds of every call of a turn
 from api.services import kept_build                              # ⭐⭐ (2026-12-12) a finished build is never lost
 from api.services import named_indicators
@@ -17761,6 +17763,14 @@ PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet,
 #: plot the 200 SMA" after a script was built as a separate indicator; it is a change of the script on screen.
 _EDIT_CUE = re.compile(r"\b(?:instead|only|too|as\s+well|also|in\s+addition|on\s+top|alongside|"
                        r"in\s+the\s+same\s+(?:script|indicator|study|one|pane))\b", re.I)
+#: ⭐⭐ (2026-12-21, rig set n N902 "make the 70 a setting", N041 "make the 4% a setting for each side": 38 of 38 saved
+#: follow-ups were read as a NEW indicator, so the working script was not sent and came back rebuilt: its scale, a
+#: line's width and other settings' bounds gone) a number or a part MADE A SETTING is a change of the script on screen:
+#: nothing is an indicator of its own by being a setting. Never a request that says what the setting is "with".
+_MAKES_A_SETTING = re.compile(
+    r"^\W*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+    r"(?:make|turn|set|expose|have|let\s+me\s+(?:change|set|pick|choose))\b(?:(?!\bwith\b)[^.;\n]){0,60}?"
+    r"\b(?:an?|into\s+an?|as\s+an?|its\s+own|separate)\s+(?:setting|input|parameter|option)s?\b", re.I)
 #: ⭐⭐ (2026-12-06 exam class B) a drawing part or a style word: what a script DRAWS, never an indicator of its own.
 #: "show arrows on crossovers", "dotted lines", "in blue" got the change-or-new question; each changes the script.
 _PART_WORD = re.compile(
@@ -18074,6 +18084,23 @@ def _makes_its_own_word(words: str, its_words: Any) -> bool:
         return False
 
 
+def _plainly_edits_it(words: str, prior: Mapping[str, Any], its_names: Any, its_words: Any, chart: Any,
+                      can_add: Any) -> bool:
+    """⭐⭐ (2026-12-21, every saved rig follow-up replayed: 635 of 7,747 sent with a working script were read as NEW, and
+    25 of the 28 distinct messages plainly change the script) `followup_edits.plainly_an_edit` over this script's own
+    words and declared titles. "make the ..." is left to the ordinary reads when the door answers its words by name
+    (a built-in asked for). Never raises (False)."""
+    try:
+        titles, captions = _script_strings(str(prior.get("source") or ""))
+        declared = " | ".join([str(prior.get("name") or "")] + titles + captions)
+        rule = followup_edits.plainly_an_edit(words, set(its_names) | set(its_words), declared, its_names)
+        if rule == "makes_the" and door_answers_by_name(words, chart, can_add):
+            return False
+        return rule is not None
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
                    can_add: Any = frozenset()) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
@@ -18089,10 +18116,13 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
         words = message.strip()
-        if _NEW_CUE.search(words) and not _A_SECOND_PART.search(words):
-            return CARRIED_NEW
         said = _vocab_words(words)
         its_names, its_words = _script_vocabulary(prior)
+        # (2026-12-21) "a separate pane", "add a second one at 40" and, in a plain edit, "a new 30 bar high" say nothing
+        # of a new indicator
+        plain_edit = _plainly_edits_it(words, prior, its_names, its_words, chart, can_add)
+        if _NEW_CUE.search(followup_edits.without_part_phrases(words, plain_edit)) and not _A_SECOND_PART.search(words):
+            return CARRIED_NEW
         names_it = bool(said & its_names)
         refers = (bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
                   or bool(_ALERT_OPEN.match(words)))
@@ -18104,6 +18134,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             return CARRIED_EDIT
         if _points_at_its_parts(words, its_words | its_names):
             return CARRIED_EDIT
+        if plain_edit:
+            return CARRIED_EDIT                    # (2026-12-21) read before the whole-request rule: `followup_edits`
         if _whole_request(words, said, its_names) or _AN_INDICATOR.search(words) and not _EDIT_REF.search(words):
             return CARRIED_NEW
         if not names_it and _asks_for_its_own(words, prior):
@@ -18120,6 +18152,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if not refers and _PART_WORD.search(words) and not door_answers_by_name(words, chart, can_add):
             # (2026-12-06 exam class B) a drawing part or a style, with no other indicator named: its edit
             refers = True
+        if not refers and _MAKES_A_SETTING.search(words) and not door_answers_by_name(words, chart, can_add):
+            refers = True                          # (2026-12-21) "make the 70 a setting": its edit, never a new build
         if _BUILD_VERB.match(words) and not refers:
             # (re-review R2-1) NEW for an object the ordinary routes recognise, or one nobody recognises; "show 10" changes this one
             if _SAYS_NOTHING.search(words):
@@ -18990,6 +19024,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if undo_ask(words):
             trace["carried"]["undo"] = True
             return undo_answer(revision)
+        # (2026-12-21, set N N041 / N902) "make the 4% a setting for each side" of a script whose two settings already
+        # hold it: said by the door, with their names; no writer call and nothing changed (`already_there`)
+        there = already_there.answer(words, prior) if intent == CARRIED_EDIT else None
+        if there:
+            trace["carried"]["already_there"] = True
+            return undo_answer(revision, there)
         if intent == CARRIED_ASK:
             trace["carried"]["ask"] = True
             return carried_ask_answer(prior, revision)
@@ -20082,8 +20122,8 @@ def _said_after(out: Dict[str, Any], reply: str) -> None:
 
 def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
     """⭐⭐ (2026-12-07 speed5, blind honesty review) A BUILT reply READ AGAINST WHAT WAS BUILT, on every lane:
-      - a hidden plot's invented purpose ("so the script can be used in alerts") becomes the true one when the program
-        sets no alert (`reply_claims.hidden_plot_reasons_cut`);
+      - a hidden plot's invented purpose ("so the script can be used in alerts") is cut when the program sets no alert
+        (`reply_claims.hidden_plot_reasons_cut`);
       - a mark on the NET insider read compared with zero says it marks only the sessions one side outweighed
         (`reply_claims.narrowed_condition_lines`), read off the patch's trees or the script;
       - a Pine shade the member asked to be see-through, written opaque, is given transparency 80
