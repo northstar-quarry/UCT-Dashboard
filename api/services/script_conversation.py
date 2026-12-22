@@ -1503,6 +1503,13 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
                 and hint_fits):
             note = rewrite_note(prior.get("source"), pine, "script")
+            # ⭐⭐ (2026-12-21, rig grades "edit side effects") a kept input's bounds or a titled plot's look that moved
+            # with no word of the member's asking for it is named in the same note (`edit_keeps_rest`)
+            from api.services import edit_keeps_rest
+            side = edit_keeps_rest.unasked_changes(prior.get("source"), pine, message, "pine")
+            if side:
+                trace["script"]["edit_side_effects"] = side
+                note = edit_keeps_rest.with_changes(note, side, "script")
             if note:
                 rewrite_repaired = True
                 fallback = (answer, reply, pine)

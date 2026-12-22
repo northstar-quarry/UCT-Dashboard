@@ -23,6 +23,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import edit_keeps_rest
 from api.services import picture_parts
 from api.services import picture_reads
 from api.services import code_paste, cookbook
@@ -2875,6 +2876,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if stale:
                     note = stale_names_note(stale)
                     trace["js"]["stale_names"] = stale
+                # ⭐⭐ (2026-12-21, rig grades "edit side effects") a kept part whose declared look or bounds moved with no
+                # word of the member's asking for it is named in the same note (`edit_keeps_rest`); never after one of
+                # UCT's own checks sent the program back, whose repair may be the change
+                side = ([] if fallback is not None or verify_repaired else
+                        edit_keeps_rest.unasked_changes(prior.get("source"), source, message, "js"))
+                if side:
+                    trace["js"]["edit_side_effects"] = side
+                    note = edit_keeps_rest.with_changes(note, side, "js")
                 if note:
                     rewrite_repaired = True
                     fallback = (answer, reply, source)
