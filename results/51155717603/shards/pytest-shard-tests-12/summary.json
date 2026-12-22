@@ -1,0 +1,18 @@
+{
+  "suite": "pytest",
+  "collected": 4564,
+  "passed": 4544,
+  "failed": 5,
+  "errored": 0,
+  "skipped": 15,
+  "wall_s": 562.08,
+  "failed_files": [
+    "tests/test_ffseed_parallel.py",
+    "tests/test_fixture_bar_rows_guard.py",
+    "tests/test_flat_top_golden.py",
+    "tests/test_flow_read_gate_manifest.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "5 failed, 4544 passed, 15 skipped, 14653 warnings in 562.08s (0:09:22)",
+  "ok": true
+}

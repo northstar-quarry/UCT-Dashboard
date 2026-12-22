@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 934,
+  "passed": 932,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 59.21,
+  "failed_files": [
+    "tests/econ/test_isolation.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 932 passed, 16 warnings in 59.21s",
+  "ok": true
+}

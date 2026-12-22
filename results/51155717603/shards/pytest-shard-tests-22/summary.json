@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 3309,
+  "passed": 3307,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 556.08,
+  "failed_files": [
+    "tests/test_preference_value_validation.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 3307 passed, 1 skipped, 5 warnings in 556.08s (0:09:16)",
+  "ok": true
+}

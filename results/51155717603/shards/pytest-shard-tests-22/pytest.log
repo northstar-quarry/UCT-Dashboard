@@ -1,0 +1,110 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+.....F.................................................................. [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+..................s..................................................... [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+.....................................................................    [100%]
+=================================== FAILURES ===================================
+________________ test_theme_catalog_matches_the_client_catalog _________________
+
+    def test_theme_catalog_matches_the_client_catalog():
+        ids = re.findall(r"\b(?:dark|light)\('([a-z0-9-]+)'", _read("styles", "appThemes.js"))
+        assert len(ids) >= 18, "theme catalog scan is broken"
+        assert sorted(ids) == sorted(auth_router._APP_THEME_CATALOG)
+        # every chart theme the hand-tuned list lacks is an app theme too (appThemes.js builds them)
+        chart_ids = re.findall(r"\{ id: '([a-z0-9-]+)', name:", _read("components", "chart", "chartThemes.js"))
+        assert len(chart_ids) >= 50, "chart theme catalog scan is broken"
+        covered_src = re.search(r"CHART_IDS_COVERED = new Set\(\[([^\]]*)\]", _read("styles", "appThemes.js")).group(1)
+        covered = set(re.findall(r"'([a-z0-9-]+)'", covered_src)) | set(ids)
+        assert sorted(c for c in chart_ids if c not in covered) == sorted(auth_router._APP_THEME_FROM_CHARTS)
+        base = re.findall(r"\{ value: '([a-z]+)'", _read("components", "AppThemePicker.jsx"))
+>       assert sorted(base) == sorted(auth_router._APP_THEME_BASE)
+E       AssertionError: assert ['auto', 'dar...ight', 'oled'] == ['dark', 'light', 'oled']
+E         
+E         At index 0 diff: 'auto' != 'dark'
+E         Left contains one more item: 'oled'
+E         
+E         Full diff:
+E           [
+E         +     'auto',
+E               'dark',
+E               'light',
+E               'oled',
+E           ]
+
+tests/test_preference_value_validation.py:63: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_pine_runtime_switch_on.py::test_D1_the_default_is_pinned_in_SOURCE_not_only_in_behaviour
+tests/test_pine_strategy_backtest.py::test_E3_walks_the_new_route_and_it_cannot_reach_the_sweep
+tests/test_placeholder_stop_is_one_definition.py::test_only_ONE_module_defines_a_placeholder_stop_test
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_public_note_headers.py:206: app/dist not built here, so the real app registers no SPA catch-all; legs (1) and (2) above carry the proof (the gate builds dist and runs this leg)
+FAILED tests/test_preference_value_validation.py::test_theme_catalog_matches_the_client_catalog - AssertionError: assert ['auto', 'dar...ight', 'oled'] == ['dark', 'light', 'oled']
+  
+  At index 0 diff: 'auto' != 'dark'
+  Left contains one more item: 'oled'
+  
+  Full diff:
+    [
+  +     'auto',
+        'dark',
+        'light',
+        'oled',
+    ]
+1 failed, 3307 passed, 1 skipped, 5 warnings in 556.08s (0:09:16)

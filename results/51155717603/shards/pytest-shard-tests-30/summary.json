@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 10694,
+  "passed": 10693,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 1100.02,
+  "failed_files": [
+    "tests/test_two_engines_do_not_agree.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 10693 passed, 2 xfailed, 59 warnings in 1100.02s (0:18:20)",
+  "ok": true
+}

@@ -1,0 +1,167 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 10%]
+.....................................F.................................. [ 20%]
+........................................................................ [ 30%]
+........................................................................ [ 40%]
+........................................................................ [ 50%]
+........................................................................ [ 61%]
+........................................................................ [ 71%]
+........................................................................ [ 81%]
+........................................................................ [ 91%]
+....................................F.....................               [100%]
+=================================== FAILURES ===================================
+_ test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one _
+
+    def test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one():
+        """⛔ THE NON-MEASUREMENT ASSERTION, AS A DURABLE RAIL.
+    
+        `require_paid` is defined LOCALLY, once per router, each with its OWN 402
+        sentence — that is the shipped pattern (`api/routers/signature.py:174`), and
+        inventing a shared one for a Phase D task would change TWO OTHER ROUTERS'
+        behaviour as a side effect of tiering the builder. So:
+    
+          * every module that gates on it DEFINES it (a module that IMPORTS one from
+            a sibling is the shared gate wearing a different hat);
+          * the 402 sentences are DISTINCT, which is what makes a support question
+            answerable — "which surface refused me" is readable off the message;
+          * and `user_definitions.py` is among the definers, which is the half that
+            would go red if this task had taken the tidy route.
+        """
+        definers: dict[str, list[str]] = {}
+        importers: list[str] = []
+    
+        for path in _router_modules():
+            tree = pyast.parse(path.read_text(encoding="utf-8"))
+            defs = _require_paid_defs(tree)
+            if defs:
+                assert len(defs) == 1, f"{path.name} defines require_paid twice"
+                details = [
+                    kw.value.value
+                    for n in pyast.walk(defs[0])
+                    if isinstance(n, pyast.Call)
+                    and isinstance(n.func, pyast.Name) and n.func.id == "HTTPException"
+                    for kw in n.keywords
+                    if kw.arg == "detail" and isinstance(kw.value, pyast.Constant)
+                ]
+                definers[path.name] = details
+            for n in pyast.walk(tree):
+                if isinstance(n, pyast.ImportFrom) and any(
+                        a.name == "require_paid" for a in (n.names or [])):
+                    importers.append(path.name)
+    
+        assert "user_definitions.py" in definers, (
+            "this router no longer defines its own require_paid — the tidy refactor "
+            "this task was told not to make")
+        assert definers["user_definitions.py"] == [PAID_DETAIL], definers["user_definitions.py"]
+        # ⛔ ONE RECORDED IMPORTER, AND IT IS A DISAGREEMENT RATHER THAN AN
+        # OVERSIGHT. `indicator_vision.py` imports this router's `require_paid`
+        # deliberately, and says so in its own module docstring: "It is the same
+        # gate on the same product surface, and `tests/test_exposed_routes_gated`
+        # reads gates BY OBJECT IDENTITY — sharing the object is what makes this
+        # route's gate the very thing that file already measures, rather than a
+        # look-alike."
+        #
+        # ⭐ THE HARM THIS ASSERTION NAMES DOES NOT OCCUR HERE. The concern is a
+        # SHARED gate "which would change other routers' behaviour as a side
+        # effect" — importing an existing object changes nothing about the router
+        # that defines it. What IS lost is the other half: a member refused at the
+        # vision door reads the DEFINITIONS door's 402 sentence, so "which surface
+        # locked me out" is not answerable for that one route. That cost is real,
+        # it is small, and it belongs to the owner of that file rather than to this
+        # rail.
+        #
+        # ⚠️ AN ENTRY HERE IS A COUNTDOWN, NOT A PARKING SPACE. The assertion below
+        # deletes the excuse the moment it stops being true: if that module ever
+        # defines its own gate, this goes red and the entry must be removed.
+        ALLOWED_IMPORTERS = {"indicator_vision.py"}
+        assert set(importers) <= ALLOWED_IMPORTERS, (
+            f"{sorted(set(importers) - ALLOWED_IMPORTERS)} import require_paid from "
+            "somewhere else — the shared gate this task was told not to invent, "
+            "which would change other routers' behaviour as a side effect")
+        assert ALLOWED_IMPORTERS <= set(importers), (
+            f"{sorted(ALLOWED_IMPORTERS - set(importers))} no longer imports "
+            f"require_paid — it presumably defines its own now, which is what this "
+            f"rail wants. Delete it from ALLOWED_IMPORTERS.")
+    
+        # Every definer speaks for itself: one sentence each, all distinct.
+        sentences = [d for details in definers.values() for d in details]
+        assert all(len(d) == 1 for d in definers.values()), definers
+>       assert len(set(sentences)) == len(sentences), (
+            f"two routers refuse with the SAME sentence — a member cannot tell which "
+            f"surface locked them out: {sentences}")
+E       AssertionError: two routers refuse with the SAME sentence — a member cannot tell which surface locked them out: ['AI Search requires a paid plan', 'Alert routing and webhooks require a paid plan', 'Analyst and ownership data require a paid plan', 'The analyst revision history requires a paid plan', 'Phone app notifications require a paid plan', 'Phone app notifications require a paid plan', 'Backtesting requires a paid plan', 'The breadth monitor requires a paid plan', 'Calendar personalization requires a paid plan', 'Calendar depth requires a paid plan', 'Full catalyst history requires a paid plan', 'Chart IQ requires a paid plan', 'The Chart IQ daily lists require a paid plan', 'Congressional trades require a paid plan', 'Corporate actions require a paid plan', 'COT data requires a paid plan', 'Data export requires a paid plan', 'The decision record requires a paid plan', "A definition's forward record requires a paid plan", 'The delisted registry requires a paid plan', 'The Desk requires a paid plan', 'The dilution watch requires a paid plan', 'Earnings intelligence requires a paid plan', 'Educational Videos require a paid plan', 'The daily wire surface requires a paid plan', 'Entity resolution requires a paid plan', 'ETF look-through requires a paid plan', 'Historical studies require a paid plan', 'Expected-move research requires a paid plan', 'Factor exposure requires a paid plan', 'Fed watch requires a paid plan', 'Filing changes require a paid plan', 'The earnings table requires a paid plan', 'Group figures require a paid plan', 'Group and peer data requires a paid plan', 'The TradingView alert receiver requires a paid plan', 'Index changes require a paid plan', 'Insider activity requires a paid plan', 'The Compass knowledge base requires a paid plan', 'The IV history requires a paid plan', 'Notebook Ask requires a paid plan', 'List alerts require a paid plan', 'The market dividend calendar requires a paid plan', 'Market history requires a paid plan', 'The Market Indicators library requires a paid plan', 'Member interest requires a paid plan', 'Mergers and acquisitions require a paid plan', 'The Model Book requires a paid plan', 'The news & catalysts feed requires a paid plan', 'The news desk requires a paid plan', 'The NH-NL scanner requires a paid plan', 'Notebook AI changes require a paid plan', 'Chart plans require a paid plan', 'Earnings prep requires a paid plan', 'The entry context requires a paid plan', 'The technical fingerprint requires a paid plan', 'Email to Notebook requires a paid plan', 'Journal styles require a paid plan', 'The sample notebook is part of a paid plan.', 'Personal API tokens require a paid plan', 'Plan grades require a paid plan', 'My Playbook requires a paid plan', 'Publishing to the web requires a paid plan', 'Research capture requires a paid plan', 'Review drafts require a paid plan', 'Routines and trackers require a paid plan', 'The setups board and Find more like this require a paid plan', 'Share links require a paid plan', 'Ready-made widgets require a paid plan', 'Smart chips require a paid plan', 'The community template gallery requires a paid plan', 'Thesis chips require a paid plan', 'Importing tweets requires a paid plan', 'The visual playbook requires a paid plan', 'Voice notes are part of a paid plan.', 'Built widgets require a paid plan', 'Notebook widgets require a paid plan', 'Checklist from my winners requires a paid plan', 'Your trading year requires a paid plan', 'Writing help requires a paid plan', 'Options analytics require a paid plan', 'The option chain requires a paid plan', 'The option screener requires a paid plan', 'The pattern engine requires a paid plan', 'Pine breadth data requires a paid plan', 'Pine event data (earnings, dividends, splits) requires a paid plan', 'Pine financial data (request.financial) requires a paid plan', 'Strategy backtesting requires a paid plan', 'Translating a Pine script requires a paid plan', 'Portfolio risk requires a paid plan', 'Positioning data requires a paid plan', 'Public records require a paid plan', 'The regime classifier requires a paid plan', 'Call replay requires a paid plan', 'This Research tab requires a paid plan', 'Research depth panels require a paid plan', 'Research notices require a paid plan', 'Revenue by segment requires a paid plan', 'RS rankings require a paid plan', 'Live scans require a paid plan', 'Saved scans require a paid plan', 'On-demand scans require a paid plan', 'Scanner presets require a paid plan', 'The Market Map requires a paid plan', 'Screen alerts and Send to watchlist require a paid plan', 'The screener requires a paid plan', 'Screen backtesting requires a paid plan', 'Community scan layouts require a paid plan', "The screener's New today list requires a paid plan", 'Plain-English screens require a paid plan', 'Seasonality requires a paid plan', 'Sector strength requires a paid plan', 'How setups acted requires a paid plan', 'Short interest requires a paid plan', 'UCT Signature indicators require a paid plan', 'Single-stock ETF families require a paid plan', 'Stock profiles require a paid plan', 'Stock statistics require a paid plan', 'Study requires a paid plan', 'Thematic indexes require a paid plan', 'Theme performance requires a paid plan', 'Custom theme sets require a paid plan', 'Ticker history requires a paid plan', 'Time and Sales requires a paid plan', 'The Traders surface requires a paid plan', 'Treasury auctions require a paid plan', 'Treasury yields require a paid plan', 'UCT Agent requires a paid plan', 'Custom indicators require a paid plan', 'The volume footprint requires a paid plan', 'The Volume Surge scanner requires a paid plan', 'Push notifications require a paid plan', 'The trader archive requires a paid plan', 'Team call history requires a paid plan']
+E       assert 133 == 134
+E        +  where 133 = len({"A definition's forward record requires a paid plan", 'AI Search requires a paid plan', 'Alert routing and webhooks r... and ownership data require a paid plan', 'Backtesting requires a paid plan', 'Built widgets require a paid plan', ...})
+E        +    where {"A definition's forward record requires a paid plan", 'AI Search requires a paid plan', 'Alert routing and webhooks r... and ownership data require a paid plan', 'Backtesting requires a paid plan', 'Built widgets require a paid plan', ...} = set(['AI Search requires a paid plan', 'Alert routing and webhooks require a paid plan', 'Analyst and ownership data requi...quires a paid plan', 'Phone app notifications require a paid plan', 'Phone app notifications require a paid plan', ...])
+E        +  and   134 = len(['AI Search requires a paid plan', 'Alert routing and webhooks require a paid plan', 'Analyst and ownership data requi...quires a paid plan', 'Phone app notifications require a paid plan', 'Phone app notifications require a paid plan', ...])
+
+tests/test_user_definitions_auth.py:366: AssertionError
+___ test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale ____
+
+audited = {'cap-01': {'strict': (0, 1), 'window': 'seen'}, 'cap-02': {'strict': (0, 0), 'window': 'seen'}, 'cap-03': {'strict': (0, 3), 'window': 'seen'}, 'cap-04': {'strict': (0, 3), 'window': 'seen'}, ...}
+
+    def test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale(audited):
+>       _ratchet(audited)
+
+tests/test_value_cases_blind_ratchet.py:115: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+audited = {'cap-01': {'strict': (0, 1), 'window': 'seen'}, 'cap-02': {'strict': (0, 0), 'window': 'seen'}, 'cap-03': {'strict': (0, 3), 'window': 'seen'}, 'cap-04': {'strict': (0, 3), 'window': 'seen'}, ...}
+
+    def _ratchet(audited):
+        window = {cid for cid, r in audited.items() if r["window"] == "unseen"}
+        strict = {cid: r["strict"][0] for cid, r in audited.items() if r["strict"][0]}
+        unaccepted_window = sorted(window - set(ACCEPTED_WINDOW))
+        stale_window = sorted(set(ACCEPTED_WINDOW) - window)
+        accepted_strict = {cid: sum(n for n, _r in parts) for cid, parts in ACCEPTED_STRICT.items()}
+        over = sorted(f"{cid}: {n} unseen, {accepted_strict.get(cid, 0)} accepted" for cid, n in strict.items()
+                      if n > accepted_strict.get(cid, 0))
+        stale = sorted(f"{cid}: {strict.get(cid, 0)} unseen, {n} accepted" for cid, n in accepted_strict.items()
+                       if strict.get(cid, 0) < n)
+        assert unaccepted_window == [], f"a case cannot see a window one bar longer: give it an edge, or a reason: {unaccepted_window}"
+>       assert over == [], f"a case cannot see a strict comparison flipped: give it an edge, or a reason: {over}"
+E       AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+E       assert ['k01: 3 unse..., 0 accepted'] == []
+E         
+E         Left contains 2 more items, first extra item: 'k01: 3 unseen, 0 accepted'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'k01: 3 unseen, 0 accepted',
+E         +     'k04: 2 unseen, 0 accepted',
+E         + ]
+
+tests/test_value_cases_blind_ratchet.py:110: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_user_definition_edit_forget.py::test_forget_has_a_PRODUCTION_call_site_and_it_is_the_write_path
+tests/test_user_definition_edit_forget.py::test_user_value_functions_docstring_claim_about_forget_is_TRUE_now
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_user_definitions_auth.py::test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one - AssertionError: two routers refuse with the SAME sentence — a member cannot tell which surface locked them out: ['AI Search requires a paid plan', 'Alert routing and webhooks require a paid plan', 'Analyst and ownership data require a paid plan', 'The analyst revision history requires a paid plan', 'Phone app notifications require a paid plan', 'Phone app notifications require a paid plan', 'Backtesting requires a paid plan', 'The breadth monitor requires a paid plan', 'Calendar personalization requires a paid plan', 'Calendar depth requires a paid plan', 'Full catalyst history requires a paid plan', 'Chart IQ requires a paid plan', 'The Chart IQ daily lists require a paid plan', 'Congressional trades require a paid plan', 'Corporate actions require a paid plan', 'COT data requires a paid plan', 'Data export requires a paid plan', 'The decision record requires a paid plan', "A definition's forward record requires a paid plan", 'The delisted registry requires a paid plan', 'The Desk requires a paid plan', 'The dilution watch requires a paid plan', 'Earnings intelligence requires a paid plan', 'Educational Videos require a paid plan', 'The daily wire surface requires a paid plan', 'Entity resolution requires a paid plan', 'ETF look-through requires a paid plan', 'Historical studies require a paid plan', 'Expected-move research requires a paid plan', 'Factor exposure requires a paid plan', 'Fed watch requires a paid plan', 'Filing changes require a paid plan', 'The earnings table requires a paid plan', 'Group figures require a paid plan', 'Group and peer data requires a paid plan', 'The TradingView alert receiver requires a paid plan', 'Index changes require a paid plan', 'Insider activity requires a paid plan', 'The Compass knowledge base requires a paid plan', 'The IV history requires a paid plan', 'Notebook Ask requires a paid plan', 'List alerts require a paid plan', 'The market dividend calendar requires a paid plan', 'Market history requires a paid plan', 'The Market Indicators library requires a paid plan', 'Member interest requires a paid plan', 'Mergers and acquisitions require a paid plan', 'The Model Book requires a paid plan', 'The news & catalysts feed requires a paid plan', 'The news desk requires a paid plan', 'The NH-NL scanner requires a paid plan', 'Notebook AI changes require a paid plan', 'Chart plans require a paid plan', 'Earnings prep requires a paid plan', 'The entry context requires a paid plan', 'The technical fingerprint requires a paid plan', 'Email to Notebook requires a paid plan', 'Journal styles require a paid plan', 'The sample notebook is part of a paid plan.', 'Personal API tokens require a paid plan', 'Plan grades require a paid plan', 'My Playbook requires a paid plan', 'Publishing to the web requires a paid plan', 'Research capture requires a paid plan', 'Review drafts require a paid plan', 'Routines and trackers require a paid plan', 'The setups board and Find more like this require a paid plan', 'Share links require a paid plan', 'Ready-made widgets require a paid plan', 'Smart chips require a paid plan', 'The community template gallery requires a paid plan', 'Thesis chips require a paid plan', 'Importing tweets requires a paid plan', 'The visual playbook requires a paid plan', 'Voice notes are part of a paid plan.', 'Built widgets require a paid plan', 'Notebook widgets require a paid plan', 'Checklist from my winners requires a paid plan', 'Your trading year requires a paid plan', 'Writing help requires a paid plan', 'Options analytics require a paid plan', 'The option chain requires a paid plan', 'The option screener requires a paid plan', 'The pattern engine requires a paid plan', 'Pine breadth data requires a paid plan', 'Pine event data (earnings, dividends, splits) requires a paid plan', 'Pine financial data (request.financial) requires a paid plan', 'Strategy backtesting requires a paid plan', 'Translating a Pine script requires a paid plan', 'Portfolio risk requires a paid plan', 'Positioning data requires a paid plan', 'Public records require a paid plan', 'The regime classifier requires a paid plan', 'Call replay requires a paid plan', 'This Research tab requires a paid plan', 'Research depth panels require a paid plan', 'Research notices require a paid plan', 'Revenue by segment requires a paid plan', 'RS rankings require a paid plan', 'Live scans require a paid plan', 'Saved scans require a paid plan', 'On-demand scans require a paid plan', 'Scanner presets require a paid plan', 'The Market Map requires a paid plan', 'Screen alerts and Send to watchlist require a paid plan', 'The screener requires a paid plan', 'Screen backtesting requires a paid plan', 'Community scan layouts require a paid plan', "The screener's New today list requires a paid plan", 'Plain-English screens require a paid plan', 'Seasonality requires a paid plan', 'Sector strength requires a paid plan', 'How setups acted requires a paid plan', 'Short interest requires a paid plan', 'UCT Signature indicators require a paid plan', 'Single-stock ETF families require a paid plan', 'Stock profiles require a paid plan', 'Stock statistics require a paid plan', 'Study requires a paid plan', 'Thematic indexes require a paid plan', 'Theme performance requires a paid plan', 'Custom theme sets require a paid plan', 'Ticker history requires a paid plan', 'Time and Sales requires a paid plan', 'The Traders surface requires a paid plan', 'Treasury auctions require a paid plan', 'Treasury yields require a paid plan', 'UCT Agent requires a paid plan', 'Custom indicators require a paid plan', 'The volume footprint requires a paid plan', 'The Volume Surge scanner requires a paid plan', 'Push notifications require a paid plan', 'The trader archive requires a paid plan', 'Team call history requires a paid plan']
+assert 133 == 134
+ +  where 133 = len({"A definition's forward record requires a paid plan", 'AI Search requires a paid plan', 'Alert routing and webhooks r... and ownership data require a paid plan', 'Backtesting requires a paid plan', 'Built widgets require a paid plan', ...})
+ +    where {"A definition's forward record requires a paid plan", 'AI Search requires a paid plan', 'Alert routing and webhooks r... and ownership data require a paid plan', 'Backtesting requires a paid plan', 'Built widgets require a paid plan', ...} = set(['AI Search requires a paid plan', 'Alert routing and webhooks require a paid plan', 'Analyst and ownership data requi...quires a paid plan', 'Phone app notifications require a paid plan', 'Phone app notifications require a paid plan', ...])
+ +  and   134 = len(['AI Search requires a paid plan', 'Alert routing and webhooks require a paid plan', 'Analyst and ownership data requi...quires a paid plan', 'Phone app notifications require a paid plan', 'Phone app notifications require a paid plan', ...])
+FAILED tests/test_value_cases_blind_ratchet.py::test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale - AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+assert ['k01: 3 unse..., 0 accepted'] == []
+  
+  Left contains 2 more items, first extra item: 'k01: 3 unseen, 0 accepted'
+  
+  Full diff:
+  - []
+  + [
+  +     'k01: 3 unseen, 0 accepted',
+  +     'k04: 2 unseen, 0 accepted',
+  + ]
+2 failed, 704 passed, 3 warnings in 398.17s (0:06:38)

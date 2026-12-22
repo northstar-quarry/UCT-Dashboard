@@ -1,0 +1,79 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 30%]
+........................................................................ [ 38%]
+........................................................................ [ 46%]
+........................................................................ [ 53%]
+................F.F..................................................... [ 61%]
+........................................................................ [ 69%]
+........................................................................ [ 77%]
+........................................................................ [ 84%]
+........................................................................ [ 92%]
+......................................................................   [100%]
+=================================== FAILURES ===================================
+______________ test_no_stock_bars_module_imports_the_econ_package ______________
+
+    def test_no_stock_bars_module_imports_the_econ_package():
+        """The prewarm/crawler/seeder/warm/bars modules cannot enumerate the econ registry."""
+        targets = ["api/routers/bars.py", "api/services/bars_fetch.py", "api/services/bars_prewarm.py",
+                   "api/services/bars_seeder.py", "api/services/bars_universe_crawler.py",
+                   "api/services/deep_history_warm.py", "api/services/barspack.py", "api/bars_api_main.py"]
+        for rel in targets:
+            for mod in _imports(REPO / rel):
+>               assert not mod.startswith("api.services.econ"), f"{rel} imports {mod}"
+E               AssertionError: api/routers/bars.py imports api.services.econ
+E               assert not True
+E                +  where True = <built-in method startswith of str object at 0x7efeb6f199f0>('api.services.econ')
+E                +    where <built-in method startswith of str object at 0x7efeb6f199f0> = 'api.services.econ'.startswith
+
+tests/econ/test_isolation.py:203: AssertionError
+__ test_econ_serving_imports_nothing_from_bars[api/services/econ/serving.py] ___
+
+rel = 'api/services/econ/serving.py'
+
+    @pytest.mark.parametrize("rel", ["api/routers/econ.py", "api/services/econ/serving.py",
+                                     "api/services/econ/publish.py"])
+    def test_econ_serving_imports_nothing_from_bars(rel):
+        bad = [m for m in _imports(REPO / rel) if m.startswith(FORBIDDEN_FOR_ECON)]
+        assert not bad, f"{rel} imports stock-bars machinery: {bad}"
+        allowed_ext = {m for m in _imports(REPO / rel) if m.startswith("api.") and not m.startswith("api.services.econ")}
+>       assert allowed_ext <= {"api.bars_auth", "api.bars_auth.require_bars_access", "api.services",
+                               "api.services.data_sync"}, allowed_ext
+E       AssertionError: {'api.services', 'api.services.data_sync', 'api.services.held_only'}
+E       assert {'api.service...es.held_only'} <= {'api.bars_au...es.data_sync'}
+E         
+E         Extra items in the left set:
+E         'api.services.held_only'
+
+tests/econ/test_isolation.py:237: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/econ/test_backup_and_ownership.py::test_only_econ_main_can_start_the_econ_scheduler
+tests/econ/test_fred_retired.py::test_no_module_imports_the_fred_stub_except_the_voice_tools
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/econ/test_isolation.py: 13 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/econ/test_isolation.py::test_no_stock_bars_module_imports_the_econ_package - AssertionError: api/routers/bars.py imports api.services.econ
+assert not True
+ +  where True = <built-in method startswith of str object at 0x7efeb6f199f0>('api.services.econ')
+ +    where <built-in method startswith of str object at 0x7efeb6f199f0> = 'api.services.econ'.startswith
+FAILED tests/econ/test_isolation.py::test_econ_serving_imports_nothing_from_bars[api/services/econ/serving.py] - AssertionError: {'api.services', 'api.services.data_sync', 'api.services.held_only'}
+assert {'api.service...es.held_only'} <= {'api.bars_au...es.data_sync'}
+  
+  Extra items in the left set:
+  'api.services.held_only'
+2 failed, 932 passed, 16 warnings in 59.21s

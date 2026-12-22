@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2542,
+  "passed": 2540,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 475.49,
+  "failed_files": [
+    "tests/test_address_space.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 2540 passed, 34 warnings in 475.49s (0:07:55)",
+  "ok": true
+}

@@ -1,0 +1,99 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................F............... [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 19%]
+........................................................................ [ 22%]
+.............................F.......................................... [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 49%]
+........................................................................ [ 53%]
+........................................................................ [ 57%]
+........................................................................ [ 61%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 72%]
+........................................................................ [ 76%]
+........................................................................ [ 80%]
+........................................................................ [ 84%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 95%]
+........................................................................ [ 99%]
+........                                                                 [100%]
+=================================== FAILURES ===================================
+________ test_every_docs_file_an_agent_suite_reads_is_an_agent_ci_path _________
+
+    def test_every_docs_file_an_agent_suite_reads_is_an_agent_ci_path():
+        bad = {d: sorted(r) for d, r in sorted(READS.items()) if not acr.matches(d, PATHS)}
+>       assert not bad, ("docs/ files read by the Agent suites but outside agent-ci.yml's push/pull_request paths (a docs-only "
+                         "change to one never runs Agent CI). Add each to BOTH lists:\n"
+                         + "\n".join(f"  {d}  <- {', '.join(r)}" for d, r in bad.items()))
+E       AssertionError: docs/ files read by the Agent suites but outside agent-ci.yml's push/pull_request paths (a docs-only change to one never runs Agent CI). Add each to BOTH lists:
+E           docs/feature_flags.json  <- tests/test_uct_agent_v2_fastpath_yield.py
+E       assert not {'docs/feature_flags.json': ['tests/test_uct_agent_v2_fastpath_yield.py']}
+
+tests/test_ci_agent_docs_paths.py:137: AssertionError
+_______________ test_everything_that_matters_starts_the_workflow _______________
+
+    def test_everything_that_matters_starts_the_workflow():
+>       assert T.problems() == []
+E       AssertionError: assert ['api/service... to `paths:`'] == []
+E         
+E         Left contains 2 more items, first extra item: 'api/services/door_dropped_drawings.py does not start .github/workflows/server-lane-rails.yml (a caller of the lane): add it to `paths:`'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'api/services/door_dropped_drawings.py does not start '
+E         +     '.github/workflows/server-lane-rails.yml (a caller of the lane): add it to '
+E         +     '`paths:`',
+E         +     'api/services/door_picture_facts.py does not start '
+E         +     '.github/workflows/server-lane-rails.yml (a source of the lane): add it to '
+E         +     '`paths:`',
+E         + ]
+
+tests/test_ci_server_lane_rails.py:51: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_comparison_ai_adapter.py::TestRoute::test_route_shape_when_authenticated
+tests/test_comparison_ai_adapter.py::TestRoute::test_route_degrades_safely_on_an_exception
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_ci_agent_docs_paths.py::test_every_docs_file_an_agent_suite_reads_is_an_agent_ci_path - AssertionError: docs/ files read by the Agent suites but outside agent-ci.yml's push/pull_request paths (a docs-only change to one never runs Agent CI). Add each to BOTH lists:
+    docs/feature_flags.json  <- tests/test_uct_agent_v2_fastpath_yield.py
+assert not {'docs/feature_flags.json': ['tests/test_uct_agent_v2_fastpath_yield.py']}
+FAILED tests/test_ci_server_lane_rails.py::test_everything_that_matters_starts_the_workflow - AssertionError: assert ['api/service... to `paths:`'] == []
+  
+  Left contains 2 more items, first extra item: 'api/services/door_dropped_drawings.py does not start .github/workflows/server-lane-rails.yml (a caller of the lane): add it to `paths:`'
+  
+  Full diff:
+  - []
+  + [
+  +     'api/services/door_dropped_drawings.py does not start '
+  +     '.github/workflows/server-lane-rails.yml (a caller of the lane): add it to '
+  +     '`paths:`',
+  +     'api/services/door_picture_facts.py does not start '
+  +     '.github/workflows/server-lane-rails.yml (a source of the lane): add it to '
+  +     '`paths:`',
+  + ]
+2 failed, 1878 passed, 4 warnings in 565.74s (0:09:25)
