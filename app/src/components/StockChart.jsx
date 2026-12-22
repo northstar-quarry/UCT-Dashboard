@@ -9,6 +9,7 @@ import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone, anchorGapProved } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
+import { createLegendInk } from './chart/engine/legendInk.js'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
@@ -6322,6 +6323,18 @@ function StockChartBody({
   const volMaDataRef = useRef([])      // latest volMaData (avg-volume series) for the crosshair legend
   const volLegendRef = useRef(null)    // the volume pane's own readout — positioned live
   const legendRef = useRef(null)       // main OHLC/MA legend — captured into the PNG screenshot
+  // ⭐ (2026-12-22, flag-top) the ink drawn over this chart's panes, for a top row's flags (`engine/legendInk.js`): the
+  // legends, and the drawing toolbar where it sits on the pane (the single chart). One per chart, read again only when one
+  // of them changes.
+  const legendInkRef = useRef(null)
+  if (!legendInkRef.current) {
+    legendInkRef.current = createLegendInk(() => {
+      const host = containerRef.current && containerRef.current.parentElement
+      const tools = host ? [...host.querySelectorAll('[data-chrome="chart-tools"]')] : []
+      return [legendRef.current, ...paneLegendRefs.current.values(), ...tools]
+    })
+  }
+  useEffect(() => () => legendInkRef.current?.dispose(), [])
   // the legend element's ref callback: it takes the axis reserve as it mounts (`applyLegendAxisReserve`)
   const legendRefCb = useCallback((el) => { legendRef.current = el; applyLegendAxisReserve(el) }, [applyLegendAxisReserve])
   // Volume-pane height % last APPLIED via setStretchFactor. Gate re-applies on it
@@ -15345,6 +15358,7 @@ function StockChartBody({
         // injected it: every marker was planned, computed and never drawn on a live
         // chart (measured 10-09, sandbox — the unit tests use a fake).
         createSeriesMarkers,
+        legendInk: legendInkRef.current,
         // ⭐⭐ B1 — Pine `barcolor`: the binder hands the overrides here only when
         // they CHANGE; the candles are re-applied from their own remembered data
         // (one `update` of the last bar when only it changed). No React state.

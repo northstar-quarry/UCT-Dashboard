@@ -70,19 +70,39 @@ export const dvStand = (m) => DV_STAND_AT + DV_STAND_PER_PX * m.px
 // a mark at the pane's edge is never LWC's: its markers have no such place; nor is one at Deepvue's size (LWC's have a floor)
 const isNative = (m) => !m.edge && dvSide(m) === null && LWC_MARKER_SHAPES.includes(m.shape)
 
+/** ⭐ (2026-12-22, flag-top, measured on Deepvue's AMD 1D: #213's flags) A TOP ROW'S CENTRE: this far under the pane's top. */
+export const EDGE_ROW_PX = 10
+/** A top-row mark under the legend's ink stands this far below the ink's bottom (its top edge). */
+export const EDGE_DROP_GAP = 4
+
 /**
  * ⭐ (2026-12-12, lane V) WHERE A MARK AT THE PANE'S EDGE STANDS: its centre's y. Pine's `location.top` / `location.bottom` put
  * a `plotshape` in one row along the edge, whatever the bars do. ⚰️ The chart stood it on its bar, so a row of squeeze dots
  * ran up and down with the histogram under it.
- * The row stands in the empty margin the price scale keeps at that edge, next to the data: on the price chart the very top
- * belongs to the toolbar. With no margin it stands at the edge itself.
+ * The bottom row stands in the empty margin the price scale keeps at that edge, next to the data; with no margin, at the
+ * edge itself. ⭐ (2026-12-22, flag-top) The TOP row stands EDGE_ROW_PX under the pane's top, as Deepvue's and TradingView's
+ * do. ⚰️ It stood in the scale's top margin, far down a tall pane, because the very top was the legend's: a flag under the
+ * legend's ink now drops below it on its own (`underInkY`), and every other flag keeps the row.
  * @param side    'top' | 'bottom'   @param s the mark's height in px
  * @param height  the pane's height  @param margins the scale's `scaleMargins`, or null
  */
 export function edgeRowY(side, s, height, margins) {
+  if (side === 'top') return Math.max(EDGE_ROW_PX, s / 2 + 1)
   const share = margins && Number.isFinite(margins[side]) ? margins[side] : 0
   const off = Math.max(GLYPH_GAP + s / 2, share * height - GLYPH_GAP - s / 2)
   return side === 'top' ? off : height - off
+}
+
+/**
+ * A top-row mark's y where the legend's ink may cover it: it moves only when its own box (x +- half, y +- half) meets one
+ * of the ink's LINES (ragged: a short last line covers only its own width), and then stands just below that line, and
+ * below the next line it would meet there, until it meets none.
+ * @param lines the legend's ink lines over this pane, in its coordinates (`legendInk.linesIn`), or null
+ */
+export function underInkY(x, half, y, lines) {
+  const at = (lines || []).filter((l) => x + half > l.left && x - half < l.right).sort((p, q) => p.top - q.top)
+  for (const l of at) if (l.top < y + half && l.bottom > y - half - EDGE_DROP_GAP) y = Math.max(y, l.bottom + EDGE_DROP_GAP + half)
+  return y
 }
 
 /**
@@ -155,7 +175,8 @@ export function paintGlyphMarkers(ctx, markers, m) {
     if (mk.edge) {
       if (x == null || !Number.isFinite(m.height)) continue
       const side = dv ?? GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
-      const y = edgeRowY(mk.edge, side, m.height, m.margins || null)
+      const row = edgeRowY(mk.edge, side, m.height, m.margins || null)
+      const y = mk.edge === 'top' ? underInkY(x, side / 2, row, m.topInk) : row
       ctx.save()
       drawShape(ctx, glyph, x, y, side, mk.color || '#2962FF')
       // its words go inward, where there is room
@@ -231,8 +252,9 @@ export function marksInView(markers, range) {
 }
 
 /** A series primitive drawing the extended-shape markers on the series it is attached to. */
-export function createGlyphPrimitive() {
+export function createGlyphPrimitive({ legendInk = null } = {}) {
   let markers = []
+  let unlisten = null
   let series = null
   let chart = null
   let requestUpdate = null
@@ -258,8 +280,13 @@ export function createGlyphPrimitive() {
         try { margins = series.priceScale().options().scaleMargins || null } catch { margins = null }
         let range = null
         try { range = ts.getVisibleRange() } catch { range = null }
+        // the legend's ink over this pane, asked only when a top row is drawn (`legendInk.js`: kept until the legend changes)
+        let topInk = null
+        if (legendInk && markers.some((mk) => mk.edge === 'top')) {
+          try { topInk = legendInk.linesIn(series.getPane().getHTMLElement()) } catch { topInk = null }
+        }
         target.useMediaCoordinateSpace(({ context, mediaSize }) => paintGlyphMarkers(context, marksInView(markers, range), {
-          height: mediaSize ? mediaSize.height : null, margins,
+          height: mediaSize ? mediaSize.height : null, margins, topInk,
           timeToX: (t) => { try { return ts.timeToCoordinate(t) } catch { return null } },
           priceToY: (p) => { try { return series.priceToCoordinate(p) } catch { return null } },
           barAt: (t) => map.get(t) || null,
@@ -271,8 +298,12 @@ export function createGlyphPrimitive() {
     primitive: {
       paneViews: () => [paneView],
       updateAllViews: () => {},
-      attached: (param) => { series = param.series || null; chart = param.chart || null; requestUpdate = param.requestUpdate || null },
-      detached: () => { series = null; chart = null; requestUpdate = null },
+      attached: (param) => {
+        series = param.series || null; chart = param.chart || null; requestUpdate = param.requestUpdate || null
+        // a legend that changes (a row added, the legend collapsed) repaints the top row
+        if (legendInk && typeof legendInk.listen === 'function') unlisten = legendInk.listen(() => { if (requestUpdate) requestUpdate() })
+      },
+      detached: () => { if (unlisten) unlisten(); unlisten = null; series = null; chart = null; requestUpdate = null },
     },
     setMarkers(list) {
       markers = Array.isArray(list) ? list : []
@@ -425,7 +456,7 @@ export function valuedTimes(series) {
   return out
 }
 
-export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false } = {}) {
+export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false, legendInk = null } = {}) {
   let controller = null
   let last = null
   let glyphs = null
@@ -448,7 +479,7 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
       const markers = all.filter((m) => native(m) && !stranded(m))
       const extended = all.filter((m) => !native(m)).concat(all.filter(stranded).map((m) => ({ ...m, stranded: true })))
       if (extended.length && !glyphs && typeof attachGlyphs === 'function') {
-        glyphs = createGlyphPrimitive()
+        glyphs = createGlyphPrimitive({ legendInk })
         try { attachGlyphs(glyphs.primitive) } catch { glyphs = null }
       }
       if (glyphs) glyphs.setMarkers(extended)

@@ -3795,7 +3795,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           if (!markerLayer) {
             // (2026-12-21) a sibling host can be blank on a marked bar: its natives there are drawn by the glyph primitive
             markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => markerHost.attachPrimitive(prim),
-              { strandable: markerHost === siblingHost && siblingHost !== null })
+              { strandable: markerHost === siblingHost && siblingHost !== null,
+                // (2026-12-22, flag-top) a top row's flag under the legend's ink drops below it (`legendInk.js`)
+                legendInk: ctx.legendInk && typeof ctx.legendInk.linesIn === 'function' ? ctx.legendInk : null })
             // the host it rides, and whether it outlives the plot's own series
             // (`removeRunSeries` clears a price-hosted layer when the binding goes)
             markerLayer.host = markerHost
