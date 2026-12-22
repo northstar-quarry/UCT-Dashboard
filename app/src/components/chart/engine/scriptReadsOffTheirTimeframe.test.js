@@ -69,6 +69,16 @@ describe('(a) the days since a report, on a chart of weeks or months', () => {
     expect(days.slice(0, 3)).toEqual([null, 22, 53])         // Fri 28 Feb and Mon 31 Mar, from 6 Feb
   })
 
+  it('⭐ the latest report alone (`EV-FRL-D0`): the weeks and months since it, and no value before it', () => {
+    const latest = { status: 'available', symbol: 'COST', rev: '1', financial: { ...DOC.financial,
+      fields: { 'UCT_LATEST_EARNINGS_DAYS_SINCE:D': { ...field, knownFrom: REPORTS[2].knownFrom, points: [REPORTS[2]] } } } }
+    const on = (tf, bars) => new Map(financialDecision('EV-FRL-D0', { ...ctx(tf), secondary: new Map([[FINANCIAL_KEY, latest]]), chartBars: bars }).series.map((r) => [r.t, r.c]))
+    const w = on('W', WEEKS)
+    expect([w.get('2025-07-11'), w.get('2025-07-18'), w.get('2025-07-25')]).toEqual([NaN, 7, 14])   // known to have no value, never a count
+    const m = on('M', MONTHS)
+    expect([m.get('2025-06-01'), m.get('2025-07-01'), m.get('2025-08-01')]).toEqual([NaN, 20, 49])   // to Thu 31 Jul, Fri 29 Aug
+  })
+
   it('⛔ a chart that starts mid-quarter marks no report on its first bar', () => {
     const late = WEEKS.slice(7)                               // Fri 28 Feb: 22 days after the report
     expect(marked(late, vals(computeFor(EARN, late, {}, ctx('W')).er))).toEqual(['2025-04-18', '2025-07-18'])
