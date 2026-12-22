@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import TileCard from '../../components/TileCard'
 import { CheckRow } from './SettingsKit'
 import { PLACES_SETTINGS_URL, resumePlaceRecording, stopPlaceRecording } from '../../lib/places'
+import SendToPhoneNote from './SendToPhoneNote'
 
 export const TITLE = 'Pick up where you left off'
 
@@ -61,6 +62,8 @@ export default function PlacesCard() {
         what is kept.
       </p>
       {msg && <p role="status">{msg}</p>}
+      {/* Lane P (X8): the other way between devices, and the one place that says how to connect a phone for it. */}
+      <SendToPhoneNote />
     </TileCard>
   )
 }

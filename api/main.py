@@ -380,6 +380,7 @@ from api.routers import etf as etf_router
 from api.routers import waitlist as waitlist_router  # pre-launch COMING SOON capture
 from api.routers import ai_consent as ai_consent_router  # App Store 5.1.2(i): AI consent yes/no
 from api.routers import member_places as member_places_router  # Lane Y4: last places, "Pick up where you left off" (D5)
+from api.routers import send_to_phone as send_to_phone_router  # Lane P (X8): send what I am looking at to my phone
 from api.routers import ltr_call_request as ltr_call_request_router  # /live-trading-room call requests
 # landing_analytics existed but was never mounted, so the landing page's track()
 # calls and the /admin/landing-analytics page had no backend at all.
@@ -13238,6 +13239,7 @@ app.include_router(auth_router.router)
 app.include_router(waitlist_router.router)
 app.include_router(ai_consent_router.router)
 app.include_router(member_places_router.router)
+app.include_router(send_to_phone_router.router)
 app.include_router(ltr_call_request_router.router)
 app.include_router(landing_analytics_router.router)
 app.include_router(support_status_router.router)
@@ -13564,6 +13566,8 @@ from api.routers import device_login as device_login_router  # noqa: E402  (iOS 
 app.include_router(device_login_router.router)
 from api.routers import app_extensions as app_extensions_router  # noqa: E402  (iOS/Android lane X11: widgets + share)
 app.include_router(app_extensions_router.router)
+from api.routers import app_live_activity as app_live_activity_router  # noqa: E402  (uct-ios lane L: lock-screen watch, dark)
+app.include_router(app_live_activity_router.router)
 from api.routers import data_exports as data_exports_router  # noqa: E402  (FT-041/042/043, dark)
 app.include_router(data_exports_router.router)
 from api.routers import skill_file as skill_file_router  # noqa: E402  (TERM-061/BRK-06/FT-040, T-16: public skill file + whitelist)

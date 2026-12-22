@@ -1,7 +1,7 @@
 // Lane Y4 (D5, 2026-12-20): the pure parts of "Pick up where you left off".
 import { describe, it, expect, afterEach } from 'vitest'
 import {
-  placeFor, tfLabel, shouldSend, placesToOffer, placeDeviceId, placeDeviceClass, setPlaceDetail, getPlaceDetail,
+  placeFor, placeTitle, pathLabel, ownPageTitle, tfLabel, shouldSend, placesToOffer, placeDeviceId, placeDeviceClass, setPlaceDetail, getPlaceDetail,
   wireSectionOnScreen, RESEND_SAME_MS, PLACE_DEVICE_KEY,
   stopPlaceRecording, resumePlaceRecording, placeRecordingStopped,
 } from './places'
@@ -25,7 +25,23 @@ describe('placeFor', () => {
   it('any other page is its path, query and hash, titled from the document title without the brand', () => {
     expect(placeFor(loc('/research/NVDA', '?tab=news', '#x'), null, 'NVDA · Research · UCT Intelligence'))
       .toEqual({ url: '/research/NVDA?tab=news#x', title: 'NVDA · Research' })
-    expect(placeFor(loc('/screener'), null, '')).toEqual({ url: '/screener', title: '/screener' })
+    expect(placeFor(loc('/screener'), null, '')).toEqual({ url: '/screener', title: 'Screener' })
+  })
+
+  // QA pass 4 (2026-12-21): /calendar had no title of its own, so a cold open recorded index.html's, and Today on the
+  // member's other device offered "UCT Intelligence: Coming soon" (seen on the App Review account, live).
+  it('a document title no PAGE set is never a place name: the page is named from its path', () => {
+    expect(placeFor(loc('/calendar'), null, 'UCT Intelligence: Coming soon'))
+      .toEqual({ url: '/calendar', title: 'Calendar' })
+    // the launch build's own title does not end with the product name either
+    expect(placeFor(loc('/portfolio-heat'), null, 'UCT Intelligence — 10 subscriptions in 1. The complete trading desk.').title)
+      .toBe('Portfolio heat')
+    expect(placeFor(loc('/research/NVDA'), null, 'UCT Intelligence: Coming soon').title).toBe('NVDA')
+    // CONTROL: a title a page set is used as before
+    expect(placeFor(loc('/calendar'), null, 'UCT Terminal — UCT Intelligence').title).toBe('UCT Terminal')
+    // the Wire's section keeps its page name without one
+    expect(placeFor(loc('/morning-wire'), { path: '/morning-wire', anchor: 'top-picks', anchorLabel: 'TOP PICKS' },
+      'UCT Intelligence: Coming soon').title).toBe('Morning Wire, Top picks')
   })
 
   it('the Wire is the section on screen, named in the title', () => {
@@ -38,6 +54,32 @@ describe('placeFor', () => {
     expect(placeFor(loc('/'))).toBe(null)
     expect(placeFor(null)).toBe(null)
   })
+})
+
+describe('placeTitle: what Today shows for a stored place', () => {
+  const name = (p) => ({ '/calendar': 'UCT Terminal — UCT Intelligence' }[p] || null)
+  it('a stored title is shown as it is', () => {
+    expect(placeTitle({ url: '/charts?sym=NVDA&tf=D', title: 'NVDA 1D chart' }, name)).toBe('NVDA 1D chart')
+    expect(placeTitle({ url: '/breadth', title: 'Breadth' })).toBe('Breadth')
+  })
+  it('a place stored under the site\'s own name reads as its page, never "Coming soon"', () => {
+    expect(placeTitle({ url: '/calendar?view=week', title: 'UCT Intelligence: Coming soon' }, name)).toBe('UCT Terminal')
+    expect(placeTitle({ url: '/portfolio-heat', title: 'UCT Intelligence: Coming soon' }, name)).toBe('Portfolio heat')
+    expect(placeTitle({ url: '/portfolio-heat', title: 'UCT Intelligence — 10 subscriptions in 1.' })).toBe('Portfolio heat')
+  })
+  it('a place stored under its raw path reads as words', () => {
+    expect(placeTitle({ url: '/screener', title: '/screener' })).toBe('Screener')
+  })
+  it('a naming function that throws costs nothing', () => {
+    expect(placeTitle({ url: '/calendar', title: 'UCT Intelligence: Coming soon' }, () => { throw new Error('x') })).toBe('Calendar')
+  })
+})
+
+it('pathLabel and ownPageTitle', () => {
+  expect(['/portfolio-heat', '/formulas/library', '/research/NVDA?tab=news#x', '/a_b', '/', ''].map(pathLabel))
+    .toEqual(['Portfolio heat', 'Library', 'NVDA', 'A b', '', ''])
+  expect(['Breadth — UCT Intelligence', 'Settings · UCT Intelligence', 'UCT Intelligence: Coming soon', 'UCT Intelligence', ''].map(ownPageTitle))
+    .toEqual(['Breadth', 'Settings', '', '', ''])
 })
 
 it('tfLabel', () => {

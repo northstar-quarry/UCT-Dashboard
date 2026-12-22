@@ -95,7 +95,7 @@ def test_the_door_removes_the_picture_and_the_support_images(env):
     img = _image(env, UID, "t1")
     report = env["ad"].delete_account_now(env["conn"], UID, actor="test")
     assert report["deleted"] is True
-    assert report["files"] == {"ok": True, "avatar": 1, "support_attachments": 1, "errors": []}
+    assert report["files"] == {"ok": True, "avatar": 1, "support_attachments": 1, "legacy_trades": 0, "errors": []}
     assert not pic.exists() and not img.exists()
     assert env["conn"].execute("SELECT COUNT(*) FROM users WHERE id = ?", (UID,)).fetchone()[0] == 0
     assert env["conn"].execute("SELECT COUNT(*) FROM ticket_attachments").fetchone()[0] == 0
@@ -133,7 +133,7 @@ def test_a_file_whose_row_is_already_gone_is_still_removed(env):
     out = env["ad"].remove_member_files(env["conn"], UID)
     assert out["support_attachments"] == 2 and not orphan.exists() and not in_fallback.exists()
     assert env["ad"].remove_member_files(env["conn"], UID) == {
-        "ok": True, "avatar": 0, "support_attachments": 0, "errors": []}          # idempotent
+        "ok": True, "avatar": 0, "support_attachments": 0, "legacy_trades": 0, "errors": []}   # idempotent
 
 
 def test_the_files_go_before_the_rows_that_name_them(env, monkeypatch):
@@ -166,3 +166,21 @@ def test_a_failure_here_never_stops_the_deletion(env, monkeypatch):
     report = env["ad"].delete_account_now(env["conn"], UID, actor="test")
     assert report["deleted"] is True and report["files"]["ok"] is False
     assert env["conn"].execute("SELECT COUNT(*) FROM users WHERE id = ?", (UID,)).fetchone()[0] == 0
+
+
+def test_the_retired_trade_log_loses_the_members_entries_and_only_theirs(env, tmp_path, monkeypatch):
+    """`TRADES_FILE` (/data/trades.json), the personal trade log retired 2026-06-02: nothing writes it, the
+    data export still reads it, and each entry carries its member's `user_id`."""
+    import json
+    path = tmp_path / "trades.json"
+    monkeypatch.setenv("TRADES_FILE", str(path))
+    assert env["ad"].remove_member_files(env["conn"], UID)["legacy_trades"] == 0 and not path.exists()
+    path.write_text(json.dumps([{"user_id": UID, "sym": "AAA"}, {"user_id": OTHER, "sym": "BBB"},
+                                {"user_id": UID, "sym": "CCC"}]), encoding="utf-8")
+    out = env["ad"].remove_member_files(env["conn"], UID)
+    assert out["legacy_trades"] == 2 and out["ok"] is True
+    assert json.loads(path.read_text(encoding="utf-8")) == [{"user_id": OTHER, "sym": "BBB"}]
+    assert env["ad"].remove_member_files(env["conn"], UID)["legacy_trades"] == 0      # idempotent
+    path.write_text("not json", encoding="utf-8")                                    # unreadable: reported, kept
+    out = env["ad"].remove_member_files(env["conn"], UID)
+    assert out["ok"] is False and path.read_text(encoding="utf-8") == "not json"

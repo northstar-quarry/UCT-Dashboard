@@ -74,7 +74,80 @@ export function askedWords(ask) {
 const wordsIn = (s) => new Set((s.match(/[A-Za-z][A-Za-z0-9]+/g) || []).map((w) => stem(w.toLowerCase())))
 
 /** A sentence that only makes sense after the one before it: "Those settings ...", "It stops on that bar." */
-const LEANS_BACK = /^\s*(?:Those|These|That|This|They|Their|Both)\b|\b(?:that|those|these) (?:bars?|lines?|levels?|settings?|days?|zones?|prices?|swings?|points?|values?|sessions?)\b/
+/** (2026-12-21: and "It never loosens" with the stop's sentence folded, "All four can be changed" with the four folded.
+ *  ⛔ "It draws ...", "It works on ...", "It keeps only the newest 50 drawings" are about the indicator, and lean on nothing.) */
+const IT_IS_THE_INDICATOR = /^\s*It (?:also |only |still |now |then )?(?:keeps only the (?:newest|latest|last)|works?|runs|draws|plots|shows|marks|paints|shades|colou?rs|adds|uses|reads|needs|repaints|does(?: not|n['’]t) |can(?:not|['’]t)? |will |won['’]t |is (?:not )?(?:a|an|meant|built|designed|made)\b|updates|recalculates|looks|counts|checks|compares|tracks|scans|labels|highlights|fires|alerts|sends|lists|prints|tags|measures|finds|flags|covers|handles|ignores|skips|treats|takes|has)\b/
+const LEANS_BACK = /^\s*(?:Those|These|That|This|They|Their|Both|Its|Either|Neither|Otherwise|All (?:of )?(?:these|those|them|two|three|four|five|six|seven|eight|nine|ten|\d+)|The (?:same|other|others|latter|former|rest))\b|\b(?:that|those|these) (?:bars?|lines?|levels?|settings?|days?|zones?|prices?|swings?|points?|values?|sessions?)\b/
+
+/** ⭐⭐ (2026-12-21, rig grades of 18-21 Dec: 132 notes over 48 asks, "the key caveat is only in the folded text") A CAVEAT IS
+ *  NOT ONE PRESS AWAY. These sentences were folded because no class above names them, not for want of room: "most dates
+ *  are weekday estimates", "UCT cannot read your broker account", "the 3 oldest read n/a", "the log begins 2026-09-30",
+ *  "Reaching the target does not end the trade", "Entries happen only in the regular session". They have the room of
+ *  what decides the result (`DECIDES_ROOM`), and what the build cannot know comes before what it leaves out.
+ *  ⛔ Not a list (shown or folded whole), and not the sentence that lists the settings: "Swing length 5, so a swing counts
+ *  only 5 bars later" is a default, and its place is with the others. */
+const CANNOT = new RegExp([
+  String.raw`\b(?:cannot|can['’]t|could not|couldn['’]t|unable to)\b`,
+  String.raw`\b(?:estimat(?:e|es|ed|ing)|approximat(?:e|es|ed|ion|ions))\b`,
+  String.raw`\bn\/a\b|\b(?:stays?|is|are|reads?|shows?) (?:blank|empty)\b`,
+  String.raw`\b(?:begins?|goes back(?: only)?(?: to)?|(?:available|held|kept) (?:only )?(?:from|since)) (?:on |in |to )?(?:\d{1,2} \w+ )?(?:19|20)\d\d`,
+  String.raw`\bassum(?:e|es|ed|ing|ption|ptions)\b|\byou (?:didn['’]t|did not) (?:say|give|name|specify|mention)\b`,
+  String.raw`\bmay (?:not|differ)\b|\b(?:may|can) be (?:wrong|off|late|missing)\b`,
+  String.raw`\b(?:needs?|requires?) (?:the chart|a chart|an? [\w-]+ chart|extended hours)\b`,
+].join('|'), 'i')
+/** What it does NOT do, or does ONLY in one case, said as the sentence's own statement: before its first comma, and within
+ *  its first words. ⛔ "..., so a wick alone never counts" and "..., with lows that do not undercut" are parts of a rule. */
+/* ⛔ NO LOOKBEHIND (2026-12-22). The "only" half was written `(?<!\bnot )\bonly\b` inside one pattern. A lookbehind in a
+   regex LITERAL is a syntax error for the whole chunk on iOS before 16.4 (the phone app's WebView), and it turned the
+   master deploy gate red (agent/agentNoLookbehindStrings.test.js pins every such site), so nothing could deploy. The
+   same test, written out: the negations stay one pattern; "only" is found where the pattern would have found it (within
+   the first 70 characters, before the first , ; : or open bracket) and passed unless "not " stands right before it.
+   foldReply.noLookbehind.test.js holds the two equal on a corpus. */
+const SAYS_NOT = /^[^,;:(]{0,70}?\b(?:(?:does|do|did|is|are|was|were|will|has|have) not|(?:does|do|did|is|are|was|were|wo|has|have)n['’]t|never|no longer)\b/i
+const NOT_JUST_BEFORE = /\bnot $/i
+export function leavesOut(s) {
+  if (SAYS_NOT.test(s)) return true
+  const stop = s.search(/[,;:(]/)
+  const limit = Math.min(70, stop === -1 ? s.length : stop)
+  const only = /\bonly\b/gi
+  for (let m = only.exec(s); m && m.index <= limit; m = only.exec(s)) {
+    if (!NOT_JUST_BEFORE.test(s.slice(0, m.index))) return true
+  }
+  return false
+}
+const SETTINGS_LIST = /^\s*(?:Settings|Defaults?|You can (?:also )?change|In (?:the|its) settings)\b/i
+const oneSentence = (s) => !/\n\s*\S/.test(s) && !BULLET.test(s) && !INLINE_LIST.test(s) && !SETTINGS_LIST.test(s)
+export const isCaveat = (s) => oneSentence(s) && (CANNOT.test(s) || leavesOut(s.trimStart()))
+
+/** One item of a list the door sent on one line ("Default rules: - Flat base: ... - Shared: ..."): it leans on what stands
+ *  before it. */
+const INLINE_ITEM = /^\s*[-*•]\s+\S/
+/** A sentence that introduces such a list and holds its first item. */
+const INLINE_LIST = /:\s+[-*•]\s+\S/
+const leans = (s) => LEANS_BACK.test(s) || INLINE_ITEM.test(s) || (/^\s*It\b/.test(s) && !IT_IS_THE_INDICATOR.test(s))
+
+/** ⭐⭐ (2026-12-21, set m ask M024, both arms of one drive) WHAT "ALL THESE NUMBERS" POINTS AT MAY BE TWO SENTENCES BACK.
+ *  "All these numbers and both colours can be changed in the settings." was shown; the sentence before it ("The RS rule is
+ *  left out.") was shown too, so nothing looked amiss, and the numbers themselves ("The rules: close above the 150 and
+ *  200 averages, ... 30% above the 52-week low") stood under "More about this". A sentence that opens "All these/those
+ *  numbers | lengths | periods | values | percentages | thresholds | defaults | settings" points at the nearest earlier
+ *  sentence that lists them: two numerals or more, or (for settings and defaults) one that names them.
+ *  ⛔ Only that opening: "these settings" in the middle of a sentence is a nearer lean, read by `LEANS_BACK`. */
+const POINTS_AT = /^\s*All (?:of )?(?:these|those) (numbers|lengths|periods|values|percentages|thresholds|levels|defaults|settings)\b/i
+const LISTS_NUMBERS = /\d[\d.,]*%?(?!\d)[^\d]+\d/
+const NAMES_SETTINGS = /^\s*(?:Settings|Defaults?)\b|\b(?:settings|defaults) (?:are|is)\b|:\s/i
+/** How far back the list may stand. */
+const POINTS_BACK = 4
+/** The part a pointing sentence speaks of, -1 when it points at none (or at none this reply holds). */
+export function referentOf(parts, i) {
+  const m = POINTS_AT.exec(parts[i] || '')
+  if (!m) return -1
+  const named = /^(?:defaults|settings)$/i.test(m[1])
+  for (let j = i - 1; j >= 0 && j >= i - POINTS_BACK; j -= 1) {
+    if (LISTS_NUMBERS.test(parts[j]) || (named && NAMES_SETTINGS.test(parts[j]) && /\d/.test(parts[j]))) return j
+  }
+  return -1
+}
 
 /** A line of a bulleted or numbered list. */
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/
@@ -115,7 +188,14 @@ export function partsOf(whole) {
   }
   if (list) out.push(list)
   if (text.trim()) out.push(...sentencesOf(text))
-  return out.filter((s) => s.trim())
+  // ⭐⭐ (2026-12-21, capability N145: "a stray bullet in the middle of the visible text") a list the door sent on ONE line
+  // ("Default rules: - Flat base: ... - Cup: ... - Shared: ...") is one part too: each item joins the introduction and the
+  // items before it
+  return out.filter((s) => s.trim()).reduce((all, s) => {
+    if (all.length && INLINE_ITEM.test(s) && INLINE_LIST.test(all[all.length - 1])) all[all.length - 1] += s
+    else all.push(s)
+    return all
+  }, [])
 }
 
 /** ⭐⭐ (2026-12-16) A LONG REPLY IS SHOWN IN PARAGRAPHS, NOT ONE BLOCK ("one dense block" is the second complaint about
@@ -177,14 +257,29 @@ export function foldReply(reply, above = 0, ask = '') {
   }
   // what is drawn comes before what was assumed: a mark nobody explains is worse than a setting named one press later
   // (2026-12-16) ... and what decides the result comes next, with room of its own: it is added to what is drawn, never traded for it
-  for (const [fits, room] of [[(s) => LIMIT.test(s) && !SETTINGS.test(s), WITH_MEANING], [(s) => DRAWN.test(s), WITH_MEANING], [(s) => DECIDES.test(s), DECIDES_ROOM], [(s) => MUST_KNOW.test(s), SHOWN], [() => true, SHOWN]]) {
+  for (const [fits, room] of [[(s) => LIMIT.test(s) && !SETTINGS.test(s), WITH_MEANING], [(s) => DRAWN.test(s), WITH_MEANING], [(s) => oneSentence(s) && CANNOT.test(s), DECIDES_ROOM], [(s) => DECIDES.test(s), DECIDES_ROOM], [isCaveat, DECIDES_ROOM], [(s) => MUST_KNOW.test(s), SHOWN], [() => true, SHOWN]]) {
     parts.forEach((s, i) => { if (!keep.has(i) && fits(s) && size + s.length <= room) take(i) })
   }
   // ⭐⭐ (2026-12-16, capability K010 "It stops on that bar." / K028 "Those settings ..." shown alone) A SENTENCE THAT LEANS ON THE ONE
   // BEFORE IT IS NEVER SHOWN WITHOUT IT: the one before is shown too where there is room, else both stand under the fold
-  for (let i = parts.length - 1; i > 0; i -= 1) {
-    if (!keep.has(i) || keep.has(i - 1) || !LEANS_BACK.test(parts[i])) continue
-    if (size + parts[i - 1].length <= (DECIDES.test(parts[i]) ? DECIDES_ROOM : ASKED_ROOM)) take(i - 1)
+  // ⭐⭐ (2026-12-21) ... and neither is the one THAT leans: "It never loosens" was shown with "The stop starts at ..." and
+  // "It moves only to ..." both folded. The whole run back to a sentence that stands by itself comes into view, or the
+  // leaning one is folded with it. In reply order, so a sentence folded here is seen as folded by the one after it.
+  for (let i = 1; i < parts.length; i += 1) {
+    if (!keep.has(i)) continue
+    const room = DECIDES.test(parts[i]) || isCaveat(parts[i]) ? DECIDES_ROOM : ASKED_ROOM
+    if (!keep.has(i - 1) && leans(parts[i])) {
+      let from = i - 1
+      while (from > 0 && !keep.has(from - 1) && leans(parts[from])) from -= 1
+      let run = 0
+      for (let j = from; j < i; j += 1) run += parts[j].length
+      if (size + run <= room) for (let j = from; j < i; j += 1) take(j)
+      else if (!fixed.has(i)) { keep.delete(i); size -= parts[i].length }
+    }
+    // (2026-12-21) ... and the list a shown "All these numbers ..." speaks of, wherever it stands before it
+    const at = keep.has(i) ? referentOf(parts, i) : -1
+    if (at < 0 || keep.has(at)) continue
+    if (size + parts[at].length <= room) take(at)
     else if (!fixed.has(i)) { keep.delete(i); size -= parts[i].length }
   }
   const side = (on) => parts.filter((_, i) => keep.has(i) === on).join('').trim().replace(/[ \t]{2,}/g, ' ')

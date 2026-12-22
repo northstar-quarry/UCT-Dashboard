@@ -29,6 +29,44 @@ export function parseDate(txt, { whole = false } = {}) {
 }
 
 /**
+ * ⭐ (2026-12-22) WHAT A DRAFT CAN STILL BECOME. The masked box holds the month, then the day, then the year: "0", "03",
+ * "03/1", "03/14", "03/14/2", "03/14/20", "03/14/200". Returns what is whole of it so far and the 4-digit years of
+ * `from`..`to` it can still name, the newest first:
+ *   - `month`: null while a further digit can change it ("0", "1": 1 may become 10, 11 or 12; the mask ends the month at
+ *     a digit 2-9, at two digits, or at a typed "/");
+ *   - `day`: null while a further digit can change it ("3/1" may become 3/14; a day 4-9, two digits, or a "/" ends it);
+ *   - `years`: every year of the span until the month and the day are whole; then those that begin with what is typed of
+ *     the year.
+ * Null for a text that is no draft of a date, once the year is whole (parseDate's), or when no year of the span fits
+ * ("3/14/19" under a span from 2003; a 2-digit year is Enter's reading only, #5461). Only a date warm reads it
+ * (chart/dateWarm `ahead`: which pieces the edge is asked to hold); nothing goes anywhere on it, and Enter's rule
+ * (parseDate) is untouched.
+ * @param {string} txt
+ * @param {{from: number, to: number}} span the first and the last year a date can name
+ * @returns {{month: number|null, day: number|null, years: number[]}|null}
+ */
+export function draftYears(txt, { from, to } = {}) {
+  if (!txt || !Number.isFinite(from) || !Number.isFinite(to)) return null
+  const mm = String(txt).trim().match(/^(\d{1,2})(?:([/\-.])(?:(\d{1,2})(?:([/\-.])(\d{0,3}))?)?)?$/)
+  if (!mm) return null
+  const [, ms, cut1, ds, cut2, ys] = mm
+  const m = +ms
+  const monthWhole = !!cut1 || ms.length === 2 || m >= 2
+  if (monthWhole && (m < 1 || m > 12)) return null
+  if (!monthWhole && m > 1) return null
+  let d = null
+  if (ds != null) {
+    d = +ds
+    if (d > 31 || (ds.length === 2 && d < 1)) return null
+    if (!(cut2 || ds.length === 2 || d >= 4)) d = null
+    else if (d < 1) return null
+  }
+  const years = []
+  for (let y = to; y >= from; y -= 1) if (String(y).startsWith(ys || '')) years.push(y)
+  return years.length ? { month: monthWhole ? m : null, day: d, years } : null
+}
+
+/**
  * ⭐ THE ONE MASK OF A TYPED DATE (owner, 2026-11-28): both date boxes (the chart's ChartDateNav and the Breadth Monitor's
  * BreadthDateNav) format what the member types through this. Month and day take 2 digits only when the first two form a
  * valid value ("15..." -> 1/5, "12..." -> 12/...); the trailing year takes up to 4.
