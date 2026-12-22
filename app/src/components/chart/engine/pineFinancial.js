@@ -28,6 +28,7 @@
 import CATALOG from './pineDataCatalog.json'
 import { isoDay, isoWeekDayOf, isoDayPlus, SERIES_UNKNOWN_BEFORE_FIRST, SERIES_EVENT_RECORD, FINANCIAL_UNKNOWN_CODE } from './ast/interpret'
 import { isTradingDay } from '../../../lib/marketClock/sessionCalendar.js'
+import { etYmd } from '../../../lib/marketClock/etTime.js'
 
 export { FINANCIAL_UNKNOWN_CODE }
 /** The chart's secondary-map key for its own symbol's financial figures (`useSecondarySources` → `financialSupply.js`). */
@@ -484,16 +485,37 @@ export function deriveReportField(field, bars, derive) {
 }
 
 /** ⭐⭐ E107 — `derive: 'daysSince'`: a placed report series carries its report date's day number (days since
- *  1970-01-01, `pine_financial_uct.report_points`); each bar reads the calendar days from that date to its own day. */
-export function deriveDaysSince(series) {
+ *  1970-01-01, `pine_financial_uct.report_points`); each bar reads the calendar days from that date to its own day.
+ *  ⭐⭐ (2026-12-22, scoring run X056) A BAR OF A WEEK OR A MONTH ends on its last session, so it counts to that session
+ *  (never to the day the bar is stamped with: a Friday that was a holiday, a month's 1st). The bar still being made has
+ *  not reached its last session: it counts to `today` (New York), the number the daily chart shows at that moment. */
+export function deriveDaysSince(series, tfCode = 'D', today = etYmd(Date.now())) {
   if (!Array.isArray(series)) return series
-  for (const row of series) {
-    const day = isoDay(row.t)
+  const spans = tfCode === 'D' ? null : financialBarSessions(series, tfCode)
+  for (let i = 0; i < series.length; i += 1) {
+    const row = series[i]
+    let day = isoDay(row.t)
+    if (tfCode !== 'D') {
+      const { open, close } = (spans && spans[i]) || {}
+      day = open && close && today >= open && today < close ? today : close
+    }
     const v = row.c
     const d = day && typeof v === 'number' && Number.isFinite(v) ? Math.round(dayNum(day) - v) : NaN
     row.o = d; row.h = d; row.l = d; row.c = d
   }
   return series
+}
+
+/**
+ * ⭐⭐ (2026-12-22, scoring run X056) THE CHARTS A READ IS PLACED ON: the catalogue's own list, or daily, weekly and
+ * monthly where it names none. A DAYS-SINCE read is listed as daily, the chart it was written for, but it needs no daily
+ * bar: the last report known by a week's or a month's end is one date, and the days from it to that end are a count, so
+ * it is placed on all three (`deriveDaysSince`). The move across a report (`gap`) does need the two daily bars around it.
+ * ⛔ The server (alerts, scans) and the builder's own list are untouched: they keep to the catalogue, by name.
+ */
+export function financialChartsOf(read) {
+  if (!read || !Array.isArray(read.charts) || read.derive === 'daysSince') return FINANCIAL_TIMEFRAMES
+  return read.charts
 }
 
 /** ⭐⭐ (2026-12-11, gallery anchored-vwap-earnings) — `opts.latestOnly`: a LATEST-ONLY read (the catalogue's

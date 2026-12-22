@@ -2284,7 +2284,12 @@ var __parts = (function () {
   // or where it first appears at 4 days at most. Point in time: bar t reads bars t and t-1 only. 'gap' is the opening
   // gap of that session (its open against the close before), in percent. A fund or an index (no reports) is never
   // 'reported'. A run's columns are new arrays, so the memo is the run's own.
-  var EARN = "EV-FRD-D0", earnMemo = null;
+  // ⭐⭐ (2026-12-22, scoring run X056) ON A CHART OF WEEKS OR MONTHS the same rule finds the week or month a report became
+  // known in: the count is to the bar's last session, so a first count is as long as the bar at most, not 4 days. The open
+  // of such a bar against the close before is a week's or a month's move, not the report's gap, so 'gap' has no value there
+  // and the indicator says so ('gapBlank'). A read with no value on any bar there is one the chart cannot place: 'reported'
+  // has no value either, never "no report".
+  var EARN = "EV-FRD-D0", earnMemo = null, barDays = 0, gapAsked = false;
   function earnings() {
     var d = __dataSeries && __dataSeries[EARN];
     // ⭐ (2026-12-20, set N N109) LISTED BUT NOT SUPPLIED is a symbol with no reports (a fund, an index) or a chart the read
@@ -2296,7 +2301,7 @@ var __parts = (function () {
       var rep = [], since = [], gap = [], last = -1, lastGap = null;
       for (var q = 0; q < d.length; q++) {
         var x = d[q], p = q > 0 ? d[q - 1] : null;
-        var r = x !== null && (p !== null ? x < p : x <= 4);
+        var r = x !== null && (p !== null ? x < p : x <= (barDays > 8 ? 31 : barDays > 2 ? 7 : 4));
         if (r) {
           last = q;
           var op = __at("open", q), pc = q > 0 ? __at("close", q - 1) : null;
@@ -2304,8 +2309,10 @@ var __parts = (function () {
         }
         rep[q] = r; since[q] = last < 0 ? null : q - last; gap[q] = last < 0 ? null : lastGap;
       }
-      earnMemo = { col: d, rep: rep, since: since, gap: gap };
+      earnMemo = { col: d, rep: rep, since: since, gap: gap, blank: d.every(function (v) { return v === null; }) };
     }
+    if (barDays > 2) return { reported: earnMemo.blank ? null : !!earnMemo.rep[__i], barsSince: earnMemo.since[__i] === undefined ? null : earnMemo.since[__i],
+      daysSince: d[__i] === undefined ? null : d[__i], get gap() { gapAsked = true; return null; } };
     return { reported: !!earnMemo.rep[__i], barsSince: earnMemo.since[__i] === undefined ? null : earnMemo.since[__i],
              daysSince: d[__i] === undefined ? null : d[__i], gap: earnMemo.gap[__i] === undefined ? null : earnMemo.gap[__i] };
   }
@@ -2314,6 +2321,7 @@ var __parts = (function () {
     // how long a bar is (its length, never a value of one): the shortest step between two. A chart of weeks holds no one session
     var gap = Infinity;
     for (var q = 1; q < times.length; q++) if (times[q] - times[q - 1] > 0) gap = Math.min(gap, times[q] - times[q - 1]);
+    barDays = daily && gap !== Infinity ? gap / DAY : 0; gapAsked = false;
     var kind = !daily ? "intraday" : gap !== Infinity && gap > 2 * DAY ? null : "daily";
     var at = kind ? sessions(sessionAt, gap, kind) : null;
     function name(on, k, v) { if (!(k in on)) Object.defineProperty(on, k, { value: v, writable: true, configurable: true, enumerable: false }); }
@@ -2331,7 +2339,7 @@ var __parts = (function () {
     name(bar.ta, "pivothigh", function (l, r, src) { return pivot(l, r, src, true); });
     name(bar.ta, "pivotlow", function (l, r, src) { return pivot(l, r, src, false); });
   }
-  return { add: add, closeMinute: closeMinute, flush: flush, forget: forget };
+  return { add: add, closeMinute: closeMinute, flush: flush, forget: forget, gapBlank: function () { return gapAsked; } };
 })();
 // ⭐⭐⭐ (2026-12-12, change B of the plan to beat Deepvue) THE LIBRARY: the helpers a member's program used to write by hand
 // (session and anchored VWAP with bands, supertrend, DMI / ADX, percent rank and percentiles, linear regression, running
@@ -4495,6 +4503,7 @@ function __run(IN) {
   if (__refused) throw new Error("UCT-REFUSED[" + __refused.guard + "] " + __refused.message);
   var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData,
     symbols: __syms, timeframes: __tfs };
+  if (__parts.gapBlank()) meta.gapBlank = true;   // bar.earnings().gap was read where it has no value
   if (__dvRead.length) meta.breadth = __dvRead;   // the breadth this run read, for the note on the indicator
   // ⭐⭐ (2026-12-20, headline HL1220 relative_strength-D005, long_conversation-D001, lane_specific-D004: a 0-100 reading
   // auto-scaled to 40-60, or ran to 120) 'scale: { min, max }' frames the indicator's own pane to that range, as the chart's
