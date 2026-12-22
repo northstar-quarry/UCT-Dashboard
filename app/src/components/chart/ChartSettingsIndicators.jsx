@@ -95,7 +95,7 @@ import UIcon from '../ui/UIcon'
 import Switch from '../ui/Switch'
 import DrawnThings from './DrawnThings'
 import { colourRows } from './drawnRows'
-import { coloursOfPlot, coloursSaid, computedColours, computedRevision, subscribeComputed, drawnColour, drawnDash, drawnHidden, drawnWidth, paintsOf } from './engine/drawnColours'
+import { coloursOfPlot, coloursSaid, computedColours, computedRevision, subscribeComputed, drawnColour, drawnDash, drawnHidden, drawnWidth, fillColoursOf, fillThing, paintsOf } from './engine/drawnColours'
 import { drawnSummary, guideName, sampleKind } from './engine/drawnEntries'
 // ⛔ NOT A SECOND SEARCH. `useSymbolDiscovery` is the SAME hook `SourceField`'s
 // picker uses — same two endpoints, same debounce, same abort discipline, same
@@ -129,7 +129,7 @@ import { CLEAN } from './engine/repaintVerdict'
 // ⭐ UCT SIGNATURE (owner 11-15, the approved Chart Settings Lab). The tab's look lives in its OWN
 // module.
 import ui from './ChartSettingsIndicators.module.css'
-import { kindOf as definitionKindOf, copyVerdict } from './builder/definitionActions'
+import { kindOf as definitionKindOf, copyVerdict, editDoorOf } from './builder/definitionActions'
 import { SEED_MAX } from './builder/agentSeams'
 import { plainWordsNotSent } from './pane/modifyDoor'
 import { indicatorTemplatesEnabled } from './builder/indicatorTemplates'
@@ -284,7 +284,9 @@ import { panePartsOf, hiddenPanesOf, partInstanceId, expandPaneKeys, PANE_PART_L
 import { moveSeriesWithinPane, moveSeriesTo, canMoveSeries } from './engine/paneSeriesOrder'
 import { safeCssColour } from './engine/objectColour'
 import { tagRestatesName } from './shortTag'
-import YourIndicatorActions from './YourIndicatorActions'
+import YourIndicatorActions, { nameOfDefinition } from './YourIndicatorActions'
+import YourIndicatorManage from './YourIndicatorManage'
+import { isStoredIndicator } from './builder/ownIndicator'
 import IndicatorVersionHistory from './IndicatorVersionHistory'
 
 /** A number input's width: 70px floor, wider for a longer value (its characters plus the spinner and padding). */
@@ -3114,10 +3116,10 @@ export default function ChartSettingsIndicators({
                   <span>Change it with the UCT Agent</span><Icon name="spark" size={13} className={styles.spark} />
                 </button>
               )}
-              {doorKind === 'user' && (
+              {doorKind === 'user' && editDoorOf(def) && (
                 <button type="button" role="menuitem" className={styles.menuItem} data-testid="inspector-edit-formula"
                   onClick={() => { setMoreOpen(false); definitionDoors.editFormula(def.id) }}>
-                  <span>Open in formula builder</span>
+                  <span>{editDoorOf(def) === 'script' ? 'Open in script editor' : 'Open in formula builder'}</span>
                 </button>
               )}
               <button type="button" role="menuitem" className={styles.menuItem} data-testid="inspector-custom-copy"
@@ -4059,6 +4061,9 @@ export default function ChartSettingsIndicators({
     const seen = new Map()
     const own = (thing, colours, name) => (inst && typeof colorSwatch === 'function' && colours.length
       ? colourRows({ thing, colours, inst, swatch: drawnSwatch(row), label: name, styles }) : [])
+    // a member script's fill between two of the lines it draws: listed on its own, so it can be hidden and recoloured
+    // apart from the line it is declared on (a house indicator's band has the switches its own settings give it)
+    const lineFill = (p) => /^u_/.test(String(def.id || '')) && p.style !== 'hlines' && !!p.fill && typeof p.fill.with === 'string' && p.fill.with !== p.key
     const lines = plots.map((p) => {
       const guide = p.style === 'hlines'
       const base = guide ? guideName(p) : titles.get(p.key) || p.label || 'Plot'
@@ -4070,7 +4075,9 @@ export default function ChartSettingsIndicators({
       const hidden = !!inst && (guide ? drawnHidden(inst, p.key) || (inst.presentation || {}).guideLines === false : plotHiddenByMember(inst, p))
       const pres = (inst && inst.presentation) || {}
       // the colours its author wrote into it, which no setting declares (a signed histogram's pair has its own rows)
-      const written = sign ? [] : coloursOfPlot(p, computed[p.key]).filter(unsaid)
+      // (a fill between this line and another has a row of its own below, and its colours are there)
+      const band = lineFill(p) ? fillColoursOf(p, computed[p.key]) : []
+      const written = sign ? [] : coloursOfPlot(p, computed[p.key]).filter(unsaid).filter((c) => !band.some((f) => f.from === c.from))
       const look = inst ? plotColorOverride(inst, p) : null
       const at = (i) => (written[i] ? drawnColour(inst, p.key, written[i].from) : undefined)
       // a line its author wrote in no colour at all (a value kept for an alert or the legend) is said to be one, last
@@ -4110,7 +4117,20 @@ export default function ChartSettingsIndicators({
         onShown: inst ? (show) => commitWrite(setInstanceDrawn(settings, row.instanceId, p.key, 'hidden', show ? null : true)) : null,
       }
     })
-    return [...lines.filter((e) => !e.unseen), ...fills, ...paints, ...lines.filter((e) => e.unseen)]
+    const edge = (key) => { const q = plots.find((x) => x.key === key); return q ? titles.get(q.key) || q.label : null }
+    const lineFills = plots.filter(lineFill).map((p, i, list) => {
+      const colours = fillColoursOf(p, computed[p.key]).filter(unsaid)
+      const [a, b] = [edge(p.key), edge(p.fill.with)]
+      const name = a && b ? `Fill between ${a} and ${b}` : `Fill${list.length > 1 || fills.length ? ` ${fills.length + i + 1}` : ''}`
+      const thing = fillThing(p.key)
+      return {
+        // (its colours are kept with the line's own, where the chart reads them; only the switch is the fill's)
+        id: thing, fill: true, name, hidden: drawnHidden(inst, thing), extra: own(p.key, colours, name),
+        sample: { kind: 'area', color: colours[0] ? drawnColour(inst, p.key, colours[0].from) : undefined },
+        onShown: inst ? (show) => commitWrite(setInstanceDrawn(settings, row.instanceId, thing, 'hidden', show ? null : true)) : null,
+      }
+    })
+    return [...lines.filter((e) => !e.unseen), ...fills, ...lineFills, ...paints, ...lines.filter((e) => e.unseen)]
   }
 
   const signColorControl = useCallback((row) => {
@@ -4279,11 +4299,21 @@ export default function ChartSettingsIndicators({
               click from also adding the row. */}
           {row.userDefined && definitionDoors && (() => {
             const d = registry?.getDefinition?.(row.id) || null
-            if (!d || definitionKindOf(d) !== 'user') return null
+            if (!d) return null
+            // ⭐⭐ (2026-12-21) RENAME AND DELETE, on every indicator the member has saved (`YourIndicatorManage`): this is
+            // the list the full-list refusal sends them to ("Delete one under Your indicators"), and it had no delete.
+            const manage = isStoredIndicator(d.id) ? (
+              <YourIndicatorManage key={d.id} defId={d.id} name={nameOfDefinition(d) || row.name || ''}
+                actionClassName={styles.resAction} askClassName={styles.resAsk} inputClassName={styles.resNameInput}
+                problemClassName={styles.resProblem} />
+            ) : null
+            if (definitionKindOf(d) !== 'user') {
+              return manage ? <span className={styles.resActions} data-testid="your-indicator-manage">{manage}</span> : null
+            }
             // ⭐ R1 (2026-11-17) — the doors are `YourIndicatorActions` (its own tested file), which adds
             // "Run over a list": the Screener's existing run flow, opened on this indicator.
             return <YourIndicatorActions def={d} doors={definitionDoors}
-              className={styles.resActions} actionClassName={styles.resAction} />
+              className={styles.resActions} actionClassName={styles.resAction}>{manage}</YourIndicatorActions>
           })()}
           {/* ⚠️⚠️ EXCEPT FOR A SECURITY, WHERE THE "DESCRIPTION" IS THE INSTRUMENT'S
               NAME. `securityResults` builds a ticker row as `name: QQQ`,

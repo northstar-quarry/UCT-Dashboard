@@ -232,6 +232,25 @@ files in the dashboard editor). Until step 3 the path never reaches this Worker;
 answers 503. Then a browser opts in with `localStorage['uct.historyLake']='1'`
 (`app/src/data/barStore/historyFeed.js`) until the default changes.
 
+## The day snapshot: `/api/hist/live1m/v1/<date>/snap-<SSSS>-<id>.bin` (live1m.js, 2026-12-21)
+
+The universe minute frames (`live1m.js`: a minute file a minute, `today.bin` the day so far) made a page opened
+mid-session read the whole day before any device copy was current (62 MB at 14:30 ET). The publisher also writes the
+day **symbol-major** (`api/services/minute_snapshot.py`): the frame chain, and every symbol's rows in 256 shards,
+each gzip on its own, in an object written **once** under a new name each time (`head.json` names the newest:
+`snap`). Two ways to read it, both behind the same entitlement as every live1m path:
+
+| ask | answer |
+|---|---|
+| `GET .../snap-<SSSS>-<id>.bin` | the whole object as stored (it is not gzip as a whole), `immutable`; the data center keeps a copy for an hour after one R2 read (`X-Bars-Edge: live1m` / `live1m-edge`) |
+| `GET .../snap-<SSSS>-<id>.bin?parts=<offset>:<length>,...` | those byte ranges, read from R2 and joined in the order asked (`X-Bars-Edge: live1m-parts`), not kept. At most 40 ranges, 1 MB each, 4 MB together (ranges that touch are ONE R2 read, and at most 6 reads are in flight); a list that is not one is a 400 before R2 is asked, a range R2 answers short is a 416 (never joined), a missing object a 404 |
+
+A device reads the chain and the shards its charts need in one `?parts=` request (a few hundred KB) and streams the
+whole object behind it (`app/src/lib/minuteFrames/consumer.js`). No new route, cookie scope or binding: the path is
+under `/api/hist/*` and the object is in the `LIVE1M` bucket. **Turn-on:** `npx wrangler@4.166.0 deploy` from here;
+until then the path is a 404 and devices read `today.bin` as before. **Undo:** `rollback`, or
+`MINUTE_FRAMES_SNAPSHOT=0` on stream-ingest (no head names a snapshot, nothing asks for one).
+
 ## First-frame seed: `/api/seed/*` (seed.js, not live until its route exists)
 
 `seed.js` serves the first-frame seed packs (`docs/charts/first-frame-seed-format.md`) straight from
