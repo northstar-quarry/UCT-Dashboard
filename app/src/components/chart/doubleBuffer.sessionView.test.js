@@ -8,15 +8,21 @@
 //      them all and is still refused 'stale'
 //   V1 a regular-hours chart: the flip, marked `session`
 //   V2 CONTROL any field of any DRAWN bar differs: 'stale'
-//   V3 the developing regular-session bar ticked: a tail flip, `session`; V3b one newer regular-session bar: a tail flip;
-//      two newer, or a drawn bar the store no longer holds: 'stale'
+//   V3 the developing regular-session bar ticked: a tail flip, `session`; V3b one newer regular-session bar (the drawn
+//      newest CLOSED since the layer drew): 'stale' (2026-12-22); two newer, or a drawn bar the store no longer holds: 'stale'
 //   V4 older rows joined too: the flip only when the drawn rows cover the view (`need`, counted in DRAWN rows)
 //   V5 CONTROL a daily chart and a custom timeframe draw the array itself: refused as before
 //   V6 the whole-array proofs are unchanged and never marked `session`
 //   V7 drawnRowsOf: one filter per array, the array itself when nothing is hidden
 //   V8 the layer's own array held some hidden rows (an after-hours tail): compared by what it drew
+//   V9 (2026-12-22, red first) PREPARED AT t0, THE STORE'S TAIL UPDATED AT t1, THE PRESS AT t2: the bar that was forming at
+//      t0 closed at t1 with other values and a new one forms: never flipped on the drawn rows (its tail is not the store's);
+//      CONTROL the same bucket still forming at t1 (only its prices moved): the session tail flip; CONTROL the whole array
+//      (nothing hidden joined) keeps its tail rule as before
+//   V10 drawsSameButDeveloping: the same drawn candles but the developing one, on the chart's view; CONTROLS a closed
+//      drawn bar differs, a newer row, an extended view of an array with hidden rows
 import { describe, it, expect } from 'vitest'
-import { flipDecision, drawnRowsOf, drawnRowsProof } from './doubleBuffer'
+import { flipDecision, drawnRowsOf, drawnRowsProof, drawsSameButDeveloping } from './doubleBuffer'
 import { keepRthBars } from './barTime'
 
 // 2026-12-14 (Mon) and 2026-12-15 (Tue), regular sessions 09:30-16:00 ET = 14:30-21:00 UTC
@@ -72,7 +78,8 @@ describe('the flip rule: the rows a regular-hours chart draws', () => {
     const rep = { ...report, bars: short }
     const store = (n) => Object.freeze([...pre(14), ...rth(14).map(copy), ...post(14), ...pre(15), ...rth(15, n).map(copy)])
     expect(flipDecision(want, rep, () => store(70), ok)).toEqual({ flip: true, why: 'flip', byContent: true, session: true })
-    expect(flipDecision(want, rep, () => store(71), ok)).toEqual({ flip: true, why: 'flip', byContent: true, tail: true, session: true })
+    // (2026-12-22) the drawn newest has closed since: its final values are unproved (V9)
+    expect(flipDecision(want, rep, () => store(71), ok)).toEqual(STALE)
     expect(flipDecision(want, rep, () => store(72), ok)).toEqual(STALE)
     expect(flipDecision(want, rep, () => store(69), ok)).toEqual(STALE)
     // a drawn bar in the middle the store no longer holds
@@ -120,5 +127,44 @@ describe('the flip rule: the rows a regular-hours chart draws', () => {
   it('V8 the layer drew an array with an after-hours tail of its own: compared by what it drew', () => {
     const own = Object.freeze([...rth(14), ...rth(15), ...post(15, 2)])
     expect(flipDecision(want, { ...report, bars: own }, () => joined, ok)).toEqual({ flip: true, why: 'flip', byContent: true, session: true })
+  })
+
+  it('V9 (red first) prepared at t0, the tail closed at t1, the press at t2: never flipped on the drawn rows', () => {
+    // t0: the hidden chart drew the 15th to its 60th bar, the 60th FORMING (close 10, volume 100)
+    const t0 = Object.freeze([...rth(14), ...rth(15, 60)])
+    const rep = { ...report, bars: t0 }
+    // t1: the server's answer of both sessions joined; the 60th bar CLOSED at other values and the 61st forms
+    const closed = (vals) => { const a = rth(15, 61).map(copy); a[59] = Object.freeze({ ...a[59], ...vals }); return a }
+    const t1 = Object.freeze([...pre(14), ...rth(14).map(copy), ...post(14), ...pre(15), ...closed({ c: 10.4, h: 11.4, v: 260 })])
+    expect(drawnRowsProof(t1, rep)).toEqual({ cur: false, session: false })
+    expect(flipDecision(want, rep, () => t1, ok)).toEqual(STALE)
+    // ...even when the closed bar's values happen to equal what was drawn: one bar newer is not the drawn tail
+    const same = Object.freeze([...pre(14), ...rth(14).map(copy), ...post(14), ...pre(15), ...rth(15, 61).map(copy)])
+    expect(flipDecision(want, rep, () => same, ok)).toEqual(STALE)
+    // CONTROL: at t1 the 60th bar is still forming, its prices moved: the session tail flip (its developing bar is painted
+    // from the store's newest at the show: useBarSnapshotBars devFlushTakes `view`)
+    const ticked = (() => { const a = rth(15, 60).map(copy); a[59] = Object.freeze({ ...a[59], c: 10.4, h: 11.4, v: 260 }); return a })()
+    const t1b = Object.freeze([...pre(14), ...rth(14).map(copy), ...post(14), ...pre(15), ...ticked])
+    expect(drawnRowsProof(t1b, rep)).toEqual({ cur: 'tail', session: true })
+    expect(flipDecision(want, rep, () => t1b, ok)).toEqual({ flip: true, why: 'flip', byContent: true, tail: true, session: true })
+    // CONTROL: the whole array (nothing hidden joined) keeps the tail rule's one newer row, as before
+    const whole = Object.freeze([...rth(14).map(copy), ...rth(15, 61).map(copy)])
+    expect(drawnRowsProof(whole, rep)).toEqual({ cur: 'tail', session: false })
+  })
+
+  it('V10 drawsSameButDeveloping: the same drawn candles but the developing one, on the view the chart draws', () => {
+    const v = { tf: '5', ext: false }
+    const ticked = (() => { const a = rth(15).map(copy); a[77] = Object.freeze({ ...a[77], c: 10.3, v: 180 }); return a })()
+    const tickedJoined = Object.freeze([...pre(14), ...rth(14).map(copy), ...post(14), ...pre(15), ...ticked])
+    expect(drawsSameButDeveloping(drawn, tickedJoined, v)).toBe(true)
+    expect(drawsSameButDeveloping(drawn, joined, v)).toBe(true)
+    // CONTROL: a closed drawn bar differs
+    const off = (() => { const a = rth(15).map(copy); a[76] = Object.freeze({ ...a[76], v: 101 }); return a })()
+    expect(drawsSameButDeveloping(drawn, Object.freeze([...pre(14), ...rth(14).map(copy), ...post(14), ...pre(15), ...off]), v)).toBe(false)
+    // CONTROL: a newer row (the drawn newest closed since)
+    expect(drawsSameButDeveloping(Object.freeze([...rth(14), ...rth(15, 77)]), joined, v)).toBe(false)
+    // CONTROL: an extended chart draws every row, the hidden ones too
+    expect(drawsSameButDeveloping(drawn, joined, { tf: '5', ext: true })).toBe(false)
+    expect(drawsSameButDeveloping(drawn, joined, null)).toBe(false)
   })
 })

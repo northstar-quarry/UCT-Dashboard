@@ -26,7 +26,7 @@
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
-import { barsContentEqual } from './doubleBuffer'
+import { barsContentEqual, drawsSameButDeveloping } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { listingStartOf } from './engine/listingSeed'
@@ -232,12 +232,22 @@ export function drawsSameBase(base, nb) {
 
 /** Does the developing channel take the flush `s` for the chart that rendered `base` (of `key`)? The base it rendered;
  *  or the store's current base, when `s` belongs to it and it draws the same (drawsSameBase). Anything else is left to
- *  the render that brings its base. */
-export function devFlushTakes(base, s, key, store) {
+ *  the render that brings its base.
+ *  ⛔⛔ (2026-12-22, cloud A/B c-arw run 51137046932: arrow flips STAGED 13 against the base's 1, the flipped chart first
+ *  showing an OLDER forming bar and painting it again 0.2-1 s later) ...OR, with `view` ({ tf, ext }: the chart's own),
+ *  the store's current base when the two draw the same candles on the rows that chart draws but the developing one
+ *  (doubleBuffer drawsSameButDeveloping). The row ahead flips on exactly that proof (drawnRowsProof `session`: the store
+ *  joined rows a regular-hours view hides, and the developing bar moved), and a base that differs from the rendered one
+ *  in its whole array made the show's catch-up DROP the store's newest developing bar: the layer was shown with the forming
+ *  bar it drew at preparation. Taken, the show paints the store's newest in its own task, before the first frame. */
+export function devFlushTakes(base, s, key, store, view = null) {
   if (!base || !s || base.key !== key || s.key !== key || !s.restSeen) return false
   if (s.baseRev === base.baseRev) return true
   const nb = store?.getBaseSnapshot?.(key)
-  return !!nb && nb.baseRev === s.baseRev && drawsSameBase(base, nb)
+  if (!nb || nb.baseRev !== s.baseRev) return false
+  if (drawsSameBase(base, nb)) return true
+  // (a custom timeframe's developing bar is folded from the base's own rows: its rendered base decides, as before)
+  return !!view && !view.spec && !!nb.restSeen && drawsSameButDeveloping(legacyBars(base), legacyBars(nb), view)
 }
 
 /** Daily value sanity of a LOCAL copy's last bar (the legacy `_idbDailyLastInsane`). */
@@ -1247,7 +1257,7 @@ export function useBarSnapshotBars({
     || (!!bars && bars === _staleContext))
   // What the channel callback needs from this render (the view's freeze and custom spec).
   const _devViewRef = useRef(null)
-  _devViewRef.current = { frozen: _devFrozen, spec: _isCustomTf ? _customSpec : null }
+  _devViewRef.current = { frozen: _devFrozen, spec: _isCustomTf ? _customSpec : null, tf: resolvedTf, ext: !!showExtended }
 
   const _devHeldRef = useRef({ key: null, devRev: -1 })
   const _baseSnapRef = useRef(null)
@@ -1275,7 +1285,7 @@ export function useBarSnapshotBars({
       const base = _baseSnapRef.current
       // A flush for a base this hook has not rendered yet is left to that render (fix (a) above), unless that base draws
       // the same as the one it rendered (devFlushTakes: a proved flip's deferred catch-up)
-      if (!devFlushTakes(base, s, key, store)) return
+      if (!devFlushTakes(base, s, key, store, _devViewRef.current)) return
       const h = _devHeldRef.current
       if (h.key === key && s.devRev <= h.devRev) return
       _devHeldRef.current = { key, devRev: s.devRev }

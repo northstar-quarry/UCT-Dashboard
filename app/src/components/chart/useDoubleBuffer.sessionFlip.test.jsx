@@ -10,6 +10,9 @@
 //      and the shown layer is not marked current
 //   F5 (red first) the imperative swap (flipReady flipSwapApply, the key handler's own flip): the same rule
 //   F5b CONTROL the swap of a layer proved on the whole array marks it current as before
+//   F6 (2026-12-22, red first) PREPARED AT t0, THE STORE'S TAIL UPDATED AT t1, THE PRESS AT t2: the bar forming when the
+//      layer drew has closed at other values and a new one forms, both sessions joined: refused 'stale', the normal switch
+//      (the front draws the store's rows of t1); CONTROL F6b the same bucket still forming, its prices moved: the flip
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -136,6 +139,35 @@ describe('useDoubleBuffer: the row ahead flips on the rows its chart draws', () 
     expect(last.front, 'the flip the render decided stands').toBe(1)
     expect(db.doubleBufferStats().flips).toBe(1)
     expect(seen, 'rows the layer does not hold joined: its catch-up runs').toEqual([false])
+  })
+})
+
+describe('useDoubleBuffer: a session flip and the tail the layer drew', () => {
+  // t0: BBB drawn to its 60th regular-session bar, the 60th forming
+  const drawnAt0 = () => Object.freeze(rth(11).slice(0, 60))
+  it('F6 (red first) the drawn forming bar closed since at other values, a new one forms: refused, the normal switch', () => {
+    bars.BBB = drawnAt0()
+    const h = start()
+    const t1 = rth(11).slice(0, 61).map(copy)
+    t1[59] = Object.freeze({ ...t1[59], c: 11.4, h: 12.4, v: 260 })
+    joinSessions(t1)
+    act(() => { h.rerender(<Widget sym="BBB" />) })
+    expect(db.doubleBufferStats().why).toEqual({ stale: 1 })
+    expect(db.doubleBufferStats().sessionFlips).toBe(0)
+    expect(last.front, 'the normal switch of the front').toBe(0)
+    expect(last.syms[0]).toBe('BBB')
+  })
+
+  it('F6b CONTROL: the same bucket still forming, its prices moved: the session flip', () => {
+    bars.BBB = drawnAt0()
+    const h = start()
+    const t1 = rth(11).slice(0, 60).map(copy)
+    t1[59] = Object.freeze({ ...t1[59], c: 11.4, h: 12.4, v: 260 })
+    joinSessions(t1)
+    act(() => { h.rerender(<Widget sym="BBB" />) })
+    expect(db.doubleBufferStats().why).toEqual({ flip: 1 })
+    expect(last.front).toBe(1)
+    expect(db.doubleBufferStats().sessionFlips).toBe(1)
   })
 })
 

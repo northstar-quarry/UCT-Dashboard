@@ -224,10 +224,12 @@ export function barsCurrentFor(now, drawn, need = 0) {
  *  minute rolled). Older rows joined in front count as barsCurrentFor counts them (only with `need`, the drawn rows
  *  covering the view). A flip on it shows the developing bar a tick old for one frame: the shown layer's catch-up runs
  *  right after the paint (boardVisibility `showsCurrent === 'tail'`), and live ticks paint the developing bar directly. */
-export function barsCurrentButTail(now, drawn, need = 0) {
+//  (2026-12-22) `newer`: how many store rows newer than the drawn newest are allowed (1, or 0: the drawn newest must be the
+//  store's newest, so no bar closed since the chart drew; drawnRowsProof's `session` proof asks 0)
+export function barsCurrentButTail(now, drawn, need = 0, newer = 1) {
   if (!Array.isArray(drawn) || drawn.length < 2 || !Array.isArray(now) || drawn.length > BARS_EQUAL_MAX) return false
   const D = drawn.length
-  for (const k of [0, 1]) {
+  for (let k = 0; k <= newer; k++) {
     const off = now.length - D - k
     if (off < 0) continue
     if (off > 0 && !(need > 0 && D >= need)) continue
@@ -288,8 +290,29 @@ export function drawnRowsProof(now, report, need = 0) {
   // nothing is hidden from either: the whole arrays were the drawn rows, and they differ
   if ((vn === now && vd === drawn) || !Array.isArray(vn) || !Array.isArray(vd)) return { cur: false, session: false }
   if (barsCurrentFor(vn, vd, need)) return { cur: true, session: true }
-  if (barsCurrentButTail(vn, vd, need)) return { cur: 'tail', session: true }
+  // ⛔⛔ (2026-12-22, cloud A/B c-arw run 51137046932: flipped charts drew wrong candles 16 of 2,019 against the base's 5 of
+  // 1,943, volume and close of bars closed 6-22 min before the press) A SESSION TAIL IS THE DEVELOPING BAR ONLY. The tail
+  // rule's second case (one store row newer than the drawn newest) leaves the drawn newest compared by its TIME alone: it
+  // was the forming bar when the layer drew and has CLOSED since, its final values unproved. On the whole array that case
+  // is repaired by the shown layer's catch-up; a session flip's store holds rows the layer's snapshot does not, and its
+  // drawn tail is shown as drawn. Refused here ('stale': the normal switch draws the store's rows of now). The developing
+  // bar of the same bucket is painted from the store's newest in the show's own task (useBarSnapshotBars devFlushTakes
+  // `view`), so the first frame holds the store's tail of now.
+  if (barsCurrentButTail(vn, vd, need, 0)) return { cur: 'tail', session: true }
   return { cur: false, session: false }
+}
+
+/** ⭐ (2026-12-22) DO TWO BAR ARRAYS DRAW THE SAME CANDLES BUT THE DEVELOPING ONE, ON THE ROWS A CHART OF `view` DRAWS
+ *  ({ tf, ext }: drawnRowsOf)? Every drawn bar compared t/o/h/l/c/v but the newest, which is at the same time in both
+ *  (its prices may have moved). No row newer in either. The developing-bar channel asks it of the base a chart rendered and
+ *  the store's base of now (useBarSnapshotBars devFlushTakes): true, the store's newest developing bar painted onto the
+ *  rendered chart IS the chart of now. */
+export function drawsSameButDeveloping(a, b, view) {
+  if (!Array.isArray(a) || !Array.isArray(b) || !view) return false
+  const va = drawnRowsOf(a, view)
+  const vb = drawnRowsOf(b, view)
+  if (!Array.isArray(va) || !Array.isArray(vb) || !va.length || va.length !== vb.length) return false
+  return barsContentEqual(va, vb) || barsCurrentButTail(vb, va, 0, 0)
 }
 
 /** (PR 2.1) The view check of a TIMEFRAME press: a timeframe switch keeps the outgoing zoom WIDTH in bars and pins the
