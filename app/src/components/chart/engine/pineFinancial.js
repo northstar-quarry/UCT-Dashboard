@@ -28,7 +28,7 @@
 import CATALOG from './pineDataCatalog.json'
 import { isoDay, isoWeekDayOf, isoDayPlus, SERIES_UNKNOWN_BEFORE_FIRST, SERIES_EVENT_RECORD, FINANCIAL_UNKNOWN_CODE } from './ast/interpret'
 import { isTradingDay } from '../../../lib/marketClock/sessionCalendar.js'
-import { etYmd } from '../../../lib/marketClock/etTime.js'
+import { etOffsetAtSec } from '../../../lib/marketClock/etOffset.js'
 
 export { FINANCIAL_UNKNOWN_CODE }
 /** The chart's secondary-map key for its own symbol's financial figures (`useSecondarySources` → `financialSupply.js`). */
@@ -484,12 +484,15 @@ export function deriveReportField(field, bars, derive) {
   return { ...field, points: out }
 }
 
+/** Today's date in New York, `YYYY-MM-DD`. */
+const todayInNewYork = () => { const s = Date.now() / 1000; return new Date((s + etOffsetAtSec(s)) * 1000).toISOString().slice(0, 10) }
+
 /** ⭐⭐ E107 — `derive: 'daysSince'`: a placed report series carries its report date's day number (days since
  *  1970-01-01, `pine_financial_uct.report_points`); each bar reads the calendar days from that date to its own day.
  *  ⭐⭐ (2026-12-22, scoring run X056) A BAR OF A WEEK OR A MONTH ends on its last session, so it counts to that session
  *  (never to the day the bar is stamped with: a Friday that was a holiday, a month's 1st). The bar still being made has
  *  not reached its last session: it counts to `today` (New York), the number the daily chart shows at that moment. */
-export function deriveDaysSince(series, tfCode = 'D', today = etYmd(Date.now())) {
+export function deriveDaysSince(series, tfCode = 'D', today = todayInNewYork()) {
   if (!Array.isArray(series)) return series
   const spans = tfCode === 'D' ? null : financialBarSessions(series, tfCode)
   for (let i = 0; i < series.length; i += 1) {

@@ -5,7 +5,7 @@
 //   (a) a DAYS-SINCE read needs no daily bar: the last report known by a week's or a month's end is one date, so it is
 //       placed there and counted to that end;
 //   (b) a read that truly needs daily bars (the move across a report), or any on a chart of 2 weeks, is blank and named.
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { computeFor, columnErrors, externalReadNotices } from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane, timeframeReadSentence } from './scriptColumns'
 import { financialDecision, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
@@ -89,6 +89,11 @@ describe('(a) the days since a report, on a chart of weeks or months', () => {
     expect(deriveDaysSince(rows(), 'W', '2025-07-22').map((r) => r.c)).toEqual([7, 11])
     expect(deriveDaysSince(rows(), 'W', '2025-07-27').map((r) => r.c)).toEqual([7, 14])
     expect(deriveDaysSince([{ t: '2025-07-01', c: dayNum('2025-07-11') }], 'M', '2025-07-22')[0].c).toBe(11)
+  })
+
+  it('today is New York\'s day, not UTC\'s: at 21:30 on Tuesday 22 July there it is still the 22nd', () => {
+    vi.useFakeTimers({ now: Date.UTC(2025, 6, 23, 1, 30), toFake: ['Date'] })
+    try { expect(deriveDaysSince([{ t: '2025-07-25', c: dayNum('2025-07-11') }], 'W')[0].c).toBe(11) } finally { vi.useRealTimers() }
   })
 })
 
