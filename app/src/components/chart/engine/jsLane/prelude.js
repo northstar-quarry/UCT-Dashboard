@@ -1412,6 +1412,42 @@ function __rankSliding(a, src, len, j, cur) {
   }
   return 100 * __upperBound(s, cur) / len;
 }
+// ⭐ (2026-12-22) does every bar of a series from lo to j have a value? The finished bars are looked at once per series and
+// the last one with none remembered, so a window's sums need no check per bar. This bar is read when asked (a program may
+// bar.set it after). Asked out of order, or further back than was looked at, it looks again from lo. (A series the library
+// fills only when asked, __series, is filled from bar 0 without a skip: where this bar has a value, every bar before it is filled too.)
+var __gapMemo = Object.create(null);
+function __noGap(a, src, lo, j) {
+  var v = a[j];
+  if (typeof v !== "number" || !isFinite(v)) return false;
+  var m = __gapMemo[src];
+  if (!m || m.a !== a || m.i > j - 1 || m.from > lo || m.i < lo - 1) m = __gapMemo[src] = { a: a, from: lo, i: lo - 1, bad: -1 };
+  while (m.i < j - 1) { v = a[++m.i]; if (typeof v !== "number" || !isFinite(v)) m.bad = m.i; }
+  return m.bad < lo;
+}
+// ⭐ (2026-12-22) the window's values in order (percentile, median) without sorting it on every bar: { s, at, cur }, read by
+// __nth. s is the finished bars' values, sorted, each bar adding the newest and dropping the oldest; this bar's own value
+// is never put in it (it may be set again), only the place it would take. Equal values stand oldest first, as the stable
+// sort left them (0 and -0 are equal and not the same). Behind by more than an eighth of the window, it sorts afresh.
+// At most 64 windows are held: a length that changes on every bar would otherwise keep one for each length it ever had.
+var __sortedMemo = Object.create(null), __sortedN = 0, __SORTED_MAX = 64;
+function __byValue(a, b) { return a - b; }
+function __sortedWindow(src, len, j) {
+  var lo = j - len + 1, hi = j - 1, w;
+  if (len <= 8 || lo < 0 || typeof src === "number") { w = __window(src, len, j); return w ? { s: w.sort(__byValue), at: len, cur: 0 } : null; }
+  var a = __src(src);
+  if (!__noGap(a, src, lo, j)) return null;
+  var key = src + "|" + (lo === 0 ? "all" : len), m = __sortedMemo[key], s, v;
+  if (!m || m.a !== a || m.hi > hi || m.lo > lo || hi - m.hi > (len >> 3) + 1) {
+    if (!m && ++__sortedN > __SORTED_MAX) { __sortedMemo = Object.create(null); __sortedN = 1; }
+    m = __sortedMemo[key] = { a: a, lo: lo, hi: hi, s: a.slice(lo, j).sort(__byValue) };
+  }
+  s = m.s;
+  while (m.hi < hi) { v = a[++m.hi]; s.splice(__upperBound(s, v), 0, v); }
+  while (m.lo < lo) s.splice(__lowerBound(s, a[m.lo++]), 1);
+  return { s: s, at: __upperBound(s, a[j]), cur: a[j] };
+}
+function __nth(w, k) { return k < w.at ? w.s[k] : k === w.at ? w.cur : w.s[k - 1]; }
 // ⭐ (2026-12-21) highest / lowest over a long window, without walking it on every bar: the finished bars' extremes in a
 // queue kept per series and length (a later bar that beats an earlier one retires it; a value equal to the front stays
 // behind it, so the front is the FIRST extreme, as the walk returns). This bar's value is read when asked (a program may
@@ -2441,36 +2477,44 @@ var __lib = (function () {
     if (len > 16) { var r = __rankSliding(a, src, len, __i, cur); if (r !== null) return r; }
     return __rankScan(a, len, __i, cur);
   }
-  function sorted(src, len) { var w = __window(src, len, __i); return w ? w.sort(function (a, b) { return a - b; }) : null; }
   // ── TradingView's ta.percentile_linear_interpolation (p from 0 to 100) and ta.median
   function percentile(src, len, p) {
     len = whole(len, "percentile", 1);
     if (typeof p !== "number" || !(p >= 0 && p <= 100)) throw new Error("bar.ta.percentile(src, len, p): p is a percent from 0 to 100");
-    var w = sorted(src, len); if (!w) return null;
-    var pos = (w.length - 1) * p / 100, lo = Math.floor(pos), hi = Math.ceil(pos);
-    return lo === hi ? w[lo] : w[lo] + (pos - lo) * (w[hi] - w[lo]);
+    var w = __sortedWindow(src, len, __i); if (!w) return null;
+    var pos = (len - 1) * p / 100, lo = Math.floor(pos), hi = Math.ceil(pos), v = __nth(w, lo);
+    return lo === hi ? v : v + (pos - lo) * (__nth(w, hi) - v);
   }
   function median(src, len) {
     len = whole(len, "median", 1);
-    var w = sorted(src, len); if (!w) return null;
-    var m = Math.floor(w.length / 2);
-    return w.length % 2 ? w[m] : (w[m - 1] + w[m]) / 2;
+    var w = __sortedWindow(src, len, __i); if (!w) return null;
+    var m = Math.floor(len / 2);
+    return len % 2 ? __nth(w, m) : (__nth(w, m - 1) + __nth(w, m)) / 2;
   }
   // ── TradingView's ta.linreg(source, length, offset): the least-squares line through the window, read 'offset' bars back
   function linreg(src, len, offset) {
     len = whole(len, "linreg", 1); offset = offset === undefined ? 0 : offset;
-    var w = __window(src, len, __i); if (!w) return null;
-    var sx = 0, sy = 0, sxy = 0, sxx = 0;
-    for (var k = 0; k < len; k++) { sx += k; sy += w[k]; sxy += k * w[k]; sxx += k * k; }
+    // (2026-12-22) the bars read straight from the series, the same additions in the same order. The two sums of k alone
+    // are whole numbers under 2^53 at any length a run can hold (32,768 bars), so their formulas give the loop's values
+    var at = __i - len + 1, w; if (at < 0) return null;
+    if (typeof src === "number") { w = __window(src, len, __i); if (!w) return null; at = 0; }
+    else { w = __src(src); if (!__noGap(w, src, at, __i)) return null; }
+    var sx = len * (len - 1) / 2, sy = 0, sxy = 0, sxx = (len - 1) * len * (2 * len - 1) / 6;
+    for (var k = 0, v; k < len; k++) { v = w[at + k]; sy += v; sxy += k * v; }
     var den = len * sxx - sx * sx, slope = den === 0 ? 0 : (len * sxy - sx * sy) / den, icpt = (sy - slope * sx) / len;
     return icpt + slope * (len - 1 - offset);
   }
   function correlation(a, b, len) {
     len = whole(len, "correlation", 1);
-    var x = __window(a, len, __i), y = __window(b, len, __i); if (!x || !y) return null;
-    var mx = 0, my = 0, mxy = 0; for (var k = 0; k < len; k++) { mx += x[k]; my += y[k]; mxy += x[k] * y[k]; }
+    // (2026-12-22) the bars read straight from both series, the same additions in the same order (a level is made a list)
+    var lo = __i - len + 1; if (lo < 0) return null;
+    var x, y, ax = lo, ay = lo, u, v;
+    if (typeof a === "number") { x = __window(a, len, __i); ax = 0; } else { x = __src(a); if (!__noGap(x, a, lo, __i)) x = null; }
+    if (typeof b === "number") { y = __window(b, len, __i); ay = 0; } else { y = __src(b); if (!__noGap(y, b, lo, __i)) y = null; }
+    if (!x || !y) return null;
+    var mx = 0, my = 0, mxy = 0; for (var k = 0; k < len; k++) { u = x[ax + k]; v = y[ay + k]; mx += u; my += v; mxy += u * v; }
     mx /= len; my /= len; mxy /= len;
-    var vx = 0, vy = 0; for (var q = 0; q < len; q++) { vx += (x[q] - mx) * (x[q] - mx); vy += (y[q] - my) * (y[q] - my); }
+    var vx = 0, vy = 0; for (var q = 0; q < len; q++) { u = x[ax + q] - mx; v = y[ay + q] - my; vx += u * u; vy += v * v; }
     var d = Math.sqrt(vx / len) * Math.sqrt(vy / len);
     return d === 0 ? null : (mxy - mx * my) / d;
   }
