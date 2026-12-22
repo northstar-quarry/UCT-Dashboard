@@ -59,7 +59,6 @@ REPEAT_WINDOW_S = 600
 REPEAT_LIMIT = 3
 REPEAT_MIN_CHARS = 20
 
-_ZERO_WIDTH = dict.fromkeys(map(ord, "\u00ad\u180e\u200b\u200c\u200d\u200e\u200f\u2060\u2061\u2062\u2063\u2064\ufeff"), None)
 _LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t",
                        "@": "a", "$": "s", "!": "i", "|": "i", "+": "t"})
 _RUNS3 = re.compile(r"([a-z])\1{2,}")
@@ -78,8 +77,17 @@ def mode() -> str:
 
 def normalize(text: str) -> str:
     """The one normalisation, shared with tools/build_ugc_filter.py (it imports this)."""
-    t = unicodedata.normalize("NFKC", text or "").translate(_ZERO_WIDTH).casefold()
+    t = _strip_format(unicodedata.normalize("NFKC", text or "")).casefold()
     return t.translate(_LEET)
+
+
+def _strip_format(text: str) -> str:
+    """Every invisible FORMAT character out (Unicode category Cf: soft hyphen, zero-width space / joiners, LRM / RLM,
+    the bidi embeddings and isolates, word joiner, BOM, ...), so one hidden inside a word cannot split it past the
+    filter. By category, not a hand list (2026-12-21): the list this replaced missed the bidi controls U+202A-202E
+    and U+2066-2069, and was a second copy of an invisible-character class under api/
+    (test_note_convert_mddoc's rail). Used only on the text being matched, never on what is stored or shown."""
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
 
 
 def _variants(text: str):
