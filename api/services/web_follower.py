@@ -5,7 +5,8 @@ else is the leader's. ⚠️ GET is not read-only: a few of those handlers write
 last-login touch, an idempotent ALTER), which is safe across processes under WAL and busy_timeout. It starts NOTHING the leader runs: no scheduler, no vendor socket, no loop, no warmer, no
 seed, and it writes nothing at shutdown (the cache snapshot is the leader's to save). It starts two observers of its
 OWN process only: the `[mem]` line and the event-loop watchdog (dark unless armed), and the orphan watch
-(`orphan_watch`: no leader for ORPHAN_S = this process exits so the supervisor's replacement re-elects). What it does:
+(`orphan_watch`: no leader for ORPHAN_S AND the leader lock free = this process exits so the supervisor's
+replacement re-elects; a live leader holding the lock is waited for, never left). What it does:
 
   1. the per-process interpreter settings the leader's lifespan applies first (`api/main.py` runs the SAME three
      before it branches: access-log redaction, the thread limiter, the GIL switch interval), so they are not here;
@@ -66,15 +67,59 @@ async def wait_for_leader(port: int, wait_s: float = WAIT_S, poll_s: float = POL
         await asyncio.sleep(poll_s)
 
 
+def leader_lock_holder(lock_path: str | None = None, locks_path: str = "/proc/locks") -> int | None:
+    """The pid holding the leader's flock, read from the kernel's lock table WITHOUT taking the lock: a pid when a live
+    process holds it, 0 when nobody does, None when it cannot be told (no lock file, no /proc/locks: not Linux).
+
+    ⛔ Never `flock(LOCK_NB)` to find out: a follower holding the lock for even an instant can make a replacement
+    leader lose its election, and followers never retry it (`web_roles`: NO PROMOTION)."""
+    try:
+        from api.services import web_roles
+        st = os.stat(lock_path or web_roles._lock_path())
+        key = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino}"
+        with open(locks_path, encoding="ascii", errors="replace") as f:
+            lines = f.read().splitlines()
+    except (OSError, AttributeError, ValueError):
+        return None
+    for line in lines:
+        # "3371: FLOCK  ADVISORY  WRITE 8 e6:53c0:201 0 EOF" (measured on web, 2026-12-22)
+        parts = line.split()
+        if len(parts) >= 6 and parts[1] == "FLOCK" and parts[5] == key:
+            try:
+                return int(parts[4])
+            except ValueError:
+                continue
+    return 0
+
+
 async def orphan_watch(port: int, orphan_s: float = ORPHAN_S, check_s: float = ORPHAN_CHECK_S) -> None:
-    """Exit this follower when its leader has not answered for `orphan_s` (see ORPHAN_S)."""
+    """Exit this follower when its leader has not answered for `orphan_s` (see ORPHAN_S) AND no live process holds the
+    leader lock.
+
+    ⛔ A LIVE LEADER THAT IS SLOW IS NOT AN ORPHANING (incident 2026-12-22). While a process holds the lock, no
+    replacement can be elected (`web_roles`: the lock is taken once, NO PROMOTION), so exiting cannot bring a leader
+    back. It only takes this follower's allowlisted GETs away while the leader is overloaded, and the replacement
+    waits up to WAIT_S before it serves. Measured: 14:43-14:46Z, 14:50-14:53Z and 16:13-16:16Z the leader was alive
+    with its AnyIO pool at 64/64 and /api/health over 2 s; all three followers exited at 180 s each time, and Railway
+    restarted the container 89-126 s later each time, into another cold boot in the session. So: lock held = stay
+    (logged once per silence); lock free, or not knowable = exit as before."""
     last_ok = time.monotonic()
+    noted = False
     while True:
         await asyncio.sleep(check_s)
         if await leader_answers(port):
             last_ok = time.monotonic()
+            noted = False
             continue
         if time.monotonic() - last_ok >= orphan_s:
+            holder = leader_lock_holder()
+            if holder and holder != os.getpid():
+                if not noted:
+                    print(f"[web-follower] pid={os.getpid()} the leader on 127.0.0.1:{port} has not answered for "
+                          f"{time.monotonic() - last_ok:.0f}s but pid={holder} still holds the leader lock: staying "
+                          f"(no replacement could be elected while it lives)", flush=True)
+                    noted = True
+                continue
             print(f"[web-follower] pid={os.getpid()} the leader on 127.0.0.1:{port} has not answered for "
                   f"{orphan_s:.0f}s: exiting so the supervisor's replacement re-elects", flush=True)
             _exit(ORPHAN_EXIT_CODE)
