@@ -105,10 +105,10 @@ describe('compare', () => {
     expect(code.tabIndex).toBe(0)
   })
 
-  it('"Use this" still brings a usable version back', () => {
+  it('"Go back to this" brings a usable version back', () => {
     const onUse = vi.fn()
     render(<SavedVersionsList rows={rowsOf([served(V1), served(V2)], served(V2))} onUse={onUse} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Use version 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Go back to this: version 1' }))
     expect(onUse).toHaveBeenCalledWith(1)
   })
 })

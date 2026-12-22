@@ -24,6 +24,7 @@
 // which is every bar. So the test is explicit rather than truthy.
 
 import { formatCompact, formatNumberMax } from '../../../lib/presentation/presentationPrimitives'
+import { markerPercentText } from './markerValueText'
 import { createWindowedMarkers } from '../windowedChart'
 import { drawShape } from './objectCanvas'
 import { marks } from './alertMarks.js'
@@ -292,11 +293,12 @@ export { marks }
  *  1.2M, 45.6K, 2.5B from 1,000 up, the number itself to two decimals below. */
 export function compactValue(v) {
   if (!Number.isFinite(v)) return ''
-  return Math.abs(v) >= 1000 ? formatCompact(v, { trim: true, absent: '' }) : formatNumberMax(v, { maxDecimals: 2, absent: '' })
+  // (2026-12-21) a value that rounds to zero is "0", never "-0" (the formatter keeps the sign of what it rounded away)
+  return Math.abs(v) >= 1000 ? formatCompact(v, { trim: true, absent: '' }) : formatNumberMax(Math.abs(v) < 0.005 ? 0 : v, { maxDecimals: 2, absent: '' })
 }
 
 export function markersFor({ column, times, marker, color,
-  condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null, textColumn = null,
+  condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null, textColumn = null, textFormat = null,
   scaleColumn = null, atColumn = null, standColumn = null }) {
   const out = []
   if (!column || !times || !marker) return out
@@ -339,7 +341,9 @@ export function markersFor({ column, times, marker, color,
     if (marker.text) m.text = marker.text
     // ⭐⭐ (2026-11-29) the label's value on THIS bar (`marker.textFrom`); a bar with no value keeps the fixed text only
     if (textColumn && i < textColumn.length && Number.isFinite(textColumn[i])) {
-      m.text = marker.text ? `${marker.text} ${compactValue(textColumn[i])}` : compactValue(textColumn[i])
+      // (2026-12-21) in its output's own unit: a percent output writes a percent (`markerValueText.js`)
+      const shown = textFormat ? markerPercentText(textColumn[i], textFormat) : compactValue(textColumn[i])
+      m.text = marker.text ? `${marker.text} ${shown}` : shown
     }
     if (Number.isFinite(marker.size)) m.size = marker.size
     // (2026-12-20, N041) where the host has no point on this bar, the value the glyph stands on (`binder.glyphStandColumn`)

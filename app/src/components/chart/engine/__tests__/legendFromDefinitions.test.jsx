@@ -1010,7 +1010,9 @@ describe('B4 Task 10 — the legend renders from the definitions, on both lanes'
       .map(([, meta]) => meta.label))
     expect(inPane.size, 'the fixture has no pane chip — this case would prove nothing').toBeGreaterThan(0)
     expect(inPane.size, 'the fixture has no price chip — the control half is missing').toBeLessThan(9)
-    const labelOf = (el) => el.getAttribute('aria-label')?.replace(/ options$/, '') ?? el.textContent.split(' ')[0]
+    // (2026-12-21) a chip names itself for what its tap opens: "<label> options" (a menu) or "<label> settings" (the
+    // phone shell's editor); either way the label is what is compared
+    const labelOf = (el) => el.getAttribute('aria-label')?.replace(/ (options|settings)$/, '') ?? el.textContent.split(' ')[0]
     const text = els.filter(el => el.className.includes('chipText'))
     expect(text.map(labelOf).sort()).toEqual([...inPane].sort())
     for (const el of text) expect(el.className, `${labelOf(el)} was folded`).not.toContain('chipFolded')

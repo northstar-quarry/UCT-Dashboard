@@ -1,0 +1,18 @@
+/* The start screen's range row (StartRange.jsx): a kind, then the words one tap sends. */
+.range { display: flex; flex-direction: column; gap: 6px; }
+.label { margin-top: 6px; font-size: 11.5px; font-weight: 600; color: var(--menu-text-faint, #93939a); }
+.row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); column-gap: 10px; align-items: baseline; text-align: left;
+  background: transparent; border: none; border-left: 2px solid var(--menu-border, #2c2c30); padding: 5px 0 5px 12px;
+  color: var(--menu-text-dim, #b4b4ba); font: inherit; font-size: 12.5px; cursor: pointer; }
+.row:hover:not(:disabled), .row:focus-visible { border-left-color: var(--menu-accent, #dcbb5e); color: var(--menu-text, #ededed); }
+.row:disabled { opacity: 0.5; cursor: default; }
+.kind { font-weight: 600; color: var(--menu-text, #ededed); }
+.words { min-width: 0; overflow-wrap: anywhere; }
+
+/* touch tier: each row is a full tap target; on a narrow conversation the kind sits above its words */
+@media (max-width: 1024px) {
+  .row { min-height: var(--tap-min, 44px); align-items: center; }
+}
+@media (max-width: 480px) {
+  .row { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+}

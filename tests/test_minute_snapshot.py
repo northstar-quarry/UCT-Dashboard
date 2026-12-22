@@ -548,7 +548,7 @@ def test_s9_a_snapshot_put_that_fails_costs_that_snapshot_and_no_frame(how):
             return False
         return put(key, body, ctype)
     pub = mfp.Publisher(put=flaky, get=r2.get, live=lambda: True, grace_s=5, roll_every=5, epoch=42, with_av=False,
-                        now_ms=lambda: clock["ms"], prefix="live1m/", snapshot=True)
+                        now_ms=lambda: clock["ms"], prefix="live1m/", snapshot=True, grace_max_s=0)
     m = fx._unix(rep.DAY, 9, 50) // 60
     for k in range(3):
         _drive(pub, clock, m, k)
@@ -579,7 +579,7 @@ def test_s9_at_a_slower_cadence_a_put_that_failed_is_made_up_with_the_next_frame
     state = {"down": False}
     pub = mfp.Publisher(put=lambda key, body, ctype: False if state["down"] and "snap-" in key else r2.put(key, body, ctype),
                         get=r2.get, live=lambda: True, grace_s=5, roll_every=5, epoch=42, with_av=False,
-                        now_ms=lambda: clock["ms"], prefix="live1m/", snapshot=True, snap_every=5)
+                        now_ms=lambda: clock["ms"], prefix="live1m/", snapshot=True, snap_every=5, grace_max_s=0)
     m = fx._unix(rep.DAY, 9, 50) // 60
     for k in range(4):
         _drive(pub, clock, m, k)
@@ -599,7 +599,7 @@ def test_s9_an_outage_that_overflows_the_queue_drops_no_snapshot_a_head_names():
     put, bad, heads = _spy_heads(r2)
     state = {"down": False}
     pub = mfp.Publisher(put=lambda *a: False if state["down"] else put(*a), get=r2.get, live=lambda: True, grace_s=5,
-                        roll_every=5, epoch=42, with_av=False, now_ms=lambda: clock["ms"], prefix="live1m/", snapshot=True)
+                        roll_every=5, epoch=42, with_av=False, now_ms=lambda: clock["ms"], prefix="live1m/", snapshot=True, grace_max_s=0)
     m = fx._unix(rep.DAY, 9, 50) // 60
     for k in range(3):
         _drive(pub, clock, m, k)

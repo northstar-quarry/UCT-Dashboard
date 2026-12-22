@@ -87,7 +87,9 @@ function WireWidget() {
   const lead = useMemo(() => wireLead(data?.html), [data?.html])
   const picks = useMemo(() => topPickSyms(data?.html).slice(0, 8), [data?.html])
   if (error) return <p className={styles.muted}>The Wire could not be read right now.</p>
-  if (!data) return <div className={styles.skeleton} aria-busy="true" />
+  // (QA pass 4 round 2) the placeholder is the Wire card's own height, not the 64 px every card shared: the first two
+  // cards replacing short placeholders moved the page 0.13 on a first launch (phone profile)
+  if (!data) return <div className={`${styles.skeleton} ${styles.skeletonWire}`} aria-busy="true" />
   return (
     <div>
       {data.date && <div className={styles.kicker}>{data.date}</div>}
@@ -114,7 +116,7 @@ function AlertsWidget() {
   const active = Array.isArray(watching) ? watching.filter((x) => x && x.is_active) : []
   const fired = Array.isArray(data) ? data.slice(0, active.length ? 3 : 4) : []
   if (error && !active.length) return <p className={styles.muted}>Alerts could not be read right now.</p>
-  if (!data && !watching) return <div className={styles.skeleton} aria-busy="true" />
+  if (!data && !watching) return <div className={`${styles.skeleton} ${styles.skeletonAlerts}`} aria-busy="true" />
   if (!fired.length && !active.length) {
     return <p className={styles.muted}>No alerts yet. Set one from any chart and it lands here and in the bell.</p>
   }
