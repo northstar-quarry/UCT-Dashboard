@@ -23,7 +23,6 @@
 import { shownPlotLabel } from './labelText'
 import { lexPine, blockStatements, findTop, isPunct, boundName, parseWholeExpression } from './ast/pine.js'
 import { hostColourLinks } from './runHalfInputs.js'
-import { nameOfTree, isClipped } from '../builder/authoring/derivedName.js'
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const INPUT_CALL = (v) => v === 'input' || (typeof v === 'string' && v.startsWith('input.'))
@@ -98,32 +97,25 @@ function ownTitleOfPlot(p, standIn = null, def = null) {
     && !(standIn && standIn(p.label)) ? shownPlotLabel(def, p) : null
 }
 
-/** The longest name an untitled plot takes from what it draws; a longer one is a formula, not a name. */
-export const DRAWN_NAME_MAX = 28
-
 /**
- * ⭐ (2026-12-21) WHAT AN UNTITLED PLOT DRAWS, IN WORDS, from its own tree (`derivedName.nameOfTree`, the name a formula
- * built here is given): "EMA 50", "RSI 14". ⚰️ Every untitled plot of a script was `Plot`, so a script of two averages
- * offered "Plot colour" twice, and the first one could carry the indicator's own name (`importStandIn`).
- * Null when the document holds no tree for the plot (a runtime document), or the words run past `DRAWN_NAME_MAX`.
+ * ⭐ (2026-12-21) WHAT AN UNTITLED PLOT DRAWS, IN WORDS ("EMA 50", "RSI 14"). ⚰️ Every untitled plot of a script was `Plot`,
+ * so a script of two averages offered "Plot colour" twice. The words come from the builder's naming of a tree
+ * (`builder/authoring/drawnPlotName.js`), which this module must not import: it is in the runtime's compute closure
+ * (`tools/pine_runtime_closure.mjs`), and the builder is not. So the namer is HANDED IN (`drawnName`) by the surfaces
+ * that draw the settings form; with none handed in (the runtime service, a headless run) an untitled plot is `Plot`.
  */
-export function drawnNameOfPlot(p, def) {
-  const c = isObj(def) && isObj(def.compute) ? def.compute : null
-  if (!c || !isObj(p) || typeof p.key !== 'string') return null
-  const tree = isObj(c.trees) ? c.trees[p.key] : (p.key === 'value' ? c.ast : null)
-  if (!isObj(tree)) return null
-  let name = null
-  try { name = nameOfTree(tree) } catch { return null }
-  return typeof name === 'string' && name && name.length <= DRAWN_NAME_MAX && !isClipped(name) ? name : null
+function drawnNameBy(drawnName, p, def) {
+  if (typeof drawnName !== 'function') return null
+  try { const n = drawnName(p, def); return typeof n === 'string' && n ? n : null } catch { return null }
 }
 
 /** ONE plot's name: its own title (`ownTitleOfPlot`), else the group of the script colour it draws in,
- *  else what it draws (`drawnNameOfPlot`), else TradingView's `Plot`. */
-function titleOfPlot(p, links, byName, standIn = null, def = null) {
+ *  else what it draws (`drawnName`, handed in), else TradingView's `Plot`. */
+function titleOfPlot(p, links, byName, standIn = null, def = null, drawnName = null) {
   const colourKey = refOf(p, 'color')
   const linked = colourKey && links[colourKey] ? byName.get(links[colourKey]) : null
   const own = ownTitleOfPlot(p, standIn, def)
-  return own || (linked && linked.group) || drawnNameOfPlot(p, def) || 'Plot'
+  return own || (linked && linked.group) || drawnNameBy(drawnName, p, def) || 'Plot'
 }
 
 const PLOT_CALL = /\bplot(?:shape|char|arrow|candle|bar)?\s*\(/
@@ -157,7 +149,7 @@ function importStandIn(def) {
  * plot. ⚰️ The host's plot-style row printed the column key instead ("out2 style"). Memoised per
  * document; a document with no Pine source has no colour links, so it reads title-or-`Plot`.
  */
-export function plotTitlesOf(def) {
+export function plotTitlesOf(def, drawnName = null) {
   if (!isObj(def)) return new Map()
   if (_plotTitleMemo.has(def)) return _plotTitleMemo.get(def)
   const decls = Array.isArray(def.inputs) ? pineInputDeclarations(pineSourceOf(def)) : []
@@ -167,7 +159,7 @@ export function plotTitlesOf(def) {
   const standIn = importStandIn(def)
   const out = new Map()
   for (const p of (Array.isArray(def.plots) ? def.plots : [])) {
-    if (isObj(p) && typeof p.key === 'string') out.set(p.key, titleOfPlot(p, links, byName, standIn, def))
+    if (isObj(p) && typeof p.key === 'string') out.set(p.key, titleOfPlot(p, links, byName, standIn, def, drawnName))
   }
   _plotTitleMemo.set(def, out)
   return out
@@ -199,7 +191,7 @@ export function plotOwnTitlesOf(def) {
  *   `switches` a 0/1 number whose Pine input is a `bool`: a switch writing 1 / 0.
  * Empty for any document that carries no Pine source.
  */
-export function pineFieldPresentation(def) {
+export function pineFieldPresentation(def, drawnName = null) {
   if (!isObj(def) || !Array.isArray(def.inputs)) return EMPTY
   if (_presMemo.has(def)) return _presMemo.get(def)
   const decls = pineInputDeclarations(pineSourceOf(def))
@@ -216,7 +208,7 @@ export function pineFieldPresentation(def) {
   const plotTitle = new Map()
   const standIn = importStandIn(def)
   for (const p of (Array.isArray(def.plots) ? def.plots : [])) {
-    const title = titleOfPlot(p, links, byName, standIn, def)
+    const title = titleOfPlot(p, links, byName, standIn, def, drawnName)
     for (const field of ['color', 'width']) {
       const k = refOf(p, field)
       if (k) plotTitle.set(k, { title, field })

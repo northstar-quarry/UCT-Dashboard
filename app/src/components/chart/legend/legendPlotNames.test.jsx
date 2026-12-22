@@ -14,7 +14,11 @@ import { definitionFromScript } from '../builder/authoring/jsScriptAnswer.js'
 import { withScriptReadings } from '../engine/jsLane/scriptReadings.js'
 import { partDefinitionsOf, partInstanceId } from '../engine/paneParts'
 import { memberPaneDefinition } from '../builder/memberPane/memberPaneDefinition.js'
-import { plotTitlesOf, plotOwnTitlesOf, drawnNameOfPlot, DRAWN_NAME_MAX } from '../engine/pinePresentation.js'
+import { plotTitlesOf as titlesOf, plotOwnTitlesOf } from '../engine/pinePresentation.js'
+import { drawnNameOfPlot, DRAWN_NAME_MAX } from '../builder/authoring/drawnPlotName.js'
+
+/** The settings form's titles: as every surface that draws them asks (the namer handed in). */
+const plotTitlesOf = (def) => titlesOf(def, drawnNameOfPlot)
 import '../engine/jsLane/install.js'
 
 afterEach(() => cleanup())
@@ -119,5 +123,11 @@ describe('the Pine lane: an untitled plot is named from what it draws', () => {
     expect(plotOwnTitlesOf(def).get('out2')).toBeNull()      // (an untitled plot's OWN title is still none)
     expect(drawnNameOfPlot(null, def)).toBeNull()
     expect(drawnNameOfPlot({ key: 'out2' }, null)).toBeNull()
+  })
+  it('⛔ CONTROL: with no namer handed in (the runtime service, a headless run) an untitled plot is "Plot"', () => {
+    const def = pine('plot(ta.ema(close, 20), "Fast")\nplot(ta.ema(close, 50))')
+    expect(titlesOf({ ...def }).get('out2')).toBe('Plot')
+    expect(titlesOf({ ...def }, drawnNameOfPlot).get('out2')).toBe('EMA 50')
+    expect(titlesOf({ ...def }, () => { throw new Error('a namer that throws') }).get('out2')).toBe('Plot')
   })
 })

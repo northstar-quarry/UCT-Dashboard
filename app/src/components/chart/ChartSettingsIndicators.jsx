@@ -60,6 +60,7 @@ import {
 } from './indicatorRegistry'
 import { isSessionString } from './engine/defSchema'
 import { plotTitlesOf } from './engine/pinePresentation.js'
+import { drawnNameOfPlot } from './builder/authoring/drawnPlotName.js'
 // ⭐ UCT RS Phase 3, unit 3-02b — what the LIVE server row declares, read the way
 // the settings dialog and the phone sheet read it (3-02), so a `requiresServer`
 // control, option or preset stays hidden here too until the server can answer it.
@@ -3452,7 +3453,7 @@ export default function ChartSettingsIndicators({
     // group of the script colour it draws in, else TradingView's `Plot`. ⚰️ It printed the column key,
     // so RS Rating's untitled MA plots read "out2 style". Two plots sharing a name are told apart by
     // their position in the accessible name only, where a screen reader needs it.
-    const titles = plotTitlesOf(def)
+    const titles = plotTitlesOf(def, drawnNameOfPlot)
     const nameOf = (plot) => titles.get(plot.key) || shownPlotLabel(def, plot) || 'Plot'
     const seenName = new Map()
     const spoken = new Map(restyleable.map((plot) => {
@@ -3689,7 +3690,7 @@ export default function ChartSettingsIndicators({
       triangleUp: 'Triangle up', triangleDown: 'Triangle down', diamond: 'Diamond', cross: 'Cross', xcross: 'X',
       flag: 'Flag', labelUp: 'Label up', labelDown: 'Label down' }
     const POSITION_WORDS = { aboveBar: 'Above bar', belowBar: 'Below bar', inBar: 'On the bar' }
-    const markTitles = plotTitlesOf(def)
+    const markTitles = plotTitlesOf(def, drawnNameOfPlot)
     for (const plot of dots.filter((p) => plotMarkerEditable(def, p))) {
       const entry = (inst.presentation && inst.presentation.plots && inst.presentation.plots[plot.key]) || {}
       const nm = markTitles.get(plot.key) || plot.label || 'Marker'
@@ -4052,7 +4053,7 @@ export default function ChartSettingsIndicators({
     const refs = (p) => p.$refs || {}
     const plots = def.plots.filter((p) => p && p.hidden !== true && !isPlotHidden(def, p, declared)
       && (p.style !== 'hlines' || inst || refs(p).color))
-    const titles = plotTitlesOf(def)
+    const titles = plotTitlesOf(def, drawnNameOfPlot)
     const mayHide = inst && row.engineOwned ? plots.filter((p) => availableStyles(p, {}).length > 0) : []
     const guideSets = plots.filter((p) => p.style === 'hlines').length
     const seen = new Map()
