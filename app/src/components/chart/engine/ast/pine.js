@@ -32610,7 +32610,7 @@ function translatePineResult(source, opts = {}) {
             // ⛔ `env` TRAVELS WITH THE ARGUMENTS. The colour expression must be read
             // in the scope it was WRITTEN in, not in whatever scope the walk happens
             // to be holding when the fills are finally resolved.
-            fillRec = { a: a.name, b: b.name, args: fargs, env }
+            fillRec = { a: a.name, b: b.name, args: fargs, env, line: first.line }
             fills.push(fillRec)
           }
         } catch { /* a fill this grammar cannot read stays an ignored line */ }
@@ -34245,6 +34245,13 @@ function translatePineResult(source, opts = {}) {
       { env, resolver: makeResolver(), carried: carriedFills, withheld: withheldFills, hiddenBands, version, hostLane: isHostLane(opts) })
     : []
   for (const p of chartOnlyPending) if (p.fillRec && levelFillRecs.includes(p.fillRec)) p.how.levels = true
+  // ⭐⭐ RUN FILLS (engine 129) — WHERE EACH BAND IS SHOWN, by source line, whether or not this lane read its two edges:
+  // the bar-by-bar lane draws a band from its own two columns and asks this one what the call's `display` says
+  // (`Resolver.displayOfNode`, the one display reader). Only a band that writes one is listed.
+  const fillDisplays = fills.flatMap((f) => {
+    const d = (f.args || []).find((x) => x && x.name === 'display')
+    return d ? [{ line: f.line, ...makeResolver().displayOfNode(d.value, f.env || env) }] : []
+  })
   sayChartOnly()
 
   const result = {
@@ -34319,6 +34326,8 @@ function translatePineResult(source, opts = {}) {
     // them into a shape a save can submit.
     inputParams: paramMint ? orderedParams(paramMint.metadata) : [],
   }
+  // ⭐ RUN FILLS — read by the bar-by-bar door only (`memberPaneDefinition.js::runFillPlan`), so never part of the shape
+  if (fillDisplays.length) Object.defineProperty(result.presentation, FILL_DISPLAYS, { value: fillDisplays, enumerable: false })
   // ⭐⭐ C43 — the `runtime.error` calls: each one this lane can place, with the
   // conditions it stands under as trees the bind evaluates per bar
   // (`engine/runtimeErrorStop.js`), and each one it cannot, by name. Present
@@ -36356,7 +36365,9 @@ export function isLegacyPineVersion(version) {
 
 /** ⭐ F2 — the transparency a v3/v4 `fill` takes with no `transp` (TradingView set F,
  *  `f2-fill-v4`: `filledAreasStyle.transparency` 90, painted alpha byte 26). */
-const V4_FILL_DEFAULT_TRANSP = 90
+export const V4_FILL_DEFAULT_TRANSP = 90
+/** Where a translation carries what each band's `display` says, by line (non-enumerable on `presentation`). */
+export const FILL_DISPLAYS = '_fillDisplays'
 
 /** ⭐⭐ ENGINE 58 — IS THIS A v1-v3 SCRIPT (or one with no `//@version`)? The ONE
  *  predicate the legacy PLOT default reads (`legacyPlotDefault`). A missing version is
@@ -36448,7 +36459,7 @@ export const COLOUR_DEFAULT_UNWITNESSED = 'pine:colour-default-unwitnessed'
  *  script BUILDS goes through TradingView's runtime, which is the floating
  *  `round((1 − t/100) × 255)` (Uncharted Clouds capture A: t = 90 → 25, t = 70 →
  *  77) — `colourHelperAlpha`, unchanged. */
-function styleTransparencyOpacity(t) {
+export function styleTransparencyOpacity(t) {
   const n = Math.max(0, Math.min(100, Number(t)))
   return (100 - n) / 100
 }

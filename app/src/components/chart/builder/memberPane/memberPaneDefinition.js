@@ -24,7 +24,7 @@
 // `buildDefinition` call are the shapes it already proved land a valid document.
 import { staticPlotRefusalsOf } from '../../engine/otherSymbols.js'
 import { checkDoorDeadline } from '../../engine/ast/doorDeadline'
-import { printFormula, translatePine, lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, PAINT_RUNTIME_COLOUR, strippedForScan, OBJECT_SITE_SOURCES, COLOUR_UNREAD, COLOUR_DEFAULT_UNWITNESSED, isPreV4PineVersion, LEGACY_PLOT_DEFAULT_TRANSP, NO_VERSION_GUARD, modernPineSyntaxIn, noVersionSentence, withDoorDeadline } from '../../engine/ast/pine'
+import { printFormula, translatePine, lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, PAINT_RUNTIME_COLOUR, strippedForScan, OBJECT_SITE_SOURCES, COLOUR_UNREAD, COLOUR_DEFAULT_UNWITNESSED, FILL_DISPLAYS, isPreV4PineVersion, LEGACY_PLOT_DEFAULT_TRANSP, NO_VERSION_GUARD, modernPineSyntaxIn, noVersionSentence, withDoorDeadline } from '../../engine/ast/pine'
 import { withAlphaByte } from '../../designTokens'
 import { DEFAULT_SERIES_COLOUR } from '../../engine/pinePalette'
 import { THEME_FG } from '../../engine/objectTheme'
@@ -92,6 +92,7 @@ import { BUILDER_INPUT_SCOPE, seriesNamesOf, memberInputKey, inputsFromFolded } 
 // ⭐⭐ e96 — a Pine `hline` drawn as the level it is, one authority for both doors.
 import { hlineGuides, hlineNotReproducedNote, hlineWithheldNote, hlineOrdinalOf } from '../../engine/hlineLevels'
 import { hiddenAtLeafDefaults, knobTestAtLeafDefaults } from '../../engine/knobBind.js'
+import { runFillPlan } from './runFills.js'
 // ⭐ e98 E3 — a displacement setting keyed where the old parameter's projected setting was (no member edit is lost)
 import { paramInputKey } from '../../engine/paramInputs.js'
 // ⭐ RS RATING L3 — the substituted-value disclosure (`syminfo.industry` / `sector` from UCT data).
@@ -1191,6 +1192,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // NONE — their colour is `isBullish ? bull : bear` over two user functions that
   // `staticColourOf` folds neither way — so these rows get anchors and no colour,
   // which is the honest shape and exactly what j.3 has to close.
+  const bandsLeftOut = []
+  const bandsTinted = []
   {
     const keyOfOutput = new Map()
     drawable.forEach((o, i) => { keyOfOutput.set((t.outputs || []).indexOf(o), keyAt(i)) })
@@ -1202,18 +1205,33 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       if (!f || !Number.isInteger(f.a) || !Number.isInteger(f.b)) continue
       const ka = keyOfOutput.get(f.a)
       const kb = keyOfOutput.get(f.b)
-      if (!ka || !kb || ka === kb) continue
-      const row = byKey.get(ka)
-      if (!row || row.fill) continue
+      if (!ka || !kb || ka === kb || !byKey.has(ka) || !byKey.has(kb)) continue
       // ⭐ e97 U7 — a band off the pane at every setting (`display.none`, read by `pine.js::resolveFillHandles`) is the
       // author's own hiding: TradingView draws nothing, and neither does this
       if (f.hidden === true) continue
-      row.fill = { with: kb }
+      // ⭐⭐ (engine 129) A PLOT CARRIES ONE BAND, AND A BAND HAS TWO EDGES: `fill(mid, up)` and `fill(mid, down)` ride on
+      // `mid` and on `down`. ⚰️ The second band of a shared first plot was dropped and nothing said so: eight committed
+      // scripts drew fewer bands than they write (keltner-center-of-gravity 10 of 12, artemis 6 of 8, supertrend-explorer
+      // 1 of 2). An area is the same from either edge. Both edges taken: it rides on a hidden copy of the first one.
+      let row = [ka, kb].map((k) => byKey.get(k)).find((r) => !r.fill) || null
+      if (!row) {
+        const o = (t.outputs || [])[f.a]
+        const plain = o && !o.displace && !o.displaceSetting && o.ast && typeof o.formula === 'string'
+        const copy = plain ? conditionColumnFor({ formula: o.formula, ast: o.ast }) : null
+        row = (copy && conditionRows.find((r) => r.key === copy && !r.fill)) || null
+        if (!row) {
+          bandsLeftOut.push(f)
+          continue
+        }
+      }
+      row.fill = { with: row.key === kb ? ka : kb }
       // ⭐⭐ visual step 4 — a Pine gradient fill's two prices and two colours (`pine.js::fillGradientOf`)
       if (f.gradient) row.fill.gradient = { ...f.gradient }
       // ⭐ e97 U7 — drawn as the member's settings decide (`binder.fillActiveFor` → `knobBind.js::plotHiddenAt`)
       if (f.hiddenWhen) row.fill.hiddenWhen = f.hiddenWhen
       if (typeof f.color === 'string') row.fillColor = f.color
+      // (engine 129) a band whose colour this door cannot read is tinted with its plot's colour; ⚰️ nothing said so
+      else if (f.colorDynamic && !f.gradient && f.colorUp === undefined && f.colorPalette === undefined) bandsTinted.push(f)
       // ⭐⭐ …and a static band colour that is the script's `input.color` is the
       // member's pick (`binder.effectiveFillColour`), like the two above.
       if (f.colorInput && memberInputKey(f.colorInput.name)) {
@@ -1820,6 +1838,14 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     notes.push(n)
   }
   // ⭐⭐ e96 — A BAND BETWEEN TWO LEVELS THAT IS NOT DRAWN IS SAID SO.
+  const bandName = (f) => `\`fill\` (${[f.a, f.b].map((i) => ((t.outputs || [])[i] || {}).title || `plot ${i + 1}`).join(' / ')})`
+  for (const f of bandsLeftOut) {
+    levelBandNotes.push({ name: bandName(f), note: `${bandName(f)} is not drawn: both of its plots carry another band already.` })
+  }
+  for (const f of bandsTinted) {
+    levelBandNotes.push({ name: bandName(f), note: `${bandName(f)}: colour not reproduced: its colour is an expression this door cannot `
+      + 'read yet. The band is drawn between its two plots in the plot\'s own colour rather than one the script chooses.' })
+  }
   for (const n of levelBandNotes) {
     const key = `${n.name} :: ${n.note}`
     if (seen.has(key)) continue
@@ -2702,7 +2728,10 @@ function runtimeRowPresentation(o, version, ro = null) {
  *  own (`runtimePaintColour`) because their style transparency differs. */
 function runtimeRowColour(o, version, ro) {
   const why = (w) => ({ ok: false, why: `its colour changes from bar to bar, and ${w}` })
-  if (o.kind !== 'plot') return why('a shape whose colour changes per bar is not carried by this lane yet')
+  // ⭐⭐ (engine 129) a `plotshape` / `plotchar` too: TradingView stores its per-bar colour as a plot's (a colorer column on
+  // the shape: `pivot-point-supertrend-*` v4, `machine-learning-knn-*` v5), under the same style transparency (engine 58's
+  // 409 captures name shapes and chars), and the renderer picks each glyph's colour by the rule a line uses
+  // (`binder.js` `colourAt`). A bar whose colour is `na` draws no glyph.
   const c = ro && ro.colour
   if (!c || !Number.isInteger(c.output)) {
     return why(c && c.refused ? `this lane could not compute it (${c.refused})` : 'this lane could not find its `color =`')
@@ -3373,6 +3402,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // places the host lane's (`binder.js::paintRenderColours`).
   const docPaints = []
   const paintWithheld = []
+  const latePaints = []
   {
     const hostPaints = ((t.presentation || {}).paints || []).filter(Boolean)
     for (const kind of ['bgcolor', 'barcolor']) {
@@ -3387,8 +3417,13 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         continue
       }
       hk.forEach((p, i) => {
-        // A paint its author hid, or coloured `na`, draws nothing on TradingView either.
-        if (p.hidden || p.na) return
+        // A paint its author hid draws nothing on TradingView either.
+        // ⭐⭐ (engine 129) `barcolor(colourBars ? c : na)` with the switch off by default is `na` only AT THE DEFAULTS: the
+        // translation folds it there (`p.na`), and the run computes it with the member's own settings (`na` paints
+        // nothing). ⚰️ It was skipped as if its author had hidden it, so switching "Color bars?" on painted nothing, and
+        // the note said the script's bar colour was not drawn (atr-stepped, renko, range-filter-bs). (A literal
+        // `barcolor(na)` never gets here: the run refuses it.)
+        if (p.hidden) return
         const heldPaint = heldRunPaints.find((w) => w.kind === kind && w.line === p.line)
         if (heldPaint) { paintWithheld.push({ p, why: heldWithholdSentence(heldPaint) }); return }
         if (p.withheld && !RUNTIME_PAINT_COLOUR_CODES.has(p.withheld.code)) {
@@ -3398,11 +3433,13 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         const ro = probe.outputs[rk[i]]
         const c = runtimePaintColour(kind, t && t.version, ro)
         if (!c.ok) { paintWithheld.push({ p, why: c.why }); return }
+        // (a paint that was skipped before engine 129 takes a column minted last: `latePaints`)
+        if (p.na) latePaints.push({ at: docPaints.length, out: rk[i] })
         docPaints.push({
           kind,
           ...(Number.isInteger(p.line) ? { line: p.line } : {}),
           ...(typeof p.title === 'string' && p.title ? { title: p.title } : {}),
-          colorMode: `column:${colourKeyOf(rk[i])}`,
+          colorMode: p.na ? null : `column:${colourKeyOf(rk[i])}`,
           colorPacked: c.colorPacked,
           ...(Number.isInteger(p.offset) && p.offset !== 0 ? { offset: p.offset } : {}),
           ...(Number.isInteger(p.showLast) ? { showLast: p.showLast } : {}),
@@ -3412,6 +3449,30 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       })
     }
   }
+  // ⭐⭐ RUN FILLS (engine 129) — the bands, from the same run (`runFills.js`). An edge is a run output: a row this
+  // document carries, a plot its author hid, or a level; one this document withholds is no edge.
+  const rowAt = new Map(drawnRows.map((r, i) => [r.out, { ...r, key: keyAt(i) }]))
+  const hostRowOf = new Map(ofKind.map(({ o, index }) => [runOutputOf.get(index), o]))
+  const levelsReadAll = ((t.presentation || {}).levels) || []
+  const runLevels = runtimeByKind.get('hline') || (probe.outputs || []).flatMap((ro, i) => (ro && ro.call === 'hline' ? [i] : []))
+  const levelEdgesKnown = runLevels.length === levelsReadAll.length && !(((t.presentation || {}).levelsWithheld) || []).length
+  const edgeOf = (out) => {
+    const ro = probe.outputs[out] || {}
+    if (ro.call === 'hline') {
+      const lv = levelEdgesKnown ? levelsReadAll[runLevels.indexOf(out)] : null
+      return lv && lv.hidden !== true ? { ok: true, shift: 0 } : { ok: false, why: 'one of its two levels is not drawn' }
+    }
+    const row = rowAt.get(out)
+    const o = row ? row.o : hostRowOf.get(out)
+    if (!o || (!row && !(paneHides(o) || o._authorHidden === true))) return { ok: false, why: 'one of its two plots is not drawn' }
+    if (Number.isInteger(o.showLast)) return { ok: false, why: 'one of its two plots is drawn on its last bars only (`show_last`), and where the band ends then is not captured' }
+    // (a row drawn away from its bar carries the band with it, `binder.js`; an edge with no row of its own cannot)
+    const shift = row ? { ok: true, displace: row.displace, setting: row.displaceSetting } : runtimeRowShift(o, shiftCtx)
+    if (!shift.ok || (!row && (shift.displace || shift.setting))) return { ok: false, why: 'one of its two plots is drawn away from its own bar by an amount this band cannot follow' }
+    return { ok: true, shift: shift.displace || 0, by: shift.setting ? JSON.stringify(shift.setting) : null }
+  }
+  const fillPlan = runFillPlan({ outputs: probe.outputs, version: t && t.version, edgeOf,
+    displays: ((t && t.presentation) || {})[FILL_DISPLAYS] || [] })
   // ⭐⭐ WS-E — A DOCUMENT THAT DRAWS NOTHING DECLINES, NOW COUNTING ITS PAINTS.
   // ⚰️ This stood above the paints and asked only for a ROW or the run's own
   // drawings, so a script that only paints its bars (`barcolor(cond ? c : na)`,
@@ -3470,7 +3531,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const colourKeys = runtimeInputs.specs.filter((s) => s.type === 'color').map((s) => s.key)
     if (colourKeys.length) {
       const read = colourInputsTheRunReads(source, colourKeys,
-        { objectsInRun: ownObjects, outputs: [...colourKeyByOutput.keys()] })
+        { objectsInRun: ownObjects, outputs: [...colourKeyByOutput.keys(), ...latePaints.map((x) => x.out), ...fillPlan.fills.filter((f) => f.packed).map((f) => f.out)] })
       const dead = colourKeys.filter((k) => !read.has(k))
       if (dead.length) {
         runtimeInputs.specs = runtimeInputs.specs.filter((s) => !dead.includes(s.key))
@@ -3531,6 +3592,43 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       width: 1,
     })
   })
+  // ⭐⭐ RUN FILLS — the bands' own columns, minted LAST, so no key an older document (or an alert on it) names moves: an
+  // edge no row carries (a hidden plot, a level), and a per-bar colour. A band rides on one of its two edges, and a plot
+  // carries one band: `fill(mid, up)` and `fill(mid, dn)` ride on `mid` and on `dn`.
+  const bandOf = new Map()
+  const mint = (out) => {
+    const key = keyAt(Math.max(drawnRows.length, 1) + colourRows.length)
+    outputs[key] = out
+    colourRows.push({ key, label: '', source: '0', ast: { type: 'num', value: 0 }, mode: repaint.mode, readback: '',
+      style: 'line', hidden: true, settingless: true, color: WITHHELD_COLOUR_INK, width: 1 })
+    return key
+  }
+  for (const { at, out } of latePaints) docPaints[at].colorMode = `column:${mint(out)}`
+  if (fillPlan.fills.length) {
+    const minted = new Map()
+    const edgeKey = (out) => {
+      if (rowAt.has(out)) return rowAt.get(out).key
+      if (!minted.has(out)) minted.set(out, mint(out))
+      return minted.get(out)
+    }
+    const declared = new Set((runDocInputs || []).map((x) => x && x.key))
+    for (const f of fillPlan.fills) {
+      let when = f.hiddenWhen || null
+      if (when && [...seriesNamesOf(when, new Set())].some((n) => !declared.has(n))) {
+        if (hiddenAtLeafDefaults(when)) continue
+        when = null
+      }
+      const edges = [edgeKey(f.upper), edgeKey(f.lower)]
+      // (three bands between the same two plots: the third rides on a copy of its first edge)
+      const host = edges.find((k) => !bandOf.has(k)) || mint(f.upper)
+      const other = host === edges[1] ? edges[0] : edges[1]
+      bandOf.set(host, {
+        fill: { with: other, ...(when ? { hiddenWhen: when } : {}),
+          ...(f.packed ? { colorMode: `column:${colourKeyByOutput.get(f.out) || mint(f.out)}`, colorPacked: f.packed } : {}) },
+        ...(f.fixed ? { fillColor: f.fixed.color, fillOpacity: f.fixed.opacity, fillTransparency: f.fixed.transparency } : {}),
+      })
+    }
+  }
   let definition
   try {
     definition = buildDefinition({
@@ -3566,6 +3664,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // ⭐ W4-T13 - a candle row names its price and colour columns, set on the built plot for the
   // same reason (`buildDefinition` projects only the fields the host lane's rows carry).
   definition.plots = definition.plots.map((pl) => (pl && candleOf.has(pl.key) ? { ...pl, ...candleOf.get(pl.key) } : pl))
+  // ⭐⭐ RUN FILLS — a band rides on its edge, set on the built plot for the same reason.
+  if (bandOf.size) definition.plots = definition.plots.map((pl) => (pl && bandOf.has(pl.key) ? { ...pl, ...bandOf.get(pl.key) } : pl))
   // a number its script calls a percent reads as one, as on the host document (`declaredFormat.js`)
   definition.plots = withPercentRead(definition.plots, new Set(drawnRows.flatMap(({ o, candle }, i) => (!candle && readsAsPercent(o, t) ? [keyAt(i)] : []))))
   // ⭐⭐ ENGINE 58 — and a withheld colour's name (see the host lane's).
@@ -3656,14 +3756,18 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const pname = `\`${p.kind}\`${Number.isInteger(p.line) ? ` (line ${p.line})` : ''}`
     notes.push({ name: pname, note: `${pname} is not drawn: ${why}.` })
   }
+  for (const { line, why } of fillPlan.withheld) {
+    const fname = `\`fill\`${line === null ? '' : ` (line ${line})`}`
+    notes.push({ name: fname, note: `${fname} is not drawn: ${why}.` })
+  }
   const undrawn = [...new Set([
     ...(t.outputs || [])
       .filter((o) => o && !o.hidden && Object.hasOwn(RUNTIME_UNDRAWN_KINDS, o.kind))
       .map((o) => o.kind),
     // ⭐ WS-E — a `fill` is the RUN's output, not the host's (`t.outputs` lists no
     // fill), so a run's fills were dropped from this note: the band was not drawn
-    // and nothing said so. Every fill the run lowered — solid or gradient — is named.
-    ...(probe.outputs || []).filter((ro) => ro && ro.call === 'fill' && ro.hidden !== true).map(() => 'fill'),
+    // and nothing said so. A solid one is drawn or named on its own line (`fillPlan`); a gradient is named here.
+    ...(probe.outputs || []).filter((ro) => ro && ro.call === 'fill' && ro.gradient === true && ro.hidden !== true).map(() => 'fill'),
   ])]
   const drawingNote = heldRunFamilies.length
     ? heldDrawingsNote(heldRunFamilies, objectFamiliesOf(t.objects))
@@ -3684,9 +3788,11 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     t,
     runOutputs: probe.outputs,
     drawn: [...drawnRows.map((r) => r.candle || (r.o && r.o.kind)), ...docPaints.map((p) => p.kind),
+      ...(fillPlan.fills.length ? ['fill'] : []),
       ...(levelPlan.guides.length ? ['hline'] : [])],
     authorSkipped,
     named: [...withheld.map((w) => w.o && w.o.kind), ...paintWithheld.map(({ p }) => p.kind), ...undrawn,
+      ...(fillPlan.withheld.length ? ['fill'] : []),
       ...(levelsNamed ? ['hline'] : [])],
     objectsAccounted: drawsObjects || ownObjects || !!drawingNote || (!ownObjects && !!own.hostWithheld && hostWouldDraw),
   })
