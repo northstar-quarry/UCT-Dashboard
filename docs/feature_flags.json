@@ -5019,6 +5019,30 @@
       "owner": "owner",
       "owner_decision": "2026-12-19: no free trial anywhere; the web must match the iOS app (UCT iOS app plan v2, PR-0). The 7-day card-required trial (2026-07-12) is retired from every checkout created from now on.",
       "note": "Days of free trial (subscription_data.trial_period_days) a NEW checkout asks Stripe for, only for a member who has never held a Stripe subscription; clamped 0..30, unparseable = 0. Members already trialing in Stripe are untouched (status trialing still maps to plan pro). Way back without a deploy: railway variables --service web --set STRIPE_TRIAL_DAYS=7 (the site copy says Subscribe either way; the trial would be an unadvertised bonus until the copy is reverted). Rails: tests/test_stripe_checkout_trial.py, app/src/pages/noFreeTrial.test.js."
+    },
+    "MINUTE_FRAMES_SNAPSHOT": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/minute_frame_publisher.py::_snapshot_on, read once when stream-ingest's publisher is built",
+      "kind": "switch",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on",
+      "values": ["1 / unset = the day snapshot is written and head.json names it (`snap`)", "0 = none is written, head.json says `snap: null`, every device reads today.bin as before"],
+      "owner": "chart speed (zero-network switch)",
+      "note": "The DAY SNAPSHOT (api/services/minute_snapshot.py, PRs #5764 / #5765): the day's minute frames symbol-major, in 256 shards, so a page opened mid-session reads the frame chain and the shards its charts need (0.5 MB) instead of today.bin (44 MB at 14:30 ET). ON by default wherever the minute-frame publisher runs (MINUTE_FRAMES_ENABLED=1, stream-ingest); set nowhere. It is the off switch for EVERY client at once, with no client deploy: 0 on stream-ingest and no head names a snapshot. Costs one ~8.5 MB object a minute to R2 (see MINUTE_FRAMES_SNAP_EVERY), written by a thread of its own, never through the frames' upload queue. Rails: tests/test_minute_snapshot.py."
+    },
+    "MINUTE_FRAMES_SNAP_EVERY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/minute_frame_publisher.py::_snap_every_env, read once when stream-ingest's publisher is built",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 1 (a snapshot with every frame)",
+      "values": ["1 = every minute (a device then reads at most the one or two minute files published since)", "N = every Nth frame (5 = with today.bin's roll): one upload in N, and each mid-session open reads up to N minute files more (~145 KB each)"],
+      "owner": "chart speed (zero-network switch)",
+      "note": "How often the publisher writes the day snapshot while MINUTE_FRAMES_SNAPSHOT is on. The trade is stream-ingest's upload (8.5 MB a snapshot at 14:30 ET, ~8 GB a day at 1) against the minute files every page open has to read on top of the snapshot. Unreadable values read as 1. Rails: tests/test_minute_snapshot.py (S3)."
     }
   }
 }
