@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-22) An alert on a copied Deepvue program that walks the daily bars itself (daily.series up to daily.index) answers what the chart shows on every bar, today's included, each bar on its own day so far and never a later price. The alert lane's arrays ended with the last finished day, so such an alert was admitted and silent all session. The expected numbers are the chart's own (jsLaneDailyWalkForming.test.js writes the fixture).",
+  "mutants": [
+    {
+      "id": "ADW-1",
+      "mutant": "today has no place again: every bar of today has index -1 and the alert is silent",
+      "file": "api/services/script_server_lane.py",
+      "from": "+ [today or \"\"]",
+      "to": "+ [\"9999\"]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_raw_daily_walk.py",
+      "expectRed": "test_THE_CASE_every_bar_is_the_charts_answer_when_that_bar_closed"
+    },
+    {
+      "id": "ADW-2",
+      "mutant": "a bar with no day so far is given its day's finished values' index",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "di === null || di < 0 || close === null ? -1 : di",
+      "to": "di === null || di < 0 ? -1 : di",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_raw_daily_walk.py",
+      "expectRed": "test_a_day_with_no_day_so_far_has_no_index_and_its_array_ends_before_it"
+    },
+    {
+      "id": "ADW-3",
+      "mutant": "today's place carries no date",
+      "file": "api/services/script_server_lane.py",
+      "from": "[_ms(today) if field == \"time\" else None]",
+      "to": "[None]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_raw_daily_walk.py",
+      "expectRed": "test_THE_CASE_every_bar_is_the_charts_answer_when_that_bar_closed"
+    },
+    {
+      "id": "ADW-4",
+      "mutant": "the run hands the bars no day of their own: every bar reads the one array",
+      "file": "api/services/script_server_lane.py",
+      "from": "**({\"ends\": ans[\"ends\"]} if isinstance(ans.get(\"ends\"), list) else {})",
+      "to": "**{}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_raw_daily_walk.py",
+      "expectRed": "test_THE_CASE_every_bar_is_the_charts_answer_when_that_bar_closed"
+    },
+    {
+      "id": "ADW-5",
+      "mutant": "the array keeps a later day on an earlier bar (look-ahead)",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (a.length > want) a.length = want;\n    while (a.length < want) a.push(full[a.length]);",
+      "to": "    while (a.length < full.length) a.push(full[a.length]);",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_raw_daily_walk.py",
+      "expectRed": "test_a_later_bar_never_moves_a_bar_already_judged_on_either_side_of_midnight"
+    },
+    {
+      "id": "ADW-6",
+      "mutant": "the bar's own place keeps the finished day instead of the day so far",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (own >= 0 && f !== \"time\") a[own] = acc[f];\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_raw_daily_walk.py",
+      "expectRed": "test_THE_CASE_every_bar_is_the_charts_answer_when_that_bar_closed"
+    },
+    {
+      "id": "ADW-7",
+      "mutant": "a day walked past keeps its last so-far values",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (was >= 0) a[was] = full[was];\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_raw_daily_walk.py",
+      "expectRed": "test_a_day_the_walk_is_past_is_put_back_to_its_finished_values"
+    },
+    {
+      "id": "ADW-8",
+      "mutant": "the arrays move only when they are first read",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    } });\n    __dvDaysAt(days, acc);\n",
+      "to": "    } });\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_raw_daily_walk.py",
+      "expectRed": "test_a_program_that_keeps_the_arrays_from_its_first_bar_reads_the_same_days"
+    },
+    {
+      "id": "ADW-9",
+      "mutant": "the daily bars are built again for every field",
+      "file": "api/services/alert_user_series.py",
+      "from": "    if other not in walks:\n",
+      "to": "    if True:\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_raw_daily_walk.py",
+      "expectRed": "test_the_daily_bars_are_taken_once_for_a_run"
+    }
+  ]
+}

@@ -213,13 +213,15 @@ def test_THE_EVALUATOR_a_forming_bar_after_the_closed_one_never_enters_a_judged_
     assert judged(150.0) == a
 
 
-def test_the_raw_daily_walk_is_never_handed_the_forming_day():
-    """One array for every bar: today's row in it would be the day as of the newest bar on every bar of today."""
+def test_the_raw_daily_walk_never_carries_one_row_of_today_for_every_bar():
+    """Its one place for today is empty: a value in it would be the day as of the newest bar on every bar of today. Each bar
+    fills it with its own day so far (``tests/test_alert_raw_daily_walk.py``)."""
     bars = _five([200.0, 203.0, 201.0])
-    got = aus._daily_raw_read(ssl.parse_read_key("|D|close|raw"), {"|D|close|now": object(), "|D|close|0": object(),
-                                                                    ssl.parse_read_key("|D|close|raw")["base"]: object()},
-                              bars, "5", "NVDA")
-    assert got["v"] == pytest.approx([r["c"] for r in STORED])           # the finished days only, no row for today
+    base = {ssl.parse_read_key("|D|close|raw")["base"]: object()}
+    got = aus._daily_raw_read(ssl.parse_read_key("|D|close|raw"), base, bars, "5", "NVDA")
+    assert got["v"] == [r["c"] for r in STORED] + [None]
+    at = aus._daily_raw_read(ssl.parse_read_key("|D|index|raw"), base, bars, "5", "NVDA")
+    assert at == {"v": [len(STORED)] * 4, "ends": [len(STORED)] * 4}
 
 
 YDAY = DAYS[-1]                                                     # Friday 2026-12-18, the last finished day
