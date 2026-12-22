@@ -1,0 +1,493 @@
+"""THE CLOUD A/B's VERDICT: every pair of a rig-ab.yml run pooled, read with the rig's own same-build noise.
+
+    python scripts/proofs/switch-rig/verdict.py <dir> [--device slow|normal] [--noise FILE] [--md FILE] [--json FILE] [--min-pairs N]
+    python scripts/proofs/switch-rig/verdict.py <dir> --aa [--device slow|normal] [--md FILE] [--json FILE]
+    python scripts/proofs/switch-rig/verdict.py --self-check
+
+<dir> holds pair-<n>/base/results.jsonl, pair-<n>/cand/results.jsonl and pair-<n>/pair.json (pair.py's export): one
+pair = the base build and the candidate build timed AT THE SAME TIME on one runner, on the same tickers (one seed).
+
+THE RULE is the owner PC's (switch-in-flight/verdict2.py + noise.py), over k VALID pairs (both runs ended by their own
+clock with >= 60 rows and >= 15 scored switches of each trigger):
+  per trigger (typed, click, arrow), pooled over the pairs: p50, p90 and the share of switches shown in <= 60 ms.
+  WORSE  on a trigger when p50, p90 or the <=60 share is worse than base by more than tol(k) = 1.645 * sd_d / sqrt(k)
+         (one-sided 95%); staged WORSE when the candidate's pooled staged count exceeds base's by more than its tol
+         (1.645 * sd_d * sqrt(k): a SUM over k runs); ANY stub on the candidate => NO-ARM.
+  GAIN   when a trigger's p50 or <=60 share (the stable metrics) is better than base by more than tol(k).
+  ARM    only with no WORSE and at least one GAIN.
+  NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
+  MORE   fewer than --min-pairs valid pairs, or no gain and no loss while the tolerance is still wider than that.
+sd_d is the noise of ONE run against ONE run of the SAME build side by side on one runner: measured by an A/A run
+(`--aa`, both sides one commit) and kept in noise.json beside this file, per device class. Without an entry the pairs'
+own spread is used (t quantile * sd of the per-pair differences / sqrt(k)), and the table says so.
+
+ALSO PRINTED, never in the rule: a bootstrap 90% interval of each pooled difference (pairs resampled); the MATCHED
+switches (the same ticker by the same trigger on both sides of a pair: the median of cand - base); hangs, wrong bars
+(candles unlike the server), rig errors, HTTP 429/503 answers and the requests a minute each browser sent.
+
+Exit: 0 ARM, 1 NO-ARM (worse), 3 NO-ARM (no gain), 4 MORE, 2 nothing usable. `--aa` exits 0 once it measured a noise.
+Standard library only.
+"""
+from __future__ import annotations
+
+import glob
+import json
+import math
+import os
+import random
+import sys
+
+TRIGGERS = ("typed", "click", "arrow")
+METRICS = ("p50", "p90", "le60")
+MIN_ROWS = 60
+MIN_PER_TRIGGER = 15
+GOAL_LE60 = 8.0      # points of <=60 share
+GOAL_P50 = 15.0      # ms
+Z95 = 1.645
+#: one-sided 95% t quantiles by degrees of freedom (k - 1), for the pairs' own spread
+T95 = {1: 6.314, 2: 2.920, 3: 2.353, 4: 2.132, 5: 2.015, 6: 1.943, 7: 1.895, 8: 1.860, 9: 1.833, 10: 1.812, 11: 1.796, 12: 1.782, 15: 1.753, 20: 1.725, 30: 1.697}
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def pct(a, p):
+    a = sorted(a)
+    if not a:
+        return None
+    k = (len(a) - 1) * p / 100
+    f = int(k)
+    c = min(f + 1, len(a) - 1)
+    return a[f] + (a[c] - a[f]) * (k - f)
+
+
+def t95(df):
+    if df <= 0:
+        return float("inf")
+    for d in sorted(T95):
+        if df <= d:
+            return T95[d]
+    return Z95
+
+
+def read_rows(path):
+    rows = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    try:
+                        rows.append(json.loads(line))
+                    except ValueError:
+                        pass
+    except OSError:
+        return None
+    return rows
+
+
+def scored(r):
+    return r.get("surface") == "charts" and not r.get("prof") and not r.get("trace") and r.get("ms") is not None
+
+
+def charts_of(rows):
+    return [c for r in rows if r.get("surface") == "charts" and r.get("trigger") in TRIGGERS and r.get("ms") is not None for c in (r.get("charts") or [])]
+
+
+def is_stub(c):
+    return any(x.get("why") == "forming" and x.get("tail") is None and x.get("dev") is not None for x in (c.get("join") or []))
+
+
+def metrics(rows):
+    """One run's (or one pooled side's) numbers; None when a trigger has too few scored switches."""
+    out = {}
+    for t in TRIGGERS:
+        ms = [r["ms"] for r in rows if scored(r) and r.get("trigger") == t]
+        if not ms:
+            return None
+        out[t] = {"n": len(ms), "p50": pct(ms, 50), "p90": pct(ms, 90), "le60": 100.0 * sum(m <= 60 for m in ms) / len(ms)}
+    C = charts_of(rows)
+    out["staged"] = sum(1 for c in C if c.get("staged"))
+    out["stub"] = sum(1 for c in C if is_stub(c))
+    out["devStaged"] = sum(1 for c in C if c.get("staged") and c.get("painted") == "device")
+    sw = [r for r in rows if r.get("surface") == "charts" and r.get("trigger") in TRIGGERS]
+    out["hang"] = sum(1 for r in sw if r.get("status") == "hang" or any(c.get("hang") for c in (r.get("charts") or [])))
+    out["wrongBar"] = sum(1 for r in sw if (r.get("checks") or {}).get("c") is False)
+    out["rigError"] = sum(1 for r in sw if r.get("status") == "rig-error")
+    out["void"] = sum(1 for r in sw if r.get("status") == "void")
+    out["switches"] = len(sw)
+    return out
+
+
+def valid_run(rows):
+    if rows is None or len(rows) < MIN_ROWS:
+        return False
+    return all(sum(1 for r in rows if scored(r) and r.get("trigger") == t) >= MIN_PER_TRIGGER for t in TRIGGERS)
+
+
+def load(root):
+    """[{n, base rows, cand rows, meta, ok, why}] for every pair-* folder of `root`."""
+    pairs = []
+    for d in sorted(glob.glob(os.path.join(root, "pair-*")), key=lambda p: (len(os.path.basename(p)), os.path.basename(p))):
+        if not os.path.isdir(d):
+            continue
+        meta = {}
+        try:
+            with open(os.path.join(d, "pair.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            meta = {}
+        b, c = read_rows(os.path.join(d, "base", "results.jsonl")), read_rows(os.path.join(d, "cand", "results.jsonl"))
+        why = []
+        for side, rows in (("base", b), ("cand", c)):
+            if rows is None:
+                why.append(f"{side}: no rows exported")
+            elif not valid_run(rows):
+                why.append(f"{side}: {len(rows)} rows, too few scored switches")
+            ended = ((meta.get("sides") or {}).get(side) or {}).get("ended")
+            if ended not in (None, "limit", "tickers"):
+                why.append(f"{side}: ended by {ended}")
+        pairs.append({"n": os.path.basename(d)[5:], "base": b or [], "cand": c or [], "meta": meta, "ok": not why, "why": why})
+    return pairs
+
+
+def diffs_of(pairs):
+    """Per valid pair: cand - base of each run's own metric. {(trigger, metric): [d, ...], ('all', 'staged'): [...]}"""
+    out = {}
+    for p in pairs:
+        mb, mc = metrics(p["base"]), metrics(p["cand"])
+        if not mb or not mc:
+            continue
+        for t in TRIGGERS:
+            for k in METRICS:
+                out.setdefault((t, k), []).append(mc[t][k] - mb[t][k])
+        out.setdefault(("all", "staged"), []).append(mc["staged"] - mb["staged"])
+    return out
+
+
+def rms(v):
+    return math.sqrt(sum(d * d for d in v) / len(v)) if v else None
+
+
+def sd(v):
+    if len(v) < 2:
+        return None
+    m = sum(v) / len(v)
+    return math.sqrt(sum((d - m) ** 2 for d in v) / (len(v) - 1))
+
+
+def pooled_diff(pairs):
+    B = metrics([r for p in pairs for r in p["base"]])
+    C = metrics([r for p in pairs for r in p["cand"]])
+    return B, C
+
+
+def bootstrap(pairs, n=1000, seed=7):
+    """90% interval of each pooled cand - base difference, the pairs resampled with replacement."""
+    rnd = random.Random(seed)
+    acc = {}
+    for _ in range(n):
+        pick = [pairs[rnd.randrange(len(pairs))] for _ in pairs]
+        B, C = pooled_diff(pick)
+        if not B or not C:
+            continue
+        for t in TRIGGERS:
+            for k in METRICS:
+                acc.setdefault((t, k), []).append(C[t][k] - B[t][k])
+    return {key: (pct(v, 5), pct(v, 95)) for key, v in acc.items()}
+
+
+def matched(pairs):
+    """The same ticker by the same trigger on both sides of a pair: {trigger: {n, median, lo, hi, better, worse}} where
+    better / worse count switches that crossed the 60 ms goal one way or the other. Interval: pairs resampled."""
+    per_pair = []
+    for p in pairs:
+        b = {(r.get("sym"), r.get("trigger")): r["ms"] for r in p["base"] if scored(r) and r.get("trigger") in TRIGGERS}
+        d = {t: [] for t in TRIGGERS}
+        for r in p["cand"]:
+            key = (r.get("sym"), r.get("trigger"))
+            if scored(r) and key in b:
+                d[key[1]].append((r["ms"] - b[key], b[key], r["ms"]))
+        per_pair.append(d)
+    out = {}
+    rnd = random.Random(11)
+    for t in TRIGGERS:
+        allv = [x for d in per_pair for x in d[t]]
+        if not allv:
+            out[t] = {"n": 0}
+            continue
+        meds = []
+        for _ in range(600):
+            pick = [per_pair[rnd.randrange(len(per_pair))] for _ in per_pair]
+            v = [x[0] for d in pick for x in d[t]]
+            if v:
+                meds.append(pct(v, 50))
+        out[t] = {"n": len(allv), "median": pct([x[0] for x in allv], 50), "lo": pct(meds, 5), "hi": pct(meds, 95),
+                  "better": sum(1 for _d, b0, c0 in allv if b0 > 60 >= c0), "worse": sum(1 for _d, b0, c0 in allv if c0 > 60 >= b0)}
+    return out
+
+
+def load_noise(path, device):
+    try:
+        with open(path, encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        return None
+    e = (j.get("device") or {}).get(device)
+    if not e or not e.get("sd"):
+        return None
+    return {"pairs": e.get("pairs"), "minutes": e.get("minutes"), "at": e.get("at"), "run": e.get("run"),
+            "sd": {tuple(k.split("|")): v for k, v in e["sd"].items()}}
+
+
+def tol_of(sd_d, k):
+    return {key: Z95 * v * (math.sqrt(k) if key[1] == "staged" else 1 / math.sqrt(k)) for key, v in sd_d.items() if v is not None}
+
+
+def load_facts(pairs):
+    """What the browsers asked of production: per family the busiest minute of any browser, the mean, and 429/503 answers."""
+    fam, refused, waits, n = {}, {}, [], 0
+    for p in pairs:
+        for side in ("base", "cand"):
+            m = ((p["meta"].get("sides") or {}).get(side) or {}).get("meta") or {}
+            ld = m.get("load") or {}
+            if ld:
+                n += 1
+            for f, v in (ld.get("families") or {}).items():
+                o = fam.setdefault(f, {"peak": 0, "mean": []})
+                o["peak"] = max(o["peak"], v.get("peakPerMin") or 0)
+                o["mean"].append(v.get("meanPerMin") or 0)
+            for f, by in (ld.get("refused") or {}).items():
+                for st, c in by.items():
+                    refused[f"{f} {st}"] = refused.get(f"{f} {st}", 0) + c
+            if m.get("packsWaitSec") is not None:
+                waits.append(m["packsWaitSec"])
+    return {"browsers": n, "families": {f: {"peakPerMin": v["peak"], "meanPerMin": round(sum(v["mean"]) / len(v["mean"])) if v["mean"] else 0} for f, v in fam.items()},
+            "refused": refused, "packsWaitSec": {"min": min(waits), "median": pct(waits, 50), "max": max(waits)} if waits else None}
+
+
+def f0(x):
+    return "-" if x is None else f"{x:.0f}"
+
+
+def f1(x):
+    return "-" if x is None else f"{x:+.1f}"
+
+
+def side_cell(x):
+    """one trigger's numbers of one side: n / p50 / p90 / <=60%"""
+    return f"{x['n']} / {x['p50']:.0f} / {x['p90']:.0f} / {x['le60']:.0f}%"
+
+
+def run_aa(pairs, device, minutes):
+    good = [p for p in pairs if p["ok"]]
+    lines = [f"## cloud A/A noise ({device} device): {len(good)} valid pairs of {len(pairs)}", ""]
+    for p in pairs:
+        if not p["ok"]:
+            lines.append(f"- pair {p['n']} not counted: {'; '.join(p['why'])}")
+    if len(good) < 2:
+        lines.append("NOISE NOT MEASURED: fewer than 2 valid pairs")
+        return 2, lines, {"verdict": "NOISE-NOT-MEASURED", "valid": len(good)}
+    D = diffs_of(good)
+    sd_d = {key: rms(v) for key, v in D.items()}
+    bias = {key: sum(v) / len(v) for key, v in D.items()}
+    lines += ["same build on both sides of every pair; d = side 2 - side 1 of one pair; sd_d = rms(d) = the noise of one run against one run",
+              "", "| trigger | metric | sd_d | mean d (slot bias) | tol k=4 | k=8 | k=12 | k=16 | k for the goal (95% one-sided) |", "|---|---|---|---|---|---|---|---|---|"]
+    need = {}
+    for t in TRIGGERS:
+        for k in METRICS:
+            s = sd_d[(t, k)]
+            goal = GOAL_LE60 if k == "le60" else GOAL_P50 if k == "p50" else None
+            kk = math.ceil((Z95 * s / goal) ** 2) if goal else None
+            if kk:
+                need[(t, k)] = max(1, kk)
+            unit = "pp" if k == "le60" else "ms"
+            lines.append(f"| {t} | {k} | {s:.1f} {unit} | {bias[(t, k)]:+.1f} | " + " | ".join(f"{Z95 * s / math.sqrt(n):.1f}" for n in (4, 8, 12, 16)) + f" | {max(1, kk) if kk else '-'} |")
+    s = sd_d[("all", "staged")]
+    lines.append(f"| all | staged (a sum) | {s:.1f} per run | {bias[('all', 'staged')]:+.1f} | " + " | ".join(f"{Z95 * s * math.sqrt(n):.1f}" for n in (4, 8, 12, 16)) + " | - |")
+    kmax = max(need.values()) if need else None
+    lines += ["", f"pairs needed so every trigger's tolerance is <= {GOAL_LE60:.0f} points of <=60 share and <= {GOAL_P50:.0f} ms p50: **{kmax}**"
+              f" (per metric: {', '.join(f'{t} {k} {v}' for (t, k), v in sorted(need.items()))})"]
+    B, C = pooled_diff(good)
+    lines += ["", "| pooled | typed n / p50 / p90 / <=60 | click | arrow | staged | stub | hang | wrong bar | rig error |", "|---|---|---|---|---|---|---|---|---|"]
+    for lab, X in (("side 1", B), ("side 2", C)):
+        lines.append(f"| {lab} | " + " | ".join(side_cell(X[t]) for t in TRIGGERS) + f" | {X['staged']} | {X['stub']} | {X['hang']} | {X['wrongBar']} | {X['rigError']} |")
+    mt = matched(good)
+    lines += ["", "matched switches (the same ticker by the same trigger on both sides): " + "; ".join(
+        f"{t} n {mt[t]['n']}, median d {mt[t].get('median', 0):+.0f} ms [{f0(mt[t].get('lo'))}, {f0(mt[t].get('hi'))}]" for t in TRIGGERS if mt[t]["n"])]
+    out = {"verdict": "NOISE", "valid": len(good), "pairsNeeded": kmax,
+           "noise": {"pairs": len(good), "minutes": minutes, "sd": {f"{t}|{k}": round(v, 3) for (t, k), v in sd_d.items()}, "bias": {f"{t}|{k}": round(v, 3) for (t, k), v in bias.items()}},
+           "load": load_facts(pairs)}
+    return 0, lines, out
+
+
+def run_ab(pairs, device, noise, min_pairs):
+    good = [p for p in pairs if p["ok"]]
+    k = len(good)
+    lines = [f"## cloud A/B ({device} device): {k} valid pairs of {len(pairs)}", ""]
+    for p in pairs:
+        if not p["ok"]:
+            lines.append(f"- pair {p['n']} not counted: {'; '.join(p['why'])}")
+    if k < 1:
+        lines.append("VERDICT: MORE (no valid pair)")
+        return 4, lines, {"verdict": "MORE", "why": "no valid pair", "valid": 0}
+    B, C = pooled_diff(good)
+    D = diffs_of(good)
+    if noise:
+        T = tol_of(noise["sd"], k)
+        src = f"the A/A of {noise.get('at') or '?'} ({noise.get('pairs')} same-build pairs, run {noise.get('run') or '?'})"
+    else:
+        T = {key: t95(k - 1) * (sd(v) or float('inf')) / math.sqrt(k) * (k if key[1] == "staged" else 1) for key, v in D.items()}
+        src = "THIS run's own pair-to-pair spread (no A/A noise on file for this device class)"
+    ci = bootstrap(good) if k >= 2 else {}
+    lines += [f"tolerance: one-sided 95%, from {src}; k = {k}", "",
+              "| trigger | cand n / p50 / p90 / <=60 | base n / p50 / p90 / <=60 | d p50 / p90 / <=60 | tol p50 / p90 / <=60 | 90% interval of d (p50; <=60) | reading |", "|---|---|---|---|---|---|---|"]
+    worse, gain, wide = [], [], []
+    for t in TRIGGERS:
+        b, c, r, g = B[t], C[t], [], []
+        tp50, tp90, tle = T.get((t, "p50"), float("inf")), T.get((t, "p90"), float("inf")), T.get((t, "le60"), float("inf"))
+        if c["p50"] - b["p50"] > tp50:
+            r.append("p50 worse")
+        if c["p90"] - b["p90"] > tp90:
+            r.append("p90 worse")
+        if b["le60"] - c["le60"] > tle:
+            r.append("<=60 worse")
+        if b["p50"] - c["p50"] > tp50:
+            g.append("p50 better")
+        if c["le60"] - b["le60"] > tle:
+            g.append("<=60 better")
+        if r:
+            worse.append(f"{t} {'+'.join(r)}")
+        if g:
+            gain.append(f"{t} {'+'.join(g)}")
+        if tp50 > GOAL_P50 or tle > GOAL_LE60:
+            wide.append(t)
+        i50, i60 = ci.get((t, "p50")), ci.get((t, "le60"))
+        lines.append(f"| {t} | {side_cell(c)} | {side_cell(b)} | "
+                     f"{c['p50'] - b['p50']:+.0f} / {c['p90'] - b['p90']:+.0f} / {c['le60'] - b['le60']:+.0f} | {tp50:.0f} / {tp90:.0f} / {tle:.0f} | "
+                     f"{'[%s, %s]; [%s, %s]' % (f1(i50[0]), f1(i50[1]), f1(i60[0]), f1(i60[1])) if i50 and i60 else '-'} | {', '.join(r + g) or 'within noise'} |")
+    ts = T.get(("all", "staged"), float("inf"))
+    staged_worse = C["staged"] - B["staged"] > ts
+    lines += ["", "| count (pooled) | cand | base | tol | reading |", "|---|---|---|---|---|",
+              f"| staged charts | {C['staged']} | {B['staged']} | {ts:.0f} | {'worse' if staged_worse else 'within noise'} |",
+              f"| stub charts (a forming bar with no tail under the device copy) | {C['stub']} | {B['stub']} | 0 on cand | {'NO-ARM' if C['stub'] else 'ok'} |",
+              f"| staged after a device-copy first frame (a rail, not in the rule) | {C['devStaged']} | {B['devStaged']} | - | - |",
+              f"| hangs | {C['hang']} | {B['hang']} | - | - |", f"| wrong bars (candles unlike the server) | {C['wrongBar']} | {B['wrongBar']} | - | - |",
+              f"| rig errors / void switches | {C['rigError']} / {C['void']} | {B['rigError']} / {B['void']} | - | - |"]
+    if staged_worse:
+        worse.append("staged")
+    if C["stub"] > 0:
+        worse.append("stub")
+    mt = matched(good)
+    lines += ["", "matched switches (the same ticker by the same trigger on both sides of a pair; cand - base; never in the rule):", ""]
+    lines += ["| trigger | n | median d ms | 90% interval | crossed to <=60 | crossed to >60 |", "|---|---|---|---|---|---|"]
+    for t in TRIGGERS:
+        m = mt[t]
+        if m["n"]:
+            lines.append(f"| {t} | {m['n']} | {m['median']:+.0f} | [{f1(m['lo'])}, {f1(m['hi'])}] | {m['better']} | {m['worse']} |")
+    lines += ["", "per pair (cand - base, p50 ms / <=60 points): " + "; ".join(
+        f"{p['n']}[{'cand' if (p['meta'].get('slots') or {}).get('cand') == 1 else 'base'} first] " + " ".join(
+            f"{t[0]} {metrics(p['cand'])[t]['p50'] - metrics(p['base'])[t]['p50']:+.0f}/{metrics(p['cand'])[t]['le60'] - metrics(p['base'])[t]['le60']:+.0f}" for t in TRIGGERS) for p in good)]
+    if worse:
+        v, code, why = "NO-ARM", 1, "worse on " + "; ".join(worse)
+    elif k < min_pairs:
+        v, code, why = "MORE", 4, f"only {k} valid pairs (wanted {min_pairs})" + (f"; so far a gain on {'; '.join(gain)}" if gain else "")
+    elif gain:
+        v, code, why = "ARM", 0, "gain on " + "; ".join(gain)
+    elif wide:
+        v, code, why = "MORE", 4, f"no gain and no loss yet, and the tolerance is still wider than the goal on {', '.join(wide)}"
+    else:
+        v, code, why = "NO-ARM", 3, "no gain beyond noise"
+    lines += ["", f"VERDICT: {v} ({why})"]
+    out = {"verdict": v, "why": why, "valid": k, "pairs": len(pairs), "worse": worse, "gain": gain,
+           "pooled": {"cand": C, "base": B}, "tol": {f"{a}|{b}": (None if math.isinf(x) else round(x, 2)) for (a, b), x in T.items()},
+           "noiseFrom": "aa" if noise else "pairs", "matched": mt, "load": load_facts(pairs)}
+    return code, lines, out
+
+
+def load_lines(facts):
+    if not facts or not facts.get("browsers"):
+        return []
+    fam = facts["families"]
+    out = ["", f"load on production: {facts['browsers']} signed-in browsers; requests a minute per browser, busiest minute (mean): " + ", ".join(
+        f"{f} {v['peakPerMin']} ({v['meanPerMin']})" for f, v in sorted(fam.items())) + f"; HTTP 429/503 answers: {facts['refused'] or 'none'}"]
+    if facts.get("packsWaitSec"):
+        w = facts["packsWaitSec"]
+        out.append(f"device packs on a new profile: held after {w['min']:.0f}-{w['max']:.0f} s (median {w['median']:.0f} s), before anything was timed")
+    return out
+
+
+def self_check() -> int:
+    rnd = random.Random(3)
+
+    def run(shift=0.0, stub=False, n=60):
+        rows = []
+        for t in TRIGGERS:
+            for i in range(n):
+                ms = max(20, round(rnd.gauss(70 + shift, 25)))
+                c = {"id": "a", "staged": [], "painted": "device", "join": [{"why": "forming", "tail": None, "dev": 3}] if stub and i == 0 and t == "typed" else None}
+                rows.append({"surface": "charts", "trigger": t, "sym": f"{t[0].upper()}{i}", "status": "shown", "ms": ms, "charts": [c], "checks": {"c": True}})
+        return rows
+
+    def mk(shift, stub=False, k=8):
+        return [{"n": str(i + 1), "base": run(), "cand": run(shift, stub), "meta": {}, "ok": True, "why": []} for i in range(k)]
+
+    fails = []
+    code, _l, aa = run_aa(mk(0.0, k=10), "slow", 12)
+    if code != 0 or not aa.get("noise"):
+        fails.append("an A/A measured no noise")
+    noise = {"sd": {tuple(k.split("|")): v for k, v in aa["noise"]["sd"].items()}, "pairs": 10}
+    for name, pairs, want in (("the same build", mk(0.0), ("NO-ARM", "MORE")), ("a 30 ms faster build", mk(-30.0), ("ARM",)),
+                              ("a 40 ms slower build", mk(40.0), ("NO-ARM",)), ("a faster build with a stub", mk(-30.0, stub=True), ("NO-ARM",)),
+                              ("a faster build, 2 pairs", mk(-30.0, k=2), ("MORE",))):
+        _c, _l, o = run_ab(pairs, "slow", noise, 4)
+        if o["verdict"] not in want:
+            fails.append(f"{name}: {o['verdict']} ({o.get('why')}), wanted {' or '.join(want)}")
+    _c, _l, o = run_ab(mk(-30.0), "slow", None, 4)
+    if o["verdict"] != "ARM" or o["noiseFrom"] != "pairs":
+        fails.append(f"without an A/A the pairs' own spread must still see a 30 ms gain: {o['verdict']}")
+    bad = mk(-30.0)
+    bad[0]["ok"] = False
+    bad[0]["why"] = ["cand: ended by error"]
+    _c, _l, o = run_ab(bad, "slow", noise, 4)
+    if o["valid"] != 7:
+        fails.append("a pair that is not valid was counted")
+    for f in fails:
+        print("self-check FAILED:", f)
+    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
+    return 1 if fails else 0
+
+
+def main() -> int:
+    a = sys.argv[1:]
+    if a == ["--self-check"]:
+        return self_check()
+    if not a or a[0].startswith("--"):
+        print(__doc__)
+        return 2
+    opt = lambda k, d=None: a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else d  # noqa: E731
+    root, device = a[0], opt("--device", "slow")
+    pairs = load(root)
+    if not pairs:
+        print(f"no pair-* folder in {root}")
+        return 2
+    minutes = next((p["meta"].get("minutes") for p in pairs if p["meta"].get("minutes")), None)
+    if "--aa" in a:
+        code, lines, out = run_aa(pairs, device, minutes)
+    else:
+        noise = load_noise(opt("--noise", os.path.join(HERE, "noise.json")), device)
+        code, lines, out = run_ab(pairs, device, noise, int(opt("--min-pairs", "4")))
+    out["device"] = device
+    out["minutes"] = minutes
+    lines += load_lines(out.get("load") or load_facts(pairs))
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if opt("--md"):
+        with open(opt("--md"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    if opt("--json"):
+        with open(opt("--json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(out, f, indent=1, default=str)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

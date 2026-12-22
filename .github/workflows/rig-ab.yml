@@ -1,0 +1,410 @@
+# promotion-gate: no — a MEASUREMENT for the chart-speed program (a cloud A/B of two front ends). It never holds, refuses or deploys anything.
+#
+# THE CLOUD A/B (2026-12-21). The owner PC times one concurrent pair at a time behind its one heavy lock: ~13 minutes a
+# pair, 4 pairs an A/B, about 7 A/Bs in a market day, so every further fix waited a day for its verdict. This runs the SAME
+# A/B on GitHub's standard runners, every pair in its own job, several jobs at once:
+#   build      both front ends, each built exactly like production (speed-rig/build_candidate.py dist: rig-dist.yml's build)
+#   pair <n>   ONE pair = the base build and the candidate build timed AT THE SAME TIME on one runner, each in its own new
+#              headless Chrome, on the same tickers (one seed). Which side takes slot 1 (and the first bench account)
+#              alternates by pair, so a slot or account difference cancels over an even number of pairs.
+#              scripts/proofs/switch-rig/: pair.py -> sweep.mjs (the PC rig's ticker sweep, /charts only) x 2 -> export_rows.py
+#   verdict    every pair pooled: verdict.py (the PC's verdict2 rule with the cloud's own same-build noise, noise.json),
+#              the table in the job summary and the rig-ab-verdict artifact.
+# CLOUD NUMBERS ARE NOT PC NUMBERS (another CPU, software GL, GitHub's network, a new browser profile every run): only A
+# against B of one run is ever read, and the PC rig stays the reference for what the owner feels.
+#
+# RUN IT (the PC script does this and waits: sh C:/uct-runs/scheduled/cloud-ab.sh <tag> <base sha> <cand sha> <branch> [pairs] [slow|normal]):
+#   gh workflow run rig-ab.yml -R northstar-quarry/UCT-Dashboard -f tag=T -f base_sha=<40 hex> -f cand_sha=<40 hex> -f branch=<branch holding cand>
+#   A/A (the noise floor; run it after any change of runner, Chrome or rig): leave cand_sha empty. Both sides are then
+#   the base commit, and the verdict job prints the noise per metric and how many pairs the goal needs.
+#
+# ⛔ COST: STANDARD runners only, named exactly (`ubuntu-24.04`, free for this public repository): never the paid larger
+# runner, never `vars.FAST_RUNNER`, never self-hosted. workflow_dispatch only for anything that measures; a pull request
+# that touches the rig runs its self-checks alone (no secret, no browser, ~1 minute), superseded runs cancelled. A second
+# dispatch of the same tag cancels the first.
+# ⛔ LOAD ON PRODUCTION: K pairs are 2K signed-in browsers on the TWO bench accounts (BENCH_EMAIL, BENCH_EMAIL_2), `parallel`
+# pairs at a time (default 4 = 8 browsers = 4 on each account). Each browser is one member walking a list: a ticker every
+# few seconds, plus ~0.6 GB of device packs once at its start (served by the edge from R2, never by the web pod).
+# Production limits one member to 1,200 market-data requests a minute (api/rate_limit_policy.py); every run's verdict
+# prints the requests a minute each browser sent and every 429 / 503 it was answered. The bench accounts are synthetic
+# (@uctintelligence.internal), which the two-device session limit exempts (api/services/session_guard.py).
+# The board each sweep puts up never reaches the account (--isolate browser); its watchlist does, and is deleted.
+# ⛔ PUBLIC REPO, PUBLIC LOGS AND ARTIFACTS:
+#   * the logins reach ONE step's environment (pair.py), which hands each sweep only its own account's; nothing prints,
+#     writes or passes one on a command line; no cookie or token is ever read by any script here;
+#   * a sweep takes NO screenshot, CPU profile, trace or HAR and reads no cookie or header, and its folder (beside the
+#     browser profile holding the session cookie) is NEVER uploaded: export_rows.py copies an allowlist of text files into a new folder,
+#     scrubbed and then checked by an independent reader (a file with any credential, cookie, token or e-mail shape is
+#     not exported and the job fails; tests/test_switch_rig_scrub.py), and only that folder is the artifact;
+#   * EVERY SESSION IS SIGNED OUT and every profile deleted: by the sweep, else by pair.py from the profile, else by the
+#     `if: always()` step below (a cancelled or crashed job). No profile, signed in or not, is ever cached.
+# ⛔ THE CANDIDATE'S CODE NEVER RUNS AS THE RUNNER USER: both builds are made inside the speed rig's pinned node container
+# and unpacked member by member after their sha256 (the #3010 audit's rules, build_candidate.py). A fork can neither
+# dispatch this workflow nor name its commit, and a fork's pull request reaches no secret (`pull_request`, never
+# `pull_request_target`; the check job uses none).
+# ⛔ NO `environment:` KEY (tools/agent_ci_required.py refuses one in any workflow but the two verdict posters).
+
+name: rig ab
+# the PC script finds its dispatched run by this title
+run-name: rig ab ${{ inputs.tag || format('check #{0}', github.event.pull_request.number) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "a name for this A/B (letters, digits, - _ .): the run's title and its artifacts' label"
+        required: true
+      base_sha:
+        description: "the base commit (40 hex): on master, or on base_branch"
+        required: true
+      cand_sha:
+        description: "the candidate commit (40 hex): on master, or on branch. EMPTY = an A/A of the base commit (the noise floor)"
+        required: false
+        default: ''
+      branch:
+        description: "a branch of this repository that holds cand_sha (empty = it is on master)"
+        required: false
+        default: ''
+      base_branch:
+        description: "a branch of this repository that holds base_sha (empty = it is on master)"
+        required: false
+        default: ''
+      pairs:
+        description: "pairs (each = base and candidate at the same time on one runner); an even number, 2-16"
+        required: false
+        default: '8'
+      parallel:
+        description: "pairs at once (each pair is 2 signed-in browsers on production): 1-8"
+        required: false
+        default: '4'
+      minutes:
+        description: "minutes each side is timed for (the wait for its device packs is not counted): 3-30"
+        required: false
+        default: '12'
+      seed:
+        description: "the draw (one seed = the same tickers on every side of every pair)"
+        required: false
+        default: '1797480000'
+      device:
+        description: "slow = 3x CPU throttle, 4 GB device memory, 4 cores (the PC rig's low-end tier); normal = the runner as it is"
+        required: false
+        type: choice
+        options: [slow, normal]
+        default: slow
+  pull_request:
+    paths:
+      - 'scripts/proofs/switch-rig/**'
+      - '.github/workflows/rig-ab.yml'
+      - 'tests/test_switch_rig_scrub.py'
+
+concurrency:
+  group: rig-ab-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('tag-{0}', inputs.tag) }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # the speed rig's pinned Chrome for Testing (speed-rig.yml): the zip's sha256 is checked on EVERY run before it is unzipped
+  CHROME_VERSION: '158.0.8127.36'
+  CHROME_ZIP_SHA256: 'dba9cc838e1ce269c33ea68170881127bd15d078fc3ca5891c90802819a4d7c7'
+  NODE_VERSION: '24'
+
+jobs:
+  # a pull request that touches the rig: its self-checks, nothing else (no secret, no browser, no production)
+  check:
+    name: rig self-checks
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/proofs/switch-rig/
+            scripts/proofs/speed-rig/
+            tests/test_switch_rig_scrub.py
+            .github/workflows/rig-ab.yml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: The scrub, the verdict and the driver can each fail
+        run: |
+          set -euo pipefail
+          python3 scripts/proofs/switch-rig/export_rows.py --self-check
+          python3 scripts/proofs/switch-rig/verdict.py --self-check
+          python3 scripts/proofs/switch-rig/plan_ab.py --self-check
+          for f in sweep.mjs isolate.mjs signout.mjs lib.mjs pace.mjs; do node --check "scripts/proofs/switch-rig/$f"; done
+          node --check scripts/proofs/switch-rig/page-probe.js
+          node scripts/proofs/switch-rig/isolate.mjs --self-check
+          python3 -m pip install --quiet pytest pyyaml
+          python3 -m pytest -q tests/test_switch_rig_scrub.py
+
+  plan:
+    name: plan the A/B
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      base_sha: ${{ steps.plan.outputs.base_sha }}
+      cand_sha: ${{ steps.plan.outputs.cand_sha }}
+      aa: ${{ steps.plan.outputs.aa }}
+      pairs: ${{ steps.plan.outputs.pairs }}
+      parallel: ${{ steps.plan.outputs.parallel }}
+      minutes: ${{ steps.plan.outputs.minutes }}
+      seed: ${{ steps.plan.outputs.seed }}
+      device: ${{ steps.plan.outputs.device }}
+      tag: ${{ steps.plan.outputs.tag }}
+      timeout: ${{ steps.plan.outputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/proofs/switch-rig/
+      - name: Plan (the inputs are read from the event payload and checked, never interpolated into a shell)
+        id: plan
+        run: |
+          set -euo pipefail
+          python3 scripts/proofs/switch-rig/plan_ab.py --self-check
+          python3 scripts/proofs/switch-rig/export_rows.py --self-check
+          python3 scripts/proofs/switch-rig/verdict.py --self-check
+          python3 scripts/proofs/switch-rig/plan_ab.py
+
+  # No secret reaches the build jobs: they run the commit's own install scripts and build, inside the pinned container.
+  build_base:
+    name: build the base front end
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      tar_sha: ${{ steps.build.outputs.tar_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          # build_candidate.py + vite_env.py, and the repo's one frontend heap cap (rig-dist.yml's list)
+          sparse-checkout: |
+            scripts/proofs/speed-rig/
+            scripts/proofs/switch-rig/
+            tools/build_heap.py
+            tools/__init__.py
+            Dockerfile.web
+            services/pine_runtime/Dockerfile
+            nixpacks.toml
+            railway.json
+            railway.econ.json
+            .github/workflows/notebook-bytes.yml
+      - name: Build the commit inside the pinned node container
+        id: build
+        run: python3 scripts/proofs/switch-rig/plan_ab.py --build base --out "$RUNNER_TEMP/rig-dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rig-ab-dist-base
+          path: |
+            ${{ runner.temp }}/rig-dist/dist-*.tar
+            ${{ runner.temp }}/rig-dist/dist-*.tar.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+  build_cand:
+    name: build the candidate front end
+    needs: plan
+    if: needs.plan.outputs.aa != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      tar_sha: ${{ steps.build.outputs.tar_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/proofs/speed-rig/
+            scripts/proofs/switch-rig/
+            tools/build_heap.py
+            tools/__init__.py
+            Dockerfile.web
+            services/pine_runtime/Dockerfile
+            nixpacks.toml
+            railway.json
+            railway.econ.json
+            .github/workflows/notebook-bytes.yml
+      - name: Build the commit inside the pinned node container
+        id: build
+        run: python3 scripts/proofs/switch-rig/plan_ab.py --build cand --out "$RUNNER_TEMP/rig-dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rig-ab-dist-cand
+          path: |
+            ${{ runner.temp }}/rig-dist/dist-*.tar
+            ${{ runner.temp }}/rig-dist/dist-*.tar.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+  pair:
+    name: pair ${{ matrix.pair }}
+    needs: [plan, build_base, build_cand]
+    # (status function: an A/A skips build_cand, and a job whose ancestor was skipped is skipped by default)
+    if: ${{ !cancelled() && needs.build_base.result == 'success' && (needs.build_cand.result == 'success' || needs.build_cand.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.timeout) }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
+      matrix:
+        pair: ${{ fromJSON(needs.plan.outputs.pairs) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/proofs/switch-rig/
+            scripts/proofs/speed-rig/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: The image this pair is measured on
+        run: |
+          set -euo pipefail
+          . /etc/os-release; echo "image: $PRETTY_NAME; $(nproc) cores; $(free -g | awk '/Mem:/{print $2}') GB; $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
+          # the measurement is pinned to its image (tests/test_ci_browser_runner_images.py's reason): fail, never drift
+          [ "$VERSION_ID" = "24.04" ] || { echo "::error::expected Ubuntu 24.04, got $VERSION_ID"; exit 1; }
+      - name: Chrome for Testing (pinned, sha256-verified before it is unzipped)
+        run: |
+          set -euo pipefail
+          # NO cache (#3010 audit: actions/cache extracts with tar -P before any check could run)
+          zip="$RUNNER_TEMP/chrome-linux64.zip"
+          curl -fsSL --retry 3 -o "$zip" "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip"
+          if ! echo "${CHROME_ZIP_SHA256}  $zip" | sha256sum -c --quiet -; then
+            rm -f "$zip"
+            echo "::error::Chrome for Testing ${CHROME_VERSION}: the zip's sha256 is not the pinned one (a changed or tampered download): refusing to run it"
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/cft" && mkdir -p "$RUNNER_TEMP/cft" && unzip -q "$zip" -d "$RUNNER_TEMP/cft"
+          # Chrome's own sandbox (user namespaces), as on a member's machine: Ubuntu 24.04 restricts them by default
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1 || true
+          "$RUNNER_TEMP/cft/chrome-linux64/chrome" --version
+          echo "UCT_CHROME=$RUNNER_TEMP/cft/chrome-linux64/chrome" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rig-ab-dist-*
+          path: ${{ runner.temp }}/rig-dl
+      # each archive's sha256 (its build job's HOST output) is checked BEFORE it is opened, and it is unpacked member by
+      # member (regular relative files only)
+      - name: Verify and unpack the builds
+        env:
+          SHA_BASE: ${{ needs.plan.outputs.base_sha }}
+          SHA_CAND: ${{ needs.plan.outputs.cand_sha }}
+          TAR_BASE: ${{ needs.build_base.outputs.tar_sha }}
+          TAR_CAND: ${{ needs.build_cand.outputs.tar_sha }}
+          AA: ${{ needs.plan.outputs.aa }}
+        run: |
+          set -euo pipefail
+          python3 scripts/proofs/speed-rig/build_candidate.py unpack --tar "$RUNNER_TEMP/rig-dl/rig-ab-dist-base/dist-$SHA_BASE.tar" --sha "$TAR_BASE" --out "$RUNNER_TEMP/dist-base"
+          if [ "$AA" = "true" ]; then
+            # an A/A: its own copy of the same build, so the two sides never share a folder
+            python3 scripts/proofs/speed-rig/build_candidate.py unpack --tar "$RUNNER_TEMP/rig-dl/rig-ab-dist-base/dist-$SHA_BASE.tar" --sha "$TAR_BASE" --out "$RUNNER_TEMP/dist-cand"
+          else
+            python3 scripts/proofs/speed-rig/build_candidate.py unpack --tar "$RUNNER_TEMP/rig-dl/rig-ab-dist-cand/dist-$SHA_CAND.tar" --sha "$TAR_CAND" --out "$RUNNER_TEMP/dist-cand"
+          fi
+          rm -rf "$RUNNER_TEMP/rig-dl"
+      - name: Run the pair (base and candidate at the same time)
+        env:
+          BENCH_EMAIL: ${{ secrets.BENCH_EMAIL }}
+          BENCH_PASSWORD: ${{ secrets.BENCH_PASSWORD }}
+          BENCH_EMAIL_2: ${{ secrets.BENCH_EMAIL_2 }}
+          BENCH_PASSWORD_2: ${{ secrets.BENCH_PASSWORD_2 }}
+          PAIR: ${{ matrix.pair }}
+          MINUTES: ${{ needs.plan.outputs.minutes }}
+          SEED: ${{ needs.plan.outputs.seed }}
+          DEVICE: ${{ needs.plan.outputs.device }}
+          AA: ${{ needs.plan.outputs.aa }}
+        run: |
+          set -uo pipefail
+          extra=()
+          [ "$AA" = "true" ] && extra+=(--aa)
+          python3 scripts/proofs/switch-rig/pair.py --pair "$PAIR" --base-dist "$RUNNER_TEMP/dist-base" --cand-dist "$RUNNER_TEMP/dist-cand" \
+            --raw "$RUNNER_TEMP/rig-raw" --out "$RUNNER_TEMP/rig-export" --minutes "$MINUTES" --seed "$SEED" --device "$DEVICE" \
+            --chrome-version "$CHROME_VERSION" --run-id "$GITHUB_RUN_ID" "${extra[@]}"
+          rc=$?
+          echo "pair exit $rc"
+          exit $rc
+      # a cancelled or crashed pair: any session its sweeps left is signed out from its profile, and every profile deleted
+      - name: Sign out and delete whatever is left
+        if: always()
+        run: |
+          set -uo pipefail
+          if [ -d "$RUNNER_TEMP/rig-raw" ] && [ -f scripts/proofs/switch-rig/pair.py ]; then
+            python3 scripts/proofs/switch-rig/pair.py --signout-leftovers --raw "$RUNNER_TEMP/rig-raw" --chrome-version "$CHROME_VERSION"
+          else
+            echo "no run folder: nothing was signed in"
+          fi
+          # nothing of a run folder is ever uploaded: gone before the upload step exists to see it
+          rm -rf "$RUNNER_TEMP/rig-raw"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}   # only the checked export, and never a killed pair's
+        with:
+          name: rig-ab-pair-${{ matrix.pair }}
+          path: ${{ runner.temp }}/rig-export/
+          if-no-files-found: warn
+          retention-days: 30
+
+  verdict:
+    name: pool the pairs
+    needs: [plan, pair]
+    if: ${{ always() && needs.plan.result == 'success' && needs.pair.result != 'skipped' && needs.pair.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/proofs/switch-rig/
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rig-ab-pair-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/pooled
+      - name: The verdict
+        env:
+          AA: ${{ needs.plan.outputs.aa }}
+          DEVICE: ${{ needs.plan.outputs.device }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA_BASE: ${{ needs.plan.outputs.base_sha }}
+          SHA_CAND: ${{ needs.plan.outputs.cand_sha }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/verdict"; mkdir -p "$out"
+          mode=(); [ "$AA" = "true" ] && mode=(--aa)
+          python3 scripts/proofs/switch-rig/verdict.py "$RUNNER_TEMP/pooled" --device "$DEVICE" "${mode[@]}" --md "$out/table.md" --json "$out/verdict.json" > /dev/null
+          rc=$?
+          python3 scripts/proofs/switch-rig/plan_ab.py --stamp "$out" --exit "$rc"
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$out/summary.md"
+          # 2 = nothing usable (the rig failed); every other code is a reading, and a reading never turns the run red
+          [ "$rc" = "2" ] && exit 1
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rig-ab-verdict
+          path: ${{ runner.temp }}/verdict/
+          if-no-files-found: warn
+          retention-days: 90
