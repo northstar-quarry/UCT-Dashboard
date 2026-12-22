@@ -1,5 +1,6 @@
 {
 "version":2,
+"rolled_back":[],
 "generated":"2026-12-21",
 "how":"tools/history_lake/series_start.py table over the lake's indexes, the vendor's ticker events and prior_holders.json: the first day of each symbol's current company, for the symbols an EARLIER company's bars sit under (identity.py: the events name the other company, or the symbol was dark 150 days before the run, or a prior-holder record names another company). Keyed by day, the vendor's spelling (BRK.B), symbols space-separated. Read by api/services/bars_series_start.py.",
 "counts":{

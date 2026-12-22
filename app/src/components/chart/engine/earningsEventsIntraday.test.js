@@ -96,7 +96,7 @@ describe('derived on the chart\'s own daily bars', () => {
       ['2026-01-12', 3], ['2026-01-13', 4], ['2026-01-14', 5]])
   })
   it('a derived field is refused by name on a weekly chart (it is computed on daily bars)', () => {
-    const d = financialDecision('EV-FRD-D0', { ...CTX({}), tf: 'W' })
+    const d = financialDecision('EV-FRG-D0', { ...CTX({}), tf: 'W' })   // (2026-12-22) the days since are placed there now
     expect(d.code).toBe(OTHER_SYMBOL_REFUSAL.FINANCIAL_TIMEFRAME)
   })
 })

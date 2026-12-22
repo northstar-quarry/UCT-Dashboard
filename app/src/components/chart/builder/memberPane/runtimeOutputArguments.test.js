@@ -271,10 +271,12 @@ describe('the rows beside a withheld one are still drawn, and the withheld one i
     expect(b.doc).not.toBe(a.doc)
   })
 
-  it('a fill between two plots is named for the call as a whole', () => {
+  it('a fill whose argument moves it is named on its line, with the argument (engine 129: a plain one is drawn)', () => {
     const d = runtimeDoor(`${H}a = plot(close, "A1")\nb = plot(open, "B1")\nfill(a, b, color.new(color.blue, 80), show_last = 3)\n`)
     expect(d.ok).toBe(true)
-    expect((d.notes || []).some((n) => /a fill between two plots/.test(n.note) && /not/.test(n.note))).toBe(true)
+    const said = (d.notes || []).filter((n) => /^`fill` \(line 5\) is not drawn: it writes `show_last`/.test(n.note))
+    expect(said).toHaveLength(1)
+    expect(d.definition.plots.filter((p) => p.fill)).toEqual([])
   })
 })
 

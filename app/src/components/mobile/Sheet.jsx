@@ -358,7 +358,8 @@ export default function Sheet({
             <button className={styles.close} onClick={onClose} aria-label="Close">×</button>
           </div>
         )}
-        <div className={`${styles.body} ${bodyClassName}`}>{children}</div>
+        {/* data-sheet-body: the iOS status-bar tap scrolls the top sheet's body (lib/statusBarTap.js) */}
+        <div className={`${styles.body} ${bodyClassName}`} data-sheet-body="">{children}</div>
         {footer != null && <div className={styles.footer}>{footer}</div>}
       </div>
     </div>,

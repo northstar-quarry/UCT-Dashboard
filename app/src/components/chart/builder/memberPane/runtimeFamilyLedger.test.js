@@ -111,6 +111,8 @@ function drawnOf(d) {
   for (const p of def.paints || []) fams.add(p.kind)
   // ⭐ e96 — a level the document draws is a guide plot (`style: 'hlines'`, `hlineLevels.js`)
   if ((def.plots || []).some((pl) => pl && pl.style === 'hlines' && !pl.hidden)) fams.add('hline')
+  // ⭐ engine 129 — a band the document draws rides on one of its columns, shown or not (`plots[].fill`)
+  if ((def.plots || []).some((pl) => pl && pl.fill)) fams.add('fill')
   const objects = !!def.objects || !!(def.compute && def.compute.objects === true)
   return { fams, objects }
 }

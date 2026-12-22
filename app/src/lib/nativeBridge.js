@@ -49,6 +49,12 @@ const NATIVE_FEATURE_METHODS = {
   // bridge v8: the phone's text size (iOS Dynamic Type, Android font scale) as { scale, category }; the page scales
   // its type tokens from it, clamped (lib/systemTextSize.js).
   'text-size': ['textSize.get', 'textSize.onChange'],
+  // bridge v9 (uct-ios lane S): the member tapped the iOS status bar ("scroll to the top"). iOS only (Android has no
+  // such gesture); the page scrolls its top-most scroller, because the document itself never scrolls.
+  'status-bar-tap': ['statusBar.onTap'],
+  // bridge v10 (uct-ios lane R2): the iPad's hold-Command shortcut list. The page names its keys, the app lists them
+  // and hands a press back as { id }. iOS only; the page answers the same keys itself everywhere.
+  'key-commands': ['keyCommands.set', 'keyCommands.onCommand'],
 }
 
 const noop = () => {}
@@ -300,6 +306,18 @@ export const requestStoreReview = () => ask('store-review', 'review.request')
 export const getSystemTextSize = () => ask('text-size', 'textSize.get')
 /** Called with { scale, category } when the member changes the phone's text size; returns an unsubscribe. */
 export const onSystemTextSizeChange = (cb) => listen('text-size', 'textSize.onChange', cb)
+
+// Status-bar tap (bridge v9, capability `status-bar-tap`, iOS only). A no-op in a browser, the desktop app, Android
+// and an iPhone app older than v9.
+/** Called (no argument) each time the member taps the iOS status bar; returns an unsubscribe. The caller scrolls the
+ *  top-most scroller (an open sheet, else `.main`) to the top. */
+export const onStatusBarTap = (cb) => listen('status-bar-tap', 'statusBar.onTap', cb)
+
+// Hardware-keyboard menu (bridge v10, capability `key-commands`, iOS only). null / a no-op elsewhere.
+/** Show these shortcuts in the iPad's hold-Command list: [{ id, title, input, modifiers: ['command', ...] }]. */
+export const setNativeKeyCommands = (list) => ask('key-commands', 'keyCommands.set', [list])
+/** Called with { id } when one of them is pressed; returns an unsubscribe. */
+export const onNativeKeyCommand = (cb) => listen('key-commands', 'keyCommands.onCommand', cb)
 
 /**
  * A link the app was opened with while it was running (phone: a universal link / App Link, or a home-screen quick

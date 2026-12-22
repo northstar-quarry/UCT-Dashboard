@@ -256,7 +256,7 @@ describe('RT1 — R-W for the runtime lane: a fallback document needs a listing-
 })
 
 describe('RT1 — what a runtime row cannot carry is withheld by name, never drawn as a guess', () => {
-  it('a shifted plot and a per-bar SHAPE colour are withheld, named in the disclosures; the rest draws (RT6: a per-bar plot colour draws)', () => {
+  it('a shifted plot is withheld, named in the disclosures; the rest draws (RT6: a per-bar plot colour; engine 129: a per-bar SHAPE colour)', () => {
     const cap = capture(ADX)
     vi.stubEnv(FLAG, '1')
     const src = `${cap.source.text}
@@ -266,15 +266,19 @@ plotshape(close > open, title="Marked", color = close > open ? color.green : col
 `
     const built = memberPaneDefinition({ source: src, id: DEF_ID })
     expect(built.ok, built.reason).toBe(true)
-    expect(built.withheld).toEqual(['Shifted', 'Marked'])
-    expect(built.rows.map((r) => r.label)).toEqual([...cap.study.plots.map((p) => p.title), 'Tinted'])
+    expect(built.withheld).toEqual(['Shifted'])
+    expect(built.rows.map((r) => r.label)).toEqual([...cap.study.plots.map((p) => p.title), 'Tinted', 'Marked'])
     // ⭐ RT6 — the per-bar plot colour rides a colour column of the run
     const tinted = built.definition.plots.find((p) => p.label === 'Tinted')
     expect(tinted.colorMode).toMatch(/^column:/)
     expect(tinted.colorPacked).toEqual({})
+    // ⭐ engine 129 — and so does the shape's (`vendorHarness.runFills.test.js` grades it on machine-learning-knn)
+    const marked = built.definition.plots.find((p) => p.label === 'Marked')
+    expect(marked.colorMode).toMatch(/^column:/)
+    expect(marked.colorPacked).toEqual({})
     const notes = built.notes.map((n) => n.note).join(' | ')
     expect(notes).toMatch(/`Shifted` is not drawn: .*offset/)
-    expect(notes).toMatch(/`Marked` is not drawn: .*colour changes.*shape/)
+    expect(notes).not.toMatch(/`Marked` is not drawn/)
   })
 })
 

@@ -21,6 +21,16 @@ def test_not_a_ratio(text):
     assert rs.parse(text) is None
 
 
+def test_warrant_series_is_one_ticker():
+    # (2026-12-22, wrong-candle class h) NE-WS-A was read as (NE-WS) - A: a spread near -156 for a $13 warrant
+    for t in ("NE-WS-A", "NE-WS-B", "X-WT-A"):
+        assert rs.parse(t) is None
+    assert list(rs.parse("NE-WS-A/NE-WS").legs) == ["NE-WS-A", "NE-WS"]
+    spread = rs.parse("NE-WS-(A)")
+    assert list(spread.legs) == ["NE-WS", "A"] and spread.value({"NE-WS": 13.0, "A": 170.0}) == -157
+    assert list(rs.parse("BRK-B-C").legs) == ["BRK-B", "C"]
+
+
 def test_math():
     p = {"A": 8.0, "BB": 2.0, "CC": 3.0}
     assert rs.parse("A/BB").value(p) == 4
