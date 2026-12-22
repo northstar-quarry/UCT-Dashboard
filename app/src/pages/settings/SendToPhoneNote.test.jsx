@@ -1,9 +1,9 @@
 // Settings: the two lines about Send to my phone (Lane P, roadmap X8).
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, cleanup, act } from '@testing-library/react'
-import { AuthContext } from '../../context/AuthContext'
 import SendToPhoneNote, { phoneNames } from './SendToPhoneNote'
 import { resetSendToPhoneForTests, __setSendToPhoneStatusOffForTests } from '../../lib/sendToPhone'
+import { publishPrefsUser, __resetPrefsSessionForTests } from '../../lib/prefsSession'
 
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
 const NO_PHONE = 'No phone is connected yet. Open the UCT app on your phone, sign in and turn on notifications.'
@@ -11,11 +11,12 @@ let answer
 beforeEach(() => {
   resetSendToPhoneForTests()
   __setSendToPhoneStatusOffForTests(false)
+  __resetPrefsSessionForTests()
   globalThis.fetch = vi.fn(async () => json(answer))
 })
 afterEach(() => { cleanup(); delete globalThis.fetch; delete window.uctNative })
 
-const ui = (auth = { user: { id: 'u1' } }) => render(<AuthContext.Provider value={auth}><SendToPhoneNote /></AuthContext.Provider>)
+const ui = (member = 'u1') => { publishPrefsUser(member); return render(<SendToPhoneNote />) }
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)) })
 
 test('connected: names the phone and where the control is', async () => {
@@ -43,11 +44,15 @@ test.each([
 
 test('signed out, or in the phone app: nothing, and no request', async () => {
   answer = { available: false, reason: 'no_phone', message: NO_PHONE, phones: [] }
-  const out = ui({ user: null })
+  const out = ui(null)
   await settle()
   expect(out.container.innerHTML).toBe('')
   cleanup()
-  window.uctNative = { platform: 'android', bridgeVersion: 6, capabilities: ['native-push'] }
+  window.uctNative = {
+    platform: 'android', bridgeVersion: 6, capabilities: ['native-push'],
+    push: Object.fromEntries(['getPermission', 'requestPermission', 'register', 'onToken', 'onRegistrationError', 'onTap',
+      'onForeground', 'clearDelivered', 'getToken'].map((k) => [k, vi.fn()])),
+  }
   const app = ui()
   await settle()
   expect(app.container.innerHTML).toBe('')

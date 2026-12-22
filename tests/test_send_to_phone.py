@@ -176,6 +176,11 @@ def test_the_target_is_a_rebuilt_view_url(raw, want):
     got = svc.target_url(raw)
     assert got == want
     assert "SECRET" not in got and "token" not in got and "auth=" not in got and "apiKey" not in got
+    # what both phone shells accept as a path to open (uct-ios shell/src/lib/origin.js `safePath`): one leading
+    # slash, no backslash, no control character, at most 2048 characters. Anything else they open as "/".
+    assert got.startswith("/") and not got.startswith("//") and "\\" not in got and len(got) <= 2048
+    assert not any(ord(c) < 32 or ord(c) == 127 for c in got)
+    assert apns.safe_path(got) == got
 
 
 @pytest.mark.parametrize("raw", [

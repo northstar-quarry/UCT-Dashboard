@@ -6,10 +6,18 @@ import {
   __setSendToPhoneStatusOffForTests,
 } from './sendToPhone'
 import { setPlaceDetail } from './places'
+import { pushTapPath } from '../components/NativePushTapRouter'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const IPHONE = { id: 'abc123def456', platform: 'ios', label: 'iPhone' }
 const YES = { available: true, reason: null, message: null, phones: [IPHONE] }
+
+// a shell that receives the member's notifications: `native-push` with every method behind it (lib/nativeBridge.js)
+const pushShell = (platform = 'ios', capabilities = ['native-push']) => ({
+  platform, bridgeVersion: 6, capabilities,
+  push: Object.fromEntries(['getPermission', 'requestPermission', 'register', 'onToken', 'onRegistrationError', 'onTap',
+    'onForeground', 'clearDelivered', 'getToken'].map((k) => [k, vi.fn()])),
+})
 
 const touch = (w, h) => ({ matchMedia: () => ({ matches: true }), screen: { width: w, height: h }, innerWidth: w, innerHeight: h })
 const mouse = () => ({ matchMedia: () => ({ matches: false }), screen: { width: 2560, height: 1440 }, innerWidth: 500, innerHeight: 900 })
@@ -26,11 +34,14 @@ describe('which device may send', () => {
     expect(isSenderDevice(touch(390, 844))).toBe(false)
   })
   it('an app that receives the notifications itself never sends (by capability)', () => {
-    window.uctNative = { platform: 'ios', bridgeVersion: 6, capabilities: ['native-push'] }
+    window.uctNative = pushShell('ios')
     expect(isSenderDevice(mouse())).toBe(false)
     expect(isSenderDevice(touch(1032, 1376))).toBe(false)
-    window.uctNative = { platform: 'ios', bridgeVersion: 6, capabilities: ['share'] }
-    expect(isSenderDevice(touch(1032, 1376))).toBe(true)
+    window.uctNative = pushShell('android')
+    expect(isSenderDevice(touch(800, 1280))).toBe(false)
+    // a shell that does not receive them (an Android build without Firebase reports no `native-push`) may send
+    window.uctNative = pushShell('android', ['share'])
+    expect(isSenderDevice(touch(800, 1280))).toBe(true)
   })
 })
 
@@ -57,6 +68,24 @@ describe('the target', () => {
     expect(resolveTarget({}, win)).toEqual({ url: '/charts?sym=AMD&tf=15', title: 'AMD 15m chart' })
     expect(resolveTarget({}, { location: { pathname: '/screener', search: '?s=abc', hash: '' } }).url).toBe('/screener?s=abc')
     expect(resolveTarget({}, { location: { pathname: '/', search: '', hash: '' } })).toBe(null)
+  })
+})
+
+describe('the phone opens exactly what was sent', () => {
+  // The links the server puts in the notification (tests/test_send_to_phone.py pins them), through the page's own
+  // tap router (components/NativePushTapRouter.jsx): each one is opened as is, in the running page.
+  it.each([
+    '/charts?sym=NVDA&tf=D', '/charts?sym=NVDA&alert=a_1-b', '/today?hub=NVDA', '/today?hub=BRK.B', '/research/BRK.B',
+    '/morning-wire?date=2026-12-18#wire-top-picks', '/morning-wire#wire-the-tape', '/journal/notebook?note=n_123',
+    '/screener?s=eyJmIjoxfQ', '/alerts',
+  ])('%s', (url) => {
+    expect(pushTapPath({ path: url }, 'https://uctintelligence.com')).toBe(url)
+  })
+  it('what the page builds is one of those shapes', () => {
+    for (const t of [resolveTarget({ ticker: 'NVDA' }), resolveTarget({ chart: { symbol: 'NVDA', tf: 'D' } }),
+      resolveTarget({ alert: { symbol: 'NVDA', id: 'a_1-b' } }), resolveTarget({ path: '/journal/notebook?note=n_123' })]) {
+      expect(pushTapPath({ path: t.url }, 'https://uctintelligence.com')).toBe(t.url)
+    }
   })
 })
 

@@ -9,10 +9,10 @@
 // The answer is a toast (lib/appToast.js), never an alert().
 //
 // A lazy chunk: hosts mount components/SendToPhone.jsx, so none of this is in a page's first paint.
-import { useContext, useEffect, useState, useSyncExternalStore } from 'react'
-import { AuthContext } from '../context/AuthContext'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import UIcon from './ui/UIcon'
 import { showAppToast } from '../lib/appToast'
+import { onPrefsUserChange, prefsUser } from '../lib/prefsSession'
 import {
   canSend, getSendToPhoneStatus, isSenderDevice, loadSendToPhoneStatus, resolveTarget, sendToPhone,
   subscribeSendToPhone,
@@ -21,13 +21,20 @@ import styles from './SendToPhoneButton.module.css'
 
 export const LABEL = 'Send to my phone'
 
+// WHO IS SIGNED IN comes from lib/prefsSession.js (AuthContext publishes the member there once /api/auth/me has
+// answered), not from the React context: this control is mounted inside hosts all over the app, and a context read
+// would make every one of them depend on an AuthProvider being above it. Null = signed out, or not answered yet.
+const subscribeMember = (fn) => onPrefsUserChange(() => fn())
+const memberId = () => prefsUser() || null
+const useMemberId = () => useSyncExternalStore(subscribeMember, memberId, memberId)
+
 /**
  * The member's Send to my phone state on this device: `{ can, status }`. `status` is the server's answer for THIS
  * member (null before one, on a device that never sends, and signed out). Asks once per page; `fresh` asks again
  * (Settings shows the current truth).
  */
 export function useSendToPhone({ fresh = false } = {}) {
-  const uid = useContext(AuthContext)?.user?.id || null
+  const uid = useMemberId()
   const [sender] = useState(() => isSenderDevice())
   const status = useSyncExternalStore(subscribeSendToPhone, getSendToPhoneStatus, getSendToPhoneStatus)
   useEffect(() => {
@@ -50,7 +57,7 @@ export default function SendToPhoneButton({
   ticker, chart, alert, path, title, label = LABEL, ariaLabel, className, iconClassName, iconSize = 14, iconStyle,
   iconOnly = false, onSent, testId = 'send-to-phone',
 }) {
-  const uid = useContext(AuthContext)?.user?.id || null
+  const uid = useMemberId()
   const [busy, setBusy] = useState(false)
   const can = useCanSendToPhone()
   if (!can) return null

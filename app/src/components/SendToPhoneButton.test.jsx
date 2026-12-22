@@ -4,15 +4,22 @@ import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-libra
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AuthContext } from '../context/AuthContext'
 import SendToPhone from './SendToPhone'
 import { dismissAppToast, subscribeAppToast } from '../lib/appToast'
+import { publishPrefsUser, __resetPrefsSessionForTests } from '../lib/prefsSession'
 import { SEND_TO_PHONE_URL, resetSendToPhoneForTests, __setSendToPhoneStatusOffForTests } from '../lib/sendToPhone'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const IPHONE = { id: 'abc123def456', platform: 'ios', label: 'iPhone' }
 const YES = { available: true, reason: null, message: null, phones: [IPHONE] }
-const MEMBER = { user: { id: 'u1' } }
+const MEMBER = 'u1'
+
+// a shell that receives the member's notifications: `native-push` with every method behind it (lib/nativeBridge.js)
+const pushShell = (platform = 'ios', capabilities = ['native-push']) => ({
+  platform, bridgeVersion: 6, capabilities,
+  push: Object.fromEntries(['getPermission', 'requestPermission', 'register', 'onToken', 'onRegistrationError', 'onTap',
+    'onForeground', 'clearDelivered', 'getToken'].map((k) => [k, vi.fn()])),
+})
 
 let status
 let sendAnswer
@@ -24,6 +31,7 @@ const reads = () => globalThis.fetch.mock.calls.filter(([u, init]) => u === SEND
 beforeEach(() => {
   resetSendToPhoneForTests()
   __setSendToPhoneStatusOffForTests(false)
+  __resetPrefsSessionForTests()
   status = () => json(YES)
   sendAnswer = () => json({ sent: true, count: 1, label: 'iPhone' })
   globalThis.fetch = vi.fn(async (_url, init = {}) => (init.method === 'POST' ? sendAnswer() : status()))
@@ -38,9 +46,11 @@ afterEach(() => {
   delete globalThis.fetch
 })
 
-const ui = (props = { ticker: 'NVDA' }, auth = MEMBER) => render(
-  <AuthContext.Provider value={auth}><SendToPhone {...props} /></AuthContext.Provider>,
-)
+/** `member`: the signed-in member's id as AuthContext publishes it (lib/prefsSession.js); null = signed out. */
+const ui = (props = { ticker: 'NVDA' }, member = MEMBER) => {
+  publishPrefsUser(member)
+  return render(<SendToPhone {...props} />)
+}
 /** Let the lazy chunk and the status read settle, then say whether the control is there. */
 const settled = async () => {
   await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
@@ -55,20 +65,34 @@ describe('where it shows', () => {
   })
 
   it('several controls on one page share one status read', async () => {
-    render(
-      <AuthContext.Provider value={MEMBER}>
-        <SendToPhone ticker="NVDA" testId="a" /><SendToPhone ticker="AMD" testId="b" /><SendToPhone testId="c" />
-      </AuthContext.Provider>,
-    )
+    publishPrefsUser(MEMBER)
+    render(<><SendToPhone ticker="NVDA" testId="a" /><SendToPhone ticker="AMD" testId="b" /><SendToPhone testId="c" /></>)
     await screen.findByTestId('a')
     await screen.findByTestId('c')
     expect(reads()).toHaveLength(1)
   })
 
   it('signed out: nothing, and no request at all', async () => {
-    ui({ ticker: 'NVDA' }, { user: null })
+    ui({ ticker: 'NVDA' }, null)
     expect(await settled()).toBe(null)
     expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('before /api/auth/me has answered (no member published yet): nothing, then it appears', async () => {
+    render(<SendToPhone ticker="NVDA" />)
+    expect(await settled()).toBe(null)
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+    act(() => { publishPrefsUser(MEMBER) })
+    expect(await screen.findByRole('button', { name: 'Send to my phone' })).toBeTruthy()
+  })
+
+  it('a member change never shows the last member\'s answer', async () => {
+    ui()
+    await screen.findByRole('button', { name: 'Send to my phone' })
+    status = () => json({ available: false, reason: 'no_phone', message: 'x', phones: [] })
+    act(() => { publishPrefsUser('u2') })
+    await waitFor(() => expect(screen.queryByTestId('send-to-phone')).toBe(null))
+    expect(reads()).toHaveLength(2)
   })
 
   it('on a phone: nothing, and no request', async () => {
@@ -92,7 +116,7 @@ describe('where it shows', () => {
   })
 
   it('inside an app that receives the notifications itself: nothing, by capability, and no request', async () => {
-    window.uctNative = { platform: 'ios', bridgeVersion: 6, capabilities: ['native-push', 'share'] }
+    window.uctNative = pushShell('ios')
     const { container } = ui()
     expect(await settled()).toBe(null)
     expect(container.innerHTML).toBe('')
