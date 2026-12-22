@@ -5,6 +5,7 @@ import { SYSTEM_THEME, resolveSystemTheme, resolveThemePrefs, useDeviceIsLight }
 import { writeThemeCache, THEME_CACHE_KEY } from '../../styles/appThemes'
 import { syncThemeColor, _resetThemeColorForTests } from '../statusBar'
 import AppThemePicker from '../../components/AppThemePicker'
+import { themeLabel } from '../../agent/capabilities/settings'
 
 // A device whose light/dark the test flips, with live `change` events.
 let light = false
@@ -57,6 +58,11 @@ describe('System theme', () => {
     expect(JSON.parse(localStorage.getItem(THEME_CACHE_KEY))).toMatchObject({ dataTheme: 'light', auto: true })
     writeThemeCache('light')
     expect(JSON.parse(localStorage.getItem(THEME_CACHE_KEY)).auto).toBeUndefined()
+  })
+
+  it("the UCT Agent names a member's System choice as System", () => {
+    expect(themeLabel('auto')).toBe('System')
+    expect(themeLabel('light')).toBe('Light')
   })
 
   it('the picker offers System and marks it chosen from theme_choice', () => {
