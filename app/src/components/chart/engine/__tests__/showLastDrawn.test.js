@@ -41,13 +41,13 @@ function harness(defs, columnsFor) {
     columnKeys: (d) => (d.plots || []).map((p) => p.key),
   }
   const markerSets = []
-  const run = (instances, bars = BARS) => binder.sync({
+  const run = (instances, bars = BARS, plan = { fresh: true }) => binder.sync({
     enabled: true,
     instances,
     registry,
     bars,
     adjustTime: (t) => t,
-    plan: { fresh: true },
+    plan,
     applyData: (series, data) => series.setData(data),
     resolvePlacement: () => ({ paneIndex: 1, scaleId: 's', scaleOptions: {} }),
     createSeriesMarkers: (_series, first) => {
@@ -123,6 +123,19 @@ describe('the binder draws the last N bars', () => {
     run([inst('u_s')], barsOf(N + 2))
     const sets = setDataOf()
     expect(valuesAt(sets[sets.length - 1])).toEqual([null, null, null, null, null, null, null, 7, 8, 9])
+  })
+
+  it('one new bar arriving on a chart already drawn: the window moves forward by one and the bar that left it is blank', () => {
+    // not a fresh pass: the chart's own writer is handed the whole new picture and decides how to write it
+    // (`showLastRealChart.test.js` drives that writer against the real library)
+    const defs = new Map([['u_s', lineDef('u_s', { showLast: 3 })]])
+    let loaded = N
+    const { run, setDataOf } = harness(defs, () => ({ value: ramp(loaded) }))
+    run([inst('u_s')])
+    expect(valuesAt(setDataOf().at(-1))).toEqual([null, null, null, null, null, 5, 6, 7])
+    loaded = N + 1
+    run([inst('u_s')], barsOf(N + 1), {})
+    expect(valuesAt(setDataOf().at(-1))).toEqual([null, null, null, null, null, null, 6, 7, 8])
   })
 
   it('with a leftward offset the window counts DRAWN bars: offset -2 then the last 3 leaves one point', () => {
