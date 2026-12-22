@@ -5,10 +5,11 @@
 // strip; the rail reads the rendered text AND every attribute. The control renders the
 // same notes through a bare <li> (no `withoutGuardIds`) and must see the ids, so the rail
 // cannot pass vacuously.
-import { render, cleanup } from '@testing-library/react'
+import { act, render, cleanup } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import AttachedPineDisclosures from './AttachedPineDisclosures'
 import { setRuntimeErrorNotice, resetRuntimeErrorNotices } from '../engine/runtimeErrorNotice'
+import { publishTradeMarkers, resetTradeMarkers } from '../engine/tradeMarkerNotice'
 import { runtimeRunStopOf } from '../engine/nativeRegistry'
 import { withoutGuardIds, GUARD_NAMESPACES } from '../engine/ast/guardIdText'
 import RunsOnLine from '../builder/RunsOnLine'
@@ -43,7 +44,7 @@ const domStrings = (root) => {
   return out
 }
 
-afterEach(() => { cleanup(); resetRuntimeErrorNotices() })
+afterEach(() => { cleanup(); resetRuntimeErrorNotices(); resetTradeMarkers() })
 
 describe('the disclosure strip never prints a guard id', () => {
   it('the strategy-start fixture really quotes its guard id (precondition)', () => {
@@ -62,8 +63,20 @@ describe('the disclosure strip never prints a guard id', () => {
   it('the strategy-start case reads as the exact plain sentence', () => {
     setRuntimeErrorNotice('i2', startStop.sentence)
     const { getByTestId } = render(<AttachedPineDisclosures settings={settings} registry={registry} />)
-    const first = getByTestId('pine-attached-disclosures').querySelector('li').textContent
+    const first = getByTestId('pine-attached-disclosures').querySelector('li [data-note-full]').textContent
     expect(first).toBe(`My Strategy — not drawn on this chart: ${STRAT_WHY}`)
+  })
+
+  it('⭐ (2026-12-22) trade markers left off a chart are on the strip, once, as soon as the chart publishes them', () => {
+    const { getByTestId } = render(<AttachedPineDisclosures settings={settings} registry={registry} noticeScope="p1" />)
+    act(() => {
+      publishTradeMarkers('i2', { status: 'partial', guard: 'runtime:strategy-markers-tie-order', sentence: 'Trade markers are left off 3 bars: why.', markers: [] }, 'p1')
+      publishTradeMarkers('i1', { status: 'ok', markers: [] }, 'p1')
+      publishTradeMarkers('i1', { status: 'refused', sentence: 'Another chart.' }, 'p2')
+    })
+    const said = [...getByTestId('pine-attached-disclosures').querySelectorAll('li [data-note-full]')].map((l) => l.textContent).filter((t) => /Trade markers|Another/.test(t))
+    expect(said).toEqual(['My Strategy — Trade markers are left off 3 bars: why.'])
+    for (const s of domStrings(getByTestId('pine-attached-disclosures'))) expect(s).not.toMatch(GUARD_RE)
   })
 
   it('CONTROL: the same notes without the rule do show guard ids', () => {

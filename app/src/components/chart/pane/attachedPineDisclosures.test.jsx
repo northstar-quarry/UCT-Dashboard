@@ -192,12 +192,13 @@ describe('⭐⭐ the member route — indicatorInstances on ChartPane', () => {
     await waitFor(() => {
       const items = [...screen.getByTestId('pine-attached-disclosures').querySelectorAll('li')]
       expect(items).toHaveLength(5)
-      expect(items.map((li) => li.textContent)).toEqual([
+      // the full text, word for word, in the order that matters: what is missing, what is limited, what is information
+      expect(items.map((li) => li.querySelector('[data-note-full]').textContent)).toEqual([
         def.meta.disclosures[0].note,
-        def.meta.disclosures[1].note,
         def.meta.disclosures[2].note,
         def.meta.disclosures[3].note,
         requirementNote('window_dependent', 4633).note,
+        def.meta.disclosures[1].note,
       ])
       // ⭐ RENDERED TEXT, NOT STATE: the partial-drawing sentence, as the member reads it.
       // (9 of 18 since 0c302d204 (#218): `hvPreviewLabel := na` is now a read,
@@ -206,8 +207,10 @@ describe('⭐⭐ the member route — indicatorInstances on ChartPane', () => {
       // 11 of 18 since engines 51 and 52: the Volume table's create (`enum:unreadable`) and the Range
       // table's ATRx cell (`pine:prop-unreadable`) are withheld by name too; the reasons are in
       // `memberPaneDefinition.test.js`, which pins the same count.
-      expect(items[0].textContent)
+      expect(items[0].querySelector('[data-note-full]').textContent)
         .toMatch(/^11 of 18 drawing elements in this script aren't supported yet/)
+      expect(items[0].querySelector('[data-note-line]').textContent)
+        .toBe(`${def.meta.name}: 11 of 18 drawing steps aren't supported yet, so the drawings are incomplete.`)
     })
     // ⛔ THE NUMBER IS THE ONE THE CHART REPORTED, not a placeholder. A badge that
     // says "an unknown number of bars" beside a chart holding 4,633 of them is

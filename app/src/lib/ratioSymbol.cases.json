@@ -29,7 +29,15 @@
     ["SPY-500", "SPY-500", ["SPY"]],
     ["BAC-PL/SPY", "BAC-PL/SPY", ["BAC-PL", "SPY"]],
     ["SPY - PG", "SPY-(PG)", ["SPY", "PG"]],
-    ["SPY*0.00001", "SPY*0.00001", ["SPY"]]
+    ["SPY*0.00001", "SPY*0.00001", ["SPY"]],
+    ["NE-WS-A/SPY", "NE-WS-A/SPY", ["NE-WS-A", "SPY"]],
+    ["NE-WS-A/NE-WS", "NE-WS-A/NE-WS", ["NE-WS-A", "NE-WS"]],
+    ["X-WT-B/SPY", "X-WT-B/SPY", ["X-WT-B", "SPY"]],
+    ["NE-WS-(A)", "NE-WS-(A)", ["NE-WS", "A"]],
+    ["NE-WS - A", "NE-WS-(A)", ["NE-WS", "A"]],
+    ["NE-WS-AAPL", "NE-WS-AAPL", ["NE-WS", "AAPL"]],
+    ["NE-WS-A-B", "NE-WS-A-(B)", ["NE-WS-A", "B"]],
+    ["BRK-B-C", "BRK-B-(C)", ["BRK-B", "C"]]
   ],
   "not_ratios": [
     "QQQ",
@@ -57,6 +65,9 @@
     "SPY-1999",
     "BAC-PL",
     "GS-PA",
-    "SPY*0.0000001"
+    "SPY*0.0000001",
+    "NE-WS-A",
+    "NE-WS",
+    "X-WT-B"
   ]
 }

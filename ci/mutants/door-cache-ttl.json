@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "the door's cached prefix asks for the 1-hour lifetime behind DOOR_CACHE_TTL (2026-12-22, door_cache.py): nothing the model reads changes with the switch, 5m is the marker as it was, the ledger prices a 1-hour write at 2x input from the answer's own breakdown, and a fast call's worst case bounds that write.",
+ "mutants": [
+  {
+   "id": "CT-1",
+   "mutant": "the switch cannot turn it back: the marker is the hour whatever DOOR_CACHE_TTL says",
+   "file": "api/services/door_cache.py",
+   "from": "    return {\"type\": \"ephemeral\", \"ttl\": HOUR} if ttl() == HOUR else {\"type\": \"ephemeral\"}",
+   "to": "    return {\"type\": \"ephemeral\", \"ttl\": HOUR}",
+   "rail": "python -m pytest tests/test_door_cache_ttl.py -q -p no:cacheprovider",
+   "expectRed": "test_the_switch_has_two_positions_and_only_5m_is_the_old_one"
+  },
+  {
+   "id": "CT-2",
+   "mutant": "the JavaScript lane still sends the 5-minute marker",
+   "file": "api/services/script_js_conversation.py",
+   "from": "    blocks = [{\"type\": \"text\", \"text\": text, \"cache_control\": door_cache.mark()}]",
+   "to": "    blocks = [{\"type\": \"text\", \"text\": text, \"cache_control\": {\"type\": \"ephemeral\"}}]",
+   "rail": "python -m pytest tests/test_door_cache_ttl.py -q -p no:cacheprovider",
+   "expectRed": "test_a_lanes_system_text_and_tools_are_byte_identical_either_way"
+  },
+  {
+   "id": "CT-3",
+   "mutant": "the switch reaches the text the model reads (the formula lane's prompt differs by lifetime)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    return [{\"type\": \"text\", \"text\": system_prompt(), \"cache_control\": door_cache.mark()}]",
+   "to": "    return [{\"type\": \"text\", \"text\": system_prompt() + door_cache.ttl(), \"cache_control\": door_cache.mark()}]",
+   "rail": "python -m pytest tests/test_door_cache_ttl.py -q -p no:cacheprovider",
+   "expectRed": "test_a_lanes_system_text_and_tools_are_byte_identical_either_way"
+  },
+  {
+   "id": "CT-4",
+   "mutant": "a 1-hour write is priced as a 5-minute one (the allowance under-counts)",
+   "file": "api/services/catalyst/cost_guard.py",
+   "from": "_CACHE_WRITE_1H_MULT = 2.0",
+   "to": "_CACHE_WRITE_1H_MULT = 1.25",
+   "rail": "python -m pytest tests/test_door_cache_ttl.py -q -p no:cacheprovider",
+   "expectRed": "test_a_one_hour_write_costs_twice_input"
+  },
+  {
+   "id": "CT-5",
+   "mutant": "the 1-hour count is priced past the writes the call reports",
+   "file": "api/services/catalyst/cost_guard.py",
+   "from": "    hour = min(max(0, int(cache_creation_1h_tokens or 0)), max(0, int(cache_creation_tokens or 0)))",
+   "to": "    hour = max(0, int(cache_creation_1h_tokens or 0))",
+   "rail": "python -m pytest tests/test_door_cache_ttl.py -q -p no:cacheprovider",
+   "expectRed": "test_a_one_hour_write_costs_twice_input"
+  },
+  {
+   "id": "CT-6",
+   "mutant": "the JavaScript lane's ledger row never hears of its 1-hour writes",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                                          **door_cache.hour_priced(usage))",
+   "to": "                                          )",
+   "rail": "python -m pytest tests/test_door_cache_ttl.py -q -p no:cacheprovider",
+   "expectRed": "test_a_turns_ledger_row_prices_the_one_hour_write"
+  },
+  {
+   "id": "CT-7",
+   "mutant": "the 1-hour count is taken as said, past the writes the answer reports",
+   "file": "api/services/door_cache.py",
+   "from": "        return min(total, hour)",
+   "to": "        return hour",
+   "rail": "python -m pytest tests/test_door_cache_ttl.py -q -p no:cacheprovider",
+   "expectRed": "test_the_one_hour_count_is_the_answers_own_and_nothing_is_guessed"
+  },
+  {
+   "id": "CT-8",
+   "mutant": "two answers charged as one lose the first one's 1-hour count",
+   "file": "api/services/door_call_shape.py",
+   "from": "    door_cache.fold(u, x)",
+   "to": "    pass",
+   "rail": "python -m pytest tests/test_door_cache_ttl.py -q -p no:cacheprovider",
+   "expectRed": "test_two_answers_charged_as_one_keep_the_first_ones_one_hour_write"
+  },
+  {
+   "id": "CT-9",
+   "mutant": "a fast call's worst case prices a 1-hour write as a 5-minute one (admitted past the cap)",
+   "file": "api/services/door_speed.py",
+   "from": "                                    cache_creation_tokens=tokens_in, cache_creation_1h_tokens=tokens_hour)",
+   "to": "                                    cache_creation_tokens=tokens_in)",
+   "rail": "python -m pytest tests/test_door_cache_ttl.py -q -p no:cacheprovider",
+   "expectRed": "test_the_worst_case_bounds_a_one_hour_write_of_the_marked_prefix_and_only_of_it"
+  },
+  {
+   "id": "CT-10",
+   "mutant": "an answer with no breakdown is guessed to be all 1-hour (the rig's and every stub's costs move)",
+   "file": "api/services/door_cache.py",
+   "from": "            return 0\n        return min(total, hour)",
+   "to": "            return total\n        return min(total, hour)",
+   "rail": "python -m pytest tests/test_door_cache_ttl.py -q -p no:cacheprovider",
+   "expectRed": "test_the_one_hour_count_is_the_answers_own_and_nothing_is_guessed"
+  }
+ ]
+}

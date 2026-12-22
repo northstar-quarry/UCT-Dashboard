@@ -877,8 +877,8 @@ const WatchRow = React.memo(function WatchRow({
       // trafficked surfaces in the app.
       role="button"
       tabIndex={0}
-      // Audit #14: the row is read as ONE element, "NVDA, NVIDIA, 181.20, up 2.3 percent" (watchlist/rowSpokenLabel.js)
-      aria-label={rowSpokenLabel({ sym, name: coName || name, price, changePct, flagged, isGroup, expanded, stale })}
+      // Audit #14: the row is read as ONE element, "NVDA, 181.20, up 2.30 percent", the words a Today row uses (watchlist/rowSpokenLabel.js)
+      aria-label={rowSpokenLabel({ sym, price, changePct, flagged, isGroup, expanded, stale })}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()

@@ -549,7 +549,15 @@ def _build_app() -> FastAPI:
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin(),
                 "reloads": dict(bars_api_roles.RELOADS), "trade_rules": _trade_rules_source(),
-                "push_yield": _push_yield()}
+                "push_yield": _push_yield(), "series_start": _series_start_status()}
+
+    def _series_start_status():
+        # (review of #5949 r2, F3) the series-start rule's mode / term / high-water: compared across services
+        try:
+            from api.services import bars_series_start
+            return bars_series_start.status()
+        except Exception as e:  # noqa: BLE001 - health answers whatever happens
+            return {"error": type(e).__name__}
 
     def _push_yield():
         # (2026-12-17, A LIVE PUSH FIRST) how long each bulk writer gave way to a live push since the process started

@@ -45,10 +45,23 @@ let _fromServer = false
 let _confirmedAt = 0
 let _recheckInFlight = false
 
+// ⭐⭐ PINE_TV_START (2026-12-22) — may this member's intraday charts run a script from TradingView's first bar
+// (`engine/tvRunStartStamp.js`)? The same payload, the same admin test on the server, the same latch: the first answer
+// decides this tab, a later no is applied, a later yes waits for a reload. It rides the re-check above, which a tab
+// holding the runtime pane makes by itself (without that pane nothing here is drawn).
+let _tvStart = null
+function latchTvStart(payload) {
+  const v = payload ? payload.pine_tv_start_enabled : undefined
+  if (typeof v === 'boolean' && (_tvStart === null || v === false)) _tvStart = v
+}
+/** The latched answer: `true` only when the server said so. */
+export const tvStartPermitted = () => _tvStart === true
+
 /** Feed an auth payload in. The first one carrying a boolean
  *  `pine_runtime_pane_enabled` latches it. ⛔ Never throws (it runs on the auth
  *  paths, and a flag read must never fail a sign-in). */
 export function latchRuntimePanePermission(payload) {
+  latchTvStart(payload)
   try {
     const v = payload ? payload.pine_runtime_pane_enabled : undefined
     if (typeof v !== 'boolean') return _permitted
@@ -113,6 +126,7 @@ export const runtimePanePermissionDebug = () => ({
 
 /** Rails only — the latch is module state. */
 export function __resetRuntimePanePermission() {
+  _tvStart = null
   _permitted = null
   _latchedAt = null
   _ignored = 0

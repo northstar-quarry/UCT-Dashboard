@@ -137,6 +137,19 @@ def test_history_write_and_prune_do_not_raise(tmp_path, monkeypatch):
 
 
 # ── warm-biased sampling ────────────────────────────────────────────────────────
+def test_the_versioned_cache_family_is_never_sampled_as_a_ticker(monkeypatch):
+    from api.services import earnings_intel
+    from api.services.cache import cache
+    pcm = _mod()
+    keys = ["earnings_intel_WARMA", earnings_intel._KIND + "::AMD", earnings_intel._KIND + "::GETY"]
+    assert all(k.startswith("earnings_intel_") for k in keys)       # the collision this pins
+    monkeypatch.setattr(cache, "keys_with_prefix", lambda p: [k for k in keys if k.startswith(p)])
+    monkeypatch.setattr(pcm, "_load_universe", lambda: ["COLD1", "COLD2"])
+    out = pcm._sample_tickers(25)
+    assert "WARMA" in out
+    assert not [t for t in out if ":" in t], out
+
+
 def test_sample_prefers_warm_and_bounds_cold_tail(monkeypatch):
     pcm = _mod()
     monkeypatch.setattr(pcm, "_COLD_TAIL", 2)
