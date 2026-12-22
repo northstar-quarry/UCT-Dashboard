@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from api.limiter import limiter
 from api.middleware.auth_middleware import get_current_user
 from api.middleware.capture_scope import _bearer
+from api.services import app_alert_actions
 from api.services import app_extensions as svc
 from api.services import client_platform
 
@@ -101,4 +102,25 @@ def share(request: Request, body: ShareBody, principal: dict = Depends(_principa
                         idempotency_key=body.idempotency_key)
     except svc.ExtensionError as e:
         return _refuse(e)
+    return JSONResponse(out, headers=_NO_STORE)
+
+
+class AlertActionBody(BaseModel):
+    action: str = Field(..., max_length=16)
+    alert_id: Optional[str] = Field(None, max_length=128)
+    target: Optional[str] = Field(None, max_length=96)
+    minutes: Optional[int] = Field(None, ge=1, le=43200)
+
+
+@router.post("/alerts/action")
+@limiter.limit("30/minute")
+def alert_action(request: Request, body: AlertActionBody,
+                 principal: dict = Depends(_principal(svc.SCOPE_ALERTS_ACT))):
+    """A button on an alert notification (uct-ios lane N): Dismiss marks the bell row read, Snooze silences an
+    indicator alert for an hour. Called natively with the app closed, so the bearer is the only identity."""
+    try:
+        out = app_alert_actions.perform(principal["user"], action=body.action, alert_id=body.alert_id,
+                                        target=body.target, minutes=body.minutes)
+    except app_alert_actions.ActionError as e:
+        return JSONResponse(status_code=e.status, content={"detail": e.reason}, headers=_NO_STORE)
     return JSONResponse(out, headers=_NO_STORE)

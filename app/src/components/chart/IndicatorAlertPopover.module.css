@@ -233,6 +233,12 @@
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border, #2a2a2a);
 }
+.confirmed {
+  margin-top: 6px; padding: 6px 8px; border-radius: 6px; font-size: 11.5px; line-height: 1.4;
+  color: var(--text-primary, #e6e6e6); background: rgba(72, 187, 120, 0.12);
+}
+.runsNote { margin: 6px 0 0; font-size: 11px; line-height: 1.4; color: var(--text-muted, #8a8f98); }
+
 .refusedLede {
   margin: 0;
   font-size: 11px;

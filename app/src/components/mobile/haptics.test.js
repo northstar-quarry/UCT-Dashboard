@@ -1,5 +1,5 @@
 import { afterEach, vi } from 'vitest'
-import { tap, impact, success, warn } from './haptics'
+import { tap, light, impact, success, warn } from './haptics'
 
 // the shape of uct-ios bridge/uctNative.js (tests/fixtures/ios_bridge.json)
 const iosShell = (capabilities = ['haptics']) => ({
@@ -49,4 +49,15 @@ test('an iOS shell without the haptics capability keeps the web path', () => {
   tap()
   expect(window.uctNative.haptics.select).not.toHaveBeenCalled()
   expect(navigator.vibrate).toHaveBeenCalledWith(10)
+})
+
+test('light is the shell\'s light impact in the app and a very short pulse on the web', () => {
+  window.uctNative = iosShell()
+  navigator.vibrate = vi.fn(() => true)
+  expect(light()).toBe(true)
+  expect(window.uctNative.haptics.impact).toHaveBeenCalledWith('LIGHT')
+  expect(navigator.vibrate).not.toHaveBeenCalled()
+  delete window.uctNative
+  light()
+  expect(navigator.vibrate).toHaveBeenCalledWith(8)
 })
