@@ -31,6 +31,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useR
 import { useNavigate } from 'react-router-dom'
 import { createListSelection, createPlainHub, useListSelection, useRowSelected, ListSelectionContext, SelectionEffect, SelectionView } from './watchlist/listSelection'
 import { createPortal, flushSync } from 'react-dom'
+import { rowSpokenLabel } from './watchlist/rowSpokenLabel'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard, pressPreRenderAllowed, timePressRender } from '../components/chart/boardVisibility'
@@ -871,7 +872,8 @@ const WatchRow = React.memo(function WatchRow({
       // trafficked surfaces in the app.
       role="button"
       tabIndex={0}
-      aria-label={sym}
+      // Audit #14: the row is read as ONE element, "NVDA, NVIDIA, 181.20, up 2.3 percent" (watchlist/rowSpokenLabel.js)
+      aria-label={rowSpokenLabel({ sym, name: coName || name, price, changePct, flagged, isGroup, expanded })}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()

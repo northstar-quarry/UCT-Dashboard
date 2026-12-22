@@ -1,0 +1,101 @@
+// Top-tier audit #14: a watchlist row is read by VoiceOver / TalkBack as one element, "NVDA, NVIDIA, 181.20, up 2.3
+// percent" (watchlist/rowSpokenLabel.js). (Mock set copied from Watchlists.touchDelete.test.jsx.)
+import { render, screen, fireEvent } from '@testing-library/react'
+import { vi, beforeEach, afterEach, test, expect } from 'vitest'
+vi.mock('../components/StockChart', () => ({ default: () => null }))
+vi.mock('../components/chart/SymbolSearch', () => ({ default: () => null }))
+vi.mock('../components/CompanyLogo', () => ({ default: () => null }))
+vi.mock('../components/chart/pane/ChartPane', () => ({ default: () => null }))
+vi.mock('../utils/prefetchBars', () => ({
+  prefetchBars: () => {}, prefetchBarsToIDB: () => {}, prefetchAllTimeframes: () => {},
+  prefetchBarOnIntent: () => {}, prefetchListAllTimeframes: () => {}, warmMemFromIDB: () => {},
+  prewarmVisibleList: () => {},
+}))
+vi.mock('../lib/chartReadoutStore', () => ({
+  subscribeChartReadouts: () => () => {}, getChartReadout: () => null, hasFreshReadouts: () => false,
+}))
+const PLAIN = { id: 'wl1', user_id: 'u1', name: 'Momentum Plays', description: '', items: [{ id: 'i1', sym: 'AAPL', notes: '' }] }
+const LINKED = {
+  id: 'wl2', user_id: 'u1', name: 'Leaders (linked)', description: '', items: [{ id: 'i2', sym: 'NVDA', notes: '' }],
+  origin: { mode: 'link', source_id: 'c1', source_name: 'Leaders', created_at: '2026-09-01T14:00:00+00:00', synced_at: '2026-09-01T14:00:00+00:00', state: 'source_unavailable' },
+}
+const COMMUNITY = { id: 'c1', user_id: 'u9', name: 'Leaders', owner_name: 'Ravi', is_public: 1, items: [{ id: 'c1i', sym: 'NVDA', notes: '' }] }
+let mockMine = [PLAIN]
+let mockPrices = {}
+vi.mock('swr', () => ({
+  default: (key) => {
+    if (key === '/api/watchlists?include_prebuilt=0') return { data: mockMine, mutate: () => {} }
+    if (key === '/api/watchlists/public') return { data: [COMMUNITY], mutate: () => {} }
+    return { data: [], mutate: () => {} }
+  },
+}))
+let mockFlag = false
+let mockTouch = false
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'u1', role: 'user', display_name: 'Pat' }, watchlistCopyOrLinkEnabled: mockFlag }),
+}))
+vi.mock('../hooks/useFlagged', () => ({
+  useFlagged: () => ({
+    flagged: [], toggle: () => {}, remove: () => {},
+    isFlagged: () => false,
+    isShared: false, toggleShare: () => {}, flaggedName: 'Flagged', renameFlagged: () => {},
+  }),
+}))
+vi.mock('../hooks/useTickerTags', () => ({
+  default: () => ({
+    tags: {}, setTag: () => {}, removeTag: () => {}, getTag: () => null,
+    shared: [], isColorShared: () => false, toggleShareColor: () => {}, communityTags: [],
+  }),
+}))
+vi.mock('../hooks/useWatchlistAlerts', () => ({
+  default: () => ({ alerts: [], createAlert: () => {}, deleteAlert: () => {}, getAlertsForSym: () => [], hasAlert: () => false }),
+}))
+vi.mock('../hooks/useTagColors', () => ({ default: () => ({ tagColors: [], tagByKey: {}, setTagLabel: () => {} }) }))
+vi.mock('../hooks/usePreferences', () => ({
+  default: () => ({ prefs: {}, setPref: () => {}, loading: false }),
+  parsePref: (raw, fallback) => {
+    if (raw == null) return fallback
+    if (typeof raw !== 'string') return raw
+    try { return JSON.parse(raw) } catch { return fallback }
+  },
+}))
+vi.mock('../hooks/useRealtimePrices', () => ({
+  default: () => ({ prices: mockPrices, isLoading: false, isStreaming: false, staleSymbols: new Set() }),
+}))
+vi.mock('../hooks/useWatchlistPerformance', () => ({ default: () => ({ perfData: {}, isLoading: false }) }))
+vi.mock('../hooks/useWatchlistMeta', () => ({ default: () => ({ metaData: {}, isLoading: false }) }))
+vi.mock('../hooks/useWatchlistThemes', () => ({ default: () => ({ themeData: {}, isLoading: false }) }))
+vi.mock('../hooks/useBreakpoint', () => ({
+  useIsTouch: () => mockTouch, useIsPhone: () => false, useIsTablet: () => false, useIsDesktop: () => true,
+  useHasCoarsePointer: () => false, useHasNoHover: () => false,
+}))
+vi.mock('./charts/ChartsSymContext', () => ({
+  ChartsSymContext: { Provider: ({ children }) => children },
+  useChartsSym: () => ({ sym: null, setSym: () => {} }),
+}))
+vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
+const Watchlists = (await import('./Watchlists')).default
+
+beforeEach(() => {
+  localStorage.clear()
+  mockTouch = false
+  mockPrices = {}
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })))
+})
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+const row = () => document.querySelector('[data-watch-sym="AAPL"]')
+const show = () => { render(<Watchlists />); fireEvent.click(screen.getByText('Momentum Plays')) }   // expand the list
+
+// Audit #14: a screen reader reads a ticker row as ONE element, its price and day change in words.
+test('the row is read as one element: symbol, price and the day change in words', () => {
+  mockPrices = { AAPL: { price: 181.2, change_pct: 2.3 } }
+  show()
+  expect(row()).not.toBeNull()
+  expect(row().getAttribute('aria-label')).toMatch(/^AAPL, .*181\.20, up 2\.3 percent/)
+})
+
+test('before a quote lands the row says just its symbol, never a 0', () => {
+  show()
+  expect(row().getAttribute('aria-label')).toBe('AAPL')
+})
