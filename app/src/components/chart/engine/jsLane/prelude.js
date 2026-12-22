@@ -752,7 +752,7 @@ function deepvue(dvOf, h) {
     return (n.ses = sv);
   };
   // hlcc4 is (high + low + 2 close) / 4; bar.source is the src setting's value on this bar (close without one)
-  var hlNow = function () { var n = nowOf(); return n.hl !== undefined ? n.hl : (n.hl = __num((midBar.high + midBar.low + 2 * midBar.close) / 4)); };
+  var hlNow = function () { var n = nowOf(); return n.hl !== undefined ? n.hl : (n.hl = __at("hlcc4", __i)); };
   var srcNow = function () {
     var n = nowOf();
     if (n.src !== undefined) return n.src;
@@ -1487,6 +1487,10 @@ function __extremeSliding(a, src, len, j, up) {
   var best = a[m.dq[m.head]];
   return up ? (cur > best ? cur : best) : (cur < best ? cur : best);
 }
+// ⭐ (2026-12-22) a window's mean. Equal values' mean is that value exactly: their sum over their count may round off it, and
+// a flat price then stood a "deviation" of 1e-14 from its own average (a z-score of 1, a CCI of 66.7, a correlation of 414)
+function __flat(a, from, len) { var v = a[from], k = from + len - 1; while (k > from && a[k] === v) k--; return k === from; }
+function __mean(w) { var n = w.length, m = 0; for (var k = 0; k < n; k++) m += w[k]; return __flat(w, 0, n) ? w[0] : m / n; }
 function __sma(src, len, j) { var s = __total(src, len, j); return s === null ? null : s / Math.floor(len); }
 // a recursive average, caught up over every bar to j: alpha * x + (1 - alpha) * prev, seeded by the first full sma
 function __recursive(kind, src, len, alpha, j) {
@@ -1511,8 +1515,12 @@ var __ta = {
   sum: function (src, len) { return __total(src, len, __i); },
   highest: function (src, len) { return __extreme(src, len, __i, true); },
   lowest: function (src, len) { return __extreme(src, len, __i, false); },
-  stdev: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var m = 0; for (var k = 0; k < w.length; k++) m += w[k]; m /= w.length; var s = 0; for (var k2 = 0; k2 < w.length; k2++) s += (w[k2] - m) * (w[k2] - m); return Math.sqrt(s / w.length); },
-  change: function (src, k) { k = k === undefined ? 1 : k; var a = __at(src, __i), b = __at(src, __i - k); return a === null || b === null ? null : a - b; },
+  stdev: function (src, len) { var w = __window(src, len, __i); if (!w) return null; var m = __mean(w), s = 0; for (var k2 = 0; k2 < w.length; k2++) s += (w[k2] - m) * (w[k2] - m); return Math.sqrt(s / w.length); },
+  change: function (src, k) {
+    k = k === undefined ? 1 : k;
+    // (2026-12-22) as bar.past: a count below zero read bars AHEAD
+    if (k < 0) __refuse("script:past-ahead", "bar.ta.change(" + JSON.stringify(src) + ", " + k + ") counts " + (-k) + " bars AHEAD: a count is bars BACK, 1 for the bar before, never negative (no look-ahead)");
+    var a = __at(src, __i), b = __at(src, __i - k); return a === null || b === null ? null : a - b; },
   rsi: function (src, len) {
     __series("__up|" + src, function (j) { var a = __at(src, j), b = __at(src, j - 1); return a === null || b === null ? null : Math.max(a - b, 0); });
     __series("__dn|" + src, function (j) { var a = __at(src, j), b = __at(src, j - 1); return a === null || b === null ? null : Math.max(b - a, 0); });
@@ -1549,7 +1557,7 @@ var __ta = {
   },
   cci: function (len) {
     __series("__hlc3", function (j) { return __at("hlc3", j); });
-    var w = __window("hlc3", len, __i); if (!w) return null; var m = 0; for (var k = 0; k < w.length; k++) m += w[k]; m /= w.length;
+    var w = __window("hlc3", len, __i); if (!w) return null; var m = __mean(w);
     var dev = 0; for (var k2 = 0; k2 < w.length; k2++) dev += Math.abs(w[k2] - m); dev /= w.length;
     return dev === 0 ? null : (w[w.length - 1] - m) / (0.015 * dev);
   },
@@ -2574,7 +2582,7 @@ var __lib = (function () {
     var x, y, ax = lo, ay = lo, u, v;
     if (typeof a === "number") { x = __window(a, len, __i); ax = 0; } else { x = __src(a); if (!__noGap(x, a, lo, __i)) x = null; }
     if (typeof b === "number") { y = __window(b, len, __i); ay = 0; } else { y = __src(b); if (!__noGap(y, b, lo, __i)) y = null; }
-    if (!x || !y) return null;
+    if (!x || !y || __flat(x, ax, len) || __flat(y, ay, len)) return null;
     var mx = 0, my = 0, mxy = 0; for (var k = 0; k < len; k++) { u = x[ax + k]; v = y[ay + k]; mx += u; my += v; mxy += u * v; }
     mx /= len; my /= len; mxy /= len;
     var vx = 0, vy = 0; for (var q = 0; q < len; q++) { u = x[ax + q] - mx; v = y[ay + q] - my; vx += u * u; vy += v * v; }
@@ -2641,9 +2649,9 @@ var __lib = (function () {
     var f = pct / 100;
     var r = walk("__zz|" + pct, __i, function () { return { dir: 0, hi: null, hiI: -1, lo: null, loI: -1, last: null, prev: null }; }, function (s, t) {
       var h = __at("high", t), l = __at("low", t);
-      if (h === null || l === null) return s.last;
       function confirm(i, p, isHigh) { s.prev = s.last; s.last = { index: i, price: p, isHigh: isHigh }; }
-      if (s.dir === 0) {
+      if (h === null || l === null) { /* nothing traded: the newest swing stands */ }
+      else if (s.dir === 0) {
         if (s.hi === null || h > s.hi) { s.hi = h; s.hiI = t; }
         if (s.lo === null || l < s.lo) { s.lo = l; s.loI = t; }
         if (s.hiI > s.loI && s.hi >= s.lo * (1 + f)) { confirm(s.loI, s.lo, false); s.dir = 1; }
@@ -2682,7 +2690,7 @@ var __lib = (function () {
   function dev(src, len) {
     len = whole(len, "dev", 1);
     var w = __window(src, len, __i); if (!w) return null;
-    var mean = 0; for (var k = 0; k < len; k++) mean += w[k]; mean /= len;
+    var mean = __mean(w);
     var d = 0; for (var q = 0; q < len; q++) d += Math.abs(w[q] - mean);
     return d / len;
   }
@@ -2690,7 +2698,7 @@ var __lib = (function () {
   function variance(src, len) {
     len = whole(len, "variance", 1);
     var w = __window(src, len, __i); if (!w) return null;
-    var mean = 0; for (var k = 0; k < len; k++) mean += w[k]; mean /= len;
+    var mean = __mean(w);
     var v = 0; for (var q = 0; q < len; q++) v += (w[q] - mean) * (w[q] - mean);
     return v / len;
   }
@@ -2807,11 +2815,11 @@ var __lib = (function () {
       }
       var next = st.sar + st.af * (st.ep - st.sar), l1 = __at("low", t - 1), l2 = __at("low", t - 2), h1 = __at("high", t - 1), h2 = __at("high", t - 2);
       if (st.up) {
-        next = t >= 2 && l2 !== null ? Math.min(next, l1, l2) : Math.min(next, l1);
+        if (l1 !== null) next = Math.min(next, l1); if (l2 !== null) next = Math.min(next, l2);   // (2026-12-22) a missing low was read as 0
         if (l < next) { st.up = false; next = st.ep; st.ep = l; st.af = step; }
         else if (h > st.ep) { st.ep = h; st.af = Math.min(st.af + step, maxStep); }
       } else {
-        next = t >= 2 && h2 !== null ? Math.max(next, h1, h2) : Math.max(next, h1);
+        if (h1 !== null) next = Math.max(next, h1); if (h2 !== null) next = Math.max(next, h2);
         if (h > next) { st.up = true; next = st.ep; st.ep = h; st.af = step; }
         else if (l < st.ep) { st.ep = l; st.af = Math.min(st.af + step, maxStep); }
       }
@@ -3342,7 +3350,7 @@ var __lib = (function () {
   function zscore(src, len) {
     len = whole(len, "zscore", 2);
     var w = __window(src, len, __i); if (!w) return null;
-    var mean = 0; for (var k = 0; k < len; k++) mean += w[k]; mean /= len;
+    var mean = __mean(w);
     var v = 0; for (var q = 0; q < len; q++) v += (w[q] - mean) * (w[q] - mean);
     var sd = Math.sqrt(v / len);
     return sd === 0 ? null : (w[len - 1] - mean) / sd;
@@ -3377,7 +3385,7 @@ var __lib = (function () {
     if (!(total > 0)) return null;
     var poc = 0; for (k = 1; k < rows; k++) if (vol[k] > vol[poc]) poc = k;
     var low = poc, high = poc, got = vol[poc], need = total * valueArea / 100;
-    while (got < need && (low > 0 || high < rows - 1)) {
+    while (got < need - 1e-9 * total && (low > 0 || high < rows - 1)) {
       var up = high < rows - 1 ? vol[high + 1] : -1, down = low > 0 ? vol[low - 1] : -1;
       if (up >= down) { high += 1; got += up; } else { low -= 1; got += down; }
     }
@@ -3410,7 +3418,7 @@ var __lib = (function () {
             var g = kind.at(st.cur), ret = 100 * (st.last - st.prev) / st.prev;
             st.acc[3 * g] += 1; st.acc[3 * g + 1] += ret; if (ret > 0) st.acc[3 * g + 2] += 1;
           }
-          if (st.last !== null) st.prev = st.last;
+          if (st.last !== null) { st.prev = st.last; st.last = null; }   // (2026-12-22) a period with no close counted as a 0% one
         }
         st.cur = key;
         if (c !== null) st.last = c;
@@ -4111,7 +4119,7 @@ function __run(IN) {
   }
   var bars = IN.bars, n = bars.length; __n = n;
   var o = [], h = [], l = [], c = [], v = [], t = [], hl2 = [], hlc3 = [], ohlc4 = [];
-  for (var j = 0; j < n; j++) { var b = bars[j]; o[j] = b[0]; h[j] = b[1]; l[j] = b[2]; c[j] = b[3]; v[j] = b[4]; t[j] = b[5]; hl2[j] = (b[1] + b[2]) / 2; hlc3[j] = (b[1] + b[2] + b[3]) / 3; ohlc4[j] = (b[0] + b[1] + b[2] + b[3]) / 4; }
+  for (var j = 0; j < n; j++) { var b = bars[j]; o[j] = b[0]; h[j] = b[1]; l[j] = b[2]; c[j] = b[3]; v[j] = b[4]; t[j] = b[5]; var gap = b[1] === null || b[2] === null; hl2[j] = gap ? null : (b[1] + b[2]) / 2; gap = gap || b[3] === null; hlc3[j] = gap ? null : (b[1] + b[2] + b[3]) / 3; ohlc4[j] = gap || b[0] === null ? null : (b[0] + b[1] + b[2] + b[3]) / 4; }  // (2026-12-22) a missing price was added as 0
   __S.open = o; __S.high = h; __S.low = l; __S.close = c; __S.volume = v; __S.time = t; __S.hl2 = hl2; __S.hlc3 = hlc3; __S.ohlc4 = ohlc4;
   var keys = Object.keys(__def.outputs);
   // ⭐⭐ (gap #2) the columns each output fills: its own (none for an hline), and the colour / edge / OHLC columns beside it
