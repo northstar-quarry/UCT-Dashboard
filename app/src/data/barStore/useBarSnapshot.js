@@ -7,6 +7,7 @@
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getBarStore } from './index'
+import { afterPaintEffectsOn, deferAfterPaint } from '../../utils/afterPaintQueue'
 import { awayNow, boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard, HIDDEN_CATCHUP_STARVE_MS, noteHiddenCatchUp, noteTransitionStarved, transitionsStarve, whenInputQuiet } from '../../components/chart/boardVisibility'
 
 /** (#3753) the snapshot fields a chart renders from besides its bars (useBarSnapshotBars `data` / `error`: the strategy
@@ -38,6 +39,9 @@ export function sameNonBarFields(a, b) {
 /** (diagnostics and rails) how many shown-chart changes rendered as an older-rows transition */
 const _olderStats = { transitions: 0 }
 export function olderRowsStats() { return { ..._olderStats } }
+/** (diagnostics and rails, cold-switch unit 2) old-key teardowns moved after the frame */
+const _swapStats = { teardownsDeferred: 0 }
+export function afterPaintSwapStats() { return { ..._swapStats } }
 
 /** (boardVisibility.forwardWhileCurrent `smallFromShown`) The most newest rows a SMALL catch-up adds. */
 export const SMALL_CATCHUP_ROWS = 8
@@ -113,7 +117,7 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
   // the base feed's forwarder (a flip that proved the shown data current defers its catch-up: `deferring()`)
   const shownRef = useRef(null)
   const fwdRef = useRef(null)
-  const sub = useCallback((syncCb) => {
+  const subNow = useCallback((syncCb) => {
     if (!key) return () => {}
     // ⚡ (2026-12-04) the SHOWN chart: a change that only adds older rows (olderRowsOnly) renders as a transition (React
     // yields to a key every few ms); every other change, and every catch-up a show or a flush runs, stays synchronous
@@ -185,6 +189,38 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
       : null
     return () => { if (subRef.current === off) subRef.current = null; if (fwdRef.current === f) fwdRef.current = null; if (offVis) offVis(); unwatch(); f.stop(); off() }
   }, [s, key, depth, priority, base, layer])
+  // ⚡⚡ (2026-12-22, cold-switch unit 2) A SWITCH ENDS ITS OLD KEY'S SUBSCRIPTION AFTER THE FRAME. A press on the shown chart
+  // commits in the sync lane, so React runs this hook's subscription swap in the press's own task, before the browser
+  // paints. The old key's half (its teardown: the store's persist, live feed and network refs, the registry release) is
+  // 1.9 ms of a cold two-chart switch at 3x CPU (unit-1 profiles, 16 switches) and draws nothing: it waits for the frame
+  // (utils/afterPaintQueue). Meanwhile the old key's store changes reach a callback whose snapshot is the new key's, so
+  // React finds nothing to render.
+  // ⛔ THE NEW KEY'S SUBSCRIBE STAYS IN THE PRESS: it starts the key's request, and a chart that holds for an answer (a
+  // timeframe hold, a copy the device rule refuses) must not wait a frame more for it to leave.
+  // ⛔ Only for a key change on a shown layer: an unmount (and a hidden layer, whose passive phase is not a press's) ends at
+  // once, as before. KILL SWITCH: localStorage `uct.afterPaintEffects.off` = '1' ends in the press.
+  // (an unmount ends the current subscription at once: the key it names is the hook's own)
+  const keyNowRef = useRef(key)
+  keyNowRef.current = key
+  const endsRef = useRef(new Set())   // the teardowns waiting for the frame
+  useLayoutEffect(() => {
+    const ends = endsRef.current
+    return () => { for (const e of [...ends]) { ends.delete(e); if (e.cancel()) e.close() } }
+  }, [])
+  const sub = useCallback((syncCb) => {
+    const close = subNow(syncCb)
+    return () => {
+      if (key && keyNowRef.current !== key && afterPaintEffectsOn() && !(layer && boardHiddenNow(layer))) {
+        _swapStats.teardownsDeferred += 1
+        const ends = endsRef.current
+        const e = { close, cancel: null, ran: false }
+        e.cancel = deferAfterPaint(() => { e.ran = true; ends.delete(e); close() })
+        if (!e.ran) ends.add(e)   // (a hidden document runs it at once: nothing waits)
+        return
+      }
+      close()
+    }
+  }, [subNow, key, layer])
   useEffect(() => { subRef.current?.retune?.({ session }) }, [session])
   const get = useCallback(() => {
     if (!key) return null

@@ -12,6 +12,7 @@
 //   L4 (red first) past the bound nothing was counted: the hold never started (`tfHoldStats`)
 //   L5 (red first) a first paint (a symbol switch) of a young listing while the deep read is unavailable: no note
 //   C1 CONTROL: no listing read: held for the deep history, as before
+//   C1b CONTROL: the press held for the deep history asks for it in the press (never after the frame)
 //   C2 CONTROL (review of #3665): a FINAL read that is the list_date fallback (`first_trade_final` true, no
 //      `history_from_first_trade`), or one with no first trade date: held. `first_trade_final` alone proves nothing
 //   C3 CONTROL: the first bar is AFTER the listing period (a shallow store): held; and one BEFORE it (a predecessor's
@@ -163,6 +164,19 @@ describe('a series that starts at the listing is whole, however few rows it has'
     state.deep = false
     act(() => { for (const cb of [...settleCbs]) cb() })
     expect(result.current.bars?.length).toBe(125)
+  })
+
+  // (2026-12-22, cold-switch unit 2) a shown chart's deeper ask waits for the frame (utils/afterPaintQueue), EXCEPT while
+  // the chart watches its depth: a press held for the deep history asks in the press, as before
+  it('C1b CONTROL: the press held for the deep history asks for it in the press, not after the frame', () => {
+    arm('M')
+    const ensure = vi.spyOn(getBarStore(), 'ensure')
+    const p = params('M', { _listingInfo: null })
+    renderHook((q) => useBarSnapshotBars(q), { initialProps: p })
+    land('M', SERIES.M())
+    expect(p.tfSwitchHoldRef.current, 'non-vacuity: held').toBe(true)
+    const K = keyOf({ sym: 'YNG', tf: 'M' })
+    expect(ensure.mock.calls.filter(([k, o]) => k === K && (o?.depth ?? 0) > 0).length, 'the deeper ask left in the press').toBe(1)
   })
 
   it('C2 CONTROL: a final read that does not say the history starts at the first trade: held', () => {

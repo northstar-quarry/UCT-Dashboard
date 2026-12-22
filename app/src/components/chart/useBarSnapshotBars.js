@@ -32,6 +32,7 @@ import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow, whileBoardShown } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
+import { afterPaintEffectsOn, deferAfterPaint } from '../../utils/afterPaintQueue'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
 import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed } from '../../data/barStore/prefetch'
@@ -410,10 +411,21 @@ export function useBarSnapshotBars({
   // (SNAPSHOT_FIELDS_COMPARED): a flip that proved the bars defers the shown chart's catch-up only when every other field
   // is equal too. A new `snap.<field>` read here fails useBarSnapshot.snapshotFields.test.js until it is classified there.
   const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base' })
+  // ⚡ (2026-12-22, cold-switch unit 2) THE DEEPER ASK OF A SHOWN CHART LEAVES AFTER THE FRAME: it draws nothing now (its rows
+  // land with the answer, as before), and in a press it ran in the press's own task, before the paint (the largest passive
+  // effect of a held daily switch in the switch-render harness). The same ask, in the order asked (utils/afterPaintQueue: after
+  // the old key's teardown, useBarSnapshot). A hidden layer asks in place (its passive phase is not a press's). Kill switch:
+  // localStorage `uct.afterPaintEffects.off` = '1'.
+  // ⛔ ...AND NEVER WHILE THE CHART WATCHES ITS DEPTH (`_deepWatch` below: a press or a first paint short of its view, which
+  // holds or marks itself partial until the deeper rows land): that ask leaves in place, as before.
+  const _depthBoard = useLayerBoard()
+  const _deepWatchRef = useRef(false)
   useEffect(() => {
     if (!key || isIntraday || !snap?.restSeen) return
     if (_wantDepth > (snap.depth || 0) && snap.status !== STATUS.UNAVAILABLE) {
-      store.ensure(key, { depth: _wantDepth, priority: 'visible', session: _session })
+      const ask = () => { store.ensure(key, { depth: _wantDepth, priority: 'visible', session: _session }) }
+      if (afterPaintEffectsOn() && !boardHiddenNow(_depthBoard) && !_deepWatchRef.current) deferAfterPaint(ask)
+      else ask()
     }
   }, [key, _wantDepth, snap?.restSeen])  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -865,6 +877,7 @@ export function useBarSnapshotBars({
   const _forcedUntil = _switchShort ? forcedCommitUntil(sym, resolvedTf) : null
   const _armedShort = _shortArmed && (_shortPressRef.current.drawn ? !_covers(_shortPressRef.current.need) : _rowsNow < _shortPressRef.current.need)
   const _deepWatch = ((_pressShort || _firstShort) && _rowsNow < _viewNeedRows) || _switchShort || _armedShort
+  _deepWatchRef.current = _deepWatch
   // the depth still to come, as one state: 'due' (more is coming), 'unavailable' (its read failed, was shed, or answered
   // partial for now) or 'done' (joined, or nothing older exists). D/W/M: the deep history (deepPending / deepUnavailable);
   // intraday, native or custom on its base key: the lake's depth (lakePending / lakeUnavailable, follow-up of #3391)

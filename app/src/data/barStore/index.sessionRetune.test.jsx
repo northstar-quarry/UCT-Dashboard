@@ -124,7 +124,7 @@ describe('a session press retunes the subscription', () => {
 })
 
 describe('useBarSnapshot retunes on a session change and resubscribes only on a key change', () => {
-  it('H1', () => {
+  it('H1', async () => {
     const offs = []
     const store = {
       subscribe: vi.fn((key, cb, opts) => {
@@ -142,9 +142,12 @@ describe('useBarSnapshot retunes on a session change and resubscribes only on a 
     const K2 = keyOf({ sym: 'NTSK', tf: '5' })
     rerender({ k: K2, session: 'eth' })
     expect(store.subscribe).toHaveBeenCalledTimes(2)
-    expect(offs[0]).toHaveBeenCalledTimes(1)
     expect(offs[1].key).toBe(K2)
     expect(offs[1].session).toBe('eth')
+    // (cold-switch unit 2) the old key's subscription ends after the frame (useBarSnapshot `sub`), once
+    expect(offs[0]).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(offs[0]).toHaveBeenCalledTimes(1))
+    expect(offs[1]).not.toHaveBeenCalled()
   })
 })
 

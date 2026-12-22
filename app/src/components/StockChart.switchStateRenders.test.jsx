@@ -24,7 +24,7 @@
 // After this change all five cost nothing: 3 renders per switch on D and 4 on 60m (on master after #2278's
 // shell split; 4 and 4 before it). The bounds below are the measured counts (each mutation of the change adds
 // one or two).
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { Profiler } from 'react'
 import { render, act, cleanup } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -350,6 +350,80 @@ describe('per-symbol state is cleared BY the switch, not after it', () => {
     await wait(600)
     expect(S.toolbar.activeTool).toBe('ray')
     r.unmount()
+  }, 60_000)
+})
+
+// ⚡ (2026-12-22, cold-switch unit 2) WORK A PRESS STARTS THAT DRAWS NOTHING WAITS FOR THE FRAME (utils/afterPaintQueue): the
+// old key's subscription teardown (useBarSnapshot) and a daily chart's deeper-history ask (useBarSnapshotBars). The press
+// still draws the new symbol whole, and what runs after the frame changes nothing on screen. Kill switch:
+// localStorage `uct.afterPaintEffects.off` = '1' (both run in the press, as before).
+describe('a press: what draws nothing runs after the frame', () => {
+  let M
+  beforeAll(async () => {
+    stubFetch()
+    M = await loadWithBarStore(true, async () => ({
+      StockChart: (await import('./StockChart')).default,
+      store: (await import('../data/barStore/index')).getBarStore(),
+      chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
+      queue: await import('../utils/afterPaintQueue'),
+    }))
+  }, 60_000)
+  afterAll(() => cleanup())
+  afterEach(() => { localStorage.removeItem('uct.afterPaintEffects.off'); vi.restoreAllMocks() })
+
+  /** Mount AAA on `tf`, hold BBB's rows, press onto BBB; what the press did, then what the frame after it did. */
+  async function press(tf) {
+    const view = (sym) => <M.StockChart sym={sym} tf={tf} backgroundWarm alwaysShowLegend />
+    const lastClose = () => (candle()?.points || []).filter((pt) => Number.isFinite(pt.close)).at(-1)?.close
+    S.series.length = 0
+    const r = render(view('AAA'))
+    await wait(2500)
+    const keyOf = (sym, ext) => M.chartKeyFor({ sym, resolvedTf: tf, showExtended: ext, replayCutoff: null, hasOverride: false })
+    const ext = M.store.isActive(keyOf('AAA', true))
+    const A = keyOf('AAA', ext)
+    const B = keyOf('BBB', ext)
+    expect(M.store.isActive(A), 'non-vacuity: the mounted chart holds its key').toBe(true)
+    M.store.registry.acquire(B)
+    await act(async () => { await M.store.ensure(B, { priority: 'urgent' }) })
+    await wait(400)
+    const ensure = vi.spyOn(M.store, 'ensure')
+    const deeper = () => ensure.mock.calls.filter(([k, o]) => k === B && (o?.depth ?? 0) > 0).length
+    act(() => { r.rerender(view('BBB')) })
+    const inPress = { aActive: M.store.isActive(A), bActive: M.store.isActive(B), deeper: deeper(), drawn: lastClose(), rows: candle()?.points.length, pending: M.queue.afterPaintPending() }
+    await wait(400)
+    const after = { aActive: M.store.isActive(A), deeper: deeper(), drawn: lastClose(), rows: candle()?.points.length }
+    r.unmount()
+    return { inPress, after }
+  }
+
+  it('D: the old key ends and the deeper ask leaves after the frame; the press drew BBB whole and nothing after it changed', async () => {
+    const { inPress, after } = await press('D')
+    expect(inPress.drawn, 'drawn by the press').toBe(100 * SYMS.BBB)
+    expect(inPress.bActive, 'the new key subscribed in the press (its request leaves at once)').toBe(true)
+    expect(inPress.aActive, 'the old key still subscribed when the press ends').toBe(true)
+    expect(inPress.deeper, 'no deeper ask in the press').toBe(0)
+    expect(inPress.pending, 'work waiting for the frame').toBeGreaterThan(0)
+    expect(after.aActive, 'the old key ended after the frame').toBe(false)
+    expect(after.deeper, 'the deeper ask left after the frame, once').toBe(1)
+    expect([after.drawn, after.rows], 'the frame after the press drew the same chart').toEqual([inPress.drawn, inPress.rows])
+  }, 60_000)
+
+  it('60m: the old key ends after the frame', async () => {
+    const { inPress, after } = await press('60')
+    expect(inPress.drawn).toBe(100 * SYMS.BBB)
+    expect(inPress.bActive).toBe(true)
+    expect(inPress.aActive).toBe(true)
+    expect(after.aActive).toBe(false)
+    expect([after.drawn, after.rows]).toEqual([inPress.drawn, inPress.rows])
+  }, 60_000)
+
+  it('KILL SWITCH uct.afterPaintEffects.off = 1: both in the press, as before', async () => {
+    localStorage.setItem('uct.afterPaintEffects.off', '1')
+    const { inPress } = await press('D')
+    expect(inPress.drawn).toBe(100 * SYMS.BBB)
+    expect(inPress.aActive, 'the old key ended in the press').toBe(false)
+    expect(inPress.deeper, 'the deeper ask left in the press').toBe(1)
+    expect(inPress.pending).toBe(0)
   }, 60_000)
 })
 
