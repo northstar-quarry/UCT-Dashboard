@@ -734,7 +734,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       // of its own, or a sibling with no value on this bar): "Pullback backtest Trend EMA 101.20". ⚰️ A backtest's trend
       // average on the price chart read "<the backtest's name> 101.20", as if it were the strategy's result.
       ...(def.compute && def.compute.kind === 'script' && typeof plot.label === 'string' && plot.label.trim() && plot.label !== label
-        && readsSeveralNamedLines(def) ? { plotNameAlone: true } : {}),
+        && readsSeveralNamedLines(def, inputs) ? { plotNameAlone: true } : {}),
       value,
       text: valueHidden ? label : `${label} ${chipValueText({ value, decimals, compact, percent, format, observation, ...(names ? { names } : {}) })}`,
       ...(frameSuffix ? { frameSuffix } : {}),
@@ -1304,12 +1304,14 @@ function withInstanceSuffixes(chips) {
 /** The styles that draw a value a member reads as a number (`jsLane/scriptReadings.js`'s own list, and a dot per bar). */
 const VALUE_LINE_STYLES = new Set(['line', 'histogram', 'area', 'stepline'])
 /** Does this indicator, across ALL of its panes, draw more than one named value line? Then one of them alone on a legend
- *  row has to say which it is. A part's definition (`paneParts`) answers for the whole indicator it belongs to. */
-function readsSeveralNamedLines(def) {
+ *  row has to say which it is. A part's definition (`paneParts`) answers for the whole indicator it belongs to.
+ *  A line is counted when THIS instance draws it: asked through the binder's one answer (`knobBind.js::plotHiddenAt`,
+ *  e97 U6), so a line the instance's display setting hides at this moment is not one of the "several". */
+function readsSeveralNamedLines(def, inputs) {
   const whole = wholeOfPart(def) || def
   const names = new Set()
   for (const p of (Array.isArray(whole.plots) ? whole.plots : [])) {
-    if (!p || p.hidden === true || !(VALUE_LINE_STYLES.has(p.style) || (p.style === 'markers' && !p.marker))) continue
+    if (!p || plotHiddenAt(p, whole, inputs) || !(VALUE_LINE_STYLES.has(p.style) || (p.style === 'markers' && !p.marker))) continue
     if (p.legend && p.legend.hide === true) continue
     if (typeof p.label === 'string' && p.label.trim()) names.add(p.label.trim())
   }

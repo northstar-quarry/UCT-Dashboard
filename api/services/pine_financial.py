@@ -673,6 +673,13 @@ def held(sym: str, remember: bool = True) -> Optional[dict]:
     return doc
 
 
+def held_in_process() -> list:
+    """The copies this process holds right now, as they stand (no disk read, no store read, no refresh queued): what
+    `door_chart_reads.held_for_some_symbol` looks through to tell "this symbol has none" from "this server holds none"."""
+    with _MEM_LOCK:
+        return list(_MEM.values())
+
+
 def read(sym: str, now: Optional[float] = None) -> dict:
     """What a request answers. Never a store read: a copy as it stands (a stale one kicks a refresh), or `pending`
     with a refresh kicked."""

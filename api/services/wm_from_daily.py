@@ -319,8 +319,9 @@ def plan_symbol(sym: str, splits: Optional[Dict[str, list]] = None, trusted: fro
                 continue
             ours = _ours(S, tf) if moved else {}
             rs = bf._resample_weekly_iso(served_d, S) if tf == "W" else bf._resample_monthly_iso(served_d, S)
-            new = {int(p["t"].replace("-", "")): (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]),
-                                                  int(p["v"] or 0)) for p in rs}
+            # (2026-12-22) the period AS `_wm_write` STORES IT (the grain): compared raw, a held row already at the grain
+            # never equalled its own derivation and was planned again every night
+            new = {int(p["t"].replace("-", "")): bf._wm_image(p) for p in rs}
             k0, k1 = bf._wm_key_of(tf, first), bf._wm_key_of(tf, last)
             older = min(rows) < k0
             out["older"] = out["older"] or older
