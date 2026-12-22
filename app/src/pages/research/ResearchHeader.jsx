@@ -6,6 +6,7 @@ import RsBadge from '../../components/RsBadge'
 import RatingBadges from './RatingBadges'
 import UIcon from '../../components/ui/UIcon'
 import NativeShareButton from '../../components/NativeShareButton'
+import SendToPhone from '../../components/SendToPhone'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import { formatCurrency, formatPercent } from '../../lib/presentation/presentationPrimitives'
 import styles from './ResearchPage.module.css'
@@ -97,6 +98,8 @@ export default function ResearchHeader({ sym, meta, live, ratings, onSymbolChang
       {/* the iOS app only (renders nothing in a browser or the desktop app) */}
       <NativeShareButton title={meta?.name ? `${sym} · ${meta.name}` : sym} path={`/research/${encodeURIComponent(sym || '')}`}
         testId="research-share" />
+      {/* Send to my phone (Lane P, X8): this research page on the member's own phone (nothing on a phone). */}
+      {sym && <SendToPhone path={`/research/${encodeURIComponent(sym)}`} title={`${sym} research`} testId="research-send-to-phone" />}
       <div className={styles.hdrPx}>
         {live?.price != null && (
           <div className={styles.hdrPxBig}>

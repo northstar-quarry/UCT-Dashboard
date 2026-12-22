@@ -1,10 +1,14 @@
 /* COURSES — the Desk's dedicated course-programs section. The card grid and
    card styles are shared with VideosSection.module.css (same product family);
    this file owns only the page frame and header. */
+/* QA pass 4 (2026-12-21): the frame had no side padding, so on any screen narrower than its 1180 px (every phone and
+   tablet) the heading, the text and the Study card ran edge to edge, and the page panned 18 px sideways (measured live
+   at 375). The gutter is added OUTSIDE the 1180 px, so a wide window draws exactly what it drew. */
 .page {
-  max-width: 1180px;
+  max-width: calc(1180px + 2 * var(--space-lg));
   margin: 0 auto;
-  padding: 0 0 var(--space-2xl);
+  padding: 0 var(--space-lg) var(--space-2xl);
+  box-sizing: border-box;
 }
 .head {
   display: flex;
