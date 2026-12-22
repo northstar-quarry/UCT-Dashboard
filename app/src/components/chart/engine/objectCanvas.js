@@ -360,11 +360,40 @@ function drawArrowhead(ctx, fx, fy, x, y, size, c) {
   ctx.restore()
 }
 
+const labelFont = (lb, g) => `${fontStyleOf(lb.text_formatting)}${g.px}px -apple-system, Segoe UI, sans-serif`
+
+/** ⚡ (2026-12-22) A label's words as they are written: its font, its lines, and how wide the widest is. Held for the label and the
+ *  canvas: a pan writes the same words every frame, and splitting, naming the font and measuring is most of what placing one costs.
+ *  ⛔ For a font of the system only (`labelFont`): one still loading would change its widths. */
+const WORDS = new WeakMap()
+function wordsOf(ctx, lb, g) {
+  const held = WORDS.get(lb)
+  if (held && held.ctx === ctx && held.text === lb.text && held.px === g.px && held.fmt === lb.text_formatting) return held
+  const font = labelFont(lb, g)
+  const lines = lb.text ? labelLines(lb.text) : []
+  ctx.save()
+  ctx.font = font
+  const wide = lines.length ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) : 0
+  ctx.restore()
+  const words = { ctx, text: lb.text, px: g.px, fmt: lb.text_formatting, font, lines, wide }
+  WORDS.set(lb, words)
+  return words
+}
+
+/** `ask`, its answers kept: for one paint, in which the chart does not move. */
+const askedOnce = (ask) => {
+  const held = new Map()
+  return (v) => {
+    let at = held.get(v)
+    if (at === undefined) held.set(v, at = ask(v))
+    return at
+  }
+}
+
 /** A bodied label's box: `padW` wider than its widest line and never narrower than `minW`, `bodyH` tall plus a pitch per
  *  further line, off its anchor by its pointer. */
-function labelBody(ctx, lb, x, y, lines, g, anchor) {
+function labelBody(ctx, lb, x, y, lines, g, anchor, textW = lines.length ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) : 0) {
   const n = lines.length
-  const textW = n ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) : 0
   const w = Math.max(textW + g.padW, g.minW)
   const h = g.bodyH + (n > 1 ? (n - 1) * g.pitch : 0)
   const pointed = POINTER_STYLES.has(lb.style)
@@ -476,10 +505,7 @@ function bareFits(ctx, state, { xy }) {
   })
   if (!meet || typeof ctx.measureText !== 'function') return null
   for (const t of near) {
-    ctx.save()
-    ctx.font = `${fontStyleOf(t.lb.text_formatting)}${t.g.px}px -apple-system, Segoe UI, sans-serif`
-    const w = Math.max(...t.lines.map((s) => (s ? ctx.measureText(s).width : 0)))
-    ctx.restore()
+    const w = wordsOf(ctx, t.lb, t.g).wide
     t.l = t.side > 0 ? 0 : t.side < 0 ? w : w / 2
     t.r = w - t.l
   }
@@ -495,7 +521,8 @@ function bareFits(ctx, state, { xy }) {
 /** The distance each label's body moves (`spreadLabels`), for the labels with a body above or below their bar. */
 function labelLifts(ctx, state, { xy, priceToY, top, height, dx, levels }) {
   const of = []
-  const points = new Map()
+  // (only a script that nudges a label has any to group: no other makes a key for each)
+  const points = (state.labels || []).some((lb) => lb.offset_y) ? new Map() : null
   for (const lb of state.labels || []) {
     const anchor = LABEL_ANCHOR[lb.style]
     if (!lb.color || bareText(lb) || !anchor || anchor.dy === 0 || SHAPE_STYLES.has(lb.style)) continue
@@ -504,18 +531,18 @@ function labelLifts(ctx, state, { xy, priceToY, top, height, dx, levels }) {
     // ⭐ (2026-12-22, N023) where the painter draws it: its point, and the script's own nudge from there
     const nudge = lb.offset_y || 0
     const p = { x: p0.x + (lb.offset_x || 0), y: p0.y + nudge }
-    ctx.save()
-    ctx.font = `${fontStyleOf(lb.text_formatting)}${geometryOf(state, lb).px}px -apple-system, Segoe UI, sans-serif`
-    const r = labelBody(ctx, lb, p.x, p.y, lb.text ? labelLines(lb.text) : [], geometryOf(state, lb), anchor)
+    const g = geometryOf(state, lb)
+    const { lines, wide } = wordsOf(ctx, lb, g)
+    const r = labelBody(ctx, lb, p.x, p.y, lines, g, anchor, wide)
     // the bar's far side, where the label stands at the bar's near one (a label at a price of its own has no other side)
     const own = Number.isInteger(lb.bx) ? (state.labelBars || [])[lb.bx] : null
     const [near, far] = own ? (anchor.dy < 0 ? [own.h, own.l] : [own.l, own.h]).map(priceToY) : []
     const farY = Number.isFinite(near) && Number.isFinite(far) && Math.abs(near - p0.y) <= 3 ? far - nudge : null
-    const o = farY === null ? null : labelBody(ctx, lb, p.x, farY, lb.text ? labelLines(lb.text) : [], geometryOf(state, lb), { ...anchor, dy: -anchor.dy })
+    const o = farY === null ? null : labelBody(ctx, lb, p.x, farY, lines, g, { ...anchor, dy: -anchor.dy }, wide)
     const b = { lb, all: [lb], farYs: [farY], nudged: nudge !== 0, x: p0.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy, other: o ? { y0: o.by, y1: o.by + o.h } : null }
-    ctx.restore()
     // ⭐⭐ (2026-12-22, N023: "+22.37%", 24 px over its swing's price by the script's own offsetY, was drawn on top of it) LABELS ONE
     // POINT HOLDS, that the script itself set apart, move as one: its gap is kept. Ones that would lie on each other do not.
+    if (points === null) { of.push(b); continue }
     const key = `${lb.x}|${lb.y}|${anchor.dy}`
     const at = points.get(key)
     const own1 = at !== undefined ? of[at] : null
@@ -529,13 +556,19 @@ function labelLifts(ctx, state, { xy, priceToY, top, height, dx, levels }) {
   }
   const bars = state.labelBars || []
   const step = dx && dx.dx > 0 ? dx.dx : 0
+  const spans = new Map()                     // (each candle's top and bottom once a paint: every label near it asks)
+  const span = (i) => {
+    let s = spans.get(i)
+    if (s === undefined) spans.set(i, s = [priceToY(bars[i].h), priceToY(bars[i].l)])
+    return s
+  }
   const blocks = (b) => {
     const at = b.lb.bx
     if (!step || !Number.isInteger(at)) return []
     const reach = Math.min(40, Math.ceil((b.x1 - b.x0) / 2 / step) + 1)
     const out = []
     for (let i = Math.max(0, at - reach); i <= Math.min(bars.length - 1, at + reach); i += 1) {
-      const top = priceToY(bars[i].h); const bottom = priceToY(bars[i].l)
+      const [top, bottom] = span(i)
       const x = b.x + (i - at) * step
       if (Number.isFinite(top) && Number.isFinite(bottom)) out.push({ x0: x - step * 0.4, x1: x + step * 0.4, y0: top, y1: bottom })
     }
@@ -674,7 +707,9 @@ export function paintObjects(ctx, state, m) {
     if (y > bbox.y1) bbox.y1 = y
   }
   if (!ctx || !state) return { drawn, skipped, bbox: null }
-  const { timeToX, priceToY, width, height } = m
+  const { width, height } = m
+  // ⚡ (2026-12-22, 500 labels: 13.5 ms a pan frame in the built app, 7 now) each place is asked of the chart once a paint: every pass over the labels asks again
+  const [timeToX, priceToY] = [askedOnce(m.timeToX), askedOnce(m.priceToY)]
   // ⛔⛔ `Number.isFinite`, NOT `!Number.isNaN`. A chart asked to place a time it
   // cannot resolve may answer `null`, `NaN` OR a real number far outside the
   // pane; the first two are caught here and the third is a genuine off-screen
@@ -989,6 +1024,7 @@ export function paintObjects(ctx, state, m) {
     const tw = Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0)))
     return inFromLeft(align === 'right' ? x - tw : x - tw / 2, x)
   }
+  let penFont = null
   for (const lb of state.labels || []) {
     const p0 = xy(lb.x, lb.y, lb.bx)
     if (!p0) { skipped.label += 1; continue }
@@ -1004,13 +1040,18 @@ export function paintObjects(ctx, state, m) {
     const word = labelSizeWord(lb.size)
     const g = (fits && fits.get(lb)) || geometryOf(state, lb)
     place(p.x, p.x, y, y)
+    const words = lifts && lb.color && !bareText(lb) && !SHAPE_STYLES.has(lb.style) ? wordsOf(ctx, lb, g) : null
+    const font = words ? words.font : labelFont(lb, g)
+    // ⚡ (2026-12-22) set only where it changes, outside the save: reading a font's name is a canvas's dearest setting. ⛔ Not for a
+    // Pine script's or a ported one's: the calls theirs make are pinned (`labelMultiline.test.js`, `labelJoin.test.js`)
+    if (lifts && font !== penFont) { ctx.font = font; penFont = font }
     ctx.save()
-    ctx.font = `${fontStyleOf(lb.text_formatting)}${g.px}px -apple-system, Segoe UI, sans-serif`
+    if (!lifts) ctx.font = font
     // ⭐ text is placed by its TOP, as TradingView places it (every measured offset is a top)
     ctx.textBaseline = 'top'
     ctx.textAlign = lb.textalign === 'left' ? 'left' : lb.textalign === 'right' ? 'right' : 'center'
     const text = lb.text || ''
-    const lines = text ? labelLines(text) : []
+    const lines = words ? words.lines : text ? labelLines(text) : []
     const n = lines.length
     const given = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
     const anchor = moved && moved.flip ? { ...given, dy: -given.dy } : given
@@ -1073,7 +1114,7 @@ export function paintObjects(ctx, state, m) {
     // a BODY: `padW` wider than its widest line and never narrower than `minW`, `bodyH` tall plus a
     // pitch per further line, the text block centred in it as `text_outline`'s is on its anchor; a
     // pointer of `pointerV` (up / down) or `pointerH` (left / right) to the anchor
-    const { w, h, pointed, pv, ph, bx: bxAt, by: byAt } = labelBody(ctx, lb, p.x, y, lines, g, anchor)
+    const { w, h, pointed, pv, ph, bx: bxAt, by: byAt } = labelBody(ctx, lb, p.x, y, lines, g, anchor, words ? words.wide : undefined)
     const bx = bxAt + inFromLeft(bxAt, p.x)      // (2026-12-19, M035) whole, inside the plot's left edge; its pointer stays on its bar
     // ⭐ (2026-12-12) ABOVE THE BAR IS THE WHOLE LABEL ABOVE IT, whichever way it points (TradingView, AMEX:SPY 1D: a
     // `label_up` at `yloc.abovebar` stands clear of the bar, its pointer still up). ⚰️ Its body hung from the anchor over the candle.
