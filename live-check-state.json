@@ -1,5 +1,5 @@
 {
-  "fingerprint": "pipeline:master -> production=16 master commits not promoted yet (oldest landed 58 min ago): more than 60 min outside any hold and checks are still running|tests:nightly NEW failures=run 50888668472 found 25 NEW failures against the previous valid master run",
-  "posted_at": "2026-12-22T02:43:41.139056+00:00",
+  "fingerprint": "pipeline:master -> production=22 master commits not promoted yet (oldest landed 76 min ago): more than 60 min outside any hold and checks are still running|tests:nightly NEW failures=run 50888668472 found 25 NEW failures against the previous valid master run",
+  "posted_at": "2026-12-22T03:01:36.431888+00:00",
   "reason": "new stuck item"
 }
