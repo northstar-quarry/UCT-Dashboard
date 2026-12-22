@@ -2201,7 +2201,7 @@ export default function Settings() {
         <TileCard icon="palette" title="App theme">
           <div className={styles.section}>
             <p className={styles.lede}>The colors of every page. Your chart colors are set separately, under Charts.</p>
-            <AppThemePicker value={prefs.theme} onChange={v => setPref('theme', v)} />
+            <AppThemePicker value={prefs.theme_choice ?? prefs.theme} onChange={v => setPref('theme', v)} />
           </div>
         </TileCard>
   )

@@ -16,7 +16,7 @@ import { ALERT_SOUNDS } from '../../utils/alertSound'
 import { prefWriteFailed, readsBack } from '../prefFailure'
 
 // The base themes AppThemePicker offers (plain data-theme values) + the UCT catalog.
-const BASE_THEMES = [{ value: 'dark', label: 'Classic Dark' }, { value: 'oled', label: 'OLED Black' }, { value: 'light', label: 'Light' }]
+const BASE_THEMES = [{ value: 'auto', label: 'System' }, { value: 'dark', label: 'Classic Dark' }, { value: 'oled', label: 'OLED Black' }, { value: 'light', label: 'Light' }]
 // The UCT Agent offers the hand-tuned catalog only. The 36 themes built from the chart themes (fromChart, 12-14) are
 // left out on purpose: 57 ids cost the settings group its first-call routing place (qa/firstCallRatchet). Offering them
 // is a separate UCT Agent change.
@@ -37,7 +37,9 @@ const soundLabel = (k) => ALERT_SOUNDS.find(s => s.key === k)?.label || k
 const KEYS = ['theme', 'default_chart_tf', 'alert_sound', 'alert_sound_type']
 const DEFAULTS = { theme: 'dark', default_chart_tf: 'D', alert_sound: 'on', alert_sound_type: 'chime' }
 function snap(host) {
-  const p = host?.prefs?.read?.() || {}
+  const read = host?.prefs?.read?.() || {}
+  // System: the prefs hold the device's resolved theme in `theme` and the choice ('auto') in `theme_choice`.
+  const p = read.theme_choice ? { ...read, theme: read.theme_choice } : read
   const v = Object.fromEntries(KEYS.map(k => [k, p[k] == null || p[k] === '' ? DEFAULTS[k] : String(p[k])]))
   return { ref: 'settings', label: 'Your settings', values: v }
 }
@@ -120,7 +122,7 @@ export function registerSettingsCapabilities() {
     surfaces: ['charts'],
     target: 'settings',
     summary: 'Change the WHOLE APP\'s color theme (sidebar, panels, pages) — e.g. "switch to dark mode / light mode". Not a chart\'s colors: for one chart use chart.applyTheme.',
-    hints: `target = the ref of the settings entry. theme: dark = Classic Dark, oled = OLED Black (the default), light = Light; or one of UCT's themes: ${AGENT_THEMES.map(t => `${t.id} (${t.name}, ${t.family})`).join(', ')}. "Dark mode" = dark; "light mode" = light.`,
+    hints: `target = the ref of the settings entry. theme: dark = Classic Dark, oled = OLED Black (the default), light = Light, auto = System (follows the device's light/dark setting); or one of UCT's themes: ${AGENT_THEMES.map(t => `${t.id} (${t.name}, ${t.family})`).join(', ')}. "Dark mode" = dark; "light mode" = light.`,
     args: { type: 'object', properties: { theme: { type: 'string', enum: THEME_IDS } }, required: ['theme'], additionalProperties: false },
     check: (st, { theme }) => (THEME_IDS.includes(theme) ? null : `“${theme}” isn't one of UCT's app themes.`),
     apply: (st, { theme }) => withValues(st, { theme: themeValue(theme) }),
