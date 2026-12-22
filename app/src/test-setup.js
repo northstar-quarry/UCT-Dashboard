@@ -136,16 +136,6 @@ beforeEach(() => {
 // `lib/rsTelemetry.test.js`, and a test sink opens it wherever a suite reads the events.
 beforeEach(() => { __setRsTelemetryOffForTests(true) })
 
-// ── Send to my phone (Lane P, 2026-12-21): every "Send to my phone" control asks once per page whether the member has a
-// phone connected (GET /api/me/send-to-phone). The suites of its hosts (the ticker menu, the chart's Share menu, the
-// Morning Wire, a research page, the alerts list, a note's Share sheet) were written before it and mount them under
-// fetch mocks that count calls, so the read is off here by default: the control then draws nothing, as it does for a
-// member with no phone. It is railed ON in `lib/sendToPhone.test.js`, `components/SendToPhoneButton.test.jsx` and
-// `components/wire/WireSectionSend.test.jsx`.
-// ⛔ A global, not an import of lib/sendToPhone.js: a module this file imports is cached before the test file runs,
-// and that would defeat every suite's `vi.mock` of what it imports (lib/nativeBridge.js, lib/places.js).
-beforeEach(() => { globalThis.__UCT_TEST_NO_SEND_TO_PHONE_STATUS__ = true })
-
 // ── Audit 2026-11-05 (S15), Notebook simplify Task 5: the Notebook opens on the notes list whatever this switch says;
 // it decides only where the 60-second first run's Done lands (the Daily brief when on, today's note when off). The
 // suites written before the Daily brief expect today's note, so it is off here; the production value (on) is railed

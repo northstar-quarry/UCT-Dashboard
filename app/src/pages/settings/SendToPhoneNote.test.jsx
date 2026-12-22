@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, cleanup, act } from '@testing-library/react'
 import SendToPhoneNote, { phoneNames } from './SendToPhoneNote'
-import { resetSendToPhoneForTests, __setSendToPhoneStatusOffForTests } from '../../lib/sendToPhone'
+import { resetSendToPhoneForTests } from '../../lib/sendToPhone'
 import { publishPrefsUser, __resetPrefsSessionForTests } from '../../lib/prefsSession'
 
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -10,7 +10,6 @@ const NO_PHONE = 'No phone is connected yet. Open the UCT app on your phone, sig
 let answer
 beforeEach(() => {
   resetSendToPhoneForTests()
-  __setSendToPhoneStatusOffForTests(false)
   __resetPrefsSessionForTests()
   globalThis.fetch = vi.fn(async () => json(answer))
 })

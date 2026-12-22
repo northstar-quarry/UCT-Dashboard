@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   SEND_TO_PHONE_URL, SENT_FAILED, STATUS_FRESH_MS, canSend, getSendToPhoneStatus, isSenderDevice,
   loadSendToPhoneStatus, ownStatus, resetSendToPhoneForTests, resolveTarget, sendToPhone, sentSentence, subscribeSendToPhone,
-  __setSendToPhoneStatusOffForTests,
 } from './sendToPhone'
 import { setPlaceDetail } from './places'
 import { pushTapPath } from '../components/NativePushTapRouter'
@@ -22,7 +21,7 @@ const pushShell = (platform = 'ios', capabilities = ['native-push']) => ({
 const touch = (w, h) => ({ matchMedia: () => ({ matches: true }), screen: { width: w, height: h }, innerWidth: w, innerHeight: h })
 const mouse = () => ({ matchMedia: () => ({ matches: false }), screen: { width: 2560, height: 1440 }, innerWidth: 500, innerHeight: 900 })
 
-beforeEach(() => { resetSendToPhoneForTests(); __setSendToPhoneStatusOffForTests(false) })
+beforeEach(() => { resetSendToPhoneForTests() })
 afterEach(() => { delete window.uctNative; setPlaceDetail(null) })
 
 describe('which device may send', () => {
@@ -145,15 +144,6 @@ describe('the status store', () => {
     expect(canSend(await loadSendToPhoneStatus('u1', { fetchImpl: async () => { throw new Error('offline') } }))).toBe(false)
     expect(canSend(await loadSendToPhoneStatus('u1', { fetchImpl: async () => json({}, 503) }))).toBe(false)
     expect(getSendToPhoneStatus()).toBe(null)
-  })
-})
-
-describe('the test host switch', () => {
-  it('off: no request, no answer (what every other suite gets by default)', async () => {
-    __setSendToPhoneStatusOffForTests(true)
-    const fetchImpl = vi.fn(async () => json(YES))
-    expect(await loadSendToPhoneStatus('u1', { fetchImpl })).toBe(null)
-    expect(fetchImpl).not.toHaveBeenCalled()
   })
 })
 

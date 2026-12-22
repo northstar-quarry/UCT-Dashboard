@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import SendToPhone from './SendToPhone'
 import { dismissAppToast, subscribeAppToast } from '../lib/appToast'
 import { publishPrefsUser, __resetPrefsSessionForTests } from '../lib/prefsSession'
-import { SEND_TO_PHONE_URL, resetSendToPhoneForTests, __setSendToPhoneStatusOffForTests } from '../lib/sendToPhone'
+import { SEND_TO_PHONE_URL, resetSendToPhoneForTests } from '../lib/sendToPhone'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const IPHONE = { id: 'abc123def456', platform: 'ios', label: 'iPhone' }
@@ -30,7 +30,6 @@ const reads = () => globalThis.fetch.mock.calls.filter(([u, init]) => u === SEND
 
 beforeEach(() => {
   resetSendToPhoneForTests()
-  __setSendToPhoneStatusOffForTests(false)
   __resetPrefsSessionForTests()
   status = () => json(YES)
   sendAnswer = () => json({ sent: true, count: 1, label: 'iPhone' })

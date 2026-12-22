@@ -5,7 +5,7 @@ import { useRef } from 'react'
 import WireSectionSend, { SECTION_LABEL, wireSectionTarget } from './WireSectionSend'
 import { dismissAppToast, subscribeAppToast } from '../../lib/appToast'
 import { publishPrefsUser, __resetPrefsSessionForTests } from '../../lib/prefsSession'
-import { resetSendToPhoneForTests, __setSendToPhoneStatusOffForTests } from '../../lib/sendToPhone'
+import { resetSendToPhoneForTests } from '../../lib/sendToPhone'
 
 const HTML = '<div class="rd-sections">'
   + '<section class="rd-seg" data-seg="tape"><div class="rd-seg-label">THE TAPE<span class="rd-fb"><button data-fb-vote="up" data-seg="tape">x</button></span></div><p>a</p></section>'
@@ -29,7 +29,6 @@ let toast
 let off
 beforeEach(() => {
   resetSendToPhoneForTests()
-  __setSendToPhoneStatusOffForTests(false)
   __resetPrefsSessionForTests()
   status = () => json(YES)
   globalThis.fetch = vi.fn(async (_u, init = {}) => (init.method === 'POST' ? json({ sent: true, count: 1, label: 'iPhone' }) : status()))

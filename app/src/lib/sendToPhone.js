@@ -77,12 +77,6 @@ export const getSendToPhoneStatus = () => snap
 export function subscribeSendToPhone(fn) { subs.add(fn); return () => { subs.delete(fn) } }
 export function resetSendToPhoneForTests() { snap = null; inflight = null; subs.clear() }
 
-// The test host's side (src/test-setup.js sets this global before every test): the status read is taken away, so a
-// suite written before this control, whose fetch mock counts calls, never meets a GET it did not arm. The suites of
-// this feature arm it. Nothing sets it in a build; a page that did would only hide the control.
-const statusOff = () => globalThis.__UCT_TEST_NO_SEND_TO_PHONE_STATUS__ === true
-export function __setSendToPhoneStatusOffForTests(off) { globalThis.__UCT_TEST_NO_SEND_TO_PHONE_STATUS__ = !!off }
-
 function normalize(uid, j, now) {
   const phones = Array.isArray(j?.phones) ? j.phones.filter((p) => p && typeof p.id === 'string') : []
   return {
@@ -112,7 +106,7 @@ async function readStatus(uid, fetchImpl, now) {
  * Never rejects.
  */
 export function loadSendToPhoneStatus(uid, { force = false, fetchImpl = fetch, now = Date.now() } = {}) {
-  if (!uid || statusOff()) return Promise.resolve(null)
+  if (!uid) return Promise.resolve(null)
   if (!force && snap && snap.uid === uid && now - snap.at < STATUS_FRESH_MS) return Promise.resolve(snap)
   if (inflight && inflight.uid === uid) return inflight.promise
   const promise = readStatus(uid, fetchImpl, now)
