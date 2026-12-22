@@ -152,8 +152,11 @@ class Source:
     def dividends(self) -> dict:
         if self._divs is None:
             import glob
-            path = os.environ.get("DIV_TABLE") or next(iter(sorted(glob.glob(
-                "/data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json"), reverse=True)), None)
+            # the newest vintage's table; the pattern is an env read's DEFAULT (2026-12-21) so the test sandbox's
+            # shared-root census pins it and a local run never globs the live producer folder
+            path = os.environ.get("DIV_TABLE") or next(iter(sorted(glob.glob(os.environ.get(
+                "BREADTH_CUSTOM_DIV_TABLE_GLOB",
+                "/data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json")), reverse=True)), None)
             self._divs = {}
             if path and os.path.exists(path):
                 with open(path) as fh:
