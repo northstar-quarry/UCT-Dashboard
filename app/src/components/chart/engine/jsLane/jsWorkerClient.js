@@ -17,7 +17,7 @@ import CROSS from '../../builder/authoring/crossContext.json'
  *  RUN: a loop over days stops at its first missing value, so each round named ONE more day. With a read k back the
  *  same field's next `scriptReadAhead` days are computed in the same round (the server lane's twin, `read_ahead`). */
 export const SCRIPT_READ_AHEAD = CROSS.scriptReadAhead
-const PLAIN_READ = /^([^|]*)\|([^|]+)\|(open|high|low|close|volume)(?:\|([1-9][0-9]*))?$/
+const PLAIN_READ = /^([^|]*)\|([^|]+)\|(open|high|low|close|volume|time)(?:\|([1-9][0-9]*))?$/
 export function withReadsAhead(keys) {
   const out = []
   const seen = new Set()
