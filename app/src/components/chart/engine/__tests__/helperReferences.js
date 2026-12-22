@@ -247,9 +247,10 @@ function seasonality(S, by) {
     return { current: labels[groupOf(key[i])], rows: labels.map((label, g) => { const r = finished.filter((x) => x.g === g).map((x) => x.ret)
       return { label, count: r.length, avgPct: r.length ? add(r) / r.length : null, winRate: r.length ? 100 * r.filter((x) => x > 0).length / r.length : null } }) } })
 }
-function eventStats(S, e, horizon) {
+function eventStats(S, e, horizon, from = (j) => j) {                                     // `from`: the bar whose close the return starts at
+  const base = (j) => (from(j) >= 0 ? S.close[from(j)] : null)
   return times(S.n, (i) => {
-    const r = times(Math.max(0, i - horizon + 1), (j) => j).filter((j) => e[j] && S.close[j] !== null && S.close[j + horizon] !== null).map((j) => 100 * (S.close[j + horizon] - S.close[j]) / S.close[j])
+    const r = times(Math.max(0, i - horizon + 1), (j) => j).filter((j) => e[j] && base(j) !== null && S.close[j + horizon] !== null).map((j) => 100 * (S.close[j + horizon] - base(j)) / base(j))
     if (!r.length) return { count: 0, avgPct: null, medianPct: null, winRate: null, bestPct: null, worstPct: null }
     return { count: r.length, avgPct: add(r) / r.length, medianPct: last(median(r, r.length)), winRate: 100 * r.filter((x) => x > 0).length / r.length, bestPct: Math.max(...r), worstPct: Math.min(...r) } })
 }
@@ -335,6 +336,28 @@ function divergence(S, osc, o) {
       if (up) { r.bear = p > 0 && q < 0; r.hiddenBear = p < 0 && q > 0 } else { r.bull = p < 0 && q > 0; r.hiddenBull = p > 0 && q < 0 }
     }
     return r })
+}
+
+/** The same on the finished periods of a higher timeframe (`rows`, oldest first). `known[i]` is the newest one bar i can read,
+ *  `osc` a column of the chart that holds the timeframe's oscillator. A period's oscillator is what the column holds on the
+ *  first bar the period is known on, and its swing is drawn on the chart bar inside it that made the extreme. */
+export function divergenceOn(S, rows, known, inside, osc, o) {
+  const held = rows.map((r, j) => ({ ...r, j })).filter((r) => r.c !== null), out = times(S.n, () => ({ bull: false, bear: false, hiddenBull: false, hiddenBear: false, low: null, high: null }))
+  const seen = held.map((r) => known.indexOf(r.j)), first = held.findIndex((_, q) => seen[q] >= 0), from = first < 0 ? 0 : Math.max(0, first - o.left), P = held.slice(from), at = seen.slice(from)
+  // a period no bar reads as its newest is known with the next one that is
+  const since = at.map((s, q) => (s >= 0 ? s : Math.min(...at.slice(q).filter((x) => x >= 0), Infinity)))
+  const val = P.map((_, q) => (at[q] >= 0 ? osc[at[q]] : null)), px = { true: P.map((r) => r.h), false: P.map((r) => r.l) }, prev = { true: null, false: null }
+  P.forEach((r, newest) => {
+    const j = newest - o.right, i = since[newest]; if (j < 0 || i === Infinity) return
+    for (const up of [false, true]) {
+      if (!isPivot(o.on === 'osc' ? val : px[up], j, o.left, o.right, up)) continue
+      const index = inside(P[j].day, up); if (index === null || px[up][j] === null || val[j] === null) continue
+      const to = { index, price: px[up][j], osc: val[j], time: P[j].t * 1000, confirmed: S.time[i], confirmedIndex: i }, was = prev[up]; prev[up] = { to, j }
+      if (!was || j - was.j < o.minBars || j - was.j > o.maxBars) continue
+      const p = Math.sign(to.price - was.to.price), q = Math.sign(to.osc - was.to.osc), a = out[i]; a[up ? 'high' : 'low'] = { from: was.to, to }
+      if (up) { a.bear ||= p > 0 && q < 0; a.hiddenBear ||= p < 0 && q > 0 } else { a.bull ||= p < 0 && q > 0; a.hiddenBull ||= p > 0 && q < 0 }
+    } })
+  return out
 }
 
 // ── the market cycle, one state machine as its rules are written in `prelude.js` and the helper table
@@ -564,7 +587,8 @@ export const EVENTS = [
 
 const DIV = { left: 5, right: 5, minBars: 5, maxBars: 60, on: 'price' }
 export const STRUCTURES = [
-  asked('eventStats', { "'ev'": (S) => eventStats(S, fired(S.ev), 5), "'ev', 1": (S) => eventStats(S, fired(S.ev), 1), "'never'": (S) => eventStats(S, fired(S.never), 5) }, () => 1e-8),
+  asked('eventStats', { "'ev'": (S) => eventStats(S, fired(S.ev), 5), "'ev', 1": (S) => eventStats(S, fired(S.ev), 1), "'never'": (S) => eventStats(S, fired(S.never), 5),
+    "'ev', 5, { base: 'before' }": (S) => eventStats(S, fired(S.ev), 5, (j) => j - 1), "'ev', 0, { base: 'before' }": (S) => eventStats(S, fired(S.ev), 0, (j) => j - 1), "'ev', 5, { base: 'event' }": (S) => eventStats(S, fired(S.ev), 5) }, () => 1e-8),
   asked('seasonality', { '': (S) => seasonality(S, 'month'), "'quarter'": (S) => seasonality(S, 'quarter'), "'weekday'": (S) => seasonality(S, 'weekday') }, () => 1e-8),
   asked('volumeProfile', { '': (S) => volumeProfile(S, 100, 24, 70), '20, 7, 50': (S) => volumeProfile(S, 20, 7, 50) }, () => 1e-9),
   asked('swings', { '': (S) => swingsBy(S, 5, 5).map((l) => l.slice().reverse().slice(0, 20)), '2, 1, 3': (S) => swingsBy(S, 2, 1).map((l) => l.slice().reverse().slice(0, 3)) }),
@@ -575,6 +599,20 @@ export const STRUCTURES = [
   asked('marketCycle', { '': (S) => marketCycle(S, {}), '{ pct: 4, highLen: 30, minDay: 2, maxDay: 6, gain: 0.5, distMax: 3, distLen: 9 }': (S) => marketCycle(S, { pct: 4, highLen: 30, minDay: 2, maxDay: 6, gain: 0.5, distMax: 3, distLen: 9 }), '{ pct: 3, volume: false }': (S) => marketCycle(S, { pct: 3, volume: false }) }),
   asked('bases', { '': (S) => bases(S, S.weekly ? 1 : 5, {}), '{ flatWeeks: 2, flatDepth: 20, cupWeeks: 3, cupDepth: [8, 50], priorGain: 5, priorWeeks: 6, maxWeeks: 12 }': (S) => bases(S, S.weekly ? 1 : 5, { flatWeeks: 2, flatDepth: 20, cupWeeks: 3, cupDepth: [8, 50], priorGain: 5, priorWeeks: 6, maxWeeks: 12 }) }, () => 1e-9),
 ]
+
+// ── a higher timeframe's swings: the asks by timeframe, and their columns from the chart (`S`) and the periods beside it
+const HIGHER_ASKS = [["'hx'", 'hx', {}], ["'hx', L", 'hx', { left: 2, right: 1, minBars: 1, maxBars: 40 }], ["'hx', O", 'hx', { left: 1, right: 2, minBars: 2, maxBars: 9, on: 'osc' }], ["'hc', L", 'hc', { left: 2, right: 1, minBars: 1, maxBars: 40 }]]
+export const HIGHER = (tf) => [{ id: 'divergence tf', js: Object.fromEntries(HIGHER_ASKS.map(([k, s, o]) => [k, `bar.ta.divergence('${s}', ${JSON.stringify({ ...o, tf })})`])),
+  ref: (S) => Object.fromEntries(HIGHER_ASKS.map(([k, s, o]) => [k, divergenceOn(S, S.rows, S.known, S.inside, S[s], { ...DIV, right: o.left || 5, ...o })])) }]
+/** `columnsOf`, and what the higher timeframe adds; `start(ms)` gives a bar's {period, regular}. */
+export function higherColumnsOf(bars, rows, start) {
+  const S = columnsOf(bars), own = S.time.map(start)
+  S.rows = rows; S.known = own.map((p) => rows.reduce((k, r, q) => (r.day < p.period ? q : k), -1))
+  S.hx = S.known.map((k) => (k < 0 ? null : num(rows[k].v))); S.hc = S.known.map((k) => (k < 0 ? null : num(rows[k].c)))
+  S.inside = (day, up) => { const all = times(S.n, (i) => i).filter((i) => own[i].period === day), reg = all.filter((i) => own[i].regular), a = up ? S.high : S.low
+    const w = (reg.length ? reg : all).filter((i) => a[i] !== null); return w.length ? w.reduce((b, i) => ((up ? a[i] > a[b] : a[i] < a[b]) ? i : b)) : null }
+  return S
+}
 
 // ── drift: the same helpers at the end of a long history, each over a short and a long window
 const exact = (a) => { let s = 0, c = 0; return a.map((x) => { const t = s + x; c += Math.abs(s) >= Math.abs(x) ? (s - t) + x : (x - t) + s; s = t; return s + c }) }   // a compensated sum

@@ -40,8 +40,17 @@ const refs = await at('__tests__/helperReferences.js')
 const Q = await loadSandbox()
 const F = { open: 'o', high: 'h', low: 'l', close: 'c', volume: 'v' }
 const cases = P.cases || refs[P.group]
-const series = P.series || Object.fromEntries(Object.entries(kit.SERIES).map(([k, make]) => [k, make()]))
 const out = {}
+if (P.group === 'HIGHER') {
+  // a higher timeframe's reads: every column the chart's run asked for is handed over as it was answered
+  for (const name of Object.keys(kit.HIGHER_SERIES)) {
+    const h = kit.higherOf(name), source = kit.higherProgramOf(refs.HIGHER, h.tf), held = {}
+    const reads = { ...h.reads, read: (key) => (held[key] ??= h.reads.read(key)) }
+    const r = runScript(Q, source, { bars: h.bars, reads }, { deadlineMs: 120000, ticks: 1e7, memoryBytes: 512 * 1024 * 1024 })
+    out[name] = { source, bars: h.bars, spy: null, tf: h.tf, held, alerts: r.alerts }
+  }
+}
+const series = P.group === 'HIGHER' ? {} : P.series || Object.fromEntries(Object.entries(kit.SERIES).map(([k, make]) => [k, make()]))
 for (const [name, bars] of Object.entries(series)) {
   const dv = P.group === 'DEEPVUE', spy = dv ? kit.spyBeside(bars) : null
   const source = dv ? kit.deepvueProgramOf(cases) : kit.programOf(cases)
@@ -61,6 +70,8 @@ def _server(case: dict) -> dict:
     spy = case["spy"]
     reads = None if spy is None else {"symbols": ["SPY"], "timeframes": [],
                                       "read": lambda key: {"v": [b[FIELDS[key.split("|")[2]]] for b in spy]}}
+    if case.get("held"):
+        reads = {"symbols": [], "timeframes": [case["tf"]], "read": lambda key: case["held"][key]}
     return lane.run(case["source"], case["bars"], reads=reads)["alerts"]
 
 
@@ -71,10 +82,10 @@ def _time_for_hundreds_of_helpers_a_bar(monkeypatch):
     monkeypatch.setattr(lane, "MEMORY_BYTES", 512 * 1024 * 1024)
 
 
-@pytest.mark.parametrize("group", ["WINDOWS", "RECURSIVE", "EVENTS", "STRUCTURES", "DEEPVUE"])
+@pytest.mark.parametrize("group", ["WINDOWS", "RECURSIVE", "EVENTS", "STRUCTURES", "DEEPVUE", "HIGHER"])
 def test_the_server_answers_what_the_chart_does(group):
     chart = _chart(group=group)
-    assert len(chart) >= 18
+    assert len(chart) >= (5 if group == "HIGHER" else 18)
     said = 0
     for name, case in chart.items():
         server = _server(case)

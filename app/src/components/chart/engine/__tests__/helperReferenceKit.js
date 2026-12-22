@@ -79,7 +79,7 @@ if (${when}) {
 }
 return { x: 1 };`
 /** A program that says {case: {field: value}} on every bar `when` is true on. */
-export const programOf = (cases, { when = 'true', pre = PRE } = {}) => `indicator({ outputs: { x: { type: 'value' } }, compute(bar) {
+export const programOf = (cases, { when = 'true', pre = PRE, head = '' } = {}) => `indicator({ ${head}outputs: { x: { type: 'value' } }, compute(bar) {
 ${bodyOf(cases, when, pre)} } });`
 /** The same as a pasted Deepvue program (the shape `script_server_lane.port_deepvue` writes), reading SPY on the chart's
  *  timeframe twice: 'spy' carries its last value over a bar it has none for, 'exact' does not. */
@@ -90,6 +90,55 @@ ${bodyOf(cases, when, '')} } };
 indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));`
 /** SPY's own bars beside a chart's: another walk, with none on some of them. */
 export const spyBeside = (bars) => walk(bars.map((b) => b.t * 1000), 77, { scale: 400 }).map((b, i) => (i < 2 || i % 11 === 6 || (i > 50 && i < 58) ? { ...b, o: null, h: null, l: null, c: null, v: null } : b))
+
+// ── a higher timeframe beside a chart, for the helpers that read one (`bar.ta.divergence`'s tf)
+const isoOf = (ms) => new Date(ms).toISOString().slice(0, 10)
+/** A bar's New York day, and whether the bar is in the regular session (a daily bar is), in plain code. */
+export function dayOfBar(ms, daily) {
+  if (daily) return { day: isoOf(ms), regular: true }
+  const summer = ms >= Date.UTC(2024, 2, 10, 7) && ms < Date.UTC(2024, 10, 3, 6), ny = new Date(ms - (summer ? 4 : 5) * 3600000), m = ny.getUTCHours() * 60 + ny.getUTCMinutes()
+  return { day: ny.toISOString().slice(0, 10), regular: m >= 570 && m < 960 }
+}
+/** The first day of the period a day is in, as text: itself, its Monday, or the 1st. */
+export function periodStart(tf, day) {
+  if (tf === 'D') return day
+  if (tf === 'M') return `${day.slice(0, 7)}-01`
+  const ms = Date.parse(day); return isoOf(ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY)
+}
+/** The finished periods of `tf` beside a chart, oldest first: another walk, from 14 periods before the chart to its last, so
+ *  a value read a period early or late is another number. Some have no volume, one has no close (the host does not hold it),
+ *  and one is a period the chart itself has no bar of. */
+export function periodsBeside(bars, tf, daily) {
+  const starts = [...new Set(bars.map((b) => periodStart(tf, dayOfBar(b.t * 1000, daily).day)))]
+  if (!starts.length) return []
+  const first = Date.parse(starts[0]), before = []
+  for (let ms = first - DAY; before.length < 14; ms -= DAY) { const d = periodStart(tf, isoOf(ms)), wd = new Date(ms).getUTCDay(); if (wd > 0 && wd < 6 && before[0] !== d && d !== starts[0]) before.unshift(d) }
+  const rows = walk([...before, ...starts].map((d) => Date.parse(d)), 78, { vol: 0.05 })
+  return rows.map((r, i) => ({ day: isoOf(r.t * 1000), ...r, ...(i % 9 === 4 ? { v: null } : {}), ...(i === 21 ? { c: null } : {}) }))
+}
+/** `chart` without the bars of its `k`th period: a period the host holds and the chart does not. */
+export const without = (bars, tf, daily, k) => { const of = (b) => periodStart(tf, dayOfBar(b.t * 1000, daily).day), gone = [...new Set(bars.map(of))][k]; return bars.filter((b) => of(b) !== gone) }
+/** The host's answers to a run that declares `tf`: each bar the last period BEFORE its own, k more back. */
+export function readsBeside(bars, tf, rows, daily) {
+  const at = bars.map((b) => { const own = periodStart(tf, dayOfBar(b.t * 1000, daily).day); let j = -1; rows.forEach((r, q) => { if (r.day < own) j = q }); return j })
+  const F = { open: 'o', high: 'h', low: 'l', close: 'c', volume: 'v' }
+  return { symbols: [], timeframes: [tf], read: (key) => {
+    const [, , field, back] = key.split('|')
+    if (back === 'raw') return { v: rows.map((r) => (field === 'time' ? r.t * 1000 : r[F[field]])) }
+    return { v: at.map((j) => { const r = rows[j - Number(back || 0)]; return !r ? null : field === 'time' ? r.t * 1000 : r[F[field]] }) } } }
+}
+/** Charts with a higher timeframe: {name: {tf, daily, bars, rows}}. */
+export const HIGHER_SERIES = {
+  'days on 30-minute bars with extended hours': () => ({ tf: 'D', daily: false, bars: walk(intradayStamps(70), 41, { vol: 0.006 }) }),
+  'days on 30-minute bars, one day missing from the chart': () => ({ tf: 'D', daily: false, bars: without(walk(intradayStamps(60), 42, { vol: 0.006 }), 'D', false, 30) }),
+  'days on 30-minute bars with holes': () => ({ tf: 'D', daily: false, bars: holes(walk(intradayStamps(60), 43, { vol: 0.006, round: 0.5 }), (i) => i % 13 === 5) }),
+  'weeks on daily bars': () => ({ tf: 'W', daily: true, bars: walk(dailyStamps(320), 44) }),
+  'months on daily bars': () => ({ tf: 'M', daily: true, bars: walk(dailyStamps(1500), 46) }),
+}
+export const higherOf = (name) => { const s = HIGHER_SERIES[name](), rows = periodsBeside(s.bars, s.tf, s.daily); return { ...s, rows, reads: readsBeside(s.bars, s.tf, rows, s.daily) } }
+/** What such a program sets first: the timeframe's volume and close as oscillators ('hx', with holes, and 'hc'). */
+export const higherPre = (tf) => `bar.set('hx', bar.tf('${tf}', 'volume')); bar.set('hc', bar.tf('${tf}', 'close'));`
+export const higherProgramOf = (cases, tf, opts = {}) => programOf(cases(tf), { head: `timeframes: ['${tf}'], `, pre: higherPre(tf), ...opts })
 /** The answers by bar, off a run's `alerts`. */
 export const saidOf = (alerts) => Object.fromEntries(Object.entries(alerts).map(([i, parts]) => [i, JSON.parse(parts.join(''))]))
 

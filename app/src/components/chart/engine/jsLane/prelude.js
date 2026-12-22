@@ -2309,13 +2309,9 @@ var __parts = (function () {
   // gap of that session (its open against the close before), in percent. A fund or an index (no reports) is never
   // 'reported'. A run's columns are new arrays, so the memo is the run's own.
   var EARN = "EV-FRD-D0", earnMemo = null;
-  function earnings() {
-    var d = __dataSeries && __dataSeries[EARN];
-    // ⭐ (2026-12-20, set N N109) LISTED BUT NOT SUPPLIED is a symbol with no reports (a fund, an index) or a chart the read
-    // does not reach: no report on any bar, never a stopped run. ⚰️ It threw "list it in the indicator's data" at a script
-    // that had listed it, and the whole indicator (its lines, its labels) drew nothing on SPY 5m.
-    if (!d && __declaredData.indexOf(EARN) >= 0) return { reported: false, barsSince: null, daysSince: null, gap: null };
-    if (!d) throw new Error("bar.earnings() reads '" + EARN + "': list it in the indicator's data, data: ['" + EARN + "']");
+  /** Is bar t one a report is known from ('bar.earnings().reported')? False where the read is not listed or not supplied. */
+  function reportedAt(t) { var d = __dataSeries && __dataSeries[EARN]; return !!d && !!reportsOf(d).rep[t]; }
+  function reportsOf(d) {
     if (!earnMemo || earnMemo.col !== d) {
       var rep = [], since = [], gap = [], last = -1, lastGap = null;
       for (var q = 0; q < d.length; q++) {
@@ -2330,8 +2326,18 @@ var __parts = (function () {
       }
       earnMemo = { col: d, rep: rep, since: since, gap: gap };
     }
-    return { reported: !!earnMemo.rep[__i], barsSince: earnMemo.since[__i] === undefined ? null : earnMemo.since[__i],
-             daysSince: d[__i] === undefined ? null : d[__i], gap: earnMemo.gap[__i] === undefined ? null : earnMemo.gap[__i] };
+    return earnMemo;
+  }
+  function earnings() {
+    var d = __dataSeries && __dataSeries[EARN];
+    // ⭐ (2026-12-20, set N N109) LISTED BUT NOT SUPPLIED is a symbol with no reports (a fund, an index) or a chart the read
+    // does not reach: no report on any bar, never a stopped run. ⚰️ It threw "list it in the indicator's data" at a script
+    // that had listed it, and the whole indicator (its lines, its labels) drew nothing on SPY 5m.
+    if (!d && __declaredData.indexOf(EARN) >= 0) return { reported: false, barsSince: null, daysSince: null, gap: null };
+    if (!d) throw new Error("bar.earnings() reads '" + EARN + "': list it in the indicator's data, data: ['" + EARN + "']");
+    var m = reportsOf(d);
+    return { reported: !!m.rep[__i], barsSince: m.since[__i] === undefined ? null : m.since[__i],
+             daysSince: d[__i] === undefined ? null : d[__i], gap: m.gap[__i] === undefined ? null : m.gap[__i] };
   }
   /** The new names, on this run's 'bar' and on 'bar.ta'. */
   function add(bar, sessionAt, daily, times) {
@@ -2355,7 +2361,7 @@ var __parts = (function () {
     name(bar.ta, "pivothigh", function (l, r, src) { return pivot(l, r, src, true); });
     name(bar.ta, "pivotlow", function (l, r, src) { return pivot(l, r, src, false); });
   }
-  return { add: add, closeMinute: closeMinute, flush: flush, forget: forget };
+  return { add: add, closeMinute: closeMinute, flush: flush, forget: forget, reportedAt: reportedAt };
 })();
 // ⭐⭐⭐ (2026-12-12, change B of the plan to beat Deepvue) THE LIBRARY: the helpers a member's program used to write by hand
 // (session and anchored VWAP with bands, supertrend, DMI / ADX, percent rank and percentiles, linear regression, running
@@ -3219,6 +3225,15 @@ var __lib = (function () {
   //   regular bear: price a higher high, oscillator a lower high     hidden bear: price a lower high, oscillator a higher high
   // { bull, bear, hiddenBull, hiddenBear, low, high }: true on the bar the newer swing is confirmed; low / high is
   // { from: {index, price, osc}, to: {index, price, osc} } for a swing confirmed on this bar (to draw the pair), else null
+  // ⭐⭐ (2026-12-22, a daily divergence asked for on a 5 minute chart) opts.tf 'D', 'W' or 'M' (from the indicator's timeframes
+  // list) takes the swings on THAT timeframe's finished periods, read by 'bar.tf': left, right, minBars and maxBars then
+  // count its periods. A period is known on the first bar its read gives it, so a swing is confirmed once 'right' more have
+  // finished, and is never moved or taken back. 'osc' is still a series of this chart, holding the oscillator OF THAT TIMEFRAME as
+  // bar.set('rsi', bar.tfTa('D', 'rsi', 'close', 14)): a period's value is the one it holds on the bar the period becomes known.
+  // Each swing also carries 'time' (the period's start, ms), 'confirmed' and 'confirmedIndex' (the time and the index of the
+  // chart bar that confirmed it); its 'index' is the chart bar inside the period that made its high or low (a regular-session
+  // one where there is one). A period this chart has no bar of has nowhere to be drawn and starts no pair.
+  var tfRead = null;              // this run's own bar.tf ('add')
   function divergence(osc, opts) {
     if (typeof osc !== "string" || !osc) throw new Error("bar.ta.divergence(osc, opts): osc is the name of a series set with bar.set, as 'rsi'");
     opts = opts || {};
@@ -3226,43 +3241,97 @@ var __lib = (function () {
     var minBars = whole(opts.minBars === undefined ? 5 : opts.minBars, "divergence", 1), maxBars = whole(opts.maxBars === undefined ? 60 : opts.maxBars, "divergence", 1);
     var on = opts.on === undefined ? "price" : opts.on;
     if (on !== "price" && on !== "osc") throw new Error("bar.ta.divergence(osc, opts): on is 'price' or 'osc', got " + JSON.stringify(on));
-    function pivotOn(src, j, up) {
-      var own = __at(src, j);
+    var tf = __tfOf(opts.tf, "bar.ta.divergence");
+    if (tf && tf !== "D" && tf !== "W" && tf !== "M") throw new Error("bar.ta.divergence(osc, opts): tf is 'D', 'W' or 'M' (the timeframes whose periods have a date), not " + JSON.stringify(tf));
+    function none() { return { bull: false, bear: false, hiddenBull: false, hiddenBear: false, low: null, high: null }; }
+    // the value at j when it is a swing of 'read' (known 'right' later), else null
+    function swingAt(read, j, up) {
+      var own = read(j);
       if (own === null || j - left < 0) return null;
       for (var q = j - left; q <= j + right; q++) {
         if (q === j) continue;
-        var x = __at(src, q);
+        var x = read(q);
         if (x === null) { if (q < j) continue; return null; }
         if (!((up ? own > x : own < x) || (q < j && own === x))) return null;
       }
       return own;
     }
-    var r = walk("__div|" + osc + "|" + left + "|" + right + "|" + minBars + "|" + maxBars + "|" + on, __i, function () { return { lo: null, hi: null }; }, function (st, t) {
-      var res = { bull: false, bear: false, hiddenBull: false, hiddenBear: false, low: null, high: null };
-      var j = t - right;
+    // a confirmed swing against the one before of its kind, 'n' its place among the bars (or periods) counted
+    function compare(st, up, pt, n, res) {
+      var was = up ? st.hi : st.lo;
+      if (up) st.hi = { pt: pt, n: n }; else st.lo = { pt: pt, n: n };
+      if (!was || n - was.n < minBars || n - was.n > maxBars) return;
+      var prev = was.pt, pair = { from: copy(prev), to: copy(pt) };
+      if (up) {
+        res.high = pair;
+        if (pt.price > prev.price && pt.osc < prev.osc) res.bear = true;
+        if (pt.price < prev.price && pt.osc > prev.osc) res.hiddenBear = true;
+      } else {
+        res.low = pair;
+        if (pt.price < prev.price && pt.osc > prev.osc) res.bull = true;
+        if (pt.price > prev.price && pt.osc < prev.osc) res.hiddenBull = true;
+      }
+    }
+    function onChart(st, t) {
+      var res = none(), j = t - right;
       if (j < 0) return res;
-      [false, true].forEach(function (up) {
-        var hit = on === "price" ? pivotOn(up ? "high" : "low", j, up) : pivotOn(osc, j, up);
-        if (hit === null) return;
-        var pt = { index: j, price: __at(up ? "high" : "low", j), osc: __at(osc, j) };
-        if (pt.price === null || pt.osc === null) return;
-        var prev = up ? st.hi : st.lo;
-        if (up) st.hi = pt; else st.lo = pt;
-        if (!prev || j - prev.index < minBars || j - prev.index > maxBars) return;
-        var pair = { from: copy(prev), to: copy(pt) };
-        if (up) {
-          res.high = pair;
-          if (pt.price > prev.price && pt.osc < prev.osc) res.bear = true;
-          if (pt.price < prev.price && pt.osc > prev.osc) res.hiddenBear = true;
-        } else {
-          res.low = pair;
-          if (pt.price < prev.price && pt.osc > prev.osc) res.bull = true;
-          if (pt.price > prev.price && pt.osc < prev.osc) res.hiddenBull = true;
-        }
-      });
+      for (var k = 0; k < 2; k++) {
+        var up = k === 1, px = up ? "high" : "low", src = on === "price" ? px : osc;
+        if (swingAt(function (q) { return __at(src, q); }, j, up) === null) continue;
+        var pt = { index: j, price: __at(px, j), osc: __at(osc, j) };
+        if (pt.price !== null && pt.osc !== null) compare(st, up, pt, j, res);
+      }
       return res;
-    });
-    if (!r) return { bull: false, bear: false, hiddenBull: false, hiddenBear: false, low: null, high: null };
+    }
+    // ── the finished periods of 'tf', each added once, on the bar its read first gives it
+    function period(t, back, last) {   // as bar t reads it (a call that first asks later catches the earlier bars up)
+      var was = __i; __i = t;
+      try {
+        var time = tfRead(tf, "time", back);
+        if (last !== null && time !== null && time <= last) return { time: time };        // one already added: nothing more to read
+        return { time: time, high: tfRead(tf, "high", back), low: tfRead(tf, "low", back), osc: null, hiAt: null, loAt: null };
+      } finally { __i = was; }
+    }
+    function drawn(st, t) {      // the chart's own bars, so a swing knows where it is drawn
+      var s = __sessionAt ? __sessionAt(t) : null, h = __at("high", t), l = __at("low", t);
+      if (!s) return;
+      var key = periodOf(tf, t), at = st.at[key];
+      if (!at || (s.regular && !at.regular)) at = st.at[key] = { regular: s.regular, hi: null, hiAt: null, lo: null, loAt: null };
+      if (at.regular && !s.regular) return;
+      if (h !== null && (at.hi === null || h > at.hi)) { at.hi = h; at.hiAt = t; }
+      if (l !== null && (at.lo === null || l < at.lo)) { at.lo = l; at.loAt = t; }
+    }
+    function onPeriods(st, t) {
+      if (__readsSupplied === null) return none();              // a check run reads nothing
+      var res = none(), now = period(t, 0, st.last), fresh = [now], k, p;
+      drawn(st, t);
+      if (st.last === null) for (k = 1; k <= left; k++) { p = period(t, k, null); if (p.time !== null) fresh.unshift(p); }   // what the first swings are measured against
+      if (__readsPending || now.time === null || (st.last !== null && now.time <= st.last)) return res;
+      if (st.last !== null) for (k = 1; k <= __READ_BACK_MAX && !__readsPending; k++) {           // a period the chart had no bar after
+        p = period(t, k, st.last);
+        if (p.time !== null && p.time <= st.last) break;
+        if (p.time !== null) fresh.unshift(p);
+      }
+      st.last = now.time; now.osc = __at(osc, t);
+      for (k = 0; k < fresh.length; k++) {
+        p = fresh[k];
+        var iso = __isoDay(p.time), key = tf === "M" ? iso.slice(0, 7) : iso, at = st.at[key];
+        if (at) { p.hiAt = at.hiAt; p.loAt = at.loAt; delete st.at[key]; }
+        st.all.push(p);
+        var j = st.all.length - 1 - right;
+        if (j < 0) continue;
+        for (var m = 0; m < 2; m++) {
+          var up = m === 1, f = on === "price" ? (up ? "high" : "low") : "osc", w = st.all[j];
+          if (swingAt(function (q) { return st.all[q][f]; }, j, up) === null) continue;
+          var pt = { index: up ? w.hiAt : w.loAt, price: up ? w.high : w.low, osc: w.osc, time: w.time, confirmed: __S.time[t], confirmedIndex: t };
+          if (pt.index !== null && pt.price !== null && pt.osc !== null) compare(st, up, pt, j, res);
+        }
+      }
+      return res;
+    }
+    var r = walk("__div|" + osc + "|" + left + "|" + right + "|" + minBars + "|" + maxBars + "|" + on + "|" + tf, __i,
+      function () { return { lo: null, hi: null, all: [], at: {}, last: null }; }, tf ? onPeriods : onChart);
+    if (!r) return none();
     return { bull: r.bull, bear: r.bear, hiddenBull: r.hiddenBull, hiddenBear: r.hiddenBear,
       low: r.low ? { from: copy(r.low.from), to: copy(r.low.to) } : null, high: r.high ? { from: copy(r.high.from), to: copy(r.high.to) } : null };
   }
@@ -3413,17 +3482,48 @@ var __lib = (function () {
   // ⭐⭐ (2026-12-15, JS capability: statistics) "WHAT HAPPENS AFTER X": over every past firing of the event whose 'horizon'
   // bars have fully passed (never a look ahead), the return from the event bar's close to the close 'horizon' bars later:
   // { count, avgPct, medianPct, winRate, bestPct, worstPct } (null before the first completes)
-  function eventStats(cond, horizon) {
-    needName(cond, "eventStats"); horizon = whole(horizon === undefined ? 5 : horizon, "eventStats", 1);
-    var r = walk("__evst|" + cond + "|" + horizon, __i, function () { return { done: [] }; }, function (st, t) {
+  // ⭐⭐ (2026-12-22, an earnings study that left out the earnings move) opts.base is the close the return is measured FROM:
+  // 'event' (the default) the event bar's own, 'before' the bar before it, so the event bar's move is in the return. The end
+  // stays the close 'horizon' bars after the EVENT bar, and with 'before' a horizon of 0 is the event bar's move alone.
+  // AN EARNINGS REPORT is an event 'bar.earnings()' places by when it went public: before the open on its own session, after
+  // the close on the next one. On a daily chart (or longer) that bar holds the reaction either way, so the bar before it
+  // is the last close that did not know. BELOW A DAY the read is the last finished day's, so 'reported' is true a session
+  // late, on the first bar of the session AFTER the reaction, and the bar before that one is the reaction's own last bar:
+  // there the base is the last regular close before the reaction session (a report after the close trades that same evening,
+  // so an after-hours bar would know it).
+  function eventBase(e) {
+    if (!__dvResolution().isintraday || !__parts.reportedAt(e)) return e - 1;
+    var day = function (q) { var s = __sessionAt ? __sessionAt(q) : null; return __tradeRegular(s) ? s.day : null; };
+    var own = __sessionAt ? __sessionAt(e) : null, react = null;
+    for (var q = e - 1; own && q >= 0; q--) {
+      var d = day(q);
+      if (d === null || d === own.day) continue;
+      if (react === null) react = d; else if (d !== react) return q;
+    }
+    return -1;                     // the chart does not hold that session: the report is not counted
+  }
+  function eventStats(cond, horizon, opts) {
+    needName(cond, "eventStats");
+    if (opts !== undefined && opts !== null) {
+      if (typeof opts !== "object") throw new Error("bar.ta.eventStats(event, horizon, opts): opts is an object, { base: 'before' }");
+      for (var on in opts) if (on !== "base") throw new Error("bar.ta.eventStats has no option '" + on + "': it takes base");
+    }
+    var base = !opts || opts.base === undefined || opts.base === null ? "event" : opts.base;
+    if (base !== "event" && base !== "before") throw new Error("bar.ta.eventStats: base is 'event' or 'before', got " + JSON.stringify(base));
+    horizon = whole(horizon === undefined ? 5 : horizon, "eventStats", base === "before" ? 0 : 1);
+    var key = "__evst|" + cond + "|" + horizon + "|" + base;
+    var r = walk(key, __i, function () { return { done: [] }; }, function (st, t) {
       var e = t - horizon;
       if (e >= 0) {
-        var c = __at(cond, e), a = __at("close", e), b = __at("close", t);
-        if (c !== null && c !== 0 && a !== null && b !== null && a !== 0) st.done.push(100 * (b - a) / a);
+        var c = __at(cond, e);
+        if (c !== null && c !== 0) {
+          var a = __at("close", base === "before" ? eventBase(e) : e), b = __at("close", t);
+          if (a !== null && b !== null && a !== 0) st.done.push(100 * (b - a) / a);
+        }
       }
       return st.done.length;
     });
-    var done = __memo["__evst|" + cond + "|" + horizon].s.done.slice(0, r);
+    var done = __memo[key].s.done.slice(0, r);
     var n = done.length;
     if (!n) return { count: 0, avgPct: null, medianPct: null, winRate: null, bestPct: null, worstPct: null };
     var sorted = done.slice().sort(function (x, y) { return x - y; }), sum = 0, wins = 0;
@@ -3960,6 +4060,7 @@ var __lib = (function () {
   };
   /** The library's names on this run's 'bar.ta' (not enumerable; a name the script already gave 'bar.ta' is its own). */
   function add(bar) {
+    tfRead = bar.tf;
     for (var k in TA) if (!(k in bar.ta)) Object.defineProperty(bar.ta, k, { value: TA[k], writable: true, configurable: true, enumerable: false });
   }
   return { add: add, names: function () { return Object.keys(TA); } };
