@@ -80,6 +80,7 @@ import { nextGroup, isSuspendedGroup } from '../colorGroups'
 import { resolveThemeColor } from '../../../lib/theme'
 import useExtraGroupsEnabled from '../useExtraGroupsEnabled'
 import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
+import { noteRender } from '../../../lib/renderCause'
 
 // Same widget roster + labels the workspace "Widgets ▾ → Add" menu uses, so the
 // chart's right-click "Add widget" submenu never drifts from it.
@@ -163,6 +164,7 @@ function useLayerCrosshair(crosshairBus, widgetIdRef, vis, layerSym) {
 }
 
 export default function ChartWidget({ color, opts, onOptsChange, chartId = null }) {
+  noteRender('ChartWidget', chartId)   // the rig's render-cause probe (lib/renderCause.js)
   const ws = useWorkspace()
   const { groupSyms, groupSymsStore, setGroupSym, setGroupTf, registerGroupTf, pressChartTf, crosshairBus, chartsTheme, activeChartRef, chartApiById, periodSortMode, onPeriodSelected: wsOnPeriodSelected, onPeriodCancel: wsOnPeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: wsOnReplayCutoffPicked, onReplayPickCancel: wsOnReplayPickCancel, floatNewWidget, applyThemeToAllCharts, applyThemeToAllWidgets, countOtherCharts, applyAppearanceToOtherCharts, canOpenCompare, matchChart, setMatchChart, markDay, markDayColor, replayWarmIntraday, showReplayExit } = ws
   // ⭐ (owner 12-08) the replay step bar: the day shown (`replayCutoff`) moves per step; the day the windows were fetched

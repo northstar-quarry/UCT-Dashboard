@@ -2119,6 +2119,7 @@ import {
 } from './chart/useNeighborFrames'
 import { BARSTORE } from './chart/barStoreSwitch'
 import { serverNow } from '../lib/serverClock'
+import { noteRender } from '../lib/renderCause'
 import {
   LEGACY_LIVE, devOnScreenSource, liveAfterSetData, liveAfterVolumeSetData,
   useLegacyGapWatchdog, useLegacyLiveReset, useLegacyWriterA, useLegacyPushWriterB, useLegacyHeldPushFold,
@@ -4605,6 +4606,7 @@ function StockChartBody({
   // The shell's per-chart metadata store (`chart/chartMetaStore.js`): READ in render, never subscribed.
   metaStore,
 }) {
+  noteRender('StockChartBody', sym)   // the rig's render-cause probe: one comparison unless the rig armed the page (lib/renderCause.js)
   // The board this chart sits on (board keep-alive, boardVisibility.js): its handle, or null (no keep-alive). Read at the
   // top: the frame loops, intervals and key shortcuts below pause on a hidden layer board.
   const boardVisibility = useContext(BoardVisibilityContext)

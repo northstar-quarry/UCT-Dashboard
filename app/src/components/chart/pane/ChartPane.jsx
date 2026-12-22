@@ -102,6 +102,7 @@ import { ratioRoundTheClock } from '../../../lib/cryptoPairs'
 import { sessionClampApplies } from '../../../data/barStore/extendedSession'
 import { clampHeaderScale, uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { modifyDefinition } from './modifyDoor'
+import { noteRender } from '../../../lib/renderCause'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -327,6 +328,7 @@ function ChartPane({
   onResetWatermark = null,
   watermarkCustomized = false,
 }, ref) {
+  noteRender('ChartPane', hostSym)   // the rig's render-cause probe (lib/renderCause.js)
   // ⭐⭐ (owner 2026-12-19: every chart location has the main chart's header) "compact" no longer sheds by itself: the
   // pane draws the main chart's ONE-ROW header and the row's fit ladder sheds what does not fit, as on /charts. The prop
   // is kept for its hosts (it names their intent: a small pane), and `compact` stays false so every gate below reads as
