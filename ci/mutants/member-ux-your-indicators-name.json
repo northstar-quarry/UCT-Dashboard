@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Member-experience audit of 2026-12-21, item 25 (needs the owner's call): the studio names the saved list \"Your indicators\", as the rest of the product does.",
+ "mutants": [
+  {
+   "id": "YN-1",
+   "mutant": "the save-without-adding button calls the list by its old name",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "onClick={saveOnly}>Save to Your indicators</button>}",
+   "to": "onClick={saveOnly}>Save to My Indicators</button>}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.listName.test.jsx",
+   "expectRed": "the save-without-adding button"
+  },
+  {
+   "id": "YN-2",
+   "mutant": "the no-chart note calls the list by its old name",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "so it can be saved to Your indicators but not added.</p>}",
+   "to": "so it can be saved to My Indicators but not added.</p>}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.listName.test.jsx",
+   "expectRed": "the note where no chart can be changed"
+  }
+ ]
+}
