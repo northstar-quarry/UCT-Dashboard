@@ -97,10 +97,27 @@ const CANNOT = new RegExp([
 ].join('|'), 'i')
 /** What it does NOT do, or does ONLY in one case, said as the sentence's own statement: before its first comma, and within
  *  its first words. ⛔ "..., so a wick alone never counts" and "..., with lows that do not undercut" are parts of a rule. */
-const LEAVES_OUT = /^[^,;:(]{0,70}?(?:\b(?:(?:does|do|did|is|are|was|were|will|has|have) not|(?:does|do|did|is|are|was|were|wo|has|have)n['’]t|never|no longer)\b|(?<!\bnot )\bonly\b)/i
+/* ⛔ NO LOOKBEHIND (2026-12-22). The "only" half was written `(?<!\bnot )\bonly\b` inside one pattern. A lookbehind in a
+   regex LITERAL is a syntax error for the whole chunk on iOS before 16.4 (the phone app's WebView), and it turned the
+   master deploy gate red (agent/agentNoLookbehindStrings.test.js pins every such site), so nothing could deploy. The
+   same test, written out: the negations stay one pattern; "only" is found where the pattern would have found it (within
+   the first 70 characters, before the first , ; : or open bracket) and passed unless "not " stands right before it.
+   foldReply.noLookbehind.test.js holds the two equal on a corpus. */
+const SAYS_NOT = /^[^,;:(]{0,70}?\b(?:(?:does|do|did|is|are|was|were|will|has|have) not|(?:does|do|did|is|are|was|were|wo|has|have)n['’]t|never|no longer)\b/i
+const NOT_JUST_BEFORE = /\bnot $/i
+export function leavesOut(s) {
+  if (SAYS_NOT.test(s)) return true
+  const stop = s.search(/[,;:(]/)
+  const limit = Math.min(70, stop === -1 ? s.length : stop)
+  const only = /\bonly\b/gi
+  for (let m = only.exec(s); m && m.index <= limit; m = only.exec(s)) {
+    if (!NOT_JUST_BEFORE.test(s.slice(0, m.index))) return true
+  }
+  return false
+}
 const SETTINGS_LIST = /^\s*(?:Settings|Defaults?|You can (?:also )?change|In (?:the|its) settings)\b/i
 const oneSentence = (s) => !/\n\s*\S/.test(s) && !BULLET.test(s) && !INLINE_LIST.test(s) && !SETTINGS_LIST.test(s)
-export const isCaveat = (s) => oneSentence(s) && (CANNOT.test(s) || LEAVES_OUT.test(s.trimStart()))
+export const isCaveat = (s) => oneSentence(s) && (CANNOT.test(s) || leavesOut(s.trimStart()))
 
 /** One item of a list the door sent on one line ("Default rules: - Flat base: ... - Shared: ..."): it leans on what stands
  *  before it. */

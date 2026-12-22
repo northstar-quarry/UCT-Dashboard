@@ -25,6 +25,15 @@
   padding: 6px 14px; cursor: pointer; font-weight: 600;
 }
 .addBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+/* QA pass 4 (2026-12-21): the fact field, its category and "Add" did not fit a phone row (a text field does not shrink
+   below its own width), so Settings > Compass panned 94 px sideways at 375 and 79 px at 390, measured live. The field
+   may shrink, and on a phone it takes the first line while the category and Add share the second. */
+.input { min-width: 0; }
+@media (max-width: 640px) {
+  .addRow { flex-wrap: wrap; }
+  .input { flex: 1 1 100%; }
+  .select { flex: 1 1 0; min-width: 0; }
+}
 
 .factsList { display: flex; flex-direction: column; gap: 4px; }
 .factRow {

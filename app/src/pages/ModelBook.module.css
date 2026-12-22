@@ -140,6 +140,10 @@
   to   { opacity: 1; transform: translateY(0); }
 }
 .hubCard:hover { transform: translateY(-4px); }
+/* QA pass 4 (2026-12-21): on the Light theme the card kept its dark frosted panel under the light theme's ink, so the
+   gold title and "Explore" read 1.2:1 on grey (measured on the live iPhone app). Light gets a light frosted panel. */
+:global([data-theme='light']) .hubCard { background: rgba(255, 255, 255, 0.82); }
+:global([data-theme='light']) .hubCardLabel { text-shadow: none; }
 .hubCardLabel {
   font-family: var(--font-display);
   font-size: 16.5px;
