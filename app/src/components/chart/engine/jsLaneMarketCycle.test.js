@@ -169,6 +169,43 @@ describe('bar.ta.marketCycle: every state has an exit', () => {
   })
 })
 
+// ⭐⭐ (2026-12-22, rig N496: six builds of six) THE MEMBER'S OWN END OF THE UPTREND. "Keep it on until the rally low is
+// undercut" was built from the state, which also ends on a new decline from the uptrend's high: the helper had no way to say
+// the one exit the member named. exit: 'rallyLow' is that way, for an uptrend a follow-through day began and no other.
+describe("bar.ta.marketCycle: exit 'rallyLow', the member's own end of a confirmed uptrend", () => {
+  // PATH B2. Path B to bar 25 (101, low 100.5: 8% under the uptrend's high 110.5, the rally low 90.5 untouched), then 102, 95,
+  // 90 (bar 28, low 89.5 < 90.5: the rally low is UNDERCUT). By default bar 25 is a correction and bar 26 a new day 1 with the
+  // low 100.5; with exit 'rallyLow' the uptrend of bar 18 runs on to bar 27 on its own low and ends on bar 28, 'failed'.
+  const B2 = [...A.slice(0, 19), 98, 101, 104, 107, 110, 105, 101, 102, 95, 90]
+  it('the uptrend a follow-through day began outlasts a new 8% decline and ends where its rally low is undercut', () => {
+    const m = run(make(B2, A_VOL), "{ exit: 'rallyLow' }")
+    expect(m.st.slice(18, 28)).toEqual(Array(10).fill(UP))
+    expect([m.low[25], m.lowBar[25], m.ftdBar[25], m.low[27], m.ftdBar[27]]).toEqual([90.5, 14, 18, 90.5, 18])
+    expect([m.st[28], m.on('correction'), m.on('failed'), m.on('ftd')]).toEqual([COR, [11, 28], [28], [18]])
+  })
+  it("CONTROL: with no exit option, and with exit 'any', the same bars correct on the decline as before", () => {
+    for (const opts of ['', "{ exit: 'any' }", '{ exit: null }']) {
+      const m = run(make(B2, A_VOL), opts)
+      expect([m.st[25], m.on('correction'), m.on('failed')]).toEqual([COR, [11, 25], [27]])   // 27: the NEW attempt's low 100.5 undercut
+      expect([m.st[26], m.low[26], m.lowBar[26]]).toEqual([RAL, 100.5, 25])
+    }
+  })
+  it('an uptrend no follow-through day began still corrects on the decline: the opening one, and a recovered one', () => {
+    // the opening uptrend of path A (no rally low at all) corrects on bar 11 as ever
+    expect(run(make(B2, A_VOL), "{ exit: 'rallyLow' }").on('correction')[0]).toBe(11)
+    // path E recovers on bar 13 with no follow-through day; then 100, 104 (high 104.2, 8% under is 95.86), 95 (low 94.5, far
+    // above the old low 89.5): a new correction on bar 18, with the option and without
+    const E2 = [100, 100, 100, ...Array.from({ length: 13 }, (_, k) => 90 + 0.5 * k), 100, 104, 95]
+    for (const opts of ["{ highLen: 10, exit: 'rallyLow' }", '{ highLen: 10 }']) {
+      const m = run(make(E2, {}, { up: 0.2 }), opts)
+      expect([m.on('recovered'), m.ftdBar[17], m.st[17], m.st[18], m.on('correction'), m.on('failed')]).toEqual([[13], null, UP, COR, [3, 18], []])
+    }
+  })
+  it('any other word for the exit is refused by name', () => {
+    expect(() => runScript(Q, src("{ exit: 'low' }"), { bars: make(A), inputs: {} })).toThrow(/marketCycle: exit is 'any' or 'rallyLow', got "low"/)
+  })
+})
+
 describe('bar.ta.marketCycle: distribution days and an uptrend under pressure', () => {
   // PATH F. Bar 0 = 100. Odd bars 1, 3, .. 11 close 0.5% down on volume 200 (the bar before: 100): six distribution days.
   // Even bars close flat on volume 100. The sixth (bar 11) puts the uptrend UNDER PRESSURE; flat on volume 100 from there.

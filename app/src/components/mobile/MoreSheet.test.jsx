@@ -1,10 +1,11 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { vi } from 'vitest'
 
 let mockPlan = 'pro'
 let mockRole = null
 let mockArchiveOn = false
+const mockLogout = vi.fn(async () => {})
 vi.mock('../../context/AuthContext', () => ({
   useAuth: () => ({
     user: { id: 1, display_name: 'Pat', role: mockRole },
@@ -12,6 +13,7 @@ vi.mock('../../context/AuthContext', () => ({
     // AuthContext is the single source for paid access (admin counts as paid).
     isPaid: mockRole === 'admin' || (!!mockPlan && mockPlan !== 'free'),
     wisdomArchiveEnabled: mockArchiveOn,
+    logout: mockLogout,
   }),
 }))
 vi.mock('swr', () => ({ default: () => ({ data: null }) }))
@@ -174,5 +176,44 @@ describe('locked rows where the client may not sell', () => {
     expect(wire).not.toHaveAttribute('aria-disabled')
     fireEvent.click(wire)
     expect(onClose).toHaveBeenCalled()
+  })
+})
+
+// Top-tier audit #14: Sign out from the menu, two taps so a brushed row never signs anyone out.
+describe('Sign out', () => {
+  function Where() { return <p data-testid="where">{useLocation().pathname}</p> }
+  function renderAt() {
+    const onClose = vi.fn()
+    render(
+      <MemoryRouter initialEntries={['/charts']}>
+        <Routes><Route path="*" element={<><MoreSheet open onClose={onClose} /><Where /></>} /></Routes>
+      </MemoryRouter>,
+    )
+    return onClose
+  }
+  beforeEach(() => { mockLogout.mockClear(); vi.useRealTimers() })
+
+  test('the first tap only arms it; the second signs out, closes the menu and lands on /login', async () => {
+    const onClose = renderAt()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(mockLogout).not.toHaveBeenCalled()
+    const armed = screen.getByRole('button', { name: 'Tap again to sign out' })
+    expect(armed.dataset.signOut).toBe('armed')
+    fireEvent.click(armed)
+    await vi.waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/login'))
+    expect(mockLogout).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  test('an armed Sign out disarms by itself', async () => {
+    vi.useFakeTimers()
+    const { SIGN_OUT_ARM_MS } = await import('./MoreSheet')
+    renderAt()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(screen.getByRole('button', { name: 'Tap again to sign out' })).toBeInTheDocument()
+    act(() => { vi.advanceTimersByTime(SIGN_OUT_ARM_MS + 1) })
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+    expect(mockLogout).not.toHaveBeenCalled()
+    vi.useRealTimers()
   })
 })
