@@ -850,7 +850,7 @@ function StudioBody({
     const items = (res.receipt && res.receipt.items ? res.receipt.items : []).map((it) => (it.kind === 'chart'
       ? { ...it, ok: true, text: 'Not added to this chart. Add it from Indicators whenever you want it.' } : it))
     const receipt = res.receipt ? { ...res.receipt, items, status: items.every((i) => i.ok) ? 'complete' : 'partial',
-      title: items.every((i) => i.ok) ? 'Saved to My Indicators' : res.receipt.title } : null
+      title: items.every((i) => i.ok) ? 'Saved to Your indicators' : res.receipt.title } : null
     onClose?.({ saved: res, receipt })
   }, [conv, clearPreview, onClose])
 
@@ -1135,7 +1135,7 @@ function StudioBody({
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
-            : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>
+            : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to Your indicators.' : 'It ran on your chart.') : d.notes[0]}</p>
           {live && (
             <div className={styles.cardActions}>
               {scriptEdit ? (
@@ -1237,13 +1237,13 @@ function StudioBody({
       )}
       <div className={styles.cardActions}>
         <button type="button" className={styles.gold} data-testid="create-indicator-card-save" disabled={!canPrimary} onClick={save}>{primaryLabel}</button>
-        {!editMode && <button type="button" className={styles.ghost} data-testid="create-indicator-save-only" disabled={!conv.canSave} onClick={saveOnly}>Save to My Indicators</button>}
+        {!editMode && <button type="button" className={styles.ghost} data-testid="create-indicator-save-only" disabled={!conv.canSave} onClick={saveOnly}>Save to Your indicators</button>}
         {editMode && <button type="button" className={styles.ghost} data-testid="create-indicator-save-as-new" disabled={!conv.canSaveAsNew}
           title="Keep the saved one as it is and save this as a new indicator" onClick={saveAsNew}>Save as new</button>}
         {canOpenEditor && <button type="button" className={styles.ghost} data-testid="create-indicator-edit-formula" onClick={openEditor}
           title={editMode ? 'Open it in the formula editor' : 'Open this draft in the formula editor. Your conversation is kept.'}>{EDIT_FORMULA}</button>}
       </div>
-      {!onChange && !editMode && <p className={styles.replyNote} data-testid="create-indicator-no-chart">No chart can be changed from here, so it can be saved to My Indicators but not added.</p>}
+      {!onChange && !editMode && <p className={styles.replyNote} data-testid="create-indicator-no-chart">No chart can be changed from here, so it can be saved to Your indicators but not added.</p>}
       <div className={styles.cardLinks}>
         <button type="button" className={styles.linkBtn} aria-haspopup="dialog" data-testid="create-indicator-settings-toggle"
           onClick={() => setSettingsWin(true)}>{plainSettings.length ? `Settings (${plainSettings.length})` : 'Settings'}</button>
