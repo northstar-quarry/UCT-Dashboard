@@ -18,7 +18,7 @@ import { createHistorySource, periodsFor, seriesFor } from '../historyLake/sourc
 import { parseKey, isIntradayTf } from './types'
 import { lakeTargetBars, etDateOf } from '../../utils/historyPrepend'
 import { etMidnightEpoch } from '../historyLake/adjust'
-import { truthPrice, serverVolume } from '../deviceStore/price'
+import { serverPrice, truthPrice, serverVolume } from '../deviceStore/price'
 
 // (the lake's per-browser switch: data/historyLake/lakeIndex.js, a leaf the page's boot imports too; re-exported here)
 export { HISTORY_LAKE_KEY, historyLakeEnabled, lakeOnByDefault } from '../historyLake/lakeIndex'
@@ -36,12 +36,14 @@ import { historyLakeEnabled, lakeOnByDefault } from '../historyLake/lakeIndex'
  *
  * ⭐ R5 (2026-12-22, one intraday truth): a raw lake price takes the ARBITER's 4 decimals, decimal half-up on its 1e-6
  * integer (deviceStore/price.js truthPrice), which is what the vendor's settled bars and so /api/bars carry: Python's
- * round of the float drew 0.7000 where the server has 0.7001 (the i2 sub-$1 half-ticks). A split-adjusted price keeps
- * the server's rule (off the 1e-6 grid).
+ * round of the float drew 0.7000 where the server has 0.7001 (the i2 sub-$1 half-ticks). A split-adjusted bar
+ * (before the load's `rawFrom`, historyLake/source.js) keeps the server's rule: how the vendor rounds an adjusted
+ * price was not measured (PR0 compared raw bars), and that path is PR7's.
  */
 export function lakeBar(cols, i) {
+  const px = cols.rawFrom != null && cols.t[i] < cols.rawFrom ? serverPrice : truthPrice   // adjusted: PR7's
   return {
-    t: cols.t[i], o: truthPrice(cols.o[i]), h: truthPrice(cols.h[i]), l: truthPrice(cols.l[i]), c: truthPrice(cols.c[i]),
+    t: cols.t[i], o: px(cols.o[i]), h: px(cols.h[i]), l: px(cols.l[i]), c: px(cols.c[i]),
     v: serverVolume(cols.v[i]),
   }
 }

@@ -79,8 +79,8 @@ const LAKE_SCALE = 1e6
  * tools/history_lake/intraday_truth.py `price4`, `(x + 50) // 100`; truthPrice.cases.json holds the cases both suites
  * read.
  *
- * Only a price ON the 1e-6 grid (a raw lake price, `int / pscale`) has an exact integer to round: a split-adjusted one
- * (raw / f, historyLake/adjust.js) is off the grid and keeps the server's rule here (that path is PR7's to carry).
+ * Only a price ON the 1e-6 grid (a raw lake price, `int / pscale`) has an exact integer to round; one off it keeps the
+ * server's rule. barStore/historyFeed.js lakeBar asks it for RAW-basis bars only (split-adjusted ones are PR7's).
  * Non-numbers, NaN, ±Infinity and ±0 come back unchanged.
  */
 export function truthPrice(x) {
