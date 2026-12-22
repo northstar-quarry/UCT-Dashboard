@@ -66,7 +66,7 @@ import { EVENT_VENUE, EVENTS_KEY, EVENT_TICKER, eventReadOf, eventStaticRefusal,
   eventTimeframeCode, placeEvents, markEventSeries, EARNINGS_WINDOW_FROM, EVENT_DATE_KEY } from './pineEvents.js'
 // ⭐⭐ T4 F1b — the chart's own financial figures (`request.financial`), as UCT data from company filings
 import { LATEST_ONLY_SERIES, FINANCIAL_KEY, FINANCIAL_UNKNOWN_CODE, financialReadOf, financialLabel, financialTimeframeCode, placeFinancial, lagFinancialField,
-  reportLagField, deriveReportField, deriveDaysSince,
+  reportLagField, deriveReportField, deriveDaysSince, financialChartsOf,
   markFinancialSeries, financialKeyOf } from './pineFinancial.js'
 
 /** The venue spelling `pine.js::otherSymbolOf` records for the chart's own
@@ -2104,9 +2104,9 @@ export function financialDecision(ticker, ctx = {}) {
       + 'chart: UCT dates each figure by the session its company filing became public in, so it is served on daily, weekly '
       + `and monthly charts; ${notComputed}` }
   }
-  // ⭐⭐ E107 — a field the catalog serves on some of those only (one derived on DAILY bars: the days since a report, the
-  // move across it), refused by name on any other
-  if (Array.isArray(read.charts) && !read.charts.includes(tfCode)) {
+  // ⭐⭐ E107 — a field the catalog serves on some of those only (one derived on DAILY bars: the move across a report),
+  // refused by name on any other (2026-12-22: the days since a report are placed on a week and a month too)
+  if (!financialChartsOf(read).includes(tfCode)) {
     return { code: R.FINANCIAL_TIMEFRAME, reason: `${label} on a \`${tfCode}\` chart: it is computed on daily bars, so it is `
       + `served on a daily chart only; ${notComputed}` }
   }
@@ -2176,7 +2176,7 @@ export function financialDecision(ticker, ctx = {}) {
   const placed = placeFinancial(read.gaps, lagged, bars, tfCode, { latestOnly: read.series === LATEST_ONLY_SERIES })
   if (placed.why) return { code: R.FINANCIAL_ARGUMENT, reason: `${label} cannot be placed: ${placed.why}` }
   // ⭐⭐ E107 — the days since a report: each bar's own day less the report date carried there
-  if (read.derive === 'daysSince') deriveDaysSince(placed.series)
+  if (read.derive === 'daysSince') deriveDaysSince(placed.series, tfCode)
   const first = placed.series.length ? isoDay(placed.series[0].t) : null
   return { series: markFinancialSeries(placed.series, { ticker, symbol: who, field: read.field, period: read.period,
     knownFrom: typeof field.knownFrom === 'string' ? field.knownFrom : null, from: first, unknown: placed.unknown || null }) }
