@@ -1,9 +1,10 @@
 {
-  "version": 3,
-  "generated": "2026-11-18",
-  "revs": {"META": 3, "CALY": 3, "CCC": 3, "MSGE": 3, "STRC": 3, "GEN": 3, "ACT": 3, "ADPT": 3, "ALF": 3, "AMR": 3, "BOX": 3, "CAI": 3, "CRC": 3, "FIG": 3, "FRSH": 3, "FSBC": 3, "GIW": 3, "MDA": 3, "NINE": 3, "PBA": 3, "RVI": 3, "SE": 3, "SLS": 3, "SOLS": 3, "SUNC": 3, "TLN": 3, "VAL": 3, "VIA": 3, "B": 3, "DOC": 3, "ARIS": 3, "ACIC": 3},
+  "version": 4,
+  "generated": "2026-12-22",
+  "revs": {"META": 3, "CALY": 3, "CCC": 3, "MSGE": 3, "STRC": 3, "GEN": 3, "ACT": 3, "ADPT": 3, "ALF": 3, "AMR": 3, "BOX": 3, "CAI": 3, "CRC": 3, "FIG": 3, "FRSH": 3, "FSBC": 3, "GIW": 3, "MDA": 3, "NINE": 3, "PBA": 3, "RVI": 3, "SE": 3, "SLS": 3, "SOLS": 3, "SUNC": 3, "TLN": 3, "VAL": 3, "VIA": 3, "B": 3, "DOC": 3, "ARIS": 3, "ACIC": 3,
+           "AM": 4, "BEP": 4, "CHRD": 4, "CNH": 4, "CR": 4, "CZR": 4, "ENR": 4, "ET": 4, "FAF": 4, "FNF": 4, "FOX": 4, "FOXA": 4, "HHH": 4, "INBX": 4, "IR": 4, "LAB": 4, "LAC": 4, "MAKO": 4, "MPT": 4, "NWS": 4, "NWSA": 4, "TRON": 4, "WES": 4},
   "retired": [],
-  "how": "Every symbol another company held before (52, from the vendor's ticker events, tools/history_lake/identity.py) was checked against production's daily series for a price break at the edges of the other company's window. These five serve another company inside a window. GEN (2026-11-18) was found by a census of every universe daily series for price breaks and checked day by day against an independent vendor's per-company series: its earlier holders are delisted, so the events file cannot name them. `source`: the symbol the current company traded as during the window (its bars replace the window's); null: it did not trade yet (the window is dropped). `from` null: everything before `until`. Dates are ET trading dates, `until` exclusive.",
+  "how": "Every symbol another company held before (52, from the vendor's ticker events, tools/history_lake/identity.py) was checked against production's daily series for a price break at the edges of the other company's window. These five serve another company inside a window. GEN (2026-11-18) was found by a census of every universe daily series for price breaks and checked day by day against an independent vendor's per-company series: its earlier holders are delisted, so the events file cannot name them. `source`: the symbol the current company traded as during the window (its bars replace the window's); null: it did not trade yet (the window is dropped). `from` null: everything before `until`. Dates are ET trading dates, `until` exclusive. (2026-12-22, version 4) Tickers that passed to another company with no long gap (IR, ENR, CZR ...) were found with tools/bars_handover_check.py: each served daily series against an independent vendor that follows the company, day by day. A window is where the two keep no steady ratio (or, CHRD and CNH, where that vendor has no bars before the company listed).",
   "symbols": {
     "META": [
       {"from": "2021-06-30", "until": "2022-01-31", "source": "FB",
@@ -134,6 +135,102 @@
     "ACIC": [
       {"from": "2020-12-18", "until": "2021-09-17", "source": null,
        "why": "Atlas Crest Investment Corp (a SPAC, ~$10) traded as ACIC until its 2021-09-16 merger into Archer Aviation; American Coastal's own lineage (then UIHC, $3.15 on 2021-09-17) agrees with an independent vendor before and after"}
+    ],
+    "AM": [
+      {"from": null, "until": "2019-03-13", "source": null,
+       "why": "Antero Midstream Partners LP until 2019-03-12 ($23.86); the current company, which traded as AMGP, from 2019-03-13 ($12.54)"}
+    ],
+    "BEP": [
+      {"from": null, "until": "2010-02-01", "source": null,
+       "why": "another security traded as BEP: 849 shared sessions at 0.52 to 1.36 times the company's own closes until 2010-01-29, then one ratio from 2010-02-01"}
+    ],
+    "CHRD": [
+      {"from": null, "until": "2010-06-17", "source": null,
+       "why": "Chordiant Software until it was bought ($5.04 on 2010-04-21); the current company (listed as Oasis Petroleum) from 2010-06-17 ($14.88). The 57-day gap is too short, and the step too small, for the chart's own cutoff"}
+    ],
+    "CNH": [
+      {"from": null, "until": "2013-09-30", "source": null,
+       "why": "CNH Global N.V. until 2013-09-27 ($49.96); CNH Industrial from 2013-09-30 ($10.88)"}
+    ],
+    "CR": [
+      {"from": null, "until": "2023-04-04", "source": null,
+       "why": "the earlier Crane (now CXT) until 2023-04-03 ($114.42); the Crane Company it separated from 2023-04-04 ($79.00)"}
+    ],
+    "CZR": [
+      {"from": null, "until": "2020-07-21", "source": null,
+       "why": "the earlier Caesars until 2020-07-20 ($12.37); the company that bought it, which traded as ERI, from 2020-07-21 ($38.40)"}
+    ],
+    "ENR": [
+      {"from": null, "until": "2015-07-01", "source": null,
+       "why": "the earlier Energizer (now EPC) until 2015-06-30 ($131.55); the Energizer it separated from 2015-07-01 ($34.05)"}
+    ],
+    "ET": [
+      {"from": null, "until": "2006-12-27", "source": null,
+       "why": "E*TRADE until 2006-12-26 ($5.66 on this series' basis); the current company, which traded as ETE, from 2006-12-27 ($7.76)"},
+      {"from": "2012-03-22", "until": "2013-07-12", "source": null,
+       "why": "another security traded as ET: $6.28 on 2012-03-22 after the company's $10.81, 327 sessions at 0.32 to 0.67 times its own closes; the company again from 2013-07-12 ($16.16)"}
+    ],
+    "FAF": [
+      {"from": null, "until": "2010-06-02", "source": null,
+       "why": "The First American Corporation (then CoreLogic) until 2010-06-01 ($32.84); the First American Financial it separated from 2010-06-02 ($14.48)"}
+    ],
+    "FNF": [
+      {"from": null, "until": "2006-11-10", "source": null,
+       "why": "the earlier Fidelity National Financial until 2006-11-09 ($22.06, $44.09 before its last distribution); the current company, which traded as FNT, from 2006-11-10 ($21.80)"}
+    ],
+    "FOX": [
+      {"from": null, "until": "2019-03-19", "source": null,
+       "why": "Twenty-First Century Fox until 2019-03-18 ($51.04); Fox Corporation from 2019-03-19 ($39.55)"}
+    ],
+    "FOXA": [
+      {"from": null, "until": "2019-03-19", "source": null,
+       "why": "Twenty-First Century Fox until 2019-03-18 ($51.36); Fox Corporation from 2019-03-19 ($40.34)"}
+    ],
+    "HHH": [
+      {"from": null, "until": "2011-12-27", "source": null,
+       "why": "an exchange-traded holding traded as HHH until 2011-12-23 ($70.21); the current company, which traded as HHC, from 2011-12-27 ($14.28 on this series' basis)"},
+      {"from": "2021-10-20", "until": "2022-07-18", "source": null,
+       "why": "another security traded as HHH: 183 sessions at 0.15 to 0.31 times the company's own closes, where every other day keeps 0.333; the company again from 2022-07-18"}
+    ],
+    "INBX": [
+      {"from": null, "until": "2024-05-30", "source": null,
+       "why": "the earlier Inhibrx until it was bought (2024-05-29, $34.11); the Inhibrx Biosciences it separated from 2024-05-30 ($15.86)"}
+    ],
+    "IR": [
+      {"from": null, "until": "2020-03-02", "source": null,
+       "why": "the earlier Ingersoll-Rand (now TT) until 2020-02-28 ($129.04); the current company, which traded as GDI, from 2020-03-02 ($32.80)"}
+    ],
+    "LAB": [
+      {"from": null, "until": "2011-06-29", "source": null,
+       "why": "LaBranche until 2011-06-28 ($133.35 on this series' basis); the current company, which traded as FLDM, from 2011-06-29"}
+    ],
+    "LAC": [
+      {"from": null, "until": "2023-10-04", "source": null,
+       "why": "the earlier Lithium Americas (now LAR) until 2023-10-03 ($16.19); the Lithium Americas it separated from 2023-10-04 ($11.72)"}
+    ],
+    "MAKO": [
+      {"from": null, "until": "2013-12-20", "source": null,
+       "why": "MAKO Surgical until it was bought (2013-12-16, $29.99); the current company from 2013-12-20 ($1.20)"}
+    ],
+    "MPT": [
+      {"from": null, "until": "2007-07-17", "source": "MPW",
+       "why": "a fund traded as MPT until 2007-07-16 ($12.77); the current company traded as MPW from its first day (2005-07-08), and its bars replace the fund's"}
+    ],
+    "NWS": [
+      {"from": null, "until": "2013-07-01", "source": null,
+       "why": "the earlier News Corporation (then Twenty-First Century Fox) until 2013-06-28 ($32.82); the News Corp it separated from 2013-07-01 ($14.87)"}
+    ],
+    "NWSA": [
+      {"from": null, "until": "2013-07-01", "source": null,
+       "why": "the earlier News Corporation (then Twenty-First Century Fox) until 2013-06-28 ($32.58); the News Corp it separated from 2013-07-01 ($14.79)"}
+    ],
+    "TRON": [
+      {"from": null, "until": "2024-08-14", "source": null,
+       "why": "a blank-check company traded as TRON until 2023-08, and its ~$11 to $13 closes stand on 90 days scattered through the current company's first year ($1 to $5, listed 2023-08-15 as SRM); the first day with no more of them is 2024-08-14"}
+    ],
+    "WES": [
+      {"from": null, "until": "2019-02-28", "source": null,
+       "why": "Western Gas Partners until 2019-02-27 ($49.55); the current company, which traded as WGP, from 2019-02-28 ($33.46)"}
     ]
   }
 }
