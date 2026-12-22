@@ -1,6 +1,6 @@
 // ⭐ (2026-12-21, the slow-PC rig on production: 43 of 43 arrow presses refused 'stale' found the row ahead's layer drawn from
 // the device's regular-session copy and the store holding the server's answer of both sessions) THE ROW AHEAD FLIPS WHEN THE
-// ROWS IT DREW ARE THE ROWS THE CHART DRAWS NOW (doubleBuffer drawnCurrentness `session`), and such a flip never defers the
+// ROWS IT DREW ARE THE ROWS THE CHART DRAWS NOW (doubleBuffer drawnRowsProof `session`), and such a flip never defers the
 // shown layer's catch-up: the store holds rows the layer's snapshot does not, so it takes the store's snapshot in the press.
 //   F1 (red first) pre-market and after-hours rows joined the store after the hidden 5m chart reported: the press flips,
 //      counted (sessionFlips), and the shown layer is NOT marked current (its catch-up runs in this commit)

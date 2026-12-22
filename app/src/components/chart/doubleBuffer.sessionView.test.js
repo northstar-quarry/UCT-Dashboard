@@ -16,7 +16,7 @@
 //   V7 drawnRowsOf: one filter per array, the array itself when nothing is hidden
 //   V8 the layer's own array held some hidden rows (an after-hours tail): compared by what it drew
 import { describe, it, expect } from 'vitest'
-import { flipDecision, drawnRowsOf, drawnCurrentness } from './doubleBuffer'
+import { flipDecision, drawnRowsOf, drawnRowsProof } from './doubleBuffer'
 import { keepRthBars } from './barTime'
 
 // 2026-12-14 (Mon) and 2026-12-15 (Tue), regular sessions 09:30-16:00 ET = 14:30-21:00 UTC
@@ -44,7 +44,7 @@ describe('the flip rule: the rows a regular-hours chart draws', () => {
 
   it('V1 a regular-hours chart flips, marked session', () => {
     expect(flipDecision(want, report, () => joined, ok)).toEqual({ flip: true, why: 'flip', byContent: true, session: true })
-    expect(drawnCurrentness(joined, report)).toEqual({ cur: true, session: true })
+    expect(drawnRowsProof(joined, report)).toEqual({ cur: true, session: true })
     // the view still decides after the bars
     expect(flipDecision(want, report, () => joined, () => 'view-short')).toEqual({ flip: false, why: 'view-short' })
   })
@@ -101,9 +101,9 @@ describe('the flip rule: the rows a regular-hours chart draws', () => {
     expect(flipDecision(want, report, () => drawn.map(copy), ok)).toEqual({ flip: true, why: 'flip', byContent: true })
     const ticked = drawn.map(copy); ticked[155] = Object.freeze({ ...ticked[155], c: 10.01 })
     expect(flipDecision(want, report, () => ticked, ok)).toEqual({ flip: true, why: 'flip', byContent: true, tail: true })
-    expect(drawnCurrentness(drawn, report)).toEqual({ cur: true, session: false })
-    expect(drawnCurrentness(null, report)).toEqual({ cur: false, session: false })
-    expect(drawnCurrentness(joined, { ...report, bars: null })).toEqual({ cur: false, session: false })
+    expect(drawnRowsProof(drawn, report)).toEqual({ cur: true, session: false })
+    expect(drawnRowsProof(null, report)).toEqual({ cur: false, session: false })
+    expect(drawnRowsProof(joined, { ...report, bars: null })).toEqual({ cur: false, session: false })
     expect(flipDecision(want, { ...report, bars: null }, () => joined, ok)).toEqual(STALE)
   })
 

@@ -278,7 +278,7 @@ export function drawnRowsOf(bars, report) {
  *  (drawnRowsOf) where the store's whole array differs only in rows its regular-hours view hides. The one rule the
  *  press's decision (flipDecision) and the flip's commit (useDoubleBuffer) both ask. Every bar the chart draws is
  *  compared, t/o/h/l/c/v, exactly as before: a drawn bar that differs is still false. */
-export function drawnCurrentness(now, report, need = 0) {
+export function drawnRowsProof(now, report, need = 0) {
   const drawn = report ? report.bars : null
   if (!drawn) return { cur: false, session: false }
   if (barsCurrentFor(now, drawn, need)) return { cur: true, session: false }
@@ -467,11 +467,11 @@ export function flipDecision(want, report, barsNow, view) {
   // rebuilt): every bar compared, t/o/h/l/c/v, nothing sampled (barsContentEqual). Any bar that differs is still 'stale'.
   // (barsCurrentFor) ...or the store's newest rows ARE the drawn ones, covering the view (`want.need`), older rows joined since
   // ⚡ (2026-12-04) ...or the same bars but the developing one (barsCurrentButTail): a flip with its catch-up after the paint
-  // ⭐ (2026-12-21) ...or the rows the chart DRAWS are the store's of now (drawnCurrentness `session`): the store's array
+  // ⭐ (2026-12-21) ...or the rows the chart DRAWS are the store's of now (drawnRowsProof `session`): the store's array
   // gained rows a regular-hours view hides (the pre-market and after-hours rows of the server's answer, joined after the
   // device's copy painted), and every drawn bar still compares equal
   if (!report.bars) return { flip: false, why: 'stale' }
-  const c = drawnCurrentness(now, report, want.need || 0)
+  const c = drawnRowsProof(now, report, want.need || 0)
   if (!c.cur) return { flip: false, why: 'stale' }
   let v = 'view-unknown'
   try { v = view ? view() : 'ok' } catch { v = 'view-unknown' }
@@ -672,7 +672,7 @@ export function noteDecision(d, sym, extra = {}) {
   if (d.flip) _stats.flips += 1
   else _stats.switches += 1
   if (d.flip && d.byContent) _stats.contentFlips += 1
-  // (2026-12-21) ...and those proved on the rows the chart draws alone (drawnCurrentness `session`)
+  // (2026-12-21) ...and those proved on the rows the chart draws alone (drawnRowsProof `session`)
   if (d.flip && d.session) _stats.sessionFlips += 1
   _stats.why[d.why] = (_stats.why[d.why] || 0) + 1
   // (2026-12-02, #3744) per press kind: presses, and those decided while the layer read had a hidden re-render waiting

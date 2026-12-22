@@ -48,7 +48,7 @@ import { swapLayerDom } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, drawnCurrentness, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
+  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, drawnRowsProof, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
@@ -747,10 +747,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         let need = 0
         try { const n = viewNeed(member, r.tf); need = baseBarsFor(String(r.tf), n) === n ? n : 0 } catch { need = 0 }
         // ⚡ (2026-12-04) a TAIL flip (doubleBuffer barsCurrentButTail): proved current but the developing bar
-        // (2026-12-21) ...asked of the rule the decision asked (drawnCurrentness: the rows the chart draws)
+        // (2026-12-21) ...asked of the rule the decision asked (drawnRowsProof: the rows the chart draws)
         // ⛔ ...and only a proof on the store's WHOLE array defers the shown layer's catch-up: one on the drawn rows alone
         // (`session`) leaves rows in the store the layer's snapshot does not hold, and it catches up in this commit
-        const c = now ? drawnCurrentness(now, r, need) : null
+        const c = now ? drawnRowsProof(now, r, need) : null
         proved = !!c && !c.session && (c.cur === true ? true : (p.d.tail && c.cur === 'tail' ? 'tail' : false))
       } catch { proved = false }
     }
