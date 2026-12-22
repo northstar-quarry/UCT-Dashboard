@@ -37,6 +37,16 @@ def _days(first="2026-01-02", last="2026-06-30"):
 BARS = _days()
 
 
+@pytest.fixture(autouse=True)
+def _a_server_that_holds_the_figure_for_another_symbol(monkeypatch):
+    """Every case here is on a server seen to hold the figure (another symbol's copy has it), so a "none" is the
+    symbol's own. The server that holds it for nobody is `tests/test_door_chart_reads_none_is_the_symbols.py`."""
+    from api.services import pine_financial
+    peer = {"symbol": "PEER", "familyState": "ok",
+            "fields": {FIELD: {"state": "ok", "points": [{"knownFrom": "2026-02-02", "v": 3}]}}}
+    monkeypatch.setattr(pine_financial, "held_in_process", lambda: [peer])
+
+
 def _doc(fields, family="ok", symbol="ACME", state="ready"):
     return {"state": state, "familyState": family, "symbol": symbol, "fields": fields}
 

@@ -29,6 +29,9 @@ class NotSupplied(Exception):
 #: the states of a held field the chart answers with "UCT's store holds no ..." (`otherSymbols.js::financialDecision`:
 #: `FINANCIAL_NONE`, `FINANCIAL_WITHHELD`): a final answer, never "not yet"
 HELD_NONE_STATES = ("missing", "none", "withheld")
+#: the two of them only a symbol whose FILINGS are in hand can be given (`pine_financial.build_fields`): the filings were
+#: read and do not yield the figure, or its per-share figures are withheld. Each is this symbol's own answer.
+FILINGS_READ_STATES = ("missing", "withheld")
 
 
 class HeldNone(list):
@@ -38,6 +41,38 @@ class HeldNone(list):
     Before, this was `NotSupplied`, the check was skipped (`supply-missing`) and nothing was said, so an empty build shipped
     as drawing. A run over it is a real run: its silence is the build's (`door_self_verify.watched` does not count it as
     a read this check failed to hold)."""
+
+
+def symbols_own_none(field: Any) -> bool:
+    """Is this field's empty state one that can only be THIS symbol's answer on this server? The two filings states
+    (`FILINGS_READ_STATES`), and a CURRENT level (`pine_financial_uct.current_fields`: laid over at request time from
+    what this process holds now, with no stored history to be missing: its "none" is "nothing is computed right now",
+    which is what the member's chart is answered too)."""
+    return isinstance(field, Mapping) and (field.get("state") in FILINGS_READ_STATES
+                                           or (field.get("current") is True and field.get("state") == "none"))
+
+
+def held_for_some_symbol(key: str, symbol: str) -> bool:
+    """⭐⭐ (2026-12-21, rig set d alerts-D005 on #5718, four drives of four: "UCT's check on 1500 COST daily bars:
+    `Put/Call OI ratio` has no value on any bar" under a chart that drew 46 values of it) Does THIS SERVER hold the figure
+    ``key`` (`UCT_PUT_CALL_OI_RATIO:D`) for any symbol but ``symbol``? A field's "none" is written whenever the store
+    behind it answered nothing: for a symbol that truly has none, and equally on a server whose copy of that store is
+    empty (a development door, a pod whose volume has not filled) or whose read of it failed (`pine_financial.refresh`
+    names the field "none" then). Only the first is the member's chart's answer. A copy this process already holds
+    (`pine_financial.held_in_process`: no disk read, nothing queued) with that same figure in hand is the proof the store
+    is here, and the "none" is then the symbol's own. Never raises (False)."""
+    try:
+        from api.services import pine_financial
+        own = str(symbol).strip().upper()
+        for doc in pine_financial.held_in_process():
+            if not isinstance(doc, Mapping) or str(doc.get("symbol") or "").strip().upper() == own:
+                continue
+            f = (doc.get("fields") or {}).get(key)
+            if isinstance(f, Mapping) and f.get("state") == "ok" and f.get("points"):
+                return True
+        return False
+    except Exception:                                  # noqa: BLE001 -- unreadable: no proof, so nothing is claimed
+        return False
 
 
 def read_of(ticker: Any) -> Optional[Dict[str, Any]]:
@@ -100,6 +135,9 @@ def column(read: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], doc: Any,
     # a ready document that holds none, or a field the store says it has none of, is the chart's final "nothing drawn"
     if not held and (doc.get("familyState") == "none"
                      or (isinstance(field, Mapping) and field.get("state") in HELD_NONE_STATES)):
+        # (2026-12-21, alerts-D005) "none" is the SYMBOL'S answer only where this server is seen to hold the figure at all
+        if not symbols_own_none(field) and not held_for_some_symbol(f"{read['field']}:D", symbol):
+            raise NotSupplied("this server holds the figure for no symbol, so its none is not this symbol's")
         return HeldNone([None] * len(bars))
     if not held:
         raise NotSupplied("the field is not held")
