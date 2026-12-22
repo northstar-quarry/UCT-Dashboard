@@ -672,6 +672,11 @@ def next_schedule_value_used(source: Any) -> bool:
 PROBE_PRICE = 1000.0
 
 
+#: ⭐⭐ (2026-12-21) the symbol the probe's made-up bars are "of" (`bar.ticker`): a name no setting holds, so a program
+#: that draws only on the tickers a member types is as quiet here as on a chart of another symbol (never '' === '')
+PROBE_TICKER = "UCTPROBE"
+
+
 def _probe_bars(n: int = 160) -> List[Dict[str, Any]]:
     import math
     out, price = [], PROBE_PRICE
@@ -835,7 +840,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     # bars, as a short history is, then a value held for 5 bars at a time), so a throw on a data read is repaired here.
     columns = _probe_data_columns(declared_data(source), len(bars))
     try:
-        result = ssl.run(source, bars, data_columns=columns) if columns else ssl.run(source, bars)
+        result = ssl.run(source, bars, data_columns=columns, ticker=PROBE_TICKER) if columns else \
+            ssl.run(source, bars, ticker=PROBE_TICKER)
     except ssl.ScriptRefused as refused:
         if refused.guard == ssl.GUARD_RUN:
             return f"the program stops with an error when UCT runs it: {str(refused.sentence)[:200]}", None
@@ -852,8 +858,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
         # a line that appears once the member types a setting ("type your average cost and the line appears"): run
         # again with each blank setting filled; only what is still empty then is a problem
         try:
-            again = ssl.run(source, bars, inputs=_typed_in(meta, bars), data_columns=columns) if columns else \
-                ssl.run(source, bars, inputs=_typed_in(meta, bars))
+            again = ssl.run(source, bars, inputs=_typed_in(meta, bars), data_columns=columns, ticker=PROBE_TICKER) \
+                if columns else ssl.run(source, bars, inputs=_typed_in(meta, bars), ticker=PROBE_TICKER)
             empty = output_problem(again.get("meta") or meta, again.get("columns") or {},
                                    (again.get("drawings") or {}).get("count") or 0, len(bars))
         except Exception:                                  # noqa: BLE001 -- the probe never blocks a turn
@@ -2047,7 +2053,11 @@ AFTER_PINE_NOTE = (
 RUN_FACTS_ENV = "DOOR_QUESTION_RUN_FACTS"
 RUN_FACTS_NOTE = ("These are the working build's real numbers on the member's chart data as UCT holds it. When the member "
                   "asks what it reads now, or when something last happened, answer from them, and say the date of the bar "
-                  "the number is from: the member's live chart can hold a newer bar, where the number will have moved.")
+                  "the number is from: the member's live chart can hold a newer bar, where the number will have moved. "
+                  # (2026-12-21, set m M032: 30 grade notes "hedges between two causes instead of checking the bars")
+                  "When the member asks why it did not fire, say what these numbers show happened: which condition "
+                  "was not met and since when, in the member's words (never a code name). Never \"most likely\", and "
+                  "never two possible causes where the numbers settle it; a part they do not show is said as not checked.")
 _QUESTION_LEAD = re.compile(r"^(?:what|why|when|where|how|which|is|are|does|do|did|can|could|should|will|would|explain|"
                             r"tell\s+me)\b", re.I)
 _EDIT_LEAD = re.compile(r"^(?:make|change|add|remove|set|use|switch|turn|put|move|rename|delete|drop|replace|increase|"
