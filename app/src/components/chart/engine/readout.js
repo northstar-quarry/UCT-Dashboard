@@ -660,6 +660,9 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
         if (!Number.isFinite(v)) continue
         value = v
         carried = true
+        // the colour of the bar the value is carried from (a line coloured bar by bar), else the declared one
+        const cc = typeof e.carryColorAt === 'function' ? e.carryColorAt(hoveredTime) : null
+        barColour = typeof cc === 'string' && cc ? cc : null
       }
     }
     if (!carried && typeof e.valueAt === 'function' && hoveredTime !== undefined) {
@@ -1076,6 +1079,7 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
       ...(b.millions === true ? { millions: true } : {}),
       ...(typeof b.valueAt === 'function' ? { valueAt: b.valueAt } : {}),
       ...(typeof b.carryAt === 'function' ? { carryAt: b.carryAt } : {}),
+      ...(typeof b.carryColorAt === 'function' ? { carryColorAt: b.carryColorAt } : {}),
       ...(typeof b.frame === 'string' && b.frame ? { frame: b.frame } : {}),
       ...(typeof b.observationAt === 'function' ? { observationAt: b.observationAt } : {}) }))
   // ⛔ PER INSTANCE, NEVER PER DEFINITION. `cs.indicators[defId]` is the LEGACY

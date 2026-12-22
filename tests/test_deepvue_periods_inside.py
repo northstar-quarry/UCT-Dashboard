@@ -102,3 +102,49 @@ def test_its_key_is_the_charts_own_weekly_or_monthly_or_any_daily():
     assert ssl.parse_read_key("SPY|D|close|now")["sym"] == "SPY"
     assert ssl.parse_read_key("SPY|W|close|now") is None                      # another symbol's weekly: not measured
     assert ssl.parse_read_key("|60|close|now") is None
+
+
+# ⭐⭐ (2026-12-21) LANE PARITY: one generated fixture (``tools/value_cases/periods_inside_fixture.py``), the values computed
+# there by hand, both lanes held to it (the chart's twin: ``jsLaneWeeksOnDays.test.js``). A partial first week, a month and a
+# year end, and a row with no readable day (in no period).
+import json as _json
+import pathlib as _pathlib
+
+FIXTURE = _json.loads((_pathlib.Path(__file__).resolve().parent / "fixtures" / "deepvue" / "periods_inside.json")
+                      .read_text(encoding="utf-8"))
+
+
+def test_THE_SHARED_FIXTURE_every_weekly_and_monthly_case_per_row():
+    rows = FIXTURE["rows"]
+    assert len(FIXTURE["cases"]) == 7 and any(not isinstance(r["t"], str) for r in rows)
+    for case in FIXTURE["cases"]:
+        got = ssl.periods_on_rows(case["tf"], case["field"], rows)
+        assert len(got) == len(rows)
+        for j, (g, w) in enumerate(zip(got, case["want"])):
+            assert _same(g, w), (case["tf"], case["field"], j, g, w)
+        assert sum(w is not None for w in case["want"]) > 40                          # not vacuous
+
+
+DV_WEEKLY_SRC = '''var __dvH = { name: "Weekly", pane: "price", timeframes: ["W"], symbols: [], reqs: { weekly: { tf: "W", sym: null } } };
+globalThis.__dvDef = { name: 'Weekly', panel: 'overlay', outputs: { wc: { type: 'line', color: '#FF9800', label: 'Week close' } },
+  resolve: () => ({ weekly: { timeframe: '1W', gaps: 'raw' } }),
+  compute: (bar) => { const w = bar.tf('weekly'); return { wc: w && w.index >= 0 ? w.close : null }; } };
+indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));'''
+
+
+def test_THE_SERVERS_OWN_PRELUDE_asks_a_daily_alert_for_the_week_the_bar_is_inside():
+    """The real QuickJS prelude, on daily rows: the Deepvue program's weekly read asks ``|W|close|now`` (the period the bar is
+    inside), and the alert's supply answers it with the period's value."""
+    import pytest as _pytest
+    _pytest.importorskip("quickjs")
+    rows = [r for r in FIXTURE["rows"] if isinstance(r["t"], str)]
+    asked = []
+
+    def read(key):
+        asked.append(key)
+        k = ssl.parse_read_key(key)
+        return {"v": ssl.periods_on_rows(k["tf"], k["field"], rows)} if k and k.get("inside") else {"v": [None] * len(rows)}
+    r = ssl.run(DV_WEEKLY_SRC, rows, {}, {"symbols": [], "timeframes": ["W"], "read": read})
+    assert "|W|close|now" in asked, asked
+    want = ssl.periods_on_rows("W", "close", rows)
+    assert r["columns"]["wc"][-1] == _pytest.approx(want[-1])

@@ -2414,10 +2414,11 @@ def _disclosures(raw: Any) -> List[Dict[str, str]]:
     return out
 
 
-def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
+def dropped_line(verdict: Optional[Verdict], reply: Any = None) -> Optional[str]:
     """(2026-12-10) ONE line naming each thing the engine could not reproduce for the script it ran (its own
     ``meta.disclosures`` sentences, deduplicated, at most ``DROPPED_MAX`` then a count), or None when it reproduced
-    everything or did not run. The member hears what their chart will NOT show before they find it missing."""
+    everything or did not run. The member hears what their chart will NOT show before they find it missing.
+    ``reply``: what the reply says so far, so where the alert conditions live is said once (`door_reply_alerts`)."""
     if verdict is None or not verdict.ran or not verdict.disclosures:
         return None
     notes: List[str] = []
@@ -2439,10 +2440,10 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
         if len(notes) > DROPPED_MAX:
             what += f"; and {len(notes) - DROPPED_MAX} more"
         said.append(DROPPED_LINE.format(what=what))
-    if alerts:
-        names = ", ".join(f"'{a}'" for a in alerts[:DROPPED_MAX]) + (f" and {len(alerts) - DROPPED_MAX} more"
-                                                                    if len(alerts) > DROPPED_MAX else "")
-        said.append(ALERT_CONDITIONS_LINE.format(names=names))
+    from api.services import door_reply_alerts
+    where = door_reply_alerts.alerts_line(alerts, reply)   # (2026-12-21) once, and never over a reply that has said it
+    if where:
+        said.append(where)
     return " ".join(said) or None
 
 
@@ -2450,7 +2451,8 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
 #: which reads as a limitation when alerts never draw anyway") a Pine `alertcondition` draws nothing on TradingView either:
 #: it is said once, as where it lives, never under "Not reproduced". The engine's sentence is read from its one author
 #: (`closedTable.json::_alertconditions`, `ast_table.alert_notes`), never restated here.
-ALERT_CONDITIONS_LINE = "Its alert conditions ({names}) are under Alerts, as on TradingView."
+#: ⭐ (2026-12-21, pine_edit-D001 on PR 5742: "says where the alerts are three times over", "ungrammatical") the sentence
+#: is `door_reply_alerts.alerts_line`: it reads the reply first, and agrees in number
 
 
 def _alert_condition_rx() -> Optional["re.Pattern[str]"]:
@@ -3948,6 +3950,13 @@ def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mappi
     return with_lints(_bounded(_verify_pine, source, message, chart, bars, runtime_permitted), "pine", source, message)
 
 
+def pine_windows() -> Dict[str, int]:
+    """The two history windows a Pine run of the engine is handed (see `_engine_verdict`), for a second run of the same
+    script (`door_pine_silence`). This module is the strategy window's one reader."""
+    return {"strategyWindowBars": bars_window.STRATEGY_HISTORY_WINDOW_BARS,
+            "listingDepthBars": bars_window.HISTORY_WINDOW_BARS}
+
+
 def _verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
                  runtime_permitted: bool = False) -> Verdict:
     """A Pine script, turned into the chart door's document as the chart turns it, run on the chart's own bars and
@@ -3969,8 +3978,10 @@ def _verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapp
         except Exception:                              # noqa: BLE001 -- unreadable: the runtime lane stays unchecked
             logger.warning("[self-verify] the runtime lane's lists could not be read; not sent")
             payload = {"source": source}
-    return _engine_verdict("pine", payload, message, chart, bool(_PINE_LIVE_RX.search(source)), bars,
-                           drawing_families(source))
+    from api.services import door_pine_silence   # (2026-12-21) each alert condition counted, on the longer history
+    return door_pine_silence.counted(
+        _engine_verdict("pine", payload, message, chart, bool(_PINE_LIVE_RX.search(source)), bars,
+                        drawing_families(source)), source, message, chart, bars)
 
 
 def public_facts(verdict: Optional[Verdict]) -> Optional[Dict[str, Any]]:
