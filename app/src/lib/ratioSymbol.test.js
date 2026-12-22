@@ -19,6 +19,21 @@ describe('ratio symbols', () => {
     expect(parseRatio('-A^2').evaluate([3])).toBe(-9)
     expect(parseRatio('AA-BB*CC/2').evaluate([10, 4, 3])).toBe(4)
   })
+  // ⛔ (2026-12-22, wrong-candle class h) NE-WS-A, a warrant's series A, was read as (NE-WS) - A, A = Agilent: the chart drew
+  // a spread near -156 for a $13 warrant. A warrant's series letter is part of the ticker; the spread is still spellable.
+  it('keeps a warrant series one ticker (NE-WS-A), and still subtracts where it is written so', () => {
+    for (const t of ['NE-WS-A', 'NE-WS-B', 'X-WT-A']) expect(parseRatio(t)).toBe(null)
+    const plain = ['NE-WS-A', 'NE-WS']
+    expect(expandRatioTickers(plain)).toBe(plain)
+    expect([...parseRatio('NE-WS-A/NE-WS').legs]).toEqual(['NE-WS-A', 'NE-WS'])
+    const spread = parseRatio('NE-WS-(A)')
+    expect([...spread.legs]).toEqual(['NE-WS', 'A'])
+    expect(spread.evaluate([13, 170])).toBe(-157)
+    expect(parseRatio(spread.symbol).symbol).toBe('NE-WS-(A)')
+    // only a warrant takes the second part: a share class followed by a letter still subtracts it
+    expect([...parseRatio('BRK-B-C').legs]).toEqual(['BRK-B', 'C'])
+    expect([...parseRatio('NE-WS-AAPL').legs]).toEqual(['NE-WS', 'AAPL'])
+  })
   it('flips', () => {
     expect(flipRatio('QQQ/SPY')).toBe('SPY/QQQ')
     expect(flipRatio('QQQ-SPY')).toBe('1/(QQQ-SPY)')

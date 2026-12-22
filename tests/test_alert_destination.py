@@ -109,6 +109,8 @@ CONVERTED = {
     # the same shape as pack.py's: born on the OPS resolver (`ops_webhook(producer="chart_iq_pack")`, imported lazily
     # inside the function), never a literal read. Added 2026-12-13: the census was red on master from the day it landed.
     "api/services/chart_iq/pack_v6.py",
+    # 2026-12-22 -- "Dashboard tweets are down" (tweet_poller.py::_alert): born on the OPS resolver, never a literal read.
+    "api/services/tweet_poller.py",
     # 2026-11-11 — the chart-data synthetic monitor (P0a) and its web-pod dead-man: born on the
     # OPS resolver (one poster, api/services/chart_monitor/alerting.py), never a literal read.
     "api/services/chart_monitor/alerting.py",

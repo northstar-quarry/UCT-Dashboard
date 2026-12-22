@@ -1,5 +1,7 @@
-import { useState, lazy, Suspense } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import useMediaQuery from '../../hooks/useMediaQuery'
+import { MQ } from '../../styles/breakpoints'
 import Sheet from './Sheet'
 import { useTickerHub } from './TickerHubContext'
 import { useFlagged } from '../../hooks/useFlagged'
@@ -21,17 +23,30 @@ import TickerActionsMenu, { useTickerActions } from '../TickerActions'
 import MoreDoor from './MoreDoor'
 import SendToPhone from '../SendToPhone'
 
-// The SAME chart the /charts workspace renders — identity row, session toggle,
-// market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
-// gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
-const ChartPane = lazy(() => import('../chart/pane/ChartPane'))
+// The stock page (top-tier audit #13, StockPage.jsx): the session line + the SAME chart the /charts workspace renders
+// (ChartPane) + its range tabs, and below the actions the key stats, About, Earnings and News. ONE lazy chunk, loaded
+// with the chart exactly as the chart alone was, so none of it lands in the eager entry chunk (this sheet is imported
+// by Layout). Both blocks come from the same module, so the second costs no second request.
+const loadStockPage = () => import('./StockPage')
+const StockChartBlock = lazy(() => loadStockPage().then((m) => ({ default: m.StockChartBlock })))
+const StockSections = lazy(() => loadStockPage().then((m) => ({ default: m.StockSections })))
 const FundamentalSnapshot = lazy(() => import('../FundamentalSnapshot'))
 
-// The sheet's chart is only 240px tall — `density="compact"` on ChartPane
-// drops the meta row, session toggle, and clock so the canonical timeframe
-// bar + chart still fit. These are the same three codes the retired local
-// TFS row offered.
-const TF_CODES = ['D', 'W', 'M']
+// What the hub's chart draws: `density="compact"` drops the meta row, session toggle and clock (the range tabs under
+// it are the interval control now, so its own timeframe bar is off). `data-ticker-hub-chart` on the wrap scopes the
+// hub-only chart rules (touch floors + the date-axis reserve in StockChart.module.css / ChartsWorkspace.module.css,
+// the day-change text inks), like the TickerPopup's `data-ticker-popup-chart`.
+const HUB_STOCK_CHART_PROPS = Object.freeze({
+  // 240px, or the touch tier's taller box (TickerHubSheet.module.css): the 80px date-axis reserve under the 44px
+  // A/L/% chips comes out of this height, and without the extra 52px the price pane is too short for the legend,
+  // which then collapses to hover-only (measured, WebKit 390/834).
+  height: 'var(--hub-chart-h, 240px)',
+  showDrawingTools: false,
+  hideReplay: true,
+  hidePatterns: true,
+  hideCompare: true,
+  hideCountdown: true,
+})
 
 // Outer gate: only mount the body (and its data hooks) when a ticker is open,
 // so live-price polling / flag state don't run app-wide while the hub is closed.
@@ -43,6 +58,18 @@ export default function TickerHubSheet() {
 
 function TickerHubBody({ sym, onClose }) {
   const navigate = useNavigate()
+  // The iPad two-pane (lane R2): in a landscape tablet window the stock page docks on the right, beside the page that
+  // opened it (Alerts, a list), instead of covering it; another row opens another stock in the same panel. Read in JS
+  // because it decides modal vs modeless, and it follows the window: rotate, or resize a Split View, and the same
+  // open page moves between the panel and the sheet with nothing reloaded.
+  const docked = useMediaQuery(MQ.dockPane)
+  // Docked, the page beside it stays live, so the member can leave it: a different page closes the panel (a sheet
+  // covers the page, so it never sees this).
+  const { pathname } = useLocation()
+  const openedOn = useRef(pathname)
+  useEffect(() => {
+    if (docked && pathname !== openedOn.current) onClose()
+  }, [docked, pathname, onClose])
   const { isFlagged, toggle } = useFlagged()
   const { prices } = useLivePrices([sym])
   const { createAlert, hasAlert } = useWatchlistAlerts()
@@ -70,7 +97,6 @@ function TickerHubBody({ sym, onClose }) {
   }[filingWatchState] || 'Filing watch'
   const { data: tweets } = useTickerTweets(sym, { hours: 24 })
 
-  const [tf, setTf] = useState('D')
   const [alertOpen, setAlertOpen] = useState(false)
   const [alertRefused, setAlertRefused] = useState(null)
   const [alertDir, setAlertDir] = useState('above')
@@ -80,6 +106,14 @@ function TickerHubBody({ sym, onClose }) {
   // A hold on any ticker opens its ticker-actions menu; a tap on a ticker opens this sheet, so this sheet carries that
   // menu's visible door (the SAME menu: TickerActionsMenu, opened through its own openMenu).
   const tickerActions = useTickerActions()
+  // Docked, a second row swaps the stock under an open panel: what was open for the last one (its alert form, the
+  // fundamentals, the compare picker) closes, as it would on a fresh open. Set during render, the React way to reset
+  // state on a prop change, so nothing from the last stock paints for a frame.
+  const [shownSym, setShownSym] = useState(sym)
+  if (shownSym !== sym) {
+    setShownSym(sym)
+    setAlertOpen(false); setAlertRefused(null); setAlertPrice(''); setShowFund(false); setShowCompare(false)
+  }
 
   const live = prices[sym] || prices[String(sym).toUpperCase()]
   const flagged = isFlagged(sym)
@@ -111,7 +145,8 @@ function TickerHubBody({ sym, onClose }) {
     // `className`: the panel opens at its FULL height (TickerHubSheet.module.css `.panel`), so
     // content that lands late -- the "Why it's moving" tweets, or nothing at all -- fills or leaves
     // space inside it and never moves the sheet. Rail: `mobile/TickerHubSheet.stableHeight.test.jsx`.
-    <Sheet open onClose={onClose} variant="bottom-sheet" title={sym} labelledByTitle className={styles.panel}>
+    <Sheet open onClose={onClose} variant={docked ? 'docked' : 'bottom-sheet'} title={sym} labelledByTitle
+      className={docked ? styles.panelDocked : styles.panel}>
       <div className={styles.body}>
         {/* The quote row is ALWAYS laid out. It used to mount only once the live price
             arrived, and that poll lands after the sheet is up (often after the chart), so
@@ -139,39 +174,19 @@ function TickerHubBody({ sym, onClose }) {
           )}
         </div>
 
-        {/* Mini-chart — ChartPane is the SAME chart /charts renders. `density`
-            compact drops the meta row, session toggle and clock so the pane
-            fits in 240px; `tfCodes` locks the bar to the retired TFS row's
-            three codes; `onSymbolChange` is omitted so the identity row is a
-            static label — the sheet's ticker isn't user-retargetable here.
-            `stored={null}` with no `onStore` = the user's own chart everywhere.
-            `data-ticker-hub-chart` scopes the hub-only chart rules (touch floors + the
-            date-axis reserve in StockChart.module.css / ChartsWorkspace.module.css, the
-            day-change text inks), like the TickerPopup's `data-ticker-popup-chart`. */}
-        <div className={styles.chartWrap} data-ticker-hub-chart="">
-          <Suspense fallback={<div className={styles.chartLoading}>Loading chart…</div>}>
-            <ChartPane
-              sym={sym}
-              tf={tf}
-              onTfChange={setTf}
-              stored={null}
-              tfCodes={TF_CODES}
-              density="compact"
-              stockChartProps={{
-                // 240px, or the touch tier's taller box (TickerHubSheet.module.css): the
-                // 80px date-axis reserve under the 44px A/L/% chips comes out of this
-                // height, and without the extra 52px the price pane is too short for the
-                // legend, which then collapses to hover-only (measured, WebKit 390/834).
-                height: 'var(--hub-chart-h, 240px)',
-                showDrawingTools: false,
-                hideReplay: true,
-                hidePatterns: true,
-                hideCompare: true,
-                hideCountdown: true,
-              }}
-            />
-          </Suspense>
-        </div>
+        {/* Session line + chart + range tabs (StockPage.jsx StockChartBlock). Until the chunk lands, the fallback holds
+            the block's own three heights (the session line, the chart box, the 44px tab row), so the action row under
+            it never moves. Rail: `mobile/TickerHubSheet.stableHeight.test.jsx`. */}
+        <Suspense fallback={(
+          <>
+            <div className={styles.sessionReserve} aria-hidden="true" />
+            <div className={styles.chartWrap} data-ticker-hub-chart=""><div className={styles.chartLoading}>Loading chart…</div></div>
+            <div className={styles.rangeReserve} aria-hidden="true" />
+          </>
+        )}>
+          <StockChartBlock sym={sym} row={live}
+            chartProps={{ wrapClassName: styles.chartWrap, stockChartProps: HUB_STOCK_CHART_PROPS }} />
+        </Suspense>
 
         {/* Action row */}
         <div className={styles.actions}>
@@ -305,6 +320,12 @@ function TickerHubBody({ sym, onClose }) {
             ))}
           </div>
         )}
+
+        {/* Key stats, About, Earnings, News + Share / Watch on Lock Screen in the phone app (StockPage.jsx). LAST, so
+            whenever it lands it moves nothing above it. */}
+        <Suspense fallback={null}>
+          <StockSections sym={sym} row={live} />
+        </Suspense>
       </div>
     </Sheet>
   )

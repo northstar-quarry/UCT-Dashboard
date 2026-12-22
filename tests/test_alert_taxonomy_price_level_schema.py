@@ -99,6 +99,17 @@ def test_the_schema_can_represent_every_shape_the_legacy_path_handles():
     armed alert quietly ceasing to be armed, which is member-visible."""
     legacy = _legacy_alert_types() | {_ddl_alert_type_default()}
     declared = price_level.PARAMS_SCHEMA["level_kind"]
+    # ⭐ (audit #10, 2026-12-22) A % move alert is NOT a price level: its target_price is a percent of the session
+    # before's close. It is excluded from the S7 price-level projection ON PURPOSE, so it is not an alert this schema
+    # drops. Excluded only while the projection's own query really excludes it (read from its source, below): a kind
+    # that is merely left out of this test, and still projected, would be exactly the silent drop this rail is for.
+    not_price_levels = {"pct_move"}
+    proj = (_LEGACY.parent / "alert_taxonomy" / "price_level_projection.py").read_text(encoding="utf-8")
+    for kind in not_price_levels:
+        assert kind in legacy, f"{kind!r} is excluded here but the legacy module no longer handles it: drop the exclusion"
+        assert f"!= '{kind}'" in proj, (
+            f"{kind!r} is excluded from this rail but price_level_projection's query does not exclude it")
+    legacy -= not_price_levels
 
     missing = sorted(k for k in legacy if k and k not in declared)
     assert not missing, (

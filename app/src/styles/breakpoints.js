@@ -30,6 +30,12 @@ export const MQ = {
   tabletDown: `(max-width: ${BP.tablet}px)`, // phone + tablet — the "touch" set
   touchDown: `(max-width: ${BP.tablet}px)`, // alias used by mobile primitives
 
+  // The two-pane list + detail layout (lane R2, 2026-12-22): a tablet-width window wider than it is tall, and not a
+  // rotated phone (the landscape-phone tier is max-height 500px, Layout.module.css / ChartsWorkspace.jsx). An iPad in
+  // landscape (the app's viewport is 1024 wide), and Split View / Stage Manager windows while they stay landscape;
+  // portrait, a narrow split and Slide Over stay single-pane. Re-evaluated on every resize (useMediaQuery listens).
+  dockPane: `(min-width: ${BP.phone + 1}px) and (max-width: ${BP.tablet}px) and (orientation: landscape) and (min-height: 501px)`,
+
   // Input modality (orthogonal to width — e.g. a touchscreen laptop)
   coarsePointer: '(pointer: coarse)',
   noHover: '(hover: none)',

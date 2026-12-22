@@ -108,22 +108,25 @@ export function isLightBackground(bg) {
 
 /**
  * Paint the markers. `items`: `{x, bx, role, side, pos, high, low, price, label, qty, stackPx}` (the render
- * state's `tradeMarkers`). `m`: `{place(item) -> x|null, priceToY, barSpacing, paneWidth, background}`.
+ * state's `tradeMarkers`), or `{x, bx, blank: true}`: counted in the text switch, never drawn. `m`: `{place(item) -> x|null, priceToY, barSpacing, paneWidth, background}`.
  * @returns {{drawn:number, skipped:number, textShown:boolean, textWithheld:string|null, boxes:Array}}
  */
 export function paintTradeMarkers(ctx, items, m) {
   const out = { drawn: 0, skipped: 0, textShown: false, textWithheld: null, boxes: [] }
   if (!ctx || !Array.isArray(items) || !items.length) return out
   const placed = []
+  let blanks = 0
   for (const it of items) {
     const x = m.place(it)
+    // a marker left out for its tie (`runtime/tradeMarkers.js`): TradingView draws it, so its text switch counts it
+    if (it.blank === true) { if (Number.isFinite(x) && x >= 0 && x <= m.paneWidth) blanks += 1; continue }
     const anchor = it.pos === 'upper' ? it.high : it.low
     const ya = Number.isFinite(anchor) ? m.priceToY(anchor) : null
     if (!Number.isFinite(x) || !Number.isFinite(ya)) { out.skipped += 1; continue }
     placed.push({ it, x, ya })
   }
   const onPane = placed.filter((p) => p.x >= 0 && p.x <= m.paneWidth).length
-  const hidden = textHiddenAt({ barSpacing: m.barSpacing, paneWidth: m.paneWidth, count: onPane })
+  const hidden = textHiddenAt({ barSpacing: m.barSpacing, paneWidth: m.paneWidth, count: onPane + blanks })
   const light = isLightBackground(m.background)
   out.textShown = !hidden && light
   out.textWithheld = hidden ? null : light ? null : 'mk-look:dark-background-unwitnessed'

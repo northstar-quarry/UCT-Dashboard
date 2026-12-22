@@ -2749,7 +2749,8 @@ def system_blocks() -> List[Dict[str, Any]]:
     breakpoint on the last message would be written anew every turn and never read.
     Priced by ``cost_guard.record`` (``cache_read_tokens`` / ``cache_creation_tokens``),
     the same as AI Search and the UCT Agent. ⛔ Still a constant: no request data."""
-    return [{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}]
+    from api.services import door_cache              # (2026-12-22) the lifetime asked for: an hour (DOOR_CACHE_TTL)
+    return [{"type": "text", "text": system_prompt(), "cache_control": door_cache.mark()}]
 
 
 #: ⭐ P2X: ONE escaping rule for both AI text doors -- the concierge's
@@ -15827,10 +15828,11 @@ def _account_call(msg: Any, in_tokens: int, out_tokens: int, user_id: Any, marke
     if not (in_tokens or out_tokens or cache_read or cache_write):    # no usage: a real reply is never zero tokens
         spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
     else:
-        from api.services import door_call_shape
+        from api.services import door_cache, door_call_shape
         spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, dc.MODEL),
                                   in_tokens, out_tokens,
-                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write,
+                                  **door_cache.hour_priced(usage))
         dc._record_spend(user_id, market_date, spent)
     calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens,
                   "cache_read_tokens": cache_read, "cache_creation_tokens": cache_write,
@@ -16568,6 +16570,24 @@ JS_STEP_FLAGS = (
 )
 
 
+#: the self-check tags `routes_of` writes (closed; one per lane whose check did not finish, so it can repeat in a turn)
+ROUTE_CHECKS = ("check:unfinished",)
+
+#: ⭐⭐ (2026-12-22) every kind of turn a door answer names in its ``turn`` field: what a turn's telemetry row stores as its
+#: ``outcome`` (`_record_turn`). Closed: "js" and "script" were answered for weeks and never stored, because the store
+#: knew only three of these. `tests/test_door_turn_telemetry_stored.py` reads every ``"turn": "<kind>"`` in the code.
+TURN_KINDS = ("patch", "question", "noop", "js", "script", "offer", "saved_value")
+
+
+def route_names() -> frozenset:
+    """Every name `routes_of` may write, from the same tuples it reads: what the telemetry store accepts as ``routes``
+    (`indicator_telemetry._route_ids`). A tag added to one of the tuples is storable the same day."""
+    from api.services import capability_registry
+    return frozenset({*ROUTE_FLAGS, *ROUTE_CHECKS, "need:words",
+                      *(f"need:{n['id']}" for n in capability_registry.needs()),
+                      *(f"js:{k}" for k in JS_STEP_FLAGS)})
+
+
 def routes_of(trace: Any) -> Optional[str]:
     """The routes this turn took, as closed names ("bench_to_js,handed_off,need:event_table"), or None. Never raises."""
     try:
@@ -16917,6 +16937,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         # the corrector (`tests/test_door_a_publishers_number_uct_has_no_name_for.py`, red on master since 12-01)
         if calls:
             result = with_held_data_said(result)                       # ⭐⭐ never "UCT has no <data it holds>"
+            from api.services import door_reply_facts                  # noqa: PLC0415 -- (2026-12-22) nor a false reason
+            result = door_reply_facts.with_reason_true(result, chart)  # beside UCT's own "UCT holds it" line
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
         result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where
@@ -17162,7 +17184,7 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
             input_wrapper=usage.get("input_wrapper"),
             examples=usage.get("examples"),
             mended=usage.get("mended"),
-            routes=usage.get("routes"),
+            routes=indicator_telemetry.route_tags(usage.get("routes")),   # (2026-12-22) each name once, bounded
             usd=usage.get("usd"),
             house_usd=usage.get("house_usd"),
             input_tokens=usage.get("input_tokens"),

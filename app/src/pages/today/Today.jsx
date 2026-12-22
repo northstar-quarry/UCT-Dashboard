@@ -34,6 +34,7 @@ import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
 } from './todayLayout'
 import styles from './Today.module.css'
+import { wireLead } from './wireLead'
 
 const PREF_KEYS = [TODAY_LAYOUT_KEY]
 /** The longest Today keeps its widgets unseen on a device's first launch, waiting for the Pick up answer (PickUpCard.jsx):
@@ -60,18 +61,8 @@ export function quoteLabel(sym, px, chg, stale = false) {
   return parts.join(', ')
 }
 
-/** The Wire's lead, as text: the first paragraph of the rundown with real words in it. */
-export function wireLead(html) {
-  if (!html || typeof DOMParser === 'undefined') return ''
-  try {
-    const doc = new DOMParser().parseFromString(html, 'text/html')
-    for (const p of doc.querySelectorAll('p')) {
-      const t = (p.textContent || '').replace(/\s+/g, ' ').trim()
-      if (t.length > 40 && !/loading/i.test(t)) return t.length > 260 ? `${t.slice(0, 257).trimEnd()}…` : t
-    }
-  } catch { /* fall through */ }
-  return ''
-}
+// The Wire's lead (its own module, so the app's offline snapshot reads the same words without loading this page).
+export { wireLead }
 
 function Card({ w, children, onCustomize }) {
   return (
@@ -309,6 +300,13 @@ function CustomizeSheet({ open, onClose, layout, onChange }) {
   )
 }
 
+/** What a pull on Today re-reads: the rundown, leaders, breadth, movers, the watchlist card's lists, the alerts card's
+ *  watched alerts and the UCT 20 card's book. */
+export const TODAY_REFRESH_KEYS = Object.freeze([
+  '/api/rundown', '/api/leadership', '/api/breadth', '/api/movers', USER_LISTS_URL, '/api/watchlist-alerts',
+  '/api/uct20/portfolio',
+])
+
 export default function Today() {
   const auth = useContext(AuthContext)
   const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
@@ -333,9 +331,12 @@ export default function Today() {
     setPref('today_layout', JSON.stringify(next)) // literal for the S5 CP2 rail: TODAY_LAYOUT_KEY
   }, [setPref])
 
-  const refresh = useCallback(() => Promise.all(
-    ['/api/rundown', '/api/leadership', '/api/breadth', '/api/movers'].map((k) => mutate(k)),
-  ), [mutate])
+  // Pull to refresh: every widget's own read, re-read in place (never a page reload). The alerts card's feed is keyed
+  // `[url, userId]` (the bell's key), so it is matched by its url.
+  const refresh = useCallback(() => Promise.all([
+    ...TODAY_REFRESH_KEYS.map((k) => mutate(k)),
+    mutate((k) => Array.isArray(k) && typeof k[0] === 'string' && k[0].startsWith('/api/alerts?')),
+  ]), [mutate])
 
   const first = (auth?.user?.display_name || '').trim().split(' ')[0]
   const widgets = visibleWidgets(layout)

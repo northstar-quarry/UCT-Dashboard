@@ -126,6 +126,62 @@ def _loop():
             time.sleep(1)
 
 
+#: How many stale-here charts are asked of the tier per check, and how long that may take in all.
+SERVED_PROBES = 15
+SERVED_BUDGET_S = 30.0
+#: A share of fewer viewed tickers than this is no verdict on the pipeline, so it is logged and not paged. The viewed
+#: set starts empty at every boot: "80% of ACTIVELY-VIEWED charts (4/5)" on 2026-12-22 was ONE ticker, minutes after one.
+MIN_VIEWED_TICKERS = 5
+
+
+def _served_last_ts(ticker: str, tf: str):
+    """The newest bar the bars tier serves for this chart (epoch s), or None when it gave no answer."""
+    import json
+    import os
+    import urllib.request
+    from api.bars_auth import bars_service_headers
+    origin = os.environ.get("BARS_ORIGIN_URL", "").strip().rstrip("/")
+    try:
+        req = urllib.request.Request(f"{origin}/api/bars/{ticker}?tf={tf}&bars=50", headers=bars_service_headers())
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return int((json.loads(r.read()).get("bars") or [])[-1]["t"])
+    except Exception:  # noqa: BLE001 - no answer is an answer here, and the caller counts it
+        return None
+
+
+def _what_members_see(cold: list, is_cold) -> tuple[int, str]:
+    """(how many of `cold` are stale AS SERVED, a note for the alert). `cold`: (ticker, tf) stale in THIS store.
+
+    ⚰️ WITH THE TIER FULLY RAMPED THIS STORE IS NOT WHAT A CHART SHOWS (2026-12-22). Every `/api/bars` read goes to
+    bars-api (`BARS_PROXY_PCT=100`) and nothing keeps web's copy current, so the check below paged "67% of ACTIVELY-VIEWED
+    intraday charts are behind" about charts that were current: NVDA 30m was 00:30Z here and 17:00Z as served. So a
+    chart the tier serves is judged by what the tier answers, on a sample.
+    ⛔ NO ANSWER COUNTS AS STALE. With the tier down web serves this very store, and then its age is what members get."""
+    from api.services import bars_routed
+    here = {t: bars_routed.read_here(t) for t in {t for t, _ in cold}}
+    local = [c for c in cold if here[c[0]]]
+    tier = [c for c in cold if not here[c[0]]]
+    if not tier:
+        return len(local), ""
+    step = max(1, len(tier) // SERVED_PROBES)
+    probes = tier[::step][:SERVED_PROBES]
+    deadline = time.monotonic() + SERVED_BUDGET_S
+    asked = stale = silent = 0
+    for t, tf in probes:
+        if time.monotonic() >= deadline:
+            break
+        asked += 1
+        last = _served_last_ts(t, tf)
+        if last is None:
+            silent += 1
+        elif is_cold(tf, last):
+            stale += 1
+    if not asked:
+        return len(cold), ""
+    note = f" Asked the bars tier about {asked}: {stale} stale, {silent} gave no answer."
+    return len(local) + round(len(tier) * (stale + silent) / asked), note
+
+
 def _run_5min_check():
     """Intraday freshness watchdog.
 
@@ -229,30 +285,35 @@ def _run_5min_check():
                         continue  # tf never requested for this ticker
                     hot_checked += 1
                     if _is_cold_stale_intraday(tf, last):
-                        hot_cold.append(f"{t}/{tf}")
+                        hot_cold.append((t, tf))
             if hot_checked:
-                hot_ratio = len(hot_cold) / hot_checked
+                n_cold, note = _what_members_see(hot_cold, _is_cold_stale_intraday) if hot_cold else (0, "")
+                stale_here = len(hot_cold)
+                hot_cold = [f"{t}/{tf}" for t, tf in hot_cold]
+                hot_ratio = n_cold / hot_checked
                 _logger.info(
-                    f"[continuous_audit] hot-set freshness: {len(hot_cold)}/"
-                    f"{hot_checked} cold ({hot_ratio:.0%}) over {len(hot)} "
+                    f"[continuous_audit] hot-set freshness: {n_cold}/"
+                    f"{hot_checked} cold as served, {stale_here} in this store ({hot_ratio:.0%}) over {len(hot)} "
                     f"recently-viewed tickers"
                 )
-                if hot_ratio >= 0.20:
+                if len(hot) < MIN_VIEWED_TICKERS:
+                    pass                                 # logged above
+                elif hot_ratio >= 0.20:
                     _alerts.emit(
                         "intraday_hotset_stale", "critical",
                         f"{hot_ratio:.0%} of ACTIVELY-VIEWED intraday charts "
-                        f"are >=1 session behind ({len(hot_cold)}/"
-                        f"{hot_checked}). Freshness pipeline broken — Part 1 "
+                        f"are >=1 session behind ({n_cold}/"
+                        f"{hot_checked}).{note} Freshness pipeline broken — Part 1 "
                         f"sync fetch / hot-set prewarm / R2 merge.",
-                        {"ratio": round(hot_ratio, 3), "cold": len(hot_cold),
+                        {"ratio": round(hot_ratio, 3), "cold": n_cold,
                          "checked": hot_checked, "examples": hot_cold[:15]},
                     )
                 elif hot_ratio >= 0.08:
                     _alerts.emit(
                         "intraday_hotset_stale", "warning",
                         f"{hot_ratio:.0%} of actively-viewed intraday charts "
-                        f"are >=1 session behind ({len(hot_cold)}/{hot_checked}).",
-                        {"ratio": round(hot_ratio, 3), "cold": len(hot_cold),
+                        f"are >=1 session behind ({n_cold}/{hot_checked}).{note}",
+                        {"ratio": round(hot_ratio, 3), "cold": n_cold,
                          "checked": hot_checked, "examples": hot_cold[:15]},
                     )
 

@@ -28,8 +28,10 @@ const SAVED = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/fixtures/pine_pa
 const CLOUDS_SAVED = JSON.parse(fs.readFileSync(path.join(REPO, 'tests/fixtures/pine_param_ids/clouds-saved-master-e3-edit.json'), 'utf8'))
 const scripts = Object.keys(SAVED).filter((k) => k !== '_about' && fs.existsSync(path.join(REPO, k)))
 
-/** Measured 2026-10-29: the door's TAGGED condition-column placements over the C46 corpus. */
-const CORPUS_TAGGED = 759
+/** Measured 2026-10-29: the door's TAGGED condition-column placements over the C46 corpus (759).
+ *  Engine 129: 786, the columns of the bands that share a plot with another band (`rows[].sharedBand`: artemis's,
+ *  atr-support-and-resistance's), whose places a setting now reaches too. */
+const CORPUS_TAGGED = 786
 /** Measured 2026-10-29: band-bars the stored 9/20 colour rule puts on the other side in E3. */
 const SIDE_OFF_E3 = 520
 const mintedOf = (built) => new Set((built.rows || []).filter((r) => r && typeof r.conditionFor === 'string').map((r) => r.key))

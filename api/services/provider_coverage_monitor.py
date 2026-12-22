@@ -441,6 +441,11 @@ def _sample_tickers(n: int) -> list[str]:
         warm = []
         prefix = "earnings_intel_"
         for k in cache.keys_with_prefix(prefix):
+            # ⛔ `earnings_intel_v18::AMD` is ANOTHER family (earnings_intel._KIND) under the same prefix. Read as a
+            # ticker it was "V18::AMD", which no vendor knows, so every such pick counted as a missing name, industry
+            # and target: the standing "ticker_name 93%" breach of 2026-12-22 was this sampler.
+            if "::" in k:
+                continue
             t = k[len(prefix):].upper()
             if t and t not in have:
                 warm.append(t)
@@ -769,6 +774,7 @@ def _alert(defects: list[dict]) -> None:
             "provider_coverage_regression", "critical",
             f"Provider coverage monitor: {len(defects)} field(s) newly breached — {summary}",
             {"defects": defects[:15]},
+            discord=False,   # the embed below is this alert's one Discord post (it went out twice until 2026-12-22)
         )
     except Exception:  # pragma: no cover
         pass
