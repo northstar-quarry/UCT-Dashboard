@@ -89,18 +89,12 @@ function smoothed(ported) {
       seen.push(x); if (seen.length === len) v = add(seen) / len; else if (seen.length > len) v = alpha * x + (1 - alpha) * v
       return v })
   }
-  /** The ported program's: a missing value ends the average, and the next starts from a whole window of new values. */
-  function restarting(a, len, alpha) {
-    const start = sma(a, len); let v = null
-    return a.map((x, i) => { v = v === null ? start[i] : x === null ? null : alpha * x + (1 - alpha) * v; return v })
-  }
-  const average = ported ? restarting : recursive
-  const ema = (a, len) => average(a, len, 2 / (len + 1))
-  const rma = (a, len) => average(a, len, 1 / len)                                      // Wilder's smoothing
+  const ema = (a, len) => recursive(a, len, 2 / (len + 1))
+  const rma = (a, len) => recursive(a, len, 1 / len)                                      // Wilder's smoothing
   const hma = (a, len) => wma(both(wma(a, Math.floor(len / 2)), wma(a, len), (half, full) => 2 * half - full), (ported ? Math.round : Math.floor)(Math.sqrt(len)))
   function rsi(a, len) {
     const d = change(a, 1), u = rma(d.map((v) => (v === null ? null : Math.max(v, 0))), len), n = rma(d.map((v) => (v === null ? null : Math.max(-v, 0))), len)
-    return both(u, n, (up, dn) => (dn === 0 ? (up === 0 && ported ? 50 : 100) : 100 - 100 / (1 + up / dn)))
+    return both(u, n, (up, dn) => (dn === 0 ? (ported ? null : 100) : 100 - 100 / (1 + up / dn)))
   }
   function tsi(a, short, long) {
     const d = change(a, 1), top = ema(ema(d, long), short), under = ema(ema(d.map((v) => (v === null ? null : Math.abs(v))), long), short)
@@ -121,14 +115,13 @@ function smoothed(ported) {
     return { basis: b, upper: both(b, r, (x, y) => x + mult * y), lower: both(b, r, (x, y) => x - mult * y) }
   }
   const kcw = (S, len, mult, useTR) => width(kc(S, S.close, len, mult, useTR), 1)
-  /** Pine's published ta.supertrend, `nz` and all, a comparison with a missing value being false; dir turned over (1 is up).
-   *  A ported program's starts again after a missing bar. */
+  /** Pine's published ta.supertrend, `nz` and all, a comparison with a missing value being false; dir turned over (1 is up). */
   function supertrend(S, factor, len) {
     const a = atr(S, len), nz = (v) => (v === null ? 0 : v), under = (x, y) => x !== null && y !== null && x < y, none = { value: null, dir: null }
     let up = null, dn = null, st = null, known = false
     return S.close.map((c, i) => {
       const c1 = back(S.close, i, 1), gap = [a[i], S.high[i], S.low[i]].includes(null)
-      if (ported ? gap || c === null : gap && !known) { up = dn = st = null; return none }
+      if (gap && !known) { up = dn = st = null; return none }
       known = true
       const mid = (S.high[i] + S.low[i]) / 2, own = (sign) => (gap ? null : mid + sign * factor * a[i]), pu = nz(up), pd = nz(dn)
       const lo = under(pd, own(-1)) || under(c1, pd) ? own(-1) : pd

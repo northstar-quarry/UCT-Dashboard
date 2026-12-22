@@ -95,6 +95,14 @@ describe('(a) the days since a report, on a chart of weeks or months', () => {
     vi.useFakeTimers({ now: Date.UTC(2025, 6, 23, 1, 30), toFake: ['Date'] })
     try { expect(deriveDaysSince([{ t: '2025-07-25', c: dayNum('2025-07-11') }], 'W')[0].c).toBe(11) } finally { vi.useRealTimers() }
   })
+
+  it('a host that says the day (`ctx.today`) is read before the clock', () => {
+    const latest = { status: 'available', symbol: 'COST', rev: '1', financial: { ...DOC.financial,
+      fields: { 'UCT_LATEST_EARNINGS_DAYS_SINCE:D': { ...field, knownFrom: REPORTS[2].knownFrom, points: [REPORTS[2]] } } } }
+    const on = (today) => financialDecision('EV-FRL-D0', { ...ctx('W'), ...(today ? { today } : {}), secondary: new Map([[FINANCIAL_KEY, latest]]),
+      chartBars: WEEKS }).series.find((r) => r.t === '2025-07-25').c
+    expect([on('2025-07-22'), on(null)]).toEqual([11, 14])
+  })
 })
 
 describe('(b) a read the timeframe truly cannot serve: blank, named, and the rest draws', () => {

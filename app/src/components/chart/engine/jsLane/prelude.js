@@ -1576,25 +1576,24 @@ function __mean(w) { var n = w.length, m = 0; for (var k = 0; k < n; k++) m += w
 function __sma(src, len, j) { var s = __total(src, len, j); return s === null ? null : s / Math.floor(len); }
 // ⭐⭐ (2026-12-22) THE ONE PLACE A PORTED DEEPVUE PROGRAM'S HELPERS ANSWER OTHERWISE than a script written for this site,
 // whose helpers are TradingView's as measured (closedTable.json, tests/fixtures/vendor/divergences.json). True while the
-// program running is a ported one: it keeps the answers it has always had here, because Deepvue has not been measured on
+// program running is a ported one. Both were measured on Deepvue's own chart (2026-12-22, one stock, daily bars):
 //   1. hma: its last average is round(sqrt(len)) long (TradingView: the floor)
-//   2. ema, rma and all built on them start again after a missing value (TradingView: carry on from the average before it)
-//   3. rsi of a price that has never moved is 50 (TradingView: 100)
-// A Deepvue measurement of one of them takes that one out of here where Deepvue answers as TradingView does (its readers
-// are hma, __recursive, rsi and supertrend), or makes this side Deepvue's own answer where it is a third one.
+//   2. rsi with no loss in its average, a price that never moved or only rose, has no value (TradingView: 100)
+// ⛔ A MISSING VALUE IS NOT ONE OF THEM, on purpose. There the same measurement found that Deepvue counts it as a price of
+// 0, so an average falls towards zero and climbs back over its length. No author meant that line. Both sides carry on from
+// the average before the gap, as TradingView does; the restart this side had until then matched neither chart.
 function __portedAnswers() { return __dvMade !== null && __def === __dvMade; }
 // a recursive average, caught up over every bar to j: alpha * x + (1 - alpha) * the average before, seeded by the mean of
 // the first 'len' values there are. A bar with no value has no average and changes nothing: the next one carries on
 function __recursive(kind, src, len, alpha, j) {
   var key = kind + "|" + src + "|" + len;
   var m = __memo[key];
-  if (!m) { m = __memo[key] = { i: -1, v: null, vals: [], n: 0, sum: 0, restarts: __portedAnswers() }; }
+  if (!m) { m = __memo[key] = { i: -1, v: null, vals: [], n: 0, sum: 0 }; }
   while (m.i < j) {
     var t = m.i + 1;
     var x = __at(src, t);
     var v = null;
-    if (m.restarts) v = m.v = m.v === null ? __sma(src, len, t) : x === null ? null : alpha * x + (1 - alpha) * m.v;
-    else if (m.v !== null) { if (x !== null) v = m.v = alpha * x + (1 - alpha) * m.v; }
+    if (m.v !== null) { if (x !== null) v = m.v = alpha * x + (1 - alpha) * m.v; }
     else {
       var need = Math.floor(len);
       if (!(need >= 1)) throw new Error("a length must be a whole number of at least 1");
@@ -1623,7 +1622,7 @@ var __ta = {
     __series("__dn|" + src, function (j) { var a = __at(src, j), b = __at(src, j - 1); return a === null || b === null ? null : Math.max(b - a, 0); });
     var u = __recursive("rma", "__up|" + src, len, 1 / len, __i), d = __recursive("rma", "__dn|" + src, len, 1 / len, __i);
     if (u === null || d === null) return null;
-    if (d === 0) return u === 0 && __portedAnswers() ? 50 : 100;      // no loss is 100, a price that never moved too
+    if (d === 0) return __portedAnswers() ? null : 100;      // no loss is 100, a price that never moved too
     return 100 - 100 / (1 + u / d);
   },
   tr: function () { var h = __at("high", __i), l = __at("low", __i), pc = __at("close", __i - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); },
@@ -2511,7 +2510,7 @@ var __lib = (function () {
       var atr = __recursive("rma", "__tr", len, 1 / len, t), atr1 = t > 0 ? __recursive("rma", "__tr", len, 1 / len, t - 1) : null;
       var h = __at("high", t), l = __at("low", t), c = __at("close", t), c1 = __at("close", t - 1);
       var gap = atr === null || h === null || l === null;
-      if ((gap || c === null) && (__portedAnswers() || (gap && !s.on))) { s.up = null; s.dn = null; s.st = null; return null; }
+      if (gap && !s.on) { s.up = null; s.dn = null; s.st = null; return null; }
       s.on = true;
       var mid = gap ? null : (h + l) / 2, lo = gap ? null : mid - factor * atr, hi = gap ? null : mid + factor * atr;
       var pLo = s.dn === null ? 0 : s.dn, pHi = s.up === null ? 0 : s.up, pSt = s.st;

@@ -484,8 +484,9 @@ export function deriveReportField(field, bars, derive) {
   return { ...field, points: out }
 }
 
-/** Today's date in New York, `YYYY-MM-DD`. */
-const todayInNewYork = () => { const s = Date.now() / 1000; return new Date((s + etOffsetAtSec(s)) * 1000).toISOString().slice(0, 10) }
+/** Today's date in New York, `YYYY-MM-DD`: the default where the host does not say (`ctx.today`, `otherSymbols.js`). */
+const wallNow = () => Date.now()
+const todayInNewYork = () => { const s = wallNow() / 1000; return new Date((s + etOffsetAtSec(s)) * 1000).toISOString().slice(0, 10) }
 
 /** ⭐⭐ E107 — `derive: 'daysSince'`: a placed report series carries its report date's day number (days since
  *  1970-01-01, `pine_financial_uct.report_points`); each bar reads the calendar days from that date to its own day.

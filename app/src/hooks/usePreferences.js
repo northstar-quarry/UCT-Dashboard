@@ -2,6 +2,7 @@ import useSWR, { mutate as mutateGlobal, useSWRConfig } from 'swr'
 import { createCacheHelper, SWRGlobalState } from 'swr/_internal'
 import { merge3, parseJsonPref, jsonEqual } from '../lib/jsonMerge3'
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { resolveThemePrefs, useDeviceIsLight, SYSTEM_THEME } from '../lib/theme/systemTheme'
 import { mergeSettingsOverride } from '../components/chart/instanceShape'
 import { noteWorkspaceDocResponse, noteWorkspaceDocVersion } from '../lib/workspaceDoc'
 import { emitWorkspaceConflict } from '../lib/workspaceConflict'
@@ -735,7 +736,7 @@ export async function refreshPreferences({ signal } = {}) {
   const landed = landRead(data, startSeq)
   await mutateGlobal(PREFS_URL, tagServer(landed), { revalidate: false })
   if (op.stale()) return null
-  return { ...DEFAULTS, ...landed }
+  return resolveThemePrefs({ ...DEFAULTS, ...landed })
 }
 
 /**
@@ -842,7 +843,11 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
   const provisional = data === undefined ? provisionalBoardPrefs() : null
   // Merge server prefs over defaults (keyed: the same object while its keys hold, so a caller's memos keep)
   const keyedPrefs = useMemo(() => (keyed ? { ...DEFAULTS, ...(provisional ? pickKeys(provisional, keys) : {}), ...(data || {}) } : null), [keyed, data, provisional])   // eslint-disable-line react-hooks/exhaustive-deps
-  const prefs = keyed ? keyedPrefs : { ...DEFAULTS, ...(provisional || {}), ...(data || {}) }
+  const rawPrefs = keyed ? keyedPrefs : { ...DEFAULTS, ...(provisional || {}), ...(data || {}) }
+  // The System theme ('auto', lib/theme/systemTheme.js): every reader gets `theme` resolved to 'light' / 'oled', live with
+  // the device; the member's own choice stays in `theme_choice`. Any other theme: the same object as before.
+  const deviceLight = useDeviceIsLight(rawPrefs.theme === SYSTEM_THEME)
+  const prefs = useMemo(() => resolveThemePrefs(rawPrefs, deviceLight), [rawPrefs, deviceLight])
   // The cache as of this render, for setPrefMerged's "has anything been read yet" check (a stable
   // callback must not close over `data`). Keyed: the whole cache, read when asked.
   const dataRef = useRef(data)
