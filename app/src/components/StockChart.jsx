@@ -22267,8 +22267,8 @@ function StockChartBody({
   // (2026-12-10) ...and a date the symbol did not trade at (anchorInGap): the last bars before it are shown, and the chart
   // says so. Only where that is proved (anchorGapProved): never from a read still out, failed or short.
   const _gapBar = _anchorBox && _anchorFound >= 0 ? __heavy.filteredBars[_anchorFound] : null
-  // (2026-12-22) ...and a date before the symbol FIRST TRADED (its final first-trade day, `_firstTradeDate`): a reused
-  // symbol's intraday rows of an earlier company are the last before it, and its days start at the listing (anchorGapProved)
+  // (2026-12-22) ...and a date before the symbol's CURRENT LISTING (its final first-trade day, `_firstTradeDate`): a reused
+  // symbol's intraday rows from before it are the last before the date, and its days start at the listing (anchorGapProved)
   const _listedMs = _firstTradeDate ? _dateToMs(_firstTradeDate) : null
   const _anchorGap = !!_gapBar && !barsOverridePending && (!!barsOverride || (BARSTORE && !isValidating)) && anchorGapProved({
     dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
@@ -22288,7 +22288,11 @@ function StockChartBody({
       data-live-badge={liveBadge}>
       {_anchorGap && (
         <div className={styles.replayBadge} role="status" data-view-date-note="">
-          {`No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}${_gapBeforeListing ? ` (${sym} first traded ${_mdy(_firstTradeDate)})` : ''}: showing the last before it, ${_mdy(_gapBar.t)}`}
+          {/* (review of #6008, F1) before the current listing: the listing named and what the rows shown are, never an issuer
+              (a final `first_trade_date` can be the vendor's list_date: a reused symbol, or the same company listed again) */}
+          {_gapBeforeListing
+            ? `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}. ${sym}'s current listing began ${_mdy(_firstTradeDate)}; shown: earlier rows under the symbol, to ${_mdy(_gapBar.t)}`
+            : `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
         </div>
       )}
       {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
