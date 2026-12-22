@@ -3,6 +3,7 @@ import UIcon from '../../../components/ui/UIcon'
 import haptics from '../../../components/mobile/haptics'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { MOBILE_MENU_TYPES, labelMap, catalogMeta } from '../../../widgets/registry'
+import LockScreenWatchRow from './LockScreenWatchRow'
 import styles from './MobileCharts.module.css'
 
 const MENU_LABEL = labelMap('menu')
@@ -52,6 +53,9 @@ export default function MobileMoreSheet({
           <span className={styles.rowLabel}>Set price alert…</span>
           <span className={styles.rowRight}><UIcon name="chevronRight" size={14} gold={false} /></span>
         </button>
+        {/* The phone app only (capability `live-activity`): keep this ticker on the Lock Screen. Renders nothing in a
+            browser, the desktop app, an older phone app, or for a symbol that cannot be watched. */}
+        <LockScreenWatchRow sym={sym} onDone={onClose} />
         {onDrawOnChart && (
           <button type="button" className={styles.row} onClick={() => { onClose(); onDrawOnChart() }}>
             <span className={styles.rowIcon}><UIcon name="edit" size={17} gold={false} /></span>

@@ -77,6 +77,7 @@ from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read
 from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
+from api.services import followup_edits                          # ⭐⭐ (2026-12-21) a follow-up that changes the script stays an edit
 from api.services import door_call_times                         # (2026-12-12) the seconds of every call of a turn
 from api.services import kept_build                              # ⭐⭐ (2026-12-12) a finished build is never lost
 from api.services import named_indicators
@@ -18082,6 +18083,23 @@ def _makes_its_own_word(words: str, its_words: Any) -> bool:
         return False
 
 
+def _plainly_edits_it(words: str, prior: Mapping[str, Any], its_names: Any, its_words: Any, chart: Any,
+                      can_add: Any) -> bool:
+    """⭐⭐ (2026-12-21, every saved rig follow-up replayed: 635 of 7,747 sent with a working script were read as NEW, and
+    25 of the 28 distinct messages plainly change the script) `followup_edits.plainly_an_edit` over this script's own
+    words and declared titles. "make the ..." is left to the ordinary reads when the door answers its words by name
+    (a built-in asked for). Never raises (False)."""
+    try:
+        titles, captions = _script_strings(str(prior.get("source") or ""))
+        declared = " | ".join([str(prior.get("name") or "")] + titles + captions)
+        rule = followup_edits.plainly_an_edit(words, set(its_names) | set(its_words), declared, its_names)
+        if rule == "makes_the" and door_answers_by_name(words, chart, can_add):
+            return False
+        return rule is not None
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
                    can_add: Any = frozenset()) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
@@ -18097,10 +18115,13 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
         words = message.strip()
-        if _NEW_CUE.search(words) and not _A_SECOND_PART.search(words):
-            return CARRIED_NEW
         said = _vocab_words(words)
         its_names, its_words = _script_vocabulary(prior)
+        # (2026-12-21) "a separate pane", "add a second one at 40" and, in a plain edit, "a new 30 bar high" say nothing
+        # of a new indicator
+        plain_edit = _plainly_edits_it(words, prior, its_names, its_words, chart, can_add)
+        if _NEW_CUE.search(followup_edits.without_part_phrases(words, plain_edit)) and not _A_SECOND_PART.search(words):
+            return CARRIED_NEW
         names_it = bool(said & its_names)
         refers = (bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
                   or bool(_ALERT_OPEN.match(words)))
@@ -18112,6 +18133,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             return CARRIED_EDIT
         if _points_at_its_parts(words, its_words | its_names):
             return CARRIED_EDIT
+        if plain_edit:
+            return CARRIED_EDIT                    # (2026-12-21) read before the whole-request rule: `followup_edits`
         if _whole_request(words, said, its_names) or _AN_INDICATOR.search(words) and not _EDIT_REF.search(words):
             return CARRIED_NEW
         if not names_it and _asks_for_its_own(words, prior):
@@ -20092,8 +20115,8 @@ def _said_after(out: Dict[str, Any], reply: str) -> None:
 
 def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
     """⭐⭐ (2026-12-07 speed5, blind honesty review) A BUILT reply READ AGAINST WHAT WAS BUILT, on every lane:
-      - a hidden plot's invented purpose ("so the script can be used in alerts") becomes the true one when the program
-        sets no alert (`reply_claims.hidden_plot_reasons_cut`);
+      - a hidden plot's invented purpose ("so the script can be used in alerts") is cut when the program sets no alert
+        (`reply_claims.hidden_plot_reasons_cut`);
       - a mark on the NET insider read compared with zero says it marks only the sessions one side outweighed
         (`reply_claims.narrowed_condition_lines`), read off the patch's trees or the script;
       - a Pine shade the member asked to be see-through, written opaque, is given transparency 80

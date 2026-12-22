@@ -303,6 +303,9 @@ FAMILIES: dict[str, Family] = {
          # Lane Y4 (D5): the member's last places. One write per settled navigation (debounced 2 s,
          # plus one on hide), one read per Today open, and the Settings switch.
          "/api/me/places",
+         # Lane P (X8): Send to my phone. One status read per page that draws the control (cached for the page's
+         # life) and one POST per press; the route adds its own per-member burst (6 a minute, 40 an hour).
+         "/api/me/send-to-phone",
          # Lane X13 (#5662/#5667): the member's server drafts, one row per device. The client mirrors its local crash
          # draft (lib/serverDrafts.js: fire-and-forget, only once a draft outlives the editor's save window), one read
          # per note open, one DELETE when a save settles it: the note autosave's own cadence.
