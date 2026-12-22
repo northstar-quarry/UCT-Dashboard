@@ -276,7 +276,7 @@ describe('one symbol switch, one chart, on the bar store', () => {
   }, 60_000)
 })
 
-// ⭐ (2026-12-22, one pass per press) MEASURED with the render-cause probe on production's build (lib/renderCauseProbe.js,
+// ⭐ (2026-12-22, one pass per press) MEASURED with the render-cause probe on production's build (app/scripts/render-cause-probe.mjs,
 // 3x CPU, two-chart boards): a cold switch ran the chart body THREE times per chart before its paint. One was the press.
 // The second was `_setHeldSessions`, an effect that read the rows the render had just bound and wrote their session rung
 // as state (10 of 12 chart renders). The third was React re-running the body for writes of the value already held:

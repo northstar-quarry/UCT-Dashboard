@@ -1,6 +1,6 @@
 // ⭐ (2026-12-22, one pass per press) STATE THAT A CHART SWITCH DOES NOT HAVE TO RENDER TWICE FOR.
 //
-// Measured with the render-cause probe (lib/renderCauseProbe.js) on production's build: a cold chart switch ran the
+// Measured with the render-cause probe (app/scripts/render-cause-probe.mjs) on production's build: a cold chart switch ran the
 // chart body (one function with 867 hook calls) three times per chart before its paint. One pass was the press. The
 // others were started by state writes made in the passive phase of that pass:
 //   - per-symbol state cleared by an effect: `useEffect(() => { setActiveTool(null) }, [sym, tf])`;

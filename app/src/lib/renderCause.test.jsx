@@ -1,4 +1,4 @@
-// The render-cause probe (lib/renderCause.js = the app's three call sites; lib/renderCauseProbe.js = the rig's init
+// The render-cause probe (lib/renderCause.js = the app's three call sites; app/scripts/render-cause-probe.mjs = the rig's init
 // script, never bundled). What these hold:
 //   - unarmed, a call site does nothing, and a flag set after boot arms nothing;
 //   - the probe is one self-contained function (the rig ships its text) and no source file of the app imports it;
@@ -10,7 +10,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { createRequire } from 'node:module'
-import { installRenderCause } from './renderCauseProbe'
+import { installRenderCause } from '../../scripts/render-cause-probe.mjs'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -75,11 +75,11 @@ describe('the probe belongs to the rig, never to the app', () => {
       join(SRC, 'main.jsx'), join(SRC, 'components', 'StockChart.jsx'), join(SRC, 'components', 'chart', 'pane', 'ChartPane.jsx'),
       join(SRC, 'pages', 'charts', 'widgets', 'ChartWidget.jsx'),
       ...readdirSync(join(SRC, 'lib'), { withFileTypes: true })
-        .filter((e) => e.isFile() && /\.(js|jsx)$/.test(e.name) && !/\.test\.jsx?$/.test(e.name) && e.name !== 'renderCauseProbe.js')
+        .filter((e) => e.isFile() && /\.(js|jsx)$/.test(e.name) && !/\.test\.jsx?$/.test(e.name))
         .map((e) => join(SRC, 'lib', e.name)),
     ]
     expect(files.length).toBeGreaterThan(20)
-    const hits = files.filter((p) => /(from|import)\s*\(?\s*['"][^'"]*renderCauseProbe/.test(readFileSync(p, 'utf8')))
+    const hits = files.filter((p) => /(from|import)\s*\(?\s*['"][^'"]*render-cause-probe/.test(readFileSync(p, 'utf8')))
     expect(hits).toEqual([])
     // the call sites DO import the app's side: the pattern above can match an import
     expect(/(from|import)\s*\(?\s*['"][^'"]*renderCause['"]/.test(readFileSync(files[1], 'utf8'))).toBe(true)
