@@ -16564,6 +16564,24 @@ JS_STEP_FLAGS = (
 )
 
 
+#: the self-check tags `routes_of` writes (closed; one per lane whose check did not finish, so it can repeat in a turn)
+ROUTE_CHECKS = ("check:unfinished",)
+
+#: ⭐⭐ (2026-12-22) every kind of turn a door answer names in its ``turn`` field: what a turn's telemetry row stores as its
+#: ``outcome`` (`_record_turn`). Closed: "js" and "script" were answered for weeks and never stored, because the store
+#: knew only three of these. `tests/test_door_turn_telemetry_stored.py` reads every ``"turn": "<kind>"`` in the code.
+TURN_KINDS = ("patch", "question", "noop", "js", "script", "offer", "saved_value")
+
+
+def route_names() -> frozenset:
+    """Every name `routes_of` may write, from the same tuples it reads: what the telemetry store accepts as ``routes``
+    (`indicator_telemetry._route_ids`). A tag added to one of the tuples is storable the same day."""
+    from api.services import capability_registry
+    return frozenset({*ROUTE_FLAGS, *ROUTE_CHECKS, "need:words",
+                      *(f"need:{n['id']}" for n in capability_registry.needs()),
+                      *(f"js:{k}" for k in JS_STEP_FLAGS)})
+
+
 def routes_of(trace: Any) -> Optional[str]:
     """The routes this turn took, as closed names ("bench_to_js,handed_off,need:event_table"), or None. Never raises."""
     try:
@@ -17160,7 +17178,7 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
             input_wrapper=usage.get("input_wrapper"),
             examples=usage.get("examples"),
             mended=usage.get("mended"),
-            routes=usage.get("routes"),
+            routes=indicator_telemetry.route_tags(usage.get("routes")),   # (2026-12-22) each name once, bounded
             usd=usage.get("usd"),
             house_usd=usage.get("house_usd"),
             input_tokens=usage.get("input_tokens"),
