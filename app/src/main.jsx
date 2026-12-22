@@ -14,6 +14,7 @@ import { installLayoutShiftDebug } from './lib/clsDebug'
 import { legacyRegistrations } from './utils/webPush'
 import { stampInAppMode } from './lib/inAppMode'
 import { installAiConsentFetch } from './lib/aiConsent'
+import { installSystemTextSize } from './lib/systemTextSize'
 
 // Wave 6 (controller wiring, lane F's beacon): window error / unhandledrejection
 // / pagehide listeners, installed BEFORE the first render so a crash during
@@ -26,6 +27,9 @@ installAiConsentFetch()
 installLayoutShiftDebug()
 // iOS app program: `html[data-native]` before the first paint, so in-app CSS never flashes its browser variant.
 stampInAppMode()
+// The phone app's text size (iOS Dynamic Type, Android font size; uct-ios bridge v8 `text-size`): the type tokens scale,
+// clamped, before the first paint (lib/systemTextSize.js). A no-op in a browser and the desktop app.
+installSystemTextSize()
 
 const renderApp = () => createRoot(document.getElementById('root')).render(
   <StrictMode>
