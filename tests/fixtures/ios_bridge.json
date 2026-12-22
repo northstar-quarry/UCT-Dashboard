@@ -2,7 +2,7 @@
   "platform": "ios",
   "global": "uctNative",
   "origin": "https://uctintelligence.com",
-  "bridgeVersion": 10,
+  "bridgeVersion": 11,
   "properties": ["platform", "bridgeVersion", "shellVersion", "capabilities", "billingMode"],
   "methods": [
     "ready", "getAppInfo", "onRoute", "onResume", "onPause",
@@ -22,9 +22,11 @@
     "review.request",
     "textSize.get", "textSize.onChange",
     "statusBar.onTap",
-    "keyCommands.set", "keyCommands.onCommand"
+    "keyCommands.set", "keyCommands.onCommand",
+    "orientation.lockLandscape", "orientation.unlock",
+    "offline.save", "offline.clear"
   ],
-  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode", "site-events", "badge", "session-keeper", "quick-actions", "widgets", "share-target", "notification-actions", "live-activity", "store-review", "text-size", "status-bar-tap", "key-commands"],
+  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode", "site-events", "badge", "session-keeper", "quick-actions", "widgets", "share-target", "notification-actions", "live-activity", "store-review", "text-size", "status-bar-tap", "key-commands", "orientation", "offline-snapshot"],
   "features": {
     "core": ["ready", "getAppInfo", "onRoute", "onResume", "onPause"],
     "native-push": ["push.getPermission", "push.requestPermission", "push.register", "push.onToken", "push.onRegistrationError", "push.onTap", "push.onForeground", "push.clearDelivered", "push.getToken"],
@@ -47,7 +49,9 @@
     "store-review": ["review.request"],
     "text-size": ["textSize.get", "textSize.onChange"],
     "status-bar-tap": ["statusBar.onTap"],
-    "key-commands": ["keyCommands.set", "keyCommands.onCommand"]
+    "key-commands": ["keyCommands.set", "keyCommands.onCommand"],
+    "orientation": ["orientation.lockLandscape", "orientation.unlock"],
+    "offline-snapshot": ["offline.save", "offline.clear"]
   },
   "values": {
     "platform": "ios",
