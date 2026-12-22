@@ -3,6 +3,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useId, useSyncExternalSto
 import { lazyDeferrable as lazy } from '../utils/lazyWithRetry'
 import { useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
+import useSheetHistory from './mobile/useSheetHistory'
 import useRealtimePrices from '../hooks/useRealtimePrices'
 import UIcon from './ui/UIcon'
 import { useDarkPoolBars } from './chart/useDarkPoolBars'
@@ -150,6 +151,8 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
   const controlled = openProp !== undefined
   const modalOpen = controlled ? openProp : modalOpenState
   const closeModal = () => { if (controlled) onClose?.(); else setModalOpen(false) }
+  // Back (Android, the iOS edge-swipe, the browser's) closes the open chart modal before it leaves the page.
+  useSheetHistory(modalOpen, closeModal)
   // the header's "+ Compare" door loads as the popup opens (CompareSymbolSearchLazy.jsx): its placeholder is drawn
   // identically until then
   useEffect(() => { if (modalOpen) preloadCompareSymbolSearch().catch(() => {}) }, [modalOpen])

@@ -37,6 +37,7 @@ import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
 import { syncStatusBar } from '../lib/statusBar'
 import { hasNativeCapability } from '../lib/nativeBridge'
+import { rememberScroll, flushScrollMemo, savedScroll, restoreScroll } from '../lib/scrollMemo'
 // X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
 // carries neither (ContinuityHost.jsx)
 const ContinuityHost = lazy(() => import('./ContinuityHost'))
@@ -58,6 +59,8 @@ const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() 
 const LockScreenWatchHost = lazy(() => import('./mobile/LockScreenWatchHost').catch(() => ({ default: () => null })))
 // The phone app's store-rating bookkeeping (uct-ios lane A1, lib/reviewPrompt.js): only in a shell with `store-review`.
 const ReviewPromptHost = lazy(() => import('./mobile/ReviewPromptHost').catch(() => ({ default: () => null })))
+// Offline / reconnecting on phones and tablets (top-tier audit #5): drawn rarely, so off first load.
+const ConnectionBanner = lazy(() => import('./mobile/ConnectionBanner').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
   const location = useLocation()
@@ -111,7 +114,7 @@ export default function Layout({ children }) {
   // The floating Help "?" stays off /charts (owner 11-15): it sat over the workspace's top row.
   // Every other page keeps it; on a chart, "?" (the chart toolbar's key) still opens the shortcuts.
   // Breadth's top bar owns the top-right corner too, so it stays off /breadth as well.
-  const { pathname, hash, key: locationKey } = useLocation()
+  const { pathname, search, hash, key: locationKey } = useLocation()
   const navigationType = useNavigationType()
   const onCharts = /^\/charts(\/|$)/.test(pathname)
   const onBreadth = /^\/breadth(\/|$)/.test(pathname)
@@ -198,35 +201,53 @@ export default function Layout({ children }) {
   // iOS app program (2026-12-19, mobile plan §2.2): Back (the top bar's chevron, the edge swipe, the browser's own)
   // returns to where the member was in the list, not its top. Each history entry's scroll is remembered as it moves;
   // a POP restores it once the page has grown tall enough to hold it (a list still loading is retried for ~1 s).
+  // Top-tier audit #3: the same numbers outlive the page (lib/scrollMemo.js), so a reload or a cold start after the OS
+  // killed the app lands where the member was; they reach storage when the page hides or the entry changes.
   const scrollMemoRef = useRef(new Map())
+  const placeRef = useRef('')
+  placeRef.current = pathname + search
   useEffect(() => {
     const el = mainRef.current
     if (!el || !locationKey) return undefined
     const memo = scrollMemoRef.current
+    const place = placeRef.current
     const onScroll = () => {
       memo.delete(locationKey)
       memo.set(locationKey, el.scrollTop)
       if (memo.size > 60) memo.delete(memo.keys().next().value)
+      rememberScroll(locationKey, place, el.scrollTop)
     }
     el.addEventListener('scroll', onScroll, { passive: true })
-    return () => el.removeEventListener('scroll', onScroll)
+    return () => { el.removeEventListener('scroll', onScroll); flushScrollMemo() }
   }, [locationKey])
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState !== 'visible') flushScrollMemo() }
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', flushScrollMemo)
+    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flushScrollMemo) }
+  }, [])
+  // The page this document opened on (a reload, or the shell reopening the last page): its saved place, given up to
+  // ~4 s for the content to arrive, and dropped the moment the member touches or scrolls.
+  useLayoutEffect(() => {
+    const el = mainRef.current
+    if (!el || hash) return undefined
+    const saved = savedScroll(locationKey, pathname + search)
+    if (!(saved > 0)) return undefined
+    const first = pageKey
+    return restoreScroll(el, saved, { frames: 240, alive: () => scrolledPageRef.current === first })
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (scrolledPageRef.current === pageKey) return
     scrolledPageRef.current = pageKey
     if (hash) return
     const el = mainRef.current
     if (!el) return
-    const saved = navigationType === 'POP' ? scrollMemoRef.current.get(locationKey) : undefined
+    const saved = navigationType === 'POP'
+      ? (scrollMemoRef.current.get(locationKey) ?? savedScroll(locationKey, pathname + search, { keyOnly: true }))
+      : undefined
     el.scrollTop = 0
-    if (!(saved > 0) || typeof requestAnimationFrame !== 'function') return
-    let frames = 0
-    const restore = () => {
-      if (scrolledPageRef.current !== pageKey) return
-      el.scrollTop = saved
-      if (Math.abs(el.scrollTop - saved) > 2 && ++frames < 60) requestAnimationFrame(restore)
-    }
-    restore()
+    if (!(saved > 0)) return
+    restoreScroll(el, saved, { frames: 60, alive: () => scrolledPageRef.current === pageKey })
   }, [pageKey])   // eslint-disable-line react-hooks/exhaustive-deps
   const skipToMain = (e) => {
     e.preventDefault()
@@ -258,6 +279,7 @@ export default function Layout({ children }) {
               door per screen. The phone chart shell, which hides both bars, keeps its own Menu trigger in the
               symbol strip via MoreSheetContext. */}
           <MobileNav onOpenPalette={openPalette} />
+          {isTouch && <Suspense fallback={null}><ConnectionBanner /></Suspense>}
           {/* HubProvider wraps <main> (not just HubRoot): Phase 3 section
               controllers call useHubMode()/useHubCursor() from INSIDE the
               pages <main> renders, and the hub cannot own an index into a

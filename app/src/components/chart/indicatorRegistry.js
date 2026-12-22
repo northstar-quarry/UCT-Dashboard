@@ -94,6 +94,7 @@
 // offset re-keys every data point; plotStyle swaps the LWC series type).
 // Showing them inert is honest; showing them live would silently do nothing.
 
+import { DEEPVUE_READS, DEEPVUE_SYMBOL_PATTERN, uctReadOf } from './engine/jsLane/deepvueReads.js'
 import { isInstanceTombstone } from './chartDefaults'
 import { ENGINE_OWNED } from './engine/flipState'
 import {
@@ -327,6 +328,8 @@ export const TEXT_INPUT_FALLBACK_HINT = 'Not a valid value'
 export function textInputCommit(field, raw) {
   let value = typeof raw === 'string' ? raw.trim() : (raw == null ? '' : String(raw).trim())
   if (field && field.case === 'upper') value = value.toUpperCase()
+  // (2026-12-22) a ported Deepvue program's symbol box keeps the name of what is really read: 'ADV-NYSE' becomes 'NYSE:ADV'
+  if (field && field.pattern === DEEPVUE_SYMBOL_PATTERN) value = uctReadOf(DEEPVUE_READS, value) || value
   const errors = []
   const spec = { type: 'string' }
   for (const k of ['pattern', 'maxLength']) if (field && field[k] !== undefined) spec[k] = field[k]

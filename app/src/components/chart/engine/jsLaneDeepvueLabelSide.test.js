@@ -221,22 +221,21 @@ describe("a ported Deepvue label does not avoid candles", () => {
         bar.label(10, 395, 'box', { labelStyle: 'label_center', color: '#333333', offsetY: 40 })`)))
       expect(got).toEqual({ cut: EDGE_PAD, under: put(380, 0), beside: put(395, 4), box: put(395, 40) })
     })
-    it('a boxed one cut by the top is not brought in, nor a clear one of the chart\'s own script', () => {
+    it('a boxed one cut by the top is not brought in; a clear one of the chart\'s own script is, as a port\'s is', () => {
       expect(ys(at("bar.label(10, 398, 'box', { labelStyle: 'label_center', color: '#333333', offsetY: -10 })"))).toEqual([['box', put(398, -10)]])
       expect(ys(`indicator({ pane: 'price', outputs: { c: { type: 'value' } }, compute(bar) {
         if (bar.index === bar.count - 1) bar.label('a', 10, 398, 'a', { style: 'center', color: '#00000000', offsetY: -10 })
-        return { c: bar.close } } })`)).toEqual([['a', putMine(398, -10)]])
+        return { c: bar.close } } })`)).toEqual([['a', EDGE_PAD]])
     })
     it('a faint body is a body: spaced', () => {
       const [a, b] = ys(at(`bar.label(10, 200, 'a', ${clear(0, undefined, "'#33333301'")}); bar.label(10, 200, 'b', ${clear(4, undefined, "'#33333301'")})`))
       expect(Math.abs(b[1] - a[1])).toBe(g.bodyH + 2)
     })
-    it("CONTROL: the chart's own script, the same two labels, is spaced as it was", () => {
+    it("the chart's own script's, the same two labels, stay where it put them too (the ruling on N066)", () => {
       const [a, b] = ys(`indicator({ pane: 'price', outputs: { c: { type: 'value' } }, compute(bar) {
         if (bar.index === bar.count - 1) { bar.label('a', 10, 200, 'a', { style: 'center', color: '#00000000', offsetY: 9 }); bar.label('b', 10, 200, 'b', { style: 'center', color: '#00000000', offsetY: 23 }) }
         return { c: bar.close } } })`)
-      expect(b[1] - a[1]).toBe(mine.bodyH + 2)
-      expect([a[1], b[1]]).toEqual([putMine(200, 9) - 6, putMine(200, 23) + 6])
+      expect([a[1], b[1]]).toEqual([putMine(200, 9), putMine(200, 23)])
     })
   })
   // ⭐⭐ (2026-12-22, read off Deepvue: 140's "S1" stands ON its line, its capitals centred on it, from the line's first

@@ -11,7 +11,8 @@
 //     binder, the legend, pane order and pane sizes) then handles a part as the ordinary instance it already handles.
 //     The part in the indicator's own pane keeps the instance's id, so its stored pane size and order are kept.
 //   * ⛔ ONE RUN, NEVER ONE PER PANE. A part's columns are its whole indicator's (`nativeRegistry.computeFor` computes the
-//     whole and hands each part the same record); only the part in the indicator's own pane carries the drawings.
+//     whole and hands each part the same record); only the part in the indicator's home pane carries the drawings,
+//     except those a price-chart program asked for in its own pane by name (`partDrawings`).
 //   * Per-pane visibility is `presentation.hiddenPanes` on the stored instance (`instanceControls.setInstancePaneHidden`);
 //     pane order is the chart's ordinary `cs.paneOrder`, keyed by each part's pane key (`partInstanceId`).
 //
@@ -103,6 +104,26 @@ export function partDefinitionsOf(def) {
 /** The whole definition a part was made from, or null for a definition that is not a part. */
 export function wholeOfPart(def) {
   return (def && def[WHOLE]) || null
+}
+
+/**
+ * ⭐⭐ (2026-12-22, challenge-X011) The drawings one part draws, of its whole run's (`runtime/runtimeObjects.js`'s payload):
+ * the SAME payload for the home part when no drawing names another pane; null for a part that draws none. A drawing with
+ * `props.own_pane` (`prelude.js::__ownPane`: `pane: 'own'` in a program whose home is the price chart) is the `own` part's,
+ * placed there as that pane's own drawings are, by its scale; where no output made such a pane it stays at home. A fill
+ * goes with its first line. What the run has to say about its drawings (`notes`) is said once, by the home part.
+ */
+export function partDrawings(payload, part) {
+  const of = part && part.partOf
+  if (!payload || !of) return payload || null
+  const live = Array.isArray(payload.live) ? payload.live : []
+  const named = new Set(!of.home && of.part !== 'own' ? [] : live.filter((o) => o && o.props && o.props.own_pane === true).map((o) => o.id))
+  const there = named.size > 0 && homePartOf(wholeOfPart(part)) === 'price' && panePartsOf(wholeOfPart(part)).includes('own')
+  if (of.home && !there) return payload
+  if (!there) return null
+  for (const o of live) if (o && o.family === 'linefill' && named.has(((o.props || {}).line1 || {}).__ref)) named.add(o.id)
+  const { notes, ...rest } = payload
+  return { ...rest, live: live.filter((o) => named.has(o && o.id) !== of.home), ...(of.home && notes ? { notes } : {}) }
 }
 
 /** The panes a stored instance hides (`presentation.hiddenPanes`). */

@@ -128,8 +128,11 @@ describe('SetsDialog', () => {
     const onClose = vi.fn()
     render(<SetsDialog onClose={onClose} />)
     await screen.findByText('Semis')
-    window.dispatchEvent(new PopStateEvent('popstate'))
-    expect(onClose).toHaveBeenCalledTimes(1)
+    // A real Back pops the Sheet's own history entry (components/mobile/useSheetHistory.js); a synthetic popstate is
+    // a link door's, not the back button.
+    await waitFor(() => expect(window.history.state?.__uctSheet).toBeTruthy())
+    window.history.back()
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
   })
 
   it('an edit is applied to a FRESH read: a set another tab added meanwhile is kept', async () => {

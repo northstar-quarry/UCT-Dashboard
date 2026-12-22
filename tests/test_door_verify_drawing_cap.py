@@ -125,5 +125,6 @@ def test_THE_RULE_a_drawing_per_event_is_freed_in_the_script_lanes_only():
     from api.services import door_build_rules as rules
     r = rules.DRAWING_LIFECYCLE_RULE
     assert all(p in r for p in ("FREED WHEN ITS EVENT RESOLVES", "bar.remove(id)", "line.delete",
-                                "capped to the newest N", f"at most {ssl.drawing_caps()['maxDrawings']} drawings"))
+                                "capped to the newest N",
+                                f"keeps the newest {ssl.drawing_caps()['maxDrawings']} drawings of each kind"))
     assert r in rules.text("js") and r in rules.text("script") and r not in rules.text("formula")

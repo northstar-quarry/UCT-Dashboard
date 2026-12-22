@@ -110,17 +110,10 @@ describe("bar.tf('D', 'day' | 'time', k): the date of the day the daily read giv
     expect(vals(cols.t3)).toEqual(ms.map((_, i) => (i >= 3 ? ms[i - 3] : null)))
   })
 
-  it('⛔ a date is read on D only, refused by name on another timeframe; a check run (no reads) has none', () => {
-    const src = `indicator({ timeframes: ['D', 'W'], outputs: { r: {} }, compute(bar) { return { r: bar.tf('W', 'time') } } })`
-    const d = script(src, ['r'], ['D', 'W'])
-    const said = columnErrors(computeFor(d, FIVE, {}, ctxOf(d))).r.message
-    expect(said).toMatch(/a period's date is read on 'D' only/)
-    // (2026-12-22, rig P5599 r2 N145) ...and says the served way to find where a week starts, inside the 200 characters the
-    // door's self-check hands the writer (`tests/test_js_bases_gate.py` measures that)
-    expect(said).toMatch(/; a new week starts where bar\.session\.weekday is below the bar before's; on 'W' read open/)
+  // (2026-12-22) a week and a month have a date too: jsLaneWeekMonthStart.test.js
+  it('⛔ a date is read on D, W and M only, refused by name on another timeframe; a check run (no reads) has none', () => {
     const hourly = script(`indicator({ timeframes: ['D', '60'], outputs: { r: {} }, compute(bar) { return { r: bar.tf('60', 'time') } } })`, ['r'], ['D', '60'])
-    const other = columnErrors(computeFor(hourly, FIVE, {}, ctxOf(hourly))).r
-    if (other) expect(other.message).not.toMatch(/new week/)          // CONTROL: no week hint on a timeframe that is no week
+    expect(columnErrors(computeFor(hourly, FIVE, {}, ctxOf(hourly))).r.message).toMatch(/a period's date is read on 'D', 'W' and 'M' only; on '60' read open/)
     return loadSandbox().then((Q) => {
       const r = runScript(Q, `indicator({ timeframes: ['D'], outputs: { r: {} }, compute(bar) { return { r: bar.tf('D', 'time') } } })`, { bars: FIVE })
       expect(vals(r.columns.r).every((v) => v === null)).toBe(true)
