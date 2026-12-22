@@ -23,6 +23,20 @@
   min-width: 0;
 }
 
+/* The tiles of a row are one height: the tile is as tall as its row, not as its own text (the Bitcoin tile carries a
+   data credit the others do not, and stood taller than its two neighbours). QA pass 4, 2026-12-21. */
+.gridStrip > * { display: flex; flex-direction: column; }
+.gridStrip > * > * { flex: 1 1 auto; }
+/* The credit takes the tile's width, not the 55% column the price shares with the sparkline: at a phone's 99 px tile
+   it broke one word a line (four lines). 181% of that 55% column is the tile's own content width. */
+.gridStrip [data-testid='coingecko-credit'] { width: 181%; }
+/* The grid's place while prices load (MorningWireIndexes.jsx): empty cells of a tile's height. Draws nothing. */
+.gridReserve > span { display: block; min-height: 72px; }
+/* …and the second row of the phone's three-across grid is the taller one (the Bitcoin tile's credit line makes its row
+   114 px): measured live, 84 px cells held 176 px where 194 px arrives. Where the grid is six across (one row) the
+   fourth to sixth cells are in the first row and the row takes the taller height, as the loaded row does. */
+.gridReserve > span:nth-child(n + 4) { min-height: 114px; }
+
 /* ── Phone: collapse the two groups into one 3-col × 2-row grid ─────────────── */
 @media (max-width: 640px) {
   .strip {

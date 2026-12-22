@@ -1,7 +1,12 @@
+/* QA pass 4 (2026-12-21): Help, Privacy and Terms have no top bar of their own, and inside the phone apps the page owns
+   the safe areas (the shell's contentInset is 'never'). With a fixed 40 px on top, "Back to home" and the heading sat
+   under the status bar and the Dynamic Island (47 to 59 px on current iPhones). The insets are added to the padding;
+   in a browser they are 0 and nothing moves. */
 .page {
   max-width: 720px;
   margin: 0 auto;
-  padding: 40px 24px 80px;
+  padding: calc(40px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px))
+    calc(80px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
   min-height: 100vh;
   min-height: 100dvh;
   background: var(--bg);
@@ -83,8 +88,12 @@
 }
 
 @media (max-width: 640px) {
+  /* QA pass 4: the phone rule carries the safe-area insets too. #5823 added them to the base rule only, and this one
+     replaced it on exactly the screens that have a notch (found re-measuring the live phone app: padding-top 24px).
+     Legal.safeArea.test.js holds every padding of .page to them. */
   .page {
-    padding: 24px 16px 60px;
+    padding: calc(24px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px))
+      calc(60px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
   }
 
   .heading {

@@ -22,6 +22,7 @@
 import { scriptOfDefinition } from './workingScript'
 import { modelOf, fidelityPlan, AuthoringError } from './model'
 import { ackRequiredText } from './repaintWarning'
+import { FAILURE_WORDS, HELPER } from './failureWords'
 
 const GENERIC = 'The UCT Agent proposed a change that does not fit this indicator, so nothing was applied. Try saying it another way.'
 
@@ -161,9 +162,12 @@ const REFUSAL_BY_GATE = Object.freeze({
   'http:429': "You're sending requests faster than the UCT Agent can take them. Wait a minute, then try again.",
   // ⭐ one interactive AI call in flight per member: the same accepted sentence as 429
   'rate:busy': "You're sending requests faster than the UCT Agent can take them. Wait a minute, then try again.",
-  'http:402': 'Custom indicators require a paid plan.',
-  'http:403': "The UCT Agent isn't available on your account yet.",
-  'http:401': 'Your session has ended. Sign in again to continue.',
+  // ⭐ (2026-12-21) the states that are not about the build, from the one table (`failureWords.js`)
+  'http:402': FAILURE_WORDS.noPlan,
+  'http:403': FAILURE_WORDS.noAccess,
+  'http:401': FAILURE_WORDS.signedOut,
+  // a lost connection is the member's to fix and is named: it read "briefly unavailable", as if it were ours
+  network: FAILURE_WORDS.offline,
 })
 const PLATFORM = 'The UCT Agent is briefly unavailable. Try again in a moment.'
 const MODEL = "The UCT Agent couldn't produce a valid change for that. Try rephrasing it."
@@ -217,7 +221,7 @@ export function memberRefusal(gate, reason = '', extra = {}) {
   const wait = extra && Number.isFinite(extra.retryAfterS) && extra.retryAfterS > 0 ? extra.retryAfterS : null
   if (g === 'http:429' && wait) {
     const mins = Math.ceil(wait / 60)
-    return `You've reached this hour's limit of requests to UCT Intelligence. Try again in about ${mins === 1 ? 'a minute' : `${mins} minutes`}.`
+    return `You've reached this hour's limit of requests to ${HELPER}. Try again in about ${mins === 1 ? 'a minute' : `${mins} minutes`}.`
   }
   if (REFUSAL_BY_GATE[g]) return REFUSAL_BY_GATE[g]
   // `model:unavailable` (O7): the provider refused our account. The member is told what they are

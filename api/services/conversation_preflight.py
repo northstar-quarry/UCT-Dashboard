@@ -127,10 +127,18 @@ def _adjacent_nouns() -> frozenset:
     return frozenset(words)
 
 
+@functools.lru_cache(maxsize=1)
+def _clause_end() -> "re.Pattern[str]":
+    return re.compile(rules()["questionShape"]["clauseEnd"])
+
+
 def _clauses(message: str) -> List[str]:
     q = _q()
     out = []
-    for part in q["clauseSplit"].split(message):
+    # No lookbehind (the browser twin must run on iOS 16.0, where a lookbehind throws): the white space after a sentence
+    # end becomes a line break (`clauseEnd`), then the text is cut at line breaks (`clauseSplit`). Same cuts as the one
+    # pattern `(?<=[.!?;])\s+|\n+` this replaced; preflight.js does the same two steps.
+    for part in q["clauseSplit"].split(_clause_end().sub(r"\1\n", message)):
         if part and part.strip():
             out.append(q["discourse"].sub("", part.strip(), count=1).strip())
     return [c for c in out if c]
