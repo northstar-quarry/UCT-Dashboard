@@ -29,14 +29,16 @@ import TickerHubSheet from './mobile/TickerHubSheet'
 import usePreferences from '../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
-const PREF_KEYS = ['theme']
+// `theme_choice` is not stored: usePreferences derives it from `theme` for a member on System (lib/theme/systemTheme.js).
+const PREF_KEYS = ['theme', 'theme_choice']
 import { ethSwitchOn } from '../data/deviceStore/ethSwitch'
 import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVars, writeThemeCache } from '../styles/appThemes'
 import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
-import { syncStatusBar } from '../lib/statusBar'
+import { syncStatusBar, syncThemeColor } from '../lib/statusBar'
 import { hasNativeCapability } from '../lib/nativeBridge'
+import { rememberScroll, flushScrollMemo, savedScroll, restoreScroll } from '../lib/scrollMemo'
 // X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
 // carries neither (ContinuityHost.jsx)
 const ContinuityHost = lazy(() => import('./ContinuityHost'))
@@ -111,7 +113,7 @@ export default function Layout({ children }) {
   // The floating Help "?" stays off /charts (owner 11-15): it sat over the workspace's top row.
   // Every other page keeps it; on a chart, "?" (the chart toolbar's key) still opens the shortcuts.
   // Breadth's top bar owns the top-right corner too, so it stays off /breadth as well.
-  const { pathname, hash, key: locationKey } = useLocation()
+  const { pathname, search, hash, key: locationKey } = useLocation()
   const navigationType = useNavigationType()
   const onCharts = /^\/charts(\/|$)/.test(pathname)
   const onBreadth = /^\/breadth(\/|$)/.test(pathname)
@@ -136,12 +138,15 @@ export default function Layout({ children }) {
   // BASE (oled/light) on data-theme so un-overridden tokens stay legible, then
   // write the theme's tokens as inline custom properties on <html>. Any other
   // value clears those inline props and uses the plain base theme.
+  //
+  // ⭐ System (stored 'auto', owner approved 2026-12-22): `prefs.theme` arrives here ALREADY RESOLVED to 'light' / 'oled'
+  // and changes live with the device (hooks/usePreferences + lib/theme/systemTheme.js); `theme_choice` is 'auto'.
   useEffect(() => {
     const el = document.documentElement
     const t = prefs.theme
     // Cache the resolved theme so the next load paints it BEFORE React mounts (the
     // inline script in index.html) — no OLED-black flash for a Graphite/uct: user.
-    writeThemeCache(t)
+    writeThemeCache(prefs.theme_choice ?? t)
     if (isUctTheme(t)) {
       const theme = APP_THEME_BY_ID[uctThemeId(t)]
       if (theme) { applyAppTheme(el, theme); return }
@@ -153,11 +158,12 @@ export default function Layout({ children }) {
     // tokens.css :root ramp (data-theme "dark" has no override block, so :root
     // shows through). 'light' is the other explicit base.
     el.dataset.theme = t === 'light' ? 'light' : t === 'oled' ? 'oled' : 'dark'
-  }, [prefs.theme])
+  }, [prefs.theme, prefs.theme_choice])
 
   // iOS app program PR-11: the status bar's text follows the theme (dark text on a light theme).
   // Runs after the theme effect above; a no-op outside a shell with `status-bar`.
-  useEffect(() => { syncStatusBar(document.documentElement) }, [prefs.theme])
+  // ...and so does <meta name="theme-color"> (the browser's and Android's bars), from the applied theme's own --bg.
+  useEffect(() => { syncStatusBar(document.documentElement); syncThemeColor(document.documentElement) }, [prefs.theme])
 
   // Smooth theme transitions
   useEffect(() => {
@@ -198,35 +204,53 @@ export default function Layout({ children }) {
   // iOS app program (2026-12-19, mobile plan §2.2): Back (the top bar's chevron, the edge swipe, the browser's own)
   // returns to where the member was in the list, not its top. Each history entry's scroll is remembered as it moves;
   // a POP restores it once the page has grown tall enough to hold it (a list still loading is retried for ~1 s).
+  // Top-tier audit #3: the same numbers outlive the page (lib/scrollMemo.js), so a reload or a cold start after the OS
+  // killed the app lands where the member was; they reach storage when the page hides or the entry changes.
   const scrollMemoRef = useRef(new Map())
+  const placeRef = useRef('')
+  placeRef.current = pathname + search
   useEffect(() => {
     const el = mainRef.current
     if (!el || !locationKey) return undefined
     const memo = scrollMemoRef.current
+    const place = placeRef.current
     const onScroll = () => {
       memo.delete(locationKey)
       memo.set(locationKey, el.scrollTop)
       if (memo.size > 60) memo.delete(memo.keys().next().value)
+      rememberScroll(locationKey, place, el.scrollTop)
     }
     el.addEventListener('scroll', onScroll, { passive: true })
-    return () => el.removeEventListener('scroll', onScroll)
+    return () => { el.removeEventListener('scroll', onScroll); flushScrollMemo() }
   }, [locationKey])
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState !== 'visible') flushScrollMemo() }
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', flushScrollMemo)
+    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flushScrollMemo) }
+  }, [])
+  // The page this document opened on (a reload, or the shell reopening the last page): its saved place, given up to
+  // ~4 s for the content to arrive, and dropped the moment the member touches or scrolls.
+  useLayoutEffect(() => {
+    const el = mainRef.current
+    if (!el || hash) return undefined
+    const saved = savedScroll(locationKey, pathname + search)
+    if (!(saved > 0)) return undefined
+    const first = pageKey
+    return restoreScroll(el, saved, { frames: 240, alive: () => scrolledPageRef.current === first })
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (scrolledPageRef.current === pageKey) return
     scrolledPageRef.current = pageKey
     if (hash) return
     const el = mainRef.current
     if (!el) return
-    const saved = navigationType === 'POP' ? scrollMemoRef.current.get(locationKey) : undefined
+    const saved = navigationType === 'POP'
+      ? (scrollMemoRef.current.get(locationKey) ?? savedScroll(locationKey, pathname + search, { keyOnly: true }))
+      : undefined
     el.scrollTop = 0
-    if (!(saved > 0) || typeof requestAnimationFrame !== 'function') return
-    let frames = 0
-    const restore = () => {
-      if (scrolledPageRef.current !== pageKey) return
-      el.scrollTop = saved
-      if (Math.abs(el.scrollTop - saved) > 2 && ++frames < 60) requestAnimationFrame(restore)
-    }
-    restore()
+    if (!(saved > 0)) return
+    restoreScroll(el, saved, { frames: 60, alive: () => scrolledPageRef.current === pageKey })
   }, [pageKey])   // eslint-disable-line react-hooks/exhaustive-deps
   const skipToMain = (e) => {
     e.preventDefault()

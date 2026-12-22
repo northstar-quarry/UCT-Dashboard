@@ -77,6 +77,16 @@ PAIR_CHECKS = ("http", "tail_status", "freshness", "ohlc", "dup_sorted", "grid",
                "rth_gaps_prev", "missing_days", "forming")
 
 
+#: ⭐ ONE OR TWO TICKERS LATE FOR TEN MINUTES IS NOT AN OUTAGE (2026-12-22). In 48 h ``freshness|15 1/20 ONON`` and its
+#: siblings opened and resolved by themselves within 10-15 minutes, ~60 posts. A TIMING check (never a data one: a wrong
+#: or missing bar still opens at once) failed by at most NARROW_MAX tickers, and no more than NARROW_SHARE of those
+#: checked, must last NARROW_OPEN_S before it opens. The moment a third ticker fails, the normal rule applies.
+NARROW_CHECKS = ("tail_status", "freshness")
+NARROW_MAX = 2
+NARROW_SHARE = 0.10
+NARROW_OPEN_S = 1800
+
+
 def _env_list(name: str, default: tuple) -> tuple:
     raw = (os.environ.get(name) or "").strip()
     return tuple(s.strip().upper() for s in raw.split(",") if s.strip()) if raw else default
@@ -194,7 +204,7 @@ def check_series(http: Http, sym: str, label: str, tf: str, session: Optional[st
             if retry != "unverified":
                 break
     if tf != "D":
-        ck["tail_status"] = C.check_tail_status(first, retry, n_retries)
+        ck["tail_status"] = C.check_tail_status(first, retry, n_retries, thin=thin)
 
     bars = body.get("bars") or []
     if body.get("no_data") or body.get("error") or not bars:
@@ -235,6 +245,7 @@ class Cycle:
     at: int
     phase: str
     observations: dict = field(default_factory=dict)   # key -> (failing, detail)
+    min_open_s: dict = field(default_factory=dict)     # key -> seconds failing before it may open
     verdicts: dict = field(default_factory=dict)       # key -> Verdict (aggregate checks)
     latency_p90: dict = field(default_factory=dict)    # label -> ms
     pairs: int = 0
@@ -264,6 +275,19 @@ def fold_pair_results(results: list[dict]) -> dict:
                   if bad else f"0/{s['n']}")
         out[k] = (bool(bad), detail)
     return out
+
+
+def narrow_open_s(results: list[dict]) -> dict:
+    """key -> NARROW_OPEN_S for each NARROW_CHECKS key that only a few tickers fail."""
+    failing: dict = {}
+    n_tickers = len({r["sym"] for r in results})
+    for r in results:
+        for name in NARROW_CHECKS:
+            v = r["checks"].get(name)
+            if v is not None and v.status == C.FAIL:
+                failing.setdefault(f"{name}|{r['label']}", set()).add(r["sym"])
+    return {k: NARROW_OPEN_S for k, syms in failing.items()
+            if len(syms) <= NARROW_MAX and len(syms) <= NARROW_SHARE * n_tickers}
 
 
 def _fetch_row_fn(http: Http):
@@ -361,6 +385,7 @@ def run_cycle(http: Http, cfg: Config, labels: C.LabelWindow, now_fn: Callable[[
     cyc.aborted = abort
     cyc.pairs = len(results)
     cyc.observations.update(fold_pair_results(results))
+    cyc.min_open_s = narrow_open_s(results)
 
     for lab, samples in lat.items():
         v = C.check_latency(samples, cfg.latency_p90_ms)
@@ -499,7 +524,8 @@ def tick(cfg: Config, labels: C.LabelWindow, http: Optional[Http] = None, *,
     cyc = run_cycle(http, cfg, labels, now_fn=now_fn, stream_fn=stream_fn, sleep=sleep)
     state = alerting.load_state(path)
     keys, events = alerting.step(state.get("keys") or {}, cyc.observations, cyc.at,
-                                 n_fail=cfg.fail_runs, n_clear=cfg.clear_runs, remind_s=cfg.remind_s)
+                                 n_fail=cfg.fail_runs, n_clear=cfg.clear_runs, remind_s=cfg.remind_s,
+                                 min_open_s=cyc.min_open_s)
     state["keys"] = keys
     msg = alerting.format_events(events, cyc.at)
     if msg:
