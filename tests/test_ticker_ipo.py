@@ -16,7 +16,7 @@ def ipo_mod(tmp_path, monkeypatch):
     mod._submitted = []
     monkeypatch.setattr(mod, "_submit_resolve", lambda fn: mod._submitted.append(fn))
     monkeypatch.setattr(mod, "_deep_daily_earliest", lambda s: (_ for _ in ()).throw(AssertionError("unstubbed deep read")))
-    monkeypatch.setattr(mod, "_fmp_earliest", lambda s, ld: None)
+    monkeypatch.setattr(mod, "_fmp_earliest", lambda s, ld, e=None: None)
     return mod
 
 
@@ -96,8 +96,19 @@ DEEP = 12500
      ("1993-01-22", "1993-01-29", 8477, DEEP, "1993-01-28"), "1993-01-22"),
     ("FMP agrees -> accepted",
      ("1993-01-22", "1993-01-29", 8477, DEEP, "1993-01-29"), "1993-01-29"),
-    ("earliest BEFORE list_date -> unchanged",
-     ("2024-03-21", "2024-03-20", 600, DEEP, None), "2024-03-21"),
+    # (2026-12-22) the vendor's date can be late: both of these are TradingView's first bar, read there
+    ("PYPL: the tape starts two weeks before the vendor's date -> the tape's first day",
+     ("2015-07-20", "2015-07-06", 2884, DEEP, None), "2015-07-06"),
+    ("ADBE: exactly 14 days before too -> the tape's first day",
+     ("1986-08-27", "1986-08-13", 10166, DEEP, None), "1986-08-13"),
+    ("15 days before: another company or an older listing -> unchanged",
+     ("2015-07-21", "2015-07-06", 2884, DEEP, None), "2015-07-21"),
+    ("before, but the read was not exhausted -> unchanged",
+     ("2015-07-20", "2015-07-06", DEEP, DEEP, None), "2015-07-20"),
+    ("before, and FMP holds an OLDER bar: ours is not the first -> refused",
+     ("2015-07-20", "2015-07-06", 2884, DEEP, "2015-07-02"), "2015-07-20"),
+    ("before, and FMP starts at the official listing: says nothing about ours -> accepted",
+     ("2015-07-20", "2015-07-06", 2884, DEEP, "2015-07-20"), "2015-07-06"),
 ])
 def test_first_trade_decision(ipo_mod, why, args, want):
     assert ipo_mod.first_trade_decision(*args) == want, why
@@ -112,7 +123,7 @@ def test_spy_resolves_to_its_first_session_and_is_cached_final(ipo_mod, monkeypa
     ipo_mod._submitted.pop()()                      # run the background resolve here
     again = ipo_mod.get_ipo_date("SPY")
     assert again == {"symbol": "SPY", "list_date": "1993-01-22",
-                     "first_trade_date": "1993-01-29", "first_trade_final": True,
+                     "first_trade_date": "1993-01-29", "first_trade_final": True, "first_trade_rule": 2,
                      "history_from_first_trade": True}
     assert ipo_mod._disk_get("SPY") == again        # durable
     assert ipo_mod._submitted == []                 # a final answer kicks nothing
@@ -130,7 +141,7 @@ def test_qqq_is_refused_and_final(ipo_mod, monkeypatch):
 def test_fmp_disagreement_refuses_through_the_resolve(ipo_mod, monkeypatch):
     _patch_details(monkeypatch, ipo_mod, {"list_date": "1993-01-22"})
     monkeypatch.setattr(ipo_mod, "_deep_daily_earliest", lambda s: ("1993-01-29", 8477))
-    monkeypatch.setattr(ipo_mod, "_fmp_earliest", lambda s, ld: "1993-01-25")
+    monkeypatch.setattr(ipo_mod, "_fmp_earliest", lambda s, ld, e: "1993-01-25")
     ipo_mod.get_ipo_date("SPY")
     ipo_mod._submitted.pop()()
     assert ipo_mod.get_ipo_date("SPY")["first_trade_date"] == "1993-01-22"
@@ -212,3 +223,70 @@ def test_a_final_answer_cached_before_the_fact_existed_is_served_and_resolved_on
     ipo_mod._submitted.pop()()
     assert ipo_mod.get_ipo_date("FHB")["history_from_first_trade"] is True
     assert ipo_mod._submitted == []                         # and never again
+
+
+# ── (2026-12-22) an answer an older rule decided reaches the new one, once, without a stampede ──────────
+def _old(sym, listed, whole, **more):
+    return {"symbol": sym, "list_date": listed, "first_trade_date": listed, "first_trade_final": True,
+            "history_from_first_trade": whole, **more}
+
+
+def test_a_name_decided_by_the_old_rule_is_served_at_once_and_decided_once_more(ipo_mod, monkeypatch):
+    old = _old("PYPL", "2015-07-20", False)
+    ipo_mod._disk_put("PYPL", old)
+    reads = []
+    monkeypatch.setattr(ipo_mod, "_deep_daily_earliest", lambda s: reads.append(s) or ("2015-07-06", 2884))
+    for _ in range(50):                                     # fifty charts of it at the same moment
+        assert ipo_mod.get_ipo_date("PYPL") == old
+    assert len(ipo_mod._submitted) == 1 and reads == []
+    ipo_mod._submitted.pop()()
+    new = ipo_mod.get_ipo_date("PYPL")
+    assert (new["first_trade_date"], new["history_from_first_trade"]) == ("2015-07-06", True)
+    assert new["list_date"] == "2015-07-20"                 # the badge's own date is untouched
+    assert reads == ["PYPL"] and ipo_mod._submitted == []
+
+
+def test_a_name_still_refused_is_asked_once_and_never_again(ipo_mod, monkeypatch):
+    ipo_mod._disk_put("QQQ", _old("QQQ", "1999-03-10", False))
+    monkeypatch.setattr(ipo_mod, "_deep_daily_earliest", lambda s: ("2006-08-07", 5071))
+    ipo_mod.get_ipo_date("QQQ")
+    ipo_mod._submitted.pop()()
+    assert ipo_mod.get_ipo_date("QQQ")["history_from_first_trade"] is False
+    assert ipo_mod._submitted == []
+
+
+def test_an_answer_that_cannot_change_is_not_asked_again(ipo_mod):
+    ipo_mod._disk_put("SPY", _old("SPY", "1993-01-29", True))
+    ipo_mod.get_ipo_date("SPY")
+    assert ipo_mod._submitted == []
+
+
+def test_a_process_that_finds_it_already_decided_takes_that(ipo_mod, monkeypatch):
+    # the fixture's deep read RAISES: a second one would fail here
+    ipo_mod._disk_put("PYPL", _old("PYPL", "2015-07-20", False))
+    ipo_mod.get_ipo_date("PYPL")
+    done = _old("PYPL", "2015-07-20", True, first_trade_rule=2) | {"first_trade_date": "2015-07-06"}
+    ipo_mod._disk_put("PYPL", done)                         # another process
+    ipo_mod._submitted.pop()()
+    assert ipo_mod.get_ipo_date("PYPL") == done
+    assert "PYPL" not in ipo_mod._failed_at
+
+
+def test_the_browser_holds_the_same_rule_number(ipo_mod):
+    import pathlib
+    import re
+    src = (pathlib.Path(__file__).resolve().parents[1] / "app/src/hooks/useTickerIpo.js").read_text(encoding="utf-8")
+    assert re.findall(r"^export const FIRST_TRADE_RULE = (\d+)$", src, re.M) == [str(ipo_mod.FIRST_TRADE_RULE)]
+
+
+def test_fmp_is_read_from_before_our_first_bar(monkeypatch):
+    import importlib
+    import api.services.ticker_ipo as mod
+    from api.services import fmp_client
+    importlib.reload(mod)
+    asked = []
+    monkeypatch.setattr(fmp_client, "is_configured", lambda: True)
+    monkeypatch.setattr(fmp_client, "get_historical_price_eod_light", lambda s, a, b, timeout: asked.append((a, b)))
+    mod._fmp_earliest("PYPL", "2015-07-20", "2015-07-06")
+    mod._fmp_earliest("SPY", "1993-01-22", "1993-01-29")
+    assert asked == [("2015-06-16", "2015-08-09"), ("1993-01-22", "1993-02-11")]

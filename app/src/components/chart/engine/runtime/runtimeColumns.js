@@ -1100,7 +1100,7 @@ function computeOffListing(def, rows, ctx, opts) {
   const plain = { ...def, meta: { ...def.meta, runtimeHistory: undefined } }
   const never = () => (listingUnserved(ctx) ? refusal(RUNTIME_LISTING_UNVERIFIED_GUARD, LISTING_UNVERIFIED_REFUSAL)
     : refusal(RUNTIME_WARMUP_GUARD, "this script is drawn bar by bar from its first bar, and "
-    + "this chart's history does not start at the symbol's first bar. Run from two different first bars, "
+    + "this chart's history is not known to start at the symbol's first bar. Run from two different first bars, "
     + "its values never came to agree, so what it would show here depends on where the chart begins, which "
     + 'TradingView does not share. Nothing is drawn rather than a guess. TO UNBLOCK: a chart whose loaded '
     + "history reaches the listing (a daily chart of a symbol listed within the bars it loads) draws it."))
@@ -1170,7 +1170,7 @@ function computeOffListing(def, rows, ctx, opts) {
             + 'drawings worked out from the listing have only been checked against TradingView on daily charts. Its plots '
             + 'are drawn.' }
         : { status: 'WITHHELD', live: [], guard: RUNTIME_HISTORY_GUARD,
-          reason: "its drawings are not drawn on a chart whose history does not start at the symbol's first bar: "
+          reason: "its drawings are not drawn on a chart whose history is not known to start at the symbol's first bar: "
             + `run from two different first bars, it ends with different drawings (${verdict.why}), so where `
             + 'they land depends on where the chart begins. Its plots are drawn.' })
     }
