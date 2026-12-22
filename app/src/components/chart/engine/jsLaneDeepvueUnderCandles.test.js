@@ -11,7 +11,7 @@ import { createBinder } from './binder'
 import { createObjectLayer } from './objectLayer'
 import { drawingMaps } from './objectPriceMap.js'
 import { splitPorted } from './portedUnderlay.js'
-import { LABEL_GEOMETRY } from './objectCanvas'
+import { portedGeometry } from './objectCanvas'
 import { addInstance } from './instanceControls'
 import { mergeChartSettings } from '../chartDefaults'
 import { stubCanvasForChartLibrary } from '../../../testing/chartLibraryBuilds'
@@ -189,7 +189,7 @@ describe("a pasted Deepvue indicator's drawings are under the candles", () => {
     expect(at).toBeLessThan(candles[0][1])
     const body = all.find((c) => c.k === 'fillRect' && c.ink === BODY)
     const y = b.box.candles.priceToCoordinate(260)
-    expect(body.a[1] - y).toBeCloseTo(LABEL_GEOMETRY.normal.pointerV, 5)
+    expect(body.a[1] - y).toBeCloseTo(portedGeometry(10).pointerV, 5)
     expect(b.layer().stats().drawn).toMatchObject({ label: 1, line: 1 })
   })
   it("CONTROL: the chart's own script draws its label and its line on the canvas over the candles, and hangs nothing", () => {
@@ -229,7 +229,7 @@ describe("a pasted Deepvue indicator's drawings are under the candles", () => {
     b.sync()
     const { all } = b.paint()
     expect(words(all)).toHaveLength(1)
-    expect(all.find((c) => c.k === 'fillRect' && c.ink === BODY).a[1] - b.box.candles.priceToCoordinate(260)).toBeCloseTo(LABEL_GEOMETRY.normal.pointerV, 5)
+    expect(all.find((c) => c.k === 'fillRect' && c.ink === BODY).a[1] - b.box.candles.priceToCoordinate(260)).toBeCloseTo(portedGeometry(10).pointerV, 5)
   })
   it('in a lower pane it hangs there, on that pane\'s scale', () => {
     const b = board(deepvue(`bar.label(10, 5, 'low', ${DOWN}); bar.label(20, 9, 'high', ${DOWN})`, 'own'), { paneIndex: 1 }); b.sync()
@@ -258,7 +258,7 @@ describe("a pasted Deepvue indicator's drawings are under the candles", () => {
   it('a tick that moves no label does not work their places out again; a price scale that moved does', () => {
     const b = board(deepvue(`bar.label(10, 260, 'one', ${DOWN}); bar.label(11, 256, 'two', ${DOWN})`)); b.sync()
     const bodies = () => b.paint().all.filter((c) => c.k === 'fillRect' && c.ink === BODY && c.a[2] > 2).map((c) => c.a[1])
-    const off = (ys) => ys.map((y, i) => y - b.box.candles.priceToCoordinate([260, 256][i]) - LABEL_GEOMETRY.normal.pointerV)
+    const off = (ys) => ys.map((y, i) => y - b.box.candles.priceToCoordinate([260, 256][i]) - portedGeometry(10).pointerV)
     b.box.candles.priceScale().setVisibleRange({ from: 100, to: 400 })
     const near = bodies()
     expect(off(near)[0]).toBeLessThan(-1)                                   // they would overlap: set apart

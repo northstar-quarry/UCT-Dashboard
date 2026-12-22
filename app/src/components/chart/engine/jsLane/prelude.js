@@ -619,7 +619,8 @@ function __dvTimeFor(period, t) {
   var start = Math.floor(local / mins) * mins;
   return t - (local - start) * 60000 - d.getUTCSeconds() * 1000;
 }
-// one Deepvue table drawn with the lane's bar.table: cells [row, column, text, style] into rows of cells
+// one Deepvue table drawn with the lane's bar.table: cells [row, column, text, style] into rows of cells. ⭐ (2026-12-22, read
+// off Deepvue's 22, 134 and 524) a cell that names no alignment is centred, as Deepvue centres it
 var __DV_POS = { top_left: 1, top_center: 1, top_right: 1, middle_left: 1, middle_center: 1, middle_right: 1, bottom_left: 1, bottom_center: 1, bottom_right: 1 };
 function __dvTable(bar, id, position, cells, o) {
   o = o || {};
@@ -630,7 +631,7 @@ function __dvTable(bar, id, position, cells, o) {
     while (grid.length <= rw) grid.push([]);
     while (grid[rw].length <= c) grid[rw].push(null);
     grid[rw][c] = { text: q[2] === null || q[2] === undefined ? "" : String(q[2]), color: st.textColor || o.textColor, bg: st.bgColor, size: size,
-      align: st.textAlign === "left" || st.textAlign === "right" || st.textAlign === "center" ? st.textAlign : undefined,
+      align: st.textAlign === "left" || st.textAlign === "right" || st.textAlign === "center" ? st.textAlign : "center",
       bold: st.bold === true ? true : undefined };
   });
   return bar.table(id, __DV_POS[position] ? position : null, grid, { bg: o.bgColor, border: o.borderColor,
@@ -820,6 +821,7 @@ function deepvue(dvOf, h) {
     return "dv:" + kind + ":" + __i + ":" + (drawN++);
   };
   var __lib0 = null;
+  // (2026-12-22, Deepvue 73, whose labels name no size: 7 px capitals in an 18 px body) a label with no size is 10 px
   // ⭐ (2026-12-22, read off Deepvue's own charts: 768 down, 73 right, 76 upper_right, 754 up and left) DEEPVUE'S WORD NAMES
   // THE SIDE THE BODY IS ON ("down": below the point, its pointer up). Pine's, and so this chart's, names the way the
   // pointer faces ("down": above the point). Passed through, every label stood on the wrong side of its point. The other
@@ -845,7 +847,7 @@ function deepvue(dvOf, h) {
       label: function (x, y, text, o) {
         o = o || {};
         return __lib0.label(dvId("label"), x, y, text, { style: styleOf(o.labelStyle !== undefined ? o.labelStyle : o.style, o.__declared),
-          color: o.color, textColor: o.textColor, size: __dvPoints(o.size), bold: o.bold === true ? true : undefined,
+          color: o.color, textColor: o.textColor, size: __dvPoints(o.size) || 10, bold: o.bold === true ? true : undefined,
           align: o.textAlign === "left" || o.textAlign === "right" || o.textAlign === "center" ? o.textAlign : undefined,
           tooltip: typeof o.tooltip === "string" ? o.tooltip : undefined,
           offsetX: typeof o.offsetX === "number" ? Math.max(-200, Math.min(200, o.offsetX)) : undefined,
@@ -1044,11 +1046,12 @@ function deepvue(dvOf, h) {
       for (var ck in chars) {
         var t = r[ck];
         if (t === null || t === undefined || t === false || t === "") continue;
-        var c = chars[ck];
+        // (2026-12-22) its size in pixels, off the program: a declaration already saved holds the word it was rounded to
+        var c = chars[ck], cpx = ((dv.outputs || {})[ck] || {}).size;
         var y = c.absolute ? r[ck + "_y"] : (c.above ? bar.high : bar.low);
         if (typeof y !== "number" || !isFinite(y)) continue;
         bar.label("dv:" + ck + ":" + bar.index, bar.index, y, String(t),
-          { style: "none", textColor: r[ck + "_color"] || c.color || "#D1D4DC", size: c.size });
+          { style: "none", textColor: r[ck + "_color"] || c.color || "#D1D4DC", size: __dvPoints(cpx) || c.size });
       }
       return r;
     } };
