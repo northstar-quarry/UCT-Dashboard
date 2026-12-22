@@ -60,6 +60,7 @@ import { clampToExtendedSession, sessionClampApplies, inExtendedSession } from '
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
 import { serverPrice } from '../deviceStore/price'
 import { pairCandidate } from '../../lib/cryptoPairs'
+import { seriesStart, seriesStartWord, sameSeriesStart } from './seriesStart'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -87,6 +88,10 @@ export function initialState(key, ctx = {}) {
     // held rows reach back to it (prefetch holdsWholeSeries: an entry rebuilt or saved shorter proves nothing). Deltas keep
     // it; persist saves it with the copy (decodeEntry restores it)
     wholeFrom: null,
+    // ⭐ (2026-12-22) WHERE THE SYMBOL'S INTRADAY SERIES STARTS, as the server stated it (`series_start`: `{ own, from }`,
+    // seriesStart.js), or null: no statement (every symbol that never changed hands, every server whose rule is dry).
+    // While set, no row keyed before it is held (`reduce`, below `_reduce`)
+    seriesStart: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
     gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null, extGapFrom: null,
@@ -688,7 +693,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
+const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -2348,6 +2353,11 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
   // short one, review N1 of #3438; superseded by this owner rule.)
   // R1: under a COMPLETE window the server-served rows older than it are gone; the rest (below restFrom) stay. Without the
   // signal every held row older than the window stays, at a proven seam.
+  // ⛔ (2026-12-22) THE ONE EXCEPTION, AND IT IS NOT MADE HERE: a row keyed before the symbol's stated series start
+  // (`seriesStart`: another company's bar under a reused ticker) was already taken out of `state` by `reduce` before this
+  // function ran (`_startHeld`), so `older` never holds one. For an entry with no statement (`seriesStart` null: every
+  // symbol not in the server's table, every answer of a server whose rule is dry) `reduce` hands this function the entry
+  // exactly as it was, and the rule above holds to the letter (rail: reducer.seriesStart.test.js, "the rule still holds").
   // (F1) an END lands at a proven seam, or under a complete window that keeps nothing (no held row below `served`)
   if (ending && (seamProven() || (exhausted && !older.some((b) => b.t < served)))) {
     const keep = exhausted ? older.filter((b) => b.t < served) : older
@@ -2431,6 +2441,8 @@ export function invalidate(state, reason, ctx = {}) {
   return finalize(state, {
     ...fresh, baseRev: state.baseRev, devRev: state.devRev,
     needsFull: true, invalidatedFor: reason || 'invalidate', gen: state.gen + 1,
+    // (2026-12-22) where the symbol's series starts is not a row: the statement stays (null stays null)
+    seriesStart: state.seriesStart ?? null,
     // the device rows go with the rest (only an entry that held them carries the mark: never with the store off)
     ...(state.deviceRows ? { deviceRows: false, deviceThrough: null } : {}),
     // (2026-12-06) ...and so does a provisional no-data claim (only an entry that carried one: applyAbsent)
@@ -2608,6 +2620,174 @@ export function reduce(state, action, ctx = {}) {
   if (!state || !action) return state
   // S7: an action addressed to another key never touches this one.
   if (action.key != null && action.key !== state.key) return state
+  // ⛔ NO STATEMENT, NO RULE (2026-12-22). The answer states no series start, the entry holds none and the page knows none
+  // for the symbol (`ctx.seriesStart`, registry): the reducer exactly as it was, not one line of the rule below run.
+  // (review of #5884, item 2) `word`: the answer's statement, the server's explicit negative (null) or no word at all
+  // (undefined: the field absent, as from every dry server): seriesStart.js `seriesStartWord`
+  const rest = action.type === ACTION.REST_FULL || action.type === ACTION.REST_DELTA
+  // (review of #5884, M1) ...and a word from a term older than the page's highest (`ctx.seriesStartTerm`) is no word
+  const word = rest ? seriesStartWord(action.payload, ctx.seriesStartTerm || 0) : undefined
+  if (action.type !== ACTION.SERIES_START && !word && !state.seriesStart && !ctx.seriesStart) return _reduce(state, action, ctx)
+  return _reduceFromStart(state, action, ctx, rest, word)
+}
+
+/**
+ * (review of #5884, item 1) The server's word on where `action`'s symbol's series starts, when `state` (the entry BEFORE
+ * the action) TAKES that answer: its statement, or null (its explicit negative); undefined when the answer says nothing
+ * (seriesStart.js `seriesStartWord`), is refused (another series, a stale generation, an older history), or the entry is
+ * not intraday. The registry notes it in the page's table and tells the symbol's other entries, whatever the entry itself
+ * held: an entry that never carried the table's statement still takes the negative that clears it.
+ */
+export function seriesStartAnswered(state, action) {
+  if (!state || !action || (action.type !== ACTION.REST_FULL && action.type !== ACTION.REST_DELTA)) return undefined
+  if (action.key != null && action.key !== state.key) return undefined
+  if (!isIntradayTf(state.tf)) return undefined
+  const word = seriesStartWord(action.payload)
+  if (word === undefined) return undefined
+  if (isForeign(state, action.payload) || staleReason(state, action.payload, action)) return undefined
+  return word
+}
+
+/**
+ * ⛔⛔ (2026-12-22, the client half of #5858) A REUSED TICKER'S INTRADAY SERIES STARTS AT ITS CURRENT COMPANY, AND NO ROW
+ * KEYED BEFORE THAT IS HELD. THE ONE EXCEPTION TO "A HELD ROW OLDER THAN AN ANSWER IS NEVER DELETED" (`_riseNeverShrinks`:
+ * an end never deletes the held rows older than its window), narrow by construction:
+ *   WHO    only an entry of an INTRADAY key whose symbol the SERVER stated a series start for (`series_start` on the bar
+ *          contract: seriesStart.js), on this answer, on an earlier one, or on another key of the symbol (`ctx.seriesStart`,
+ *          the registry's table; ACTION.SERIES_START). Never inferred: not from a gap, a row count or a listing date.
+ *   WHAT   rows keyed before the statement, nothing else. A row at or after `own` is judged by every rule below exactly
+ *          as before (the rise still never shrinks it, a short window still deletes none of it).
+ *   WHEN   (1) the entry first meets a statement, or another one: every held row keyed before `own` goes (`_startHeld`).
+ *              Nothing says which of them the lake's identity plan stitched and which are the earlier holder's, so none
+ *              stays; the lake brings its own back.
+ *          (2) every action after that: its rows keyed before the floor never enter (`_admitted`). The floor is `own`,
+ *              and `from` for the LAKE'S rows alone (`_lakeRows`): the stitched predecessor's bars are the lake's to
+ *              supply, exactly what its identity plan serves, and no lake row before `from` is taken.
+ *   UNDONE only by the server: a STORE-BACKED answer this entry TAKES that says `series_start: null` (the server's
+ *          explicit negative: the symbol left the table, or the rule was rolled back with mode 0) clears the statement;
+ *          rows come back through the ordinary reads. ⛔ An answer WITHOUT the field says nothing (a dry server, an older
+ *          build, an armed server's store-less answer): the entry keeps its statement and obeys the page's table
+ *          (review of #5884, item 2; seriesStart.js `seriesStartWord`).
+ * The statement is the answer's own word only on an answer the entry takes (another series, a stale generation or an
+ * older history: refused whole, as `applyRest` refuses it, and it states nothing). D / W / M entries never carry one
+ * (their own rules: `listing_break`, `bars_identity`).
+ */
+function _reduceFromStart(state, action, ctx, rest, word) {
+  if (!isIntradayTf(state.tf)) return action.type === ACTION.SERIES_START ? state : _reduce(state, action, ctx)
+  let ss
+  if (action.type === ACTION.SERIES_START) ss = action.start ? seriesStart(action.start.own, action.start.from) : null
+  else if (rest && word !== undefined) {
+    // the server's own word: its statement, or its explicit negative (null)
+    if (isForeign(state, action.payload) || staleReason(state, action.payload, action)) return state
+    ss = word
+  } else ss = state.seriesStart ?? ctx.seriesStart ?? null
+  const held = _startHeld(state, ss, ctx)
+  if (action.type === ACTION.SERIES_START) return held
+  if (!ss) return _reduce(held, action, ctx)
+  const out = _reduce(held, _admitted(action, held.tf, ss), ctx)
+  if (sameSeriesStart(out.seriesStart, ss)) return out
+  // (an answer of another row series starts the entry anew, `initialState`: the statement is the symbol's, it stays)
+  const kept = Object.freeze({ ...out, seriesStart: ss })
+  return _sameEntry(held, kept) ? held : kept
+}
+
+/** The entry under statement `ss` (null: none). Unchanged when it already carries it. Else the statement is set and, for
+ *  a statement, EVERY HELD ROW KEYED BEFORE `own` GOES, with what was said about those rows: the seals over them, the
+ *  oldest-row marks (`restFrom`, `serverFrom`), a whole-series mark older than `from` (it named the earlier holder's
+ *  first row) and a hole that began among them. One snapshot. */
+function _startHeld(state, ss, ctx) {
+  if (sameSeriesStart(state.seriesStart ?? null, ss)) return state
+  // ⛔ (review of #5949 r2, F4/F5) A START THAT MOVES EARLIER, OR GOES, MAKES THE "WHOLE FROM" CLAIMS WRONG: they named the old
+  // start (the server's `series_from` at `own`, the oldest row it served), so the entry would never ask for the days the
+  // statement now allows and the chart would stay SHORT. They go; the next answer, or the rows held, says them again.
+  const was = state.seriesStart
+  const widened = !!was && (!ss || ss.own < was.own || ss.from < was.from)
+  if (!ss) return finalize(state, { seriesStart: null, ...(widened ? { wholeFrom: null, serverFrom: null } : null) }, ctx)
+  const k = _idx(state.bars, ss.own)
+  const bars = k > 0 ? (k < state.bars.length ? Object.freeze(state.bars.slice(k)) : EMPTY_BARS) : state.bars
+  const developing = state.developing && state.developing.t < ss.own ? null : state.developing
+  const first = bars.length ? bars[0].t : null
+  const lift = (t) => (t == null || !(t < ss.own) ? t : first)
+  const spans = (state.sealedSpans || []).some((sp) => sp[0] < ss.own)
+    ? Object.freeze(state.sealedSpans.filter((sp) => sp[1] > ss.own).map((sp) => (sp[0] < ss.own ? Object.freeze([ss.own, sp[1]]) : sp)))
+    : state.sealedSpans
+  return finalize(state, {
+    seriesStart: ss, bars, developing, sealedSpans: spans,
+    restFrom: lift(state.restFrom), serverFrom: widened ? null : lift(state.serverFrom),
+    wholeFrom: widened || (finite(state.wholeFrom) && state.wholeFrom < ss.from) ? null : state.wholeFrom,
+    localHoleFrom: finite(state.localHoleFrom) && state.localHoleFrom < ss.own ? null : state.localHoleFrom,
+    liveGapFrom: state.liveGapFrom, extGapFrom: state.extGapFrom,
+  }, ctx)
+}
+
+/** Are this action's rows the LAKE'S (the only rows that may be keyed between `from` and `own`: a stitched predecessor's,
+ *  by the lake's identity plan)? A lake load, a lake window joined by scroll-back (`lake`: network `_joinLakeWindow`), or a
+ *  window answered from the lake or from the rows the page already holds under the rule (network `_windowReadOne`:
+ *  `source: 'lake'`, never a server answer: it carries no contract). */
+function _lakeRows(action) {
+  if (action.type === ACTION.LAKE_HIT) return true
+  if (action.type === ACTION.SCROLL_BACK) return action.lake === true
+  return action.type === ACTION.REST_FULL && action.payload?.source === 'lake' && !_hasContract(action.payload)
+}
+
+/** (review of #5884, item 4) Is this a saved or memory copy WRITTEN UNDER statement `ss` (its stamp, persist `_metaOf`,
+ *  carries the same `{ own, from }`: decodeEntry hands it as `saved_series_start`)? Its rows between `from` and `own` were
+ *  admitted under that statement, from the lake alone (`_admitted`), so they are floored at `from` like the lake's: a
+ *  stitched symbol reloads its stitched rows instead of losing them until the lake joins again. A copy with no stamp, or
+ *  another statement's: floored at `own`. */
+function _copyUnder(action, ss) {
+  if (action.type !== ACTION.IDB_HIT && action.type !== ACTION.MEM_HIT) return false
+  const st = action.payload?.saved_series_start
+  return !!st && ss.from < ss.own && sameSeriesStart(seriesStart(st.own, st.from), ss)
+}
+
+/** (review of #5884, M3) Did the lake door judge these lake rows against THIS statement and find its index made under the
+ *  plan (`lakeFrom`, seriesStart.js `_proven`)? Only then are its rows between `from` and `own` taken: a read the wrapper
+ *  did not judge (the page's table had lost the symbol while the entry kept its statement, a read made before the
+ *  statement was noted) is floored at `own`, like every other source. */
+const _lakeProven = (p, ss) => !!p && p.lakeFrom === ss.from && p.lakeOwn === ss.own
+
+/** The raw rows `raw` without those keyed before `floor` (the SAME array when none is). */
+function _rowsFrom(raw, tf, floor) {
+  const before = (r) => r != null && typeof r === 'object' && normT(r.t ?? r.time, tf) < floor
+  return raw.some(before) ? raw.filter((r) => !before(r)) : raw
+}
+
+/**
+ * `action` as an entry under statement `ss` may take it: its rows keyed before the floor left out (`own`; `from` for the
+ * lake's, `_lakeRows`), in the payload and in the deeper rows a full answer lands with (`deeper`: a lake load's, or a
+ * server window's). A saved copy's seals are cut at `own` too (a seal says "no row is missing here", and the rows it
+ * was made about are gone: left whole, it would keep the lake's stitched rows out), and its whole-series mark goes when
+ * it names a row before `from`. The SAME action when nothing is cut.
+ */
+function _admitted(action, tf, ss) {
+  const p = action.payload
+  let next = action
+  if (p && typeof p === 'object') {
+    const floor = (_lakeRows(action) && _lakeProven(p, ss)) || _copyUnder(action, ss) ? ss.from : ss.own
+    const cut = {}
+    if (Array.isArray(p.bars)) { const b = _rowsFrom(p.bars, tf, floor); if (b !== p.bars) cut.bars = b }
+    if (Array.isArray(p.sealed_spans) && p.sealed_spans.some((sp) => Array.isArray(sp) && Number(sp[0]) < ss.own)) {
+      cut.sealed_spans = p.sealed_spans.filter((sp) => Array.isArray(sp) && Number(sp[1]) > ss.own)
+        .map((sp) => (Number(sp[0]) < ss.own ? [ss.own, sp[1]] : sp))
+    }
+    const whole = numOrNull(p.whole_from)
+    if (whole != null && whole < ss.from) cut.whole_from = null
+    if (Object.keys(cut).length) next = { ...action, payload: { ...p, ...cut } }
+  }
+  const d = action.deeper
+  const raw = d ? (d.json ? d.json.bars : d.bars) : null
+  if (Array.isArray(raw)) {
+    const b = _rowsFrom(raw, tf, d.json || !_lakeProven(d, ss) ? ss.own : ss.from)
+    if (b !== raw) next = { ...next, deeper: d.json ? { ...d, json: { ...d.json, bars: b } } : { ...d, bars: b } }
+  }
+  return next
+}
+
+/** (rails) the reducer WITHOUT the series-start rule: what `reduce` must equal, state for state, for every action of an
+ *  entry no statement reaches (reducer.seriesStart.test.js, "no statement, no change") */
+export const __reduceWithoutStartForTests = (state, action, ctx = {}) => _reduce(state, action, ctx)
+function _reduce(state, action, ctx) {
   switch (action.type) {
     case ACTION.SEED_FROM_PACK: return applyLocal(state, action, ctx, 'pack')
     case ACTION.IDB_HIT: return applyLocal(state, action, ctx, 'idb')

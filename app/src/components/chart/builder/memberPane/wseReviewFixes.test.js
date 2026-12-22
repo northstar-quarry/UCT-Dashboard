@@ -180,13 +180,17 @@ describe('WS-E review L1-L3 — fills', () => {
       const d = door(`${H}${P}${f}\n`)
       expect(d.ok, `${f}: ${d.reason || (d.runtimeDeclined && d.runtimeDeclined.why)}`).toBe(true)
       expect(notDrawn(d), f).toBeUndefined()
+      expect(d.definition.plots.filter((p) => p.fill), f).toEqual([])
     }
   })
 
-  it('L3 ⭐ CONTROL — a visible fill is still named', () => {
+  it('L3 ⭐ CONTROL — a visible fill the run does not draw (a gradient) is still named; a solid one is drawn (engine 129)', () => {
     flags()
+    const g = door(`${H}${P}fill(p1, p2, acc, acc * 0.9, color.red, color.green)\n`)
+    expect(notDrawn(g) && notDrawn(g).note).toMatch(/a fill between two plots/)
     const d = door(`${H}${P}fill(p1, p2, color = color.red)\n`)
-    expect(notDrawn(d) && notDrawn(d).note).toMatch(/a fill between two plots/)
+    expect(notDrawn(d)).toBeUndefined()
+    expect(d.definition.plots.filter((p) => p.fill)).toHaveLength(1)
   })
 })
 

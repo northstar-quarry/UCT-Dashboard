@@ -94,16 +94,59 @@ def key_items(pairs, *, em_db_path: str | None = None, today: str | None = None)
         return 0
 
 
-def _display(entity_id: str, sym: str, *, em_db_path, today) -> tuple[str, str | None]:
-    """(display alias, marker) for one keyed row."""
+#: ⭐ AN ENTITY'S DISPLAY FACTS ARE READ ONCE, NOT ON EVERY LIST READ (Lane Y2, 2026-12-22). `annotate` ran two to
+#: three entity-master point reads per keyed entity on EVERY `/api/watchlists` call (an N+1 over each member's lists):
+#: in the 2026-12-22 market-hours cold boots that sat at 64/64 AnyIO threads, `_load_entity` + `aliases` under
+#: list_watchlists were 527 of the leader's 4,389 busy-thread samples. The facts change only when the entity-master
+#: store is written, so they are kept per (entity, day, store) and dropped the moment the store's files change
+#: (`_em_signature`: size and mtime of the database and its WAL), from any process. Rail:
+#: tests/test_watchlist_entity_keys.py::test_display_facts_are_read_once_until_the_store_changes.
+_FACTS: dict = {}
+_FACTS_LOCK = threading.Lock()
+_FACTS_MAX = 20000
+
+
+def _em_signature(em_db_path) -> tuple:
+    from api.services.entity_master import schema
+    path = em_db_path or schema.DB_PATH
+    sig = []
+    for f in (path, path + "-wal"):
+        try:
+            st = os.stat(f)
+            sig.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append(None)
+    return tuple(sig)
+
+
+def _entity_facts(entity_id: str, *, em_db_path, today, sig) -> tuple:
+    """(delisted, current alias or None, last alias ever or None) for one entity, read from the store once per
+    (entity, day, store signature)."""
+    key = (entity_id, today, em_db_path)
+    hit = _FACTS.get(key)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
     from api.services.entity_master import api as em
     ent = em._load_entity(entity_id, em_db_path)
     current = em.aliases(entity_id, as_of=today, db_path=em_db_path)
-    if current and not (ent and ent.lifecycle_state == "delisted"):
-        alias = current[-1].alias
-        return alias, (None if alias == (sym or "").strip().upper() else "renamed")
     history = em.aliases(entity_id, db_path=em_db_path)
-    alias = history[-1].alias if history else (sym or "").strip().upper()
+    facts = (bool(ent and ent.lifecycle_state == "delisted"),
+             current[-1].alias if current else None,
+             history[-1].alias if history else None)
+    with _FACTS_LOCK:
+        if len(_FACTS) >= _FACTS_MAX:
+            _FACTS.clear()
+        _FACTS[key] = (sig, facts)
+    return facts
+
+
+def _display(entity_id: str, sym: str, *, em_db_path, today, sig=None) -> tuple[str, str | None]:
+    """(display alias, marker) for one keyed row."""
+    delisted, current, last = _entity_facts(entity_id, em_db_path=em_db_path, today=today,
+                                            sig=_em_signature(em_db_path) if sig is None else sig)
+    if current is not None and not delisted:
+        return current, (None if current == (sym or "").strip().upper() else "renamed")
+    alias = last if last is not None else (sym or "").strip().upper()
     return alias, "delisted"
 
 
@@ -128,6 +171,7 @@ def annotate(items: list, *, em_db_path: str | None = None, today: str | None = 
                                    tuple(chunk)):
                     keys[k["item_id"]] = k["entity_id"]
         cache: dict = {}
+        sig = _em_signature(em_db_path)
         decor = []
         for it in rows:
             eid = keys.get(it["id"])
@@ -135,7 +179,7 @@ def annotate(items: list, *, em_db_path: str | None = None, today: str | None = 
                 decor.append((it, None, it.get("sym"), None))
                 continue
             if eid not in cache:
-                cache[eid] = _display(eid, it.get("sym"), em_db_path=em_db_path, today=day)
+                cache[eid] = _display(eid, it.get("sym"), em_db_path=em_db_path, today=day, sig=sig)
             alias, marker = cache[eid]
             # A rename is relative to the row's own string; recompute per row.
             if marker != "delisted":

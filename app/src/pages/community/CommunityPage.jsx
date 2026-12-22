@@ -13,6 +13,7 @@ import {
 } from './hooks/useCommunity'
 import styles from './Community.module.css'
 import Input from '../../components/ui/Input'
+import { safeSetItem } from '../../lib/persistence/safeStorage'
 
 const LAST_CH_KEY = 'uct.floor.lastChannel'
 
@@ -86,7 +87,7 @@ export default function CommunityPage() {
 
   const chooseBoard = (key) => { setSel({ type: 'board', key }); navigate('/community') }
   const choosePulse = (key) => {
-    setSel({ type: 'pulse', key }); localStorage.setItem(LAST_CH_KEY, key); navigate('/community')
+    setSel({ type: 'pulse', key }); safeSetItem(LAST_CH_KEY, key); navigate('/community')   // never throws before navigate
   }
   const space = boardSpace
   const canPost = space && (!(spaces?.find((s) => s.key === space)?.mentor_only) || status?.is_mentor)

@@ -244,6 +244,32 @@ def test_CONTROL_no_deep_run_is_made(store, monkeypatch, why, change):
     assert all(cap is None for _, cap in runs), why
 
 
+@pytest.mark.parametrize("reuse", ["on", "off"])
+def test_THE_RULE_the_deep_run_is_made_at_the_charts_depth_whatever_the_longer_run_reused(store, monkeypatch, reuse):
+    """(2026-12-22) `door_verify_reuse` hands the check's second 1,500-bar run the first one's result. The run at the
+    chart's depth is another run on other bars: it is always made, on every bar the store holds, and its facts are its own."""
+    from api.services import door_verify_reuse
+    monkeypatch.setenv(door_verify_reuse.ENV, reuse)
+    store["bars"] = JUMPED
+    runs, handed = [], []
+    real, same = ssl.run, door_verify_reuse.same
+    monkeypatch.setattr(ssl, "run", lambda source, bars, **k: (runs.append((len(bars), k.get("max_bars"))), real(source, bars, **k))[1])
+    monkeypatch.setattr(door_verify_reuse, "same",
+                        lambda earlier, source, rows, given: (handed.append((len(rows), got := same(earlier, source, rows, given)))
+                                                              , got)[1])
+    v = dsv.verify_js(UNTIL_BROKEN, "mark the jump day and hold its level until price closes below it", CHART)
+    longer = dsv.confirm_cap("D")
+    assert v.ran and not v.findings
+    # the reuse was in play on the longer history, and only there: it is never asked about the chart's depth
+    assert handed and all(n == longer for n, _ in handed)
+    assert any(got is not None for _, got in handed) is (reuse == "on")
+    assert sum(1 for n, cap in runs if n == longer and cap is None) == (1 if reuse == "on" else 2)
+    # ...and the deep run is really run, once, on every bar held, with the depth asked for
+    assert [r for r in runs if r[0] > longer] == [(N, N)]
+    assert v.facts["bars"] == N and v.facts["depth"]["bars"] == N and v.facts["depth"]["was"] == longer
+    assert v.facts["depth"]["held"]["back"] >= longer
+
+
 def test_CONTROL_a_store_that_ran_out_before_the_longer_ask_is_not_read_again(store):
     store["bars"] = CRASHED[-900:]
     v = dsv.verify_js(DEEPEST, "label the deepest fall from the running high", CHART)

@@ -9,10 +9,11 @@
 // document draws EXACTLY what the host document draws. This module is that last check.
 //
 // ⛔ WHY IT EXISTS: measured on the committed corpus, the runtime document of 7 of the 14 expensive
-// scripts it builds draws a DIFFERENT picture: no fills (keltner's ten bands, sessions' four; the
-// runtime lane does not draw a fill yet, `RUNTIME_UNDRAWN_KINDS`), seven markers fewer
-// (opening-range), two arrows fewer and sixteen rows the host hides (cpr). A move that draws less is
-// not a speed fix, so those stay on the host lane.
+// scripts it builds draws a DIFFERENT picture: seven markers fewer (opening-range), two arrows fewer and
+// sixteen rows the host hides (cpr), and, until engine 129 drew the run's bands (`runFills.js`), no fills. A move that
+// draws less is not a speed fix, so those stay on the host lane. ⛔ Nor is one that takes a setting away: a band whose
+// colour is the script's own input on the host document moves only where the run offers that input too (session-hilo's
+// "Fills" colour, whose default the run cannot read as a fixed colour).
 //
 // ⭐ The picture is compared as the documents declare it, never by computing: every visible plot by
 // the translation output it draws (the vendor harness's own row mapping, `ourSide.js`) and its style,
@@ -34,7 +35,8 @@ export function drawnSurfaceOf(built) {
   const rowByKey = new Map(((built && built.rows) || []).filter(isObj).map((r) => [r.key, r]))
   const visible = []
   for (const p of plots) {
-    if (!isObj(p) || p.hidden || p.fill || p.style === 'hlines') continue
+    // (a plot that carries a band is still a plot: hidden on one lane and drawn on the other is a different picture)
+    if (!isObj(p) || p.hidden || p.style === 'hlines') continue
     const row = rowByKey.get(p.key)
     const output = row && Number.isInteger(row.output) ? row.output
       : (row && row.ast && outIndexByAst.has(row.ast) ? outIndexByAst.get(row.ast) : null)
@@ -45,6 +47,10 @@ export function drawnSurfaceOf(built) {
   return {
     visible: visible.sort(),
     fills: plots.filter((p) => isObj(p) && p.fill).length,
+    // the script's own inputs a band's colour reads (`fillColorInput`, `fill.colorUpInput` / `colorDownInput`)
+    fillInputs: [...new Set(plots.filter((p) => isObj(p) && isObj(p.fill))
+      .flatMap((p) => [p.fillColorInput, p.fill.colorUpInput, p.fill.colorDownInput]).filter((k) => typeof k === 'string'))],
+    inputs: isObj(def) && Array.isArray(def.inputs) ? def.inputs.map((x) => x && x.key) : [],
     hlines: plots.filter((p) => isObj(p) && p.style === 'hlines').length,
     paints: isObj(def) && Array.isArray(def.paints) ? def.paints.length : 0,
     objects: ops.length > 0,
@@ -62,6 +68,8 @@ export function sameDrawnSurface(host, run) {
     differ.push(`its plots (${missing} the run does not draw, ${extra} it draws that the formula lane does not)`)
   }
   if (h.fills !== r.fills) differ.push(`its fills (${h.fills} against ${r.fills})`)
+  const gone = h.fillInputs.filter((k) => !r.inputs.includes(k))
+  if (gone.length) differ.push(`the colour setting of its fills (${gone.join(', ')})`)
   if (h.hlines !== r.hlines) differ.push(`its horizontal lines (${h.hlines} against ${r.hlines})`)
   if (h.paints !== r.paints) differ.push(`its background and bar colours (${h.paints} against ${r.paints})`)
   if (h.objects !== r.objects) differ.push('its drawings')

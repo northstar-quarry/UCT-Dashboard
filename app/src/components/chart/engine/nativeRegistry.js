@@ -199,7 +199,7 @@ import { runtimePaneEnabled, runtimePaneBuilt, runtimePanePermitted } from './ru
 // never imported by the compute closure.
 import './lowerTfGate.js'
 import { runtimeWarmupOf, RUNTIME_OBJECTS_KEY, withRunHalfState, carriesRunHalf, runHalfOf } from './runtime/runtimeObjects'
-import { parsePartId, partDefinition, partDefinitionsOf, isMultiPane, wholeOfPart } from './paneParts'
+import { parsePartId, partDefinition, partDefinitionsOf, partDrawings, isMultiPane, wholeOfPart } from './paneParts'
 import { LIMIT_NAMES } from './runtime/limits'
 import { registeredObjectRuntimeValues, inputsAtDefaults, registerObjectComputeFor } from './objectRuntimeSeam.js'
 import { manifestAtDefaults } from './paramLiteral.js'
@@ -217,6 +217,7 @@ import {
   astLanePlan,
 } from './astColumns.js'
 import { FIRST_PAGE_CODE, FIRST_PAGE_NOTE } from './firstPage.js'
+import { tvRunStartOf, tvRunStartNote, TV_RUN_START_CODE } from './tvRunWindow.js'
 // ⭐⭐ HEADLESS (R6) — `computeFor` dispatches on the ONE router the headless export asks too.
 import { computeLaneOf, COMPUTE_LANE } from './computeLane.js'
 // ⭐⭐ HOST WORKER — a chart's costly host document, computed off the main thread.
@@ -2292,6 +2293,11 @@ export function runtimeObjectsWithheld(def, cols) {
   // only from the bar its values stop depending on where the chart starts; the object
   // program is not proven seed-free, so its drawings stay withheld, by name.
   const curtain = runtimeWarmupOf(cols)
+  // ⭐ HISTORY PARITY — the run started on TradingView's first bar; this program would start on the chart's
+  if (curtain && curtain.tvRunStart) {
+    return { guard: RUNTIME_OBJECTS_GUARD, message: "This script's drawings are not drawn on this chart: they are worked out "
+      + 'separately from its lines, and would start from an older bar than TradingView uses. Its lines are drawn.' }
+  }
   if (curtain) {
     return {
       guard: RUNTIME_OBJECTS_GUARD,
@@ -2415,6 +2421,9 @@ function dataFreshnessNotices(other, held) {
 export function externalReadNotices(def, columns) {
   if (!def || !columns) return []
   const out = []
+  // ⭐⭐ HISTORY PARITY — a script started on TradingView's first bar says which bar that is, once (`tvRunWindow.js`)
+  const started = tvRunStartOf(columns)
+  if (started) out.push({ code: TV_RUN_START_CODE, reason: tvRunStartNote(started.t) })
   // ⭐⭐ (2026-12-12) a JavaScript indicator calculated on the newest bars of a longer chart says where it starts
   const win = scriptWindowNoteOf(columns)
   if (win) out.push(win)
@@ -3268,7 +3277,10 @@ function askRunHalf(def, bars, inputs, ctx, out = null) {
   }
   let cols
   try {
-    cols = _runtimeLane(runHalfDefOf(def, ro), bars, runIn.values, ctx)
+    // ⛔ HISTORY PARITY — never from TradingView's first bar: this document's lines are formulas over every bar the chart
+    // holds, and the rails below compare the two, so its drawings answer as they did (`tvRunWindow.js`)
+    const { tvRunStart: _start, ...own } = ctx
+    cols = _runtimeLane(runHalfDefOf(def, ro), bars, runIn.values, own)
   } catch (err) {
     // ONE WITHHOLDING, ONE REASON (2026-11-16). A run waiting for another symbol's bars is a
     // run in flight, not a refusal: seen on production, the note under a chart read "the script
@@ -3383,18 +3395,26 @@ export function computeFor(def, bars, inputs, ctx) {
 registerObjectComputeFor(computeFor)
 
 const _partCols = new WeakMap()
-/** A non-home part's view of its whole's columns: the same columns and every marker on them (errors, pending, reads)
- *  except the drawings, which the home part draws. The home part reads the record itself. Same object per record. */
+/** A part's view of its whole's columns: the same columns and every marker on them (errors, pending, reads), and the
+ *  drawings that are its own (`paneParts.partDrawings`: nearly always the home part's, all of them). A part that draws the
+ *  whole run's drawings reads the record itself. Same object per record and part. */
 function partColumns(cols, part) {
-  if (!cols || typeof cols !== 'object' || (part.partOf && part.partOf.home)) return cols
-  let hit = _partCols.get(cols)
+  if (!cols || typeof cols !== 'object') return cols
+  const all = cols[RUNTIME_OBJECTS_KEY]
+  let byPart = _partCols.get(cols)
+  // (a record's drawings may be put on it after it was first read)
+  if (!byPart || byPart.all !== all) { byPart = { all, parts: new Map() }; _partCols.set(cols, byPart) }
+  let hit = byPart.parts.get(part.id)
   if (hit) return hit
+  const mine = partDrawings(all, part)
+  if (part.partOf && part.partOf.home && mine === (all || null)) return cols
   hit = {}
   for (const k of Reflect.ownKeys(cols)) {
     if (k === RUNTIME_OBJECTS_KEY) continue
     Object.defineProperty(hit, k, Object.getOwnPropertyDescriptor(cols, k))
   }
-  _partCols.set(cols, hit)
+  if (mine) Object.defineProperty(hit, RUNTIME_OBJECTS_KEY, { value: mine, enumerable: false, configurable: true })
+  byPart.parts.set(part.id, hit)
   return hit
 }
 

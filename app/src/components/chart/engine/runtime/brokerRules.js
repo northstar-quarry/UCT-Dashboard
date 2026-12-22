@@ -64,6 +64,7 @@ export const BROKER_RULES = Object.freeze({
   // (B-EXIT-BIND, B-CLOSE) must never also serve a trailing stop or a partial exit.
   'B-TRAIL': Object.freeze({ capture: 'W9-X1', what: 'strategy.exit trail_price / trail_points + trail_offset: a trailing stop that activates at a level more favorable than the entry and then follows the best price on the intrabar path trail_offset ticks behind' }),
   'B-EXIT-QTY': Object.freeze({ capture: 'W9-X2', what: 'strategy.exit qty / qty_percent and several exit commands on one trade: each call reserves part of the trade, in call order; a fill closes the reserved part and that exit is done with the trade' }),
+  'B-CLOSE-PCT': Object.freeze({ capture: 'W9-X2', what: 'strategy.close qty_percent on one open long trade: a market order at the next open that closes that part of it' }),
   'B-CLOSE-QTY': Object.freeze({ capture: 'W9-X2', what: 'strategy.close qty / qty_percent: a market order that closes part of the trades with that entry id, oldest first' }),
   'B-OCA': Object.freeze({ capture: 'W9-X3', what: 'oca_name / oca_type on strategy.entry and strategy.order: a fill cancels (oca.cancel) or reduces by its size (oca.reduce) the other unfilled orders of its group' }),
   'B-ORDER': Object.freeze({ capture: 'W9-X4', what: 'strategy.order: ignores pyramiding, adds in its direction, and against the position closes its size oldest first without reversing' }),
@@ -98,7 +99,7 @@ export const BROKER_RULES = Object.freeze({
   'B-LEVEL-TICK': Object.freeze({ capture: 'Q-S1l', what: 'an order level within a rounding step of a tick is that tick' }),
   'B-QTY-LEVEL': Object.freeze({ capture: 'Q-S1a', what: 'a percent-of-equity stop entry is sized from its level, on the tick it fills at' }),
   'B-IMMEDIATE-MISS': Object.freeze({ capture: 'Q-S1e', what: 'an order placed beyond the market whose next open moved back past its price waits at its level' }),
-  'B-QTY-SLIP': Object.freeze({ capture: 'W9-K4', what: 'a long market entry\'s percent-of-equity size is taken at the signal close plus the slippage it pays' }),
+  'B-QTY-SLIP': Object.freeze({ capture: 'W9-K4', what: 'a market entry\'s percent-of-equity size is taken at the signal close plus the slippage a long pays, or, with no trade open, less the slippage a short pays' }),
   'B-LIMIT-ENTRY': Object.freeze({ capture: 'Q-S1a', what: 'a limit entry off the tick grid: its fill at an off-grid open, its fill at an off-grid level, and its percent-of-equity size from its level on the tick' }),
   'B-ROUND-QTY': Object.freeze({ capture: 'Q-S1a', what: 'a percent-of-equity size is taken from the signal close rounded to the nearest tick, a tie up' }),
   'B-ROUND-LIMIT': Object.freeze({ capture: 'Q-S1e', what: 'a take-profit filled on a bar\'s open that is off the tick grid: that open rounded to the nearest tick, a tie up' }),
@@ -141,8 +142,14 @@ export const BROKER_RULES = Object.freeze({
   // ── 2026-12-06, coverage C (audit item 6): the trailing stop's off-grid level, witnessed by W9-X1. APPENDED, never inserted.
   'B-ROUND-TRAIL': Object.freeze({ capture: 'W9-X1', what: 'the trailing stop of a long (strategy.exit trail_*) whose level is off the tick grid (its best price an off-grid high) and that the path of the bar reaches fills at the first tick at or past it in the direction the price travels, the tick below (w9-x1-trail: level 47.639 fills at 47.63, the nearest tick would be 47.64)' }),
   'B-TRAIL-PLACED': Object.freeze({ capture: 'W9-X1', what: 'a strategy.exit trailing stop placed on a bar whose close is already at or past its activation level starts there: its best price is that close, and the stop is live from the next tick (the next open)' }),
-  'B-EXIT-GAP-ORDER': Object.freeze({ capture: 'W9-X2', what: 'the take-profits of several exit commands on one trade, each with its reserved part, that one opening tick gaps through fill the last-placed command first; served only where that is also the level nearest the open first' }),
+  'B-EXIT-GAP-ORDER': Object.freeze({ capture: 'W9-X2', what: 'the take-profits of several exit commands on one trade, each with its reserved part, that one opening tick gaps through fill the level nearest the open first; served only where that is also the last-placed command first' }),
   'B-EXIT-QTY-BASE': Object.freeze({ capture: 'W9-X2', what: 'strategy.exit qty_percent on a trade another exit command has already partly closed is a percentage of the trade size at its entry fill, capped at what is left' }),
+  // ── 2026-12-22, a percent size and a partial exit under costs, and a part of a unit. APPENDED, never inserted.
+  'B-QTY-COST': Object.freeze({ capture: 'W9-K1', what: 'with no trade open, a market entry\'s percent-of-equity size under a percent commission and a slippage together: equity share / ((signal close plus the slippage for a long, less it for a short) x (1 + commission)), rounded down' }),
+  'B-QTY-PART': Object.freeze({ capture: 'W9-X2', what: 'qty_percent of one whole trade that is not a whole number of units is rounded down, never under one unit (strategy.exit and strategy.close, a symbol whose minimum contract is 1)' }),
+  'B-SAME-STOP': Object.freeze({ capture: 'Q-S1d', what: 'several exit commands on one trade, each holding its reserved part, all stop-losses or all take-profits at one level, are all filled there (or at the open past it), each its own part, the first-placed command first' }),
+  'B-ENTER-CLOSE': Object.freeze({ capture: 'Q-S1d', what: 'an opposite market strategy.entry placed before a whole strategy.close on the same bar, no costs: the entry reverses the position in one order at the next open, and the close finds nothing' }),
+  'B-PART-COST': Object.freeze({ capture: 'W9-K4', what: 'a qty_percent part of a long closed under a percent commission, a slippage, or both: a limit part does not slip, a stop or market part does, and each closed part carries the entry fee of its units plus its own exit fee' }),
 })
 
 export const BROKER_RULE_IDS = Object.freeze(Object.keys(BROKER_RULES))

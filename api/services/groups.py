@@ -27,6 +27,13 @@ _CAP_TTL = 3600.0
 
 _SIZES_CACHE = {"map": None, "at": 0.0}
 _SIZES_TTL = 3600.0
+#: ⭐ ONE BUILD OF THE SIZE MAP AT A TIME (Lane Y2, 2026-12-22). Cold after every deploy, so every
+#: `/api/ticker-meta` and `/api/ticker-meta/batch` that arrived in the first seconds built it at once: the full
+#: taxonomy read (`theme_db.get_all_themes`) was 676 of 4,389 busy-AnyIO samples in the leader during the
+#: 2026-12-22 market-hours boots that sat at 64/64 threads. Cold, a caller waits for the one build; with a stale
+#: map, a caller that finds a refresh already running answers from the stale map. Rail:
+#: tests/test_theme_sizes_single_flight.py.
+_SIZES_LOCK = threading.Lock()
 
 _ETF_THEME_CACHE = {"map": None, "at": 0.0}
 _ETF_THEME_TTL = 3600.0
@@ -114,19 +121,29 @@ def _theme_sizes() -> dict:
     read — this map backs resolve_primary_theme, which is on the universal
     chart-watermark hot path."""
     now = time.monotonic()
-    if _SIZES_CACHE["map"] is not None and (now - _SIZES_CACHE["at"]) < _SIZES_TTL:
-        return _SIZES_CACHE["map"]
-    out = {}
+    stale = _SIZES_CACHE["map"]
+    if stale is not None and (now - _SIZES_CACHE["at"]) < _SIZES_TTL:
+        return stale
+    # Cold: wait for the build in flight. Stale: someone else is refreshing, answer from the stale map.
+    if not _SIZES_LOCK.acquire(blocking=stale is None):
+        return stale
     try:
-        data = _get_all_themes()
-        for t in data.get("themes", []):
-            out[t["id"]] = sum(1 for h in (t.get("holdings") or []) if h.get("source") != "engine")
-    except Exception:
+        now = time.monotonic()
+        if _SIZES_CACHE["map"] is not None and (now - _SIZES_CACHE["at"]) < _SIZES_TTL:
+            return _SIZES_CACHE["map"]          # built while this caller waited
         out = {}
-    if out:                       # only cache a real (non-empty) map
-        _SIZES_CACHE["map"] = out
-        _SIZES_CACHE["at"] = now
-    return out
+        try:
+            data = _get_all_themes()
+            for t in data.get("themes", []):
+                out[t["id"]] = sum(1 for h in (t.get("holdings") or []) if h.get("source") != "engine")
+        except Exception:
+            out = {}
+        if out:                       # only cache a real (non-empty) map
+            _SIZES_CACHE["map"] = out
+            _SIZES_CACHE["at"] = now
+        return out
+    finally:
+        _SIZES_LOCK.release()
 
 
 def invalidate_sizes():

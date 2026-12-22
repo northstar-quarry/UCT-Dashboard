@@ -31,6 +31,7 @@ import {
 } from '../engine/nativeRegistry'
 import { hostLaneStopOf, isHostLanePending } from '../engine/hostLaneAsync.js'
 import { RUNTIME_OBJECTS_KEY, runtimeWarmupOf, drawsRunObjectsOn, runHalfOf, carriesRunHalf } from '../engine/runtime/runtimeObjects'
+import { tvRunStartNote } from '../engine/tvRunWindow'
 import { onRuntimeColumnsLanded } from '../engine/runtime/runtimeColumns'
 import { memberPaneEnabled } from '../engine/memberPaneGate'
 import { RUNTIME_FORMING_GUARD } from '../engine/runtimeKill'
@@ -181,7 +182,9 @@ export function runHere(pane, { bars, ctx, compute = computeFor } = {}) {
 
   const notes = []
   const warm = runtimeWarmupOf(cols)
-  if (warm && warm.withheldBars > 0) {
+  if (warm && warm.tvRunStart) {
+    notes.push(tvRunStartNote(warm.tvRunStart.t))
+  } else if (warm && warm.withheldBars > 0) {
     notes.push(`Its values are drawn from bar ${warm.withheldBars + 1} on: before that they depend on where this chart's history starts.`)
   }
   if (run && run.status === 'ok' && run.withheldCounts && Object.keys(run.withheldCounts).length) {

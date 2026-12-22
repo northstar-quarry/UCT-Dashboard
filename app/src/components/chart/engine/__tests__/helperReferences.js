@@ -3,13 +3,13 @@
 // on every bar of every series of `helperReferenceKit.js`. Slow on purpose; nothing in the app imports this.
 //
 // WHERE OUR DOCUMENTED MEANING IS NOT THE COMMON ONE, the reference follows ours:
-//   a window with a missing value has no value (Pine skips some), and a recursive average (ema, rma and all built on them)
-//     starts again from a full simple average after a gap; TradingView holds its value across one
-//   rsi of a price that has never moved is 50 (TradingView: 100); mfi with no down flow is 100, no flow at all included
+//   a window with a missing value has no value (Pine skips some)
+//   mfi with no down flow is 100, no flow at all included
 //   stoch / wpr / cci / correlation / zscore of a flat window have no value
-//   kcw reads 0, not nothing, on the one bar the average is known and its range is not yet
-//   hma's last average is round(sqrt(len)) long (Hull and TradingView: floor), so 14 and 21 differ, 9, 16, 20 and 55 do not
+//   supertrend has no line before its ATR has a value, nor where Pine's nz() of a missing upper band reads 0
 //   vwap and avwap have no value from a missing bar to the next restart
+// THREE RULES ARE NOT A PORTED DEEPVUE PROGRAM'S ('smoothed(true)' below): there an average starts again after a missing
+//   value, a price that never moved has an rsi of 50, and hma's last average is round(sqrt(len)) long.
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const add = (xs) => xs.reduce((s, x) => s + x, 0)
@@ -26,14 +26,6 @@ const last = (xs) => xs[xs.length - 1]
 // ── averages
 const sma = (a, len) => over(a, len, (w) => add(w) / len)
 const wma = (a, len) => over(a, len, (w) => add(w.map((v, k) => v * (k + 1))) / (len * (len + 1) / 2))
-/** alpha * x + (1 - alpha) * the value before, started from the first full simple average. */
-function recursive(a, len, alpha) {
-  const start = sma(a, len); let v = null
-  return a.map((x, i) => { v = v === null ? start[i] : x === null ? null : alpha * x + (1 - alpha) * v; return v })
-}
-const ema = (a, len) => recursive(a, len, 2 / (len + 1))
-const rma = (a, len) => recursive(a, len, 1 / len)                                      // Wilder's smoothing
-const hma = (a, len) => wma(both(wma(a, Math.floor(len / 2)), wma(a, len), (half, full) => 2 * half - full), Math.round(Math.sqrt(len)))
 const vwma = (a, v, len) => a.map((_, i) => { const p = win(a, len, i), q = win(v, len, i); if (!p || !q || add(q) === 0) return null; return add(p.map((x, k) => x * q[k])) / add(q) })
 const alma = (a, len, offset, sigma) => over(a, len, (w) => {
   const g = w.map((_, k) => Math.exp(-((k - offset * (len - 1)) ** 2) / (2 * (len / sigma) ** 2))); return add(w.map((x, k) => x * g[k])) / add(g) })
@@ -62,26 +54,16 @@ const barsTo = (a, len, best) => over(a, len, (w) => { const m = best(w); return
 const level0 = (a) => a.level === true                                                   // a number as a source is that number on every bar, before the first too
 const change = (a, k) => a.map((x, i) => (level0(a) ? 0 : x === null || back(a, i, k) === null ? null : x - a[i - k]))
 const roc = (a, k) => a.map((x, i) => (level0(a) ? 0 : x === null || !back(a, i, k) ? null : 100 * (x - a[i - k]) / a[i - k]))
-function rsi(a, len) {
-  const d = change(a, 1), u = rma(d.map((v) => (v === null ? null : Math.max(v, 0))), len), n = rma(d.map((v) => (v === null ? null : Math.max(-v, 0))), len)
-  return both(u, n, (up, dn) => (dn === 0 ? (up === 0 ? 50 : 100) : 100 - 100 / (1 + up / dn)))
-}
 const cmo = (a, len) => over(change(a, 1), len, (w) => { const u = add(w.filter((v) => v > 0)), d = -add(w.filter((v) => v < 0)); return u + d === 0 ? null : 100 * (u - d) / (u + d) })
-function tsi(a, short, long) {
-  const d = change(a, 1), top = ema(ema(d, long), short), under = ema(ema(d.map((v) => (v === null ? null : Math.abs(v))), long), short)
-  return both(top, under, (t, u) => (u === 0 ? null : t / u))
-}
 function streak(a, len, sign) {                                                           // a missing bar holds the count
   let n = 0
   return a.map((x, i) => { const p = back(a, i, 1); if (x !== null && p !== null) n = sign * (x - p) > 1e-10 ? n + 1 : 0; return n >= len })
 }
-function macd(a, fast, slow, sig) { const m = both(ema(a, fast), ema(a, slow), (f, s) => f - s), s = ema(m, sig); return { macd: m, signal: s, hist: both(m, s, (x, y) => x - y) } }
 
 // ── range
 const trueRange = (S, first) => S.high.map((h, i) => {
   const l = S.low[i], pc = back(S.close, i, 1); if (h === null || l === null || (pc === null && !first)) return null
   return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)) })
-const atr = (S, len) => rma(trueRange(S, true), len)
 const hlWindow = (S, len, f) => S.close.map((_, i) => { const h = win(S.high, len, i), l = win(S.low, len, i); return h && l ? f(sorted(h)[len - 1], sorted(l)[0], i) : null })
 const stoch = (S, len) => hlWindow(S, len, (h, l, i) => (h === l || S.close[i] === null ? null : 100 * (S.close[i] - l) / (h - l)))
 const wpr = (S, len) => hlWindow(S, len, (h, l, i) => (h === l || S.close[i] === null ? null : -100 * (h - S.close[i]) / (h - l)))
@@ -92,35 +74,67 @@ function mfi(S, len) {                                                          
   const up = flow(1), dn = flow(-1)
   return up.map((_, i) => { const u = win(up, len, i), d = win(dn, len, i); return u && d ? (add(d) === 0 ? 100 : 100 - 100 / (1 + add(u) / add(d))) : null })
 }
-function dmi(S, len, smooth) {
-  const up = S.high.map((h, i) => (h === null || back(S.high, i, 1) === null ? null : h - S.high[i - 1])), dn = S.low.map((l, i) => (l === null || back(S.low, i, 1) === null ? null : S.low[i - 1] - l))
-  const move = (a, b) => a.map((x, i) => (x === null ? null : b[i] !== null && x > b[i] && x > 0 ? x : 0))
-  const range = rma(trueRange(S, false), len)
-  const di = (m) => { let held = null; return both(rma(m, len), range, (x, r) => (r === 0 ? null : 100 * x / r)).map((v) => (held = v === null ? held : v)) }
-  const plus = di(move(up, dn)), minus = di(move(dn, up))
-  return { plus, minus, adx: rma(both(plus, minus, (p, m) => 100 * Math.abs(p - m) / (p + m || 1)), smooth) }
-}
 const bb = (a, len, mult) => { const b = sma(a, len), d = stdev(a, len); return { basis: b, upper: both(b, d, (x, s) => x + mult * s), lower: both(b, d, (x, s) => x - mult * s) } }
-function kc(S, a, len, mult, useTR) {
-  const b = ema(a, len), r = ema(useTR ? trueRange(S, false) : both(S.high, S.low, (h, l) => h - l), len)
-  return { basis: b, upper: both(b, r, (x, y) => x + mult * y), lower: both(b, r, (x, y) => x - mult * y) }
-}
 const width = (band, by) => band.basis.map((b, i) => (b === null || b === 0 || band.upper[i] === null ? null : by * (band.upper[i] - band.lower[i]) / b))
-const kcw = (S, len, mult, useTR) => { const k = kc(S, S.close, len, mult, useTR); return width(k, 1).map((v, i) => (v === null && k.basis[i] ? 0 : v)) }
 const ichimoku = (S, conv, base, long) => { const mid = (n) => hlWindow(S, n, (h, l) => (h + l) / 2), c = mid(conv), b = mid(base)
   return { conversion: c, base: b, spanA: both(c, b, (x, y) => (x + y) / 2), spanB: mid(long), lagging: S.close } }
-/** Pine's published ta.supertrend, `nz` and all; dir turned over (1 is up). */
-function supertrend(S, factor, len) {
-  const a = atr(S, len), nz = (v) => (v === null ? 0 : v); let up = null, dn = null, st = null
-  return S.close.map((c, i) => {
-    if (a[i] === null || S.high[i] === null || S.low[i] === null || c === null) { up = dn = st = null; return { value: null, dir: null } }
-    const c1 = back(S.close, i, 1), mid = (S.high[i] + S.low[i]) / 2, pu = nz(up), pd = nz(dn)
-    const lo = mid - factor * a[i] > pd || (c1 !== null && c1 < pd) ? mid - factor * a[i] : pd
-    const hi = mid + factor * a[i] < pu || (c1 !== null && c1 > pu) ? mid + factor * a[i] : pu
-    const rises = back(a, i, 1) === null ? false : st === pu ? c > hi : !(c < lo)
-    dn = lo; up = hi; st = rises ? lo : hi
-    return { value: st, dir: rises ? 1 : -1 } })
+// ── the recursive averages, and every helper that has one inside: TradingView's rules, or a ported Deepvue program's
+function smoothed(ported) {
+  /** alpha * x + (1 - alpha) * the average before, started from the mean of the first `len` values there are. A missing value
+   *  has no average and is not an observation: the next value goes on from the average before it. */
+  function recursive(a, len, alpha) {
+    const seen = []; let v = null
+    return a.map((x) => {
+      if (x === null) return null
+      seen.push(x); if (seen.length === len) v = add(seen) / len; else if (seen.length > len) v = alpha * x + (1 - alpha) * v
+      return v })
+  }
+  const ema = (a, len) => recursive(a, len, 2 / (len + 1))
+  const rma = (a, len) => recursive(a, len, 1 / len)                                      // Wilder's smoothing
+  const hma = (a, len) => wma(both(wma(a, Math.floor(len / 2)), wma(a, len), (half, full) => 2 * half - full), (ported ? Math.round : Math.floor)(Math.sqrt(len)))
+  function rsi(a, len) {
+    const d = change(a, 1), u = rma(d.map((v) => (v === null ? null : Math.max(v, 0))), len), n = rma(d.map((v) => (v === null ? null : Math.max(-v, 0))), len)
+    return both(u, n, (up, dn) => (dn === 0 ? (ported ? null : 100) : 100 - 100 / (1 + up / dn)))
+  }
+  function tsi(a, short, long) {
+    const d = change(a, 1), top = ema(ema(d, long), short), under = ema(ema(d.map((v) => (v === null ? null : Math.abs(v))), long), short)
+    return both(top, under, (t, u) => (u === 0 ? null : t / u))
+  }
+  function macd(a, fast, slow, sig) { const m = both(ema(a, fast), ema(a, slow), (f, s) => f - s), s = ema(m, sig); return { macd: m, signal: s, hist: both(m, s, (x, y) => x - y) } }
+  const atr = (S, len) => rma(trueRange(S, true), len)
+  function dmi(S, len, smooth) {
+    const up = S.high.map((h, i) => (h === null || back(S.high, i, 1) === null ? null : h - S.high[i - 1])), dn = S.low.map((l, i) => (l === null || back(S.low, i, 1) === null ? null : S.low[i - 1] - l))
+    const move = (a, b) => a.map((x, i) => (x === null ? null : b[i] !== null && x > b[i] && x > 0 ? x : 0))
+    const range = rma(trueRange(S, false), len)
+    const di = (m) => { let held = null; return both(rma(m, len), range, (x, r) => (r === 0 ? null : 100 * x / r)).map((v) => (held = v === null ? held : v)) }
+    const plus = di(move(up, dn)), minus = di(move(dn, up))
+    return { plus, minus, adx: rma(both(plus, minus, (p, m) => 100 * Math.abs(p - m) / (p + m || 1)), smooth) }
+  }
+  function kc(S, a, len, mult, useTR) {
+    const b = ema(a, len), r = ema(useTR ? trueRange(S, false) : both(S.high, S.low, (h, l) => h - l), len)
+    return { basis: b, upper: both(b, r, (x, y) => x + mult * y), lower: both(b, r, (x, y) => x - mult * y) }
+  }
+  const kcw = (S, len, mult, useTR) => width(kc(S, S.close, len, mult, useTR), 1)
+  /** Pine's published ta.supertrend, `nz` and all, a comparison with a missing value being false; dir turned over (1 is up). */
+  function supertrend(S, factor, len) {
+    const a = atr(S, len), nz = (v) => (v === null ? 0 : v), under = (x, y) => x !== null && y !== null && x < y, none = { value: null, dir: null }
+    let up = null, dn = null, st = null, known = false
+    return S.close.map((c, i) => {
+      const c1 = back(S.close, i, 1), gap = [a[i], S.high[i], S.low[i]].includes(null)
+      if (gap && !known) { up = dn = st = null; return none }
+      known = true
+      const mid = (S.high[i] + S.low[i]) / 2, own = (sign) => (gap ? null : mid + sign * factor * a[i]), pu = nz(up), pd = nz(dn)
+      const lo = under(pd, own(-1)) || under(c1, pd) ? own(-1) : pd
+      const hi = under(own(1), pu) || under(pu, c1) ? own(1) : pu
+      const rises = back(a, i, 1) === null ? false : st === pu ? under(hi, c) : !under(c, lo)
+      dn = lo; up = hi; st = rises ? lo : hi
+      return st === null || (!rises && hi === 0) ? none : { value: st, dir: rises ? 1 : -1 } })
+  }
+  return { ema, rma, hma, rsi, tsi, macd, atr, dmi, kc, kcw, supertrend }
 }
+const { ema, rma, hma, rsi, tsi, macd, atr, dmi, kc, kcw, supertrend } = smoothed(false)
+const DV = smoothed(true)
+
 /** Wilder's Parabolic SAR; a missing bar has no value and the stop waits. */
 function sar(S, step, most) {
   let s = null
@@ -226,9 +240,10 @@ function seasonality(S, by) {
     return { current: labels[groupOf(key[i])], rows: labels.map((label, g) => { const r = finished.filter((x) => x.g === g).map((x) => x.ret)
       return { label, count: r.length, avgPct: r.length ? add(r) / r.length : null, winRate: r.length ? 100 * r.filter((x) => x > 0).length / r.length : null } }) } })
 }
-function eventStats(S, e, horizon) {
+function eventStats(S, e, horizon, from = (j) => j) {                                     // `from`: the bar whose close the return starts at
+  const base = (j) => (from(j) >= 0 ? S.close[from(j)] : null)
   return times(S.n, (i) => {
-    const r = times(Math.max(0, i - horizon + 1), (j) => j).filter((j) => e[j] && S.close[j] !== null && S.close[j + horizon] !== null).map((j) => 100 * (S.close[j + horizon] - S.close[j]) / S.close[j])
+    const r = times(Math.max(0, i - horizon + 1), (j) => j).filter((j) => e[j] && base(j) !== null && S.close[j + horizon] !== null).map((j) => 100 * (S.close[j + horizon] - base(j)) / base(j))
     if (!r.length) return { count: 0, avgPct: null, medianPct: null, winRate: null, bestPct: null, worstPct: null }
     return { count: r.length, avgPct: add(r) / r.length, medianPct: last(median(r, r.length)), winRate: 100 * r.filter((x) => x > 0).length / r.length, bestPct: Math.max(...r), worstPct: Math.min(...r) } })
 }
@@ -316,6 +331,28 @@ function divergence(S, osc, o) {
     return r })
 }
 
+/** The same on the finished periods of a higher timeframe (`rows`, oldest first). `known[i]` is the newest one bar i can read,
+ *  `osc` a column of the chart that holds the timeframe's oscillator. A period's oscillator is what the column holds on the
+ *  first bar the period is known on, and its swing is drawn on the chart bar inside it that made the extreme. */
+export function divergenceOn(S, rows, known, inside, osc, o) {
+  const held = rows.map((r, j) => ({ ...r, j })).filter((r) => r.c !== null), out = times(S.n, () => ({ bull: false, bear: false, hiddenBull: false, hiddenBear: false, low: null, high: null }))
+  const seen = held.map((r) => known.indexOf(r.j)), first = held.findIndex((_, q) => seen[q] >= 0), from = first < 0 ? 0 : Math.max(0, first - o.left), P = held.slice(from), at = seen.slice(from)
+  // a period no bar reads as its newest is known with the next one that is
+  const since = at.map((s, q) => (s >= 0 ? s : Math.min(...at.slice(q).filter((x) => x >= 0), Infinity)))
+  const val = P.map((_, q) => (at[q] >= 0 ? osc[at[q]] : null)), px = { true: P.map((r) => r.h), false: P.map((r) => r.l) }, prev = { true: null, false: null }
+  P.forEach((r, newest) => {
+    const j = newest - o.right, i = since[newest]; if (j < 0 || i === Infinity) return
+    for (const up of [false, true]) {
+      if (!isPivot(o.on === 'osc' ? val : px[up], j, o.left, o.right, up)) continue
+      const index = inside(P[j].day, up); if (index === null || px[up][j] === null || val[j] === null) continue
+      const to = { index, price: px[up][j], osc: val[j], time: P[j].t * 1000, confirmed: S.time[i], confirmedIndex: i }, was = prev[up]; prev[up] = { to, j }
+      if (!was || j - was.j < o.minBars || j - was.j > o.maxBars) continue
+      const p = Math.sign(to.price - was.to.price), q = Math.sign(to.osc - was.to.osc), a = out[i]; a[up ? 'high' : 'low'] = { from: was.to, to }
+      if (up) { a.bear ||= p > 0 && q < 0; a.hiddenBear ||= p < 0 && q > 0 } else { a.bull ||= p < 0 && q > 0; a.hiddenBull ||= p > 0 && q < 0 }
+    } })
+  return out
+}
+
 // ── the market cycle, one state machine as its rules are written in `prelude.js` and the helper table
 function marketCycle(S, o) {
   const O = { pct: 8, highLen: 252, minDay: 4, maxDay: null, gain: 1.25, volume: true, distPct: 0.2, distLen: 25, distGain: 5, distMax: 6, ...o }
@@ -352,8 +389,26 @@ function marketCycle(S, o) {
     }
     const on = m.state !== 'correction', up = m.state === 'uptrend' || m.state === 'pressure'
     return { state: m.state, daysInRally: on ? m.day : null, day1Bar: on ? m.day1 : null, rallyLow: on ? m.low : null, rallyLowBar: on ? m.lowBar : null, ftdBar: up ? m.ftd : null,
-      high: m.high, distributionCount: m.dist.length, distributionBars: m.dist.slice(), lastChange: m.changed, ...e } })
+      high: m.high, distributionCount: m.dist.length, distributionBars: m.dist.slice(), lastChange: m.changed, ...e,
+      signalLow: up && m.ftd !== null ? m.low : null, signalLowBar: up && m.ftd !== null ? m.lowBar : null, newCount: null, bare: { low: m.low, bar: m.lowBar } } })
 }
+/** exit 'rallyLow', from its definition over the cycle's own answers: each follow-through day starts a signal, which ends on the
+ *  first bar whose low is under its rally low, or where the next follow-through day takes over. */
+function marketCycleHeld(S, o) {
+  const O = { distPct: 0.2, distLen: 25, distGain: 5, distMax: 6, ...o }, M = marketCycle(S, o), whole = (i) => S.high[i] !== null && S.low[i] !== null && S.close[i] !== null, starts = times(S.n, (i) => i).filter((i) => M[i].ftd)
+  let state = 'uptrend', changed = null
+  return M.map((m, i) => {
+    const { bare, ...said } = m, at = last(starts.filter((k) => k <= i)), low = at === undefined ? null : M[at].rallyLow
+    const cut = at === undefined ? -1 : times(i - at, (k) => at + 1 + k).findIndex((k) => whole(k) && S.low[k] < low), on = at !== undefined && cut < 0, ends = cut >= 0 && at + 1 + cut === i
+    const dist = on ? times(i - at, (k) => at + 1 + k).filter((d) => M[d].distDay && times(i - d + 1, (k) => d + k).every((k) => !whole(k) || (k - d < O.distLen && S.close[k] < S.close[d] * (1 + O.distGain / 100)))) : m.distributionBars
+    const was = state; state = !on ? m.state : dist.length >= O.distMax ? 'pressure' : 'uptrend'; if (state !== was) changed = i
+    if (!on) return { ...said, state, lastChange: changed, ...(ends ? { correction: true, failed: true } : {}) }
+    const count = m.state === 'correction' || m.state === 'rally'
+    return { ...said, state, lastChange: changed, daysInRally: M[at].daysInRally + times(i - at, (k) => at + 1 + k).filter(whole).length, day1Bar: M[at].day1Bar, rallyLow: low, rallyLowBar: M[at].rallyLowBar, ftdBar: at,
+      distributionCount: dist.length, distributionBars: dist, correction: false, failed: false, lapsed: false, recovered: false, pressure: state === 'pressure' && was !== 'pressure', signalLow: low, signalLowBar: M[at].rallyLowBar,
+      newCount: count ? { state: m.state, daysInRally: m.daysInRally, day1Bar: m.day1Bar, rallyLow: bare.low, rallyLowBar: bare.bar, correction: m.correction, day1: m.day1, failed: m.failed && !m.correction, lapsed: m.lapsed } : null } })
+}
+const cycleSaid = (S, o) => marketCycle(S, o).map(({ bare, ...said }) => said)
 
 // ── bases: the shape rules, then the newest base's life
 function baseFrom(S, P, e, wk, o) {                                                       // the base from the peak at P, read over the bars to e
@@ -543,7 +598,8 @@ export const EVENTS = [
 
 const DIV = { left: 5, right: 5, minBars: 5, maxBars: 60, on: 'price' }
 export const STRUCTURES = [
-  asked('eventStats', { "'ev'": (S) => eventStats(S, fired(S.ev), 5), "'ev', 1": (S) => eventStats(S, fired(S.ev), 1), "'never'": (S) => eventStats(S, fired(S.never), 5) }, () => 1e-8),
+  asked('eventStats', { "'ev'": (S) => eventStats(S, fired(S.ev), 5), "'ev', 1": (S) => eventStats(S, fired(S.ev), 1), "'never'": (S) => eventStats(S, fired(S.never), 5),
+    "'ev', 5, { base: 'before' }": (S) => eventStats(S, fired(S.ev), 5, (j) => j - 1), "'ev', 0, { base: 'before' }": (S) => eventStats(S, fired(S.ev), 0, (j) => j - 1), "'ev', 5, { base: 'event' }": (S) => eventStats(S, fired(S.ev), 5) }, () => 1e-8),
   asked('seasonality', { '': (S) => seasonality(S, 'month'), "'quarter'": (S) => seasonality(S, 'quarter'), "'weekday'": (S) => seasonality(S, 'weekday') }, () => 1e-8),
   asked('volumeProfile', { '': (S) => volumeProfile(S, 100, 24, 70), '20, 7, 50': (S) => volumeProfile(S, 20, 7, 50) }, () => 1e-9),
   asked('swings', { '': (S) => swingsBy(S, 5, 5).map((l) => l.slice().reverse().slice(0, 20)), '2, 1, 3': (S) => swingsBy(S, 2, 1).map((l) => l.slice().reverse().slice(0, 3)) }),
@@ -551,9 +607,25 @@ export const STRUCTURES = [
   asked('fvg', { '': (S) => fvg(S, 0, 10), '0.5, 2': (S) => fvg(S, 0.5, 2) }, () => 1e-9),
   asked('divergence', { "'x'": (S) => divergence(S, S.x, DIV), "'x', { left: 2, right: 3, minBars: 1, maxBars: 30, on: 'osc' }": (S) => divergence(S, S.x, { left: 2, right: 3, minBars: 1, maxBars: 30, on: 'osc' }), "'g', { left: 2 }": (S) => divergence(S, S.g, { ...DIV, left: 2, right: 2 }) }),
   asked('chartPatterns', { '': (S) => chartPatterns(S, 5, 5, 3), '2, 2, 6': (S) => chartPatterns(S, 2, 2, 6) }, price),
-  asked('marketCycle', { '': (S) => marketCycle(S, {}), '{ pct: 4, highLen: 30, minDay: 2, maxDay: 6, gain: 0.5, distMax: 3, distLen: 9 }': (S) => marketCycle(S, { pct: 4, highLen: 30, minDay: 2, maxDay: 6, gain: 0.5, distMax: 3, distLen: 9 }), '{ pct: 3, volume: false }': (S) => marketCycle(S, { pct: 3, volume: false }) }),
+  asked('marketCycle', (() => { const FAST = { pct: 4, highLen: 30, minDay: 2, maxDay: 6, gain: 0.5, distMax: 3, distLen: 9 }, js = (o) => (Object.keys(o).length ? `{ ${Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(', ')} }` : '')
+    const held = (o) => js({ ...o, exit: "'rallyLow'" }), LOOSE = { pct: 3, volume: false }, SHORT = { pct: 3, highLen: 12, minDay: 2, gain: 0.5, volume: false, distMax: 2 }
+    return { ...Object.fromEntries([{}, FAST, LOOSE].map((o) => [js(o), (S) => cycleSaid(S, o)])), ...Object.fromEntries([{}, FAST, LOOSE, SHORT].map((o) => [held(o), (S) => marketCycleHeld(S, o)])) } })()),
   asked('bases', { '': (S) => bases(S, S.weekly ? 1 : 5, {}), '{ flatWeeks: 2, flatDepth: 20, cupWeeks: 3, cupDepth: [8, 50], priorGain: 5, priorWeeks: 6, maxWeeks: 12 }': (S) => bases(S, S.weekly ? 1 : 5, { flatWeeks: 2, flatDepth: 20, cupWeeks: 3, cupDepth: [8, 50], priorGain: 5, priorWeeks: 6, maxWeeks: 12 }) }, () => 1e-9),
 ]
+
+// ── a higher timeframe's swings: the asks by timeframe, and their columns from the chart (`S`) and the periods beside it
+const HIGHER_ASKS = [["'hx'", 'hx', {}], ["'hx', L", 'hx', { left: 2, right: 1, minBars: 1, maxBars: 40 }], ["'hx', O", 'hx', { left: 1, right: 2, minBars: 2, maxBars: 9, on: 'osc' }], ["'hc', L", 'hc', { left: 2, right: 1, minBars: 1, maxBars: 40 }]]
+export const HIGHER = (tf) => [{ id: 'divergence tf', js: Object.fromEntries(HIGHER_ASKS.map(([k, s, o]) => [k, `bar.ta.divergence('${s}', ${JSON.stringify({ ...o, tf })})`])),
+  ref: (S) => Object.fromEntries(HIGHER_ASKS.map(([k, s, o]) => [k, divergenceOn(S, S.rows, S.known, S.inside, S[s], { ...DIV, right: o.left || 5, ...o })])) }]
+/** `columnsOf`, and what the higher timeframe adds; `start(ms)` gives a bar's {period, regular}. */
+export function higherColumnsOf(bars, rows, start) {
+  const S = columnsOf(bars), own = S.time.map(start)
+  S.rows = rows; S.known = own.map((p) => rows.reduce((k, r, q) => (r.day < p.period ? q : k), -1))
+  S.hx = S.known.map((k) => (k < 0 ? null : num(rows[k].v))); S.hc = S.known.map((k) => (k < 0 ? null : num(rows[k].c)))
+  S.inside = (day, up) => { const all = times(S.n, (i) => i).filter((i) => own[i].period === day), reg = all.filter((i) => own[i].regular), a = up ? S.high : S.low
+    const w = (reg.length ? reg : all).filter((i) => a[i] !== null); return w.length ? w.reduce((b, i) => ((up ? a[i] > a[b] : a[i] < a[b]) ? i : b)) : null }
+  return S
+}
 
 // ── drift: the same helpers at the end of a long history, each over a short and a long window
 const exact = (a) => { let s = 0, c = 0; return a.map((x) => { const t = s + x; c += Math.abs(s) >= Math.abs(x) ? (s - t) + x : (x - t) + s; s = t; return s + c }) }   // a compensated sum
@@ -577,10 +649,15 @@ const up = (S) => S.close.map((c, i) => (c ?? 0) > (S.open[i] ?? 0))
 const soFar = (a, best) => a.map((_, i) => { const w = a.slice(0, i + 1).filter((v) => v !== null); return w.length ? best(...w) : null })
 const hlcc4 = (S) => S.high.map((h, i) => ([h, S.low[i], S.close[i]].includes(null) ? null : (h + S.low[i] + 2 * S.close[i]) / 4))
 const carried = (a) => a.map((_, i) => { let j = i; while (j >= 0 && a[j] === null) j -= 1; return j < 0 ? null : a[j] })
-const other = [['sma', sma], ['ema', ema], ['rma', rma], ['smma', rma], ['wma', wma], ['hma', hma], ['rsi', rsi], ['highest', highest], ['lowest', lowest], ['stdev', stdev], ['percentrank', percentrank]]
+const other = [['sma', sma], ['ema', DV.ema], ['rma', DV.rma], ['smma', DV.rma], ['wma', wma], ['hma', DV.hma], ['rsi', DV.rsi], ['highest', highest], ['lowest', lowest], ['stdev', stdev], ['percentrank', percentrank]]
 const whole = (S, fill) => Object.fromEntries(['open', 'high', 'low', 'close'].map((k) => [k, fill ? carried(S.spy[k]) : S.spy[k]]))
 export const DEEPVUE = [
-  plus("bar.ta.smma('close', 5)", (S) => rma(S.close, 5), 'smma'), plus('bar.ta.barssince(bar.close > bar.open)', (S) => barssince(up(S)), 'barssince of a condition'),
+  // the ones whose answer is not a native script's
+  ...['ema', 'rma', 'hma', 'rsi'].flatMap((name) => [5, 14, 21].map((n) => plus(`bar.ta.${name}('close', ${n})`, (S) => DV[name](S.close, n), `${name} ${n}`))),
+  plus('bar.ta.atr(5)', (S) => DV.atr(S, 5), 'atr'), plus("bar.ta.tsi('close', 3, 7)", (S) => DV.tsi(S.close, 3, 7), 'tsi'), plus("bar.ta.kcw('close', 7)", (S) => DV.kcw(S, 7, 2, true), 'kcw'),
+  plus("bar.ta.macd('close', 3, 7, 4)", rows((S) => DV.macd(S.close, 3, 7, 4), ['macd', 'signal', 'hist']), 'macd'), plus("bar.ta.kc('close', 7, 2)", rows((S) => DV.kc(S, S.close, 7, 2, true), ['basis', 'upper', 'lower']), 'kc'),
+  plus('bar.ta.dmi(5, 3)', rows((S) => DV.dmi(S, 5, 3), ['plus', 'minus', 'adx']), 'dmi'), ...[1, 5].map((n) => plus(`bar.ta.supertrend(2, ${n})`, (S) => DV.supertrend(S, 2, n), `supertrend ${n}`)),
+  plus("bar.ta.smma('close', 5)", (S) => DV.rma(S.close, 5), 'smma'), plus('bar.ta.barssince(bar.close > bar.open)', (S) => barssince(up(S)), 'barssince of a condition'),
   plus("bar.ta.barssince(bar.close > bar.open && bar.index % 5 === 0, 'mine')", (S) => barssince(up(S).map((v, i) => v && i % 5 === 0)), 'barssince with an id'),
   plus("bar.ta.valuewhen(bar.close > bar.open, 'close', 1)", (S) => valuewhen(up(S), S.close, 1), 'valuewhen of a condition'), plus('bar.ta.valuewhen(bar.close > bar.open, bar.high)', (S) => valuewhen(up(S), S.high, 0), 'valuewhen of a value'),
   plus("bar.ta.max('high')", (S) => soFar(S.high, Math.max), 'max'), plus('bar.ta.min(bar.low)', (S) => soFar(S.low, Math.min), 'min of a value'),
@@ -588,7 +665,7 @@ export const DEEPVUE = [
   plus("bar.prev('close', 2)", (S) => S.close.map((_, i) => back(S.close, i, 2)), 'prev'), plus('bar.hlcc4', hlcc4, 'hlcc4'), plus("bar.ta.sma('hlcc4', 5)", (S) => sma(hlcc4(S), 5), 'sma of hlcc4'),
   plus('bar.ta.crossover(bar.close, bar.open)', (S) => crossed(S.close, S.open, true), 'crossover of two values'), plus('bar.ta.crossunder(bar.close, bar.open)', (S) => crossed(S.close, S.open, false), 'crossunder of two values'),
   ...['spy', 'exact'].flatMap((alias) => [
-    plus(`bar.symbol('${alias}').close`, (S) => whole(S, alias === 'spy').close, `${alias} close`), plus(`bar.symbol('${alias}').ta.atr(5)`, (S) => atr(whole(S, alias === 'spy'), 5), `${alias} atr`),
+    plus(`bar.symbol('${alias}').close`, (S) => whole(S, alias === 'spy').close, `${alias} close`), plus(`bar.symbol('${alias}').ta.atr(5)`, (S) => DV.atr(whole(S, alias === 'spy'), 5), `${alias} atr`),
     ...other.map(([name, f]) => plus(`bar.symbol('${alias}').ta.${name}('close', 5)`, (S) => f(whole(S, alias === 'spy').close, 5), `${alias} ${name}`)),
   ]),
 ]

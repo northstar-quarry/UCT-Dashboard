@@ -96,7 +96,7 @@ import { toRenderState } from './objectRenderState'
 import { createPortedUnderlay } from './portedUnderlay.js'
 import { drawingHosts } from './objectPriceMap.js'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
-import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, fitsFarDrawings, drawingsRangeWithRoom, priceRangeHeld, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
+import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, boxTextInView, fitsFarDrawings, drawingsRangeWithRoom, priceRangeHeld, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -153,6 +153,7 @@ import { ThinVolumeSeries } from '../thinVolumeSeries'
 import { isRthBar } from '../barTime'
 import { windowedPoints, firstIndexAtOrAfter, PLOT_WINDOW_STEP } from './plotWindow'
 import { FIRST_PAINT_MAX } from '../../../utils/barsBackfill'
+import { tvRunStartSignature } from './tvRunWindow.js'
 import { lwcSafeData } from '../renderPlan'
 
 /** The script a document's run half runs (`compute.runtimeObjects.source`, as `nativeRegistry.js::withRunHalf`
@@ -1947,7 +1948,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (markersHere) markOutcomes.set(inst.instanceId, marks)
       const markersCleared = () => { if (markersHere) markOutcomes.set(inst.instanceId, markersWithheldWith(marks)) }
       const markLive = marks ? attempt(() => tradeMarkerObjects(marks)).value || [] : []
-      const markSig = markersHere ? `:mk:${markLive.map((o) => `${o.id}=${o.props.text}`).join(',')}` : ''
+      const markSig = markersHere ? `:mk:${markLive.map((o) => `${o.id}=${o.blank ? '' : o.props.text}`).join(',')}` : ''
       // ⭐⭐ ENGINE 53 — A HOST DOCUMENT'S RUN HALF (`nativeRegistry.js::withRunHalf`), read off
       // the column record step 1 computed. `served`: the run's drawings, through the run's
       // branch below, and the host program's are NOT drawn (never both pictures). `pending`:
@@ -1999,6 +2000,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         }
         // a Deepvue port's drawings lie under the candles (`portedUnderlay.js`), and its labels do not avoid them (`objectCanvas.js`)
         if (fitsWholeLines(def)) rstate0.ported = true
+        if (boxTextInView(def)) rstate0.boxTextInView = true
         let rstate = rstate0
         let rIds = payload.live.map((o) => o.id)
         let rBars = payload.live.map((o) => o.createdBar)
@@ -2968,6 +2970,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         + (strategyWindow !== null ? `|hw${strategyWindow}` : '')
         + (strategyDepth !== null ? `|ld${strategyDepth}` : '')
         + (!frame && ctx.historyFromListing === true ? '|listing' : '')
+        // ⭐⭐ HISTORY PARITY — another first bar is another answer (`tvRunWindow.js`)
+        + (frame ? '' : tvRunStartSignature(ctx.tvRunStart))
         + (!frame && ctx.barIndexFromFirstBar === true ? '|bar0' : '')
         + dailySig
       // ⭐ (e85) the pane, without what the data moves (the other-symbol, live-tail and forming parts of `sig`): a run
@@ -3040,6 +3044,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             ...(!frame && ctx.historyFromListing === true ? { historyFromListing: true } : {}),
             // ⭐⭐ (2026-11-20) and the listing FACT where it is not served (W / M): the same restriction
             ...(!frame && ctx.listingStart === true ? { listingStart: true } : {}),
+            // ⭐⭐ HISTORY PARITY — TradingView's first bar describes the chart's own series only, never a frame's
+            ...(!frame && ctx.tvRunStart ? { tvRunStart: ctx.tvRunStart } : {}),
             // ⭐ C45 — the same restriction, for the same reason: a frame's bars are
             // not the series the caller described.
             ...(!frame && ctx.barIndexFromFirstBar === true ? { barIndexFromFirstBar: true } : {}),

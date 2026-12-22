@@ -24,7 +24,7 @@
       "id": "NB-3",
       "mutant": "the drawings stay at the window's own count",
       "file": "app/src/components/chart/engine/jsLane/scriptWindow.js",
-      "from": "withRuntimeObjects(out, shifted(drawn, by))",
+      "from": "withRuntimeObjects(out, movedDrawings(drawn, by))",
       "to": "withRuntimeObjects(out, drawn)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
       "expectRed": "its drawings stand"
