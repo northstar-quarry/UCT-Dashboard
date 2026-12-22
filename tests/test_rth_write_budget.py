@@ -152,13 +152,19 @@ def test_in_session_a_smaller_deepfill_is_written_in_slices_with_a_rest(queue, m
     monkeypatch.setattr(rth.time, "sleep", lambda s: rests.append(s))
     n, put = _deepfill(4500)
     assert n == 4500
-    assert [len(c.args[2]) for c in put.call_args_list] == [2000, 2000, 500]
-    assert len(rests) == 3
+    # (2026-12-22) each slice sized by its own hold (`paced_slices`): SLICE_FIRST_ROWS, then at most doubling to the cap
+    assert [len(c.args[2]) for c in put.call_args_list] == [500, 1000, 2000, 1000]
+    assert len(rests) == 3                                    # one rest between two slices
     assert rth.pending() == 0
 
 
 def test_outside_the_session_a_big_deepfill_is_one_write_as_before(queue, monkeypatch):
+    """(2026-12-22) only with BARS_WRITE_SLICE_ALL_HOURS=0: by default it is written in slices at every hour."""
     monkeypatch.setattr(rth, "TEST_SESSION", False)
+    n, put = _deepfill(6000)
+    assert n == 6000
+    assert [len(c.args[2]) for c in put.call_args_list] == [500, 1000, 2000, 2000, 500]
+    monkeypatch.setattr(rth, "SLICE_ALL_HOURS", False)
     n, put = _deepfill(6000)
     assert n == 6000
     assert [len(c.args[2]) for c in put.call_args_list] == [6000]
@@ -309,6 +315,7 @@ def test_f2_deepfill_uses_one_history_bump_only_when_it_slices(queue, monkeypatc
     assert all(c.kwargs.get("history_acc") is not None for c in put.call_args_list) and len(bumps) == 1
     bumps.clear()
     monkeypatch.setattr(rth, "TEST_SESSION", False)
+    monkeypatch.setattr(rth, "SLICE_ALL_HOURS", False)        # one write (the kill switch outside market hours)
     _, put = _deepfill(4500)
     assert put.call_args_list[0].kwargs.get("history_acc") is None and bumps == []
 
