@@ -2046,6 +2046,8 @@ def _closed_judgements(alert: dict, bars: Optional[list[dict]] = None, *,
         return [(None, False, None)]
 
     params = _parse_params(alert)
+    from api.services import alert_daily_supply, alert_other_symbols
+    judged = (catch_up_indices(bars, alert.get("tf") or "", i, judged_through) if alert_other_symbols.enabled() else None)
     try:
         from api.services import alert_user_series as _aus
         if getattr(series_fn, "reads_benchmark", False):
@@ -2062,8 +2064,10 @@ def _closed_judgements(alert: dict, bars: Optional[list[dict]] = None, *,
                                       sym=alert.get("sym"))
             series = list(closed) + [None] * (len(bars) - i - 1)
         else:
-            series = _aus.call_series(series_fn, bars, params, tf=alert.get("tf"),
-                                      sym=alert.get("sym"))
+            # (2026-12-22) only the judged bars and the one before the first are read below: the column may leave the rest
+            with alert_daily_supply.judging(judged[0] - 1 if judged else None):
+                series = _aus.call_series(series_fn, bars, params, tf=alert.get("tf"),
+                                          sym=alert.get("sym"))
         if len(series) != len(bars):
             # The identical assertion `alert_series.series_for` makes, kept HERE
             # because resolving the function up front is what lets one call site
@@ -2107,7 +2111,7 @@ def _closed_judgements(alert: dict, bars: Optional[list[dict]] = None, *,
     # that was skipped or ran long no longer loses the bars that closed meanwhile. The newest closed bar is judged on
     # every cycle exactly as before; a missed bar is judged once, because the cursor then moves past it.
     out: list = []
-    for k in catch_up_indices(bars, alert.get("tf") or "", i, judged_through):
+    for k in judged or catch_up_indices(bars, alert.get("tf") or "", i, judged_through):
         current, prev = series[k], series[k - 1]
         if current is None:
             out.append((None, False, k))
@@ -3045,6 +3049,11 @@ def _run_one_cycle() -> dict[str, Any]:
     # (`alert_rs_series.rs_pass`), however many groups name SPY. Outside the
     # frame each column call would open a pass of its own. Nothing else about
     # the loop moves: the body below is the body above, indented.
+    from api.services import alert_other_symbols as _others
+    # (2026-12-22) the other symbols intraday alerts read: at most one request per timeframe for the whole round, sent before
+    # the loop (None, and the groups as they are, with the switch off)
+    others_round = _others.begin_round(alerts)
+    groups = _others.last(others_round, groups)
     with alert_rs_series.rs_pass():
         for (sym, tf), alerts_in_group in groups.items():
             try:
@@ -3075,7 +3084,8 @@ def _run_one_cycle() -> dict[str, Any]:
                             summary["suppressed"] += 1
                             continue
                         # ⭐⭐ (2026-12-12) every bar a cycle missed, in order, then the newest closed one
-                        judgements = _evaluate_for_cycle_all(alert, bars_of)
+                        with _others.reading(alert):
+                            judgements = _evaluate_for_cycle_all(alert, bars_of)
                         for value, triggered, judged_index in judgements:
                             if value is None:
                                 continue
@@ -3127,6 +3137,7 @@ def _run_one_cycle() -> dict[str, Any]:
                             "[alert-eval] eval failed for alert %s", alert.get("id"),
                         )
                         summary["errors"] += 1
+    _others.end_round(others_round)
     return summary
 
 

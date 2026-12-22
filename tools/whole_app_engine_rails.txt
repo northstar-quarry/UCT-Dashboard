@@ -86,6 +86,8 @@
 # every kind the helper returns).
 # 2026-12-20 (SEC-15): + jsLaneDeepvueDailyInside.test.js, which reads tests/fixtures/authoring/deepvue_atr_cloud.js
 # (the owner's Deepvue ATR% cloud, run as written on 5 minute bars).
+# 2026-12-22: + jsLaneDeepvueBreadth.test.js, which reads tests/fixtures/deepvue_breadth/ (landed unlisted with #5953; the
+# equivalence rail was red on every engine PR until it was listed).
 # 2026-12-20: + jsLaneAxisLabel, jsLaneCssColours, jsLaneLabelNudge, jsLaneOneBarBox and jsLaneScalarCross .test.js, which
 # read tests/fixtures/js_drawings_parity.json (and jsLaneAxisLabel api/data/script_lane_contract.md); they landed
 # unlisted and the equivalence rail went red on master.
@@ -168,6 +170,7 @@ src/components/chart/engine/jsLaneBarcolorChar.test.js
 src/components/chart/engine/jsLaneBases.test.js
 src/components/chart/engine/jsLaneChartPatterns.test.js
 src/components/chart/engine/jsLaneCssColours.test.js
+src/components/chart/engine/jsLaneDeepvueBreadth.test.js
 src/components/chart/engine/jsLaneDeepvueDailyInside.test.js
 src/components/chart/engine/jsLaneDrawings.test.js
 src/components/chart/engine/jsLaneHistogramBase.test.js

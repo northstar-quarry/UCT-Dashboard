@@ -2338,7 +2338,10 @@ async def breadth_industries(request: Request,
     tickers = [str(t).upper() for t in tickers if t][:500]  # cap per call
     try:
         from api.services import industry_map
-        groups = industry_map.get_groups(tickers)
+        # ⛔ OFF THE EVENT LOOP: this route is async and get_groups reads SQLite. In the stored stall captures of
+        # 12-15..12-22 it was the frame holding every request on the process for 0.5-1.2 s.
+        from starlette.concurrency import run_in_threadpool
+        groups = await run_in_threadpool(industry_map.get_groups, tickers)
         industries = {t: g.get("industry") for t, g in groups.items()}
         sectors = {t: g.get("sector") for t, g in groups.items()}
     except Exception as e:

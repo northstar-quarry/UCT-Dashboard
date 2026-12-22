@@ -10,6 +10,7 @@ import { beginPrefsOp, prefsUser } from '../lib/prefsSession'
 import TileCard, { TileCardSkin } from '../components/TileCard'
 import ChoiceMenu from '../components/chart/ChoiceMenu'
 import { SetRow, CheckRow, SoftCheck, CheckGrid, SetGroup, Note } from './settings/SettingsKit'
+import AppVersion from './settings/AppVersion'
 import { useAvatarUrl, initialsOf } from './settings/useAvatar'
 import JoystickSettingsCard from './settings/JoystickSettingsCard'
 // TERM-078: member-visible AI meters (read-only; GET /api/ai-search/meters).
@@ -1688,7 +1689,7 @@ const SEARCH_INDEX = [
   { card: 'twoFactor',      section: 'account',     title: 'Two-factor sign-in',  keywords: '2fa totp two factor authenticator google authy code backup codes qr security lock' },
   { card: 'appLock',        section: 'account',     title: 'App lock (Face ID)',         keywords: 'face id faceid touch id passcode lock biometric app lock open require iphone ipad', capability: 'biometric' },
   { card: 'activeSessions', section: 'account',     title: 'Signed-in devices',          keywords: 'sessions devices browsers logins revoke sign out everywhere lost stolen' },
-  { card: 'session',        section: 'account',     title: 'Sign out',                   keywords: 'log out logout sign out session' },
+  { card: 'session',        section: 'account',     title: 'Sign out',                   keywords: 'log out logout sign out session version build app version about' },
   { card: 'dangerZone',     section: 'account',     title: 'Delete account',             keywords: 'delete account danger zone close remove wipe permanent goodbye' },
   { card: 'subscription',   section: 'billing',     title: 'Plan and billing',     keywords: 'plan pro upgrade cancel invoice payment card stripe renewal price free' },
   { card: 'aiMeters',       section: 'billing',     title: 'AI allowances',              keywords: 'ai usage limit allowance meter quota remaining ask search compass voice dictation chat explain daily monthly' },
@@ -2201,7 +2202,7 @@ export default function Settings() {
         <TileCard icon="palette" title="App theme">
           <div className={styles.section}>
             <p className={styles.lede}>The colors of every page. Your chart colors are set separately, under Charts.</p>
-            <AppThemePicker value={prefs.theme} onChange={v => setPref('theme', v)} />
+            <AppThemePicker value={prefs.theme_choice ?? prefs.theme} onChange={v => setPref('theme', v)} />
           </div>
         </TileCard>
   )
@@ -2417,6 +2418,9 @@ export default function Settings() {
               <button type="button" className={styles.btn} onClick={handleLogout}>
                 Sign out
               </button>
+            </SetRow>
+            <SetRow label="Version" hint="Support may ask for this.">
+              <AppVersion />
             </SetRow>
           </div>
         </TileCard>

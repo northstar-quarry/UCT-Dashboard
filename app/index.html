@@ -6,19 +6,26 @@
 <html lang="en" data-theme="oled">
   <head>
     <meta charset="UTF-8" />
+    <!-- The browser's / Android's bar colour: the OLED default's --bg here, then the applied theme's own --bg
+         (lib/statusBar.js syncThemeColor; the script below sets the cached one first). Above the script on purpose. -->
+    <meta name="theme-color" content="#000000" />
     <!-- No-flash theme: replay the last resolved app theme (data-theme base +
          inline token bag, cached by components/Layout.jsx via writeThemeCache)
          BEFORE first paint, so a Graphite/uct: user never sees the OLED default
          flash while prefs load from the server. Dumb applier — theme logic lives
-         in styles/appThemes.js. Falls back to the html data-theme when uncached. -->
+         in styles/appThemes.js. Falls back to the html data-theme when uncached.
+         System (`auto`, lib/theme/systemTheme.js) is resolved against the device here, so a phone that turned dark
+         overnight paints OLED at once; the cached bar colour is used only for the theme it was measured on. -->
     <script>
       (function () {
         try {
           var c = JSON.parse(localStorage.getItem('uct.appTheme.v1') || 'null');
           if (c && c.dataTheme) {
-            var el = document.documentElement;
-            el.setAttribute('data-theme', c.dataTheme);
+            var el = document.documentElement, d = c.dataTheme;
+            if (c.auto) { try { d = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'oled'; } catch (e) {} }
+            el.setAttribute('data-theme', d);
             if (c.vars) for (var k in c.vars) el.style.setProperty(k, c.vars[k]);
+            if (c.bg && d === c.dataTheme) { var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', c.bg); }
           }
         } catch (e) {}
       })();
@@ -62,7 +69,6 @@
          the layout viewport (and 100dvh) instead of overlaying content, so sticky
          footers / submit buttons in forms stay above the keyboard on mobile. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#0a0a0c" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />

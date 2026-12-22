@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) what the indicator writer reads is true of the engine after the drawing limit became keep-the-newest-of-each-kind (#5918) and a half day's session trade closes on the bar that reaches 13:00 (#5907): the contract, the build rule, the helper row; and the reply says how many drawings the chart does not keep, from the check's run on the longer history only (door_dropped_drawings).",
+ "mutants": [
+  {
+   "id": "WT-1",
+   "mutant": "the longer run's count of dropped drawings is not kept",
+   "file": "api/services/door_self_verify.py",
+   "from": "                    kept_newest = door_dropped_drawings.fact(long_full, len(longer))\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_writer_text_true_drawings_halfday.py",
+   "expectRed": "test_THE_REPLY_says_how_many_the_chart_does_not_keep_from_the_run_on_the_longer_history"
+  },
+  {
+   "id": "WT-2",
+   "mutant": "the count is taken from the check's first, shorter run",
+   "file": "api/services/door_self_verify.py",
+   "from": "        kept_newest = None  ",
+   "to": "        kept_newest = door_dropped_drawings.fact(full, len(rows))  ",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_writer_text_true_drawings_halfday.py",
+   "expectRed": "test_CONTROL_a_shorter_run_that_drops_drawings_says_nothing"
+  },
+  {
+   "id": "WT-3",
+   "mutant": "the reply never says it",
+   "file": "api/services/door_self_verify.py",
+   "from": "    found = \" \".join(x for x in (found, door_dropped_drawings.said_line(verdict.facts)) if x) or None\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_writer_text_true_drawings_halfday.py",
+   "expectRed": "test_THE_REPLY_says_how_many_the_chart_does_not_keep_from_the_run_on_the_longer_history"
+  },
+  {
+   "id": "WT-4",
+   "mutant": "a run that dropped nothing is a fact all the same",
+   "file": "api/services/door_dropped_drawings.py",
+   "from": "and got[k] > 0}",
+   "to": "and got[k] >= 0}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_writer_text_true_drawings_halfday.py",
+   "expectRed": "test_the_sentence_names_each_kind_in_plain_words_with_the_runs_numbers"
+  },
+  {
+   "id": "WT-5",
+   "mutant": "the build rule says the chart refuses a script past the limit again",
+   "file": "api/services/door_build_rules.py",
+   "from": "drawings of each kind and drops the older ones; a Pine script ",
+   "to": "drawings at once and refuses a script that keeps more; a Pine script ",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_writer_text_true_drawings_halfday.py",
+   "expectRed": "test_the_build_rule_says_kept_not_refused_and_keeps_its_advice"
+  },
+  {
+   "id": "WT-6",
+   "mutant": "the contract says drawings alive at once are refused past the limit again",
+   "file": "api/data/script_lane_contract.md",
+   "from": "drawings of each kind are kept; older ones are dropped and the chart says how",
+   "to": "drawings alive at once; past it the indicator is refused and the chart says how",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_writer_text_true_drawings_halfday.py",
+   "expectRed": "test_the_contract_says_the_newest_of_each_kind_are_kept_and_names_the_two_limits_still_refused"
+  },
+  {
+   "id": "WT-7",
+   "mutant": "the helper row says a half day's close is told on the bar after again",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "last on that bar; a half day closes at 13:00)",
+   "to": "last on that bar; a half day's early close is told on the bar after it)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_writer_text_true_drawings_halfday.py",
+   "expectRed": "test_the_helper_row_says_a_half_day_closes_at_1300_and_nothing_of_the_bar_after"
+  }
+ ]
+}
