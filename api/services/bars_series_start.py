@@ -303,7 +303,7 @@ def _raise_hw(t: int) -> None:
             p.parent.mkdir(parents=True, exist_ok=True)
             with _FileLock(p):
                 on_file = _read_hw(p)          # (another process may have raised it since this one read it)
-                cur = max(held, _fail_closed() if on_file == _CORRUPT else on_file)
+                cur = max(held, on_file)           # (`held` is already the fail-closed term for a corrupt file)
                 if t > cur or on_file == _CORRUPT:
                     cur = max(t, cur)
                     _write_hw(p, cur)
