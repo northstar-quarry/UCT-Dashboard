@@ -128,7 +128,7 @@ import { CLEAN } from './engine/repaintVerdict'
 // ⭐ UCT SIGNATURE (owner 11-15, the approved Chart Settings Lab). The tab's look lives in its OWN
 // module.
 import ui from './ChartSettingsIndicators.module.css'
-import { kindOf as definitionKindOf, copyVerdict } from './builder/definitionActions'
+import { kindOf as definitionKindOf, copyVerdict, editDoorOf } from './builder/definitionActions'
 import { SEED_MAX } from './builder/agentSeams'
 import { plainWordsNotSent } from './pane/modifyDoor'
 import { indicatorTemplatesEnabled } from './builder/indicatorTemplates'
@@ -3113,10 +3113,10 @@ export default function ChartSettingsIndicators({
                   <span>Change it with the UCT Agent</span><Icon name="spark" size={13} className={styles.spark} />
                 </button>
               )}
-              {doorKind === 'user' && (
+              {doorKind === 'user' && editDoorOf(def) && (
                 <button type="button" role="menuitem" className={styles.menuItem} data-testid="inspector-edit-formula"
                   onClick={() => { setMoreOpen(false); definitionDoors.editFormula(def.id) }}>
-                  <span>Open in formula builder</span>
+                  <span>{editDoorOf(def) === 'script' ? 'Open in script editor' : 'Open in formula builder'}</span>
                 </button>
               )}
               <button type="button" role="menuitem" className={styles.menuItem} data-testid="inspector-custom-copy"
