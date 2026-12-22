@@ -108,8 +108,9 @@
   color: var(--text, #ededed);
   flex: none;
 }
-.up { color: var(--gain, var(--success-ink, #4ade80)); }
-.down { color: var(--loss, var(--danger-ink, #f87171)); }
+/* text inks, never the candle hues (--gain/--loss fail AA as text in some themes: terminalReachableContrast) */
+.up { color: var(--success-ink); }
+.down { color: var(--danger-ink); }
 
 .handle {
   flex: none;
@@ -153,8 +154,10 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: var(--danger-ink, #f87171);
-  color: #111214;
+  /* an outlined glyph in the danger ink: a filled circle put dark text on a dark red in the light themes */
+  border: 1.5px solid var(--danger-ink);
+  background: transparent;
+  color: var(--danger-ink);
   font-size: 16px;
   font-weight: 700;
   line-height: 1;

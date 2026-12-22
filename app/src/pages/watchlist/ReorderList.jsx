@@ -230,6 +230,7 @@ export default function ReorderList({ items, quoteFor = null, onCommit, onRemove
                 onPointerCancel={onHandleCancel}
                 onLostPointerCapture={() => { if (dragRef.current) end(false) }}
                 onKeyDown={(e) => { focusRef.current = id; onHandleKey(e, id) }}
+                // touch-menu: not a menu -- this stops the long-press callout on the drag handle; the list's own menu is the long-press on its name
                 onContextMenu={(e) => e.preventDefault()}>
                 <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                   <path d="M2 4.5h12M2 8h12M2 11.5h12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
