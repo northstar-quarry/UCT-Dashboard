@@ -297,6 +297,16 @@ export function compactValue(v) {
   return Math.abs(v) >= 1000 ? formatCompact(v, { trim: true, absent: '' }) : formatNumberMax(Math.abs(v) < 0.005 ? 0 : v, { maxDecimals: 2, absent: '' })
 }
 
+/** ⭐⭐ (2026-12-21, capability N535: a trade's result on its exit marker read "0", "0.17", "-0.54") a PERCENT written on a
+ *  marker (`marker.textFormat`, from a percent output): two decimals and the % sign, so a small result is 0.17% and one
+ *  that rounds to nothing is 0.00% (never -0.00%); `signed` adds the + of a gain. */
+export function percentText(v, signed = false) {
+  if (!Number.isFinite(v)) return ''
+  const body = Math.abs(v).toFixed(2)
+  return `${Number(body) === 0 ? '' : v < 0 ? '-' : signed ? '+' : ''}${body}%`
+}
+const MARKER_TEXT = Object.freeze({ pct: (v) => percentText(v, false), signedPct: (v) => percentText(v, true) })
+
 export function markersFor({ column, times, marker, color,
   condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null, textColumn = null, textFormat = null,
   scaleColumn = null, atColumn = null, standColumn = null }) {
@@ -341,8 +351,13 @@ export function markersFor({ column, times, marker, color,
     if (marker.text) m.text = marker.text
     // ⭐⭐ (2026-11-29) the label's value on THIS bar (`marker.textFrom`); a bar with no value keeps the fixed text only
     if (textColumn && i < textColumn.length && Number.isFinite(textColumn[i])) {
-      // (2026-12-21) in its output's own unit: a percent output writes a percent (`markerValueText.js`)
-      const shown = textFormat ? markerPercentText(textColumn[i], textFormat) : compactValue(textColumn[i])
+      // (2026-12-21) in its output's own unit: a percent output writes a percent (`markerValueText.js`). A script that
+      // DECLARES its output a result (`format: 'signedPercent'` -> `marker.textFormat: 'signedPct'`) is signed whatever
+      // its name; a marker with no format handed in keeps the script's own (`MARKER_TEXT`)
+      const own = MARKER_TEXT[marker.textFormat]
+      const shown = marker.textFormat === 'signedPct' ? own(textColumn[i])
+        : textFormat ? markerPercentText(textColumn[i], textFormat)
+        : own ? own(textColumn[i]) : compactValue(textColumn[i])
       m.text = marker.text ? `${marker.text} ${shown}` : shown
     }
     if (Number.isFinite(marker.size)) m.size = marker.size

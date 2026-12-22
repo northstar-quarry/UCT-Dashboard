@@ -43,6 +43,7 @@ import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { saveReceipt } from '../studio/saveOutcomeReceipt'
 import { scriptOfDefinition, isUndoAsk, undoStepsOf, scriptUndoEntry } from './workingScript'
 import { presetAskOf } from './stylePresets'
+import { saidOfTables } from './tablePlace'
 
 /** The member-facing type word for an output, keyed by the P1 type authority's own values. */
 const TYPE_WORDS = Object.freeze({
@@ -913,7 +914,8 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
       // (a read-back like "1 when (the 10-bar exponential average ...) and 0 otherwise" is true
       // and hard to read). ⛔ Its own field, NOT `reply`: `snippetOf` reads `reply`, and what is
       // sent back to the model as context must not change.
-      ...(saidOf(turn.reply) ? { said: saidOf(turn.reply) } : {}),
+      // (2026-12-22) less a corner the table did not get (`tablePlace.saidOfTables`)
+      ...(saidOf(turn.reply) ? { said: saidOf(saidOfTables(turn.reply, result.changes)) } : {}),
       // ⭐ 2026-11-21: the door's own notes and the assistant's stated assumptions, each under its own label
       ...(notesOf(out.readback, out.state) ? { notes: notesOf(out.readback, out.state) } : {}),
       // ⭐ G5 (2026-12-01, into the dock): each choice the door made for the member, as the request that changes it

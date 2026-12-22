@@ -3512,9 +3512,30 @@ def _wm_derived_periods(ticker_up: str, tf: str, wm_last: int, note=None):
     return out
 
 
+#: ⛔ A DERIVED PERIOD IS COMPARED AND WRITTEN AT THE STORE'S GRAIN (2026-12-22). `_wm_write`'s back periods are a raw
+#: compare-and-set UPDATE, not a door: it bound the resample as it came (bars-api's W rows 2026-12-04..19: ALLY W 12-11
+#: high 37.560326, KLIC W 12-04 66.066258, HLNE W 11-20 93.638637, IQ W 11-27 open 0.52875), and the nightly W / M
+#: device export refuses a series past the grain (`[wm-served] X W: OffGrainError`). And `_wm_differs` compared the
+#: unrounded resample with the stored row exactly, so a row the doors had stored at the grain (0.5288) "differed" from
+#: its own derivation (0.52875) for ever: IQ's week was rewritten 7 times between the two. ONE image of a derived
+#: period, `_wm_image` (`bars_sqlite.stored_image`: the doors' own rounding, whole shares): what is written, what is
+#: served beside the store, and what a held row is compared with. Rails: tests/test_wm_write_at_the_grain.py.
+def _wm_image(p) -> tuple:
+    """(o, h, l, c, v) of the derived period `p` exactly as the store holds it (`bars_sqlite.stored_image`)."""
+    return tuple(_sqlite.stored_image(p))
+
+
+def _wm_held_image(held) -> tuple:
+    """(o, h, l, c, v) of the stored row `held` (ts, o, h, l, c, v) at the store's grain: a row stored past it before
+    the doors rounded (or by this module's old raw write) compares as the row the grain makes of it."""
+    return _wm_image(dict(zip("ohlcv", held[1:6])))
+
+
 def _wm_differs(held, p) -> bool:
+    """The stored row `held` is not the derived period `p` AS STORED (`_wm_image`): a write of `p` would change it. An
+    off-grain held row differs from its on-grain derivation once (the write puts it at the grain), then never again."""
     return held is None or (float(held[1]), float(held[2]), float(held[3]), float(held[4]), int(held[5] or 0)) != (
-        float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), int(p["v"] or 0))
+        _wm_image(p))
 
 
 def _wm_derived_tail(ticker_up: str, tf: str, wm_last: int):
@@ -3529,14 +3550,19 @@ def _wm_derived_tail(ticker_up: str, tf: str, wm_last: int):
 
 def _wm_ahead_of_daily(held, p) -> bool:
     """The stored W/M row of the derived period `p` holds trading the stored daily does not: more volume, a higher high
-    or a lower low than the daily derives (`_delta_weekly`/`_delta_monthly` brought it further: they write W/M, never D)."""
-    return held is not None and (int(held[5] or 0) > int(p["v"] or 0) or float(held[2]) > float(p["h"])
-                                 or float(held[3]) < float(p["l"]))
+    or a lower low than the daily derives (`_delta_weekly`/`_delta_monthly` brought it further: they write W/M, never D).
+    Both at the store's grain (`_wm_image`, 2026-12-22): a stored high of 37.560326 is not trading a daily of 37.5603
+    lacks (that row was this module's own unrounded write), and judged raw it kept the period from ever being put back
+    at the grain."""
+    if held is None:
+        return False
+    h, g = _wm_held_image(held), _wm_image(p)
+    return h[4] > g[4] or h[1] > g[1] or h[2] < g[2]
 
 
 def _wm_same_prices(held, p) -> bool:
-    """The stored W/M row `held` has exactly the open, high, low and close the daily derives (`p`)."""
-    return tuple(float(v) for v in held[1:5]) == (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]))
+    """The stored W/M row `held` has exactly the open, high, low and close the daily derives (`p`), at the grain."""
+    return _wm_held_image(held)[:4] == _wm_image(p)[:4]
 
 
 def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D_UNREAD, *,
@@ -3590,7 +3616,7 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
         todo = [p for p in periods if _wm_differs(by.get(int(p["t"].replace("-", ""))), p)]
         for p in periods:
             k = int(p["t"].replace("-", ""))
-            by[k] = (k, p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0))
+            by[k] = (k, *_wm_image(p))        # as the write below stores it (the grain)
         # ⭐ (2026-11-30, stale completed weeks) the COMPLETED periods behind the tail are served from the daily too, and
         # (review F1 of #3425) WRITTEN on the same deduped background job as the tail (history_rev moves, so held
         # clients re-read), each overwritten row's pre-image logged first (`wm_rewrite_undo`): a period's first-arriving
@@ -3657,7 +3683,7 @@ def _wm_back_periods(ticker_up: str, tf: str, d_last: int, wm_last: int, held: d
             continue
         if not _wm_same_basis(p["o"], h[1], ticker_up, _wm_period_start(tf, k)):
             continue
-        out[k] = ((k, p["o"], p["h"], p["l"], p["c"], int(p["v"] or 0)), p)
+        out[k] = ((k, *_wm_image(p)), p)    # as `_wm_write` stores it (the grain)
     return out
 
 
@@ -3745,7 +3771,7 @@ def _wm_write(ticker_up: str, tf: str, todo: list, back_pre: list, at_ms=None) -
             for p in back:
                 k = int(p["t"].replace("-", ""))
                 r = pre[k]
-                post = (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), int(p["v"] or 0))
+                post = _wm_image(p)           # the doors' grain: what is bound is what is logged
                 cur = c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? "
                                 "AND h IS ? AND l IS ? AND c IS ? AND v IS ?", (*post, ticker_up, tf, k, *r[1:6]))
                 if cur.rowcount:

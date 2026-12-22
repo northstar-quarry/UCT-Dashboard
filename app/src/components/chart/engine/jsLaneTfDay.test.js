@@ -113,7 +113,14 @@ describe("bar.tf('D', 'day' | 'time', k): the date of the day the daily read giv
   it('⛔ a date is read on D only, refused by name on another timeframe; a check run (no reads) has none', () => {
     const src = `indicator({ timeframes: ['D', 'W'], outputs: { r: {} }, compute(bar) { return { r: bar.tf('W', 'time') } } })`
     const d = script(src, ['r'], ['D', 'W'])
-    expect(columnErrors(computeFor(d, FIVE, {}, ctxOf(d))).r.message).toMatch(/a period's date is read on 'D' only/)
+    const said = columnErrors(computeFor(d, FIVE, {}, ctxOf(d))).r.message
+    expect(said).toMatch(/a period's date is read on 'D' only/)
+    // (2026-12-22, rig P5599 r2 N145) ...and says the served way to find where a week starts, inside the 200 characters the
+    // door's self-check hands the writer (`tests/test_js_bases_gate.py` measures that)
+    expect(said).toMatch(/; a new week starts where bar\.session\.weekday is below the bar before's; on 'W' read open/)
+    const hourly = script(`indicator({ timeframes: ['D', '60'], outputs: { r: {} }, compute(bar) { return { r: bar.tf('60', 'time') } } })`, ['r'], ['D', '60'])
+    const other = columnErrors(computeFor(hourly, FIVE, {}, ctxOf(hourly))).r
+    if (other) expect(other.message).not.toMatch(/new week/)          // CONTROL: no week hint on a timeframe that is no week
     return loadSandbox().then((Q) => {
       const r = runScript(Q, `indicator({ timeframes: ['D'], outputs: { r: {} }, compute(bar) { return { r: bar.tf('D', 'time') } } })`, { bars: FIVE })
       expect(vals(r.columns.r).every((v) => v === null)).toBe(true)
