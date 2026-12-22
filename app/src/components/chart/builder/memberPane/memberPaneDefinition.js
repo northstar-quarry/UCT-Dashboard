@@ -77,15 +77,17 @@ import {
   alertNoteForOutput, foldNotesForOutput, REQUIREMENT_NOTES,
 } from '../../engine/ast/parse'
 import { applyParamEdit } from '../paramEdit'
-import { buildDefinition } from '../BuilderSheet'
+import { buildDefinition } from '../buildDefinition'
 import { DOOR_VERSION } from '../../engine/memberDocumentMigration'
 import { evaluateFormula } from '../FormulaField'
-// ⭐⭐ THE PASTE WORKER (2026-11-20) — THE TWO IMPORTS ABOVE ARE THE PAGE'S, AND THE WORKER RESOLVES THEM TO THE PURE
-// MODULES. `BuilderSheet.jsx` and `FormulaField.jsx` re-export `buildDefinition` and `evaluateFormula` from
-// `../buildDefinition.js` and `../evaluateFormula.js` (the SAME functions, railed: `memberDoorWorkerGraph.test.js`).
-// On the page this door imports them as it always did, so the page's chunk graph (what every route loads first) is
-// unchanged; inside a WORKER bundle `vite.config.js::memberDoorWorkerPure` resolves these two specifiers to the pure
-// modules, so the member door's worker holds no React and no sheet.
+// ⭐⭐ THE PASTE WORKER (2026-11-20) — `../FormulaField` ABOVE IS THE PAGE'S, AND THE WORKER RESOLVES IT TO THE PURE
+// MODULE. `FormulaField.jsx` re-exports `evaluateFormula` from `../evaluateFormula.js` (the SAME function, railed:
+// `memberDoorWorkerGraph.test.js`); inside a WORKER bundle `vite.config.js::memberDoorWorkerPure` resolves it to the
+// pure module, so the member door's worker holds no React and no sheet.
+// ⛔⛔ (2026-12-22) `buildDefinition` COMES FROM `../buildDefinition`, NEVER THE `../BuilderSheet` BARREL. The sheet
+// imports this door (through the member pane), so importing the sheet back was a CYCLE: whichever module loaded first
+// decided whether `buildDefinition` was a function yet when the door ran (stockChartWiring B1, red on some CI runs).
+// No module the sheet reaches imports the sheet: `memberDoorNoSheetCycle.test.js`.
 import { BUILDER_INPUT_SCOPE, seriesNamesOf, memberInputKey, inputsFromFolded } from '../builderInputs'
 // ⭐⭐ e96 — a Pine `hline` drawn as the level it is, one authority for both doors.
 import { hlineGuides, hlineNotReproducedNote, hlineWithheldNote, hlineOrdinalOf } from '../../engine/hlineLevels'
