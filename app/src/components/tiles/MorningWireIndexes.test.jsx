@@ -1,5 +1,5 @@
 import { renderWithProviders, screen } from '../../test-utils'
-import { vi } from 'vitest'
+import { vi, beforeEach } from 'vitest'
 import MorningWireIndexes from './MorningWireIndexes'
 
 // The panel polls /api/snapshot through SWR; feed it a fixture instead.
@@ -14,8 +14,10 @@ const mockData = {
   },
 }
 
+// `swrState.data` is what the hook answers: a case sets it to undefined to stand before the prices arrive.
+const swrState = vi.hoisted(() => ({ data: null }))
 vi.mock('swr', () => ({
-  default: () => ({ data: mockData, error: undefined }),
+  default: () => ({ data: swrState.data, error: undefined }),
   useSWRConfig: () => ({ mutate: vi.fn() }),
   preload: vi.fn(),
 }))
@@ -37,6 +39,31 @@ vi.mock('../StockChart', () => ({
 // real -0.29%. The panel now shows the index ETFs, which is also the layout this
 // component's own header comment always described.
 describe('MorningWireIndexes', () => {
+  beforeEach(() => { swrState.data = mockData })
+
+  // QA pass 4 (2026-12-21): rendering nothing until the prices arrived let the grid push the whole Wire down when it
+  // appeared (a 0.33 layout shift on a phone profile, measured). The Wire's grid holds its place; nothing is drawn in it.
+  it('before prices arrive the Wire grid keeps its place: six empty cells, nothing drawn, hidden from readers', () => {
+    swrState.data = undefined
+    renderWithProviders(<MorningWireIndexes grid />)
+    const hold = screen.getByTestId('indexes-reserve')
+    expect(hold.children).toHaveLength(6)
+    expect(hold.textContent).toBe('')
+    expect(hold.getAttribute('aria-hidden')).toBe('true')
+    expect(screen.queryByText('SPY')).toBeNull()
+  })
+  it('…and the split strip (no grid) still renders nothing until then', () => {
+    swrState.data = undefined
+    const { container } = renderWithProviders(<MorningWireIndexes />)
+    expect(screen.queryByTestId('indexes-reserve')).toBeNull()
+    expect(container.textContent).toBe('')
+  })
+  it('once prices are in, the placeholder is gone', () => {
+    renderWithProviders(<MorningWireIndexes grid />)
+    expect(screen.queryByTestId('indexes-reserve')).toBeNull()
+    expect(screen.getByText('SPY')).toBeInTheDocument()
+  })
+
   it('renders the index ETFs plus BTC and VIX', () => {
     renderWithProviders(<MorningWireIndexes />)
     for (const sym of ['SPY', 'QQQ', 'DIA', 'IWM', 'BTC', 'VIX']) {

@@ -178,12 +178,13 @@ def web_confirm(survey_week: str, post: Optional[Callable] = None) -> Optional[f
 def fetch_week(survey_wed: str, pages: int = 5, get: Optional[Callable] = None) -> list:
     """Every tweet mentioning NAAIM from the day after a survey Wednesday, capped at +7
     days (a wider window swept in the NEXT survey's posts and answered wrong)."""
-    key = os.environ.get("TWITTERAPI_IO_API_KEY")
-    if not key:
+    from api.services import twitterapi_io
+    key = os.environ.get("TWITTERAPI_IO_API_KEY") or ""
+    if not key and not twitterapi_io.piece_live("naaim"):
         return []
     if get is None:
-        import requests
-        get = requests.get
+        def get(url, headers, params, timeout):
+            return twitterapi_io.vendor_get("/twitter/tweet/advanced_search", params, "naaim", timeout)
     wed = datetime.strptime(survey_wed, "%Y-%m-%d")
     since = (wed + timedelta(days=1)).strftime("%Y-%m-%d_00:00:00_UTC")
     until = (wed + timedelta(days=7)).strftime("%Y-%m-%d_00:00:00_UTC")

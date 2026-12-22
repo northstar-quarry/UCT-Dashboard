@@ -191,6 +191,10 @@ def run_publisher_day(day: str, minutes: dict, *, late=(), replace=(), down=(), 
         return mfp.Publisher(put=r2.put, get=r2.get, live=is_live, grace_s=grace_s,
                              roll_every=roll_every, epoch=epoch, now_ms=lambda: clock["ms"],
                              prefix="live1m/", daily=feed,
+                             # every frame at the grace, whatever came: THE BURST's rules judge a regular-session minute
+                             # against a busy minute's row count, and a fixture day of a handful of symbols would be all
+                             # holes (those rules have their own rails: tests/test_minute_frames.py)
+                             grace_max_s=0,
                              with_av=False)   # the committed day fixtures carry no av (the default is on since 2026-11-28)
 
     pub = None
