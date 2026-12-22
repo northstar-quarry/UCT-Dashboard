@@ -21,10 +21,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+#: The variables Railway sets on every service it runs: `conftest._RAILWAY_IDENTITY_ENV`, held equal to it by
+#: tests/test_erasure_backfill.py (it cannot be imported from there: importing conftest IS the pin below).
+_RAILWAY_IDENTITY_ENV = (
+    "RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_ENVIRONMENT_ID",
+    "RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID", "RAILWAY_SERVICE_NAME",
+    "RAILWAY_DEPLOYMENT_ID")
+
+
+def _in_a_deployed_service() -> bool:
+    return any(os.environ.get(k) for k in _RAILWAY_IDENTITY_ENV)
 
 
 def _table(plan: dict) -> list[str]:
@@ -70,6 +82,14 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     args = ap.parse_args(argv)
 
+    if not _in_a_deployed_service():
+        # Anywhere but a deployed service, this tool sees a SANDBOX and nothing else: the census pins and the
+        # shared-root tripwire are armed before the first `api.*` import, so on a developer's machine (where
+        # C:\data is real) neither the dry run nor --apply can reach a real store. In the web service nothing
+        # is pinned and the paths are the live ones, which is where this tool is meant to run.
+        import conftest  # noqa: F401
+        print("not a deployed service: running against the test sandbox, not real data", file=sys.stderr)
+
     from api.services import erasure_backfill as eb
 
     if args.find_unknown:
@@ -93,6 +113,8 @@ def main(argv=None) -> int:
             print(json.dumps({k: v for k, v in plan.items() if k != "paths"}, indent=1, sort_keys=True))
         else:
             print("DRY RUN: nothing was written. Re-run with --apply to back up and delete.")
+            if plan.get("note"):
+                print(plan["note"])
             print("\n".join(_table(plan)))
         return 0 if plan["nothing_to_do"] else 1
 

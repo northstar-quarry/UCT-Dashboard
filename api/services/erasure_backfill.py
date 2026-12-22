@@ -433,6 +433,11 @@ def default_backup_dir(now: _dt.datetime | None = None) -> Path:
 def plan(extra_ids: Iterable[str] = ()) -> dict[str, Any]:
     """The dry run: who would be acted on, what they still own, and the orphaned rows. READ ONLY."""
     paths = store_paths()
+    if not os.path.exists(paths["auth.db"]):
+        # No account database on this machine (a sandbox, a service with no volume): nobody to act on.
+        who = {"ids": [], "tombstones": {}, "refused": [], "tombstoned_but_live": [], "without_tombstone": []}
+        return {"targets": who, "inventory": inventory([], paths), "orphans": {}, "paths": paths,
+                "nothing_to_do": True, "note": f"no account database at {paths['auth.db']}"}
     auth = _ro(paths["auth.db"])
     try:
         who = targets(auth, extra_ids)

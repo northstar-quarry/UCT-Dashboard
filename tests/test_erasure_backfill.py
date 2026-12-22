@@ -257,3 +257,35 @@ def test_an_account_that_exists_at_the_moment_of_its_delete_is_skipped(world, mo
     assert report["accounts"][stays["id"]] == "skipped: has an account" and report["ok"] is False
     assert report["accounts"][gone["id"]].startswith("done")
     assert _hits(world, stays) == before_stays and _left(world, gone) == BY_EMAIL_ONLY
+
+
+def test_outside_a_deployed_service_the_tool_pins_the_sandbox_before_it_imports_the_app():
+    """On a developer's machine `C:/data` is real. The tool arms the census (`import conftest`) before its first
+    `api.*` import unless one of Railway's identity variables is set, and its list of those is conftest's."""
+    import ast
+    from pathlib import Path
+    import conftest
+    src = (Path(__file__).resolve().parents[1] / "tools" / "erasure_backfill.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    listed = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                  and getattr(n.targets[0], "id", "") == "_RAILWAY_IDENTITY_ENV")
+    assert tuple(listed) == tuple(conftest._RAILWAY_IDENTITY_ENV)
+    module_level_api = [n for n in tree.body if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("api")]
+    assert not module_level_api, "an api import at module level runs before the pin"
+    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    pin = min(n.lineno for n in ast.walk(main) if isinstance(n, ast.Import) and n.names[0].name == "conftest")
+    first_api = min(n.lineno for n in ast.walk(main) if isinstance(n, ast.ImportFrom)
+                    and (n.module or "").startswith("api"))
+    assert pin < first_api
+    guard = next(n for n in ast.walk(main) if isinstance(n, ast.If) and "_in_a_deployed_service" in ast.unparse(n.test))
+    assert ast.unparse(guard.test) == "not _in_a_deployed_service()"
+    assert any(isinstance(n, ast.Import) and n.names[0].name == "conftest" for n in guard.body)
+
+
+def test_a_machine_with_no_account_database_has_nothing_to_do(world, monkeypatch, capsys):
+    from api.services import auth_db
+    monkeypatch.setattr(auth_db, "_DB_PATH", str(world.tmp / "nowhere" / "auth.db"))
+    plan = eb.plan()
+    assert plan["nothing_to_do"] is True and plan["targets"]["ids"] == [] and "no account database" in plan["note"]
+    assert _cli([]) == 0 and "no account database" in capsys.readouterr().out
+    assert not (world.tmp / "nowhere").exists()
