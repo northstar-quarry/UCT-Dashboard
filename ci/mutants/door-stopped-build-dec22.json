@@ -4,10 +4,10 @@
  "mutants": [
   {
    "id": "SB-1",
-   "mutant": "a build that stopped on the chart is repaired only inside the hint budget again",
+   "mutant": "a build that stopped past the hint budget gets no repair while a call is left",
    "file": "api/services/script_js_conversation.py",
-   "from": "                must = ((door_self_verify.must_repair(found) or halted)",
-   "to": "                must = ((door_self_verify.must_repair(found))",
+   "from": "                            and (dconv.another_call_fits(\"js_repair\") if extra_state[\"attempts\"] < MAX_CALLS",
+   "to": "                            and (False if extra_state[\"attempts\"] < MAX_CALLS",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
    "expectRed": "test_THE_TURN_a_build_that_stopped_is_repaired_past_the_hint_budget_with_the_engines_words"
   },

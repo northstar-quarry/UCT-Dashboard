@@ -2992,11 +2992,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-21, rig P5712 rep 2) a finding that leaves the build wrong at its core
                 # (`door_self_verify.MUST_REPAIR`: a backtest that stops trading) is repaired whenever the call fits the
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
-                # ⭐⭐ (2026-12-22, rig P5599 r2: first calls of 31 s and 36 s, a run that stopped, no repair, 45 s of the
-                # turn unused) ... and so is a build that STOPPED on the chart's bars (`door_stopped_build`)
-                halted = door_stopped_build.stopped(verdict.findings)
-                must = ((door_self_verify.must_repair(found) or halted)
-                        and dconv.another_call_fits("js_repair"))
+                must = door_self_verify.must_repair(found) and dconv.another_call_fits("js_repair")
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and (hint_fits or must)):
                     verify_repaired = True
@@ -3007,11 +3003,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
                     continue
-                if halted:
-                    # ⭐⭐ (2026-12-22) it stopped and that repair could not start (this answer IS a repair, or the calls
-                    # are used). An earlier build of the turn that RUNS ships instead; with none, ONE more repair call
-                    # inside the member's wait (`shape_extra_fits`, as a late shape failure has), the engine's words in
-                    # it; otherwise it ships saying it stopped (`ship`)
+                if door_stopped_build.stopped(verdict.findings):
+                    # ⭐⭐ (2026-12-22, rig P5599 r2: first calls of 31 s and 36 s, a run that STOPPED on the chart's bars,
+                    # no repair, 45 s of the turn unused; and a repair that stopped on another line with no call left)
+                    # it stopped and the repair above did not start (past the hint budget, this answer IS a repair, or
+                    # the calls are used). An earlier build of the turn that RUNS ships instead. With none, ONE repair
+                    # with the engine's words: while a call is left, whenever it fits the turn; past the lane's calls,
+                    # one more inside the member's wait (`shape_extra_fits`, as a late shape failure has). Otherwise
+                    # it ships saying it stopped (`ship`)
                     if fallback is not None and door_stopped_build.runs(verified(fallback[2])):
                         trace["js"]["stopped_fallback"] = True
                         return ship(*fallback)
@@ -3021,7 +3020,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         stopped_extra = True
                         shape_extra = 1 if extra_state["attempts"] >= MAX_CALLS else 0
                         fallback = fallback if fallback is not None else (answer, reply, source)
-                        trace["js"]["stopped_extra"] = extra_state["attempts"] + 1
+                        trace["js"]["stopped_repair"] = extra_state["attempts"] + 1
                         messages = _with_repair(messages, tool_use_id, answer,
                                                 door_self_verify.repair_note(verdict.facts, list(verdict.findings)))
                         continue

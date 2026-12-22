@@ -193,6 +193,7 @@ def test_THE_TURN_a_build_that_stopped_is_repaired_past_the_hint_budget_with_the
     assert note.startswith("[js:verify]") and "the id 'hi' already names a label" in note
     assert r["script"]["source"] == RUNS and r["verified"]["ok"] and r["reply"].startswith(CLAIMS[:40])
     assert stop.STOPPED_MARK not in r["reply"] and "stopped_reply" not in trace["js"]
+    assert trace["js"]["stopped_repair"] == 2                             # the lane's own second call, not one past it
 
 
 @quickjs
@@ -243,7 +244,7 @@ def test_THE_TURN_a_repair_that_stops_on_another_line_gets_one_more_call_inside_
     assert "already names a label" in sent(model, 2)
     assert "a period's date is read on 'D' only" in sent(model, 3)       # the second stop's own words, not the first's
     assert r["script"]["source"] == RUNS and r["verified"]["ok"] and stop.STOPPED_MARK not in r["reply"]
-    assert trace["js"]["stopped_extra"] == 3
+    assert trace["js"]["stopped_repair"] == 3
 
 
 @quickjs

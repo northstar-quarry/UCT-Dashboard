@@ -9,8 +9,8 @@ chart. Rig drive of 21 Dec, three builds in fifteen (local, never in the repo):
   90 s turn unused, and the build shipped;
 - one was repaired once (the engine's words were sent back), came back stopping on ANOTHER line, and had no call left;
 - all three shipped under the writer's own reply ("purple boxes mark bases, a green arrow marks the breakout ...") with
-  the check's "some or all of it may not draw" as its last sentence. Each graded 5 to 20 where the same ask, drawn,
-  grades 50 to 76.
+  the check's "some or all of it may not draw" as its last sentence. The two with no follow-up graded 10 and 15 for
+  accuracy, where the same ask, drawn, graded 52 to 58.
 
 Both errors were one-line fixes the engine had named. So, in this order:
 
