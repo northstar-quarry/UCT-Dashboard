@@ -3,8 +3,10 @@
 .landing { --g: var(--ut-gold, #dcbb5e); --gb: var(--ut-gold-bright, #e9cd77); --ink: #f8f7f3; --soft: #d9d4c8; --dim: #a39e94;
   position: relative; display: flex; flex-direction: column; gap: 22px; margin-bottom: 26px; color: var(--ink);
   font-family: var(--font-sans, 'Instrument Sans', system-ui, sans-serif); isolation: isolate; }
-/* the stage behind the home: the arena's light, skyline grid and floor, contained to the section */
-.landing::before { content: ''; position: absolute; inset: -18px -18px 0; z-index: -1; border-radius: 26px; pointer-events: none;
+/* the stage behind the home: the arena's light, skyline grid and floor, contained to the section.
+   QA M4: the side bleed is the Courses frame's own gutter (CoursesSection.module.css `.page`, --space-lg), never more:
+   at 18px it passed a 16px gutter by 2px, and the page panned 2px sideways on every phone and tablet. */
+.landing::before { content: ''; position: absolute; inset: -18px calc(var(--space-lg) * -1) 0; z-index: -1; border-radius: 26px; pointer-events: none;
   background: radial-gradient(60% 40% at 50% 0%, rgba(233, 205, 119, .16), transparent 70%), radial-gradient(50% 30% at 50% 100%, rgba(220, 187, 94, .08), transparent 70%),
     linear-gradient(180deg, #09090b, #060607); border: 1px solid rgba(220, 187, 94, .12); }
 

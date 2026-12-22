@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (858)
+## Member session reads (859)
 
 ### Limits
 
@@ -643,6 +643,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/me/drafts/{kind}/{key}` | member | member-workspace | {kind}, {key} |
 | GET | `/api/me/places` | member | member-workspace | device_id |
 | GET | `/api/me/places/settings` | member | member-workspace |  |
+| GET | `/api/me/send-to-phone` | member | member-workspace |  |
 | GET | `/api/member-series` | member | member-workspace |  |
 | GET | `/api/member/interest` | paid | member-workspace |  |
 | GET | `/api/model-examples` | paid | screener | setup_type, grade, example_type, limit=20 |

@@ -8,10 +8,14 @@ scoped credential instead:
   DELETE /api/app/extensions/token   bearer (itself)      -> 204
   GET    /api/app/widget/summary     bearer, widget scope -> the compact widget payload
   POST   /api/app/share              bearer, share scope  -> a Notebook note from a shared URL/text
+  POST   /api/app/alerts/action      bearer, alerts scope -> a notification's Dismiss / Snooze button
+                                     (lane N; rules in api/services/app_alert_actions.py)
 
 WHAT THE TOKEN IS WORTH (the security claim, stated once):
-  * It is NOT a session. `get_current_user` never reads it; only the two routes above resolve it
+  * It is NOT a session. `get_current_user` never reads it; only the three routes above resolve it
     (`resolve`), and each demands its own scope. It cannot read notes, change settings or sign in.
+    The alerts scope can do two things, to the member's own alerts only: mark a bell row read, and
+    snooze one of their indicator alerts.
   * It is BOUND TO THE SESSION THAT MINTED IT and dies with it: `resolve` re-validates that session
     through `auth_service.validate_session` on every use. So sign-out, password change or reset,
     "sign out other sessions", 2FA changes, the sharing alarm, account deletion and plain session
@@ -48,7 +52,10 @@ _OFF_VALUES = ("0", "false", "no", "off")
 
 SCOPE_WIDGET_READ = "app:widget:read"
 SCOPE_SHARE_WRITE = "app:share:write"
-SCOPES = (SCOPE_WIDGET_READ, SCOPE_SHARE_WRITE)
+#: Lane N (2026-12-21): the Dismiss / Snooze buttons on an alert notification (api/services/app_alert_actions.py).
+#: A token minted before this existed lacks it and gets 403 there; the app then mints a new one.
+SCOPE_ALERTS_ACT = "app:alerts:act"
+SCOPES = (SCOPE_WIDGET_READ, SCOPE_SHARE_WRITE, SCOPE_ALERTS_ACT)
 TOKEN_PREFIX = "uctx_"  # a label for humans reading a crash log, never trusted by the server
 
 _DEVICE_ID = re.compile(r"^[0-9a-f]{32}$")
