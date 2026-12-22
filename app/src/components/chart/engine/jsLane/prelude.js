@@ -2255,69 +2255,117 @@ var __lib = (function () {
     });
     return r ? copy(r) : { value: null, dir: null };
   }
-  // ── ⭐⭐ (2026-12-20, set N N189 / N496 / N574: three hand-written follow-through-day machines, each wrong a different way:
-  // never re-armed on a new correction, re-armed on every bar while still 8% under the old high, distribution count carried
-  // across the follow-through day) THE MARKET CYCLE, one tested machine. Stages: 'none' (no correction yet), 'correction'
-  // (the low reached pct% under the reference high; waiting for day 1), 'rally' (a rally attempt: day 1 was the first up close
-  // after the correction low; day counts from 1), 'uptrend' (a follow-through day confirmed it). A correction is measured from
-  // the highest high of 'highLen' bars, and once confirmed, from the highest high SINCE the follow-through day, so one decline
-  // is one correction. Undercutting the rally attempt's low (in 'rally' or 'uptrend') goes back to 'correction' and a new day 1
-  // is looked for. A follow-through day is day minDay..maxDay (maxDay null: any later day) closing gain% or more above the day
-  // before, on more volume than the day before when 'volume' is true. A distribution day closes distPct% or more down on more
-  // volume than the day before; distCount counts those within the last distLen bars and after the latest follow-through day.
+  // ── ⭐⭐ (2026-12-20, set N N189 / N496 / N574; reworked 2026-12-21 after a six-sample drive: 16 of 18 builds wrote their own
+  // machine, and the two that called the first cut sat in 'rally' for five years, because a rally attempt past 'maxDay' had
+  // no way out) THE MARKET CYCLE, one tested machine in which EVERY STATE HAS AN EXIT.
+  //   'correction' the low reached pct% under the reference high     -> 'rally' (day 1) | 'uptrend' (recovered)
+  //   'rally'      a rally attempt: day 1 was the first up close     -> 'uptrend' (follow-through day, or recovered)
+  //                                                                     | 'correction' (rally low undercut, or maxDay passed)
+  //   'uptrend'    confirmed (and where the bars open: no correction seen yet) -> 'pressure' | 'correction'
+  //   'pressure'   distMax or more live distribution days            -> 'uptrend' (they expired) | 'correction'
+  // THE REFERENCE HIGH is the highest high of the last 'highLen' bars, never looking back past the low of the latest
+  // correction: a market 3% off its low is not "8% under the old high" all over again (one decline is one correction).
+  // THE RALLY LOW is the lowest low since the correction began, day 1's bar included; a low under it ('failed') goes back to
+  // 'correction' from 'rally', 'uptrend' or 'pressure', and the first up close from there (that bar included) is a new day 1.
+  // A FOLLOW-THROUGH DAY is day minDay..maxDay closing gain% or more above the session before, on more volume than it when
+  // 'volume' is true ('waive': the volume test is dropped on the exchange's 13:00 closes, or on bars where a named series is
+  // non-zero). With a 'maxDay', an attempt that reaches it unconfirmed has 'lapsed': back to 'correction', and day 1 needs a
+  // down close first. RECOVERED: a close above every high of the 'highLen' bars before it ends a correction or an attempt
+  // with no follow-through day (a market at a new high is not correcting), so neither can outlast the window it is measured in.
+  // A DISTRIBUTION DAY closes distPct% or more down on more volume than the session before. It stays live for distLen bars,
+  // or until a close distGain% above its own close, and the list starts empty at each new uptrend. 'symbol' runs the whole
+  // machine on another declared symbol's bars (an index ETF), on the chart's own bar indexes; a bar that symbol has no bar
+  // for changes nothing, and "the session before" is its last bar.
+  var MC_OPTS = ["symbol", "pct", "highLen", "minDay", "maxDay", "gain", "volume", "waive", "distPct", "distLen", "distGain", "distMax"];
   function marketCycle(o) {
-    o = o || {};
-    var pct = num(o.pct, 8), highLen = whole(o.highLen === undefined ? 252 : o.highLen, "marketCycle", 1);
-    var minDay = whole(o.minDay === undefined ? 4 : o.minDay, "marketCycle", 1);
-    var maxDay = o.maxDay === undefined || o.maxDay === null ? null : whole(o.maxDay, "marketCycle", minDay);
-    var gain = num(o.gain, 1.25), vol = o.volume !== false, distPct = num(o.distPct, 0.2);
-    var distLen = whole(o.distLen === undefined ? 25 : o.distLen, "marketCycle", 1);
-    function num(v, d) {
-      if (v === undefined) return d;
-      if (typeof v !== "number" || !isFinite(v) || v < 0) throw new Error("bar.ta.marketCycle: pct, gain and distPct are numbers of 0 or more (percent)");
-      return v;
+    o = o === undefined ? {} : o;
+    if (o === null || typeof o !== "object") throw new Error("bar.ta.marketCycle takes one object of options: " + MC_OPTS.join(", "));
+    for (var name in o) if (MC_OPTS.indexOf(name) < 0) throw new Error("bar.ta.marketCycle has no option '" + name + "': it takes " + MC_OPTS.join(", "));
+    function num(k, d) {
+      var x = o[k];
+      if (x === undefined) return d;
+      if (typeof x !== "number" || !isFinite(x) || x < 0) throw new Error("bar.ta.marketCycle: " + k + " is a number of 0 or more (percent), got " + JSON.stringify(x));
+      return x;
     }
-    var key = "__mc|" + [pct, highLen, minDay, maxDay, gain, vol, distPct, distLen].join("|");
+    function int(k, d, min) { return whole(o[k] === undefined ? d : o[k], "marketCycle", min); }
+    var pct = num("pct", 8), highLen = int("highLen", 252, 1), minDay = int("minDay", 4, 1);
+    var maxDay = o.maxDay === undefined || o.maxDay === null ? null : int("maxDay", null, minDay);
+    var gain = num("gain", 1.25), vol = o.volume !== false, distPct = num("distPct", 0.2), distLen = int("distLen", 25, 1);
+    var distGain = o.distGain === null ? null : num("distGain", 5), distMax = int("distMax", 6, 1);
+    var waive = o.waive === undefined || o.waive === null || o.waive === false ? null : o.waive;
+    if (waive !== null && (typeof waive !== "string" || !waive)) throw new Error("bar.ta.marketCycle: waive is 'halfDay' or the name of a series set with bar.set");
+    var sym = null;
+    if (o.symbol !== undefined && o.symbol !== null && o.symbol !== "") {
+      sym = String(o.symbol).trim().toUpperCase();
+      if (__syms.indexOf(sym) < 0) throw new Error("bar.ta.marketCycle({ symbol: '" + sym + "' }) is not declared in the indicator's symbols list");
+    }
+    // a check run supplies no other symbol: every bar of it reads as missing, and the state stays where the bars open
+    function rd(f, t) {
+      if (!sym) return __at(f, t);
+      return __readsSupplied === null || t < 0 ? null : __num(__readCol(sym, "", f, 0)[t]);
+    }
+    function waived(t) {
+      if (waive === null) return false;
+      if (waive !== "halfDay") { var w = __at(waive, t); return w !== null && w !== 0; }
+      var ss = __sessionAt ? __sessionAt(t) : null;
+      return !!ss && __parts.closeMinute(ss.day) < 960;
+    }
+    var key = "__mc|" + [sym, pct, highLen, minDay, maxDay, gain, vol, waive, distPct, distLen, distGain, distMax].join("|");
     var r = walk(key, __i, function () {
-      return { stage: "none", day: null, ref: null, low: null, peak: null, ftdAt: -1, dist: [] };
+      return { state: "uptrend", low: null, lowBar: null, floor: 0, top: null, day: null, d1: null, ftdAt: null, wait: false, dist: [], changed: null, pc: null, pv: null };
     }, function (s, t) {
-      var h = __at("high", t), l = __at("low", t), c = __at("close", t), v = __at("volume", t);
-      var c1 = __at("close", t - 1), v1 = __at("volume", t - 1);
-      var ev = { day1: false, ftd: false, failed: false, correction: false, distDay: false };
-      if (h === null || l === null || c === null) return { stage: s.stage, day: s.day, rallyLow: s.low, high: s.ref, ev: ev, distCount: null };
-      var up = c1 !== null && c > c1, chg = c1 !== null && c1 > 0 ? (c / c1 - 1) * 100 : null;
-      var volUp = v !== null && v1 !== null && v > v1;
-      // the reference high: the window's, or once confirmed, the highest since the follow-through day
-      var hh = null;
-      for (var k = Math.max(0, t - highLen + 1); k <= t; k++) { var hk = __at("high", k); if (hk !== null && (hh === null || hk > hh)) hh = hk; }
-      if (s.stage === "uptrend") { s.peak = s.peak === null ? h : Math.max(s.peak, h); hh = s.peak; }
-      s.ref = hh;
-      function correct() { s.stage = "correction"; s.day = null; s.low = l; s.peak = null; ev.correction = true; }
-      if (s.stage === "none" || s.stage === "uptrend") {
-        if (s.stage === "uptrend" && s.low !== null && l < s.low) { correct(); ev.failed = true; }
-        else if (hh !== null && l <= hh * (1 - pct / 100)) correct();
-      } else if (s.stage === "rally") {
-        if (l < s.low) { s.stage = "correction"; s.day = null; s.low = l; ev.failed = true; }
+      var h = rd("high", t), l = rd("low", t), c = rd("close", t), v = rd("volume", t);
+      var ev = { correction: false, day1: false, ftd: false, ftdWaived: false, failed: false, lapsed: false, recovered: false, pressure: false, distDay: false };
+      if (h === null || l === null || c === null) return mcSnap(s, ev);
+      var pc = s.pc, pv = s.pv, was = s.state;
+      var up = pc !== null && c > pc, down = pc !== null && c < pc, chg = pc !== null && pc > 0 ? (c / pc - 1) * 100 : null;
+      var volUp = v !== null && pv !== null && v > pv;
+      s.pc = c; s.pv = v;
+      function highOf(a, b) { var m = null; for (var k = Math.max(0, a); k <= b; k++) { var x = rd("high", k); if (x !== null && (m === null || x > m)) m = x; } return m; }
+      function newHigh() { var m = highOf(t - highLen, t - 1); return m !== null && c > m; }
+      function lowAt() { s.low = l; s.lowBar = t; s.floor = t; s.day = null; s.d1 = null; s.wait = false; }
+      function confirm() { s.state = "uptrend"; s.dist = []; }
+      if (was === "uptrend" || was === "pressure") {
+        s.top = highOf(Math.max(t - highLen + 1, s.floor), t);
+        var under = s.low !== null && l < s.low;
+        if (under || (s.top !== null && l <= s.top * (1 - pct / 100))) { s.state = "correction"; lowAt(); s.ftdAt = null; ev.correction = true; ev.failed = under; }
+        else if (s.day !== null) s.day += 1;
+      } else if (was === "rally") {
+        if (l < s.low) { s.state = "correction"; lowAt(); ev.failed = true; }
         else {
           s.day += 1;
-          if (s.day >= minDay && (maxDay === null || s.day <= maxDay) && chg !== null && chg >= gain && (!vol || volUp)) {
-            s.stage = "uptrend"; ev.ftd = true; s.peak = h; s.ftdAt = t;
-          }
+          var off = vol && !volUp && waived(t);
+          if (s.day >= minDay && (maxDay === null || s.day <= maxDay) && chg !== null && chg >= gain && (!vol || volUp || off)) { confirm(); s.ftdAt = t; ev.ftd = true; ev.ftdWaived = off; }
+          else if (newHigh()) { confirm(); ev.recovered = true; }
+          else if (maxDay !== null && s.day >= maxDay) { s.state = "correction"; s.day = null; s.d1 = null; s.wait = true; ev.lapsed = true; }
         }
+      } else if (l < s.low) lowAt();
+      else if (newHigh()) { confirm(); ev.recovered = true; }
+      // day 1: the first up close of a correction (the bar that set its low included); after a lapse, the first after a down close
+      if (s.state === "correction" && !ev.lapsed) {
+        if (s.wait) { if (down) s.wait = false; }
+        else if (up) { s.state = "rally"; s.day = 1; s.d1 = t; ev.day1 = true; }
       }
-      // in a correction the low is the lowest since it began; the first up close (a new low's bar included) is day 1
-      if (s.stage === "correction") {
-        if (l < s.low) s.low = l;
-        if (up) { s.stage = "rally"; s.day = 1; ev.day1 = true; }
-      }
-      if (chg !== null && chg <= -distPct && volUp) { ev.distDay = true; s.dist.push(t); }
-      while (s.dist.length && (s.dist[0] <= t - distLen || s.dist[0] < s.ftdAt)) s.dist.shift();
-      return { stage: s.stage, day: s.stage === "rally" ? s.day : null, rallyLow: s.stage === "rally" || s.stage === "uptrend" ? s.low : null,
-        high: s.ref, ev: ev, distCount: s.dist.length };
+      if (chg !== null && chg <= -distPct && volUp) { ev.distDay = true; s.dist.push([t, c]); }
+      s.dist = s.dist.filter(function (d) { return t - d[0] < distLen && (distGain === null || c < d[1] * (1 + distGain / 100)); });
+      if (s.state === "uptrend" && s.dist.length >= distMax) { s.state = "pressure"; ev.pressure = true; }
+      else if (s.state === "pressure" && s.dist.length < distMax) s.state = "uptrend";
+      if (s.state !== was) s.changed = t;
+      return mcSnap(s, ev);
     });
-    if (!r) return { stage: null, day: null, day1: false, ftd: false, failed: false, correction: false, rallyLow: null, high: null, distDay: false, distCount: null };
-    return { stage: r.stage, day: r.day, day1: r.ev.day1, ftd: r.ev.ftd, failed: r.ev.failed, correction: r.ev.correction,
-      rallyLow: r.rallyLow, high: r.high, distDay: r.ev.distDay, distCount: r.distCount };
+    var e = r ? r.ev : {};
+    return { state: r ? r.state : "uptrend", daysInRally: r ? r.day : null, day1Bar: r ? r.d1 : null, rallyLow: r ? r.low : null,
+      rallyLowBar: r ? r.lowBar : null, ftdBar: r ? r.ftdAt : null, high: r ? r.top : null,
+      distributionCount: r ? r.dist.length : 0, distributionBars: r ? r.dist.slice() : [], lastChange: r ? r.changed : null,
+      correction: !!e.correction, day1: !!e.day1, ftd: !!e.ftd, ftdWaived: !!e.ftdWaived, failed: !!e.failed, lapsed: !!e.lapsed,
+      recovered: !!e.recovered, pressure: !!e.pressure, distDay: !!e.distDay };
+  }
+  // one bar's answer: the rally's own fields only while there is a rally (an attempt, or the uptrend it became)
+  function mcSnap(s, ev) {
+    var on = s.state === "rally" || s.state === "uptrend" || s.state === "pressure";
+    return { state: s.state, day: on ? s.day : null, d1: on ? s.d1 : null, low: on ? s.low : null, lowBar: on ? s.lowBar : null,
+      ftdAt: s.state === "uptrend" || s.state === "pressure" ? s.ftdAt : null, top: s.top,
+      dist: s.dist.map(function (d) { return d[0]; }), changed: s.changed, ev: ev };
   }
   // ── TradingView's ta.dmi(diLength, adxSmoothing): +DI, -DI and ADX (Wilder's averages; a DI with no value keeps its last)
   function dmi(len, smooth) {
