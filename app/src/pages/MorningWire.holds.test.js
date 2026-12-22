@@ -14,7 +14,13 @@ const gridCss = strip(fs.readFileSync(path.join(HERE, '..', 'components', 'tiles
 describe('the Wire holds the room of what arrives late', () => {
   it('the quote: an empty hold while it loads, gone once it is in, with a real height', () => {
     expect(/\{!quote && <div className=\{styles\.quoteHold\} aria-hidden="true"/.test(jsx), 'the quote no longer holds its room while loading').toBe(true)
-    expect(Number(/\.quoteHold\s*\{\s*min-height:\s*(\d+)px/.exec(css)?.[1])).toBeGreaterThanOrEqual(90)
+    expect(Number(/\.quoteBanner\s*\{[^}]*--quote-room:\s*(\d+)px/.exec(css)?.[1])).toBeGreaterThanOrEqual(90)
+    expect(/\.quoteHold\s*\{\s*min-height:\s*var\(--quote-room\)/.test(css), 'the hold no longer reads the one room').toBe(true)
+  })
+  it('the loaded quote keeps at least the held room, from the same number (a shorter quote gave 8 px back: a 0.06 shift)', () => {
+    expect(/\{quote && \(\s*<div className=\{styles\.quoteBody\}>/.test(jsx), 'the loaded quote is no longer inside the floor box').toBe(true)
+    expect(/\.quoteBody\s*\{[^}]*min-height:\s*var\(--quote-room\)/.test(css), 'the loaded quote no longer keeps the held room').toBe(true)
+    expect(/\.quoteBody\s*\{[^}]*flex-direction:\s*column[^}]*gap:\s*8px/.test(css), 'the quote\'s parts lost the banner\'s column and gap').toBe(true)
   })
   it('the index grid: its held cells add up to what the loaded phone grid measures (72 + 8 + 114 = 194)', () => {
     const base = Number(/\.gridReserve > span\s*\{[^}]*min-height:\s*(\d+)px/.exec(gridCss)?.[1])

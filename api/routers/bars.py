@@ -1614,7 +1614,11 @@ def _stamp_held_from(payload: dict, ticker: str, tf: str, session) -> None:
             return
         from api.services.bar_contract import source_series
         from api.services import bars_sqlite as _bs
-        first = _bs.get_first_ts(str(ticker).upper(), source_series(tf, session))
+        # (2026-12-22) the first row the DOOR serves, stated as the lake's series start where it stitches a predecessor
+        # (bars_series_start): the earlier holder's first stored row is a key no served row can reach
+        from api.services import bars_series_start as _start
+        src = source_series(tf, session)
+        first = _start.stated_first(ticker, src, _bs.get_first_served_ts(str(ticker).upper(), src))
         if first is not None:
             payload["held_from"] = int(first)
     except Exception:

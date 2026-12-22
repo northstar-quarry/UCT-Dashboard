@@ -1,7 +1,7 @@
 // S14 (audit 2026-11-05, "Settings shows ⌘K on Windows"): the header's "Jump to…" chip named the Mac chord on
 // every machine. It names this machine's.
 import { describe, it, expect, afterEach } from 'vitest'
-import { paletteChordLabel } from './Settings'
+import { cardHiddenOnPhone, paletteChordLabel } from './Settings'
 
 const real = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform')
 const setPlatform = (v) => Object.defineProperty(navigator, 'platform', { value: v, configurable: true })
@@ -15,6 +15,28 @@ describe('the Settings palette chip', () => {
   it('a Mac reads ⌘K (CONTROL: the label really depends on the platform)', () => {
     setPlatform('MacIntel')
     expect(paletteChordLabel()).toBe('⌘K')
+  })
+})
+
+// QA L6: a phone has no keyboard, so the "Keyboard shortcuts" editor is not offered there, and nothing points at it.
+describe('a keyboard-only card on a phone', () => {
+  it('the shortcuts card is hidden on a phone only; every other card is untouched (CONTROL)', () => {
+    expect(cardHiddenOnPhone('shortcuts', true)).toBe(true)
+    expect(cardHiddenOnPhone('shortcuts', false)).toBe(false)
+    expect(cardHiddenOnPhone('chartSettings', true)).toBe(false)
+    expect(cardHiddenOnPhone('joystick', true)).toBe(false)
+  })
+  it('the card, the search index (rail search and palette) and "Changed from default" all ask the same question', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const src = readFileSync(join(process.cwd(), 'src', 'pages', 'Settings.jsx'), 'utf8')
+    expect(src).toMatch(/const isPhone = useIsPhone\(\)/)
+    expect(src).toMatch(/const hiddenCard = \(id\) => cardHiddenOnPhone\(id, isPhone\)/)
+    expect(src).toMatch(/const card = \(id, node\) => \(hiddenCard\(id\) \? null : \(/)
+    expect(src).toMatch(/&& !cardHiddenOnPhone\(e\.card, isPhone\)\), \[isAdmin, isPhone\]\)/)
+    expect(src).toMatch(/changedSettings\(prefs\)\.filter\(\(c\) => !hiddenCard\(c\.card\)\)/)
+    // one index feeds both searches, so one filter covers both
+    expect(src).toMatch(/<CommandPalette index=\{searchIndex\}/)
   })
 })
 
