@@ -18301,8 +18301,13 @@ def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, char
 
 
 #: (2026-12-04, Set H HD022) said when the JavaScript lane wrote a formula on the bench again WITH the member's edit.
-BENCH_REWRITTEN_LINE = ("A formula cannot hold that change, so this is the indicator written again as a JavaScript "
-                        "indicator of its own, with the change in it; the indicator you are editing is unchanged.")
+#: ⭐⭐ (2026-12-22, rig idea M009: 5 of 8 runs graded "the old stop still draws" / "added as a second indicator") THE LINE
+#: SAYS WHAT THE WINDOW NOW DOES WITH IT. It used to say "an indicator of its own ... the indicator you are editing is
+#: unchanged", and the window drew both. The script now takes the formula's place in the window (the formula is one Undo
+#: away: `authoringState.scriptTakesBench`, `IndicatorStudio`), and when added it takes its place on that chart.
+BENCH_REWRITTEN_LINE = ("A formula cannot hold that change, so I wrote your indicator again as a JavaScript indicator "
+                        "with the change in it. It takes your indicator's place on this chart, and Undo brings the "
+                        "original back.")
 #: The formula lane's refusals of an edit that only a script can hold (the release average past what a formula writes).
 #: ⭐⭐ (2026-12-11, 600-idea dev set A, lane L) every refusal an EMPTY bench hands to the script lanes (`SCRIPT_LANE_GATES`,
 #: `beyond_a_formula`) is a script's on the bench too: one door, whatever was built before.
@@ -18392,7 +18397,8 @@ _ANOTHER_PANE = re.compile(
 
 def _bench_rewrite_answer(written: Mapping[str, Any]) -> Dict[str, Any]:
     """A JavaScript answer that is the bench written again (or an edit of that rewrite): the door's line said, and the
-    script marked `replaces_bench`, so the browser carries it as the working script over the formula on the bench."""
+    script marked `replaces_bench`, so the browser puts it in the formula's place once it runs there (the formula is
+    one Undo away) and every later follow-up changes the script."""
     from api.services import script_conversation as sc
     return {**written, "reply": sc.said_with_line(written.get("reply"), BENCH_REWRITTEN_LINE),
             "script": {**written["script"], "replaces_bench": True}}

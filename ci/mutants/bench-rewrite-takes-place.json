@@ -1,0 +1,141 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A script the door wrote in the formula's place takes that place (2026-12-22, rig idea M009: 5 of 8 runs graded 'the old stop still draws' / 'added as a second indicator'). `replaces_bench` only chose what later follow-ups edit, so the formula went on drawing beside its replacement. A script that ran is now the one indicator on the bench (one Undo step, the formula the step before), a saved formula's instances step aside for it and Add to chart swaps it into their slot, a failed replacement changes nothing, and the door's line says so. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "BR-1",
+   "mutant": "a script written in the formula's place never takes it (the formula goes on drawing beside it)",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  if (!settled || !settled.definition || !js || js.replacesBench !== true || js.runs !== true) return null\n",
+   "to": "  if (js || !js) return null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/benchRewriteTakesPlace.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "BR-2",
+   "mutant": "a replacement the chart could not run takes the formula's place anyway",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  if (!settled || !settled.definition || !js || js.replacesBench !== true || js.runs !== true) return null\n",
+   "to": "  if (!settled || !js || js.replacesBench !== true) return null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/benchRewriteTakesPlace.test.js",
+   "expectRed": "could not run keeps the original"
+  },
+  {
+   "id": "BR-3",
+   "mutant": "any script answer takes the formula's place, marked or not",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  if (!settled || !settled.definition || !js || js.replacesBench !== true || js.runs !== true) return null\n",
+   "to": "  if (!settled || !settled.definition || !js || js.runs !== true) return null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/benchRewriteTakesPlace.test.js",
+   "expectRed": "without the mark stays beside"
+  },
+  {
+   "id": "BR-4",
+   "mutant": "an answer for a bench that moved on meanwhile takes the newer bench",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  if (!now || !now.working || !before || now.revision !== before.revision) return null\n",
+   "to": "  if (!now || !now.working || !before) return null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/benchRewriteTakesPlace.test.js",
+   "expectRed": "moved on meanwhile"
+  },
+  {
+   "id": "BR-5",
+   "mutant": "a typed undo no longer reaches the formula behind the script",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "    if (spent && originalBehind(before, transcript)) {\n",
+   "to": "    if (spent && !originalBehind(before, transcript)) {\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/benchRewriteTakesPlace.test.js",
+   "expectRed": "typed"
+  },
+  {
+   "id": "BR-6",
+   "mutant": "Undo back to the formula is said as an ordinary change undone",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  if (!cur.working && next.working) return { state: next, entry: { role: 'uct', kind: 'undo', lines: [ORIGINAL_BACK_LINE] } }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/benchRewriteTakesPlace.test.js",
+   "expectRed": "Undo brings the original back"
+  },
+  {
+   "id": "BR-7",
+   "mutant": "the step keeps the formula on the bench",
+   "file": "app/src/components/chart/builder/authoring/authoringState.js",
+   "from": "    revision: state.revision + 1,\n    working: null,\n",
+   "to": "    revision: state.revision + 1,\n    working: state.working,\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/benchRewriteTakesPlace.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "BR-8",
+   "mutant": "the step forgets the formula (nothing to undo back to)",
+   "file": "app/src/components/chart/builder/authoring/authoringState.js",
+   "from": "    questions: [],\n    history: [...state.history, snapshot].slice(-HISTORY_MAX),\n  })\n}\n\n/** The formula that stepped aside",
+   "to": "    questions: [],\n    history: state.history,\n  })\n}\n\n/** The formula that stepped aside",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/benchRewriteTakesPlace.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "BR-9",
+   "mutant": "a saved formula's instances no longer step aside for the script that took its place",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "  const takesPlaceOf = tookBench && open && !scriptEdit ? open.defId : null\n",
+   "to": "  const takesPlaceOf = null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchReplace.test.jsx",
+   "expectRed": "its instances step aside"
+  },
+  {
+   "id": "BR-10",
+   "mutant": "the note and the way back are not shown under the script",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "  const tookBench = !!(standIn && conv.originalAside)\n",
+   "to": "  const tookBench = false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchReplace.test.jsx",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "BR-11",
+   "mutant": "the preview does not name the saved definition it takes the place of",
+   "file": "app/src/components/chart/builder/studio/previewChannel.js",
+   "from": "    onPreview?.(withCalcFrame(previewInstanceFor(settings, registry), calcTf), { replaces })\n",
+   "to": "    onPreview?.(withCalcFrame(previewInstanceFor(settings, registry), calcTf))\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchReplace.test.jsx",
+   "expectRed": "names the saved definition"
+  },
+  {
+   "id": "BR-12",
+   "mutant": "a saved formula another indicator reads is removed from the chart",
+   "file": "app/src/components/chart/builder/studio/benchReplace.js",
+   "from": "  if (hostsAGuest(list, ids)) return { kept: 'guest' }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchReplace.test.jsx",
+   "expectRed": "another indicator reads stays"
+  },
+  {
+   "id": "BR-13",
+   "mutant": "added beside the saved formula instead of in its place",
+   "file": "app/src/components/chart/builder/studio/benchReplace.js",
+   "from": "  const next = swapInstances(settings, fromDefId, installed[0].id, registry)\n",
+   "to": "  const next = settings\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchReplace.test.jsx",
+   "expectRed": "takes the old one"
+  },
+  {
+   "id": "BR-14",
+   "mutant": "the hook no longer says a formula stands behind the script (no note, no way back, no swap)",
+   "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
+   "from": "    originalAside: steppedAside(state),\n",
+   "to": "    originalAside: null,\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchReplace.test.jsx",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "BR-15",
+   "mutant": "the door's line still says the indicator is unchanged and the script is separate",
+   "file": "api/services/definition_conversation.py",
+   "from": "                        \"with the change in it. It takes your indicator's place on this chart, and Undo brings the \"\n                        \"original back.\")\n",
+   "to": "                        \"of its own, with the change in it; the indicator you are editing is unchanged.\")\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_bench_edit_only_a_script_holds.py",
+   "expectRed": "THE_LINE_says"
+  }
+ ]
+}

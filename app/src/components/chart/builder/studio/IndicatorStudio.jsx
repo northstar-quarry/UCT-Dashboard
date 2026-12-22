@@ -62,6 +62,7 @@ import SavedVersionsList from './SavedVersionsList'
 import BenchChoice from './BenchChoice'
 import { ASK_NEW, ASK_DISCARD, startedOverNote } from './benchWords'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
+import { attachInPlaceOf, BOTH_STAY_LINE } from './benchReplace'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
 import { asVersionOf, editsSavedPine } from '../authoring/workingScript'
@@ -102,6 +103,8 @@ import styles from './IndicatorStudio.module.css'
 
 const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
 
+/** (2026-12-22) under a script the door wrote in the formula's place, once it is the one drawn (`scriptTakesBench`) */
+export const TOOK_PLACE_NOTE = 'It is drawn on your chart now in place of your indicator. Nothing is added until you say so, and Undo brings the original back.'
 export const STUDIO_HINT = Object.freeze({
   fresh: 'Describe what to mark, or paste a script',
   working: 'Change it, e.g. "only on big volume"',
@@ -546,6 +549,14 @@ function StudioBody({
   const standIn = !state.working && standInEntry && standInEntry.jsScript && standInEntry.jsScript.runs && standInEntry.jsScript.definition
     ? standInEntry.jsScript.definition : null
   const standInPreview = useMemo(() => (standIn ? { ...standIn, id: STUDIO_PREVIEW_DEF_ID } : null), [standIn])
+  // ⭐⭐ (2026-12-22, rig idea M009) THE STAND-IN IS A SCRIPT THAT TOOK THE FORMULA'S PLACE (`replaces_bench`,
+  // `authoringState.scriptTakesBench`): the formula is one Undo away and is no longer drawn. While a SAVED formula is the
+  // one being changed, its instances on this chart step aside for the script too (`takesPlaceOf`, the preview's own
+  // `replaces`), and "Add to chart" puts the script in their place (`benchReplace.attachInPlaceOf`).
+  // ⛔ Read off the BENCH (a formula stands one step behind an empty bench), never off the newest entry's mark: an edit of
+  // the rewrite is an ordinary script answer, and the saved formula must not come back beside it.
+  const tookBench = !!(standIn && conv.originalAside)
+  const takesPlaceOf = tookBench && open && !scriptEdit ? open.defId : null
   const shownPreview = previewDefinition || standInPreview
 
   // ─── THE PREVIEW (unchanged): one id, re-installed per working revision ───
@@ -561,8 +572,9 @@ function StudioBody({
     claimPreview(previewToken, previewChartRef, () => removePreview(engineRegistry, onPreviewRef.current), 'dock')
     const isStandIn = shownPreview === standInPreview
     installPreview({ definition: shownPreview, edit: open && !isStandIn ? { defId: open.defId } : null, base: isStandIn ? null : previewBase,
-      calcTf: isStandIn ? null : previewCalcTf, settings: settingsRef.current, registry: engineRegistry, onPreview: onPreviewRef.current, shapeEdit: withPendingInputs })
-  }, [shownPreview, standInPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken])
+      calcTf: isStandIn ? null : previewCalcTf, settings: settingsRef.current, registry: engineRegistry, onPreview: onPreviewRef.current, shapeEdit: withPendingInputs,
+      ...(isStandIn && takesPlaceOf ? { replaces: takesPlaceOf } : {}) })
+  }, [shownPreview, standInPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken, takesPlaceOf])
   const clearPreview = useCallback(() => { removePreview(engineRegistry, onPreviewRef.current); releasePreview(previewToken) }, [previewToken])
   useEffect(() => clearPreview, [clearPreview])
 
@@ -941,14 +953,20 @@ function StudioBody({
     clearPreview()
     let attached
     try {
-      attached = attachConversation({ storedDoc, created: true, requests: null, settings: settingsRef.current })
+      // (2026-12-22) a script that took a saved formula's place takes it on the chart too: ONE indicator, in its slot
+      // (`benchReplace.attachInPlaceOf`). Anything else is added as always.
+      const inPlace = takesPlaceOf && definition === standIn ? attachInPlaceOf({ storedDoc, fromDefId: takesPlaceOf,
+        name: (open && open.def && open.def.meta && open.def.meta.name) || null, settings: settingsRef.current }) : null
+      attached = inPlace && inPlace.settings ? inPlace
+        : attachConversation({ storedDoc, created: true, requests: null, settings: settingsRef.current })
+      if (inPlace && inPlace.kept) attached = { ...attached, outcomes: [...(attached.outcomes || []), { kind: 'chart', ok: false, text: BOTH_STAY_LINE }] }
       if (onChange && settingsRef.current && attached.settings !== settingsRef.current) onChange(attached.settings)
     } catch {
       attached = { outcomes: [{ kind: 'chart', ok: false, text: 'Saved, but it could not be added to the chart. Add it from Indicators.' }] }
     }
     conv.discard()
     onClose?.({ receipt: receiptOf({ storedDoc, created: true, outcomes: attached.outcomes || [] }) })
-  }, 'It could not be saved just now, so nothing was added. Try again in a moment.')), [saving, oneSave, clearPreview, onChange, conv, onClose])
+  }, 'It could not be saved just now, so nothing was added. Try again in a moment.')), [saving, oneSave, clearPreview, onChange, conv, onClose, takesPlaceOf, standIn, open])
 
   /** ⭐⭐ (2026-12-12, canary multi_part-008 checked in a browser) ADD A COMPANION BESIDE THE INDICATOR BEING BUILT. A second
    *  indicator written beside the bench ran, said it is "drawn beside it when you add it", and had no button: the dock
@@ -1135,7 +1153,8 @@ function StudioBody({
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
-            : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>
+            : tookBench ? TOOK_PLACE_NOTE
+              : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>
           {live && (
             <div className={styles.cardActions}>
               {scriptEdit ? (
@@ -1144,6 +1163,10 @@ function StudioBody({
               ) : (
                 <button type="button" className={styles.gold} data-testid="create-indicator-standin-add" disabled={busy || saving || standInBusy || !onChange}
                   onClick={() => addStandIn(js.definition)}>{standInBusy ? 'Adding...' : 'Add to chart'}</button>
+              )}
+              {tookBench && !scriptEdit && (
+                <button type="button" className={styles.ghost} data-testid="create-indicator-keep-original"
+                  disabled={!conv.canUndo || standInBusy} onClick={conv.undo}>Keep the original</button>
               )}
             </div>
           )}
