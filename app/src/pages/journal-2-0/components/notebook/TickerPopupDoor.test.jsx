@@ -120,7 +120,7 @@ describe('TickerPopupDoor', () => {
     mod.tickerPopupLoader.load = vi.fn(() => Promise.reject(stale()))
     const warm = mod.warmTickerPopup()
     await flush()
-    await expect(warm).resolves.toBeNull()
+    await expect(warm).resolves.toBeUndefined()
   })
 
   it('D7 the popup stylesheet is static, and the rail imports the door before its own stylesheet', () => {

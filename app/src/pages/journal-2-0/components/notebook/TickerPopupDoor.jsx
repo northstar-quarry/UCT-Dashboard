@@ -15,7 +15,7 @@
 import { Suspense, useEffect, useRef } from 'react'
 import { DoorBoundary, lazyDoor } from '../../../../components/lazyDoor'
 import triggerStyles from '../../../../components/TickerPopup.module.css'
-import { TAG_BY_KEY } from '../../../../constants/tagColors'
+import TickerTagDot from '../../../../components/TickerTagDot'
 import useTickerTags from '../../../../hooks/useTickerTags'
 import { announceUpdateRequired } from '../../../../lib/reloadGuard'
 import { isStaleChunkError } from '../../../../utils/staleChunk'
@@ -26,7 +26,7 @@ export const tickerPopupLoader = { load: () => import('../../../../components/Ti
 const door = lazyDoor(() => importWithOneRetry(() => tickerPopupLoader.load()))
 
 /** Starts (or joins) the load. Never rejects: a warm that fails is asked again by the press. */
-export function warmTickerPopup() { return door.preload().catch(() => null) }
+export function warmTickerPopup() { return door.preload().catch(() => {}) }
 
 /** The load a PRESS waits for: said, never a dead chip, when a deploy removed the file. */
 function loadForPress() {
@@ -37,7 +37,6 @@ function loadForPress() {
 
 function Placeholder({ sym, className, children, focusRef, onPress }) {
   const { getTag } = useTickerTags()
-  const tag = getTag(sym)
   return (
     <button
       className={`${triggerStyles.trigger}${className ? ` ${className}` : ''}`}
@@ -47,7 +46,7 @@ function Placeholder({ sym, className, children, focusRef, onPress }) {
       onBlur={() => { focusRef.current = false }}
       onClick={onPress}
     >
-      {tag && <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: TAG_BY_KEY[tag]?.hex, marginRight: 3, verticalAlign: 'middle' }} />}
+      <TickerTagDot color={getTag(sym)} />
       {children ?? sym}
     </button>
   )
