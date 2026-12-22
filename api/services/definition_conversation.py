@@ -2748,7 +2748,8 @@ def system_blocks() -> List[Dict[str, Any]]:
     breakpoint on the last message would be written anew every turn and never read.
     Priced by ``cost_guard.record`` (``cache_read_tokens`` / ``cache_creation_tokens``),
     the same as AI Search and the UCT Agent. ⛔ Still a constant: no request data."""
-    return [{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}]
+    from api.services import door_cache              # (2026-12-22) the lifetime asked for: an hour (DOOR_CACHE_TTL)
+    return [{"type": "text", "text": system_prompt(), "cache_control": door_cache.mark()}]
 
 
 #: ⭐ P2X: ONE escaping rule for both AI text doors -- the concierge's
@@ -15823,10 +15824,11 @@ def _account_call(msg: Any, in_tokens: int, out_tokens: int, user_id: Any, marke
     if not (in_tokens or out_tokens or cache_read or cache_write):    # no usage: a real reply is never zero tokens
         spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
     else:
-        from api.services import door_call_shape
+        from api.services import door_cache, door_call_shape
         spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, dc.MODEL),
                                   in_tokens, out_tokens,
-                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write,
+                                  **door_cache.hour_priced(usage))
         dc._record_spend(user_id, market_date, spent)
     calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens,
                   "cache_read_tokens": cache_read, "cache_creation_tokens": cache_write,
