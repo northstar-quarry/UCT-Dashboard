@@ -30,6 +30,7 @@ from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
 from api.services import ask_parts, kept_build
+from api.services import door_table_blanks
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -2938,7 +2939,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
-                         + ask_parts.missing(source, message, prior, picture))   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
+                         + ask_parts.missing(source, message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
+                         + door_table_blanks.mostly_blank(verdict.record))         # ⭐⭐ (2026-12-21) a table that mostly reads n/a
                 # ⭐⭐ (2026-12-21, picture-P015 / -P011) a picture build whose run differs from what the picture prints
                 # (a marker count, a line's value), on the member's own chart only: a finding for the same one repair
                 if picture:

@@ -1,0 +1,158 @@
+"""⭐⭐ (2026-12-21, set N capability-N042 x6, N134, N086) A TABLE THAT MOSTLY READS "n/a" IS SENT BACK ONCE.
+
+A position-size table whose default stop was on the wrong side of price read n/a on every share count and passed the
+self-check. `door_table_blanks` reads the run's own table and makes "mostly n/a" a finding for the turn's one repair; a
+table with a gap or two among its numbers, a table of numbers, and a table of words are left alone.
+"""
+from api.services import door_self_verify as sv
+from api.services import door_table_blanks as tb
+from api.services import script_server_lane as ssl
+
+BARS = [{"t": 20260102 + i, "o": 10 + i, "h": 11 + i, "l": 9 + i, "c": 10.5 + i, "v": 1000 + i} for i in range(20)]
+#: a sizing table: the stop a setting, above the close by default (the long has no valid stop), below it when changed
+SIZER = """indicator({ name: 'Sizer', pane: 'price',
+  inputs: { off: { type: 'float', default: 2, label: 'Stop offset' } },
+  outputs: { v: { type: 'value', label: 'Close' } },
+  compute(bar) {
+    if (bar.isLast) {
+      const stop = bar.close + bar.input.off, rows = [['Risk', 'Shares', 'Value'], ['Entry', bar.close.toFixed(2), '']]
+      for (const r of [0.125, 0.25, 0.5]) {
+        const n = bar.size({ account: 100000, riskPct: r, stop })
+        rows.push([r + '%', n === null ? 'n/a' : String(n), n === null ? 'n/a' : '$' + (n * bar.close).toFixed(0)])
+      }
+      bar.table('size', null, rows)
+    }
+    return { v: bar.close }
+  } })"""
+
+
+def _table(*rows):
+    return [{"kind": "table", "id": "js:t", "cells": [{"row": r, "col": c, "props": {"text": t}}
+                                                       for r, row in enumerate(rows) for c, t in enumerate(row)]}]
+
+
+def _found(drawings):
+    return tb.mostly_blank({"drawings": {"blank": tb.blanks(drawings)}})
+
+
+def test_THE_CASE_a_sizing_table_that_reads_na_at_its_defaults_is_a_finding():
+    run = ssl.run(SIZER, BARS)
+    assert run["drawings"]["blank"] == {"table": "size", "values": 1, "blank": 6}
+    record = sv.run_record(run["meta"], run["columns"], run["drawings"])
+    found = tb.mostly_blank(record)
+    assert [f.code for f in found] == ["table-blank"]
+    assert "6 of the 7 values its table shows read n/a" in found[0].sentence
+    note = sv.repair_note({}, found)
+    assert "read n/a" in note and "choose the default that gives values here" in note
+
+
+def test_CONTROL_the_same_table_with_a_stop_on_the_valid_side_is_not():
+    run = ssl.run(SIZER, BARS, inputs={"off": -2})
+    assert run["drawings"]["blank"]["blank"] == 0 and run["drawings"]["blank"]["values"] >= 7
+    assert tb.mostly_blank(sv.run_record(run["meta"], run["columns"], run["drawings"])) == []
+
+
+def test_CONTROL_a_gap_or_two_among_the_numbers_is_left_alone():
+    assert _found(_table(["EPS", "2.10", "+12%"], ["Sales", "94.9B", "n/a"], ["Surprise", "n/a", "+3%"])) == []      # 2 blanks
+    assert _found(_table(["Q1", "1.2", "3%"], ["Q2", "1.3", "4%"], ["Q3", "1.4", "5%"], ["Q4", "n/a", "n/a"],
+                         ["Q5", "n/a", "6%"])) == []                                                                 # 3 of 10
+
+
+def test_CONTROL_two_blanks_are_a_gap_even_in_a_small_table():
+    assert _found(_table(["a", "n/a"], ["b", "n/a"], ["c", "1"], ["d", "2"])) == []            # half blank, but only two
+    assert _found(_table(["a", "n/a"], ["b", "n/a"])) == []
+
+
+def test_as_many_blanks_as_numbers_is_a_finding_whatever_the_blank_is_written_as():
+    assert [f.code for f in _found(_table(["a", "N/A"], ["b", "-"], ["c", "\u2014"], ["d", "1.5"], ["e", "2"]))] == ["table-blank"]
+    assert _found(_table(["a", "N/A"], ["b", "-"], ["c", "\u2014"], ["d", "1"], ["e", "2"], ["f", "3"], ["g", "4"])) == []
+
+
+def test_CONTROL_labels_words_and_empty_cells_are_neither():
+    # the first column is never read; "None found" and "" are words and padding, not a missing number
+    assert tb.blanks(_table(["n/a", "Light", ""], ["-", "None found", ""])) == {"table": "js:t", "values": 0, "blank": 0}
+    assert tb.blanks([]) is None and tb.blanks([{"kind": "label", "id": "x"}]) is None and tb.blanks(None) is None
+
+
+def test_the_kill_switch_and_a_run_with_no_table_say_nothing(monkeypatch):
+    mostly = _table(["a", "n/a"], ["b", "n/a"], ["c", "n/a"])
+    assert _found(mostly)
+    monkeypatch.setenv(tb.ENV, "off")
+    assert _found(mostly) == []
+    monkeypatch.delenv(tb.ENV)
+    assert tb.mostly_blank(None) == [] and tb.mostly_blank({"drawings": None}) == [] and tb.mostly_blank({"drawings": {"count": 0}}) == []
+
+
+# ── in the turn: a table that mostly reads n/a rides the ONE self-check repair, and a table of numbers never does ──────
+from types import SimpleNamespace  # noqa: E402
+
+import pytest  # noqa: E402
+
+from api.services.catalyst import cost_guard  # noqa: E402
+from api.services import definition_concierge as dc  # noqa: E402
+from api.services import script_js_conversation as sjs  # noqa: E402
+
+BLANK = {"drawings": {"count": 1, "kinds": ["table"], "blank": {"table": "size", "values": 1, "blank": 6}}}
+FULL = {"drawings": {"count": 1, "kinds": ["table"], "blank": {"table": "size", "values": 7, "blank": 0}}}
+
+
+@pytest.fixture
+def model(monkeypatch):
+    seen = {"messages": [], "answers": [], "records": []}
+
+    def fake(messages):
+        seen["messages"].append(messages)
+        block = SimpleNamespace(type="tool_use", name=sjs.TOOL_NAME, input=seen["answers"].pop(0), id="toolu_1")
+        usage = SimpleNamespace(input_tokens=10, output_tokens=20, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+        return SimpleNamespace(content=[block], usage=usage), 10, 20
+    monkeypatch.setattr(sjs, "_call_model", fake)
+    monkeypatch.setattr(cost_guard, "may_member_spend", lambda d: True)
+    monkeypatch.setattr(cost_guard, "record", lambda *a, **k: 0.001)
+    monkeypatch.setattr(dc, "spend_for", lambda u, d: 0.0)
+    monkeypatch.setattr(dc, "_record_spend", lambda *a, **k: None)
+    monkeypatch.setattr(dc, "forced_tool_choice_unsupported", lambda: False)
+    monkeypatch.setattr(sv, "verify_js", lambda *a, **k: sv.Verdict(ran=True, record=seen["records"].pop(0)))
+    return seen
+
+
+def _turn(trace):
+    return sjs.js_turn("Position size table for a long with the stop at the 21 EMA bar's low", user_id="u1",
+                       chart={"sym": "AAPL", "tf": "D"}, cap_usd=3.0, calls=[], revision=0,
+                       contract_id="uct.authoring.patch/1", trace=trace)
+
+
+def _answer(source):
+    return {"disposition": "script", "name": "Sizer", "source": source, "reply": "A table of share counts for the stop."}
+
+
+def test_IN_THE_TURN_a_mostly_blank_table_gets_the_one_repair_and_is_told_what_it_read(model):
+    fixed = SIZER.replace("default: 2,", "default: -2,")
+    model["answers"] += [_answer(SIZER), _answer(fixed)]
+    model["records"] += [BLANK, FULL]
+    trace = {}
+    out = _turn(trace)
+    assert out["ok"] and out["script"]["source"] == fixed
+    assert trace["js"]["verify_repaired"] == ["table-blank"]
+    assert "6 of the 7 values its table shows read n/a" in " ".join(str(m["content"]) for m in model["messages"][1][-1:])
+
+
+def test_IN_THE_TURN_CONTROL_a_table_of_numbers_is_never_sent_back(model):
+    model["answers"] += [_answer(SIZER)]
+    model["records"] += [FULL]
+    trace = {}
+    out = _turn(trace)
+    assert out["ok"] and len(model["messages"]) == 1 and "verify_repaired" not in trace["js"]
+
+
+# ── THE RAIL: the check is asked of every build we serve as good, where it can run ──────────────────────────────────────
+from api.services import house_gallery_builds as hgb  # noqa: E402
+
+SERVED = hgb.load()
+
+
+@pytest.mark.parametrize("gid", sorted(SERVED))
+def test_RAIL_no_served_build_is_called_mostly_blank(gid):
+    v = hgb.verdict_of(SERVED[gid], SERVED[gid]["chart"])
+    if not v.ran:
+        pytest.skip("self-verify cannot run here (no bars or no engine bundle)")
+    assert tb.mostly_blank(v.record) == []
