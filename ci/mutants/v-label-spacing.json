@@ -31,12 +31,12 @@
     },
     {
       "id": "LS-4",
-      "mutant": "changes side for nothing",
+      "mutant": "changes side with a free place on its own (the shipped defect: M002)",
       "file": "app/src/components/chart/engine/objectLabelSpread.js",
-      "from": "const OTHER_SIDE_PX = 30",
-      "to": "const OTHER_SIDE_PX = 0",
+      "from": "const there = !here && oneSided",
+      "to": "const there = oneSided",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
-      "expectRed": "small move on its own side"
+      "expectRed": "one with a free place on its own side takes it"
     },
     {
       "id": "LS-5",
