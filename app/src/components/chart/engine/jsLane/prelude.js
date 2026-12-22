@@ -565,13 +565,19 @@ function __dvSessionOf(j) {
 // (2026-12-21, rig P5712) bar j is its regular session's LAST bar: a regular bar of an intraday chart whose span [minute,
 // minute + the bar's length) reaches the 16:00 close (the 15:55 bar of a 5-minute chart, 15:45 of a 15-minute one, 15:00 of an
 // hourly one stamped on the clock hour, 15:30 of one stamped from the open). Read off the clock, never off the bar after it,
-// which a live chart does not have yet. A half day's 13:00 close is not known here (there is no exchange calendar): such a
-// session's last bar is found on the bar after it (bar.trade's flat: 'session')
+// which a live chart does not have yet. (2026-12-22) The close is the exchange's: 13:00 on a half day (the day after
+// Thanksgiving, 24 December, 3 July), by the calendar __parts.closeMinute keeps, so a half day's 12:55 bar is its last
 function __sessionEnds(j) {
   var s = __sessionAt ? __sessionAt(j) : null;
-  if (!s || !s.regular || s.minute === null || s.minute === undefined) return false;
+  if (!__tradeRegular(s) || s.minute === null || s.minute === undefined) return false;
   var res = __dvResolution();
-  return !!res.isintraday && s.minute + res.minutes >= 960;
+  return !!res.isintraday && s.minute + res.minutes >= __parts.closeMinute(s.day);
+}
+// (2026-12-22) a bar bar.trade's flat: 'session' trades on: a regular bar before its day's close, 13:00 on a half day. The
+// 13:00 to 16:00 bars of a half day stay bar.session.regular (the clock's read, which scripts already use); a session
+// trade is closed before them and takes no entry on them
+function __tradeRegular(s) {
+  return !!s && !!s.regular && (s.minute === null || s.minute === undefined || s.minute < __parts.closeMinute(s.day));
 }
 // a time as its exchange's (New York) wall clock, in a Date read with getUTC*: a bar a day or longer is stamped at UTC
 // midnight of its trading date, so its date IS that date
@@ -3795,13 +3801,13 @@ var __trades = (function () {
     }
     // ⭐ (2026-12-20, set N N535 x3: "intraday trades are held overnight and stops fill on after-hours bars") flat: 'session'
     // closes the trade at the close of its regular session's last bar on an intraday chart, never at a gap or an after-hours
-    // print. That bar is known by the clock and the trade is closed ON it (below, after the stop and the target). (2026-12-21,
-    // rig P5712) THIS IS THE FALLBACK, for a last bar the clock could not name (a half day's 12:55, a session whose last bars
-    // are missing): told on the first bar after it, recorded on that last bar (exitBar), so it is bar.trade.last HERE while
-    // its exitBar is the bar before
+    // print. That bar is known by the clock and the trade is closed ON it (below, after the stop and the target), a half
+    // day's 12:55 included (2026-12-22: its 13:00 close is the calendar's). (2026-12-21, rig P5712) THIS IS THE FALLBACK, for
+    // a last bar the clock could not name (a session whose last bars are missing): told on the first bar after it, recorded
+    // on that last bar (exitBar), so it is bar.trade.last HERE while its exitBar is the bar before
     if (t.flat && __sessionAt && __i > 0 && __dvResolution().isintraday) {
       var sp = __sessionAt(__i - 1), sn = __sessionAt(__i);
-      if (sp && sp.regular && (!sn || !sn.regular || sn.day !== sp.day) && t.bar <= __i - 1) {
+      if (__tradeRegular(sp) && (!__tradeRegular(sn) || sn.day !== sp.day) && t.bar <= __i - 1) {
         var cp = __at("close", __i - 1);
         if (cp !== null) { close(cp, "session"); st.last.exitBar = __i - 1; st.last.bars = __i - 1 - st.last.bar; return; }
       }
@@ -3870,7 +3876,7 @@ var __trades = (function () {
       if (o.flat !== undefined && o.flat !== null && o.flat !== "session") __refuse("script:object", who + "'s flat is 'session' (close at the regular session's last bar), got " + JSON.stringify(o.flat));
       var flat = o.flat === "session" && __dvResolution().isintraday;
       // (2026-12-21, rig P5712) nor one filled at the close of the session's last bar, where it would be closed at once
-      if (flat) { var sc = __sessionAt ? __sessionAt(__i) : null; if (!sc || !sc.regular || (px === c && __sessionEnds(__i))) { st.skipped += 1; return false; } }
+      if (flat) { var sc = __sessionAt ? __sessionAt(__i) : null; if (!__tradeRegular(sc) || (px === c && __sessionEnds(__i))) { st.skipped += 1; return false; } }
       var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
       if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
       // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
