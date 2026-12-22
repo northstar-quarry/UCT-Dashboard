@@ -29,8 +29,10 @@ const REPO = path.resolve(__dirname, '../../../../../..')
 const script = (slug) => fs.readFileSync(path.join(REPO, 'corpus', 'committed', `${slug}.pine`), 'utf8')
 // measured (5,000 daily bars): host 13.8 s, runtime 4.9 ms; same picture
 const TWIN_RANGE = 'twin-range-filter__xF3L2PeXm7'
-// host 6.5 s; the runtime document draws none of its ten fills
+// host 6.5 s; same picture since engine 129 (its bands were not drawn by the run before it)
 const KELTNER = 'keltner-center-of-gravity-channel__e4a81d76f6'
+// the run draws the same bands, without the member's "Fills" colour setting the host document offers
+const SESSION_HILO = 'session-hilo__WM2g5GtC4h'
 // host 17.0 s; the runtime lane declines it (`runtime:function-global-state`)
 const PMAX = 'pmax-explorer__jN9HBNhynF'
 // host 4.6 ms, no recurrence
@@ -77,12 +79,22 @@ describe('route by cost — the door', () => {
     expect(built.costRoute).toBeUndefined()
   })
 
-  it('⛔ a runtime document that draws a different picture keeps the host answer (keltner\'s fills)', () => {
+  it('⭐ engine 129: keltner moves, because the run draws every band the formula lane draws', () => {
     runtimeView()
     const built = memberPaneDefinition({ source: script(KELTNER), id: 'u_member-pane-cost' })
+    expect(kindOf(built)).toBe('runtime')
+    expect(built.costRoute).toMatchObject({ moved: true })
+    const bands = (def) => def.plots.filter((p) => p.fill).length
+    expect(bands(built.definition)).toBe(12)
+    expect(bands(built.costRoute.ordinary)).toBe(12)
+  })
+
+  it('⛔ a runtime document that draws a different picture keeps the host answer (session-hilo\'s fill colour setting)', () => {
+    runtimeView()
+    const built = memberPaneDefinition({ source: script(SESSION_HILO), id: 'u_member-pane-cost' })
     expect(kindOf(built)).toBe('ast')
     expect(built.costRoute).toMatchObject({ moved: false, code: COST_ROUTE_SURFACE })
-    expect(built.costRoute.why).toMatch(/fills \(10 against 0\)/)
+    expect(built.costRoute.why).toMatch(/the colour setting of its fills/)
   })
 
   it('⛔ a script the runtime lane declines keeps the host answer, with the decline\'s own code', () => {

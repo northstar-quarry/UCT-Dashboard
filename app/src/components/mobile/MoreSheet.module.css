@@ -115,3 +115,8 @@
 
 /* Sign out, armed by the first tap (MoreSheet.jsx signOut): the warn tone says the next tap acts. */
 .signOutArmed, .signOutArmed .icon { color: var(--warn); }
+
+/* A pointer that hovers (an iPad trackpad): the row under it lights, as it does on press (lane R2). */
+@media (hover: hover) {
+  .item:hover { background: var(--bg-hover); }
+}

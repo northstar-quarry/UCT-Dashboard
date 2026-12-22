@@ -380,7 +380,7 @@ export default function Layout({ children }) {
           </HubProvider>
           {/* The touch tab bar: an IN-FLOW last row of the column shell (AppTabBar.module.css), so <main> ends where it
               begins. Display none at >= 1025 px and on the full-screen phone chart. */}
-          <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} />
+          <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} onSearch={openPalette} />
           <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
           <TickerHubSheet />
           {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}

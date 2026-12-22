@@ -52,12 +52,14 @@ function drawnOf(d) {
   for (const p of def.paints || []) fams.add(p.kind)
   // ⭐ e96 — a level the document draws is a guide plot (`style: 'hlines'`, `hlineLevels.js`)
   if ((def.plots || []).some((pl) => pl && pl.style === 'hlines' && !pl.hidden)) fams.add('hline')
+  // ⭐ engine 129 — a band the document draws rides on one of its columns, shown or not (`plots[].fill`)
+  if ((def.plots || []).some((pl) => pl && pl.fill)) fams.add('fill')
   return { fams, objects: !!def.objects || !!(def.compute && (def.compute.objects === true || def.compute.runtimeObjects)) }
 }
 /** Does this served document DRAW the element `w` holds? (Read off the document: its plots, paints and drawings.) */
 function drawsHeld(d, w) {
   const def = d.definition
-  const plots = (def.plots || []).filter((p) => p && !p.hidden && !p.fill)
+  const plots = (def.plots || []).filter((p) => p && !p.hidden)
   if (w.scope === 'output') return plots.some((p) => p.label === w.title)
   if (w.scope === 'outputColour') {
     return plots.some((p) => p.label === w.title && !(p.colorWithheld && p.colorWithheld.code === HELD_DIVERGENCE_GUARD))

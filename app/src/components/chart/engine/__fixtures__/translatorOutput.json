@@ -20,7 +20,9 @@
   "123": "4952b9c8b741434f",
   "124": "c0e4803c39714282",
   "125": "34044defabd5a988",
-  "131": "34044defabd5a988"
+  "128": "34044defabd5a988",
+  "129": "12cbd6bdeebff0b2",
+  "131": "12cbd6bdeebff0b2"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -64,7 +66,7 @@
    "refused:runtime:conditional-history"
   ],
   "committed/artemis-oscillator-pro__ea1097ca9e.pine": [
-   "1bef37a3904c04c4",
+   "fafddc956323eada",
    "refused:runtime:call-windowed-state"
   ],
   "committed/asianrange-and-killzones__ef41eb5ad6.pine": [
@@ -92,7 +94,7 @@
    "28a2bd80effdfd42"
   ],
   "committed/atr-trailing-stop-by-ceyhun__UMldb6tGLd.pine": [
-   "e104266bc4387c86",
+   "49e608136420b4e4",
    "12c6e9c7b4b6d068"
   ],
   "committed/atr-trailing-stoploss-strategy__oayb1wVXkZ.pine": [
@@ -220,7 +222,7 @@
    "51d9bc444604ed54"
   ],
   "committed/cumulative-volume-delta__K07lTKE3tP.pine": [
-   "339f68c68d2a5b36",
+   "a65c1a006121f671",
    "6c04f42df12ba080"
   ],
   "committed/cumulative-volume-delta__c772250751.pine": [
@@ -432,7 +434,7 @@
    "refused:runtime:library"
   ],
   "committed/keltner-center-of-gravity-channel__e4a81d76f6.pine": [
-   "5fe2fafd7fc70506",
+   "08b0865808319d52",
    "bdb1838de21f7d4d"
   ],
   "committed/keltner-channels-bands__T5FsnX45Dn.pine": [
@@ -680,7 +682,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/pmax-explorer__jN9HBNhynF.pine": [
-   "4c3a46b8e3923b68",
+   "f4a3c3715b94a821",
    "refused:runtime:history-expression"
   ],
   "committed/poor-man039s-volume-profile__ZnFTCYyvGJ.pine": [
@@ -692,7 +694,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/position-size-calculator__28sGm8JqI3.pine": [
-   "5a51d5f15b40d9ea",
+   "8802a34a8b1d04a6",
    "refused:runtime:call-text-state"
   ],
   "committed/power-of-3-ict-01-tradingfinder-amd-ict-smc-accumulations__c8dd500862.pine": [
@@ -768,7 +770,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/rsi-vwap-indicator__pTI5ZVw9n4.pine": [
-   "fb37671577f5ae92",
+   "4a47c7fe33884ed6",
    "refused:budget:lookback"
   ],
   "committed/rvol__05fcd9e160.pine": [
@@ -820,7 +822,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/smart-money-interest-index-algoalpha__effdd7852c.pine": [
-   "2429ce8ec990e9cd",
+   "a36097433520835c",
    "refused:pine:function"
   ],
   "committed/smart-money-volume-activity-algoalpha__699c36ad31.pine": [
@@ -828,7 +830,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/smart-money-volume-index-algoalpha__6663950b80.pine": [
-   "a2884bad3fe99fc1",
+   "0f4695cf6a0893ef",
    "refused:pine:function"
   ],
   "committed/smarter-snr__ac98ab25d5.pine": [
@@ -880,7 +882,7 @@
    "refused:pine:request"
   ],
   "committed/supertrend-explorer__V4MsmtCeKs.pine": [
-   "8a63bbf53df98ce6",
+   "e44ce19429910772",
    "refused:runtime:realtime-untold"
   ],
   "committed/supertrend-relative-volume-kernel-optimized-flux-charts__47728a39df.pine": [
@@ -888,7 +890,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/supertrend-strategy__rcRbtoBiKG.pine": [
-   "c9350448f1b1cd22",
+   "7d2e907d1921473e",
    "refused:runtime:clock-zone"
   ],
   "committed/supply-demand-mtf-flux-charts__7fb4bff229.pine": [
@@ -1342,6 +1344,14 @@
   "probe/window-held-colour": [
    "6729798ea39a09d0",
    "4966bc513c112b36"
+  ],
+  "probe/bands-sharing-a-plot": [
+   "a438237ce36d516a",
+   "653974dd246be7a8"
+  ],
+  "probe/run-band-and-switched-bar-colour": [
+   "refused:pine:state",
+   "909aaec1f5f6a5b8"
   ],
   "probe/panel-text-run": [
    "refused:null",
