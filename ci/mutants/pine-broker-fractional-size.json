@@ -1,0 +1,15 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "FRACTIONAL STATED SIZE: an order whose stated size is not a whole number of units refuses by name (Q-S1a) instead of filling a fraction (broker.js). Broken once, its rail must turn red.",
+ "mutants": [
+  {
+   "id": "BFS-1",
+   "mutant": "a fractional stated size is filled as stated again",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "if (finite(qtyV) && !Number.isInteger(qtyV)) {",
+   "to": "if (false && finite(qtyV) && !Number.isInteger(qtyV)) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerFractionalSize.test.js",
+   "expectRed": "a stated size that is not a whole number of units is refused by name"
+  }
+ ]
+}
