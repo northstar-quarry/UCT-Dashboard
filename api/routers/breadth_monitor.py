@@ -2726,9 +2726,11 @@ async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, 
     import asyncio
     from api.services import breadth_custom as bc
     from api.services import breadth_custom_daily as bcd
+    from api.services import web_roles as _web_roles
     rules = await asyncio.to_thread(bcd.queued)
     deadline = time.monotonic() + wait
-    while not rules and time.monotonic() < deadline:
+    # a deploy's shutdown signal ends the wait (web_roles.long_poll_should_end): the runner asks the new container
+    while not rules and time.monotonic() < deadline and not _web_roles.long_poll_should_end():
         await asyncio.sleep(1.0)
         rules = await asyncio.to_thread(bcd.queued)
     # one at a time (owner 2026-12-07): the runner asks again after each, so a column kept meanwhile goes next
@@ -2955,8 +2957,9 @@ async def get_breadth_custom_drill(mid: str, date: str, user: dict = Depends(req
     await asyncio.to_thread(_drill_neighbours, rule, key, date)
     if got is None:
         await asyncio.to_thread(bcd.drill_request, rule, date)
+        from api.services import web_roles as _web_roles
         deadline = time.monotonic() + DRILL_WAIT_S
-        while got is None and time.monotonic() < deadline:
+        while got is None and time.monotonic() < deadline and not _web_roles.long_poll_should_end():
             await asyncio.sleep(DRILL_POLL_S)
             got = await asyncio.to_thread(bcd.drill_get, key, date)
     if got is None:
@@ -2972,9 +2975,10 @@ async def get_breadth_custom_internal_drill_queue(meta: int = 0, wait: int = Que
     import asyncio
     from api.services import breadth_custom as bc
     from api.services import breadth_custom_daily as bcd
+    from api.services import web_roles as _web_roles
     got = await asyncio.to_thread(bcd.drill_queue)
     deadline = time.monotonic() + wait
-    while not got and time.monotonic() < deadline:
+    while not got and time.monotonic() < deadline and not _web_roles.long_poll_should_end():
         await asyncio.sleep(DRILL_POLL_S)
         got = await asyncio.to_thread(bcd.drill_queue)
     await asyncio.to_thread(bcd.drill_mark, [(k, d) for k, d, _ in got], "sent")
