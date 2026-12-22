@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, rig Tn-P5821, capability-N042) a table that mostly reads n/a: found, repaired whenever a call fits, and said when it still ships.",
+ "mutants": [
+  {
+   "id": "TB-1",
+   "mutant": "a table with a few blanks among many numbers is called mostly blank",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        if blank < MIN_BLANK or blank < values:",
+   "to": "        if blank < MIN_BLANK:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
+   "expectRed": "CONTROL_a_gap_or_two"
+  },
+  {
+   "id": "TB-2",
+   "mutant": "past the hint budget the mostly-blank table gets no repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "(door_self_verify.must_repair(found) or door_table_blanks.whenever_fits(found))",
+   "to": "(door_self_verify.must_repair(found))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
+   "expectRed": "PAST_THE_HINT_BUDGET_a_mostly_blank"
+  },
+  {
+   "id": "TB-3",
+   "mutant": "a build that ships mostly n/a says nothing of it",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_table_blanks.said_with(said, getattr(verdict, \"record\", None))",
+   "to": "            said = said or door_table_blanks.said_with(said, getattr(verdict, \"record\", None))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
+   "expectRed": "NO_ROOM_FOR_A_REPAIR"
+  },
+  {
+   "id": "TB-4",
+   "mutant": "every finding is repaired past the hint budget",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        return any(getattr(f, \"code\", None) == CODE for f in findings or ())",
+   "to": "        return any(True for f in findings or ())",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
+   "expectRed": "whenever_fits_names_only"
+  }
+ ]
+}

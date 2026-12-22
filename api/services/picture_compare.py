@@ -190,9 +190,11 @@ def _run(result: Mapping[str, Any], chart: Any) -> Optional[Dict[str, Any]]:
         if not isinstance(source, str) or not ssl.available():
             return None
         bars, where = _bars(chart)
-        supply = _js_supply(source, where)
-        if supply is None:
+        reads_of = _js_supply(source, where)
+        if reads_of is None:
             return None
+        # (2026-12-21) on the chart's own symbol where there is one (`bar.ticker`)
+        supply = lambda rows: {**reads_of(rows), "ticker": where[0] if where else None}   # noqa: E731
         try:
             run = ssl.run(source, bars, raw_drawings=True, **supply(bars))
         except ssl.ScriptRefused:
