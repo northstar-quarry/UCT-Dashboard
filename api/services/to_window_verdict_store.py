@@ -17,6 +17,9 @@ written (a row whose rev the series no longer serves is void: held history moved
 Rows stand for `ttl` seconds after they were written (the in-memory markers' `_TO_WINDOW_TTL`): a re-check, never a
 forever. Written only by the process that fetched (the leader); read by every process of the store.
 
+Expired rows (older than the TTL) are pruned by the writes, at most once per `PRUNE_EVERY_S` per process (review of
+#6050, F5); a row voided by a moved `history_rev` is never read and is pruned when it expires.
+
 Never raises: a failed read is "no verdict" (the window fills as before), a failed write is skipped (a lost verdict
 costs one re-fill, never a wrong answer). Kill switch / pytest: `BARS_TO_WINDOW_VERDICT_PERSIST=0` (off under pytest
 unless a test turns it on, conftest.py). Rails: tests/test_bars_to_window_settle_once.py.
@@ -36,12 +39,20 @@ GAP_DDL = (f"CREATE TABLE IF NOT EXISTS {GAP_TABLE} (ticker TEXT NOT NULL, tf TE
            " PRIMARY KEY (ticker, tf, to_day, tier)) WITHOUT ROWID")
 
 
+#: How often (seconds) a write also prunes the rows older than its TTL, per process.
+PRUNE_EVERY_S = 3600.0
+_last_prune = 0.0
+
+
 def enabled() -> bool:
     return os.environ.get("BARS_TO_WINDOW_VERDICT_PERSIST", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
-def _write(sql_ddl: str, sql: str, args: tuple) -> None:
+def _write(sql_ddl: str, sql: str, args: tuple, ttl=None) -> None:
+    global _last_prune
     from api.services import bars_sqlite as _bs
+    now = time.time()
+    prune = ttl is not None and now - _last_prune >= PRUNE_EVERY_S
     with _bs._WRITE_LOCK:
         c = _bs._conn()
         if c.in_transaction:
@@ -49,8 +60,15 @@ def _write(sql_ddl: str, sql: str, args: tuple) -> None:
             _bs._committed(c)
         c.execute(sql_ddl)
         c.execute(sql, args)
+        if prune:
+            c.execute(DDL)
+            c.execute(GAP_DDL)
+            c.execute(f"DELETE FROM {TABLE} WHERE at < ?", (now - float(ttl),))
+            c.execute(f"DELETE FROM {GAP_TABLE} WHERE first_at < ?", (now - float(ttl),))
         c.commit()
         _bs._committed(c)
+    if prune:
+        _last_prune = now
 
 
 def _read(sql: str, args: tuple):
@@ -62,15 +80,15 @@ def _read(sql: str, args: tuple):
         return None
 
 
-def settle(ticker: str, tf: str, to_day: str, to_key: int, n: int, none: bool, history_rev: int) -> None:
-    """Persist the window's FINAL verdict (replacing any earlier one of the same window)."""
+def settle(ticker: str, tf: str, to_day: str, to_key: int, n: int, none: bool, history_rev: int, ttl=None) -> None:
+    """Persist the window's FINAL verdict (replacing any earlier one of the same window). `ttl`: prune rows older."""
     if not enabled():
         return
     try:
         _write(DDL, f"INSERT OR REPLACE INTO {TABLE} (ticker, tf, to_day, to_key, n, empty, history_rev, at)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                (str(ticker).upper(), str(tf), str(to_day), int(to_key), int(n), 1 if none else 0,
-                int(history_rev), time.time()))
+                int(history_rev), time.time()), ttl)
     except Exception:  # noqa: BLE001 - a verdict that cannot be written costs one re-fill, never a serve
         return
 
@@ -95,14 +113,15 @@ def settled(ticker: str, tf: str, to_day: str, to_key: int, history_rev: int, tt
         return None
 
 
-def note_gap(ticker: str, tf: str, to_day: str, tier: int, first_at: float, history_rev: int) -> None:
-    """Persist the time of the window tier's FIRST gap end (an existing row of the same rev is kept)."""
+def note_gap(ticker: str, tf: str, to_day: str, tier: int, first_at: float, history_rev: int, ttl=None) -> None:
+    """Persist the time of the window tier's FIRST gap end, REPLACING any row of the window tier (the caller writes
+    only when `gap_at` found none standing). `ttl`: prune rows older."""
     if not enabled():
         return
     try:
         _write(GAP_DDL, f"INSERT OR REPLACE INTO {GAP_TABLE} (ticker, tf, to_day, tier, first_at, history_rev)"
                         " VALUES (?, ?, ?, ?, ?, ?)",
-               (str(ticker).upper(), str(tf), str(to_day), int(tier), float(first_at), int(history_rev)))
+               (str(ticker).upper(), str(tf), str(to_day), int(tier), float(first_at), int(history_rev)), ttl)
     except Exception:  # noqa: BLE001
         return
 

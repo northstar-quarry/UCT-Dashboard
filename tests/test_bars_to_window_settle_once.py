@@ -6,9 +6,10 @@ shallow tier's ~222-day rounds ended "gap", which settled only on a SECOND gap e
 lifetime, from markers kept per depth tier in the leader's memory. Now:
   (1) a window that holds NOTHING settles on its first gap end (the vendor's affirmative empty at the cutoff is the
       whole proof: `_note_gap_end`);
-  (2) a window's FINAL verdict is every tier's, and a `none` verdict covers every earlier cutoff (`_settle_window`);
-      kept in bars.db (`to_window_verdict_store`), so a restart or an evicted marker re-earns nothing, until the
-      series' `history_rev` moves;
+  (2) a window's FINAL verdict is every tier's when it is a FACT (the floor, a listing, the vendor's none; never the
+      400-day empty-rounds RULE, review of #6050 F1), and a `none` verdict covers every earlier cutoff
+      (`_settle_window`); kept in bars.db (`to_window_verdict_store`), so a restart or an evicted marker re-earns
+      nothing, until the series' `history_rev` moves; never a "nothing" for a window whose store holds rows;
   (3) a window that HOLDS rows (a thin name with real holes) keeps the two passes, its first pass persisted.
 Each rail has its control: the same harness with the condition removed answers the other way. Synthetic store and
 fake vendor only; every price is an invented number. Harness: test_bars_to_window_short.py's.
@@ -20,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from api.services import bars_fetch, bars_sqlite
+from api.services import bars_fetch, bars_sqlite, massive, to_window_verdict_store
 from api.services.cache import cache
 from tests.bars_window_waits import _bars_window_waits_as_the_rails_were_written, answer_after_fill  # noqa: F401
 from tests.test_bars_to_window_short import ASK, END, TO, _body, _rth, store  # noqa: F401
@@ -102,10 +103,16 @@ def test_control_the_vendor_holding_earlier_bars_keeps_the_window_warming(win, m
 
 # ── (2) every tier ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+def _no_daily(monkeypatch):
+    """The provider's DAILY holds nothing before the window: the series starts after it (a listing, a FACT)."""
+    monkeypatch.setattr(massive, "get_agg_bars", lambda *a, **k: [])
+
+
 def test_the_deep_tiers_settled_answer_is_the_shallow_tiers_with_no_fill_of_its_own(win, monkeypatch):
+    _no_daily(monkeypatch)
     probes = _vendor(monkeypatch, True)            # asked, it would keep the shallow tier warming on its own
     r, b = _ask("TIERS", DEEP)
-    assert _settled_empty(r, b, "no_provider_data"), (r.status_code, b)        # two 400-day empty rounds: a listing
+    assert _settled_empty(r, b, "no_provider_data"), (r.status_code, b)        # no daily before: a listing
     n = len(win)
     r2, b2 = _ask("TIERS", SHALLOW)
     assert _settled_empty(r2, b2, "no_provider_data"), (r2.status_code, b2)    # the deep tier's own answer
@@ -113,11 +120,26 @@ def test_the_deep_tiers_settled_answer_is_the_shallow_tiers_with_no_fill_of_its_
 
 
 def test_control_another_window_of_the_same_series_is_not_covered(win, monkeypatch):
+    _no_daily(monkeypatch)
     _vendor(monkeypatch, True)
     _ask("TIERS2", DEEP)
     n = len(win)
-    r, b = _ask("TIERS2", SHALLOW, to="2016-05-02")
-    assert r.status_code == 503 and len(win) > n, (r.status_code, b)
+    _ask("TIERS2", SHALLOW, to="2016-05-02")
+    assert len(win) > n                                               # its own fill
+
+
+def test_a_halted_names_400_day_hole_is_never_another_tiers_no_data(win, monkeypatch):
+    """(review of #6050, F1) The deep tier's two 400-day empty rounds end "listing-span" (final for that tier, as
+    before), a RULE: the daily says the name traded, and the vendor holds intraday older than the hole (a long halt,
+    a dark stretch). The shallow tier is never handed it: its own fill ends "gap", its probe finds the older bars, and
+    the window stays warming, never a settled "no data"."""
+    probes = _vendor(monkeypatch, True)
+    r, b = _ask("HALTED", DEEP)
+    assert _settled_empty(r, b, "no_provider_data"), (r.status_code, b)        # the deep tier: as before
+    assert bars_fetch.cache.get(bars_fetch._win_settled_key("HALTED", "60", TO)) is None
+    n = len(win)
+    r2, b2 = _ask("HALTED", SHALLOW)
+    assert r2.status_code == 503 and not b2.get("no_data") and len(win) > n and len(probes) == 1, (r2.status_code, b2)
 
 
 def test_a_none_verdict_covers_every_earlier_cutoff_never_a_later_one(win, monkeypatch):
@@ -144,6 +166,61 @@ def test_a_none_verdict_never_answers_a_window_whose_store_holds_rows(win, monke
     n = len(win)
     r, b = _ask("GRAFT", SHALLOW, to=early.isoformat())
     assert b.get("bars") and b.get("window_complete") is not True and len(win) > n, (r.status_code, b)
+
+
+def test_the_settling_tiers_own_none_never_answers_rows_prepended_at_its_cutoff(win, monkeypatch):
+    """(review of #6050, F2) the same tier, the same cutoff: rows prepended at or before it (`history_rev` unchanged)
+    are the window's answer; its own "none" marker never calls them all there is."""
+    _vendor(monkeypatch, False)
+    _later_rows("OWNNONE")
+    r0, b0 = _ask("OWNNONE", SHALLOW)
+    assert _settled_empty(r0, b0), (r0.status_code, b0)
+    rev = bars_sqlite.series_meta("OWNNONE", "60")["history_rev"]
+    bars_sqlite.put_bars("OWNNONE", "60", _hourly(END))
+    assert bars_sqlite.series_meta("OWNNONE", "60")["history_rev"] == rev
+    n = len(win)
+    r, b = _ask("OWNNONE", SHALLOW)
+    assert b.get("bars") and b.get("window_complete") is not True and len(win) > n, (r.status_code, b)
+
+
+def test_the_verdict_is_written_after_the_waiting_request_is_released(win, persist, monkeypatch):
+    """(review of #6050, F3) the bars.db write (`_WRITE_LOCK`) never stands between the fill and the request."""
+    _vendor(monkeypatch, False)
+    seen, real = [], to_window_verdict_store.settle
+
+    def spy(*a, **k):
+        with bars_fetch._inflight_lock:
+            seen.append(any(str(key).startswith("replayto::RELEASE::") for key in bars_fetch._inflight))
+        return real(*a, **k)
+    monkeypatch.setattr(to_window_verdict_store, "settle", spy)
+    r, b = _ask("RELEASE", SHALLOW)
+    assert _settled_empty(r, b) and seen == [False], (seen, r.status_code)
+
+
+def test_expired_rows_are_pruned_on_a_write_at_most_once_an_interval(store, persist, monkeypatch):
+    """(review of #6050, F5) a write prunes the rows older than its TTL, when the interval is due (control: not due)."""
+    import time as _time
+    tws = to_window_verdict_store
+    old = _time.time() - 10_000
+    tws.settle("PRUNEX", "60", "2016-01-04", 1, 0, True, 0)
+    tws.note_gap("PRUNEX", "60", "2016-01-04", 400, old, 0)
+    with bars_sqlite._WRITE_LOCK:                                       # the verdict row, written 10,000 s ago
+        c = bars_sqlite._conn()
+        c.execute(f"UPDATE {tws.TABLE} SET at=? WHERE ticker='PRUNEX'", (old,))
+        c.commit()
+        bars_sqlite._committed(c)
+
+    def held():
+        c = bars_sqlite._conn()
+        return (c.execute(f"SELECT COUNT(*) FROM {tws.TABLE} WHERE ticker='PRUNEX'").fetchone()[0],
+                c.execute(f"SELECT COUNT(*) FROM {tws.GAP_TABLE} WHERE ticker='PRUNEX'").fetchone()[0])
+    assert held() == (1, 1)
+    monkeypatch.setattr(tws, "_last_prune", _time.time())               # (control) not due: nothing pruned
+    tws.settle("PRUNEY", "60", "2016-01-04", 1, 0, True, 0, ttl=3600)
+    assert held() == (1, 1)
+    monkeypatch.setattr(tws, "_last_prune", 0.0)                         # due
+    tws.settle("PRUNEY", "60", "2016-01-05", 1, 0, True, 0, ttl=3600)
+    assert held() == (0, 0)
 
 
 # ── (2) survives a restart ─────────────────────────────────────────────────────────────────────────────────────────

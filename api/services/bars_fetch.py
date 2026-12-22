@@ -7766,9 +7766,11 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
     caller leaves the window un-marked and the next ask retries. `fetch` is resolved by the
     caller once, so every round asks the same provider.
     Returns `(reason, count)`: `count` = the rows of the run ending at the cutoff; `reason` = "count" (the ask is
-    held), "floor" (the provider's floor reached), "listing" (two empty rounds spanning >= `_TO_LISTING_EMPTY_DAYS`,
-    or no DAILY bar before the run's oldest row: the series starts there), "gap" (two empty rounds and the daily says
-    the series traded before, or the provider faulted: proves nothing), "rounds" (rounds used up)."""
+    held), "floor" (the provider's floor reached), "listing" (no DAILY bar before the run's oldest row, or the
+    symbol's listing day from `bars_series_start`: the series starts there, a FACT), "listing-span" (two empty rounds
+    spanning >= `_TO_LISTING_EMPTY_DAYS` while the daily says the series traded before: final for the asking tier only,
+    a RULE, never shared with another tier: `_settle_window`), "gap" (two empty rounds and the daily says the series
+    traded before, or the provider faulted: proves nothing), "rounds" (rounds used up)."""
     lo_ymd, hi_ymd = str(from_ymd), str(to_ymd)
     # ⭐ (2026-12-22) THE FILL STOPS AT THE SYMBOL'S CURRENT COMPANY (`bars_series_start`: another company's bars sit
     # under a reused symbol, and the store's read door no longer reads them). Asked for the days before, the vendor
@@ -7814,8 +7816,10 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
         if lo_ymd <= floor_ymd:
             return floor_why, len(run)
         if empty_rounds >= 2:
-            if empty_days >= _TO_LISTING_EMPTY_DAYS:
-                return "listing", len(run)
+            # ⛔⛔ (review of #6050, F1) the DAILY is asked FIRST: its "no bar before" is a fact about the series, while
+            # two empty rounds spanning `_TO_LISTING_EMPTY_DAYS` are only a rule (a halt or a dark stretch of 400+ days
+            # with real intraday before it ends the same way). The rule keeps its old meaning for the tier that asked
+            # ("listing-span", final there) and is never handed to another tier.
             # ⛔⛔ (review of #3011, F2 round 2) the rounds grow only x2 from density, so a RECENT listing's empty
             # rounds span ~60 days, never 400: without a second fact it was never proven, and its window answered
             # `filling` (or, scrolled back past the start, the warming 503) forever. The DAILY series is that fact:
@@ -7831,6 +7835,8 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
                 _through = None
             if _through and _daily_traded_through(ticker_up, _through) is False:
                 return "listing", len(run)
+            if empty_days >= _TO_LISTING_EMPTY_DAYS:
+                return "listing-span", len(run)
             return "gap", len(run)
         # ⛔ EACH ROUND IS SIZED, NEVER BLINDLY DOUBLED (review #2951 L2). Doubling alone took a
         # thin 1m name from a 400-day first window to 3,200 days by the last round. The next
@@ -7945,13 +7951,16 @@ def _win_none_key(ticker_up: str, tf: str) -> str:
     return f"towin_{ticker_up}_{tf}_nonethrough"
 
 
-def _settle_window(ticker_up: str, tf: str, to_str: str, to_key: int, n: int, none: bool) -> None:
+def _settle_window(ticker_up: str, tf: str, to_str: str, to_key: int, n: int, none: bool, defer=None) -> None:
     """⭐ (2026-12-22, production VRME 60m at 2016-02-25: `bars=5000` settled, `bars=300` warming) A WINDOW'S FINAL VERDICT
     IS EVERY TIER'S. "Final" (the fill reached the provider's floor or a listing's start, or the vendor holds nothing
     older: `_note_gap_end`) says the store holds ALL there is before the cutoff, whatever depth asked: a shallower or a
     deeper ask of the same window reads it (`_window_settled`) instead of a fill of its own that may end "gap". Kept in
     memory and in bars.db (`to_window_verdict_store`: a restart, an evicted marker, another process of the store), at
-    the series' `history_rev`. A `none` verdict (the vendor's own "nothing at or before") covers every earlier cutoff."""
+    the series' `history_rev`. A `none` verdict (the vendor's own "nothing at or before") covers every earlier cutoff.
+    ⛔ ONLY FACTS ARE SHARED (review of #6050, F1): the floor, a listing (the daily, the listing day), the vendor's none.
+    `defer` (a list): the bars.db write is appended to it instead of run here (review of #6050, F3: the fill job runs
+    it AFTER releasing the waiting request, so a write-lock wait never costs the request its answer)."""
     hrev = _win_history_rev(ticker_up, tf)
     if hrev is None:
         return
@@ -7961,11 +7970,25 @@ def _settle_window(ticker_up: str, tf: str, to_str: str, to_key: int, n: int, no
         held = cache.get(_win_none_key(ticker_up, tf))
         if not (isinstance(held, dict) and held.get("hrev") == hrev and int(held.get("to_key") or 0) >= int(to_key)):
             cache.set(_win_none_key(ticker_up, tf), {"to_key": int(to_key), "hrev": hrev}, ttl=_TO_WINDOW_TTL)
-    try:
-        from api.services import to_window_verdict_store as _tws
-        _tws.settle(ticker_up, tf, to_str, to_key, n, none, hrev)
-    except Exception:  # noqa: BLE001 - a lost verdict costs one re-fill
-        pass
+    def _write(_a=(ticker_up, tf, to_str, to_key, n, none, hrev)):
+        try:
+            from api.services import to_window_verdict_store as _tws
+            _tws.settle(*_a, ttl=_TO_WINDOW_TTL)
+        except Exception:  # noqa: BLE001 - a lost verdict costs one re-fill
+            pass
+    if isinstance(defer, list):
+        defer.append(_write)
+    else:
+        _write()
+
+
+def _run_deferred(writes) -> None:
+    """Run the bars.db writes a fill deferred (`_settle_window(defer=)`, `_note_gap_end(defer=)`). Never raises."""
+    for w in writes or ():
+        try:
+            w()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _window_settled(ticker_up: str, tf: str, to_str: str, to_key: int, held_rows: bool):
@@ -7990,7 +8013,7 @@ def _window_settled(ticker_up: str, tf: str, to_str: str, to_key: int, held_rows
 
 
 def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int, first_t=None,
-                  to_str=None, tier=None) -> bool:
+                  to_str=None, tier=None, defer=None) -> bool:
     """A fill of `win_key` ended "gap". True when this settles the window (marked final): the vendor holds no intraday
     bar at or before the cutoff (`none`: the window is empty for good) or, for a window that HOLDS rows, none older
     than its run, on a second gap end at least _TO_WINDOW_FAIL_TTL after the first.
@@ -8023,11 +8046,13 @@ def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int, fi
         if first is None:
             cache.set(gap_key, now, ttl=_TO_WINDOW_TTL)
             if hrev is not None:
-                try:
+                def _write(_a=(ticker_up, tf, to_str, tier, now, hrev)):
                     from api.services import to_window_verdict_store as _tws
-                    _tws.note_gap(ticker_up, tf, to_str, tier, now, hrev)
-                except Exception:  # noqa: BLE001
-                    pass
+                    _tws.note_gap(*_a, ttl=_TO_WINDOW_TTL)
+                if isinstance(defer, list):
+                    defer.append(_write)                       # (after the waiting request is released)
+                else:
+                    _run_deferred([_write])
             return False
         if now - float(first) < _TO_WINDOW_FAIL_TTL:
             return False
@@ -8039,7 +8064,7 @@ def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int, fi
     none = not held and not n
     cache.set(win_key, {"n": int(n), "final": True, **({"none": True} if none else {})}, ttl=_TO_WINDOW_TTL)
     if to_str is not None:
-        _settle_window(ticker_up, tf, to_str, to_key, n, none)
+        _settle_window(ticker_up, tf, to_str, to_key, n, none, defer=defer)
     return True
 
 
@@ -8329,7 +8354,11 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         # this tier's marker; while it proves nothing FINAL and the window is empty or short, the window's settled
         # verdict from ANY tier (`_window_settled`: a deeper ask's "all there is" answers a shallower one, and back)
         m = cache.get(_win_key)
-        if date_tf or _to_window_final(m) or (rows and not _intraday_window_missing and len(rows) >= int(bars)):
+        if date_tf:
+            return m
+        if rows and isinstance(m, dict) and m.get("none"):
+            m = None        # (review of #6050, F2) this tier's own "nothing" never answers a window holding rows either
+        if _to_window_final(m) or (rows and not _intraday_window_missing and len(rows) >= int(bars)):
             return m
         v = _window_settled(ticker_up, tf, str(to_str), to_key, bool(rows))
         return v if v is not None else m
@@ -8409,6 +8438,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 got_slot = _replay_cold_sem.acquire(blocking=False)
                 if got_slot:
                     def _replay_job(_ev=ev, _key=cold_key):
+                        _later = []      # bars.db writes, run after the waiting request is released (review of #6050, F3)
                         try:
                             # Fetch the window, persist it, PROVE its span, and keep
                             # reaching back while the contiguous run ending at the cutoff
@@ -8419,15 +8449,15 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                             # only when the run holds the ask or the fill ended final (the floor, a
                             # listing's start; review of #3011, F2): a short vendor gap or rounds used
                             # up prove nothing. A failed fetch or a failed write RAISES out of the fill.
-                            if _why in ("floor", "listing") or _n >= int(eff_bars):
-                                cache.set(_win_key, {"n": int(_n), "final": _why in ("floor", "listing")},
-                                          ttl=_TO_WINDOW_TTL)
-                                if _why in ("floor", "listing"):
-                                    _settle_window(ticker_up, tf, str(to_str), to_key, _n, False)   # every tier's
+                            _final = _why in ("floor", "listing", "listing-span")
+                            if _final or _n >= int(eff_bars):
+                                cache.set(_win_key, {"n": int(_n), "final": _final}, ttl=_TO_WINDOW_TTL)
+                                if _why in ("floor", "listing"):       # facts only: never "listing-span" (a rule)
+                                    _settle_window(ticker_up, tf, str(to_str), to_key, _n, False, defer=_later)
                                 _window_warming_reset(_win_key)
                             elif _why == "gap" and _note_gap_end(_win_key, ticker_up, tf, to_key, _n,
                                                                  _run_first_t(ticker_up, tf, eff_bars, to_key) if _n else None,
-                                                                 to_str=str(to_str), tier=_win_tier):
+                                                                 to_str=str(to_str), tier=_win_tier, defer=_later):
                                 _window_warming_reset(_win_key)   # settled: no vendor intraday before the cutoff
                             else:
                                 cache.set(_win_fail_key, 1, ttl=_TO_WINDOW_FAIL_TTL)
@@ -8438,6 +8468,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                             with _inflight_lock:
                                 _inflight.pop(_key, None)
                             _ev.set()
+                            _run_deferred(_later)
                     try:
                         _threading.Thread(target=_cpu_pin.bg(_replay_job), daemon=True,
                                           name=f"bars-replaycold-{ticker_up}-{tf}").start()
