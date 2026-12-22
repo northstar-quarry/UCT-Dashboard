@@ -259,7 +259,11 @@ export function readSupply(def, bars, ctx, computeFor) {
     const periods = [], periodOf = new Array(rows.length)
     let last = null
     rows.forEach((row, j) => {
-      const k = tfBucket(isoDay(row.t), tf)
+      // (2026-12-21) a row whose day cannot be read (a time in milliseconds, none at all) is in no period: it has no value,
+      // as on the server (`periods_on_rows`). ⚰️ `tfBucket(null)` threw, and the whole read with it.
+      const iso = row && isoDay(row.t)
+      if (!iso) { periodOf[j] = -1; return }
+      const k = tfBucket(iso, tf)
       if (!last || last.k !== k) { last = { k, t: row.t, o: row.o, h: row.h, l: row.l, c: row.c, v: 0 }; periods.push(last) }
       if (Number.isFinite(row.h)) last.h = Number.isFinite(last.h) ? Math.max(last.h, row.h) : row.h
       if (Number.isFinite(row.l)) last.l = Number.isFinite(last.l) ? Math.min(last.l, row.l) : row.l
@@ -274,7 +278,7 @@ export function readSupply(def, bars, ctx, computeFor) {
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${tf} could not be computed` }
     const c = cols.v
     if (!c || c.length !== pbars.length) return null
-    const perDay = Float64Array.from(rows, (_, j) => (Number.isFinite(c[periodOf[j]]) ? c[periodOf[j]] : NaN))
+    const perDay = Float64Array.from(rows, (_, j) => (periodOf[j] >= 0 && Number.isFinite(c[periodOf[j]]) ? c[periodOf[j]] : NaN))
     const placed = placeOn ? placeOn(perDay) : perDay
     return placed && placed.length === bars.length ? { v: Array.from(placed, (v) => (Number.isFinite(v) ? v : null)) } : null
   }
