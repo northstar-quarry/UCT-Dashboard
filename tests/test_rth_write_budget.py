@@ -211,10 +211,16 @@ def test_in_session_a_locked_adoption_pass_still_does_not_rest(tmp_path, monkeyp
     assert naps == [0, 0]
 
 
-@pytest.mark.parametrize("session,want", [(True, [2000, 2000, 500]), (False, [4500])])
-def test_a_repair_writes_in_slices_in_session_and_never_defers(queue, monkeypatch, session, want):
+# (2026-12-22) at every hour, each slice sized by its own hold (`paced_slices`); BARS_WRITE_SLICE_ALL_HOURS=0 keeps
+# the regular session only (and one write outside it, as before)
+@pytest.mark.parametrize("session,all_hours,want", [(True, True, [500, 1000, 2000, 1000]),
+                                                   (False, True, [500, 1000, 2000, 1000]),
+                                                   (True, False, [500, 1000, 2000, 1000]),
+                                                   (False, False, [4500])])
+def test_a_repair_writes_in_slices_in_session_and_never_defers(queue, monkeypatch, session, all_hours, want):
     from api.services import bars_live_store as bls
     monkeypatch.setattr(rth, "TEST_SESSION", session)
+    monkeypatch.setattr(rth, "SLICE_ALL_HOURS", all_hours)
     monkeypatch.setattr(rth.time, "sleep", lambda s: None)
     sizes, bumps = [], []
 
@@ -227,7 +233,7 @@ def test_a_repair_writes_in_slices_in_session_and_never_defers(queue, monkeypatc
                           "bump_history_once": staticmethod(lambda acc: bumps.append(dict(acc)) or 1)})
     bls._put_budgeted(fake, "NA", "1", _bars(4500), time.time())
     assert sizes == want
-    assert len(bumps) == (1 if session else 0)          # one history bump for a sliced repair, none for one write
+    assert len(bumps) == (1 if len(want) > 1 else 0)    # one history bump for a sliced repair, none for one write
     assert rth.pending() == 0
 
 

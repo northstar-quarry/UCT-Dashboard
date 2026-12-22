@@ -148,6 +148,51 @@ def market_rest(now: Optional[datetime] = None) -> None:
         time.sleep(CHUNK_REST_S)
 
 
+# ── every hour: a long write in slices (2026-12-22) ─────────────────────────────────────────────────────────────────
+# ⚰️ WHY. bars-api production 2026-12-22 05:57-06:16Z (00:57-01:16 ET, a members' cold-ticker run OUTSIDE market hours):
+# the store write lock was held 120.8 s in 19 min (100.8 s off the CPU), `_put_bars_bounded_now` 49 holds of up to 7.3 s
+# (78 s in all: its write went in ONE transaction outside market hours), the live repairs' `_put_budgeted` 18 holds of
+# up to 2.7 s (sliced only in the regular session), and the member's own `_heal_intraday_tail` waited 170 times. At
+# 16:46Z the catch-up push after a restart (`put_bars_many`, one transaction for the whole batch) held it 28.6 s.
+# Members read at every hour, so the hours no longer decide: a long background write goes in slices at EVERY hour
+# (`slice_writes`), each sized by the last one's own hold toward SLICE_TARGET_S (`next_slice_rows`, at most
+# SLICE_MAX_ROWS = ROW_CHUNK rows), and between two slices it rests in market hours (`market_rest`, as before) and at
+# every hour gives the lock to a thread already waiting for it (`bars_sqlite.between_write_slices`). What a reader may
+# see of a sliced write is what market hours already showed it (`bars_fetch._put_bars_bounded`): a series that grows
+# forward or backward from its stored span, never an island, a correction never half applied, ONE history bump.
+# Kill switch: BARS_WRITE_SLICE_ALL_HOURS=0 (market hours only, as before).
+SLICE_ALL_HOURS = os.environ.get("BARS_WRITE_SLICE_ALL_HOURS", "1").strip() != "0"
+
+
+def slice_writes(now: Optional[datetime] = None) -> bool:
+    """Does a long background write go in slices now? At every hour (SLICE_ALL_HOURS), else in market hours only.
+    BARS_RTH_WRITE_BUDGET=0 turns every budget off, this one included."""
+    if not ENABLED:
+        return False
+    return bool(SLICE_ALL_HOURS) or in_market_hours(now)
+
+
+def paced_slices(rows: list, between: Optional[Callable[[], object]] = None):
+    """`rows` in slices for a writer that writes each one in its own transaction (the caller's loop body): the first
+    SLICE_FIRST_ROWS rows, then each sized by the hold the last one took (`next_slice_rows`, measured from the yield to
+    the next request). Between two slices `between()` runs (default: `market_rest`). Not slicing now (`slice_writes`)
+    or at most SLICE_FIRST_ROWS rows: one slice, `rows` itself."""
+    if not rows:
+        return
+    if not slice_writes() or len(rows) <= SLICE_FIRST_ROWS:
+        yield rows
+        return
+    size, i = SLICE_FIRST_ROWS, 0
+    while i < len(rows):
+        if i:
+            (between or market_rest)()
+        part = rows[i:i + size]
+        t0 = time.monotonic()
+        yield part
+        size = next_slice_rows(len(part), time.monotonic() - t0)
+        i += len(part)
+
+
 def market_chunks(rows: list, now: Optional[datetime] = None) -> list:
     """`rows` as one slice outside market hours, ROW_CHUNK slices inside them (`in_market_hours`, which holds the
     session: in session exactly `chunks`). For an ADD-ONLY background write (a reader may see part of it; no row it

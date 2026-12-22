@@ -183,6 +183,7 @@ def test_CONTROL_outside_market_hours_the_write_is_one_put_as_before(real_store,
     have, lack = _holed("OUT", 81)
     calls, bumps = _record_puts(monkeypatch)
     monkeypatch.setattr(rth, "TEST_MARKET_HOURS", False)
+    monkeypatch.setattr(rth, "SLICE_ALL_HOURS", False)     # (2026-12-22) the kill switch: by default, every hour slices
     rows = sorted(have + lack, key=lambda b: b["t"])
     bars_fetch._put_bars_bounded("OUT", "15", rows, on_conflict="ignore")
     assert [len(ts) for ts, _ in calls] == [len(rows)] and bumps == []

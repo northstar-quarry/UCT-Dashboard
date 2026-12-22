@@ -1616,23 +1616,31 @@ def _universe() -> list[str]:
 
 
 def _put_budgeted(bars_sqlite, sym: str, tf: str, rows: list, t0: float) -> None:
-    """A repair's provider rows, written under the session's write budget (rth_write_budget, 2026-11-30): in the
-    regular session in ROW_CHUNK slices with a rest between, so a live push waits at most one slice; outside it, one
-    write. NEVER deferred: a repair runs because a member is looking (1m) or the ticker is uncovered until it lands,
-    and coverage flips only after every slice is in."""
+    """A repair's provider rows, written under the write budget (rth_write_budget, 2026-11-30): in slices, so a live
+    push waits at most one slice. NEVER deferred: a repair runs because a member is looking (1m) or the ticker is
+    uncovered until it lands, and coverage flips only after every slice is in.
+    (2026-12-22) At EVERY hour, not only in the regular session (`rth_write_budget.slice_writes`; 05:57-06:16Z this write
+    held the store write lock up to 2.7 s, 18 times, while members' tail repairs waited), each slice sized by the last
+    one's own hold (`paced_slices`), the session's rest and the lock to a writer already waiting between two."""
     from api.services import rth_write_budget as rth
-    parts = rth.chunks(rows)
-    acc = {} if len(parts) > 1 else None        # slices bump `rev` only; ONE history bump (review of #3461, F2)
+    sliced = rth.slice_writes() and len(rows) > rth.SLICE_FIRST_ROWS
+    acc = {} if sliced else None                # slices bump `rev` only; ONE history bump (review of #3461, F2)
     if acc is not None:                         # before the first slice: a hard kill still owes its bump (N1)
         rth.mark_pending_bump(acc, sym, tf, min(int(b["t"]) for b in rows))
+
+    def _between():
+        rth.rest()                              # the regular session's rest, as before
+        give = getattr(bars_sqlite, "between_write_slices", None)
+        if give is not None:
+            give()
+
     try:
-        for part in parts:
+        for part in rth.paced_slices(rows, _between):
             with getattr(bars_sqlite, "provider_check", lambda _t: __import__("contextlib").nullcontext())(t0):
                 if acc is None:
                     bars_sqlite.put_bars(sym, tf, part)
                 else:
                     bars_sqlite.put_bars(sym, tf, part, history_acc=acc)
-            rth.rest()
     finally:
         if acc:
             bars_sqlite.bump_history_once(acc)

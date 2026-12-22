@@ -437,18 +437,19 @@ def _deepfill_once(ticker: str, tf: str, bars: int) -> int:
         if _rth.should_defer(len(missing)):
             _rth.defer("deepfill", ticker_up, tf, int(bars))
             return 0
-        # (2026-12-17) In MARKET hours, the pre-market's included, slices too (`market_chunks`: the rows are add-only),
-        # and every slice gives way to a live push first (`bulk_writes`): the pre-market's pushes waited behind it.
-        _parts = _rth.market_chunks(missing)
+        # (2026-12-17) In MARKET hours, the pre-market's included, slices too (the rows are add-only), and every slice
+        # gives way to a live push first (`bulk_writes`): the pre-market's pushes waited behind it. (2026-12-22) At EVERY
+        # hour, each slice sized by the last one's own hold (`paced_slices`: a 2,000-row slice held the lock 9.0 s on a
+        # starved disk at 05:20 ET), and between two the lock goes to a writer already waiting for it.
+        _sliced = _rth.slice_writes() and len(missing) > _rth.SLICE_FIRST_ROWS
         # Slices bump `rev` only; ONE history bump for the whole fill (review of #3461, F2), even when a slice fails.
-        _acc = {} if len(_parts) > 1 else None
+        _acc = {} if _sliced else None
         if _acc is not None:      # before the first slice: a hard kill mid-fill still owes (and gets) its bump (N1)
             _rth.mark_pending_bump(_acc, ticker_up, tf, min(int(b["t"]) for b in missing))
         try:
-            for _part in _parts:
+            for _part in _rth.paced_slices(missing, _sqlite.between_write_slices):
                 with _provider_write(_t0), _rth.bulk_writes("deepfill"):
                     _sqlite.put_bars(ticker_up, tf, _part, date_tf=False, history_acc=_acc)
-                _rth.market_rest()
         finally:
             if _acc:
                 with _rth.bulk_writes("deepfill"):
@@ -5896,7 +5897,9 @@ def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False
                       on_conflict: str = "replace") -> int:
     """⭐ A BACKGROUND WRITE THAT NEVER HOLDS THE STORE WRITE LOCK LONG IN MARKET HOURS (2026-12-14; rth_write_budget
     `in_market_hours`, its WHY: `_bg_delta` held it 4.9-9.4 s, `_local_tail_repair` 5.3 s, `_put_fetched_intraday`
-    0.6-1.9 s, each in ONE transaction while live pushes and member reads waited). Outside market hours, or a write of
+    0.6-1.9 s, each in ONE transaction while live pushes and member reads waited). (2026-12-22) AT EVERY HOUR
+    (`rth_write_budget.slice_writes`: a members' cold-ticker run at 01:00 ET saw this write hold the lock 7.3 s in one
+    transaction, outside market hours). Not slicing (BARS_WRITE_SLICE_ALL_HOURS=0 outside market hours), or a write of
     at most SLICE_FIRST_ROWS rows: ONE put_bars, exactly as before. Otherwise the rows go by where they land against the
     stored series (its first and last key):
       * rows INSIDE the stored span, split by ONE read outside the lock (`_split_inside`; D / W / M read as stored):
@@ -5915,7 +5918,7 @@ def _put_bars_bounded(ticker: str, tf: str, rows: list, *, date_tf: bool = False
     unchanged rows too. An add-only write (`_saved_base_derivation`'s 15m the store lacks, a fallback answer) inside the
     span went in one transaction as well, though it replaces nothing.
     Each slice is sized from the last one's measured hold toward SLICE_TARGET_S (`next_slice_rows`), with
-    `market_rest()` between two. Slices bump `rev` only; the write makes ONE history bump (`bump_history_once`), marked
+    `bars_sqlite.between_write_slices()` between two (the market-hours rest, and the lock to a writer already waiting). Slices bump `rev` only; the write makes ONE history bump (`bump_history_once`), marked
     before the first slice so a hard kill still owes it (rth_write_budget, N1). Returns the rows accepted, as put_bars.
     (2026-12-17) A BACKGROUND caller's write (the warm loops and the pre-warm: `set_background_caller`) gives way to a
     live push before each of its transactions (`rth_write_budget.bulk_writes`); a member's request never does."""
@@ -5929,7 +5932,7 @@ def _put_bars_bounded_now(ticker: str, tf: str, rows: list, *, date_tf: bool, on
     kw = {"date_tf": date_tf}
     if on_conflict != "replace":
         kw["on_conflict"] = on_conflict
-    if not rows or not _rth.in_market_hours() or len(rows) <= _rth.SLICE_FIRST_ROWS:
+    if not rows or not _rth.slice_writes() or len(rows) <= _rth.SLICE_FIRST_ROWS:
         return _sqlite.put_bars(ticker, tf, rows, **kw) if rows else 0
     tu = ticker.upper()
     try:
@@ -5964,7 +5967,7 @@ def _put_bars_bounded_now(ticker: str, tf: str, rows: list, *, date_tf: bool, on
             while i < len(group):
                 part = group if one else group[i:i + size]
                 if parts:
-                    _rth.market_rest()
+                    _sqlite.between_write_slices()     # the market-hours rest; a writer already waiting goes first
                 t0 = _time.monotonic()
                 n += _sqlite.put_bars(ticker, tf, part, history_acc=acc, **kw)
                 if not one:
