@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "BROKER VALUE HISTORY (engine 121): with the strategy broker on, the past of a broker value (`strategy.position_size[1]`) is committed once per bar on the line that reads it and read from that series (pineRuntimeFrontend.js, case 'offset'). It is refused in words inside a nested block or a function body, and in a strategy whose fills can land after the script ran on a bar (process_orders_on_close, calc_on_order_fills, a close passed `immediately`: strategyBroker.js::brokerFillsAfterRun). An order whose stated size is not a whole number of units refuses by name instead of filling a fraction (broker.js). Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "BVH-1",
+   "mutant": "the past of a broker value takes the column path again (refused with the broker on)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (brokerMode && !inRequestValue && holdsBrokerRead(node.arg, scope)) {",
+   "to": "if (false && brokerMode && !inRequestValue && holdsBrokerRead(node.arg, scope)) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "is the value the script read on the bar before, on every bar"
+  },
+  {
+   "id": "BVH-2",
+   "mutant": "`[1]` reads the bar's own value (the ring is skipped)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          if (brokerHistoryAt === null) brokerHistoryAt = offAt\n          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)",
+   "to": "          if (brokerHistoryAt === null) brokerHistoryAt = offAt\n          return read(hoisted.slot)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "is the value the script read on the bar before, on every bar"
+  },
+  {
+   "id": "BVH-3",
+   "mutant": "a read inside a function body is committed per call instead of refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const hoisted = owner === null ? hoistCommittedSeries(node.arg, scope, 'broker history') : null",
+   "to": "const hoisted = hoistCommittedSeries(node.arg, scope, 'broker history')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "a read with no place to commit it once per bar refuses in words"
+  },
+  {
+   "id": "BVH-4",
+   "mutant": "a strategy whose fills can land after the script ran is served the past of a broker value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (brokerHistoryAt !== null && fillsAfterRun) {",
+   "to": "if (false && brokerHistoryAt !== null && fillsAfterRun) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "a strategy whose fills can land after the script ran on a bar refuses in words"
+  },
+  {
+   "id": "BVH-5",
+   "mutant": "`process_orders_on_close` is no longer one of the settings that let a fill follow the run",
+   "file": "app/src/components/chart/engine/ast/strategyBroker.js",
+   "from": "if (decl && decl.processOrdersOnClose === true) return 'sets `process_orders_on_close`'",
+   "to": "if (decl && decl.processOrdersOnClose === 'never') return 'sets `process_orders_on_close`'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "a strategy whose fills can land after the script ran on a bar refuses in words"
+  },
+  {
+   "id": "BVH-6",
+   "mutant": "an `immediately` argument on a close is not noticed",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (placed[BROKER_OPS[word].params.indexOf('immediately')] != null) brokerImmediately = true",
+   "to": "if (placed[BROKER_OPS[word].params.indexOf('immediately')] != null) brokerImmediately = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "a strategy whose fills can land after the script ran on a bar refuses in words"
+  },
+  {
+   "id": "BVH-7",
+   "mutant": "a fractional stated size is filled as stated again",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "if (finite(qtyV) && !Number.isInteger(qtyV)) {",
+   "to": "if (false && finite(qtyV) && !Number.isInteger(qtyV)) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
+   "expectRed": "a stated size that is not a whole number of units is refused by name"
+  }
+ ]
+}

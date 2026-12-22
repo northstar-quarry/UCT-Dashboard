@@ -1711,6 +1711,14 @@ export function makeBroker(cfg, data) {
       }
     }
     let qty = qtyV
+    // ⭐⭐ Engine 121 — A STATED SIZE THAT IS NOT A WHOLE NUMBER OF UNITS (`qty = strategy.equity / close`) REFUSES BY
+    // NAME. It was filled exactly as stated (138.15971262779775 shares), and its marker would print that number. The
+    // default sizes are floored to whole units for a minimum contract of 1 (`defaultSize`, witnessed); what
+    // TradingView does with a fraction the script states itself (floor it, round it, reject it) no committed capture shows.
+    if (finite(qtyV) && !Number.isInteger(qtyV)) {
+      throw new BrokerRefusal(`${fn} \`${id}\` with a stated quantity of ${qtyV}, which is not a whole number of units: how `
+        + 'TradingView turns a fractional order size into the size it fills has not been measured', 'Q-S1a')
+    }
     // [B-QTY] na -> the declaration's default order size (W9-T4: fixed, cash or percent of equity)
     const sized = {}
     if (!finite(qty)) qty = defaultSize(type === 'stoplimit' ? 'stop-limit' : type, id, bar, dir, kind, sized, level)
