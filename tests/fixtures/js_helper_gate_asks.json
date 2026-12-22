@@ -1,0 +1,191 @@
+{
+ "_doc": "Asks written for the tests of seven helper triggers (helperTable.json gated[<row>].when, with the row's `unless` words taken out first). 'yes' names the helper in the member's own words; 'no' is near in words and wants something else. 'held' lists asks two rows that were NOT widened must keep refusing: a cloud or a ribbon between plotted averages is a `fill` output, not bar.linefill (which shades between two bar.line drawings), and a win rate or a tally is the stats table, not a result per trade. Read by tests/test_js_helper_gate_asks.py and jsLaneHelperGateAsks.test.js, so Python's re and the browser's RegExp are held to one answer.",
+ "rows": {
+  "trade.stop": {
+   "yes": [
+    "go long when the 9 ema crosses over the 21 with a stop 2 atr below and sell on the cross back down",
+    "opening range breakout: go long above the range, stop under the range low, get out by the close",
+    "buy the third red close in a row, exit after 5 bars or at a 3% stop under the entry, and mark the entries and exits",
+    "enter when price closes under the lower band, exit at the middle band, stop 8% below the entry",
+    "buy a close over the 20 day high, stop at the breakout bar's low, and sell on a close under the 21 ema",
+    "trend following strategy that pyramids: enter on a close over the 50 day high, add another unit every time price gains one atr since the last add, never more than four units in total, and trail one stop 2.5 atr under the highest close for the whole position",
+    "backtest buying the golden cross and selling the death cross\nnow add a stop 5% under the entry",
+    "short when price loses the 50 day average, cover on a close back above it, with a stop over the prior swing high",
+    "long above the premarket high with a stop at vwap, sell before the bell",
+    "buy when rsi 2 closes under 10 with a stop 3% below and a target at the 5 day average",
+    "mark every entry and exit of a 10/30 cross and draw the stop under each entry"
+   ],
+   "no": [
+    "draw a line 2 atr under the last swing low as my stop level",
+    "plot an atr stop line that flips sides when price closes through it",
+    "shares to buy with the stop at today's low and targets at 2r and 3r",
+    "alert me when price stops going up for three bars",
+    "make the lines stop at the end of the session",
+    "a table with my entry, my stop and the distance between them in percent",
+    "williams %r pullback strategy: buy under -90, sell over -20 or after 10 bars, shown with an equity curve\nmake the time stop 15 bars",
+    "show where a 7% stop would sit under each breakout bar",
+    "mark the entries of a 20 day high breakout and put a dotted line at the stop for each"
+   ]
+  },
+  "eventStats": {
+   "yes": [
+    "show what happened 10 days after each signal, with the win rate",
+    "after every close over the upper band, what happened over the next 5 and 10 days? average and win rate in a table",
+    "table of what the stock did 3, 5 and 10 days after each earnings report",
+    "count the times it closed up four days running and show the average move on the following day",
+    "average next-day return after a close in the top tenth of the day's range",
+    "compare the average next 5 day return on days above the 20 ema with days below it",
+    "next-day stats for gap ups over 3%: count and percent positive",
+    "what happened next each time volume tripled its average",
+    "median return 20 bars after every golden cross",
+    "the typical gain over the following 10 sessions once a breakout holds"
+   ],
+   "no": [
+    "draw a dot three bars after each cross",
+    "stop drawing the line 20 bars after each signal",
+    "what happened to my indicator? the line is gone",
+    "mark the first up day after three down days in a row",
+    "label how far price moved in the 5 days before each earnings date",
+    "20 day average of volume, and colour the next bar when it doubles",
+    "expected move over the next week from the options chain",
+    "show the average volume for the next earnings week in a label",
+    "extend each gap box until 10 days after the gap, then remove it"
+   ]
+  },
+  "divergence": {
+   "yes": [
+    "flag when rsi diverges from price",
+    "obv diverging from price over the last 60 bars, with a line between the two swings",
+    "show where price and the macd histogram diverged this year",
+    "mark the bars where momentum diverges at new highs",
+    "price makes a lower low but rsi makes a higher low: put a green dot there",
+    "arrow when price prints a higher high while the stochastic prints a lower high",
+    "tell me when price is diverging against the money flow index",
+    "relative volume in a pane, and show when it diverges from price",
+    "when the cci makes a shallower low while price makes a deeper low, label it",
+    "price diverged with the a/d line twice this quarter, mark both"
+   ],
+   "no": [
+    "alert when qqq and spy diverge by more than 1% on the day",
+    "shade the area when the 10 and 20 emas start diverging",
+    "price diverges from its 50 day average by more than 3 atr",
+    "label swings as higher high, lower high, higher low or lower low",
+    "mark when price makes a lower low but closes back above the prior higher low",
+    "colour lower lows red while higher lows are green",
+    "when price makes a higher high and then a lower high, draw a line between them",
+    "the two bands diverge when volatility expands: plot the width between them",
+    "show the spread between xle and crude and flag when the two lines diverge"
+   ]
+  },
+  "seasonality": {
+   "yes": [
+    "table of the average return for each calendar month across all the history",
+    "average return by calendar quarter, q1 to q4",
+    "returns per weekday in a small table",
+    "what is the strongest month for this stock historically",
+    "show me the weakest months of the year for xle",
+    "best weekday to hold this, with the win rate",
+    "how do the quarters of the year compare for this stock",
+    "performance in each quarter of the calendar, averaged over ten years",
+    "gains for every weekday, monday to friday",
+    "return by calendar month as columns in a pane"
+   ],
+   "no": [
+    "draw a box for each calendar quarter from its high to its low",
+    "label the highest close of every calendar month",
+    "eps for each quarter as labels above the earnings bars",
+    "sales growth in each quarter as columns",
+    "mark each quarter where shares outstanding fell",
+    "reset the count each quarter",
+    "lines at last month's and last week's high and low",
+    "anchor a vwap at the first bar of the calendar year",
+    "the stock's return for the quarter so far, in the corner",
+    "show this month's change in percent next to price"
+   ]
+  },
+  "volumeProfile": {
+   "yes": [
+    "work out where the most volume traded over the last 100 days and draw a line at that price",
+    "which price had the most volume this year? mark it",
+    "find the price level with the most volume since the last earnings report",
+    "line at the price where most of the volume changed hands over the last 60 bars",
+    "tell me where most volume was traded this quarter and put a label at that price",
+    "what price level saw the most volume during this base",
+    "show the price at which the most volume traded today",
+    "where the most volume changed hands since the low, which price is it"
+   ],
+   "no": [
+    "mark the day with the most volume this year",
+    "which bar had the most volume in the last 50 bars? put a dot on it",
+    "highlight the session where the most volume traded and label its closing value",
+    "volume bars coloured by whether price closed up or down",
+    "average volume at each time of day as a line",
+    "show the price where the 50 day average sits",
+    "label the highest volume bar of each week with its volume",
+    "what price was the stock at when volume peaked last month"
+   ]
+  },
+  "rank": {
+   "yes": [
+    "which sector etf is leading? compare xlk, xlf, xle and xlv over 20 days in a table",
+    "table of spy, qqq, iwm and dia with each one's distance from its 50 day average, sorted from strongest to weakest",
+    "compare smh, xlu and xle over the last month and put the strongest first",
+    "list xlk, xlf and xlv from weakest to strongest by 3 month return",
+    "a table of my five etfs sorted by strongest 10 day move",
+    "which of these is lagging: nvda, amd, avgo, mu",
+    "show qqq, iwm and dia in a table with the weakest on top",
+    "which index is strongest this week, spy, qqq or iwm"
+   ],
+   "no": [
+    "list my trades sorted from best to worst",
+    "which stock is this chart showing",
+    "percent rank of the close over 100 days in a pane",
+    "table with the 1 week and 1 month returns of spy, qqq and iwm",
+    "is the rs line leading price to new highs? put a dot when it does",
+    "sort the table by date, newest first",
+    "mark the strongest close of the week",
+    "rs rating from 1 to 99 in the corner",
+    "put the first signal of each trend on top of the bar"
+   ]
+  },
+  "swings": {
+   "yes": [
+    "williams fractals with 2 bars each side, an arrow on each",
+    "mark every fractal high and fractal low",
+    "join the last two fractal highs with a line",
+    "bill williams fractals on the 15 minute chart",
+    "up and down fractals as small triangles",
+    "draw a level at each fractal low until price closes under it",
+    "five bar fractals, the classic kind, labelled with their price",
+    "williams fractal breakout: alert on a close over the last up fractal"
+   ],
+   "no": [
+    "fractal adaptive moving average, 16 bars",
+    "plot the fractal dimension index in a pane",
+    "frama line coloured by slope",
+    "floor pivots with r1 to r3 and s1 to s3",
+    "monthly pivot points as lines",
+    "highest high of the last 20 bars as a line",
+    "mark inside bars and the mother bar's range",
+    "a fractal efficiency ratio like kaufman's, smoothed"
+   ]
+  }
+ },
+ "held": {
+  "linefill": [
+   "shade the cloud between the weekly 8 and 9 emas",
+   "a cloud between the 20 and 50 day averages, green when the fast one is on top",
+   "ema ribbon of 8 lines from 10 to 80, green when stacked in order",
+   "ichimoku cloud with all five lines",
+   "cloud stocks versus the nasdaq as a ratio line",
+   "a ribbon of five atr lines in a pane",
+   "tint the day's bars by cloud cover from the weather feed"
+  ],
+  "trade.results": [
+   "backtest a 20 day breakout and show the win rate and the average gain",
+   "go long above the range, get out by the close, and keep a tally of wins and losses in a table",
+   "strategy test of the 10/30 cross with a stats table",
+   "how would buying every 4% gap up and holding 5 bars have done? give me the numbers"
+  ]
+ }
+}
