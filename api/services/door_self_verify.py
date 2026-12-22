@@ -3643,6 +3643,13 @@ def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mappi
     return with_lints(_bounded(_verify_pine, source, message, chart, bars, runtime_permitted), "pine", source, message)
 
 
+def pine_windows() -> Dict[str, int]:
+    """The two history windows a Pine run of the engine is handed (see `_engine_verdict`), for a second run of the same
+    script (`door_pine_silence`). This module is the strategy window's one reader."""
+    return {"strategyWindowBars": bars_window.STRATEGY_HISTORY_WINDOW_BARS,
+            "listingDepthBars": bars_window.HISTORY_WINDOW_BARS}
+
+
 def _verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
                  runtime_permitted: bool = False) -> Verdict:
     """A Pine script, turned into the chart door's document as the chart turns it, run on the chart's own bars and
@@ -3664,8 +3671,10 @@ def _verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapp
         except Exception:                              # noqa: BLE001 -- unreadable: the runtime lane stays unchecked
             logger.warning("[self-verify] the runtime lane's lists could not be read; not sent")
             payload = {"source": source}
-    return _engine_verdict("pine", payload, message, chart, bool(_PINE_LIVE_RX.search(source)), bars,
-                           drawing_families(source))
+    from api.services import door_pine_silence   # (2026-12-21) each alert condition counted, on the longer history
+    return door_pine_silence.counted(
+        _engine_verdict("pine", payload, message, chart, bool(_PINE_LIVE_RX.search(source)), bars,
+                        drawing_families(source)), source, message, chart, bars)
 
 
 def public_facts(verdict: Optional[Verdict]) -> Optional[Dict[str, Any]]:
