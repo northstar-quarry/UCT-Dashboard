@@ -2,7 +2,7 @@
   "platform": "ios",
   "global": "uctNative",
   "origin": "https://uctintelligence.com",
-  "bridgeVersion": 7,
+  "bridgeVersion": 8,
   "properties": ["platform", "bridgeVersion", "shellVersion", "capabilities", "billingMode"],
   "methods": [
     "ready", "getAppInfo", "onRoute", "onResume", "onPause",
@@ -18,9 +18,11 @@
     "session.enroll", "session.recover", "session.signOut", "session.status",
     "quickActions.setRecent",
     "widgets.reload",
-    "liveActivity.isAvailable", "liveActivity.start", "liveActivity.update", "liveActivity.end", "liveActivity.getState", "liveActivity.onChange"
+    "liveActivity.isAvailable", "liveActivity.start", "liveActivity.update", "liveActivity.end", "liveActivity.getState", "liveActivity.onChange",
+    "review.request",
+    "textSize.get", "textSize.onChange"
   ],
-  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode", "site-events", "badge", "session-keeper", "quick-actions", "widgets", "share-target", "notification-actions", "live-activity"],
+  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode", "site-events", "badge", "session-keeper", "quick-actions", "widgets", "share-target", "notification-actions", "live-activity", "store-review", "text-size"],
   "features": {
     "core": ["ready", "getAppInfo", "onRoute", "onResume", "onPause"],
     "native-push": ["push.getPermission", "push.requestPermission", "push.register", "push.onToken", "push.onRegistrationError", "push.onTap", "push.onForeground", "push.clearDelivered", "push.getToken"],
@@ -39,7 +41,9 @@
     "widgets": ["widgets.reload"],
     "share-target": [],
     "notification-actions": [],
-    "live-activity": ["liveActivity.isAvailable", "liveActivity.start", "liveActivity.update", "liveActivity.end", "liveActivity.getState", "liveActivity.onChange"]
+    "live-activity": ["liveActivity.isAvailable", "liveActivity.start", "liveActivity.update", "liveActivity.end", "liveActivity.getState", "liveActivity.onChange"],
+    "store-review": ["review.request"],
+    "text-size": ["textSize.get", "textSize.onChange"]
   },
   "values": {
     "platform": "ios",
