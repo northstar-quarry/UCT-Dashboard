@@ -202,6 +202,9 @@ def test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal():
     try:
         host, port = s.getsockname()
         assert host == "127.0.0.1" and port > 0
+        # TAKEN = listening, as the leader's socket is once uvicorn serves it: Linux lets a second SO_REUSEADDR
+        # socket bind a port that is only bound (the runner's red, 2026-12-21), never one that listens.
+        s.listen(1)
         if os.name != "nt":                        # Windows lets SO_REUSEADDR share a bound port
             assert web_roles.bind_loopback_socket(port) is None
     finally:
