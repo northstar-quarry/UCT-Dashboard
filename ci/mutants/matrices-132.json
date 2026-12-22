@@ -9,7 +9,7 @@
    "from": "      sign = -sign\n",
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
-   "expectRed": "B41 det 3x3"
+   "expectRed": "swapping two rows turns the sign of the determinant"
   },
   {
    "id": "MX2",

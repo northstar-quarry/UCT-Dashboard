@@ -47,6 +47,13 @@ describe('what follows from the readings', () => {
     expect(dets).toBeCloseTo(1, 12)
     expect(sum).toBeCloseTo(trace, 10)
   })
+  it('swapping two rows turns the sign of the determinant', () => {
+    // no matrix in the readings needs a row swap on the way
+    const rows = [[1, 2, 0], [3, 4, 1], [5, 0, 2]]
+    const [sum, det] = last(...make('m', rows), 'd = m.det()', 'm.swap_rows(0, 2)', 'plot(d + m.det())', 'plot(d)')
+    expect(sum).toBeCloseTo(0, 12)
+    expect(det).toBeCloseTo(1 * (4 * 2 - 1 * 0) - 2 * (3 * 2 - 1 * 5), 12)
+  })
   it('pinv of a tall matrix is a left inverse', () => {
     const [one, zero] = last(...make('m', [[1, 2], [3, 4], [5, 7]]), 'p = m.pinv().mult(m)', 'plot(p.get(1, 1))', 'plot(p.get(0, 1))')
     expect(one).toBeCloseTo(1, 12)
