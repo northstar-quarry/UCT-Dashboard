@@ -20,10 +20,9 @@
 // NO op can set them — `meta.semantics` in particular is the store's decision
 // (`user_definitions.decide_semantics`), never the engine's.
 
-import {
-  buildDefinition, dataPlotDefs, storedSourceFor, chipName, isUntouchedRow, DEFAULT_PLOT1_LABEL, PANE_PLACEMENT,
-  LEVELS_PLOT_KEY,
-} from '../BuilderSheet'
+import { buildDefinition, DEFAULT_PLOT1_LABEL, PANE_PLACEMENT, LEVELS_PLOT_KEY } from '../buildDefinition'
+import { dataPlotDefs, storedSourceFor, isUntouchedRow } from '../documentParts'
+import { chipName } from '../../engine/labelText'
 import { BUILDER_INPUTS, chromeInputKeys, chromeInputsFor } from '../builderInputs'
 import { evaluateFormula } from '../FormulaField'
 import { paletteRowFields, isSettinglessColumn } from '../paletteInputs'

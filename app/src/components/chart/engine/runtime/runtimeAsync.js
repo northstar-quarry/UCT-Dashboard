@@ -33,6 +33,17 @@ import { bindSymbolOf } from '../ast/bind.js'
 import { noteRuntimeRunStarted, noteRuntimeRunSettled, resetRuntimeRunTelemetry } from '../runtimeRunTelemetry.js'
 import { RUNTIME_WORKER_READY, RUNTIME_WORKER_READY_ASK, RUNTIME_WORKER_WARM } from './workerReady.js'
 import { strippedForScan } from '../ast/pine.js'
+// ⭐⭐ (2026-12-22) THE RUNTIME LANE BRINGS THE RUN HALF'S OBJECT RAIL WITH IT. A run half asks this lane first
+// (`nativeRegistry.askRunHalf`: no lane, no run) and the object rail after (`run-half:rail-not-loaded` when none is
+// registered, `runHalfRailSeam.js`). The rail registered itself only when `binder.js` loaded ("every chart has it"), so
+// a lane installed with no chart (the member door installs it, `ensureRuntimeLane`) served run halves the rail then
+// refused; the engine tests that run the door with no chart had the rail only through the door's graph, which reached
+// the whole sheet through a cycle until that cycle was cut (builder/memberPane/memberDoorNoSheetCycle.test.js). Loaded
+// HERE, not in the registry: the registry is reached by pages that never run a script (Settings, AccountHours, ...),
+// and the rail's ~75 KB would have joined 39 of their lazy chunks. The rail's graph reaches neither this module nor the
+// registry (no cycle), and its registration is the module's one evaluation: binder.js loading it too registers nothing
+// twice. Rail: engine/__tests__/runHalfLoadsItsRail.test.js.
+import '../runHalfObjectRail.js'
 
 let _ready = false
 let _worker = null

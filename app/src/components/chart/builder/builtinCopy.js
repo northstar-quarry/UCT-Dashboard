@@ -7,7 +7,7 @@
 import { buildFromModel, evaluateRowSource } from './authoring/model'
 import { BUILDER_INPUTS, chromeInputsFor } from './builderInputs'
 import { declaredInputs } from '../engine/ast/lint'
-import { draftDefId } from './BuilderSheet'
+import { draftDefId } from './documentParts'
 import { SPECS, customizability } from './builtinForks'
 import { derivedDefName } from './authoring/derivedName'
 

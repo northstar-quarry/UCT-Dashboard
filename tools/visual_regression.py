@@ -25,6 +25,9 @@ same on every run. On top of that, each capture:
   * MASKS regions that are dynamic by nature: every <canvas> (charts), <video>, <iframe>,
     <time>, and anything marked `data-vr-mask` (add the attribute to a new live region), plus
     the per-route selectors in config.json;
+  * marks the joystick hub's one-time hint as SEEN before the first shot (`pin_one_time_hints`). It
+    leaves by itself after 8 s and saves that on the account, so whether a shot had it depended on
+    how fast the pages before it loaded: two exact pictures of the same code (2026-12-22);
   * takes the screenshot TWICE, a second apart: if the two differ, the route is UNSTABLE and is
     reported, never compared (an animation or timer the rules above missed is a finding about
     the instrument, not a regression).
@@ -164,6 +167,28 @@ def compare(candidates: Path, baselines: Path, cfg: dict, report: Path | None) -
 
 # ── Capturing (needs Playwright and a running site) ──────────────────────────────────────────
 
+HUB_PREF_KEY = "joystick_hub"      # app/src/hub: the hub's settings blob, saved on the account
+HUB_HINT_SEEN = "coachMarkSeen"    # ...and the flag HubCoachMark.jsx sets once its hint has gone
+
+
+def pin_one_time_hints(request, base: str) -> None:
+    """Mark the hub's one-time hint as seen on the signed-in account, so no shot can have it.
+
+    `POST /api/auth/preferences` REPLACES the whole value, so this reads, merges and writes. It raises when the
+    server refuses: a capture that silently went on would be back to two possible pictures."""
+    url = f"{base}/api/auth/preferences"
+    got = request.get(url)
+    if not got.ok:
+        raise RuntimeError(f"could not read the account's preferences (HTTP {got.status})")
+    stored = (got.json() or {}).get(HUB_PREF_KEY)
+    hub = json.loads(stored) if isinstance(stored, str) and stored else (stored or {})
+    if hub.get(HUB_HINT_SEEN) is True:
+        return
+    put = request.post(url, data={"key": HUB_PREF_KEY, "value": json.dumps({**hub, HUB_HINT_SEEN: True})})
+    if not put.ok:
+        raise RuntimeError(f"could not save the hub hint as seen (HTTP {put.status})")
+
+
 def capture(args, cfg: dict) -> int:
     from playwright.sync_api import sync_playwright
 
@@ -195,6 +220,11 @@ def capture(args, cfg: dict) -> int:
             page.clock.set_fixed_time(cfg.get("fixed_time", "2026-12-15T15:30:00Z"))
             if args.auth and not args.storage_state:
                 mobile_audit.do_login(page, base)
+            if args.auth or args.storage_state:
+                try:
+                    pin_one_time_hints(page.request, base)
+                except Exception as e:  # noqa: BLE001 -- reported as a capture error (exit 1), never ignored
+                    errors.append(f"{vp_name}: {e}")
             (out / vp_name).mkdir(exist_ok=True)
             for route in routes:
                 rel = f"{vp_name}/{mobile_audit.slug(route)}.png"
