@@ -53,7 +53,46 @@ describe('/delete-account, the public account-deletion page (Google Play Data de
     expect(t).toContain('shown as from a "Former member"')
     expect(t).toContain('They are overwritten within 14 days')
     expect(t).toContain('the connection is revoked at SnapTrade')
-    expect(t).toContain('Not yet removed automatically')
+    expect(t).toContain('we ask again every 30 minutes until it confirms')
+  })
+
+  // 2026-12-21: the automatic deletion erases every store. The page may not promise a removal "by hand" for
+  // account data, or call anything "not yet removed", again: tests/test_account_deletion_end_to_end.py is the
+  // proof that nothing is left. What this page names as deleted is what the purge code deletes, by store.
+  it('promises nothing by hand for account data: what it lists as deleted, the purge code deletes', () => {
+    render(<MemoryRouter><DeleteAccountInfo /></MemoryRouter>)
+    const t = shown()
+    expect(t).not.toMatch(/not yet removed|by hand|not erased by the automatic deletion/i)
+    const erasure = repo('api', 'services', 'member_store_erasure.py')
+    for (const [words, table] of [
+      ['saved chart layouts with their earlier versions and share links', '"charts_layouts"'],
+      ['saved chart layouts with their earlier versions and share links', '"workspace_doc_versions"'],
+      ['saved colour themes', '"theme_sets"'],
+      ['breadth measures you wrote', '("metric", "owner")'],
+      ['ratings and notes you left on Morning Wire sections and chart patterns', '"wire_feedback"'],
+      ['ratings and notes you left on Morning Wire sections and chart patterns', '"pattern_feedback"'],
+      ['your progress and notes on education videos', '"edu_video_notes"'],
+      ['problem reports you sent from the app', '"hub_reports"'],
+      ['technical error reports and usage counts that carry your account number', '"client_errors"'],
+      ['technical error reports and usage counts that carry your account number', '"flow_explain_user_requests"'],
+      ['our own log of the questions you asked AI Search and the indicator builder', '"ai_search_log", "user_bucket"'],
+      ['our own log of the questions you asked AI Search and the indicator builder', '"demand_rows", "member_key"'],
+    ]) {
+      expect(t).toContain(words)
+      expect(erasure).toContain(table)
+    }
+    const purge = repo('api', 'services', 'journal_two', 'account_purge.py')
+    expect(t).toContain('joined our waiting list or asked for a call with the same email address')
+    expect(purge).toContain('"DELETE FROM waitlist WHERE email = ? COLLATE NOCASE"')
+    expect(purge).toContain('"DELETE FROM ltr_call_requests WHERE email = ? COLLATE NOCASE"')
+    // the SnapTrade retry the page states is the job's own interval
+    expect(repo('api', 'services', 'journal_two', 'broker', 'pending_revokes.py')).toMatch(/^INTERVAL_MINUTES = 30$/m)
+    // the one thing still removed on request is NOT account data, and the page says why
+    expect(t).toContain('Two things are not linked to your account, so deleting it cannot find them.')
+    expect(t).toContain('its activity log clears itself after 30 days')
+    expect(repo('api', 'services', 'discord_render', 'jobs_store.py')).toContain('ROW_RETENTION_S = 30 * 24 * 3600')
+    // and the staff notice the deletion itself sends carries no email address
+    expect(repo('api', 'services', 'account_deletion.py')).toContain('_discord("A member asked to delete their account "')
   })
 
   // The numbers on the page are the server's. A changed wait or backup window turns this red until the page
