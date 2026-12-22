@@ -10,7 +10,7 @@
 import { PRELUDE } from './prelude.js'
 import { scriptReadPlan, parseReadKey, SCRIPT_READ_BACK_MAX, SCRIPT_READS_UNDECLARED_GUARD as SCRIPT_READS_UNDECLARED } from './scriptReads.js'
 import BOUNDS from './drawingBounds.json'
-import { barTimeMs } from './packBars.js'
+import { barTimeMs, scriptTicker } from './packBars.js'
 import { SCRIPT_MAX_BARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
 
 /** ⭐⭐ (2026-11-30, gap #2) the drawing caps every run is handed (`drawingBounds.json`, the one source: the server lane and
@@ -37,7 +37,7 @@ export const MAX_BARS = SCRIPT_MAX_BARS
 /** The longest script accepted. */
 export const MAX_SOURCE_CHARS = 60000
 
-export { barTimeMs }
+export { barTimeMs, scriptTicker }
 
 export class ScriptLaneError extends Error {
   constructor(code, message, extra) { super(message); this.code = code; if (extra) Object.assign(this, extra) }
@@ -53,12 +53,14 @@ export class ScriptLaneError extends Error {
  *   declaration) and the host's reader of ONE read (`scriptReads.js::readKey`), asked by the script the first time it
  *   reads it. Its time is not counted against the deadline (the formula lane's compute, not the script's); a refusal it
  *   answers stops the run under its own guard. Absent: every `bar.symbol` / `bar.tf` reads `null` (the builder's check).
+ *   `ticker` (2026-12-21): the symbol of the chart this run is for, read by the script as `bar.ticker` (`scriptTicker`);
+ *   absent, `bar.ticker` is ''.
  * @returns {{meta: object, columns: Record<string, Float64Array>, drawings: object[]}} `drawings` (gap #2): the labels,
  *   boxes, lines and tables alive after the last bar, `{id, kind, born, at, props, cells?}` (`prelude.js::__draw`)
  * @throws {ScriptLaneError} code: `script:too-long` | `script:too-many-bars` | `script:syntax` | `script:runtime` |
  *   `script:work-limit` (its work, the same on any computer) | `script:deadline` (the clock) | `script:memory` | `script:shape` | `script:reads-undeclared` | a read's own refusal
  */
-export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads = null }, limits = null) {
+export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads = null, ticker = '' }, limits = null) {
   if (typeof source !== 'string' || source.length > MAX_SOURCE_CHARS) {
     throw new ScriptLaneError('script:too-long', `a script is at most ${MAX_SOURCE_CHARS} characters`)
   }
@@ -177,6 +179,7 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
       bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, barTimeMs(b.t)]),
       inputs, data, caps: DRAWING_CAPS,
       ...(reads && typeof reads.read === 'function' ? { reads: { symbols: reads.symbols || [], timeframes: reads.timeframes || [] } } : {}),
+      ...(scriptTicker(ticker) ? { ticker: scriptTicker(ticker) } : {}),
     }
     const json = step(`__run(${JSON.stringify(payload)})`, 'uct-run.js')
     // ⛔ a refused read stops the run even when the script caught the error it raised: nothing is drawn around a hole

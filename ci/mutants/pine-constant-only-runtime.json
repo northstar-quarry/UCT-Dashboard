@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "CONSTANT-ONLY (2026-12-21): a script whose every plot is a constant is translated by the host lane and offered no row (`pine:constant-only`), so the member door answered \"declares nothing a chart can draw\" without asking the per-bar lane, which draws a constant and computes its colour. `paneGate.js::runtimeConstantOf` is the question (the translation is ok, carries that notice and refused nothing else) and `memberPaneDefinition.js` asks it beside the general fallback. A decline leaves the member the sentence they had. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "CO-1",
+   "mutant": "the door never asks the per-bar lane about a constant-only script (the heat row is refused as nothing to draw again)",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "if (routed || runtimeFallbackOf(t) || runtimeConstantOf(t)) {",
+   "to": "if (routed || runtimeFallbackOf(t)) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/constantOnlyRuntime.test.js",
+   "expectRed": "a heat row: 1 on every bar, green on the six up bars and red on the other six"
+  },
+  {
+   "id": "CO-2",
+   "mutant": "a translation that refused something else beside the notice is asked too (one notice is enough)",
+   "file": "app/src/components/chart/engine/ast/paneGate.js",
+   "from": "return refusals.length > 0 && refusals.every((r) => !!r && r.guard === CONSTANT_ONLY_GUARD)",
+   "to": "return refusals.length > 0 && refusals.some((r) => !!r && r.guard === CONSTANT_ONLY_GUARD)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/constantOnlyRuntime.test.js",
+   "expectRed": "nothing, and a translation with no notice, answer no"
+  },
+  {
+   "id": "CO-3",
+   "mutant": "any translated script that offers no row is asked (a script with no plot at all is treated as constant-only)",
+   "file": "app/src/components/chart/engine/ast/paneGate.js",
+   "from": "return refusals.length > 0 && refusals.every((r) => !!r && r.guard === CONSTANT_ONLY_GUARD)",
+   "to": "return refusals.length > 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/constantOnlyRuntime.test.js",
+   "expectRed": "nothing, and a translation with no notice, answer no"
+  },
+  {
+   "id": "CO-4",
+   "mutant": "another lane's verdict is asked (the host-lane check is dropped)",
+   "file": "app/src/components/chart/engine/ast/paneGate.js",
+   "from": "if (!t || typeof t !== 'object' || t.mode !== PANE_LANE || t.ok !== true) return false\n  const refusals = Array.isArray(t.refusals) ? t.refusals : []",
+   "to": "if (!t || typeof t !== 'object') return false\n  const refusals = Array.isArray(t.refusals) ? t.refusals : []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/constantOnlyRuntime.test.js",
+   "expectRed": "the screener's translation of the same script is never asked"
+  }
+ ]
+}

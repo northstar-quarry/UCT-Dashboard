@@ -629,7 +629,22 @@
  *  a comma took the next line's plot with it. Global scope only (where a plot can be written; a line inside a block or a
  *  function body is left as it was), and all or nothing: an arrow, a method chain, a bare expression or an empty segment
  *  keeps the line whole. Rails: __tests__/vendorHarness/vendorHarness.callRun.test.js. */
-export const SCRIPT_ENGINE_VERSION = 120
+/** 121 = (pine/broker-value-history, stacked on 120) THE PAST OF A BROKER VALUE IS READ. Broker on, `strategy.position_size[1]` (any `[k]` over an expression that reads the broker) is committed once
+ *  per bar on the line that reads it and read from that series (`pineRuntimeFrontend.js`, `case 'offset'`): the value on each
+ *  bar is the one the broker hands the script there (B-VAL), `[k]` Pine's series subscript over it. It refused
+ *  `pine:strategy-call` with the broker ON, the commonest way a strategy asks "did my position change on this bar". Refused
+ *  in words where the committed value is not certainly the bar's: inside a nested block or a function body, and in a
+ *  strategy that sets `process_orders_on_close` or `calc_on_order_fills` or passes `immediately` (a fill can land after the
+ *  script ran on the bar; `strategyBroker.js::brokerFillsAfterRun`).
+ *  Rails: runtime/__tests__/brokerValueHistory.test.js. */
+/** 122 = (pine/constant-only-asks-runtime) A SCRIPT WHOSE EVERY PLOT IS A CONSTANT IS ASKED OF THE PER-BAR LANE
+ *  (`paneGate.js::runtimeConstantOf`): the host lane translates it and offers no row (`pine:constant-only`), and the door
+ *  answered "declares nothing a chart can draw" without asking the lane that draws a constant and its per-bar colour. And on
+ *  that lane a plot's `show_last` withholds the row by name and its `trackprice` is named on the drawn row
+ *  (`builder/memberPane/outputDrawArgs.js`): neither was read there before, so a constant written with `show_last = 1`
+ *  was a line across the whole chart. Rails: builder/memberPane/constantOnlyRuntime.test.js,
+ *  builder/memberPane/runtimeOutputArguments.test.js. */
+export const SCRIPT_ENGINE_VERSION = 122
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

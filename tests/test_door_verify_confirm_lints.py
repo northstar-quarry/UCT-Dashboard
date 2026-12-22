@@ -64,7 +64,8 @@ LATEST = "Draw an anchored VWAP that starts on the bar of the most recent earnin
 
 def test_THE_LINT_a_distance_from_the_high_read_one_bar_back():
     assert [x.code for x in door_lints.lints("formula", ENVELOPE, DIST)] == ["from-high-lagged"]
-    pine = "//@version=5\nindicator('d')\nplot((close / ta.highest(high, 252)[1] - 1) * 100)\n"
+    # (2026-12-21) the 252 is a setting here: written as a bare number it is also `hardcoded-asked` (the member named it)
+    pine = "//@version=5\nindicator('d')\nn = input.int(252, 'Lookback')\nplot((close / ta.highest(high, n)[1] - 1) * 100)\n"
     assert [x.code for x in door_lints.lints("pine", pine, DIST)] == ["from-high-lagged"]
     assert door_lints.lints("formula", ENVELOPE, "mark a close above the prior 252-bar high") == []   # CONTROL: a break
     assert door_lints.lints("pine", pine.replace("[1]", ""), DIST) == []                              # CONTROL: fixed

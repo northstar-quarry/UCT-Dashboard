@@ -1,0 +1,70 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a follow-up that asks for a setting the script already has is answered by the door, and an edit that changed nothing claims no change (2026-12-21, set N N041 / N902).",
+ "mutants": [
+  {
+   "id": "AT-1",
+   "mutant": "a number still written into the code no longer sends the ask to the writer",
+   "file": "api/services/already_there.py",
+   "from": "                if any(_same(float(tok.group(0)), v) for v in asked[\"values\"]):\n                    return []",
+   "to": "                if False:\n                    return []",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_already_there.py"
+  },
+  {
+   "id": "AT-2",
+   "mutant": "one setting is called a setting for each side",
+   "file": "api/services/already_there.py",
+   "from": "        if asked[\"sides\"] and len(held) != 2:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_already_there.py"
+  },
+  {
+   "id": "AT-3",
+   "mutant": "a setting the code never reads is called done",
+   "file": "api/services/already_there.py",
+   "from": "            if not re.search(r\"(?:\\.\\s*|\\[\\s*['\\\"]|[{,]\\s*)\" + re.escape(s[\"key\"]) + r\"(?![\\w$])\", rest):",
+   "to": "            if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_already_there.py"
+  },
+  {
+   "id": "AT-4",
+   "mutant": "the door never answers it: every such follow-up is a paid rewrite",
+   "file": "api/services/definition_conversation.py",
+   "from": "        there = already_there.answer(words, prior) if intent == CARRIED_EDIT else None",
+   "to": "        there = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_already_there.py"
+  },
+  {
+   "id": "AT-5",
+   "mutant": "an unchanged JavaScript edit keeps its claim of a change",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                reply = already_there.without_change_claims(reply)   # (2026-12-21) nothing changed: no \"now\", no \"I added\"\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_already_there.py"
+  },
+  {
+   "id": "AT-6",
+   "mutant": "an unchanged Pine edit keeps its claim of a change",
+   "file": "api/services/script_conversation.py",
+   "from": "            reply = already_there.without_change_claims(reply)\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_already_there.py"
+  },
+  {
+   "id": "AT-8",
+   "mutant": "a script of another lane is read as JavaScript",
+   "file": "api/services/already_there.py",
+   "from": "        if not on() or not isinstance(prior, Mapping) or prior.get(\"lane\") != \"js\":",
+   "to": "        if not on() or not isinstance(prior, Mapping):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_already_there.py"
+  },
+  {
+   "id": "AT-9",
+   "mutant": "a message that says more than the one ask is answered as that ask",
+   "file": "api/services/already_there.py",
+   "from": "        m = rx.match(message.strip())",
+   "to": "        m = re.compile(rx.pattern.replace(_TAIL, \"\"), re.I).match(message.strip())",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_already_there.py"
+  }
+ ]
+}

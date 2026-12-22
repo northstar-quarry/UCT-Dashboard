@@ -1572,7 +1572,7 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
-            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked")}
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked", "blank")}
         return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
     except Exception:                                  # noqa: BLE001
         return {"outputs": outs, "drawings": None}
@@ -2298,6 +2298,8 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
 REFUSED_SAID = "the chart cannot draw this script as it is written, so none of it shows on the chart"
 
 
+from api.services import door_finding_words  # noqa: E402 -- the member's words for a finding whose sentence holds code
+
 #: ⭐⭐ (2026-12-12, canary BATCH multi_part-008: "... or leave it out and say so in `reply` and `not_built`" was shown to a
 #: member) THE ONE DOOR FROM A CHECK TO A MEMBER. A finding's ``sentence`` is a plain FACT about the chart; what the assistant
 #: should do about it lives in `repair_note` alone. Every code a check can raise is listed here, with the member's words for
@@ -2312,13 +2314,15 @@ MEMBER_FACTS: Dict[str, Any] = {
     "condition-missing": lambda f: f.sentence.replace("the member named", "you named"),
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
-        "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "from-high-lagged",
+        "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "hardcoded-asked", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE,
         LEVEL_EVERY_BAR)},
+    # ⭐⭐ (2026-12-21, set m ask M024) said in the member's terms, never as code: these win over a None above
+    **door_finding_words.MEMBER_WORDS,
 }
 #: said in place of a fact that still reads like a note to the assistant
 NOT_AS_EXPECTED = "one part of it did not come out as expected"
@@ -3366,8 +3370,10 @@ def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:
                     empty.add(str(key).split("|")[0] or str(key).split("|")[1] or str(key))
                 return ans
             out["reads"] = {**reads, "read": read}
+        from api.services import door_chart_reads as der
         for did, col in (out.get("data_columns") or {}).items():
-            if _all_empty(col):
+            # (2026-12-21) a column the chart's own document answers with nothing is the build's silence, not a gap here
+            if _all_empty(col) and not isinstance(col, der.HeldNone):
                 empty.add(str(did))
         return out
     except Exception:                                  # noqa: BLE001
@@ -3426,7 +3432,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             return _skip(v, "declares-reads")          # reads this check cannot supply: not run, nothing said
         empty: set = set()                             # (2026-12-13) the declared reads that came back with no value
         raw_supply = supply
-        supply = lambda rows_: watched(raw_supply(rows_), empty)   # noqa: E731
+        # (2026-12-21) every run of this check is on the chart's own symbol, as the chart runs it (`bar.ticker`)
+        supply = lambda rows_: {**watched(raw_supply(rows_), empty), "ticker": sym}   # noqa: E731
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")

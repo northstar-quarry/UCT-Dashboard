@@ -15,6 +15,10 @@ os.environ.setdefault("BARS_API_WARMUP", "0")
 # (2026-12-08) /api/ticker-search keeps an answer for 15 s in production; a suite that changes what a search should
 # return between two requests would read the kept one. Tests of the keeping itself set it (tests/test_ticker_search_cache.py).
 os.environ.setdefault("TICKER_SEARCH_CACHE_S", "0")
+# (2026-12-22) the worker's final daily pass (api/services/ffseed_daily_final.py) is ON in production and READS the
+# vendor's grouped daily right before the packs are built: inside a test that runs `ffseed.nightly` on a store holding
+# a row of the as-of session it would ask the vendor. OFF in tests; its own tests set it (tests/test_ffseed_daily_final.py).
+os.environ.setdefault("FFSEED_DAILY_FINAL", "0")
 # (2026-12-19) the junk-bar removal (api/services/bars_junk_remove.py) defaults to DRY in production, which READS the
 # vendor at night: inside a test that runs `ffseed.nightly` it would turn on the hour of the day. OFF in tests; its own
 # tests set it (tests/test_bars_junk_remove.py).
