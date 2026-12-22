@@ -5563,6 +5563,52 @@ def _with_daily_leaves(tree: Any, reads: List[Tuple[Any, str]], named: Optional[
     return dict(tree, args=[_with_daily_leaves(a, reads, named) for a in args])
 
 
+def _json_tag(x: Any) -> str:
+    import json
+    return json.dumps(x, sort_keys=True, default=str)
+
+
+#: ``today_values``' memo: a bar's value of a read of the day it is inside, by what it was computed on. A bar of today that
+#: has closed keeps its row, so each cycle computes only the bars it has not seen.
+_TODAY_MEMO: "Dict[tuple, Any]" = {}
+_TODAY_MEMO_CAP = 50000
+_TODAY_LOCK = __import__("threading").Lock()
+
+
+def _row_sig(rows: Sequence[Mapping[str, Any]]) -> tuple:
+    if not rows:
+        return (0,)
+    last = rows[-1]
+    return (len(rows), last.get("t"), last.get("o"), last.get("h"), last.get("l"), last.get("c"), last.get("v"))
+
+
+def today_values(tag: Any, rows: List[dict], today_rows: Sequence[Optional[Mapping[str, Any]]],
+                 last_value_of: Callable[[List[dict]], Any]) -> List[Any]:
+    """⭐⭐⭐ (2026-12-21) per chart bar: the value of a read of the day the bar is inside, computed on the finished days
+    ``rows`` plus THAT BAR'S OWN day-so-far row (``alert_daily_supply.running_rows``), ``last_value_of(rows + [row])``;
+    None where the bar has no row. ⛔ Nothing after a bar enters its value: a later bar's high, low or close is in no row
+    an earlier bar reads. ``tag`` names everything else the value depends on (the read, its inputs, other symbols'
+    rows), for the memo."""
+    sig = _row_sig(rows)
+    out: List[Any] = []
+    for r in today_rows:
+        if r is None:
+            out.append(None)
+            continue
+        key = (tag, sig, r.get("t"), r.get("o"), r.get("h"), r.get("l"), r.get("c"), r.get("v"))
+        with _TODAY_LOCK:
+            hit = key in _TODAY_MEMO
+            v = _TODAY_MEMO.get(key)
+        if not hit:
+            v = last_value_of(list(rows) + [dict(r)])
+            with _TODAY_LOCK:
+                if len(_TODAY_MEMO) >= _TODAY_MEMO_CAP:
+                    _TODAY_MEMO.clear()
+                _TODAY_MEMO[key] = v
+        out.append(v)
+    return out
+
+
 def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[MaybeNum]:
     _assert_sym_placement(ast, evaluating=True,   # ⭐⭐ E106: a data read is refused where it is COMPUTED
                           supplied=(opts or {}).get("symbols"))
@@ -5599,6 +5645,24 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
             at, _stale = daily_read_placement(supply["bars"], bars, base, supply.get("newestFinal") is True,
                                               inside=node.get("inside") is True)
             col = [child[j] if j >= 0 else NAN for j in at]
+            today = supply.get("today") if node.get("inside") is True else None
+            if isinstance(today, Mapping) and isinstance(today.get("rows"), list) and len(today["rows"]) == n:
+                # ⭐⭐⭐ (2026-12-21) each of today's bars: the read on the finished days plus ITS OWN day so far
+                # (``today_values``), never a later bar's; another symbol read under the alert's own name reads it too
+                own = [t for t in (today.get("own") or []) if t in (supply.get("symbols") or {})]
+                syms = supply.get("symbols") or {}
+
+                def _last(rows, _node=node, _opts=child_opts, _own=own, _syms=syms):
+                    o = dict(_opts, newestBarIsForming=None, chartClockSink={})
+                    if _own:
+                        o["symbols"] = dict(_syms, **{t: list(_syms[t]) + [rows[-1]] for t in _own})
+                    got = interpret(_node["args"][0], rows, inputs, budget, scalars, o)
+                    return got[-1] if got else None
+                tag = ("node", _json_tag(node["args"][0]), _json_tag(inputs), _json_tag(scalars),
+                       tuple((t, _row_sig(v)) for t, v in sorted(syms.items()) if isinstance(v, list)), tuple(own))
+                vals = today_values(tag, supply["bars"], today["rows"], _last)
+                col = [(NAN if v is None else float(v)) if today["rows"][i] is not None else col[i]
+                       for i, v in enumerate(vals)]
         columns[name] = col
         if any(not math.isfinite(v) for v in col):           # (2026-12-12) a reason for a bar this chart does not have is none
             _name_chart_clock(opts, list(child_clock))

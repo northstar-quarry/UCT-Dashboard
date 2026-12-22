@@ -333,13 +333,21 @@ def periods_on_rows(code: str, field: str, rows: List[Mapping[str, Any]]) -> Lis
 
 
 def periods_inside(code: str, field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
-                   chart_tf: Any, newest_final: bool) -> List[Any]:
-    """The same read below a day: each chart bar the value of the day it is inside (``periods_on_rows``)."""
+                   chart_tf: Any, newest_final: bool, today: Optional[Sequence[Optional[Mapping[str, Any]]]] = None
+                   ) -> List[Any]:
+    """The same read below a day: each chart bar the value of the day it is inside (``periods_on_rows``). ``today``: one
+    day-so-far row per chart bar (``alert_daily_supply.running_rows``), so each of today's bars reads its period through
+    ITSELF and never a later bar (``ast_interpret.today_values``)."""
     from api.services import ast_interpret
     rows = [dict(b) for b in frame_bars]
     per_day = periods_on_rows(code, field, rows)
     at, _stale = ast_interpret.daily_read_placement(rows, list(chart_bars), chart_tf, newest_final, inside=True)
-    return [per_day[j] if isinstance(j, int) and 0 <= j < len(per_day) else None for j in at]
+    out = [per_day[j] if isinstance(j, int) and 0 <= j < len(per_day) else None for j in at]
+    if today is not None and len(today) == len(out):
+        vals = ast_interpret.today_values(("periods", code, field), rows, today,
+                                          lambda rs: (periods_on_rows(code, field, rs) or [None])[-1])
+        out = [vals[i] if today[i] is not None else v for i, v in enumerate(out)]
+    return out
 
 
 _SOURCE_PARTS = {"hl2": ["high", "low"], "hlc3": ["high", "low", "close"], "ohlc4": ["open", "high", "low", "close"]}
