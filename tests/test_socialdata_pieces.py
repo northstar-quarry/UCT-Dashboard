@@ -75,6 +75,18 @@ def test_a_network_failure_is_the_callers_usual_error(monkeypatch):
             call()
 
 
+@pytest.mark.parametrize("asked", ["timeline", "shadow", "search", "typo", None])
+def test_on_socialdata_the_tape_never_rebuys_whole_timelines(monkeypatch, asked):
+    from api.services import tweet_poller
+    monkeypatch.delenv("TWEET_POLL_MODE", raising=False)
+    if asked:
+        monkeypatch.setenv("TWEET_POLL_MODE", asked)
+    monkeypatch.setenv("SOCIALDATA_PIECES", "none")
+    assert tweet_poller.poll_mode() == (asked if asked in ("shadow", "search") else "timeline")
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    assert tweet_poller.poll_mode() == "search"
+
+
 # ---- deletion: a member-visible post goes only on proof
 
 def _lookup(returned):

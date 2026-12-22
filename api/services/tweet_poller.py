@@ -120,6 +120,9 @@ def _store_tweets(handle: str, tweets: list[dict], since_id: Optional[str]) -> t
 #                        tick for the whole roster, billed per new tweet only.
 #
 # Unknown values fall back to timeline: a typo must never stop the news feed.
+#
+# On SocialData the mode is always `search`, whatever the variable says: timeline re-buys 20 tweets per account
+# on every tick (13 accounts, ~360 ticks: ~$18 a day against a $1 limit, so the tape would stop before the open).
 
 _MODES = ("timeline", "shadow", "search")
 _SEARCH_KEY = "roster_search"
@@ -130,6 +133,8 @@ _MAX_PAGES = int(os.environ.get("TWEET_SEARCH_MAX_PAGES", "10"))
 
 
 def poll_mode() -> str:
+    if twitterapi_io.piece_live("tape"):
+        return "search"
     m = (os.environ.get("TWEET_POLL_MODE") or "timeline").strip().lower()
     return m if m in _MODES else "timeline"
 
