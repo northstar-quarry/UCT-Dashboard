@@ -76,6 +76,7 @@ import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
 import { markersFor, createMarkerLayer } from './markerPrimitive'
+import { markerTextFormatOf } from './markerValueText'
 import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
 import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './definitionSemantics'
@@ -3812,6 +3813,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.arrow.of)), markShift) : null,
             textColumn: markerSpec.textFrom
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.textFrom)), markShift) : null,
+            // (2026-12-21) ...written in that output's own unit: a percent output's value is a percent (`markerValueText.js`)
+            textFormat: markerTextFormatOf(b.def, markerSpec),
             // ⭐ (2026-12-13, M3) a marker AT A VALUE: the price each mark sits at (`plots[].marker.at`), shifted as its marks are
             atColumn: markerSpec.at
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.at)), markShift) : null,
