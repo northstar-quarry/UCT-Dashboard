@@ -511,6 +511,10 @@
      (30 px reaction pills, the 30 px add-reaction, 30 px comments / bookmark / share / report). The header pieces and
      the search grow; the pills and actions keep their drawn size and answer a 44 px finger through an invisible box
      (they sit 8 px apart, so the 7 px each side reaches never covers a neighbour). */
+  /* QA pass 4 (2026-12-21): the New Post sheet in the phone app: the five kind pills (30 px), Image and Chart (34 px)
+     and the close button (32 px) reach 44. */
+  .floorx .flair-opt, .floorx .tool-btn { min-height: var(--tap-min); }
+  .floorx .modal-head .x { width: var(--tap-min); height: var(--tap-min); }
   .floorx .hdr-icon { width: var(--tap-min); height: var(--tap-min); }
   .floorx .acct-btn { min-width: var(--tap-min); min-height: var(--tap-min); }
   .floorx .btn-new { min-height: var(--tap-min); }

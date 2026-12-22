@@ -28,9 +28,13 @@ DEPTH = {"5": 20000, "15": 8000, "30": 5000, "60": 5000}
 def session():
     s = requests.Session()
     s.headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0) uct-bench"
-    r = s.post(BASE + "/api/auth/login", json={"email": os.environ["SMOKE_EMAIL"], "password": os.environ["SMOKE_PASSWORD"]},
-               timeout=30)
-    r.raise_for_status()
+    # tools/synthetic_session.py signs this session OUT when the run ends, however it ends (2026-12-21: this tool
+    # POSTed /api/auth/login itself and never signed out, leaving a live 30-day login per run).
+    try:
+        from tools import synthetic_session as S  # noqa: PLC0415 -- package import
+    except ImportError:
+        import synthetic_session as S  # noqa: PLC0415 -- script import (tools/ on sys.path)
+    S.sign_in_client(s, BASE, "smoke").response.raise_for_status()
     return s
 
 

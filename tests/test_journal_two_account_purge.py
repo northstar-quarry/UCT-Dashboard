@@ -301,6 +301,10 @@ def _seed_full_manifest(conn, user_id: str, tag: str) -> dict[str, str]:
     from api.services import indicator_alert_service as ias
     for ddl in (ias._SCHEMA, afl._SCHEMA, arm._SCHEMA):
         conn.executescript(ddl)
+    # The phone apps' widget / share-sheet credentials and share receipts (app_extensions.py, lane
+    # X11), likewise: that module creates them in auth.db on its first connection.
+    from api.services import app_extensions as apx
+    conn.executescript(apx._SCHEMA)
     # The alert and census tables (owner-approved 2026-10-30), from each owning module's DDL.
     for table, module_file in _SELF_ENSURED_ELSEWHERE.items():
         conn.execute(_owning_ddl(table, module_file))

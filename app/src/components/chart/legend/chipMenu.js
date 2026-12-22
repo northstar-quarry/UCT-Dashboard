@@ -190,6 +190,7 @@ export function presetSubmenu(presets, currentId, onPreset, instanceId) {
  * @param {object} [caps] what the CALLER knows and this file cannot:
  *   `{alertsRefusal, displayOptions, displayCurrent, canDuplicate}`
  *   ⭐ PHASE 4 — `{definitionKind: 'user'|'builtin'|'other', canModify, copyRefusal}`
+ *   `definitionEditor: 'formula'|'script'|null` — the member's own indicator's hand editor (omitted: 'formula')
  *   ⭐ RS split U3 — `paneSizeStored: true` when the instance's host pane carries a
  *   stored member size; with `h.onResetPaneSize` it offers "Reset pane height"
  * @returns {Array} rows for `mobile/ContextPopover`
@@ -315,8 +316,12 @@ export function chipMenuItems(chip, def, h, caps = {}) {
     rows.push({ key: 'modify', label: 'Modify with the UCT Agent', icon: 'sparkle', goldIcon: true,
       onClick: () => h.onModify(chip.instanceId) })
   }
-  if (userDef && typeof h.onEditFormula === 'function') {
-    rows.push({ key: 'edit-formula', label: 'Edit formula', icon: 'edit',
+  // ⭐⭐ (2026-12-21) the hand editor of THIS kind (`definitionActions.editDoorOf`, handed in as `caps.definitionEditor`):
+  // a formula's is the formula builder, a Pine script's the script tab, and a JavaScript build has none (it is changed
+  // by asking, the row above). A caller that names no editor is the formula's, as before.
+  const editor = caps.definitionEditor === undefined ? 'formula' : caps.definitionEditor
+  if (userDef && editor && typeof h.onEditFormula === 'function') {
+    rows.push({ key: 'edit-formula', label: editor === 'script' ? 'Edit script' : 'Edit formula', icon: 'edit',
       onClick: () => h.onEditFormula(chip.instanceId) })
   }
   // ⭐ R1 (Studio plan) — RUN IT OVER A LIST, from the indicator itself. Opens the Screener's existing
