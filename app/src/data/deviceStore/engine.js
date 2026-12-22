@@ -668,6 +668,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const seriesFrom = L.index.seriesFrom?.get(S)
     // the seed is complete through the end of its as-of day (built after that day's 20:00 ET close)
     seed.through = Date.UTC(+asof.slice(0, 4), +asof.slice(5, 7) - 1, +asof.slice(8, 10)) / 1000 + 86400
+    // ⭐ (2026-12-19) D: THE AS-OF SESSION RIDES WITH THE SEED'S OWN ROWS (`seedAsof`): the server's daily through that whole
+    // day, a name's quiet days included (fresh.deviceDayProven (a): the daily paint of a copy behind the frontier). Only on
+    // this object: a copy today's rows were appended to is a new one (_append) and does not carry it.
+    if (String(tf) === 'D') seed.seedAsof = asof
     // ...unless its rows stop before that session's last bucket (_shortOfClose). Then:
     //  - A LAST ROW THAT STOPS MID-SESSION IS NOT HANDED OUT (review of #2407). That row was caught while its
     //    bucket was forming, and in the store an incoming local row replaces a held one: it would overwrite a
@@ -709,6 +713,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // (the same session, on the seed's basis), the basis moved overnight (a split the vendor listed late): the
     // post-split row is never joined to pre-split history; the copy stays the seed, and the server answers.
     if (add.prevClose != null && seed.c.length && _closeMismatch({ c: add.prevClose }, { c: seed.c[seed.c.length - 1] })) {
+      // (2026-12-19) ...and a seed whose basis the server's row disputes proves nothing about the server's series: no word
+      delete seed.seedAsof
       return { out: seed, why: 'seed-only:prev-close' }
     }
     const out = add.cols ? _append(seed, add.cols) : seed

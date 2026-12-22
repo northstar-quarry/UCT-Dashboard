@@ -66,6 +66,8 @@ const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 const numOrNull = (x) => (x == null || x === '' ? null : (Number.isFinite(Number(x)) ? Number(x) : null))
+/** A 'YYYY-MM-DD' session label, or null (a device copy's day words: persist `seed_asof` / `no_day_row`). */
+const strOrNull = (x) => (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null)
 const revOf = (x) => (finite(x) ? x : -Infinity)
 
 // ── state ────────────────────────────────────────────────────────────────────
@@ -688,7 +690,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
+const META_FIELDS = ['deviceThrough', 'deviceSeedAsof', 'deviceNoDayRow', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -2003,6 +2005,12 @@ function _applyLocal(state, action, ctx, source) {
     // `deviceThrough`: the copy's stamp (persist: the newest minute the device applied), what the first answer may keep of
     // the device's rows (applyRest, P4-L3). Set with the marker and gone with it.
     ...(source === 'device' ? { deviceRows: true, deviceThrough: numOrNull(p.through) } : {}),
+    // ⭐ (2026-12-19) `deviceSeedAsof` / `deviceNoDayRow`: a D copy's words that it is the server's whole daily now (persist
+    // `seed_asof` / `no_day_row`; status.deviceDayProvenOf). Each device copy says its own (none: null). ⛔ Any other local
+    // copy that lands takes them away: they speak for the device's rows, and a saved copy's or the lake's may end elsewhere;
+    // the device's next copy says them again.
+    ...(source === 'device' ? { deviceSeedAsof: strOrNull(p.seed_asof), deviceNoDayRow: strOrNull(p.no_day_row) }
+      : state.deviceSeedAsof != null || state.deviceNoDayRow != null ? { deviceSeedAsof: null, deviceNoDayRow: null } : {}),
     // ⭐ `deviceExt` (2026-12-10): the device's rows hold BOTH sessions (an extended-hours pack's, persist `eth`), so an
     // extended view may draw them (prefetch.deviceRefusalOf). ⛔ Only of a seed, or of a join its shared rows prove leaving
     // no hole; a regular-session copy on the entry, before or after it, takes the mark away: its older rows lack the
@@ -2432,7 +2440,7 @@ export function invalidate(state, reason, ctx = {}) {
     ...fresh, baseRev: state.baseRev, devRev: state.devRev,
     needsFull: true, invalidatedFor: reason || 'invalidate', gen: state.gen + 1,
     // the device rows go with the rest (only an entry that held them carries the mark: never with the store off)
-    ...(state.deviceRows ? { deviceRows: false, deviceThrough: null } : {}),
+    ...(state.deviceRows ? { deviceRows: false, deviceThrough: null, deviceSeedAsof: null, deviceNoDayRow: null } : {}),
     // (2026-12-06) ...and so does a provisional no-data claim (only an entry that carried one: applyAbsent)
     ...(state.absentProvisional ? { absentProvisional: false, noDataReason: null } : {}),
   }, ctx)
@@ -2473,7 +2481,7 @@ function applyError(state, action, ctx) {
   // (the server's reason for a no-data answer, e.g. 'timeframe_not_carried': the chart's note says which)
   const noDataReason = error === 'no_data' && typeof p.reason === 'string' ? p.reason : null
   if (error === 'no_data' && state.deviceRows && !state.restSeen) {
-    return finalize(state, { error, restSeen: true, bars: EMPTY_BARS, developing: null, deviceRows: false, deviceThrough: null, noDataReason }, ctx)
+    return finalize(state, { error, restSeen: true, bars: EMPTY_BARS, developing: null, deviceRows: false, deviceThrough: null, deviceSeedAsof: null, deviceNoDayRow: null, noDataReason }, ctx)
   }
   // A terminal no-data answer IS a server answer (the entry never returns to local-only).
   // (it ends a provisional claim: finalize, on `restSeen`)

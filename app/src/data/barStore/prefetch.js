@@ -75,6 +75,7 @@ import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
 import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
+import { deviceDayProvenOf } from './status'
 import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceSource } from '../deviceStore/source'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
@@ -477,7 +478,9 @@ export function deviceRefusalOf(s, { extended = false, through = null, nowMs, ki
   const intraday = isIntradayTf(p.tf)
   const ext = intraday && (p.session === 'eth' || (p.session == null && extended === true))
   if (ext && (s.deviceExt !== true || overnight || viewShowOvernight())) return 'ext-hours'
-  if (!deviceCopyFresh(through, p.tf, nowMs, { extended: ext })) return 'stale'
+  // (2026-12-19) ...a D copy the daily paint's one exemption proves the server's whole daily now is not stale either
+  // (status.deviceDayProvenOf: between the close and the day's end its stamp is the newest minute, short of the whole day)
+  if (!deviceCopyFresh(through, p.tf, nowMs, { extended: ext }) && !(p.tf === 'D' && deviceDayProvenOf(s, nowMs))) return 'stale'
   if (intraday && (ext ? sessionRunningAt(Math.floor(nowMs / 1000), true) : inRegularSession(nowMs)) && !(through >= bucketOf(Math.floor(nowMs / 1000), s))) return 'stale'
   return null
 }
@@ -1420,6 +1423,8 @@ export function createPrefetch(o = {}) {
     // (2026-12-12) a saved copy the device has not answered for yet (persist.dWaits, the chart's own rule too): not shown
     // and then changed; the device's copy takes its place a few ms later
     if (S().persist?.dWaits?.(key) === true) return true
+    // ⭐ (2026-12-19) the device's copy, provably the server's whole daily now (status.deviceDayProvenOf), is the chart's too
+    if (deviceDayProvenOf(s, now())) return false
     return dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
       { hasSeed: seedable(String(sym).toUpperCase()) }, now()) !== 'ok'
   }
@@ -4269,7 +4274,8 @@ export function createPrefetch(o = {}) {
         _tellTyped(typedSym, tf, alsoTfs, originGate)
         _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover, originGate)
         const last = s0.developing ? s0.developing.t : s0.bars[s0.bars.length - 1].t
-        if (!deep && _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null)) return 'cache'
+        // (2026-12-19) ...or the device's copy proved the server's whole daily now (status.deviceDayProvenOf): the chart paints it
+        if (!deep && (deviceDayProvenOf(S().peek(key), now()) || _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null))) return 'cache'
       }
       // ⛔ A PREFIX IS NOT A TICKER: uncached text is asked only when an authority says it is one.
       // ⭐⭐ (2026-11-28, cold-arch 3.3 item 2) ...AND THE UNIVERSE IS THE FIRST AUTHORITY. This line was

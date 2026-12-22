@@ -866,7 +866,10 @@ export function createPersist({
     // `built_at` (2026-12-13): when the copy's pack was built (epoch ms, deviceStore/source.js `builtAt`): the reducer's
     // `_deviceOverSaved` 'built' rule (a saved copy of an older history gives the device its shared bars)
     const builtAt = Number.isFinite(got.builtAt) ? { built_at: got.builtAt } : null
-    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...builtAt,
+    // `seed_asof` / `no_day_row` (2026-12-19, D): the copy's words that it is the server's whole daily now (deviceStore/source.js;
+    // reducer `deviceSeedAsof` / `deviceNoDayRow`, read by barStore/status.deviceDayProvenOf, the daily paint's one exemption)
+    const dayWords = p.tf === 'D' ? { seed_asof: got.seedAsof ?? null, no_day_row: got.noDayRow ?? null } : null
+    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...builtAt, ...dayWords,
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)

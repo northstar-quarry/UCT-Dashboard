@@ -121,6 +121,12 @@ const _hit = (cols, eth = false) => {
     // statement as an /api/bars full answer's): the bar store holds the whole series while its rows reach back to it
     // (reducer `wholeFrom`, persist._deviceHit). null: no claim.
     seriesFrom: Number.isSafeInteger(cols.seriesFrom) ? cols.seriesFrom : null,
+    // `seedAsof` / `noDayRow` (2026-12-19, D only): the two words that prove a D copy behind the paint frontier is the
+    // server's whole daily now (deviceStore/fresh.deviceDayProven): the pack's as-of session of a copy that is its rows
+    // alone (engine.js), and the server's own "no row today" (live.js). The bar store's entry holds them with the rows
+    // (reducer `deviceSeedAsof` / `deviceNoDayRow`). null: no word.
+    seedAsof: typeof cols.seedAsof === 'string' ? cols.seedAsof : null,
+    noDayRow: typeof cols.noDayRow === 'string' ? cols.noDayRow : null,
     // `historyRev` (2026-12-10): the server's history_rev a W / M copy's bars were proven at (resample.composeServed), or null:
     // the bar store's entry then holds it, and an answer of another history replaces the copy (reducer histRose).
     historyRev: Number.isSafeInteger(cols.historyRev) ? cols.historyRev : null,
