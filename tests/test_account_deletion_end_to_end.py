@@ -202,6 +202,10 @@ def world(tmp_path, monkeypatch):
                                       indicator_support)
             from api.services.auth_db import ensure_session_evictions, get_connection
             from api.services.journal_two.broker import pending_revokes
+            # ai_consent remembers, per PROCESS, that it built its table: in a fresh auth.db it must build it
+            # again. (Found 2026-12-22: with any test that touched AI consent earlier in the same process,
+            # this fixture silently left the table out and the must-seed check below went red.)
+            ai_consent._reset_for_tests()
             conn = get_connection()
             try:
                 for m in (inbound_alerts, alert_durability, web_push, app_push, device_login, totp_service,

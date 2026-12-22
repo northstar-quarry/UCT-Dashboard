@@ -265,6 +265,18 @@ export function coloursOfPlot(plot, met = []) {
   return withMet(out, met)
 }
 
+/** What a drawn line's fill is switched off as; the line it is declared on keeps its own key for itself. */
+export const fillThing = (key) => `fill:${key}`
+
+/** The colours of a drawn line's fill that are the fill's alone: one the line wears too stays the line's, and so does a
+ *  colour the script computes unless the fill is the only part of the plot that computes one. */
+export function fillColoursOf(plot, met = []) {
+  if (!isObj(plot) || plot.hidden === true || !isObj(plot.fill)) return []
+  const line = coloursOfSpec(plot, { refs: plot.$refs || {} })
+  const fillComputes = isObj(plot.fill.colorPacked) && !isObj(plot.colorPacked)
+  return coloursOfPlot(plot, fillComputes ? met : []).filter((c) => !line.some((l) => l.from === c.from))
+}
+
 /** A spec's own colours and the ones its script computed, each once. */
 function withMet(list, met) {
   const all = [...list, ...met.slice(0, MAX_LISTED).map((from, i) => ({ from, colour: from, label: met.length > 1 ? `Color ${i + 1}` : 'Color' }))]
