@@ -12812,7 +12812,7 @@ def _quiet_reload_enabled() -> bool:
 
 
 @app.get("/api/health")
-def health():
+def health(request: Request):
     """⭐ (2026-11-30) A web FOLLOWER answers this itself (`web_follower_proxy.FOLLOWER_ROUTES`): measured, the leader's
     answer waited up to 1-5 s for the GIL behind its ~200 background threads, so the banner and the monitors read a
     busy leader as a slow site. Every field describes the PROCESS that answered (`web.role`/`web.pid` say which);
@@ -12826,6 +12826,9 @@ def health():
         # N1 (review of #3466): on a follower the newer of its cached and the volume's date (the push rewrites both).
         vol = _volume_wire_date()
         wire_date = max((d for d in (wire_date, vol) if d), default=None)
+    # The frontend the asker was SERVED: web-front's stamp when it passed this request on, else this process's own build
+    # (api/services/build_manifest.served_build; rails: tests/test_health_served_build.py).
+    served = _served_build(request)
     # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
@@ -12835,11 +12838,11 @@ def health():
         # Pod resource observability (2026-06-09 thread-exhaustion incident).
         "thread_count": threading.active_count(),
         "rss_mb": _process_rss_mb(),
-        # The frontend this process was built with. The update watcher reads /build.json
+        # The frontend the asker was served (see `served` above). The update watcher reads /build.json
         # first and falls back to this.
-        "build_id": _bundle_build_id(),
+        "build_id": served[0],
         # ...and when it was built: an open page applies a build by itself only when it is LATER than its own.
-        "built_at": _bundle_built_at(),
+        "built_at": served[1],
         # The commit this process runs, so a frontend release can wait for its backend.
         "commit": _deployed_commit(),
         # May an open page apply a newer build by itself at a quiet moment (app/src/lib/quietReload.js)? The kill switch.
@@ -12853,6 +12856,16 @@ def health():
         # leader's own boot / bg_lane (they replace this process's, with their age).
         **_follower_leader_health(follower),
     }
+
+
+def _served_build(request) -> tuple:
+    """(build_id, built_at) of the frontend the asker was served; never raises (a health answer)."""
+    try:
+        from api.services import build_manifest as _build_manifest
+
+        return _build_manifest.served_build(request.headers.get, _bundle_build_id(), _bundle_built_at())
+    except Exception:
+        return _bundle_build_id(), _bundle_built_at()
 
 
 def _follower_leader_health(follower: bool) -> dict:
