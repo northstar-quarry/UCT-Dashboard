@@ -261,7 +261,9 @@ def test_u14_rule_vocabulary_is_read_off_brokerRules():
     # 83 since 2026-12-12 (3a3bd91eeb, strategies on a stock that has split: the AAPL captures' rules): B-CLOSE-ENTER,
     # B-IMMEDIATE-MISS, B-LEVEL-TICK, B-LIMIT-ENTRY, B-PAST-AT-ENTRY, B-QTY-COMM, B-QTY-LEVEL, B-QTY-OPEN, B-QTY-SLIP,
     # B-ROUND-ENTRY, B-ROUND-LIMIT, B-ROUND-LONG, B-ROUND-QTY, B-SLIP-PRICE, B-TICK-PRICES (named, 2026-12-21)
-    assert len(BROKER_RULE_IDS) == 83 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
+    # 87 since 2026-12-22 (engine 128, a percent size and a partial exit under costs): B-QTY-COST, B-QTY-PART, B-SAME-STOP,
+    # B-PART-COST
+    assert len(BROKER_RULE_IDS) == 87 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
     assert {"B-CLOSE-ENTER", "B-IMMEDIATE-MISS", "B-LEVEL-TICK", "B-LIMIT-ENTRY", "B-PAST-AT-ENTRY", "B-QTY-COMM",
             "B-QTY-LEVEL", "B-QTY-OPEN", "B-QTY-SLIP", "B-ROUND-ENTRY", "B-ROUND-LIMIT", "B-ROUND-LONG", "B-ROUND-QTY",
             "B-SLIP-PRICE", "B-TICK-PRICES"} <= set(RULE_IDS)
