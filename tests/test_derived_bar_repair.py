@@ -151,6 +151,8 @@ def _publish_markers(seed, pack, final=True, legacy=False):
         ffseed._write_marker(seed)
     if pack:
         ip._write_marker(pack, 0.93, final=None if legacy else final)
+        if legacy:                                       # the code before the state file wrote none
+            os.remove(ip._marker_path() + ip._STATE_SUFFIX)
 
 
 def test_apply_writes_the_reviewed_plan_compare_and_set_logged_and_undoable(store, tmp_path):
@@ -238,6 +240,7 @@ def test_night_refusal_reads_the_published_markers(store):
     _publish_markers(20261222, 20261222, legacy=True)
     from api.services import intradaypack as ip
     assert ip._marker_state(20261222)["legacy"] is True
+    assert dr.night_refusal(late) is None
 
 
 def test_apply_and_undo_hold_to_the_real_guards_in_a_cli_process(store, tmp_path):
