@@ -1,0 +1,267 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "pine/matrices-complete (engine 132): every matrix operation, one result type per collection member, a walk over a matrix. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "MX1",
+   "mutant": "the determinant forgets a row swap",
+   "file": "app/src/components/chart/engine/runtime/matrixMath.js",
+   "from": "      sign = -sign\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B41 det 3x3"
+  },
+  {
+   "id": "MX2",
+   "mutant": "the inverse skips the row order",
+   "file": "app/src/components/chart/engine/runtime/matrixMath.js",
+   "from": "x[r][order[r]] = 1",
+   "to": "x[r][r] = 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B42 inv 3x3 2 1"
+  },
+  {
+   "id": "MX3",
+   "mutant": "eigenvalues come smallest first",
+   "file": "app/src/components/chart/engine/runtime/matrixMath.js",
+   "from": ".sort((x, y) => d[y] - d[x])",
+   "to": ".sort((x, y) => d[x] - d[y])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B31 eigenvalue 0"
+  },
+  {
+   "id": "MX4",
+   "mutant": "an eigenvector points the other way",
+   "file": "app/src/components/chart/engine/runtime/matrixMath.js",
+   "from": "const s = v[k + 1] > 0 ? -Math.sqrt(norm) : Math.sqrt(norm)",
+   "to": "const s = v[k + 1] > 0 ? Math.sqrt(norm) : -Math.sqrt(norm)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B33 eigenvector 0 0"
+  },
+  {
+   "id": "MX5",
+   "mutant": "rank counts a dependent row",
+   "file": "app/src/components/chart/engine/runtime/matrixMath.js",
+   "from": "if (pivot <= scale * 1e-13) break",
+   "to": "if (pivot < 0) break",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "rank counts the independent rows"
+  },
+  {
+   "id": "MX6",
+   "mutant": "mult multiplies cell by cell's transpose",
+   "file": "app/src/components/chart/engine/runtime/matrixMath.js",
+   "from": "sum += row[k] * b[k][c]",
+   "to": "sum += row[k] * b[c][k]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B02 mult cell 0 1"
+  },
+  {
+   "id": "MX7",
+   "mutant": "a singular matrix has an inverse",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "    if (!f) {\n      throw new CollectionError(`${what}: this matrix has no inverse",
+   "to": "    if (false) {\n      throw new CollectionError(`${what}: this matrix has no inverse",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "RE10097: the inverse of a singular matrix"
+  },
+  {
+   "id": "MX8",
+   "mutant": "a row of the wrong size is a question, not TradingView's error",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "if (m.cols > 0 && m.rows > 0 && arr.length !== m.cols) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "RE10084: a row of the wrong size"
+  },
+  {
+   "id": "MX9",
+   "mutant": "na cells stop min, max, avg and median",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "allCells(a[0], what).filter((v) => !isNa(v))",
+   "to": "allNumbers(a[0], what)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "V01 min with an na cell"
+  },
+  {
+   "id": "MX10",
+   "mutant": "det ignores an na cell",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "allCells(a[0], 'matrix.det').some(isNa) ? NaN : determinant",
+   "to": "allCells(a[0], 'matrix.det').some(isNa) ? 0 : determinant",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "E03 det with an na cell"
+  },
+  {
+   "id": "MX11",
+   "mutant": "a new bool matrix holds na",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "string: NaN, bool: 0 }",
+   "to": "string: NaN }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B01 bool default"
+  },
+  {
+   "id": "MX12",
+   "mutant": "remove_row takes the first row when none is named",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "a.length > 1 ? a[1] : m.rows - 1, m.rows, 'matrix.remove_row'",
+   "to": "a.length > 1 ? a[1] : 0, m.rows, 'matrix.remove_row'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "E06 remove_row with the row left out"
+  },
+  {
+   "id": "MX13",
+   "mutant": "the median of an even count is the upper one",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "(xs[half - 1] + xs[half]) / 2",
+   "to": "xs[half]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B19 median"
+  },
+  {
+   "id": "MX14",
+   "mutant": "reverse turns the rows only",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "a[0].cells.reverse().forEach((row) => row.reverse())",
+   "to": "a[0].cells.reverse()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B21 reverse 0 0"
+  },
+  {
+   "id": "MX15",
+   "mutant": "reshape fills column by column",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "xs.slice(r * cols, (r + 1) * cols)",
+   "to": "xs.filter((_v, i) => i % rows === r)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B25 reshape 1 0"
+  },
+  {
+   "id": "MX16",
+   "mutant": "a descending sort goes up",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "(way === 'ascending' ? x[c] - y[c] : y[c] - x[c])",
+   "to": "(x[c] - y[c])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B27 sort by col 0 down"
+  },
+  {
+   "id": "MX17",
+   "mutant": "equal keys on different rows are put in some order",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "if (sorted.some((row, r) => r > 0",
+   "to": "if (false && sorted.some((row, r) => r > 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "a sort of equal keys on different rows"
+  },
+  {
+   "id": "MX18",
+   "mutant": "the identity is not antisymmetric",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "r === c || v === -m.cells[c][r])) return false",
+   "to": "v === -m.cells[c][r])) return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B38 is_ family on others"
+  },
+  {
+   "id": "MX19",
+   "mutant": "eigenvectors past 2x2 are served on a guess",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "if (n > 2) throw unpinned",
+   "to": "if (false) throw unpinned",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "eigenvectors past 2×2"
+  },
+  {
+   "id": "MX20",
+   "mutant": "det is charged by its cells",
+   "file": "app/src/components/chart/engine/runtime/matrices.js",
+   "from": "const n = square(a[0], 'matrix.det')\n        touch(budget, n * n * n)",
+   "to": "const n = square(a[0], 'matrix.det')\n        touch(budget, n * n)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "the cubic members cost their cube"
+  },
+  {
+   "id": "MX21",
+   "mutant": "a walk may change the matrix",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (t === src) changed(`\\`${src}\\`, the matrix it walks`)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "a cell is set, in the function spelling"
+  },
+  {
+   "id": "MX22",
+   "mutant": "a walk may write to the row it is handed",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (bodyMayWriteList(st.sub, elem, { ...rule, followHelpers: true }) || forInHandsOn(st.sub, elem, rule)) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "the row it was handed is written"
+  },
+  {
+   "id": "MX23",
+   "mutant": "the walk hands out columns",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "get: 'matrix.row', size: 'matrix.rows'",
+   "to": "get: 'matrix.col', size: 'matrix.rows'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "B39 for row in matrix"
+  },
+  {
+   "id": "MX24",
+   "mutant": "a cell in the arm not chosen is read",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return readsMatrix(node.yes, scope) || readsMatrix(node.no, scope) ? { ...chosen, lazy: true } : chosen",
+   "to": "return chosen",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/matrixOperations.test.js",
+   "expectRed": "E01 string default (-1 = na)"
+  },
+  {
+   "id": "MX25",
+   "mutant": "a copied matrix has no known type",
+   "file": "app/src/components/chart/engine/runtime/collectionResults.js",
+   "from": "'copy submatrix transpose concat'",
+   "to": "'submatrix transpose concat'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/collectionResults.test.js",
+   "expectRed": "every member has a result, and nothing else is listed"
+  },
+  {
+   "id": "MX26",
+   "mutant": "a row is read as a matrix",
+   "file": "app/src/components/chart/engine/runtime/collectionResults.js",
+   "from": "...list('elements', 'matrix', 'row col remove_row remove_col')",
+   "to": "...list('self', 'matrix', 'row col remove_row remove_col')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/collectionResults.test.js",
+   "expectRed": "it agrees with what the run hands back"
+  },
+  {
+   "id": "MX27",
+   "mutant": "a product with an array is a matrix",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "argTys[1] && argTys[1].kind === 'array' ? listOf(NUM)",
+   "to": "false ? listOf(NUM)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/collectionResults.test.js",
+   "expectRed": "takes the matrix it is handed, and an array where it is handed one"
+  },
+  {
+   "id": "MX28",
+   "mutant": "an untyped parameter handed a matrix is read as an array",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "} else if (handedMatrixOrMap(node, scope)) {",
+   "to": "} else if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/collectionResults.test.js",
+   "expectRed": "takes the matrix it is handed, and an array where it is handed one"
+  },
+  {
+   "id": "MX29",
+   "mutant": "a member off a call's result is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    const ns = methodNsOf(recvTy)\n    if (!ns) return null\n    const full",
+   "to": "    if (recv.type !== 'name' && recv.type !== 'member') return null\n    const ns = methodNsOf(recvTy)\n    if (!ns) return null\n    const full",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/collectionResults.test.js",
+   "expectRed": "chained, both spellings mixed"
+  }
+ ]
+}

@@ -15945,7 +15945,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (t === src) changed(`\`${src}\`, the matrix it walks`)
       const ty = t === null ? null : exprType({ type: 'name', name: t, tok: first }, scope)
       if (ty && (ty.kind !== 'matrix' || tyKey(ty) !== tyKey(srcTy))) continue
-      if (t !== null && own(t) && own(src)) continue
+      if (t !== null && own(src) && own(t)) continue
       if (t !== elem) changed(`\`${t === null ? 'a matrix this reader cannot name' : t}\`, which may be \`${src}\``)
     }
     for (const v of [elem, idx]) {

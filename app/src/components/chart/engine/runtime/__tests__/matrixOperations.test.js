@@ -69,6 +69,9 @@ describe('what follows from the readings', () => {
     expect(last('t = matrix.new<string>(1, 1, "ab")', 'plot(str.length(t.get(0, 0) + "c"))', 'c = matrix.new<color>(1, 1, color.red)',
       'x = c.get(0, 0)', 'plot(x == color.red ? 1 : 0)')).toEqual([3, 1])
   })
+  it('a cell read in one arm of `?:` runs only when that arm is chosen', () => {
+    expect(last('m = matrix.new<float>()', 'n = m.rows()', 'plot(na(n) or n == 0 ? 7 : m.get(0, 0))', 'plot(m.rows() > 0 ? m.get(0, 0) : 8)')).toEqual([7, 8])
+  })
 })
 
 describe('⛔ the two run-time errors TradingView makes, in a member\'s words', () => {
