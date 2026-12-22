@@ -485,3 +485,31 @@ def test_a_refused_request_says_which_one_and_its_status_and_nothing_else():
     odd = ClientError()
     odd.operation_name, odd.response = "Head s3://private", {"ResponseMetadata": {"HTTPStatusCode": "AKIASECRET"}}
     assert line(odd).startswith("ClientError at ")      # anything but a plain name and a number is left out
+
+
+# ── the arbiter's day digests (one intraday truth PR1, tools/history_lake/day_digest.py) ──────────────────────────
+
+def test_the_runner_sends_the_day_digest_of_every_day_it_folded_under_state(world):
+    tmp_path, raw, r2, vend = world
+
+    def build_with_digests(raw_, tree, days, jobs):
+        BLD.Builder(raw_, tree, quality=5, packs=True, digests=True, **QUIET).run(",".join(days))
+        return 0
+
+    assert _run(tmp_path, r2, vend, builder=build_with_digests) == CD.EXIT_OK
+    from tools.history_lake import day_digest as DG
+    sent = sorted(k for k in r2.objects if "/digests/" in k)
+    assert sent == [f"{PREFIX}state/digests/{d}.json.gz" for d in sorted(DAYS_B)]
+    for d in DAYS_B:
+        assert DG.decode(r2.objects[f"{PREFIX}state/digests/{d}.json.gz"])["day"] == d
+    # sent after the ledger: a digest never names a day the bucket was not proven to hold
+    order = [k for k in r2.puts if k.endswith("ledger.json") or "/digests/" in k]
+    assert order[0].endswith("ledger.json")
+
+
+def test_the_runner_builds_with_digests(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(CD.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or type("R", (), {"returncode": 0})())
+    (tmp_path / "tree").mkdir()
+    assert CD._build(tmp_path / "raw", tmp_path / "tree", ["2026-12-18"], 1) == 0
+    assert "--digests" in seen[0]

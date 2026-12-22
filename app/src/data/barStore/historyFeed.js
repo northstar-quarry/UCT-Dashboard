@@ -18,7 +18,7 @@ import { createHistorySource, periodsFor, seriesFor } from '../historyLake/sourc
 import { parseKey, isIntradayTf } from './types'
 import { lakeTargetBars, etDateOf } from '../../utils/historyPrepend'
 import { etMidnightEpoch } from '../historyLake/adjust'
-import { serverPrice, serverVolume } from '../deviceStore/price'
+import { truthPrice, serverVolume } from '../deviceStore/price'
 
 // (the lake's per-browser switch: data/historyLake/lakeIndex.js, a leaf the page's boot imports too; re-exported here)
 export { HISTORY_LAKE_KEY, historyLakeEnabled, lakeOnByDefault } from '../historyLake/lakeIndex'
@@ -33,10 +33,15 @@ import { historyLakeEnabled, lakeOnByDefault } from '../historyLake/lakeIndex'
  * other device source already takes the server's grain at its boundary (deviceStore/live.js, barStore/minuteFeed.js):
  * the lake's rows take it here, through the same mirror of bars_fetch._px / _safe_volume (deviceStore/price.js). The
  * columns themselves stay the Python reference's (historyLake/source.test.js pins them to factors.py).
+ *
+ * ⭐ R5 (2026-12-22, one intraday truth): a raw lake price takes the ARBITER's 4 decimals, decimal half-up on its 1e-6
+ * integer (deviceStore/price.js truthPrice), which is what the vendor's settled bars and so /api/bars carry: Python's
+ * round of the float drew 0.7000 where the server has 0.7001 (the i2 sub-$1 half-ticks). A split-adjusted price keeps
+ * the server's rule (off the 1e-6 grid).
  */
 export function lakeBar(cols, i) {
   return {
-    t: cols.t[i], o: serverPrice(cols.o[i]), h: serverPrice(cols.h[i]), l: serverPrice(cols.l[i]), c: serverPrice(cols.c[i]),
+    t: cols.t[i], o: truthPrice(cols.o[i]), h: truthPrice(cols.h[i]), l: truthPrice(cols.l[i]), c: truthPrice(cols.c[i]),
     v: serverVolume(cols.v[i]),
   }
 }
