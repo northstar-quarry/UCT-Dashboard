@@ -22,6 +22,7 @@
       "api/services/minute_frame_publisher.py",
       "api/services/vendor_minutes.py",
       "api/services/minute_frames.py",
+      "api/services/minute_snapshot.py",
       "api/services/live_price_source.py",
       "api/services/vendor_symbols.py",
       "api/services/massive.py",

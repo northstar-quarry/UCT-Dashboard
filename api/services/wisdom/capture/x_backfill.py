@@ -102,8 +102,6 @@ def require_gate() -> None:
 def fetch_page(query: str, cursor: Optional[str] = None) -> dict:
     """One advanced_search page. Raises the existing client's structured errors.
     The response is summarised; the API key never leaves the request header."""
-    import requests
-
     from api.services import twitterapi_io as tio
 
     require_gate()
@@ -111,9 +109,8 @@ def fetch_page(query: str, cursor: Optional[str] = None) -> dict:
     if cursor:
         params["cursor"] = cursor
     try:
-        resp = requests.get(f"{tio.BASE_URL}{SEARCH_PATH}", params=params,
-                            headers={"x-api-key": tio._api_key()}, timeout=tio.TIMEOUT)
-    except requests.RequestException as exc:
+        resp = tio.vendor_get(SEARCH_PATH, params, "wisdom")
+    except OSError as exc:
         raise tio.TwitterApiTransientError(f"network error: {type(exc).__name__}") from exc
     if resp.status_code == 401:
         raise tio.TwitterApiAuthError("auth failed (401)")
