@@ -268,21 +268,6 @@ export function createBarStore(o = {}) {
       return unsub
     },
     getSnapshot: (key) => registry.getSnapshot(key),
-    /**
-     * ⚡ (2026-12-20, perchart) A chart about to RENDER `key` for the first time reads it as its subscribe would leave it.
-     * The subscribe (`_start`, run by React after the commit, in the passive phase) hydrates the key in its own task
-     * (`persist.hydrate` -> `_hydrateMem`: the saved copy and the device's, synchronously), and when that changed the
-     * snapshot, React re-rendered the whole chart at once (useSyncExternalStore's post-subscribe check), before the paint:
-     * the switch rendered and painted every series twice (production trace: a W/M/D chart's switch, `filteredBars` new
-     * a second time 1-3 ms after the layout pass). The same synchronous half of that hydrate runs here, before the first
-     * read, so the first render already holds what the subscribe would add; the subscribe's own hydrate then finds
-     * nothing to add (persist `localCopyAddsNothing`). Only for a key no chart holds yet (an active key is hydrated);
-     * the async halves (IndexedDB, the device worker) are the subscribe's, unchanged.
-     */
-    primeRender(key) {
-      if (!key || active.has(key)) return
-      try { persist.hydrateMem?.(key) } catch { /* the subscribe hydrates */ }
-    },
     /** Does a chart hold `key` right now (a subscriber with a life cycle: its own stream and its own requests)? */
     isActive: (key) => active.has(key),
     /** The minute feed's handle once the first chart asked for it and the switch is on, else null (tests, diagnostics). */
