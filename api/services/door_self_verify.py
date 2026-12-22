@@ -3432,7 +3432,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             return _skip(v, "declares-reads")          # reads this check cannot supply: not run, nothing said
         empty: set = set()                             # (2026-12-13) the declared reads that came back with no value
         raw_supply = supply
-        supply = lambda rows_: watched(raw_supply(rows_), empty)   # noqa: E731
+        # (2026-12-21) every run of this check is on the chart's own symbol, as the chart runs it (`bar.ticker`)
+        supply = lambda rows_: {**watched(raw_supply(rows_), empty), "ticker": sym}   # noqa: E731
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
