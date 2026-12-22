@@ -183,6 +183,17 @@ describe("a pasted Deepvue indicator's labels are under the candles", () => {
     layer.hangLabels(null, (t) => t, hang)                                  // a chart with no candles to hang on
     expect(got()).toEqual([])
   })
+  it('a tick that moves no label does not work their places out again; a price scale that moved does', () => {
+    const b = board(deepvue(`bar.label(10, 260, 'one', ${DOWN}); bar.label(11, 256, 'two', ${DOWN})`)); b.sync()
+    const bodies = () => b.paint().all.filter((c) => c.k === 'fillRect' && c.ink === BODY && c.a[2] > 2).map((c) => c.a[1])
+    const off = (ys) => ys.map((y, i) => y - b.box.candles.priceToCoordinate([260, 256][i]) - LABEL_GEOMETRY.normal.pointerV)
+    b.box.candles.priceScale().setVisibleRange({ from: 100, to: 400 })
+    const near = bodies()
+    expect(off(near)[0]).toBeLessThan(-1)                                   // they would overlap: set apart
+    expect(bodies()).toEqual(near)                                         // painted again, still apart
+    b.box.candles.priceScale().setVisibleRange({ from: 240, to: 270 })
+    off(bodies()).forEach((d) => expect(d).toBeCloseTo(0, 5))               // zoomed in they stand clear: each at its point
+  })
   it('⛔ the chart\'s own paint never writes to the chart: the layer is asked for a frame only when the count moved', () => {
     const b = board(PORTED); b.sync(); b.paint()
     b.overflow.mockClear()

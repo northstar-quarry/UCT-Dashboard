@@ -517,6 +517,7 @@ const STACK_GAP = 2
  * @param {(p:number)=>number|null} m.priceToY
  * @param {number} m.width
  * @param {number} m.height
+ * @param {(work:Function)=>*} [m.once]  a caller painted more often than the labels move holds where they stand (`labelUnderlay.js`)
  * @param {number} [m.rightInset]  the price scale's width at the right: the plot ends there
  * @returns {{drawn:object, skipped:object}}
  */
@@ -807,7 +808,8 @@ export function paintObjects(ctx, state, m) {
   const levels = state.labelSpacing ? (state.portedLabels ? EVERY_BAR : levelBars(state)) : null
   const lifts = state.labelSpacing && !state.portedLabels ? labelLifts(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
   // ⭐ (2026-12-21) ... and how far each label at a price of its own moves off the others it would lie on (`objectLabelStagger.js`)
-  const staggers = state.labelSpacing ? labelStaggers(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, width }) : null
+  const work = () => labelStaggers(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, width })
+  const staggers = !state.labelSpacing ? null : m.once ? m.once(work) : work()
   /** A label above or below its bar: the bar's own extreme and a marker's gap, where these are the candles' prices. In a
    *  pane of the indicator's own there are no candles, and it keeps the edge the pane has (below). ⭐ A second label on the
    *  same side of the same bar stands outside the first, never over it: `taken` is how far out that side is used. */
