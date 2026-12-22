@@ -39,16 +39,19 @@ def is_apple_web_push(endpoint: str) -> bool:
     return host == APPLE_WEB_PUSH_SUFFIX or host.endswith("." + APPLE_WEB_PUSH_SUFFIX)
 
 
-def _job(user_id, title, body, url, tag, category, apns_cfg, fcm_cfg=None) -> dict:
+def _job(user_id, title, body, url, tag, category, apns_cfg, fcm_cfg=None, actions=None) -> dict:
     """App first, then web push with the dedupe. Each leg is isolated; nothing propagates."""
     from api.services import app_push, web_push
     report: dict = {"app": None, "web": None, "deduped": False}
     devices: list = []
     try:
         devices = app_push.list_devices(user_id)
+        # `actions` only when there are some: the phone legs are the ONLY ones that draw buttons
+        # (web push keeps its own payload below, unchanged).
+        extra = {"actions": actions} if actions else {}
         report["app"] = app_push.send_to_user(user_id, title, body, url=url, tag=tag,
                                               category=category, cfg=apns_cfg, fcm_cfg=fcm_cfg,
-                                              devices=devices)
+                                              devices=devices, **extra)
     except Exception as e:
         _logger.warning("push fan-out: app leg failed (%s)", type(e).__name__)
     try:
@@ -66,9 +69,14 @@ def _job(user_id, title, body, url, tag, category, apns_cfg, fcm_cfg=None) -> di
 
 
 def dispatch(user_id, title: str, body: str, url: Optional[str] = None,
-             tag: Optional[str] = None, category: Optional[str] = None) -> bool:
+             tag: Optional[str] = None, category: Optional[str] = None,
+             actions: Optional[dict] = None) -> bool:
     """Queue one alert for every push device of `user_id` (phones and browsers) and return.
-    True means queued, not delivered. Never raises."""
+    True means queued, not delivered. Never raises.
+
+    `actions` (uct-ios lane N): the buttons the phone app may draw on this notification
+    (`app_alert_actions.describe`: View chart / Dismiss / Snooze 1 hour). Phones only; a browser's
+    web push is exactly what it was. None (every caller before lane N) = no buttons."""
     try:
         from api.services import app_push, web_push
         if not app_push.is_enabled():
@@ -78,7 +86,7 @@ def dispatch(user_id, title: str, body: str, url: Optional[str] = None,
         cfg, fcm_cfg = app_push.senders()
         if cfg is None and fcm_cfg is None:
             return web_push.dispatch(user_id, title, body, url=url, tag=tag)
-        app_push._get_executor().submit(_job, user_id, title, body, url, tag, category, cfg, fcm_cfg)
+        app_push._get_executor().submit(_job, user_id, title, body, url, tag, category, cfg, fcm_cfg, actions)
         return True
     except Exception as e:
         _logger.warning("push fan-out: dispatch failed (%s)", type(e).__name__)

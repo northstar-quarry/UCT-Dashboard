@@ -311,6 +311,13 @@ EXEMPT_TOOLS: dict[str, str] = {
         "unconditionally (conftest.py), so the default run would report 0 rows from a sandbox "
         "and the owner would believe the leaked-key rows were converted. It never creates a "
         "DB (sqlite `mode=ro`/`mode=rw` URIs) and dry-run is the default."),
+    "erasure_backfill.py": (
+        "RUNS ON THE PRODUCTION WEB POD, AND PINS ITSELF EVERYWHERE ELSE (the store_restore.py shape, the other "
+        "way round): its job is to count, and with --apply to finish deleting, a deleted account's rows in the "
+        "LIVE stores (`railway ssh --service web`, /opt/venv/bin/python tools/erasure_backfill.py), so a "
+        "module-level pin is wrong there. Its main() imports conftest BEFORE its first api.* import whenever "
+        "none of Railway's identity variables is set, so on a developer's machine it can only ever see the "
+        "sandbox; tests/test_erasure_backfill.py holds that order and that variable list. (Lane X, 2026-12-22.)"),
     "store_restore.py": (
         "Already carries its OWN conditional census guard (`if not args.restore: import "
         "conftest`) that deliberately SKIPS the sandbox during a REAL `--restore --to PATH` "

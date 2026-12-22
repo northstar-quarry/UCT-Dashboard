@@ -160,7 +160,7 @@ describe('checked, repaired a bounded number of times, and the last verdict show
     expect(out.rounds).toBe(MAX_REPAIR_ROUNDS)
     expect(out.entry.script.runs).toBe(false)
     expect(out.entry.lines[0]).toBe('Not yet: a built-in this chart does not have')
-    expect(out.entry.lines.at(-1)).toBe('The assistant rewrote it 2 times and the chart still does not run it fully.')
+    expect(out.entry.lines.at(-1)).toBe('The UCT Agent rewrote it 2 times and the chart still does not run it fully.')
   })
 
   it('stops as soon as a repair changes nothing', async () => {
@@ -168,7 +168,7 @@ describe('checked, repaired a bounded number of times, and the last verdict show
     const out = await settleScript(answer(BROKEN), repair, { check: async () => refused('line 3: the same thing') })
     expect(repair).toHaveBeenCalledTimes(1)                                 // the same refusals twice running is the end
     expect(out.rounds).toBe(1)
-    expect(out.entry.lines.at(-1)).toBe('The assistant rewrote it once and the chart still does not run it fully.')
+    expect(out.entry.lines.at(-1)).toBe('The UCT Agent rewrote it once and the chart still does not run it fully.')
     const same = vi.fn(async () => answer(BROKEN))
     const verdicts = [refused('a'), refused('b')]
     expect((await settleScript(answer(BROKEN), same, { check: async () => verdicts.shift() })).rounds).toBe(1)
