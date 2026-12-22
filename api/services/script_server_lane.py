@@ -49,6 +49,10 @@ GUARD_DATA = "script:server-data"
 GUARD_OWN_DATA = "own-data:private"
 GUARD_RUN = "script:runtime"
 GUARD_DEADLINE = "script:deadline"
+#: ⭐ (2026-12-21) what an alert says of a script stopped by the clock: the chart fits such a program to its newest bars
+#: (``scriptColumns.js::fitAfterStop``); an alert does not yet, and says so instead of "ran past 2 s"
+ALERT_TOO_MUCH_WORK = (f"this indicator is too much work for an alert over {MAX_BARS:,} bars; the chart draws it over its "
+                       "newest bars")
 #: the ids of the paths the sandbox draws for a line shifted ahead (`prelude.js::__run`)
 AHEAD_ID = "ahead:"
 #: ⭐⭐ (2026-12-14, set d multi_timeframe-D004) the read rounds ran out: a limit of THIS run's supply, not the program's
@@ -299,11 +303,15 @@ def periods_on_rows(code: str, field: str, rows: List[Mapping[str, Any]]) -> Lis
     forming one so far), each day its own period's value (``scriptColumns.js::periodsInside``, the twin)."""
     from api.services import ast_interpret
     periods: List[Dict[str, Any]] = []
-    period_of: List[int] = []
+    period_of: List[Optional[int]] = []
     last_key: Any = object()
     for row in rows:
         iso = ast_interpret._iso_day(row.get("t"))
-        key = None if iso is None else ast_interpret._tf_bucket(iso, code)
+        if iso is None:
+            # (2026-12-21) a row whose day cannot be read is in no period: no value (``periodsInside``, the twin, skips it)
+            period_of.append(None)
+            continue
+        key = ast_interpret._tf_bucket(iso, code)
         if not periods or key != last_key:
             periods.append({"t": row.get("t"), "o": row.get("o"), "h": row.get("h"), "l": row.get("l"), "c": row.get("c"), "v": 0})
             last_key = key
@@ -323,19 +331,27 @@ def periods_on_rows(code: str, field: str, rows: List[Mapping[str, Any]]) -> Lis
     col = ast_interpret.interpret(read_tree("", "", field, 0), periods, opts={"tf": code})
     out: List[Any] = []
     for k in period_of:
-        v = col[k] if k < len(col) else None
+        v = col[k] if k is not None and k < len(col) else None
         out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
     return out
 
 
 def periods_inside(code: str, field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
-                   chart_tf: Any, newest_final: bool) -> List[Any]:
-    """The same read below a day: each chart bar the value of the day it is inside (``periods_on_rows``)."""
+                   chart_tf: Any, newest_final: bool, today: Optional[Sequence[Optional[Mapping[str, Any]]]] = None
+                   ) -> List[Any]:
+    """The same read below a day: each chart bar the value of the day it is inside (``periods_on_rows``). ``today``: one
+    day-so-far row per chart bar (``alert_daily_supply.running_rows``), so each of today's bars reads its period through
+    ITSELF and never a later bar (``ast_interpret.today_values``)."""
     from api.services import ast_interpret
     rows = [dict(b) for b in frame_bars]
     per_day = periods_on_rows(code, field, rows)
     at, _stale = ast_interpret.daily_read_placement(rows, list(chart_bars), chart_tf, newest_final, inside=True)
-    return [per_day[j] if isinstance(j, int) and 0 <= j < len(per_day) else None for j in at]
+    out = [per_day[j] if isinstance(j, int) and 0 <= j < len(per_day) else None for j in at]
+    if today is not None and len(today) == len(out):
+        vals = ast_interpret.today_values(("periods", code, field), rows, today,
+                                          lambda rs: (periods_on_rows(code, field, rs) or [None])[-1])
+        out = list(vals)                                   # every bar its own day so far, or no value
+    return out
 
 
 _SOURCE_PARTS = {"hl2": ["high", "low"], "hlc3": ["high", "low", "close"], "ohlc4": ["open", "high", "low", "close"]}

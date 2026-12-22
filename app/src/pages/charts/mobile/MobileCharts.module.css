@@ -404,6 +404,8 @@
 .rowLabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowSub { font-size: 11.5px; color: var(--text-dim); }
 .rowRight { flex: 0 0 auto; color: var(--text-dim); display: flex; align-items: center; gap: 8px; }
+/* One line of help under a row (why it is disabled), aligned with the row's label. */
+.rowHint { font-size: 11.5px; color: var(--text-dim); padding: 0 16px 8px 46px; }
 
 /* ── Timeframe sheet ───────────────────────────────────────────────────── */
 

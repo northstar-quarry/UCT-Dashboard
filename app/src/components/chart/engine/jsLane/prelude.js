@@ -3805,6 +3805,14 @@ var __trades = (function () {
   };
   Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
   Object.defineProperty(api, "last", { get: function () { return view(st.last); }, enumerable: true });
+  // ⭐⭐ (2026-12-21, capability N535: "the stop runs straight from one trade's stop into the next, tall vertical connectors")
+  // THE STOP TO DRAW: the open trade's stop, and null while no trade is held AND on a bar a trade closed on. A trade that
+  // opens on the bar another closed on (a stop-and-reverse, a re-entry) left no empty bar between the two stops, so a line
+  // or step drawn from a hand-kept level joined them; here the new trade's stop starts on the bar after. A value the script
+  // gives 'bar.trade.stop' itself is kept as its own for the run.
+  Object.defineProperty(api, "stop", { enumerable: true,
+    get: function () { return st.ownStop ? st.ownStop.v : st.open && !st.last && st.open.stop !== null ? st.open.stop : null; },
+    set: function (v) { st.ownStop = { v: v }; } });
   // (2026-12-16) THE EQUITY CURVE: 100 at the start, every closed trade compounded, the open one marked at this bar's close
   Object.defineProperty(api, "equity", { get: function () {
     var eq = st.eq, c = st.open ? __at("close", __i) : null;

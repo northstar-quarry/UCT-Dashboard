@@ -26,10 +26,17 @@ import styles from './SaveReceipt.module.css'
 import { SET_ALERT_LABEL } from './receiptAlert'
 
 const EvidenceTab = lazy(() => import('../EvidenceTab'))
+const SharePanel = lazy(() => import('../SharePanel'))
 
 export const RECEIPT_COMPLETE_MS = 6000
 export const EVIDENCE_LABEL = 'How has it done?'
 export const SCREENER_COLUMN_LABEL = 'Use as a screener column'
+// ⭐ (2026-12-21) the receipt stopped one step short: nothing said where the saved indicator lives or how to send it.
+//   • "Share" opens the share window for THAT saved indicator, in the receipt (private until a link is made there);
+//   • "Open Your indicators" goes to the list that holds it, where it is renamed, shared, changed and deleted.
+export const SHARE_LABEL = 'Share'
+export const OPEN_YOURS_LABEL = 'Open Your indicators'
+export const WHERE_IT_IS_LINE = 'It is kept in Your indicators, where you can rename, share or delete it.'
 const INSET = 8
 const WIDTH = 320
 
@@ -59,7 +66,7 @@ function place(anchorRef) {
 /**
  * @param {{receipt: object, onDismiss: Function, anchorRef?: {current: Element|null}}} props
  */
-export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSetAlert = null }) {
+export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSetAlert = null, onOpenYours = null }) {
   // measured once per receipt, against the chart it was saved from
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `receipt` re-places a new receipt
   const pos = useMemo(() => place(anchorRef), [anchorRef, receipt])
@@ -68,7 +75,9 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
   const [held, setHeld] = useState(false)
   const [evidenceOpen, setEvidenceOpen] = useState(false)
   const evidenceId = useId()
-  useEffect(() => { setHeld(false); setEvidenceOpen(false) }, [receipt])
+  const [shareOpen, setShareOpen] = useState(false)
+  const shareId = useId()
+  useEffect(() => { setHeld(false); setEvidenceOpen(false); setShareOpen(false) }, [receipt])
   useEffect(() => {
     if (!complete || held) return undefined
     const t = setTimeout(() => onDismiss?.(), RECEIPT_COMPLETE_MS)
@@ -79,6 +88,9 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
   const columnHref = insight ? screenerColumnHref(insight.column) : null
   const canEvidence = !!(insight && insight.defId && insight.defHash)
   const canAlert = !!(insight && insight.defId && typeof onSetAlert === 'function')
+  // a stored indicator has the address the share routes take; a save that stored nothing has no receipt insight
+  const canShare = !!(insight && typeof insight.defId === 'string' && insight.defId)
+  const canOpenYours = canShare && typeof onOpenYours === 'function'
 
   const card = (
     <div
@@ -107,7 +119,8 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
         ))}
       </ul>
       </div>
-      {(canEvidence || columnHref || canAlert) && (
+      {canOpenYours && <p className={styles.where} data-testid="save-receipt-where">{WHERE_IT_IS_LINE}</p>}
+      {(canEvidence || columnHref || canAlert || canShare) && (
         <div className={styles.next} data-testid="save-receipt-next">
           {canEvidence && (
             <button type="button" className={styles.nextBtn} data-testid="save-receipt-evidence" aria-expanded={evidenceOpen}
@@ -121,8 +134,18 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
               title="Be told when this indicator does something, on this symbol"
               onClick={() => { setHeld(true); onSetAlert(); onDismiss?.() }}>{SET_ALERT_LABEL}</button>
           )}
+          {canShare && (
+            <button type="button" className={styles.nextBtn} data-testid="save-receipt-share" aria-expanded={shareOpen}
+              aria-controls={shareId} title="Make a link someone else can install their own copy from"
+              onClick={() => { setHeld(true); setShareOpen((v) => !v) }}>{SHARE_LABEL}</button>
+          )}
+          {canOpenYours && (
+            <button type="button" className={styles.nextBtn} data-testid="save-receipt-open-yours"
+              onClick={() => { setHeld(true); onOpenYours(); onDismiss?.() }}>{OPEN_YOURS_LABEL}</button>
+          )}
         </div>
       )}
+      {canShare && shareOpen && <ShareWindow id={shareId} defId={insight.defId} />}
       {canEvidence && evidenceOpen && (
         <div id={evidenceId} className={styles.evidence} data-testid="save-receipt-evidence-panel">
           <Suspense fallback={<p role="status" className={styles.item}>Loading…</p>}>
@@ -134,6 +157,17 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
   )
   if (typeof document === 'undefined') return card
   return createPortal(card, document.body)
+}
+
+/** The share window for the saved indicator, loaded only when asked for. */
+function ShareWindow({ id, defId }) {
+  return (
+    <div id={id} className={styles.evidence} data-testid="save-receipt-share-panel">
+      <Suspense fallback={<p role="status" className={styles.item}>Loading…</p>}>
+        <SharePanel defId={defId} noun="indicator" />
+      </Suspense>
+    </div>
+  )
 }
 
 /** The Screener link: a route change inside the app (no reload), a plain link where there is no router. */

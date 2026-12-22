@@ -111,6 +111,8 @@ const SEARCH_STOP_WORDS = new Set(['the', 'a', 'an', 'and', 'or', 'of', 'on', 'i
   'my', 'me', 'show', 'mark', 'line', 'up', 'down', 'goes', 'is', 'are', 'at', 'for', 'from', 'by'])
 import { isTouredFirstAdd } from './legend/indicatorTour'
 import IndicatorHistoryButtons from './IndicatorHistoryButtons'
+import { savedCountNote, savedIndicatorCount } from './builder/limitWords'
+import { menuKeyDown, focusFirstRow } from './menuKeys'
 import UnavailableIndicators from './UnavailableIndicators'
 import { legacyInstanceId } from './engine/instances'
 import {
@@ -536,6 +538,8 @@ export default function ChartSettingsIndicators({
   useEffect(() => {
     if (!moreOpen) return undefined
     const doc = moreRef.current?.ownerDocument || document
+    // (2026-12-21) a menu opens with focus on its first row; the arrow keys move from there (`menuKeys.js`)
+    focusFirstRow(moreRef.current?.querySelector('[role="menu"]'))
     const onDown = (e) => { if (!moreRef.current || !moreRef.current.contains(e.target)) setMoreOpen(false) }
     doc.addEventListener('mousedown', onDown, true)
     return () => doc.removeEventListener('mousedown', onDown, true)
@@ -1156,6 +1160,9 @@ export default function ChartSettingsIndicators({
   // this chart, add it, open it, edit it or copy it, without going through a creation
   // flow. (The old `Formulas` browse tab was retired when "New Formula" was the only
   // thing to do with a formula; now there is something to find.)
+  // every indicator the member has saved, as the store counts them toward its limit (`limitWords.savedCountNote`)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `generation` is the registry's re-read signal
+  const savedCount = useMemo(() => (typeof registry?.listUserDefinitions === 'function' ? savedIndicatorCount(registry.listUserDefinitions()) : null), [registry, generation])
   const ownFormulaCount = useMemo(() => userCatalogRows(registry).length,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `generation` is the install counter (see above)
     [registry, generation])
@@ -3109,7 +3116,10 @@ export default function ChartSettingsIndicators({
           {hasMore && moreOpen && (
             <div className={styles.menu} role="menu" style={{ right: 14, top: 44 }}
               data-testid="inspector-definition-actions" data-definition-kind={doorKind}
-              onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMoreOpen(false) } }}>
+              onKeyDown={(e) => menuKeyDown(e, { onClose: (why) => {
+                setMoreOpen(false)
+                if (why === 'escape') moreRef.current?.querySelector('[aria-haspopup="menu"]')?.focus()
+              } })}>
               {canModify && (
                 <button type="button" role="menuitem" className={styles.menuItem} data-testid="inspector-modify"
                   onClick={() => { setMoreOpen(false); definitionDoors.modify(def.id) }}>
@@ -4545,6 +4555,10 @@ export default function ChartSettingsIndicators({
       </div>
 
       <div className={styles.insAddBody} ref={addBodyRef} onScroll={() => { anchorRef.current = captureAnchor() }}>
+        {/* (2026-12-21) the saved-indicator limit, shown as it comes near, in the list where one is deleted */}
+        {activeTab === YOUR_INDICATORS_TAB.key && savedCountNote(savedCount) && (
+          <p className={styles.insUnavailableWhy} role="note" data-testid="your-indicators-count">{savedCountNote(savedCount)}</p>
+        )}
         {/* ⛔⛔ FUNDAMENTALS SHOW ROWS ONLY FROM THE POINT-IN-TIME CATALOGUE. While
             it is unavailable (feature dark, not entitled, offline) the tab states
             that plainly and offers nothing -- it never falls back to Screener

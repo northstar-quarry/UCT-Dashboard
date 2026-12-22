@@ -268,6 +268,12 @@ def case_url(base: str, case: dict, token: str, extra_settings: dict | None = No
     # same gates the product uses, so an invalid one installs nothing here too.
     if case.get("userDefs"):
         params["userdefs"] = b64url(case["userDefs"])
+    # ⭐ (2026-12-21) `?userdefsfile=`: the same documents read by the page from
+    # `app/src/pages/parityDefs/<name>.json`, for a definition too long for a URL
+    # (a Deepvue port is 7-50 KB; in the URL a 49 KB one answered 431). Both sides,
+    # for the same reason as `userDefs`.
+    if case.get("userDefsFile"):
+        params["userdefsfile"] = case["userDefsFile"]
     if case.get("bars"):
         params["bars"] = case["bars"]
     if case.get("ext") is not None:
@@ -885,6 +891,7 @@ def _capture_once(page, url: str, ready_timeout_ms: int, stable_tries: int,
                     "manifest": read_manifest(page),
                     "font_probe": read_text_font_probe(page),
                     "user_defs": read_user_definitions(page),
+                    "objects": read_object_layers(page),
                     "pane_alerts": read_pane_height_alerts(page)}
         prev_png, prev_px = png, px
         page.wait_for_timeout(settle_ms)
@@ -1088,6 +1095,101 @@ def read_user_definitions(page):
     except Exception:                                     # noqa: BLE001
         return None
     return value if isinstance(value, dict) else None
+
+
+_OBJECT_LAYERS_JS = """() => [...document.querySelectorAll('canvas[data-uct-object-layer]')].map((c) => ({
+  instance: c.getAttribute('data-uct-object-layer'),
+  ids: (c.getAttribute('data-uct-object-ids') || '').split(',').filter(Boolean),
+  tables: Number(c.getAttribute('data-uct-objects-tables') || 0),
+}))"""
+
+
+def read_object_layers(page):
+    """The chart's RUNTIME OBJECT LIST: one ``{instance, ids, tables}`` per object layer.
+
+    ⭐ (2026-12-21) the discriminator for a script's DRAWINGS, as `read_user_definitions`
+    is for its installation. A JavaScript indicator's lines, labels and tables come from its
+    run (`jsLane/scriptDrawings.js`), and a run that never happened (⚰️ under `vite dev` the
+    QuickJS sandbox never loaded, so every JS indicator stayed "running" for ever) and a run
+    that drew nothing leave the same picture. The object ids each layer holds
+    (`data-uct-object-ids`, written by `objectLayer.js`) say which drawings the chart has.
+    A page with no object layer answers ``[]``; one that could not be read answers None.
+    """
+    try:
+        value = page.evaluate(_OBJECT_LAYERS_JS)
+    except Exception:                                     # noqa: BLE001
+        return None
+    return value if isinstance(value, list) else None
+
+
+def validate_expect_objects(declared, case_name: str = "?"):
+    """Refuse an `expectObjectsB` block that could gate nothing.
+
+    It is ``{"ids": [str, ...]}``: the object ids side B's layers must hold, exactly. An
+    empty list would read as a gate while asking for a chart with no drawings at all, the
+    very failure it exists to catch, so it is refused. ``None`` in, ``None`` out.
+    """
+    if declared is None:
+        return None
+    ids = declared.get("ids") if isinstance(declared, dict) else None
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
+        raise SystemExit(f"case {case_name}: expectObjectsB must be {{\"ids\": [non-empty strings]}}, "
+                         f"got {declared!r}")
+    if len(set(ids)) != len(ids):
+        raise SystemExit(f"case {case_name}: expectObjectsB ids repeat: {ids!r}")
+    return {"ids": sorted(ids)}
+
+
+def validate_unsigned_pixels(case: dict):
+    """A case's `unsignedPixelsReason`, refused anywhere it could turn a gate off.
+
+    ⭐ (2026-12-21) For a DRAWS case only: one whose claim is "this indicator's drawings are on
+    the chart", gated by `expectObjectsB` (the exact object ids on B, none on A, a change that is
+    not 0). Its exact pixel count is left unsigned when the BASELINE cannot hold one still (⚠️
+    measured 2026-12-21: the future-axis whitespace series sometimes never lands on `/r/chart`
+    under `?fixedbars=`, so side A alone flips by 2,329 px, on `ast_user_formula_sma20` too).
+    Refused with an `expect` (the two say opposite things), without `expectObjectsB` (nothing
+    would be gated), or as anything but a sentence.
+    """
+    reason = case.get("unsignedPixelsReason")
+    if reason is None:
+        return None
+    name = case.get("name", "?")
+    if not isinstance(reason, str) or len(reason.strip()) < 20:
+        raise SystemExit(f"case {name}: unsignedPixelsReason must say WHY in a sentence, got {reason!r}")
+    if not case.get("expectObjectsB"):
+        raise SystemExit(f"case {name}: unsignedPixelsReason without expectObjectsB would gate nothing")
+    if case.get("expect") is not None:
+        raise SystemExit(f"case {name}: unsignedPixelsReason and expect contradict each other")
+    return reason
+
+
+def objects_verdict(entry: dict, run: dict) -> str | None:
+    """Why this run's drawings contradict its case's `expectObjectsB`, or None.
+
+    Three sentences, all required: B's layers hold EXACTLY the declared object ids (a
+    missing one is a drawing the chart lost, an extra one a drawing nobody declared);
+    side A, the baseline without the instance, holds none of them; and the picture moved
+    (a layer that holds the objects but paints nothing is still a blank chart).
+    """
+    want = entry.get("expect_objects_b")
+    if not want:
+        return None
+    b = run.get("objects_b")
+    if b is None:
+        return "the case declares drawings, but side B's object layers could not be read"
+    got = sorted({i for layer in b for i in (layer.get("ids") or [])})
+    if got != want["ids"]:
+        return f"side B's object layers hold {got!r}, expected EXACTLY {want['ids']!r}"
+    a = run.get("objects_a")
+    if a is None:
+        return "side A's object layers could not be read, so the baseline is unproved"
+    leaked = sorted({i for layer in a for i in (layer.get("ids") or [])} & set(want["ids"]))
+    if leaked:
+        return f"the baseline (side A) already holds {leaked!r}: the diff cannot be the instance's"
+    if not run.get("changed"):
+        return "side B holds the declared drawings but 0 pixels changed: nothing was painted"
+    return None
 
 
 def manifest_diff_parts(a, b) -> dict:
@@ -1421,6 +1523,10 @@ def run_failures(entry: dict, run: dict) -> list[str]:
     if expect is not None:
         if run["changed"] != expect:
             out.append(f"run {n}: changed = {run['changed']}, expected EXACTLY {expect}")
+    elif entry.get("unsigned_pixels_reason"):
+        # a DRAWS case whose count cannot be signed (`validate_unsigned_pixels`): its picture
+        # is gated by `objects_verdict` alone, which still refuses a change of 0
+        pass
     elif run["changed"] > entry["tolerance"]:
         out.append(f"run {n}: changed = {run['changed']}, over tolerance {entry['tolerance']}")
 
@@ -1433,6 +1539,9 @@ def run_failures(entry: dict, run: dict) -> list[str]:
                 out.append(f"run {n}: region {name} = {got.get(name)}, expected {want}")
 
     reason = manifest_verdict(entry, run)
+    if reason:
+        out.append(f"run {n}: {reason}")
+    reason = objects_verdict(entry, run)
     if reason:
         out.append(f"run {n}: {reason}")
     return out
@@ -1464,6 +1573,9 @@ def case_entry(case: dict, *, tolerance: int, expect: int | None) -> dict:
         # `[[from, to], …]` — which pool keys this case's migration flips, and to
         # what. See `provenance_verdict`: undeclared FAILS, unmet is recorded.
         "expect_provenance": declared_provenance,
+        # `{"ids": [...]}`: the drawings side B must hold (`objects_verdict`)
+        "expect_objects_b": validate_expect_objects(case.get("expectObjectsB"), case["name"]),
+        "unsigned_pixels_reason": validate_unsigned_pixels(case),
         "regions": regions,
         "runs": [],
     }
@@ -1782,6 +1894,9 @@ def main() -> int:
                          "which is the only way to catch a stale listener holding the port.")
     ap.add_argument("--dist-b", default=None, help="the same, for --base-b")
     ap.add_argument("--cases", nargs="*", help="subset of case names")
+    ap.add_argument("--cases-file", default=str(CASES_PATH),
+                    help="the case file (default tools/chart_parity_cases.json; the DRAWS cases are "
+                         "tools/chart_parity_draws_cases.json)")
     ap.add_argument("--include-placeholders", action="store_true",
                     help="also run cases marked status=placeholder (B3 fills those in)")
     ap.add_argument("--out", default=str(OUT_DIR))
@@ -1891,7 +2006,7 @@ def main() -> int:
     (out_dir / "b").mkdir(parents=True, exist_ok=True)
     (out_dir / "diff").mkdir(parents=True, exist_ok=True)
 
-    cases = load_cases(CASES_PATH, args.cases, args.include_placeholders)
+    cases = load_cases(Path(args.cases_file), args.cases, args.include_placeholders)
     if not cases:
         raise SystemExit("no runnable cases (every match was a placeholder?)")
 
@@ -2103,6 +2218,7 @@ def main() -> int:
                             # [...]}` is a REFUSED definition and a zero that means
                             # something entirely different from a drawn one.
                             run[f"user_defs_{side}"] = cap.get("user_defs")
+                            run[f"objects_{side}"] = cap.get("objects")
                         finally:
                             ctx.close()
 

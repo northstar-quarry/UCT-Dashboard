@@ -91,6 +91,33 @@
    "to": "false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReplyCaveat.test.js",
    "expectRed": "an item of a list sent on one line"
+  },
+  {
+   "id": "FR-11",
+   "mutant": "\"All these numbers ...\" is shown with the numbers folded two sentences back (2026-12-21)",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "const at = keep.has(i) ? referentOf(parts, i) : -1",
+   "to": "const at = -1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReplyReferent.test.js",
+   "expectRed": "the list stands two sentences back"
+  },
+  {
+   "id": "FR-12",
+   "mutant": "with no room for the list, the sentence that points at it stays in view alone",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "if (size + parts[at].length <= room) take(at)\n    else if (!fixed.has(i)) { keep.delete(i); size -= parts[i].length }",
+   "to": "if (size + parts[at].length <= room) take(at)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReplyReferent.test.js",
+   "expectRed": "there is no room for the list"
+  },
+  {
+   "id": "FR-13",
+   "mutant": "any sentence opening \"All these <word>\" is read as pointing at a list of numbers",
+   "file": "app/src/components/chart/builder/studio/foldReply.js",
+   "from": "(numbers|lengths|periods|values|percentages|thresholds|levels|defaults|settings)\\b/i",
+   "to": "(\\w+)\\b/i",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/foldReplyReferent.test.js",
+   "expectRed": "points at nothing listed"
   }
  ]
 }

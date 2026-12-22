@@ -67,6 +67,7 @@ import styles from './Settings.module.css'
 import { parseServerTime } from '../lib/serverTime'
 import { useBillingMode } from '../lib/billingMode'
 import { hasNativeCapability, isMobileApp } from '../lib/nativeBridge'
+import { useIsPhone } from '../hooks/useBreakpoint'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
 import Checkbox from '../components/ui/Checkbox'
@@ -1672,6 +1673,13 @@ const SECTIONS = [
 const SECTION_IDS = SECTIONS.map(s => s.id)
 const RAIL_GROUPS = [{ id: 'you', label: 'You' }, { id: 'tools', label: 'Tools' }, { id: 'connected', label: 'Connected' }]
 
+// Cards that are only of use with a keyboard. On the phone tier (the phone apps: a finger, no keys) the card, its search
+// entry and its "Changed from default" row are hidden together, from this one list (QA L6: Settings > Charts offered a
+// "Keyboard shortcuts" editor on a phone, and the search pointed at it).
+const KEYBOARD_ONLY_CARDS = new Set(['shortcuts'])
+/** Pure: is this card left out on this screen? Only a keyboard-only card, and only on a phone. */
+export const cardHiddenOnPhone = (id, isPhone) => !!isPhone && KEYBOARD_ONLY_CARDS.has(id)
+
 // Static index behind the settings search box. `keywords` are matched as a
 // substring so word prefixes ("pass" → password) hit too.
 const SEARCH_INDEX = [
@@ -1689,7 +1697,7 @@ const SEARCH_INDEX = [
   { card: 'notifyRouting',  section: 'notifications', title: 'Where alerts go',            keywords: 'email push webhook routing suspend pause resume delivery channel' },
   { card: 'notifyLists',    section: 'notifications', title: 'Screener and list alerts',     keywords: 'standing screener spec alerts list 52 week highs confluence accumulation repeat hit' },
   { card: 'aiConsent',      section: 'privacy',     title: 'AI features',                keywords: 'ai artificial intelligence consent anthropic openai perplexity claude providers send content compass voice share data allow' },
-  { card: 'places',         section: 'privacy',     title: 'Pick up where you left off', keywords: 'pick up where you left off continue last place places viewing other devices handoff recent history track record privacy delete' },
+  { card: 'places',         section: 'privacy',     title: 'Pick up where you left off', keywords: 'pick up where you left off continue last place places viewing other devices handoff recent history track record privacy delete send to my phone iphone ipad android' },
   { card: 'privacy',        section: 'privacy',     title: 'Download my data',           keywords: 'export download my data json terms privacy policy' },
   { card: 'deviceSync',     section: 'privacy',     title: 'What syncs across your devices', keywords: 'sync devices device browser phone laptop account local storage saved where cross-device this browser only drawings columns layout autosave auto-save prebuilt limit limits maximum max grid comparison templates' },
   { card: 'prefsBackup',    section: 'privacy',     title: 'Back up your settings',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
@@ -1807,7 +1815,12 @@ export default function Settings() {
   const isAdmin = user?.role === 'admin'
   // Compass's internal tools (telemetry, audits, traces) are for admins only (owner ruling 2026-12-06).
   // `capability`: that card exists only inside an app shell that declares it (AppLockCard), so a browser never finds it.
-  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability))), [isAdmin])
+  // On a phone a keyboard-only card is not offered (KEYBOARD_ONLY_CARDS): the search below, `card()` and the home's
+  // "Changed from default" list all ask this one question.
+  const isPhone = useIsPhone()
+  const hiddenCard = (id) => cardHiddenOnPhone(id, isPhone)
+  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability))
+    && !cardHiddenOnPhone(e.card, isPhone)), [isAdmin, isPhone])
 
   // A SnapTrade portal return (?broker=connected) MUST land on the
   // Connections section: BrokerConnectionsCard owns that param's handling
@@ -1935,7 +1948,7 @@ export default function Settings() {
     return () => window.removeEventListener('keydown', onKey)
   }, [paletteOpen, helpOpen])
 
-  const card = (id, node) => (
+  const card = (id, node) => (hiddenCard(id) ? null : (
     <div
       key={id}
       id={`set-card-${id}`}
@@ -1943,7 +1956,7 @@ export default function Settings() {
     >
       {node}
     </div>
-  )
+  ))
 
   const renewalDays = daysUntil(subscription?.current_period_end)
   const isComped = subscription?.status === 'comped'
@@ -2614,7 +2627,7 @@ export default function Settings() {
               planLine={homeStat.billing[0]}
               onGo={(id, cardId) => (cardId ? goCard(id, cardId) : goSection(id))}
               onPermission={setPushPermission}
-              changed={changedSettings(prefs)}
+              changed={changedSettings(prefs).filter((c) => !hiddenCard(c.card))}
               onReset={(key, value) => RESET[key]?.(value)}
             />
           ) : (

@@ -504,6 +504,10 @@ GATE_READ_PATHS = (
     "api/services/implied_move.py",
     "api/services/indicator_alert_evaluator.py",
     "api/services/indicator_alert_service.py",
+    # READ BY app/src/components/chart/IndicatorAlertPopover.defaults.test.jsx (f046960587, 2026-12-21), which readFileSync's
+    # them for the evaluator's 60 s start and the in-app write rule: a change here CAN change a suite result. Exact paths.
+    "api/main.py",
+    "api/services/watchlist_alert_service.py",
     "api/services/indicator_compute.py",
     "api/services/setup_grade.py",
     "api/services/voice_client_action_tools.py",
@@ -642,6 +646,13 @@ GATE_READ_PATHS = (
     # -- the Study challenge games (`mistake.test.js`, `earnings.test.js`) read their lesson files
     "docs/study/courses/F12/F12.07.json",
     "docs/study/courses/F5/F5.08.json",
+    # READ BY app/src/components/chart/IndicatorAlertPopover.defaults.test.jsx (f046960587, 2026-12-21: "Alert form
+    # starts on the chart's timeframe, confirms, and says when alerts run"), whose RAIL readFileSync's the server code its
+    # sentence describes: the evaluator's 60 s start in api/main.py and the never-optional in-app write in the alert
+    # service. A change to either CAN change a suite result. Exact paths. (The read-set rail was red on master from
+    # that landing until 2026-12-22; it is not in the deploy gate's blocking set, so it failed every PR's rails shard.)
+    "api/main.py",
+    "api/services/watchlist_alert_service.py",
 )
 
 

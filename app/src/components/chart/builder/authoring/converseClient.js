@@ -64,8 +64,9 @@ export const LENGTH_NOTE_FROM = 0.8
 
 /**
  * ⭐ 2026-11-25 -- the composer's own count of a message against the server's limit, so a member knows before sending.
- * null below `LENGTH_NOTE_FROM` of the limit; `{over, text}` from there. Nothing is ever shortened: over the limit the
- * message is still sent whole and the server refuses it in the member's words.
+ * null below `LENGTH_NOTE_FROM` of the limit; `{over, text}` from there. Nothing is ever shortened. Over the limit the
+ * text says by how much; a composer that reads `over` holds its Send (the studio does: `IndicatorStudio.jsx`), and one
+ * that does not still sends the message whole, for the server to refuse in the member's words.
  */
 export function messageLengthNote(message) {
   const text = String(message || '')
@@ -75,13 +76,13 @@ export function messageLengthNote(message) {
   // counted against that from the chat limit up; below it, it is a message like any other
   if (n > Math.floor(CONVERSE_LIMITS.maxMessage * LENGTH_NOTE_FROM) && codeKindOf(text) !== null) {
     return n > IMPORT_MAX_CHARS
-      ? { over: true, text: `${fmt(n)} characters of pasted code: the limit for pasted code is ${fmt(IMPORT_MAX_CHARS)}. Shorten it to send it.` }
+      ? { over: true, text: `${fmt(n)} characters of pasted code: the limit for pasted code is ${fmt(IMPORT_MAX_CHARS)}. Shorten it by ${fmt(n - IMPORT_MAX_CHARS)} to send it.` }
       : { over: false, text: `${fmt(n)} of ${fmt(IMPORT_MAX_CHARS)} characters of pasted code` }
   }
   const max = CONVERSE_LIMITS.maxMessage
   if (n < Math.floor(max * LENGTH_NOTE_FROM)) return null
   return n > max
-    ? { over: true, text: `${fmt(n)} characters: the limit is ${fmt(max)}. Shorten it to send it.` }
+    ? { over: true, text: `${fmt(n)} characters: the limit is ${fmt(max)}. Shorten it by ${fmt(n - max)} to send it.` }
     : { over: false, text: `${fmt(n)} of ${fmt(max)} characters` }
 }
 

@@ -23,6 +23,7 @@ import { frameKey } from './mtfProjection.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
 import { DAILY_READ_NO_DAILY_BARS } from './ast/interpret'
 import './jsLane/install.js'
+import fs from 'node:fs'
 
 const vals = (c) => Array.from(c || [], (v) => (Number.isFinite(v) ? v : null))
 const WEEKLY = (code) => `var __dvH = { name: "Weekly EMA", pane: "price", timeframes: ["${code}"], symbols: [], reqs: { weekly: { tf: "${code}", sym: null } } };
@@ -152,6 +153,9 @@ describe('a Deepvue weekly read on a daily chart (THE MEASURED CHART)', () => {
       if (cl.length < 3) return
       expect(wc[i], `wc[${i}] ${b.t}`).toBeCloseTo(cl[cl.length - 1], 9)
       expect(e8[i], `e8[${i}] ${b.t}`).toBeCloseTo(ema3(cl), 9)
+      // never the last COMPLETED week's (what UCT drew before, 477.41 / 474.98 on the measured AMD chart)
+      const before = weeksBefore(b.t)
+      if (before.length >= 3) expect(e8[i], `e8[${i}] not completed`).not.toBeCloseTo(ema3(before), 3)
       checked += 1
     })
     expect(checked).toBeGreaterThan(100)
@@ -169,4 +173,48 @@ describe('CONTROL: a script that is not Deepvue\'s', () => {
       expect(vals(cols.wc)[i], `wc[${i}]`).toBeCloseTo(cl[cl.length - 1], 9)
     })
   })
+})
+
+// ⭐⭐ (2026-12-21) LANE PARITY: one generated fixture (`tools/value_cases/periods_inside_fixture.py`, the values computed there
+// by hand), both lanes held to it (the server's twin: `tests/test_deepvue_periods_inside.py`). A partial first week, a month
+// and a year end, helpers (an EMA, an SMA), the high and the low, and a row no day can be read from (milliseconds): in no
+// period, no value, never a thrown read.
+const FIXTURE = JSON.parse(fs.readFileSync('../tests/fixtures/deepvue/periods_inside.json', 'utf8'))
+const PERIODS = (code) => `var __dvH = { name: "Periods", pane: "price", timeframes: ["${code}"], symbols: [], reqs: { p: { tf: "${code}", sym: null } } };
+globalThis.__dvDef = {
+  name: 'Periods', panel: 'overlay',
+  outputs: { close: { type: 'line', color: '#00BCD4' }, high: { type: 'line', color: '#00BCD4' }, low: { type: 'line', color: '#00BCD4' },
+    e3: { type: 'line', color: '#00BCD4' }, s2: { type: 'line', color: '#00BCD4' } },
+  resolve: () => ({ p: { timeframe: '${code === 'W' ? '1W' : '1M'}', gaps: 'raw' } }),
+  compute: (bar) => {
+    const p = bar.tf('p');
+    if (!p || p.index < 0) return { close: null, high: null, low: null, e3: null, s2: null };
+    return { close: p.close, high: p.high, low: p.low, e3: p.ta.ema('close', 3), s2: p.ta.sma('close', 2) };
+  },
+};
+indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));`
+const OUT_OF = { close: 'close', high: 'high', low: 'low', 'ema(close,3)': 'e3', 'sma(close,2)': 's2' }
+
+describe('⭐⭐ LANE PARITY: the shared fixture, on a daily chart (the chart\'s own bars are the days)', () => {
+  for (const code of ['W', 'M']) {
+    it(`every ${code === 'W' ? 'weekly' : 'monthly'} case, row by row, as the server computes it`, async () => {
+      const src = PERIODS(code)
+      const d = await stored(src, `u_par${code}`)
+      const cols = computeFor(d, FIXTURE.rows, {}, { tf: 'D', sym: 'NVDA', symbol: { ticker: 'NVDA', exchange: 'NASDAQ' },
+        newestBarIsForming: false, exchangeOf: () => null })
+      expect(columnErrors(cols)).toEqual({})
+      const cases = FIXTURE.cases.filter((c) => c.tf === code)
+      expect(cases.length).toBeGreaterThan(2)
+      for (const c of cases) {
+        const got = vals(cols[OUT_OF[c.field]])
+        let n = 0
+        c.want.forEach((w, j) => {
+          if (w === null) { expect(got[j], `${c.field}[${j}]`).toBe(null); return }
+          expect(got[j], `${code} ${c.field}[${j}]`).toBeCloseTo(w, 9)
+          n += 1
+        })
+        expect(n).toBeGreaterThan(40)
+      }
+    })
+  }
 })
