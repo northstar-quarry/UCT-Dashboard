@@ -1722,6 +1722,19 @@ function __dayAt(src, back, own) {
   if (typeof ms !== "number" || !isFinite(ms)) return null;
   return src === "time" ? ms : __isoDay(ms);
 }
+// ⭐⭐ (2026-12-22, dev ask multi_timeframe-D004: "the most recent confirmed weekly pivot high": the build read
+// bar.tf('W', 'time') and stopped) THE START OF A FINISHED WEEK OR MONTH: the period whose values bar.tf('W', src, k) reads
+// (the last finished one, k before it), as its calendar start: Monday, or the 1st (ms, or its date as text for 'day').
+// ⛔ The calendar's, not the first session's: our weekly bars are stamped on their last day, so a weekly chart could not
+// say which day a holiday week opened on. The hosts place it exactly as they place the close (the |W|time read), and a
+// period whose close the read does not give has no date.
+function __periodAt(f, src, back) {
+  if (__readsSupplied === null) return null;
+  // both reads are asked before either is judged, so one round gathers them (as __dayAt)
+  var cl = __readAt("", f, "close", back), ms = __num(__readCol("", f, "time", back)[__i]);
+  if (cl === null || ms === null) return null;
+  return src === "time" ? ms : __isoDay(ms);
+}
 function __readAt(sym, tf, src, back) {
   if (__readsSupplied === null) return null;
   src = src === undefined ? "close" : src;
@@ -1883,15 +1896,6 @@ function __otext(v, who) {
   var s = typeof v === "number" ? (isFinite(v) ? String(Math.round(v * 100) / 100) : "") : String(v);
   if (s.length > __caps.maxTextChars) __refuse("script:object", who + " is longer than " + __caps.maxTextChars + " characters");
   return s;
-}
-// ⭐⭐ (2026-12-22, rig P5599 r2, N145: a daily build read bar.tf('W', 'time') to find the bar a new week starts on, and
-// stopped) the refusal of a week's or month's date says the served way to find where one starts. ⛔ It comes BEFORE the list
-// of sources and is short: the door's self-check hands the writer a refusal's first 200 characters, cut back to the last
-// '; ' (door_self_verify._threw), and the engine's stack follows the message
-function __periodStartHint(f) {
-  if (f === "W") return "; a new week starts where bar.session.weekday is below the bar before's";
-  if (f === "M") return "; a new month starts where bar.session.day.slice(0, 7) differs from the bar before's";
-  return "";
 }
 function __oput(id, kind, props, who, cells) {
   var was = __objs.get(id);
@@ -4223,7 +4227,8 @@ function __run(IN) {
         __refuse("script:tf-back", "bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src === undefined ? "close" : src) + ", " + JSON.stringify(k) + "): k counts closed periods back, a whole number from 0 (the last closed one) to " + __READ_BACK_MAX);
       }
       if (src === "day" || src === "time") {
-        if (f !== "D") throw new Error("bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src) + "): a period's date is read on 'D' only (a finished day's date)" + __periodStartHint(f) + "; on '" + f + "' read open, high, low, close, volume, hl2, hlc3 or ohlc4");
+        if (f === "W" || f === "M") return __periodAt(f, src, back);
+        if (f !== "D") throw new Error("bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src) + "): a period's date is read on 'D', 'W' and 'M' only; on '" + f + "' read open, high, low, close, volume, hl2, hlc3 or ohlc4");
         return __dayAt(src, back, __daily && (n < 2 || __gap < 345600000) ? t : null);   // a daily chart: its own bars
       }
       return __readAt("", f, src, back);

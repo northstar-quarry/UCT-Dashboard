@@ -262,8 +262,8 @@ export function readSupply(def, bars, ctx, computeFor) {
   // close; the post-market's with extended hours on) and began where the chart's history did. On a daily chart each day
   // shows the last COMPLETED week (`interpret.js`), so placing that column on the day each chart bar is inside is the
   // same last completed week, never the forming one. Held equal by jsLaneWeeksOnDays.test.js and its server twin.
-  const weeksOnDays = (tf, field, back) => {
-    const cols = computeFor(readDefinition(def, '', tf, field, back, false), frame.bars, {},
+  const weeksOnDays = (tf, field, back, rows = frame.bars) => {
+    const cols = computeFor(readDefinition(def, '', tf, field, back, false), rows, {},
       { ...(ctx || {}), tf: 'D', hostPane: undefined, dailyFrame: undefined, intrabarDays: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${tf} could not be computed` }
@@ -305,6 +305,19 @@ export function readSupply(def, bars, ctx, computeFor) {
     const placed = placeOn ? placeOn(perDay) : perDay
     return placed && placed.length === bars.length ? { v: Array.from(placed, (v) => (Number.isFinite(v) ? v : null)) } : null
   }
+  // ⭐⭐ (2026-12-22, dev ask multi_timeframe-D004) THE START OF THE WEEK OR MONTH A CLOSE IS OF (`bar.tf('W', 'time', k)`):
+  // the close's own read, on the same rows with each row's prices replaced by the start of its period (Monday, or the 1st),
+  // so it is placed, moved back and blanked exactly as the close is. Server twin: script_server_lane.period_starts.
+  const periodStarts = (tf, back) => {
+    const dated = (rows) => rows.map((row) => { const at = periodStartMs(row && isoDay(row.t), tf); return { ...row, o: at, h: at, l: at, c: at } })
+    if (frame && typeof frame.place === 'function') return weeksOnDays(tf, 'close', back, dated(frame.bars))
+    if (isBelowADay(ctx && ctx.tf)) return { v: new Array(bars.length).fill(null) }      // no days held: no date, never a guess
+    const own = ownTimeframeRead(tf, ctx && ctx.tf)
+    const cols = computeFor(readDefinition(def, '', own ? '' : tf, 'close', back, false), dated(bars), {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    const err = columnErrors(cols).v
+    if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the start of the period ${tf} could not be computed` }
+    return cols.v && cols.v.length === bars.length ? { v: Array.from(cols.v, (v) => (Number.isFinite(v) ? v : null)) } : null
+  }
   const read = (key) => {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
     const k = parseReadKey(key)
@@ -314,6 +327,7 @@ export function readSupply(def, bars, ctx, computeFor) {
       return v ? { v } : { guard: SCRIPT_INTRABARS_CHART, message: INTRABARS_CHART_SENTENCE }
     }
     const { sym, tf, field, back, inside } = k
+    if (k.start) return periodStarts(tf, back) || { guard: 'script:runtime', message: `the read ${key} could not be computed on this chart` }
     if (missing.includes(sym)) return { v: k.raw && field !== 'index' ? [] : new Array(bars.length).fill(null) }
     if (k.raw) {
       // ⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays, and the day each chart bar is inside (`READ_RAW`)
@@ -407,6 +421,12 @@ export const SCRIPT_INTRABARS_CHART = 'script:intrabars-chart'
 const INTRABARS_CHART_SENTENCE = "bar.intrabars('D') reads the days inside a weekly or monthly bar (on a daily chart, the day "
   + "itself); this chart's bars are shorter than a day, so it reads none: a daily value there is bar.tf('D')"
 const INTRABAR_PICK = { open: 'o', high: 'h', low: 'l', close: 'c', volume: 'v' }
+/** The calendar start of the week (Monday) or month (the 1st) a day is in, in ms, or NaN for no day. */
+export function periodStartMs(iso, code) {
+  if (!iso) return NaN
+  const at = Date.parse(`${code === 'M' ? `${iso.slice(0, 7)}-01` : iso.slice(0, 10)}T00:00:00Z`)
+  return code === 'M' ? at : at - ((new Date(at).getUTCDay() + 6) % 7) * 86400000
+}
 const PERIOD_KEY = { W: (iso) => tfBucket(iso, 'W'), M: (iso) => iso.slice(0, 7) }
 
 /** ⭐⭐ (2026-12-13) THE DAYS INSIDE EACH CHART BAR (`bar.intrabars('D', field)`): per chart bar, `field` of every daily bar
