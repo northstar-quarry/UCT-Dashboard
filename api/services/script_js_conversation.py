@@ -39,6 +39,7 @@ from api.services import reply_voice
 from api.services import own_data_units
 from api.services import style_capabilities
 from api.services import door_repair_choice
+from api.services import door_repair_carry
 
 logger = logging.getLogger(__name__)
 
@@ -2527,6 +2528,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
 
+        def carried(answer: Any, note: str) -> str:
+            """⭐⭐ (2026-12-22) ``note`` (the repair of a gate asked BEFORE the self-check) with the draft's own lints
+            after it (`door_repair_carry`): the turn's one repair call says both. ``note`` as given for no program.
+            Only where the repair KEEPS the draft's program (a series added, a sentence, a colour, a scale): a gate that
+            replaces a read (a swapped series, a member's own series as a price, a TTM read) says its own repair alone,
+            since the lint may stand on the very read it takes out."""
+            if not (isinstance(answer, dict) and answer.get("disposition") == "script"):
+                return note
+            return door_repair_carry.with_draft_lints(
+                note, "js", answer.get("source"), message, (door_self_verify.chart_of(chart) or (None, None))[1],
+                trace["js"])
+
         def ship(answer: Any, reply: str, source: str, held: bool = False) -> Dict[str, Any]:
             """The program the member is answered with (a new one, or the changed working program). ``held`` (`kept_build`):
             the same answer written with no further model call."""
@@ -2725,7 +2738,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             claims = data_catalogue.false_claims(" ".join([reply] + _not_built_texts(answer)))
             if claims and extra_state["attempts"] < MAX_CALLS:
                 trace["js"]["false_claim"] = claims[0]["ticker"]
-                messages = _with_repair(messages, tool_use_id, answer, "[js:data] " + data_catalogue.repair_note(claims))
+                messages = _with_repair(messages, tool_use_id, answer,
+                                        carried(answer, "[js:data] " + data_catalogue.repair_note(claims)))
                 continue
             # ⭐⭐ (2026-12-10, capability registry) an answer that says something cannot be done that this lane draws, or
             # data UCT serves ("candles take at most four colours", "no new-lows count"), is flagged in the trace
@@ -2756,7 +2770,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                      if isinstance(answer, dict) and answer.get("disposition") == "script" else None)
             if owned and extra_state["attempts"] < MAX_CALLS:
                 trace["js"]["proprietary"] = True
-                messages = _with_repair(messages, tool_use_id, answer, "[js:proprietary] " + owned)
+                messages = _with_repair(messages, tool_use_id, answer, carried(answer, "[js:proprietary] " + owned))
                 continue
             # ⭐⭐ (live verify 2026-12-02, T211) never a quarter's value from TTM reads; the last attempt fails soft
             quarter = ttm_quarter_problem(answer)
@@ -2929,7 +2943,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if flag and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 fallback = (answer, reply, source)
                 trace["js"]["constant_flag"] = True
-                messages = _with_repair(messages, tool_use_id, answer, f"[js:constant-flag] {flag}.")
+                messages = _with_repair(messages, tool_use_id, answer, carried(answer, f"[js:constant-flag] {flag}."))
                 continue
             # ⭐⭐ (frontier F040) an empty reply is asked for once while a call is left; the program is the fallback
             if (problem is None and not reply and fallback is None and extra_state["attempts"] < MAX_CALLS
@@ -2945,14 +2959,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if unmet:
                 fallback = (answer, reply, source)
                 trace["js"]["asked_colour"] = [word for _family, word, _part in unmet]
-                messages = _with_repair(messages, tool_use_id, answer, asked_colours.repair_note(unmet, "js"))
+                messages = _with_repair(messages, tool_use_id, answer, carried(answer, asked_colours.repair_note(unmet, "js")))
                 continue
             # ⭐⭐ (frontier F118) a price-pane output on another scale from price: a hint, once, while a call is left
             if (problem is None and scale and fallback is None and extra_state["attempts"] < MAX_CALLS
                     and hint_fits):
                 fallback = (answer, reply, source)
                 trace["js"]["scale"] = True
-                messages = _with_repair(messages, tool_use_id, answer, f"[js:scale] {scale}.")
+                messages = _with_repair(messages, tool_use_id, answer, carried(answer, f"[js:scale] {scale}."))
                 continue
             if problem is None:
                 # ⭐⭐ (2026-12-02, dev V144) a reply that claims a pane, a line or a level the program does not declare
