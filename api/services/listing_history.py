@@ -113,3 +113,48 @@ def from_listing_for(bars: Sequence[Mapping[str, Any]], tf: Any, sym: Any) -> bo
     if day is None:
         return False
     return server_from_listing([{"t": day}], tf, listing_facts(sym))
+
+
+#: the deepest daily page a member's chart asks for (``app/src/utils/barsBackfill.js::fullBarsFor('D')``,
+#: ``ticker_ipo._DEEP_REQUEST_BARS``): its first bar is the first bar the chart's engine can ever compute on
+CHART_DAILY_DEPTH = 12500
+
+
+def _chart_first_day(sym: str) -> Optional[str]:
+    """The day of the first bar a member's deepest daily chart of ``sym`` holds, from the local store (the bars the
+    chart is served: a live request never reads past it), or ``None``. No network."""
+    try:
+        from api.services import local_bars
+        rows = local_bars.read_bars(sym, LISTING_TF, CHART_DAILY_DEPTH) or []
+    except Exception:  # noqa: BLE001 -- no bars read: not known
+        return None
+    first = rows[0] if rows and isinstance(rows[0], Mapping) else {}
+    return store_day(first.get("t"))
+
+
+def chart_from_listing(sym: Any) -> Optional[bool]:
+    """⭐⭐ (2026-12-21) DOES THE MEMBER'S DAILY CHART OF ``sym`` START AT ITS LISTING? The chart's own rule
+    (``history_from_listing_of`` against ``listing_reference_date``), asked of the deepest daily history the chart
+    can hold. ``True`` / ``False`` only where it is KNOWN, else ``None``:
+
+      * ``None`` without a FINAL first-trade decision in the cache (``listing_facts``: never asked on this pod, or
+        still resolving): the chart may yet learn a day this server has not, so nothing is claimed either way;
+      * ``True`` when the resolved history starts on the first trade (``history_from_first_trade``), or the store's
+        first bar is dated on the reference day;
+      * ``False`` only when BOTH say so: the resolved decision (``history_from_first_trade is False``) and the store's
+        own first bar, dated another day. One without the other is ``None``.
+
+    Never a provider call, never raises. (A caller that hears ``None`` keeps what it did before it could ask.)"""
+    if not isinstance(sym, str) or not sym.strip():
+        return None
+    ipo = listing_facts(sym)
+    if not (isinstance(ipo, Mapping) and ipo.get("first_trade_final") is True):
+        return None
+    if ipo.get("history_from_first_trade") is True:
+        return True
+    day = _chart_first_day(sym.strip().upper())
+    if day is None:
+        return None
+    if history_from_listing_of([{"t": day}], LISTING_TF, listing_reference_date(ipo)):
+        return True
+    return False if ipo.get("history_from_first_trade") is False else None
