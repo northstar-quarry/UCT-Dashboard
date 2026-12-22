@@ -658,11 +658,11 @@ def test_a_floor_no_volume_can_lose(reused, monkeypatch, hw):
     assert _served(monkeypatch, "0", 2, rolled=(3,))[:2] == ("0", 7)
     hw.unlink(missing_ok=True)
     bars_series_start._reset_for_tests()
-    monkeypatch.setenv(bars_series_start.HW_MIN_ENV, "8")
-    assert _served(monkeypatch, "1", 3) == ("0", 9, None)                # 6 below the knob's 8: rolled back at 9
+    monkeypatch.setenv(bars_series_start.HW_MIN_ENV, "7")
+    assert _served(monkeypatch, "1", 3) == ("0", 7, None)                # 6 below the knob's 7: rolled back at 7
     assert _served(monkeypatch, "1", 5) == ("1", 10, {"own": START_KEY, "from": START_KEY})
-    monkeypatch.setenv(bars_series_start.HW_MIN_ENV, "100000")          # (clamped: never past the history budget)
-    assert bars_series_start.floor() == bars_series_start.MAX_TERM
+    monkeypatch.setenv(bars_series_start.HW_MIN_ENV, "100000")          # (held at 2 x version + 1: review of #6020, R4)
+    assert bars_series_start.floor() == 11
 
 
 def test_every_service_reports_its_mode_term_and_high_water(reused, monkeypatch, hw):
@@ -677,6 +677,7 @@ def test_every_service_reports_its_mode_term_and_high_water(reused, monkeypatch,
     assert st["hw_path"] == str(hw) and isinstance(st["hw_on_volume"], bool)
     import os as _os
     assert st["hw_state"] == "ok" and st["pid"] == _os.getpid()          # (r3: each answer is ONE process's view)
+    assert st["hw_file"] == 4                                            # (#6020 R3: the FILE's own term)
     monkeypatch.setattr(bars_series_start.os.path, "ismount", lambda d: str(d) == str(hw.parent.resolve()))
     assert bars_series_start._on_volume(hw) is True
     monkeypatch.setattr(bars_series_start.os.path, "ismount", lambda d: False)
@@ -792,12 +793,12 @@ def test_a_permission_error_never_fails_closed_while_the_switch_is_unset(reused,
 def test_a_term_served_from_the_floor_is_kept_on_the_volume(reused, monkeypatch, hw):
     """N2: a term served from BARS_SERIES_START_HW_MIN was never written: removing the knob before the next version
     served LOWER than devices held. It is written; the knob can go once every service shows it."""
-    monkeypatch.setenv(bars_series_start.HW_MIN_ENV, "9")
-    assert _served(monkeypatch, "1", 3) == ("0", 9, None)
-    assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 9
+    monkeypatch.setenv(bars_series_start.HW_MIN_ENV, "7")
+    assert _served(monkeypatch, "1", 3) == ("0", 7, None)
+    assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 7
     monkeypatch.delenv(bars_series_start.HW_MIN_ENV)
     bars_series_start._reset_for_tests()                                # (a restart without the knob)
-    assert _served(monkeypatch, "1", 3) == ("0", 9, None)
+    assert _served(monkeypatch, "1", 3) == ("0", 7, None)
 
 
 @pytest.mark.skipif(not hasattr(__import__("os"), "fork"), reason="the pod is Linux: fcntl")
@@ -822,3 +823,35 @@ def test_a_retired_dotted_symbol_keeps_its_term_under_the_apps_spelling(reused, 
     _on(monkeypatch, "1")
     for spelling in ("BRK.B", "BRK-B", "brk-b"):
         assert bars_series_start.history_epoch(spelling, "15") == 6 * bars_series_start.EPOCH_STEP, spelling
+
+
+# ---- review of #6020 ---------------------------------------------------------------------------------------------
+
+
+def test_a_file_left_behind_is_written_again_once_it_can_be(reused, monkeypatch, hw, clock, flaky):
+    """R3: a read that failed at arming (or a write that failed) left the file below the term this process served,
+    and nothing wrote it again. At the next re-read the process writes what it knows; health shows the file's own term
+    (`hw_file`) beside the process's (`high_water`)."""
+    flaky["n"] = 10 ** 6
+    assert _served(monkeypatch, "1", 2) == ("1", 4, ARMED_WORD)
+    assert not hw.exists()                                               # (never written while it cannot be read)
+    st = bars_series_start.status()
+    assert st["high_water"] == 4 and st["hw_file"] is None
+    flaky["n"] = 0
+    clock[0] += bars_series_start.HW_RETRY_S
+    assert _served(monkeypatch, "1", 2) == ("1", 4, ARMED_WORD)
+    assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 4
+    assert bars_series_start.status()["hw_file"] == 4
+
+
+def test_the_recovery_knob_is_held_at_what_this_table_can_have_served(reused, monkeypatch, hw, caplog):
+    """R4: since N2 the knob's term is written to the volume for good, so a typo (49 for 9) would end arming. No
+    device can hold more than 2 x version + 1: the knob is held there, with an ERROR line."""
+    monkeypatch.setenv(bars_series_start.HW_MIN_ENV, "49")
+    with caplog.at_level(logging.ERROR, logger=bars_series_start.log.name):
+        assert _served(monkeypatch, "1", 2) == ("0", 5, None)
+    assert any("never type it from memory" in r.getMessage() for r in caplog.records)
+    assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 5
+    assert _served(monkeypatch, "1", 3) == ("0", 7, None)                # (held at 2v+1 while the knob stays set)
+    monkeypatch.delenv(bars_series_start.HW_MIN_ENV)
+    assert _served(monkeypatch, "1", 4)[:2] == ("1", 8)                   # knob removed: the next version arms

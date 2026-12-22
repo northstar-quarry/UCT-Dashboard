@@ -7,40 +7,76 @@ The rule states a reused ticker's series start (`series_start {own, from}` besid
 
 Unset (`dry`) it serves nothing new: the same answers as before, plus a `series_start` key in `/api/health`.
 
-## What every service reports
+## "Ship" means three services, and the worker is deployed BY HAND
 
-`/api/health` of **bars-api, worker and web** carries `series_start`:
-`switch, mode, term, high_water, floor, hw_state, version, rolled_back, hw_path, hw_on_volume, pid`.
+A change ships when it is merged to master and promoted to production. web and bars-api deploy on promotion.
+**The worker does NOT auto-deploy**, and it builds the device packs: a worker on an older commit serves an older table
+version, so an older term, than bars-api and web.
 
-- Each answer is ONE process's view (`pid`). bars-api runs 14 processes and web runs 4, so **sample several
-  answers per service** (repeat the request until you have seen at least 3 pids).
-- A device keeps ONE term for all services, so all three services and all their processes **must agree** on `mode`,
-  `term` and `high_water`. A split is sticky on devices for the page's life.
-- `hw_state` is `ok`, `corrupt` (the file was read and holds no valid term: that process serves `0` at 2v+1) or
+After EVERY ship in this runbook (the preconditions, step 5.2, step 5.4), deploy the worker at the same commit:
+
+    railway deployment list --service worker --json        # meta.commitHash: the worker's commit now
+    railway api 'mutation($s:String!,$e:String!,$c:String!){serviceInstanceDeployV2(serviceId:$s,environmentId:$e,commitSha:$c)}' --var s=<worker service id> --var e=<production environment id> --variables '{"c":"<sha>"}'
+
+The two ids come from `railway status --json` (not secrets, but not written here). Check first that no base
+snapshot is building on the worker. Then confirm with the probe below that the worker's `version` matches bars-api
+and web.
+
+## Reading every service's answer: `tools/series_start_health.py`
+
+`/api/health` of bars-api, worker and web carries `series_start`:
+`switch, mode, term, high_water, hw_file, hw_state, floor, version, rolled_back, hw_path, hw_on_volume, pid`.
+
+- Each answer is ONE process's view. The processes per service: **bars-api** `BARS_API_WORKERS` (14 in production),
+  **web** `WEB_WORKERS` (4), **worker** 1.
+- `high_water` is the term the PROCESS holds; `hw_file` is the term the FILE holds, read now. They must be equal.
+- `hw_state`: `ok`; `corrupt` (the file was read and holds no valid term: that process serves `0` at 2v+1);
   `unread` (an OS error: the process keeps the term it knew and retries every 5 s). Each process re-reads the file
-  every 60 s and never forgets a higher term, so a service's processes converge **upward** within a minute.
+  every 60 s, never forgets a higher term, and writes the file again when it is behind, so a service's processes
+  converge upward within a minute.
+
+Run the probe inside each service's pod (Git Bash; it reaches the pod's own server, so no domain, Cloudflare or
+login is involved, and it never imports the app, so it cannot touch the high-water):
+
+    MSYS_NO_PATHCONV=1 railway ssh --service bars-api -- sh -c 'cd /app; timeout 120 /opt/venv/bin/python tools/series_start_health.py'
+    MSYS_NO_PATHCONV=1 railway ssh --service worker -- sh -c 'cd /app; timeout 120 /opt/venv/bin/python tools/series_start_health.py'
+    MSYS_NO_PATHCONV=1 railway ssh --service web -- sh -c 'cd /app; timeout 120 /opt/venv/bin/python tools/series_start_health.py'
+
+It calls health until every expected process has answered, prints one line per process and a verdict: exit 0
+`AGREE`, 1 `SPLIT`, 2 `INCOMPLETE` (run it again; a process that never answers is a finding). **The three services
+must also agree with EACH OTHER**: a device keeps ONE term for all of them, and a split is sticky on devices for the
+page's life.
 
 ## Arming (five steps)
 
-Before you start: #5884 and #5949 are live, and members run that client build. Publish the lake with
-`LAKE_IDENTITY_PROVEN=1`, wait a day, and read a day of bars-api `[series-start] (dry)` lines.
+Before you start: #5884, #5949 and #6020 are live on all three services (the worker deployed by hand, above), and
+members run that client build. Publish the lake with `LAKE_IDENTITY_PROVEN=1`, wait a day, and read a day of
+bars-api `[series-start] (dry)` lines.
 
-1. **Pre-check.** On bars-api, worker and web, sampling several processes each, `series_start` must read:
-   `mode "dry"`, `term null`, `version 2`, `rolled_back []`, `high_water 0`, `floor 0`, `hw_state "ok"`,
-   `hw_on_volume true`. **Stop if any service is off a volume** (its high-water would die at the next deploy).
+1. **Pre-check.** The probe on all three services, each `AGREE`, and the same on all three: `mode dry`,
+   `term None`, `version 2`, `high_water 0`, `hw_file None`, `hw_state ok`, `floor 0`, `hw_on_volume True`.
+   **Stop if any service is off a volume** (its high-water would die at the next deploy).
 2. **Arm.** Set `BARS_SERIES_START=1` on all three. A Railway variable set only STAGES the change, so redeploy or
    restart all three **back to back**. Prefer outside market hours: a switch restarts bars-api, and a bars-api
    restart in market hours overloaded web on 2026-12-22.
-3. **Post-check.** All three, several processes each: `mode "1"`, `term 4`, `high_water 4`. Then spot-check:
+3. **Post-check.** The probe on all three, each `AGREE`: `mode 1`, `term 4`, `high_water 4`, `hw_file 4`. Then
+   spot-check:
    - a table symbol's 15m contract has `series_start {own, from}` and `series_start_term 4`;
    - a non-table symbol's contract has `series_start null` and `series_start_term 4`.
-   **Any difference: set `0` on all three, redeploy, and stop.**
-4. **Watch for 30 minutes.** None of these ERROR lines may appear:
-   - `[series-start] ... below ... already served`;
-   - `present but unreadable` or `cannot be read`;
-   - `NOT on a mounted volume`;
-   - `cannot keep the high-water`.
-5. **Rollback, then re-arm, in this order** (run the three-service compare after every step):
+   **Any difference: roll back (step 5) and stop.**
+4. **Watch for 30 minutes.** Each ERROR line, and what to do:
+
+   | line | what it means | action |
+   |---|---|---|
+   | `... below ... already served` | a service's computed term is under its high-water: it serves `0` | a switch or table out of order: probe all three, then step 5 |
+   | `present but unreadable: FAIL CLOSED` | the file holds no valid term: that service serves `0` at 2v+1 | it rewrites the file itself; re-arm needs step 5 |
+   | `cannot be read` | an OS error on the volume: the process keeps its term and retries every 5 s | check the volume (`railway volume list`); if it persists past a minute, roll back (step 5) |
+   | `cannot keep the high-water` | a write failed: the process holds the term, the file does not (`hw_file` below `high_water`) | fix the volume, then restart that service: it writes the file again at its next re-read |
+   | `NOT on a mounted volume` | the file dies at the next deploy | mount the volume at DATA_DIR before anything else ships; set the knob (below) if it was lost |
+   | `BARS_SERIES_START_HW_MIN=... is above 2 x version + 1` | a knob typo, held at 2v+1 | remove or correct the knob, read the term from the probe |
+
+5. **Rollback, then re-arm, in this order** (the probe on all three after every step; deploy the worker by hand after
+   every ship):
    1. set `0` on all three and redeploy; check `term 5` on all three;
    2. ship `python tools/history_lake/series_start.py rolled-back` (records version v as rolled back);
    3. set `1` on all three; it is still served as `0` at term 5 (version v is listed), with a warning;
@@ -51,10 +87,13 @@ Before you start: #5884 and #5949 are live, and members run that client build. P
 - **Never ship a table version bump while the switch is `0`**: 2(v+1)+1 then sits above the re-armed 2(v+1), and
   the high-water serves it as `0` again (one more version spent). The table tool says so when it forces a bump.
 - **Never set the switch in a pod shell** (`railway ssh`, a one-off): any read there writes that service's
-  high-water for good.
-- Never lower or delete a high-water file by hand. To recover a lost or new volume, set
-  `BARS_SERIES_START_HW_MIN` to the highest `series_start_term` any service ever answered. The term served from
-  it is written to the file, so the knob can be removed once `high_water` shows it on all three services.
+  high-water for good. The probe above is safe: it only speaks HTTP to the running server.
+- Never lower or delete a high-water file by hand.
+- **The recovery knob `BARS_SERIES_START_HW_MIN` is a ratchet.** It is for a lost or new volume only: set it to the
+  highest `series_start_term` any service answered, **read from a probe or a contract, never typed from memory**.
+  The term served from it is written to the file for good: removing the knob does not undo it. The code holds the
+  knob at 2 x version + 1 (no device can hold more), so a typo costs at most one version, not the rule. Remove it
+  once `hw_file` shows the term on all three services.
 
 ## Budget
 
