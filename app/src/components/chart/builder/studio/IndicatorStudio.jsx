@@ -79,8 +79,6 @@ async function rememberReading(memory) {
 }
 import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
 import MicButton from './MicButton'
-import StartRange from './StartRange'
-import { PASTE_SCRIPT_HINT } from './rangeExamples'
 import { PICTURE_ACCEPT, readPicture } from '../authoring/picturePick'
 import CodeView, { codeLines } from './CodeView'
 import { readSplitWidth, writeSplitWidth, clampSplit, SPLIT_STEP, SPLIT_MIN, SPLIT_MAX, sheetHeight, sheetRoom, nextSnap, snapNear, SNAP_WORDS } from './studioLayout'
@@ -88,6 +86,8 @@ import useHistoryUserId from '../../useHistoryUserId'
 import StudioSettingsWindow, { looksOf } from './StudioSettingsWindow'
 import { setInstanceVisibility } from '../../engine/instanceControls'
 import CopyCode from '../CopyCode'
+import StartRange from './StartRange'
+import { PASTE_SCRIPT_HINT } from './rangeExamples'
 import styles from './IndicatorStudio.module.css'
 
 const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
