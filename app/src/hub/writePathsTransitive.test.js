@@ -128,6 +128,15 @@ const ENTRIES = [
       revalidatesVia: 'reloadNativeWidgets',
       why: 'asks the phone shell (window.uctNative.widgets.reload) to refresh its widgets; the shell fetches its own '
          + 'read-only summary with its own token. The page makes no request; a no-op off the phone app.',
+    }, {
+      // Lane A1 (2026-12-22): an acknowledged flag ADD is a success moment for the store-rating prompt.
+      name: 'notePositiveMoment',
+      from: '../lib/reviewMoments',
+      inModule: 'lib/reviewMoments.js',
+      revalidatesVia: 'notePositiveMoment',
+      why: 'tells the phone app\'s store-rating prompt that something went well (lane A1). In a browser and the desktop app it '
+         + 'returns at once (no `store-review` capability); in the app it fetches lib/reviewPrompt.js, whose only request '
+         + 'is a GET of /api/auth/me (`store_review_ok`) before asking the shell; the rest is localStorage. It makes no write.',
     }],
   },
   {
@@ -167,6 +176,15 @@ const ENTRIES = [
       revalidatesVia: 'failureDetail',
       why: 'reads the `detail` of the refused response `createAlert` already received (`await res.json()`). '
          + 'It makes no request of its own; give it one that writes and this rail goes red.',
+    }, {
+      // Lane A1 (2026-12-22): a stored alert is a success moment for the store-rating prompt.
+      name: 'notePositiveMoment',
+      from: '../lib/reviewMoments',
+      inModule: 'lib/reviewMoments.js',
+      revalidatesVia: 'notePositiveMoment',
+      why: 'tells the phone app\'s store-rating prompt that something went well (lane A1). In a browser and the desktop app it '
+         + 'returns at once (no `store-review` capability); in the app it fetches lib/reviewPrompt.js, whose only request '
+         + 'is a GET of /api/auth/me (`store_review_ok`) before asking the shell; the rest is localStorage. It makes no write.',
     }],
   },
   {
