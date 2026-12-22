@@ -36,9 +36,15 @@ function Group({ data, syms }) {
 export default function MorningWireIndexes({ grid = false }) {
   const { data } = useSWR('/api/snapshot', fetcher, { refreshInterval: 10000 })
 
-  // Render nothing until prices arrive — keeps the page header clean and avoids
-  // a loading placeholder above the fold.
-  if (!data) return null
+  // Nothing is DRAWN until prices arrive (the header stays clean, no loading placeholder above the fold).
+  // ⭐ (QA pass 4, 2026-12-21) The Wire's grid keeps its PLACE, though: six empty cells in the same grid, so two rows
+  // on a phone and one where the band is six across. Rendering nothing let the strip push the whole Wire down when it
+  // arrived: measured cold on a phone profile, that one move was a layout shift of 0.33 (0.1 is the "good" line).
+  if (!data) {
+    return grid
+      ? <div className={`${styles.gridStrip} ${styles.gridReserve}`} aria-hidden="true" data-testid="indexes-reserve">{ALL.map(sym => <span key={sym} />)}</div>
+      : null
+  }
 
   if (grid) {
     return <div className={styles.gridStrip}>{ALL.map(sym => cell(data, sym))}</div>

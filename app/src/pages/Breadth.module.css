@@ -96,6 +96,14 @@
   .page .sigHeader > div:last-of-type > * { flex-shrink: 0; }
   .page .sigHeader > div:last-of-type > .status { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+/* QA pass 4 (2026-12-21): on a tablet in portrait (820 px) the one fixed row above is past its limit. Monitor's buttons
+   do not fit beside the tabs and none of them may shrink, so the bar ran 40 px past the screen and the whole page
+   panned sideways (measured live in the iPad app). On the touch tier the bar wraps when it has to, as a phone's
+   always has; a row that fits is still one row, and the desktop tier keeps the fixed one. */
+@media (max-width: 1024px) {
+  .page .sigHeader { height: auto; max-height: none; flex-wrap: wrap-reverse; }
+  .page .sigHeader > div { flex-wrap: wrap; }
+}
 
 .pageCot { padding: 0; --page-pad-top: 0px; --page-pad-x: 0px; }
 

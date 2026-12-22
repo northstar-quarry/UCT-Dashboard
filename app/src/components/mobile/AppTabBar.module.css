@@ -38,7 +38,8 @@
   justify-content: center;
   gap: 3px;
   margin: 0;
-  padding: 6px 2px 4px;
+  /* no side padding: the label gets the whole tab (see .label) */
+  padding: 6px 0 4px;
   border: 0;
   background: transparent;
   color: var(--m-ink-2);
@@ -64,7 +65,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  /* QA pass 4 (2026-12-21): on a 375 px phone (iPhone SE, mini) "Options Flow" was cut to "Options Flo…" in the
+     app's main navigation. The label scales a touch with the screen (10.5 px at 375, 11 px from 393 up) and the tab
+     gives it its full width, so all five names are whole. */
+  font-size: clamp(10px, 2.8vw, 11px);
   font-weight: 600;
   line-height: 13px;
   letter-spacing: 0.01em;
