@@ -1612,6 +1612,28 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                                                   "content": door_check.repair_note(found)}]},
                 ]
                 continue
+        # ⭐⭐ (2026-12-21, rig grades "found, and shipped unrepaired") the Pine lane's half of the JavaScript lane's rule: an
+        # output that shows nothing on the whole history (`door_self_verify.SHOWS_NOTHING_CODES`) is repaired whenever a
+        # repair call fits the turn, not only inside the hint budget; this script is the fallback, and its note is said
+        # only then (`door_pine_silence.repair_wanted`)
+        if (problem is None and not hint_fits and not verify_repaired and fallback is None and attempts < MAX_SCRIPT_CALLS
+                and tool_use_id):
+            from api.services import door_pine_silence
+            verdict = verified(pine)
+            if door_pine_silence.repair_wanted(verdict) and _dct.another_call_fits("pine_repair"):
+                verify_repaired = True
+                fallback = (answer, reply, pine)
+                trace["script"]["verify_repaired"] = [f.code for f in verdict.findings]
+                trace["script"]["verify_silence_repair"] = True
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": door_self_verify.repair_note(verdict.facts,
+                                                                                          list(verdict.findings),
+                                                                                          lane="script")}]},
+                ]
+                continue
         if problem is None:
             return ship(answer, reply, pine)
         trace["script"]["shape"] = problem

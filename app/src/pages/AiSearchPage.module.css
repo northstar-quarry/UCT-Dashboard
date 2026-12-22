@@ -22,8 +22,9 @@
 /* ── Past-conversations rail (2026-08-28) ── */
 .historyBar { padding: 6px 10px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .historyToggle {
-  font-size: 11.5px; font-weight: 600; cursor: pointer; color: #cbb46a;
-  background: transparent; border: 1px solid rgba(220, 187, 94, 0.3);
+  /* QA L10: the literal dark-theme gold read 2.0:1 on the light theme. --ut-gold is the per-theme gold ink. */
+  font-size: 11.5px; font-weight: 600; cursor: pointer; color: var(--ut-gold);
+  background: transparent; border: 1px solid color-mix(in srgb, var(--ut-gold) 30%, transparent);
   border-radius: 999px; padding: 3px 12px;
 }
 .historyToggle:hover { background: rgba(220, 187, 94, 0.1); }
