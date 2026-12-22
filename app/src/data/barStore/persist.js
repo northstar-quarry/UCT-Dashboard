@@ -411,6 +411,47 @@ export function createPersist({
    *  still refused as before. */
   const _liveStub = (s) => !!s && !s.restSeen && !s.bars.length && !!s.developing && !_stamped(s)
     && (s.developing.src === DEV_SRC.PUSH || s.developing.src === DEV_SRC.TICK)
+  /**
+   * ⛔ (2026-12-21, the regular-hours sweeps of 12-21: BE, PLTR, UBER, MU, COST, QQQ 60m and SHOP, BE 15m, `{why:'stamped' |
+   * 'forming', tail: 09:30, dev: 10:30 src push, last: 10:30, through: a minute ago}`, painted from the server 0.5-1.3 s
+   * late) ...NOR IS A LIVE PUSHED BAR OVER A COPY'S ROWS THE COPY'S OWN. A row ahead of the selection and a hidden layer
+   * ride the push stream (prefetch createNeighborHold `live`), so the key of the next symbol holds its saved or pack rows
+   * AND the stream's bar of the bucket in progress. Read as "a saved copy's own forming bar, as old as its save", that bar
+   * refused every device copy, and the switch waited for the server with the whole chart on the device. A PUSHED bar is the
+   * server's own word for its bucket, now (reducer applyPush: the whole bar, never a tick's provisional open), and the
+   * reducer keeps it over a device copy's forming row (_applyLocal: a device copy never drops a live bar). So it stands
+   * aside while the copy beneath it is judged by every other rule here, as if it held no forming bar (but for the
+   * after-hours tail allowance below, which a forming bar of any kind still shuts: a held copy that ends in post-market
+   * rows the device copy lacks is refused under a pushed bar, as before), when:
+   *   pushed    the bar is the stream's (DEV_SRC.PUSH): never a save's (LOCAL, ticked or not) and never a tick's open
+   *   rows      the copy holds closed rows (one that holds none and a stamp is no copy to judge: refused, as before)
+   *   intraday  the session grid only (a D / W / M period in progress is the server's daily row, not a pushed bucket)
+   *   unseen    no chart a member sees shows the key (`_seen`): a join there would be a second paint over the first
+   *   complete  the device vouches for every bucket before the pushed one (`through` at or past its start)...
+   *   no-closed ...and holds no CLOSED row at or after it: its newest row is the bucket before, or its own FORMING row
+   *             of that same bucket (which the reducer drops for the pushed bar). A device copy that holds the pushed
+   *             bar's bucket closed, or a later one, says the stream's bar is behind: refused, as before.
+   *   current   the stream wrote the bar at or after the moment the device copy is complete to (its `rev`: the
+   *             broadcaster's millisecond clock, bar_broadcaster.py; `through`): it holds every trade the device's own
+   *             forming row could, so standing in for that row loses nothing. A bar the stream left behind (a row that
+   *             rode it minutes ago and no longer does) is older than the device's word: refused, as before. A `rev`
+   *             that is not a time never passes.
+   * Every bucket before the pushed bar is then the device's (the server's own rows, or proven empty), the pushed bucket is
+   * the stream's, and nothing lies between them: what the server would answer. `last`: the device copy's newest row.
+   */
+  const _liveOver = (before, p, got, last) => {
+    const dv = before?.developing
+    if (!dv || dv.src !== DEV_SRC.PUSH || !isIntradayTf(p.tf) || !before.bars.length) return false
+    if (_seen(before.key)) return false
+    // (a stamp or a `rev` that is not a number fails both: null and undefined compare false)
+    if (!(got.through >= dv.t) || !(dv.rev >= got.through * 1000)) return false
+    const forming = Number.isFinite(got.formingT) && normT(got.formingT, p.tf) === last
+    return forming ? last === dv.t : last < dv.t
+  }
+  /** (`_deviceMay`) a copy with no stamp beneath a live pushed bar no chart shows: read as the claimless copy it is
+   *  without that bar (`_liveOver` judges the copy when it is in hand; a stamped one is asked only when vouched). */
+  const _claimlessUnderLive = (s) => !s.restSeen && !_stamped(s) && s.bars.length > 0 && !!s.developing
+    && s.developing.src === DEV_SRC.PUSH && isIntradayTf(s.tf) && !_seen(s.key)
   /** One device read of `p`'s key. `urgent` (the member's own ask: a key press, the chart on screen) goes ahead of
    *  every background read (deviceStore/client.js, TWO LANES); a warm passes nothing and waits its turn. */
   // `newerThan` (review of #2558, P4-L2): the `through` of the copy the entry holds, when the read is to bring it FORWARD:
@@ -451,7 +492,7 @@ export function createPersist({
   /** Is a device READ worth making for this entry? Nothing held, only a device copy (it moves its own copy
    *  FORWARD: review of #2189, a copy warmed at 09:35 must not paint its 09:35 bars at 15:55), or a copy with no
    *  claim, which a FRESH device copy may join (`_joinRefused` decides when the copy is in hand). */
-  const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s) || _liveStub(s) || _savedWm(s)))
+  const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s) || _liveStub(s) || _claimlessUnderLive(s) || _savedWm(s)))
   /**
    * ⭐ (2026-12-10) A SAVED W / M COPY NEVER KEEPS THE DEVICE'S OUT. A weekly or monthly copy saved in this browser has no
    * currentness rule of its own (the daily's is prefetch.dailyCopyRefused): it painted at once however old, and the server's
@@ -558,7 +599,9 @@ export function createPersist({
     // past it: the device's own word that the bucket ended), and only a bar the save left (LOCAL, never ticked by a live
     // trade): the reducer drops such a bar on a device copy (applyLocal) and the device's complete bucket stands. Any other
     // forming bar refuses, as before (the device's own, `ownDev`, is not this case).
-    if (before.developing && !_devEq(before.developing, ownDev)) {
+    // (2026-12-21) a live pushed bar no chart shows stands aside: the copy beneath it is judged as if it held none (`_liveOver`)
+    const liveOver = _liveOver(before, p, got, last)
+    if (before.developing && !liveOver && !_devEq(before.developing, ownDev)) {
       const dv = before.developing
       const closedLast = Number.isFinite(got.formingT) && normT(got.formingT, p.tf) === last
         ? (got.rows.length > 1 ? normT(got.rows[got.rows.length - 2].t, p.tf) : -Infinity) : last
@@ -575,7 +618,8 @@ export function createPersist({
     // refused it ('held-newer' / 'stamped', measured: held 17 rows 12-04 09:00..12-05 00:00 UTC against a device copy
     // ending 12-04 20:30). Rows after the close are not rows the device copy could hold or replace: the join keeps them.
     // Only where the device copy vouches past them (`through`), and never a forming bar.
-    let tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
+    // (2026-12-21) ...and never the stream's bar (`_liveOver`): it is not a row of the held copy
+    let tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing && !liveOver ? before.developing.t : -Infinity)
     // ⛔ (2026-12-13, the 12-13 sweeps: 318 'held-newer' and 291 'stamped' refusals in three 15-minute runs) ...AND THE POST-MARKET
     // OF THE DEVICE COPY'S OWN LAST SESSION IS ALWAYS AFTER ITS CLOSE. A regular-hours copy's stamp is UTC midnight after its
     // as-of day (deviceStore/engine.js `_serve`): 20:00 ET in summer, but 19:00 ET in winter, so a saved extended answer of
@@ -845,7 +889,8 @@ export function createPersist({
     const minute = Math.floor(now() / 60_000)
     const same = before && got.of ? _sameAnswer.get(key) : null
     if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev && same.gen === gen) { _note(key, 'same', got, before, vouched); return false }
-    const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), rth: rthFirst.get(key) }
+    const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), rth: rthFirst.get(key),
+      whole: Number.isFinite(got.wholeFrom) ? (wholeFirst.get(key) ?? null) : undefined }
     _noteDev(key, got.through ?? null)
     _noteSaved(key, got.savedAt ?? null)
     // ⛔ ...AND THE RTH_WHOLE NAME (typed-gap, 2026-12-09). The waiter woken inside the dispatch asks the short-copy rule
@@ -854,6 +899,12 @@ export function createPersist({
     // that do not exist (2026-12-08 abl runs: 36 of 192 typed misses; 41-43% of named-whole typed charts late against 2-4%
     // of deep ones). deviceRthWhole still checks the entry as it is when asked (the device's, starting at this first bar).
     _noteRth(key, got.rthWholeFrom)
+    // ⛔ ...AND THE WHOLE-SERIES MARK (2026-12-21, review of #5761). The daily hold's watcher, woken inside the dispatch, asks
+    // whether anything more is coming for the set (useSymbolHandoff `nothingMore` -> network.deepPending -> `deviceWhole`).
+    // Noted after the dispatch, a whole W / M copy's FIRST landing read as "its deep history is due" in that wake, nothing
+    // woke the watcher again, and the switch waited out DAILY_HOLD_MAX_MS with the whole series in hand. deviceWhole still
+    // checks the entry as it is when asked (it starts at this first bar). A copy that names none leaves the mark as it was.
+    if (was.whole !== undefined) _noteWhole(key, got.wholeFrom)
     // `forming_t`: the copy's last row is the bucket in progress (deviceStore/source.js `formingT`): the reducer files
     // it as the developing bar whatever the clock says, never as a closed bar (review of #2537, M1)
     const formingT = Number.isFinite(got.formingT) ? { forming_t: got.formingT } : null
@@ -882,12 +933,18 @@ export function createPersist({
       if (was.dev) _noteDev(key, was.through); else devThrough.delete(key)
       if (was.saved) _noteSaved(key, was.savedAt); else savedAt.delete(key)
       _noteRth(key, was.rth)
-    } else if (Number.isFinite(got.wholeFrom)) {
-      wholeFirst.delete(key)
-      wholeFirst.set(key, got.wholeFrom)
-      if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
+      if (was.whole !== undefined) _noteWhole(key, was.whole)
     }
     return after !== before
+  }
+  /** (whole series) the first bar of the device copy the entry holds when the copy is the symbol's whole series; `first`
+   *  not a number: forgotten. */
+  function _noteWhole(key, first) {
+    wholeFirst.delete(key)
+    if (Number.isFinite(first)) {
+      wholeFirst.set(key, first)
+      if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
+    }
   }
   /** (rth_whole) the first bar of the copy the entry holds when the pack names it whole; forgotten for one it does not. */
   function _noteRth(key, first) {
