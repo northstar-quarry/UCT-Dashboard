@@ -1481,6 +1481,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # rewrote most of the member's script is sent back ONCE to keep what was not asked about
         if problem is None and prior and unchanged(prior.get("source"), pine):
             trace["script"]["unchanged"] = True
+            from api.services import already_there  # noqa: PLC0415 -- (2026-12-21) nothing changed: no "now", no "I added"
+            reply = already_there.without_change_claims(reply)
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra(), prior=prior)
         from api.services import definition_conversation as _dct
         hint_fits = _dct.soft_repair_fits("pine_repair")    # (2026-12-06 exam class A) a hint never runs a turn long
