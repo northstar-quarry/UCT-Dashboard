@@ -4386,22 +4386,51 @@ PREFETCH_TIMEOUT_S = float(os.environ.get("BARS_WRITE_PREFETCH_TIMEOUT_S", "3.0"
 #: warm. Measured on a sorted-built copy of the same shape (4,000 series, page-level read trace, 45 rounds of one new
 #: 5m key a series): the INSERT read 72,158 pages the tail prefetch never touched; with the reads below, 359.
 #: So for a series whose write ADDS a key past its stored tail, the prefetch also walks PREFETCH_NEIGHBOUR_ROWS keys
-#: back from the tail and as many past the series (two PK range seeks, `_NEIGHBOUR_SQL`): about two leaves on each
+#: back from the tail and as many past the series (PK range seeks, `_neighbour_sql`): about two leaves on each
 #: side, the pages a split rebalances with. A push that only replaces keys reads nothing more. 0 switches it off.
+#: ⛔ THE READ PAST THE SERIES STARTS PAST IT (2026-12-21). It was one row-value range,
+#: `WHERE (ticker, tf) > (w.t, ?) ORDER BY ticker, tf, ts LIMIT ?`, whose plan line reads `SEARCH ... ((ticker,tf)>(?,?))`.
+#: SQLite seeks a row-value range INCLUSIVELY (OP_SeekGE, to the first key of the series being written) and tests the
+#: comparison on each row it then steps over, so the statement walked that WHOLE series before the first row it
+#: wanted: 6,007 VM steps for a 300-row series, 303,003 for a 30,000-row one, the same 128 rows counted. The 12-18
+#: rail bounded the steps by a share of the TABLE, with a series 0.17% of it, so it could not see a walk of the series.
+#: bars-api, 2026-12-21 23:52Z (per-thread /proc io, a 230-row post-market push): the 8 prefetch threads asked for
+#: 11-86 MB each in 8 s (up to 21,034 page reads a thread), the volume's readahead (64 MB windows) made 60-70 MB/s of it,
+#: the whole read cap, and the container's file pages (1.8 GB) turned over about every 30 s (137k stolen, 154k
+#: refaulted in 10 s): every tail page was cold again by the next minute, for the push and for members' reads alike.
+#: In the regular session `prefetch=3000ms` (the timeout) stood on every logged write of >= 1,000 rows (259 of tf=5, 89
+#: of tf=1): 6 s of each minute-roll push before either lock, slow pushes p50 6.9-9.7 s an hour and ~70 an hour, against
+#: p50 1.1-1.5 s and ~10 an hour on 12-17, the last session before this read shipped (#5337).
+#: Now two scalar ranges, each a seek to its own first row: the rest of the ticker (`ticker = ? AND tf > ?`), then the
+#: tickers after it (`ticker > ?`), `rows` in all. The same rows are counted (rail: equal to the row-value form on
+#: random stores, both layouts) and the work no longer grows with the series (rail: VM steps).
 PREFETCH_NEIGHBOUR_ROWS = int(os.environ.get("BARS_WRITE_PREFETCH_NEIGHBOUR_ROWS", "128") or 0)
 _prefetch_pool: list = [None]
 _prefetch_pool_lock = threading.Lock()
 _prefetch_stats = {"writes": 0, "series": 0, "ms_total": 0.0, "ms_max": 0.0, "timeouts": 0, "errors": 0,
-                   "neighbour_series": 0}
+                   "neighbour_series": 0, "skipped_lagging": 0}
+#: ⭐ A WRITE NEVER WAITS BEHIND A PREFETCH THAT ALREADY RAN OUT OF TIME (2026-12-21). A slice still reading at
+#: PREFETCH_TIMEOUT_S goes on reading (a pool thread is not interrupted), and the next write's slices queued behind it:
+#: that write waited its own full timeout for reads that had not started, then entered the lock as cold as without
+#: them. While any slice of a timed-out prefetch is still running, a write skips the prefetch (`skipped_lagging`)
+#: and goes straight to its lock; the first write after they finish prefetches again.
+_prefetch_lagging: list = []
+_prefetch_tl = threading.local()
 
 
 def _neighbour_sql(n: int) -> str:
-    """For `n` series (VALUES ?), the keys a split of each one's tail leaf rebalances with: PREFETCH_NEIGHBOUR_ROWS
-    back from its newest key, as many after the series. Params: *tickers, tf, rows, tf, rows. Both are PK seeks."""
-    vals = ",".join("(?)" for _ in range(n))
+    """For `n` series, the keys a split of each one's tail leaf rebalances with: PREFETCH_NEIGHBOUR_ROWS back from its
+    newest key, and as many after the series in primary-key order (the rest of its ticker, then the tickers after it).
+    Params: *tickers, tf, rows, tf, rows. Every read is a PK seek that starts at its own first row (block above)."""
+    vals = ",".join(f"(?{i + 1})" for i in range(n))
+    tf_back, rows_back, tf_past, rows_past = (f"?{n + i}" for i in (1, 2, 3, 4))
     return (f"WITH w(t) AS (VALUES {vals}) SELECT w.t, "
-            "(SELECT count(*) FROM (SELECT 1 FROM ohlcv WHERE ticker=w.t AND tf=? ORDER BY ts DESC LIMIT ?)), "
-            "(SELECT count(*) FROM (SELECT 1 FROM ohlcv WHERE (ticker, tf) > (w.t, ?) ORDER BY ticker, tf, ts LIMIT ?)) "
+            f"(SELECT count(*) FROM (SELECT 1 FROM ohlcv WHERE ticker=w.t AND tf={tf_back} "
+            f"ORDER BY ts DESC LIMIT {rows_back})), "
+            "(SELECT count(*) FROM ("
+            f"SELECT 1 FROM (SELECT 1 FROM ohlcv WHERE ticker=w.t AND tf>{tf_past} ORDER BY tf, ts LIMIT {rows_past}) "
+            f"UNION ALL SELECT 1 FROM (SELECT 1 FROM ohlcv WHERE ticker>w.t ORDER BY ticker, tf, ts LIMIT {rows_past}) "
+            f"LIMIT {rows_past})) "
             "FROM w")
 
 
@@ -4446,11 +4475,17 @@ def prefetch_write_pages(tf: str, tickers, newest: dict | None = None) -> float 
     """Read the pages a write of `tickers`' `tf` series will touch, PREFETCH_THREADS slices at once, before the caller
     takes the store write lock (blocks above). `newest`: {TICKER: the newest key the write carries for it}; a series
     it adds a key to also gets its split neighbours read. Returns the milliseconds it took, or None when it did not run
-    (fewer than PREFETCH_MIN_SERIES series, switched off, or in a follower). Never raises."""
+    (fewer than PREFETCH_MIN_SERIES series, switched off, in a follower, or an earlier prefetch that ran out of time
+    is still reading: `_prefetch_lagging`). Never raises."""
     try:
         tickers = sorted({str(t).upper() for t in tickers})
         if PREFETCH_THREADS <= 0 or len(tickers) < PREFETCH_MIN_SERIES or _roles.is_follower():
             return None
+        with _prefetch_pool_lock:
+            _prefetch_lagging[:] = [f for f in _prefetch_lagging if not f.done()]
+            if _prefetch_lagging:                        # an earlier prefetch ran out of time and is still reading
+                _prefetch_stats["skipped_lagging"] += 1
+                return None
         t0 = time.perf_counter()
         k = max(1, min(PREFETCH_THREADS, len(tickers) // max(1, PREFETCH_MIN_SERIES // 2)))
         size = -(-len(tickers) // k)
@@ -4468,6 +4503,8 @@ def prefetch_write_pages(tf: str, tickers, newest: dict | None = None) -> float 
             _prefetch_stats["ms_max"] = max(_prefetch_stats["ms_max"], ms)
             _prefetch_stats["timeouts"] += int(bool(pending))
             _prefetch_stats["errors"] += errors
+            _prefetch_lagging.extend(pending)
+        _prefetch_tl.ms = getattr(_prefetch_tl, "ms", 0.0) + ms
         return ms
     except Exception:  # noqa: BLE001 - a prefetch never stops a write
         return None
@@ -4476,6 +4513,12 @@ def prefetch_write_pages(tf: str, tickers, newest: dict | None = None) -> float 
 def prefetch_stats() -> dict:
     with _prefetch_pool_lock:
         return dict(_prefetch_stats)
+
+
+def prefetch_thread_ms() -> float:
+    """Milliseconds THE CALLING THREAD has waited in `prefetch_write_pages` so far (two readings around a span give the
+    prefetch inside it: `bars_live_store.ingest`)."""
+    return getattr(_prefetch_tl, "ms", 0.0)
 
 
 def _one_writer_yield(c, tf: str, rows: list) -> list:
