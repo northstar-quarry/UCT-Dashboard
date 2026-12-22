@@ -1565,6 +1565,9 @@ if not _INERT_IN_PRODUCTION:
     os.environ.setdefault("BARS_HISTFULL_PERSIST", "0")
     # And the persisted provider spans (api/services/proven_span_store.py): opt-IN per test (tests/test_proven_span_store.py).
     os.environ.setdefault("BARS_PROVEN_SPAN_PERSIST", "0")
+    # And the persisted `to=` window verdicts (api/services/to_window_verdict_store.py): opt-IN per test
+    # (tests/test_bars_to_window_settle_once.py).
+    os.environ.setdefault("BARS_TO_WINDOW_VERDICT_PERSIST", "0")
 
 
 # ─── boot work that outlives the tests: OFF, or not made to wait, under pytest ──

@@ -7928,29 +7928,118 @@ def _run_first_t(ticker_up: str, tf: str, bars: int, to_key: int):
         return None
 
 
-def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int, first_t=None) -> bool:
-    """A fill of `win_key` ended "gap". True when this settles the window (marked final): an earlier gap end at
-    least _TO_WINDOW_FAIL_TTL ago, and the vendor holds no intraday bar at or before the cutoff (`none`: the window
-    is empty for good).
+def _win_history_rev(ticker_up: str, tf: str):
+    """The series' served `history_rev` (a window verdict stands only at the rev it was earned at), or None (unreadable:
+    no verdict is written or read)."""
+    try:
+        return int(_sqlite.series_meta(ticker_up, tf).get("history_rev") or 0)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _win_settled_key(ticker_up: str, tf: str, to_str: str) -> str:
+    return f"towin_{ticker_up}_{tf}_{to_str}_settled"      # (no depth tier: every tier reads it)
+
+
+def _win_none_key(ticker_up: str, tf: str) -> str:
+    return f"towin_{ticker_up}_{tf}_nonethrough"
+
+
+def _settle_window(ticker_up: str, tf: str, to_str: str, to_key: int, n: int, none: bool) -> None:
+    """⭐ (2026-12-22, production VRME 60m at 2016-02-25: `bars=5000` settled, `bars=300` warming) A WINDOW'S FINAL VERDICT
+    IS EVERY TIER'S. "Final" (the fill reached the provider's floor or a listing's start, or the vendor holds nothing
+    older: `_note_gap_end`) says the store holds ALL there is before the cutoff, whatever depth asked: a shallower or a
+    deeper ask of the same window reads it (`_window_settled`) instead of a fill of its own that may end "gap". Kept in
+    memory and in bars.db (`to_window_verdict_store`: a restart, an evicted marker, another process of the store), at
+    the series' `history_rev`. A `none` verdict (the vendor's own "nothing at or before") covers every earlier cutoff."""
+    hrev = _win_history_rev(ticker_up, tf)
+    if hrev is None:
+        return
+    cache.set(_win_settled_key(ticker_up, tf, to_str),
+              {"n": int(n), "final": True, **({"none": True} if none else {}), "hrev": hrev}, ttl=_TO_WINDOW_TTL)
+    if none:
+        held = cache.get(_win_none_key(ticker_up, tf))
+        if not (isinstance(held, dict) and held.get("hrev") == hrev and int(held.get("to_key") or 0) >= int(to_key)):
+            cache.set(_win_none_key(ticker_up, tf), {"to_key": int(to_key), "hrev": hrev}, ttl=_TO_WINDOW_TTL)
+    try:
+        from api.services import to_window_verdict_store as _tws
+        _tws.settle(ticker_up, tf, to_str, to_key, n, none, hrev)
+    except Exception:  # noqa: BLE001 - a lost verdict costs one re-fill
+        pass
+
+
+def _window_settled(ticker_up: str, tf: str, to_str: str, to_key: int, held_rows: bool):
+    """The window's settled verdict from ANY depth tier (`_settle_window`), as a `towin_*` marker, or None. A `none`
+    verdict (this window's, or a later cutoff's) stands only while the store holds NO row at or before the cutoff
+    (`held_rows` False): rows there are this store's answer, never "nothing"."""
+    from api.services import to_window_verdict_store as _tws
+    mem, nt = cache.get(_win_settled_key(ticker_up, tf, to_str)), cache.get(_win_none_key(ticker_up, tf))
+    if mem is None and nt is None and not _tws.enabled():
+        return None                        # (nothing to validate: no `series_meta` read)
+    hrev = _win_history_rev(ticker_up, tf)
+    if hrev is None:
+        return None
+    v = mem if isinstance(mem, dict) and mem.get("hrev") == hrev else None
+    if v is None and isinstance(nt, dict) and nt.get("hrev") == hrev and int(nt.get("to_key") or 0) >= int(to_key):
+        v = {"n": 0, "final": True, "none": True}
+    if v is None:
+        v = _tws.settled(ticker_up, tf, to_str, to_key, hrev, _TO_WINDOW_TTL)
+    if not isinstance(v, dict) or (v.get("none") and held_rows):
+        return None
+    return {k: v[k] for k in ("n", "final", "none") if k in v}
+
+
+def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int, first_t=None,
+                  to_str=None, tier=None) -> bool:
+    """A fill of `win_key` ended "gap". True when this settles the window (marked final): the vendor holds no intraday
+    bar at or before the cutoff (`none`: the window is empty for good) or, for a window that HOLDS rows, none older
+    than its run, on a second gap end at least _TO_WINDOW_FAIL_TTL after the first.
+    ⭐ (2026-12-22, production VRME 60m at 2016-02-25) A WINDOW THAT HOLDS NOTHING SETTLES ON ITS FIRST GAP END. Its
+    cutoff is before the series' first stored bar (`n` 0), and the probe at the cutoff is the whole proof: the vendor's
+    affirmative empty, read twice (`_vendor_has_intraday_before`), for every bar from its floor to the cutoff. The second
+    gap end only rationed that probe (d1993b6c41), and it had to land in the same leader lifetime, >= 20 s later: a
+    shallow tier (`bars=300`, ~222-day rounds that end "gap") answered warming for good where the deep tier (two
+    400-day empty rounds, "listing") had settled the same window. A window that holds rows keeps the two passes (a
+    thin name with real holes), its first gap end persisted (`to_window_verdict_store`) when `to_str` / `tier` are
+    given, so the passes need not share a leader lifetime.
     (2026-12-06, production: BLZRU 5m `to=` its first session answered `filling` on every ask, for good, with a
     vendor refetch every ~20 s) A SHORT WINDOW THAT HOLDS ROWS asks the vendor for anything OLDER THAN ITS OWN RUN
     (`first_t`: the run's oldest stored row). Asked at the cutoff, the run itself answered yes every time, so a
     listing's first sessions never settled where the rounds stay under _TO_LISTING_EMPTY_DAYS (1m, 5m, 15m) and the
     daily rule does not say "no". Final, never `none`: the window has rows."""
-    gap_key = "towingap_" + win_key[len("towin_"):]
-    first = cache.get(gap_key)
-    now = _time.time()
-    if first is None:
-        cache.set(gap_key, now, ttl=_TO_WINDOW_TTL)
-        return False
-    if now - float(first) < _TO_WINDOW_FAIL_TTL:
-        return False
+    if n:
+        # the two passes (a window that holds rows): the first gap end is noted, here and in bars.db
+        gap_key = "towingap_" + win_key[len("towin_"):]
+        persist = to_str is not None and tier is not None
+        hrev = _win_history_rev(ticker_up, tf) if persist else None
+        first = cache.get(gap_key)
+        if first is None and hrev is not None:
+            try:
+                from api.services import to_window_verdict_store as _tws
+                first = _tws.gap_at(ticker_up, tf, to_str, tier, hrev, _TO_WINDOW_TTL)
+            except Exception:  # noqa: BLE001 - no persisted pass: this one is the first
+                first = None
+        now = _time.time()
+        if first is None:
+            cache.set(gap_key, now, ttl=_TO_WINDOW_TTL)
+            if hrev is not None:
+                try:
+                    from api.services import to_window_verdict_store as _tws
+                    _tws.note_gap(ticker_up, tf, to_str, tier, now, hrev)
+                except Exception:  # noqa: BLE001
+                    pass
+            return False
+        if now - float(first) < _TO_WINDOW_FAIL_TTL:
+            return False
     held = bool(n) and first_t is not None
     # (30m / 60m are built from the 15m series: its bars are the ones that could be older than the run)
     probe_tf = "15" if held and str(tf) in ("30", "60") else tf
     if _vendor_has_intraday_before(ticker_up, probe_tf, int(first_t) - 1 if held else to_key):
         return False                         # the vendor HAS earlier bars: a temporary gap, keep warming
-    cache.set(win_key, {"n": int(n), "final": True, **({} if held else {"none": True})}, ttl=_TO_WINDOW_TTL)
+    none = not held and not n
+    cache.set(win_key, {"n": int(n), "final": True, **({"none": True} if none else {})}, ttl=_TO_WINDOW_TTL)
+    if to_str is not None:
+        _settle_window(ticker_up, tf, to_str, to_key, n, none)
     return True
 
 
@@ -8233,7 +8322,18 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
     # rest. Now a read SHORTER than asked (`len < bars * 0.9`) fetches the stretch BEFORE
     # its oldest row, once per (ticker, tf, to) per `_TO_WINDOW_TTL` — a name whose
     # history genuinely starts there (a recent listing) is asked once, not per scroll.
-    _win_key = f"towin_{ticker_up}_{tf}_{to_str}_{_depth_tier(bars)}"
+    _win_tier = _depth_tier(bars)
+    _win_key = f"towin_{ticker_up}_{tf}_{to_str}_{_win_tier}"
+
+    def _win_marker():
+        # this tier's marker; while it proves nothing FINAL and the window is empty or short, the window's settled
+        # verdict from ANY tier (`_window_settled`: a deeper ask's "all there is" answers a shallower one, and back)
+        m = cache.get(_win_key)
+        if date_tf or _to_window_final(m) or (rows and not _intraday_window_missing and len(rows) >= int(bars)):
+            return m
+        v = _window_settled(ticker_up, tf, str(to_str), to_key, bool(rows))
+        return v if v is not None else m
+    _win_m = None
     _intraday_window_short = False
     _fetch_to_str = str(to_str)
     if not date_tf:
@@ -8241,10 +8341,11 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             _intraday_window_missing = (not rows) or (to_key - int(rows[-1][0]) > 7 * 86400)
         except Exception:
             _intraday_window_missing = not rows
+        _win_m = _win_marker()
         # ⛔ (2026-11-28) SHORT = FEWER THAN ASKED, not fewer than 0.9 x: 1,086 of 1,152 was served as complete
         # with max-age=3600 (a short chart at a past date, pinned for an hour at the edge too).
         if (not _intraday_window_missing and rows and len(rows) < int(bars)
-                and not _to_window_proven(cache.get(_win_key), bars)):
+                and not _to_window_proven(_win_m, bars)):
             _intraday_window_short = True
             try:
                 _fetch_to_str = datetime.fromtimestamp(
@@ -8253,7 +8354,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 _intraday_window_short = False
     _win_fail_key = "towinfail_" + _win_key[len("towin_"):]
     if (_intraday_window_missing or _intraday_window_short) and (
-            cache.get(_win_fail_key) is not None or _to_window_proven(cache.get(_win_key), bars)):
+            cache.get(_win_fail_key) is not None or _to_window_proven(_win_m, bars)):
         # ⛔ (review of #3011, LOAD) a fetch for this window just failed to prove it (or it is proven): re-polls answer
         # from the store, never a new fetch per re-poll
         _intraday_window_short = False
@@ -8321,9 +8422,12 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                             if _why in ("floor", "listing") or _n >= int(eff_bars):
                                 cache.set(_win_key, {"n": int(_n), "final": _why in ("floor", "listing")},
                                           ttl=_TO_WINDOW_TTL)
+                                if _why in ("floor", "listing"):
+                                    _settle_window(ticker_up, tf, str(to_str), to_key, _n, False)   # every tier's
                                 _window_warming_reset(_win_key)
                             elif _why == "gap" and _note_gap_end(_win_key, ticker_up, tf, to_key, _n,
-                                                                 _run_first_t(ticker_up, tf, eff_bars, to_key) if _n else None):
+                                                                 _run_first_t(ticker_up, tf, eff_bars, to_key) if _n else None,
+                                                                 to_str=str(to_str), tier=_win_tier):
                                 _window_warming_reset(_win_key)   # settled: no vendor intraday before the cutoff
                             else:
                                 cache.set(_win_fail_key, 1, ttl=_TO_WINDOW_FAIL_TTL)
@@ -8378,9 +8482,11 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
     # (`_replay_cold_sem`) or whose thread failed re-read with `_replay_running` False and served the short rows as
     # static history for an hour, and a window with NO stored rows fell to `_get_bars_inner`, the RECENT bars, which
     # the client's cutoff turns into an EMPTY window.
-    _proven = _date_done if date_tf else _to_window_proven(cache.get(_win_key), bars)
+    if not date_tf:
+        _win_m = _win_marker()             # (after the fill: what it, or another tier's, settled)
+    _proven = _date_done if date_tf else _to_window_proven(_win_m, bars)
     if not rows:
-        if _proven and not date_tf and (cache.get(_win_key) or {}).get("none"):
+        if _proven and not date_tf and (_win_m or {}).get("none"):
             # settled by the repeated gap + the vendor's own "nothing at or before" (the block above _vendor_has_...)
             return _no_intraday_response(resp_ticker, tf, ticker_up, bars, "no_intraday_history")
         if _proven:
@@ -8388,7 +8494,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
             _mark_serve("to-no-data")
             content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": NO_PROVIDER_DATA_REASON}
             if not date_tf:
-                content.update(_window_signal(ticker_up, tf, _to_window_final(cache.get(_win_key))))
+                content.update(_window_signal(ticker_up, tf, _to_window_final(_win_m)))
             # ⭐ (owner rule 2026-11-29, cloud dated A/B 46209241352: a 15m chart at 1/3/2006 showed "No 15m bars at this
             # date" while its series holds years of them) AN INTRADAY WINDOW BEFORE THE SERIES' FIRST BAR CARRIES ITS
             # EARLIEST BARS beside the empty answer. ⛔ The empty answer stays: scroll-back asks `to=` its oldest bar's
@@ -8413,7 +8519,7 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
         # (2026-11-30) COMPLETE only on proof: the fill ended FINAL (the provider's floor, a listing's start), nothing older
         # was cut at a gap, the window is this era's, and it holds fewer rows than asked (all there is before the cutoff)
         payload.update(_window_signal(ticker_up, tf,
-                                      _to_window_final(cache.get(_win_key)) and not _trimmed
+                                      _to_window_final(_win_m) and not _trimmed
                                       and not _intraday_window_missing and len(rows) < int(bars)))
     # A window that is STILL not covered (the fetch finished without reaching it) is
     # an honest best effort, not static history: never pin it for an hour.
