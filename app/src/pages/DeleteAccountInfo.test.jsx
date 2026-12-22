@@ -91,6 +91,12 @@ describe('/delete-account, the public account-deletion page (Google Play Data de
     expect(t).toContain('Two things are not linked to your account, so deleting it cannot find them.')
     expect(t).toContain('its activity log clears itself after 30 days')
     expect(repo('api', 'services', 'discord_render', 'jobs_store.py')).toContain('ROW_RETENTION_S = 30 * 24 * 3600')
+    // what is kept without the member's identity, each from the code that keeps it
+    expect(t).toContain('Weekly Study leaderboards that have already closed keep your score, shown as "Member".')
+    expect(erasure).toContain('FROZEN_BOARD_NAME = "Member"')
+    expect(t).toContain(`cached for up to ${DELETION.voiceCacheDays} days`)
+    expect(repo('api', 'services', 'voice_audio_cache.py'))
+      .toContain(`CACHE_TTL_SECONDS = ${DELETION.voiceCacheDays} * 24 * 3600`)
     // and the staff notice the deletion itself sends carries no email address
     expect(repo('api', 'services', 'account_deletion.py')).toContain('_discord("A member asked to delete their account "')
   })

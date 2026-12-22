@@ -30,6 +30,8 @@ export const DELETION = Object.freeze({
   backupDays: 14,
   /** The sentence the form asks for (account_deletion.CONFIRMATION). */
   sentence: 'delete my account',
+  /** How long a spoken reply's audio stays in the cache (voice_audio_cache.CACHE_TTL_SECONDS). */
+  voiceCacheDays: 7,
 })
 
 export default function DeleteAccountInfo() {
@@ -152,7 +154,10 @@ export default function DeleteAccountInfo() {
             are kept without your account number or email address. Totals that count toward limits shared
             by all members (for example the day's AI usage) keep their amounts but not your identity. A
             request you typed into the indicator builder can stay in our list of common requests, as text
-            with nothing that links it to you. These no longer identify you and are kept indefinitely.
+            with nothing that links it to you. Weekly Study leaderboards that have already closed keep
+            your score, shown as "Member". These no longer identify you and are kept indefinitely. Audio
+            of replies the voice assistant spoke is cached for up to {DELETION.voiceCacheDays} days under
+            a code made from the words spoken, not under your account, and then removed.
           </li>
           <li>
             <strong>A deletion marker.</strong> We keep your internal account number and the time of
