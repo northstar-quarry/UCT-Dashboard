@@ -112,10 +112,10 @@
   },
   {
    "id": "TP-17",
-   "mutant": "a table with its own lines gets a second edge",
+   "mutant": "a table that states its own edge (its lines, or a width of 0) gets a second edge",
    "file": "app/src/components/chart/engine/objectTableLook.js",
-   "from": "lined || framed ? {}",
-   "to": "false ? {}",
+   "from": "bare || edgeSaid ? {}",
+   "to": "bare ? {}",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
    "expectRed": "keeps them"
   },
@@ -246,6 +246,24 @@
    "from": "def.meta.tableCorner === 'free' ? 'auto' : null",
    "to": "def.meta.tableCorner === 'x' ? 'auto' : null",
    "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tablePlace.test.js"
+  },
+  {
+   "id": "TP-33",
+   "mutant": "a table written as rows keeps the top right, over the newest bars",
+   "file": "app/src/components/chart/builder/authoring/tablePlace.js",
+   "from": "/\\bbar\\s*\\.\\s*(?:table|rows)\\s*\\(/.test(source)",
+   "to": "/\\bbar\\s*\\.\\s*table\\s*\\(/.test(source)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tablePlace.test.js",
+   "expectRed": "a table written as rows is free in the same way"
+  },
+  {
+   "id": "TP-34",
+   "mutant": "any program that names rows is taken to draw a table",
+   "file": "app/src/components/chart/builder/authoring/tablePlace.js",
+   "from": "/\\bbar\\s*\\.\\s*(?:table|rows)\\s*\\(/.test(source)",
+   "to": "/\\b(?:table|rows)/i.test(source)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tablePlace.test.js",
+   "expectRed": "a program that only reads rows"
   }
  ]
 }

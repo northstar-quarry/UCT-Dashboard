@@ -24,6 +24,7 @@ from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
 from api.services import asked_colours
+from api.services import already_there                           # (2026-12-21) an edit that changed nothing
 from api.services import edit_keeps_rest
 from api.services import picture_parts
 from api.services import picture_reads
@@ -37,6 +38,7 @@ from api.services import script_reply
 from api.services import reply_voice
 from api.services import own_data_units
 from api.services import style_capabilities
+from api.services import door_repair_choice
 
 logger = logging.getLogger(__name__)
 
@@ -2883,6 +2885,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
+                reply = already_there.without_change_claims(reply)   # (2026-12-21) nothing changed: no "now", no "I added"
                 from api.services import reply_says_once
                 reply = reply_says_once.once(reply, message, turns)   # (2026-12-19, M030) the offer left behind
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
@@ -2956,7 +2959,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 unfaithful = reply_fidelity_problems(reply, source)
                 if unfaithful and extra_state["attempts"] < MAX_CALLS:
                     trace["js"]["reply_fidelity"] = True
-                    messages = _with_repair(messages, tool_use_id, answer, reply_fidelity_repair(unfaithful))
+                    # ⭐⭐ (2026-12-21, set m ask M024: 7 of 7 builds shipped with "its lengths are fixed in the code" had
+                    # spent the turn's one repair here) the draft's self-check findings ride the same call
+                    # (`door_repair_choice.with_self_check`): no further call, and none on a turn with no finding
+                    drafted = verified(source)
+                    wording = reply_fidelity_repair(unfaithful)
+                    if drafted.findings:
+                        trace["js"]["reply_fidelity_with_verify"] = list(door_repair_choice.codes_said(drafted.findings))
+                        wording = door_repair_choice.with_self_check(
+                            wording, door_self_verify.repair_note(drafted.facts, list(drafted.findings)))
+                    messages = _with_repair(messages, tool_use_id, answer, wording)
                     continue
                 # ⭐⭐ (2026-12-07, self-verification) run on the chart's own bars: a finding gets ONE targeted repair
                 # while a call is left and the turn has room (`soft_repair_fits`); this program is its fallback, and
@@ -3025,6 +3037,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["spec_repair"] = "tried"
                         messages = _with_repair(messages, tool_use_id, answer, door_check.repair_note(found))
                         continue
+                # ⭐⭐ (2026-12-21, rig P5744n rep 2, ask N041: a draft that marked every day over the member's own level
+                # was sent back and came back as a crossing that never fired, which shipped) A SELF-CHECK REPAIR THAT
+                # COMES BACK WORSE BY THE CHECK'S OWN FINDINGS IS NOT SHIPPED: the draft is, with its own honest line
+                if (verify_repaired and fallback is not None and door_repair_choice.repair_is_worse(
+                        verified(fallback[2]).findings, verdict.findings)):
+                    trace["js"]["verify_repair_worse"] = list(door_repair_choice.codes_said(verdict.findings))
+                    return ship(*fallback)
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             door_repair_log.came_back("js", answer, problem, TOOL["input_schema"])
