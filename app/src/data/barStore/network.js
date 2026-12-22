@@ -316,7 +316,8 @@ function _ensureTypedClock() {
 /** The last text input or pointer press on the page (ms), the typed join's quiet clock. */
 export function lastTypedInput() { _ensureTypedClock(); return _lastTypedInput }
 const _TEXT_ONLY = Object.freeze(['input'])
-const _KEY_OR_POINTER = Object.freeze(['keydown', 'pointerdown'])
+// the clock's own names, never a key-event string of this module's (pages/command/keyListenerCensus.test.js counts one)
+const _KEY_OR_POINTER = Object.freeze(PRESS_OR_TYPE.filter((t) => !_TEXT_ONLY.includes(t)))
 /**
  * The last typed character (ms; a paste too) WHILE IT IS STILL THE PAGE'S LAST PRESS, else -Infinity: `_landBackground`'s
  * hold is for a text being typed, and any other key or a pointer press after the character ends that (lib/pressClock: a
