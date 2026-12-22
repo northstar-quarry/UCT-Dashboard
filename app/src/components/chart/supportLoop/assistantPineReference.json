@@ -1740,8 +1740,8 @@
   },
   {
    "id": "fill-with-var",
-   "state": "runs-withheld",
-   "standing": true
+   "state": "runs-with-notes",
+   "standing": false
   },
   {
    "id": "hline",
@@ -1760,8 +1760,8 @@
   },
   {
    "id": "untitled-fill-anchor",
-   "state": "runs-withheld",
-   "standing": true
+   "state": "runs-with-notes",
+   "standing": false
   }
  ],
  "examples": [

@@ -986,7 +986,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         // that drew the line, which is the defect `columnColorsForPlot` already
         // avoids once by riding the compute lane rather than re-deriving.
         mode: (ev && ev.verdict && ev.verdict.mode) || 'clean',
-        readback: (ev && ev.readback) || '',
+        // (engine 129) no sentence: only the scanned row's is read (`buildDefinition`), a hidden column is never that row, and
+        // every byte here is posted to the page (`memberDoorBytes.test.js`; artemis's seven columns held 40 KB of them)
+        readback: '',
         style: 'line',
         // ⛔ HIDDEN: it binds no series (R27 amended) and costs the member no
         // visible slot — `CARRY_MAX` bounds what is SEEN, and this is not.

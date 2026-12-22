@@ -756,10 +756,12 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
   it('a pitfall stands only while the engine still does not draw it', () => {
     const ref = build()
     expect(ref.pitfalls.map((p) => p.id)).toEqual(Object.keys(PITFALL_PROBES).sort())
-    // today this one stands: untitled plots kept only as fill anchors draw nothing.
+    // today this one stands: a candle that writes one of its three colours is withheld.
     // (Named, not the whole list: a probe added for a shape the engine will withhold LATER stands the day it does.)
     const standing = ref.pitfalls.filter((p) => p.standing).map((p) => p.id)
-    expect(standing).toContain('untitled-fill-anchor')
+    expect(standing).toContain('candle-one-colour')
+    // ⭐ engine 129: a band between two untitled plots is drawn by the run (`runFills.js`), so its pitfall no longer stands
+    expect(standing).not.toContain('untitled-fill-anchor')
     // ⭐ e96 (HLINE_DEFAULTS[3|4|5], Q-HLINE-3 witnessed by #2596's vw-hline-defaults-v{3,4,5}): the v5 `hline` probe
     // now runs fully (drawn in TradingView's witnessed default, nothing withheld), so its pitfall no longer stands.
     // It stood while v5's default colour, style and width were unwitnessed ("pine:colour-default-unwitnessed").
