@@ -1424,3 +1424,14 @@ the main chunk's preload map naming the new lazy chunks: CI read 2,356,229 B on 
 (+4 B; master read 2,356,137 B, so about +92 B). Raised by the owner's standing approval of budget raises, given
 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,356,225 -> 2,360,321 B (+4,096 B as ONE
 raise, about 4 KB of headroom), listed in `owner_raises`.
+
+## 2026-12-22: +4,096 B for the full-localStorage fix (#5915), owner standing approval
+
+A member's localStorage filled with the per-ticker caches (`tmeta:*`, `tipo:*`), and then every write threw: a flag
+toggle never reached the outbox, the member vault move dropped the member's keys, and rollouts at 100% turned OFF. The
+fix writes through `lib/persistence/safeStorage.js` (write; on a full store evict caches only, retry once) from the
+flagged store, which is in the main chunk with every star, and the chart gates read `lib/persistence/rolloutBucket.js`.
+The boot prune that keeps the caches bounded is a lazy chunk loaded after the load event. CI read 2,362,516 B on the PR
+against the 2,360,321 B line (+2,195 B; master read 2,360,223 B). Raised by the owner's standing approval of budget
+raises, given 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,360,321 -> 2,364,417 B
+(+4,096 B as ONE raise, about 1.9 KB of headroom), listed in `owner_raises`.
