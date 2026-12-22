@@ -1,0 +1,133 @@
+// ⭐ (2026-12-21) AN UNTITLED LINE IS NAMED FOR WHAT IT DRAWS, NEVER FOR THE INDICATOR.
+//   · JavaScript lane: a backtest draws its trend average on the price chart and its equity in a pane of its own. The
+//     price chart's row read "<the backtest's name> 101.20", one unnamed number under the strategy's name. A value alone
+//     on its row now says which line it is when the indicator draws other named lines elsewhere.
+//   · Pine lane: every untitled plot of a script was "Plot" on the settings form, so two averages offered two rows of
+//     the same name. Each is named from its own tree.
+import { describe, it, expect, beforeAll, afterEach } from 'vitest'
+import { render, cleanup } from '@testing-library/react'
+import IndicatorChip from './IndicatorChip'
+import { legendRows } from './legendRows'
+import { engineChips } from '../engine/readout'
+import { loadSandbox, runScript } from '../engine/jsLane/jsSandbox.js'
+import { definitionFromScript } from '../builder/authoring/jsScriptAnswer.js'
+import { withScriptReadings } from '../engine/jsLane/scriptReadings.js'
+import { partDefinitionsOf, partInstanceId } from '../engine/paneParts'
+import { memberPaneDefinition } from '../builder/memberPane/memberPaneDefinition.js'
+import { plotTitlesOf as titlesOf, plotOwnTitlesOf } from '../engine/pinePresentation.js'
+import { drawnNameOfPlot, DRAWN_NAME_MAX } from '../builder/authoring/drawnPlotName.js'
+
+/** The settings form's titles: as every surface that draws them asks (the namer handed in). */
+const plotTitlesOf = (def) => titlesOf(def, drawnNameOfPlot)
+import '../engine/jsLane/install.js'
+
+afterEach(() => cleanup())
+
+const BARS = Array.from({ length: 40 }, (_, i) => ({ t: 1700000000 + i * 86400, o: 100, h: 102, l: 98, c: 100 + (i % 7), v: 1000 }))
+let Q
+beforeAll(async () => { Q = await loadSandbox() })
+
+/** A script installed as the registry installs it, and the chips of each of its panes with the pointer off the chart. */
+function paneChips(src, id, values) {
+  const def = withScriptReadings(definitionFromScript({ source: src }, runScript(Q, src, { bars: BARS }).meta, { id }))
+  const parts = partDefinitionsOf(def)
+  const defs = new Map([[def.id, def], ...parts.map((p) => [p.id, p])])
+  const panes = parts.length ? parts : [def]
+  const bindings = panes.flatMap((d) => d.plots.filter((p) => values[p.key] !== undefined).map((p) => ({
+    defId: d.id, plotKey: p.key, series: {}, lastValue: values[p.key],
+    instanceId: d === def ? 'i1' : partInstanceId('i1', d.partOf.part) })))
+  const instances = panes.map((d) => ({ instanceId: d === def ? 'i1' : partInstanceId('i1', d.partOf.part), defId: d.id, inputs: {} }))
+  return engineChips(bindings, null, (k) => defs.get(k) || null, instances)
+}
+const rowText = (chips) => {
+  const [row] = legendRows(chips)
+  const { container } = render(<IndicatorChip chip={row.chip} more={row.more} onMenu={() => {}} />)
+  const out = { text: container.textContent, names: [...container.querySelectorAll('[data-value-name]')].map((n) => n.textContent) }
+  cleanup()
+  return out
+}
+
+const BACKTEST = `indicator({ name: 'Pullback backtest', pane: 'price', outputs: {
+    ema: { type: 'line', label: 'Trend EMA', color: '#7e57c2', pane: 'price' },
+    buy: { type: 'marker', label: 'Entry', position: 'below', shape: 'arrowUp', color: '#2962ff', pane: 'price' },
+    eq: { type: 'line', label: 'Equity', color: '#00bcd4', pane: 'own' },
+    base: { type: 'hline', price: 100, color: '#787b86', pane: 'own' } },
+  compute(bar) { return { ema: bar.ta.ema('close', 5), buy: bar.index % 9 === 0, eq: 100 + bar.index } } })`
+
+describe('the JavaScript lane: one value alone on a legend row', () => {
+  it('⭐ THE CASE: the trend average on the price chart is named, beside the indicator\'s name', () => {
+    const chips = paneChips(BACKTEST, 'u_names00001', { ema: 101.2, eq: 139 })
+    const ema = chips.filter((c) => c.plotKey === 'ema')
+    expect(ema).toHaveLength(1)
+    expect(ema[0]).toMatchObject({ label: 'Pullback backtest', plotName: 'Trend EMA', plotNameAlone: true })
+    const shown = rowText(ema)
+    expect(shown.names).toEqual(['Trend EMA'])
+    expect(shown.text).toBe('Pullback backtest Trend EMA 101.20')
+  })
+  it('the other pane keeps the name of its own line (2026-12-17): "Equity", once', () => {
+    const chips = paneChips(BACKTEST, 'u_names00002', { ema: 101.2, eq: 139 })
+    const eq = chips.filter((c) => c.plotKey === 'eq')
+    expect(eq[0].label).toBe('Equity')
+    expect(eq[0].plotName).toBeUndefined()
+    expect(rowText(eq)).toEqual({ text: 'Equity 139', names: [] })
+  })
+  it('⛔ CONTROL: an indicator of ONE line (and a marker) prints its name and the number, as before', () => {
+    const src = `indicator({ name: 'Range position', pane: 'own', outputs: {
+    pos: { type: 'line', label: '%R', color: '#7e57c2' },
+    up: { type: 'marker', label: 'Crossed up', position: 'below', shape: 'triangleUp', color: '#26a69a', pane: 'price' } },
+  compute(bar) { return { pos: 40.76, up: false } } })`
+    const chips = paneChips(src, 'u_names00003', { pos: 40.76 }).filter((c) => c.plotKey === 'pos')
+    expect(chips[0].plotNameAlone).toBeUndefined()
+    expect(rowText(chips)).toEqual({ text: 'Range position 40.76', names: [] })
+  })
+  it('⭐ two named lines in ONE pane: both named when both have a value, and the one left when its sibling has none', () => {
+    const src = `indicator({ name: 'Bands', pane: 'price', outputs: {
+    up: { type: 'line', label: 'Upper band', color: '#7e57c2' }, lo: { type: 'line', label: 'Lower band', color: '#00bcd4' } },
+  compute(bar) { return { up: bar.high, lo: bar.low } } })`
+    expect(rowText(paneChips(src, 'u_names00004', { up: 102, lo: 98 })).text).toBe('Bands Upper band 102.00 Lower band 98.00')
+    expect(rowText(paneChips(src, 'u_names00005', { lo: 98 }))).toEqual({ text: 'Bands Lower band 98.00', names: ['Lower band'] })
+  })
+  it('⛔ CONTROL: a chip that carries a name but not the flag prints no name alone (any other lane\'s chip)', () => {
+    const chip = { defId: 'u_x', instanceId: 'x', plotKey: 'a', label: 'Keltner', color: '#fff', decimals: 2, value: 433.92, hidden: false, text: 'Keltner 433.92', plotName: 'Upper band' }
+    expect(rowText([chip])).toEqual({ text: 'Keltner 433.92', names: [] })
+    expect(rowText([{ ...chip, plotNameAlone: true }])).toEqual({ text: 'Keltner Upper band 433.92', names: ['Upper band'] })
+  })
+})
+
+const pine = (body, name = 'Trend pair') => {
+  const r = memberPaneDefinition({ source: `//@version=5\nindicator("${name}", overlay=true)\n${body}\n`, id: 'u_pnames001', name })
+  expect(r.ok, r.reason).toBe(true)
+  return r.definition
+}
+
+describe('the Pine lane: an untitled plot is named from what it draws', () => {
+  it('⭐ THE CASE: two untitled averages are "EMA 50" and "SMA 200", never two rows named "Plot"', () => {
+    const def = pine('plot(ta.ema(close, 20), "Fast")\nplot(ta.ema(close, 50))\nplot(ta.sma(close, 200), color=color.red)')
+    expect([...plotTitlesOf(def)]).toEqual([['value', 'Fast'], ['out2', 'EMA 50'], ['out3', 'SMA 200']])
+  })
+  it('⛔ CONTROL: a title the script wrote is kept, whatever the plot draws', () => {
+    const def = pine('plot(ta.ema(close, 20), "Fast")\nplot(ta.ema(close, 50), "Slow")')
+    expect([...plotTitlesOf(def)]).toEqual([['value', 'Fast'], ['out2', 'Slow']])
+  })
+  it('⛔ CONTROL: a formula too long to be a name stays "Plot"', () => {
+    const def = pine('plot(ta.ema(close, 20), "Fast")\nplot(close > open ? high : low)')
+    const long = def.plots.find((p) => p.key === 'out2')
+    expect(drawnNameOfPlot(long, def)).toBeNull()
+    expect(plotTitlesOf(def).get('out2')).toBe('Plot')
+    expect(DRAWN_NAME_MAX).toBe(28)
+  })
+  it('⛔ CONTROL: a document that holds no tree for the plot stays "Plot"; a headless title stays null', () => {
+    const def = pine('plot(ta.ema(close, 20), "Fast")\nplot(ta.ema(close, 50))')
+    const bare = { ...def, compute: { ...def.compute, trees: undefined, ast: undefined } }
+    expect(plotTitlesOf(bare).get('out2')).toBe('Plot')
+    expect(plotOwnTitlesOf(def).get('out2')).toBeNull()      // (an untitled plot's OWN title is still none)
+    expect(drawnNameOfPlot(null, def)).toBeNull()
+    expect(drawnNameOfPlot({ key: 'out2' }, null)).toBeNull()
+  })
+  it('⛔ CONTROL: with no namer handed in (the runtime service, a headless run) an untitled plot is "Plot"', () => {
+    const def = pine('plot(ta.ema(close, 20), "Fast")\nplot(ta.ema(close, 50))')
+    expect(titlesOf({ ...def }).get('out2')).toBe('Plot')
+    expect(titlesOf({ ...def }, drawnNameOfPlot).get('out2')).toBe('EMA 50')
+    expect(titlesOf({ ...def }, () => { throw new Error('a namer that throws') }).get('out2')).toBe('Plot')
+  })
+})

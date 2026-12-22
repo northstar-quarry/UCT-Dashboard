@@ -243,6 +243,9 @@ button.pill:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 
 .pillX { background: none; border: 0; border-radius: 6px; color: var(--scr-faint); font-size: 15px; line-height: 1; width: 24px; height: 24px; cursor: pointer; }
 .pillX:hover { background: var(--scr-soft-hi); color: var(--scr-text); }
 .pillX:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: -1px; }
+/* QA L8: the touch block further up names `.pill`, but the bare `.pill { min-height: 28px }` above comes later in the
+   file and won, so the Universe pill measured 28px on a phone. The floor is restated after it. */
+@media (max-width: 1024px) { .pill { min-height: var(--tap-min); } }
 .codeBox { flex: 1; min-width: 0; }
 /* "Describe a setup" is UCT Intelligence's door: its label carries the gold spark (spec 2b,
    mark 5); the words stay grey. */

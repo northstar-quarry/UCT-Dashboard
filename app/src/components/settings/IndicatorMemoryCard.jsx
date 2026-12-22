@@ -14,9 +14,11 @@
 // UCT Signature style (docs/uct-signature-style.md): one card of rows with hairlines, label left
 // and the house dropdown right, sentence case, no gold of its own (the dropdown's ✓ is the mark).
 // A member without Create Indicator gets no answer from the server and this card renders nothing.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import TileCard from '../TileCard'
 import ChoiceMenu from '../chart/ChoiceMenu'
+import { AuthContext } from '../../context/AuthContext'
+import { CREATE_INDICATOR_COHORT } from '../chart/builder/studio/createIndicatorFlag'
 import styles from './IndicatorMemoryCard.module.css'
 
 export const MEMORY_URL = '/api/user-definitions/assistant-memory'
@@ -64,6 +66,19 @@ export function termOptions(row) {
     ...[...nums].sort((a, b) => a - b).map((n) => ({ value: String(n), label: `Mine: ${n} bars` }))]
 }
 
+/**
+ * Pure: can the account this auth payload describes have this card at all? The server's own rule for
+ * these routes (`require_create_indicator_access`): an admin, or a member whose effective `cohorts`
+ * list (server-computed, kill switch first) names Create Indicator. Anyone else would only be answered
+ * 403, so the card does not ask (QA L11: a console error and a wasted request on every Settings visit).
+ * The server still decides: this only skips a request whose answer is already known.
+ */
+export function memoryAvailable(auth) {
+  const { user = null, cohorts = null } = auth || {}
+  if (user && user.role === 'admin') return true
+  return Array.isArray(cohorts) && cohorts.includes(CREATE_INDICATOR_COHORT)
+}
+
 async function call(method, url, body) {
   const r = await fetch(url, {
     method, credentials: 'include', cache: 'no-store',
@@ -74,16 +89,18 @@ async function call(method, url, body) {
 }
 
 export default function IndicatorMemoryCard() {
+  const available = memoryAvailable(useContext(AuthContext))
   const [data, setData] = useState(null)
   const [gone, setGone] = useState(false)       // no answer from the server: this member has no such card
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
 
   useEffect(() => {
+    if (!available) return undefined
     let live = true
     call('GET', MEMORY_URL).then((d) => { if (live) setData(d) }).catch(() => { if (live) setGone(true) })
     return () => { live = false }
-  }, [])
+  }, [available])
 
   const run = useCallback(async (work, done) => {
     setBusy(true)
@@ -119,7 +136,7 @@ export default function IndicatorMemoryCard() {
     run(() => call('PUT', MEMORY_URL, { question: row.id, value: n }), 'Saved. It uses yours, and says so each time.')
   }, [run])
 
-  if (gone || !data || !Array.isArray(data.questions)) return null
+  if (!available || gone || !data || !Array.isArray(data.questions)) return null
   const terms = Array.isArray(data.terms) ? data.terms : []
   const remembers = data.questions.filter((q) => q.remembered).length + terms.filter((t) => t.mine).length
 

@@ -178,6 +178,35 @@ export function sameRun(a, b) {
  * last-value fallback. `NaN` -- a row that is a GAP: the legend prints no
  * number, because the last known value is not the value there.
  */
+/**
+ * ⭐⭐ (2026-12-21, MEASURED on Deepvue's real AMD charts, 1D and 5m) The value a Deepvue program's LINE shows in the legend
+ * at one bar's time: the line's LAST drawn value at or before that bar. Deepvue's legend carries a line over the bars it
+ * is not drawn on: #535's protective stop read 512.00 on the last 5 minute bar, where the line was blank (last drawn 12-18
+ * 15:15); #500's closed trade kept its entry, stop and target on the exit bar; #78's offset lines their last values.
+ * A marker is not carried (#535's 512.12 exit marker did not show). `undefined` -- no row at that time (the caller keeps
+ * its fallback); `NaN` -- the line is drawn nowhere up to there (no value, the chip is dropped). Built once per points
+ * array, read in O(1).
+ */
+export function carryAtFor(points) {
+  const byTime = new Map()
+  let last = NaN
+  let lastColor = null
+  for (const p of (Array.isArray(points) ? points : [])) {
+    if (!p || p.time === undefined) continue
+    if (valued(p)) { last = p.value; lastColor = typeof p.color === 'string' && p.color ? p.color : null }
+    byTime.set(p.time, [last, lastColor])
+  }
+  // (a time after the line's last point, the empty space right of the last candle where Deepvue showed #535's 512.00, or a
+  // forming bar the script has not been run on: no answer here, so the legend reads `carry.last`, the binding's `lastValue`)
+  const at = (time) => (byTime.has(time) ? byTime.get(time) : undefined)
+  const carry = (time) => { const c = at(time); return c ? c[0] : undefined }
+  /** the colour of the point the carried value is read off (a line coloured bar by bar), or null */
+  carry.colorAt = (time) => { const c = at(time); return c ? c[1] : null }
+  /** the line's last DRAWN point, `{value, color}`, or null when it is drawn nowhere: the legend off the crosshair */
+  carry.last = Number.isFinite(last) ? { value: last, color: lastColor } : null
+  return carry
+}
+
 export function valueAtFor(points) {
   const byTime = new Map()
   for (const p of (Array.isArray(points) ? points : [])) {

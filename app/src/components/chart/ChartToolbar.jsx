@@ -2324,7 +2324,9 @@ function ChartToolbar({
               // ⭐ (2026-12-21) "Set an alert" on what was just saved: the SAME form the bell and the chip open, on this
               // indicator's instance on this chart (`receiptAlert.js`); not offered when it is not on the chart
               onSetAlert={receiptAlertTarget(saveReceipt, chartInstances, currentSym)
-                ? () => { setAlertInitial(receiptAlertTarget(saveReceipt, chartInstances, currentSym)); setAlertPopoverOpen(true) } : null} />
+                ? () => { setAlertInitial(receiptAlertTarget(saveReceipt, chartInstances, currentSym)); setAlertPopoverOpen(true) } : null}
+              // (2026-12-21) where the saved indicator lives: the same door the studio's "Open Your indicators" takes
+              onOpenYours={typeof onOpenLibrary === 'function' ? () => onOpenLibrary() : null} />
           </Suspense>
         )}
 

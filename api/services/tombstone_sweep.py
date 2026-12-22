@@ -77,6 +77,9 @@ AUTH_SWEEP = (
     ("app_push_devices", "DELETE FROM app_push_devices WHERE user_id = ?"),
     ("app_push_prefs", "DELETE FROM app_push_prefs WHERE user_id = ?"),
     ("app_push_settings", "DELETE FROM app_push_settings WHERE user_id = ?"),
+    # A lock-screen watch registered on a stale session after the purge (uct-ios lane L): its push token
+    # must not keep receiving a deleted member's symbol and alert level.
+    ("app_live_activities", "DELETE FROM app_live_activities WHERE user_id = ?"),
     ("app_device_credentials", "DELETE FROM app_device_credentials WHERE user_id = ?"),
     ("app_session_handoffs", "DELETE FROM app_session_handoffs WHERE user_id = ?"),
     ("indicator_alert_rev",
