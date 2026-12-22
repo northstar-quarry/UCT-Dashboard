@@ -150,7 +150,7 @@ def test_the_background_writers_write_through_the_sliced_writer(fn):
 
 
 def test_the_bg_delta_full_refetch_writes_through_the_sliced_writer():
-    src = inspect.getsource(bars_fetch._get_bars_inner)
+    src = inspect.getsource(bars_fetch._get_bars_body)   # (2026-12-22) the body of `_get_bars_inner`
     assert "_put_bars_bounded(_sym, _tf, new, date_tf=_dtf)" in src
     assert "_sqlite.put_bars(_sym, _tf, new, date_tf=_dtf)" not in src.split("if _partial:")[1].split("else:")[0]
 

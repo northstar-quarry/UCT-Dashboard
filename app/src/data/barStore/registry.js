@@ -27,7 +27,7 @@
 
 import { reduce, initialState, invalidate as invalidateState, refreshStatus, isDevOnlyChange, seriesStartAnswered } from './reducer'
 import { parseKey, isDateTf, isIntradayTf, ACTION } from './types'
-import { createSeriesStarts } from './seriesStart'
+import { createSeriesStarts, seriesStartTermOf } from './seriesStart'
 import { BAR_BUDGET_DESKTOP, noteKeyEvicted } from '../../lib/barBudget'
 
 // ⭐ (review of #2935, E1) EVERY ENTRY LIFE HAS ITS OWN GENERATIONS. An action carries the `gen` read when its work began
@@ -181,7 +181,9 @@ export function createRegistry({
     // (2026-12-22) `seriesStart`: where the symbol's intraday series starts, when the server has stated it on any key of
     // the symbol (seriesStart.js). An empty table (every server whose rule is dry) adds nothing to the ctx.
     const start = p && seriesStarts.size() && isIntradayTf(p.tf) ? seriesStarts.get(p.sym) : null
-    return { ...ctx(), ...(extra || {}), depthCap: shown ? undefined : (depthCaps[p?.tf] ?? undefined), ...(start ? { seriesStart: start } : null) }
+    // (review of #5884, M1) `seriesStartTerm`: the highest term the page has seen; a word from a lower one is no word
+    const term = p && isIntradayTf(p.tf) ? (seriesStarts.term?.() ?? 0) : 0
+    return { ...ctx(), ...(extra || {}), depthCap: shown ? undefined : (depthCaps[p?.tf] ?? undefined), ...(start ? { seriesStart: start } : null), ...(term ? { seriesStartTerm: term } : null) }
   }
   /**
    * ⭐ (2026-12-22) A SERIES START IS THE SYMBOL'S, NOT THE KEY'S. A server answer just changed what entry `key` holds as its
@@ -195,11 +197,14 @@ export function createRegistry({
     // (review of #5884, item 1) the answer's word as the entry TOOK it (reducer `seriesStartAnswered`), judged against the
     // TABLE, not against the entry: a fresh entry that never carried the table's statement still clears it on the
     // server's explicit negative, and tells the symbol's other entries, in this same dispatch
+    // (review of #5884, M1) noted with the answer's own term: the table ignores a word of an earlier term than the page has
+    // seen (a cached answer from before a rollback or a new table version never writes its statement back). The entry's
+    // own half is the reducer's (`ctx.seriesStartTerm`).
     const start = seriesStartAnswered(before, action)
     if (start === undefined) return
     const p = parseKey(key)
     if (!p || !isIntradayTf(p.tf)) return
-    if (!seriesStarts.note(p.sym, start)) return
+    if (!seriesStarts.note(p.sym, start, seriesStartTermOf(action.payload))) return
     for (const [k, e] of [...entries]) {
       if (k === key) continue
       const q = parseKey(k)

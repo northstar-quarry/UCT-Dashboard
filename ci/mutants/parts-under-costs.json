@@ -27,7 +27,7 @@
    "from": " && type === 'market' && !open.length\n",
    "to": " && type === 'market'\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
-   "expectRed": "refused still: slippage alone on a short"
+   "expectRed": "refused still: a short beside an open trade under slippage alone, a cash size"
   },
   {
    "id": "PARTCOST-4",
@@ -36,7 +36,7 @@
    "from": "qtyType === 'percent_of_equity' && type === 'market' && !open.length",
    "to": "qtyType === 'percent_of_equity' && !open.length",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
-   "expectRed": "refused still: slippage alone on a short"
+   "expectRed": "refused still: a short beside an open trade under slippage alone, a cash size"
   },
   {
    "id": "PARTCOST-5",
@@ -117,7 +117,7 @@
    "from": "t7DefaultTimingOnly('a partial `strategy.exit`', qtySpec.pct !== undefined)",
    "to": "t7DefaultTimingOnly('a partial `strategy.exit`', true)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
-   "expectRed": "refused still: either cost alone"
+   "expectRed": "refused still: a stated quantity, a short, a trailing stop, a per-contract fee"
   },
   {
    "id": "PARTCOST-14",
@@ -126,7 +126,7 @@
    "from": "t7DefaultTimingOnly('a partial `strategy.close`', spec.pct !== undefined)",
    "to": "t7DefaultTimingOnly('a partial `strategy.close`', true)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
-   "expectRed": "refused still: either cost alone"
+   "expectRed": "refused still: a stated quantity, a short, a trailing stop, a per-contract fee"
   },
   {
    "id": "PARTCOST-15",
@@ -144,7 +144,7 @@
    "from": "const bothCosts = costOn && comm.type === 'percent' && slipTicks > 0",
    "to": "const bothCosts = costOn && slipTicks > 0",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
-   "expectRed": "refused still: either cost alone"
+   "expectRed": "refused still: a stated quantity, a short, a trailing stop, a per-contract fee"
   },
   {
    "id": "PARTCOST-17",
