@@ -19,6 +19,10 @@ export const SCRIPT_MAX_BARS = 32768
 /** The most a run on the PAGE'S OWN thread reads (no worker could be started): the chart is frozen while it runs. */
 export const SCRIPT_PAGE_BARS = 5000
 export const TICK_STEPS = 10000
+/** The longest JavaScript indicator the engine runs (`jsRun.js` MAX_SOURCE_CHARS; the server's `script_definitions.py`
+ *  MAX_SOURCE_CHARS, held equal by `tests/test_code_paste_one_line.py`). The composer counts a pasted one against it
+ *  (`builder/authoring/codePaste.js`). */
+export const SCRIPT_MAX_SOURCE_CHARS = 60000
 const STACK_BYTES = 512 * 1024
 
 export function limitsFor(bars, { page = false } = {}) {

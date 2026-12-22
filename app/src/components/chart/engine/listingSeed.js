@@ -136,3 +136,26 @@ export function servedFromListingOf({ bars, tf, listDate } = {}) {
   if (tf === 'D') return historyFromListingOf({ bars, tf, listDate })
   return LISTING_SERVED_TFS.includes(tf) && listingStartOf({ bars, tf, listDate })
 }
+
+// ─── ⭐⭐ (2026-12-21) THE LISTING IS OUT OF THIS CHART'S REACH ──────────────────────────────────────────────────────
+//
+// A daily chart may still be on its way to the listing (a shallow first page, the deep history joining behind it), so a
+// document that runs from the listing waits for it. But some daily charts never get there, and that is KNOWN:
+//   · the server resolved the symbol's first trade and its deep daily history does not start on that day
+//     (`first_trade_final: true`, `history_from_first_trade: false`: an old listing whose bars begin years later);
+//   · the lookup answered and there is no listing day to compare with at all.
+// ⚰️ Such a chart (most long-listed names) refused a listing run for ever, and never asked for the form it can draw
+// (`ordinaryForm.js::chartWantsOrdinaryForm` waited for 12,500 bars that never come).
+// ⛔ Never while the lookup is still out (`pending`), never on a non-final answer, never off a daily chart (those ask
+// already). ⛔ It serves nothing from the listing: `historyFromListingOf` alone does that.
+
+/**
+ * @param {{tf: string, ipo: object|null|undefined}} args  the chart's timeframe and `/api/ticker-ipo`'s answer
+ * @returns {boolean} `true` only when a DAILY chart of this symbol is known never to start at its listing
+ */
+export function listingOutOfReachOf({ tf, ipo } = {}) {
+  if (tf !== 'D' || !ipo || typeof ipo !== 'object' || ipo.pending === true) return false
+  const day = listingReferenceDate(ipo)
+  if (typeof day !== 'string' || !ISO_DATE.test(day.trim())) return true
+  return ipo.first_trade_final === true && ipo.history_from_first_trade === false
+}

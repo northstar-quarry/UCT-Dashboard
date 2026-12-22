@@ -5,7 +5,8 @@
 //   check       the authoring check (`checkJs`): the program is accepted as a script
 //   compute     the chart's own compute (`computeFor`, page lane) with real daily frames and other symbols: drawn, or why not
 //   acceptance  the chart acceptance check (`chartAcceptance.js`) at three zooms
-//   workerMs    the background worker's own run (`runScript`) at the full 5 minute depth a chart backfills
+//   workerCpuMs the background worker's own run (`runScript`) at the full 5 minute depth a chart backfills: this thread's
+//               processor time, the median of five runs (`workerMs`, the clock of the middle run, says how busy the PC was)
 import { describe, it } from 'vitest'
 import fs from 'node:fs'
 import { computeFor, columnErrors } from './nativeRegistry'
@@ -75,14 +76,21 @@ describe.skipIf(!IN)('Deepvue scorecard (tools/deepvue_scorecard.py)', () => {
       }
       // the worker's run at the full depth (reads answered with the chart's own bars: the time is the program's, not the data's)
       const full = D.bars['5']
-      const t0 = globalThis.performance.now()
-      try {
-        runScript(Q, src, { bars: full, reads: { ...declOf(src), read: (key) => ({ v: full.map((b, i) => (/close/.test(key) ? b.c : /index/.test(key) ? Math.floor(i / 78) : b.h)) }) } }, limitsFor(full.length))
-        row.workerMs = Math.round(globalThis.performance.now() - t0)
-      } catch (e) {
-        row.workerMs = Math.round(globalThis.performance.now() - t0)
-        row.workerStop = `${e.code || 'error'}${Number.isInteger(e.reached) ? ` at bar ${e.reached}` : ''}`
+      const held = {}
+      const readOf = (key) => held[key] || (held[key] = { v: full.map((b, i) => (/close/.test(key) ? b.c : /index/.test(key) ? Math.floor(i / 78) : b.h)) })
+      const { process: proc, performance: clock } = globalThis
+      const cpuMs = () => { const u = proc.threadCpuUsage ? proc.threadCpuUsage() : proc.cpuUsage(); return (u.user + u.system) / 1000 }
+      const runs = []
+      while (runs.length < 5 && !row.workerStop) {
+        const t0 = clock.now(), c0 = cpuMs()
+        try {
+          runScript(Q, src, { bars: full, reads: { ...declOf(src), read: readOf } }, limitsFor(full.length))
+        } catch (e) {
+          row.workerStop = `${e.code || 'error'}${Number.isInteger(e.reached) ? ` at bar ${e.reached}` : ''}`
+        }
+        runs.push([Math.round(cpuMs() - c0), Math.round(clock.now() - t0)])
       }
+      [row.workerCpuMs, row.workerMs] = runs.sort((a, b) => a[0] - b[0])[Math.floor(runs.length / 2)]
       row.workerBars = full.length
     }
     fs.writeFileSync(OUT, JSON.stringify(out, null, 1))

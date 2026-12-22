@@ -4,8 +4,8 @@
 // NOTHING ELSE.
 //
 // Three page modules the member door's worker runs import a pure function through a React component that
-// re-exports it: `memberPane/memberPaneDefinition.js` (the chart door) imports `buildDefinition` from
-// `../BuilderSheet` and `evaluateFormula` from `../FormulaField`; `inspectSource.js` (PasteBox's report) and
+// re-exports it: `memberPane/memberPaneDefinition.js` (the chart door) imports `evaluateFormula` from
+// `../FormulaField`; `inspectSource.js` (PasteBox's report) and
 // `libraryIntake.js` (a paste of several scripts) import `evaluateFormula` (and `canSaveFormula`) from
 // `./FormulaField`. Each component re-exports the function from its pure module (`buildDefinition.js`,
 // `evaluateFormula.js`). On the page those imports stay as they are, so every route's chunk graph is master's
@@ -14,11 +14,14 @@
 // applies to worker bundles only) exactly those specifiers, from exactly those files, resolve to the pure modules,
 // so `memberDoorWorker.js` holds no React, no sheet and no CSS. The same functions either way, and the resolver
 // matches nothing else: `src/components/chart/builder/memberPane/memberDoorWorkerGraph.test.js`.
+// ⛔ (2026-12-22) THE DOOR NO LONGER IMPORTS `../BuilderSheet` AT ALL: it imports `buildDefinition` from
+// `../buildDefinition`, on the page too. The sheet imports the door (through the member pane), so the door's import of
+// the sheet was a CYCLE, and a cycle let module order decide whether `buildDefinition` existed when the door ran
+// (stockChartWiring B1, red on some CI runs): `memberPane/memberDoorNoSheetCycle.test.js`. Its row left this table.
 
 /** importer (relative to `app/`) -> { specifier -> the pure module it resolves to inside a worker bundle }. */
 export const WORKER_PURE_RESOLUTIONS = Object.freeze({
   'src/components/chart/builder/memberPane/memberPaneDefinition.js': Object.freeze({
-    '../BuilderSheet': '../buildDefinition.js',
     '../FormulaField': '../evaluateFormula.js',
   }),
   'src/components/chart/builder/inspectSource.js': Object.freeze({

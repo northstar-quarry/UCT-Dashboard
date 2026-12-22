@@ -45,6 +45,7 @@ import { NATIVE_TFS, tfLabel, isNativeTf } from './timeframes'
 import { startingAlertTf, chartTfNote, alertSetLine, ALERTS_RUN_LINE } from './alertFormWords'
 import UIcon from '../ui/UIcon'
 import { tabStays, focusBack } from './dialogKeys'
+import { stillWatchingWords } from './alertStillWatching'
 
 // Timeframes are NOT an indicator list — they are the bar sizes the evaluator
 // reads from `bars_sqlite`. But they are not a list to write down HERE either.
@@ -896,10 +897,11 @@ export default function IndicatorAlertPopover({
                         chart. The alert is NOT dead — it keeps evaluating from
                         the inputs it recorded — and saying so is the whole
                         point: an orphaned binding used to be invisible. */}
+                    {/* ⭐ (2026-12-22) ...and it is not styled as the red line above, nor is it the guide's
+                        "why an alert can't fire" target: this alert fires (`alertStillWatching.js`). */}
                     {a.instance_missing && (
-                      <span className={styles.cannotFire} data-guide="alert.cannotFire">
-                        The chart indicator this alert was armed from was removed
-                        — still watching {indLbl}
+                      <span className={styles.stillWatching} data-testid="alert-still-watching">
+                        {stillWatchingWords(indLbl)}
                       </span>
                     )}
                     {/* ⭐ THE SERVER'S OWN DIAGNOSIS, VERBATIM — through the ONE

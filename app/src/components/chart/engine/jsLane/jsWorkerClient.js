@@ -116,7 +116,7 @@ export function createJsWorkerClient({ factory = defaultFactory, setTimer = setT
   return {
     /** False once this tab lost too many workers: the caller runs on the page. */
     usable: () => lost < MAX_LOST,
-    /** `{meta, columns, drawings}`, `{error}`, `{unavailable}`, or `{superseded: true}` (a newer run of this pane took its place). */
+    /** `{meta, columns, drawings, dropped}`, `{error}`, `{unavailable}`, or `{superseded: true}` (a newer run of this pane took its place). */
     run(job) {
       return new Promise((resolve) => {
         const at = queue.findIndex((q) => q.pane === job.pane && q.tries === 0)

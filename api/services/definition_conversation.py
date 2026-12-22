@@ -12923,8 +12923,10 @@ def _bounded_inputs(message: Any, view: Any, authoring: Any, snippets: Any, *, c
         raise _Refused("prompt:empty")
     # ⭐ C (2026-11-25): PASTED CODE has a door of its own with its own cap (`code_paste`), on the script lane only
     # (`code_cap`, given by `_with_script_lane`); plain chat keeps MAX_MESSAGE_CHARS
+    # ⭐⭐ (2026-12-22) each kind meets its own cap (`code_paste.paste_max_chars`): Pine the script limit, JavaScript the
+    # JavaScript engine's. ⛔ Past the script limit a paste is only ever OPENED AS WRITTEN (`_long_paste_turn`).
     pasted = code_paste.kind_of(message) if code_cap and len(message) > MAX_MESSAGE_CHARS else None
-    limit = code_paste.import_max_chars() if pasted else MAX_MESSAGE_CHARS
+    limit = code_paste.paste_max_chars(pasted) if pasted else MAX_MESSAGE_CHARS
     if len(message) > limit:
         raise _Refused("converse:too-large",
                        f"message {len(message)} > {limit}",
@@ -16863,7 +16865,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                 if stand_in is not None and carried_intent(message, stand_in, chart,
                                                            can_add_built_ins(accepts, addable)) != CARRIED_NEW:
                     carried_picture = picture_with_script_answer(view)
-            if carried_picture is None:
+            # ⛔ (2026-12-22) a message longer than a writer is handed starts no spec call either (`_long_paste_turn`)
+            if carried_picture is None and not code_paste.over_writer_cap(message):
                 spec_handle = door_spec.start_for_turn(message, view=view, chart=chart, script=script,
                                                        user_id=user_id, cap_usd=cap_usd,
                                                        conversation_id=conversation_id, image=image,
@@ -16888,7 +16891,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             result = move_keeps_the_bench(result, message, view)
             if unread is not None:
                 from api.services import picture_parts as _pp_unread
-                result = _pp_unread.with_picture_unread(result)
+                result = _pp_unread.with_picture_unread(result, unread)
             # ⭐⭐ (2026-12-10, picture round 3) data the picture shows that UCT does not hold: one plain line. The plan's
             # words are the model's reading of the picture: popped here, never kept in the turn's trace or logs
             plan_read = trace.pop("picture_plan_read", None) if isinstance(trace, dict) else None
@@ -18869,6 +18872,20 @@ def pasted_translation(words: Any, refused: Mapping[str, Any], *, revision: int,
         return None
 
 
+def _long_paste_turn(words: str, *, view: Any, accepts: Any, trace: Dict[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-22) A PASTE LONGER THAN ANY WRITER IS HANDED (`code_paste.over_writer_cap`; only a JavaScript paste gets
+    this far, `_bounded_inputs`) HAS ONE ANSWER, AND NO MODEL CALL: the door's own no-call opening of a bare paste
+    (`paste_open.open_paste`), or a refusal that says the two limits. The JavaScript engine runs 60,000 characters and
+    real indicators are 32,000 to 59,000, so they open as written; rewriting one (an instruction with it, a program the
+    first look refuses, a window that runs no JavaScript) stays under the script limit, like every other writer call."""
+    from api.services import paste_open
+    trace["long_paste"] = len(words)
+    answer = paste_open.open_paste(words, view=view, accepts=accepts, trace=trace)
+    if answer is not None:
+        return answer
+    return {"ok": False, "gate": "converse:too-large", "reason": code_paste.too_long_to_rewrite(len(words))}
+
+
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
                       chart: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Dict[str, Any], admin: bool,
                       accepts: Any, script_refusal: Any, cancelled: Optional[threading.Event],
@@ -18935,6 +18952,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # a formula on the bench: the carried script is not the artifact, and the turn is a formula turn (F089: save a second
     # indicator the formula turn hands on, written below as one of its own)
     on_bench = not bounded_view.get("empty")
+    if code_paste.over_writer_cap(words):
+        # ⛔⛔ (2026-12-22) NOTHING BELOW THIS LINE SEES A MESSAGE LONGER THAN A WRITER IS HANDED: every model call of the
+        # script lanes is below it (`tests/test_code_paste_one_line.py` holds a 24,001 to 60,000 character paste to no call).
+        # With a formula on the bench the turn is the formula turn's, as for a paste of any length there: it meets the
+        # chat limit at that turn's own door, before any call.
+        return formula_turn() if on_bench else _long_paste_turn(words, view=bounded_view, accepts=accepts, trace=trace)
     revision = bounded_view["revision"]
     _PICTURE_TURN.set(bool(picture))                  # its calls take longer (`CALL_SECONDS`)
     pine_prior = prior if prior is not None and prior["lane"] == CARRIED_PINE else None

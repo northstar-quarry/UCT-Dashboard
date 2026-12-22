@@ -34,6 +34,11 @@ no URL, no file path, no member id, no IP ever reaches a row.
                     more machines"), not reports from one noisy machine.
   * `ts`            optional client time, kept only inside a sane window
                     (events queued while offline are sent later).
+  * `launch_ms`     optional, `launch_ok` only: a whole number of milliseconds,
+                    1..LAUNCH_MS_MAX, how long that cold start took to reach the
+                    site (the phone shells since uct-ios lane S, 2026-12-22: from
+                    the process start to the live page, minus the Face ID screen).
+                    Anything else in it refuses the event, like every field.
 
 Storage and bounds
 ------------------
@@ -133,6 +138,8 @@ _EVENTS_BY_CLIENT = {"desktop": EVENTS, "ios": MOBILE_EVENTS, "android": MOBILE_
 _NET_CODE_RE = re.compile(r"net_[0-9]{1,4}")
 _INSTALL_RE = re.compile(r"[0-9a-f]{32}")
 
+LAUNCH_MS_MAX = 120_000        # a "launch" longer than 2 minutes is a sleep or a clock jump, never stored
+
 MAX_BODY_BYTES = 16 * 1024
 MAX_EVENTS_PER_REQUEST = 50
 RATE_LIMIT = 120               # stored events per key per RATE_WINDOW_S
@@ -162,7 +169,8 @@ CREATE TABLE IF NOT EXISTS desktop_events (
     install_hash  TEXT NOT NULL DEFAULT '',
     signed_in     INTEGER NOT NULL DEFAULT 0,
     rate_key      TEXT NOT NULL,
-    client        TEXT NOT NULL DEFAULT 'desktop'
+    client        TEXT NOT NULL DEFAULT 'desktop',
+    launch_ms     INTEGER
 );
 CREATE INDEX IF NOT EXISTS ix_desktop_events_created ON desktop_events(created_at);
 CREATE INDEX IF NOT EXISTS ix_desktop_events_rate ON desktop_events(rate_key, created_at);
@@ -205,6 +213,8 @@ def _connect() -> sqlite3.Connection:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(desktop_events)")}
             if "client" not in cols:      # a store written before the phone apps: every row was the desktop's
                 conn.execute("ALTER TABLE desktop_events ADD COLUMN client TEXT NOT NULL DEFAULT 'desktop'")
+            if "launch_ms" not in cols:   # a store written before launch timing: those launches were not timed
+                conn.execute("ALTER TABLE desktop_events ADD COLUMN launch_ms INTEGER")
             conn.commit()
             _initialised.add(path)
     conn.execute("PRAGMA busy_timeout=2000")
@@ -258,8 +268,13 @@ def validate(raw: Any, *, now: float, client: str = "desktop") -> dict | None:
         client_ts = float(client_ts)
         if not math.isfinite(client_ts) or not (now - CLIENT_TS_PAST_S <= client_ts <= now + CLIENT_TS_FUTURE_S):
             client_ts = None
+    launch_ms = raw.get("launch_ms")
+    if launch_ms is not None:
+        if (event != "launch_ok" or isinstance(launch_ms, bool) or not isinstance(launch_ms, int)
+                or not 0 < launch_ms <= LAUNCH_MS_MAX):
+            return None
     return {"event": event, "shell_version": version, "os": os_name, "client": client,
-            "error_code": code, "install_hash": install_hash, "client_ts": client_ts}
+            "error_code": code, "install_hash": install_hash, "client_ts": client_ts, "launch_ms": launch_ms}
 
 
 def _room(conn: sqlite3.Connection, key: str, now: float) -> int:
@@ -315,9 +330,9 @@ def record_events(events: list[Any], *, user_id: str | None, ip: str | None,
         keep = valid[:room]
         conn.executemany(
             "INSERT INTO desktop_events (created_at, client_ts, event, shell_version, os,"
-            " error_code, install_hash, signed_in, rate_key, client) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            " error_code, install_hash, signed_in, rate_key, client, launch_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             [(now, v["client_ts"], v["event"], v["shell_version"], v["os"], v["error_code"],
-              v["install_hash"], 1 if user_id else 0, key, v["client"]) for v in keep])
+              v["install_hash"], 1 if user_id else 0, key, v["client"], v["launch_ms"]) for v in keep])
         if now - _last_prune >= PRUNE_EVERY_S:
             _prune(conn, now)
             _last_prune = now
@@ -359,9 +374,24 @@ def summary(*, hours: int = 24, now: float | None = None, clients=None) -> dict[
             "SELECT COUNT(DISTINCT NULLIF(install_hash, '')) FROM desktop_events"
             " WHERE created_at >= ?" + where, (since, *cs)).fetchone()[0]
         triggers = _halt_triggers(conn, since, clients)
+        timed: dict[tuple[str, str], list[int]] = {}
+        for r in conn.execute(
+                "SELECT client, shell_version, launch_ms FROM desktop_events"
+                " WHERE created_at >= ? AND launch_ms IS NOT NULL" + where, (since, *cs)):
+            timed.setdefault((r["client"], r["shell_version"]), []).append(int(r["launch_ms"]))
     finally:
         conn.close()
-    return {"hours": hours, "machines": machines, "rows": rows, "halt_triggers": triggers}
+    launch = [{"client": c, "shell_version": v, "n": len(ms), "p50_ms": _percentile(ms, 50),
+               "p90_ms": _percentile(ms, 90)}
+              for (c, v), ms in sorted(timed.items(), key=lambda kv: (CLIENTS.index(kv[0][0]), kv[0][1]))]
+    return {"hours": hours, "machines": machines, "rows": rows, "halt_triggers": triggers, "launch_ms": launch}
+
+
+def _percentile(values: list[int], pct: int) -> int:
+    """Nearest-rank percentile of a non-empty list (no interpolation: every answer is a real launch)."""
+    ordered = sorted(values)
+    rank = max(1, math.ceil(pct / 100 * len(ordered)))
+    return ordered[rank - 1]
 
 
 def _halt_triggers(conn: sqlite3.Connection, since: float, clients=None) -> list[dict[str, Any]]:
@@ -431,6 +461,9 @@ def digest_text(s: dict[str, Any]) -> str:
         code = f" {r['error_code']}" if r["error_code"] else ""
         who = "" if r.get("client", "desktop") == "desktop" else f"{r['client']} "
         lines.append(f"- {who}{r['event']}{code} on {r['shell_version']}: {r['n']} ({r['machines']} machine(s))")
+    for t in s.get("launch_ms", [])[:6]:
+        lines.append(f"{_CLIENT_LABEL[t['client']]} {t['shell_version']} launch: median {t['p50_ms'] / 1000:.1f} s,"
+                     f" p90 {t['p90_ms'] / 1000:.1f} s ({t['n']} timed)")
     if s["halt_triggers"]:
         lines.append(f"HALT TRIGGERS: {len(s['halt_triggers'])}, hold the next release.")
     return "\n".join(lines)

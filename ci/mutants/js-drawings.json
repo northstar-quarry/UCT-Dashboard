@@ -24,19 +24,19 @@
    "id": "JD3",
    "mutant": "an update by id makes a new drawing (identity lost)",
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
-   "from": "  if (!was) __objs.set(id, o);",
-   "to": "  __objs.set(id + \"#\" + __i, o);",
+   "from": "  if (!was) __oadd(id, o);",
+   "to": "  __oadd(id + \"#\" + __i, o);",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
    "expectRed": "one drawing"
   },
   {
    "id": "JD4",
-   "mutant": "no cap on drawings alive at once",
+   "mutant": "no bound on the drawings kept of a kind",
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
-   "from": "  if (!was && __objs.size >= __caps.maxDrawings) __refuse(",
-   "to": "  if (false) __refuse(",
+   "from": "  while (kept.size >= __caps.maxDrawings) {",
+   "to": "  while (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
-   "expectRed": "drawings alive at once"
+   "expectRed": "501 labels and a box"
   },
   {
    "id": "JD5",
@@ -171,7 +171,7 @@
    "from": "export const DRAWING_CAPS = Object.freeze({ maxDrawings: BOUNDS.maxDrawings,",
    "to": "export const DRAWING_CAPS = Object.freeze({ maxDrawings: BOUNDS.maxDrawings + 1,",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
-   "expectRed": "drawings alive at once"
+   "expectRed": "501 labels and a box"
   }
  ]
 }
