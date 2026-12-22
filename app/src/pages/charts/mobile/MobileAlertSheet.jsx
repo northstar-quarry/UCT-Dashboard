@@ -11,6 +11,7 @@ import { useIsTablet } from '../../../hooks/useBreakpoint'
 import styles from './MobileCharts.module.css'
 import as from './MobileAlertSheet.module.css'
 import { SHEET_ALERTS_KEY, EXPIRY_CHOICES, expiryFor } from './alertSheetModel'
+import IndicatorAlertRows from './IndicatorAlertRows'
 
 /* Price alert from the chart — the TradingView-mobile staple. A big decimal
  * input seeded from the live price, and two commit buttons that ARE the
@@ -208,6 +209,9 @@ function AlertBody({ sym, onClose }) {
             )))}
         </div>
       )}
+      {/* Lane R1 #4: the symbol's indicator alerts (made on the desktop chart): listed, On / Off, Delete. LAST, so its
+          arrival moves nothing above it. */}
+      <IndicatorAlertRows sym={sym} />
     </div>
   )
 }

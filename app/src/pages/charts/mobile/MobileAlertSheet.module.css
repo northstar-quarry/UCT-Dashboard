@@ -72,3 +72,28 @@
   border-color: color-mix(in srgb, var(--ut-gold) 55%, transparent);
   background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
 }
+
+/* Lane R1 #4: the symbol's indicator alerts (IndicatorAlertRows.jsx). */
+.indRow { align-items: center; }
+.indMain { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.indHead { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.indFault { font-size: 12px; color: var(--loss, #e5534b); }
+.indToggle {
+  flex: 0 0 auto;
+  min-width: 52px;
+  min-height: var(--tap-min, 44px);
+  padding: 0 12px;
+  border: 1px solid var(--border, #2a3340);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.indOn {
+  border-color: color-mix(in srgb, var(--ut-gold, #c9a84c) 55%, transparent);
+  background: color-mix(in srgb, var(--ut-gold, #c9a84c) 12%, transparent);
+  color: var(--text-bright, #ededed);
+}
+.indHint { margin-top: 6px; font-size: 12px; color: var(--text-dim); }
