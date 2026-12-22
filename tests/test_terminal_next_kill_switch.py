@@ -788,13 +788,6 @@ ACKNOWLEDGED_FRONTEND_GATES = {
     "app/src/pages/terminal/TerminalShell.boardTabs.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
     "app/src/pages/terminal/TerminalShell.starterBoards.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
     "app/src/pages/terminal/TerminalShell.stockBoards.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
-    # Found unacknowledged on 2026-12-22 (red on master since 345383095e, #5875). The card is a real gate and it is held
-    # to the rule: `memoryAvailable` reads `cohorts` from the auth payload (AuthContext), the field its switch empties.
-    "app/src/components/settings/IndicatorMemoryCard.jsx":
-        "A CREATE INDICATOR GATE: Settings asks for the indicator memory only for an admin or a member whose "
-        "`cohorts` on the auth payload names `create-indicator` (the server answers anyone else 403)",
-    "app/src/components/settings/IndicatorMemoryCard.test.jsx":
-        "TEST: fakes `cohorts` on the AuthContext it renders the memory card under",
 }
 
 
