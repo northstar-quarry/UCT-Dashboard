@@ -87,7 +87,8 @@ const TABLE = {
     editable: ['false', 'harmless'],
     show_last: ['3', 'withheld'],
     display: ['display.data_window', 'carried'],
-    format: ['format.percent', 'harmless'],
+    // a plot's `format.percent` is carried on both lanes (the row's readout and scale print a percent); on a marker it prints nothing
+    format: ['format.percent', 'carried'],
     precision: ['1', 'harmless'],
     force_overlay: ['true', 'unread-both'],
     linestyle: ['plot.linestyle_dashed', 'carried'],

@@ -227,7 +227,7 @@ const report = JSON.parse(fs.readFileSync(path.join(REPO,
 // draws and the cost route keeps the host answer (`costRoute.js::sameDrawnSurface`). Graded runtime-on before and after:
 // MATCH both times (the values are the host document's). ⛔ The host document draws those markers on every bar, where
 // TradingView draws the last one only: that is the host lane's own stance (`pine:chart-only`), not changed here.
-// ⭐ CONSTANT-ONLY (pine/constant-only-asks-runtime, no engine number taken) re-pinned 12 capture rows, lane `null` ->
+// ⭐ CONSTANT-ONLY (engine 122, pine/constant-only-asks-runtime) re-pinned 12 capture rows, lane `null` ->
 // `runtime`: syminfo-mincontract (AAPL, RDDT, SPY), syminfo-roster (AAPL, BITSTAMP:BTCUSD, BRK.B, F, SPY), vw-cs1-palette
 // v1 and v2 (RDDT), vw-input-time-forms ms and str (SPY). Every plot of these probes is one number on every bar, so the
 // host lane offered no row and the door said "declares nothing a chart can draw" without asking the per-bar lane, which
