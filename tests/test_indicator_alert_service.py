@@ -887,13 +887,20 @@ def test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes():
     prose comments as call sites twice this phase; an AST does not.)
     """
     tree = ast.parse(inspect.getsource(ev))
-    for name in ("_evaluate_one", "_evaluate_one_closed"):
-        fn = next(n for n in ast.walk(tree)
-                  if isinstance(n, ast.FunctionDef) and n.name == name)
-        calls = [n for n in ast.walk(fn)
-                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                 and n.func.id == "check_condition"]
-        assert len(calls) == 1, f"{name} decides `triggered` some other way"
+
+    def fn_named(name):
+        return next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == name)
+
+    def calls_in(fn):
+        return [n.func.id for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+
+    # The closed lane decides in `_closed_judgements` since 3d0e5ff8e9 (a missed cycle still fires every bar, once and
+    # in order); `_evaluate_one_closed` only returns that list's last answer. So the decider is the function that
+    # makes the call, and the wrapper may call nothing but it: a second decision added to either one still fails.
+    for name in ("_evaluate_one", "_closed_judgements"):
+        assert calls_in(fn_named(name)).count("check_condition") == 1, f"{name} decides `triggered` some other way"
+    assert calls_in(fn_named("_evaluate_one_closed")) == ["_closed_judgements"], (
+        "_evaluate_one_closed decides `triggered` some other way")
 
 
 def test_the_derived_rule_reproduces_the_catalogs_needs_threshold_column():

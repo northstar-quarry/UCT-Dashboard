@@ -249,6 +249,7 @@ const WisdomAdmin = lazy(() => import('./pages/admin/wisdom/WisdomAdmin'))
 const Terms = lazy(() => import('./pages/Terms'))
 const Privacy = lazy(() => import('./pages/Privacy'))
 const Help = lazy(() => import('./pages/Help'))
+const DeleteAccountInfo = lazy(() => import('./pages/DeleteAccountInfo'))
 const Methodology = lazy(() => import('./pages/Methodology'))
 const MeasuredEdgeMethod = lazy(() => import('./pages/MeasuredEdgeMethod'))
 const RsGlossary = lazy(() => import('./pages/RsGlossary'))
@@ -442,7 +443,7 @@ export default function App() {
             on public marketing routes: a cold visitor clicking through to the
             landing page must see it immediately, not a 9-second brand film. */}
         {!DISCORD_LAUNCH && ![
-          '/landing', '/pricing', '/compare', '/brokers', '/terms', '/privacy', '/help',
+          '/landing', '/pricing', '/compare', '/brokers', '/terms', '/privacy', '/help', '/delete-account',
           '/r/chart', '/r/activity', '/r/catalysts', '/r/calendar', '/r/internals', '/r/tweets',
           '/r/flow', '/r/breadth', '/r/themes', '/r/book', '/r/econ',
           '/r/earncards', '/r/earnresults', '/r/movers', '/r/buzz', '/r/cot',
@@ -555,6 +556,10 @@ export default function App() {
                 reporting, legal. Same class as /terms and /privacy: static, no member data, nothing for sale, so it
                 sits outside <AuthGuard/> and <NoSaleInApp/> and renders signed out, in a browser and in the iOS app. */}
             <Route path="/help" element={<Help />} />
+            {/* The public "how to delete your account and data" page = Play Console's Data deletion URL (Google Play
+                account-deletion policy: a web address that works without the app). Same class as /help: static, signed
+                out, nothing for sale. The deletion itself stays at /account/delete, inside <AuthGuard/>. */}
+            <Route path="/delete-account" element={<DeleteAccountInfo />} />
             <Route path="/methodology" element={<Methodology />} />
             {/* The "Measured edge" chip's Method link (owner decision 2): how the outcome replay works. Public,
                 same class as /methodology; the path is api/services/measured_edge.METHOD_URL. */}

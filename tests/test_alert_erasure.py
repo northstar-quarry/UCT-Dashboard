@@ -448,29 +448,62 @@ def test_the_standing_screen_run_drops_a_subscription_deleted_mid_run(stores, mo
 
 _CREATE = re.compile(r"CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\"`\[]?(\w+)[\"`\]]?\s*\(", re.I)
 #: A column that names a member, by any of the spellings the codebase uses.
+#: ⛔ Widened on 2026-12-21 (Lane X): the census had been reading only the first two lines, and member data
+#: under any other spelling was invisible to it -- a member's custom breadth metrics (`owner`), their pattern
+#: ratings (`by_user`), what they asked the indicator builder and AI Search (`member_key`, `user_bucket`: a
+#: keyed hash of their id is still their row), the admin who acted (`reviewed_by`, `sender_id`, ...) and the
+#: SnapTrade user id, which IS the member's id. A new spelling belongs here the day it is first written.
 _MEMBER_COLUMNS = {"user_id", "member_id", "owner_id", "owner_user_id", "author_id",
                    "discord_user_id", "created_by", "subscriber_id", "viewer_id", "follower_id",
-                   "referred_user_id", "referrer_user_id", "email", "user_email"}
+                   "referred_user_id", "referrer_user_id", "email", "user_email",
+                   "owner", "by_user", "member_key", "user_bucket", "snaptrade_user_id",
+                   "sender_id", "mentioned_user_id", "added_by_user_id", "admin_email", "completed_by",
+                   "updated_by", "reviewed_by", "handled_by", "hidden_by", "resolved_by", "decided_by",
+                   "verified_by"}
 
 #: Emptied by an AFTER DELETE trigger on a table the purge deletes -- fired and counted by
 #: `tests/test_account_deletion_manifest.py::test_the_tables_only_a_trigger_empties_...`.
 TRIGGER_EMPTIED = {"j2_notes_fts", "j2_note_document_pages_fts", "j2_note_excerpts_fts",
                    "j2_note_tag_index", "j2_note_task_digest"}
 
-#: ⛔ What an account deletion does NOT delete today, each with WHY. A new member table must be
-#: purged or land here BY NAME, with its reason -- never by default. Not alert data; each
-#: needs its own ruling (owner), so this branch reports them rather than deleting them.
+#: ⛔ What an account deletion does NOT delete, each with WHY. A new member table must be purged or land
+#: here BY NAME, with its reason -- never by default.
+#:
+#: ⭐ Since 2026-12-21 (Lane X) this ledger holds NO member data that an account deletion leaves behind:
+#: every "UNPURGED member data" entry it used to carry (saved chart layouts and workspace history, theme
+#: sets, Morning Wire and pattern feedback, education progress and notes, hub reports, client error
+#: reports, the flow-explain counter) is deleted by `member_store_erasure`, and the pre-signup rows keyed
+#: by an email address (`waitlist`, `ltr_call_requests`) are deleted by `account_purge` when the address
+#: is the leaving member's. What is left is one of four things, said on each line:
+#:   NOT MEMBER   -- a public author, a process, or staff-curated content; no member's data;
+#:   NOT ACCOUNT  -- keyed by a Discord identity that nothing links to a UCT account;
+#:   STAFF        -- the id or email of the ADMIN who acted, in a store outside auth.db (the auth.db ones
+#:                   are cleared when that admin's account is deleted: `account_purge._STAFF_CLEARED`);
+#:   UNTIL DONE   -- kept only until the deletion itself has finished.
+#: `tests/test_account_deletion_end_to_end.py` holds this ledger to the running code: it deletes a real
+#: account from a real set of stores and fails on any cell, file or file name that still names the member.
 KNOWN_UNPURGED = {
     # -- deleted at the end of the cascade itself (`DELETE FROM users WHERE id = ?`) --
     "users": "the account row; `_cascade_delete_user` deletes it last",
-    # -- not a member: an operator, a prospect, or a public author --
-    "admin_todos": "AMBIGUOUS: an admin's to-do list; `created_by` is the admin's email",
-    "support_saved_replies": "NOT MEMBER: staff-written answer templates of the support inbox, admins only; `created_by` is the admin's id",
-    "waitlist": "AMBIGUOUS: a pre-signup email (no member id); may equal a member's email",
-    "ltr_call_requests": "AMBIGUOUS: a sales-call request (name, phone, email); no member id",
+    "indicator_gap_hits_u4": "NOT A TABLE AT REST: the name `indicator_gap_hits` wears for one statement of "
+                             "its own migration; the purge deletes `indicator_gap_hits` by the member's key",
+    # -- kept only until the deletion has finished --
+    "j2_broker_pending_revokes": "UNTIL DONE: the SnapTrade user id (the member's id) of a deleted account, "
+                                 "kept until SnapTrade's own user list no longer holds it "
+                                 "(`broker/pending_revokes.py`, retried every 30 minutes); the row is deleted "
+                                 "the moment the third party confirms",
+    # -- not a member: an operator, a process, or a public author --
+    "llm_budgets": "STAFF: the model budgets; `updated_by` is the admin who last changed one",
+    "twitter_accounts": "STAFF: the X accounts UCT follows (tweets.db); `added_by_user_id` is the admin who "
+                        "added one. The tweet code belongs to another session: reported, not changed here",
+    "wisdom_drafts": "STAFF: the trader-archive publishing drafts; `decided_by` is the admin who ruled",
     "team_members": "NOT MEMBER: The Desk's staff roster (desk_store), keyed by staff email",
+    "lease": "NOT MEMBER: the econ store's job lease; `owner` is a process, not a person",
+    "pattern_scan_runs": "NOT MEMBER: the pattern scan's run log; `owner` is the process that ran it",
     "tsdr_lessons": "NOT MEMBER: the TSDR lesson archive; `author_id` is the public author",
-    "mentions": "NOT MEMBER: public social-media mentions (buzz_store); `author_id` is the poster",
+    "mentions": "NOT MEMBER: public social-media mentions (buzz_store); `author_id` is the poster. (The "
+                "community store's table of the same name, a member's @-mention inbox, IS deleted: "
+                "`community_erasure._MENTIONS_SQL`)",
     "wisdom_discord_messages": "NOT MEMBER: the public-trader archive (Discord authors)",
     "wisdom_twitter_tweets": "NOT MEMBER: the public-trader archive (tweet authors)",
     "wisdom_source_attributions": "NOT MEMBER: the public-trader archive",
@@ -478,29 +511,25 @@ KNOWN_UNPURGED = {
     "wisdom_archive_records": "NOT MEMBER: the public-trader archive",
     "wisdom_archive_calls": "NOT MEMBER: the public-trader archive",
     "wisdom_vocab_candidate_uses": "NOT MEMBER: the public-trader archive",
-    # -- MEMBER DATA in a second database, NOT purged: needs an owner ruling per store --
-    # (uct_agent.db and study.db left this ledger on the owner's ruling of 2026-11-17: every member
-    # table in both is deleted or anonymised by `member_store_erasure`.)
-    "artifact_versions": "UNPURGED member data: artifact_versions store",
-    "artifact_version_prune_log": "UNPURGED member data: artifact_versions store",
-    "charts_layouts": "UNPURGED member data: charts_layouts.db",
-    "chart_layout_shares": "UNPURGED member data: charts_layouts.db",
-    "theme_sets": "UNPURGED member data: theme_sets.db",
-    "wire_feedback": "UNPURGED member data: wire_feedback.db",
-    "workspace_doc_versions": "UNPURGED member data: workspace_docs.db",
-    "workspace_doc_prune_log": "UNPURGED member data: workspace_docs.db",
-    "workspace_key_guard": "UNPURGED member data: workspace_docs.db",
-    "workspace_parse_failures": "UNPURGED member data: workspace_docs.db",
-    "workspace_writebacks": "UNPURGED member data: workspace_docs.db",
-    "edu_video_notes": "UNPURGED member data: education.db",
-    "edu_video_progress": "UNPURGED member data: education.db",
-    "pattern_feedback": "UNPURGED member data: patterns.db",
-    "hub_reports": "UNPURGED member data: hub_reports store (user_id + user_email)",
-    "discord_render_jobs": "UNPURGED member data: discord render job queue",
-    "prefs": "UNPURGED member data: discord_chart_prefs.db (keyed by DISCORD user id, not ours)",
-    "client_errors": "AMBIGUOUS: browser error reports tagged with the member id (diagnostics)",
-    "flow_explain_user_requests": "AMBIGUOUS: per-member rate/usage log for flow-explain",
+    # -- keyed by a DISCORD identity, which nothing links to a UCT account --
+    "discord_render_jobs": "NOT ACCOUNT: the Discord chart command's job log; `user_id` is a DISCORD user id "
+                           "and no table links one to a UCT account. Rows age out after 30 days "
+                           "(`jobs_store.ROW_RETENTION_S`)",
+    "prefs": "NOT ACCOUNT: discord_chart_prefs.db, the Discord chart command's saved settings, keyed by a "
+             "DISCORD user id that nothing links to a UCT account; removed on request by Discord username",
 }
+
+#: Every reason starts with its class, so a new entry cannot be a bare "not purged yet".
+_LEDGER_CLASSES = ("the account row", "NOT A TABLE AT REST", "UNTIL DONE", "STAFF", "NOT MEMBER",
+                   "NOT ACCOUNT")
+
+
+def test_the_ledger_names_no_member_data_left_behind():
+    """The ledger may explain; it may not excuse. An entry that says a member's data is simply not purged
+    (the old "UNPURGED member data" and "AMBIGUOUS" classes) is what this branch removed."""
+    bad = {t: why for t, why in KNOWN_UNPURGED.items() if not why.startswith(_LEDGER_CLASSES)}
+    assert not bad, f"ledger entries with no ruling: {bad}"
+    assert not [t for t, why in KNOWN_UNPURGED.items() if "UNPURGED" in why or "AMBIGUOUS" in why]
 
 
 def _sql_strings(path: Path) -> list[str]:
@@ -542,15 +571,62 @@ def _columns(body: str) -> set[str]:
     return cols
 
 
+_ALTER = re.compile(r"ALTER\s+TABLE\s+[\"`\[]?(\w+|\{\})[\"`\]]?\s+ADD\s+(?:COLUMN\s+)?[\"`\[]?(\w+|\{\})", re.I)
+_SQL_TYPE = re.compile(r"^\s*(TEXT|INTEGER|INT|REAL|BLOB|NUMERIC|TIMESTAMP)\b", re.I)
+
+
+def _added_columns(path: Path, strings: list[str]) -> dict[str, set[str]]:
+    """{table: member columns} a module ADDS after the table was created -- the half a CREATE TABLE read
+    cannot see. Three shapes, each one the codebase uses:
+      * `ALTER TABLE t ADD COLUMN user_id ...`, written out;
+      * `ALTER TABLE t ADD COLUMN {name} {decl}` fed from a list of `(name, decl)` pairs (ai_search_log's
+        `user_bucket`): every member-named pair in the module is charged to every table it alters that way;
+      * `ALTER TABLE {table} ADD COLUMN {col} {typ}` fed from `(table, col, typ)` triples.
+    A member-named pair in a module with no such ALTER is charged to `<the file>`, so it still needs a ruling."""
+    out: dict[str, set[str]] = {}
+    holed_tables: set[str] = set()
+    any_holed = False
+    for s in strings:
+        for m in _ALTER.finditer(s):
+            table, col = m.group(1), m.group(2).lower()
+            if col == "{}":
+                any_holed = True
+                if table != "{}":
+                    holed_tables.add(table)
+            elif table != "{}" and col in _MEMBER_COLUMNS:
+                out.setdefault(table, set()).add(col)
+    if not any_holed:
+        return out
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Tuple):
+            continue
+        vals = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+        if len(vals) != len(node.elts):
+            continue
+        if len(vals) == 2 and vals[0].lower() in _MEMBER_COLUMNS and _SQL_TYPE.match(vals[1]):
+            for table in holed_tables or {f"<{path.name}>"}:
+                out.setdefault(table, set()).add(vals[0].lower())
+        elif len(vals) == 3 and vals[1].lower() in _MEMBER_COLUMNS and _SQL_TYPE.match(vals[2]):
+            out.setdefault(vals[0], set()).add(vals[1].lower())
+    return out
+
+
 def census(root: Path = REPO / "api") -> dict[str, dict]:
     """{table: {"files": [...], "columns": member columns, "fk_users": bool}} for every table any
-    module under `root` creates with a member-id column. Tests are not product schema."""
+    module under `root` creates with a member-id column, or adds one to later (`_added_columns`). Tests are
+    not product schema."""
     found: dict[str, dict] = {}
     for path in sorted(root.rglob("*.py")):
         if path.name.startswith("test_") or path.name.endswith("_test.py") or "tests" in path.parts:
             continue
         in_auth_db = "auth_db" in path.read_text(encoding="utf-8")
-        for s in _sql_strings(path):
+        strings = _sql_strings(path)
+        for table, cols in _added_columns(path, strings).items():
+            entry = found.setdefault(table, {"files": set(), "columns": set(), "fk_users_in_auth_db": False})
+            entry["files"].add(path.relative_to(root.parent).as_posix())
+            entry["columns"] |= cols
+        for s in strings:
             for m in _CREATE.finditer(s):
                 body = _body(s, m.end() - 1)
                 member = _columns(body) & _MEMBER_COLUMNS
@@ -627,6 +703,36 @@ def test_the_census_fails_by_name_on_an_unlisted_member_table(tmp_path):
     found = census(tmp_path / "api")
     assert set(found) == {"fresh_member_notes"}
     assert unaccounted(found) == ["fresh_member_notes (api/services/fresh_feature.py: user_id)"]
+
+
+def test_the_census_sees_a_member_column_added_after_the_table_was_created(tmp_path):
+    """The half a CREATE TABLE read cannot see (2026-12-21): `ai_search_log.user_bucket` is added by an
+    ALTER fed from a list of pairs, and the census had never seen it. Each shape the codebase uses is named."""
+    pkg = tmp_path / "api" / "services"
+    pkg.mkdir(parents=True)
+    (pkg / "written_out.py").write_text(
+        'A = "CREATE TABLE IF NOT EXISTS plain_log (id INTEGER PRIMARY KEY)"\n'
+        'B = "ALTER TABLE plain_log ADD COLUMN user_id TEXT"\n', encoding="utf-8")
+    (pkg / "from_pairs.py").write_text(
+        '_COLUMNS = [("answer", "TEXT"), ("user_bucket", "TEXT"), ("units", "INTEGER DEFAULT 0")]\n'
+        'def init(conn):\n'
+        '    conn.execute("CREATE TABLE IF NOT EXISTS pair_log (id INTEGER PRIMARY KEY)")\n'
+        '    for name, decl in _COLUMNS:\n'
+        '        conn.execute(f"ALTER TABLE pair_log ADD COLUMN {name} {decl}")\n', encoding="utf-8")
+    (pkg / "from_triples.py").write_text(
+        '_ADDED = (("triple_log", "member_key", "TEXT"), ("triple_log", "chart_tf", "TEXT"))\n'
+        'def migrate(conn):\n'
+        '    for table, col, typ in _ADDED:\n'
+        '        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")\n', encoding="utf-8")
+    (pkg / "no_member.py").write_text(
+        'A = "ALTER TABLE quiet_log ADD COLUMN chart_tf TEXT"\n', encoding="utf-8")
+    found = census(tmp_path / "api")
+    assert {t: sorted(i["columns"]) for t, i in found.items()} == {
+        "plain_log": ["user_id"], "pair_log": ["user_bucket"], "triple_log": ["member_key"]}
+    assert unaccounted(found) == [
+        "pair_log (api/services/from_pairs.py: user_bucket)",
+        "plain_log (api/services/written_out.py: user_id)",
+        "triple_log (api/services/from_triples.py: member_key)"]
 
 
 # ── 6. the LIVE tombstone sweep catches a late write in every alert store ─────────────────
