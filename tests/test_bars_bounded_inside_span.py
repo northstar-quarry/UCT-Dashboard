@@ -145,7 +145,8 @@ def test_an_add_only_write_inside_the_span_goes_in_slices_and_skips_what_is_held
     assert sorted(written) == sorted(int(b["t"]) for b in lack), "a held key of an add-only write is not written"
     sizes = [len(ts) for ts, _ in calls]                       # the first slice SLICE_FIRST_ROWS, each later one sized
     assert len(sizes) > 1 and sizes[0] <= rth.SLICE_FIRST_ROWS and max(sizes) <= rth.SLICE_MAX_ROWS, sizes  # by its hold
-    assert written == sorted(written), "fills go oldest first"
+    # (2026-12-22, review of #6038 Q1) newest hole first: the contiguous tail a reader serves grows into the fills
+    assert written == sorted(written, reverse=True), "fills go newest first"
     assert all(acc for _, acc in calls) and bumps == [1], "slices bump rev only; one history bump"
     assert rth.pending_bumps() == []
     held = {int(r[0]): r[5] for r in bars_sqlite.get_bars_since("ADD", "15", 0)}
