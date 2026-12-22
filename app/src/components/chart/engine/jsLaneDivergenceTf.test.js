@@ -16,10 +16,11 @@ for (let d = Date.UTC(2026, 0, 5); DAYS.length < 20; d += 86400000) if (![0, 6].
 const LOW = [100, 99, 98, 97, 96, 95, 90, 94, 96, 97, 95, 92, 85, 90, 93, 95, 96, 97, 98, 99]
 const OSC = DAYS.map((_, j) => ({ 6: 20, 12: 30 }[j] ?? 50))
 const DAILY = DAYS.map((t, j) => ({ t, o: LOW[j] + 1, h: LOW[j] + 4 + j / 100, l: LOW[j], c: LOW[j] + 2, v: OSC[j] }))
-// the chart: days 3 to 19, 5 minute bars at 09:00 (pre-market) and 09:30 .. 09:45; the day's low is made at 09:35
-const FIVE = DAYS.slice(3).flatMap((d, k) => [0, 1, 2, 3, 4].map((q) => { const j = k + 3, c = LOW[j] + 2
-  return { t: Date.parse(`${d}T14:00:00Z`) / 1000 + (q ? 1500 + q * 300 : 0), o: c, h: c + 1, l: q === 2 ? LOW[j] : q === 0 ? LOW[j] - 3 : c - 1, c, v: 1000 } }))
-const barOf = (day, q) => (day - 3) * 5 + q
+// the chart: days 3 to 19, 5 minute bars at 09:00 (pre-market), 09:30 .. 09:45 and 16:30 (after hours); the day's low is made
+// at 09:35, and both bars outside the regular session print under it
+const FIVE = DAYS.slice(3).flatMap((d, k) => [0, 1, 2, 3, 4, 5].map((q) => { const j = k + 3, c = LOW[j] + 2
+  return { t: Date.parse(`${d}T14:00:00Z`) / 1000 + [0, 1800, 2100, 2400, 2700, 27000][q], o: c, h: c + 1, l: q === 2 ? LOW[j] : q === 0 || q === 5 ? LOW[j] - 3 : c - 1, c, v: 1000 } }))
+const barOf = (day, q) => (day - 3) * 6 + q
 const FRAMES = (rows) => new Map([[frameKey('D', 'AAPL'), { status: SOURCE_STATUS.AVAILABLE, bars: rows, newestBarIsForming: false }]])
 const KEYS = ['bull', 'fi', 'ti', 'fp', 'tp', 'time', 'conf', 'ci']
 const source = (opts) => `indicator({ timeframes: ['D'], outputs: { ${KEYS.map((k) => `${k}: { type: 'value' }`).join(', ')} }, compute(bar) {
@@ -43,8 +44,13 @@ describe("bar.ta.divergence(osc, { tf: 'D' }) on a 5 minute chart", () => {
     expect(on).toEqual([barOf(15, 0)])
     const i = on[0]
     expect([r.fp[i], r.tp[i]]).toEqual([90, 85])                                 // the daily lows, not the 5 minute ones
-    expect([r.fi[i], r.ti[i]]).toEqual([barOf(6, 2), barOf(12, 2)])                // drawn on the 09:35 bars that made them, never on the lower pre-market print
+    expect([r.fi[i], r.ti[i]]).toEqual([barOf(6, 2), barOf(12, 2)])                // drawn on the 09:35 bars that made them, never on a lower print outside the session
     expect([r.time[i], r.conf[i], r.ci[i]]).toEqual([Date.parse(DAYS[12]), FIVE[i].t * 1000, i])
+  })
+  it('a chart that opens on the day of the first low finds the same pair: the days before it are read, not waited for', () => {
+    const from = barOf(6, 0), r = run(ONE, FIVE.slice(from)), on = r.bull.flatMap((v, i) => (v ? [i] : []))
+    expect(on).toEqual([barOf(15, 0) - from])
+    expect([r.fi[on[0]], r.fp[on[0]]]).toEqual([2, 90])
   })
   it('CONTROL: without tf the swings are the 5 minute bars\' own, and it is not that divergence', () => {
     const r = run('{ left: 2, right: 2 }'), on = r.bull.flatMap((v, i) => (v ? [i] : []))

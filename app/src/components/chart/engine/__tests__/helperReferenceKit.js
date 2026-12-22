@@ -106,8 +106,8 @@ export function periodStart(tf, day) {
   const ms = Date.parse(day); return isoOf(ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY)
 }
 /** The finished periods of `tf` beside a chart, oldest first: another walk, from 14 periods before the chart to its last, so
- *  a value read a period early or late is another number. Some have no volume, one has no close (the host does not hold it),
- *  and one is a period the chart itself has no bar of. */
+ *  a value read a period early or late is another number. Some have no volume, one has no close (the
+ *  host does not hold it). */
 export function periodsBeside(bars, tf, daily) {
   const starts = [...new Set(bars.map((b) => periodStart(tf, dayOfBar(b.t * 1000, daily).day)))]
   if (!starts.length) return []
@@ -116,8 +116,8 @@ export function periodsBeside(bars, tf, daily) {
   const rows = walk([...before, ...starts].map((d) => Date.parse(d)), 78, { vol: 0.05 })
   return rows.map((r, i) => ({ day: isoOf(r.t * 1000), ...r, ...(i % 9 === 4 ? { v: null } : {}), ...(i === 21 ? { c: null } : {}) }))
 }
-/** `chart` without the bars of its `k`th period: a period the host holds and the chart does not. */
-export const without = (bars, tf, daily, k) => { const of = (b) => periodStart(tf, dayOfBar(b.t * 1000, daily).day), gone = [...new Set(bars.map(of))][k]; return bars.filter((b) => of(b) !== gone) }
+/** The chart without the bars of every 6th period: periods the host holds and the chart does not. */
+const without = (bars, tf, daily) => { const of = (b) => periodStart(tf, dayOfBar(b.t * 1000, daily).day), all = [...new Set(bars.map(of))]; return bars.filter((b) => all.indexOf(of(b)) % 6 !== 4) }
 /** The host's answers to a run that declares `tf`: each bar the last period BEFORE its own, k more back. */
 export function readsBeside(bars, tf, rows, daily) {
   const at = bars.map((b) => { const own = periodStart(tf, dayOfBar(b.t * 1000, daily).day); let j = -1; rows.forEach((r, q) => { if (r.day < own) j = q }); return j })
@@ -127,15 +127,15 @@ export function readsBeside(bars, tf, rows, daily) {
     if (back === 'raw') return { v: rows.map((r) => (field === 'time' ? r.t * 1000 : r[F[field]])) }
     return { v: at.map((j) => { const r = rows[j - Number(back || 0)]; return !r ? null : field === 'time' ? r.t * 1000 : r[F[field]] }) } } }
 }
-/** Charts with a higher timeframe: {name: {tf, daily, bars, rows}}. */
+/** Charts with a higher timeframe: {name: {tf, daily, bars}}, and `held`, the bars the host's periods come from where the chart lacks some. */
 export const HIGHER_SERIES = {
   'days on 30-minute bars with extended hours': () => ({ tf: 'D', daily: false, bars: walk(intradayStamps(70), 41, { vol: 0.006 }) }),
-  'days on 30-minute bars, one day missing from the chart': () => ({ tf: 'D', daily: false, bars: without(walk(intradayStamps(60), 42, { vol: 0.006 }), 'D', false, 30) }),
+  'days on 30-minute bars, some missing from the chart': () => { const held = walk(intradayStamps(110), 42, { vol: 0.006 }); return { tf: 'D', daily: false, bars: without(held, 'D', false), held } },
   'days on 30-minute bars with holes': () => ({ tf: 'D', daily: false, bars: holes(walk(intradayStamps(60), 43, { vol: 0.006, round: 0.5 }), (i) => i % 13 === 5) }),
   'weeks on daily bars': () => ({ tf: 'W', daily: true, bars: walk(dailyStamps(320), 44) }),
   'months on daily bars': () => ({ tf: 'M', daily: true, bars: walk(dailyStamps(1500), 46) }),
 }
-export const higherOf = (name) => { const s = HIGHER_SERIES[name](), rows = periodsBeside(s.bars, s.tf, s.daily); return { ...s, rows, reads: readsBeside(s.bars, s.tf, rows, s.daily) } }
+export const higherOf = (name) => { const s = HIGHER_SERIES[name](), rows = periodsBeside(s.held || s.bars, s.tf, s.daily); return { ...s, rows, reads: readsBeside(s.bars, s.tf, rows, s.daily) } }
 /** What such a program sets first: the timeframe's volume and close as oscillators ('hx', with holes, and 'hc'). */
 export const higherPre = (tf) => `bar.set('hx', bar.tf('${tf}', 'volume')); bar.set('hc', bar.tf('${tf}', 'close'));`
 export const higherProgramOf = (cases, tf, opts = {}) => programOf(cases(tf), { head: `timeframes: ['${tf}'], `, pre: higherPre(tf), ...opts })

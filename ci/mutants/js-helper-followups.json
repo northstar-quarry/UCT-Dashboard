@@ -18,7 +18,7 @@
    "from": "opts.base === null ? \"event\" : opts.base;",
    "to": "opts.base === null ? \"before\" : opts.base;",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEventStatsBase.test.js",
-   "expectRed": "is the default"
+   "expectRed": "by default both leave the move out"
   },
   {
    "id": "EB-3",
@@ -112,7 +112,7 @@
   },
   {
    "id": "DT-4",
-   "mutant": "a swing is drawn on a pre-market print",
+   "mutant": "a swing is drawn on an after-hours print",
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
    "from": "if (at.regular && !s.regular) return;\n",
    "to": "",
@@ -126,7 +126,7 @@
    "from": "if (p.time !== null) fresh.unshift(p);\n      }\n      st.last",
    "to": "if (p.time === 0) fresh.unshift(p);\n      }\n      st.last",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReferenceStructures.test.js",
-   "expectRed": "one day missing from the chart"
+   "expectRed": "some missing from the chart"
   },
   {
    "id": "DT-6",
@@ -134,8 +134,8 @@
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
    "from": "if (st.last === null) for (k = 1; k <= left; k++) {",
    "to": "if (st.last === 0) for (k = 1; k <= left; k++) {",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReferenceStructures.test.js",
-   "expectRed": "days on 30-minute bars with extended hours"
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDivergenceTf.test.js",
+   "expectRed": "a chart that opens on the day of the first low"
   },
   {
    "id": "DT-7",
@@ -171,7 +171,16 @@
    "from": "if (pt.index !== null && pt.price !== null",
    "to": "if (pt.price !== null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReferenceStructures.test.js",
-   "expectRed": "one day missing from the chart"
+   "expectRed": "some missing from the chart"
+  },
+  {
+   "id": "DT-11",
+   "mutant": "a swing is drawn on a pre-market print",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (!at || (s.regular && !at.regular)) at =",
+   "to": "if (!at) at =",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDivergenceTf.test.js",
+   "expectRed": "one bull divergence, of the DAILY swings"
   }
  ]
 }
