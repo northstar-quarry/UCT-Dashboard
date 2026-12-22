@@ -157,7 +157,9 @@ def test_the_sample_is_a_trade_a_member_could_have_typed_on_this_chart():
 def test_the_charts_own_symbol_is_supplied_only_for_a_symbol_setting_that_holds_it():
     sample, _ = slots.sample_inputs(INPUTS, "AAPL", BARS)
     supply = slots.with_chart_symbol({"data_columns": {"x": [1]}}, INPUTS, sample, "AAPL", BARS)
-    assert supply["data_columns"] == {"x": [1]} and supply["reads"]["symbols"] == ["AAPL"]
+    # (2026-12-22) every ticker the settings hold is declared, or the engine refuses the run: the benchmark too
+    assert supply["data_columns"] == {"x": [1]} and supply["reads"]["symbols"] == ["AAPL", "SPY"]
+    assert supply["reads"]["read"]("SPY||close")["v"] == [None] * len(BARS)       # ...with no value: it was not in hand
     assert supply["reads"]["read"]("AAPL||close")["v"] == [b["c"] for b in BARS]
     assert supply["reads"]["read"]("AAPL||high|2")["v"][:3] == [None, None, BARS[0]["h"]]
     as_text = {**INPUTS, "t1": {"type": "text", "default": "", "label": "Trade 1 ticker"}}
@@ -197,8 +199,9 @@ def test_only_the_silence_the_sample_ends_is_dropped():
     assert left == [line, other] and waits["settings"][0] == "Trade 1 ticker"
     same, none = slots.waiting_on_member([drawn, line], INPUTS, "AAPL", BARS, lambda on: [drawn, line])
     assert same == [drawn, line] and none is None
-    failed, none = slots.waiting_on_member([drawn], INPUTS, "AAPL", BARS, lambda on: None)   # the run could not be made
-    assert failed == [drawn] and none is None
+    # (2026-12-22) the run could not be made: not tested, never "draws nothing" (`tests/test_door_sample_second_drive.py`)
+    failed, untested = slots.waiting_on_member([drawn, other], INPUTS, "AAPL", BARS, lambda on: None)
+    assert failed == [other] and untested["untested"] is True
 
 
 def test_the_line_names_what_to_fill_in_without_the_slot_numbers():
