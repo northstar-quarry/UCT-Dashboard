@@ -114,7 +114,8 @@ describe('no string-built regex lookbehind in app/src/agent (iOS 16 floor)', () 
 // still changes the list; an edit that only moves it does not.
 // ⭐ 2026-12-22: EMPTY, and it stays empty. The five sites pinned here (guardIdText.js and four shared rules in
 // preflightRules.json) were compiled in two chunks every chart page loads, so Charts did not load on iOS 16.0 to 16.3;
-// they are written without a lookbehind now, and the BUILD refuses one in any chunk (app/scripts/oldSafariRegexFloor.mjs).
+// they are written without a lookbehind now, and the two tests below hold the rest of app/src at none. (A build-time
+// check over the emitted chunks is a separate pull request: it edits the vite config, which this file's may not.)
 const OUTSIDE_AGENT_TODAY = []
 function jsonFiles(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
