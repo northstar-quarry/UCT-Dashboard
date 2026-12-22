@@ -728,7 +728,7 @@ export default function MobileChartsApp({
               </div>
             )}
           </div>
-          <MobileRangeTabs active={shownRange} onPick={pickRange} fullscreen={fullscreen} onToggleFullscreen={toggleFullscreen} />
+          <MobileRangeTabs active={shownRange} onPick={pickRange} />
           <MobileChartToolbar
             onOpenType={() => setSheet('type')}
             onOpenIndicators={(e) => openSheetFrom('indicators', e)}
@@ -736,6 +736,8 @@ export default function MobileChartsApp({
             onOpenMore={(e) => openSheetFrom('more', e)}
             indicatorCount={indicatorCount}
             onCreateIndicator={createIndicatorAllowed ? createIndicator : null}
+            fullscreen={fullscreen}
+            onToggleFullscreen={toggleFullscreen}
           />
           </div>
 

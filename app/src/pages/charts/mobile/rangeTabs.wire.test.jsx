@@ -56,6 +56,11 @@ describe('range tabs on the phone chart', () => {
     expect(tabs.filter((t) => t.getAttribute('aria-selected') === 'true')).toHaveLength(0)
   })
 
+  test('the range row holds the eight tabs and nothing else (a ninth control drops every tab under 44 px at 390)', () => {
+    renderShell('D')
+    expect(screen.getByTestId('mobile-range-tabs').querySelectorAll('button')).toHaveLength(8)
+  })
+
   test('3M on the daily chart reframes in place: the chart is asked to frame it, the timeframe is not touched', () => {
     const { onOptsChange } = renderShell('D')
     fireEvent.click(screen.getByRole('tab', { name: '3 months' }))
@@ -136,11 +141,13 @@ describe('touch scrub and double-tap on the phone chart', () => {
 })
 
 describe('full screen', () => {
-  test('the door toggles the shell full screen and back', () => {
+  test('the toolbar door toggles the shell full screen and back', () => {
     const { container } = renderShell('D')
     const shell = container.querySelector('[data-testid="mobile-charts-app"]')
     expect(shell.hasAttribute('data-chart-fullscreen')).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+    const door = screen.getByRole('button', { name: 'Full screen' })
+    expect(door.closest('[data-testid="mobile-chart-toolbar"]'), 'the door is in the bottom toolbar').toBeTruthy()
+    fireEvent.click(door)
     expect(shell.hasAttribute('data-chart-fullscreen')).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }))
     expect(shell.hasAttribute('data-chart-fullscreen')).toBe(false)
