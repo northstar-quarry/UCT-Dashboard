@@ -364,7 +364,18 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     }).then((n) => { if (signal?.aborted) for (const id of mine) edgeWarmedPieces.delete(id); return n })
       .catch(() => { for (const id of mine) edgeWarmedPieces.delete(id); return 0 })
   }
-  return { olderBars, windowBars, prime, hasSymbol, edgeWarm, edgeWarmWindows, raise: () => source.raise?.() }
+  /** (2026-12-22, review of #5884 item 3b) The identity plan the symbol's index was published under (`identity`:
+   *  `{ since, cut, stitched }`, tools/history_lake/identity.py `apply`), or null: no plan in it, no index, or not a lake
+   *  key. seriesStart.js `withSeriesFloor` takes a stitched symbol's rows before its own start only from such an index. */
+  function identityOf(key) {
+    const ls = lakeSeriesOfKey(key)
+    if (!ls || !ls.series) return Promise.resolve(null)
+    return Promise.resolve().then(() => source.loadIndex(ls.sym)).then((index) => {
+      const id = index && index.identity
+      return id && typeof id === 'object' ? id : null
+    }).catch(() => null)
+  }
+  return { olderBars, windowBars, prime, hasSymbol, edgeWarm, edgeWarmWindows, identityOf, raise: () => source.raise?.() }
 }
 
 /** The newest bar time the lake holds for `series` (null: none). */

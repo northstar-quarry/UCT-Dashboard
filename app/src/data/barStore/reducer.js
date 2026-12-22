@@ -60,7 +60,7 @@ import { clampToExtendedSession, sessionClampApplies, inExtendedSession } from '
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
 import { serverPrice } from '../deviceStore/price'
 import { pairCandidate } from '../../lib/cryptoPairs'
-import { seriesStart, seriesStartOf, sameSeriesStart } from './seriesStart'
+import { seriesStart, seriesStartWord, sameSeriesStart } from './seriesStart'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -2622,10 +2622,29 @@ export function reduce(state, action, ctx = {}) {
   if (action.key != null && action.key !== state.key) return state
   // ⛔ NO STATEMENT, NO RULE (2026-12-22). The answer states no series start, the entry holds none and the page knows none
   // for the symbol (`ctx.seriesStart`, registry): the reducer exactly as it was, not one line of the rule below run.
+  // (review of #5884, item 2) `word`: the answer's statement, the server's explicit negative (null) or no word at all
+  // (undefined: the field absent, as from every dry server): seriesStart.js `seriesStartWord`
   const rest = action.type === ACTION.REST_FULL || action.type === ACTION.REST_DELTA
-  const said = rest ? seriesStartOf(action.payload) : null
-  if (action.type !== ACTION.SERIES_START && !said && !state.seriesStart && !ctx.seriesStart) return _reduce(state, action, ctx)
-  return _reduceFromStart(state, action, ctx, rest, said)
+  const word = rest ? seriesStartWord(action.payload) : undefined
+  if (action.type !== ACTION.SERIES_START && !word && !state.seriesStart && !ctx.seriesStart) return _reduce(state, action, ctx)
+  return _reduceFromStart(state, action, ctx, rest, word)
+}
+
+/**
+ * (review of #5884, item 1) The server's word on where `action`'s symbol's series starts, when `state` (the entry BEFORE
+ * the action) TAKES that answer: its statement, or null (its explicit negative); undefined when the answer says nothing
+ * (seriesStart.js `seriesStartWord`), is refused (another series, a stale generation, an older history), or the entry is
+ * not intraday. The registry notes it in the page's table and tells the symbol's other entries, whatever the entry itself
+ * held: an entry that never carried the table's statement still takes the negative that clears it.
+ */
+export function seriesStartAnswered(state, action) {
+  if (!state || !action || (action.type !== ACTION.REST_FULL && action.type !== ACTION.REST_DELTA)) return undefined
+  if (action.key != null && action.key !== state.key) return undefined
+  if (!isIntradayTf(state.tf)) return undefined
+  const word = seriesStartWord(action.payload)
+  if (word === undefined) return undefined
+  if (isForeign(state, action.payload) || staleReason(state, action.payload, action)) return undefined
+  return word
 }
 
 /**
@@ -2643,20 +2662,23 @@ export function reduce(state, action, ctx = {}) {
  *          (2) every action after that: its rows keyed before the floor never enter (`_admitted`). The floor is `own`,
  *              and `from` for the LAKE'S rows alone (`_lakeRows`): the stitched predecessor's bars are the lake's to
  *              supply, exactly what its identity plan serves, and no lake row before `from` is taken.
- *   UNDONE only by the server: a contract answer this entry TAKES that states no series start (the rule went dry, the
- *          symbol left the table) clears the statement; rows come back through the ordinary reads.
+ *   UNDONE only by the server: a STORE-BACKED answer this entry TAKES that says `series_start: null` (the server's
+ *          explicit negative: the symbol left the table, or the rule was rolled back with mode 0) clears the statement;
+ *          rows come back through the ordinary reads. ⛔ An answer WITHOUT the field says nothing (a dry server, an older
+ *          build, an armed server's store-less answer): the entry keeps its statement and obeys the page's table
+ *          (review of #5884, item 2; seriesStart.js `seriesStartWord`).
  * The statement is the answer's own word only on an answer the entry takes (another series, a stale generation or an
  * older history: refused whole, as `applyRest` refuses it, and it states nothing). D / W / M entries never carry one
  * (their own rules: `listing_break`, `bars_identity`).
  */
-function _reduceFromStart(state, action, ctx, rest, said) {
+function _reduceFromStart(state, action, ctx, rest, word) {
   if (!isIntradayTf(state.tf)) return action.type === ACTION.SERIES_START ? state : _reduce(state, action, ctx)
   let ss
   if (action.type === ACTION.SERIES_START) ss = action.start ? seriesStart(action.start.own, action.start.from) : null
-  else if (rest && (said || _hasContract(action.payload))) {
-    // the server's own word: its statement, or (a contract answer without one) that it states none
+  else if (rest && word !== undefined) {
+    // the server's own word: its statement, or its explicit negative (null)
     if (isForeign(state, action.payload) || staleReason(state, action.payload, action)) return state
-    ss = said
+    ss = word
   } else ss = state.seriesStart ?? ctx.seriesStart ?? null
   const held = _startHeld(state, ss, ctx)
   if (action.type === ACTION.SERIES_START) return held
@@ -2702,6 +2724,17 @@ function _lakeRows(action) {
   return action.type === ACTION.REST_FULL && action.payload?.source === 'lake' && !_hasContract(action.payload)
 }
 
+/** (review of #5884, item 4) Is this a saved or memory copy WRITTEN UNDER statement `ss` (its stamp, persist `_metaOf`,
+ *  carries the same `{ own, from }`: decodeEntry hands it as `saved_series_start`)? Its rows between `from` and `own` were
+ *  admitted under that statement, from the lake alone (`_admitted`), so they are floored at `from` like the lake's: a
+ *  stitched symbol reloads its stitched rows instead of losing them until the lake joins again. A copy with no stamp, or
+ *  another statement's: floored at `own`. */
+function _copyUnder(action, ss) {
+  if (action.type !== ACTION.IDB_HIT && action.type !== ACTION.MEM_HIT) return false
+  const st = action.payload?.saved_series_start
+  return !!st && ss.from < ss.own && sameSeriesStart(seriesStart(st.own, st.from), ss)
+}
+
 /** The raw rows `raw` without those keyed before `floor` (the SAME array when none is). */
 function _rowsFrom(raw, tf, floor) {
   const before = (r) => r != null && typeof r === 'object' && normT(r.t ?? r.time, tf) < floor
@@ -2719,7 +2752,7 @@ function _admitted(action, tf, ss) {
   const p = action.payload
   let next = action
   if (p && typeof p === 'object') {
-    const floor = _lakeRows(action) ? ss.from : ss.own
+    const floor = _lakeRows(action) || _copyUnder(action, ss) ? ss.from : ss.own
     const cut = {}
     if (Array.isArray(p.bars)) { const b = _rowsFrom(p.bars, tf, floor); if (b !== p.bars) cut.bars = b }
     if (Array.isArray(p.sealed_spans) && p.sealed_spans.some((sp) => Array.isArray(sp) && Number(sp[0]) < ss.own)) {

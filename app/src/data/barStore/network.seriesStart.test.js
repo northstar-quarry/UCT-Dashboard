@@ -6,7 +6,8 @@
 //       first rows (the chart's "showing the earliest" landing), is answered, and is NEVER asked again (no 5-minute poll)
 //   N2  a server whose rule is dry answers the same reason without `series_start`: exactly the old behaviour, the empty
 //       answer and its NO_DATA_POLL_MS repeat (inert without the field)
-//   N3  a stitched symbol at a date between `from` and `own`: not settled by this rule (those rows are the lake's)
+//   N3  a stitched symbol at a date between `from` and `own`: not settled by this rule (those rows are the lake's); at a
+//       date before `from` the window lands the LAKE'S first rows at `from` (never the server's at `own`), or stays empty
 //   N4  scroll-back at the start: the lake's earlier rows are refused at its door and the lake is done; the server's
 //       window adds nothing; a second scroll asks nobody (no loop)
 //   N5  a device that learns the start from the window's own answer (it never saw the plain key) tells the symbol's
@@ -64,9 +65,11 @@ function server(start) {
   })
   return { request, urls }
 }
-/** A lake that still serves everything ever printed under the symbol (its index not yet cut). */
-function staleLake(all = ALL) {
+/** A lake that still serves everything ever printed under the symbol (its index not yet cut). `identity`: the identity
+ *  plan its index was published under (historyFeed `identityOf`; null: none). */
+function staleLake(all = ALL, identity = null) {
   return {
+    identityOf: vi.fn(async () => identity),
     olderBars: vi.fn(async (key, beforeT, { bars = 2000 } = {}) => {
       const at = all.filter((b) => b.t <= beforeT)
       return at.some((b) => b.t < beforeT) ? { bars: at.slice(-bars - 1), exhausted: false, complete: false } : { bars: [], exhausted: true }
@@ -193,11 +196,43 @@ describe('N3: a stitched symbol between `from` and `own`', () => {
     expect(w.bars.length).toBe(0)
     expect(w.error).toBe('no_data')
     expect(timers.some((t) => t.ms === NO_DATA_POLL_MS)).toBe(true)
-    // ...while a date before `from` is settled for it too
+  })
+
+  // (review of #5884, item 7) the server's `earliest` rows are at `own`: never landed as a stitched series' first rows
+  it('a date before `from` lands the LAKE\'s first rows from `from`, not the server\'s first rows at `own`', async () => {
+    const STITCHED = { own: OWN, from: FROM }
+    const BEFORE = rows(['2010-03-01', '2010-03-02'], 3)
+    const STITCH = rows(['2012-05-18', '2012-05-21', '2012-05-22'], 80)
+    const origin = server(STITCHED)
+    const lake = staleLake([...BEFORE, ...STITCH, ...MID, ...NEW], { since: '2021-06-30', stitched: [{ sym: 'PRE' }] })
+    const { registry, network, timers, settle } = net({ request: origin.request, lake })
+    seen(registry, STITCHED)
     const KB = winKey('2010-03-02')
     network.start(KB)
     await settle(KB)
-    expect(registry.peek(KB).bars[0].t).toBe(MID[0].t)
+    const w = registry.peek(KB)
+    expect(w.bars[0].t, 'the series\' first row, at `from`').toBe(STITCH[0].t)
+    expect(w.bars.some((b) => b.t < FROM)).toBe(false)
+    expect(w.error).toBe(null)
+    expect(windowHeldPastEnd(KB, w.bars), 'framed as "the earliest"').toBe(true)
+    expect(timers.some((t) => t.ms === NO_DATA_POLL_MS), 'settled: not asked again').toBe(false)
+  })
+
+  it('...and when the lake cannot give them (none, or an index not made under the plan) the window stays the empty answer', async () => {
+    const STITCHED = { own: OWN, from: FROM }
+    const STITCH = rows(['2012-05-18', '2012-05-21'], 80)
+    for (const lake of [staleLake([...MID, ...NEW], { since: '2021-06-30' }), staleLake([...STITCH, ...MID, ...NEW], null)]) {
+      const origin = server(STITCHED)
+      const { registry, network, timers, settle } = net({ request: origin.request, lake })
+      seen(registry, STITCHED)
+      const KB = winKey('2010-03-02')
+      network.start(KB)
+      await settle(KB)
+      const w = registry.peek(KB)
+      expect(w.bars.length, 'never the server\'s rows at `own` called the earliest').toBe(0)
+      expect(w.error).toBe('no_data')
+      expect(timers.some((t) => t.ms === NO_DATA_POLL_MS)).toBe(true)
+    }
   })
 })
 
@@ -245,7 +280,7 @@ describe('N6: a stitched symbol scrolls back into the lake\'s rows', () => {
     const BEFORE = rows(['2010-03-01', '2010-03-02'], 3)
     const STITCH = rows(['2015-06-01', '2015-06-02'], 80)
     const origin = server(STITCHED)
-    const lake = staleLake([...BEFORE, ...STITCH, ...MID, ...NEW])
+    const lake = staleLake([...BEFORE, ...STITCH, ...MID, ...NEW], { since: '2021-06-30', stitched: [{ sym: 'PRE' }] })
     const { registry, network, flush } = net({ request: origin.request, lake })
     seen(registry, STITCHED)
     expect(registry.peek(K).bars[0].t).toBe(MID[0].t)
@@ -257,6 +292,19 @@ describe('N6: a stitched symbol scrolls back into the lake\'s rows', () => {
     expect(origin.urls, 'the lake answered: the server is not asked').toEqual([])
     expect(windowHeldPastEnd(K, registry.peek(K).bars), 'a plain key is never a window past its end').toBe(false)
     expect(windowHeldPastEnd(winKey('2026-11-10'), NEW)).toBe(false)
+  })
+
+  it('(review of #5884, item 3b) an index not made under the plan hands over no row before `own`', async () => {
+    const STITCHED = { own: OWN, from: FROM }
+    const STITCH = rows(['2015-06-01', '2015-06-02'], 80)
+    const lake = staleLake([...STITCH, ...MID, ...NEW], { since: '2019-01-02' })
+    const { registry, network, flush } = net({ request: server(STITCHED).request, lake })
+    seen(registry, STITCHED)
+    await network.scrollBack(K, { priority: 'urgent' })
+    await flush()
+    expect(lake.olderBars).toHaveBeenCalled()
+    expect(registry.peek(K).bars[0].t).toBe(MID[0].t)
+    expect(registry.peek(K).bars.some((b) => b.t < OWN)).toBe(false)
   })
 })
 

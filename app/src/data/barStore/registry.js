@@ -25,7 +25,7 @@
 //     Invalidation rule of the base view: it is replaced on EVERY non-dev change (baseRev,
 //     status, meta, identity) and on invalidate; it is never older than the last such change.
 
-import { reduce, initialState, invalidate as invalidateState, refreshStatus, isDevOnlyChange } from './reducer'
+import { reduce, initialState, invalidate as invalidateState, refreshStatus, isDevOnlyChange, seriesStartAnswered } from './reducer'
 import { parseKey, isDateTf, isIntradayTf, ACTION } from './types'
 import { createSeriesStarts } from './seriesStart'
 import { BAR_BUDGET_DESKTOP, noteKeyEvicted } from '../../lib/barBudget'
@@ -185,19 +185,20 @@ export function createRegistry({
   }
   /**
    * ⭐ (2026-12-22) A SERIES START IS THE SYMBOL'S, NOT THE KEY'S. A server answer just changed what entry `key` holds as its
-   * symbol's statement (reducer `reduce`: the answer stated one, another one, or as a contract answer none): the page's
+   * symbol's statement (reducer `reduce`: the answer stated one, another one, or the server's explicit negative): the page's
    * table takes it, and every OTHER intraday entry of the symbol held here (its other timeframes, its windows at a date,
    * the rows a hidden layer holds) is told in this same task, so none of them goes on holding the earlier company's rows
    * until its own next answer. Only a server answer speaks (REST_FULL / REST_DELTA); an entry that merely took the
    * table's statement (a copy, a frame) changes nothing here.
    */
   function _noteStart(key, action, before) {
-    if (action.type !== ACTION.REST_FULL && action.type !== ACTION.REST_DELTA) return
-    const now = entries.get(key)?.state
-    if (!now || (now.seriesStart ?? null) === (before.seriesStart ?? null)) return
+    // (review of #5884, item 1) the answer's word as the entry TOOK it (reducer `seriesStartAnswered`), judged against the
+    // TABLE, not against the entry: a fresh entry that never carried the table's statement still clears it on the
+    // server's explicit negative, and tells the symbol's other entries, in this same dispatch
+    const start = seriesStartAnswered(before, action)
+    if (start === undefined) return
     const p = parseKey(key)
     if (!p || !isIntradayTf(p.tf)) return
-    const start = now.seriesStart ?? null
     if (!seriesStarts.note(p.sym, start)) return
     for (const [k, e] of [...entries]) {
       if (k === key) continue

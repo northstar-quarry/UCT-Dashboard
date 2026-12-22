@@ -294,6 +294,9 @@ export function decodeEntry(key, entry) {
   // (2026-12-09) the whole-series mark comes back with the copy: a thin name reloaded paints whole at once, while the rows
   // restored still reach back to it (prefetch holdsWholeSeries)
   if (m.wholeFrom != null) out.whole_from = m.wholeFrom
+  // (2026-12-22, review of #5884 item 4) the series-start statement the copy was written under (`_metaOf`): an entry under
+  // the same statement takes its rows from `from` (reducer `_copyUnder`), so a stitched symbol keeps its stitched rows
+  if (m.seriesStart && Number.isSafeInteger(m.seriesStart.own)) out.saved_series_start = { own: m.seriesStart.own, from: m.seriesStart.from ?? m.seriesStart.own }
   if (m.cacheKey == null || m.historyRev == null || !Array.isArray(m.spans) || !m.spans.length) return out
 
   const st = { key, tf: p.tf, grid: m.grid ?? null }

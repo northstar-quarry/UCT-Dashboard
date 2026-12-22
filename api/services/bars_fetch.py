@@ -7965,7 +7965,9 @@ def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, 
     # it, a window before the start is settled on the device by this answer alone (barStore network `_beforeStartRows`).
     try:
         from api.services import bars_series_start as _series_start
-        content.update(_series_start.contract_fields(ticker_up, tf))
+        _said = _series_start.contract_fields(ticker_up, tf)
+        if _said.get("series_start"):      # (a statement only: this answer carries no contract to clear on)
+            content.update(_said)
     except Exception:  # noqa: BLE001 - the answer stands without it
         pass
     _early = _earliest_held(ticker_up, tf, bars)

@@ -30,8 +30,22 @@ predecessor into (the table's `stitched`: META from FB's 2012 bars), the stated 
 begins (`stated_first`): the device holds the company's bars from there, the server's own rows start at the rename,
 so the server never claims its first row is the series' start and the device's stitched bars stay the authority.
 The bar contract carries `series_start` ({"own": the door's key, "from": the stated key}) and a per-symbol term in
-`history_rev` (`history_epoch`: EPOCH_STEP x the table's version) for a table symbol while the rule is ON, so a
-device can tell a copy taken before the rule from one taken after.
+`history_rev` (`history_epoch`) for a table symbol while the rule is ON, so a device can tell a copy taken before the
+rule from one taken after.
+
+THE SERVER'S WORD IS ALWAYS EXPLICIT, AND ITS TERM ONLY EVER GOES UP (review of #5884, items 2 and 3a). A device reads
+a missing `series_start` as NO WORD (a dry server, an older build, the store-less yfinance answer), never as "off":
+  * "1" (ON): a table symbol's intraday contract states `{own, from}`; every OTHER intraday contract states
+    `series_start: null` (the symbol is not, or no longer, in the table: a device clears what it held for it). The
+    term of a table symbol is 2 x version x EPOCH_STEP.
+  * "0" (ROLLED BACK): every intraday contract states `series_start: null`, and a table symbol's term is
+    (2 x version + 1) x EPOCH_STEP: HIGHER than ON's, so an open page that took an armed answer takes the rolled-back
+    answer as a NEWER history (a lower term would be refused as an older one for the page's life) and clears the
+    statement. ⛔ ROLL BACK WITH "0", NEVER BY UNSETTING / "dry" (dry is the never-armed state: its term is 0, below
+    ON's, so open pages would refuse its answers as older history). Re-arming after a rollback ("0" -> "1") needs a
+    NEW table version (version + 1: 2(v+1) > 2v + 1), or the armed answers are older than the rolled-back ones.
+  * "dry" / unset (never armed): no field, term 0, the answer exactly as before the rule.
+The table's version stays under 50 (2 x 49 + 1 = 99 terms of EPOCH_STEP stay under serve_epoch's STEP).
 THE CLIENT HALF (app/src/data/barStore/seriesStart.js, reducer `reduce`): a device that meets `series_start` drops
 every row it holds keyed before `own`, takes no row before it again (before `from` from nobody; between the two from
 the history lake alone), saves the cut, and reads a dated window's settled `no_intraday_history` (which states
@@ -43,8 +57,8 @@ A SERIES THAT REACHES ITS START IS WHOLE (`bars_fetch._whole_from_listing`): few
 once the provider has answered a stretch from the listing day on, so no deep fetch re-pulls the earlier holder's rows.
 
 ONE SWITCH, BARS_SERIES_START, read on every call: "dry" (the default: nothing changes; the reads that WOULD lose
-rows are counted per symbol and logged on `[series-start] (dry)` every LOG_EVERY_S) | "1" (the rule) | "0" (off,
-nothing counted). Never raises.
+rows are counted per symbol and logged on `[series-start] (dry)` every LOG_EVERY_S) | "1" (the rule) | "0" (ROLLED
+BACK: the rows are read as stored, nothing counted, and the contract says the rule is off: see above). Never raises.
 """
 from __future__ import annotations
 
@@ -150,23 +164,41 @@ def stated_first(ticker: str, tf: str, first_served):
     return min(int(first_served), hit[1]) if hit else first_served
 
 
-def history_epoch(ticker: str, tf: str) -> int:
-    """What to add to `ticker`'s served history_rev at `tf`: EPOCH_STEP x the table's version for an intraday
-    series of a table symbol while the rule is ON, else 0."""
-    if cut_key(ticker, tf) is None:
-        return 0
+def _version() -> int:
     try:
-        return max(1, int(_doc().get("version") or 1)) * EPOCH_STEP
+        return max(1, int(_doc().get("version") or 1))
     except (TypeError, ValueError):
-        return EPOCH_STEP
+        return 1
+
+
+def history_epoch(ticker: str, tf: str) -> int:
+    """What to add to `ticker`'s served history_rev at `tf`, for an intraday series of a table symbol: ON ("1")
+    2 x version x EPOCH_STEP, ROLLED BACK ("0") one EPOCH_STEP more (the term only ever goes up: module doc), else 0
+    (dry, never armed; a symbol outside the table; D / W / M)."""
+    if str(tf) not in INTRADAY_TFS or start_of(ticker) is None:
+        return 0
+    m = mode()
+    if m == "1":
+        return 2 * _version() * EPOCH_STEP
+    if m == "0":
+        return (2 * _version() + 1) * EPOCH_STEP
+    return 0
 
 
 def contract_fields(ticker: str, tf: str) -> dict:
-    """{"series_start": {"own": the door's key, "from": the stated key}} for an intraday series of a table symbol
-    while the rule is ON, else {} (the contract is unchanged)."""
+    """What an intraday contract says about where `ticker`'s series starts (module doc): ON, a table symbol
+    {"series_start": {"own": the door's key, "from": the stated key}}; ON outside the table, or ROLLED BACK ("0"),
+    the explicit negative {"series_start": None}; dry (never armed) and D / W / M: {} (the contract unchanged)."""
+    if str(tf) not in INTRADAY_TFS:
+        return {}
+    m = mode()
+    if m == "0":
+        return {"series_start": None}
+    if m != "1":
+        return {}
     key = cut_key(ticker, tf)
     if key is None:
-        return {}
+        return {"series_start": None}
     return {"series_start": {"own": int(key), "from": int(stated_first(ticker, tf, key))}}
 
 

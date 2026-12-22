@@ -256,15 +256,22 @@ describe('S5: only the server speaks', () => {
     expect(foreign).toBe(s1)
   })
 
-  it('a contract answer without the field clears the statement; a copy, a frame or a contract-less answer never does', () => {
+  it('only the server\'s explicit negative on a store-backed answer clears the statement; no field, a copy, a frame never does', () => {
     const s1 = held()
     const armed = reduce(s1, { ...answer(NEW.slice(-40), { start: ARMED }), gen: s1.gen }, CTX)
     expect(armed.seriesStart).toEqual(ARMED)
+    // (review of #5884, item 2) a contract answer WITHOUT the field (a dry server, an armed server's store-less yfinance
+    // answer: `history_rev` null) says nothing, and so does a negative on a store-less answer
     for (const a of [saved(NEW), { type: ACTION.LAKE_HIT, key: K, payload: { sym: SYM, bars: MID } },
-      { type: ACTION.REST_FULL, key: K, gen: armed.gen, payload: { ticker: SYM, tf: '15', bars: NEW.slice(-5) } }]) {
-      expect(reduce(armed, a, CTX).seriesStart, a.type).toEqual(ARMED)
+      { type: ACTION.REST_FULL, key: K, gen: armed.gen, payload: { ticker: SYM, tf: '15', bars: NEW.slice(-5) } },
+      { ...answer(NEW.slice(-40)), gen: armed.gen },
+      { ...answer(NEW.slice(-40), { rev: null }), gen: armed.gen },
+      { ...answer(NEW.slice(-40), { rev: null, series_start: null }), gen: armed.gen }]) {
+      const out = reduce(armed, a, CTX)
+      expect(out.seriesStart, `${a.type} ${JSON.stringify(a.payload?.history_rev)}`).toEqual(ARMED)
+      expect(before(out, OWN)).toBe(0)
     }
-    const dry = reduce(armed, { ...answer(NEW.slice(-40)), gen: armed.gen }, CTX)
+    const dry = reduce(armed, { ...answer(NEW.slice(-40), { series_start: null }), gen: armed.gen }, CTX)
     expect(dry.seriesStart).toBe(null)
     expect(ts(dry), 'clearing deletes nothing and restores nothing').toEqual(ts(armed))
     // ...and from then on the entry is the reducer without the rule again
@@ -352,12 +359,16 @@ describe('S6: one answer tells every intraday entry of the symbol', () => {
     expect(r2.peek(KO).seriesStart).toBe(null)
   })
 
-  it('the server stopping the statement clears the table, the entries and the saved table', () => {
+  it('the server stopping the statement (its explicit negative) clears the table, the entries and the saved table', () => {
     const r = reg(storage)
     r.dispatch(K, { ...answer(NEW.slice(-40), { start: ARMED }) })
     r.dispatch(K5, local(K5, rows(['2026-11-10'], 20, 5)))
     expect(r.peek(K5).seriesStart).toEqual(ARMED)
+    // (no field: no word, nothing changes)
     r.dispatch(K, { ...answer(NEW.slice(-40)), gen: r.peek(K).gen })
+    expect(r.seriesStart(SYM)).toEqual(ARMED)
+    expect(r.peek(K).seriesStart).toEqual(ARMED)
+    r.dispatch(K, { ...answer(NEW.slice(-40), { series_start: null }), gen: r.peek(K).gen })
     expect(r.seriesStart(SYM)).toBe(null)
     expect(r.peek(K5).seriesStart).toBe(null)
     expect(storage.getItem(SERIES_START_KEY)).toBe(null)

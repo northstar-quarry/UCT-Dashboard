@@ -273,16 +273,19 @@ def test_the_contract_carries_the_series_start_and_its_own_history_term_only_und
         return bar_contract.compute(sym, tf, None, rows)
     monkeypatch.delenv(bars_series_start.ENV, raising=False)
     dry = contract("REUSED")
+    dry_plain = contract("PLAIN")
     assert "series_start" not in dry and bars_series_start.history_epoch("REUSED", "15") == 0
     _on(monkeypatch)
     on = contract("REUSED")
     assert on["series_start"] == {"own": START_KEY, "from": START_KEY}
-    assert bars_series_start.history_epoch("REUSED", "15") == 3 * bars_series_start.EPOCH_STEP
-    assert on["history_rev"] - dry["history_rev"] == 3 * bars_series_start.EPOCH_STEP == on["history_epoch"] - dry["history_epoch"]
-    # nothing else moves: a symbol outside the table, and the daily series of a table symbol
+    assert bars_series_start.history_epoch("REUSED", "15") == 2 * 3 * bars_series_start.EPOCH_STEP
+    assert on["history_rev"] - dry["history_rev"] == 6 * bars_series_start.EPOCH_STEP == on["history_epoch"] - dry["history_epoch"]
+    # nothing else moves: a symbol outside the table (its term), and the daily series of a table symbol
     plain = contract("PLAIN")
-    assert "series_start" not in plain and plain["history_epoch"] == dry["history_epoch"]
+    assert plain["series_start"] is None and plain["history_epoch"] == dry_plain["history_epoch"]
+    assert bars_series_start.history_epoch("PLAIN", "15") == 0
     assert bars_series_start.history_epoch("REUSED", "D") == 0 and bars_series_start.contract_fields("REUSED", "D") == {}
+    assert "series_start" not in bar_contract.compute("REUSED", "D", None, [])
     from api.services import serve_epoch
     assert bars_series_start.EPOCH_STEP * 99 < serve_epoch.STEP       # the two intraday terms can never cancel
 
@@ -372,3 +375,52 @@ def test_the_settled_window_says_where_the_series_starts_only_while_the_rule_is_
             _on(monkeypatch, value)
         b = _body(bars_fetch._no_intraday_response("REUSED", "15", "REUSED", ASK, "no_intraday_history"))
         assert b["no_data"] is True and "series_start" not in b, value
+
+
+def test_the_armed_server_states_the_negative_and_absence_never_means_off(reused, monkeypatch):
+    """Review of #5884, item 2. The device reads a missing field as NO WORD (a dry server, the store-less yfinance
+    answer): only an explicit `series_start: null` clears what it holds. ON, every intraday contract outside the table
+    states that negative; a store-less answer states nothing at all; dry states nothing."""
+    from api.services import bar_contract
+    rows = [{"t": b["t"], "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 1} for b in _rth(NEW[-1])]
+    monkeypatch.delenv(bars_series_start.ENV, raising=False)
+    for sym in ("REUSED", "PLAIN"):
+        assert "series_start" not in bar_contract.compute(sym, "15", None, rows)
+    _on(monkeypatch)
+    plain = bar_contract.compute("PLAIN", "15", None, rows)
+    assert "series_start" in plain and plain["series_start"] is None and plain["history_rev"] is not None
+    assert bar_contract.compute("REUSED", "15", None, rows)["series_start"] == {"own": START_KEY, "from": START_KEY}
+    storeless = bar_contract.compute("REUSED", "15", None, rows, store_backed=False)
+    assert "series_start" not in storeless and storeless["history_rev"] is None
+    # the settled empty answer carries a statement only (no contract to clear on): never the negative
+    assert "series_start" not in _body(bars_fetch._no_intraday_response("PLAIN", "15", "PLAIN", ASK, "no_intraday_history"))
+
+
+def test_the_rollback_is_a_newer_history_that_states_the_negative(reused, monkeypatch):
+    """Review of #5884, item 3a: the term only ever goes up. dry (never armed) < ON (2 x version) < ROLLED BACK "0"
+    (2 x version + 1) < ON under the next table version: an open page that took an armed answer takes the rolled-back
+    one as newer (a lower term would be refused as an older history for the page's life) and clears the statement."""
+    from api.services import bar_contract, serve_epoch
+    rows = [{"t": b["t"], "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 1} for b in _rth(NEW[-1])]
+
+    def at(value, version=1):
+        monkeypatch.setattr(bars_series_start, "_doc", lambda: {"version": version})
+        if value is None:
+            monkeypatch.delenv(bars_series_start.ENV, raising=False)
+        else:
+            _on(monkeypatch, value)
+        return bar_contract.compute("REUSED", "15", None, rows)
+    dry, on, off, rearmed = at(None), at("1"), at("0"), at("1", version=2)
+    assert dry["history_rev"] < on["history_rev"] < off["history_rev"] < rearmed["history_rev"]
+    assert "series_start" not in dry
+    assert on["series_start"] == {"own": START_KEY, "from": START_KEY} == rearmed["series_start"]
+    assert "series_start" in off and off["series_start"] is None
+    _on(monkeypatch, "0")
+    assert bar_contract.compute("PLAIN", "15", None, rows)["series_start"] is None
+    assert bars_series_start.history_epoch("PLAIN", "15") == 0 and bars_series_start.history_epoch("REUSED", "D") == 0
+    # rolled back, the rows read as stored (nothing cut, nothing counted)
+    assert bars_series_start.cut_key("REUSED", "15") is None
+    assert len(_all("REUSED")) == len(OLD + NEW) * ROWS_A_DAY
+    # the highest term the table may reach (version 49, rolled back) stays under serve_epoch's step
+    monkeypatch.setattr(bars_series_start, "_doc", lambda: {"version": 49})
+    assert bars_series_start.history_epoch("REUSED", "15") == 99 * bars_series_start.EPOCH_STEP < serve_epoch.STEP

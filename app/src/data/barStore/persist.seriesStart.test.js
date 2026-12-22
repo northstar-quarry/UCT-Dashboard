@@ -172,3 +172,29 @@ describe('P4: the deep-history segment saved before the statement', () => {
     expect(early(p3.registry.peek(K1).bars)).toBe(0)
   })
 })
+
+describe('P6: a stitched symbol reloads its stitched rows (review of #5884, item 4)', () => {
+  it('the saved tail and the memory copy, written under the statement, land from `from` on the next page', async () => {
+    const FROM = etMidnightEpoch('2026-10-26')
+    const STITCHED = { own: OWN, from: FROM }
+    const storage = memStorage()
+    const p1 = page(storage)
+    p1.registry.dispatch(K, answer([...MID, ...NEW], { start: STITCHED }))
+    // the lake joins the stitched predecessor's rows (between `from` and `own`: the lake's alone)
+    p1.registry.dispatch(K, { type: ACTION.LAKE_HIT, key: K, payload: { sym: SYM, bars: [...OLD, ...MID.slice(0, 2)] } })
+    expect(earlier(p1.registry.peek(K).bars), 'NON-VACUITY: the stitched rows are held').toBe(OLD.length)
+    expect(await p1.persist.writeOnce(K)).toBe(true)
+    const rec = await idbGet(SYM, '15')
+    expect(rec.meta.seriesStart).toEqual(STITCHED)
+    expect(earlier(rec.bars)).toBe(OLD.length)
+    // the next page knows the statement (its table): the memory copy, then IndexedDB
+    for (const fresh of [false, true]) {
+      if (fresh) memClear()
+      const p2 = page(storage)
+      expect(p2.registry.seriesStart(SYM)).toEqual(STITCHED)
+      const s = await p2.persist.hydrate(K)
+      expect(s.bars.length, fresh ? 'IndexedDB' : 'memory').toBe(ALL.length)
+      expect(earlier(s.bars)).toBe(OLD.length)
+    }
+  })
+})

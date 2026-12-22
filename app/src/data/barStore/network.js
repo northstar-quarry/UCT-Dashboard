@@ -704,15 +704,40 @@ export function createNetwork({
    * ⛔ Only the server's settled word: that reason, rows beside it, a stated start, and the window's cutoff before the
    * day the series BEGINS (`from`: a date between a stitched predecessor's first day and the symbol's own is the lake's to
    * answer, and stays the empty answer it was). Anything else: null, and the answer is handled as before.
+   * ⛔ (review of #5884, item 7) A STITCHED SYMBOL'S FIRST ROWS ARE THE LAKE'S. The server's `earliest` rows are its first
+   * served rows, at `own` (META: 2022-06), not the series' first rows at `from` (FB's 2012-05): landed as "the earliest",
+   * they would frame 2022 as the start of a series that begins in 2012. For such a symbol the window lands the lake's
+   * first rows from `from` (`_seriesFirstRows`, through the lake door's floor), and when the lake cannot give them it
+   * is not settled by this rule (the empty answer it was): never the server's rows called the earliest.
    */
-  function _beforeStartRows(p, json) {
+  function _beforeStartRows(p, json, key) {
     if (!p?.window || !isIntradayTf(p.tf) || json.reason !== 'no_intraday_history') return null
     const ss = seriesStartOf(json)
     const rows = json.earliest && Array.isArray(json.earliest.bars) ? json.earliest.bars : null
     if (!ss || !rows || !rows.length) return null
     const end = windowEndOf(p.window.to)
     if (end == null || !(end < ss.from)) return null
-    return { ticker: p.sym, tf: p.tf, bars: rows, series_start: { own: ss.own, from: ss.from } }
+    const statement = { own: ss.own, from: ss.from }
+    if (ss.from >= ss.own) return { ticker: p.sym, tf: p.tf, bars: rows, series_start: statement }
+    // (only a stitched symbol's landing waits on the lake: every other answer is judged in this task, as before)
+    return _seriesFirstRows(p, key, ss, rows.length)
+      .then((first) => (first ? { ticker: p.sym, tf: p.tf, bars: first, series_start: statement, source: 'lake' } : null))
+  }
+  /** The first `n` rows of a stitched symbol's series, from `from` on, as the lake serves them through the lake door's
+   *  floor (seriesStart.js `withSeriesFloor`: no row before `from`, none before `own` from an index not made under the
+   *  plan), read as a window a little after `from`; or null: no lake, a failed read, or rows that do not begin before
+   *  `own` (the lake does not hold the predecessor's rows: they are not the series' first). */
+  async function _seriesFirstRows(p, key, ss, n) {
+    if (!history?.windowBars) return null
+    const at = key.indexOf('@to=')
+    const plain = at > 0 ? key.slice(0, at) : key
+    const perDay = Math.max(1, Math.ceil(23400 / (PERIOD_SEC[p.tf] || 900)))      // (regular-session rows a day)
+    const days = Math.ceil(n / perDay) + 7
+    let got = null
+    try { got = await history.windowBars(`${plain}@to=${ss.from + days * 86400}`, { bars: (days + 1) * perDay * 3 }) } catch { got = null }
+    const bars = got && Array.isArray(got.bars) ? got.bars.filter((b) => b && b.t >= ss.from) : []
+    if (!bars.length || !(bars[0].t < ss.own)) return null
+    return bars.slice(0, n)
   }
 
   // `full`: never a `since=` delta (the switch's one re-ask of an own answer still behind: prefetch._askOwn)
@@ -791,7 +816,8 @@ export function createNetwork({
     return _send(r, 'tail', url, priority, async (json) => {
       if (plainDg) { plainDg.ms = Math.round(steady() - plainDgAt); plainDg.rows = Array.isArray(json?.bars) ? json.bars.length : null }
       // ⭐ (2026-12-22) A DATE BEFORE THE SERIES STARTS IS SETTLED, AND SHOWS THE FIRST BARS (`_beforeStartRows`)
-      const early = json?.no_data ? _beforeStartRows(p, json) : null
+      let early = json?.no_data ? _beforeStartRows(p, json, r.key) : null
+      if (early && typeof early.then === 'function') early = await early
       if (early) json = early
       if (json?.no_data) {
         _noteEnd(r.key, 'no-data')
