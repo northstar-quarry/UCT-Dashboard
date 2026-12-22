@@ -1995,6 +1995,17 @@ def _request_text(message: str, chart: Any) -> str:
         return (f"{said}<uct_import_source>{dc.escape_json(src)}</uct_import_source>{on} {code_paste.DEEPVUE_JS_TASK} "
                 + ("Then make every change the member asks for in <member_request>. " if asked else "")
                 + f"Write the indicator with the {TOOL_NAME} tool.")
+    # ⭐⭐ (2026-12-22, challenge set X: X078 / X079 / X080) a script written for ANOTHER charting platform (thinkorswim,
+    # TradeStation, AmiBroker, ...) is PORTED the same way: the script as DATA, the member's own words beside it as
+    # their request, and the task naming the platform and what its words mean (`code_paste.foreign_task`)
+    if code_paste.kind_of(message) == code_paste.FOREIGN:
+        asked = code_paste.instruction_of(message) if code_paste.instructed(message) else ""
+        said = f"<member_request>{dc.escape_json(asked)}</member_request>" if asked else ""
+        src = code_paste.foreign_source(message) if asked else message
+        return (f"{said}<uct_import_source>{dc.escape_json(src)}</uct_import_source>{on} "
+                f"{code_paste.foreign_task(message)} "
+                + ("Then make every change the member asks for in <member_request>. " if asked else "")
+                + f"Write the indicator with the {TOOL_NAME} tool." + js_simulation_facts(asked))
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
     where = notes.get("data_reads_where")

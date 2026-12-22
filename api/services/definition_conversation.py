@@ -19239,6 +19239,16 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # ⭐⭐ (2026-12-12, one lane) code that is not Pine (Deepvue's JavaScript, say) is translated into JavaScript.
             # Pasted PINE the first look refused stays the Pine lane's (an unproven conversion is never made here)
             trace["one_lane"] = "js"
+            if pasted == code_paste.FOREIGN:
+                # ⭐⭐ (2026-12-22, challenge set X) a script of another charting platform runs in no lane: the JavaScript
+                # writer PORTS it (`code_paste.foreign_task`), and the door says which platform it came from
+                trace["foreign_paste"] = code_paste.foreign_language(words)
+                ported = js(prior=None)
+                if ported.get("ok") and isinstance(ported.get("script"), Mapping) and isinstance(ported.get("reply"), str):
+                    said = sc.said_with_line(ported["reply"], code_paste.foreign_line(words), sjs.REPLY_MAX_CHARS)
+                    env = ported.get("envelope")
+                    ported = {**ported, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
+                return ported
             # ⭐⭐⭐ (2026-12-19) a bare pasted DEEPVUE program runs as written through the Deepvue layer, no model call.
             # With an instruction, or where the layer cannot run it, the writer ports it (`code_paste.DEEPVUE_JS_TASK`)
             if pasted == code_paste.DEEPVUE and not sjs.deepvue_instructed(words):
