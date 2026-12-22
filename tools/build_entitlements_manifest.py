@@ -360,7 +360,7 @@ def main(argv=None) -> int:
         return 0
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(text, encoding="utf-8")
+    OUT_PATH.write_text(text, encoding="utf-8", newline="\n")     # LF on every OS (a Windows run committed CRLF)
     print("[entitlements-manifest] wrote %s" % OUT_PATH)
     print("[entitlements-manifest] free_pages consumers all import the "
           "shared source: %s"

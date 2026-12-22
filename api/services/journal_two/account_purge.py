@@ -325,6 +325,13 @@ _DIRECT_USER_TABLES = (
     "session_evictions",               # auth_db.py (Lane X12) -- why the device guard signed each of their sessions
                                        # out: their id, the reason and the device class. Ages out in 30 days; an
                                        # account deletion does not wait for that.
+    # The phone apps' widget / share-sheet credentials and share receipts (app_extensions.py, lane X11,
+    # auth.db, no foreign key to users, so the cascade never saw them: the account-deletion census was
+    # red on master from e0d9ee6f75 until 2026-12-21). A token is already dead once its session is
+    # gone; the row still held the member's id, device id and the session token. Created lazily by that
+    # module, so on a pod where no phone ever minted one each is a "no such table" no-op.
+    "app_extension_tokens",
+    "app_share_receipts",
     # The journal's change counter (journal_two/data_version.py). LAST ON PURPOSE: the deletes
     # above fire the triggers that write this row, so purging it any earlier lets a later
     # delete put it back. Rail: tests/test_journal_data_version.py.

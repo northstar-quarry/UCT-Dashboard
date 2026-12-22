@@ -50,6 +50,8 @@ const UpdateReadyToast = lazy(() => import('./UpdateReadyToast').catch(() => ({ 
 // The scheduled-deletion notice renders nothing for nearly every member, so it is off first load too (it made room in
 // the Notebook's byte budget for the quick actions above: first open read 1,233 B under master on a local build).
 const DeletionBanner = lazy(() => import('./DeletionBanner').catch(() => ({ default: () => null })))
+// The page's one general toast (lib/appToast.js): lib/ code with no screen of its own says a sentence through it.
+const AppToast = lazy(() => import('./AppToast').catch(() => ({ default: () => null })))
 const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
@@ -282,6 +284,7 @@ export default function Layout({ children }) {
               <div ref={registerFirstRunSlot} data-first-run-slot="" />
               {/* iOS PR-7b: "Your account will be deleted on ..." + Cancel deletion, only while scheduled. */}
               <Suspense fallback={null}><DeletionBanner /></Suspense>
+              <Suspense fallback={null}><AppToast /></Suspense>
               {/* "A new version is ready." position: fixed like the first-run cards, so it moves
                   nothing; all of its state lives in the leaf (components/UpdateReadyToast.jsx). */}
               <Suspense fallback={null}><UpdateReadyToast />{ethSwitchOn() && <AccountHours />}</Suspense>
