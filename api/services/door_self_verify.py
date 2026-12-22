@@ -1471,6 +1471,10 @@ def check_pane_empty(meta: Mapping[str, Any], columns: Mapping[str, Any], drawin
     return [Finding("pane-empty", next(iter(outs)), "nothing it declares shows a value on any bar")]
 
 
+#: (2026-12-21) the places of this many of an event's newest fires are kept in the run's record
+RECENT_FIRES = 60
+
+
 def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: Any = None) -> Dict[str, Any]:
     """(2026-12-10, plan step 4) WHAT THE RUN DREW, small: each output's type, label, colour, defined and distinct
     values and (for a marker, background or bar colour) the bars it fired on, and the engine's drawing facts as given
@@ -1486,6 +1490,8 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
                    "distinct": len({round(v, 9) for v in vals[:2000]})}
             if row["type"] in EVENT_TYPES + ("barcolor",):
                 row["fired"] = len(_fired(col))
+                # (2026-12-21) how far back from the newest bar its newest fires are, oldest first (`picture_reads`)
+                row["recent"] = [len(col) - 1 - i for i in _fired(col)[-RECENT_FIRES:]]
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:

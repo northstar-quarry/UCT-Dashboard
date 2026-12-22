@@ -25,6 +25,7 @@ from api.services import definition_conversation as dconv
 from api.services import data_catalogue
 from api.services import edit_keeps_rest
 from api.services import picture_parts
+from api.services import picture_reads
 from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
@@ -105,6 +106,8 @@ TOOL = {
             # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
             **({} if picture_parts.SIMPLE else {"parts": picture_parts.PARTS_FIELD}),
             "later": output_budget.LATER_FIELD,    # (2026-12-12) a very big ask: the parts left for one more press
+            # ⭐⭐ (2026-12-21) a picture build: what the picture PRINTS, which UCT holds the build's own run against
+            picture_reads.KEY: picture_reads.FIELD,
         },
         "required": ["disposition", "reply", "not_built"],
     },
@@ -2110,6 +2113,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     out[0]["content"] += ask_parts.checklist_text(message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) the ask's parts, listed
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
+    out[0]["content"] += picture_reads.ask_note(picture)   # ⭐⭐ (2026-12-21) what the picture prints, asked for
     out[0]["content"] = _sc.with_picture(out[0]["content"], picture)   # ⭐⭐ (2026-12-10) a picture turn's picture
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
@@ -2488,6 +2492,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             trace["js"]["edit"] = True
         verdicts: Dict[str, Any] = {}
         verify_repaired = False
+        picture_read = None     # ⭐⭐ (2026-12-21) what this turn's first answer said the picture prints (`picture_reads`)
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
 
         # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
@@ -2594,6 +2599,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
+            # ⭐⭐ (2026-12-21) the build that ships still differs from the member's picture: said, plainly
+            told = (picture_reads.disclosure(picture_reads.differences(answer, declared_outputs(source), verdict, chart))
+                    if picture else "")
+            if told and told not in said:
+                trace["js"]["picture_said"] = True
+                said = f"{said} {told}".strip()
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
             # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
@@ -2928,6 +2939,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
                          + ask_parts.missing(source, message, prior, picture))   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
+                # ⭐⭐ (2026-12-21, picture-P015 / -P011) a picture build whose run differs from what the picture prints
+                # (a marker count, a line's value), on the member's own chart only: a finding for the same one repair
+                if picture:
+                    picture_read = picture_reads.carried(answer, picture_read)
+                    differs = picture_reads.differences(answer, declared_outputs(source), verdict, chart)
+                    if differs:
+                        trace["js"]["picture_differs"] = [f"{d['kind']}:{d['key']}" for d in differs]
+                        found = found + picture_reads.findings(differs)
                 # ⭐⭐ (2026-12-21, rig P5712 rep 2) a finding that leaves the build wrong at its core
                 # (`door_self_verify.MUST_REPAIR`: a backtest that stops trading) is repaired whenever the call fits the
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
