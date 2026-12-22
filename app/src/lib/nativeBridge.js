@@ -52,6 +52,9 @@ const NATIVE_FEATURE_METHODS = {
   // bridge v9 (uct-ios lane S): the member tapped the iOS status bar ("scroll to the top"). iOS only (Android has no
   // such gesture); the page scrolls its top-most scroller, because the document itself never scrolls.
   'status-bar-tap': ['statusBar.onTap'],
+  // bridge v10 (uct-ios lane R2): the iPad's hold-Command shortcut list. The page names its keys, the app lists them
+  // and hands a press back as { id }. iOS only; the page answers the same keys itself everywhere.
+  'key-commands': ['keyCommands.set', 'keyCommands.onCommand'],
   // bridge v11 (uct-ios lane R3): the chart's full screen turns the phone sideways and holds it (iPhone: never on iPad;
   // Android: system bars hidden); the shell also lets go on background and on every new document.
   'orientation': ['orientation.lockLandscape', 'orientation.unlock'],
@@ -315,6 +318,12 @@ export const onSystemTextSizeChange = (cb) => listen('text-size', 'textSize.onCh
 /** Called (no argument) each time the member taps the iOS status bar; returns an unsubscribe. The caller scrolls the
  *  top-most scroller (an open sheet, else `.main`) to the top. */
 export const onStatusBarTap = (cb) => listen('status-bar-tap', 'statusBar.onTap', cb)
+
+// Hardware-keyboard menu (bridge v10, capability `key-commands`, iOS only). null / a no-op elsewhere.
+/** Show these shortcuts in the iPad's hold-Command list: [{ id, title, input, modifiers: ['command', ...] }]. */
+export const setNativeKeyCommands = (list) => ask('key-commands', 'keyCommands.set', [list])
+/** Called with { id } when one of them is pressed; returns an unsubscribe. */
+export const onNativeKeyCommand = (cb) => listen('key-commands', 'keyCommands.onCommand', cb)
 
 /**
  * A link the app was opened with while it was running (phone: a universal link / App Link, or a home-screen quick

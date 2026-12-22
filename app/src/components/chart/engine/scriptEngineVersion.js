@@ -662,7 +662,13 @@
  *  on v5 / v6, twelfth on v1-v4); a window that does not fold to a whole number is still listed, and still withheld on the
  *  per-bar lane. Moves four committed scripts' documents. Rails: engine/__tests__/showLastDrawn.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.showLast.test.js, tests/test_plot_show_last_schema.py. */
-export const SCRIPT_ENGINE_VERSION = 125
+/** 128 = (pine/parts-under-costs; 126 and 127 are held for two other branches, so this number may land before them) SIZES AND PARTS OF A
+ *  TRADE UNDER A PERCENT COMMISSION, A SLIPPAGE OR BOTH, A PART THAT IS NOT A WHOLE NUMBER OF UNITS, TWO EXITS ON ONE LEVEL, AN ENTRY
+ *  PLACED BEFORE THE CLOSE IT MAKES NEEDLESS, AND A PERCENTAGE `strategy.close` OF ONE LONG TRADE: stops of the strategy run lifted, each
+ *  pinned by a full TradingView capture that grades MATCH (`runtime/broker.js` [B-QTY-COST], [B-QTY-SLIP], [B-QTY-PART], [B-PART-COST],
+ *  [B-SAME-STOP], [B-ENTER-CLOSE], [B-CLOSE-PCT]; docs/pine/evidence/2026-12-22-size-checks). The neighbours nobody measured stay refused
+ *  by name. The translator writes no document differently. Rails: engine/runtime/__tests__/partsUnderCosts.test.js. */
+export const SCRIPT_ENGINE_VERSION = 128
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

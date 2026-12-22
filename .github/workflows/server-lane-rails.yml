@@ -41,6 +41,7 @@ on:
       # the chart's half: the prelude's folder, and the engine modules and tables it imports
       - 'app/src/components/chart/engine/jsLane/**'
       - 'app/src/components/chart/engine/astColumns.js'
+      - 'app/src/components/chart/engine/calcBarsWindow.js'
       - 'app/src/components/chart/engine/crossSymbolCode.js'
       - 'app/src/components/chart/engine/dataRegistry.js'
       - 'app/src/components/chart/engine/nativeRegistry.js'

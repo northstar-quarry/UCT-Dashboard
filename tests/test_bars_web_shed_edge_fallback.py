@@ -9,6 +9,7 @@ All data synthetic.
 import asyncio
 import json
 import logging
+import threading
 import time
 
 import pytest
@@ -115,8 +116,10 @@ async def test_the_check_is_the_lane_the_read_serves_on(served):
     assert served == [("NVDA", 0, True)]
 
 
-async def test_the_kill_switch_restores_the_queue(served, monkeypatch):
-    monkeypatch.setenv("BARS_WEB_SHED_EDGE_FALLBACK", "0")
+@pytest.mark.parametrize("off", ["0", "false", "FALSE", "off", "Off", " no "])
+async def test_the_kill_switch_restores_the_queue(served, monkeypatch, off):
+    """Every spelling of "off" the neighbouring switches accept (review of #5988 LOW-4: only "0" worked)."""
+    monkeypatch.setenv("BARS_WEB_SHED_EDGE_FALLBACK", off)
     release = _hold_lane(False)
     task = asyncio.ensure_future(_get())
     await asyncio.sleep(0.1)
@@ -182,3 +185,59 @@ async def test_through_the_real_route_a_live_fallback_is_served_and_a_saturated_
     assert shed.status_code == 503 and shed.headers["x-bars-shed"] == "web-busy"
     assert "no-store" in shed.headers["cache-control"] and shed.headers["retry-after"] == "2"
     assert [s[0] for s in served] == ["NVDA"]
+
+
+@pytest.mark.parametrize("on", ["", "1", "true", "on", "yes"])
+def test_the_shed_is_on_unless_switched_off(monkeypatch, on):
+    monkeypatch.setenv("BARS_WEB_SHED_EDGE_FALLBACK", on)
+    assert bars._web_shed_enabled() is True
+
+
+async def test_a_burst_of_fallbacks_gets_exactly_the_free_tokens_and_the_rest_is_shed_at_once(monkeypatch):
+    """Review of #5988 MED-2: a check followed by `to_thread.run_sync`'s own acquire is not atomic (anyio checkpoints
+    before it acquires), so a burst that reached the check in one loop iteration all passed and the surplus QUEUED.
+    Now each read takes its token in the same tick: with k free tokens, exactly k are served, the rest are shed at
+    once, nothing ever waits for a token, and every token taken is given back."""
+    gate = threading.Event()
+    started = []
+
+    def _serve(ticker, *a, **k):
+        started.append(ticker)
+        gate.wait(5)
+        return JSONResponse({"src": "local", "ticker": ticker})
+    monkeypatch.setattr(bars, "serve_bars_http", _serve)
+    lim = bars._bars_limiter(False)
+    free, burst = 3, 12
+    owners = [object() for _ in range(int(lim.total_tokens) - free)]
+    for o in owners:
+        lim.acquire_on_behalf_of_nowait(o)
+    try:
+        tasks = [asyncio.ensure_future(_get(f"T{i}")) for i in range(burst)]
+        await asyncio.sleep(0.3)
+        done = [t for t in tasks if t.done()]
+        assert len(done) == burst - free, f"{len(done)} answered while {free} serves run (the rest queued?)"
+        assert all(t.result().status_code == 503 and t.result().headers["x-bars-shed"] == "web-busy" for t in done)
+        assert lim.statistics().tasks_waiting == 0, "a fallback read is waiting for a lane token"
+        assert lim.borrowed_tokens == lim.total_tokens
+        gate.set()
+        results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=5.0)
+    finally:
+        gate.set()
+        for o in owners:
+            lim.release_on_behalf_of(o)
+        # never leave a read behind on a failure (a queued read would outlive the test and its loop)
+        await asyncio.wait(tasks, timeout=10.0)
+    codes = sorted(r.status_code for r in results)
+    assert codes == [200] * free + [503] * (burst - free)
+    assert len(started) == free
+    assert lim.borrowed_tokens == 0, "a served fallback read kept its lane token"
+
+
+async def test_a_served_fallback_gives_its_token_back_even_when_the_serve_raises(monkeypatch):
+    def _boom(*a, **k):
+        raise RuntimeError("serve failed")
+    monkeypatch.setattr(bars, "serve_bars_http", _boom)
+    lim = bars._bars_limiter(False)
+    with pytest.raises(RuntimeError):
+        await _get()
+    assert lim.borrowed_tokens == 0

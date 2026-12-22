@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-22) A script run on the chart's last bars draws on the candles it measured, every kind of drawing: one place moves a run's drawings to the chart's bars, a polyline's points included, for the Pine lane, the JavaScript lane and a run from TradingView's first bar.",
+  "mutants": [
+    {
+      "id": "PMV-1",
+      "mutant": "a polyline's points stay in the run's own bars",
+      "file": "app/src/components/chart/engine/calcBarsWindow.js",
+      "from": "Number.isFinite(q.x) ? { ...q, x: q.x + by } : q",
+      "to": "Number.isFinite(q.x) ? q : q",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsMovedToChart.test.js",
+      "expectRed": "THE CASE: every drawing stands"
+    },
+    {
+      "id": "PMV-2",
+      "mutant": "a drawing placed by time is moved too",
+      "file": "app/src/components/chart/engine/calcBarsWindow.js",
+      "from": "if (props.xloc === undefined || props.xloc === 'bar_index') {",
+      "to": "if (true) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsMovedToChart.test.js",
+      "expectRed": "a drawing placed by time is not moved"
+    },
+    {
+      "id": "PMV-3",
+      "mutant": "the run's own points are written in place (the next chart moves them again)",
+      "file": "app/src/components/chart/engine/calcBarsWindow.js",
+      "from": "{ ...q, x: q.x + by }",
+      "to": "Object.assign(q, { x: q.x + by })",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsMovedToChart.test.js",
+      "expectRed": "leaves a missing point"
+    }
+  ]
+}

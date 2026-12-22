@@ -290,6 +290,17 @@
       "web_fallback": "None needed: in mobile Safari the page scrolls the document only where the document scrolls; the site's tab bar (tap the active tab) is the in-page way to the top.",
       "added": "2026-12-22 (ios bridge v9: statusBar.onTap; uct-ios lane S, audit #11 shell part). Capacitor SystemBars 'statusTap' (Capacitor's own UIStatusBarManager hook) reaches the page; the page scrolls its top-most scroller (an open sheet's `[data-sheet-body]`, else .main) to the top, smooth unless reduced motion, and a pending scroll restore stops (app/src/lib/statusBarTap.js, wired in Layout.jsx). Same bridge version: statusBar.setStyle also sets the iOS keyboard's appearance, so the keyboard follows the site's Light / Dark theme."
     },
+    "key-commands": {
+      "platforms": [
+        "ios"
+      ],
+      "not_applicable": {
+        "android": "Android has no hold-Command overlay a page can add to: its Meta+/ helper lists only an activity's own menu shortcuts (uct-ios contract `unsupported`). The page's own keys (Ctrl+K, Ctrl+1..5, /) reach the WebView from a hardware keyboard as ordinary keydowns.",
+        "desktop": "The desktop app has its own window menu and the page's Ctrl/Cmd+K and / work there as keys; Cmd/Ctrl+1..5 belong to the browser and the desktop shell (tab and window switching), so the tab-bar keys are a touch-tier binding only."
+      },
+      "web_fallback": "The page answers the same keys itself in every browser and app (shortcut registry: `palette.toggle` Ctrl/Cmd+K, `app.search` /, `app.tab` Cmd/Ctrl+1..5 on the touch tier); only the hold-Command list is missing.",
+      "added": "2026-12-22 (ios bridge v10: keyCommands.set, keyCommands.onCommand; uct-ios lane R2, top-tier audit 'iPad keyboard-shortcut menu'). The tab bar (components/mobile/AppTabBar.jsx) sends Search plus its visible tabs; UCTBridgeViewController returns them as UIKeyCommands (UIKit matches them before the web view sees the key, so a press is answered once) and hands the id back."
+    },
     "orientation": {
       "platforms": [
         "ios",
