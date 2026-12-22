@@ -486,9 +486,11 @@ function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   // ⭐⭐ (2026-12-20, SEC-06) ON AN INTRADAY CHART THE DAILY ACCESSOR WALKS THE DAILY BARS' OWN ARRAYS, as Deepvue's does:
   // daily.series is one value per DAILY bar and daily.index the day this bar is inside (the same day its values are,
   // SEC-15), read off the daily frame the host holds (scriptReads.js READ_RAW). A check run (no reads) holds no days.
-  if (inside && code === "D") {
+  // (2026-12-22, community 825) ANOTHER SYMBOL'S DAILY ACCESSOR WALKS THAT SYMBOL'S DAILY BARS the same way, by its own
+  // rows: series was not given, so ref.series.close stopped the program. A day it did not trade has index -1.
+  if (code === "D" && (inside || sym && __dvResolution().isintraday === true)) {
     var dcols = null;
-    var draw = function (f) { return __readsSupplied === null ? [] : __readCol("", "D", f, "raw"); };
+    var draw = function (f) { return __readsSupplied === null ? [] : __readCol(sym || "", "D", f, "raw"); };
     var di = __readsSupplied === null ? null : __num(draw("index")[__i]);
     acc.index = di === null || di < 0 || close === null ? -1 : di;
     if (acc.index >= 0 && typeof draw("time")[acc.index] === "number") acc.time = draw("time")[acc.index];

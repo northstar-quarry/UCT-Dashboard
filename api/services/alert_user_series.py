@@ -1949,10 +1949,13 @@ def _daily_raw_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: lis
                 "on a chart below a day, and this run holds no daily bars beside its own"}
     # ⛔ (2026-12-21) never the forming day: the walk is ONE array for every bar, so today's row in it would be the day as
     # of the newest bar on every bar of today (look-ahead); a day-so-far per bar (``running_rows``) cannot be one array
-    frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
+    # (2026-12-22) ``QQQ|D|<field>|raw``: another symbol's finished daily bars, by its own rows
+    other = k.get("sym") or ""
+    frame, why = alert_daily_supply.frame_for(sym, [other] if other else [], [], list(bars or []))
     if why is not None:
         return {"guard": why[0], "message": why[1]}
-    return {"v": ssl.daily_raw_column(k["field"], frame["bars"], list(bars or []), tf, frame.get("newestFinal") is True)}
+    return {"v": ssl.daily_raw_column(k["field"], frame["bars"], list(bars or []), tf, frame.get("newestFinal") is True,
+                                      frame["symbols"][other] if other else None)}
 
 
 def _weeks_on_days_read(k: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> Optional[dict]:
