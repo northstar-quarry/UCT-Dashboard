@@ -34,6 +34,7 @@
 // calendar it is read in. The clock columns read the same two, so an `xloc.bar_time`
 // coordinate built from `time` and the bar that `time` came from cannot disagree.
 import { barDateKey, barOpenInstant, etClockAt, keepsMidnightInstants } from '../indicators.js'
+import { isSessionDayISO } from '../../../utils/marketSession.js'
 // ⭐ C37 — `chart.fg_color` / `chart.bg_color` are resolved HERE, against the
 // chart the objects are about to be drawn on (`objectTheme.js`).
 import { isThemeColour, resolveThemeColour } from './objectTheme.js'
@@ -184,12 +185,12 @@ export function makeBarClock(bars, tf) {
   // weekly series steps seven days with no special case; all seven ⇒ a 24/7
   // market has nothing to skip and keeps the measured step.
   //
-  // ⚠️ HOLIDAYS REMAIN UNKNOWABLE AND THIS DOES NOT PRETEND OTHERWISE. A future
-  // Thanksgiving is a weekday with no session, and no property of the loaded
-  // bars can reveal that — only an exchange calendar can, and we do not have
-  // one. So a projection spanning a market holiday is still one session long;
-  // that is a bounded, named residual rather than the systematic weekend error
-  // this replaces.
+  // ⭐⭐ (2026-12-22) ...AND A DAILY SERIES SKIPS THE HOLIDAYS THE CHART'S AXIS SKIPS. A future Thanksgiving is a weekday
+  // with no session; no property of the loaded bars reveals it, but the exchange calendar does, and the chart's future axis
+  // already leaves it out (StockChart `buildFutureWhitespace`). This clock kept its own calendar (weekends only), so a
+  // drawing at `bar_index + 6` from Monday 2026-12-21 stood in the axis's 5th slot. Both now ask ONE function,
+  // `utils/marketSession.js::isSessionDayISO`, with the weekdays the bars trade. Only a ONE-DAY step: a weekly series keyed
+  // on Fridays steps whole weeks, and the axis skips no Good Friday week there.
   const sessionDays = new Set()
   for (let i = Math.max(0, n - 60); i < n; i += 1) {
     if (Number.isFinite(epoch[i])) sessionDays.add(new Date(epoch[i] * 1000).getUTCDay())
@@ -207,11 +208,12 @@ export function makeBarClock(bars, tf) {
     let e = fromEpoch
     // ⭐ At least one weekday carries a session, so the next one is never more
     // than seven day-steps away. The bound guards a corrupt set, not the walk.
-    let guard = remaining * 7 + 7
+    let guard = remaining * 7 + 14
     while (remaining > 0 && guard > 0) {
       e += dir * DAY
       guard -= 1
-      if (sessionDays.has(new Date(e * 1000).getUTCDay())) remaining -= 1
+      const at = new Date(e * 1000)
+      if (step === DAY ? isSessionDayISO(at.toISOString(), sessionDays) : sessionDays.has(at.getUTCDay())) remaining -= 1
     }
     return remaining === 0 ? e : NaN
   }
