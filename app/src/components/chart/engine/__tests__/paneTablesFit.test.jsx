@@ -273,7 +273,7 @@ describe('R-R — the disclosure', () => {
 
     act(() => { setPaneScaled('pane-1', true) })
     rerender(<AttachedPineDisclosures settings={null} registry={emptyRegistry} />)
-    expect(screen.getByTestId('pine-attached-disclosures').textContent)
+    expect(screen.getByTestId('pine-attached-disclosures').querySelector('[data-note-full]').textContent)
       .toBe(TABLES_FIT.memberNote)
 
     // ⛔ TWO ATTACHED DOCUMENTS ON ONE PHONE ARE ONE FACT ABOUT THE SCREEN.
@@ -293,7 +293,7 @@ describe('R-R — the disclosure', () => {
     h.root().querySelector('[data-uct-object-table]').__uctWant = DOC_B
     h.flush()
     render(<AttachedPineDisclosures settings={null} registry={emptyRegistry} />)
-    expect(screen.getByTestId('pine-attached-disclosures').textContent)
+    expect(screen.getByTestId('pine-attached-disclosures').querySelector('[data-note-full]').textContent)
       .toBe(TABLES_FIT.memberNote)
 
     act(() => { h.layer.clear() })

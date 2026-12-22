@@ -43,7 +43,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
-import { chromeVersionOf, headlessArgs, installNet, makeScrub } from './isolate.mjs'
+import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
 import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
 
@@ -126,7 +126,14 @@ const LIST_PREFIX = 'bench cloudab '             // this rig's lists; the PC rig
 const HEADLESS = opt.headless === undefined || opt.headless === true ? process.platform !== 'win32' : String(opt.headless) !== '0'
 const CHROME_VERSION = HEADLESS ? (opt['chrome-version'] && opt['chrome-version'] !== true ? String(opt['chrome-version']) : chromeVersionOf(chromeBinary())) : ''
 let LAUNCH_ARGS = ['--disable-features=CalculateNativeWinOcclusion']
-if (HEADLESS) { try { LAUNCH_ARGS = headlessArgs(CHROME_VERSION) } catch (e) { console.log(e.message); process.exit(2) } }
+// production ops can tell this rig's browser from a member's: ` UCTRig/cloud-<tag>` at the END of the user agent (isolate.mjs
+// rigToken; never a custom header). A window's browser gets the user agent it sends anyway, plus the mark; when its version
+// cannot be read without starting it, it is sent unmarked (said below), never with a guessed version.
+const RIG_TOKEN = rigToken('cloud', TAG)
+if (HEADLESS) { try { LAUNCH_ARGS = headlessArgs(CHROME_VERSION, RIG_TOKEN) } catch (e) { console.log(e.message); process.exit(2) } }
+const WINDOW_VERSION = HEADLESS || !['win32', 'linux'].includes(process.platform) ? '' : (opt['chrome-version'] && opt['chrome-version'] !== true ? String(opt['chrome-version']) : chromeFileVersion(chromeBinary()))
+if (/^\d+\.\d+\.\d+\.\d+$/.test(WINDOW_VERSION)) LAUNCH_ARGS.push(`--user-agent=${chromeUserAgent(WINDOW_VERSION)} ${RIG_TOKEN}`)
+const UA_MARKED = HEADLESS || /^\d+\.\d+\.\d+\.\d+$/.test(WINDOW_VERSION)
 // --chrome-flag=F[,F]: a browser switch for a measurement of the rig itself, from this list only
 const CHROME_FLAGS = (opt['chrome-flag'] && opt['chrome-flag'] !== true ? String(opt['chrome-flag']).split(',').filter(Boolean) : [])
 for (const f of CHROME_FLAGS) if (!['--disable-gpu', '--disable-gpu-compositing', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'].includes(f)) { console.log(`--chrome-flag: ${f} is not one this rig passes on`); process.exit(2) }
@@ -621,6 +628,7 @@ async function waitForPacks() {
 async function main() {
   say(`SWEEP ${stamp}\n   out ${OUT}\n   dist ${DIST}, seed ${SEED}, limit ${MINUTES} min, surfaces ${SURFACES.join(' ')}`)
   say(`   slot ${SLOT}: port ${PORT}, tag ${TAG}, isolation ${ISOLATE}, ${HEADLESS ? `headless Chrome ${CHROME_VERSION}` : 'a window'}${CHROME_FLAGS.length ? ` (${CHROME_FLAGS.join(' ')})` : ''}, ${process.env.GITHUB_ACTIONS ? 'a GitHub runner' : 'a local machine'} (${os.cpus().length} cores, ${Math.round(os.totalmem() / 1e9)} GB, load ${os.loadavg()[0].toFixed(1)})`)
+  say(`   user agent: ${UA_MARKED ? `marked ${RIG_TOKEN}` : 'NOT marked (the browser did not say its version)'}`)
   say(`   profile: ${PROFILE ? 'the one given (kept: its owner removes it)' : 'a throwaway (removed at the end)'}${CPU !== 1 ? `, CPU throttled ${CPU}x` : ''}${DEVMEM != null ? `, deviceMemory ${DEVMEM}` : ''}${CORES != null ? `, cores ${CORES}` : ''}`)
   // (a deploy restarts production several times a day: a sign-in answered 502 / 503 in that minute is asked again)
   for (let attempt = 1; ; attempt++) {

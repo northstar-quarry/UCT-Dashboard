@@ -7,13 +7,17 @@
 // Same page at every width (the browser, the desktop app, the iPhone/iPad app, Android): a list, 44 px rows on touch.
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useSWRConfig } from 'swr'
 import useMobileSWR from '../hooks/useMobileSWR'
 import { chartsLinkPath } from '../lib/chartDeepLink'
 import { deletePriceAlert } from '../hooks/priceAlertEdits'
 import SendToPhone from '../components/SendToPhone'
+import PullToRefresh from '../components/PullToRefresh'
 import styles from './AlertsCenter.module.css'
 
 export const ALERTS_LIST_KEY = '/api/watchlist-alerts?active_only=false'
+/** The bell's feed (components/AlertBell.jsx keys it `[url, userId]`): a pull here refreshes it too. */
+export const isBellFeedKey = (k) => Array.isArray(k) && typeof k[0] === 'string' && k[0].startsWith('/api/alerts?')
 const fetcher = (url) => fetch(url, { credentials: 'same-origin' })
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
 
@@ -81,7 +85,12 @@ export default function AlertsCenter() {
     mutate()
   }
 
+  // Pull to refresh on a phone (lane A1): this list and the bell's feed, both re-read in place, never a page reload.
+  const { mutate: mutateKey } = useSWRConfig()
+  const refresh = () => Promise.all([mutate(), mutateKey(isBellFeedKey)])
+
   return (
+    <PullToRefresh onRefresh={refresh}>
     <div className={styles.page} data-testid="alerts-center">
       <h1 className={styles.title}>Price alerts</h1>
       <p className={styles.sub}>Open an alert on its chart to change it or set it again.</p>
@@ -108,5 +117,6 @@ export default function AlertsCenter() {
         </section>
       )}
     </div>
+    </PullToRefresh>
   )
 }
