@@ -990,6 +990,11 @@ def init_db():
             # flag, because two columns encoding one fact drift the moment either
             # is written alone. Bound IS `drawing_id IS NOT NULL`.
             ("drawing_id", "ALTER TABLE watchlist_alerts ADD COLUMN drawing_id TEXT"),
+            # Audit #10 (2026-12-22): an expiry (UTC ISO; NULL = never), "every time" (`repeat`), and the wait an
+            # every-time alert's next row keeps until the price is back across its level (`wait_reset`).
+            ("expires_at", "ALTER TABLE watchlist_alerts ADD COLUMN expires_at TEXT"),
+            ("repeat", "ALTER TABLE watchlist_alerts ADD COLUMN repeat INTEGER DEFAULT 0"),
+            ("wait_reset", "ALTER TABLE watchlist_alerts ADD COLUMN wait_reset INTEGER DEFAULT 0"),
         ]
         _wa_added = False
         for _col, _ddl in _wa_new:

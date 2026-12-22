@@ -4,6 +4,7 @@
 // fetches the SAME endpoints itself (captures/<kind>Capture.js), through this helper, so a slow or
 // dead answer can never hang the editor and nothing here ever throws.
 import { PREFERENCE_DEFAULTS, PREFS_URL } from '../../../../hooks/usePreferences'
+import { resolveThemePrefs } from '../../../../lib/theme/systemTheme'
 
 export const CAPTURE_TIMEOUT_MS = 10000
 
@@ -42,7 +43,7 @@ export async function getJson(url, { timeoutMs = CAPTURE_TIMEOUT_MS } = {}) {
 export async function readPreferences() {
   const r = await getJson(PREFS_URL)
   const data = r.ok && r.data && typeof r.data === 'object' ? r.data : {}
-  return { ...PREFERENCE_DEFAULTS, ...data }
+  return resolveThemePrefs({ ...PREFERENCE_DEFAULTS, ...data })   // System ('auto') read as the device's theme, like the hook
 }
 
 /** ET wall-clock "h:mm AM/PM" for a fetch instant, or null. */

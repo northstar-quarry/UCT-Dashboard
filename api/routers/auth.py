@@ -1370,7 +1370,24 @@ def me(response: Response, user: dict = Depends(get_current_user)):
         # the phone app's minimum supported version + store links (api/services/app_config.py;
         # lib/appUpdate.js compares it with the shell's version, `app-update` capability)
         "app": app_config.public_config(),
+        # May the phone app ask this account for a store rating (lib/reviewPrompt.js, uct-ios bridge v8
+        # `store-review`)? Never the App Review demo account or a synthetic one: a member is never asked inside
+        # Apple's or Google's review, and automation never "rates" the app.
+        "store_review_ok": _store_review_ok(user),
     }
+
+
+def _store_review_ok(user: dict) -> bool:
+    """False for the accounts session_guard exempts (APP_REVIEW_EMAIL and `@uctintelligence.internal`), and on any
+    doubt: the guard is imported lazily (the auth read path never imports it, auth_db.py) and a failure means no ask."""
+    email = (user or {}).get("email")
+    if not email:
+        return False
+    try:
+        from api.services.session_guard import is_exempt
+        return not is_exempt(email)
+    except Exception:
+        return False
 
 
 class UpdateProfileRequest(BaseModel):

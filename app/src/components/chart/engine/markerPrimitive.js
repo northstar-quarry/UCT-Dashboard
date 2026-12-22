@@ -284,7 +284,14 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
   let series = null
   let chart = null
   let requestUpdate = null
-  let cache = { len: -1, last: null, map: null }
+  // ⭐⭐ (2026-12-22, set d long_conversation-D005: an indicator's 'above' marks painted 380 px under its line) THE HOST'S
+  // VALUES CAN CHANGE WHILE ITS LENGTH AND ITS LAST TIME DO NOT: the deep history lands (a running total starts years
+  // earlier), a setting is changed, the forming bar moves. The values were kept until the length or the last time changed,
+  // so the marks kept the old heights. The series says when its data changed; until then nothing is read again (a pan costs
+  // no reading). A host that cannot say is read on every paint.
+  let values = null
+  let listens = false
+  const onData = () => { values = null }
   let spaced = false
   let kept = null
   // The marks to paint. The row is thinned over the WHOLE list, and again only when the zoom, the marks or the bars change:
@@ -298,14 +305,12 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
     return kept.list
   }
   const barMap = () => {
+    if (listens && values) return values
     let data = []
     try { data = series.data() || [] } catch { data = [] }
-    const lastT = data.length ? data[data.length - 1].time : null
-    if (cache.map && cache.len === data.length && cache.last === lastT) return cache.map
-    const map = new Map()
-    for (const d of data) map.set(d.time, { high: d.high, low: d.low, value: Number.isFinite(d.value) ? d.value : d.close })
-    cache = { len: data.length, last: lastT, map }
-    return map
+    values = new Map()
+    for (const d of data) values.set(d.time, { high: d.high, low: d.low, value: Number.isFinite(d.value) ? d.value : d.close })
+    return values
   }
   const paneView = {
     zOrder: () => 'top',
@@ -339,10 +344,16 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
       updateAllViews: () => {},
       attached: (param) => {
         series = param.series || null; chart = param.chart || null; requestUpdate = param.requestUpdate || null
+        values = null
+        try { if (series && typeof series.subscribeDataChanged === 'function') { series.subscribeDataChanged(onData); listens = true } } catch { listens = false }
         // a legend that changes (a row added, the legend collapsed) repaints the top row
         if (legendInk && typeof legendInk.listen === 'function') unlisten = legendInk.listen(() => { if (requestUpdate) requestUpdate() })
       },
-      detached: () => { if (unlisten) unlisten(); unlisten = null; series = null; chart = null; requestUpdate = null },
+      detached: () => {
+        if (unlisten) unlisten(); unlisten = null
+        if (listens) { try { series.unsubscribeDataChanged(onData) } catch { /* the series is gone */ } }
+        listens = false; series = null; chart = null; requestUpdate = null
+      },
     },
     /** `spaceEdges`: a JavaScript indicator's edge rows are thinned to stand apart (`spacedEdgeMarks`); every mark is kept here. */
     setMarkers(list, spaceEdges = false) {

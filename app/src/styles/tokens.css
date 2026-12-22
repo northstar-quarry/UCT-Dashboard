@@ -701,6 +701,33 @@
   }
 }
 
+/* ── System text size (the iPhone and Android apps, uct-ios bridge v8 `text-size`; lane A1) ─────────────────────
+   The phone's text size (iOS Dynamic Type, Android font size) scales the TYPE TOKENS, clamped to 0.9-1.25 by
+   lib/systemTextSize.js, which sets `html[data-text-scale]` and `--uct-text-scale` only inside the app and only when
+   the scale is not 1. Token-compliant UI (labels, body, buttons, `--control-font`) grows; dense tables that use
+   literal px stay dense, and canvas charts never change. Browsers and the desktop app never get the attribute.
+   ⛔ Each base below IS the token's own value above (the phone comfort step inside the 640 block): the two are held
+   equal by styles/systemTextSize.tokens.test.js, so change both or neither. */
+:root[data-text-scale] {
+  --text-xs: calc(10px * var(--uct-text-scale, 1));
+  --text-sm: calc(11px * var(--uct-text-scale, 1));
+  --text-base: calc(12px * var(--uct-text-scale, 1));
+  --text-md: calc(13px * var(--uct-text-scale, 1));
+  --text-lg: calc(14px * var(--uct-text-scale, 1));
+  --text-xl: calc(16px * var(--uct-text-scale, 1));
+  --text-2xl: calc(20px * var(--uct-text-scale, 1));
+  --text-3xl: calc(24px * var(--uct-text-scale, 1));
+  --text-read: calc(17px * var(--uct-text-scale, 1));
+}
+@media (max-width: 640px) {
+  :root[data-text-scale] {
+    --text-xs: calc(11px * var(--uct-text-scale, 1));
+    --text-sm: calc(12px * var(--uct-text-scale, 1));
+    --text-base: calc(13px * var(--uct-text-scale, 1));
+    --text-md: calc(14px * var(--uct-text-scale, 1));
+  }
+}
+
 /* ── OLED Black theme ── */
 [data-theme="oled"] {
   --bg: #000000;

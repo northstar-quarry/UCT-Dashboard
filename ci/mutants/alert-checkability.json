@@ -186,7 +186,7 @@
    "id": "ACK-21",
    "mutant": "the alert is turned off without the compare-and-set: both checks deliver",
    "file": "api/services/watchlist_alert_service.py",
-   "from": "        if cur.rowcount != 1:\n            return None\n",
+   "from": "        if cur.rowcount != 1:\n            conn.commit()\n            return None\n",
    "to": "",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_checkability.py",
    "expectRed": "test_the_page_check_and_the_scheduled_check_together_tell_a_member_once"
