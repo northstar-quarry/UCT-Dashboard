@@ -44,6 +44,19 @@ export function isTradingSessionTodayET() {
   catch { return false }
 }
 
+// ⭐⭐ (2026-12-22) THE ONE SESSION-DAY RULE FOR A CHART'S DAILY SLOTS. Is ISO date `iso` a session of a series whose sessions
+// fall on `weekdays` (getUTCDay numbers; default Monday to Friday)? A weekday of the set that is not an NYSE full holiday.
+// StockChart's future axis (`buildFutureWhitespace`) and the drawing clock (`engine/objectRenderState.js`, `bar_index + N`)
+// both ask THIS, so a drawing projected N bars ahead stands in the axis's Nth slot. They kept two calendars until
+// 2026-12-22 (the clock skipped weekends only): a label at bar +6 from Monday 12-21 stood in the axis's 5th slot, because
+// the axis skips Christmas. Rail: engine/__tests__/oneSessionCalendar.test.js.
+export const WEEKDAY_SESSIONS = Object.freeze(new Set([1, 2, 3, 4, 5]))
+export function isSessionDayISO(iso, weekdays = WEEKDAY_SESSIONS) {
+  const s = String(iso).slice(0, 10)
+  const dow = new Date(`${s}T12:00:00Z`).getUTCDay()
+  return weekdays.has(dow) && !isHolidayISO(s)
+}
+
 // True iff the ISO date 'YYYY-MM-DD' is an NYSE FULL-holiday closure (weekday market closure).
 // Weekend-agnostic on purpose: callers that already skip Sat/Sun (e.g. the daily future-axis
 // whitespace) use this ONLY to also skip holidays, so a closed weekday (Labor Day, etc.) never

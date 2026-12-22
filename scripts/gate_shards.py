@@ -422,6 +422,7 @@ GATE_READ_PATHS = (
     # generators the rails execute, and the artifacts they byte-compare
     "tools/hub_surface_matrix.mjs",
     "tools/chart_parity_cases.json",
+    "tools/chart_parity_draws_cases.json",   # (2026-12-22) parityCorpusDefsInstall.test.js reads both case files
     # ⛔ THE PINE PARITY CORPUS IS READ, NOT JUST NAMED.
     # `pineBoxCreateDrop.test.js` does a real fs.readFileSync on
     # `mid_engagement__01-zeiierman-trend-pressure.pine`, so a change to a
