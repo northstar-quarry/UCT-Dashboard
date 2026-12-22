@@ -2,7 +2,7 @@
   "platform": "android",
   "global": "uctNative",
   "origin": "https://uctintelligence.com",
-  "bridgeVersion": 5,
+  "bridgeVersion": 6,
   "properties": [
     "platform",
     "bridgeVersion",
@@ -65,7 +65,8 @@
     "badge": "Android has no app icon badge count API; launchers show a dot from delivered notifications"
   },
   "conditional": {
-    "native-push": "only in a build with google-services.json (FCM); the server needs an FCM sender (uct-dashboard push_fanout)"
+    "native-push": "only in a build with google-services.json (FCM); the server needs an FCM sender (uct-dashboard push_fanout)",
+    "notification-actions": "only in a build with google-services.json (FCM): the buttons are drawn from an FCM data message"
   },
   "features": {
     "core": [
@@ -131,7 +132,8 @@
     "widgets": [
       "widgets.reload"
     ],
-    "share-target": []
+    "share-target": [],
+    "notification-actions": []
   },
   "values": {
     "platform": "android",

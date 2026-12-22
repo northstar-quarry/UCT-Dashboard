@@ -79,7 +79,7 @@ MUTATIONS = [
      "                  AND s.h >= s.l AND s.h >= s.o AND s.h >= s.c",
      "                  AND s.h >= s.l                                "),
     ("precision: the store goes back to 2 decimal places",
-     "api/services/bars_fetch.py", "PRICE_DP = 4", "PRICE_DP = 2"),
+     "api/services/price_grain.py", "PRICE_DP = 4", "PRICE_DP = 2"),
     ("deepfill: the pytest guard is removed",
      "api/services/bars_fetch.py",
      "    if _os.environ.get(\"PYTEST_CURRENT_TEST\"):\n        return",

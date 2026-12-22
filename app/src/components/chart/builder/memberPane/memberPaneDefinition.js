@@ -62,6 +62,7 @@ import { heldWithholdsOf, heldWithholdSentence, heldDrawingsNote, objectFamilies
   HELD_WITHHOLDS_STAMP, heldWithholdsStamp, heldRefusalReason } from '../../engine/heldWithholds'
 import { hostLaneCostOf } from '../../engine/hostLaneCost'
 import { sameDrawnSurface } from './costRoute'
+import { readsAsPercent, withPercentRead } from './declaredFormat'
 import { objectLossNote, RUN_HALF_DRAWING_SENTENCE } from '../../engine/ast/objectLoss'
 // ⭐ ENGINE 53 — the run half's door reads the store's cap as the save door counts it.
 import { DOCUMENT_BYTE_BUDGET } from '../../engine/ast/graphDocument'
@@ -1663,6 +1664,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   }
   // ⭐⭐ B1 — THE PAINTS RIDE ON THE DOCUMENT (`defSchema.validatePaints`), and
   // only when there are any, so every other document keeps its exact shape.
+  // a number its script calls a percent reads as one (`declaredFormat.js`); set on the built plots, as the colour below is
+  definition.plots = withPercentRead(definition.plots, new Set(drawable.flatMap((o, i) => (readsAsPercent(o, t) ? [keyAt(i)] : []))))
   if (docPaints.length) definition.paints = docPaints
   // ⭐⭐ ENGINE 58 — a withheld colour's name rides on its built plot
   // (`buildDefinition` projects only the fields it knows).
@@ -3489,6 +3492,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // ⭐ W4-T13 - a candle row names its price and colour columns, set on the built plot for the
   // same reason (`buildDefinition` projects only the fields the host lane's rows carry).
   definition.plots = definition.plots.map((pl) => (pl && candleOf.has(pl.key) ? { ...pl, ...candleOf.get(pl.key) } : pl))
+  // a number its script calls a percent reads as one, as on the host document (`declaredFormat.js`)
+  definition.plots = withPercentRead(definition.plots, new Set(drawnRows.flatMap(({ o, candle }, i) => (!candle && readsAsPercent(o, t) ? [keyAt(i)] : []))))
   // ⭐⭐ ENGINE 58 — and a withheld colour's name (see the host lane's).
   definition.plots = withColourWithheld(definition.plots, rows)
   // ⭐⭐ e96 — the levels, after every row, as on the host document.

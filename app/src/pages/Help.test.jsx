@@ -69,7 +69,7 @@ describe('/help, the public Support URL (App Store guideline 1.5)', () => {
       expect(src, f).not.toContain('UCT Intelligence LLC')
     }
     const privacy = read('Privacy.jsx')
-    expect(privacy).toContain('The iPhone and iPad App')
+    expect(privacy).toContain('The iPhone, iPad and Android Apps')
     expect(privacy).toMatch(/deleted within 30 days/)
     expect(privacy).toMatch(/never signs you up for a mailing list/)
   })
@@ -77,5 +77,11 @@ describe('/help, the public Support URL (App Store guideline 1.5)', () => {
   it('reachable signed out from the sign-in screen and listed for crawlers', () => {
     expect(read('..', 'components', 'auth', 'AuthShell.jsx')).toContain('<Link to="/help">Help</Link>')
     expect(read('..', '..', 'public', 'sitemap.xml')).toContain('<loc>https://uctintelligence.com/help</loc>')
+  })
+
+  it('links the public delete-account page (Play Console Data deletion URL), from the section and the legal list', () => {
+    render(<MemoryRouter><Help /></MemoryRouter>)
+    const links = screen.getAllByRole('link').filter((a) => a.getAttribute('href') === '/delete-account')
+    expect(links.length).toBe(2)
   })
 })

@@ -123,11 +123,15 @@ describe('a Deepvue daily read on an intraday chart', () => {
 })
 
 describe('the inside read, rule by rule', () => {
-  it('its key is a daily read only, allowed where the declared read is', () => {
+  it('its key is a daily read (any symbol), or a weekly or monthly read of the chart\'s own symbol', () => {
     expect(readKey('', 'D', 'sma(close,50)', 0, true)).toBe('|D|sma(close,50)|now')
     expect(parseReadKey('|D|sma(close,50)|now')).toMatchObject({ base: '|D|close', tf: 'D', back: 0, inside: true })
     expect(parseReadKey('|D|close|now')).toMatchObject({ base: '|D|close', inside: true })
-    expect(parseReadKey('|W|close|now')).toBe(null)
+    expect(parseReadKey('|W|close|now')).toMatchObject({ base: '|W|close', tf: 'W', inside: true })
+    expect(parseReadKey('|M|ema(close,10)|now')).toMatchObject({ base: '|M|close', tf: 'M', inside: true })
+    expect(parseReadKey('SPY|D|close|now')).toMatchObject({ base: 'SPY|D|close', sym: 'SPY', inside: true })
+    expect(parseReadKey('SPY|W|close|now')).toBe(null)
+    expect(parseReadKey('|60|close|now')).toBe(null)
     expect(parseReadKey('|D|close|3')).not.toHaveProperty('inside')
     expect(readTree('', 'D', 'close', 0, true)).toMatchObject({ type: 'tf', value: 'D', inside: true })
     expect(readTree('', 'D', 'close')).not.toHaveProperty('inside')
@@ -192,5 +196,50 @@ describe('a Deepvue program walks the daily bars on an intraday chart (SEC-06)',
     expect(parseReadKey('|D|index|raw')).toMatchObject({ field: 'index', raw: true })
     expect(parseReadKey('|D|time|raw')).toMatchObject({ field: 'time', raw: true })
     for (const bad of ['|W|close|raw', 'SPY|D|close|raw', '|D|sma(close,5)|raw', '|D|bogus|raw']) expect(parseReadKey(bad)).toBe(null)
+  })
+})
+
+// ⭐⭐ (2026-12-21, MEASURED on Deepvue) ANOTHER SYMBOL'S DAILY READ IS THE DAY THE BAR IS INSIDE, as the chart's own
+// daily read is (SEC-15). An AMD 5 minute chart's bar.symbol('spy') at '1D', gaps 'raw', read SPY's SAME-DAY close:
+// 719.14 on Thu 12-17 10:35 AM (SPY's 12-17 close) and 727.39 on Fri 12-18 10:55 AM (the 12-18 close), while AMD's own
+// daily read on those bars was AMD's same-day close (507.18, 512.84). UCT read the LAST COMPLETED day there, one day behind.
+// (A weekly or monthly read of the chart's symbol is the period the bar is inside too; jsLaneWeeksOnDays.test.js.)
+describe('another symbol\'s daily read in a Deepvue program, on an intraday chart', () => {
+  const portOf = (name, header, resolve, compute, outs) => `var __dvH = { name: "${name}", pane: "own", ${header} };
+globalThis.__dvDef = { name: '${name}', panel: 'separate', params: {},
+  outputs: { ${outs.map((k) => `${k}: { type: 'line' }`).join(', ')} },
+  resolve: () => (${resolve}),
+  compute: (bar) => (${compute}) };
+indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));
+`
+  // eight sessions of 5 minute bars, 09:30..09:45 New York
+  const LAST8 = DAYS.slice(-8)
+  const FIVE8 = []
+  for (const d of LAST8) {
+    for (let k = 0; k < 4; k += 1) {
+      const c = DAILY[DAYS.indexOf(d)].c - 2 + k
+      FIVE8.push({ t: Date.parse(`${d}T${String(9 + etOffsetH(d)).padStart(2, '0')}:30:00Z`) / 1000 + k * 300, o: c, h: c + 1, l: c - 1, c, v: 1000 })
+    }
+  }
+  const dayOf8 = (i) => LAST8[Math.floor(i / 4)]
+
+  it('⭐⭐ another symbol\'s daily read is that symbol\'s day the bar is inside, its helpers too', async () => {
+    const SPY = DAILY.map((b, j) => ({ ...b, c: 600 + 2 * j + 10 * Math.cos(j / 3), o: 600, h: 700, l: 500 }))
+    const src = portOf('Spy daily', 'timeframes: ["D"], symbols: ["SPY"], reqs: { spy: { tf: "D", sym: "SPY", gaps: "raw" } }',
+      "{ spy: { symbol: 'SPY', timeframe: '1D', gaps: 'raw' } }", "{ sc: bar.symbol('spy').close, ss: bar.symbol('spy').ta.sma('close', 5) }", ['sc', 'ss'])
+    const d = await stored(src, 'u_dvspyd')
+    // SPY at the chart's own timeframe too (a declared symbol is read there as well), and its daily bars
+    const SPY5 = FIVE8.map((b) => ({ ...b, c: b.c + 200, o: b.o + 200, h: b.h + 200, l: b.l + 200 }))
+    const frames = new Map([...framesOf(DAILY), [frameKey('D', 'SPY'), { status: SOURCE_STATUS.AVAILABLE, bars: SPY, newestBarIsForming: false }],
+      ['SPY', { status: SOURCE_STATUS.AVAILABLE, bars: SPY5 }]])
+    const cols = computeFor(d, FIVE8, {}, { ...ctx5(d, frames), secondary: frames })
+    expect(columnErrors(cols)).toEqual({})
+    expect(Object.keys(cols)).toContain('sc')            // computed, not pending
+    const sc = vals(cols.sc), ss = vals(cols.ss)
+    FIVE8.forEach((_, i) => {
+      const j = DAYS.indexOf(dayOf8(i))
+      expect(sc[i], `sc[${i}] ${dayOf8(i)}`).toBeCloseTo(SPY[j].c, 6)
+      expect(ss[i], `ss[${i}]`).toBeCloseTo(SPY.slice(j - 4, j + 1).reduce((s, b) => s + b.c, 0) / 5, 6)
+    })
   })
 })
