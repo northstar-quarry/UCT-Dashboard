@@ -283,6 +283,27 @@ def screen(sym: str, days: Sequence[int]) -> Dict[str, set]:
     return out
 
 
+def left(sym: str, days: Sequence[int], *, busy: Callable[[str], bool], split: set,
+         skip: Sequence[str] = ()) -> Dict[int, str]:
+    """{session: why its row is left as it is} for the sessions of `days` a screen leaves: THE ONE ORDER of the screens
+    (a rebuilt series, a pending split, then `screen`'s own: newest, listing, held, corrected; the first that applies
+    names the row). This pass's loop (`run`) and the worker's final pass before its packs (ffseed_daily_final, which
+    `skip`s the reasons a ticker's newest row cannot have) both ask here, so the two can never drift."""
+    days = [int(d) for d in days]
+    if busy(sym):
+        return dict.fromkeys(days, "rebuilt")
+    if _norm(sym) in split:
+        return dict.fromkeys(days, "split_pending")
+    out: Dict[int, str] = {}
+    for why, ds in screen(sym, days).items():
+        if why in skip:
+            continue
+        for d in ds:
+            if d in days:
+                out.setdefault(d, why)
+    return out
+
+
 def _raw(sym: str, tf: str) -> Dict[int, tuple]:
     from api.services import bars_corrections, bars_fetch as bf
     with bars_corrections.raw_reads():
@@ -477,18 +498,13 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
         if not rows:
             continue
         try:
-            if busy(sym) or _norm(sym) in split:
-                n["rebuilt" if busy(sym) else "split_pending"] += len(rows)
-                continue
-            for why, ds in screen(sym, sorted(rows)).items():
-                for d in ds:
-                    if d in rows:
-                        n[why] += 1
-                        del rows[d]
+            for d, why in left(sym, sorted(rows), busy=busy, split=split).items():
+                n[why] += 1
+                del rows[d]
             if not rows:
                 continue
-            p, left = plan(sym, {d: new for d, (_o, new, _k) in rows.items()})
-            n["wm_left"] += left
+            p, wm_left = plan(sym, {d: new for d, (_o, new, _k) in rows.items()})
+            n["wm_left"] += wm_left
             for d, (old, new, k) in rows.items():
                 n[k] += 1
                 top.append((size(old, new), sym, d, old, new))

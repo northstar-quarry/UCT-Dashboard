@@ -32,6 +32,7 @@ from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
 from api.services import ask_parts, kept_build
+from api.services import door_table_blanks
 from api.services import output_budget
 from api.services import script_reply
 from api.services import reply_voice
@@ -670,6 +671,11 @@ def next_schedule_value_used(source: Any) -> bool:
 PROBE_PRICE = 1000.0
 
 
+#: ⭐⭐ (2026-12-21) the symbol the probe's made-up bars are "of" (`bar.ticker`): a name no setting holds, so a program
+#: that draws only on the tickers a member types is as quiet here as on a chart of another symbol (never '' === '')
+PROBE_TICKER = "UCTPROBE"
+
+
 def _probe_bars(n: int = 160) -> List[Dict[str, Any]]:
     import math
     out, price = [], PROBE_PRICE
@@ -833,7 +839,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     # bars, as a short history is, then a value held for 5 bars at a time), so a throw on a data read is repaired here.
     columns = _probe_data_columns(declared_data(source), len(bars))
     try:
-        result = ssl.run(source, bars, data_columns=columns) if columns else ssl.run(source, bars)
+        result = ssl.run(source, bars, data_columns=columns, ticker=PROBE_TICKER) if columns else \
+            ssl.run(source, bars, ticker=PROBE_TICKER)
     except ssl.ScriptRefused as refused:
         if refused.guard == ssl.GUARD_RUN:
             return f"the program stops with an error when UCT runs it: {str(refused.sentence)[:200]}", None
@@ -850,8 +857,8 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
         # a line that appears once the member types a setting ("type your average cost and the line appears"): run
         # again with each blank setting filled; only what is still empty then is a problem
         try:
-            again = ssl.run(source, bars, inputs=_typed_in(meta, bars), data_columns=columns) if columns else \
-                ssl.run(source, bars, inputs=_typed_in(meta, bars))
+            again = ssl.run(source, bars, inputs=_typed_in(meta, bars), data_columns=columns, ticker=PROBE_TICKER) \
+                if columns else ssl.run(source, bars, inputs=_typed_in(meta, bars), ticker=PROBE_TICKER)
             empty = output_problem(again.get("meta") or meta, again.get("columns") or {},
                                    (again.get("drawings") or {}).get("count") or 0, len(bars))
         except Exception:                                  # noqa: BLE001 -- the probe never blocks a turn
@@ -2607,6 +2614,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
+            said = door_table_blanks.said_with(said, getattr(verdict, "record", None))   # (2026-12-22) still mostly n/a
             # ⭐⭐ (2026-12-21) the build that ships still differs from the member's picture: said, plainly
             told = (picture_reads.disclosure(picture_reads.differences(answer, declared_outputs(source), verdict, chart))
                     if picture else "")
@@ -2971,7 +2979,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-11, consistency study) an asked part the reply only OFFERS is a finding too
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
-                         + ask_parts.missing(source, message, prior, picture))   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
+                         + ask_parts.missing(source, message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
+                         + door_table_blanks.mostly_blank(verdict.record))         # ⭐⭐ (2026-12-21) a table that mostly reads n/a
                 # (2026-12-21, triage next tier) one of the page's own averages, drawn again for a condition
                 from api.services import door_lints_page   # noqa: PLC0415
                 found += door_lints_page.findings(source, message, asked_before, prior, picture)
@@ -2986,7 +2995,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-21, rig P5712 rep 2) a finding that leaves the build wrong at its core
                 # (`door_self_verify.MUST_REPAIR`: a backtest that stops trading) is repaired whenever the call fits the
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
-                must = door_self_verify.must_repair(found) and dconv.another_call_fits("js_repair")
+                must = ((door_self_verify.must_repair(found) or door_table_blanks.whenever_fits(found))   # (2026-12-22)
+                        and dconv.another_call_fits("js_repair"))
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and (hint_fits or must)):
                     verify_repaired = True

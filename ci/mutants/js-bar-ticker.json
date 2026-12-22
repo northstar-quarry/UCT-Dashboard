@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "bar.ticker (2026-12-21, rig set n N044): the chart's own symbol, readable by a JavaScript indicator at every place one runs (the sandbox, the chart's page run and background worker, the builder's check, the server lane, an alert, a scan row, the door's self-check, the writer's probe). Each run site, cut once, must turn its rail red; the controls (another symbol, no symbol, a plot that is no script) must stay green.",
+ "mutants": [
+  {
+   "id": "BT-1",
+   "mutant": "the sandbox ignores the symbol the host hands it",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "{ value: typeof IN.ticker === \"string\" ? IN.ticker.trim().toUpperCase() : \"\", enumerable: false }",
+   "to": "{ value: \"\", enumerable: false }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTicker.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "BT-2",
+   "mutant": "a run never hands the sandbox its symbol",
+   "file": "app/src/components/chart/engine/jsLane/jsRun.js",
+   "from": "      ...(scriptTicker(ticker) ? { ticker: scriptTicker(ticker) } : {}),\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTicker.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "BT-3",
+   "mutant": "two symbols whose bars agree share one memoised run",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "|f:${forming}|s:${ticker}`",
+   "to": "|f:${forming}`",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTicker.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "BT-4",
+   "mutant": "the chart's background run is not told its symbol",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "inputs: inputs || {}, data, ticker,\n",
+   "to": "inputs: inputs || {}, data,\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTicker.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "BT-5",
+   "mutant": "the chart's page run is not told its symbol",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "{ bars: list, inputs: inputs || {}, data, ticker, ...(reads.supply",
+   "to": "{ bars: list, inputs: inputs || {}, data, ...(reads.supply",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTicker.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "BT-6",
+   "mutant": "the worker's message drops the symbol",
+   "file": "app/src/components/chart/engine/jsLane/jsWorkerClient.js",
+   "from": "        ticker: job.ticker })",
+   "to": "        })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTicker.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "BT-7",
+   "mutant": "the worker runs without the symbol it was sent",
+   "file": "app/src/components/chart/engine/jsLane/jsWorkerCore.js",
+   "from": "data: job.data, ticker: job.ticker, ...(reads",
+   "to": "data: job.data, ...(reads",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTicker.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "BT-8",
+   "mutant": "the builder's check runs on no symbol",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "runScript(Q, source, { bars, data: {}, ticker })",
+   "to": "runScript(Q, source, { bars, data: {} })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTicker.test.js",
+   "expectRed": "failed"
+  },
+  {
+   "id": "BT-9",
+   "mutant": "the server lane's run never hands the sandbox its symbol",
+   "file": "api/services/script_server_lane.py",
+   "from": "               **({\"ticker\": chart_ticker(ticker)} if chart_ticker(ticker) else {})}\n",
+   "to": "               }\n",
+   "rail": "python -m pytest tests/test_script_bar_ticker.py -q -p no:cacheprovider -k \"test_the_run_reads_the_symbol_it_is_handed\"",
+   "expectRed": "test_the_run_reads_the_symbol_it_is_handed_in_the_charts_spelling"
+  },
+  {
+   "id": "BT-10",
+   "mutant": "an alert's script plot is called without the symbol it is set on",
+   "file": "api/services/alert_user_series.py",
+   "from": "    own = {\"ticker\": sym} if getattr(f, \"takes_ticker\", False) else {}\n",
+   "to": "    own = {}\n",
+   "rail": "python -m pytest tests/test_script_bar_ticker.py -q -p no:cacheprovider -k \"test_an_alert_is_evaluated_on_the_symbol_it_was_set_on\"",
+   "expectRed": "test_an_alert_is_evaluated_on_the_symbol_it_was_set_on"
+  },
+  {
+   "id": "BT-11",
+   "mutant": "a script that reads another symbol is not told its own",
+   "file": "api/services/alert_user_series.py",
+   "from": "        return f(bars, params, tf=tf, **own)\n",
+   "to": "        return f(bars, params, tf=tf)\n",
+   "rail": "python -m pytest tests/test_script_bar_ticker.py -q -p no:cacheprovider -k \"test_a_script_that_reads_another_symbol_is_told_its_own_too\"",
+   "expectRed": "test_a_script_that_reads_another_symbol_is_told_its_own_too"
+  },
+  {
+   "id": "BT-12",
+   "mutant": "a scan row's symbol is not the run's",
+   "file": "api/services/alert_user_series.py",
+   "from": "if data is None else data, ticker=ticker or sym)",
+   "to": "if data is None else data, ticker=ticker)",
+   "rail": "python -m pytest tests/test_script_bar_ticker.py -q -p no:cacheprovider -k \"test_a_scan_row_names_its_symbol\"",
+   "expectRed": "test_a_scan_row_names_its_symbol_the_way_the_scan_calls_the_column"
+  },
+  {
+   "id": "BT-13",
+   "mutant": "the door's self-check runs on no symbol",
+   "file": "api/services/door_self_verify.py",
+   "from": "        supply = lambda rows_: {**watched(raw_supply(rows_), empty), \"ticker\": sym}   # noqa: E731\n",
+   "to": "        supply = lambda rows_: watched(raw_supply(rows_), empty)   # noqa: E731\n",
+   "rail": "python -m pytest tests/test_script_bar_ticker.py -q -p no:cacheprovider -k \"test_every_run_of_the_self_check_is_on_the_charts_symbol\"",
+   "expectRed": "test_every_run_of_the_self_check_is_on_the_charts_symbol"
+  },
+  {
+   "id": "BT-14",
+   "mutant": "the writer's probe runs on no symbol",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            ssl.run(source, bars, ticker=PROBE_TICKER)\n",
+   "to": "            ssl.run(source, bars)\n",
+   "rail": "python -m pytest tests/test_script_bar_ticker.py -q -p no:cacheprovider -k \"test_the_writers_probe_runs_on_a_symbol_no_setting_holds\"",
+   "expectRed": "test_the_writers_probe_runs_on_a_symbol_no_setting_holds"
+  }
+ ]
+}

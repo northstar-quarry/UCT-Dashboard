@@ -1572,7 +1572,7 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
-            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked")}
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked", "blank")}
         return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
     except Exception:                                  # noqa: BLE001
         return {"outputs": outs, "drawings": None}
@@ -3370,8 +3370,10 @@ def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:
                     empty.add(str(key).split("|")[0] or str(key).split("|")[1] or str(key))
                 return ans
             out["reads"] = {**reads, "read": read}
+        from api.services import door_chart_reads as der
         for did, col in (out.get("data_columns") or {}).items():
-            if _all_empty(col):
+            # (2026-12-21) a column the chart's own document answers with nothing is the build's silence, not a gap here
+            if _all_empty(col) and not isinstance(col, der.HeldNone):
                 empty.add(str(did))
         return out
     except Exception:                                  # noqa: BLE001
@@ -3430,7 +3432,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             return _skip(v, "declares-reads")          # reads this check cannot supply: not run, nothing said
         empty: set = set()                             # (2026-12-13) the declared reads that came back with no value
         raw_supply = supply
-        supply = lambda rows_: watched(raw_supply(rows_), empty)   # noqa: E731
+        # (2026-12-21) every run of this check is on the chart's own symbol, as the chart runs it (`bar.ticker`)
+        supply = lambda rows_: {**watched(raw_supply(rows_), empty), "ticker": sym}   # noqa: E731
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
