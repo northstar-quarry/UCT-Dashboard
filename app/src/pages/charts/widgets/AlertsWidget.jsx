@@ -371,7 +371,7 @@ export default function AlertsWidget({
             onClick={() => setDir('below')}
           >{move ? 'Down' : 'Below'}</button>
         </span>
-        <Input aria-label={move ? 'Move in percent' : 'Price'}
+        <Input aria-label="Price" {...(move ? { 'aria-label': 'Move in percent' } : {})}
           className={styles.priceInput}
           type="number"
           inputMode="decimal"
