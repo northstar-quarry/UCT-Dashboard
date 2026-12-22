@@ -1947,7 +1947,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (markersHere) markOutcomes.set(inst.instanceId, marks)
       const markersCleared = () => { if (markersHere) markOutcomes.set(inst.instanceId, markersWithheldWith(marks)) }
       const markLive = marks ? attempt(() => tradeMarkerObjects(marks)).value || [] : []
-      const markSig = markersHere ? `:mk:${markLive.map((o) => `${o.id}=${o.props.text}`).join(',')}` : ''
+      const markSig = markersHere ? `:mk:${markLive.map((o) => `${o.id}=${o.blank ? '' : o.props.text}`).join(',')}` : ''
       // ⭐⭐ ENGINE 53 — A HOST DOCUMENT'S RUN HALF (`nativeRegistry.js::withRunHalf`), read off
       // the column record step 1 computed. `served`: the run's drawings, through the run's
       // branch below, and the host program's are NOT drawn (never both pictures). `pending`:
