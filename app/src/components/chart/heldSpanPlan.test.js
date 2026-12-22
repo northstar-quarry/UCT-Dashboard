@@ -2,7 +2,7 @@
 // ⚰️ Production trace (1D -> 5m with Fred RS on RDDT): 20 /api/bars requests in one switch, SPX 5m at 2,000 / 600 /
 // 5,000 / 10,000 / 40,000 rows, and a Fred RS legend blank for 0.6-1.1 s on every first intraday visit.
 import { describe, expect, it } from 'vitest'
-import { heldFloorFor, heldRowsFor, heldSpanOn, intradayLikeTf } from './heldSpanPlan'
+import { heldFloorFor, heldRowsFor, heldSpanOn, intradayLikeTf, heldLatchNext, HELD_LATCH_EMPTY } from './heldSpanPlan'
 import { heldSpanFor } from './engine/useSecondarySources'
 import { heldDepthOf } from './engine/otherSymbols'
 import { fullBarsFor } from '../../utils/barsBackfill'
@@ -70,3 +70,60 @@ describe('only the current timeframe’s own rows count', () => {
     expect(['D', 'W', 'M', '2D', '3M'].map(intradayLikeTf)).toEqual([false, false, false, false, false])
   })
 })
+
+// ⭐ (2026-12-22, one pass per press) the held depth is decided in the render that binds the rows. StockChart applied
+// this rule in an effect, one render late: two state writes after every switch's commit.
+describe('heldLatchNext: the held rows and sessions after a render, decided in that render', () => {
+  // the effect it replaces, run to its fixed point: what the two pieces of state ended on after the extra renders
+  const oldLoop = (state, tf, rows, newestT, rung, barCount) => {
+    let { loaded, sessions } = state
+    for (let i = 0; i < 4; i++) {
+      const n = heldRowsFor(tf, rows, newestT)
+      const span = heldSpanOn(tf, loaded.n, loaded.tf, barCount)
+      if (n > 0 && heldSpanOn(tf, n, tf, barCount) !== span) loaded = { tf, n }
+      if (n > 0 && rung !== sessions) sessions = rung
+    }
+    return { loaded, sessions }
+  }
+
+  it('a chart with no rows keeps what it held (the same object: nothing to write)', () => {
+    const held = { loaded: { tf: '5', n: 50000 }, sessions: 512 }
+    expect(heldLatchNext(held, '5', 0, null, 0, 600)).toBe(held)
+    // the previous timeframe's rows, still on screen, are no rows of this one
+    expect(heldLatchNext(held, 'D', 30000, SECS, 512, 600)).toBe(held)
+    expect(heldLatchNext(HELD_LATCH_EMPTY, 'D', 0, null, 0, 600)).toBe(HELD_LATCH_EMPTY)
+  })
+
+  it('the sessions follow the rows in the same step, and rows that do not move the span leave the count alone', () => {
+    const a = heldLatchNext(HELD_LATCH_EMPTY, '60', 1050, SECS, 256, 600)
+    expect(a.sessions).toBe(256)
+    expect(a.loaded).toBe(HELD_LATCH_EMPTY.loaded)             // 1,050 rows are under the floor's rung: the span did not move
+    const b = heldLatchNext(a, '60', 630, SECS, 128, 600)      // another symbol, a shorter history
+    expect(b).toEqual({ loaded: a.loaded, sessions: 128 })
+    expect(heldLatchNext(b, '60', 640, SECS, 128, 600)).toBe(b)
+  })
+
+  it('rows past the rung raise the span once', () => {
+    const big = heldFloorFor('5') * 3
+    const a = heldLatchNext(HELD_LATCH_EMPTY, '5', big, SECS, 1024, 600)
+    expect(a.loaded).toEqual({ tf: '5', n: big })
+    expect(heldSpanOn('5', a.loaded.n, a.loaded.tf, 600)).toBeGreaterThan(heldSpanOn('5', 0, null, 600))
+    expect(heldLatchNext(a, '5', big + 5, SECS, 1024, 600)).toBe(a)
+  })
+
+  it('is the fixed point of the effect it replaces, over a walk of switches and timeframes', () => {
+    const steps = [
+      ['D', 1200, '2026-11-20', 0, 600], ['D', 720, '2026-11-20', 0, 600], ['60', 1050, SECS, 256, 600], ['60', 0, null, 0, 600],
+      ['60', 630, SECS, 128, 600], ['5', 0, null, 0, 600], ['5', 62000, SECS, 1024, 600], ['5', 600, SECS, 64, 600],
+      ['D', 600, SECS, 64, 12500], ['D', 12500, '2026-11-20', 0, 12500], ['1', 45000, SECS, 128, 600], ['1', 20500, SECS, 64, 600],
+    ]
+    let now = HELD_LATCH_EMPTY, old = { loaded: { tf: null, n: 0 }, sessions: 0 }
+    for (const [tf, rows, newestT, rung, barCount] of steps) {
+      now = heldLatchNext(now, tf, rows, newestT, rung, barCount)
+      old = oldLoop(old, tf, rows, newestT, rung, barCount)
+      expect(now, `${tf} ${rows}`).toEqual(old)
+      expect(heldSpanOn(tf, now.loaded.n, now.loaded.tf, barCount)).toBe(heldSpanOn(tf, old.loaded.n, old.loaded.tf, barCount))
+    }
+  })
+})
+

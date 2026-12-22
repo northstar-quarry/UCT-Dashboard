@@ -20,6 +20,10 @@
 // definitions the engine is not allowed to draw; fetching for those would be
 // network traffic for series that will never be bound.
 import { useEffect, useMemo, useState } from 'react'
+// (2026-12-22, one pass per press) `useQuietState`: its setter calls React only for a value that differs from the one
+// written. The clears below (`prev => prev` when nothing is held) ran on every chart switch, and with anything else
+// pending on the chart React re-ran the whole chart body to find nothing changed (chart/useKeyedState.js).
+import { useQuietState } from '../useKeyedState'
 import { symbolsNeeded } from './sourceRef'
 import { fetchableOtherSymbols, isPineOriginDoc, heldKeyParts, heldDepthOf, OWN_DAILY_KEY, BARS_ASK_MAX, eventsNeeded, financialNeeded,
   financialSymbolsNeeded,
@@ -294,7 +298,7 @@ export function ownDailyNeeded(instances, defOf, tf, symbol = null, ask = runtim
 
 export function useSecondarySources(instances, defOf, tf, barCount, fetcher, revalidate, chartFormingOf, chartSymbol = null,
   chartSymbolMeta = null, heldSessions = 0, extended = false) {
-  const [state, setState] = useState(EMPTY)
+  const [state, setState] = useQuietState(EMPTY)
   // ⭐⭐ (switch smoothness) bumped when a question asked off this thread answers NO: the needed set is read again
   const [ownDailyGen, setOwnDailyGen] = useState(0)
   // ⭐⭐ (2026-11-26, Fred RS load time) this chart's slot in the page's boot record (`lib/bootSecondaryBars.js`)
@@ -463,7 +467,7 @@ export function useOtherSymbolExchanges(instances, defOf, revalidate) {
  *   this chart needs none
  */
 export function useLowerTfSources(instances, defOf, symbol, tf, barCount, fetcher, revalidate) {
-  const [state, setState] = useState(EMPTY)
+  const [state, setState] = useQuietState(EMPTY)
 
   useEffect(() => {
     const sym = typeof symbol === 'string' ? symbol.trim().toUpperCase() : ''

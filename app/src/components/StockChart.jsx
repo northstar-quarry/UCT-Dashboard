@@ -2064,7 +2064,7 @@ import { chromePlan, capturedPriceRange, viewLockFractions, joinedAutoscaleExten
 import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './chart/viewLockHeal'
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
-import { heldRowsFor, heldSpanOn } from './chart/heldSpanPlan'
+import { heldSpanOn, heldLatchNext, HELD_LATCH_EMPTY } from './chart/heldSpanPlan'
 import { useCalcFrames } from './chart/engine/useCalcFrames'
 import { useFundamentalSources } from './chart/engine/useFundamentalSources'
 import { useMarketCapAuthority } from './chart/engine/useMarketCapAuthority'
@@ -2120,7 +2120,7 @@ import {
 import { BARSTORE } from './chart/barStoreSwitch'
 import { serverNow } from '../lib/serverClock'
 import { noteRender } from '../lib/renderCause'
-import { useKeyedState } from './chart/useKeyedState'
+import { useKeyedState, useQuietState } from './chart/useKeyedState'
 import {
   LEGACY_LIVE, devOnScreenSource, liveAfterSetData, liveAfterVolumeSetData,
   useLegacyGapWatchdog, useLegacyLiveReset, useLegacyWriterA, useLegacyPushWriterB, useLegacyHeldPushFold,
@@ -4640,6 +4640,9 @@ function StockChartBody({
   // Any other symbol: `_econId` is false and every value below is the prop itself.
   const _econId = isEconomicId(sym)
   const resolvedTf = _econId ? economicPrimaryTf(tf || prefs.default_chart_tf) : (tf || prefs.default_chart_tf || 'D')
+  // ⭐ (2026-12-22, one pass per press) what this chart's per-symbol state is keyed by (`chart/useKeyedState.js`): state
+  // a switch must clear reads its initial value in the render that changes this key, with no effect and no second pass
+  const symTfKey = `${sym}\u0000${resolvedTf}`
   const econPrimary = useEconomicPrimary(_econId ? sym : null, resolvedTf)
   // ⭐ A RATIO (`QQQ/SPY`) is not an instrument either: its candles are its legs' candles combined (`useRatioPrimary`,
   // called once the session and the date window are known, below `_storeDevPaintRef`). Same seam, every timeframe, LIVE:
@@ -5182,7 +5185,7 @@ function StockChartBody({
   // charts (Model Book, exact-date-range exhibits) where the overlay isn't wanted.
   const dpSettingEnabled = !!cs.darkPool?.enabled && isPaidUser && !darkPoolBars && !_econId
     && !exactDateRange && !frozen && !modelBookLook
-  const [dpSettingsBars, setDpSettingsBars] = useState(null)
+  const [dpSettingsBars, setDpSettingsBars] = useQuietState(null)   // (a clear of what is already clear calls React not at all)
   useEffect(() => {
     if (!dpSettingEnabled || !sym) { setDpSettingsBars(null); return }
     let cancelled = false
@@ -5437,9 +5440,9 @@ function StockChartBody({
   })
   // The trader-archive call whose levels a desk-marker click drew (archiveCallLevels). One at a
   // time; a second click on the same marker clears it, and a symbol change always clears it.
-  const [deskCallLevels, setDeskCallLevels] = useState(null)
+  // (2026-12-22) keyed to the symbol: another symbol reads `null` in its own render (no clearing effect, no second pass)
+  const [deskCallLevels, setDeskCallLevels] = useKeyedState(sym, null)
   const deskCallLinesRef = useRef([])
-  useEffect(() => { setDeskCallLevels(null) }, [sym])
   useEffect(() => {
     const series = candleSeriesRef.current
     if (!series) return undefined
@@ -5469,9 +5472,9 @@ function StockChartBody({
   // (earningsEvents itself is derived AFTER filteredBars is declared — see below.)
   // ⭐ (2026-12-22, one pass per press) IT BELONGS TO THE SYMBOL AND TIMEFRAME IT WAS OPENED ON (`chart/useKeyedState.js`):
   // another symbol or timeframe reads `null` in the render that changes it. The effect that stood below
-  // (`setEarningsPopup(null)` on [sym, resolvedTf]) wrote state after every switch's commit: a second update of this
-  // whole body in the press, for a popover that is nearly always closed already.
-  const symTfKey = `${sym}\u0000${resolvedTf}`
+  // (`setEarningsPopup(null)` on [sym, resolvedTf]) wrote state after every switch's commit, one of seventeen such
+  // writes per chart per switch (the render-cause probe, 2026-12-22): with anything else pending React re-ran this whole
+  // body for them. The setter itself calls React only for a value that differs from the one written.
   const [earningsPopup, setEarningsPopup] = useKeyedState(symTfKey, null)
 
   // The INSTANCE whose settings dialog is open (null = closed). One instance id,
@@ -5625,8 +5628,8 @@ function StockChartBody({
   // The team's reference lines for the archive setup a clicked pattern detection belongs to
   // (PatternArchiveStats -> GET /api/wisdom/archive/pattern/{id}?ticker=, `lines`, flag-gated
   // server-side). Display only; a symbol change or closing the panel clears them.
-  const [archiveRefLines, setArchiveRefLines] = useState(null)
-  useEffect(() => { setArchiveRefLines(null) }, [sym])
+  // (2026-12-22) keyed to the symbol: another symbol reads `null` in its own render (no clearing effect, no second pass)
+  const [archiveRefLines, setArchiveRefLines] = useKeyedState(sym, null)
   const mergedPriceLines = useMemo(
     () => [...(priceLines || []), ...(j2.priceLines || []), ...dpLines, ...gexLines, ...(archiveRefLines || [])],
     [priceLines, j2.priceLines, dpLines, gexLines, archiveRefLines],
@@ -5878,7 +5881,7 @@ function StockChartBody({
       ...(_firstTradeDatePending ? { firstTradeDatePending: true } : {}),
     } : null
   ), [sym, tickerMeta, _firstTradeDate, _firstTradeDatePending])
-  const [ipoPopup, setIpoPopup] = useState(null)  // { date, x, y } first-trade tag
+  const [ipoPopup, setIpoPopup] = useKeyedState(symTfKey, null)  // { date, x, y } first-trade tag; keyed: a switch reads null in its own render
   const ipoPopupRef = useRef(null)        // the tag element (for outside-click dismiss)
   // Watermark meta (live ticker meta, or Model Book's curated name / sector / industry: `watermarkMetaOf`).
   const watermarkMeta = _mv.watermarkMeta(watermarkName, watermarkSector, watermarkIndustry, tickerMeta)
@@ -7971,7 +7974,7 @@ function StockChartBody({
   //
   // ⛔ AND IT IS NOT A WRITER OF BARS. It writes one instance input and nothing
   // else; the developing-bar writers (`singleWriterIndex.test.js`) are untouched.
-  const [rsPick, setRsPick] = useState(null)
+  const [rsPick, setRsPick] = useKeyedState(symTfKey, null)   // keyed: a switch reads null in its own render (no clearing effect)
   const rsPickArmed = rsPick && rsPick.sym === sym && rsPick.tf === resolvedTf && resolvedTf === 'D' ? rsPick : null
   const rsPickRef = useRef(null)
   rsPickRef.current = rsPickArmed
@@ -7979,7 +7982,6 @@ function StockChartBody({
   // SAME object (the library hands one param to every subscriber), so a candle
   // click that anchored the check does not also open a news story.
   const rsPickTookRef = useRef(null)
-  useEffect(() => { setRsPick(null) }, [sym, resolvedTf])
   const cancelRsPick = useCallback(() => { rsPickRef.current = null; setRsPick(null) }, [])
   const armRsPick = useCallback((instanceId, input) => {
     if (!instanceId || typeof input !== 'string' || !input) return
@@ -8009,12 +8011,11 @@ function StockChartBody({
   // after another in source order, until every pick is made. Escape / Cancel keeps the instance
   // waiting and stops the auto-arm for it on this chart; the chip menu's "Set <title> on chart"
   // re-arms it. ⛔ Never armed across a symbol or timeframe change (derived, as `rsPickArmed`).
-  const [pinePick, setPinePick] = useState(null)
+  const [pinePick, setPinePick] = useKeyedState(symTfKey, null)   // keyed, as `rsPick`
   const pinePickArmed = pinePick && pinePick.sym === sym && pinePick.tf === resolvedTf ? pinePick : null
   const pinePickRef = useRef(null)
   pinePickRef.current = pinePickArmed
   const pinePickDeclinedRef = useRef(new Set())
-  useEffect(() => { setPinePick(null) }, [sym, resolvedTf])
   const cancelPinePick = useCallback(() => {
     const was = pinePickRef.current
     if (was) pinePickDeclinedRef.current.add(was.instanceId)
@@ -10009,24 +10010,12 @@ function StockChartBody({
   // ⭐⭐ (2026-11-22) …and IT STARTS AT THE DEPTH THIS TIMEFRAME'S CHART IS ABOUT TO HOLD (`chart/heldSpanPlan.js`): one
   // page, one run, instead of climbing the ladder behind the chart's own fills (20 requests and a 0.6-1.1 s blank Fred RS
   // legend on every first intraday visit, measured on production). Only THIS timeframe's own rows can raise it.
-  const [_heldLoaded, _setHeldLoaded] = useState({ tf: null, n: 0 })
-  const _heldSpan = heldSpanOn(resolvedTf, _heldLoaded.n, _heldLoaded.tf, barCount)
-  // ⭐⭐ (e91, the e88 in-session capture) — AND THE SESSIONS THOSE BARS SPAN (`heldSessionsRef`, counted on the exchange
-  // calendar where the rows are bound), kept on a rung (`heldSessionsRung`), so the held daily rows reach the chart's first
-  // session: a count of bars / 78 held RDDT's regular-hours 5m chart 7 sessions short and its run was refused
-  const [_heldSessions, _setHeldSessions] = useState(0)
-  useEffect(() => {
-    const loaded = heldRowsFor(resolvedTf, barCountRef.current, heldNewestTRef.current)
-    // (a chart with no rows keeps both: the sessions of no rows are no sessions, the same false dip)
-    if (loaded > 0 && heldSpanOn(resolvedTf, loaded, resolvedTf, barCount) !== _heldSpan) _setHeldLoaded({ tf: resolvedTf, n: loaded })
-    const rung = heldSessionsRung(heldSessionsRef.current)
-    if (loaded > 0 && rung !== _heldSessions) _setHeldSessions(rung)
-  })
-  // ⭐⭐ (2026-11-19, e83 live) — and the symbol BINDING the run is handed (`symbolMeta`), so the own-daily question
-  // is asked of the script as the run builds it (Fred RS branches on `syminfo.industry`)
-  const secondarySources = useSecondarySources(
-    _storedInstances, _defOf, resolvedTf, _heldSpan, instFetcher, _otherSymbolsRevalidate, _chartFormingOf, sym, symbolMeta,
-    _heldSessions, !!showExtended)
+  // ⭐ (2026-12-22, one pass per press) THE HELD SPAN, THE HELD SESSIONS AND `useSecondarySources` MOVED BELOW THE ROWS
+  // (search `_heldLatchRef`). They stood here as two pieces of state fed by an effect that read the loaded rows AFTER the
+  // render that bound them: every switch onto a symbol with another session rung wrote `_setHeldSessions` in the passive
+  // phase of the press and rendered this whole body a second time before the paint (the render-cause probe: 10 of 12
+  // chart renders on cold switches), and asked the other symbol's rows twice (the old rung, then the new one). Nothing
+  // between here and there reads them.
   // ⭐ C26 — our store's exchange for each other symbol a Pine document reads
   // (`request.security("AMEX:SPY", …)`), so the bind can match the spelling.
   const otherSymbolExchangeOf = useOtherSymbolExchanges(_storedInstances, _defOf, _otherSymbolsRevalidate)
@@ -10169,7 +10158,7 @@ function StockChartBody({
   // after 12 tries, and without this the skeleton then spun forever (audit
   // 2026-10-08, ZZQXV). After WARMING_GIVE_UP_MS of continuous warming, stop the
   // skeleton and say so honestly; a real cold fetch lands in a few seconds.
-  const [warmingGaveUp, setWarmingGaveUp] = useState(false)
+  const [warmingGaveUp, setWarmingGaveUp] = useQuietState(false)   // (the effect below writes `false` on every warming change: nearly always the value held)
   useEffect(() => {
     setWarmingGaveUp(false)
     if (!_warmingRaw) return undefined
@@ -11611,6 +11600,20 @@ function StockChartBody({
   const _spanFirstT = displayBars?.length ? displayBars[0].t : null
   const _spanLastT = displayBars?.length ? displayBars[displayBars.length - 1].t : null
   heldSessionsRef.current = useMemo(() => sessionsSpanned(_spanFirstT, _spanLastT), [_spanFirstT, _spanLastT])
+  // ⭐ (2026-12-22, one pass per press) ...and read HERE, in the render that bound the rows (`chart/heldSpanPlan.js`
+  // `heldLatchNext`: the same rule the effect applied one render late). The latch is what the last COMMITTED render
+  // held (a chart with no rows keeps it), written in the layout phase, so a render React discards leaves no trace.
+  const _heldLatchRef = useRef(HELD_LATCH_EMPTY)
+  const _heldNow = heldLatchNext(_heldLatchRef.current, resolvedTf, displayBars?.length || 0, heldNewestTRef.current,
+    heldSessionsRung(heldSessionsRef.current), barCount)
+  useLayoutEffect(() => { _heldLatchRef.current = _heldNow })
+  const _heldSpan = heldSpanOn(resolvedTf, _heldNow.loaded.n, _heldNow.loaded.tf, barCount)
+  const _heldSessions = _heldNow.sessions
+  // ⭐⭐ (2026-11-19, e83 live) — and the symbol BINDING the run is handed (`symbolMeta`), so the own-daily question
+  // is asked of the script as the run builds it (Fred RS branches on `syminfo.industry`)
+  const secondarySources = useSecondarySources(
+    _storedInstances, _defOf, resolvedTf, _heldSpan, instFetcher, _otherSymbolsRevalidate, _chartFormingOf, sym, symbolMeta,
+    _heldSessions, !!showExtended)
   // ⭐⭐ (2026-11-23, coordinator ruling) THE INDEX-HISTORY DISCLOSURE: an instance whose index series (SPX / NDX) is served
   // with our data vendor's older intraday history JOINED before Yahoo's window, on a chart whose oldest loaded bar reaches
   // that history (`indexHistoryNotice.readsVendorPrefix`), carries one sentence in its pane's disclosure strip. Decided
@@ -12377,7 +12380,7 @@ function StockChartBody({
   // ⭐ (switch render cuts, 2026-11-20) EMPTY IS ONE FROZEN ARRAY, and "no comparisons" writes it only when the
   // list is not already empty. The effect below runs on every symbol switch, and a fresh `[]` each time is a
   // new state value: it re-ran the whole StockChart render, before the switch could paint, to print nothing.
-  const [comparisonFramed, setComparisonFramed] = useState(NO_FRAMED_COMPARISONS)
+  const [comparisonFramed, setComparisonFramed] = useQuietState(NO_FRAMED_COMPARISONS)   // (cleared on every symbol: nearly always clear already)
   const clearComparisonFramed = () => setComparisonFramed((prev) => (prev.length ? NO_FRAMED_COMPARISONS : prev))
   const framedSrcRef = useRef({ bars: null, comps: [], cmpData: null })
   framedSrcRef.current = { bars: filteredBars, comps: enabledComparisons, cmpData: comparisonsData }
@@ -20945,7 +20948,7 @@ function StockChartBody({
     return () => { try { chart.unsubscribeClick(handler) } catch {} }
   }, [cs.markers?.ipo, chartReady, chartGen])
 
-  useEffect(() => { setIpoPopup(null) }, [sym, resolvedTf])
+  // (the first-trade tag closes on a symbol or timeframe change: keyed state, see `ipoPopup`. No effect.)
 
   // Dismiss the IPO tag on ANY interaction outside it — an outside click, or the
   // start of a chart drag (pointerdown) — and on Escape. Fixed-positioned, so it
