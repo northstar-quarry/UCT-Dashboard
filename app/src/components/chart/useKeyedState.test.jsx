@@ -6,6 +6,11 @@ import { describe, it, expect } from 'vitest'
 import { useState } from 'react'
 import { renderHook, act } from '@testing-library/react'
 import { useKeyedState, useQuietState } from './useKeyedState'
+import STOCKCHART_SRC from '../StockChart.jsx?raw'
+import SECONDARY_SRC from './engine/useSecondarySources.js?raw'
+import FUNDAMENTAL_SRC from './engine/useFundamentalSources.js?raw'
+import MARKETCAP_SRC from './engine/useMarketCapAuthority.js?raw'
+import SESSIONEXT_SRC from '../../hooks/useSessionExtBars.js?raw'
 
 function mount(initialKey = 'AAA|D') {
   const seen = []
@@ -158,3 +163,37 @@ describe('a write that changes nothing calls React not at all', () => {
     expect(view.result.current.v).toBe(null)
   })
 })
+
+// The chart's own wiring, read from the code (comments stripped). A switch made SEVENTEEN writes of the value already
+// held per chart in its passive phase (the render-cause probe, 2026-12-22). Each one alone is invisible to a render
+// count: React drops it early unless something else is pending on the chart. So each is held by name here; the mounted
+// rail (StockChart.switchStateRenders "a switch onto rows the store holds") holds what they add up to.
+describe('the chart body clears per-symbol state without writing it (the code)', () => {
+  const code = (raw) => raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`])\/\/.*$/gm, '$1')
+  const chart = code(STOCKCHART_SRC)
+
+  it('state a switch must clear is keyed to the symbol (and timeframe), with no clearing effect left', () => {
+    for (const name of ['earningsPopup', 'ipoPopup', 'activeTool', 'selectedId', 'rsPick', 'pinePick']) {
+      const set = 'set' + name[0].toUpperCase() + name.slice(1)
+      expect(chart, name).toMatch(new RegExp(`const \\[${name}, ${set}\\] = useKeyedState\\(symTfKey, null\\)`))
+    }
+    for (const name of ['deskCallLevels', 'archiveRefLines']) {
+      const set = 'set' + name[0].toUpperCase() + name.slice(1)
+      expect(chart, name).toMatch(new RegExp(`const \\[${name}, ${set}\\] = useKeyedState\\(sym, null\\)`))
+    }
+    expect(chart).toMatch(/const symTfKey = `\$\{sym\}\\u0000\$\{resolvedTf\}`/)
+    // the effects they replace: a write after every switch's commit
+    expect(chart).not.toMatch(/useEffect\(\(\) => \{\s*set(EarningsPopup|IpoPopup|ActiveTool|SelectedId|RsPick|PinePick|DeskCallLevels|ArchiveRefLines)\(null\)[\s\S]{0,60}?\}, \[sym(, resolvedTf)?\]\)/)
+  })
+
+  it('the conditional clears go through a setter that does not call React for the value written', () => {
+    expect(chart).toMatch(/const \[dpSettingsBars, setDpSettingsBars\] = useQuietState\(null\)/)
+    expect(chart).toMatch(/const \[warmingGaveUp, setWarmingGaveUp\] = useQuietState\(false\)/)
+    expect(chart).toMatch(/const \[comparisonFramed, setComparisonFramed\] = useQuietState\(NO_FRAMED_COMPARISONS\)/)
+    expect(code(SECONDARY_SRC).match(/const \[state, setState\] = useQuietState\(EMPTY\)/g)).toHaveLength(2)
+    expect(code(FUNDAMENTAL_SRC)).toMatch(/const \[state, setState\] = useQuietState\(EMPTY\)/)
+    expect(code(MARKETCAP_SRC)).toMatch(/const \[map, setMap\] = useQuietState\(null\)/)
+    expect(code(SESSIONEXT_SRC)).toMatch(/const \[state, setState\] = useQuietState\(\{ sym: null, agg: null, ready: false \}\)/)
+  })
+})
+
