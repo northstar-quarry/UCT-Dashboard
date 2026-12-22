@@ -392,6 +392,8 @@
  * ` · SPY` tail and the number keep their width. Max width 168 px. The 44 px
  * tap target stays (the `.chip` phone rule's height and min-width). */
 .chipValStale { color: var(--legend-ink-muted, var(--text-muted)); font-weight: 500; }
+/* (2026-12-22) a plot with no value on this bar: the na mark, in the same muted ink */
+.chipValNa { color: var(--legend-ink-muted, var(--text-muted)); font-weight: 500; }
 @media (max-width: 640px) {
   .chip.chipText {
     display: inline-flex;

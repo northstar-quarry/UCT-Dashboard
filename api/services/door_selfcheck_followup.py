@@ -187,6 +187,7 @@ def with_changed_parts(verdict: Any, source: Any, prior_source: Any) -> Any:
             return verdict
         facts = verdict.facts
         got: List[List[Dict[str, Any]]] = []
+        kept: List[List[Dict[str, Any]]] = []     # (2026-12-22) what the change did to the parts that were there before
 
         def compare() -> None:
             rows = _rows(facts)
@@ -195,11 +196,15 @@ def with_changed_parts(verdict: Any, source: Any, prior_source: Any) -> Any:
             new = _run(source, rows, facts["sym"], facts["tf"])
             old = _run(prior_source, rows, facts["sym"], facts["tf"]) if new is not None else None
             if new is not None and old is not None:
+                from api.services import door_followup_kept   # noqa: PLC0415 -- read where it is used
+                kept.append(door_followup_kept.kept_changes(new, old, len(rows)))
                 got.append(changed_parts(new, old, len(rows), source, prior_source))
 
         worker = threading.Thread(target=compare, name="door-followup-parts", daemon=True)
         worker.start()
         worker.join(FOLLOWUP_CEILING_S)
+        if kept and kept[0]:                       # rides on the facts whether or not a part was added or altered
+            facts = verdict.facts = {**facts, "kept_changed": list(kept[0])}
         if not got or not got[0]:
             return verdict
         parts = got[0]

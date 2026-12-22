@@ -1,15 +1,15 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "OUTPUT DRAW ARGUMENTS (2026-12-21): a row drawn bar by bar takes its presentation from the host translation's output record, and `show_last` and `trackprice` (the two the host translation names as not carried, `pine:chart-only`) are in no record, so the per-bar lane drew the plot as if they were not written and said nothing (a constant written with `show_last = 1` was a line across the whole chart). `outputDrawArgs.js` reads them off the source; `memberPaneDefinition.js::runtimeLaneDocument` withholds a `show_last` row by name and names `trackprice` on the drawn row. Each rule broken once must turn its rail red.",
+ "about": "OUTPUT DRAW ARGUMENTS (2026-12-21): a row drawn bar by bar takes its presentation from the host translation's output record, and `show_last` and `trackprice` (the two the host translation names as not carried, `pine:chart-only`) are in no record, so the per-bar lane drew the plot as if they were not written and said nothing (a constant written with `show_last = 1` was a line across the whole chart). `outputDrawArgs.js` reads them off the source; `memberPaneDefinition.js::runtimeLaneDocument` withholds a `show_last` row by name and names `trackprice` on the drawn row. Each rule broken once must turn its rail red. (engine 125) A `show_last` window the host translation reads is on the record and CARRIED on both lanes; only a window it cannot read is withheld by name.",
  "mutants": [
   {
    "id": "DA-1",
-   "mutant": "a row written with `show_last` is drawn whole again (the withhold is never applied)",
+   "mutant": "a row written with a `show_last` this pane cannot read is drawn whole again (the withhold is never applied)",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
    "from": "    if (drawArgs.withheld.has(o)) { withheld.push({ label, why: drawArgs.withheld.get(o), o }); continue }\n",
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
-   "expectRed": "two plots, one written with `show_last`: one row, one sentence"
+   "expectRed": "two plots, one written with a `show_last` this pane cannot read: one row, one sentence"
   },
   {
    "id": "DA-2",
@@ -22,12 +22,12 @@
   },
   {
    "id": "DA-3",
-   "mutant": "`show_last` is only named, and the row is drawn across the whole chart",
+   "mutant": "an unread `show_last` is only named, and the row is drawn across the whole chart",
    "file": "app/src/components/chart/builder/memberPane/outputDrawArgs.js",
-   "from": "    effect: 'withheld',\n    why: 'its `show_last` draws it on the last bars only on TradingView, which this pane does not apply',",
-   "to": "    effect: 'named',\n    note: 'its `show_last` draws it on the last bars only on TradingView, which this pane does not apply',",
+   "from": "    effect: 'withheld',\n    why: 'its `show_last` draws it on the last bars only on TradingView, and the window is not a number this pane can read',",
+   "to": "    effect: 'named',\n    note: 'its `show_last` draws it on the last bars only on TradingView, and the window is not a number this pane can read',",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
-   "expectRed": "plot(show_last =): withheld"
+   "expectRed": "plot: the only row, with a window this pane cannot read"
   },
   {
    "id": "DA-4",
@@ -73,6 +73,24 @@
    "to": "    const rowName = o.title || o.kind\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
    "expectRed": "a row with no title is named as its withheld neighbours are (`plot 2`), never by a bare call name twice"
+  },
+  {
+   "id": "DA-9",
+   "mutant": "a `show_last` window the record carries is withheld anyway (the row the host lane draws on its last bars is missing here)",
+   "file": "app/src/components/chart/builder/memberPane/outputDrawArgs.js",
+   "from": "      if (spec.carried && spec.carried(o)) continue\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
+   "expectRed": "both rows, and the window is on its row"
+  },
+  {
+   "id": "DA-10",
+   "mutant": "any `showLast` on the record counts as a read window (a window of the wrong kind is drawn whole)",
+   "file": "app/src/components/chart/builder/memberPane/outputDrawArgs.js",
+   "from": "    carried: (o) => Number.isInteger(o.showLast) && o.showLast >= 0,",
+   "to": "    carried: (o) => o.showLast !== undefined,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runtimeOutputArguments.test.js",
+   "expectRed": "a window of the wrong kind still is"
   }
  ]
 }

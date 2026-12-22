@@ -1381,6 +1381,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // the member is told why.
   const withheld = new Set()
   drawable.forEach((o, i) => {
+    // ⭐ (pine/show-last-drawn) the row draws its last N bars only (`pine.js::outputShowLast`)
+    if (o && Number.isInteger(o.showLast) && o.showLast >= 0 && rows[i]) rows[i].showLast = o.showLast
     const d = o && o.displace
     if (!Number.isInteger(d) || d >= 0) return
     rows[i].displace = d
@@ -3060,7 +3062,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // `candlesNotDrawn` on the answer, for a reader that grades a candle (the vendor harness).
   const candlesNotDrawn = []
   // ⭐⭐ (2026-12-21) THE ARGUMENTS OF A PLOT THE HOST TRANSLATION NAMES AND NO OUTPUT RECORD CARRIES (`outputDrawArgs.js`):
-  // `show_last` changes what is on the pane, so that row is withheld by name; `trackprice` adds a price line to a plot
+  // `show_last` changes what is on the pane: a window the host translation reads is on the record and the row carries it
+  // (`showLast`, engine 125); one it cannot read withholds the row by name. `trackprice` adds a price line to a plot
   // drawn as TradingView draws it, and the row says what it is drawn without.
   // ⚰️ None was read on this lane: a constant written with `show_last = 1` was a line across the whole chart.
   // ⛔ One this reader cannot pin to a row: a withholding one declines the document by name, a naming one is said
@@ -3297,6 +3300,9 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       ...lineStyleRowOf(o, typeof p.style === 'string' ? p.style : 'line', lineStyleNotes),
       // ⭐ WS-E — a leftward `offset`, drawn by the binder as a host row's is.
       ...(Number.isInteger(displace) && displace < 0 ? { displace } : {}),
+      // ⭐ (pine/show-last-drawn) `show_last = N`, from the host row as the host lane's rows carry it: a candle's is
+      // its own fact (`runtimeCandlePresentation`, withheld by name)
+      ...(!candle && o && Number.isInteger(o.showLast) && o.showLast >= 0 ? { showLast: o.showLast } : {}),
       // ⭐ e98 E3 — marked for `settleDisplaceInputs` (non-enumerable: never written as it stands)
       ...(displaceSetting ? { [DISPLACE_PENDING]: displaceSetting } : {}),
       // The host output this row draws — the vendor harness and the pane's

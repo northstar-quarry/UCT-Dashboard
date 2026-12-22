@@ -1,0 +1,150 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "SHOW_LAST DRAWN (pine/show-last-drawn): `plot(x, show_last = N)`, `plotshape` and `plotchar` are drawn on the last N bars of the loaded series, as TradingView draws them. The translation reads the window by name or by position and folds it as a paint's is (`pine.js::outputShowLast`), both lanes carry it on the row (`plots[].showLast`), the document validates it in the browser and on the server, and the binder blanks the drawing before the window, after the displacement (`binder.js::lastBarsColumn`). The column is never touched. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "SL-1",
+   "mutant": "a line is drawn on every bar again (the window never reaches the points)",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "  const column = lastBarsColumn(displaced, showLastOf(b.plot))\n",
+   "to": "  const column = displaced\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "a line with `showLast: 3` has points on the last three bars only, every bar still on the time axis"
+  },
+  {
+   "id": "SL-2",
+   "mutant": "a marker row keeps every mark (the window never reaches the markers)",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "        const own = lastBarsColumn(displacedColumn(columns.get(b.key), markShift), showLastOf(b.plot))\n",
+   "to": "        const own = displacedColumn(columns.get(b.key), markShift)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "a marker row keeps its newest marks only"
+  },
+  {
+   "id": "SL-3",
+   "mutant": "the window is counted from the oldest loaded bar",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "  for (let j = n - last; j < n; j += 1) out[j] = column[j]\n",
+   "to": "  for (let j = 0; j < last; j += 1) out[j] = column[j]\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "the last 3 of 6 keep their values, the first 3 are whitespace"
+  },
+  {
+   "id": "SL-4",
+   "mutant": "the window is taken before the displacement, so it counts computed bars and not drawn ones",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "  const displaced = displacedColumn(rawColumn, shift)\n  if (isOhlcPayload(displaced)) return { ohlc: true, column: displaced }\n  // ⭐ (pine/show-last-drawn) and only its last N bars (`plots[].showLast`), after the displacement\n  const column = lastBarsColumn(displaced, showLastOf(b.plot))\n",
+   "to": "  const displaced = isOhlcPayload(rawColumn) ? rawColumn : displacedColumn(lastBarsColumn(rawColumn, showLastOf(b.plot)), shift)\n  if (isOhlcPayload(displaced)) return { ohlc: true, column: displaced }\n  const column = displaced\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "with a leftward offset the window counts DRAWN bars: offset -2 then the last 3 leaves one point"
+  },
+  {
+   "id": "SL-5",
+   "mutant": "a window longer than the series blanks it (the identity is lost)",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "  if (last >= n) return column\n",
+   "to": "  if (last > n) return column\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "0 draws nothing; a window as long as the series, or longer, is the column itself"
+  },
+  {
+   "id": "SL-6",
+   "mutant": "a v4 plot's positional window is read one place early (its `editable`)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  plot: Object.freeze({ modern: 10, legacy: 11 }),\n",
+   "to": "  plot: Object.freeze({ modern: 10, legacy: 10 }),\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "by position: the eleventh argument on v5, the twelfth on v4 (after `transp`)"
+  },
+  {
+   "id": "SL-7",
+   "mutant": "the translation reads the window and never puts it on the row",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        ...(showLast && Number.isInteger(showLast.value) ? { showLast: showLast.value } : {}),\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "by name, on a plot, a shape and a char"
+  },
+  {
+   "id": "SL-8",
+   "mutant": "a carried window is still listed as not carried",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (argName === 'show_last' && Object.hasOwn(SHOW_LAST_POSITION, callTok.value)) continue\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "by name, on a plot, a shape and a char"
+  },
+  {
+   "id": "SL-9",
+   "mutant": "`show_last = na` is read as a window this engine cannot read",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  if (!a || !a.value || isNaColourLeaf(a.value)) return null\n",
+   "to": "  if (!a || !a.value) return null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "`show_last = na` is no window; `trackprice` is still listed as not carried"
+  },
+  {
+   "id": "SL-10",
+   "mutant": "the host lane's row drops the window",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "    if (o && Number.isInteger(o.showLast) && o.showLast >= 0 && rows[i]) rows[i].showLast = o.showLast\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "the host lane"
+  },
+  {
+   "id": "SL-11",
+   "mutant": "the per-bar lane's row drops the window",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "      ...(!candle && o && Number.isInteger(o.showLast) && o.showLast >= 0 ? { showLast: o.showLast } : {}),\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "the per-bar lane, the same three rows with the same windows"
+  },
+  {
+   "id": "SL-12",
+   "mutant": "the document accepts a negative window",
+   "file": "app/src/components/chart/engine/defSchema.js",
+   "from": "  if (plot.showLast !== undefined && !(Number.isInteger(plot.showLast) && plot.showLast >= 0)) {",
+   "to": "  if (plot.showLast !== undefined && !(Number.isInteger(plot.showLast))) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "accepted on a plot; a negative, a fraction and a text are each refused by name"
+  },
+  {
+   "id": "SL-13",
+   "mutant": "the server's mirror accepts a negative window",
+   "file": "api/services/presentation_schema.py",
+   "from": "if \"showLast\" in plot and not (_is_int(plot[\"showLast\"]) and plot[\"showLast\"] >= 0):",
+   "to": "if \"showLast\" in plot and not _is_int(plot[\"showLast\"]):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_plot_show_last_schema.py",
+   "expectRed": "test_anything_else_is_refused_by_name"
+  },
+  {
+   "id": "SL-14",
+   "mutant": "the host lane's document builder drops the window from the row",
+   "file": "app/src/components/chart/builder/buildDefinition.js",
+   "from": "      ...(Number.isInteger(r.showLast) && r.showLast >= 0 ? { showLast: r.showLast } : {}),\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "the host lane"
+  },
+  {
+   "id": "SL-15",
+   "mutant": "a negative window is carried as written",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  if (v === null || v < 0) return { unread: true, tok: a.tok || null }\n",
+   "to": "  if (v === null) return { unread: true, tok: a.tok || null }\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/showLastDrawn.test.js",
+   "expectRed": "a window that is not a whole number of bars is not carried, and is listed as not carried (never guessed)"
+  },
+  {
+   "id": "SL-16",
+   "mutant": "the grade reads a colour before the window as one this engine failed to draw",
+   "file": "app/src/components/chart/engine/__tests__/vendorHarness/ourSide.js",
+   "from": "      if (shownLast !== null && at < bars.length - shownLast) return undefined\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.showLast.test.js",
+   "expectRed": "position-size-calculator-rddt-1d-2026-09-28: MATCH, as it graded before the window was drawn"
+  }
+ ]
+}

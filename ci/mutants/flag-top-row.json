@@ -1,0 +1,22 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A top row's flags (2026-12-22, flag-top): the row 10 px under the pane top, a flag dropping only under the legend's ink, line by line.",
+  "mutants": [
+    {"id": "FT-1", "mutant": "the top row stands in the price scale's margin again",
+     "file": "app/src/components/chart/engine/markerPrimitive.js",
+     "from": "  if (side === 'top') return Math.max(EDGE_ROW_PX, s / 2 + 1)\n", "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/flagTopRow.test.js", "expectRed": "failed"},
+    {"id": "FT-2", "mutant": "every flag drops, wherever its x is",
+     "file": "app/src/components/chart/engine/markerPrimitive.js",
+     "from": "filter((l) => x + half > l.left && x - half < l.right)", "to": "filter(() => true)",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/flagTopRow.test.js", "expectRed": "failed"},
+    {"id": "FT-3", "mutant": "the legend's box stands for its ink (a short last line covers the whole width)",
+     "file": "app/src/components/chart/engine/legendInk.js",
+     "from": "  return linesOf(rects)\n}", "to": "  return rects.length ? [{ left: box.left, right: box.right, top: box.top, bottom: box.bottom }] : []\n}",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/flagTopRow.test.js", "expectRed": "failed"},
+    {"id": "FT-4", "mutant": "a collapsed legend is never heard: the dropped flag stays down",
+     "file": "app/src/components/chart/engine/legendInk.js",
+     "from": "const mo = typeof MutationObserver === 'function' ? new MutationObserver(stale) : null", "to": "const mo = null",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/flagTopRow.test.js", "expectRed": "failed"}
+  ]
+}

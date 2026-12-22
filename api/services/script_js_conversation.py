@@ -31,6 +31,7 @@ from api.services import picture_reads
 from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
+from api.services import door_followup_kept                  # (2026-12-22) an add-or-show follow-up keeps the rest's results
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
 from api.services import output_budget
@@ -2509,6 +2510,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         verify_repaired = False
         picture_read = None     # ⭐⭐ (2026-12-21) what this turn's first answer said the picture prints (`picture_reads`)
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
+        kept_tried = False      # (2026-12-22) has the kept-parts repair been sent (`door_followup_kept`)?
 
         # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
         asked_before = [t["text"] for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "member"
@@ -2524,6 +2526,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 from api.services import door_selfcheck_followup   # noqa: PLC0415 -- read where it is used
                 verdicts[source] = door_selfcheck_followup.with_changed_parts(
                     verdicts[source], source, (prior or {}).get("source") if prior else None)
+                # (2026-12-22) ...and a part that was there before, moved by a follow-up that only adds or shows something
+                verdicts[source] = door_followup_kept.mark(verdicts[source], message)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
                 door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
@@ -2635,6 +2639,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
+            # ⭐⭐ (2026-12-22) an add-or-show follow-up that still moved a part that was there: said, never silence
+            moved = door_followup_kept.said_line(verdict.facts) if prior else None
+            if moved and moved not in said:
+                trace["js"]["kept_said"] = True
+                said = f"{said} {moved}".strip()
             said = door_table_blanks.said_with(said, getattr(verdict, "record", None))   # (2026-12-22) still mostly n/a
             # ⭐⭐ (2026-12-21) the build that ships still differs from the member's picture: said, plainly
             told = (picture_reads.disclosure(picture_reads.differences(answer, declared_outputs(source), verdict, chart))
@@ -2874,6 +2883,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                          or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
+            # (2026-12-22) the kept-parts repair is kept only when the chart's own bars find nothing wrong with it
+            if kept_tried and fallback is not None:
+                kept_tried = False
+                if verified(source).findings:
+                    trace["js"]["kept_repair"] = "original"
+                    return ship(*fallback)
+                trace["js"]["kept_repair"] = "kept"
             # ⭐⭐ (2026-12-06, JS explain repaint) AN EXPLAIN THAT HANDS THE MEMBER'S PROGRAM BACK UNCHANGED IS AN EXPLAIN
             # TOO: the JavaScript writer answers "explain it, does it repaint?" with the same program and its reply, which
             # ships by the `unchanged` branch below, past the `answered`-only repaint check. Both are held to it.
@@ -3032,14 +3048,31 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-21, rig grades "found, and shipped unrepaired") an output that shows nothing on the whole
                 # history (`door_self_verify.SHOWS_NOTHING_CODES`) is repaired whenever a repair call fits the turn, not
                 # only inside the hint budget; this program is the fallback, and its note is said only then
+                from api.services import door_selfcheck_slots   # noqa: PLC0415 -- one guard, read where it is used
                 if (not hint_fits and not verify_repaired and fallback is None and extra_state["attempts"] < MAX_CALLS
-                        and door_self_verify.shows_nothing(verdict.findings) and dconv.another_call_fits("js_repair")):
+                        and (door_self_verify.shows_nothing(verdict.findings)
+                             # (2026-12-21) ...and drawings that never appear, unless they wait on the member's own
+                             # settings (`door_selfcheck_slots`: a planner whose slots start empty)
+                             or door_selfcheck_slots.draws_nothing(verdict.findings, source))
+                        and dconv.another_call_fits("js_repair")):
                     verify_repaired = True
                     fallback = (answer, reply, source)
                     trace["js"]["verify_repaired"] = [f.code for f in found]
                     trace["js"]["verify_silence_repair"] = True
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
+                    continue
+                # ⭐⭐ (2026-12-22, rig grades "follow-up rewrite changed untouched logic") AN ADD-OR-SHOW FOLLOW-UP THAT
+                # MOVED A PART THAT WAS THERE (`door_followup_kept`): ONE repair naming the part and what it gave before,
+                # while a call is left and the turn has room; this program is the fallback, and it says so if it ships
+                moved = door_followup_kept.findings(verdict) if prior else []
+                if moved:
+                    trace["js"]["kept_unasked"] = [f"{p.get('status')}:{p.get('label')}" for p in moved][:6]
+                if (moved and not verify_repaired and not rewrite_repaired and fallback is None
+                        and extra_state["attempts"] < MAX_CALLS and hint_fits):
+                    verify_repaired = kept_tried = True
+                    fallback = (answer, reply, source)
+                    messages = _with_repair(messages, tool_use_id, answer, door_followup_kept.repair_note(moved))
                     continue
                 # ⭐⭐ (2026-12-10, DOOR_SPEC=check) a clean run, judged against the turn's spec: ONE repair for its
                 # CONFIDENT findings (`door_check.spec_findings`), told to the model only; this program is the fallback

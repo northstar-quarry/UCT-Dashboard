@@ -44,7 +44,7 @@ import { MAX_COLLECTION_CAP } from './objectProgram.js'
 import { setterPineParams, drawingCollectionOf, drawingCollectionRefusal } from '../objectSetterParams.js'
 import {
   MAX_INLINE_DEPTH, INLINE_SUFFIX, readFunctionDefs, objectCollections, drawingFunctions,
-  historyReason, pureFunctions, chartSeriesFor, bodyNames, bindArgs, rewriteBody, splitArgs, definitionHeader, callsAny,
+  historyReason, pureFunctions, chartSeriesFor, bodyNames, bindArgs, rewriteBody, foldTextRuns, splitArgs, definitionHeader, callsAny,
   callsMethodAny, bodyEffects, methodHead, isBuiltinMethodName, splitCommaStatements,
   barInvariantNames, guardIsBarInvariant, guardIsLastBarOnly, oneExecutionBody, callOwnedSeriesFor,
   oneExecutionTokens, taCallIn, historyCallIn, callHistoryFunctions, getterScalars, stateScalarCandidates, isBareGetterAt, isGetterValueAt, literalInit, isMutator,
@@ -3436,6 +3436,10 @@ export function collectObjectOps(stmts, h) {
     }
     const rw = rewriteBody(siteDef, bound.bind, locals, suffix, h, meta)
     if (rw.error) return refuseCall(rw.error.split(':')[0], fnName, st, rw.error)
+    // ⭐ (2026-12-21) a text the body builds in one unbroken run (a literal, a counted loop of
+    // line breaks, an append) is one text at this call site — `objectFnInline.js::foldTextRuns`.
+    const run = foldTextRuns(rw.stmts, meta, h)
+    if (run.folded) { rw.stmts = run.stmts; diagnostics.textRunsFolded = (diagnostics.textRunsFolded || 0) + run.folded }
     diagnostics.inlinedCalls += 1
     inlineBodies.push({ suffix, fn: fnName, stmts: rw.stmts, everyBar: guards.length === 0 && loopIds.length === 0 && !inLoop })
     if (inLoop) loopBodyEffects(def, fnName, st)

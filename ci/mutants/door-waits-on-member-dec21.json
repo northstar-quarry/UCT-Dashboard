@@ -1,0 +1,159 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A build whose silence waits on what the member types (trade slots that start empty) is run once more with a sample typed in (`door_selfcheck_slots.waiting_on_member`): a silence the sample ends is no finding and the member is told what to fill in; a silence it does not end stays a finding. (2026-12-22, the second drive) What the check could not fill in or supply is not tested, never \"draws nothing\": W-8 on.",
+ "mutants": [
+  {
+   "id": "W-1",
+   "mutant": "a silence the sample did not end is dropped all the same",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "            ended = [f for f in silent if (f.code, f.key) not in still]\n",
+   "to": "            ended = list(silent)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_only_the_silence_the_sample_ends_is_dropped"
+  },
+  {
+   "id": "W-2",
+   "mutant": "the chart's symbol is supplied whatever kind of setting holds the ticker",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "        if not name or name not in held:",
+   "to": "        if not name:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_the_charts_own_symbol_is_supplied_only_for_a_symbol_setting_that_holds_it"
+  },
+  {
+   "id": "W-3",
+   "mutant": "the member is not told what the build waits on",
+   "file": "api/services/door_self_verify.py",
+   "from": "(found, _fu.changed_line(verdict.facts), door_selfcheck_slots.waits_line(verdict.facts), look)",
+   "to": "(found, _fu.changed_line(verdict.facts), None, look)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_THE_RUN_empty_slots_are_no_finding_once_a_sample_draws"
+  },
+  {
+   "id": "W-4",
+   "mutant": "the check never runs the sample",
+   "file": "api/services/door_self_verify.py",
+   "from": "        v.findings, waits = slots.waiting_on_member(\n            v.findings, meta.get(\"inputs\"), sym, rows, with_sample,\n            lambda on: slots.unsupplied_symbols(given, meta.get(\"inputs\"), on, sym), tried)",
+   "to": "        waits = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_THE_RUN_empty_slots_are_no_finding_once_a_sample_draws"
+  },
+  {
+   "id": "W-5",
+   "mutant": "the sample overwrites settings that already hold a value",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "            elif not _blank(default):\n                continue\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_CONTROL_a_date_the_bars_hold_is_left_alone_and_a_bar_time_in_seconds_is_read"
+  },
+  {
+   "id": "W-6",
+   "mutant": "a silence looked for in a few held sessions is put to the sample too",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "if getattr(f, \"code\", None) in WAITS_CODES and not getattr(f, \"sessions\", 0)]",
+   "to": "if getattr(f, \"code\", None) in WAITS_CODES]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_CONTROL_no_silence_or_nothing_empty_means_no_second_run"
+  },
+  {
+   "id": "W-7",
+   "mutant": "a build that starts on the chart's ticker is not run with that read in hand",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "        if reads_chart_symbol(inputs, sym):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_a_build_that_starts_on_this_charts_ticker_is_run_as_it_stands_and_nothing_is_said"
+  },
+  {
+   "id": "W-8",
+   "mutant": "only the chart's own ticker is declared to the engine, which then refuses a run whose other slots name another (the false warning of the second drive)",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "        out[\"reads\"] = {\"symbols\": symbols + [s for s in held if s not in theirs],",
+   "to": "        out[\"reads\"] = {\"symbols\": symbols + [name],",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_THE_FALSE_WARNING_a_first_slot_on_this_chart_is_seen_drawing_though_the_rest_name_another_ticker"
+  },
+  {
+   "id": "W-9",
+   "mutant": "a sample run the check could not make leaves \"draws nothing\" standing",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "            gap = \"the run with a sample typed in could not be made\"\n",
+   "to": "            gap = None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_a_run_that_could_not_be_made_is_not_tested_and_never_draws_nothing"
+  },
+  {
+   "id": "W-10",
+   "mutant": "ticker slots that start on another symbol are left on it",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "                if _blank(default) or (key in slots_ and str(default).strip().upper() != name.upper()):",
+   "to": "                if _blank(default):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_slots_that_all_start_on_another_ticker_are_typed_this_charts"
+  },
+  {
+   "id": "W-11",
+   "mutant": "a benchmark is typed over like a trade slot",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "        syms = [(k, label) for k, label in syms if not _OTHER_SYMBOL_RX.search(label)]\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_CONTROL_a_benchmark_or_a_lone_symbol_is_never_typed_over"
+  },
+  {
+   "id": "W-12",
+   "mutant": "a bar named anything but `bar` is not seen calling for drawings",
+   "file": "api/services/door_self_verify.py",
+   "from": "(door_selfcheck_slots.draw_call_rx(code) or _JS_DRAW_RX).finditer(code)",
+   "to": "_JS_DRAW_RX.finditer(code)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_STILL_UNSEEN_a_bar_named_b_is_seen_calling_for_drawings_and_the_sample_is_run"
+  },
+  {
+   "id": "W-13",
+   "mutant": "a setting the check could not fill in does not stop \"draws nothing\"",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "        if left:\n            gap =",
+   "to": "        if False:\n            gap =",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_what_the_check_cannot_type_is_said_as_not_tested"
+  },
+  {
+   "id": "W-14",
+   "mutant": "a ticker with no bars in hand does not stop \"draws nothing\"",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "        elif others:\n",
+   "to": "        elif False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_a_ticker_with_no_bars_in_hand_is_not_tested"
+  },
+  {
+   "id": "W-15",
+   "mutant": "a program that stops once the sample is typed is called untested",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "        return None, bool(guard) and guard != HOST_SUPPLY_GUARD",
+   "to": "        return None, False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_CONTROL_a_program_that_stops_once_the_sample_is_typed_keeps_its_finding"
+  },
+  {
+   "id": "W-16",
+   "mutant": "a slot dated after the newest bar keeps its date",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "                if _blank(default) or late:",
+   "to": "                if _blank(default):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_a_slot_dated_after_the_newest_bar_is_typed_a_day_the_bars_hold"
+  },
+  {
+   "id": "W-17",
+   "mutant": "`b.isLast` is not read as live, so a planner that names its bar `b` is re-run for look-ahead",
+   "file": "api/services/door_self_verify.py",
+   "from": "_LIVE_RX.search(slots.as_bar(source))",
+   "to": "_LIVE_RX.search(source)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_sample_second_drive.py",
+   "expectRed": "test_STILL_UNSEEN_a_bar_named_b_is_seen_calling_for_drawings_and_the_sample_is_run"
+  }
+ ]
+}

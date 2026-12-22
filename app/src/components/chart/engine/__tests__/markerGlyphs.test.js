@@ -106,11 +106,12 @@ describe("Pine's location.top / location.bottom: one row along the pane's edge",
     expect(centres(marks(TOP))).toEqual([[10, 10], [30, 10], [40, 10]])
     expect(centres(marks(BOTTOM))).toEqual([[10, 190], [30, 190], [40, 190]])
   })
-  it('the row stands in the margin the scale keeps, against the data', () => {
+  it('the bottom row stands in the margin the scale keeps, against the data; the top row 10 px under the top (2026-12-22)', () => {
     const m = { ...moving, margins: { top: 0.3, bottom: 0.2 } }
-    expect(centres(marks(TOP), m)[0][1]).toBe(0.3 * 200 - GLYPH_GAP - GLYPH_PX / 2)
+    // ⭐ (2026-12-22, flag-top) the top row stands where Deepvue's does, whatever the scale's margin (`flagTopRow.test.js`)
+    expect(centres(marks(TOP), m)[0][1]).toBe(10)
     expect(centres(marks(BOTTOM), m)[0][1]).toBe(200 - (0.2 * 200 - GLYPH_GAP - GLYPH_PX / 2))
-    expect(edgeRowY('top', 12, 200, { top: 0.01 })).toBe(10)        // a margin too thin for the mark: the edge itself
+    expect(edgeRowY('bottom', 12, 200, { bottom: 0.01 })).toBe(190)  // a margin too thin for the mark: the edge itself
   })
   it('every shape the chart has is drawn there, none falls out', () => {
     for (const shape of MARKER_SHAPES) {

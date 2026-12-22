@@ -9,6 +9,7 @@ import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone, anchorGapProved } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
+import { createLegendInk } from './chart/engine/legendInk.js'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
@@ -2105,9 +2106,9 @@ import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
 import { resampleForSpec } from '../utils/resampleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
+import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded, ORIGIN_OLDER_READS } from './chart/rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, ORIGIN_OLDER_READS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -6322,6 +6323,18 @@ function StockChartBody({
   const volMaDataRef = useRef([])      // latest volMaData (avg-volume series) for the crosshair legend
   const volLegendRef = useRef(null)    // the volume pane's own readout — positioned live
   const legendRef = useRef(null)       // main OHLC/MA legend — captured into the PNG screenshot
+  // ⭐ (2026-12-22, flag-top) the ink drawn over this chart's panes, for a top row's flags (`engine/legendInk.js`): the
+  // legends, and the drawing toolbar where it sits on the pane (the single chart). One per chart, read again only when one
+  // of them changes.
+  const legendInkRef = useRef(null)
+  if (!legendInkRef.current) {
+    legendInkRef.current = createLegendInk(() => {
+      const host = containerRef.current && containerRef.current.parentElement
+      const tools = host ? [...host.querySelectorAll('[data-chrome="chart-tools"]')] : []
+      return [legendRef.current, ...paneLegendRefs.current.values(), ...tools]
+    })
+  }
+  useEffect(() => () => legendInkRef.current?.dispose(), [])
   // the legend element's ref callback: it takes the axis reserve as it mounts (`applyLegendAxisReserve`)
   const legendRefCb = useCallback((el) => { legendRef.current = el; applyLegendAxisReserve(el) }, [applyLegendAxisReserve])
   // Volume-pane height % last APPLIED via setStretchFactor. Gate re-applies on it
@@ -15345,6 +15358,7 @@ function StockChartBody({
         // injected it: every marker was planned, computed and never drawn on a live
         // chart (measured 10-09, sandbox — the unit tests use a fake).
         createSeriesMarkers,
+        legendInk: legendInkRef.current,
         // ⭐⭐ B1 — Pine `barcolor`: the binder hands the overrides here only when
         // they CHANGE; the candles are re-applied from their own remembered data
         // (one `update` of the last bar when only it changed). No React state.
@@ -21539,6 +21553,19 @@ function StockChartBody({
     if (!BARSTORE || !isIntraday) return false
     try { return storeLakePending(sym, resolvedTf, { showExtended }) && !storeLakeUnavailable(sym, resolvedTf, { showExtended }) } catch { return false }
   }
+  // ⭐ (2026-12-19, the sweep's Origin rows: 13 weekly + 2 daily presses moved nothing for 5 s) IS THE STORE'S HISTORY OF THIS
+  // CHART WHOLE, BY ANY OF THE STORE'S OWN PROOFS (rangeNav.wholeProof)? The press read only `historyComplete` (a sealed deep
+  // join); a weekly whose device copy IS the whole series never joins one (network skips the deep join on `deviceWhole`), and a
+  // full REST answer clears a D/W/M `wholeFrom`, so a young weekly (<= 600 rows) waited for the 6 s stall timer.
+  const _storeWholeNow = () => {
+    if (!BARSTORE) return false
+    try {
+      let dev = false
+      try { dev = getBarStore().persist?.deviceWhole?.(storeViewKeyFor(sym, resolvedTf, { showExtended })) === true } catch { dev = false }
+      return wholeProof({ complete: storeHistoryComplete(sym, resolvedTf, { showExtended }),
+        wholeSeries: storeHoldsWholeSeries(sym, resolvedTf, { showExtended }), deviceWhole: dev })
+    } catch { return false }
+  }
   /**
    * ⭐⭐ (2026-12-10, review of #4567) ORIGIN ON AN INTRADAY BAR STORE CHART WHOSE HISTORY IS NOT PROVED WHOLE: shown once,
    * with every row it will show. The lake's load is bounded, so the first loaded bar is seldom the first bar there is:
@@ -21546,32 +21573,78 @@ function StockChartBody({
    * until the half left of that bar, and the averages' lookback behind it, are held, or there are none (a listing: the
    * blank is honest). The effect below frames it once those rows are drawn. The 6 s stall timer is the last resort.
    */
-  const startIntradayOrigin = () => {
-    const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
-    const rowsOf = () => { try { return storePeekBars(sym, resolvedTf, { showExtended }) || [] } catch { return [] } }
-    // (from a past date: the rows on screen are that date's window, and the press has just handed the date back)
-    const stale = anchorCfgRef.current?.anchorWidth > 0 ? __heavy.committed.filteredBars : null
-    const nav = { kind: 'origin', intraday: true, ready: false, first: null, older: false, stale }
-    const ours = () => stallStillOurs(pendingNavRef.current, nav)
-    const due = _lakeDepthDue()
-    pendingNavRef.current = nav
-    setOriginLoading(true)
+  // ⚡ (2026-12-19, the sweep's Origin rows: 5m presses p50 185 ms, p90 416, every one of them the network's) THE DEPTH ONE
+  // ORIGIN PRESS NEEDS, read by one routine for the press and for its PREPARATION (the mouse resting on Origin, the pointer
+  // going down on it: prepareOrigin below): the lake's depth where it is still due, then older windows until `half` bars left
+  // of `st.first` and the averages' lookback behind them are held, or the store proves the history whole. `st.alive()`: still
+  // wanted. `st.first` is the first row held once the lake's depth is in (the bar the press will centre).
+  const _originRows = () => { try { return storePeekBars(sym, resolvedTf, { showExtended }) || [] } catch { return [] } }
+  const _originDepthHeld = (first, half) => _storeWholeNow() || _originRows().findIndex((b) => b.t >= first) >= half + VIEW_LOOKBACK_ROWS
+  const _originDepth = async (st) => {
+    if (st.due) { try { await storeLakeForView(st.key, { showExtended }) } catch { /* as far as it got */ } }
+    if (st.first == null) st.first = _originRows()[0]?.t ?? null
+    for (let i = 0; i < ORIGIN_OLDER_READS && st.alive() && _histPrependOn && st.key && st.first != null; i++) {
+      if (_originDepthHeld(st.first, st.half)) break
+      let res = null
+      try { res = await getBarStore().scrollBack(st.key, { priority: 'urgent', session: showExtended ? 'eth' : 'rth' }) } catch { res = null }
+      if (res?.filling) await new Promise((resolve) => setTimeout(resolve, res.retryAfterMs || 3000))   // (the server still reads it: asked again)
+      else if (!(res?.added > 0)) break
+    }
+  }
+  const _originHalf = () => {
     let half = 100
     try { const r = chartRef.current?.timeScale().getVisibleLogicalRange(); if (r && r.to > r.from) half = Math.ceil((r.to - r.from) / 2) } catch { /* the default */ }
+    return half
+  }
+  /** The preparation of the next Origin press on this intraday bar store chart: { key, first, half, done, p }, or null. */
+  const originPrepRef = useRef(null)
+  const prepareOrigin = () => {
+    try {
+      if (!BARSTORE || !isIntraday || pendingNavRef.current || anchorCfgRef.current?.anchorWidth > 0 || _storeWholeNow()) return
+      const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
+      const was = originPrepRef.current
+      if (!key || (was && was.key === key)) return   // (one preparation per chart key until a press takes it)
+      const st = { key, due: _lakeDepthDue(), half: _originHalf(), first: null, done: false, p: null }
+      st.alive = () => originPrepRef.current === st
+      originPrepRef.current = st
+      st.p = _originDepth(st).catch(() => {}).then(() => { st.done = true })
+    } catch { /* a chart mid-teardown: the press reads as before */ }
+  }
+  // (a new chart key: a preparation of another's is never taken)
+  useEffect(() => { originPrepRef.current = null }, [sym, resolvedTf, showExtended])
+  /**
+   * ⭐⭐ (2026-12-10, review of #4567) ORIGIN ON AN INTRADAY BAR STORE CHART WHOSE HISTORY IS NOT PROVED WHOLE: shown once,
+   * with every row it will show. The lake's load is bounded, so the first loaded bar is seldom the first bar there is:
+   * centred at once, its blank left half was then filled in. So: the lake's depth where it is still due, then older bars
+   * until the half left of that bar, and the averages' lookback behind it, are held, or there are none (a listing: the
+   * blank is honest). The effect below frames it once those rows are drawn. The 6 s stall timer is the last resort.
+   * ⚡ (2026-12-19) A PREPARED PRESS (prepareOrigin: the same reads, begun on the pointer's rest or its press) takes them: done
+   * and drawn, it is framed in the click itself; else it waits for the preparation's reads, never asking them twice.
+   */
+  const startIntradayOrigin = () => {
+    const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
+    // (from a past date: the rows on screen are that date's window, and the press has just handed the date back)
+    const stale = anchorCfgRef.current?.anchorWidth > 0 ? __heavy.committed.filteredBars : null
+    let prep = originPrepRef.current
+    originPrepRef.current = null   // (taken: the next press prepares afresh, one screen deeper)
+    if (!prep || prep.key !== key || stale) prep = null
+    if (prep && prep.done && prep.first != null && _originDepthHeld(prep.first, prep.half)) {
+      // the preparation is in and DRAWN (its older rows are on the chart): framed now, in the click
+      const drawn = __heavy.committed.filteredBars
+      const older = _originRows()[0]?.t < prep.first
+      if (drawn?.length > 1 && (!older || _dateToMs(drawn[0].t) < _dateToMs(prep.first)) && centerFirstBar(older ? _dateToMs(prep.first) : null)) return
+    }
+    const nav = { kind: 'origin', intraday: true, ready: false, first: null, older: false, stale }
+    const ours = () => stallStillOurs(pendingNavRef.current, nav)
+    pendingNavRef.current = nav
+    setOriginLoading(true)
+    const st = { key, due: _lakeDepthDue(), half: prep ? prep.half : _originHalf(), first: null, alive: ours }
     const load = async () => {
-      if (due) { try { await storeLakeForView(key, { showExtended }) } catch { /* as far as it got */ } }
-      nav.first = rowsOf()[0]?.t ?? null
-      for (let i = 0; i < ORIGIN_OLDER_READS && ours() && _histPrependOn && key && nav.first != null; i++) {
-        let whole = false
-        try { whole = storeHistoryComplete(sym, resolvedTf, { showExtended }) } catch { whole = false }
-        if (whole || rowsOf().findIndex((b) => b.t >= nav.first) >= half + VIEW_LOOKBACK_ROWS) break
-        let res = null
-        try { res = await getBarStore().scrollBack(key, { priority: 'urgent', session: showExtended ? 'eth' : 'rth' }) } catch { res = null }
-        if (res?.filling) await new Promise((resolve) => setTimeout(resolve, res.retryAfterMs || 3000))   // (the server still reads it: asked again)
-        else if (!(res?.added > 0)) break
-      }
+      if (prep) { await prep.p; st.first = prep.first; st.due = false }
+      await _originDepth(st)
+      nav.first = st.first
       if (!ours()) return
-      nav.older = nav.first != null && rowsOf()[0]?.t < nav.first
+      nav.older = nav.first != null && _originRows()[0]?.t < nav.first
       nav.ready = true
       setOriginReady((n) => n + 1)
     }
@@ -21665,13 +21738,34 @@ function StockChartBody({
   // Nothing is fetched and nothing is framed here; a range whose history is not loaded prepares nothing.
   const prepareRange = (val) => {
     try {
-      if (val === 'origin' || pendingNavRef.current) return
+      if (val === 'origin') { prepareOriginRange(); return }
+      if (pendingNavRef.current) return
       const _bars = __heavy.committed.filteredBars
       if (!chartRef.current || !_bars || _bars.length < 2) return
       const lastIdx = _bars.length - 1
       const w = rangeWindow(_dateToMs(_bars[0].t), _dateToMs(_bars[lastIdx].t), lastIdx, val)
       if (w) chartRef.current.window?.ensureFrom?.(w.from, w.span)
     } catch { /* a chart mid-teardown: the press extends as before */ }
+  }
+  // ⚡ (2026-12-19) ...AND ORIGIN PREPARES ITS OWN: where the press will frame at once (the history proved whole as drawn, or the
+  // deep rows here), the render window takes in the first bar now, so the press only moves the view (the 5Y rule above);
+  // else (an intraday bar store chart not proved whole) the reads the press needs begin now (prepareOrigin). Nothing is framed.
+  const prepareOriginRange = () => {
+    if (pendingNavRef.current || anchorCfgRef.current?.anchorWidth > 0) return
+    const _bars = __heavy.committed.filteredBars
+    if (!chartRef.current || !_bars || _bars.length < 2) return
+    const _s0 = BARSTORE ? storePeekBars(sym, resolvedTf, { showExtended })?.[0] : null
+    const whole = _storeWholeNow() && wholeAsDrawn({ storeComplete: true, storeFirstMs: _s0 ? _dateToMs(_s0.t ?? _s0.time) : NaN, chartFirstMs: _dateToMs(_bars[0].t) })
+    const deep = isIntraday
+      ? intradayDeepLoaded({ store: BARSTORE, barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: _bars.length })
+      : (_bars.length > _fpBars && !isValidating)
+    if (whole || deep) {
+      const cur = chartRef.current.timeScale().getVisibleLogicalRange()
+      const W = (cur && Number.isFinite(cur.from) && Number.isFinite(cur.to) && cur.to > cur.from) ? (cur.to - cur.from) : 200
+      chartRef.current.window?.ensureFrom?.(-W / 2, W)
+      return
+    }
+    if (BARSTORE && isIntraday) prepareOrigin()
   }
   const rangeRestRef = useRef(0)
   const cancelRangeRest = () => { if (rangeRestRef.current) { clearTimeout(rangeRestRef.current); rangeRestRef.current = 0 } }
@@ -21685,7 +21779,8 @@ function StockChartBody({
   // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)
   const applyRange = (val, fromPending = false) => {
     // (owner, 2026-11-27) a range button frames from the present: the date box's anchor is handed back
-    if (anchorCfgRef.current?.anchorWidth > 0) { try { onAnchorRelease?.() } catch { /* the host's */ } }
+    const _released = anchorCfgRef.current?.anchorWidth > 0
+    if (_released) { try { onAnchorRelease?.() } catch { /* the host's */ } }
     // ⭐⭐ (2026-11-29, the speed rig's range pass: 5Y pending on a young listing, Origin IGNORED, then 5Y's stall timer laid
     // a five-year frame over the member's later 1Y) A NEWER PRESS WINS: a different pending press is dropped here (it is
     // never applied later), a repeat of the same one changes nothing, and history the store has PROVED whole frames at
@@ -21697,7 +21792,7 @@ function StockChartBody({
       // proved whole AS DRAWN (rangeNav.wholeAsDrawn): the store's proof, and the chart's first row is the store's first
       let _complete = false
       try {
-        if (storeHistoryComplete(sym, resolvedTf, { showExtended })) {
+        if (_storeWholeNow()) {
           const _s0 = storePeekBars(sym, resolvedTf, { showExtended })?.[0]
           _complete = wholeAsDrawn({ storeComplete: true, storeFirstMs: _s0 ? _dateToMs(_s0.t ?? _s0.time) : NaN, chartFirstMs: _first })
         }
@@ -21753,6 +21848,11 @@ function StockChartBody({
         ? intradayDeepLoaded({ store: BARSTORE, barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: _loadedRows })
         : (_loadedRows > _fpBars && !isValidating && _loadedRows > 1))
       if (deepLoaded) {
+        // ⚡ (2026-12-19, the sweep's Origin rows: p50 67 ms where every other range press is 39) FRAMED IN THE CLICK. It waited
+        // for the next animation frame (since 2026-08-30, for no stated reason), and the library then drew on the frame after:
+        // a frame of the member's press spent waiting. Only a press that has just handed a date back waits: the rows on screen
+        // are still the date's until the present's commit.
+        if (!_released && centerFirstBar()) return
         pendingNavRef.current = { kind: 'origin' }
         requestAnimationFrame(() => { if (pendingNavRef.current && centerFirstBar()) pendingNavRef.current = null })
         return
