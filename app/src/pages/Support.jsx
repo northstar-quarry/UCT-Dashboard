@@ -1278,6 +1278,7 @@ function TicketsCard({ tickets, loading, error, onRetry, onOpen }) {
               value={filter}
               onChange={setFilter}
               ariaLabel="Show tickets"
+              btnClassName={styles.choiceBtn}
               options={STATUS_FILTERS.map(f => ({ value: f.value, label: `${f.label} (${counts[f.value]})` }))}
             />
           </span>
@@ -1753,7 +1754,7 @@ export default function Support() {
             <form onSubmit={handleSubmit} className={styles.form}>
               <div className={styles.field}>
                 <span className={styles.fieldLabel} id="support-topic-label">Topic</span>
-                <ChoiceMenu value={category} onChange={setCategory} ariaLabel="Topic" options={CATEGORIES} />
+                <ChoiceMenu value={category} onChange={setCategory} ariaLabel="Topic" options={CATEGORIES} btnClassName={styles.choiceBtn} />
               </div>
               <div className={styles.field}>
                 <label className={styles.fieldLabel} htmlFor="support-subject">Subject</label>

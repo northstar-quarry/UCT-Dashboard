@@ -68,11 +68,12 @@ def test_alert_conditions_are_said_where_they_live_never_as_not_reproduced():
     v = dsv.Verdict(ran=True, disclosures=[{"name": "a", "note": _alert_note("VI+ crosses above VI-")},
                                            {"name": "b", "note": _alert_note("VI- crosses above VI+")}])
     line = dsv.dropped_line(v)
-    assert line == "Its alert conditions ('VI+ crosses above VI-', 'VI- crosses above VI+') are under Alerts, as on TradingView."
+    assert line == ("The alert conditions 'VI+ crosses above VI-' and 'VI- crosses above VI+' are listed under Alerts, "
+                    "as on TradingView.")
     assert "Not reproduced" not in line and "not drawn" not in line
 
 
 def test_a_real_drop_beside_an_alert_condition_keeps_both_sentences():
     v = dsv.Verdict(ran=True, disclosures=[{"name": "Area", "note": NOTE}, {"name": "a", "note": _alert_note("Buy")}])
     assert dsv.dropped_line(v) == ("Not reproduced on this chart: " + NOTE.rstrip(".") + ". "
-                                   "Its alert conditions ('Buy') are under Alerts, as on TradingView.")
+                                   "The alert condition 'Buy' is listed under Alerts, as on TradingView.")

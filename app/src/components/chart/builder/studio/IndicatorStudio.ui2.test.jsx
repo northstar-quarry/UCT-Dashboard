@@ -274,7 +274,7 @@ describe('the split and the phone sheet (items 4, 7)', () => {
     expect(panel.dataset.snap).toBe('half')
     await say(STEM)
     expect(panel.dataset.snap).toBe('peek')
-    expect(screen.getByTestId('create-indicator-peek').textContent).toMatch(/Undercut and Rally · Fired 7 times/)
+    expect(screen.getByTestId('create-indicator-peek').textContent).toMatch(/Undercut and Rally · Happened 7 times/)
     fireEvent.click(screen.getByTestId('create-indicator-peek'))
     expect(panel.dataset.snap).toBe('half')
   })

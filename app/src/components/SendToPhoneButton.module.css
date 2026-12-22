@@ -1,0 +1,10 @@
+/* "Send to my phone" wears the app's canonical button (styles/buttons.css): `btn btn-secondary btn-sm` as a pill,
+   `btn btn-ghost btn-sm` as an icon in a list row. These add only what that system leaves to the surface. A host that
+   passes its own className (a menu row) uses none of this. */
+.icon { padding-left: 8px; padding-right: 8px; }
+
+/* It shows on tablets too (never on a phone), so the touch tier gets a full tap target. */
+@media (max-width: 1024px) {
+  .pill, .icon { min-height: var(--tap-min); }
+  .icon { min-width: var(--tap-min); }
+}
