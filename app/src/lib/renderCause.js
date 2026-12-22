@@ -5,7 +5,7 @@
 // shows). Each of the three calls `noteRender(name, key)` first thing.
 //
 // ⛔ INERT UNLESS THE RIG ARMED THE PAGE BEFORE THE BUNDLE RAN. `window.__uctRenderCause` is read ONCE, when this
-// module evaluates. The rig's init script (lib/renderCauseProbe.js, never bundled) sets it before any module of the
+// module evaluates. The rig's init script (app/scripts/render-cause-probe.mjs, never bundled) sets it before any module of the
 // app; nothing in the app ever sets it. Unarmed, a call is one comparison with `null`: no allocation, no lookup, no
 // record. A flag set later (a console, an extension) arms nothing.
 const SINK = (() => {

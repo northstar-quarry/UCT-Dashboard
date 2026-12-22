@@ -4,8 +4,9 @@
 // function with 867 hook calls). CPU profiles show THAT a pass ran, and samples of what was on the stack; they cannot
 // say which state write, which changed prop or which store started it. This names it, on the PRODUCTION build.
 //
-// ⛔ NOT PART OF THE APP. Nothing imports this module (lib/renderCause.test.jsx holds that for the entry, lib/ and the
-// three call sites), so no bundle carries it. The rig turns `installRenderCause` into text and hands it to the browser as an init script, which runs before
+// ⛔ NOT PART OF THE APP. It lives outside app/src (every module under app/src must be reachable from an entry:
+// components/screener/reachable.test.js) and nothing of the app imports it (src/lib/renderCause.test.jsx holds that for
+// the entry, lib/ and the three call sites), so no bundle carries it. The rig turns `installRenderCause` into text and hands it to the browser as an init script, which runs before
 // the bundle:
 //     Page.addScriptToEvaluateOnNewDocument({ source: `;(${installRenderCause.toString()})(window)` })
 // It is ONE self-contained function for that reason: no imports, no module scope, no `import.meta`.
@@ -23,7 +24,7 @@
 //      the cause by name: the call site, and the phase it ran in (a layout effect, a passive effect, an event).
 //   4. It wraps `useSyncExternalStore`'s subscribe so a store notification records its stack too (`fires`; one stack
 //      per subscribe function per burst).
-//   5. The app's three call sites (lib/renderCause.js `noteRender`) log every INVOCATION of ChartWidget, ChartPane and
+//   5. The app's three call sites (src/lib/renderCause.js `noteRender`) log every INVOCATION of ChartWidget, ChartPane and
 //      StockChartBody (`renders`), including a render React later bailed out of, which no commit shows.
 // Component names are minified in production: `types` keeps each function's first characters, and the reader finds
 // them in the dist and names them through its source map (C:/uct-runs/builders/onepass/causes.mjs).
