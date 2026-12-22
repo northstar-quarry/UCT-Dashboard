@@ -1668,6 +1668,15 @@
       "owner": "trade-exchange-news",
       "note": "Trade Exchange News Checkpoint C (2026-10-27). S7 trigger type news-match (api/services/alert_taxonomy/news_match.py), owner-approved at Checkpoint A, built DARK. ON: POST/GET/DELETE /api/alerts/taxonomy/news-match (admin-only while the News widget is dark) and the pipeline's NEW-headline hook evaluates member rules (tickers and/or keywords, no AI) on its own thread and fires once per member per headline through receipts.record_fire + delivery.deliver. Not registered at boot (CP3 unsigned; routes register on demand). Needs TXN_ENABLED to have any headlines. OFF: routes 404, hook is a no-op. Rollback = unset."
     },
+    "ALERT_NEWS_MATCH_TWEETS_ENABLED": {
+      "status": "dark",
+      "since": "2026-12-22",
+      "where": [
+        "web"
+      ],
+      "owner": "socialdata",
+      "note": "Tweets of the followed X accounts evaluated against the same news-match rules (api/services/alert_taxonomy/news_match.py::on_tweet, called by tweet_poller per stored tweet). Needs ALERT_NEWS_MATCH_ENABLED=1 as well. ON: a new tweet (posted under 10 minutes ago, not a retweet, naming at most 3 stocks) fires once per member through receipts.record_fire + delivery.deliver for rules naming the stock it is about, a keyword, or the member's own watchlists; a stock already alerted in the last 30 minutes stays quiet. Rules are admin-only today. OFF: the hook returns at once, no reads, no writes. The owner is asked before any member gets these. Rollback = unset."
+    },
     "TXN_ENABLED": {
       "status": "armed",
       "since": "2026-10-27",
