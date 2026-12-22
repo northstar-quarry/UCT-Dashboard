@@ -872,6 +872,17 @@ export function createPrefetch(o = {}) {
     if (!rows?.length) return 0
     // a DEVICE copy is judged by its own complete-through stamp (devicePaints / deviceStore/fresh.js)
     if (_deviceHeld(s)) return 0
+    // ⭐ (2026-12-19, the 12-18 market-hours sweep: 22 slow switches `pre=held:lake` / `held:idb` on quiet names whose device
+    // copy was current, `devWhy=ext:ok`) ...AND SO IS AN ENTRY STILL HOLDING A DEVICE COPY'S ROWS THAT ANOTHER COPY JOINED SINCE
+    // (the lake's depth, a saved copy: `source` is theirs, the device's rows stay, reducer `deviceRows`). A thin name's newest
+    // bar can be days old (JACS 60m: 8 days), and the bare clock called the joined entry that far behind; only the switch's
+    // own server answer cleared it (_ownGrace). The device's stamp says nothing newer exists, exactly as for its copy alone,
+    // but ONLY while THE ONE device refusal passes it (deviceRefusalOf: fresh through the view's current bucket, the view's
+    // session, no kill). Refused (stale, an extended view of a regular-session copy): the clock judges it, as before. An entry
+    // with no device rows: the clock, as before. The row-count rule (useSymbolHandoff paintsWholeNow) is not touched.
+    // ⛔ (2026-12-21) ...AND ONLY WHILE EVERY CLOSED ROW COULD BE THE DEVICE'S (`_streamPartHeld`): a bucket the stream left
+    // without its final is the clock's to judge, as before this rule.
+    if (_deviceRows(s) && !_deviceRefusal(s, showExtended) && !_streamPartHeld(s)) return 0
     const p = parseKey(key)
     if (!p || p.window || !isIntradayTf(p.tf)) return 0
     const ext = session(showExtended) === 'eth'
@@ -1356,6 +1367,27 @@ export function createPrefetch(o = {}) {
    *  copy)? (reducer `deviceRows`: set by a device copy, gone with its rows: a replacing copy, an invalidate, an
    *  eviction.) Never with the store off. */
   function _deviceRows(s) { return !!s && s.deviceRows === true && !s.restSeen }
+  /**
+   * ⛔ (2026-12-21) THE DEVICE'S STAMP VOUCHES FOR THE DEVICE'S ROWS ONLY. Does the entry hold a closed row the live feed
+   * left WITHOUT its final (a pushed or ticked bucket: src 'push' / 'tick'; the server's `final` is a whole bucket and is
+   * not one)? Such a row is the part of its bucket this page happened to see, and in the reducer it beats a copy's row of
+   * the same bucket by its rev (`_wins`): where a quiet name traded once and the stream's subscription ended mid-bucket,
+   * the device's complete bar landed under it and lost. The stamp says nothing of that candle, so an entry holding one
+   * is not judged by the stamp where another copy joined the device's rows (_bucketsBehind): the clock judges it, as it
+   * did before that rule, and the server's answer puts the candle right. One pass per rows array (the store's arrays are
+   * frozen and replaced on any change).
+   */
+  const _streamPart = new WeakMap()
+  function _streamPartHeld(s) {
+    const rows = s.bars
+    let held = _streamPart.get(rows)
+    if (held === undefined) {
+      held = false
+      for (let i = rows.length - 1; i >= 0 && !held; i--) held = rows[i].src === 'push' || rows[i].src === 'tick'
+      _streamPart.set(rows, held)
+    }
+    return held
+  }
   /** The one device refusal (`deviceRefusalOf`, module level), for this facade's view, stamps and clock. Checked at every
    *  door that commits a held copy: peekDisplayable (the switch's same-task route and its waiter), _localPaints (the
    *  intraday prepare, the warm's flip rule, the lake-alone commit), the lake-alone commit's fallback, and
