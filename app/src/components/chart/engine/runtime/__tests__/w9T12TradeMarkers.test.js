@@ -14,7 +14,7 @@ import { describe, it, expect } from 'vitest'
 import {
   tradeMarkersOf, tradeMarkerObjects, memberTradeMarkers, drawsTradeMarkers, markerText,
   MARKER_RULE, MARKER_CAPTURE, MARKER_RECORD_GUARD, MARKER_UNRECORDED_GUARD, MARKER_LOOK, markerLabelOf,
-  MARKER_UNWITNESSED_GUARD, MARKER_UNWITNESSED_SENTENCE, MARKER_TIE_GUARD, MARKER_TIE_SENTENCE,
+  MARKER_UNWITNESSED_GUARD, MARKER_UNWITNESSED_SENTENCE, MARKER_TIE_GUARD, markerTieSentence,
   MARKER_UNPINNED_SENTENCE, MARKER_UNRECORDED_SENTENCE, MARKER_RECORD_SENTENCE,
   publishTradeMarkers, tradeMarkersFor, onTradeMarkersChange, resetTradeMarkers,
   markersWithheldWith, joinMarkersToState, MARKER_WITHHELD_GUARD, MARKER_UNLABELLED_GUARD, MARKER_UNLABELLED_SENTENCE,
@@ -235,13 +235,27 @@ describe('W9-T12 3 — the pinned look on hand-made records (one marker per fill
     expect(en.map((m) => [m.label, m.stackPx])).toEqual([['A', 0], ['B', 59]])
   })
 
-  it('⛔ two orders on one bar, one side, ONE price: the stacking order is not settled, refused whole by name', () => {
-    const out = tradeMarkersOf(servedRecord([tr('A', 1, 1, 2, 10, 6, 13), tr('B', 1, 1, 3, 11, 6, 13)], ['XA', 'XB'],
-      [ord('A', 2), ord('B', 3), ord('XA', 6), ord('XB', 6)]), PIN)
-    expect(out.guard).toBe(MARKER_TIE_GUARD)
-    expect(out.ties).toEqual([`${at(6)}|sell|13`])
-    expect(tradeMarkerObjects(out)).toEqual([])
-    expect(MARKER_TIE_SENTENCE).not.toMatch(/\b[a-z][A-Za-z]*\.[a-z][A-Za-z_]*\b/)
+  it('⭐⛔ an unmeasured tie leaves ITS bar without markers, both sides, and every other bar whole', () => {
+    // bar 6: two sells at 13 whose fill order is not recorded, and a buy at 11 on the same bar; bars 2, 3 and 8 around it
+    const out = tradeMarkersOf(servedRecord([tr('A', 1, 1, 2, 10, 6, 13), tr('B', 1, 1, 3, 11, 6, 13), tr('C', 1, 1, 6, 11, 8, 14)], ['XA', 'XB', 'XC'],
+      [ord('A', 2), ord('B', 3), ord('XA', 6), ord('XB', 6), ord('C', 6), ord('XC', 8)]), PIN)
+    expect([out.status, out.guard, out.sentence]).toEqual(['partial', MARKER_TIE_GUARD, markerTieSentence(1)])
+    expect(out.tied.ties).toEqual([`${at(6)}|sell|13`])
+    expect(out.markers.map((m) => [m.label, m.time, m.stackPx])).toEqual([['A', at(2), 0], ['B', at(3), 0], ['XC', at(8), 0]])
+    expect(out.tied.markers.map((m) => m.label).sort()).toEqual(['C', 'XA', 'XB'])
+    expect(markerTieSentence(1)).toMatch(/left off 1 bar: /)
+    expect(markerTieSentence(2)).toMatch(/left off 2 bars: /)
+    expect(markerTieSentence(2)).not.toMatch(/\b[a-z][A-Za-z]*\.[a-z][A-Za-z_]*\b/)
+    // the ones left out go to the layer as blank: counted by the text switch, never drawn, never reported as dropped
+    const objs = tradeMarkerObjects(out)
+    expect(objs.filter((o) => o.blank).length).toBe(3)
+    const bars = TIMES.map((t) => ({ t, o: 1, h: 2, l: 0.5, c: 1.5, v: 1 }))
+    const j = joinMarkersToState({ labels: [], dropped: {}, unplaced: {} }, [], [], objs, { bars, tf: 'D' })
+    expect(j.state.tradeMarkers.filter((i) => i.blank).map((i) => i.x)).toEqual([at(6), at(6), at(6)])
+    expect(j.state.tradeMarkers.filter((i) => !i.blank).length).toBe(3)
+    expect([j.liveIds.length, j.createdBars.length, j.state.dropped.label]).toEqual([3, 3, 0])
+    // the picture being withheld wins over a partial set too; one with nothing left to draw passes through
+    expect(markersWithheldWith(out).guard).toBe(MARKER_WITHHELD_GUARD)
   })
 
   it('an open trade has its entry marker and no exit marker', () => {
