@@ -144,6 +144,14 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
   // copies are frozen objects, so the pack copy itself is the key; the answer is kept while the D copy is the same
   // object and for the minute it was made in (the period rules move at most at a minute's edge).
   const joined = new WeakMap()      // W / M pack cols → { minute, d, cols }
+  function _packsHere(tf) {
+    if (_loadFailures > 0) return false
+    try {
+      const d = current()?.dsOf?.(String(tf))
+      return d == null || d === 'starting' || d === 'ready' || d === 'gap'
+    } catch { return true }
+  }
+  const _provedAbsent = (c, sym, T) => { try { return typeof c?.isAbsent === 'function' && c.isAbsent(sym, T) === true } catch { return false } }
   /** Does this W / M pack copy need the D copy now (an exceptions pack always; a whole one once a session has begun since its
    *  as-of session)? */
   const _needsDaily = (w) => w?.whole !== true || (typeof w?.asof === 'string' && sessionBegunSince(w.asof, now()))
@@ -215,13 +223,29 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       }
       // W / M: the pack copy (it does not move within a build: never asked `newerThan`), then the D copy only when a
       // session has begun since the pack's as-of session; `newerThan` is held against the JOIN's own `through`
+      // ⭐ (2026-12-18, the slow-PC rig: W / M daily holds waited 300-700 ms, two worker round trips in a row, each reply queued
+      // behind the page's tasks) AN URGENT READ ASKS THE D COPY BESIDE THE PACK COPY, not after it: both replies come back in
+      // one wait, and the join is still made once, from both, exactly as before (the D copy only when `_needsDaily(w)` says the
+      // pack needs it; a D read that failed fails the read only then). A background read stays one after the other: its lane
+      // counts what it holds in the worker (client BACKGROUND_READS_MAX), and a D read the pack does not need would cost a place.
+      // ...and NOT BESIDE A PACK COPY THAT IS NOT THERE: a browser holding no pack of this timeframe (`packsHere`, the
+      // client's last word on it) or a symbol the build proved absent at it (client.isAbsent) asks the pack copy alone, as
+      // before: a D read there would be one more worker round trip whose answer nobody uses.
       const lane = urgent === true ? { urgent: true } : null
       return Promise.resolve(current() || load())
         .then(async (c) => {
           if (!c) return null
-          const w = await (lane ? c.getBars(sym, T, lane) : c.getBars(sym, T))
+          let dEarly = null
+          const wRead = lane ? c.getBars(sym, T, lane) : c.getBars(sym, T)
+          if (lane && _packsHere(T) && !_provedAbsent(c, sym, T)) {
+            dEarly = Promise.resolve().then(() => c.getBars(sym, 'D', opts)).then((v) => ({ v }), (e) => ({ e }))
+          }
+          const w = await wRead
           if (!w) return null
-          const d = _needsDaily(w) ? await (opts ? c.getBars(sym, 'D', opts) : c.getBars(sym, 'D')) : null
+          let d = null
+          if (_needsDaily(w)) {
+            if (dEarly) { const r = await dEarly; if (r.e) throw r.e; d = r.v } else d = await (opts ? c.getBars(sym, 'D', opts) : c.getBars(sym, 'D'))
+          }
           const cols = _join(w, d, T)
           if (cols && newer && !(cols.through > newerThan)) return null
           return _hit(cols)
@@ -281,13 +305,7 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
     },
     /** (2026-12-10) May this browser's device hold W / M copies at all? False only on the client's own word that it does not:
      *  no worker, no engine, no room, or the pack not downloaded yet. Not loaded yet, or it has not said: true. */
-    packsHere(tf) {
-      if (_loadFailures > 0) return false
-      try {
-        const d = current()?.dsOf?.(String(tf))
-        return d == null || d === 'starting' || d === 'ready' || d === 'gap'
-      } catch { return true }
-    },
+    packsHere: _packsHere,
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */
     why(sym, tf) {

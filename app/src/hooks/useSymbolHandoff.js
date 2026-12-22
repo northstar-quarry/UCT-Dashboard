@@ -56,6 +56,7 @@ import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
 import { HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS } from './handoffBudget'
 import { parseRatio } from '../lib/ratioSymbol'
+import { begin as switchBegin, end as switchEnd } from '../lib/switchInFlight'
 export { HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS }
 
 // ⭐ P3-S1: the handoff prepares through the SAME source the chart reads (chart/barStoreSwitch.js,
@@ -732,6 +733,10 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
 
     function run() {
       const gen = ++genRef.current
+      // ⭐ (2026-12-18, lib/switchInFlight) a switch of a chart ON SCREEN holds the hidden layers' passes back until it is shown or
+      // left (at most SWITCH_HOLD_MAX_MS): its device reply was queued behind them. A hidden layer's own switch holds nothing.
+      const inFlight = {}
+      if (!boardHiddenNow(layerBoard)) switchBegin(inFlight)
       // (the hang guard's origin: the oldest request this chart has left unshown, see unshownSinceRef)
       if (unshownSinceRef.current == null) unshownSinceRef.current = Date.now()
       const startedAt = unshownSinceRef.current
@@ -742,6 +747,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const hangIn = () => Math.max(0, guardAt - Date.now())   // what is left of the hang guard
       // (the chart learns it was shown on this switch's clock, and when that clock ends: hooks/forcedCommit)
       const forcedWhy = () => {
+        switchEnd(inFlight)
         noteForcedCommit(requestedSym, tf, ownAt + HANDOFF_HANG_MS)
         const why = Date.now() - ownAt >= HANDOFF_HANG_MS ? 'hang' : 'chain'
         // (2026-12-10) ...and an old saved W / M copy it waited its whole 4 s past is what there is: shown, never an empty chart.
@@ -759,7 +765,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       let shown = false
       // (2026-12-09) the record's `shown`: when the chart was SHOWN (after its panes' columns and its group's round), beside
       // `at`, its commit (the decision)
-      const show = () => { if (genRef.current === gen) { shown = true; stopHold(); if (rec) rec.shown = performance.now(); setDisplayedSym(requestedSym) } }
+      const show = () => { switchEnd(inFlight); if (genRef.current === gen) { shown = true; stopHold(); if (rec) rec.shown = performance.now(); setDisplayedSym(requestedSym) } }
       // ⛔⛔ THE CHART'S OWN REFUSAL, ASKED AT THE MOMENT OF SHOWING (review of #2558, P4-M1). Every route below decides on
       // what the store holds NOW and shows the chart LATER: after its panes' columns (COLUMNS_WAIT_MS), after the intraday
       // prepare's lake join, after its group's last member. A bucket that ends in between makes the chart refuse the device
@@ -823,7 +829,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // bar budget dropped them meanwhile, and the chart was shown on a key made anew, with the live feed's one candle.
       let unpin = null
       const pin = () => { if (!unpin) { try { unpin = storePrefetch.pinForSwitch?.(requestedSym, rv.tf, sess) ?? null } catch { unpin = null } } }
-      const leaveHold = () => { stopHold(); const u = unpin; unpin = null; if (u) u(); if (!shown) { try { holdCtl?.abort() } catch { /* ignore */ } } noteLeft() }
+      const leaveHold = () => { switchEnd(inFlight); stopHold(); const u = unpin; unpin = null; if (u) u(); if (!shown) { try { holdCtl?.abort() } catch { /* ignore */ } } noteLeft() }
       // ⭐ ONE PAINT, PANES INCLUDED (2026-11-17): every path below commits through here, and B is
       // shown only once the server columns its panes draw have landed (serverCompute.columnsReadyFor),
       // waiting at most COLUMNS_WAIT_MS. Landed (or stored in this browser) commits in the same tick.

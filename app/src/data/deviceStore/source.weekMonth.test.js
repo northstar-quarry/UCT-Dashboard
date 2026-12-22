@@ -109,10 +109,14 @@ describe('WS2 no W / M pack on this browser is a clean no-op', () => {
     for (const tf of ['W', 'M']) {
       expect(src.peek('AAA', tf)).toBeNull()
       expect(await src.read('AAA', tf)).toBeNull()
+      expect(asked(client, 'D'), 'a peek and a background read ask no D copy').toBe(0)
+      // (2026-12-18) an URGENT read asks the D copy beside the pack copy (source.read: one wait), before it knows there is no pack:
+      // one D read, whose answer goes unused
       expect(await src.read('AAA', tf, { urgent: true, newerThan: 5 })).toBeNull()
+      expect(client.getBars.mock.calls.filter((c) => c[1] === 'D').map((c) => c[2]?.urgent)).toEqual([true])
+      client.getBars.mockClear()
       expect(await src.why('AAA', tf)).toBe('no-file')
     }
-    expect(asked(client, 'D')).toBe(0)
   })
   it('CONTROL: the same source does answer D', async () => {
     const client = clientOf({ D: dailyCols('2026-08-03', '2026-11-19') })
@@ -136,7 +140,13 @@ describe('WS3 the pack copy, and the D copy once a session has begun', () => {
     expect(p.formingT).toBe(w.t[29])
     expect(p.through).toBe(w.through)
     expect(await src.why('AAA', 'W')).toBe('ok')
-    expect(asked(client, 'D')).toBe(0)
+    // (2026-12-18) the URGENT read asks the D copy beside the pack copy (source.read: one wait); its rows are not used here, and
+    // nothing else asks it: no peek, and a background read asks no D copy the pack does not need
+    expect(client.peekBars.mock.calls.filter((c) => c[1] === 'D')).toHaveLength(0)
+    expect(client.getBars.mock.calls.filter((c) => c[1] === 'D')).toEqual([['AAA', 'D', { urgent: true }]])
+    const before = asked(client, 'D')
+    expect((await src.read('AAA', 'W')).n).toBe(30)
+    expect(asked(client, 'D')).toBe(before)
   })
   it('Thursday mid-session: the D copy is asked and the as-of week is rebuilt from it; older weeks are the pack\'s', async () => {
     const w = weekPack()
