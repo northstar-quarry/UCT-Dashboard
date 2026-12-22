@@ -357,14 +357,54 @@ function labelBody(ctx, lb, x, y, lines, g, anchor) {
   return { w, h, pointed, pv, ph, bx: x - (w / 2) + anchor.dx * (w / 2 + ph), by: y - (h / 2) + anchor.dy * (h / 2 + pv) }
 }
 
+/** ⭐⭐ (2026-12-22, Deepvue 76 "Previous Period Highs and Lows": six level names at the newest bar, 'label_upper_right', came
+ *  out as a column that no longer read as their prices, "D 1 High" at 515 drawn near 390) THE BARS WHOSE POINTER LABELS ARE
+ *  LEVELS' NAMES. `spreadLabels` walks a label off its bar's candle and past the labels placed before it, one way, as far as
+ *  `MOST_PX`: right for a label that points at its bar (its price the candle's high or low), wrong for a level's name, which
+ *  was walked off a candle it never pointed at and down past the other names. A level's name is the stagger's
+ *  (`labelStaggers`): on its price, in price order, moved only off a label it truly lies on.
+ *  ⛔ BY THE BAR, not by the label: today's high is a level too, and its price IS the newest bar's high. A bar holds levels'
+ *  names, every pointer label on it, when one of them stands at a price that is none of its bar's four and either
+ *  - its body would hang back over the candle (a point above the high, the body below it: no label of a bar is written so), or
+ *  - another on the same side of the bar stands at another price (a column of names).
+ *  A bar past the newest has no candle to point at: names too. ⛔ Every other label stays its bar's, kept off the candles: a
+ *  signal written a little outside its bar ('bar.low * 0.98', the body below), at its close, or two of them at one high.
+ *  A label in a pane with no candles, and one placed by `yloc.abovebar` / `belowbar` (it carries no price:
+ *  `objectRenderState.js`), names no level. */
+function levelBars(state) {
+  const out = new Set()
+  const bars = state.labelBars || []
+  if (!bars.length) return out
+  const sides = new Map()
+  for (const lb of state.labels || []) {
+    if (!Number.isInteger(lb.bx) || out.has(lb.bx) || !isPointerName(lb) || !Number.isFinite(lb.y)) continue
+    if (lb.bx > bars.length - 1) { out.add(lb.bx); continue }
+    const own = bars[lb.bx]
+    if (!own) continue
+    // by its PRICE, never by pixels: a level a cent off the newest bar's high lies on it at most zooms
+    const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b))
+    const itsOwn = ![own.o, own.h, own.l, own.c].some((v) => Number.isFinite(v) && same(lb.y, v))
+    const up = LABEL_ANCHOR[lb.style].dy < 0
+    if (itsOwn && (up ? lb.y < own.l : lb.y > own.h)) { out.add(lb.bx); continue }
+    const key = `${lb.bx}|${up}`
+    const was = sides.get(key)
+    if (!was) { sides.set(key, { y: lb.y, itsOwn, column: false }); continue }
+    was.itsOwn = was.itsOwn || itsOwn
+    was.column = was.column || !same(lb.y, was.y)
+    if (was.itsOwn && was.column) out.add(lb.bx)
+  }
+  return out
+}
+const isPointerName = (lb) => !!(lb.text && lb.color && LABEL_ANCHOR[lb.style] && LABEL_ANCHOR[lb.style].dy !== 0 && !SHAPE_STYLES.has(lb.style))
+
 /** The distance each label's body moves (`spreadLabels`), for the labels with a body above or below their bar. */
-function labelLifts(ctx, state, { xy, priceToY, top, height, dx }) {
+function labelLifts(ctx, state, { xy, priceToY, top, height, dx, levels }) {
   const of = []
   for (const lb of state.labels || []) {
     const anchor = LABEL_ANCHOR[lb.style]
     if (!lb.color || !anchor || anchor.dy === 0 || SHAPE_STYLES.has(lb.style)) continue
     const p = xy(lb.x, lb.y, lb.bx)
-    if (!p || p.y === null) continue
+    if (!p || p.y === null || (levels.has(lb.bx) && isPointerName(lb))) continue
     ctx.save()
     ctx.font = `${fontStyleOf(lb.text_formatting)}${textSizePx(lb.size, 'label', LABEL_FONT_PX)}px -apple-system, Segoe UI, sans-serif`
     const r = labelBody(ctx, lb, p.x, p.y, lb.text ? labelLines(lb.text) : [], LABEL_GEOMETRY[labelSizeWord(lb.size)], anchor)
@@ -396,16 +436,18 @@ function labelLifts(ctx, state, { xy, priceToY, top, height, dx }) {
 
 /** ⭐⭐ (2026-12-21) How far each label AT A PRICE OF ITS OWN moves so that it lies on no other (`objectLabelStagger.js`): the
  *  ones `labelLifts` does not place, with a body beside or on their point (`label_left`, `label_right`, `label_center`)
- *  or with no body (`none`, `text_outline`). A Map of the labels that move only; null when none does. */
+ *  or with no body (`none`, `text_outline`), and (2026-12-22) one with a body above or below its point on a bar whose labels
+ *  are levels' names (`levelBars`). A Map of the labels that move only; null when none does. */
 const STAGGER_REACH_PX = 400
-function labelStaggers(ctx, state, { xy, priceToY, top, height, width }) {
+function labelStaggers(ctx, state, { xy, priceToY, top, height, width, levels }) {
   const all = state.labels || []
   const near = []
   // (the newest `STAGGER_CAP` in view: a script's thousands of labels do not hold up a paint)
   for (let i = all.length - 1; i >= 0 && near.length < STAGGER_CAP; i -= 1) {
     const lb = all[i]
     const anchor = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
-    if (anchor.dy !== 0 || SHAPE_STYLES.has(lb.style) || !lb.text) continue
+    // (2026-12-22) a body above or below its point is `labelLifts`'s unless its bar's labels are levels' names (`levelBars`)
+    if (SHAPE_STYLES.has(lb.style) || !lb.text || (anchor.dy !== 0 && !(levels.has(lb.bx) && isPointerName(lb)))) continue
     const p0 = xy(lb.x, lb.y, lb.bx)
     if (!p0 || p0.y === null || !(p0.x >= -STAGGER_REACH_PX && p0.x <= width + STAGGER_REACH_PX)) continue
     const g = LABEL_GEOMETRY[labelSizeWord(lb.size)]
@@ -755,9 +797,10 @@ export function paintObjects(ctx, state, m) {
   }
 
   // ⭐ (2026-12-12) how far each body stands off its bar so that none covers another (`objectLabelSpread.js`)
-  const lifts = state.labelSpacing ? labelLifts(ctx, state, { xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
+  const levels = state.labelSpacing ? levelBars(state) : null
+  const lifts = state.labelSpacing ? labelLifts(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
   // ⭐ (2026-12-21) ... and how far each label at a price of its own moves off the others it would lie on (`objectLabelStagger.js`)
-  const staggers = state.labelSpacing ? labelStaggers(ctx, state, { xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, width }) : null
+  const staggers = state.labelSpacing ? labelStaggers(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, width }) : null
   /** A label above or below its bar: the bar's own extreme and a marker's gap, where these are the candles' prices. In a
    *  pane of the indicator's own there are no candles, and it keeps the edge the pane has (below). ⭐ A second label on the
    *  same side of the same bar stands outside the first, never over it: `taken` is how far out that side is used. */

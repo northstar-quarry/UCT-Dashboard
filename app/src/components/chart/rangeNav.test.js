@@ -2,7 +2,7 @@
 // (the speed rig's range pass, run 46215464324: 5Y pending on a young listing, Origin ignored, then 5Y's stall timer laid
 // a five-year frame over the member's later 1Y).
 import { test, expect } from 'vitest'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded } from './rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded, wholeProof } from './rangeNav'
 
 const DAY = 86400000
 const young = { firstMs: 1000 * DAY, fetchDepth: 600, fullTarget: 12500 }   // 910 bars: the listing is ~3.6 years back
@@ -68,7 +68,9 @@ test('wiring: a press is planned by rangePressPlan, and a superseded pending pre
   expect(ar).toMatch(/if \(_plan\.action === 'repeat'\) return/)
   expect(ar).toMatch(/if \(_plan\.supersede\) \{ pendingNavRef\.current = null/)
   expect(ar).toMatch(/_plan && _plan\.action === 'load'\) \{\s*\n\s*startNavLoad\(\{ kind: 'range'/)
-  expect(ar).toMatch(/storeHistoryComplete\(sym, resolvedTf/)
+  // (2026-12-19) the store's proof is any of its proofs (rangeNav.wholeProof), read by _storeWholeNow
+  expect(ar).toMatch(/if \(_storeWholeNow\(\)\) \{/)
+  expect(body('_storeWholeNow')).toMatch(/wholeProof\(\{ complete: storeHistoryComplete\(sym, resolvedTf/)
   expect(ar).toMatch(/_complete = wholeAsDrawn\(\{ storeComplete: true, storeFirstMs: .*chartFirstMs: _first \}\)/)
 })
 
@@ -83,4 +85,13 @@ test("whole as drawn: the store proved it AND the chart first row is the store f
   expect(wholeAsDrawn({ storeComplete: true, storeFirstMs: 5, chartFirstMs: 9 })).toBe(false)   // the chart drew fewer rows
   expect(wholeAsDrawn({ storeComplete: false, storeFirstMs: 5, chartFirstMs: 5 })).toBe(false)
   expect(wholeAsDrawn({ storeComplete: true, storeFirstMs: NaN, chartFirstMs: 5 })).toBe(false) // no store row to compare
+})
+
+test('(2026-12-19) whole by ANY of the store\'s proofs: a sealed join, the server\'s stated series start, or a device copy of the whole series', () => {
+  expect(wholeProof({ complete: true })).toBe(true)
+  expect(wholeProof({ wholeSeries: true })).toBe(true)
+  expect(wholeProof({ deviceWhole: true })).toBe(true)
+  // CONTROL: none of them, or an unknown, is no proof
+  expect(wholeProof({})).toBe(false)
+  expect(wholeProof({ complete: 1, wholeSeries: 'yes', deviceWhole: null })).toBe(false)
 })

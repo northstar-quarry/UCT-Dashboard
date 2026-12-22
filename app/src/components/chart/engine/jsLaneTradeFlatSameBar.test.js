@@ -1,8 +1,8 @@
 // ⭐⭐ (2026-12-21, rig P5712) bar.trade.enter(side, { flat: 'session' }) closes ON the regular session's last bar. A script
 // that looked for its exit with exitBar === bar.index never saw a session close (it was told on the bar after, with exitBar
 // the bar before): exits went unmarked, a hand-kept stop went stale and no entry was taken for the rest of the month. The
-// last bar is known by the clock (its span reaches 16:00); the newest bar, which may be forming, never closes; a half day's
-// early close is still told on the bar after (the fallback).
+// last bar is known by the clock (its span reaches the close: 16:00, or 13:00 on a half day, 2026-12-22); the newest bar,
+// which may be forming, never closes; a session whose last bars are missing is told on the bar after (the fallback).
 import { beforeAll, describe, expect, it } from 'vitest'
 import { loadSandbox, runScript } from './jsLane/jsSandbox.js'
 
@@ -63,11 +63,49 @@ describe("bar.trade.enter flat: 'session' closes ON the session's last bar", () 
     expect(r.told).toEqual([0, 0])
     expect(r.open).toEqual([1, 1])
   })
-  it('FALLBACK: a half day (Fri 27 Nov, 13:00 close) is told on the bar after, recorded on its last bar', () => {
-    const stamps = [ET(10, 27, 12, 50), ET(10, 27, 12, 55), ET(10, 30, 9, 30), ET(10, 30, 9, 35)]
+  // ⭐ (2026-12-22) a half day with its extended-hours bars: the 13:00 to 16:00 bars are still bar.session.regular (the
+  // clock's read), but the exchange closed at 13:00. The trade was held through them to Monday, and an entry on them taken
+  const HALF = [ET(10, 27, 12, 50), ET(10, 27, 12, 55), ET(10, 27, 13, 0), ET(10, 27, 13, 5), ET(10, 30, 9, 30)]
+  const HALF_C = [100, 101, 90, 80, 95]
+  it("THE HALF DAY (Fri 27 Nov, 13:00 close): told ON the 12:55 bar, at its close, never at an after-13:00 print", () => {
+    const r = run(HALF, flat(HALF_C), [0], FLAT)
+    expect(r.told).toEqual([0, 1, 0, 0, 0])
+    expect([r.xb[1], r.px[1], r.why[1]]).toEqual([1, 101, REASON.session])
+    expect(r.seen).toEqual([0, 1, 0, 0, 0])
+    expect(r.open).toEqual([1, 0, 0, 0, 0])
+  })
+  it('THE HALF DAY: an entry on its 13:00 bar is skipped (after the close), as on a full day after 16:00', () => {
+    const r = run(HALF, flat(HALF_C), [2], FLAT)
+    expect(r.open).toEqual([0, 0, 0, 0, 0])
+    expect(r.sk).toEqual([0, 0, 1, 1, 1])
+  })
+  it('THE HALF DAY: nor an entry after 13:00 at a price other than the close (the session test, not the last-bar one)', () => {
+    const ohlc = flat(HALF_C); ohlc[3] = [82, 82.5, 79.5, 80]
+    const r = run(HALF, ohlc, [3], "{ flat: 'session', price: 82 }")
+    expect(r.open).toEqual([0, 0, 0, 0, 0])
+    expect(r.sk).toEqual([0, 0, 0, 1, 1])
+  })
+  it("THE HALF DAY, its 12:55 bar missing: told on the 13:00 bar, recorded on 12:50 at its close (the fallback)", () => {
+    const stamps = [ET(10, 27, 12, 45), ET(10, 27, 12, 50), ET(10, 27, 13, 0), ET(10, 27, 13, 5), ET(10, 30, 9, 30)]
+    const r = run(stamps, flat(HALF_C), [0], FLAT)
+    expect(r.told).toEqual([0, 0, 1, 0, 0])
+    expect([r.xb[2], r.px[2], r.why[2]]).toEqual([1, 101, REASON.session])
+  })
+  it('CONTROL: the same clock on a full day (Fri 20 Nov) is regular to 16:00: no close at 12:55, the 13:00 entry taken', () => {
+    const FULL = [ET(10, 20, 12, 50), ET(10, 20, 12, 55), ET(10, 20, 13, 0), ET(10, 20, 13, 5), ET(10, 23, 9, 30)]
+    expect(run(FULL, flat(HALF_C), [0], FLAT).told).toEqual([0, 0, 0, 0, 1])
+    expect(run(FULL, flat(HALF_C), [2], FLAT).open).toEqual([0, 0, 1, 1, 0])
+  })
+  it('a half day on a regular-hours-only chart: the 12:55 bar, the same', () => {
+    const r = run([ET(10, 27, 12, 50), ET(10, 27, 12, 55), ET(10, 30, 9, 30), ET(10, 30, 9, 35)], flat([100, 101, 95, 96]), [0], FLAT)
+    expect(r.told).toEqual([0, 1, 0, 0])
+    expect([r.xb[1], r.px[1], r.why[1]]).toEqual([1, 101, REASON.session])
+  })
+  it("FALLBACK: a session whose last bars are missing (Mon 5 Jan ends at 15:45) is told on the bar after, recorded on its last bar", () => {
+    const stamps = [ET(0, 5, 15, 40), ET(0, 5, 15, 45), ET(0, 6, 9, 30), ET(0, 6, 9, 35)]
     const r = run(stamps, flat([100, 101, 95, 96]), [0], FLAT)
     expect(r.told).toEqual([0, 0, 1, 0])
-    expect([r.xb[2], r.px[2], r.why[2]]).toEqual([1, 101, REASON.session])   // the 12:55 close, never the Monday open
+    expect([r.xb[2], r.px[2], r.why[2]]).toEqual([1, 101, REASON.session])   // the 15:45 close, never the Tuesday open
     expect(r.seen).toEqual([0, 0, 0, 0])                                       // why the contract says: read bar.trade.last
   })
   it('a stop the last bar reaches is taken first, at the stop', () => {

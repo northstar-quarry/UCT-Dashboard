@@ -649,7 +649,20 @@
  *  fixes `len`, and `color = tone(20)` was withheld "not an expression this lane reads as a colour" because only a hold for an
  *  untyped colour parameter was asked. The copy the call compiles answers now; asking is not a call (`simpleSpecialisation`'s
  *  `asked`). Rails: builder/memberPane/windowHeldColourFunction.test.js. */
-export const SCRIPT_ENGINE_VERSION = 123
+/** 124 = (pine/text-run-fold) A TEXT A FUNCTION BODY BUILDS IN ONE UNBROKEN RUN IS ONE TEXT AT EACH CALL SITE
+ *  (`objectFnInline.js::foldTextRuns`): a text literal, ascending literal-bounded loops over one literal append, plain appends.
+ *  The info-panel helper that pads a label with line breaks lost every label (`pine:state`). And a function's local changed
+ *  only by `+=` (`-=`, `*=`, `/=`, `%=`) is a reassigned local (`bodyNames`): it was read as its FIRST value (`t = "a"`,
+ *  `t += "b"` drew "a"; cells addressed by a `row += 1` counter all sat on the first row). Moves one committed script:
+ *  ict-killzones-pivots-tfo, 12 cells refused by name. Rails: engine/ast/textRunFold.test.js. */
+/** 125 = (pine/show-last-drawn) A PLOT'S `show_last` IS DRAWN: `plot` / `plotshape` / `plotchar(…, show_last = N)` draw on the
+ *  last N bars of the loaded series, on both lanes (`pine.js::outputShowLast` -> `plots[].showLast` ->
+ *  `binder.js::lastBarsColumn`, after the displacement; the column is every bar's). ⚰️ Listed as not carried and drawn on
+ *  every bar by the host lane, and withheld by name on the per-bar lane (122). By name or by position (eleventh argument
+ *  on v5 / v6, twelfth on v1-v4); a window that does not fold to a whole number is still listed, and still withheld on the
+ *  per-bar lane. Moves four committed scripts' documents. Rails: engine/__tests__/showLastDrawn.test.js,
+ *  engine/__tests__/vendorHarness/vendorHarness.showLast.test.js, tests/test_plot_show_last_schema.py. */
+export const SCRIPT_ENGINE_VERSION = 125
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
