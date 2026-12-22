@@ -174,7 +174,7 @@ describe("a ported Deepvue label does not avoid candles", () => {
       const [a, b] = ys(at(`bar.label(10, 200, '+123%', ${up(-2)}); bar.label(10, 200, '65.8K', ${up(-16)})`))
       expect([a[1], b[1]]).toEqual([put(200, -2) - g.pointerV - g.bodyH / 2, put(200, -16) - g.pointerV - g.bodyH / 2])
       expect(ys(at(`bar.label(10, 200, 'P', ${clear(0, "labelStyle: 'none'", "'#ff0000'")}); bar.label(10, 200, 'R1', ${clear(4, "labelStyle: 'none'", "'#ff0000'")})`)))
-        .toEqual([['P', 200 + g.noneTop], ['R1', 204 + g.noneTop]])
+        .toEqual([['P', 200 + g.centredTop], ['R1', 204 + g.centredTop]])
     })
     it('one over a boxed label moves neither; two boxed ones are still set apart, as if it were not there', () => {
       const boxed = (y, t) => `bar.label(10, ${y}, '${t}', { labelStyle: 'label_center', color: '#333333' })`
@@ -187,7 +187,7 @@ describe("a ported Deepvue label does not avoid candles", () => {
     const pair = (y, a, b) => at(`bar.label(10, ${y}, '87.7M', ${clear(a)}); bar.label(10, ${y}, '+96%', ${clear(b)})`)
     const edge = 400 - EDGE_PAD - g.px
     it.each([['a centred body', "labelStyle: 'label_center'", (y) => y], ["754's, above its point", "labelStyle: 'label_up'", (y) => y - g.pointerV - g.bodyH / 2],
-      ['no body at all', "labelStyle: 'none'", (y) => y + g.noneTop - g.centredTop]])('a pair cut by the top of the pane comes in whole, by the least it takes, its own spacing kept: %s', (_, how, mid) => {
+      ['no body at all', "labelStyle: 'none'", (y) => y]])('a pair cut by the top of the pane comes in whole, by the least it takes, its own spacing kept: %s', (_, how, mid) => {
       const src = at(`bar.label(10, 395, '87.7M', ${clear(-16, how)}); bar.label(10, 395, '+96%', ${clear(-2, how)})`)
       expect(ys(src, { spacing: false })[0]).toEqual(['87.7M', mid(5 - 16) + g.centredTop])      // where the script put it: cut
       expect(ys(src)).toEqual([['87.7M', EDGE_PAD], ['+96%', EDGE_PAD + 14]])
@@ -233,6 +233,35 @@ describe("a ported Deepvue label does not avoid candles", () => {
         return { c: bar.close } } })`)
       expect(b[1] - a[1]).toBe(g.bodyH + 2)
       expect([a[1], b[1]]).toEqual([put(200, 9) - 6, put(200, 23) + 6])
+    })
+  })
+  // ⭐⭐ (2026-12-22, read off Deepvue: 140's "S1" stands ON its line, its capitals centred on it, from the line's first
+  // pixel; 591's crosses are centred on their high less 12 px and their low plus 12, and on their vertical line)
+  describe('a ported label of style none, one line of text, is centred on its point', () => {
+    const none = (more = '') => `{ labelStyle: 'none', color: '#00000000', textColor: '#ff9800'${more} }`
+    const drawn = (src) => onChart(src, { texts: true })
+    const own = (style, text = "'S1'") => `indicator({ pane: 'price', outputs: { c: { type: 'value' } }, compute(bar) {
+      if (bar.index === bar.count - 1) bar.label('a', 10, 200, ${text}, { style: '${style}', color: '#00000000' })
+      return { c: bar.close } } })`
+
+    it('140 and 591: up and down, with and without an offset, and across by its own textAlign', () => {
+      expect(drawn(at(`bar.label(10, 200, 'S1', ${none(", textAlign: 'left'")})`))).toEqual([['S1', 140, 200 + g.centredTop]])
+      expect(drawn(at(`bar.label(10, 200, 'x', ${none(', offsetY: -12')}); bar.label(20, 200, 'x', ${none(', offsetY: 12')})`)))
+        .toEqual([['x', 140, 188 + g.centredTop], ['x', 280, 212 + g.centredTop]])
+    })
+    it('where the same text in a clear centred body stands', () => {
+      expect(drawn(at(`bar.label(10, 200, 'S1', ${none()})`))[0][2]).toBe(drawn(at(`bar.label(10, 200, 'S1', { labelStyle: 'label_center', color: '#00000000' })`))[0][2])
+    })
+    it('two lines stand as they did, ending at the point: no Deepvue picture shows one', () => {
+      expect(drawn(at(`bar.label(10, 200, 'a\\nb', ${none()})`)).map((a) => a[2])).toEqual([200 + g.noneTop - g.pitch, 200 + g.noneTop])
+    })
+    it("CONTROL: the chart's own script's and a Pine script's end at the point, as they did", () => {
+      expect(drawn(own('none')).map((a) => a[2])).toEqual([200 + g.noneTop])
+      const words = []
+      const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 20 }) : (...a) => { if (k === 'fillText') words.push(a) }), set: () => true })
+      const pine = toRenderState([{ id: 1, family: 'label', props: { x: 29, y: PRICE, yloc: 'price', text: 'S1', style: 'none', color: '#00000000' } }], { bars: BARS, tf: 'D' })
+      paintObjects(ctx, pine, { timeToX: () => 300, priceToY: () => 300, width: 600, height: 600 })
+      expect(words).toEqual([['S1', 300, 300 + g.noneTop]])
     })
   })
 })
