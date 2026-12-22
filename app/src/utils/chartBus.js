@@ -32,7 +32,8 @@
  * B4 Task 11 fixes both halves: the vocabulary is DERIVED from
  * `indicatorCatalog`, and `subscribeIndicatorAdds` is the listener that had
  * never existed. Both live in `./chartBusIndicators.js`, mounted ONCE via
- * `hooks/useChartIndicatorBus` inside the lazy, paid-only voice layer.
+ * `hooks/useChartIndicatorBus` behind the lazy, paid-only voice layer (loaded on
+ * the first add-indicator event: `components/voice/ChartIndicatorBusGate`).
  *
  * ⛔ AND THEY MUST STAY THERE. This module is reachable from the EAGER entry
  * chunk, so importing `indicatorCatalog` here drags the definition registry into

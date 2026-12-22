@@ -164,6 +164,35 @@ def exit_after_shutdown(code: int, *, budget: float | None = None,
 #: loop: a self-inflicted outage. 30 s is far past any measured hold and still catches a real wedge.
 WORKER_HEALTHCHECK_S = 30
 
+#: ⭐ THE PARENT LETS GO OF THE PORT AT THE SIGNAL (2026-12-21). This supervisor binds the sockets and hands each worker
+#: a copy; at the shutdown signal every worker closes ITS copy at once (uvicorn's `Server.shutdown`), but the parent's
+#: copy stayed open until the parent exited. The port therefore kept LISTENING with nobody accepting: the kernel
+#: completed every new connection into the backlog, the requests sat there unanswered, and were reset when the parent
+#: exited. Measured at the 23:18Z swap (read on the pod: PID 1 and the 4 workers hold 8080, nothing else): 6 member
+#: reads waited ~18.5 s each and got a 502 from web-front ("upstream error (ReadError)"), which does not hold a broken
+#: connection. With the parent's copy closed too, a connection made during the drain is REFUSED at once, which is the
+#: failure web-front's hold (FRONT_HOLD_SECONDS) waits out for the new container. In-flight requests are untouched
+#: (they are on accepted connections, owned by the workers). "0" keeps the parent's copy open until it exits.
+CLOSE_LISTENER_ENV = "WEB_CLOSE_LISTENER_AT_SIGNAL"
+
+
+def close_listener_at_signal() -> bool:
+    return (os.environ.get(CLOSE_LISTENER_ENV) or "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def release_listeners(socks) -> int:
+    """Close this process's copy of each listening socket (the workers keep theirs until their own shutdown, which
+    starts as this one's signal reaches them). Returns how many were closed; never raises."""
+    closed = 0
+    for s in socks:
+        try:
+            if s.fileno() != -1:
+                s.close()
+                closed += 1
+        except OSError:
+            pass
+    return closed
+
 
 def workers() -> int:
     """`WEB_WORKERS`, memory-clamped (`web_roles.workers`, the one authority): 1 = the single process, as before."""
@@ -190,6 +219,10 @@ def run_supervised(server, socks, n: int, signalled: list) -> None:
             if not signalled:
                 signalled.append(time.monotonic())
             fn()
+            # after `fn` set should_exit: from here the supervisor starts no worker on these sockets again
+            if close_listener_at_signal() and release_listeners(socks):
+                print("[serve-dual] shutdown signal: the parent closed its copy of the listening sockets "
+                      "(new connections are refused while the workers drain)", file=sys.stderr, flush=True)
         return inner
 
     sup.handle_term = _timed(term)
