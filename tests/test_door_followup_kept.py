@@ -195,6 +195,8 @@ PRIOR = _program("up: bar.index % 40 === 5")
 #: the asked note alone...
 ASKED = _program("up: bar.index % 40 === 5", extra=NOTE)
 #: ...and the same with the marker's rule rewritten, which nobody asked for
+# (2026-12-22) the two asks for this rule change name no number: "every 30 bars" over a bare 30 in the code is also
+# `hardcoded-asked` (#5755), a finding and a repair call, which is not what the asked-change controls are about
 DRIFTED = _program("up: bar.index % 30 === 5", extra=NOTE)
 WORDS = "put a small note on the newest bar"
 CARRIED = {"lane": "js", "source": PRIOR, "name": "Averages"}
@@ -223,7 +225,7 @@ def test_ON_REAL_RUNS_the_rewritten_marker_rides_on_the_facts_and_the_asked_note
     assert kept.said_line(v.facts) == SAID
     clean = _checked(ASKED, WORDS)                                            # CONTROL: only the note was added
     assert clean.ran and kept.RAW_FACT not in clean.facts and kept.findings(clean) == []
-    asked = _checked(DRIFTED, "make the breakout fire every 30 bars")         # CONTROL: the member asked for it
+    asked = _checked(DRIFTED, "make the breakout fire more often")         # CONTROL: the member asked for it
     assert asked.facts[kept.RAW_FACT] and kept.findings(asked) == [] and kept.said_line(asked.facts) is None
 
 
@@ -255,8 +257,8 @@ def test_THE_TURN_CONTROL_the_asked_change_alone_and_an_asked_rule_change_are_on
     client = model([writes_js(ASKED, reply="A note now sits on the newest bar.")])
     r = ask(conv, WORDS, accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 1 and r["script"]["source"] == ASKED and "This change also" not in r["reply"]
-    client = model([writes_js(_program("up: bar.index % 30 === 5"), reply="The breakout now fires every 30 bars.")])
-    r = ask(conv, "change the breakout to every 30 bars", accepts=ACCEPTS_JS, script=CARRIED)
+    client = model([writes_js(_program("up: bar.index % 30 === 5"), reply="The breakout now fires more often.")])
+    r = ask(conv, "change the breakout to fire more often", accepts=ACCEPTS_JS, script=CARRIED)
     assert len(client.calls) == 1 and r["ok"] is True and "This change also" not in r["reply"]
 
 
