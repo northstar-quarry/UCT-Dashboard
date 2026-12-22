@@ -24,8 +24,8 @@
    "id": "W-3",
    "mutant": "the member is not told what the build waits on",
    "file": "api/services/door_self_verify.py",
-   "from": "(found, door_selfcheck_slots.waits_line(verdict.facts), look)",
-   "to": "(found, None, look)",
+   "from": "(found, _fu.changed_line(verdict.facts), door_selfcheck_slots.waits_line(verdict.facts), look)",
+   "to": "(found, _fu.changed_line(verdict.facts), None, look)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
    "expectRed": "test_THE_RUN_empty_slots_are_no_finding_once_a_sample_draws"
   },
