@@ -1201,37 +1201,17 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // ⭐ R34 — a conditional fill's column comes from the SAME `conditionColumnFor`
     // the plots above use (declared before the rows), so a plot and a fill over
     // one condition share one column.
-    for (const f of ((t.presentation || {}).fills || [])) {
-      if (!f || !Number.isInteger(f.a) || !Number.isInteger(f.b)) continue
-      const ka = keyOfOutput.get(f.a)
-      const kb = keyOfOutput.get(f.b)
-      if (!ka || !kb || ka === kb || !byKey.has(ka) || !byKey.has(kb)) continue
-      // ⭐ e97 U7 — a band off the pane at every setting (`display.none`, read by `pine.js::resolveFillHandles`) is the
-      // author's own hiding: TradingView draws nothing, and neither does this
-      if (f.hidden === true) continue
-      // ⭐⭐ (engine 129) A PLOT CARRIES ONE BAND, AND A BAND HAS TWO EDGES: `fill(mid, up)` and `fill(mid, down)` ride on
-      // `mid` and on `down`. ⚰️ The second band of a shared first plot was dropped and nothing said so: eight committed
-      // scripts drew fewer bands than they write (keltner-center-of-gravity 10 of 12, artemis 6 of 8, supertrend-explorer
-      // 1 of 2). An area is the same from either edge. Both edges taken: it rides on a hidden copy of the first one.
-      let row = [ka, kb].map((k) => byKey.get(k)).find((r) => !r.fill) || null
-      if (!row) {
-        const o = (t.outputs || [])[f.a]
-        const plain = o && !o.displace && !o.displaceSetting && o.ast && typeof o.formula === 'string'
-        const copy = plain ? conditionColumnFor({ formula: o.formula, ast: o.ast }) : null
-        row = (copy && conditionRows.find((r) => r.key === copy && !r.fill)) || null
-        if (!row) {
-          bandsLeftOut.push(f)
-          continue
-        }
-      }
-      row.fill = { with: row.key === kb ? ka : kb }
+    const sharedBands = []
+    const colourUnread = (f) => typeof f.color !== 'string' && !!f.colorDynamic && !f.gradient && f.colorUp === undefined && f.colorPalette === undefined
+    const carryBand = (f, row, other) => {
+      row.fill = { with: other }
       // ⭐⭐ visual step 4 — a Pine gradient fill's two prices and two colours (`pine.js::fillGradientOf`)
       if (f.gradient) row.fill.gradient = { ...f.gradient }
       // ⭐ e97 U7 — drawn as the member's settings decide (`binder.fillActiveFor` → `knobBind.js::plotHiddenAt`)
       if (f.hiddenWhen) row.fill.hiddenWhen = f.hiddenWhen
       if (typeof f.color === 'string') row.fillColor = f.color
       // (engine 129) a band whose colour this door cannot read is tinted with its plot's colour; ⚰️ nothing said so
-      else if (f.colorDynamic && !f.gradient && f.colorUp === undefined && f.colorPalette === undefined) bandsTinted.push(f)
+      else if (colourUnread(f)) bandsTinted.push(f)
       // ⭐⭐ …and a static band colour that is the script's `input.color` is the
       // member's pick (`binder.effectiveFillColour`), like the two above.
       if (f.colorInput && memberInputKey(f.colorInput.name)) {
@@ -1284,6 +1264,17 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
           row.fill.colorPalette = f.colorPalette.slice()
         }
       }
+    }
+    for (const f of ((t.presentation || {}).fills || [])) {
+      if (!f || !Number.isInteger(f.a) || !Number.isInteger(f.b)) continue
+      const ka = keyOfOutput.get(f.a)
+      const kb = keyOfOutput.get(f.b)
+      if (!ka || !kb || ka === kb || !byKey.has(ka) || !byKey.has(kb)) continue
+      // ⭐ e97 U7 — a band off the pane at every setting (`display.none`, read by `pine.js::resolveFillHandles`) is the
+      // author's own hiding: TradingView draws nothing, and neither does this
+      if (f.hidden === true) continue
+      if (byKey.get(ka).fill) sharedBands.push({ f, ka, kb })
+      else carryBand(f, byKey.get(ka), kb)
     }
     // ⭐ A COLUMN NOBODY NAMES CANNOT EXIST — BY CONSTRUCTION, NOT BY A GUARD.
     //
@@ -1343,6 +1334,26 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       }
       docPaints.push(doc)
     }
+    // ⭐⭐ (engine 129) A PLOT CARRIES ONE BAND, AND A BAND HAS TWO EDGES: `fill(mid, up)` and `fill(mid, down)` ride on
+    // `mid` and on `down`. ⚰️ The second band of a shared first plot was dropped and nothing said so: eight committed
+    // scripts drew fewer bands than they write (keltner-center-of-gravity 10 of 12, supertrend-explorer 1 of 2). An area is
+    // the same from either edge. Both edges taken: it rides on a hidden copy of the first one.
+    // ⛔ LAST, after every other column is minted: what a saved document already holds keeps its key.
+    // ⛔ A band whose colour this door cannot read is not added in a plot's colour: it is named instead.
+    const mintedBefore = conditionRows.length
+    for (const { f, ka, kb } of sharedBands) {
+      if (colourUnread(f)) { bandsLeftOut.push({ f, why: 'its colour is an expression this door cannot read yet' }); continue }
+      if (!byKey.get(kb).fill) { carryBand(f, byKey.get(kb), ka); continue }
+      const o = (t.outputs || [])[f.a]
+      const plain = o && !o.displace && !o.displaceSetting && o.ast && typeof o.formula === 'string'
+      // (its own tree object, tags kept: a reader that finds an output's row by its tree finds the plot, never this copy)
+      const ast = plain ? Object.create(Object.getPrototypeOf(o.ast), Object.getOwnPropertyDescriptors(o.ast)) : null
+      const copy = plain ? conditionColumnFor({ formula: o.formula, ast }) : null
+      const row = copy && conditionRows.find((x) => x.key === copy && !x.fill)
+      if (row) carryBand(f, row, kb)
+      else bandsLeftOut.push({ f, why: 'both of its plots carry another band already' })
+    }
+    for (const r of conditionRows.slice(mintedBefore)) r.sharedBand = true
     for (const cr of conditionRows) rows.push(cr)
   }
 
@@ -1839,12 +1850,12 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   }
   // ⭐⭐ e96 — A BAND BETWEEN TWO LEVELS THAT IS NOT DRAWN IS SAID SO.
   const bandName = (f) => `\`fill\` (${[f.a, f.b].map((i) => ((t.outputs || [])[i] || {}).title || `plot ${i + 1}`).join(' / ')})`
-  for (const f of bandsLeftOut) {
-    levelBandNotes.push({ name: bandName(f), note: `${bandName(f)} is not drawn: both of its plots carry another band already.` })
+  for (const { f, why } of bandsLeftOut) {
+    levelBandNotes.push({ name: bandName(f), note: `${bandName(f)} is not drawn: ${why}.`, withheld: 'pine:chart-only', line: f.line })
   }
   for (const f of bandsTinted) {
     levelBandNotes.push({ name: bandName(f), note: `${bandName(f)}: colour not reproduced: its colour is an expression this door cannot `
-      + 'read yet. The band is drawn between its two plots in the plot\'s own colour rather than one the script chooses.' })
+      + 'read yet. The band is drawn between its two plots in the plot\'s own colour rather than one the script chooses.', withheld: 'pine:colour-unread', line: f.line })
   }
   for (const n of levelBandNotes) {
     const key = `${n.name} :: ${n.note}`
@@ -3453,6 +3464,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // document carries, a plot its author hid, or a level; one this document withholds is no edge.
   const rowAt = new Map(drawnRows.map((r, i) => [r.out, { ...r, key: keyAt(i) }]))
   const hostRowOf = new Map(ofKind.map(({ o, index }) => [runOutputOf.get(index), o]))
+  const hostIndexOf = new Map(ofKind.map(({ index }) => [runOutputOf.get(index), index]))
   const levelsReadAll = ((t.presentation || {}).levels) || []
   const runLevels = runtimeByKind.get('hline') || (probe.outputs || []).flatMap((ro, i) => (ro && ro.call === 'hline' ? [i] : []))
   const levelEdgesKnown = runLevels.length === levelsReadAll.length && !(((t.presentation || {}).levelsWithheld) || []).length
@@ -3596,6 +3608,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // edge no row carries (a hidden plot, a level), and a per-bar colour. A band rides on one of its two edges, and a plot
   // carries one band: `fill(mid, up)` and `fill(mid, dn)` ride on `mid` and on `dn`.
   const bandOf = new Map()
+  const bandEdges = []
   const mint = (out) => {
     const key = keyAt(Math.max(drawnRows.length, 1) + colourRows.length)
     outputs[key] = out
@@ -3608,7 +3621,10 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const minted = new Map()
     const edgeKey = (out) => {
       if (rowAt.has(out)) return rowAt.get(out).key
-      if (!minted.has(out)) minted.set(out, mint(out))
+      if (!minted.has(out)) {
+        minted.set(out, mint(out))
+        if (hostIndexOf.has(out)) bandEdges.push({ output: hostIndexOf.get(out), key: minted.get(out) })
+      }
       return minted.get(out)
     }
     const declared = new Set((runDocInputs || []).map((x) => x && x.key))
@@ -3758,8 +3774,10 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   }
   for (const { line, why } of fillPlan.withheld) {
     const fname = `\`fill\`${line === null ? '' : ` (line ${line})`}`
-    notes.push({ name: fname, note: `${fname} is not drawn: ${why}.` })
+    notes.push({ name: fname, note: `${fname} is not drawn: ${why}.`, withheld: 'runtime:presentation', line })
   }
+  const gradients = (probe.outputs || []).filter((ro) => ro && ro.call === 'fill' && ro.gradient === true && ro.hidden !== true)
+  const gradientLines = gradients.map((ro) => ro.line).filter(Number.isInteger)
   const undrawn = [...new Set([
     ...(t.outputs || [])
       .filter((o) => o && !o.hidden && Object.hasOwn(RUNTIME_UNDRAWN_KINDS, o.kind))
@@ -3767,7 +3785,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     // ⭐ WS-E — a `fill` is the RUN's output, not the host's (`t.outputs` lists no
     // fill), so a run's fills were dropped from this note: the band was not drawn
     // and nothing said so. A solid one is drawn or named on its own line (`fillPlan`); a gradient is named here.
-    ...(probe.outputs || []).filter((ro) => ro && ro.call === 'fill' && ro.gradient === true && ro.hidden !== true).map(() => 'fill'),
+    ...gradients.map(() => 'fill'),
   ])]
   const drawingNote = heldRunFamilies.length
     ? heldDrawingsNote(heldRunFamilies, objectFamiliesOf(t.objects))
@@ -3804,6 +3822,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         ...unnamedFamilies.map(familyWord)].join(', ')}, `
         + 'which a script drawn bar by bar does not draw here yet. '
         + (unnamedFamilies.length ? 'Those are not drawn here.' : 'Its lines are drawn; those are not.'),
+      // (engine 129: a solid fill is drawn or named above, so the editor marks only the lines this names)
+      fillLines: gradientLines,
     })
   }
   // ⭐⭐ RS RATING L3 — the substituted-value disclosure, the same sentence the host document says.
@@ -3905,6 +3925,12 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     withheld: withheld.map((w) => w.label),
     // ⭐ e97 U5 — the candles this document does not draw, and why (host output indexes), so a grade can name them
     candlesNotDrawn,
+    // ⭐⭐ (engine 129) the lines of every `fill` this document answers for (drawn, named, or hidden by its author): the
+    // formula translation's own "`fill` is not drawn" note is not about this document there (`editorStatus.js`)
+    // …and the column of each plot no row carries that is an edge of a band (its author hid it), by its translation
+    // output, so a grade compares its values with TradingView's too
+    bandEdges,
+    fillLinesAnswered: [...new Set((probe.outputs || []).filter((ro) => ro && ro.call === 'fill').map((ro) => ro.line).filter(Number.isInteger))],
     // ⭐⭐ Engine 77 (#1833, fix/strategy-disarmed-taint) — what this document withholds that the HOST document shows
     // (`hostShowsRow`, `hostShowsPaint`): the armed route never replaces the host document with one that draws less
     takesAway: [

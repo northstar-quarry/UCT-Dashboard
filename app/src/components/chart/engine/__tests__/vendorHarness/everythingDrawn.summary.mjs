@@ -20,7 +20,8 @@ export function missing(r) {
   if (r.objects && r.objects.held.length) out.push(`drawings held ${r.objects.held}`)
   const half = r.half && r.half.state === 'served'
   if (!half && r.host && (r.host.unknown || Object.keys(r.host.by).length)) out.push(`host drawings ${Object.keys(r.host.by)} ${r.host.unknown || ''}`)
-  if (r.bands && r.bands.said > r.bands.drawn) out.push(`SILENT: ${r.bands.said - r.bands.drawn} of ${r.bands.said} bands not drawn and not named`)
+  const named = r.notes.filter(([, note]) => /^`fill`.* is not drawn/.test(note)).length
+  if (r.bands && r.bands.said > r.bands.drawn + named) out.push(`SILENT: ${r.bands.said - r.bands.drawn - named} of ${r.bands.said} bands not drawn and not named`)
   if (r.bands && r.bands.tinted) out.push(`${r.bands.tinted} band colours not reproduced`)
   for (const [name, note] of r.notes) {
     if (name === 'alertcondition') continue   // ruling D1: an alert draws nothing on TradingView either

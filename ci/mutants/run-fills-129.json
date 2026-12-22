@@ -59,8 +59,8 @@
    "id": "RF7",
    "mutant": "the second formula-lane band of a shared plot is dropped again",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "let row = [ka, kb].map((k) => byKey.get(k)).find((r) => !r.fill) || null",
-   "to": "let row = [ka].map((k) => byKey.get(k)).find((r) => !r.fill) || null",
+   "from": "if (!byKey.get(kb).fill) { carryBand(f, byKey.get(kb), ka); continue }",
+   "to": "if (!byKey.get(kb).fill) continue",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
    "expectRed": "every band is drawn, each between its own two plots"
   },
@@ -117,6 +117,15 @@
    "to": "if (!isObj(p) || p.hidden || p.fill || p.style === 'hlines') continue",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/costRoute.test.js",
    "expectRed": "compared as a plot"
-  }
+  },
+    {
+      "id": "RF14",
+      "mutant": "the editor repeats the formula lane's \"not drawn\" for a band the run draws",
+      "file": "app/src/components/chart/builder/editorStatus.js",
+      "from": "pane.fillLinesAnswered.includes(line)) continue",
+      "to": "false) continue",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/editorStatus.test.js",
+      "expectRed": "a fill of a runtime document withheld by name is ONE withheld value, on its line"
+    }
  ]
 }

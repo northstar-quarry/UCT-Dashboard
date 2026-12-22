@@ -669,7 +669,8 @@
  *  settles is named, not drawn. (2) A `barcolor` / `bgcolor` that is `na` only because a setting is off is carried, so switching
  *  it on paints. (3) A `plotshape` / `plotchar` whose colour changes per bar is drawn with the run's colour. (4) BOTH LANES: two
  *  bands that share a plot are both drawn (the formula lane kept the first and said nothing), and a formula-lane band whose colour
- *  is not read says so. (5) The cost route moves three committed scripts whose bands the run now draws (`costRoute.js`).
+ *  is not read says so (one that shared its plot is named, not added in the plot's colour; every column these mint comes last, so no
+ *  saved key moves). (5) The cost route moves three committed scripts whose bands the run now draws (`costRoute.js`).
  *  Rails: builder/memberPane/runFills.test.js, builder/memberPane/costRoute.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.runFills.test.js. */
 export const SCRIPT_ENGINE_VERSION = 129
