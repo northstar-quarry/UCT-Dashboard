@@ -67,7 +67,7 @@ def test_run_universe_sweep_handles_missing_file():
 # ── the hot set is judged by what members are served (2026-12-22) ────────────
 
 def _run_hot_check(monkeypatch, *, read_here, served):
-    from api.services import bars_fetch, bars_prewarm, bars_sqlite, chart_health_alerts, discord_interactions, jobs_split
+    from api.services import bars_fetch, bars_prewarm, bars_sqlite, chart_health_alerts, bars_routed, jobs_split
     pages, asked = [], []
     monkeypatch.setattr(jobs_split, "in_jobs_process", False)
     monkeypatch.setattr(bars_sqlite, "store_health", lambda: {"ok": True})
@@ -76,7 +76,7 @@ def _run_hot_check(monkeypatch, *, read_here, served):
     monkeypatch.setattr(bars_sqlite, "get_last_ts", lambda t, tf: 100)                  # stale in this store
     monkeypatch.setattr(bars_sqlite, "get_all_tickers", lambda: [])
     monkeypatch.setattr(bars_fetch, "_is_cold_stale_intraday", lambda tf, ts, now=None: ts < 1000)
-    monkeypatch.setattr(discord_interactions, "page_bars_read_here", lambda t: read_here)
+    monkeypatch.setattr(bars_routed, "read_here", lambda t: read_here)
     monkeypatch.setattr(bca, "_served_last_ts", lambda t, tf: asked.append((t, tf)) or served)
     monkeypatch.setattr(chart_health_alerts, "emit", lambda key, sev, msg, meta=None, **k: pages.append((key, sev, msg)))
     bca._run_5min_check()

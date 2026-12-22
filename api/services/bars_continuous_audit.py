@@ -154,8 +154,8 @@ def _what_members_see(cold: list, is_cold) -> tuple[int, str]:
     intraday charts are behind" about charts that were current: NVDA 30m was 00:30Z here and 17:00Z as served. So a
     chart the tier serves is judged by what the tier answers, on a sample.
     ⛔ NO ANSWER COUNTS AS STALE. With the tier down web serves this very store, and then its age is what members get."""
-    from api.services.discord_interactions import page_bars_read_here
-    here = {t: page_bars_read_here(t) for t in {t for t, _ in cold}}
+    from api.services import bars_routed
+    here = {t: bars_routed.read_here(t) for t in {t for t, _ in cold}}
     local = [c for c in cold if here[c[0]]]
     tier = [c for c in cold if not here[c[0]]]
     if not tier:
