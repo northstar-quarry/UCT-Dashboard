@@ -89,8 +89,6 @@ def test_a_drawing_is_never_a_column_and_an_alert_on_a_drawing_script_says_so(qj
      "script:object-future"),
     ("indicator({ outputs: { c: {} }, compute(bar) { try { bar.box('b', 0, 1, bar.index + 600, 2) } catch (e) {} return { c: 1 } } })",
      "script:object-future"),
-    ("indicator({ outputs: { c: {} }, compute(bar) { if (bar.isLast) for (let i = 0; i <= %d; i++) bar.label('l' + i, bar.index, 1, ''); return { c: 1 } } })"
-     % BOUNDS["maxDrawings"], "script:object-cap"),
     ("indicator({ outputs: { c: { type: 'background' } }, compute(bar) { return { c: 'reddish' } } })", "script:colour"),
     ("indicator({ outputs: { c: {} }, compute(bar) { return { c: { value: 1, color: '#fff' } } } })", "script:output"),
 ])
@@ -98,6 +96,24 @@ def test_every_drawing_refusal_is_raised_by_its_name_on_the_server(qjs, source, 
     with pytest.raises(ssl.ScriptRefused) as e:
         ssl.run(source, FX["bars"])
     assert e.value.guard == guard
+
+
+def test_more_drawings_than_the_chart_keeps_the_newest_of_each_kind_stay_and_the_run_says_how_many_are_missing(qjs):
+    """(2026-12-22) the page's rail (`jsLaneDrawings.test.js`), on the server: 501 labels and a box; a line a swing."""
+    cap = BOUNDS["maxDrawings"]
+    bars = [{"t": 946684800 + i * 86400, "o": 10, "h": 11, "l": 9, "c": 10, "v": 1} for i in range(1400)]
+    out = ssl.run("indicator({ outputs: { c: {} }, compute(bar) { if (bar.isLast) { bar.box('b', 0, 2, bar.index, 1); "
+                  "for (let i = 0; i <= %d; i++) bar.label('l' + i, bar.index, 1, 'x') } return { c: 1 } } })" % cap,
+                  bars, raw_drawings=True)
+    assert out["dropped"] == {"label": 1}
+    assert [d["id"] for d in out["drawings_raw"] if d["kind"] == "label"] == ["l%d" % i for i in range(1, cap + 1)]
+    assert [d["id"] for d in out["drawings_raw"] if d["kind"] == "box"] == ["b"]
+    swings = ssl.run("indicator({ outputs: { c: {} }, compute(bar) { if (bar.index % 2 === 0) bar.state.at = bar.index; "
+                     "bar.line('low' + bar.state.at, bar.state.at, 9, bar.index, 9); return { c: 1 } } })", bars, raw_drawings=True)
+    lines = swings["drawings_raw"]
+    assert swings["dropped"] == {"line": 700 - cap} and len(lines) == cap
+    assert lines[0]["id"] == "low%d" % (2 * (700 - cap)) and lines[-1]["props"]["x2"] == 1399
+    assert ssl.run("indicator({ outputs: { c: {} }, compute(bar) { return { c: 1 } } })", bars)["dropped"] == {}
 
 
 def test_a_drawing_placed_ahead_of_the_bar_is_kept_on_the_server_as_on_the_chart():

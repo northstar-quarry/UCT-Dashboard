@@ -656,7 +656,7 @@ function deepvue(dvOf, h) {
   // ⭐⭐ Deepvue's drawings have no id: each call draws, on the bar it is made on, and they accumulate. Each gets its own
   // id (its bar and its place among that bar's calls); at the chart's cap the OLDEST of them gives way, as TradingView's
   // do, where the lane would refuse the whole run
-  var drawn = [], drawAt = -1, drawN = 0;
+  var drawAt = -1, drawN = 0;
   // a UTC day's calendar parts, kept for the last two days asked (this bar's and the bar before's)
   var calA = null, calB = null;
   var paramsFor = null, paramsOf = null;
@@ -806,16 +806,8 @@ function deepvue(dvOf, h) {
   };
   var dvId = function (kind) {
     if (drawAt !== __i) { drawAt = __i; drawN = 0; }
-    var id = "dv:" + kind + ":" + __i + ":" + (drawN++);
-    while (drawn.length && __caps && __objs.size >= __caps.maxDrawings) __lib0.remove(drawn.shift());
-    drawn.push(id);
-    return id;
-  };
-  // (2026-12-21) a drawing a program names itself (a table: Deepvue's "summary") makes room the same way: the oldest of the
-  // unnamed ones gives way. Volume Pro's HVE labels filled the cap and its table was refused with the whole run
-  var roomFor = function (id) {
-    if (typeof id === "string" && __objs.has(id)) return;
-    while (drawn.length && __caps && __objs.size >= __caps.maxDrawings) __lib0.remove(drawn.shift());
+    // (2026-12-22) the oldest of its kind gives way in the lane itself ('__oadd'); a table never competes with the labels
+    return "dv:" + kind + ":" + __i + ":" + (drawN++);
   };
   var __lib0 = null;
   // ⭐ (2026-12-22, read off Deepvue's own charts: 768 down, 73 right, 76 upper_right, 754 up and left) DEEPVUE'S WORD NAMES
@@ -968,7 +960,7 @@ function deepvue(dvOf, h) {
         else vb[ok] = own[ok];
       }
       var r = program().compute(vb);
-      pendingTables.forEach(function (t) { roomFor(t.id); __dvTable(bar, t.id, t.position, t.cells, t.opts); });
+      pendingTables.forEach(function (t) { __dvTable(bar, t.id, t.position, t.cells, t.opts); });
       if (!r || typeof r !== "object") return r;
       // a declared table output: Deepvue's declarative form returns its cells ({ column, row, text, ...style })
       for (var tk in tables) {
@@ -1726,9 +1718,53 @@ function __tfOf(tf, who) {
 // ⭐⭐ (2026-11-30, gap #2) DRAWINGS: labels, boxes, lines and tables, each keyed by an id THE SCRIPT gives. A call with an
 // id already drawn UPDATES that drawing (one drawing, however many bars and runs touch it); 'bar.remove(id)' deletes it.
 // ⛔ NO LOOK-AHEAD: every x is a bar index on or before the bar being computed; a later one is refused by name. ⛔ Caps
-// per run ('drawingBounds.json', handed in as IN.caps): drawings alive at once, table cells, text length.
+// per run ('drawingBounds.json', handed in as IN.caps): drawings kept of each kind, table cells, text length.
 var __caps = null;
-var __objs = new Map();             // id -> {kind, born, at, props, cells?, nCells?}
+var __objs = new Map();             // id -> {kind, born, at, props, cells?, nCells?, fills?}
+// ⭐⭐ (2026-12-22, N496: a line per swing, never removed, stopped the whole run at its 501st and the chart drew nothing) THE
+// NEWEST 'maxDrawings' OF EACH KIND ARE KEPT, as Pine keeps its newest lines: one more takes the oldest of its own kind,
+// by creation, with it. ⛔ Never another kind's: a table is not lost to a pile of labels. Each step is a constant cost
+// however many are alive: '__kinds' holds each kind in creation order, and a line knows its own fills ('fills').
+var __kinds = Object.create(null);  // kind -> Map(id -> its record), oldest first
+// the ids dropped and not drawn since, so a drawing that comes back is not said to be missing, and a fill naming a dropped
+// line is known from one naming a line that never was. Remembered to a bound: past it an absent line reads as dropped
+var __GONE_MAX = 100000;
+var __gone = new Map(), __goneMore = false, __GONE_AS = Object.create(null);
+var __dropped = Object.create(null);   // kind -> how many are missing from the chart because newer ones took their place
+function __kept(kind) { return __kinds[kind] || (__kinds[kind] = new Map()); }
+/** Take a drawing off, by whatever name it goes (removed, redrawn as another kind, dropped): its cells, its fills. */
+function __otake(id, o) {
+  __objs.delete(id); __kinds[o.kind].delete(id);
+  if (o.nCells) __nCells -= o.nCells;
+  if (o.kind === "linefill") __ofillOff(id, o);
+  // (2026-12-15) a fill between lines goes with either of its lines, as Pine's does
+  if (o.fills) o.fills.forEach(function (fid) { var f = __objs.get(fid); if (f) __otake(fid, f); });
+}
+function __ofillOff(id, f) {
+  [f.props.line1, f.props.line2].forEach(function (l) { var o = __objs.get(l); if (o && o.fills) o.fills.delete(id); });
+}
+/** Its place among the missing is given up: drawn again, or removed by the script. */
+function __ofound(id) {
+  var was = __gone.get(id);
+  if (was === undefined) return;
+  __dropped[was.kind]--; __gone.delete(id);
+}
+function __olost(id, o) {
+  __dropped[o.kind] = (__dropped[o.kind] || 0) + 1;
+  // its kind, and the fills that went with a line (never the record itself: its text and points are let go)
+  if (__gone.size < __GONE_MAX) __gone.set(id, o.fills ? { kind: o.kind, fills: o.fills } : __GONE_AS[o.kind] || (__GONE_AS[o.kind] = { kind: o.kind })); else __goneMore = true;
+}
+function __odrop(id, o) {
+  if (o.fills) o.fills.forEach(function (fid) { var f = __objs.get(fid); if (f) __olost(fid, f); });
+  __otake(id, o); __olost(id, o);
+}
+/** A new drawing, the newest of its kind; the oldest of that kind make room for it. */
+function __oadd(id, o) {
+  var kept = __kept(o.kind);
+  while (kept.size >= __caps.maxDrawings) { var old = kept.keys().next().value; __odrop(old, kept.get(old)); }
+  if (__gone.size) __ofound(id);
+  __objs.set(id, o); kept.set(id, o);
+}
 var __nCells = 0;
 var __LABEL_STYLES = { down: "label_down", up: "label_up", left: "label_left", right: "label_right", none: "none",
   // ⭐ (2026-12-19, DRW-05) a body centred on the point, or a corner of it on the point (the chart draws Pine's)
@@ -1822,15 +1858,18 @@ function __oput(id, kind, props, who, cells) {
     if (was.at === __i) __refuse("script:object", who + ": the id '" + id + "' already names a " + was.kind + " on this chart; one id is one drawing");
     __draw.remove(id); was = undefined;
   }
-  if (!was && __objs.size >= __caps.maxDrawings) __refuse("script:object-cap", who + ": more than " + __caps.maxDrawings + " drawings at once; delete old ones with bar.remove(id), or reuse an id");
+  // (a host that hands no caps draws none)
+  if (!was && !(__caps.maxDrawings > 0)) __refuse("script:object-cap", who + ": no drawing is kept here");
   var o = was || { kind: kind, born: __i };
   if (cells !== undefined) {
     var total = __nCells - (was && was.nCells ? was.nCells : 0) + cells.length;
     if (total > __caps.maxTableCells) __refuse("script:table-cells-cap", who + ": more than " + __caps.maxTableCells + " table cells in one indicator");
     __nCells = total; o.cells = cells; o.nCells = cells.length;
   }
+  if (was && kind === "linefill") __ofillOff(id, was);
   o.props = props; o.at = __i;
-  if (!was) __objs.set(id, o);
+  if (!was) __oadd(id, o);
+  if (kind === "linefill") [props.line1, props.line2].forEach(function (l) { var ln = __objs.get(l); (ln.fills || (ln.fills = new Set())).add(id); });
   return id;
 }
 // (2026-12-12, plan V1) a drawing's pane: 'price' stands it on the price chart whatever pane the indicator is in, 'own' (the
@@ -1897,6 +1936,11 @@ var __draw = {
     var a = line1 === undefined || line1 === null ? null : __oid(line1, who + "'s line1");
     var b = line2 === undefined || line2 === null ? null : __oid(line2, who + "'s line2");
     var la = a === null ? null : __objs.get(a), lb = b === null ? null : __objs.get(b);
+    // (2026-12-22) a fill on a line newer ones took the place of has nothing left to shade: no fill, and no refusal. A line
+    // never drawn, one the script removed, and an id of another kind are still the script's mistake
+    var lostLine = function (id1, o1) { return id1 !== null && !o1 && (__gone.has(id1) ? __gone.get(id1).kind === "line" : __goneMore); };
+    var lostA = lostLine(a, la), lostB = lostLine(b, lb);
+    if (a !== b && (lostA || lostB) && (lostA || (la && la.kind === "line")) && (lostB || (lb && lb.kind === "line"))) return id;
     if (!la || la.kind !== "line" || !lb || lb.kind !== "line" || a === b) __refuse("script:object", who + ": line1 and line2 are the ids of two different lines drawn with bar.line before it");
     // (2026-12-16, capability K021: "fill between them like a wedge" shaded on past the point where the two extended lines
     // cross, a crossed shape) 'wedge: true' shades from the lines' starts to where they meet, and no further
@@ -1925,9 +1969,10 @@ var __draw = {
     id = __oid(id, "bar.remove");
     var was = __objs.get(id);
     if (__parts.forget(id)) was = was || true;   // a 'bar.rows' table not drawn yet
-    if (was) { if (was.nCells) __nCells -= was.nCells; __objs.delete(id); }
-    // (2026-12-15) a fill between lines goes with either of its lines, as Pine's does
-    if (was && was.kind === "line") __objs.forEach(function (f, fid) { if (f.kind === "linefill" && (f.props.line1 === id || f.props.line2 === id)) __objs.delete(fid); });
+    if (was && was !== true) __otake(id, was);
+    // dropped, and now removed by the script itself: not missing, nor are the fills that went with it
+    var lost = __gone.get(id);
+    if (lost) { if (lost.fills) lost.fills.forEach(__ofound); __ofound(id); was = was || true; }
     return !!was;
   }
 };
@@ -4196,8 +4241,8 @@ function __run(IN) {
             var cL = ccL ? ccL[srcL[sL]] : null;
             if (sL + 1 < ptsL.length && (!ccL || ccL[srcL[sL + 1]] === cL)) continue;
             var idL = "ahead:" + keyA + (runL ? ":c" + runL : "");
-            if (__objs.size < __caps.maxDrawings && !__objs.has(idL)) {
-              __objs.set(idL, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL.slice(fromL, sL + 1),
+            if (__caps.maxDrawings > 0 && !__objs.has(idL)) {
+              __oadd(idL, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL.slice(fromL, sL + 1),
                 line_color: typeof cL === "number" ? __hex8(cL) : baseL,
                 line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
                 force_overlay: paneL === 2 ? true : undefined }) });
@@ -4219,11 +4264,11 @@ function __run(IN) {
           if (!endsF) continue;
           // the run sF..jF, reaching the next bar's edges where that bar has them (so runs of two colours meet)
           var toF = okF && jF < n - 1 && __fin(eA[jF + 1]) && __fin(eB[jF + 1]) ? jF + 1 : okF ? jF : jF - 1;
-          if (toF > sF && __objs.size < __caps.maxDrawings && !__objs.has("ahead:" + keyA + ":" + runs)) {
+          if (toF > sF && __caps.maxDrawings > 0 && !__objs.has("ahead:" + keyA + ":" + runs)) {
             var ptsF = [];
             for (var uF = sF; uF <= toF; uF++) ptsF.push({ x: uF + dF, y: eA[uF] });
             for (var vF = toF; vF >= sF; vF--) ptsF.push({ x: vF + dF, y: eB[vF] });
-            __objs.set("ahead:" + keyA + ":" + runs, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsF,
+            __oadd("ahead:" + keyA + ":" + runs, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsF,
               closed: true, fill_color: __hex8(eC[sF]), line_color: "#00000000", line_width: 1,
               force_overlay: __aheadPane(__def.outputs[btw[0]] || {}) === 2 ? true : undefined }) });
             runs++;
@@ -4415,6 +4460,9 @@ function __run(IN) {
     if (o.cells) d.cells = o.cells;
     drawings.push(d);
   });
-  return JSON.stringify({ meta: meta, columns: out, drawings: drawings, alerts: __alerts });
+  // (2026-12-22) how many of each kind the chart does not hold because newer ones took their place: {} when none
+  var dropped = {};
+  for (var kd in __dropped) if (__dropped[kd] > 0) dropped[kd] = __dropped[kd];
+  return JSON.stringify({ meta: meta, columns: out, drawings: drawings, dropped: dropped, alerts: __alerts });
 }
 `

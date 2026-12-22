@@ -28,6 +28,7 @@ import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scrip
 import { formulaDataReadOf } from './ast/parse.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
+import DRAWING_BOUNDS from './jsLane/drawingBounds.json'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
 import { scriptWindowOf, onChartBars } from './jsLane/scriptWindow.js'
@@ -598,7 +599,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
         code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
     }
     // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them
-    const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming })
+    const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming, dropped: r.dropped, kept: DRAWING_BOUNDS.maxDrawings })
     if (drawn) withRuntimeObjects(entry.columns, drawn)
   }
   if (_sandbox) {

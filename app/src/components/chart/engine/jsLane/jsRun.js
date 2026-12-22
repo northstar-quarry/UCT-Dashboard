@@ -55,8 +55,10 @@ export class ScriptLaneError extends Error {
  *   answers stops the run under its own guard. Absent: every `bar.symbol` / `bar.tf` reads `null` (the builder's check).
  *   `ticker` (2026-12-21): the symbol of the chart this run is for, read by the script as `bar.ticker` (`scriptTicker`);
  *   absent, `bar.ticker` is ''.
- * @returns {{meta: object, columns: Record<string, Float64Array>, drawings: object[]}} `drawings` (gap #2): the labels,
- *   boxes, lines and tables alive after the last bar, `{id, kind, born, at, props, cells?}` (`prelude.js::__draw`)
+ * @returns {{meta: object, columns: Record<string, Float64Array>, drawings: object[], dropped: Record<string, number>}}
+ *   `drawings` (gap #2): the labels, boxes, lines and tables alive after the last bar, `{id, kind, born, at, props, cells?}`
+ *   (`prelude.js::__draw`); `dropped` (2026-12-22): by kind, how many are missing because the newest `maxDrawings` of that
+ *   kind took their place (`{line: 120}`; `{}` when none)
  * @throws {ScriptLaneError} code: `script:too-long` | `script:too-many-bars` | `script:syntax` | `script:runtime` |
  *   `script:work-limit` (its work, the same on any computer) | `script:deadline` (the clock) | `script:memory` | `script:shape` | `script:reads-undeclared` | a read's own refusal
  */
@@ -193,6 +195,7 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     // (2026-12-12) `alerts`: the bars the script called bar.alert() on, with their messages (`{bar: [text]}`), the run's
     // own record, which the alert lane reads from the same prelude (`tests/test_alert_chart_parity.py`)
     return { meta: parsed.meta, columns, drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [],
+      dropped: parsed.dropped && typeof parsed.dropped === 'object' ? parsed.dropped : {},
       alerts: parsed.alerts && typeof parsed.alerts === 'object' ? parsed.alerts : {} }
   } finally {
     vm.dispose()

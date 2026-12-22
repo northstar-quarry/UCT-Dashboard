@@ -37,7 +37,8 @@ const fmtDate = (ms) => {
 // and `footer` (a row under the calendar).
 // ⭐ (2026-12-02, never-seen paths row 7) Two optional hooks for a host that warms a date before it is picked
 // (ChartDateNav below; the Breadth and Scanner calendars pass neither, and nothing changes for them):
-//   `onWarm(text, ms)`: the popover's own date field, each draft (the header field's `onDraft` contract);
+//   `onWarm(text, ms)`: the popover's own date field, each draft (the header field's `onDraft` contract), and a day
+//     PRESSED (pointer down: the date about to be picked, read ahead from the press; 2026-12-22);
 //   `onRest(ms)`: the pointer or the keyboard focus RESTED on a day (that day) or on a year that a click would go to
 //     (its Dec 31, what goToYear sets) for CALENDAR_REST_MS. Sweeping across a month names only the day rested on:
 //     every enter restarts the one timer, every leave clears it.
@@ -142,6 +143,12 @@ export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYe
                   disabled={!ok}
                   aria-current={isSel ? 'date' : undefined}
                   onClick={() => { unrest(); onPickDate(ms) }}
+                  // ⚡ (2026-12-22, the date sweeps: SVCCU 30m 135 ms, BGIA 15m 138 ms, each a calendar day whose window the
+                  // origin answered 66-69 ms after the click, with no read before it) A DAY PRESSED IS A DATE GOING TO BE
+                  // PICKED: its window is read ahead from the press, as a typed date's is from its last digit (`onWarm`, the
+                  // popover field's draft contract: the host's front read-ahead). The click lands one press-to-release later
+                  // (60-120 ms) and joins that read. A hover stays the edge-only rest (`onRest`): only a press names a date.
+                  onPointerDown={onWarm && ok ? (e) => { if (e.button > 0) return; unrest(); onWarm(fmtDate(ms), ms) } : undefined}
                   onMouseEnter={onRest && ok ? () => rest(ms) : undefined}
                   onMouseLeave={onRest ? unrest : undefined}
                   onFocus={onRest && ok ? () => rest(ms) : undefined}

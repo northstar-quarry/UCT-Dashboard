@@ -434,6 +434,7 @@
   "script:data-timeframe",
   "script:data-unknown",
   "script:deadline",
+  "script:dropped-drawings",
   "script:forming-drawings",
   "script:intrabars-chart",
   "script:memory",
