@@ -184,6 +184,8 @@ def _move_history(sym, rows):
 
 @pytest.mark.parametrize("restart", [False, True], ids=["in-memory", "persisted"])
 def test_control_a_verdict_is_void_once_history_rev_moves(win, persist, monkeypatch, restart):
+    """The SHARED verdict (memory and bars.db) is read at the series' `history_rev`. (The settling tier's own `towin_`
+    marker is the existing one, unchanged: it is not read at a rev, so the other tier is what this rail asks.)"""
     _vendor(monkeypatch, False)
     rows = _later_rows("MOVED")
     r, b = _ask("MOVED", SHALLOW)
@@ -192,7 +194,7 @@ def test_control_a_verdict_is_void_once_history_rev_moves(win, persist, monkeypa
     if restart:
         _restart()
     n = len(win)
-    _ask("MOVED", SHALLOW)
+    _ask("MOVED", DEEP)
     assert len(win) > n                                               # re-earned, never served from a stale rev
 
 
