@@ -79,6 +79,7 @@ from api.services import style_capabilities                  # (step 3c) the mar
 from api.services import code_paste
 from api.services import already_there                           # (2026-12-21) a follow-up asking for what is there
 from api.services import followup_edits                          # ⭐⭐ (2026-12-21) a follow-up that changes the script stays an edit
+from api.services import pine_followup                           # ⭐⭐ (2026-12-22) a follow-up on the member's Pine stays Pine
 from api.services import door_call_times                         # (2026-12-12) the seconds of every call of a turn
 from api.services import kept_build                              # ⭐⭐ (2026-12-12) a finished build is never lost
 from api.services import named_indicators
@@ -16552,7 +16553,7 @@ def reset_conversation_usage() -> None:
 #: each route fires for members, to set beside what the recorded canary turns gave. Counts only: nothing reads them back.
 ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_to_js", "named_pine_kept",
                "patch_lane_limit_rerouted", "unserved_stands", "no_room_for_script_lane", "no_second_lane_after_timeout",
-               "handed_off")
+               "handed_off", "pine_followup_edit", "pine_followup_kept")
 
 
 #: the JavaScript lane's step flags `routes_of` names when they fired (closed: a key is code, its value is never read out)
@@ -18932,6 +18933,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
         intent = (carried_intent(message, stand_in, chart, can_add, earlier=snippets) if stand_in is not None
                   else CARRIED_EDIT)
+        if intent == CARRIED_NEW and pine_followup.edits_it(message, prior, chart, can_add):
+            trace["pine_followup_edit"] = True     # (2026-12-22) a change of the member's Pine script: `pine_followup`
+            intent = CARRIED_EDIT
         if intent == CARRIED_NEW:
             trace["carried_new"] = True
             prior, prior_refusal = None, None
@@ -19264,14 +19268,17 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         edited = script()
         if (js_open and edited.get("ok") and isinstance(edited.get("script"), Mapping) and not asks_for_pine(words)
                 and door_self_verify.chart_cannot_draw((trace.get("script") or {}).get("verify_findings"))
-                and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
+                and another_call_fits() and not (cancelled is not None and cancelled.is_set())
+                # (2026-12-22) ...unless the chart could not draw the Pine script the member already had (`pine_followup`)
+                and not pine_followup.stays_pine(pine_prior, (trace.get("script") or {}).get("verify_findings"), words,
+                                                 chart, user_id, trace)):
             trace["withheld_to_js"] = True
             trace["handed_off"] = True
             source = str(edited["script"].get("pine") or pine_prior["source"])[:sjs.MAX_SOURCE_CHARS]
             written = js(words=f"{words}\n\nThe indicator this is about is this Pine script, which this chart cannot draw. "
                                f"Write that whole indicator with this change in it:\n{source}", prior=None)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
-                return written
+                return pine_followup.rebuilt(written)   # (2026-12-22) said plainly: it is no longer a Pine script
         return edited
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script
     # word, and it is also how members ask for anything: "draw vwap bands" went to a paid script while "show vwap

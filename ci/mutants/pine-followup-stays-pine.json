@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-22 a follow-up on the member's working Pine script stays Pine (api/services/pine_followup.py): the two follow-ups the intent read took for a new indicator edit the script, an edit of a script the chart already could not draw is not rebuilt in JavaScript, and a rebuild says it is no longer Pine. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "PF-INTENT",
+   "mutant": "the door never asks whether a 'new' follow-up changes the carried Pine script",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if intent == CARRIED_NEW and pine_followup.edits_it(message, prior, chart, can_add):\n",
+   "to": "        if False and pine_followup.edits_it(message, prior, chart, can_add):\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_THE_CASE_a_follow_up_about_its_own_table",
+   "expectRed": "test_THE_CASE_a_follow_up_about_its_own_table"
+  },
+  {
+   "id": "PF-KEPT",
+   "mutant": "an edit of a script the chart already could not draw is rebuilt in JavaScript again",
+   "file": "api/services/pine_followup.py",
+   "from": "        kept = before > 0 and before >= _level(edited_tags)\n",
+   "to": "        kept = False\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_THE_CASE_an_edit_of_a_pine_script_the_chart_already",
+   "expectRed": "test_THE_CASE_an_edit_of_a_pine_script_the_chart_already"
+  },
+  {
+   "id": "PF-WORSE",
+   "mutant": "a script that lost a part is kept as Pine when the edit loses all of it",
+   "file": "api/services/pine_followup.py",
+   "from": "        kept = before > 0 and before >= _level(edited_tags)\n",
+   "to": "        kept = before > 0\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_THE_CASE_an_edit_that_newly_loses",
+   "expectRed": "test_THE_CASE_an_edit_that_newly_loses"
+  },
+  {
+   "id": "PF-SAID",
+   "mutant": "a rebuild no longer says the script changed language",
+   "file": "api/services/pine_followup.py",
+   "from": "        said = sc.said_with_line(written.get(\"reply\"), REBUILT_LINE, sjs.REPLY_MAX_CHARS)\n",
+   "to": "        said = written.get(\"reply\")\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_THE_CASE_an_edit_that_newly_loses",
+   "expectRed": "test_THE_CASE_an_edit_that_newly_loses"
+  },
+  {
+   "id": "PF-BUILDS",
+   "mutant": "a drawing word counts whether or not the script builds that drawing",
+   "file": "api/services/pine_followup.py",
+   "from": "        if any(named.search(said) and built.search(code) for named, built in _DRAWING_KINDS):\n",
+   "to": "        if any(named.search(said) for named, built in _DRAWING_KINDS):\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_CONTROL_anything_else",
+   "expectRed": "test_CONTROL_anything_else"
+  },
+  {
+   "id": "PF-TWO",
+   "mutant": "one backtest word is enough to call a follow-up the strategy's own",
+   "file": "api/services/pine_followup.py",
+   "from": "sum(1 for r in _RESULTS if r.search(said)) >= 2:\n",
+   "to": "sum(1 for r in _RESULTS if r.search(said)) >= 1:\n",
+   "rail": "python -m pytest tests/test_pine_followup_stays_pine.py -q -p no:cacheprovider -k test_CONTROL_anything_else",
+   "expectRed": "test_CONTROL_anything_else"
+  }
+ ]
+}
