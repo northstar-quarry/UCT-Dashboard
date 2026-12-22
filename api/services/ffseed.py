@@ -2983,8 +2983,10 @@ def resume_pending(asof: date) -> Optional[dict]:
                 "is published now (W / M path: AFTER the manifest, by wm_step)", m["build"], iso)
     m = _publish_manifest(m, [published["build"]] if published else [])
     _clear_pending()
-    _prune_cache(m["build"])
+    # (the steps `build_and_publish` takes after its manifest: the no-rows proofs' provider asks, the local pack cache,
+    # the `basis` record)
     _prove_no_rows_after_publish()
+    _prune_cache(m["build"])
     from api.services import ffseed_basis_reread
     ffseed_basis_reread.note_build(m["build"], asof, st.get("basis") or None)
     return m
