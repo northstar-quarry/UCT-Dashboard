@@ -1,5 +1,5 @@
 {
- "_doc": "Asks written for the tests of four helper triggers (helperTable.json gated[<row>].when, with the row's `unless` words taken out first). 'yes' names the helper in the member's own words; 'no' is near in words and wants something else. 'held' lists asks five rows that are NOT widened must keep refusing. linefill: a cloud or a ribbon between plotted averages is a `fill` output, not bar.linefill (which shades between two bar.line drawings). trade.results: a win rate or a tally is the stats table, not a result per trade. eventStats, divergence, volumeProfile: these phrasings were widened and then put back after a build comparison (the writer did as well or better by hand, and a first gated row costs an ask its retrieved example programs); they wait for the helpers themselves to improve. Read by tests/test_js_helper_gate_asks.py and jsLaneHelperGateAsks.test.js, so Python's re and the browser's RegExp are held to one answer.",
+ "_doc": "Asks written for the tests of three helper triggers (helperTable.json gated[<row>].when, with the row's `unless` words taken out first). 'yes' names the helper in the member's own words; 'no' is near in words and wants something else. 'held' lists asks six rows that are NOT widened must keep refusing. linefill: a cloud or a ribbon between plotted averages is a `fill` output, not bar.linefill (which shades between two bar.line drawings). trade.results: a win rate or a tally is the stats table, not a result per trade. eventStats, divergence, volumeProfile, rank: these phrasings were widened and then put back after a build comparison (the writer did as well or better by hand, or did not use the helper at all on the rank asks, and a first gated row costs an ask its retrieved example programs); they wait for the helpers themselves to improve. Read by tests/test_js_helper_gate_asks.py and jsLaneHelperGateAsks.test.js, so Python's re and the browser's RegExp are held to one answer.",
  "rows": {
   "trade.stop": {
    "yes": [
@@ -53,29 +53,6 @@
     "show this month's change in percent next to price"
    ]
   },
-  "rank": {
-   "yes": [
-    "which sector etf is leading? compare xlk, xlf, xle and xlv over 20 days in a table",
-    "table of spy, qqq, iwm and dia with each one's distance from its 50 day average, sorted from strongest to weakest",
-    "compare smh, xlu and xle over the last month and put the strongest first",
-    "list xlk, xlf and xlv from weakest to strongest by 3 month return",
-    "a table of my five etfs sorted by strongest 10 day move",
-    "which of these is lagging: nvda, amd, avgo, mu",
-    "show qqq, iwm and dia in a table with the weakest on top",
-    "which index is strongest this week, spy, qqq or iwm"
-   ],
-   "no": [
-    "list my trades sorted from best to worst",
-    "which stock is this chart showing",
-    "percent rank of the close over 100 days in a pane",
-    "table with the 1 week and 1 month returns of spy, qqq and iwm",
-    "is the rs line leading price to new highs? put a dot when it does",
-    "sort the table by date, newest first",
-    "mark the strongest close of the week",
-    "rs rating from 1 to 99 in the corner",
-    "put the first signal of each trend on top of the bar"
-   ]
-  },
   "swings": {
    "yes": [
     "williams fractals with 2 bars each side, an arrow on each",
@@ -114,6 +91,16 @@
    "go long above the range, get out by the close, and keep a tally of wins and losses in a table",
    "strategy test of the 10/30 cross with a stats table",
    "how would buying every 4% gap up and holding 5 bars have done? give me the numbers"
+  ],
+  "rank": [
+   "which sector etf is leading? compare xlk, xlf, xle and xlv over 20 days in a table",
+   "table of spy, qqq, iwm and dia with each one's distance from its 50 day average, sorted from strongest to weakest",
+   "compare smh, xlu and xle over the last month and put the strongest first",
+   "list xlk, xlf and xlv from weakest to strongest by 3 month return",
+   "a table of my five etfs sorted by strongest 10 day move",
+   "which of these is lagging: nvda, amd, avgo, mu",
+   "show qqq, iwm and dia in a table with the weakest on top",
+   "which index is strongest this week, spy, qqq or iwm"
   ],
   "eventStats": [
    "show what happened 10 days after each signal, with the win rate",

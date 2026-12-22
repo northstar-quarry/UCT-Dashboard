@@ -1,20 +1,22 @@
 """(2026-12-22) A HELPER IS OFFERED IN THE MEMBER'S OWN WORDS, and only to an ask that wants it. A gated row of
-`helperTable.json` is shown to the writer when the conversation matches the row's `when` (`gated_tools`). Four rows knew
+`helperTable.json` is shown to the writer when the conversation matches the row's `when` (`gated_tools`). Three rows knew
 one phrasing and missed its plain neighbours, so the writer did the work by hand:
   - trade.stop: "go long ... with a stop 2 ATR below" (the trade model was offered, the stop steer was not), a stop named
     beside entries and exits, a stop added in a later turn of a backtest;
   - seasonality: "the average return for each calendar month", "by calendar quarter", "the strongest month";
-  - rank: "which sector ETF is leading", "sorted from strongest to weakest", "the strongest first";
   - swings: "Williams fractals".
 Every old alternative is kept. Each added row lowered quality on asks that did not need it, so every row has controls
-that sit near it in words. Five rows are pinned as NOT widened (the fixture's `held` asks):
+that sit near it in words. Six rows are pinned as NOT widened (the fixture's `held` asks):
   - linefill: a cloud or a ribbon between plotted averages is a `fill` output (bar.linefill shades between two bar.line
     drawings);
   - trade.results: a win rate or a tally is the stats table (the row is the steer for a result PER TRADE);
-  - eventStats, divergence, volumeProfile: widened with the four above, then put back after a build comparison. The
+  - eventStats, divergence, volumeProfile: widened with the three above, then put back after a build comparison. The
     writer did as well or better by hand on those asks (event statistics measured from the event bar's close left the
     event's own move out; divergence swings were taken on intraday bars), and an ask that gains its first gated row
     loses its retrieved example programs. They wait for the helpers themselves to improve.
+  - rank ("which sector ETF is leading", "sorted from strongest to weakest", "the strongest first"): widened too,
+    then put back after a second build comparison. Every build passed either way, the writer used the rank helper in
+    none of them, and the builds that were shown the row graded a little lower.
 `jsLaneHelperGateAsks.test.js` holds the browser's RegExp to the same answers (the file ships in the app)."""
 import json
 import re
@@ -33,12 +35,12 @@ TRADE_ASKS = json.loads((Path(__file__).parent / "fixtures" / "js_trade_gate_ask
 
 
 def test_the_lists_are_big_enough_to_mean_something():
-    assert set(ROWS) == {"trade.stop", "seasonality", "rank", "swings"}
+    assert set(ROWS) == {"trade.stop", "seasonality", "swings"}
     for row, asks in ROWS.items():
         assert len(asks["yes"]) >= 8 and len(asks["no"]) >= 8, row
         assert not set(asks["yes"]) & set(asks["no"]), row
         assert row in js._helper_doc()["gated"], row
-    assert set(DOC["held"]) == {"linefill", "trade.results", "eventStats", "divergence", "volumeProfile"}
+    assert set(DOC["held"]) == {"linefill", "trade.results", "eventStats", "divergence", "volumeProfile", "rank"}
     for row, asks in DOC["held"].items():
         assert asks and row in js._helper_doc()["gated"] and row not in ROWS, row
 
@@ -82,7 +84,6 @@ def test_a_stop_added_in_a_later_turn_of_a_backtest_is_steered_and_a_time_stop_i
 def test_what_each_newly_named_ask_is_told():
     told = js.gated_tools_text(ROWS["seasonality"]["yes"][0])[0]
     assert "| `seasonality(" in told and "never hand-kept calendar sums" in told
-    assert "A ranked table over several symbols" in js.gated_tools_text(ROWS["rank"]["yes"][0])[0]
     assert "| `swings(" in js.gated_tools_text(ROWS["swings"]["yes"][0])[0]
 
 
