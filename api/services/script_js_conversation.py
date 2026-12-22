@@ -2960,6 +2960,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
                          + ask_parts.missing(source, message, prior, picture))   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
+                # (2026-12-21, triage next tier) one of the page's own averages, drawn again for a condition
+                from api.services import door_lints_page   # noqa: PLC0415
+                found += door_lints_page.findings(source, message, asked_before, prior, picture)
                 # ⭐⭐ (2026-12-21, picture-P015 / -P011) a picture build whose run differs from what the picture prints
                 # (a marker count, a line's value), on the member's own chart only: a finding for the same one repair
                 if picture:
@@ -2979,6 +2982,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["verify_repaired"] = [f.code for f in found]
                     if must and not hint_fits:
                         trace["js"]["verify_must_repair"] = True
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            door_self_verify.repair_note(verdict.facts, found))
+                    continue
+                # ⭐⭐ (2026-12-21, rig grades "found, and shipped unrepaired") an output that shows nothing on the whole
+                # history (`door_self_verify.SHOWS_NOTHING_CODES`) is repaired whenever a repair call fits the turn, not
+                # only inside the hint budget; this program is the fallback, and its note is said only then
+                if (not hint_fits and not verify_repaired and fallback is None and extra_state["attempts"] < MAX_CALLS
+                        and door_self_verify.shows_nothing(verdict.findings) and dconv.another_call_fits("js_repair")):
+                    verify_repaired = True
+                    fallback = (answer, reply, source)
+                    trace["js"]["verify_repaired"] = [f.code for f in found]
+                    trace["js"]["verify_silence_repair"] = True
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
                     continue
