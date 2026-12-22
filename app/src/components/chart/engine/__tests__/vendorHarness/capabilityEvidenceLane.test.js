@@ -214,6 +214,13 @@ const report = JSON.parse(fs.readFileSync(path.join(REPO,
 // ⭐ W3N-D1d (#4949, 2026-12-12) re-pinned 1 row, lane `null` -> `runtime`: `vw-rt5-arm-draw-block-history-rddt-1d-2026-10-03`,
 // refused for its block local's `bx[1]` before; it is served as the value one RUN of the block back and all 4 of the
 // capture's items agree (`vendorHarness.coverageAudit.test.js`). Populations re-derived (`capability_admission.populations_of`).
+// ⭐ CALL-RUN (engine 120, pine/call-run-comma-line) re-pinned 1 capture row (and its `admittedGraded` row), lane `null` ->
+// `runtime`: nonlinear-regression-zero-lag-moving-average-loxx-rddt-1d-2026-11-14. Its plots sit on comma lines of whole
+// calls, which the host walk read by their first word, so the two lanes disagreed on what the script draws and the run
+// was declined (`runtime:output-map`). Read as its statements, the door builds it on the runtime lane, and the vendor
+// harness run on that branch grades it runtime-on MATCH (all 5 items, 666 bars). And 1 `admittedUngraded` row, lane
+// `null` (`pine:statement`) -> `host`: committed:atr-trailing-stoploss-strategy__oayb1wVXkZ, whose `x = f(…), g(…)` line
+// is two statements. Populations re-derived (`capability_admission.populations_of`).
 describe('WS-I Part 2 — the reach run records the lanes the door itself answers', () => {
   // ⭐⭐ THE MEMBER'S DOOR, EXACTLY (GATE-BLIND follow-up (a), 2026-11-19): the allowlist EMPTY, capability admission
   // ON (each script's verdict latched admitted below) and the host lane's KNOWN-DIVERGENCE LIST APPLIED, as the

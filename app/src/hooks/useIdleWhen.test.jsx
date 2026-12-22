@@ -91,10 +91,17 @@ describe('Breadth waits for its own sheet before fetching the scan window', () =
   const src = strip(fs.readFileSync(path.join(HERE, '..', 'pages', 'Breadth.jsx'), 'utf8'))
   it('the head start is gated on the sheet being in', () => {
     expect(/const sheetIn = data !== undefined/.test(src), 'sheetIn is no longer "the history has answered"').toBe(true)
-    expect(/useIdleWhen\(\s*sheetIn\s*,\s*preloadDrillModal\s*,\s*\{\s*afterMs:\s*isPhone\s*\?\s*PHONE_HEAD_START_WAIT_MS\s*:\s*0\s*\}\s*\)/.test(src),
-      'Breadth no longer hands the head start to useIdleWhen(sheetIn, …, { afterMs: isPhone ? … : 0 })').toBe(true)
-    expect(/const isPhone = useIsPhone\(\)/.test(src), 'isPhone is no longer the phone layout').toBe(true)
-    expect(Number(/const PHONE_HEAD_START_WAIT_MS = (\d+)/.exec(src)?.[1]), 'the phone wait').toBeGreaterThanOrEqual(3000)
+    expect(/useIdleWhen\(\s*sheetIn\s*,\s*preloadDrillModal\s*\)/.test(src),
+      'Breadth no longer hands the head start to useIdleWhen(sheetIn, preloadDrillModal)').toBe(true)
+  })
+  // ⚰️ (2026-12-22) A phone-only wait (`{ afterMs: isPhone ? 4000 : 0 }`, #5865) was tried for one deploy and taken back:
+  // measured on that build, the page was interactive 1.5 s sooner but the scan window opened 1.3 to 2.1 s later on the
+  // first cell tap. A wait put back here has to bring its own first-tap measurement.
+  it('⛔ no layout waits longer than the sheet (the phone-only wait cost the first cell tap)', () => {
+    expect(/useIdleWhen\(\s*sheetIn\s*,\s*preloadDrillModal\s*,/.test(src), 'the head start has a wait again: measure the first cell tap first').toBe(false)
+    expect(/PHONE_HEAD_START_WAIT_MS/.test(src)).toBe(false)
+    // the probe can see one when there is one
+    expect(/useIdleWhen\(\s*sheetIn\s*,\s*preloadDrillModal\s*,/.test(strip('useIdleWhen(sheetIn, preloadDrillModal, { afterMs: isPhone ? 4000 : 0 })'))).toBe(true)
   })
   it('…and nothing fetches it on a bare idle callback any more', () => {
     expect(/idle\(\s*preloadDrillModal\s*\)/.test(src), 'a bare idle(preloadDrillModal) is back').toBe(false)

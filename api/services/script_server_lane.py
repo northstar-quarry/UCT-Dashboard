@@ -516,6 +516,15 @@ def table_reads(drawings: Any, tables: int = 2, rows: int = 12) -> List[List[Lis
     return out
 
 
+def _table_blanks(drawings: Any) -> Any:
+    """(2026-12-21) how much of the run's table reads n/a (`door_table_blanks.blanks`); None when it cannot be read."""
+    try:
+        from api.services import door_table_blanks
+        return door_table_blanks.blanks(drawings)
+    except Exception:                                  # noqa: BLE001 -- nothing is read
+        return None
+
+
 def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
     ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
@@ -749,6 +758,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
                          "tables": table_reads(drawings),
+                         "blank": _table_blanks(drawings),
                          "newest": newest_placed(drawings),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
