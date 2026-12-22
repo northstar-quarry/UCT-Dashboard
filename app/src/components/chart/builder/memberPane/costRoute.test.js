@@ -47,11 +47,26 @@ describe('sameDrawnSurface', () => {
     expect(sameDrawnSurface(h, run({ plots: [line('r0', 0), line('r1', 1, { hidden: true })] })).ok).toBe(true)
   })
 
-  it('a fill the run does not draw is a different picture (the runtime lane draws no fill yet)', () => {
+  it('a fill the run does not draw is a different picture', () => {
     const h = host({ plots: [line('h0', 0), line('h1', 1), { key: 'f', fill: { a: 'h0', b: 'h1' } }] })
     const v = sameDrawnSurface(h, run({ plots: [line('r0', 0), line('r1', 1)] }))
     expect(v.ok).toBe(false)
     expect(v.why).toMatch(/fills \(1 against 0\)/)
+  })
+
+  it('a plot that carries a band is compared as a plot: hidden on the host and drawn by the run is a different picture', () => {
+    const h = host({ plots: [line('h0', 0, { hidden: true, fill: { with: 'h1' } }), line('h1', 1)] })
+    expect(sameDrawnSurface(h, run({ plots: [line('r0', 0, { fill: { with: 'r1' } }), line('r1', 1)] })).ok).toBe(false)
+    // control: the band on both, the plot hidden on both
+    expect(sameDrawnSurface(h, run({ plots: [line('r0', 0, { hidden: true, fill: { with: 'r1' } }), line('r1', 1)] }))).toEqual({ ok: true })
+  })
+
+  it('a move that takes a band\'s colour setting away is not made', () => {
+    const h = host({ plots: [line('h0', 0, { fill: { with: 'h1' }, fillColorInput: 'tone' }), line('h1', 1)] })
+    const r = run({ plots: [line('r0', 0, { fill: { with: 'r1' } }), line('r1', 1)] })
+    expect(sameDrawnSurface(h, r).why).toMatch(/colour setting of its fills \(tone\)/)
+    r.definition.inputs = [{ key: 'tone', type: 'color' }]
+    expect(sameDrawnSurface(h, r)).toEqual({ ok: true })
   })
 
   it('a different style for the same output is a different picture', () => {

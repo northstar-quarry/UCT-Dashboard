@@ -26,17 +26,30 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          ARM (the run can neither show nor rule out a tail regression), so the verdict is MORE. With fewer than 5 valid
          pairs the swap test cannot reach p < 0.05 and the tolerance alone decides, as before. The old reading stays in
          the table and in verdict.json (`verdictTolOnly`).
-  ARM    only with no WORSE, no UNRESOLVED tail and at least one GAIN.
+  CORRECTNESS (2026-12-22): the pooled counts a member SEES go wrong, per pair cand - base, read by the same swap test
+         (the sum of the per-pair differences, every orientation of the pairs):
+         wrong bars (switches whose candles are unlike the server's, `checks.c` false) WORSE when the candidate's excess
+         is confirmed (p < 0.05, from 5 valid pairs); an excess past its small tolerance (max(2, 1.645 * sd_d * sqrt(k)),
+         sd_d from the A/A like staged's) that the swap test does not confirm, or cannot (fewer than 5 pairs), is
+         UNRESOLVED (MORE, never ARM). Why: run 51137046932 (#5802) read ARM with 18 wrong bars on the
+         candidate and 7 on base, the candidate ahead in 6 of 8 pairs and behind in none (swap p 0.016), and nothing in
+         the rule looked. Most wrong bars are server stores disagreeing (both builds paint them), so only an excess
+         ACROSS the pairs, not a count, says the build did it.
+         staged charts: the same rule (WORSE confirmed, past the A/A tolerance unconfirmed UNRESOLVED); with fewer than
+         5 pairs the tolerance alone decides, as before. Read alone, the A/A tolerance read "staged worse" in 5.5% of
+         the A/A's orientations; the swap rule in 3.9%.
+         stub charts: ANY on the candidate is still NO-ARM (stricter than any test); the swap p is printed.
+  ARM    only with no WORSE, no UNRESOLVED tail or count and at least one GAIN.
   NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
-  MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail, or no gain and no loss while the tolerance is still wider
-         than that.
+  MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail or count, or no gain and no loss while the tolerance is
+         still wider than that.
 sd_d is the noise of ONE run against ONE run of the SAME build side by side on one runner: measured by an A/A run
 (`--aa`, both sides one commit) and kept in noise.json beside this file, per device class. Without an entry the pairs'
 own spread is used (t quantile * sd of the per-pair differences / sqrt(k)), and the table says so.
 
 ALSO PRINTED, never in the rule: a bootstrap 90% interval of each pooled difference (pairs resampled); the MATCHED
-switches (the same ticker by the same trigger on both sides of a pair: the median of cand - base); hangs, wrong bars
-(candles unlike the server), rig errors, HTTP 429/503 answers and the requests a minute each browser sent.
+switches (the same ticker by the same trigger on both sides of a pair: the median of cand - base); hangs, rig errors,
+HTTP 429/503 answers and the requests a minute each browser sent.
 
 Exit: 0 ARM, 1 NO-ARM (worse), 3 NO-ARM (no gain), 4 MORE, 2 nothing usable. `--aa` exits 0 once it measured a noise.
 Standard library only.
@@ -61,6 +74,9 @@ SWAP_ALPHA = 0.05    # the swap test's one-sided level for a p90 WORSE
 SWAP_MIN_PAIRS = 5   # 2^-k must be below SWAP_ALPHA: with 4 pairs the smallest possible p is 1/16
 SWAP_EXACT_MAX = 10  # every orientation up to 10 pairs (1024); past that SWAP_DRAWS random ones
 SWAP_DRAWS = 4000
+#: the pooled counts read as a SUM over k runs (their tolerance grows with sqrt(k)), and each one's smallest tolerance
+COUNTS = ("staged", "wrongBar", "stub")
+COUNT_FLOOR = {"staged": 0.0, "wrongBar": 2.0, "stub": 0.0}
 #: one-sided 95% t quantiles by degrees of freedom (k - 1), for the pairs' own spread
 T95 = {1: 6.314, 2: 2.920, 3: 2.353, 4: 2.132, 5: 2.015, 6: 1.943, 7: 1.895, 8: 1.860, 9: 1.833, 10: 1.812, 11: 1.796, 12: 1.782, 15: 1.753, 20: 1.725, 30: 1.697}
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -167,7 +183,7 @@ def load(root):
 
 
 def diffs_of(pairs):
-    """Per valid pair: cand - base of each run's own metric. {(trigger, metric): [d, ...], ('all', 'staged'): [...]}"""
+    """Per valid pair: cand - base of each run's own metric. {(trigger, metric): [d, ...], ('all', <count>): [...]}"""
     out = {}
     for p in pairs:
         mb, mc = metrics(p["base"]), metrics(p["cand"])
@@ -176,7 +192,8 @@ def diffs_of(pairs):
         for t in TRIGGERS:
             for k in METRICS:
                 out.setdefault((t, k), []).append(mc[t][k] - mb[t][k])
-        out.setdefault(("all", "staged"), []).append(mc["staged"] - mb["staged"])
+        for c in COUNTS:
+            out.setdefault(("all", c), []).append(mc[c] - mb[c])
     return out
 
 
@@ -276,6 +293,36 @@ def swap_test(pairs, t, q=90, seed=13):
     return {"d": obs, "p": hits / len(null) if exact else (1 + hits) / (1 + len(null)), "null95": pct(null, 95), "exact": exact, "n": len(null)}
 
 
+def swap_sum(d, seed=17):
+    """THE SWAP TEST of a pooled count: d = the per-pair differences (cand - base). Under "the same build" each pair's
+    difference is as likely turned around, so p = the share of the sign flips (all 2^k up to SWAP_EXACT_MAX pairs, else
+    SWAP_DRAWS random ones) whose sum is >= the measured sum. {d, p, null95, exact, n}; None without a pair."""
+    k = len(d)
+    if not k:
+        return None
+    obs = sum(d)
+    if k <= SWAP_EXACT_MAX:
+        null, exact = [sum(-x if (i >> j) & 1 else x for j, x in enumerate(d)) for i in range(2 ** k)], True
+    else:
+        rnd = random.Random(seed)
+        null, exact = [sum(-x if rnd.randrange(2) else x for x in d) for _ in range(SWAP_DRAWS)], False
+    hits = sum(1 for v in null if v >= obs - 1e-9)
+    return {"d": obs, "p": hits / len(null) if exact else (1 + hits) / (1 + len(null)), "null95": pct(null, 95), "exact": exact, "n": len(null)}
+
+
+def count_reading(key, excess, tol, sw, k):
+    """(reading, decided by) of a pooled count's excess on the candidate: 'worse' (the swap test confirms it), 'unresolved'
+    (past the tolerance but not confirmed, or too few pairs to confirm anything: never an ARM), 'within noise'. A wrong
+    bar is mostly the SERVER's stores disagreeing (both builds paint it), so a count alone never decides."""
+    if k >= SWAP_MIN_PAIRS and sw is not None and excess > 0 and sw["p"] < SWAP_ALPHA:
+        return "worse", "swap test"
+    if excess > tol:
+        if k < SWAP_MIN_PAIRS or sw is None:
+            return "unresolved", f"fewer than {SWAP_MIN_PAIRS} pairs: the swap test cannot reach p < {SWAP_ALPHA}"
+        return "unresolved", "swap test"
+    return "within noise", "tolerance"
+
+
 def load_noise(path, device):
     try:
         with open(path, encoding="utf-8") as f:
@@ -290,7 +337,7 @@ def load_noise(path, device):
 
 
 def tol_of(sd_d, k):
-    return {key: Z95 * v * (math.sqrt(k) if key[1] == "staged" else 1 / math.sqrt(k)) for key, v in sd_d.items() if v is not None}
+    return {key: Z95 * v * (math.sqrt(k) if key[1] in COUNTS else 1 / math.sqrt(k)) for key, v in sd_d.items() if v is not None}
 
 
 def load_facts(pairs):
@@ -361,8 +408,9 @@ def run_aa(pairs, device, minutes):
                 need[(t, k)] = max(1, kk)
             unit = "pp" if k == "le60" else "ms"
             lines.append(f"| {t} | {k} | {s:.1f} {unit} | {bias[(t, k)]:+.1f} | " + " | ".join(f"{Z95 * s / math.sqrt(n):.1f}" for n in (4, 8, 12, 16)) + f" | {max(1, kk) if kk else '-'} |")
-    s = sd_d[("all", "staged")]
-    lines.append(f"| all | staged (a sum) | {s:.1f} per run | {bias[('all', 'staged')]:+.1f} | " + " | ".join(f"{Z95 * s * math.sqrt(n):.1f}" for n in (4, 8, 12, 16)) + " | - |")
+    for c in ("staged", "wrongBar"):
+        s = sd_d[("all", c)]
+        lines.append(f"| all | {c} (a sum) | {s:.1f} per run | {bias[('all', c)]:+.1f} | " + " | ".join(f"{max(COUNT_FLOOR[c], Z95 * s * math.sqrt(n)):.1f}" for n in (4, 8, 12, 16)) + " | - |")
     kmax = max(need.values()) if need else None
     lines += ["", f"pairs needed so every trigger's tolerance is <= {GOAL_LE60:.0f} points of <=60 share and <= {GOAL_P50:.0f} ms p50: **{kmax}**"
               f" (per metric: {', '.join(f'{t} {k} {v}' for (t, k), v in sorted(need.items()))})"]
@@ -395,7 +443,7 @@ def run_ab(pairs, device, noise, min_pairs):
         T = tol_of(noise["sd"], k)
         src = f"the A/A of {noise.get('at') or '?'} ({noise.get('pairs')} same-build pairs, run {noise.get('run') or '?'})"
     else:
-        T = {key: t95(k - 1) * (sd(v) or float('inf')) / math.sqrt(k) * (k if key[1] == "staged" else 1) for key, v in D.items()}
+        T = {key: t95(k - 1) * (sd(v) or float('inf')) / math.sqrt(k) * (k if key[1] in COUNTS else 1) for key, v in D.items()}
         src = "THIS run's own pair-to-pair spread (no A/A noise on file for this device class)"
     ci = bootstrap(good) if k >= 2 else {}
     lines += [f"tolerance: one-sided 95%, from {src}; k = {k}", "",
@@ -448,20 +496,51 @@ def run_ab(pairs, device, noise, min_pairs):
         x, sw = tails[t], tails[t]["swap"]
         lines.append(f"| {t} | {x['d']:+.0f} | {f0(x['tol'])} | {'-' if not sw else ('%.3f' % sw['p']) + ('' if sw['exact'] else ' (drawn)')} | "
                      f"{'-' if not sw else '%+.0f' % sw['null95']} | {x['reading']} | {x['decidedBy'] if x['reading'] != 'within noise' else 'tolerance'} |")
-    ts = T.get(("all", "staged"), float("inf"))
-    staged_worse = C["staged"] - B["staged"] > ts
-    lines += ["", "| count (pooled) | cand | base | tol | reading |", "|---|---|---|---|---|",
-              f"| staged charts | {C['staged']} | {B['staged']} | {ts:.0f} | {'worse' if staged_worse else 'within noise'} |",
-              f"| stub charts (a forming bar with no tail under the device copy) | {C['stub']} | {B['stub']} | 0 on cand | {'NO-ARM' if C['stub'] else 'ok'} |",
-              f"| staged after a device-copy first frame (a rail, not in the rule) | {C['devStaged']} | {B['devStaged']} | - | - |",
-              f"| hangs | {C['hang']} | {B['hang']} | - | - |", f"| wrong bars (candles unlike the server) | {C['wrongBar']} | {B['wrongBar']} | - | - |",
-              f"| rig errors / void switches | {C['rigError']} / {C['void']} | {B['rigError']} / {B['void']} | - | - |"]
+    # THE COUNTS a member sees go wrong: the excess of the candidate, per pair, read by the swap test (CORRECTNESS above)
+    counts = {}
+    for key in COUNTS:
+        tol = T.get(("all", key))
+        if tol is None and key != "staged":  # an A/A on file from before this count was kept: the pairs' own spread
+            tol = t95(k - 1) * (sd(D.get(("all", key)) or []) or float("inf")) / math.sqrt(k) * k
+        tol = max(COUNT_FLOOR[key], float("inf") if tol is None else tol)
+        d = D.get(("all", key)) or []
+        sw = swap_sum(d) if k >= 2 else None
+        reading, by = count_reading(key, C[key] - B[key], tol, sw, k)
+        counts[key] = {"cand": C[key], "base": B[key], "d": C[key] - B[key], "perPair": d, "tol": None if math.isinf(tol) else tol, "swap": sw,
+                       "reading": reading, "decidedBy": by}
+    cs, cw, cu = counts["staged"], counts["wrongBar"], counts["stub"]
+    staged_worse = cs["d"] > cs["tol"] if cs["tol"] is not None else False  # the tolerance alone (the rule before the swap test)
     if staged_worse:
-        worse.append("staged")
         worse_tol.append("staged")
+    if k < SWAP_MIN_PAIRS and staged_worse:  # too few pairs for the swap test: the tolerance alone decides, as before
+        cs.update(reading="worse", decidedBy=f"tolerance (fewer than {SWAP_MIN_PAIRS} pairs: the swap test cannot reach p < {SWAP_ALPHA})")
+    if cs["reading"] == "worse":
+        worse.append("staged" + (f" {cs['cand']} vs {cs['base']} (swap p {cs['swap']['p']:.3f})" if cs["decidedBy"] == "swap test" else ""))
+    elif cs["reading"] == "unresolved":
+        unresolved.append(f"staged {cs['cand']} vs {cs['base']}: {cs['d']:+d} past its tolerance {cs['tol']:.0f} but not across pairs (swap p {cs['swap']['p']:.2f})")
+    if cw["reading"] == "worse":
+        worse.append(f"wrong bars {cw['cand']} vs {cw['base']} (swap p {cw['swap']['p']:.3f})")
+    elif cw["reading"] == "unresolved":
+        unresolved.append(f"wrong bars {cw['cand']} vs {cw['base']}: {cw['d']:+d} past its tolerance {cw['tol']:.1f} but not confirmed across pairs "
+                          + (f"(swap p {cw['swap']['p']:.2f})" if cw["decidedBy"] == "swap test" else f"({cw['decidedBy']})"))
+    cu.update(reading="worse" if C["stub"] > 0 else "within noise", decidedBy="any stub on the candidate")
     if C["stub"] > 0:
         worse.append("stub")
         worse_tol.append("stub")
+
+    def swap_cell(x):
+        sw = x["swap"]
+        return "-" if not sw else ("%.3f" % sw["p"]) + ("" if sw["exact"] else " (drawn)")
+    lines += ["", f"THE COUNTS (pooled; per pair cand - base; swap p = the share of the 2^k sign flips of the pairs at least as bad; "
+              f"WORSE at swap p < {SWAP_ALPHA} from {SWAP_MIN_PAIRS} valid pairs, past the tolerance but not confirmed UNRESOLVED; "
+              f"staged with fewer pairs: its tolerance alone; ANY stub on cand is NO-ARM):", "",
+              "| count (pooled) | cand | base | per pair cand - base | tol | swap p | reading |", "|---|---|---|---|---|---|---|",
+              f"| wrong bars (switches with candles unlike the server) | {cw['cand']} | {cw['base']} | {' '.join('%+d' % x for x in cw['perPair'])} | {f0(cw['tol'])} | {swap_cell(cw)} | {cw['reading']} |",
+              f"| staged charts | {cs['cand']} | {cs['base']} | {' '.join('%+d' % x for x in cs['perPair'])} | {f0(cs['tol'])} | {swap_cell(cs)} | {cs['reading']} |",
+              f"| stub charts (a forming bar with no tail under the device copy) | {cu['cand']} | {cu['base']} | {' '.join('%+d' % x for x in cu['perPair'])} | 0 on cand | {swap_cell(cu)} | {'NO-ARM' if C['stub'] else 'ok'} |",
+              f"| staged after a device-copy first frame (a rail, not in the rule) | {C['devStaged']} | {B['devStaged']} | - | - | - | - |",
+              f"| hangs | {C['hang']} | {B['hang']} | - | - | - | - |",
+              f"| rig errors / void switches | {C['rigError']} / {C['void']} | {B['rigError']} / {B['void']} | - | - | - | - |"]
     mt = matched(good)
     lines += ["", "matched switches (the same ticker by the same trigger on both sides of a pair; cand - base; never in the rule):", ""]
     lines += ["| trigger | n | median d ms | 90% interval | crossed to <=60 | crossed to >60 |", "|---|---|---|---|---|---|"]
@@ -480,6 +559,8 @@ def run_ab(pairs, device, noise, min_pairs):
                      + ("the swap test decided)" if v != v_tol else "the same verdict)"))
     out = {"verdict": v, "why": why, "valid": k, "pairs": len(pairs), "worse": worse, "gain": gain, "unresolved": unresolved,
            "verdictTolOnly": v_tol, "whyTolOnly": why_tol,
+           "counts": {key: {"cand": x["cand"], "base": x["base"], "d": x["d"], "perPair": x["perPair"], "tol": None if x["tol"] is None else round(x["tol"], 2),
+                            "swapP": None if not x["swap"] else round(x["swap"]["p"], 4), "reading": x["reading"], "decidedBy": x["decidedBy"]} for key, x in counts.items()},
            "tail": {t: {"d": round(x["d"], 2), "tol": None if x["tol"] is None else round(x["tol"], 2), "swapP": None if not x["swap"] else round(x["swap"]["p"], 4),
                         "swapNull95": None if not x["swap"] else round(x["swap"]["null95"], 2), "reading": x["reading"], "decidedBy": x["decidedBy"]} for t, x in tails.items()},
            "pooled": {"cand": C, "base": B}, "tol": {f"{a}|{b}": (None if math.isinf(x) else round(x, 2)) for (a, b), x in T.items()},
@@ -488,13 +569,13 @@ def run_ab(pairs, device, noise, min_pairs):
 
 
 def decide(worse, unresolved, gain, wide, k, min_pairs):
-    """(verdict, exit code, why) of the readings: a WORSE first, then too few pairs, then an UNRESOLVED tail (never an ARM)."""
+    """(verdict, exit code, why) of the readings: a WORSE first, then too few pairs, then an UNRESOLVED tail or count (never an ARM)."""
     if worse:
         return "NO-ARM", 1, "worse on " + "; ".join(worse)
     if k < min_pairs:
         return "MORE", 4, f"only {k} valid pairs (wanted {min_pairs})" + (f"; so far a gain on {'; '.join(gain)}" if gain else "")
     if unresolved:
-        return "MORE", 4, "the tail is unresolved: " + "; ".join(unresolved) + (f"; a gain on {'; '.join(gain)}" if gain else "")
+        return "MORE", 4, "unresolved (neither shown nor ruled out across the pairs): " + "; ".join(unresolved) + (f"; a gain on {'; '.join(gain)}" if gain else "")
     if gain:
         return "ARM", 0, "gain on " + "; ".join(gain)
     if wide:
@@ -565,6 +646,18 @@ def self_check() -> int:
     _c, _l, o = run_ab(every, "slow", noise, 4)
     if o["tail"]["click"]["reading"] != "worse" or o["verdict"] != "NO-ARM":
         fails.append(f"slow switches in every pair: tail {o['tail']['click']['reading']}, {o['verdict']}, wanted worse, NO-ARM")
+    wb = mk(-30.0)  # a faster build that paints ONE more wrong bar in EVERY pair: the swap test confirms it => NO-ARM
+    for p in wb:
+        p["cand"][0]["checks"] = {"c": False}
+    _c, _l, o = run_ab(wb, "slow", noise, 4)
+    if o["counts"]["wrongBar"]["reading"] != "worse" or o["verdict"] != "NO-ARM" or o["verdictTolOnly"] != "ARM":
+        fails.append(f"a wrong bar more in every pair: {o['counts']['wrongBar']['reading']}, {o['verdict']} (tolerance alone {o['verdictTolOnly']}), wanted worse, NO-ARM (ARM)")
+    w1 = mk(-30.0)  # ...six more in ONE pair: past the tolerance, not across the pairs => MORE, never ARM
+    for r in w1[2]["cand"][:6]:
+        r["checks"] = {"c": False}
+    _c, _l, o = run_ab(w1, "slow", noise, 4)
+    if o["counts"]["wrongBar"]["reading"] != "unresolved" or o["verdict"] != "MORE":
+        fails.append(f"six wrong bars more in one pair: {o['counts']['wrongBar']['reading']}, {o['verdict']}, wanted unresolved, MORE")
     bad = mk(-30.0)
     bad[0]["ok"] = False
     bad[0]["why"] = ["cand: ended by error"]
@@ -573,7 +666,7 @@ def self_check() -> int:
         fails.append("a pair that is not valid was counted")
     for f in fails:
         print("self-check FAILED:", f)
-    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
+    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved, no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 

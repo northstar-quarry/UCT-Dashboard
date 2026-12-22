@@ -19,6 +19,12 @@
   "B-CLOSE-ENTER": [
    "s1q-q-s1d-close-and-enter-rddt-1d-2026-12-10"
   ],
+  "B-CLOSE-PCT": [
+   "size-check-2-rddt-1d-2026-12-22",
+   "size-check-3-rddt-1d-2026-12-22",
+   "size-check-4-rddt-1d-2026-12-22",
+   "size-check-5-rddt-1d-2026-12-22"
+  ],
   "B-COMM-CONTRACT": [
    "w9-k2-commission-contract-rddt-1d-2026-11-15"
   ],
@@ -59,6 +65,9 @@
    "w9-x3-oca-rddt-1d-2026-11-15",
    "w9-x4-order-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
+  ],
+  "B-ENTER-CLOSE": [
+   "size-check-8-rddt-1d-2026-12-22"
   ],
   "B-ENTRY-ORDER": [
    "w9-q-s1b-defaults-v5-rddt-1d-2026-11-15",
@@ -214,6 +223,11 @@
    "w9-x4-order-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
   ],
+  "B-PART-COST": [
+   "size-check-3-rddt-1d-2026-12-22",
+   "size-check-4-rddt-1d-2026-12-22",
+   "size-check-5-rddt-1d-2026-12-22"
+  ],
   "B-PAST-AT-ENTRY": [
    "s2-exit-with-entry-aapl-1d-2026-12-12",
    "s2-slippage-aapl-1d-2026-12-12"
@@ -259,6 +273,9 @@
   "B-QTY-COMM": [
    "s1q-q-s1a-pyr-pct-comm-rddt-1d-2026-12-10"
   ],
+  "B-QTY-COST": [
+   "size-check-1-rddt-1d-2026-12-22"
+  ],
   "B-QTY-LEVEL": [
    "s2-breakout-stop-aapl-1d-2026-12-12"
   ],
@@ -269,6 +286,9 @@
    "s2-pyramid-aapl-1d-2026-12-12",
    "w9-q-s1b-v4-shape-e-rddt-1d-2026-12-10"
   ],
+  "B-QTY-PART": [
+   "size-check-2-rddt-1d-2026-12-22"
+  ],
   "B-QTY-REVERSE": [
    "w9-q-s1b-defaults-v6-rddt-1d-2026-11-15"
   ],
@@ -276,7 +296,8 @@
    "macd-shortlong-strategy-is-rddt-1d-2026-11-18"
   ],
   "B-QTY-SLIP": [
-   "s2-slippage-aapl-1d-2026-12-12"
+   "s2-slippage-aapl-1d-2026-12-12",
+   "size-check-6-rddt-1d-2026-12-22"
   ],
   "B-REVERSE": [
    "w9-r1-risk-ddown-rddt-1d-2026-11-15"
@@ -332,6 +353,12 @@
   ],
   "B-ROUND-TRAIL": [
    "w9-x1-trail-rddt-1d-2026-11-15"
+  ],
+  "B-SAME-STOP": [
+   "size-check-3-rddt-1d-2026-12-22",
+   "size-check-4-rddt-1d-2026-12-22",
+   "size-check-5-rddt-1d-2026-12-22",
+   "size-check-8-rddt-1d-2026-12-22"
   ],
   "B-SIG": [
    "w9-k1-commission-pct-rddt-1d-2026-11-15",
