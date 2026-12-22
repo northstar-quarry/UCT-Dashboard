@@ -133,6 +133,15 @@ _FIRST_RUN_LOOKBACK_S = int(os.environ.get("TWEET_SEARCH_FIRST_LOOKBACK_SECONDS"
 _MAX_PAGES = int(os.environ.get("TWEET_SEARCH_MAX_PAGES", "10"))
 
 
+#: SocialData can list a tweet a minute or more after it was posted, with a lower id than the newest one already
+#: read, so a search from the cursor alone would never see it. Each search re-reads this far back (the store upserts).
+_OVERLAP_S = 180
+
+
+def _overlap_from(since_id: str) -> str:
+    return str(min(int(since_id), (int((time.time() - _OVERLAP_S) * 1000) - 1288834974657) << 22))
+
+
 def poll_mode() -> str:
     if twitterapi_io.piece_live("tape"):
         return "search"
@@ -147,7 +156,8 @@ def _roster_search(key: str, handles: list[str]) -> tuple[list[dict], Optional[s
     since_id = state.get("since_id")
     since_unix = None if since_id else int(time.time()) - _FIRST_RUN_LOOKBACK_S
     tweets, complete = twitterapi_io.search_roster_since(
-        handles, since_id=since_id, since_unix=since_unix, max_pages=_MAX_PAGES)
+        handles, since_id=_overlap_from(since_id) if since_id and twitterapi_io.piece_live("tape") else since_id,
+        since_unix=since_unix, max_pages=_MAX_PAGES)
     cursor = since_id
     for t in tweets:
         if _is_newer(str(t["id"]), cursor):

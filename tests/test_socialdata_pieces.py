@@ -108,6 +108,23 @@ def test_the_one_minute_poll_runs_only_on_socialdata_and_never_twice_at_once(mon
     assert tweet_poller.poll_each_minute() == ["again"]        # a crash does not leave the tape locked
 
 
+def test_a_tweet_listed_late_is_still_asked_for_and_the_cursor_never_goes_back(monkeypatch):
+    import time
+
+    from api.services import tweet_poller
+    newest = (int((time.time() - 20) * 1000) - 1288834974657) << 22
+    asked = []
+    monkeypatch.setattr(tweet_poller.tweet_store, "get_search_state", lambda k: {"since_id": str(newest)})
+    monkeypatch.setattr(tio, "search_roster_since", lambda h, since_id, since_unix, max_pages:
+                        asked.append(int(since_id)) or ([{"id": str(newest - (60_000 << 22))}], True))
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    assert tweet_poller._roster_search("k", ["a"])[1] == str(newest)
+    assert 150_000 < (newest - asked[0]) >> 22 < 170_000            # about 160 s before the newest one read
+    monkeypatch.setenv("SOCIALDATA_PIECES", "none")
+    tweet_poller._roster_search("k", ["a"])
+    assert asked[1] == newest
+
+
 # ---- deletion: a member-visible post goes only on proof
 
 def _lookup(returned):
