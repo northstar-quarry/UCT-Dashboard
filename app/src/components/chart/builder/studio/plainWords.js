@@ -17,7 +17,7 @@
 //   4. One consolidated reply: a note that repeats or contradicts the reply is dropped.
 
 import { withoutGuardIds } from '../../engine/ast/guardIdText'
-import { FAILURE_WORDS, accessState, retryCannotHelp } from '../authoring/failureWords'
+import { FAILURE_WORDS, accessState, plainCheckFailure } from '../authoring/failureWords'
 
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 
@@ -238,8 +238,7 @@ export function rephrasings(words) {
 }
 
 /** The door's sentence without its closing "Ask again ...": the button under it says that. */
-// (2026-12-21) …but "Asking again will not help until it is served" is the door saying a retry cannot work, and is kept
-const withoutAskAgain = (s) => clean(s).replace(/\s*(?:Ask again\b|Asking again\b(?! will not help)|Try (?:it )?again\b)[^.]*\.?$/i, '').trim()
+const withoutAskAgain = (s) => clean(s).replace(/\s*(?:Ask again\b|Asking again\b|Try (?:it )?again\b)[^.]*\.?$/i, '').trim()
 
 /** The first parts of a request that NAMES several, as asks of their own; [] for a request with one part. */
 function partsOf(words) {
@@ -318,11 +317,13 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
     // ⭐⭐ (2026-12-12) in the door's own words when it has them (`first`, always a member's sentence), never a canned "one part at
     // a time" over a request that has one part; a smaller ask is offered only where the request itself names parts
     // (a refusal with no gate is this window's own builder speaking of keys and columns: under "Details for support" only)
-    // ⭐⭐ (2026-12-21) where the door itself says asking again will not help (the data is not being served), its sentence
-    // is kept whole (`withoutAskAgain`) and no "Try again" is offered: it was cut off the reply and the button was shown under it
-    const stuck = Boolean(g) && retryCannotHelp(first)
-    return { tone: 'retry', text: (g && withoutAskAgain(first)) || 'I couldn’t build that this time, so nothing changed.',
-      steps: [...(g === 'converse:too-large' || stuck ? [] : again), ...partsOf(words), { label: 'Describe it a different way', action: 'describe', words }].slice(0, 4) }
+    // ⭐⭐ (2026-12-21) a build OUR CHECKS refused is not voiced as a confession in the engine's terms: the plain outcome,
+    // then what the check found (`failureWords.plainCheckFailure`). Where the door says asking again will not help, no
+    // "Try again" is offered.
+    // (the transcript line may already be the plain one: the door's own sentence, `reason`, still says whether a retry helps)
+    const check = g ? (plainCheckFailure(first) || plainCheckFailure(plainText(reason))) : null
+    return { tone: 'retry', text: (check && check.text) || (g && withoutAskAgain(first)) || 'I couldn’t build that this time, so nothing changed.',
+      steps: [...(g === 'converse:too-large' || (check && !check.retryHelps) ? [] : again), ...partsOf(words), { label: 'Describe it a different way', action: 'describe', words }].slice(0, 4) }
   }
   // unsupported (a symbol, a timeframe, data a formula cannot read): the door's own sentence, made plain
   // ⭐⭐ (2026-12-19, dev asks L028, L032, M011, M013, M016: nine grader notes) A DECLINE THAT OFFERS THE NEAREST BUILD LETS THE

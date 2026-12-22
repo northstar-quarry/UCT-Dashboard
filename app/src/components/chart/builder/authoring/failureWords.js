@@ -5,7 +5,8 @@
 // for the dock's reply and its buttons) and they had drifted:
 //   • a lost connection read "The assistant is briefly unavailable": the member's own connection was never named;
 //   • no plan, no access and signed out were given a "Try again" that could not work;
-//   • a build that read data UCT is not serving was told "asking again will not help" and then given a "Try again";
+//   • a build our own checks refused was voiced as a confession in the engine's terms ("I re-sent much more of the
+//     indicator than a small change needs, so I changed nothing");
 //   • the helper was "the assistant", "UCT Intelligence" and "the UCT Agent" in different lines. It is the UCT Agent
 //     (UCT Intelligence is the pattern indicator, a different thing).
 // Each state has ONE sentence and says which next step can work. Both places read this file.
@@ -20,6 +21,8 @@ export const FAILURE_WORDS = Object.freeze({
   noAccess: 'The UCT Agent isn’t available on your account yet, so nothing was built.',
   unavailable: 'The UCT Agent is briefly unavailable, so nothing on your chart changed.',
   allowance: 'Today’s UCT Agent allowance is used up. It renews each day, and nothing on your chart changed.',
+  checkFailed: 'That build did not pass UCT’s checks, so nothing on your chart changed.',
+  dataNotServed: 'That needs UCT data that is not being served right now, so nothing on your chart changed. Trying again will not help until it is back.',
 })
 
 /**
@@ -35,10 +38,43 @@ export function accessState(gate) {
   return null
 }
 
+const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
+/** The door's sentence for a build its checks refused (`definition_conversation.member_voice`): "I ..., so I changed
+ *  nothing." or "My ..., and I changed nothing." */
+const CONFESSION = /^(I|My)\b(.*?),? (?:so|and) I changed nothing\.?$/
+const WAY_FORWARD = /^(?:Ask again|Asking again|Try (?:it )?again)\b/i
+/** First-person phrases whose verb changes with the subject, before the plain I → it. */
+const THIRD_PERSON = [
+  [/\bBelow a day I build\b/g, 'Below a day UCT builds'],
+  [/\bwhere I build\b/g, 'where UCT builds'],
+]
+function thirdPerson(s) {
+  let t = s
+  for (const [re, to] of THIRD_PERSON) t = t.replace(re, to)
+  return t.replace(/\bI\b/g, 'it').replace(/\bmy\b/g, 'its').replace(/\bMy\b/g, 'Its')
+}
+const lowerFirst = (s) => s.charAt(0).toLowerCase() + s.slice(1)
+const upperFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1)
+
 /**
- * The door says in its own sentence when asking again cannot work ("Asking again will not help until it is served"):
- * the data the build reads is not being served. No "Try again" is offered over such a sentence.
+ * A build our own checks refused, as the member reads it: the plain outcome first, then what the check found, no
+ * longer in the first person, then any guidance the door gave. `null` for a sentence that is not such a refusal (it
+ * is said as it is). Idempotent: its own output is not such a sentence.
+ * @param {string} line the door's sentence
+ * @returns {{text: string, retryHelps: boolean}|null} `retryHelps: false` when the door said asking again will not help
  */
-export function retryCannotHelp(line) {
-  return /\bAsking again will not help\b/i.test(String(line == null ? '' : line))
+export function plainCheckFailure(line) {
+  const parts = clean(line).split(/(?<=[.!?])\s+/)
+  const m = parts[0] ? parts[0].match(CONFESSION) : null
+  if (!m) return null
+  const rest = parts.slice(1)
+  const stuck = rest.find((p) => /^Asking again will not help\b/i.test(p)) || null
+  if (stuck) {
+    // "...until it is served; a count of UCT's own universe can be built instead."
+    const instead = stuck.includes(';') ? upperFirst(clean(stuck.slice(stuck.indexOf(';') + 1))) : ''
+    return { text: [FAILURE_WORDS.dataNotServed, instead].filter(Boolean).join(' '), retryHelps: false }
+  }
+  const found = lowerFirst(clean(thirdPerson(`${m[1] === 'My' ? 'Its' : 'It'}${m[2]}`)))
+  const guidance = rest.filter((p) => !WAY_FORWARD.test(p)).map(thirdPerson)
+  return { text: [`${FAILURE_WORDS.checkFailed} What the check found: ${found}.`, ...guidance].join(' '), retryHelps: true }
 }
