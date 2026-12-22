@@ -136,3 +136,25 @@ def test_the_store_is_declared_member_data_never_swept():
     from api.services import store_retention as sr
     e = sr.by_file("watchlist_entity_keys.db")
     assert e and e.member_data and e.prunes == ()
+
+
+def test_display_facts_are_read_once_until_the_store_changes(armed, monkeypatch):
+    """Lane Y2 (2026-12-22): a list read no longer re-reads each entity from the store (the N+1 that filled the
+    leader's threads at a market-hours cold boot). A second read costs no entity read; a write to the store is
+    seen at the next read. Mutation: drop the memo in `_entity_facts` -> the second read counts 1 -> RED."""
+    fb = _entity("FB")
+    uid, wl = _list_with("FB")
+    calls = []
+    real = em._load_entity
+    monkeypatch.setattr(em, "_load_entity", lambda *a, **k: calls.append(a[0]) or real(*a, **k))
+    assert _rows(uid, wl)["FB"]["display_sym"] == "FB"
+    first = len(calls)
+    assert first == 1
+    assert _rows(uid, wl)["FB"]["display_sym"] == "FB"
+    assert len(calls) == first, "a second list read read the entity store again"
+    em.apply_event("renamed", {"entity_id": fb, "old_alias": "FB", "old_alias_valid_to": "2022-06-09",
+                               "new_alias": "META", "new_alias_valid_from": "2022-06-09"},
+                   "t-ren-memo", "test")
+    row = _rows(uid, wl)["FB"]
+    assert row["display_sym"] == "META" and row["entity_marker"] == "renamed", "a store write was not seen"
+    assert len(calls) == first + 1

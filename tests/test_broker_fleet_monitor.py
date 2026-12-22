@@ -441,3 +441,70 @@ def test_canary_silent_on_a_healthy_sync_end_to_end(monkeypatch):
     monkeypatch.setattr(_sync, "sync_all_for_user", fake_sync)
     fleet_monitor.run_canary_sync_blocking()
     assert posts == []
+
+
+# ── a standing state that is not a fault is said weekly (2026-12-22) ────────
+
+def _on(monkeypatch, day):
+    monkeypatch.setattr(fleet_monitor, "_et_today", lambda: day)
+
+
+def _strand(env, uid):
+    env["mk_user"](uid)
+    conn = fleet_monitor.get_connection()
+    try:
+        cols = {r[1]: r for r in conn.execute("PRAGMA table_info(j2_broker_users)")}
+        vals = {"user_id": uid, "consent_at": _iso(datetime.now(timezone.utc) - timedelta(days=90))}
+        for name, r in cols.items():
+            if r[3] and r[4] is None and name not in vals:          # NOT NULL without a default
+                vals[name] = "x"
+        conn.execute(f"INSERT INTO j2_broker_users ({','.join(vals)}) VALUES ({','.join('?' * len(vals))})",
+                     tuple(vals.values()))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.asyncio
+async def test_unfinished_connections_are_said_weekly_and_a_new_one_at_once(env, monkeypatch):
+    _strand(env, "u-stranded")
+    for day, pings in (("2026-12-01", 1), ("2026-12-02", 1), ("2026-12-07", 1), ("2026-12-08", 2)):
+        _on(monkeypatch, day)
+        await fleet_monitor.run_fleet_check()
+        assert len(env["pings"]) == pings, day
+    _strand(env, "u-stranded-2")
+    _on(monkeypatch, "2026-12-09")
+    await fleet_monitor.run_fleet_check()
+    assert len(env["pings"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_real_fault_is_still_said_every_day(env, monkeypatch):
+    _strand(env, "u-stranded")
+    env["mk_user"]("u-broken")
+    _mk_conn_with_account("u-broken", status="broken")
+    for i, day in enumerate(("2026-12-01", "2026-12-02", "2026-12-03"), 1):
+        _on(monkeypatch, day)
+        await fleet_monitor.run_fleet_check()
+        assert len(env["pings"]) == i, day
+
+
+def test_a_canary_with_no_connection_is_a_setup_gap_said_weekly_and_a_broken_one_fails_daily(env, monkeypatch):
+    monkeypatch.setenv("BROKER_CANARY_USER_ID", "u-canary")
+    answer = {}
+
+    async def fake_sync(user_id, **kw):
+        return answer
+
+    import api.services.journal_two.broker.sync as _sync
+    monkeypatch.setattr(_sync, "sync_all_for_user", fake_sync)
+    for day, pings in (("2026-12-01", 1), ("2026-12-02", 1), ("2026-12-08", 2)):
+        _on(monkeypatch, day)
+        fleet_monitor.run_canary_sync_blocking()
+        assert len(env["pings"]) == pings, day
+    assert not any("FAILED" in p[0] for p in env["pings"])
+    answer["acct-1"] = {"skipped": True, "reason": "broken"}
+    for day in ("2026-12-09", "2026-12-10"):
+        _on(monkeypatch, day)
+        fleet_monitor.run_canary_sync_blocking()
+    assert [("FAILED" in p[0]) for p in env["pings"][2:]] == [True, True]

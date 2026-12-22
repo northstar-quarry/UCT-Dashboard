@@ -1,0 +1,294 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "PINE_TV_START (docs/pine/HISTORY-PARITY.md section 10): every refusal of a start that is not certain, the latch, the slice, what the start is keyed and handed on by, the ordinary form beside it, and the switch, each broken once.",
+ "mutants": [
+  {
+   "id": "GAPS",
+   "mutant": "the gaps of a thin name do not widen the count",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "{ toleranceBars: doubt, startsAtListing }",
+   "to": "{ startsAtListing }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "MISSING-DAY",
+   "mutant": "a trading day we hold nothing on is not counted as a gap",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "    doubt += Math.abs(slots - (next - i))\n",
+   "to": "    doubt += next === i ? 0 : Math.abs(slots - (next - i))\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "STRAYS",
+   "mutant": "bars outside every session are not counted as a difference",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "    doubt += inside - i\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "OPENING",
+   "mutant": "the start need not be the opening slot of its block",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "at.rule !== 'whole-history' && !opensItsBlock(",
+   "to": "false && !opensItsBlock(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "BLOCK-DAY",
+   "mutant": "the start may be a later trading day of its block",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "  for (let k = first; k < day; k += 1) if (isTradingDay(isoOf(k))) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "LISTED",
+   "mutant": "any symbol is taken for a US listing",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "  if (!isUsListed(sym, exchange, securityType)) return no('symbol')\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "CUT",
+   "mutant": "a replay or a fixed range is answered as the full chart",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "if (cut || !newest",
+   "to": "if (!newest",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "NIGHT",
+   "mutant": "a chart whose newest bar is overnight is answered",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "if (cut || !newest || to < newest.open || to >= newest.end)",
+   "to": "if (cut)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "LATCH",
+   "mutant": "a proven start is worked out again on every new bar",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "prev.proven === true && indexOfTime(bars, prev.t) >= 0) return prev",
+   "to": "false) return prev",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "LATCH-LET-GO",
+   "mutant": "a latched start is kept when its bar is no longer held",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": " && indexOfTime(bars, prev.t) >= 0) return prev",
+   "to": ") return prev",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "RELOAD",
+   "mutant": "a reload forgets the start",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "_held.get(key) || reloaded(key, nowMs)",
+   "to": "_held.get(key) || null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "RELOAD-DAY",
+   "mutant": "yesterday's start is kept for ever",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "s.day !== today(nowMs) || ",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "REPLAY-KEEPS",
+   "mutant": "a replay forgets the start of the live chart",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "if (!stamp || stamp.rule === 'view') return stamp",
+   "to": "if (!stamp) return stamp",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "TICK",
+   "mutant": "a refused start is worked out again on every tick",
+   "file": "app/src/components/chart/engine/tvRunStartStamp.js",
+   "from": "prev.from === from && prev.to === to) return prev",
+   "to": "false) return prev",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunStartStamp.test.js"
+  },
+  {
+   "id": "PROVEN",
+   "mutant": "a start that is not certain is run all the same",
+   "file": "app/src/components/chart/engine/tvRunWindow.js",
+   "from": "  if (stamp.proven !== true) return",
+   "to": "  if (false) return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "SLICE",
+   "mutant": "the run is over the whole chart",
+   "file": "app/src/components/chart/engine/tvRunWindow.js",
+   "from": "run(cut ? rows.slice(cut) : rows,",
+   "to": "run(rows,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "BAR0",
+   "mutant": "the run is not told its first bar is the first bar",
+   "file": "app/src/components/chart/engine/tvRunWindow.js",
+   "from": "{ ...tv.plain, historyFromListing: true }",
+   "to": "{ ...tv.plain }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "ONE-LATE",
+   "mutant": "the run begins one bar late",
+   "file": "app/src/components/chart/engine/tvRunWindow.js",
+   "from": "  const { cut, t } = tv\n",
+   "to": "  const t = tv.t\n  const cut = tv.cut + 1\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "WINDOW",
+   "mutant": "`calc_bars_count` is said to start on that bar",
+   "file": "app/src/components/chart/engine/tvRunWindow.js",
+   "from": "  if (calcBarsWindowOf(def, rows.slice(cut))) return { plain }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "POLYLINE",
+   "mutant": "a polyline's points stay in the run's own bars",
+   "file": "app/src/components/chart/engine/tvRunWindow.js",
+   "from": "typeof q.x === 'number' ? { ...q, x: q.x + cut }",
+   "to": "typeof q.x === 'number' ? { ...q }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "LATER",
+   "mutant": "a run that began later is refused without saying so",
+   "file": "app/src/components/chart/engine/tvRunWindow.js",
+   "from": "if (err && err.guard === historyGuard) return asBefore(TV_RUN_DATA_LATER)",
+   "to": "if (false) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "NOTE",
+   "mutant": "the record that carries the note is dropped",
+   "file": "app/src/components/chart/engine/tvRunWindow.js",
+   "from": "tvRunStart: { t, cut } }",
+   "to": "}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "KEY",
+   "mutant": "two starts share one remembered run",
+   "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+   "from": "${tvRunStartSignature(ctx && ctx.tvRunStart)}",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "WORKER",
+   "mutant": "the start does not cross to the worker",
+   "file": "app/src/components/chart/engine/runtime/runtimeAsync.js",
+   "from": "    ...(ctx && ctx.tvRunStart ? { tvRunStart: { ...ctx.tvRunStart } } : {}),\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "BINDER",
+   "mutant": "the chart does not hand the start on",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "            ...(!frame && ctx.tvRunStart ? { tvRunStart: ctx.tvRunStart } : {}),\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "BINDER-KEY",
+   "mutant": "a new start does not compute again",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "        + (frame ? '' : tvRunStartSignature(ctx.tvRunStart))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "HOST-DRAWINGS",
+   "mutant": "a separate drawing program is drawn from an older bar",
+   "file": "app/src/components/chart/engine/nativeRegistry.js",
+   "from": "  if (curtain && curtain.tvRunStart) {\n    return {",
+   "to": "  if (curtain && curtain.tvRunStart) {\n    return null && {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "FORM-FIRST",
+   "mutant": "the ordinary form is drawn instead of the run",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "if (ctx.tvRunStart && ctx.tvRunStart.proven === true) return tvView",
+   "to": "if (false) return tvView",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "FORM-LOST",
+   "mutant": "a run that stops takes the ordinary form away",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "if (stop && stop.waiting !== true && !stopped(def, inputs)) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "FORM-WAIT",
+   "mutant": "a run still waiting is taken for one that stopped",
+   "file": "app/src/components/chart/engine/ordinaryForm.js",
+   "from": "stop && stop.waiting !== true && ",
+   "to": "stop && ",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/tvRunWindow.test.js"
+  },
+  {
+   "id": "SWITCH-HEARD",
+   "mutant": "the page is on before the server said so",
+   "file": "app/src/lib/runtimePanePermission.js",
+   "from": "_tvStart === true\n",
+   "to": "_tvStart !== false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/lib/runtimePanePermission.tvStart.test.js"
+  },
+  {
+   "id": "SWITCH-OFF",
+   "mutant": "a switch-off does not reach an open tab",
+   "file": "app/src/lib/runtimePanePermission.js",
+   "from": "(_tvStart === null || v === false)",
+   "to": "_tvStart === null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/lib/runtimePanePermission.tvStart.test.js"
+  },
+  {
+   "id": "SWITCH-MEMBER",
+   "mutant": "`admins` admits a member",
+   "file": "api/services/runtime_definitions.py",
+   "from": "(v == STAGE_ADMINS and role == \"admin\")",
+   "to": "v == STAGE_ADMINS",
+   "rail": "python -m pytest tests/test_pine_tv_start.py -q -x -p no:cacheprovider"
+  },
+  {
+   "id": "SWITCH-UNSET",
+   "mutant": "unset is on",
+   "file": "api/services/runtime_definitions.py",
+   "from": "os.environ.get(TV_START_ENV, STAGE_OFF)",
+   "to": "os.environ.get(TV_START_ENV, STAGE_ALL)",
+   "rail": "python -m pytest tests/test_pine_tv_start.py -q -x -p no:cacheprovider"
+  },
+  {
+   "id": "CHART-SWITCH",
+   "mutant": "the chart asks for the first bar with the switch off",
+   "file": "app/src/components/StockChart.jsx",
+   "from": "(!_tvStartOn ? null : tvRunStartFor({",
+   "to": "(false ? null : tvRunStartFor({",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/StockChart.tvFirstBar.test.jsx"
+  },
+  {
+   "id": "CHART-HANDS-ON",
+   "mutant": "the chart finds the first bar and never hands it to the binder",
+   "file": "app/src/components/StockChart.jsx",
+   "from": "        ...(tvRunStart ? { tvRunStart } : {}),\n        ",
+   "to": "        ",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/StockChart.tvFirstBar.test.jsx"
+  }
+ ]
+}

@@ -193,13 +193,19 @@ def test_universes_carry_no_econ_symbols(monkeypatch):
         assert not (u & econ_display), f"{name} carries an enabled econ display symbol"
 
 
+#: The ONE read a bars module may make of the econ package (c087df60ac, 2026-12-20): the self-check's `held_series` asks
+#: econ's own producer for a series a build declares. It reads one named series and cannot enumerate the registry, and
+#: the guards above still prove an ECON: id never enters the bars lane.
+ECON_READS_ALLOWED = {"api/routers/bars.py": {"api.services.econ", "api.services.econ.formula_bars"}}
+
+
 def test_no_stock_bars_module_imports_the_econ_package():
     """The prewarm/crawler/seeder/warm/bars modules cannot enumerate the econ registry."""
     targets = ["api/routers/bars.py", "api/services/bars_fetch.py", "api/services/bars_prewarm.py",
                "api/services/bars_seeder.py", "api/services/bars_universe_crawler.py",
                "api/services/deep_history_warm.py", "api/services/barspack.py", "api/bars_api_main.py"]
     for rel in targets:
-        for mod in _imports(REPO / rel):
+        for mod in _imports(REPO / rel) - ECON_READS_ALLOWED.get(rel, set()):
             assert not mod.startswith("api.services.econ"), f"{rel} imports {mod}"
 
 
@@ -235,7 +241,8 @@ def test_econ_serving_imports_nothing_from_bars(rel):
     assert not bad, f"{rel} imports stock-bars machinery: {bad}"
     allowed_ext = {m for m in _imports(REPO / rel) if m.startswith("api.") and not m.startswith("api.services.econ")}
     assert allowed_ext <= {"api.bars_auth", "api.bars_auth.require_bars_access", "api.services",
-                           "api.services.data_sync"}, allowed_ext
+                           "api.services.data_sync",
+                           "api.services.held_only"}, allowed_ext      # a flag (contextvar), no bars code behind it
 
 
 def test_NEGATIVE_CONTROL_import_census_sees_a_bars_import(tmp_path, monkeypatch):

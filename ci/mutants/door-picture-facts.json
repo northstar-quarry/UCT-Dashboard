@@ -1,0 +1,150 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) More of a picture is held against the build's own run (door_picture_facts): a marker count twice over and three apart on the same bars, the boxes that start inside the picture, candles the picture paints, a drawn line as long as an assumed setting where the picture's runs past its left edge, and no compare of a value carried from the run's first bar. Every rule and every control, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "F1",
+   "mutant": "a count twice over and three apart is no longer a wide gap",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    if fewest >= GAP_RATIO * picture and fewest - picture >= GAP_MIN:\n        return \"more\"",
+   "to": "    if False:\n        return \"more\"",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_THE_FINDING_one_marker_in_the_picture_and_four_on_the_same_bars"
+  },
+  {
+   "id": "F2",
+   "mutant": "a gap of two counts as wide",
+   "file": "api/services/door_picture_facts.py",
+   "from": "GAP_RATIO, GAP_MIN = 2, 3",
+   "to": "GAP_RATIO, GAP_MIN = 2, 2",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_THE_TOLERANCE_a_wide_gap_is_twice_over_and_three_apart"
+  },
+  {
+   "id": "F3",
+   "mutant": "boxes are counted against a picture of another chart",
+   "file": "api/services/door_picture_facts.py",
+   "from": "            if back is not None and not cut and strips <= len(starts):",
+   "to": "            back = 0 if back is None else back\n            if not cut and strips <= len(starts):",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_CONTROL_another_symbol_is_never_counted_against"
+  },
+  {
+   "id": "F4",
+   "mutant": "a shading built of slices is counted as zones",
+   "file": "api/services/door_picture_facts.py",
+   "from": "            if back is not None and not cut and strips <= len(starts):",
+   "to": "            if back is not None and not cut:",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_CONTROL_boxes_that_agree_or_cannot_be_counted_say_nothing"
+  },
+  {
+   "id": "F5",
+   "mutant": "a build that paints the candles is still told it paints none",
+   "file": "api/services/door_picture_facts.py",
+   "from": "                isinstance(o, Mapping) and o.get(\"type\") == \"barcolor\" for o in outputs or []):",
+   "to": "                isinstance(o, Mapping) and o.get(\"type\") == \"nevermatch\" for o in outputs or []):",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_CONTROL_candles_the_build_paints_or_the_picture_does_not_say_nothing"
+  },
+  {
+   "id": "F6",
+   "mutant": "painted candles the build left out are no finding",
+   "file": "api/services/door_picture_facts.py",
+   "from": "            out.append({\"kind\": \"candles\", \"key\": \"candles\"})",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_THE_TURN_painted_candles_the_build_left_out_go_back_once"
+  },
+  {
+   "id": "F7",
+   "mutant": "a line length that is no setting of the script is called an assumed length",
+   "file": "api/services/door_picture_facts.py",
+   "from": "            setting = next((s for s in _whole_settings(source) if abs(s[\"default\"] - reach) <= 1",
+   "to": "            setting = next((s for s in _whole_settings(source) if abs(s[\"default\"] - reach) <= 10 ** 6",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_length_that_fits_or_is_not_an_assumed_setting_says_nothing"
+  },
+  {
+   "id": "F8",
+   "mutant": "a build with a plotted line is told its drawn line is too short",
+   "file": "api/services/door_picture_facts.py",
+   "from": "                and not any(isinstance(o, Mapping) and o.get(\"type\", \"line\") in _PLOTTED for o in outputs or [])):",
+   "to": "                and True):",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_length_that_fits_or_is_not_an_assumed_setting_says_nothing"
+  },
+  {
+   "id": "F9",
+   "mutant": "an equity line is held against the picture's number on a shorter run",
+   "file": "api/services/door_picture_facts.py",
+   "from": "            out = [d for d in out if not (d.get(\"kind\") == \"value\" and carried_from_start(source, d.get(\"key\")))]",
+   "to": "            out = list(out)",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_THE_FIX_an_equity_line_is_not_held_against_the_pictures_number"
+  },
+  {
+   "id": "F10",
+   "mutant": "with the switch off the facts are still compared",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    if not on():\n        return pr.differences(answer, outputs, verdict, chart, closes)",
+   "to": "    if False:\n        return pr.differences(answer, outputs, verdict, chart, closes)",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_THE_SWITCH"
+  },
+  {
+   "id": "F11",
+   "mutant": "with the switch off the tool still carries the field",
+   "file": "api/services/door_picture_facts.py",
+   "from": "        return {KEY: FIELD} if (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\") else {}",
+   "to": "        return {KEY: FIELD}",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_THE_SWITCH_off_is_picture_reads_alone"
+  },
+  {
+   "id": "F12",
+   "mutant": "the difference that ships is not said",
+   "file": "api/services/door_picture_facts.py",
+   "from": "                more.append(\"Your picture also colours some of the price candles, and this build does not colour \"\n                            \"candles. Ask and I will add that.\")",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_THE_TURN_a_writer_that_leaves_them_out_again_ships_with_it_said"
+  },
+  {
+   "id": "F13",
+   "mutant": "the run's record drops where the drawings start",
+   "file": "api/services/door_self_verify.py",
+   "from": "if k in (\"live\", \"ops\", \"lost\", \"count\", \"kinds\", \"notChecked\", \"blank\", \"placed\")}",
+   "to": "if k in (\"live\", \"ops\", \"lost\", \"count\", \"kinds\", \"notChecked\", \"blank\")}",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_the_record_carries_it_from_the_sandbox_to_the_compare"
+  },
+  {
+   "id": "F14",
+   "mutant": "the sandbox run reports no starts",
+   "file": "api/services/script_server_lane.py",
+   "from": "                         **_placed(drawings, len(rows), parsed.get(\"dropped\")),",
+   "to": "                         **{},",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_a_real_run_reports_where_its_line_starts"
+  },
+  {
+   "id": "F15",
+   "mutant": "the turn's finding is not sent to the repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                        found = found + door_picture_facts.findings(differs)",
+   "to": "                        found = found",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_THE_TURN_painted_candles_the_build_left_out_go_back_once"
+  },
+  {
+   "id": "F16",
+   "mutant": "a picture turn is not asked for the facts",
+   "file": "api/services/script_js_conversation.py",
+   "from": "    out[0][\"content\"] += door_picture_facts.ask_note(picture)",
+   "to": "    out[0][\"content\"] += picture_reads.ask_note(picture)",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_the_tool_carries_the_field_and_a_picture_turn_is_asked_for_it"
+  },
+  {
+   "id": "F17",
+   "mutant": "a line drawn from a remembered bar is called an assumed length",
+   "file": "api/services/door_picture_facts.py",
+   "from": "                and 0 < reach < short and _FROM_NEWEST.search(source if isinstance(source, str) else \"\")",
+   "to": "                and 0 < reach < short",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_line_from_a_remembered_bar"
+  },
+  {
+   "id": "F18",
+   "mutant": "a fact that cannot be read throws away what picture_reads found",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    except Exception:                              # noqa: BLE001 -- what `picture_reads` found stands\n        return out",
+   "to": "    except Exception:                              # noqa: BLE001 -- what `picture_reads` found stands\n        return []",
+   "rail": "python -m pytest tests/test_door_picture_facts.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_fact_that_cannot_be_read"
+  }
+ ]
+}

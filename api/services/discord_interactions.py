@@ -146,15 +146,9 @@ def page_bars_read_here(sym: str) -> bool:
     breadth and market-indicator symbols stay local there and keep their warm here.
     A partial ramp (pct < 100) is a per-request draw, so it keeps the warm. Any error
     answers True: the old behaviour, never a cold page."""
-    try:
-        if not os.environ.get("BARS_ORIGIN_URL", "").strip():
-            return True
-        if float(os.environ.get("BARS_PROXY_PCT", "0")) < 100:
-            return True
-        from api.routers import bars as bars_router
-        return not bars_router._bars_proxy_should_route(sym, 0)
-    except Exception:  # noqa: BLE001
-        return True
+    from api.services import bars_routed
+    return bars_routed.read_here(sym)
+
 
 # Per-member throttle. A chart costs renderer CPU and one of the shared render
 # slots; nobody should be able to hog them. DISCORD_CHART_USER_RATE = "12/60"

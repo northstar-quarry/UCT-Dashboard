@@ -14,7 +14,8 @@
 // look-ahead, no repaint), never forward-filled across a missing bar, and every refusal by its own name.
 // ⛔ A leaf (the bounds file and the shared guard only): `otherSymbols.js` imports it.
 import CROSS from '../../builder/authoring/crossContext.json'
-import { checkData, indexSentence } from '../dataRegistry.js'
+import { checkData, indexSentence, breadthReadSentence } from '../dataRegistry.js'
+import { portReadsOf, uctReadOf } from './deepvueReads.js'
 import { crossSymbolCode, fanOutSentence, OTHER_SYMBOL_FAN_OUT, OTHER_SYMBOL_UNSERVABLE, OTHER_SYMBOL_AMBIGUOUS } from '../crossSymbolCode.js'
 
 /** The higher timeframes a script may declare (`crossContext.json::scriptTimeframes`). */
@@ -46,23 +47,31 @@ const _atMemo = new WeakMap()
  * `compute.symbols` and is fetched, decided and supplied by the same rules before the run (the prelude reads the same value
  * from `IN.inputs`). The server's twin is `alert_user_series.script_document_at`. The document itself when nothing is
  * added; memoised per document and choice, so a chart recomputing at the same settings gets the same object.
+ * ⭐⭐ (2026-12-22) In a ported Deepvue program a choice that names market breadth ('ADV-NYSE', 'NYSE:ADV': the port's own
+ * table, `deepvueReads.js`) is a UCT DATA read, so it joins `compute.data`, never `compute.symbols`.
  */
 export function scriptDocumentAt(def, inputs) {
   if (!isScriptDoc(def) || !Array.isArray(def.inputs)) return def
   const have = scriptReadsOf(def)
+  const table = portReadsOf(def)
+  const data = Array.isArray(def.compute.data) ? def.compute.data : []
   const add = []
+  const addData = []
   for (const spec of def.inputs) {
     if (!spec || spec.scriptRead !== 'symbol') continue
     const v = inputs && Object.prototype.hasOwnProperty.call(inputs, spec.key) ? inputs[spec.key] : spec.default
     if (typeof v !== 'string' || !v.trim()) continue
     const n = norm(v)
+    const read = uctReadOf(table, n)
+    if (read) { if (!data.includes(read) && !addData.includes(read)) addData.push(read); continue }
     if (!have.symbols.includes(n) && !add.includes(n)) add.push(n)
   }
-  if (!add.length) return def
-  const key = add.join(',')
+  if (!add.length && !addData.length) return def
+  const key = `${add.join(',')}|${addData.join(',')}`
   let byDef = _atMemo.get(def)
   if (!byDef) { byDef = new Map(); _atMemo.set(def, byDef) }
-  if (!byDef.has(key)) byDef.set(key, { ...def, compute: { ...def.compute, symbols: [...have.symbols, ...add] } })
+  if (!byDef.has(key)) byDef.set(key, { ...def, compute: { ...def.compute,
+    ...(add.length ? { symbols: [...have.symbols, ...add] } : {}), ...(addData.length ? { data: [...data, ...addData] } : {}) } })
   return byDef.get(key)
 }
 
@@ -81,8 +90,11 @@ export function scriptReadRefusal(def) {
   if (code === OTHER_SYMBOL_FAN_OUT) return { guard: code, message: fanOutSentence(symbols) }
   if (code === OTHER_SYMBOL_UNSERVABLE) {
     const bad = symbols.filter((t) => !new RegExp(CROSS.tickerPattern).test(t))
+    // ⭐ (2026-12-22) a name of market breadth: the UCT data read that serves it
+    const named = bad.map(breadthReadSentence).filter(Boolean).join(' ')
     return { guard: code, message: `This indicator declares ${bad.join(', ')}, a spelling the bar store cannot hold `
-      + '(a US ticker of 1 to 5 letters, or a class share such as BRK.B), so it is not computed' }
+      + '(a US ticker of 1 to 5 letters, or a class share such as BRK.B), so it is not computed'
+      + (named ? `. ${named.replace(/\.$/, '')}` : '') }
   }
   if (code === OTHER_SYMBOL_AMBIGUOUS) {
     const bad = symbols.filter((t) => CROSS.ambiguousBare.includes(t))
@@ -189,6 +201,8 @@ export function parseReadKey(key) {
     back = Number(parts[3])
     if (back > SCRIPT_READ_BACK_MAX || !tf) return null
   }
+  // (2026-12-22) the start of a finished week or month of the chart's own symbol: allowed wherever its values are
+  if (field === 'time') return !sym && (tf === 'W' || tf === 'M') ? { base: `|${tf}|close`, sym, tf, field, back, start: true } : null
   return { base: `${sym}|${tf}|${field}`, sym, tf, field, back }
 }
 

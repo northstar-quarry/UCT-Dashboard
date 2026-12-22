@@ -43,6 +43,7 @@ one.
 """
 from __future__ import annotations
 
+import bisect
 import collections
 import datetime
 import math
@@ -5592,31 +5593,81 @@ def _row_sig(rows: Sequence[Mapping[str, Any]]) -> int:
     return _prefix_sigs(rows)[-1]
 
 
+#: the daily functions whose value is one exact window of finite rows, whatever comes before it: a read made of these alone
+#: is the same number on its own window as on the whole history (an average that runs, ``ema``, is not)
+_LEAN_CALLS = frozenset({"sma", "highest", "lowest"})
+_ROW_FIELDS = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}
+
+
+def _lean_window(child: Any) -> Optional[Tuple[int, List[str]]]:
+    """``(rows, fields)``: the newest daily rows (its own included) a read's last value is computed from and the fields it
+    reads, or None where only the whole history gives the same number."""
+    fields = set()
+    for x in _flatten(child):
+        kind, name = x.get("type"), x.get("name")
+        if kind == "series" and name in _ROW_FIELDS:
+            fields.add(_ROW_FIELDS[name])
+        elif kind == "call" and name in _LEAN_CALLS:
+            if any(a.get("type") not in ("series", "num") for a in x["args"]):
+                return None                          # a computed source may have holes, and a hole moves the window
+        elif kind not in ("num", "op", "offset", "sym"):
+            return None
+    return max_lookback(child) + 1, sorted(fields)
+
+
+def _reads_only(child: Any, names: Any) -> bool:
+    """Is every price ``child`` reads another symbol's, one of ``names``?"""
+    stack = [child]
+    while stack:
+        x = stack.pop()
+        if x.get("type") == "sym" and str(x.get("value")).upper() in names:
+            continue
+        if x.get("type") not in ("op", "num", "offset", "call", "sym"):
+            return False
+        stack.extend(a for a in x.get("args") or [] if isinstance(a, Mapping))
+    return True
+
+
+def _moves_by_offset_only(leaf_tree: Any, names: Sequence[str]) -> bool:
+    """Is every step from the leaves ``names`` to the root an operator or a fixed offset? Then a bar's value reads those
+    columns on that bar and at most ``max_lookback`` before it, never a memory of all of them."""
+    holds: Dict[int, bool] = {}
+    for x in _flatten(leaf_tree):
+        mine = x.get("type") == "series" and x.get("name") in names
+        above = any(holds.get(id(a), False) for a in x.get("args") or [] if isinstance(a, Mapping))
+        if above and x.get("type") not in ("op", "offset"):
+            return False
+        holds[id(x)] = mine or above
+    return True
+
+
 def today_values(tag: Any, rows: List[dict], today_rows: Sequence[Optional[Mapping[str, Any]]],
-                 last_value_of: Callable[[List[dict]], Any]) -> List[Any]:
+                 last_value_of: Callable[..., Any], beside: Optional[Sequence[tuple]] = None) -> List[Any]:
     """⭐⭐⭐ (2026-12-21) per chart bar: the value of a read of the day the bar is inside, computed on the finished days
     ``rows`` plus THAT BAR'S OWN day-so-far row (``alert_daily_supply.running_rows``), ``last_value_of(rows + [row])``;
     None where the bar has no row. ⛔ Nothing after a bar enters its value: a later bar's high, low or close is in no row
     an earlier bar reads. ``tag`` names everything else the value depends on (the read, its inputs, other symbols'
-    rows), for the memo."""
-    import bisect
+    rows), for the memo. ``beside`` (2026-12-22): per bar, ``((symbol, its own day so far or None), ...)``, handed to
+    ``last_value_of`` as well."""
     days = [_iso_day(r.get("t")) or "" for r in rows]
     sigs = _prefix_sigs(rows)
     out: List[Any] = []
-    for r in today_rows:
+    for i, r in enumerate(today_rows):
         if r is None:
             out.append(None)
             continue
         # the finished days BEFORE the bar's own (a bar of yesterday never reads yesterday's stored row)
         cut = bisect.bisect_left(days, str(r.get("t")))
         key = (tag, cut, sigs[cut], r.get("t"), r.get("o"), r.get("h"), r.get("l"), r.get("c"), r.get("v"))
+        if beside is not None:
+            key += tuple((t, x and tuple(x.get(f) for f in "tohlcv")) for t, x in beside[i])
         with _TODAY_LOCK:
             hit = key in _TODAY_MEMO
             if hit:
                 _TODAY_MEMO.move_to_end(key)
                 v = _TODAY_MEMO[key]
         if not hit:
-            v = last_value_of(list(rows[:cut]) + [dict(r)])
+            v = last_value_of(list(rows[:cut]) + [dict(r)], *(() if beside is None else (beside[i],)))
             with _TODAY_LOCK:
                 _TODAY_MEMO[key] = v
                 while len(_TODAY_MEMO) > _TODAY_MEMO_CAP:
@@ -5668,6 +5719,45 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
                 own = [t for t in (today.get("own") or []) if t in (supply.get("symbols") or {})]
                 syms = supply.get("symbols") or {}
 
+                # (2026-12-22) with ``ALERT_OTHER_SYMBOLS_INTRADAY_ENABLED`` on (``alert_daily_supply.frame_for``): the
+                # other symbols read here, each on its own day so far, and only the rows and the bars the answer needs
+                others = {t: r for t, r in (today.get("others") or {}).items() if t in daily_read_symbols(node)}
+                lean = _lean_window(node["args"][0]) if (
+                    today.get("lean") and set(daily_read_symbols(node)) <= {*own, *others}) else None
+                days_of = {t: [_iso_day(x.get("t")) or "" for x in syms[t]] for t in (*own, *others)} if today.get("lean") else {}
+                today_rows, judged = today["rows"], today.get("judged")
+                only_theirs = bool(others) and _reads_only(node["args"][0], others)
+                if only_theirs:
+                    # the alert's own day so far is not read: where it has none (its first held day does not begin at the
+                    # open, it has not traded yet) the other symbol's is still the day the bar is in
+                    today_rows = [r if r is not None else next(({"t": x[i]["t"]} for x in others.values() if x[i]), None)
+                                  for i, r in enumerate(today_rows)]
+                if judged is not None and _moves_by_offset_only(leaf_tree, [x for _n, x in reads]):
+                    lo = max(0, judged - max_lookback(leaf_tree))
+                    today_rows = [None] * lo + today_rows[lo:]
+
+                def _last_lean(rows, theirs=(), _node=node, _opts=child_opts, _own=own, _syms=syms, _lean=lean,
+                               _days=days_of, _only=only_theirs):
+                    d = str(rows[-1].get("t"))
+                    theirs = {**{t: rows[-1] for t in _own}, **dict(theirs)}
+
+                    def cut_to(keep):
+                        part, symbols = rows[-keep:], dict(_syms)
+                        for t, row in theirs.items():
+                            past = _syms[t][:bisect.bisect_left(_days[t], d)]
+                            # its own window, and every day the kept rows hold (it may miss a day they have)
+                            first = bisect.bisect_left(_days[t], _iso_day(part[0].get("t")) or "")
+                            past = past[max(0, min(len(past) - keep, first)):]
+                            symbols[t] = past + ([row] if row is not None else [])
+                        return part, symbols
+                    part, symbols = cut_to(_lean[0] if _lean else len(rows))
+                    if _lean and any(not _is_number(x.get(f)) or not math.isfinite(x.get(f)) for f in _lean[1]
+                                     for held in (() if _only else part, *(symbols[t] for t in theirs)) for x in held):
+                        part, symbols = cut_to(len(rows))                # a hole moves a window: the whole history
+                    o = dict(_opts, newestBarIsForming=None, chartClockSink={}, symbols=symbols or None)
+                    got = interpret(_node["args"][0], part, inputs, budget, scalars, o)
+                    return got[-1] if got else None
+
                 def _last(rows, _node=node, _opts=child_opts, _own=own, _syms=syms):
                     o = dict(_opts, newestBarIsForming=None, chartClockSink={})
                     if _own:
@@ -5678,7 +5768,11 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
                     return got[-1] if got else None
                 tag = ("node", _json_tag(node["args"][0]), _json_tag(inputs), _json_tag(scalars),
                        tuple((t, _row_sig(v)) for t, v in sorted(syms.items()) if isinstance(v, list)), tuple(own))
-                vals = today_values(tag, supply["bars"], today["rows"], _last)
+                if today.get("lean"):
+                    vals = today_values(tag, supply["bars"], today_rows, _last_lean,
+                                        [tuple((t, r[i]) for t, r in sorted(others.items())) for i in range(n)])
+                else:
+                    vals = today_values(tag, supply["bars"], today["rows"], _last)
                 # ⛔ every bar: its own day so far, or no value (before the open, a day not held from its open); never
                 # the stored whole day a later bar of it is in
                 col = [NAN if v is None else float(v) for v in vals]

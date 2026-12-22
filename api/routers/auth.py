@@ -1071,6 +1071,8 @@ def _access_payload(user: dict, plan: str) -> dict:
         # (`rollout_gate.pine_runtime_cohort_enabled_for`, which reads nothing
         # unless the stage IS `cohort`).
         **_pine_runtime_pane_flag(user.get("role"), user.get("id")),
+        # PINE_TV_START (off / admins / all): a script run from TradingView's first bar on an intraday chart
+        **_pine_tv_start_flag(user.get("role")),
         **_lane_r_client_flags(),
         # ── Auto Structures (AUTO_STRUCTURES_ENABLED, dark) ─────────────────
         # `auto_structures_enabled` ONLY for an admin while on. A PAID member gets
@@ -1127,6 +1129,16 @@ def _pine_runtime_pane_flag(role, user_id=None) -> dict:
         return {"pine_runtime_pane_enabled": bool(runtime_definitions.pane_permitted(role, user_id))}
     except Exception:  # noqa: BLE001 -- a feature flag must never become a login outage
         return {"pine_runtime_pane_enabled": False}
+
+
+def _pine_tv_start_flag(role) -> dict:
+    """`PINE_TV_START` for THIS member, the runtime pane's own delivery: always a boolean, read per request, latched by
+    the tab (`app/src/lib/runtimePanePermission.js`). NEVER RAISES: an unreadable switch is an OFF switch."""
+    try:
+        from api.services import runtime_definitions
+        return {"pine_tv_start_enabled": bool(runtime_definitions.tv_start_permitted(role))}
+    except Exception:  # noqa: BLE001 -- a feature flag must never become a login outage
+        return {"pine_tv_start_enabled": False}
 
 
 # Lane R client-only surfaces: no route reads these flags, so the auth payload IS the
@@ -1370,7 +1382,24 @@ def me(response: Response, user: dict = Depends(get_current_user)):
         # the phone app's minimum supported version + store links (api/services/app_config.py;
         # lib/appUpdate.js compares it with the shell's version, `app-update` capability)
         "app": app_config.public_config(),
+        # May the phone app ask this account for a store rating (lib/reviewPrompt.js, uct-ios bridge v8
+        # `store-review`)? Never the App Review demo account or a synthetic one: a member is never asked inside
+        # Apple's or Google's review, and automation never "rates" the app.
+        "store_review_ok": _store_review_ok(user),
     }
+
+
+def _store_review_ok(user: dict) -> bool:
+    """False for the accounts session_guard exempts (APP_REVIEW_EMAIL and `@uctintelligence.internal`), and on any
+    doubt: the guard is imported lazily (the auth read path never imports it, auth_db.py) and a failure means no ask."""
+    email = (user or {}).get("email")
+    if not email:
+        return False
+    try:
+        from api.services.session_guard import is_exempt
+        return not is_exempt(email)
+    except Exception:
+        return False
 
 
 class UpdateProfileRequest(BaseModel):

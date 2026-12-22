@@ -249,7 +249,9 @@ def project_admin_alerts() -> list[dict[str, Any]]:
         rows = conn.execute(
             "SELECT wa.* FROM watchlist_alerts wa "
             "JOIN users u ON u.id = wa.user_id "
-            f"WHERE wa.is_active = 1 AND wa.user_id IN ({placeholders})",
+            f"WHERE wa.is_active = 1 AND wa.user_id IN ({placeholders}) "
+            # ⛔ a % move alert's target_price is a PERCENT (watchlist_alert_service.ALERT_TYPES): never a price level
+            "AND COALESCE(wa.alert_type, 'price') != 'pct_move'",
             tuple(sorted(cohort)),
         ).fetchall()
     finally:
