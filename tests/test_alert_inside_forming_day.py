@@ -220,3 +220,89 @@ def test_the_raw_daily_walk_is_never_handed_the_forming_day():
                                                                     ssl.parse_read_key("|D|close|raw")["base"]: object()},
                               bars, "5", "NVDA")
     assert got["v"] == pytest.approx([r["c"] for r in STORED])           # the finished days only, no row for today
+
+
+YDAY = DAYS[-1]                                                     # Friday 2026-12-18, the last finished day
+
+
+def _yesterday_and_today(spike_close):
+    """Yesterday's whole session (78 five-minute bars from 9:30 ET, its 15:55 bar ``spike_close``) and today's first bar,
+    still forming: the cycle after a deploy that ran past the close."""
+    base = int(dt.datetime(YDAY.year, YDAY.month, YDAY.day, 14, 30, tzinfo=dt.timezone.utc).timestamp())
+    out = []
+    for k in range(78):
+        c = spike_close if k == 77 else 150.0 + k * 0.1
+        out.append({"t": base + 300 * k, "o": c - 0.2, "h": c + 0.5, "l": c - 0.5, "c": c, "v": 100})
+    t0 = int(dt.datetime(2026, 12, 21, 14, 30, tzinfo=dt.timezone.utc).timestamp())
+    out.append({"t": t0, "o": 160.0, "h": 161.0, "l": 159.0, "c": 160.0, "v": 100})
+    return out
+
+
+def test_ACROSS_THE_ROLLOVER_yesterdays_bars_read_yesterday_so_far_never_its_stored_whole_day():
+    hi = aus._script_read_fn("u_fd", "|D|high|now", "", "D", "high", 0, inside=True)
+    a = hi.column(_yesterday_and_today(300.0), {}, "5", "NVDA")
+    b = hi.column(_yesterday_and_today(170.0), {}, "5", "NVDA")
+    assert a[76] == pytest.approx(150.0 + 76 * 0.1 + 0.5)            # 15:50: the high through 15:50
+    assert a[75] == b[75] and a[76] == b[76]                          # the 15:55 spike never reaches 15:50
+    assert a[77] == pytest.approx(300.5)
+    assert a[76] != pytest.approx(STORED[-1]["h"])                    # (never the stored whole day)
+
+
+def test_ACROSS_THE_ROLLOVER_the_evaluator_judges_yesterdays_last_bars_on_themselves(monkeypatch):
+    fn = aus._script_read_fn("u_fd", "|D|close|now", "", "D", "close", 0, inside=True)
+    monkeypatch.setattr(ev, "_user_value_function", lambda alert, bars=None: fn)
+    alert = {"id": 1, "user_id": "u1", "sym": "NVDA", "tf": "5", "indicator": "u_fd", "condition": "cross_above",
+             "threshold": 157.65, "params_json": "{}"}
+
+    def judged(spike):
+        bars = _yesterday_and_today(spike)
+        return ev._closed_judgements(alert, bars, now_epoch=bars[-1]["t"] + 60, judged_through=bars[74]["t"] + 300)
+    a = judged(300.0)
+    assert [k for _v, _t, k in a] == [75, 76, 77]
+    assert [round(v, 6) for v, _t, _k in a[:2]] == [157.5, 157.6] and [t for _v, t, _k in a] == [False, False, True]
+    assert judged(170.0)[:2] == a[:2]
+
+
+def test_A_CORRECTED_OLDER_DAY_recomputes_every_bar_that_reads_it(monkeypatch):
+    key = ssl.parse_read_key("|W|ema(close,3)|now")
+    bars = _five([200.0, 203.0, 201.0])
+    first = aus._periods_inside_read(key, bars, "5", "NVDA")["v"]
+    fixed = [dict(r) for r in STORED]
+    fixed[-6]["c"] += 50.0                                            # 12/11, a week's close, two weeks back
+    monkeypatch.setattr(ads, "daily_rows", lambda ticker, depth: [dict(r) for r in fixed])
+    again = aus._periods_inside_read(key, bars, "5", "NVDA")["v"]
+    ast_interpret._TODAY_MEMO.clear()
+    fresh = aus._periods_inside_read(key, bars, "5", "NVDA")["v"]
+    assert again == fresh and again[1:] != first[1:]                  # the seen bars recomputed on the corrected history
+
+
+def test_the_memo_is_bounded_and_drops_the_least_recently_used(monkeypatch):
+    monkeypatch.setattr(ast_interpret, "_TODAY_MEMO_CAP", 3)
+    ast_interpret._TODAY_MEMO.clear()
+    calls = []
+
+    def last(rs):
+        calls.append(rs[-1]["c"])
+        return rs[-1]["c"]
+    rows = [dict(r) for r in STORED]
+    today = [{"t": TODAY.isoformat(), "o": 1, "h": 1, "l": 1, "c": float(c), "v": 1} for c in range(5)]
+    ast_interpret.today_values(("t",), rows, today[:3], last)
+    ast_interpret.today_values(("t",), rows, today[:1], last)                       # touch the oldest: kept
+    ast_interpret.today_values(("t",), rows, today[3:], last)
+    assert len(ast_interpret._TODAY_MEMO) == 3
+    calls.clear()
+    assert ast_interpret.today_values(("t",), rows, today, last) == [0.0, 1.0, 2.0, 3.0, 4.0]
+    assert calls[:2] == [1.0, 2.0]                                    # the two least recently used were dropped
+
+
+def test_ACROSS_THE_ROLLOVER_a_bar_of_yesterday_reads_the_days_before_it_never_yesterdays_stored_row():
+    s2 = aus._script_read_fn("u_fd", "|D|sma(close,2)|now", "", "D", "sma(close,2)", 0, inside=True)
+    col = s2.column(_yesterday_and_today(300.0), {}, "5", "NVDA")
+    assert col[76] == pytest.approx((STORED[-2]["c"] + 157.6) / 2)   # Thursday's close and Friday so far through 15:50
+
+
+def test_a_day_the_window_does_not_hold_from_its_open_has_no_day_so_far_but_its_closing_bar_is_the_finished_day():
+    bars = _yesterday_and_today(300.0)[70:]                           # yesterday from 15:20 only
+    hi = aus._script_read_fn("u_fd", "|D|high|now", "", "D", "high", 0, inside=True).column(bars, {}, "5", "NVDA")
+    assert all(v is None for v in hi[:7])                             # 15:20 .. 15:50: the morning is not held
+    assert hi[7] == pytest.approx(STORED[-1]["h"])                    # 15:55 ends at the close: the finished day

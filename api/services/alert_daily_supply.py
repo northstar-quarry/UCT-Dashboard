@@ -117,24 +117,29 @@ def _num(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and x not in (float("inf"), float("-inf"))
 
 
-def running_rows(bars: Sequence[Mapping[str, Any]], day: str) -> List[Optional[Dict[str, Any]]]:
+def running_rows(bars: Sequence[Mapping[str, Any]], day: Optional[str] = None) -> List[Optional[Dict[str, Any]]]:
     """⭐⭐⭐ (2026-12-21) ONE ROW PER BAR: ``day`` SO FAR, THROUGH THAT BAR AND NEVER A LATER ONE. For each of the alert's
     bars of ``day`` in its regular session: ``{t, o, h, l, c, v}`` built from that session's bars up to and including it
     (``o`` the first bar's with an open, ``h`` / ``l`` the running extremes, ``c`` its own close, ``v`` the running sum, None
-    while no bar carries a volume); a bar after the close holds the whole session; a bar before the open, or of another
-    day, None. ⚰️ ONE ROW FOR THE DAY, built from every bar handed in, was LOOK-AHEAD: the evaluator hands the forming bar
+    while no bar carries a volume); a bar after the close holds the whole session; a bar before the open, None. ``day``
+    None: EVERY day the bars hold, each its own (a bar of yesterday reads yesterday so far through itself); else only
+    ``day``'s, every other day's bar None. ⚰️ ONE ROW FOR THE DAY, built from every bar handed in, was LOOK-AHEAD: the evaluator hands the forming bar
     after the closed one, so the judged bar, its ``prev`` and every catch-up bar read the day's high, low and close as of
     the newest (unclosed) bar: a cross that never existed at the bar's close, or one fired twice as the line moved."""
     from zoneinfo import ZoneInfo
     ny = ZoneInfo("America/New_York")
-    close = _session_close(day)
     out: List[Optional[Dict[str, Any]]] = []
     row: Optional[Dict[str, Any]] = None
+    on: Optional[str] = None
     for b in bars or []:
         sec = _seconds(b.get("t"))
-        if sec is None or day_of(b.get("t")) != day:
+        d = day_of(b.get("t")) if sec is not None else None
+        if d is None or (day is not None and d != day):
             out.append(None)
             continue
+        if d != on:
+            on, row = d, None
+        close = _session_close(d)
         at = _dt.datetime.fromtimestamp(sec, ny)
         minute = at.hour * 60 + at.minute
         if minute < _OPEN:
@@ -142,7 +147,7 @@ def running_rows(bars: Sequence[Mapping[str, Any]], day: str) -> List[Optional[D
             continue
         if minute < close:
             o, h, lo, c, v = (b.get(k) for k in ("o", "h", "l", "c", "v"))
-            row = dict(row) if row is not None else {"t": day, "o": None, "h": None, "l": None, "c": None, "v": None}
+            row = dict(row) if row is not None else {"t": d, "o": None, "h": None, "l": None, "c": None, "v": None}
             if row["o"] is None and _num(o):
                 row["o"] = o
             if _num(h):
@@ -170,6 +175,59 @@ def _official_today(ticker: str, day: str, depth: int) -> Optional[Dict[str, Any
     return next((dict(r) for r in reversed(daily_rows(ticker, depth)) if day_of(r.get("t")) == day), None)
 
 
+def _day_so_far(bars: Sequence[Mapping[str, Any]], finished_rows: Sequence[Mapping[str, Any]], official_newest,
+                newest_day: str) -> List[Optional[Dict[str, Any]]]:
+    """``running_rows`` over EVERY day the bars hold (⛔⛔ 2026-12-21, review 2 of #5859: only the newest bar's day had them,
+    so when the forming bar was a new day's, yesterday's bars, the judged one, its ``prev`` and every catch-up bar, read
+    yesterday's WHOLE stored row), with two exceptions, both from the stored row of the day once it is finished:
+    * a bar after the close reads it (the whole session, nothing after the bar);
+    * a day the bars do not hold from its open (the window's first) has no day so far: its bars read None, but its bar
+      that ends at the close reads the finished row (it is the day so far)."""
+    from zoneinfo import ZoneInfo
+    ny = ZoneInfo("America/New_York")
+    rows = running_rows(bars)
+    stored = {day_of(r.get("t")): r for r in finished_rows or []}
+    minutes, days = [], []
+    for b in bars or []:
+        sec = _seconds(b.get("t"))
+        at = _dt.datetime.fromtimestamp(sec, ny) if sec is not None else None
+        minutes.append(at.hour * 60 + at.minute if at else None)
+        days.append(day_of(b.get("t")) if sec is not None else None)
+    asked: Dict[str, Optional[Dict[str, Any]]] = {}
+
+    def official(d):
+        if d not in asked:
+            asked[d] = (official_newest() if d == newest_day else stored.get(d))
+        return asked[d]
+    seen_before = False
+    j = 0
+    n = len(rows)
+    while j < n:
+        d = days[j]
+        k = j
+        while k < n and days[k] == d:
+            k += 1
+        if d is None:
+            j = k
+            continue
+        close = _session_close(d)
+        rth = [x for x in range(j, k) if minutes[x] is not None and _OPEN <= minutes[x] < close]
+        whole = bool(rth) and (seen_before or rth[0] > j or minutes[rth[0]] == _OPEN)
+        for x in range(j, k):
+            m = minutes[x]
+            if m is not None and m >= close:
+                off = official(d)
+                rows[x] = dict(off, t=d) if off is not None else (rows[x] if whole else None)
+            elif not whole and rows[x] is not None:
+                spacing = (minutes[x] - minutes[x - 1]) if x > j and minutes[x - 1] is not None else None
+                ends_at_close = x == rth[-1] and spacing is not None and minutes[x] + spacing >= close
+                off = official(d) if ends_at_close and k < n else None
+                rows[x] = dict(off, t=d) if off is not None else None
+        seen_before = True
+        j = k
+    return rows
+
+
 def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: Sequence[Mapping[str, Any]],
               forming: bool = False, forming_others: Sequence[str] = (), own_names: Sequence[str] = ()):
     """``({"bars", "symbols", "newestFinal"[, "today"]}, None)`` for ``ast_interpret`` (``opts["frames"]["D"]``), or
@@ -194,21 +252,7 @@ def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: 
                                     "and this alert holds only %s's" % (", ".join(sorted(forming_others)), sym))
     today: Optional[Dict[str, Any]] = None
     if forming:
-        rows = running_rows(bars, day)
-        close = _session_close(day)
-        late = []
-        for j, b in enumerate(bars or []):
-            sec = _seconds(b.get("t"))
-            if rows[j] is not None and sec is not None:
-                from zoneinfo import ZoneInfo
-                at = _dt.datetime.fromtimestamp(sec, ZoneInfo("America/New_York"))
-                if at.hour * 60 + at.minute >= close:
-                    late.append(j)
-        if late:
-            official = _official_today(store_ticker(sym), day, depth)
-            if official is not None:
-                for j in late:
-                    rows[j] = dict(official, t=day)
+        rows = _day_so_far(bars, own, lambda: _official_today(store_ticker(sym), day, depth), day)
         today = {"day": day, "rows": rows, "own": [str(n).upper() for n in own_names if n]}
     symbols: Dict[str, list] = {}
     for t in others:

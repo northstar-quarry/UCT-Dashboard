@@ -346,7 +346,7 @@ def periods_inside(code: str, field: str, frame_bars: List[Mapping[str, Any]], c
     if today is not None and len(today) == len(out):
         vals = ast_interpret.today_values(("periods", code, field), rows, today,
                                           lambda rs: (periods_on_rows(code, field, rs) or [None])[-1])
-        out = [vals[i] if today[i] is not None else v for i, v in enumerate(out)]
+        out = list(vals)                                   # every bar its own day so far, or no value
     return out
 
 

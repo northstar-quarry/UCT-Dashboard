@@ -5564,22 +5564,32 @@ def _with_daily_leaves(tree: Any, reads: List[Tuple[Any, str]], named: Optional[
 
 
 def _json_tag(x: Any) -> str:
+    """A short stable digest of ``x`` (a read's tree, its inputs): the memo holds the digest, never the objects."""
+    import hashlib
     import json
-    return json.dumps(x, sort_keys=True, default=str)
+    return hashlib.blake2b(json.dumps(x, sort_keys=True, default=str).encode("utf-8"), digest_size=16).hexdigest()
 
 
-#: ``today_values``' memo: a bar's value of a read of the day it is inside, by what it was computed on. A bar of today that
-#: has closed keeps its row, so each cycle computes only the bars it has not seen.
-_TODAY_MEMO: "Dict[tuple, Any]" = {}
+#: ``today_values``' memo: a bar's value of a read of the day it is inside, by what it was computed on. A bar that has
+#: closed keeps its row, so each cycle computes only the bars it has not seen. Least recently used first out.
+_TODAY_MEMO: "Any" = __import__("collections").OrderedDict()
 _TODAY_MEMO_CAP = 50000
 _TODAY_LOCK = __import__("threading").Lock()
 
 
-def _row_sig(rows: Sequence[Mapping[str, Any]]) -> tuple:
-    if not rows:
-        return (0,)
-    last = rows[-1]
-    return (len(rows), last.get("t"), last.get("o"), last.get("h"), last.get("l"), last.get("c"), last.get("v"))
+def _prefix_sigs(rows: Sequence[Mapping[str, Any]]) -> List[int]:
+    """``out[k]``: one hash of rows ``[:k]``, every field of every row (a corrected older day changes every later one), in
+    one pass per frame."""
+    out = [0] * (len(rows) + 1)
+    h = 0
+    for k, r in enumerate(rows):
+        h = hash((h, r.get("t"), r.get("o"), r.get("h"), r.get("l"), r.get("c"), r.get("v")))
+        out[k + 1] = h
+    return out
+
+
+def _row_sig(rows: Sequence[Mapping[str, Any]]) -> int:
+    return _prefix_sigs(rows)[-1]
 
 
 def today_values(tag: Any, rows: List[dict], today_rows: Sequence[Optional[Mapping[str, Any]]],
@@ -5589,22 +5599,28 @@ def today_values(tag: Any, rows: List[dict], today_rows: Sequence[Optional[Mappi
     None where the bar has no row. ⛔ Nothing after a bar enters its value: a later bar's high, low or close is in no row
     an earlier bar reads. ``tag`` names everything else the value depends on (the read, its inputs, other symbols'
     rows), for the memo."""
-    sig = _row_sig(rows)
+    import bisect
+    days = [_iso_day(r.get("t")) or "" for r in rows]
+    sigs = _prefix_sigs(rows)
     out: List[Any] = []
     for r in today_rows:
         if r is None:
             out.append(None)
             continue
-        key = (tag, sig, r.get("t"), r.get("o"), r.get("h"), r.get("l"), r.get("c"), r.get("v"))
+        # the finished days BEFORE the bar's own (a bar of yesterday never reads yesterday's stored row)
+        cut = bisect.bisect_left(days, str(r.get("t")))
+        key = (tag, cut, sigs[cut], r.get("t"), r.get("o"), r.get("h"), r.get("l"), r.get("c"), r.get("v"))
         with _TODAY_LOCK:
             hit = key in _TODAY_MEMO
-            v = _TODAY_MEMO.get(key)
+            if hit:
+                _TODAY_MEMO.move_to_end(key)
+                v = _TODAY_MEMO[key]
         if not hit:
-            v = last_value_of(list(rows) + [dict(r)])
+            v = last_value_of(list(rows[:cut]) + [dict(r)])
             with _TODAY_LOCK:
-                if len(_TODAY_MEMO) >= _TODAY_MEMO_CAP:
-                    _TODAY_MEMO.clear()
                 _TODAY_MEMO[key] = v
+                while len(_TODAY_MEMO) > _TODAY_MEMO_CAP:
+                    _TODAY_MEMO.popitem(last=False)
         out.append(v)
     return out
 
@@ -5655,14 +5671,17 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
                 def _last(rows, _node=node, _opts=child_opts, _own=own, _syms=syms):
                     o = dict(_opts, newestBarIsForming=None, chartClockSink={})
                     if _own:
-                        o["symbols"] = dict(_syms, **{t: list(_syms[t]) + [rows[-1]] for t in _own})
+                        d = str(rows[-1].get("t"))
+                        o["symbols"] = dict(_syms, **{t: [x for x in _syms[t] if (_iso_day(x.get("t")) or "") < d]
+                                                      + [rows[-1]] for t in _own})
                     got = interpret(_node["args"][0], rows, inputs, budget, scalars, o)
                     return got[-1] if got else None
                 tag = ("node", _json_tag(node["args"][0]), _json_tag(inputs), _json_tag(scalars),
                        tuple((t, _row_sig(v)) for t, v in sorted(syms.items()) if isinstance(v, list)), tuple(own))
                 vals = today_values(tag, supply["bars"], today["rows"], _last)
-                col = [(NAN if v is None else float(v)) if today["rows"][i] is not None else col[i]
-                       for i, v in enumerate(vals)]
+                # ⛔ every bar: its own day so far, or no value (before the open, a day not held from its open); never
+                # the stored whole day a later bar of it is in
+                col = [NAN if v is None else float(v) for v in vals]
         columns[name] = col
         if any(not math.isfinite(v) for v in col):           # (2026-12-12) a reason for a bar this chart does not have is none
             _name_chart_clock(opts, list(child_clock))
