@@ -5,17 +5,20 @@
 // same list the charts' Alerts widget reads). A row opens its chart with that alert highlighted and editable
 // (`/charts?sym=…&alert=<id>`, X1 / owner decision D3), and Delete removes it here.
 // Same page at every width (the browser, the desktop app, the iPhone/iPad app, Android): a list, 44 px rows on touch.
+// Lane R1 (2026-12-22): the full list (`include_moves=true`), so a % move alert set on a phone is here too, and each
+// row says its options ("every time", "until Dec 29") in the phone sheet's words (lib/alertKinds.js).
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import useMobileSWR from '../hooks/useMobileSWR'
 import { chartsLinkPath } from '../lib/chartDeepLink'
 import { deletePriceAlert } from '../hooks/priceAlertEdits'
+import { ALL_ALERTS_KEY, isMoveAlert, fmtPct, optionTags } from '../lib/alertKinds'
 import SendToPhone from '../components/SendToPhone'
 import PullToRefresh from '../components/PullToRefresh'
 import styles from './AlertsCenter.module.css'
 
-export const ALERTS_LIST_KEY = '/api/watchlist-alerts?active_only=false'
+export const ALERTS_LIST_KEY = ALL_ALERTS_KEY
 /** The bell's feed (components/AlertBell.jsx keys it `[url, userId]`): a pull here refreshes it too. */
 export const isBellFeedKey = (k) => Array.isArray(k) && typeof k[0] === 'string' && k[0].startsWith('/api/alerts?')
 const fetcher = (url) => fetch(url, { credentials: 'same-origin' })
@@ -44,9 +47,15 @@ export function splitAlerts(rows) {
 
 export function describeRow(r) {
   const side = r.direction === 'below' ? 'below' : 'above'
-  const kind = r.alert_type === 'trendline' ? ' (follows a line)' : r.drawing_id ? ' (a line on your chart)' : ''
-  if (r.is_active) return `When it goes ${side} ${money(r.target_price)}${kind}`
   const on = day(r.triggered_at)
+  if (isMoveAlert(r)) {
+    // ⛔ target_price is the PERCENT here, never a dollar amount.
+    const move = `${side === 'above' ? 'up' : 'down'} ${fmtPct(r.target_price)} on the day`
+    if (r.is_active) return `When it is ${move}${optionTags(r)}`
+    return `Was ${move}${on ? ` on ${on}` : ''}`
+  }
+  const kind = r.alert_type === 'trendline' ? ' (follows a line)' : r.drawing_id ? ' (a line on your chart)' : ''
+  if (r.is_active) return `When it goes ${side} ${money(r.target_price)}${kind}${optionTags(r)}`
   return `${side === 'above' ? 'Crossed above' : 'Dropped below'} ${money(r.target_price)}${on ? ` on ${on}` : ''}`
 }
 
@@ -62,7 +71,7 @@ function Row({ r, onRemove, busy }) {
       {/* Send to my phone (Lane P, X8): this alert on its chart, on the member's own phone (nothing on a phone). */}
       <SendToPhone alert={{ symbol: sym, id: r.id }} iconOnly label={`Send the ${sym} alert to my phone`} />
       <button type="button" className={styles.del} onClick={() => onRemove(r.id)} disabled={busy}
-        aria-label={`Delete the ${sym} alert at ${money(r.target_price)}`}>Delete</button>
+        aria-label={`Delete the ${sym} alert at ${isMoveAlert(r) ? fmtPct(r.target_price) : money(r.target_price)}`}>Delete</button>
     </li>
   )
 }

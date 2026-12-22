@@ -289,3 +289,6 @@
   margin: 6px 8px;
   overflow-wrap: anywhere;
 }
+
+/* Lane R1: kind / goes off / expires under the quick-add's ticker, side and level (wraps to its own line). */
+.quickOptions { flex: 1 1 100%; }

@@ -10,6 +10,11 @@
 // — this card never posts by itself. ⛔ A triggered alert is a record (the server refuses to rewrite it), so
 // "Set again" CREATES a new alert at the typed level and the spotlight moves onto it.
 // Same card at every width: the browser, the desktop app, the iPhone/iPad app and Android all load this page.
+//
+// ⭐ Lane R1 (2026-12-22): the desktop half of the alert options the phone sheet got in #6021. A % move alert ("up 5%
+// on the day") opens here too, and an armed alert's Goes off (once / every time) and Expires are edited here, in the
+// phone sheet's words (lib/alertKinds.js). "Set again" keeps the alert's kind. ⛔ A move alert's level is a PERCENT,
+// so the chart gets no flat line for it (its level moves with the session before's close).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -18,10 +23,15 @@ import { useAlertSpotlight, setAlertSpotlight, updateAlertSpotlight } from '../.
 import { createPriceAlert } from '../../hooks/useWatchlistAlerts'
 import { editPriceAlert, deletePriceAlert } from '../../hooks/priceAlertEdits'
 import { alertRefusal } from '../../lib/priceAlert'
+import {
+  ALL_ALERTS_KEY, PCT_MOVE, alertState, expiryFor, fmtDay, fmtPct, isMoveAlert, levelOk as levelIsOk, newAlertBody,
+  optionTags,
+} from '../../lib/alertKinds'
+import AlertOptionSelects from './AlertOptionSelects'
 import styles from './AlertSpotlightCard.module.css'
 
-/** The same key the Alerts widget reads (SWR shares the request): every alert, fired ones included. */
-export const SPOTLIGHT_ALERTS_KEY = '/api/watchlist-alerts?active_only=false'
+/** The same key the Alerts widget and /alerts read (SWR shares the request): every alert, fired and % move ones included. */
+export const SPOTLIGHT_ALERTS_KEY = ALL_ALERTS_KEY
 const fetcher = (url) => fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : []))
 
 const money = (v) => {
@@ -41,23 +51,38 @@ function whenText(iso) {
 }
 
 /** Pure: what the card says about a row. */
-export function describeAlert(row) {
+export function describeAlert(row, now = new Date()) {
   if (!row) return null
-  const armed = !!row.is_active
+  const armed = alertState(row, now) === 'armed'
   const sloped = row.alert_type === 'trendline'
   const bound = !!row.drawing_id || sloped
+  const move = isMoveAlert(row)
   const side = row.direction === 'below' ? 'below' : 'above'
+  const pct = fmtPct(row.target_price)
+  let line
+  if (move) {
+    line = armed
+      ? `Alerts when it is ${side === 'above' ? 'up' : 'down'} ${pct} on the day`
+      : `Was ${side === 'above' ? 'up' : 'down'} ${pct} on the day`
+  } else {
+    line = armed
+      ? `Alerts when ${side === 'above' ? 'it rises above' : 'it drops below'} ${money(row.target_price)}${sloped ? ' (follows your line)' : ''}`
+      : `${side === 'above' ? 'Crossed above' : 'Dropped below'} ${money(row.target_price)}`
+  }
   return {
     armed,
     bound,
     sloped,
+    move,
     side,
+    repeat: !!row.repeat,
+    expiresAt: row.expires_at || null,
     sym: String(row.sym || '').toUpperCase(),
     level: Number(row.target_price),
     status: armed ? 'Armed' : `Went off${whenText(row.triggered_at) ? ` ${whenText(row.triggered_at)}` : ''}`,
-    line: armed
-      ? `Alerts when ${side === 'above' ? 'it rises above' : 'it drops below'} ${money(row.target_price)}${sloped ? ' (follows your line)' : ''}`
-      : `${side === 'above' ? 'Crossed above' : 'Dropped below'} ${money(row.target_price)}`,
+    line,
+    // " · every time · until Dec 29", without the leading separator: the phone sheet's row tags.
+    tags: optionTags(row).replace(/^ · /, ''),
   }
 }
 
@@ -71,6 +96,8 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
   const info = useMemo(() => describeAlert(row), [row])
   const [price, setPrice] = useState('')
   const [side, setSide] = useState('above')
+  const [repeat, setRepeat] = useState(false)
+  const [expiry, setExpiry] = useState('never')    // an EXPIRY_CHOICES key, or 'keep' (the alert's own expiry)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState(null)
   const seededFor = useRef(null)
@@ -82,16 +109,20 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
     if (!spot || !row || !info) return
     // ⛔ Keyed on the ROW (id + level + side), never on the spotlight: a Save re-pulses the spotlight before the list
     // revalidates, and re-seeding then would put the OLD level back in the field and on the chart.
-    const rowKey = `${spot.id}:${info.level}:${info.side}`
+    const rowKey = `${spot.id}:${info.level}:${info.side}:${info.repeat}:${info.expiresAt}`
     if (seededFor.current !== rowKey) {
       seededFor.current = rowKey
       setPrice(Number.isFinite(info.level) ? String(info.level) : '')
       setSide(info.side)
+      setRepeat(info.repeat)
+      setExpiry(info.armed && info.expiresAt ? 'keep' : 'never')
     }
-    // A sloped line's level moves with time: its drawing already shows it, a flat line would mislead.
-    if (pushedLevel.current !== rowKey || (spot.price == null && !info.sloped)) {
+    // A sloped line's level moves with time: its drawing already shows it, a flat line would mislead. A % move
+    // alert's number is a percent, never a price on this chart.
+    const flat = !info.sloped && !info.move
+    if (pushedLevel.current !== rowKey || (spot.price == null && flat)) {
       pushedLevel.current = rowKey
-      updateAlertSpotlight(spot.id, { sym: info.sym, price: info.sloped ? null : info.level })
+      updateAlertSpotlight(spot.id, { sym: info.sym, price: flat ? info.level : null })
     }
     // A link with no symbol (`/charts?alert=<id>`): the alert names it.
     if (!spot.sym && info.sym && typeof setGroupSym === 'function') setGroupSym('A', info.sym)
@@ -106,24 +137,33 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
   if (!spot || typeof document === 'undefined') return null
   const close = () => setAlertSpotlight(null)
   const level = Number(price)
-  const levelOk = Number.isFinite(level) && level > 0
-  const changed = info && (level !== info.level || side !== info.side)
+  const levelOk = !!info && levelIsOk(info.move ? PCT_MOVE : 'price', price, side)
+  // What an armed alert's Save sends besides its level and side: only what the member changed, so an untouched
+  // option is never rewritten (and the card's plain edit stays `{target_price, direction}`).
+  const optionChanges = {}
+  if (info && repeat !== info.repeat) optionChanges.repeat = repeat
+  if (info && expiry !== 'keep' && !(expiry === 'never' && !info.expiresAt)) optionChanges.expires_at = expiryFor(expiry)
+  const changed = info && (level !== info.level || side !== info.side || Object.keys(optionChanges).length > 0)
 
   async function save() {
     if (!info || !levelOk || busy) return
     setBusy(true)
     setNote(null)
     try {
+      const flatPrice = info.move ? null : level
       if (info.armed) {
-        const r = await editPriceAlert(spot.id, { target_price: level, direction: side })
+        const r = await editPriceAlert(spot.id, { target_price: level, direction: side, ...optionChanges })
         if (!r.ok) { setNote({ bad: true, text: r.error }); return }
-        setAlertSpotlight({ id: spot.id, sym: info.sym, price: level })   // re-pulse at the new level
+        setAlertSpotlight({ id: spot.id, sym: info.sym, price: flatPrice })   // re-pulse at the new level
         setNote({ bad: false, text: 'Saved.' })
       } else {
-        const r = await createPriceAlert({ sym: info.sym, target_price: level, direction: side })
+        // A fired alert is a record: a NEW alert of the same kind, with the options as they stand in the card.
+        const r = await createPriceAlert(newAlertBody({
+          sym: info.sym, kind: info.move ? PCT_MOVE : 'price', value: level, direction: side, repeat, expiry,
+        }))
         const refusal = alertRefusal(r)
         if (refusal) { setNote({ bad: true, text: refusal }); return }
-        if (r.alert?.id) setAlertSpotlight({ id: r.alert.id, sym: info.sym, price: level })
+        if (r.alert?.id) setAlertSpotlight({ id: r.alert.id, sym: info.sym, price: flatPrice })
         setNote({ bad: false, text: 'Alert set.' })
       }
     } finally {
@@ -161,6 +201,7 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
         </p>
       )}
       {info && <p className={styles.line}>{info.line}</p>}
+      {info && info.tags && <p className={styles.hint} data-testid="alert-card-tags">{info.tags}</p>}
       {info && info.bound && info.armed && (
         <p className={styles.hint}>This alert follows a line on your chart. Move the line to change it.</p>
       )}
@@ -170,18 +211,21 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
             {['above', 'below'].map((s) => (
               <button key={s} type="button" aria-pressed={side === s}
                 className={side === s ? styles.sideOn : styles.side} onClick={() => setSide(s)}>
-                {s === 'above' ? 'Above' : 'Below'}
+                {s === 'above' ? (info.move ? 'Up' : 'Above') : (info.move ? 'Down' : 'Below')}
               </button>
             ))}
           </div>
-          <label className={styles.priceWrap}>
-            <span className={styles.srOnly}>Alert price</span>
+          <label className={`${styles.priceWrap}${info.move ? ` ${styles.pct}` : ''}`}>
+            <span className={styles.srOnly}>{info.move ? 'Move in percent' : 'Alert price'}</span>
             <input className={styles.price} inputMode="decimal" type="number" step="any" min="0"
               value={price} onChange={(e) => setPrice(e.target.value)} aria-invalid={!levelOk} />
           </label>
           <button type="submit" className={styles.primary} disabled={busy || !levelOk || (info.armed && !changed)}>
             {info.armed ? 'Save' : 'Set again'}
           </button>
+          <AlertOptionSelects className={styles.options} repeat={repeat} onRepeat={setRepeat}
+            expiry={expiry} onExpiry={setExpiry}
+            keepLabel={info.armed && info.expiresAt ? `Until ${fmtDay(info.expiresAt)}` : null} />
         </form>
       )}
       {info && (
