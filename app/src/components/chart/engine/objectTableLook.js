@@ -50,10 +50,18 @@ export function tableRoomPx(def) {
 }
 
 const named = (c) => { const k = colourOf(c); return !!(k && k.a > 0) }
+const said = (v) => v !== undefined && v !== null
+const clear = (c) => c === 'transparent' || (said(c) && !!colourOf(c) && colourOf(c).a === 0)
 
-/** One render-state table with the look laid under what it names. `raw` are the cells' props as the program wrote them. */
-export function withTableLook(table, raw, theme, position = null) {
-  const panel = named(table.bgcolor) ? table.bgcolor : `${backdrop([], theme)}${PANEL_ALPHA}`
+/** One render-state table with the look laid under what it names. `raw` are the cells' props as the program wrote them;
+ *  `written` the table's own (before the family's defaults, which name a colour and a width for every table).
+ *  ⭐⭐ (2026-12-22, Deepvue's Big Price Display: two boxes framed in grey where Deepvue draws bare text) A COLOUR NAMED
+ *  CLEAR IS A CHOICE, NOT AN ABSENCE. `#RRGGBB00` (and Pine's `color.new(x, 100)`) paints nothing: no panel behind the table,
+ *  and no edge of ours around it. A width of 0 draws no line. The panel and its quiet edge are for a table that named none. */
+export function withTableLook(table, raw, theme, position = null, written = null) {
+  const own = written || table
+  const bare = clear(own.bgcolor)
+  const panel = bare ? own.bgcolor : named(table.bgcolor) ? table.bgcolor : `${backdrop([], theme)}${PANEL_ALPHA}`
   const rowCount = new Set(table.cells.map((c) => c.row)).size
   const small = table.cells.length >= VERY_WIDE_TABLE_CELLS || rowCount >= VERY_LONG_TABLE_ROWS ? 'small'
     : table.cells.length >= WIDE_TABLE_CELLS || rowCount >= LONG_TABLE_ROWS ? 'auto' : null
@@ -61,7 +69,10 @@ export function withTableLook(table, raw, theme, position = null) {
   // the panel read as candles cut off
   const lined = named(table.border_color) && table.border_width > 0
   const framed = named(table.frame_color) && table.frame_width > 0
-  const edge = lined || framed ? {} : { frame_color: `${colourOf(theme && theme.fg) ? theme.fg : '#787B86'}80`, frame_width: 1, padded: true }
+  // an edge it SAID nothing about: a table that named its edge (a clear one, or a width of 0, included) is drawn as named
+  const edgeSaid = ['border_color', 'border_width', 'frame_color', 'frame_width'].some((k) => said(own[k]))
+  const edge = lined || framed || bare || edgeSaid ? {}
+    : { frame_color: `${colourOf(theme && theme.fg) ? theme.fg : '#787B86'}80`, frame_width: 1, padded: true }
   return { ...table, ...edge, ...(position ? { position } : {}), bgcolor: panel, cells: table.cells.map((c, i) => ({ ...c,
     ...(raw[i].text_color === undefined || raw[i].text_color === PLAIN ? { text_color: readableInk([panel, c.bgcolor], theme) } : {}),
     // names down the left edge, numbers lined up on the right, where nobody chose (centred columns read ragged)
