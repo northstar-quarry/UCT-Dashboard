@@ -735,6 +735,7 @@ def _alert(defects: list[dict]) -> None:
             "provider_coverage_regression", "critical",
             f"Provider coverage monitor: {len(defects)} field(s) newly breached — {summary}",
             {"defects": defects[:15]},
+            discord=False,   # the embed below is this alert's one Discord post (it went out twice until 2026-12-22)
         )
     except Exception:  # pragma: no cover
         pass

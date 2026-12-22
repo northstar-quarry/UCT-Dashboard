@@ -62,3 +62,44 @@ def test_run_universe_sweep_handles_missing_file():
     """If cap_universe.json is unreadable, sweep logs and returns cleanly."""
     with patch("builtins.open", side_effect=FileNotFoundError("test")):
         bca._run_universe_sweep()  # should not raise
+
+
+# ── the hot set is judged by what members are served (2026-12-22) ────────────
+
+def _run_hot_check(monkeypatch, *, read_here, served):
+    from api.services import bars_fetch, bars_prewarm, bars_sqlite, chart_health_alerts, discord_interactions, jobs_split
+    pages, asked = [], []
+    monkeypatch.setattr(jobs_split, "in_jobs_process", False)
+    monkeypatch.setattr(bars_sqlite, "store_health", lambda: {"ok": True})
+    monkeypatch.setattr(bars_prewarm, "daily_freshness_report", lambda: {"stale": False})
+    monkeypatch.setattr(bars_fetch, "get_hot_intraday_tickers", lambda n: ["NVDA", "AAPL"])
+    monkeypatch.setattr(bars_sqlite, "get_last_ts", lambda t, tf: 100)                  # stale in this store
+    monkeypatch.setattr(bars_sqlite, "get_all_tickers", lambda: [])
+    monkeypatch.setattr(bars_fetch, "_is_cold_stale_intraday", lambda tf, ts, now=None: ts < 1000)
+    monkeypatch.setattr(discord_interactions, "page_bars_read_here", lambda t: read_here)
+    monkeypatch.setattr(bca, "_served_last_ts", lambda t, tf: asked.append((t, tf)) or served)
+    monkeypatch.setattr(chart_health_alerts, "emit", lambda key, sev, msg, meta=None, **k: pages.append((key, sev, msg)))
+    bca._run_5min_check()
+    return pages, asked
+
+
+def test_charts_current_as_served_do_not_page(monkeypatch):
+    pages, asked = _run_hot_check(monkeypatch, read_here=False, served=5000)
+    assert asked and pages == []
+
+
+def test_charts_stale_as_served_page(monkeypatch):
+    pages, _ = _run_hot_check(monkeypatch, read_here=False, served=100)
+    assert [(k, s) for k, s, _ in pages] == [("intraday_hotset_stale", "critical")]
+    assert "10 stale" in pages[0][2]
+
+
+def test_a_tier_that_does_not_answer_pages(monkeypatch):
+    """Web serves this very store while the tier is down, so silence is not good news."""
+    pages, _ = _run_hot_check(monkeypatch, read_here=False, served=None)
+    assert [k for k, _, _ in pages] == ["intraday_hotset_stale"] and "10 gave no answer" in pages[0][2]
+
+
+def test_charts_read_from_this_store_are_judged_by_it(monkeypatch):
+    pages, asked = _run_hot_check(monkeypatch, read_here=True, served=5000)
+    assert asked == [] and [k for k, _, _ in pages] == ["intraday_hotset_stale"]
