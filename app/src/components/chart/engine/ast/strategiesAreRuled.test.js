@@ -234,7 +234,7 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // B-ROUND-QTY, B-ROUND-LONG, B-ROUND-ENTRY, B-ROUND-LIMIT, B-LIMIT-ENTRY, B-LEVEL-TICK, B-QTY-OPEN, B-QTY-COMM,
     // B-QTY-LEVEL, B-QTY-SLIP, B-CLOSE-ENTER, B-SLIP-PRICE, B-IMMEDIATE-MISS
     // + 4 (dated 2026-12-22, engine 128): B-QTY-COST, B-QTY-PART, B-SAME-STOP, B-PART-COST
-    expect(BROKER_RULE_IDS.length).toBe(87)
+    expect(BROKER_RULE_IDS.length).toBe(89)
   })
 
   it('counts a pin only when the ledger holds it, and only for a rule the broker names', () => {
