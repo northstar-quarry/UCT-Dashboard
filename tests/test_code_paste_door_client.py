@@ -29,6 +29,9 @@ def test_the_browsers_chat_limit_is_the_servers():
 def test_the_browsers_import_cap_is_the_servers():
     m = re.search(r"export const IMPORT_MAX_CHARS\s*=\s*(\d[\d_]*)", _code("codePaste.js"))
     assert m and int(m.group(1).replace("_", "")) == code_paste.import_max_chars()
+    # (2026-12-22) ...and a JavaScript paste's cap is no number there at all: it is the JavaScript engine's own constant
+    assert re.search(r"export const JS_PASTE_MAX_CHARS\s*=\s*Math\.max\(SCRIPT_MAX_SOURCE_CHARS, IMPORT_MAX_CHARS\)",
+                     _code("codePaste.js"))
 
 
 def test_CONTROL_a_number_only_in_a_comment_is_not_read():

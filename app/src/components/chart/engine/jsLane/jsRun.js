@@ -11,7 +11,7 @@ import { PRELUDE } from './prelude.js'
 import { scriptReadPlan, parseReadKey, SCRIPT_READ_BACK_MAX, SCRIPT_READS_UNDECLARED_GUARD as SCRIPT_READS_UNDECLARED } from './scriptReads.js'
 import BOUNDS from './drawingBounds.json'
 import { barTimeMs, scriptTicker } from './packBars.js'
-import { SCRIPT_MAX_BARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
+import { SCRIPT_MAX_BARS, SCRIPT_MAX_SOURCE_CHARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
 
 /** ⭐⭐ (2026-11-30, gap #2) the drawing caps every run is handed (`drawingBounds.json`, the one source: the server lane and
  *  the model's contract read the same file). */
@@ -35,7 +35,7 @@ function readKeysOf(reads) {
  *  runs on its newest bars and says so (`scriptWindow.js`). */
 export const MAX_BARS = SCRIPT_MAX_BARS
 /** The longest script accepted. */
-export const MAX_SOURCE_CHARS = 60000
+export const MAX_SOURCE_CHARS = SCRIPT_MAX_SOURCE_CHARS
 
 export { barTimeMs, scriptTicker }
 
