@@ -20,5 +20,5 @@
   font-size: 11.5px;
   color: var(--text-dim);
 }
-.up { color: var(--m-up, var(--gain, #4ade80)); }
-.down { color: var(--m-down, var(--loss, #f87171)); }
+.up { color: var(--m-up-ink, var(--success-ink)); }
+.down { color: var(--m-down-ink, var(--danger-ink)); }
