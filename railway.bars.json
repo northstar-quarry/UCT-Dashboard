@@ -17,6 +17,7 @@
       "api/crypto_bars.py",
       "api/darkpool_db.py",
       "api/data/bars_identity.json",
+      "api/data/bars_own_from.json",
       "api/data/bars_series_start.json",
       "api/data/bars_symbol_since.json",
       "api/data/breadth/uct_gap_fill_v1.json",
