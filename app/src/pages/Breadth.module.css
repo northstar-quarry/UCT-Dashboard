@@ -96,7 +96,6 @@
   .page .sigHeader > div:last-of-type > * { flex-shrink: 0; }
   .page .sigHeader > div:last-of-type > .status { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-}
 
 .pageCot { padding: 0; --page-pad-top: 0px; --page-pad-x: 0px; }
 
@@ -269,6 +268,7 @@
 @media (max-width: 1024px) {
   .page .sigHeader { height: auto; max-height: none; flex-wrap: wrap-reverse; }
   .page .sigHeader > div { flex-wrap: wrap; }
+}
 
 /* ── Sticky thead — the header row moves as one unit */
 .table thead {
