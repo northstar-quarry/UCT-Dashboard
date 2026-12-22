@@ -11,7 +11,10 @@ vi.mock('../../../hooks/useBreakpoint', () => ({ useIsTablet: () => false }))
 vi.mock('../../../hooks/useRealtimePrices', () => ({
   default: () => ({ prices: { NVDA: { price: 181.2, prev_close: 180 } } }),
 }))
-vi.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
+vi.mock('../../../context/AuthContext', async () => {
+  const { createContext } = await import('react')
+  return { useAuth: () => ({ user: { id: 'u1' } }), AuthContext: createContext({ user: { id: 'u1' } }) }
+})
 
 import MobileAlertSheet from './MobileAlertSheet'
 import { expiryFor } from './alertSheetModel'
@@ -196,4 +199,20 @@ describe('indicator alerts on the phone', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/api/indicator-alerts')).toBe(true))
     expect(screen.queryByTestId('indicator-alerts')).toBeNull()
   })
+})
+
+// The sheet is mounted by surfaces with no AuthProvider above them (MobileChartsApp's own tests, a bare chart). The
+// indicator section must then draw nothing, never throw the page down.
+it('outside an AuthProvider the indicator section draws nothing, and the price form still works', async () => {
+  const { AuthContext } = await import('../../../context/AuthContext')
+  render(
+    <AuthContext.Provider value={null}>
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <MobileAlertSheet open onClose={() => {}} sym="NVDA" />
+      </SWRConfig>
+    </AuthContext.Provider>,
+  )
+  expect(screen.getByText('Alert above')).toBeTruthy()
+  expect(screen.queryByTestId('indicator-alerts')).toBeNull()
+  expect(calls.some((c) => c.url === '/api/indicator-alerts')).toBe(false)
 })

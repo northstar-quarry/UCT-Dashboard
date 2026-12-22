@@ -13,7 +13,8 @@
  * Draws nothing until the member has an indicator alert on this symbol, so the sheet above it never moves for a
  * member who has none.
  */
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { AuthContext } from '../../../context/AuthContext'
 import UIcon from '../../../components/ui/UIcon'
 import haptics from '../../../components/mobile/haptics'
 import { useIndicatorAlerts, toggleIndicatorAlert, deleteIndicatorAlert } from '../../../hooks/useIndicatorAlerts'
@@ -22,7 +23,14 @@ import AlertStateLine from '../../../components/chart/alertState'
 import styles from './MobileCharts.module.css'
 import as from './MobileAlertSheet.module.css'
 
+// ⛔ The sheet must never take its page down: `useIndicatorAlerts` reads `useAuth`, which throws outside an
+// AuthProvider (a bare chart surface, a test harness). Signed out or outside the provider, this draws nothing.
 export default function IndicatorAlertRows({ sym }) {
+  const user = useContext(AuthContext)?.user
+  return user ? <Rows sym={sym} /> : null
+}
+
+function Rows({ sym }) {
   const { alerts } = useIndicatorAlerts()
   const [busy, setBusy] = useState(null)
   const S = String(sym || '').toUpperCase()
