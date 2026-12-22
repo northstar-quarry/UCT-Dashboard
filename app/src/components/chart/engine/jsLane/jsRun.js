@@ -84,6 +84,33 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
   const vm = runtime.newContext()
   let readRefusal = null               // the refusal a read answered, raised as itself when the run stops on it
   try {
+    // ⭐⭐ (2026-12-21) A WINDOW'S SUM OF THE CHART'S OWN PRICES, SUMMED HERE. An average of 200 bars summed its window again on
+    // every bar inside the sandbox (an interpreter): four long averages were most of a Deepvue exposure oscillator's two
+    // seconds. The chart's own open, high, low, close, volume and their hl2 / hlc3 / ohlc4 never change during a run (a
+    // built-in cannot be set), so the window sums of one (name, length) are made once, here, IN THE SAME ORDER from the SAME
+    // values the sandbox holds (the run's own JSON of the bars), so every sum is the same double. NaN is "no value" (a
+    // window with a bar that has none). The prelude asks only where this exists ('prelude.js::__total'); the server's own
+    // run (Python's QuickJS) has no such function and sums in the sandbox, as before.
+    let rowsForTotals = null
+    const totalsFn = vm.newFunction('__uctHostTotals', (nameHandle, lenHandle) => {
+      const name = vm.getString(nameHandle), len = vm.getNumber(lenHandle)
+      if (rowsForTotals === null) rowsForTotals = JSON.parse(JSON.stringify(list.map((b) => [b.o, b.h, b.l, b.c, b.v])))
+      const n = rowsForTotals.length, a = new Array(n)
+      for (let j = 0; j < n; j++) {
+        const r = rowsForTotals[j]
+        a[j] = name === 'open' ? r[0] : name === 'high' ? r[1] : name === 'low' ? r[2] : name === 'close' ? r[3] : name === 'volume' ? r[4]
+          : name === 'hl2' ? (r[1] + r[2]) / 2 : name === 'hlc3' ? (r[1] + r[2] + r[3]) / 3 : (r[0] + r[1] + r[2] + r[3]) / 4
+      }
+      const col = new Float64Array(n).fill(NaN)
+      for (let j = len - 1; j < n; j++) {
+        let s = 0, ok = true
+        for (let k = j - len + 1; k <= j; k++) { const v = a[k]; if (typeof v !== 'number' || !Number.isFinite(v)) { ok = false; break } s += v }
+        if (ok) col[j] = s
+      }
+      return vm.newArrayBuffer(col.buffer)
+    })
+    vm.setProp(vm.global, '__uctHostTotals', totalsFn)
+    totalsFn.dispose()
     if (reads && typeof reads.read === 'function') {
       const allowed = new Set(readKeysOf(reads))
       let calls = 0

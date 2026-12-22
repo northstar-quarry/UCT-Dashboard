@@ -769,6 +769,25 @@ def test_the_few_bars_of_a_burst_that_never_came_are_dropped_and_their_early_fil
     assert pub.stats["incomplete_frames"] == 0                    # never an INCOMPLETE frame for it (it would never be patched)
 
 
+def test_the_day_snapshot_goes_on_past_a_burst_that_never_came():
+    """(#5764's day snapshot follows the frames it is handed: a seq never published is a link past it in its chain, as
+    after a restart, not a frame it cannot follow.)"""
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock, early_s=0, snapshot=True)
+    _busy(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    seq0 = mf.seq_of_minute(m0)[1]
+    _run_to(pub, clock, end + 15000, ms=True)
+    assert _unp(pub) == {seq0} and pub.stats["burst_missing"] == 1
+    for k in (1, 2, 3):
+        _arrive(pub, clock, end + k * 60000 + 1000, m0 + k, TEN)
+        _run_to(pub, clock, end + k * 60000 + 5000, ms=True)
+    head = json.loads(r2.objects[f"live1m/{DAY}/head.json"])
+    assert head["snap"] is not None and head["snap"]["seq"] >= seq0 + 2      # written and named past the hole
+    assert not pub.stats.get("snap_off") and f"live1m/{DAY}/{head['snap']['name']}" in r2.objects
+
+
 def test_a_regular_minute_is_judged_by_an_absolute_floor_not_by_the_minute_before():
     """(review S2) After a THIN minute (a thin morning's 09:29; a busy count never seen today) and after a minute that
     published NOTHING, a regular-session minute whose burst has not come is still held, and never published empty."""

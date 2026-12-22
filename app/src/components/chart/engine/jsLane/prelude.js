@@ -1327,11 +1327,20 @@ function __window(src, len, j) {
 }
 // ⭐ (2026-12-12) the same sum in the same order as over '__window', without building the list: a 170-bar average of a
 // 11,588-bar chart took a second, most of it in those lists. null where any bar of the window has no value
+var __HOST_TOTAL_SRC = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
+var __HOST_TOTAL_LEN_MAX = 4096, __HOST_TOTAL_COLS_MAX = 64;
+var __hostTotals = {}, __hostTotalsN = 0;
 function __total(src, len, j) {
   len = Math.floor(len);
   if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
   if (j - len + 1 < 0) return null;
   if (typeof src === "number") { var w = __window(src, len, j); if (!w) return null; var t = 0; for (var q = 0; q < len; q++) t += w[q]; return t; }
+  // (2026-12-21) the chart's own prices: their window sums made once by the host, the same sums ('jsRun.js::__uctHostTotals')
+  if (__running && len <= __HOST_TOTAL_LEN_MAX && __HOST_TOTAL_SRC.indexOf(src) >= 0 && typeof __uctHostTotals === "function") {
+    var key = src + "|" + len, col = __hostTotals[key];
+    if (col === undefined && __hostTotalsN < __HOST_TOTAL_COLS_MAX) { col = __hostTotals[key] = new Float64Array(__uctHostTotals(src, len)); __hostTotalsN++; }
+    if (col !== undefined) { var hv = col[j]; return hv === undefined || hv !== hv ? null : hv; }
+  }
   var a = __src(src), s = 0;
   for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; s += v; }
   return s;
@@ -1609,6 +1618,37 @@ function __tfTa(code, name, a, b, inside) {
   if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who() + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
   if (__readsSupplied === null) return null;
   return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && f === "D" ? "now" : 0)[__i]);
+}
+// ⭐⭐ (2026-12-21, set n capability-N134: "list every distribution day of the last 25 sessions: its date, ...") THE DATE OF
+// A FINISHED DAY. bar.tf('D', 'day', k) is the day ("2026-12-04", as bar.session.day spells it) whose values
+// bar.tf('D', src, k) reads, and bar.tf('D', 'time', k) that day's time (ms, a daily bar's bar.time). ⚰️ A script had the
+// values of 25 finished days and no date for them, so it collected days from the chart's own sessions in bar.state: the
+// member's 5 minute chart opens with 960 bars (five sessions), and 8 of 9 dates in the table read n/a. Below a day the
+// date comes off the daily frame's own times (the |D|time|raw read both hosts answer), placed as the daily read is: the
+// last day before the bar's own session, then k before it. On a daily chart it is the chart's own bar k back. A day whose
+// close the read does not give (not held, not yet final) has no date either, so a date never names another day's values.
+var __dayList = null;   // the daily frame's days, oldest first, spelled once a run
+function __isoDay(ms) { return typeof ms === "number" && isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null; }
+function __dayAt(src, back, own) {
+  if (__readsSupplied === null) return null;
+  // both reads are asked before either is judged, so one round gathers them (a read not sent yet stops the run there)
+  var cl = __readAt("", "D", "close", back), raw = own ? null : __readCol("", "D", "time", "raw"), ms = null;
+  if (cl === null) return null;
+  if (own) {
+    ms = __i - back >= 0 ? own[__i - back] : null;
+  } else {
+    if (!__dayList || __dayList.length !== raw.length) __dayList = raw.map(__isoDay);
+    var s = __sessionAt ? __sessionAt(__i) : null;
+    if (!s) return null;
+    var lo = 0, hi = __dayList.length - 1, at = -1;
+    while (lo <= hi) {   // the last day before this bar's own session (days are oldest first)
+      var mid = (lo + hi) >> 1, d = __dayList[mid];
+      if (d !== null && d < s.day) { at = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    ms = at - back >= 0 ? raw[at - back] : null;
+  }
+  if (typeof ms !== "number" || !isFinite(ms)) return null;
+  return src === "time" ? ms : __isoDay(ms);
 }
 function __readAt(sym, tf, src, back) {
   if (__readsSupplied === null) return null;
@@ -3772,6 +3812,10 @@ function __run(IN) {
       var back = k === undefined || k === null ? 0 : k;
       if (typeof back !== "number" || Math.floor(back) !== back || back < 0 || back > __READ_BACK_MAX) {
         __refuse("script:tf-back", "bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src === undefined ? "close" : src) + ", " + JSON.stringify(k) + "): k counts closed periods back, a whole number from 0 (the last closed one) to " + __READ_BACK_MAX);
+      }
+      if (src === "day" || src === "time") {
+        if (f !== "D") throw new Error("bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src) + "): a period's date is read on 'D' only (a finished day's date); on '" + f + "' read open, high, low, close, volume, hl2, hlc3 or ohlc4");
+        return __dayAt(src, back, __daily && (n < 2 || __gap < 345600000) ? t : null);   // a daily chart: its own bars
       }
       return __readAt("", f, src, back);
     }

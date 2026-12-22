@@ -252,8 +252,10 @@ def member_stores(tmp_path, monkeypatch):
     monkeypatch.setenv("RAILWAY_DEPLOYMENT_ID", "deploy-erasure-test")
     monkeypatch.setenv("RAILWAY_REPLICA_ID", "replica-1")
     from api.services import member_store_erasure as mse
-    # Non-vacuity: the purge resolves exactly these files.
-    assert {s.name: s.path() for s in mse.STORES} == {k: str(v) for k, v in paths.items()}
+    # Non-vacuity: the purge resolves exactly these files for the stores this file seeds. (The stores that
+    # joined on 2026-12-21 are seeded and counted by tests/test_account_deletion_end_to_end.py; here they
+    # resolve to the session sandbox and hold neither member.)
+    assert {n: mse.BY_NAME[n].path() for n in paths} == {k: str(v) for k, v in paths.items()}
     return paths
 
 
@@ -462,8 +464,9 @@ def test_deleting_an_account_erases_the_member_from_every_store_and_keeps_the_ot
                                                "study_game_runs", "chart_iq_feedback")} == {
         "agent_turns": 4, "agent_conversations": 1, "study_profile": 1, "study_game_runs": 1,
         "chart_iq_feedback": 1}, ms["rows_deleted"]
-    assert ms["rows_anonymised"] == {"agent_spend": 1, "agent_rate_events": 1, "agent_inflight": 1,
-                                     "study_items": 1, "study_corrections": 1, "study_feedback": 1}, ms
+    cleared = {"agent_spend": 1, "agent_rate_events": 1, "agent_inflight": 1,
+               "study_items": 1, "study_corrections": 1, "study_feedback": 1}
+    assert {t: ms["rows_anonymised"][t] for t in cleared} == cleared, ms
     assert ms["stores"]["study.db"]["boards_renamed"] == 1
     assert report["rows_deleted"]["j2_note_tweet_captures"] == 1
 
@@ -483,13 +486,19 @@ def test_a_store_that_does_not_exist_is_reported_absent_and_is_never_created(tmp
     monkeypatch.setenv("AI_SEARCH_MEMBER_DB_PATH", str(nope / "ai_search_member.db"))
     rep = mse.purge_user(GONE)
     assert rep["errors"] == [] and rep["ok"] is True, rep
-    assert {db: r.get("absent") for db, r in rep["stores"].items()} == {
+    absent = {db: r.get("absent") for db, r in rep["stores"].items()}
+    assert {db: absent[db] for db in ("chart_iq_feedback.db", "uct_agent.db", "study.db", "member_series.db",
+                                      "ai_search_member.db")} == {
         "chart_iq_feedback.db": True, "uct_agent.db": True, "study.db": True, "member_series.db": True,
         "ai_search_member.db": True}
-    assert set(rep["rows_deleted"]) == {t for s in mse.STORES for t in (*s.tables, *(j[0] for j in s.joins))}
-    assert {"agent_turns", "study_profile", "chart_iq_feedback"} <= set(rep["rows_deleted"])
+    assert set(absent) == {s.db for s in mse.STORES}                       # every store is reported
+    assert set(rep["rows_deleted"]) == {t for s in mse.STORES for t in mse._covered(s)}
+    assert {"agent_turns", "study_profile", "chart_iq_feedback", "charts_layouts", "wire_feedback",
+            "demand_rows", "ai_search_log", "metric"} <= set(rep["rows_deleted"])
     assert set(rep["rows_anonymised"]) == {"agent_spend", "agent_rate_events", "agent_inflight",
-                                           "study_items", "study_corrections", "study_feedback"}
+                                           "study_items", "study_corrections", "study_feedback",
+                                           "pattern_exemplars", "gold_review_corrections",
+                                           "rare_preview_verdicts"}
     assert not nope.exists()
 
 

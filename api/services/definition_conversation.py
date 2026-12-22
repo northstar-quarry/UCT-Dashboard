@@ -17761,6 +17761,14 @@ PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet,
 #: plot the 200 SMA" after a script was built as a separate indicator; it is a change of the script on screen.
 _EDIT_CUE = re.compile(r"\b(?:instead|only|too|as\s+well|also|in\s+addition|on\s+top|alongside|"
                        r"in\s+the\s+same\s+(?:script|indicator|study|one|pane))\b", re.I)
+#: ⭐⭐ (2026-12-21, rig set n N902 "make the 70 a setting", N041 "make the 4% a setting for each side": 38 of 38 saved
+#: follow-ups were read as a NEW indicator, so the working script was not sent and came back rebuilt: its scale, a
+#: line's width and other settings' bounds gone) a number or a part MADE A SETTING is a change of the script on screen:
+#: nothing is an indicator of its own by being a setting. Never a request that says what the setting is "with".
+_MAKES_A_SETTING = re.compile(
+    r"^\W*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+    r"(?:make|turn|set|expose|have|let\s+me\s+(?:change|set|pick|choose))\b(?:(?!\bwith\b)[^.;\n]){0,60}?"
+    r"\b(?:an?|into\s+an?|as\s+an?|its\s+own|separate)\s+(?:setting|input|parameter|option)s?\b", re.I)
 #: ⭐⭐ (2026-12-06 exam class B) a drawing part or a style word: what a script DRAWS, never an indicator of its own.
 #: "show arrows on crossovers", "dotted lines", "in blue" got the change-or-new question; each changes the script.
 _PART_WORD = re.compile(
@@ -18120,6 +18128,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if not refers and _PART_WORD.search(words) and not door_answers_by_name(words, chart, can_add):
             # (2026-12-06 exam class B) a drawing part or a style, with no other indicator named: its edit
             refers = True
+        if not refers and _MAKES_A_SETTING.search(words) and not door_answers_by_name(words, chart, can_add):
+            refers = True                          # (2026-12-21) "make the 70 a setting": its edit, never a new build
         if _BUILD_VERB.match(words) and not refers:
             # (re-review R2-1) NEW for an object the ordinary routes recognise, or one nobody recognises; "show 10" changes this one
             if _SAYS_NOTHING.search(words):
