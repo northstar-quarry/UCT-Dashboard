@@ -2,7 +2,7 @@
 
   GET  /api/app/push/available   -> {"available"}: always 200 (the page asks this before /config)
   GET  /api/app/push/config      -> {"configured", "platforms", "environments", "topic", "categories": [...]}
-  POST /api/app/push/register    -> {token, platform, environment, bundle_id, app_version}
+  POST /api/app/push/register    -> {token, platform, environment, bundle_id, app_version, bridge_version?}
   POST /api/app/push/unregister  -> {token}
   GET  /api/app/push/prefs       -> the member's categories, quiet hours, Time Sensitive choice
   PUT  /api/app/push/prefs       -> a partial update of the same
@@ -22,7 +22,7 @@ the member for a permission nothing could use, and /register refuses `platform='
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
@@ -59,6 +59,9 @@ class RegisterBody(BaseModel):
     bundle_id: str = Field(..., max_length=160, validation_alias=AliasChoices("bundle_id", "bundleId"))
     app_version: Optional[str] = Field(None, max_length=32,
                                        validation_alias=AliasChoices("app_version", "appVersion"))
+    # Lane N: the shell's bridge version (getToken() carries it from bridge v6). Absent from an older shell.
+    # Any JSON value is accepted here and cleaned in the service: a junk value must not cost a registration.
+    bridge_version: Optional[Any] = Field(None, validation_alias=AliasChoices("bridge_version", "bridgeVersion"))
 
 
 class UnregisterBody(BaseModel):
@@ -119,7 +122,8 @@ def app_push_register(body: RegisterBody, user: dict = Depends(require_paid)):
         raise HTTPException(status_code=503, detail="App notifications are not configured yet")
     try:
         return svc.register(user["id"], body.token, platform=body.platform, environment=body.environment,
-                            bundle_id=body.bundle_id, app_version=body.app_version)
+                            bundle_id=body.bundle_id, app_version=body.app_version,
+                            bridge_version=svc.clean_bridge_version(body.bridge_version))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
