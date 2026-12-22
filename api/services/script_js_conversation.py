@@ -2855,9 +2855,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 source = answer["source"] = listed
             problem = None if answered else shape_problem(source)
             if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
-                problem = (fund_financial_problem(source, chart) or timeframe_problem(source, chart)
-                           # (2026-12-22) ...nor a financial read this chart's timeframe is not served
-                           or door_stopped_build.unserved_problem(declared_data(source), chart, dconv.formula_data_reads))
+                problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
+                # (2026-12-22) ...nor a financial read this chart's timeframe is not served (`door_stopped_build`)
+                problem = problem or door_stopped_build.unserved_problem(
+                    declared_data(source), chart, dconv.formula_data_reads)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
             from api.services import script_conversation as _scut
             cut = _scut.cut_problem(msg, "program")
@@ -3025,7 +3026,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-02, dev V144) a reply that claims a pane, a line or a level the program does not declare
                 # is sent back while a call is left; the last attempt ships with the sentence cut (`ship`)
                 unfaithful = reply_fidelity_problems(reply, source)
-                if unfaithful and extra_state["attempts"] < MAX_CALLS and not stopped_now:
+                if stopped_now:                    # (2026-12-22) a draft that stopped: its repair is the stop's, below
+                    unfaithful = []
+                if unfaithful and extra_state["attempts"] < MAX_CALLS:
                     trace["js"]["reply_fidelity"] = True
                     # ⭐⭐ (2026-12-21, set m ask M024: 7 of 7 builds shipped with "its lengths are fixed in the code" had
                     # spent the turn's one repair here) the draft's self-check findings ride the same call
@@ -3087,13 +3090,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     # no repair, 45 s of the turn unused; and a repair that stopped on another line with no call left)
                     # it stopped. An earlier build of the turn that RUNS ships instead. With none, ONE repair while a
                     # call of the lane's own is left (never one past them), whenever it fits the turn: the engine's
-                    # words first, and the line that raised them (`repair_note`). Otherwise `ship` answers: a
-                    # follow-up keeps the indicator it had, a first build says it does not run yet
+                    # words first, and the line that raised them (`repair_note`). A build that stopped is never the
+                    # fallback (as it is never held, `kept_build`): a repair call that fails ends the turn as a first
+                    # call's failure does. Otherwise `ship` answers: a follow-up keeps the indicator it had, a first
+                    # build says it does not run yet
                     if fallback is not None and door_stopped_build.runs(verified(fallback[2])):
                         trace["js"]["stopped_fallback"] = True
                         return ship(*fallback)
                     if extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits("js_repair"):
-                        fallback = fallback if fallback is not None else (answer, reply, source)
                         trace["js"]["stopped_repair"] = extra_state["attempts"] + 1
                         messages = _with_repair(messages, tool_use_id, answer, door_stopped_build.repair_note(
                             door_self_verify.repair_note(verdict.facts, door_stopped_build.first(found)),

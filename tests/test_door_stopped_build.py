@@ -255,6 +255,23 @@ def test_THE_TURN_a_first_build_whose_repair_stops_too_leads_with_the_fact_and_n
     assert trace["js"]["stopped_reply"] is True and model["reply_calls"] == 0
 
 
+@quickjs
+def test_THE_TURN_a_stopped_build_is_never_the_fallback_a_repair_call_that_fails_ends_the_turn_as_before(model, monkeypatch):
+    """A build that does not run is never held for a later failure (`kept_build`): when its repair call fails, the
+    member reads that failure, as after a first call's, and is not handed the build that stopped."""
+    from api.services import script_js_conversation as sjs
+    real = sjs._call_model
+
+    def fails_on_the_second(messages):
+        if model["messages"]:
+            raise RuntimeError("the call failed")
+        return real(messages)
+    monkeypatch.setattr(sjs, "_call_model", fails_on_the_second)
+    model["answers"] += [answer(ONE_NAME)]
+    r = turn()
+    assert len(model["messages"]) == 1 and r["ok"] is False and "script" not in r
+
+
 PRIOR = {"lane": "js", "source": RUNS, "name": "New highs"}
 EARLIER = [{"role": "member", "text": ASK}, {"role": "assistant", "text": CLAIMS}]
 CHANGE = "also label the newest one with its price"
@@ -338,6 +355,30 @@ def test_THE_ORDER_a_draft_that_stopped_gets_the_repair_before_a_lesser_one(mode
     assert note.startswith("[js:verify]") and "already names a label" in note
     assert "empty_reply" not in trace["js"] and trace["js"]["stopped_repair"] == 2
     assert r["script"]["source"] == RUNS and r["verified"]["ok"]
+
+
+#: a reply that claims a level the program does not declare: sent back for its wording while a call is left
+CLAIMS_A_LEVEL = "A red triangle marks each new 20 day high, with a dashed line at 70."
+
+
+@quickjs
+def test_THE_ORDER_a_draft_that_stopped_and_claims_what_it_does_not_draw_is_repaired_for_the_stop(model):
+    from api.services import script_js_conversation as sjs
+    assert sjs.reply_fidelity_problems(CLAIMS_A_LEVEL, ONE_NAME)         # the reply WOULD be sent back
+    model["answers"] += [answer(ONE_NAME, CLAIMS_A_LEVEL), answer(RUNS)]
+    trace = {}
+    r = turn(trace=trace)
+    note = sent(model, 2)
+    assert note.startswith("[js:verify]") and "already names a label" in note and "does not run at all" in note
+    assert "reply_fidelity" not in trace["js"] and r["script"]["source"] == RUNS
+
+
+@quickjs
+def test_THE_ORDER_CONTROL_a_draft_that_runs_and_claims_what_it_does_not_draw_is_sent_back_for_its_reply(model):
+    model["answers"] += [answer(RUNS, CLAIMS_A_LEVEL), answer(RUNS)]
+    trace = {}
+    turn(trace=trace)
+    assert trace["js"]["reply_fidelity"] is True and "does not run at all" not in sent(model, 2)
 
 
 @quickjs

@@ -6,8 +6,8 @@
    "id": "SB-1",
    "mutant": "a build that stopped past the hint budget gets no repair while a call is left",
    "file": "api/services/script_js_conversation.py",
-   "from": "                    if extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\"):\n                        fallback = fallback if fallback is not None else (answer, reply, source)",
-   "to": "                    if False and dconv.another_call_fits(\"js_repair\"):\n                        fallback = fallback if fallback is not None else (answer, reply, source)",
+   "from": "                    if extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\"):\n                        trace[\"js\"][\"stopped_repair\"]",
+   "to": "                    if False and dconv.another_call_fits(\"js_repair\"):\n                        trace[\"js\"][\"stopped_repair\"]",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
    "expectRed": "test_THE_TURN_a_build_that_stopped_is_repaired_past_the_hint_budget_with_the_engines_words"
   },
@@ -42,8 +42,8 @@
    "id": "SB-5",
    "mutant": "a stopped build gets a call past the lane's own",
    "file": "api/services/script_js_conversation.py",
-   "from": "                    if extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\"):\n                        fallback = fallback if fallback is not None else (answer, reply, source)",
-   "to": "                    if extra_state[\"attempts\"] < MAX_CALLS + 1 and dconv.another_call_fits(\"js_repair\"):\n                        shape_extra = 1\n                        fallback = fallback if fallback is not None else (answer, reply, source)",
+   "from": "                    if extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\"):\n                        trace[\"js\"][\"stopped_repair\"]",
+   "to": "                    if extra_state[\"attempts\"] < MAX_CALLS + 1 and dconv.another_call_fits(\"js_repair\"):\n                        shape_extra = 1\n                        trace[\"js\"][\"stopped_repair\"]",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
    "expectRed": "test_THE_TURN_a_first_build_whose_repair_stops_too_leads_with_the_fact_and_never_gets_a_third_call"
   },
@@ -168,8 +168,8 @@
    "id": "SB-19",
    "mutant": "a read this chart's timeframe is not served is offered all the same",
    "file": "api/services/script_js_conversation.py",
-   "from": "                           or door_stopped_build.unserved_problem(declared_data(source), chart, dconv.formula_data_reads))",
-   "to": "                           or None)",
+   "from": "                problem = problem or door_stopped_build.unserved_problem(\n                    declared_data(source), chart, dconv.formula_data_reads)\n",
+   "to": "",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
    "expectRed": "test_THE_TURN_a_read_the_weekly_chart_is_not_served_is_sent_back_before_it_is_offered"
   },
@@ -199,6 +199,24 @@
    "to": "REPLY = (\"Done. One note: it {mark}, so it draws nothing here. What went wrong: {why}. \"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
    "expectRed": "test_THE_TURN_no_room_for_a_repair_the_reply_says_it_stopped_and_nothing_it_was_said_to_draw"
+  },
+  {
+   "id": "SB-23",
+   "mutant": "a build that stopped is the turn's fallback, and ships when its repair call fails",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    if extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\"):\n                        trace[\"js\"][\"stopped_repair\"]",
+   "to": "                    if extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\"):\n                        fallback = (answer, reply, source)\n                        trace[\"js\"][\"stopped_repair\"]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_THE_TURN_a_stopped_build_is_never_the_fallback_a_repair_call_that_fails_ends_the_turn_as_before"
+  },
+  {
+   "id": "SB-24",
+   "mutant": "the reply's wording takes the turn's one call from a draft that stopped",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                if stopped_now:                    # (2026-12-22) a draft that stopped: its repair is the stop's, below\n                    unfaithful = []\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_THE_ORDER_a_draft_that_stopped_and_claims_what_it_does_not_draw_is_repaired_for_the_stop"
   }
  ]
 }
