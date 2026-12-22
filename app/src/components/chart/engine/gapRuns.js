@@ -190,12 +190,21 @@ export function sameRun(a, b) {
 export function carryAtFor(points) {
   const byTime = new Map()
   let last = NaN
+  let lastColor = null
   for (const p of (Array.isArray(points) ? points : [])) {
     if (!p || p.time === undefined) continue
-    if (valued(p)) last = p.value
-    byTime.set(p.time, last)
+    if (valued(p)) { last = p.value; lastColor = typeof p.color === 'string' && p.color ? p.color : null }
+    byTime.set(p.time, [last, lastColor])
   }
-  return (time) => (byTime.has(time) ? byTime.get(time) : undefined)
+  // (a time after the line's last point, the empty space right of the last candle where Deepvue showed #535's 512.00, or a
+  // forming bar the script has not been run on: no answer here, so the legend reads `carry.last`, the binding's `lastValue`)
+  const at = (time) => (byTime.has(time) ? byTime.get(time) : undefined)
+  const carry = (time) => { const c = at(time); return c ? c[0] : undefined }
+  /** the colour of the point the carried value is read off (a line coloured bar by bar), or null */
+  carry.colorAt = (time) => { const c = at(time); return c ? c[1] : null }
+  /** the line's last DRAWN point, `{value, color}`, or null when it is drawn nowhere: the legend off the crosshair */
+  carry.last = Number.isFinite(last) ? { value: last, color: lastColor } : null
+  return carry
 }
 
 export function valueAtFor(points) {
