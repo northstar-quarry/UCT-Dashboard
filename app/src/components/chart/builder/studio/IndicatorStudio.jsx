@@ -78,7 +78,8 @@ async function rememberReading(memory) {
 }
 import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
 import MicButton from './MicButton'
-import { PICTURE_ACCEPT, readPicture } from '../authoring/picturePick'
+import { PICTURE_ACCEPT, takePicture, pastedPictureFile, dragHoldsFile, droppedFile } from '../authoring/picturePick'
+import PictureTray from './PictureTray'
 import CodeView, { codeLines } from './CodeView'
 import { readSplitWidth, writeSplitWidth, clampSplit, SPLIT_STEP, SPLIT_MIN, SPLIT_MAX, sheetHeight, sheetRoom, nextSnap, snapNear, SNAP_WORDS } from './studioLayout'
 import useHistoryUserId from '../../useHistoryUserId'
@@ -358,15 +359,38 @@ export default function IndicatorStudio({
   const pictureRef = useRef(null)
   const pictureInputRef = useRef(null)
   const [pictureNote, setPictureNote] = useState('')
-  const setPicture = useCallback((p) => { pictureRef.current = p; setPictureState(p) }, [])
-  const pickPicture = useCallback(async (e) => {
+  const setPicture = useCallback((p) => { pictureRef.current = p; setPictureState(p); if (!p) setPictureNote('') }, [])
+  // (2026-12-21) one way in for the picker, a paste and a drop: a file the door cannot read is not attached, the
+  // sentence says why (`picturePick.takePicture`), and a picture already attached stays as it was
+  const takeFile = useCallback(async (file) => {
+    if (!file) return
+    const got = await takePicture(file)
+    if (got.picture) setPicture(got.picture)
+    setPictureNote(got.problem)
+  }, [setPicture])
+  const pickPicture = useCallback((e) => {
     const file = e.target.files && e.target.files[0]
     e.target.value = ''
-    if (!file) return
-    const got = await readPicture(file)
-    setPicture(got)
-    setPictureNote(got ? '' : 'That file could not be read as a picture.')
-  }, [setPicture])
+    return takeFile(file)
+  }, [takeFile])
+  const pastePicture = useCallback((e) => {
+    const file = pastedPictureFile(e.clipboardData)
+    if (!file) return                               // pasted words (or nothing of ours): the box takes them as always
+    e.preventDefault()
+    takeFile(file)
+  }, [takeFile])
+  const [pictureDrop, setPictureDrop] = useState(false)
+  const overPicture = useCallback((e) => {
+    if (!dragHoldsFile(e.dataTransfer)) return
+    e.preventDefault()                              // the dock takes the file: the browser never opens it in the tab
+    setPictureDrop(true)
+  }, [])
+  const dropPicture = useCallback((e) => {
+    if (!dragHoldsFile(e.dataTransfer)) return
+    e.preventDefault()
+    setPictureDrop(false)
+    takeFile(droppedFile(e.dataTransfer))
+  }, [takeFile])
   // ⭐ (review of #3762, H1 / L11) a script is the working artifact: the member can start a new indicator instead, and
   // is told up front when changing a script by asking is closed to this account
   const scriptLaneOpen = useScriptLaneOpen(!!(conv.workingScript && onOpenScript))
@@ -1278,6 +1302,9 @@ export default function IndicatorStudio({
       data-mode={editMode ? 'edit' : 'create'} data-def-id={state.defId || ''} data-dirty={conv.dirty ? 'true' : 'false'}
       data-lineage={state.lineage} data-revision={state.revision}
       data-snap={stacked ? (dragH !== null ? 'drag' : snap) : undefined} data-view={view}
+      data-picture-drop={pictureDrop && !blocked ? 'true' : undefined}
+      onDragOver={blocked ? undefined : overPicture} onDrop={blocked ? undefined : dropPicture}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPictureDrop(false) }}
     >
       {stacked && (
         <button type="button" className={styles.grabber} data-testid="create-indicator-sheet-grabber" data-snap={snap}
@@ -1464,21 +1491,17 @@ export default function IndicatorStudio({
           placeholder={editMode ? STUDIO_HINT.edit : (state.working ? STUDIO_HINT.working : STUDIO_HINT.fresh)}
           aria-label="Message the UCT Agent" data-testid="create-indicator-input"
           onFocus={() => { if (stacked && snap === 'peek') setSnap('half') }}
-          onChange={(e) => setMessage(e.target.value)}
+          onChange={(e) => setMessage(e.target.value)} onPaste={pastePicture}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }} />
         <MicButton value={message} onChange={setMessage} disabled={busy || saving || blocked} />
         <input ref={pictureInputRef} type="file" accept={PICTURE_ACCEPT} hidden data-testid="create-indicator-picture-input" onChange={pickPicture} />
         <button type="button" className={styles.linkBtn} data-testid="create-indicator-attach-picture" disabled={busy || saving || blocked}
-          title="Attach a picture of a chart: the UCT Agent builds what it shows" onClick={() => pictureInputRef.current?.click()}>
+          title="Attach a picture of a chart: the UCT Agent builds what it shows. You can also paste one into the box or drop it here." onClick={() => pictureInputRef.current?.click()}>
           {picture ? 'Change picture' : 'Picture'}</button>
         <button type="button" className={styles.send} data-testid="create-indicator-send"
           disabled={busy || saving || blocked || !(message.trim() || picture)} onClick={() => submit()}>Send</button>
       </div>}
-      {!(view === 'code' && state.working) && (picture || pictureNote) && (
-        <p className={styles.replyNote} style={{ padding: '0 14px' }} data-testid="create-indicator-picture" role="status">
-          {picture ? <>Picture: {picture.name} <button type="button" className={styles.linkBtn} data-testid="create-indicator-picture-remove" onClick={() => setPicture(null)}>Remove</button>. Every number read from it is listed as an assumption you can change.</> : pictureNote}
-        </p>
-      )}
+      {!(view === 'code' && state.working) && <PictureTray picture={picture} note={pictureNote} onRemove={() => setPicture(null)} />}
       {view !== 'code' && <MessageLength message={message} testId="create-indicator-length" style={{ padding: '0 14px' }} />}
       <div className={styles.foot}>
         <span className={styles.footHint}>{!started && !editMode && onOpenScript ? 'You can also paste a TradingView script.' : ''}</span>
