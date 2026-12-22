@@ -241,8 +241,9 @@ export function todayInfo(u8) {
  *  (FrameError.frame, e.g. a flag bit it does not know) is yielded as `{ refused: true, error, ...header }`
  *  in its place instead of ending the walk (the file's own CRC already proved every byte). `raw: true`: each carries its
  *  own bytes (`f.raw`, a view). */
-export function* todayFrames(u8, { refused = false, raw = false } = {}) {
-  const info = todayInfo(u8)
+export function* todayFrames(u8, { refused = false, raw = false, info: known = null } = {}) {
+  // (`info`: todayInfo's answer for these very bytes, already read: its CRC is not walked a second time)
+  const info = known || todayInfo(u8)
   const end = u8.length - 12
   let pos = 16, count = 0
   while (pos < end) {

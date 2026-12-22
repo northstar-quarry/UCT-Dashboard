@@ -7,8 +7,8 @@ The setups the six traders name most that no area drew (ledger CALL counts in br
   Launch pad   [655]  price sitting on the 8, 21 and 50 (better with the 200), the averages bunched within LP_SPREAD ATR
                       and turning up, a tight range (Manrav 6/2, 8/9); the mirror under falling averages is a bear pad
   MA reclaim   [348]  the first close over the 50-day (200-day) after RC_UNDER+ closes under it, on volume ("remount")
-  Higher low   [106]  day 1 / day 2 after a higher swing low in an uptrend (TSDR: "buy only day 1 or 2 of a higher low")
-  Go signal    [46]   a weak open that sweeps the prior low or an average, buyers form a lower wick, a green close (TSDR's
+  Higher low   [106]  day 1 / day 2 after a higher swing low in an uptrend (the rule: "buy only day 1 or 2 of a higher low")
+  Go signal    [46]   a weak open that sweeps the prior low or an average, buyers form a lower wick, a green close (the
                       daily read of it: the 30-minute version is intraday)
   Volume dry-up       3+ of the last 5 sessions under VDU_X of the 50-day volume on a tight range, inside a base or pullback
   Stage 1 base [92]   a 6-month+ range after a Stage 4 decline, the 200-day flattening, price working over it

@@ -2,8 +2,9 @@
 
 Users see one book through many lenses — Analytics equity, the Calendar,
 Day pages, the Tax Center, the Options section. Each lens has its own
-DOCUMENTED convention (equity/calendar are net-of-fees; distribution and
-attribution are gross by design; the tax book derives gross from price ×
+DOCUMENTED convention (equity, calendar, day pages, distribution and attribution
+are all net of fees since 076b41b4e7 "one definition per statistic"; the tax book
+derives gross from price ×
 shares; calendar days include option strategies while analytics-equity is
 equity-only; analytics applies the FIX-C `analytics_excluded` predicate
 while the trade list deliberately does not). A silent bug in any one of
@@ -17,12 +18,13 @@ analytics layer instead of the broker feed.
 
 Checks (each returns {name, pass, expected, actual, delta, note}):
   equity_realized      analytics equity (last point − start) vs Σ net P&L (SQL)
-  distribution_gross   long+short totals vs Σ gross P&L (SQL)
+  distribution_net     long+short totals vs Σ net P&L (SQL); GROSS until 076b41b4e7
   r_sources_closure    stop + trueR + none == tradeCount
   options_headline     options headline totalPnl vs Σ strategy pnl (SQL)
   calendar_closure     Σ calendar-year day P&L vs included-net + options
                        (excluded trades absent from BOTH lenses — measured)
-  day_detail_parity    N sampled day cells vs their Day-page metrics
+  day_detail_parity    N sampled day cells vs their Day-page metrics (a left-out
+                       trade is in neither since 38845d1df2)
   tax_price_parity     tax-line gains (price × shares) vs stored gross pnl —
                        per (symbol, acquired, sold) GROUP (same-day multi-lot
                        joins are ambiguous per-line), mismatches NAMED
@@ -119,9 +121,9 @@ def run_books_audit(
 
         dist = a["distribution"]["longVsShort"]
         checks.append(_check(
-            "distribution_gross", float(inc["gross"]),
+            "distribution_net", float(inc["net"]),
             float(dist["long"]["totalPnl"]) + float(dist["short"]["totalPnl"]),
-            note="long+short totals are GROSS by design",
+            note="long+short totals are NET of fees (076b41b4e7: one definition per statistic)",
         ))
 
         rs = a.get("rSources") or {}
@@ -167,10 +169,12 @@ def run_books_audit(
         ))
 
         # ── Day-detail parity on the most recent N traded days ────────────
+        # The day page's totals leave out a trade the member left out of their statistics (38845d1df2; the page
+        # still LISTS it), so the ground truth sums the included trades only.
         day_rows = conn.execute(
             f"SELECT substr(COALESCE(trading_day_et, exit_date), 1, 10) AS d, "
             f"       COALESCE(SUM(pnl_dollar - COALESCE(fees, 0)), 0) AS net "
-            f"  FROM j2_trades WHERE {base} GROUP BY d ORDER BY d DESC LIMIT ?",
+            f"  FROM j2_trades WHERE {base} {ANALYTICS_INCLUDED_SQL} GROUP BY d ORDER BY d DESC LIMIT ?",
             params + [day_samples],
         ).fetchall()
         day_mismatches: list[dict[str, Any]] = []

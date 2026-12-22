@@ -134,6 +134,20 @@
 //   minutes     { n (minute files asked), ms }
 //   ms          the whole catch-up; lagS: `now - through` (s) at its end (through = the end of the newest minute applied)
 // Read by no decision: the `stamp` clock and these numbers change nothing of what is fetched, applied or when.
+//
+// ⭐ THE REPLAY IS LAZY (`lazyReplay`, 2026-12-21; the device store's feed turns it on: deviceStore/liveFeed.js). Opened at
+// 14:30 ET, a page read the day file (56 MB, 2.5 s) and then replayed its ~650 frames through the rollup, one row at a time
+// into every timeframe of the overlay: 19.4 s of the worker (~30 ms a frame, measured on production 12-21), and until it
+// neared the present the overlay's `through` lagged, so EVERY device copy was refused stale (W / M too: today's D row comes
+// from the 09:30 frame on) and every switch of the page's first ~22 s asked the server. Now the replay QUEUES each
+// symbol's rows in the rollup (rollup.js "THE REPLAY IS LAZY"); a frame is still checked, its gaps, its DAILY rows and
+// `frameDone` told exactly as before, so `through` is the newest frame's the moment the frames are read (~1.2 s for that
+// day file, against 15-18 s). A symbol's rows are applied when it is first read (the overlay asks: live.js `ensure`,
+// ~1 ms) or by the background drain here, `drainSliceMs` at a time behind the same yield as the replay (~1.6 s of work
+// for the whole universe). A minute file or an early file read before then queues behind a symbol's rows (a patch applies
+// them first), so every symbol's rows go in the order they came: the sink ends exactly where one
+// frame at a time takes it (rollup.lazy.test.js, liveFeed.lazyReplay.test.js; on production's 12-21 day file, all 96,552
+// symbol-timeframe reads byte-identical).
 
 import {
   KIND_ONTIME, decodeFrame, todayInfo, todayFrames, inflateIfGzip, hhmmOfSeq, dailyRows, FrameError, NO_SEQ, SESSION_MINUTES,
@@ -239,6 +253,9 @@ export function parsePatch(bytes, id, k) {
  * @param {number} [o.repairCheckMs]       while a publisher gap is held: how often head.json is read for its repair
  * @param {object|null} [o.keep]           today's frames kept across a page reload (dayKeep.js): read before today.bin is,
  *                                         and given every frame read since. Never with `tailOnly`
+ * @param {boolean} [o.lazyReplay]        a catch-up's replay QUEUES each symbol's rows (rollup `lazy`) and drains them in
+ *                                         the background; a reader asks the rollup for a symbol first (`rollup.ensure`)
+ *                                         (see the header: THE REPLAY IS LAZY)
  * @param {number|Function} [o.recheckMs]  while `isVisible` says no: when to look again (default a minute; a function
  *                                         is asked each time, so a caller can look sooner for a reason it knows).
  *                                         A value that names no time (null): tailOnly looks again when the next
@@ -251,7 +268,8 @@ export function createMinuteFrameConsumer({
   clearTimer = (t) => clearTimeout(t), random = Math.random,
   sliceMs = 8, yieldTo = () => new Promise((r) => setTimeout(r, 0)),
   elapsed = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
-  tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS, keep = null,
+  tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS, keep = null, lazyReplay = false,
+  drainSliceMs = sliceMs,
   stamp = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
 } = {}) {
   const rollup = createMinuteRollup({ sink, ...rollupOpts })
@@ -293,6 +311,9 @@ export function createMinuteFrameConsumer({
   const earlyInGap = new Map()
   /** The head the newest catch-up read (its patches are taken once its frames are applied). */
   let lastHead = null
+  /** THE REPLAY IS LAZY (see the header): the background drain of the rollup's queues in flight, and whether it may run. */
+  let draining = null
+  let halted = false
 
   const visible = () => {
     // A gate that THROWS: the device store's consumer goes on as it always did (its gate is only "is a tab visible").
@@ -542,8 +563,9 @@ export function createMinuteFrameConsumer({
     const ap = { ms: 0, workMs: 0, waitMs: 0, yields: 0, frames: 0, symbols: null }
     if (rec) rec.apply = ap
     const a0 = stamp()
+    if (lazyReplay) rollup.lazy()
     let t0 = elapsed()
-    for (const f of todayFrames(raw, { refused: true, raw: !!keep })) {
+    for (const f of todayFrames(raw, { refused: true, raw: !!keep, info })) {
       if (f.seq > upTo) break
       if (applyChecked(f)) ap.frames++
       if (elapsed() - t0 >= sliceMs) {
@@ -558,7 +580,30 @@ export function createMinuteFrameConsumer({
     ap.waitMs = Math.round(ap.waitMs)
     ap.workMs = Math.max(0, ap.ms - ap.waitMs)
     try { ap.symbols = rollup.stats().symbols } catch { ap.symbols = null }
+    _drainSoon(ap)
     return info.seq
+  }
+
+  /** THE REPLAY IS LAZY (see the header): apply the rollup's queued symbols in the background, `sliceMs` of work at a
+   *  time (`drainSliceMs`, default `sliceMs`), yielding as the replay does. One drain at a time; a new day (the rollup's reset) or `stop` ends it. Timed on
+   *  `ap.drain` (diagnostics): { ms (wall), workMs, symbols (queued at its start) }. */
+  function _drainSoon(ap = null) {
+    if (draining || halted || !rollup.queued()) return
+    const dr = { ms: null, workMs: 0, symbols: rollup.queued() }
+    if (ap) ap.drain = dr
+    const d0 = stamp()
+    draining = (async () => {
+      while (!halted && rollup.queued()) {
+        const w0 = elapsed()
+        rollup.drain(() => elapsed() - w0 < drainSliceMs)
+        dr.workMs += elapsed() - w0
+        await yieldTo()
+      }
+    })().catch(() => {}).finally(() => {
+      dr.ms = Math.round(stamp() - d0)
+      dr.workMs = Math.round(dr.workMs)
+      draining = null
+    })
   }
 
   /** ⭐ (2026-12-10, dayKeep.js) The frames this device kept of today, replayed through the same checks as the day file's: a page
@@ -574,6 +619,7 @@ export function createMinuteFrameConsumer({
     const body = await keep.open(d, repairedAt)
     if (!body) return
     let bytes = 0, seq = null, n = 0
+    if (lazyReplay && day === d) rollup.lazy()
     let t0 = elapsed()
     for (const { f, end } of keptFrames(body, d)) {
       if (day !== d) return                       // the day turned while it was read
@@ -584,6 +630,7 @@ export function createMinuteFrameConsumer({
     }
     keep.cut(d, bytes, seq)
     if (rec) { rec.kept = { ms: Math.round(stamp() - r0), bytes, frames: n }; rec.worked = true }
+    _drainSoon(rec?.kept)
   }
 
   /** Open a timed record for the catch-up beginning now (see the header). */
@@ -848,8 +895,8 @@ export function createMinuteFrameConsumer({
   return {
     rollup,
     /** Start following (idempotent). Catches up at once. */
-    start() { if (running) return; running = true; schedule(0) },
-    stop() { running = false; if (timer) clearTimer(timer); timer = null },
+    start() { if (running) return; running = true; halted = false; schedule(0); _drainSoon() },
+    stop() { running = false; halted = true; if (timer) clearTimer(timer); timer = null },
     /** Catch up now (e.g. the app became visible). Resolves when done. (tailOnly: the due minute, never a catch-up.) */
     async syncNow() { if (busy) await busy.catch(() => {}); return tailOnly ? stepTail() : catchUp() },
     /** Take the next step now instead of at its timer (the page is visible again). Nothing while a step is in flight

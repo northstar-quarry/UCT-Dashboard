@@ -41,9 +41,17 @@ def store(tmp_path, monkeypatch):
 
 
 def _trades_again(sym):
-    """Plant a real trade yesterday: the store's evidence that a registry name trades again."""
-    day = (datetime.now(ET).date() - timedelta(days=1)).isoformat()
-    bars_sqlite.put_bars(sym, "D", [{"t": day, "o": 1, "h": 1, "l": 1, "c": 1, "v": 5000}], date_tf=True)
+    """Plant a real trade on the last session before today: the store's evidence that a registry name trades again.
+
+    ⛔ (2026-12-21, Lane R) Not "yesterday": on a Sunday or Monday that is a weekend day, `put_bars` refuses a daily
+    bar keyed on a non-trading day, nothing was planted, and three tests here went red by the day of the week."""
+    from api.services import session_calendar
+    day = datetime.now(ET).date() - timedelta(days=1)
+    while not session_calendar.is_trading_day(day):
+        day -= timedelta(days=1)
+    n = bars_sqlite.put_bars(sym, "D", [{"t": day.isoformat(), "o": 1, "h": 1, "l": 1, "c": 1, "v": 5000}],
+                             date_tf=True)
+    assert n == 1, f"the store refused the planted session {day}"
     bars_fetch._trading_again.clear()
 
 
