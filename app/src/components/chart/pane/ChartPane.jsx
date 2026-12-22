@@ -328,7 +328,6 @@ function ChartPane({
   onResetWatermark = null,
   watermarkCustomized = false,
 }, ref) {
-  noteRender('ChartPane', hostSym)   // the rig's render-cause probe (lib/renderCause.js)
   // ⭐⭐ (owner 2026-12-19: every chart location has the main chart's header) "compact" no longer sheds by itself: the
   // pane draws the main chart's ONE-ROW header and the row's fit ladder sheds what does not fit, as on /charts. The prop
   // is kept for its hosts (it names their intent: a small pane), and `compact` stays false so every gate below reads as
@@ -345,6 +344,7 @@ function ChartPane({
   // on `US:NA`; the header still READS `USAD` (`display_symbol`). See `canonicalBreadthSymbol`.
   const breadth = useBreadthSymbols()
   const chartSym = canonicalBreadthSymbol(hostSym, breadth.get(hostSym))
+  noteRender('ChartPane', chartSym)   // the rig's render-cause probe: one comparison unless the rig armed the page (lib/renderCause.js)
 
   // ⭐⭐ THE HEADER FOLLOWS THE CANDLES (2026-11-27, owner on production: typing BL over REZI, the first frame showed the
   // header "BL" over REZI's chart and watermark). Everything this pane DISPLAYS about the symbol (the identity row, its
