@@ -176,3 +176,82 @@ def test_a_proven_same_basis_is_a_join_of_one_and_replaces():
     assert not any(isinstance(b, S.AddOnlyBar) for b in out), "a proven same basis is a replacing write"
     assert F._yf_join_factor(*_wandering()) is None
     assert F._yf_join_factor(_bars(OLD, [60.0] * 60) + _bars(SHARED[:5], PRICES[:5]), _bars(SHARED, PRICES)) is None
+
+
+# ── 2026-12-22: a hole INSIDE Massive's answer is filled from yfinance when both sides prove one security (QQQ) ──
+# QQQ traded as QQQQ 2004-12-01 .. 2011-03-22; Massive's per-ticker answer holds none of those days, so the served chart
+# started after the hole. yfinance holds the whole series.
+
+LONG = _days("2004-01-05", 300)
+WAVE = [40.0 + (i % 9) * 0.3 for i in range(300)]
+HOLE = slice(100, 220)
+
+
+def _holed(closes=WAVE):
+    b = _bars(LONG, closes)
+    return b[:HOLE.start] + b[HOLE.stop:]
+
+
+def test_a_hole_is_filled_when_both_sides_hold_one_ratio():
+    yf, massive = _bars(LONG, WAVE, v=7), _holed()
+    out = F._merge_daily_bars(yf, massive)
+    assert [b["t"] for b in out] == LONG
+    assert [b["c"] for b in out[HOLE]] == WAVE[HOLE] and {b["v"] for b in out[HOLE]} == {7}
+    assert out[:HOLE.start] == massive[:HOLE.start] and out[HOLE.stop:] == massive[HOLE.start:], "Massive's own bars stay"
+    assert not any(isinstance(b, S.AddOnlyBar) for b in out)
+
+
+def test_a_filled_hole_is_on_the_vendors_basis():
+    out = F._merge_daily_bars(_bars(LONG, [c * 4 for c in WAVE], v=10), _holed())
+    assert [b["t"] for b in out] == LONG
+    assert all(abs(b["c"] - w) < 1e-3 for b, w in zip(out[HOLE], WAVE[HOLE])) and out[HOLE.start]["v"] == 40
+
+
+def test_a_symbol_another_company_held_before_the_hole_is_not_filled():
+    """The reused ticker: before the hole Massive's rows are another company's, so the ratio there wanders, is another
+    ratio, or yfinance (the current company only) holds nothing."""
+    other = [7.0 + ((i * 7) % 11) * 0.4 for i in range(100)] + WAVE[100:]
+    steady_other = [c * 3 for c in WAVE[:100]] + WAVE[100:]
+    for closes in (other, steady_other):
+        massive = _holed(closes)
+        assert F._fill_vendor_holes(_bars(LONG, WAVE), massive) is massive
+    massive = _holed(other)
+    assert F._fill_vendor_holes(_bars(LONG, WAVE)[110:], massive) is massive
+
+
+def test_a_hole_whose_far_side_is_not_proven_is_not_filled():
+    late = WAVE[:220] + [90.0 - (i % 7) * 2 for i in range(80)]
+    massive = _holed(late)
+    assert F._fill_vendor_holes(_bars(LONG, WAVE), massive) is massive
+    few = _holed()[:100 + F._MERGE_JOIN_SESSIONS - 1]
+    assert F._fill_vendor_holes(_bars(LONG, WAVE), few) is few, "too few shared sessions after it"
+
+
+def test_a_short_gap_and_a_halt_are_left_as_they_are():
+    b = _bars(LONG, WAVE)
+    n = F._HOLE_MIN_SESSIONS
+    short, enough = b[:100] + b[100 + n - 1:], b[:100] + b[100 + n:]
+    assert F._fill_vendor_holes(b, short) is short
+    assert [x["t"] for x in F._fill_vendor_holes(b, enough)] == LONG
+    halted = [dict(x, v=0) if 100 <= i < 220 else x for i, x in enumerate(b)]
+    massive = _holed()
+    assert F._fill_vendor_holes(halted, massive) is massive, "no volume: nothing traded"
+
+
+def test_two_holes_are_judged_each_on_its_own():
+    b = _bars(LONG, WAVE)
+    massive = b[:60] + b[90:200] + b[240:]
+    assert [x["t"] for x in F._fill_vendor_holes(b, massive)] == LONG
+    first_other = [dict(x, c=x["c"] * (2 + i % 3)) for i, x in enumerate(b[:60])]
+    out = F._fill_vendor_holes(b, first_other + b[90:200] + b[240:])
+    assert [x["t"] for x in out] == LONG[:60] + LONG[90:], "only the second hole is filled"
+
+
+def test_the_served_chart_starts_at_the_first_bar_once_the_hole_is_filled():
+    from api.services import bars_sanitize
+    days = _days("2003-01-06", 900)
+    closes = [40.0 + (i % 9) * 0.3 for i in range(900)]
+    b = _bars(days, closes)
+    massive = b[:200] + b[620:]
+    assert bars_sanitize._apply_listing_cutoff(massive, None)[0]["t"] == days[620], "the hole starts the chart late"
+    assert bars_sanitize._apply_listing_cutoff(F._merge_daily_bars(b, massive), None)[0]["t"] == days[0]

@@ -30,6 +30,20 @@
  *  value. Ten holds a seven-band cloud, Ichimoku's five and a three-line channel with room to spare.) */
 export const LEGEND_ROW_VALUES_MAX = 10
 
+/** The most characters of an output's own name printed before its value on a shared legend row. */
+// (2026-12-19, dev asks M029, L027: 'Previous day hi…' cut a 17-letter name that fits) 16 -> 24
+const VALUE_NAME_MAX = 24
+export const shortValueName = (n) => (n.length > VALUE_NAME_MAX ? `${n.slice(0, VALUE_NAME_MAX - 1).trimEnd()}\u2026` : n)
+
+/** (2026-12-17) SEVERAL VALUES ON ONE ROW SAY WHICH IS WHICH, when every one of them has a name of its own and no two share it
+ *  (a script's outputs, `readout.js` `plotName`). A row whose values are unnamed prints as it always did. (2026-12-21) ...and
+ *  ONE value says which line it is when its indicator draws other named lines elsewhere (`plotNameAlone`, `readout.js`).
+ *  ⭐ (2026-12-22, dev asks N452, X062) ONE RULE FOR BOTH ROWS: the price chart's row (`IndicatorChip`) named its values and
+ *  a pane's own row (`LegendRow`) did not, so a MACD in its pane read "SMA MACD -1.85 -0.23 1.62".
+ *  @param {string[]} names  the row's own value's name, then each further value's */
+export const rowNamesItsValues = (names, alone = false) => (names.length > 1 || alone === true)
+  && names.every(Boolean) && new Set(names).size === names.length
+
 const NO_MORE = Object.freeze([])
 
 /**

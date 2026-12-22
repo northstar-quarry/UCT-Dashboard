@@ -7,6 +7,9 @@ import Input from './ui/Input'
 // 'oled' (pure black) is what a new member gets (usePreferences DEFAULTS); 'dark' is the neutral graphite of tokens.css
 // :root. It is labelled Classic Dark so it is not a second "Graphite" beside the catalog's (owner ruling 2026-12-06).
 const BASICS = [
+  // Owner approved 2026-12-22 (top-tier audit #12): follows the device's light / dark setting, live. Stored as 'auto'
+  // (lib/theme/systemTheme.js), never the retired 'system'.
+  { value: 'auto', label: 'System', desc: 'Matches your device: Light or OLED Black', swatch: 'linear-gradient(135deg, #000000 50%, #e8eff5 50%)' },
   { value: 'dark', label: 'Classic Dark', desc: 'Soft neutral graphite', swatch: '#17181a' },
   { value: 'oled', label: 'OLED Black', desc: 'Pure black · the default', swatch: '#000000' },
   { value: 'light', label: 'Light', desc: 'Clean white', swatch: '#e8eff5' },

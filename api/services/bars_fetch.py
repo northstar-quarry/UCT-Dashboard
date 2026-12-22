@@ -20,6 +20,7 @@ Request deduplication: if N concurrent requests arrive for the same
 share the result of a single API call instead of stampeding.
 """
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
+import bisect
 import json as _json
 import os as _os
 import threading as _threading
@@ -7041,6 +7042,28 @@ _MERGE_JOIN_TOL = 0.01
 _MERGE_JOIN_MIN_GAP = 0.01
 
 
+def _ratio_of(by_t: dict, massive_bars) -> float | None:
+    """The one ratio (Massive close / yfinance close) over the first `_MERGE_JOIN_SESSIONS` sessions both hold, in the
+    order given; None when there are too few of them or the ratio wanders (unproven)."""
+    ratios = []
+    for m in massive_bars:
+        y = by_t.get(m.get("t"))
+        try:
+            mc, yc = float(m["c"]), float(y["c"]) if y else 0.0
+        except (KeyError, TypeError, ValueError):
+            continue
+        if mc > 0 and yc > 0:
+            ratios.append(mc / yc)
+            if len(ratios) >= _MERGE_JOIN_SESSIONS:
+                break
+    if len(ratios) < _MERGE_JOIN_SESSIONS:
+        return None
+    med = sorted(ratios)[len(ratios) // 2]
+    if any(abs(r / med - 1.0) > _MERGE_JOIN_TOL for r in ratios):
+        return None                       # the ratio wanders: unproven
+    return med
+
+
 def _yf_join_factor(yf_bars: list[dict], massive_bars: list[dict]) -> float | None:
     """The factor that puts yfinance's OLDER bars on Massive's basis, or None to leave them.
 
@@ -7061,26 +7084,50 @@ def _yf_join_factor(yf_bars: list[dict], massive_bars: list[dict]) -> float | No
     1.0: an ordinary replacing write that can repair a store whose pre-floor rows sit on a third
     basis (web's ADSK / BSX / KIM x2). None now means UNPROVEN only (too short an overlap, a
     wandering ratio), and `_merge_daily_bars` makes that graft add-only."""
-    by_t = {b.get("t"): b for b in yf_bars}
-    ratios = []
-    for m in massive_bars:
-        y = by_t.get(m.get("t"))
-        try:
-            mc, yc = float(m["c"]), float(y["c"]) if y else 0.0
-        except (KeyError, TypeError, ValueError):
-            continue
-        if mc > 0 and yc > 0:
-            ratios.append(mc / yc)
-            if len(ratios) >= _MERGE_JOIN_SESSIONS:
-                break
-    if len(ratios) < _MERGE_JOIN_SESSIONS:
+    med = _ratio_of({b.get("t"): b for b in yf_bars}, massive_bars)
+    if med is None:
         return None
-    med = sorted(ratios)[len(ratios) // 2]
-    if any(abs(r / med - 1.0) > _MERGE_JOIN_TOL for r in ratios):
-        return None                       # the ratio wanders: unproven
     if abs(med - 1.0) <= _MERGE_JOIN_MIN_GAP:
         return 1.0                        # proven: one basis already
     return med
+
+
+#: The shortest hole INSIDE Massive's answer that the second source may fill, in sessions the second source traded.
+_HOLE_MIN_SESSIONS = 5
+
+
+def _fill_vendor_holes(yf_bars: list[dict], massive_bars: list[dict]) -> list[dict]:
+    """Massive's bars, with each hole inside them filled from yfinance where both sides of it prove one security.
+
+    ⚰️ 2026-12-22, production QQQ: its daily chart started 2006-08-07. It traded as QQQQ from 2004-12-01 to 2011-03-22,
+    and Massive's per-ticker answer holds nothing for those days; the serve path rightly starts a series after a hole
+    that long (`bars_sanitize._apply_listing_cutoff`), so 1999-2004 was never drawn. yfinance keeps the whole series,
+    but `_merge_daily_bars` read it only for days BEFORE Massive's first bar.
+
+    A hole is filled only when the ratio of the two vendors' closes over the `_MERGE_JOIN_SESSIONS` shared sessions
+    just before it AND just after it is one ratio (`_ratio_of`), the same on both sides. A symbol another company
+    held before the hole fails the first half: yfinance has the current company's bars there, or none. Days without volume are not filled: nothing traded."""
+    if not yf_bars or len(massive_bars) < 2:
+        return massive_bars
+    y_at = {b.get("t"): b for b in yf_bars}
+    y_days = sorted(t for t, b in y_at.items() if t and (b.get("v") or 0) > 0)
+    out, start = [], 0
+    for i in range(1, len(massive_bars)):
+        lo, hi = massive_bars[i - 1]["t"], massive_bars[i]["t"]
+        a, b = bisect.bisect_right(y_days, lo), bisect.bisect_left(y_days, hi)
+        if b - a < _HOLE_MIN_SESSIONS:
+            continue
+        before = _ratio_of(y_at, reversed(massive_bars[:i]))
+        after = _ratio_of(y_at, massive_bars[i:])
+        if before is None or after is None or abs(before / after - 1.0) > _MERGE_JOIN_TOL:
+            continue
+        rows = [dict(y_at[t]) for t in y_days[a:b]]
+        if abs(after - 1.0) > _MERGE_JOIN_MIN_GAP:
+            from api.services.bars_sanitize import scale_bar
+            rows = [scale_bar(r, 1.0 / after) for r in rows]
+        out += massive_bars[start:i] + rows
+        start = i
+    return out + massive_bars[start:] if start else massive_bars
 
 
 def _merge_daily_bars(yf_bars: list[dict], massive_bars: list[dict]) -> list[dict]:
@@ -7110,7 +7157,7 @@ def _merge_daily_bars(yf_bars: list[dict], massive_bars: list[dict]) -> list[dic
         # another one (web's CX: Yahoo's, 1.04^4 below the vendor's). They may fill dates the store
         # lacks, never replace rows it holds (`bars_sqlite.AddOnlyBar`).
         older_yf = [_sqlite.AddOnlyBar(b) for b in older_yf]
-    return older_yf + massive_bars
+    return older_yf + _fill_vendor_holes(yf_bars, massive_bars)
 
 
 def _add_only_periods(daily: list[dict], periods: list[dict], tf: str) -> list[dict]:
@@ -7959,6 +8006,17 @@ def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, 
     _mark_serve("to-no-data")
     content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": reason}
     content.update(_window_signal(ticker_up, tf, True))   # settled: the vendor holds nothing at or before the cutoff
+    # (2026-12-22, the client half of #5858) ...and where the series starts, for a reused symbol while the rule is ON
+    # (`bars_series_start.contract_fields`: {} otherwise, the answer unchanged). An empty answer carries no bar contract
+    # (`_augment_with_contract` skips it), so the device would otherwise learn the start only from another answer; with
+    # it, a window before the start is settled on the device by this answer alone (barStore network `_beforeStartRows`).
+    try:
+        from api.services import bars_series_start as _series_start
+        _said = _series_start.contract_fields(ticker_up, tf)
+        if _said.get("series_start"):      # (a statement only: this answer carries no contract to clear on)
+            content.update(_said)
+    except Exception:  # noqa: BLE001 - the answer stands without it
+        pass
     _early = _earliest_held(ticker_up, tf, bars)
     if _early is not None:
         content["earliest"] = _early
