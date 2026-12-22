@@ -16888,7 +16888,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             result = move_keeps_the_bench(result, message, view)
             if unread is not None:
                 from api.services import picture_parts as _pp_unread
-                result = _pp_unread.with_picture_unread(result)
+                result = _pp_unread.with_picture_unread(result, unread)
             # ⭐⭐ (2026-12-10, picture round 3) data the picture shows that UCT does not hold: one plain line. The plan's
             # words are the model's reading of the picture: popped here, never kept in the turn's trace or logs
             plan_read = trace.pop("picture_plan_read", None) if isinstance(trace, dict) else None
