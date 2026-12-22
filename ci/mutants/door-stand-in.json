@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-21) a decline that offers a served stand-in builds it in the same turn, only when its run on the chart's bars draws (door_stand_in).",
+ "mutants": [
+  {
+   "id": "SI-1",
+   "mutant": "a decline that offers a stand-in is answered at once, never sent back to be built",
+   "file": "api/services/script_js_conversation.py",
+   "from": "and door_stand_in.asks(said_no, reply, new_ask=not (prior or picture or refused))):",
+   "to": "and False):",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_THE_CASE_a_decline_with_an_offer\"",
+   "expectRed": "test_THE_CASE_a_decline_with_an_offer"
+  },
+  {
+   "id": "SI-2",
+   "mutant": "an edit of a working program is sent back like a new ask",
+   "file": "api/services/script_js_conversation.py",
+   "from": "new_ask=not (prior or picture or refused)",
+   "to": "new_ask=True",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_an_edit\"",
+   "expectRed": "test_CONTROL_an_edit"
+  },
+  {
+   "id": "SI-3",
+   "mutant": "the decline is sent back with no room in the turn for another call",
+   "file": "api/services/script_js_conversation.py",
+   "from": "if (extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\")\n                        and door_stand_in.asks(",
+   "to": "if (extra_state[\"attempts\"] < MAX_CALLS\n                        and door_stand_in.asks(",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_with_no_room\"",
+   "expectRed": "test_CONTROL_with_no_room"
+  },
+  {
+   "id": "SI-4",
+   "mutant": "a stand-in build ships without saying it is one",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_stand_in.labelled(said)\n",
+   "to": "            said = said\n",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_THE_CASE_a_decline_with_an_offer\"",
+   "expectRed": "test_THE_CASE_a_decline_with_an_offer"
+  },
+  {
+   "id": "SI-5",
+   "mutant": "a stand-in not seen to draw is held for a cut turn",
+   "file": "api/services/script_js_conversation.py",
+   "from": "if problem is None and door_stand_in.holds(lambda: verified(source)):",
+   "to": "if problem is None:",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_a_stand_in_not_seen_to_draw\"",
+   "expectRed": "test_a_stand_in_not_seen_to_draw"
+  },
+  {
+   "id": "SI-6",
+   "mutant": "a stand-in nobody could check ships as if it drew",
+   "file": "api/services/door_stand_in.py",
+   "from": "    if seen == \"drawn\":\n        js[\"stand_in\"] = \"built\"",
+   "to": "    if seen != \"nothing\":\n        js[\"stand_in\"] = \"built\"",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_a_stand_in_nobody_could_check\"",
+   "expectRed": "test_a_stand_in_nobody_could_check"
+  },
+  {
+   "id": "SI-7",
+   "mutant": "a run that drew nothing counts as drawing",
+   "file": "api/services/door_stand_in.py",
+   "from": "        return \"nothing\"\n    except",
+   "to": "        return \"drawn\"\n    except",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_THE_CASE_a_stand_in_that_drew_nothing or test_a_run_that_drew_nothing\"",
+   "expectRed": "test_THE_CASE_a_stand_in_that_drew_nothing"
+  },
+  {
+   "id": "SI-8",
+   "mutant": "the empty stand-in is still offered",
+   "file": "api/services/door_stand_in.py",
+   "from": "\"reason\": without_offer(decline.get(\"reason\"), sym, bool(out[\"script\"].get(\"data\")))}",
+   "to": "\"reason\": decline.get(\"reason\")}",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_THE_CASE_a_stand_in_that_drew_nothing\"",
+   "expectRed": "test_THE_CASE_a_stand_in_that_drew_nothing"
+  },
+  {
+   "id": "SI-9",
+   "mutant": "the kill switch is not read",
+   "file": "api/services/door_stand_in.py",
+   "from": "or not new_ask or not enabled():",
+   "to": "or not new_ask:",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_switched_off\"",
+   "expectRed": "test_CONTROL_switched_off"
+  },
+  {
+   "id": "SI-10",
+   "mutant": "a read the check did not hold is taken as an empty series",
+   "file": "api/services/door_stand_in.py",
+   "from": "or not isinstance(record, Mapping) or verified.get(\"unread\"):",
+   "to": "or not isinstance(record, Mapping):",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_a_run_that_says_nothing or test_a_stand_in_nobody_could_check\"",
+   "expectRed": "test_a_run_that_says_nothing"
+  },
+  {
+   "id": "SI-11",
+   "mutant": "a guide line alone counts as the stand-in drawing",
+   "file": "api/services/door_stand_in.py",
+   "from": "or row.get(\"hidden\") or row.get(\"type\") in _GUIDE_TYPES:",
+   "to": "or row.get(\"hidden\"):",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_a_run_that_drew_nothing\"",
+   "expectRed": "test_a_run_that_drew_nothing"
+  },
+  {
+   "id": "SI-12",
+   "mutant": "a failed second answer replaces the plain decline the member had",
+   "file": "api/services/door_stand_in.py",
+   "from": "        js[\"stand_in\"] = \"failed\"\n        return {**decline, **_spend(out)}",
+   "to": "        js[\"stand_in\"] = \"failed\"\n        return out",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_a_second_answer_that_builds_nothing\"",
+   "expectRed": "test_a_second_answer_that_builds_nothing"
+  },
+  {
+   "id": "SI-13",
+   "mutant": "a mark that never fired counts as drawing",
+   "file": "api/services/door_stand_in.py",
+   "from": "if int(row.get(\"fired\") or 0) > 0 if \"fired\" in row else",
+   "to": "if",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_a_run_that_drew_nothing\"",
+   "expectRed": "test_a_run_that_drew_nothing"
+  },
+  {
+   "id": "SI-14",
+   "mutant": "the passive offer is not read as an offer",
+   "file": "api/services/door_stand_in.py",
+   "from": "return sjs.offers_yes_no(reply) or (isinstance(reply, str) and bool(_OFFER_PASSIVE.search(reply)))",
+   "to": "return sjs.offers_yes_no(reply)",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_what_counts_as_an_offer\"",
+   "expectRed": "test_what_counts_as_an_offer"
+  }
+ ]
+}

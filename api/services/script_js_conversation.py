@@ -30,6 +30,7 @@ from api.services import picture_reads
 from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
+from api.services import door_stand_in
 from api.services import ask_parts, kept_build
 from api.services import output_budget
 from api.services import script_reply
@@ -2455,6 +2456,7 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
     return {"ok": False, "gate": gate, "reason": reason or dc.REFUSALS.get(gate) or gate, **extra}
 
 
+@door_stand_in.settles      # (2026-12-21) a stand-in asked for in place of a decline is the answer only when it draws
 def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
             contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
             cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None,
@@ -2569,6 +2571,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["settings_said"] = True
                     said = _sc.said_with_line(said, chosen, REPLY_MAX_CHARS)
             said = _sc.with_not_built(said, answer, message, REPLY_MAX_CHARS)
+            # (2026-12-21) a stand-in built in place of a decline says it is one (`door_stand_in`)
+            said = door_stand_in.labelled(said)
             said = dconv.with_release_bar_note(said, message, source)   # (2026-12-07 ruling) N bars, as asked
             if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence
                 trace["js"]["ttm_quarter_soft"] = True
@@ -2865,8 +2869,17 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
             if declined:
+                said_no = _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
+                # ⭐⭐ (2026-12-21, rig set d impossible_refuse-D002) a decline that offers a served stand-in is sent back
+                # ONCE to build it now, while a call is left and fits the turn (`door_stand_in`: what comes back is the
+                # answer only when its run on the chart's bars draws; otherwise this decline is)
+                if (extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits("js_repair")
+                        and door_stand_in.asks(said_no, reply, new_ask=not (prior or picture or refused))):
+                    trace["js"]["stand_in"] = "asked"
+                    messages = _with_repair(messages, tool_use_id, answer, door_stand_in.REPAIR)
+                    continue
                 trace["js"]["declined"] = True
-                return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
+                return said_no
             # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
@@ -2875,7 +2888,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits("js_repair")   # (2026-12-06 exam class A) a hint never runs a turn long
-            if problem is None:                    # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
+            # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it ((2026-12-21) but a stand-in built in place of
+            # a decline is held only once its run is seen to draw: `door_stand_in.holds`)
+            if problem is None and door_stand_in.holds(lambda: verified(source)):
                 hold(answer, reply, source)
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")
