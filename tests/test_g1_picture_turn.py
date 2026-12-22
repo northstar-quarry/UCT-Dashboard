@@ -211,6 +211,81 @@ def test_a_readable_picture_is_never_said_unread(conv, clean_env, model, vision_
     assert r["ok"] is True and pp.PICTURE_UNREAD_LINE not in r["reply"]
 
 
+# ── (2026-12-22) the reply says WHY the picture was not read, and the step that helps ──
+
+def _after(reply, a, b):
+    """Is sentence ``a`` in the reply, with ``b`` somewhere after it?"""
+    return a in reply and b in reply[reply.index(a) + len(a):]
+
+
+def test_a_picture_over_the_ceiling_says_the_ceiling_and_to_crop_it(conv, clean_env, model, vision_on):
+    # a real picture one byte over the reader's real ceiling
+    raw = (FIXTURES / "chart_screenshot.png").read_bytes()
+    big = {"media_type": "image/png",
+           "data": base64.standard_b64encode(raw + b"\0" * (vision.MAX_IMAGE_BYTES + 1 - len(raw))).decode("ascii")}
+    assert dc.picture_of(big)[1]["gate"] == "vision:image-too-large"
+    model([emits(ema_change(SAID))])
+    r = conv.converse("add a 21 EMA like this", user_id="u1", view=empty_view(0), image=big)
+    why, step = pp.picture_unread_why("vision:image-too-large")
+    assert "larger than 5 MB" in why and "Crop it" in step
+    assert _after(r["reply"], why, pp.PICTURE_UNREAD_LINE) and _after(r["reply"], pp.PICTURE_UNREAD_LINE, step)
+    assert r["envelope"]["reply"] == r["reply"]
+
+
+def test_the_size_said_is_the_readers_own_ceiling(monkeypatch):
+    assert "5 MB" in pp.picture_unread_why("vision:image-too-large")[0]
+    monkeypatch.setattr(vision, "MAX_IMAGE_BYTES", 2 * 1024 * 1024)
+    said = pp.picture_unread_why("vision:image-too-large")[0]
+    assert "2 MB" in said and "5 MB" not in said
+
+
+def test_a_file_that_is_not_a_picture_says_which_kinds_are_read(conv, clean_env, model, vision_on, monkeypatch):
+    model([emits(ema_change(SAID))])
+    r = conv.converse("add a 21 EMA like this", user_id="u1", view=empty_view(0),
+                      image={"media_type": "image/png", "data": NOT_A_PICTURE})
+    why, step = pp.picture_unread_why("vision:image-type")
+    assert "PNG, JPEG, GIF or WebP" in why and step
+    assert _after(r["reply"], why, pp.PICTURE_UNREAD_LINE) and _after(r["reply"], pp.PICTURE_UNREAD_LINE, step)
+    # the kinds named are the reader's own list: one taken out of it is no longer named
+    assert set(pp._PICTURE_KIND_NAMES) == set(vision.MEDIA_TYPES)
+    monkeypatch.setattr(vision, "MEDIA_TYPES", frozenset({"image/png", "image/jpeg"}))
+    assert "PNG or JPEG picture" in pp.picture_unread_why("vision:image-type")[0]
+
+
+def test_the_reader_switched_off_is_said_as_that_never_as_a_fault_of_the_picture(conv, clean_env, model, monkeypatch):
+    monkeypatch.delenv("INDICATOR_VISION_ENABLED", raising=False)
+    model([emits(ema_change(SAID))])
+    r = conv.converse("add a 21 EMA like this", user_id="u1", view=empty_view(0), image=PICTURE)
+    why, step = pp.picture_unread_why("vision:disabled")
+    assert "switched off" in why
+    assert _after(r["reply"], why, pp.PICTURE_UNREAD_LINE) and _after(r["reply"], pp.PICTURE_UNREAD_LINE, step)
+    # CONTROL: nothing about the file is said (its size and kind were never looked at)
+    assert "larger than" not in r["reply"] and "PNG" not in r["reply"]
+
+
+def test_each_gate_has_its_own_sentences_and_an_unknown_one_has_none():
+    gates = ["vision:disabled", "vision:image-too-large", "vision:image-type", "vision:no-image"]
+    said = [pp.picture_unread_why(g) for g in gates]
+    assert all(why and step for why, step in said) and len({why for why, _ in said}) == len(gates)
+    # CONTROLS: a gate this door never reads a picture under, no gate, and a value that is not a gate
+    for other in ("vision:spend-cap", None, "", 7, {"gate": "vision:disabled"}):
+        assert pp.picture_unread_why(other) == ("", "")
+    plain = pp.with_picture_unread({"ok": True, "reply": "Built."})
+    assert plain["reply"] == f"Built. {pp.PICTURE_UNREAD_LINE}"                     # no gate: the line alone, as before
+    assert pp.with_picture_unread({"ok": True, "reply": "Built."}, "vision:spend-cap") == plain
+    # said once: an answer that already carries the line is left as it is
+    once = pp.with_picture_unread({"ok": True, "reply": "Built."}, "vision:no-image")
+    assert pp.with_picture_unread(once, "vision:no-image") == once and once["reply"].count(pp.PICTURE_UNREAD_LINE) == 1
+
+
+def test_a_readable_picture_is_given_no_reason(conv, clean_env, model, vision_on):
+    model([emits(ema_change(SAID))])
+    r = conv.converse("add a 21 EMA like this", user_id="u1", view=empty_view(0), image=PICTURE)
+    for gate in ("vision:disabled", "vision:image-too-large", "vision:image-type", "vision:no-image"):
+        why, step = pp.picture_unread_why(gate)
+        assert why not in r["reply"] and step not in r["reply"]
+
+
 def test_the_file_rules_are_the_picture_readers_never_restated_here():
     src = Path(dc.__file__).read_text(encoding="utf-8")
     assert "vision.MEDIA_TYPES" in src and "vision.MAX_IMAGE_BYTES" in src and "vision.vision_enabled()" in src
