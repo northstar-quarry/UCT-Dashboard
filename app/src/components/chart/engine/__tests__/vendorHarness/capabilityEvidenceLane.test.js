@@ -238,6 +238,13 @@ const report = JSON.parse(fs.readFileSync(path.join(REPO,
 // rows' `runtimeOn` / `production` stay the committed snapshots' (the train regrades those). And 2 `admittedUngraded`
 // rows: builtin:chop-zone__Chop1Zone, lane `null` -> `runtime`; committed:camarilla-screener__UsBJPF3MkA stays `null`
 // and now records the lane's decline (`runtime:request`). Populations re-derived (`capability_admission.populations_of`).
+// ⭐ RUN FILLS (engine 129, pine/biggest-causes-129) re-pinned 5 capture rows and their 3 `admittedGraded` rows, lane `host`
+// -> `runtime`: atr-trailing-stop-by-ceyhun (RDDT, SPY), keltner-center-of-gravity-channel (RDDT, SPY) and
+// support-and-resistance-5f95e90f (RDDT). The cost route kept each on the host lane because the run drew none of its bands;
+// it draws them now (`runFills.js`), so the two pictures are the same and the script moves. Graded on the runtime lane with
+// the vendor harness on that branch: 5 of 5 MATCH, the values of the bands' hidden edges included (`bandEdges`). The
+// `runtimeOn` / `production` fields stay the committed snapshots' (the train regrades those). Populations re-derived
+// (`capability_admission.populations_of`).
 describe('WS-I Part 2 — the reach run records the lanes the door itself answers', () => {
   // ⭐⭐ THE MEMBER'S DOOR, EXACTLY (GATE-BLIND follow-up (a), 2026-11-19): the allowlist EMPTY, capability admission
   // ON (each script's verdict latched admitted below) and the host lane's KNOWN-DIVERGENCE LIST APPLIED, as the

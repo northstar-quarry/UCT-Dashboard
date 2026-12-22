@@ -13505,6 +13505,59 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return false
   }
+  /** ⭐⭐ RUN FILLS (engine 129) — a colour that is ONE constant, written as such (a hex literal, a named colour, or
+   *  `color.new(<that>, <number>)`, through plain bindings), as `{hex: '#RRGGBB', t: number|null}`; else null. A setting
+   *  is never one (the member can move it), so a fill coloured by an input is read from the run's own colour column. */
+  const constantColour = (node, scope, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 16) return null
+    if (node.type === 'colour') {
+      return /^#[0-9a-f]{6}$/i.test(String(node.value)) ? { hex: String(node.value).toUpperCase(), t: null } : null
+    }
+    if (node.type === 'paren' && node.expr) return constantColour(node.expr, scope, depth + 1)
+    if (node.type === 'name') {
+      const slot = lookupReadable(node.name, scope)
+      if (slot !== null) {
+        const def = frameLocalDefs.get(slot)
+        return def === undefined ? null : constantColour(def.expr, def.scope, depth + 1)
+      }
+      const bound = env.get(node.name)
+      if (bound) return bound.kind === 'expr' ? constantColour(bound.node, scope, depth + 1) : null
+      const speaks = versionAt(node.tok, pineVersion)   // (an imported library's lines keep its own version's palette)
+      const hex = colourHexByName(node.name, speaks)
+      return hex !== null && /^#[0-9a-f]{6}$/i.test(hex) ? { hex: hex.toUpperCase(), t: null } : null
+    }
+    if (node.type === 'call' && node.name === 'color.new' && !definedNames.has(node.name)) {
+      const base = constantColour(callArg(node.args || [], 'color', 0), scope, depth + 1)
+      const t = callArg(node.args || [], 'transp', 1)
+      if (!base || base.t !== null || !t || t.type !== 'number' || (t.tok && t.tok.kind === 'ident')) return null
+      const n = Number(t.value)
+      return Number.isFinite(n) && n >= 0 && n <= 100 ? { hex: base.hex, t: n } : null
+    }
+    return null
+  }
+
+  /** ⭐⭐ RUN FILLS — what a solid `fill(…)` says beside its colour column, for the pane that draws the band: its line, its
+   *  `transp =`, whether its colour is provably opaque, and its colour itself where that is one written constant. */
+  const FILL_ARGS_READ = new Set(['plot1', 'plot2', 'hline1', 'hline2', 'color', 'transp', 'title', 'editable', 'display'])
+  const describeFill = (args, positional, colourNode, scope, desc, at) => {
+    if (!wantColours) return desc
+    if (at && Number.isInteger(at.line)) desc.line = at.line
+    // Pine's signatures: `fill(plot1, plot2, color, transp, title, editable, …)` to v4, `fill(plot1, plot2, color, title,
+    // editable, …)` after it. `show_last` / `fillgaps` change where the band is drawn, and nothing here draws them.
+    const legacy = isLegacyPineVersion(pineVersion)
+    const written = args.find((a) => a && a.name === 'transp') || (legacy ? positional[3] : null)
+    desc.transp = written ? transpOf('fill', [{ name: 'transp', value: argValue(written) }]) : null
+    const unread = args.find((a) => a && a.name && !FILL_ARGS_READ.has(a.name)
+      && !(a.name === 'fillgaps' && literalBool(argValue(a)) === false))
+    if (args.some((a) => a && a.name === 'display')) desc.display = true
+    if (unread) desc.unreadArg = unread.name
+    else if (positional.length > (legacy ? 6 : 5)) desc.unreadArg = legacy ? 'show_last' : 'fillgaps'
+    desc.colourOpaque = opaqueColour(colourNode, scope)
+    const fixed = constantColour(colourNode, scope)
+    if (fixed) desc.fixedColour = fixed
+    return desc
+  }
+
   /** RT6 — what a plot-family / paint call says about its colour, recorded on its
    *  output descriptor; for a plot-family call with a `color =`, the colour is
    *  lowered here, in the call's own statement position, into a deferred output. */
@@ -13831,7 +13884,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const displayNode = named.get('display')
     const hiddenByDisplay = !!displayNode && displayNode.type === 'name' && displayNode.name === 'display.none'
     if (gradient) {
-      outputs.push({ call: 'fill', upper, lower, gradient: true, ...(hiddenByDisplay ? { hidden: true } : {}) })
+      outputs.push({ call: 'fill', upper, lower, gradient: true, ...(hiddenByDisplay ? { hidden: true } : {}),
+        ...(wantColours && at && Number.isInteger(at.line) ? { line: at.line } : {}) })
       out.push(emit(outputs.length - 1, naValue()))
       return
     }
@@ -13851,7 +13905,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       throw new RuntimeRefusal('runtime:colour',
         '`fill()` paints with a colour, and this is not one', at)
     }
-    outputs.push({ call: 'fill', upper, lower, ...(hiddenByDisplay ? { hidden: true } : {}) })
+    outputs.push(describeFill(args, positional, colourNode, scope, { call: 'fill', upper, lower, ...(hiddenByDisplay ? { hidden: true } : {}) }, at))
     out.push(emit(outputs.length - 1, lowerExpr(colourNode, scope)))
   }
 

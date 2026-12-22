@@ -542,7 +542,10 @@ function runtimeUndrawn(pane) {
   for (const [kind, phrase] of Object.entries(RUNTIME_UNDRAWN_PHRASES)) {
     if (!said.note.includes(phrase)) continue
     const lines = new Set()
-    if (kind === 'fill' || kind === 'hline') {
+    // (engine 129) a solid fill is drawn or named on its own line: the note says which lines it speaks of
+    if (kind === 'fill' && Array.isArray(said.fillLines) && said.fillLines.length) {
+      for (const line of said.fillLines) lines.add(line)
+    } else if (kind === 'fill' || kind === 'hline') {
       for (const n of tNotes) {
         if (n && n.code === 'pine:chart-only' && typeof n.message === 'string' && n.message.startsWith('`' + kind + '`') && isInt(n.line)) lines.add(n.line)
       }
@@ -580,6 +583,8 @@ function chartDoorUndrawn(pane, taken = []) {
     const kind = DOOR_UNDRAWN_CALLS.find((k) => n.message.startsWith('`' + k + '` is not drawn'))
     if (!kind) continue
     const line = isInt(n.line) ? n.line : null
+    // (engine 129) a run answers for its own fills: drawn, or named by the document itself
+    if (kind === 'fill' && Array.isArray(pane.fillLinesAnswered) && pane.fillLinesAnswered.includes(line)) continue
     if (taken.some((x) => x.name === '`' + kind + '`' && x.line === line)) continue
     out.push(item({
       severity: SEVERITY.WITHHELD, kind: 'undrawn', name: '`' + kind + '`', guard: n.code,
@@ -632,7 +637,7 @@ export function statusItems(report, pane = null) {
       // ⭐ e96: a note the door marks WITHHELD (a level drawn with a style TradingView's default for which is not
       // captured, or not drawn: `memberPaneDefinition.js::levelNotesOf`) is a withheld part, by its guard
       if (typeof n.withheld === 'string' && n.withheld) {
-        items.push(item({ severity: SEVERITY.WITHHELD, kind: 'part', name: noteHeading(n.name), guard: n.withheld, reason: n.note }))
+        items.push(item({ severity: SEVERITY.WITHHELD, kind: 'part', name: noteHeading(n.name), guard: n.withheld, reason: n.note, line: isInt(n.line) ? n.line : null }))
         continue
       }
       items.push(item({ severity: SEVERITY.NOTE, kind: 'pane-note', name: noteHeading(n.name), guard: null, reason: n.note }))
