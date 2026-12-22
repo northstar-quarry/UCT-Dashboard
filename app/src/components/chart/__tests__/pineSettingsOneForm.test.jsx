@@ -150,8 +150,30 @@ describe('⭐⭐ a plot\'s style row is named as TradingView names it, never by 
     expect(new Set(names).size).toBe(names.length)
   })
 
-  it('⭐ two UNTITLED plots read "Plot" and "Plot 2" (TradingView\'s "Plot"); a screen reader tells them apart too', () => {
+  // (2026-12-21) an untitled plot is named from what it draws when that is short enough to be a name
+  // (`pinePresentation.drawnNameOfPlot`); the "Plot" / "Plot 2" case is the two formulas below, which are not
+  it('⭐ two UNTITLED plots that draw something nameable read by what they draw: "SMA 20", "SMA 30"', () => {
     const TWO = '//@version=5\nindicator("Two plots")\nplot(ta.sma(close, 10), "A")\nplot(ta.sma(close, 20))\nplot(ta.sma(close, 30))\n'
+    const minted = memberPaneDefinition({ source: TWO, id: 'u_oneform03', name: 'Two plots' })
+    expect(minted.ok, minted.reason).toBe(true)
+    const { installed, errors } = registry.installUserDefinitions([minted.definition])
+    expect(installed.length, errors.join(' | ')).toBe(1)
+    try {
+      const cs = setIndicatorEnabled(mergeChartSettings({}), 'u_oneform03', true, registry)
+      render(<Host initial={cs} />)
+      fireEvent.click(screen.getByRole('tab', { name: /Indicators/i }))
+      fireEvent.click([...document.body.querySelectorAll('[data-structure-row]')].find((r) => /Two plots/.test(r.textContent || '')))
+      const rows = [...inspector().querySelectorAll('[data-field^="__style__:"]')]
+      expect(rows.map((r) => r.closest('[role="group"]').getAttribute('aria-label'))).toEqual(['A', 'SMA 20', 'SMA 30'])
+      expect(rows.map((r) => r.querySelector('select').getAttribute('aria-label')))
+        .toEqual(['Two plots A plot style', 'Two plots SMA 20 plot style', 'Two plots SMA 30 plot style'])
+    } finally {
+      registry.uninstallUserDefinition('u_oneform03')
+    }
+  })
+
+  it('⭐ two UNTITLED plots with no short name read "Plot" and "Plot 2" (TradingView\'s "Plot"); a screen reader tells them apart too', () => {
+    const TWO = '//@version=5\nindicator("Two plots")\nplot(ta.sma(close, 10), "A")\nplot(close > open ? high : low)\nplot(close > open ? low : high)\n'
     const minted = memberPaneDefinition({ source: TWO, id: 'u_oneform02', name: 'Two plots' })
     expect(minted.ok, minted.reason).toBe(true)
     const { installed, errors } = registry.installUserDefinitions([minted.definition])

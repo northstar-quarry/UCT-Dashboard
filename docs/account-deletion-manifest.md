@@ -627,6 +627,29 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
   until SnapTrade's own user list no longer holds the member. Before that it was one best-effort
   call: SnapTrade down at that moment meant the link stayed alive there for good.
 
+### Accounts deleted before the purge reached every store: the backfill
+
+An account deleted before a store joined the purge kept its rows there, and the sweep does not revisit most
+stores. `tools/erasure_backfill.py` (logic and rails: `api/services/erasure_backfill.py`,
+`tests/test_erasure_backfill.py`) finishes those deletions:
+
+```sh
+python tools/erasure_backfill.py                  # DRY RUN, the default: counts only, every database opened read-only
+python tools/erasure_backfill.py --find-unknown   # account ids with rows, no account and no tombstone (candidates)
+python tools/erasure_backfill.py --apply          # back up, then delete
+```
+
+It acts on every tombstoned account with no `users` row, plus each `--id` (an account deleted before tombstones
+existed, 2026-09-27). An id that still has an account is refused. `--apply` copies every database it will touch
+(online backup API, `quick_check`) into `<volume>/backups/erasure-backfill-<stamp>/` BEFORE the first delete,
+runs each account through the one deletion door with its tombstone's own time kept, deletes rows whose declared
+ON DELETE CASCADE parent is gone (`voice_transcripts` of a deleted account's sessions), and counts again.
+⚠️ The backup still holds the erased accounts: remove it once the result is verified. ⚠️ One limit: `waitlist`
+and `ltr_call_requests` are keyed by an email address, which a long-deleted account no longer has on record.
+Measured on production 2026-12-22 (read-only): one tombstoned account, nothing left behind in any store; no
+orphaned rows; and one account id with neither an account nor a tombstone that still owns 13 rows (a
+preference, three journal default rows, nine community read markers), which `--find-unknown` lists.
+
 ### Correctly NOT purged
 
 Each is excluded in `account_purge.py`'s own comments; the rail checks that the purge does not
