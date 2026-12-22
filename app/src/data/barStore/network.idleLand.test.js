@@ -151,7 +151,7 @@ describe('a background window does not land while a ticker is being typed', () =
   /** A window whose bytes are in and that waits for idle, on a page whose last typed character was at `typedAt.at`. */
   async function waiting() {
     const typedAt = { at: -Infinity }
-    const w = world({ lastInput: () => typedAt.at })
+    const w = world({ lastText: () => typedAt.at })
     w.registry.acquire(key)
     w.net.fetchOnce(key)
     await vi.advanceTimersByTimeAsync(20)
@@ -211,7 +211,7 @@ describe('a background window does not land while a ticker is being typed', () =
 
   it('Enter left the key while the window was held: dropped when the quiet ends, never joined', async () => {
     const typedAt = { at: -Infinity }
-    const w = world({ lastInput: () => typedAt.at })
+    const w = world({ lastText: () => typedAt.at })
     w.registry.acquire(key)
     const stop = w.net.start(key)
     await vi.advanceTimersByTimeAsync(50)
@@ -229,6 +229,26 @@ describe('a background window does not land while a ticker is being typed', () =
     await vi.advanceTimersByTimeAsync(50)
     expect(oldest(w)).toBe(OPEN)
     expect(w.request.mock.calls.length).toBe(asked)
+  })
+
+  // (PR CI: StockChart.panRenders went red when a pointer press held the landing: a drag of the chart is not typing)
+  it('a pointer press holds nothing: only text input does (CONTROL: the same moment as text input holds)', async () => {
+    const press = { at: -Infinity }
+    const w = world({ lastInput: () => press.at })       // the typed join's clock: text input OR a pointer press
+    w.registry.acquire(key)
+    w.net.fetchOnce(key)
+    await vi.advanceTimersByTimeAsync(20)
+    const bg = w.net.scrollBack(key, { priority: 'grid' })
+    await vi.advanceTimersByTimeAsync(20)
+    press.at = Date.now() - 100                           // a pointer press 100 ms ago
+    w.runIdle()
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 900)
+    const c = await waiting()
+    c.typedAt.at = Date.now() - 100
+    c.w.runIdle()
+    await vi.advanceTimersByTimeAsync(5)
+    expect(oldest(c.w), 'CONTROL').toBe(OPEN)
   })
 
   it('a page nobody types on lands in its first idle time, as before', async () => {
