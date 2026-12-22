@@ -217,6 +217,9 @@ export function fitsWholeLines(def) {
   const c = def && def.compute
   return !!c && c.kind === 'script' && typeof c.source === 'string' && DEEPVUE_PORT_MARK.test(c.source)
 }
+/** Does a box write its text in the part of it on screen (`objectCanvas.js`): the chart's own scripts', whatever their label
+ *  spacing. ⛔ Never a Pine script's, nor a pasted Deepvue indicator's: theirs stands where those charts stand it. */
+export const boxTextInView = (def) => !!(def && def.compute && def.compute.kind === 'script') && !fitsWholeLines(def)
 
 /**
  * ⭐⭐ (2026-12-19, eleven grader notes: L012, L026, M029, J023, K029 and others, "the price scale does not stretch to include

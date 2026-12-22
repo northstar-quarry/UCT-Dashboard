@@ -199,6 +199,13 @@ describe("a pasted Deepvue indicator's drawings are under the candles", () => {
     expect(strokes(all, GREEN).map((c) => c.on)).toEqual(['canvas'])
     expect(hung(b.attached)).toBe(0)
   })
+  it("the chart's own script's box writes in the part of it on screen, its label spacing on or off; a ported one's does not (`boxTextInView.test.js`)", () => {
+    const of = (src, more) => { let st; const b = board(src, { onState: (s) => { st = s } }); b.sync(BARS, more); return [st.boxes.length, st.boxTextInView] }
+    const own = `indicator({ pane: 'price', outputs: { c: { type: 'value' } }, compute(bar) { if (bar.index === bar.count - 1) bar.box('b', 2, 260, 20, 250, { text: 'Zone' }); return { c: bar.close } } })`
+    expect(of(own)).toEqual([1, true])
+    expect(of(own, { presentation: { labelSpacing: false } })).toEqual([1, true])
+    expect(of(deepvue("bar.box(4, 270, 16, 230, { fillColor: '#445566' })"))).toEqual([1, undefined])
+  })
   it('a ported indicator with only lines hangs one; with nothing to draw under the candles, none', () => {
     const b = board(deepvue(line(2, 250, 20, 250))); b.sync(); b.paint()
     expect(hung(b.attached)).toBe(1)

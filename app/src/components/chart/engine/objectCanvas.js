@@ -806,7 +806,17 @@ export function paintObjects(ctx, state, m) {
       ctx.fillStyle = b.text_color || '#000000'
       ctx.textAlign = b.text_halign === 'left' ? 'left' : b.text_halign === 'right' ? 'right' : 'center'
       ctx.textBaseline = 'middle'
-      const tx = b.text_halign === 'left' ? left + 4 : b.text_halign === 'right' ? right - 4 : (left + right) / 2
+      // ⭐⭐ (2026-12-22, a support zone from 504 bars back: its middle is off the screen, and the member saw a band with no name)
+      // THE CHART'S OWN SCRIPT'S TEXT IS PLACED IN THE PART OF ITS BOX ON SCREEN, by its own alignment. It slides with the edge; its
+      // height and size are the box's. Where that part is too narrow for it, it is drawn where the whole box puts it. ⛔ Not a Pine
+      // script's, nor a ported one's.
+      let [from, to] = [left, right]
+      if (state.boxTextInView && (left < 0 || right > plotRight) && typeof ctx.measureText === 'function') {
+        const [l, r] = [Math.max(left, 0), Math.min(right, plotRight)]
+        const wide = r > l ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) + (b.text_halign === 'left' || b.text_halign === 'right' ? 4 : 0) : Infinity
+        if (wide <= r - l) { from = l; to = r }
+      }
+      const tx = b.text_halign === 'left' ? from + 4 : b.text_halign === 'right' ? to - 4 : (from + to) / 2
       const lh = px + 2
       const block = lh * lines.length
       const y0 = b.text_valign === 'top' ? top + 2 + lh / 2
