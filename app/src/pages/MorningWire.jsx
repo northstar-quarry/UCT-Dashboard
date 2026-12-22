@@ -102,14 +102,16 @@ function QuoteOfTheDay() {
       </div>
       {/* (QA pass 4 round 2) The quote comes from the server, and until it lands this block was only its label: the
           quote, its author and Save then pushed the index grid and the whole Wire down (a 0.10 to 0.13 layout shift on
-          a phone profile, the largest left on this page). Its room is held, empty, at a two-line quote's height. */}
+          a phone profile, the largest left on this page). Its room is held, empty, at a two-line quote's height.
+          (Round 3) And the quote keeps at least that room once it is in: a shorter quote used to give 8 px back, which
+          moved the index grid and the Wire under it up (0.06 of the 0.08 to 0.11 measured after round 2). */}
       {!quote && <div className={styles.quoteHold} aria-hidden="true" data-testid="quote-hold" />}
       {quote && (
-        <>
+        <div className={styles.quoteBody}>
           <div className={styles.quoteText}>&#8220;{quote.t}&#8221;</div>
           <div className={styles.quoteAuthor}>— {quote.a}{quote.src && <span className={styles.quoteSrc}> · {quote.src}</span>}</div>
           <SaveQuoteButton quote={quote} />
-        </>
+        </div>
       )}
     </div>
   )
