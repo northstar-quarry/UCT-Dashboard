@@ -6543,36 +6543,14 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] integrity smoke probe error (non-fatal): {e}")
 
-        # ── 2. Deferred full quick_check — deep net, OFF the congestion window ──
-        if _os_ic.environ.get("BARS_INTEGRITY_FULL_ENABLED", "1") != "1":
-            return
-        _marker = _os_ic.path.join(_os_ic.environ.get("DATA_DIR", "/data"), ".bars_integrity_full_ok_ts")
-        _skip_h = float(_os_ic.environ.get("BARS_INTEGRITY_FULL_SKIP_HOURS", "24"))
+        # ── 2. Deferred full quick_check — deep net, OFF the congestion window, ONLY in the quiet window ──
+        # ⛔ 2026-12-22 14:42Z: this 25.7 GB scan (238.5 s) ran in the leader at boot+600 s, twelve minutes into the
+        # session, and the leader stopped answering (web down/timeouts ~15 min). The marker's 24 h expiry drifts with
+        # the boots, so the hour it lands on is luck: `boot_heavy_scans` runs it only in the quiet window, asked at
+        # run time, and DEFERS (no marker) otherwise. Rails: tests/test_boot_heavy_scans.py.
         try:
-            if _skip_h > 0 and _os_ic.path.exists(_marker):
-                _age = _ic_t.time() - _os_ic.path.getmtime(_marker)
-                if _age < _skip_h * 3600:
-                    print(f"[startup] bars.db full integrity check SKIPPED (passed {_age/3600:.1f}h ago; gate {_skip_h}h)")
-                    return
-        except Exception:
-            pass
-        # Defer past the post-deploy load spike so the ~3-min scan lands on a warm,
-        # steady pod instead of the moment traffic swings onto the fresh instance.
-        try:
-            _ic_t.sleep(float(_os_ic.environ.get("BARS_INTEGRITY_FULL_DELAY_SECS", "600")))
-        except Exception:
-            pass
-        try:
-            _ic_t0 = _ic_t.time()
-            if not _bs_check.integrity_ok():
-                _resync(f"failed full quick_check after {_ic_t.time()-_ic_t0:.1f}s")
-            else:
-                print(f"[startup] bars.db full integrity check passed ({_ic_t.time()-_ic_t0:.1f}s)")
-                try:
-                    with open(_marker, "w") as _mf:
-                        _mf.write(str(int(_ic_t.time())))
-                except Exception:
-                    pass
+            from api.services import boot_heavy_scans as _bhs
+            _bhs.bars_full_check(integrity_ok=_bs_check.integrity_ok, on_fail=_resync)
         except Exception as e:
             print(f"[startup] bars.db full integrity_check error (non-fatal): {e}")
     if not _light_skip("sqlite-integrity"):
@@ -12297,11 +12275,12 @@ async def lifespan(app: FastAPI):
             # in the first 20 s of every boot, while members reconnect after the deploy
             # gap. Corruption is still caught and alerted, 10 minutes later.
             time.sleep(_BOOT_QUIET_S["flow_integrity_probe"])
+            # ⛔ And only in the quiet window (2026-12-22): a 1.65 GB quick_check + integrity_check on every boot ran
+            # beside the bars.db scan at 14:42Z in the session; web reads no flow.db (flow-worker serves it).
             try:
+                from api.services import boot_heavy_scans as _bhs_flow
                 from api import flow_backup
-                _fb = flow_backup.startup_integrity_check()
-                if not _fb.get("ok"):
-                    print(f"[startup] FLOW DB INTEGRITY FAILED: {_fb.get('detail')}")
+                _bhs_flow.flow_probe(check=flow_backup.startup_integrity_check)
             except Exception as _e:
                 print(f"[startup] flow.db integrity check failed (non-fatal): {_e}")
         if not _light_skip("flow-integrity-probe"):
