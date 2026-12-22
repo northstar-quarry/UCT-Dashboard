@@ -2481,6 +2481,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         run_facts = "" if refused or picture else run_facts_block(message, prior, chart)
         if run_facts:
             trace["js"]["run_facts"] = True
+        # ⭐⭐ (2026-12-22) a follow-up to a reply that said the build stopped on this chart is told the error it stops with
+        from api.services import door_stopped_build
+        if prior and not refused:
+            told = door_stopped_build.with_problem(
+                prior, turns, lambda src: door_self_verify.verify_js(src, message, chart))
+            if told is not prior:
+                trace["js"]["stopped_context"] = True
+                prior = told
         messages = _messages(message, chart, refused, turns, prior, kept,
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
                              core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
@@ -2520,6 +2528,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if prior:
                 source, name = reply_claims.synced_title_js(prior.get("source"), prior.get("name"), source, name)
                 name = name[:NAME_MAX_CHARS]
+            # ⭐⭐ (2026-12-22, rig P5599 r2 x3: a build that stopped on the chart shipped under "purple boxes mark bases
+            # ...") a build whose run on the chart's bars STOPPED is answered with that, in plain words, and nothing the
+            # writer said it draws (`door_stopped_build.reply_for`); no reply-only call is spent on words it will not carry
+            stopped_said = door_stopped_build.reply_for(verified(source)) if source else None
+            if stopped_said:
+                held = True
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);
@@ -2620,6 +2634,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if once != said:
                 trace["js"]["said_once"] = True
                 said = once
+            if stopped_said:
+                trace["js"]["stopped_reply"] = True
+                said = stopped_said
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
@@ -2639,6 +2656,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
         shape_repaired = False                      # (2026-12-13, rank 8) has a shape failure had its repair?
         shape_extra = 0                             # the one call past `MAX_CALLS` a late shape failure may get
+        stopped_extra = False                       # (2026-12-22) has a build that stopped had its one more repair?
         while extra_state["attempts"] < MAX_CALLS + shape_extra:
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
@@ -2974,7 +2992,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-21, rig P5712 rep 2) a finding that leaves the build wrong at its core
                 # (`door_self_verify.MUST_REPAIR`: a backtest that stops trading) is repaired whenever the call fits the
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
-                must = door_self_verify.must_repair(found) and dconv.another_call_fits("js_repair")
+                # ⭐⭐ (2026-12-22, rig P5599 r2: first calls of 31 s and 36 s, a run that stopped, no repair, 45 s of the
+                # turn unused) ... and so is a build that STOPPED on the chart's bars (`door_stopped_build`)
+                halted = door_stopped_build.stopped(verdict.findings)
+                must = ((door_self_verify.must_repair(found) or halted)
+                        and dconv.another_call_fits("js_repair"))
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and (hint_fits or must)):
                     verify_repaired = True
@@ -2985,6 +3007,24 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
                     continue
+                if halted:
+                    # ⭐⭐ (2026-12-22) it stopped and that repair could not start (this answer IS a repair, or the calls
+                    # are used). An earlier build of the turn that RUNS ships instead; with none, ONE more repair call
+                    # inside the member's wait (`shape_extra_fits`, as a late shape failure has), the engine's words in
+                    # it; otherwise it ships saying it stopped (`ship`)
+                    if fallback is not None and door_stopped_build.runs(verified(fallback[2])):
+                        trace["js"]["stopped_fallback"] = True
+                        return ship(*fallback)
+                    if (not stopped_extra and not shape_extra and door_stopped_build.extra_on()
+                            and (dconv.another_call_fits("js_repair") if extra_state["attempts"] < MAX_CALLS
+                                 else shape_extra_fits())):
+                        stopped_extra = True
+                        shape_extra = 1 if extra_state["attempts"] >= MAX_CALLS else 0
+                        fallback = fallback if fallback is not None else (answer, reply, source)
+                        trace["js"]["stopped_extra"] = extra_state["attempts"] + 1
+                        messages = _with_repair(messages, tool_use_id, answer,
+                                                door_self_verify.repair_note(verdict.facts, list(verdict.findings)))
+                        continue
                 # ⭐⭐ (2026-12-21, rig grades "found, and shipped unrepaired") an output that shows nothing on the whole
                 # history (`door_self_verify.SHOWS_NOTHING_CODES`) is repaired whenever a repair call fits the turn, not
                 # only inside the hint budget; this program is the fallback, and its note is said only then
