@@ -41,6 +41,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from api.services import bars_window, door_run_probe, held_only
+from api.services import door_dropped_drawings  # (2026-12-22) more drawings of a kind than the chart keeps: said
 
 logger = logging.getLogger(__name__)
 
@@ -1574,7 +1575,7 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
-            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked", "blank")}
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked", "blank", "placed")}
         return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
     except Exception:                                  # noqa: BLE001
         return {"outputs": outs, "drawings": None}
@@ -1766,7 +1767,8 @@ def check_rearms(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Fi
 #: closed at the session's end is recorded on the bar BEFORE, so the flag never cleared: no entry for a month, and the
 #: dashed stop line kept drawing a stale level on almost every bar. The check passed it. (2026-12-21, rig P5712: bar.trade
 #: now closes a session trade ON the session's last bar, so that shape clears; a flag cleared only by the script's own exit,
-#: or on a half day told on the bar after, sticks the same way, and this check stays.) A trade's own line (a stop, a
+#: or in a session whose last bars are missing, sticks the same way, and this check stays; 2026-12-22: a half day
+#: closes ON the bar that reaches 13:00 too.) A trade's own line (a stop, a
 #: target, an entry, a position) is drawn while the engine holds a trade; drawn on every bar of a long last stretch the
 #: engine held none, after a run where it followed the trades, it is a position the engine does not know of.
 TRADE_LINE_RX = re.compile(r"(?<![a-z])(?:stops?|stop[ _-]?loss|trail(?:ing)?(?:[ _-]?stop)?|targets?|entry|entries|"
@@ -2561,6 +2563,8 @@ def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     from api.services import door_selfcheck_slots   # (2026-12-21) a build that waits on what the member types
     from api.services import door_selfcheck_followup as _fu   # (2026-12-21) the parts a follow-up added or altered
     found, look = (verified_line(verdict.facts), advice_line(verdict))
+    # (2026-12-22) more drawings of a kind than the chart keeps, counted on the longer run (never a finding)
+    found = " ".join(x for x in (found, door_dropped_drawings.said_line(verdict.facts)) if x) or None
     return " ".join(x for x in (found, _fu.changed_line(verdict.facts), door_selfcheck_slots.waits_line(verdict.facts), look)
                     if x) or None
 
@@ -3495,6 +3499,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             return _skip(v, "engine:refused")          # the sandbox's own named refusal is said by its own door
         first_s = time.monotonic() - started
         work: Optional[Finding] = None
+        kept_newest = None                             # (2026-12-22) `door_dropped_drawings.fact`, of the longer run
         alive = int(((full.get("drawings") or {}).get("count")) or 0)
         may_pass_cap = bars is None and drawings_may_pass_cap(alive, len(rows), tf)
         # ⭐⭐ (2026-12-14, set d event_memory-D001 / picture-D003) A PROGRAM THAT THROWS ONLY FURTHER BACK THROWS ON THE CHART:
@@ -3519,8 +3524,9 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 try:
                     given_longer = supply(longer)
                     long_started = time.perf_counter()
-                    ssl.run(source, longer, **given_longer)
+                    long_full = ssl.run(source, longer, **given_longer)
                     long_s = time.perf_counter() - long_started
+                    kept_newest = door_dropped_drawings.fact(long_full, len(longer))
                     work = work_finding(timed, len(rows), run_s, longer, long_s) if work_estimate_on() else None
                 except der.NotSupplied:
                     pass                               # the longer reads are not in hand: the short run stands
@@ -3631,6 +3637,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.facts.update(door_run_probe.facts(source, message, v.facts, probed[0],
                                             lambda src: ssl.run(src, probed[0], **probed[1]),
                                             spent=time.monotonic() - started, carried=probed[2]))
+        if kept_newest:                                # (2026-12-22) more of a kind than the chart keeps: said
+            v.facts = {**v.facts, door_dropped_drawings.FACT: kept_newest}
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")

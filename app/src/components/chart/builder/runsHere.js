@@ -27,7 +27,7 @@
 
 import {
   computeFor, columnErrors, runtimeErrorStopOf, runtimeRunStopOf, runtimeColourStopOf, runtimeObjectsWithheld,
-  RUNTIME_ERROR_GUARD, chartClockReport,
+  runtimeRunPendingOf, RUNTIME_ERROR_GUARD, chartClockReport,
 } from '../engine/nativeRegistry'
 import { hostLaneStopOf, isHostLanePending } from '../engine/hostLaneAsync.js'
 import { RUNTIME_OBJECTS_KEY, runtimeWarmupOf, drawsRunObjectsOn, runHalfOf, carriesRunHalf } from '../engine/runtime/runtimeObjects'
@@ -99,10 +99,7 @@ export function sortFindings(found) {
 function isPending(def, cols) {
   if (isHostLanePending(cols)) return true
   // a runtime document handed to the worker answers `{}` until its columns land
-  if (def.compute && def.compute.kind === 'runtime' && cols && Object.keys(cols).length === 0) {
-    return Object.keys(columnErrors(cols) || {}).length === 0
-  }
-  return false
+  return !!(def.compute && def.compute.kind === 'runtime' && runtimeRunPendingOf(def, cols))
 }
 
 /**

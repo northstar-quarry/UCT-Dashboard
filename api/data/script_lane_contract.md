@@ -162,9 +162,9 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
 - `bar.remove(id)`: deletes a drawing (a box that ended, a level that broke).
 - Sizes are `'tiny'`, `'small'`, `'normal'`, `'large'`, `'huge'`; `width` is 1 to 10 pixels.
 
-Limits per run: at most {{MAX_DRAWINGS}} drawings alive at once (reuse ids, or `bar.remove` old ones), at most
-{{MAX_TABLE_CELLS}} table cells in all, texts of at most {{MAX_TEXT_CHARS}} characters. Past a limit the indicator is
-refused by name, never cut short silently.
+Limits per run: the newest {{MAX_DRAWINGS}} drawings of each kind are kept; older ones are dropped and the chart says how
+many (reuse an id for a drawing that moves: it is faster and clearer). At most {{MAX_TABLE_CELLS}} table cells in all, texts
+of at most {{MAX_TEXT_CHARS}} characters: past either the indicator is refused by name.
 
 A drawing last changed on the chart's newest bar while that bar is still forming can move or disappear when it closes;
 the chart says so beside it. Alerts and scans read outputs (lines, values, and colours as numbers), never drawings.
@@ -335,8 +335,8 @@ indicator({
 })
 ```
 
-Each session adds three drawings; the limit above counts the ones alive, so a script drawing one box per session over
-many sessions may `bar.remove` the oldest.
+Each session adds three drawings and the chart keeps the newest of each kind (the limit above); a script that should
+show fewer sessions may `bar.remove` the oldest.
 
 ## Rules
 

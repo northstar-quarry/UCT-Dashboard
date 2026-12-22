@@ -220,3 +220,15 @@ def test_only_a_tier1_stall_emails_the_owner(spy):
     stall_record.note(1500.0, uptime_s=5000.0, now=2_000_000.0)        # tier 2
     assert [(c["metadata"]["tier"], c["email"]) for c in spy.calls] == [(1, True), (2, False)]
     assert all(c["severity"] == "critical" for c in spy.calls), "tier 2 must still page Discord"
+
+
+def test_the_record_is_trimmed_once_per_batch_not_on_every_stall(spy, monkeypatch):
+    """The trim reads and rewrites the file on the event loop, so it must not run per stall."""
+    monkeypatch.setattr(stall_record, "MAX_RECORDS", 3)
+    monkeypatch.setattr(stall_record, "TRIM_EVERY", 5)
+    lines = lambda: len(stall_record.record_path().read_text(encoding="utf-8").splitlines())
+    seen = []
+    for i in range(6):
+        stall_record.note(1500.0, uptime_s=10.0, now=1_000_000.0 + i)
+        seen.append(lines())
+    assert seen == [1, 2, 3, 4, 5, 3], "appends 2-5 only append; the 6th trims to the cap"

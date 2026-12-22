@@ -7959,6 +7959,17 @@ def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, 
     _mark_serve("to-no-data")
     content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": reason}
     content.update(_window_signal(ticker_up, tf, True))   # settled: the vendor holds nothing at or before the cutoff
+    # (2026-12-22, the client half of #5858) ...and where the series starts, for a reused symbol while the rule is ON
+    # (`bars_series_start.contract_fields`: {} otherwise, the answer unchanged). An empty answer carries no bar contract
+    # (`_augment_with_contract` skips it), so the device would otherwise learn the start only from another answer; with
+    # it, a window before the start is settled on the device by this answer alone (barStore network `_beforeStartRows`).
+    try:
+        from api.services import bars_series_start as _series_start
+        _said = _series_start.contract_fields(ticker_up, tf)
+        if _said.get("series_start"):      # (a statement only: this answer carries no contract to clear on)
+            content.update(_said)
+    except Exception:  # noqa: BLE001 - the answer stands without it
+        pass
     _early = _earliest_held(ticker_up, tf, bars)
     if _early is not None:
         content["earliest"] = _early

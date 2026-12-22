@@ -233,6 +233,9 @@ def names_a_colour(text: Any) -> bool:
 
 
 def _hex_name(hexstr: str) -> str:
+    from api.services import chart_key                 # noqa: PLC0415 -- (2026-12-22) the colour by eye, never "silver"
+    if chart_key.on():
+        return chart_key.family(hexstr if hexstr.startswith("#") else "#" + hexstr)
     h = hexstr.lstrip("#")
     if len(h) in (3, 4):
         h = "".join(c * 2 for c in h[:3])
@@ -412,10 +415,14 @@ def legend_items(pine: Any) -> List[str]:
     return items
 
 
-def legend_items_js(source: Any) -> List[str]:
-    """The JavaScript lane's legend: each declared output with a colour and a label."""
+def legend_items_js(source: Any, turns: Any = None) -> List[str]:
+    """The JavaScript lane's legend: each output on the chart with a label, in the colour the program draws it in
+    (`chart_key.js_items`; ``turns``: the conversation, for the writer's own colour words)."""
     if not isinstance(source, str) or not source.strip():
         return []
+    from api.services import chart_key                 # noqa: PLC0415
+    if chart_key.on():
+        return chart_key.js_items(source, chart_key.said_texts(turns))
     try:
         from api.services import script_js_conversation as sjs
     except Exception:                               # noqa: BLE001

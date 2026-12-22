@@ -1,0 +1,141 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, the 5 minute scorecard) what the Deepvue layer does on every bar is listed once a run; each thing on the list still happens.",
+ "mutants": [
+  {
+   "id": "EB-1",
+   "mutant": "the program's own returned values are not kept, so bar.prev of them reads nothing",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (typeof hv === \"number\" || hv === null) (hist[hk]",
+   "to": "if (false) (hist[hk]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "OWN returned values"
+  },
+  {
+   "id": "EB-2",
+   "mutant": "a bar a program returns no value on keeps the bar before's",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "(typeof pv === \"number\" || pv === undefined || pv === null)) {\n        pc.col[__i] = typeof pv === \"number\" && isFinite(pv) ? pv : null;",
+   "to": "(typeof pv === \"number\" || pv === undefined || pv === null)) {\n        pc.col[__i] = typeof pv === \"number\" && isFinite(pv) ? pv : pc.col[__i - 1];",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "no value where it returns none"
+  },
+  {
+   "id": "EB-3",
+   "mutant": "a plain number loses its declared colour",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (pc.inks) pc.inks[__i] = pc.ink;",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "in its declared colour"
+  },
+  {
+   "id": "EB-4",
+   "mutant": "a mark is not made of the value returned",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (od.type === \"marker\" || od.type === \"barcolor\" || od.barColor) p.outs.push(",
+   "to": "if (od.type === \"barcolor\" || (od.barColor && od.type !== \"marker\")) p.outs.push(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "a number or true shows one"
+  },
+  {
+   "id": "EB-5",
+   "mutant": "a mark at an absolute place loses its price",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "absolute: !!(markers[k] && markers[k].absolute)",
+   "to": "absolute: false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "at an absolute place the number is its price"
+  },
+  {
+   "id": "EB-6",
+   "mutant": "a palette key is not read",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "pv: palettes[k] || NO_PALETTE",
+   "to": "pv: NO_PALETTE",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "by a palette key"
+  },
+  {
+   "id": "EB-7",
+   "mutant": "a background is not shaded where its value is set",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (od.type === \"background\") p.backs.push(",
+   "to": "if (od.type === \"never\") p.backs.push(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "a background is shaded"
+  },
+  {
+   "id": "EB-8",
+   "mutant": "columns lose their colour by sign",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "for (k in columnsOf) p.columns.push(",
+   "to": "for (k in {}) p.columns.push(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "columns by sign"
+  },
+  {
+   "id": "EB-9",
+   "mutant": "a fill's edge that is a price of the chart is not read",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (typeof eb !== \"number\") eb = __BUILTIN.indexOf(fp.b) >= 0 ? __at(fp.b, __i) : null;",
+   "to": "if (typeof eb !== \"number\") eb = null;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "a two colour fill"
+  },
+  {
+   "id": "EB-10",
+   "mutant": "a fixed band has no edges",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "for (k in bands) p.bands.push(",
+   "to": "for (k in {}) p.bands.push(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "and a fixed band"
+  },
+  {
+   "id": "EB-11",
+   "mutant": "every bar says it is not the last",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "stateOf(__i === 0, last)",
+   "to": "stateOf(__i === 0, false)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "barstate says the first and the last bar"
+  },
+  {
+   "id": "EB-12",
+   "mutant": "one object holds the settings of every bar",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "own = { params: p }",
+   "to": "own = { params: paramsOf }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "a setting a program writes on one bar"
+  },
+  {
+   "id": "EB-13",
+   "mutant": "a declared label is not drawn",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "for (k in drawOuts) p.draws.push(k);",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "each on its bar"
+  },
+  {
+   "id": "EB-14",
+   "mutant": "a declared table is not drawn",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "for (k in tables) p.tables.push(k);",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "each on its bar"
+  },
+  {
+   "id": "EB-15",
+   "mutant": "text by an output is not drawn",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "for (k in chars) p.chars.push(k);",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueEachBar.test.js",
+   "expectRed": "each on its bar"
+  }
+ ]
+}

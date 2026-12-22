@@ -132,3 +132,29 @@ def test_every_good_build_is_carried():
     i = src.index("if good:\n        _persist_week(week_dates[0], result)")
     assert "_carry_weekly(result)" in src[i:i + 120]
     assert "_seed_weekly_from_carry()" in inspect.getsource(cal._get_calendar_payload)
+
+
+# ── the week's coverage report survives the deploy with it (2026-12-22: one false 0% alert per deploy) ──
+def _report(today: str) -> dict:
+    return {"today": today, "days": {today: {"served": 9, "schedule_only": 4}}}
+
+
+def test_the_coverage_report_is_read_back_after_a_deploy(fresh, monkeypatch):
+    today = cal._today_et().isoformat()
+    monkeypatch.setattr(cal, "_LAST_LIVE_COVERAGE", _report(today))
+    cal._carry_weekly(_week(cal._week_dates()[0].isoformat()))
+    monkeypatch.setattr(cal, "_LAST_LIVE_COVERAGE", {})          # the new process
+    assert cal.live_coverage_report()["days"][today] == {"served": 9, "schedule_only": 4}
+
+
+def test_a_build_whose_merge_never_ran_still_reads_as_no_report(fresh, monkeypatch):
+    monkeypatch.setattr(cal, "_LAST_LIVE_COVERAGE", {})
+    cal._carry_weekly(_week(cal._week_dates()[0].isoformat()))
+    assert cal.live_coverage_report() == {}
+
+
+def test_yesterdays_coverage_report_is_not_todays(fresh, monkeypatch):
+    monkeypatch.setattr(cal, "_LAST_LIVE_COVERAGE", _report("2020-01-02"))
+    cal._carry_weekly(_week(cal._week_dates()[0].isoformat()))
+    monkeypatch.setattr(cal, "_LAST_LIVE_COVERAGE", {})
+    assert cal.live_coverage_report() == {}

@@ -29,10 +29,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-VERSION = "2026-12-21.2"
+VERSION = "2026-12-21.3"
 KEY_ENV = "SOCIALDATA_API_KEY"
 OFF_ENV = "SOCIALDATA_OFF"                    # "1" switches this service's tweets off without a deploy
 BASE_ENV = "SOCIALDATA_BASE_URL"
@@ -42,7 +42,10 @@ USD_PER_ITEM = 0.0002
 FREE_EMPTY_PER_MIN = 3
 BACKGROUND_SHARE = 0.7
 IDS_PER_CALL = 100
-_ET = ZoneInfo("America/New_York")
+try:
+    _ET = ZoneInfo("America/New_York")
+except Exception:                      # Windows Python without tzdata: the spend day may turn over an hour off
+    _ET = timezone(timedelta(hours=-5))
 
 
 def key() -> str:

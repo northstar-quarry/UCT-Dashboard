@@ -56,6 +56,10 @@ COOLDOWN_SUFFIX = ".page-cooldown.json"
 
 #: Keep the record bounded. At ~30 events/day this is ~9 weeks of history.
 MAX_RECORDS = 2000
+#: The cap is applied once per this many appends in a process (its first append included). It used to be checked on EVERY
+#: append, which read the whole file, and once full rewrote it, ON THE EVENT LOOP: the stall recorder adding to the
+#: stall. The file has been at the cap since 2026-12-21.
+TRIM_EVERY = 200
 ALERT_KEY = "loop_stalled"
 
 _lock = threading.RLock()
@@ -63,6 +67,7 @@ _lifetime_max_ms = 0.0
 _lifetime_count = 0
 _below_floor_count = 0          # >= alert threshold but under the uptime floor: counted, never paged
 _last_error: str | None = None
+_appends = 0
 
 
 def _thresholds() -> tuple[float, float, float, float]:
@@ -150,7 +155,11 @@ def _append(entry: dict) -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(entry) + "\n")
-        # Bound it. Cheap because it only runs when the file has grown past the cap.
+        # Bound it, once per TRIM_EVERY appends.
+        global _appends
+        _appends += 1
+        if _appends % TRIM_EVERY != 1:
+            return
         try:
             lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
             if len(lines) > MAX_RECORDS:
@@ -230,6 +239,7 @@ def snapshot() -> dict:
 
 
 def _reset_for_tests() -> None:
-    global _lifetime_max_ms, _lifetime_count, _below_floor_count, _last_error
+    global _lifetime_max_ms, _lifetime_count, _below_floor_count, _last_error, _appends
     with _lock:
+        _appends = 0
         _lifetime_max_ms, _lifetime_count, _below_floor_count, _last_error = 0.0, 0, 0, None

@@ -112,3 +112,6 @@
   justify-content: center;
   flex-shrink: 0;
 }
+
+/* Sign out, armed by the first tap (MoreSheet.jsx signOut): the warn tone says the next tap acts. */
+.signOutArmed, .signOutArmed .icon { color: var(--warn); }
