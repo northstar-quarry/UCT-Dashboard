@@ -77,6 +77,7 @@ from api.services import reply_voice_truth  # ⭐⭐ (2026-12-11) the reply read
 from api.services import reply_voice_shape  # ⭐⭐ (2026-12-11) the shape of every reply (REPORT-1200 communication)
 from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
+from api.services import already_there                           # (2026-12-21) a follow-up asking for what is there
 from api.services import door_call_times                         # (2026-12-12) the seconds of every call of a turn
 from api.services import kept_build                              # ⭐⭐ (2026-12-12) a finished build is never lost
 from api.services import named_indicators
@@ -19000,6 +19001,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if undo_ask(words):
             trace["carried"]["undo"] = True
             return undo_answer(revision)
+        # (2026-12-21, set N N041 / N902) "make the 4% a setting for each side" of a script whose two settings already
+        # hold it: said by the door, with their names; no writer call and nothing changed (`already_there`)
+        there = already_there.answer(words, prior) if intent == CARRIED_EDIT else None
+        if there:
+            trace["carried"]["already_there"] = True
+            return undo_answer(revision, there)
         if intent == CARRIED_ASK:
             trace["carried"]["ask"] = True
             return carried_ask_answer(prior, revision)
