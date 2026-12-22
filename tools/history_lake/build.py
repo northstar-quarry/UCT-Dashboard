@@ -437,6 +437,8 @@ class Builder:
             # bars-api's spike repairs laid over the days' bars (spike_repairs.py): bars changed per series, and
             # rows left as they are (`unchanged`, another `basis`, `missing` from the lake)
             "spike": spike_repairs.new_stats(),
+            # --digests: days folded whose day digest failed (folded and published without it)
+            "digest_skipped": [],
         }
 
     # ---- ledger ---------------------------------------------------------
@@ -535,14 +537,22 @@ class Builder:
         pos = {nm: i for i, nm in enumerate(dd.names)} if rep else {}
         held: Dict[str, tuple] = {}                  # series -> (rec, offs, changed) a roll-up reads
         vol_base = None                              # the day's 15m (rec, offs): the 30 / 60 / 60e volume's base
-        digest = day_digest.new_doc(day, sorted(self.symbols) if self.symbols else None) \
-            if self.digest_dir is not None else None
+        digest = None
+        if self.digest_dir is not None:
+            try:
+                digest = day_digest.new_doc(day, sorted(self.symbols) if self.symbols else None)
+            except Exception as exc:  # noqa: BLE001 - a digest never fails a fold (_digest_skipped)
+                digest = self._digest_skipped(day, exc)
         if dd.stats["rows"]:
             for series in SERIES:
                 rec, offs = aggregate(dd, series)
                 if digest is not None and series in day_digest.SERIES:
                     # the arbiter's digest reads the EXACT resample: before a repair or a volume rule touches it
-                    day_digest.add_series(digest, series, dd.names, rec, offs)
+                    # (30 / 60 / 60e take bars-api's volume from the day's exact 15m: R6, day_digest.series_cells)
+                    try:
+                        day_digest.add_series(digest, series, dd.names, rec, offs, vol_base)
+                    except Exception as exc:  # noqa: BLE001 - a digest never fails a fold
+                        digest = self._digest_skipped(day, exc)
                 if rep and series in spike_repairs.SERVER_SERIES:
                     changed = spike_repairs.overlay(series, rec, offs, pos, rep, self.summary["spike"])
                     if series in spike_repairs.ROLLUP_SERIES.values():
@@ -574,7 +584,10 @@ class Builder:
             held.clear()
             vol_base = None
         if digest is not None:
-            day_digest.write(self.digest_dir, digest)
+            try:
+                day_digest.write(self.digest_dir, digest)
+            except Exception as exc:  # noqa: BLE001 - a digest never fails a fold
+                self._digest_skipped(day, exc)
         t2 = time.perf_counter()
         st = dd.stats
         self.day_info[day] = {"size": size, "rows": st["rows"], "session": bucketing.SESSION_RULE,
@@ -596,6 +609,13 @@ class Builder:
                  + (f"  anomalies {s['days'][-1]['anomalies']}" if s['days'][-1]['anomalies'] else ""))
         if not keys:
             self._settle_days()
+
+    def _digest_skipped(self, day: str, exc: BaseException) -> None:
+        """--digests: a day whose digest failed (a bucketing edge, memory, a full disk) is folded and published WITHOUT
+        its digest: bars-api's parity pass skips a day it has no digest for. Counted and logged (no price, no hash)."""
+        self.summary["digest_skipped"].append(day)
+        self.log(f"{day}: day digest skipped ({type(exc).__name__}); the fold goes on")
+        return None
 
     def _check_spill_room(self) -> None:
         if not self.min_spill_free:

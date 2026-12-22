@@ -133,5 +133,23 @@
    "python_round": 9876543211,
    "why": "no tie: both rules agree"
   }
- ]
+ ],
+ "tier": [
+  {
+   "what": "DCGO 5m 2026-12-18 15:35 ET open",
+   "raw": 197850,
+   "tier": 1979
+  },
+  {
+   "what": "AVXL 60m 2026-12-09 09:30 ET low",
+   "raw": 700050,
+   "tier": 7001
+  },
+  {
+   "what": "AVXL 60m 2026-12-09 09:30 ET close",
+   "raw": 745250,
+   "tier": 7453
+  }
+ ],
+ "tier_about": "What bars-api STORES for a settled sub-$1 half-tick: `tier` (1e-4 units) as /api/bars served it (public GETs of the PR #6047 review, 2026-12-22), `raw` the same bar's price resampled from the vendor's day file (1e-6 units). The tier holds the half-up value on settled days, so the lake's R5 grain paints what /api/bars paints."
 }

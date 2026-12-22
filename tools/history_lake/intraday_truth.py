@@ -11,9 +11,11 @@ THE RULES (every function below names the one it implements):
 
   R1 session      keep only bars starting in [04:00, close + 4 h) on their own ET date (`bucketing.SESSION_RULE`): the
                   vendor's overnight session (filed with the day from 2026-12-07) is never arbitrated.
-  R2 early close  on a 13:00-close day no bucket overlapping [13:00, 16:00) is arbitrable: the day files hold no minute
-                  13:01-15:59 and their 13:00 minute is the closing cross alone. Such buckets are LEFT OUT (never a
-                  junk delete, never a hole fill).
+  R2 early close  on a 13:00-close day no bucket overlapping [13:00, 16:00) is arbitrable: bars-api REBUILDS those
+                  buckets from trades, not from the vendor's aggregates (`bars_vendor_check`: "no bar of a half day's
+                  13:01 to 16:00 ET"), so the minutes cannot arbitrate them. (Not because the files lack them: the
+                  2024-11-29 / 2025-12-24 files hold no minute 13:01-15:59, but 2026-11-27's holds 50,954.) Such
+                  buckets are LEFT OUT: never a junk delete, never a hole fill; only coverage is lost.
   R3 settled      a day is arbitrable only once at least one full session has followed it: the vendor re-rounds the
                   newest day's REST prices to 4 decimals about a session later. Proven by the vendor's file of a LATER
                   day existing (it is posted after that later session ended), so no holiday list is needed.
@@ -21,19 +23,22 @@ THE RULES (every function below names the one it implements):
   R5 price grain  a 4-decimal price is DECIMAL HALF-UP on the 1e-6 integer, `(x + 50) // 100` (units of 1e-4). NOT
                   Python's `round(x / 1e6, 4)`, which rounds the binary float and gives the lower value on many sub-$1
                   half-ticks (0.70005 -> 0.7000; the vendor's settled bar says 0.7001): the i2 mechanism.
-  R6 volume       every series' volume (1 / 5 / 15 / 30 / 60 / 60e) = the EXACT sum of the minutes' (fractional)
-                  volumes, truncated ONCE to whole shares. DECIDED 2026-12-22 as the single authority: it is the
-                  vendor's own 30m / 60m rule (99.94% / 99.90%); bars-api's sum of truncated 15m volumes is to be
-                  migrated to it (a later PR), and the lake stores the exact sum again (server_volume.py, rule 2).
+  R6 volume       1 / 5 / 15: the EXACT sum of the minutes' (fractional) volumes truncated ONCE to whole shares (the
+                  vendor's 5m / 15m bars, and bars-api, agree). 30 / 60 / 60e: BARS-API'S SERVED RULE, the sum of the
+                  bucket's 15m bars' WHOLE shares (`server_volume.py` rule 1, #5357: the lake and the devices already
+                  follow it, and bars-api cannot follow any other from its stored whole-share 15m). That is the single
+                  authority (decided 2026-12-22). The vendor's own 30m / 60m truncate the exact sum once (PR0: 99.94% /
+                  99.90%); the digest carries that sum beside the authority's, for information only.
 
 UNITS. Rows are int64 [t, o, h, l, c, v, n]: t epoch seconds (bar start), prices and volume exact integers at 1e-6
 (piece.WORK_SCALE, `build.read_day`'s columns), n the trade count. A bar AT THE GRAIN is int64 [t, o4, h4, l4, c4, vw]:
 prices in units of 1e-4 (R5), volume in whole shares (R6). Integers on both sides, so a digest is exact and the same in
-any language (`grain_cases.json` holds the cases both test suites read).
+any language (app/src/data/deviceStore/truthPrice.cases.json holds the R5 cases both test suites read).
 
 SPLITS. The day files and the lake pieces are RAW. A bar on a split-adjusted basis (bars-api's `adjusted=true`) is
 `grain(bar, factor)`: prices divided by the cumulative factor f and volume multiplied by it EXACTLY (fractions, no float),
-then R5 / R6 once. The digest is written raw (factor 1); a comparer applies the factor of the day it reads.
+then R5 / R6 once; a 30 / 60 / 60e volume is the sum of trunc(f x v15) of its 15m parts. The digest is written raw
+(factor 1); a comparer applies the factor of the day it reads.
 """
 from __future__ import annotations
 
@@ -51,6 +56,9 @@ SCALE = 10 ** 6                       # piece.WORK_SCALE: the minutes' price and
 PRICE_STEP = 100                      # 1e-6 -> 1e-4
 #: the series the arbiter answers for (R4: no D / W / M). 60 = bars-api's rth grid (09:30-anchored), 60e = clock hours.
 SERIES = ("1", "5", "15", "30", "60", "60e")
+#: R6: the series whose volume is the sum of their 15m parts' whole shares (bars-api's served rule, server_volume.ROLLED)
+ROLLED = ("30", "60", "60e")
+PARTS = "15"
 REFUSED = ("D", "W", "M", "1d", "1w", "1M")
 
 Factor = Union[int, Fraction]
@@ -194,11 +202,34 @@ def truth_bars(rows: np.ndarray, series: str, day: str, factor: Factor = 1) -> n
     """R1 + R2 + R5 + R6: one ticker's minutes of `day` -> the arbiter's bars of `series` at the grain, int64
     [t, o4, h4, l4, c4, vw], the R2-left-out buckets dropped. R3 is the caller's (`is_settled`): a day's bars are the
     same whenever they are computed; whether they may be COMPARED yet is a question about the day."""
-    bars = resample(session_minutes(rows, day), series, day)
+    minutes = session_minutes(rows, day)
+    bars = resample(minutes, series, day)
     if bars.shape[0] == 0:
         return np.zeros((0, 6), dtype=np.int64)
     bars = bars[arbitrable(bars[:, 0], series, day)]
-    return grain(bars, factor)
+    out = grain(bars, factor)
+    if series in ROLLED:
+        whole = rolled_volume(minutes, series, day, factor)
+        out[:, 5] = [whole[int(t)] for t in out[:, 0]]
+    return out
+
+
+def rolled_volume(minutes: np.ndarray, series: str, day: str, factor: Factor = 1) -> dict:
+    """R6 for 30 / 60 / 60e: {bucket start: the sum over the bucket's 15m parts of each part's whole shares} (times the
+    split factor exactly, then truncated per part). bars-api's served rule; equal to `server_volume.apply` (pinned by
+    tests/test_history_lake_intraday_truth.py)."""
+    if series not in ROLLED:
+        raise TruthError(f"series {series!r} is not rolled up from 15m")
+    parts = resample(minutes, PARTS, day)
+    out: dict = {}
+    if parts.shape[0] == 0:
+        return out
+    starts = bucketing.series_bucket_starts(parts[:, 0], series, day)
+    f = Fraction(factor)
+    for b, v in zip(np.asarray(starts).tolist(), parts[:, 5].tolist()):
+        w = int(v) // SCALE if f == 1 else int((Fraction(int(v), SCALE) * f).__floor__())
+        out[int(b)] = out.get(int(b), 0) + w
+    return out
 
 
 def grain_case(x: int) -> dict:
@@ -210,5 +241,5 @@ def as_rows(bars: Sequence[Sequence[int]]) -> np.ndarray:
     return np.asarray(bars, dtype=np.int64).reshape(-1, 7)
 
 
-__all__ = ["SCALE", "SERIES", "TruthError", "price4", "price4_float", "volume_whole", "grain", "session_minutes",
+__all__ = ["SCALE", "SERIES", "ROLLED", "TruthError", "rolled_volume", "price4", "price4_float", "volume_whole", "grain", "session_minutes",
            "resample", "is_early_close", "arbitrable", "is_settled", "truth_bars", "grain_case", "as_rows"]

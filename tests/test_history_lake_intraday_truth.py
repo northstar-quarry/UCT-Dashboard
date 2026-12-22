@@ -52,6 +52,17 @@ def test_r5_the_python_round_column_is_the_server_s_own_rounding():
     assert len(differ) >= 6
 
 
+def test_r5_is_what_bars_api_stores_for_a_settled_half_tick():
+    """The tier (bars-api's store, as /api/bars served it) holds the HALF-UP value of a settled sub-$1 half-tick, and
+    Python's round of the float would have drawn the other one: R5 makes the lake paint what the tier paints."""
+    tier = json.loads((REPO / "app/src/data/deviceStore/truthPrice.cases.json").read_text("utf-8"))["tier"]
+    assert len(tier) >= 3
+    for c in tier:
+        assert c["raw"] % 100 == 50, c                                    # a half-tick on the 1e-6 integer
+        assert T.price4(c["raw"]) == c["tier"], c
+        assert int(round(round(c["raw"] / 1e6, 4) * 1e4)) != c["tier"], c  # the float's round is the wrong side
+
+
 def test_r5_the_cases_file_is_what_the_module_generates():
     assert [dict(T.grain_case(c["raw"]), why=c["why"]) for c in CASES] == CASES
 
@@ -136,23 +147,50 @@ def test_r5_a_sub_dollar_half_tick_takes_the_vendor_s_settled_price():
     assert round(700_050 / 1e6, 4) == 0.7                          # what Python's round would have drawn
 
 
-def test_r6_every_series_volume_is_the_exact_minute_sum_truncated_once():
+def test_r6_5_and_15_truncate_the_exact_sum_once_30_60_60e_sum_their_15m_whole_shares():
+    """R6: 1 / 5 / 15 = the exact minute sum truncated once; 30 / 60 / 60e = bars-api's served rule, the sum of the
+    bucket's 15m parts' whole shares (server_volume.py rule 1), NOT the vendor's truncate-once of the exact sum."""
     day = FULL
-    vols = [1_600_000, 1_600_000, 1_600_000, 1_600_000]            # 1.6 shares a minute: 15m parts 3.2 + 3.2
-    rows = T.as_rows([minute(day, 10, m, 1_000_000, 1_000_000, 1_000_000, 1_000_000, v)
-                      for m, v in zip((0, 14, 15, 29), vols)])
+    rows = T.as_rows([minute(day, 10, m, 1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_800_000)
+                      for m in (0, 14, 15, 29)])                    # 1.8 shares a minute: 15m parts 3.6 + 3.6
+    assert T.truth_bars(rows, "5", day)[:, 5].tolist() == [1, 1, 1, 1]
     assert T.truth_bars(rows, "15", day)[:, 5].tolist() == [3, 3]
-    assert T.truth_bars(rows, "30", day)[:, 5].tolist() == [6]     # trunc(6.4): both rules agree here
-    rows[:, 5] = [1_800_000, 1_800_000, 1_800_000, 1_800_000]      # 3.6 + 3.6 = 7.2: bars-api's rule says 3 + 3 = 6
-    assert T.truth_bars(rows, "30", day)[:, 5].tolist() == [7]
-    assert T.truth_bars(rows, "60", day)[:, 5].tolist() == [7]
-    assert T.truth_bars(rows, "60e", day)[:, 5].tolist() == [7]
+    for series in T.ROLLED:
+        assert T.truth_bars(rows, series, day)[:, 5].tolist() == [6], series       # 3 + 3, not trunc(7.2) = 7
+    assert T.rolled_volume(T.session_minutes(rows, day), "30", day) == {ts(day, 10, 0): 6}
+    with pytest.raises(T.TruthError):
+        T.rolled_volume(rows, "15", day)
 
 
-def test_a_split_applies_its_factor_exactly_before_the_one_rounding():
-    """The ARAI shape (a 1-for-48 reverse split after the day, PR0: the device's trunc(f x exact sum) 1,966 against
-    bars-api's sum of truncated adjusted 15m parts 1,964): the arbiter's adjusted volume is truncated ONCE, after the
-    factor (R6), and its prices are rounded once, after the factor, exactly (R5)."""
+def test_r6_rolled_volume_is_the_lake_s_own_server_volume_rule():
+    """intraday_truth.rolled_volume (the reference) and server_volume.apply (the lake's, and the digest's vectorized
+    path) are one rule: equal on a fractional day for every rolled series."""
+    from tools.history_lake import server_volume as SV
+    day = FULL
+    rng = random.Random(5)
+    rows = T.as_rows([minute(day, h, m, 1_000_000, 1_000_000, 1_000_000, 1_000_000, rng.randint(1, 9_999_999))
+                      for h in range(4, 20) for m in range(0, 60, 7)])
+    for series in T.ROLLED:
+        mine = T.rolled_volume(rows, series, day)
+        rec = np.zeros(0, dtype=BLD.RECORD)
+        bars = T.resample(rows, series, day)
+        rec = np.zeros(bars.shape[0], dtype=BLD.RECORD)
+        for j, k in enumerate(("t", "o", "h", "l", "c", "v", "n")):
+            rec[k] = bars[:, j]
+        fifteen = T.resample(rows, "15", day)
+        base = np.zeros(fifteen.shape[0], dtype=BLD.RECORD)
+        for j, k in enumerate(("t", "o", "h", "l", "c", "v", "n")):
+            base[k] = fifteen[:, j]
+        SV.apply(series, rec, np.array([0, rec.size]), base, np.array([0, base.size]),
+                 lambda t, _s=series: BLD.bucketing.series_bucket_starts(t, _s, day))
+        assert {int(t): int(v) // T.SCALE for t, v in zip(rec["t"], rec["v"])} == mine, series
+        assert any(mine[int(b[0])] != int(b[5]) // T.SCALE for b in bars), series     # the fixture tells them apart
+
+
+def test_a_split_applies_its_factor_exactly_before_the_rounding():
+    """The ARAI shape (a 1-for-48 reverse split after the day). PR0: bars-api's sum of truncated adjusted 15m parts
+    1,964 against the device's trunc(f x exact sum) 1,966. The arbiter's adjusted 30 / 60 / 60e volume is bars-api's
+    rule, the sum of trunc(f x v15) (R6); prices are rounded once, after the factor, exactly (R5)."""
     day = "2026-08-26"
     parts = [23_000_500_000, 24_100_700_000, 23_900_300_000, 23_400_900_000]   # four 15m parts at 1e-6 (shares)
     rows = T.as_rows([minute(day, h, m, 1_000_100, 1_000_100, 1_000_100, 1_000_100, v)
@@ -160,9 +198,9 @@ def test_a_split_applies_its_factor_exactly_before_the_one_rounding():
     f = Fraction(1, 48)                                             # raw / f = adjusted price, raw * f = volume
     bar = T.truth_bars(rows, "60", day, factor=f)                  # the rth 09:30 hour holds all four
     assert bar.shape == (1, 6)
-    exact = Fraction(sum(parts), 10 ** 6) * f
-    assert bar[0, 5] == int(exact) == 1966
-    assert sum(int(Fraction(v, 10 ** 6) * f) for v in parts) == 1965  # bars-api's rule on the same parts: not it
+    assert bar[0, 5] == sum(int(Fraction(v, 10 ** 6) * f) for v in parts) == 1965
+    assert int(Fraction(sum(parts), 10 ** 6) * f) == 1966           # the vendor's / device's truncate-once: not it
+    assert T.truth_bars(rows, "15", day, factor=f)[:, 5].tolist() == [int(Fraction(v, 10 ** 6) * f) for v in parts]
     assert bar[0, 1] == 480048                                      # 1.0001 x 48 = 48.0048 exactly
     # a forward split: 2-for-1 halves 1.0001 to 0.50005, a half-tick: half-up, exactly (never the float's side)
     half = T.grain(T.as_rows([[0, 1_000_100, 1_000_100, 1_000_100, 1_000_100, 2_469_000_001, 1]]), Fraction(2))
@@ -272,18 +310,73 @@ def test_the_digest_is_deterministic_and_changes_exactly_when_a_bar_does(tmp_pat
     assert pa.read_bytes() == pb.read_bytes()
 
 
-def test_the_digest_does_not_see_a_rule_laid_over_the_lake_s_own_bars(tmp_path, monkeypatch):
-    """The arbiter's digest reads the EXACT resample: a rule laid over the lake's own bars after aggregation (here a
-    stand-in volume rule that zeroes every 30 / 60 / 60e volume) never reaches it."""
+def test_the_lake_s_own_pieces_hash_to_the_digest_at_the_grain(tmp_path):
+    """The lake as built (server_volume.py rule 1: 30 / 60 / 60e = the 15m parts' whole shares), taken to the grain, IS
+    the digest's bars for every series; the informational vendor sum of the rolled series is the exact sum truncated
+    once, and on this fractional day it differs from the authority's somewhere."""
+    from tools.history_lake import piece as P
     day = FULL
     raw = _raw(tmp_path / "raw", day)
-    _build(raw, tmp_path / "a", day)
-    import tools.history_lake.server_volume as SV
-    if hasattr(SV, "apply"):
-        monkeypatch.setattr(SV, "apply", lambda series, rec, *a, **k: rec.__setitem__("v", rec["v"] * 0))
-    _build(raw, tmp_path / "b", day)
-    assert DG.path_for(tmp_path / "a" / DG.DIGEST_DIR, day).read_bytes() == \
-        DG.path_for(tmp_path / "b" / DG.DIGEST_DIR, day).read_bytes()
+    _build(raw, tmp_path / "out", day)
+    doc = DG.decode(DG.path_for(tmp_path / "out" / DG.DIGEST_DIR, day).read_bytes())
+    dd = BLD.read_day(raw / day[:4] / f"{day}.csv.gz", day)
+    apart = 0
+    for sym in ("AAA", "BBB"):
+        for k, series in enumerate(T.SERIES):
+            dec = P.decode_piece((tmp_path / "out" / P.piece_relpath(series, sym, P.period_of(series, day))).read_bytes())
+            ps, vs = int(dec["header"]["pscale"]), int(dec["header"]["vscale"])
+            rows = np.stack([np.asarray(dec["t"], dtype=np.int64)]
+                            + [np.asarray(dec[c], dtype=np.int64) * (T.SCALE // ps) for c in ("o", "h", "l", "c")]
+                            + [np.asarray(dec["v"], dtype=np.int64) * (T.SCALE // vs)], axis=1)
+            cell = doc["symbols"][sym][k]
+            assert cell[:3] == DG.entry(T.grain(rows))[:3], (sym, series)
+            if series in T.ROLLED:
+                exact = T.resample(_minutes_of(dd, sym), series, day)
+                assert cell[3] == int((exact[:, 5] // T.SCALE).sum())
+                apart += cell[3] != cell[1]
+            else:
+                assert len(cell) == 3
+    assert apart > 0
+
+
+def _quiet_build(raw, out, day, lines):
+    return BLD.Builder(Path(raw), Path(out), quality=5, digests=True, log=lines.append).run(day)
+
+
+@pytest.mark.parametrize("where", ["add_series", "write", "new_doc"])
+def test_a_failing_digest_never_fails_the_fold(tmp_path, monkeypatch, where):
+    """A digest that raises (a bucketing edge, memory, a full disk) costs that day's digest only: the day is folded,
+    its pieces written and the ledger records it; the log says so in counts, and the summary names the day."""
+    import errno
+    day = FULL
+    raw = _raw(tmp_path / "raw", day)
+    plain = tmp_path / "plain"
+    BLD.Builder(raw, plain, quality=5, log=lambda *_: None).run(day)
+
+    def boom(*a, **k):
+        raise OSError(errno.ENOSPC, "No space left on device") if where == "write" else MemoryError()
+    monkeypatch.setattr(BLD.day_digest, where, boom)
+    lines = []
+    summary = _quiet_build(raw, tmp_path / "out", day, lines)
+    assert summary["digest_skipped"] == [day]
+    assert f"{day}: day digest skipped" in "\n".join(lines)
+    assert not DG.path_for(tmp_path / "out" / DG.DIGEST_DIR, day).exists()
+    assert not list((tmp_path / "out").rglob("*.tmp"))
+    assert day in json.loads((tmp_path / "out" / "ledger.json").read_text())["days"]
+    for p in sorted((plain / "v1").rglob("*.ubh")):                # the pieces are the build's without digests
+        assert (tmp_path / "out" / p.relative_to(plain)).read_bytes() == p.read_bytes(), p
+
+
+def test_a_write_that_fails_midway_leaves_no_temp_file(tmp_path, monkeypatch):
+    calls = []
+
+    def fail_replace(src, dst):
+        calls.append(src)
+        raise OSError("disk gone")
+    monkeypatch.setattr(DG.os, "replace", fail_replace)
+    with pytest.raises(OSError):
+        DG.write(tmp_path, DG.new_doc(FULL))
+    assert calls and not list(tmp_path.iterdir())
 
 
 def test_without_digests_the_builder_writes_none(tmp_path):

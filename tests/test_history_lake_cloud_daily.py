@@ -513,3 +513,44 @@ def test_the_runner_builds_with_digests(tmp_path, monkeypatch):
     (tmp_path / "tree").mkdir()
     assert CD._build(tmp_path / "raw", tmp_path / "tree", ["2026-12-18"], 1) == 0
     assert "--digests" in seen[0]
+
+
+class _DigestPutFails(FakeS3):
+    def put_object(self, Bucket, Key, Body, ContentType=None, IfNoneMatch=None, IfMatch=None):
+        if "/digests/" in Key:
+            raise OSError("R2 refused the digest")
+        return super().put_object(Bucket, Key, Body, ContentType, IfNoneMatch, IfMatch)
+
+
+def test_a_digest_upload_that_fails_never_fails_the_run(world):
+    """lake_state.put_digests after the ledger: a refused digest upload is counted, the run still succeeds and the
+    ledger and packs are what they would have been."""
+    tmp_path, raw, r2, vend = world
+    r2 = _DigestPutFails(r2.objects)
+
+    def build_with_digests(raw_, tree, days, jobs):
+        BLD.Builder(raw_, tree, quality=5, packs=True, digests=True, **QUIET).run(",".join(days))
+        return 0
+
+    assert _run(tmp_path, r2, vend, builder=build_with_digests) == CD.EXIT_OK
+    assert not [k for k in r2.objects if "/digests/" in k]
+    led = json.loads(r2.objects[f"{PREFIX}state/ledger.json"])
+    assert sorted(led["days"]) == sorted(DAYS_A + DAYS_B)
+
+
+def test_put_digests_counts_missing_and_refused_digests_and_never_raises(tmp_path):
+    from tools.history_lake import day_digest as DG
+    DG.write(tmp_path, DG.new_doc("2026-12-18"))
+    DG.write(tmp_path, DG.new_doc("2026-12-21"))
+    lines = []
+
+    class Half(FakeS3):
+        def put_object(self, Bucket, Key, Body, ContentType=None, IfNoneMatch=None, IfMatch=None):
+            if Key.endswith("2026-12-21.json.gz"):
+                raise RuntimeError("503")
+            return super().put_object(Bucket, Key, Body, ContentType, IfNoneMatch, IfMatch)
+    s3 = Half()
+    st = CD.lake_state.LakeState(s3, "bkt", PREFIX)
+    assert st.put_digests(tmp_path, ["2026-12-17", "2026-12-18", "2026-12-21"], log=lines.append) == 1
+    assert lines == ["[lake-digest] 1 day digests sent, 2 missing or failed"]
+    assert list(s3.objects) == [f"{PREFIX}state/digests/2026-12-18.json.gz"]

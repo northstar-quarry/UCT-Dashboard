@@ -32,6 +32,16 @@ describe('truthPrice: the arbiter\'s grain (R5), held to the shared cases', () =
   })
 })
 
+describe('truthPrice paints what bars-api STORES for a settled half-tick', () => {
+  it(`answers the tier's value on every measured bar (${cases.tier.length}), where serverPrice would not`, () => {
+    expect(cases.tier.length).toBeGreaterThanOrEqual(3)
+    for (const c of cases.tier) {
+      expect(units(truthPrice(c.raw / 1e6))).toBe(c.tier)
+      expect(units(serverPrice(c.raw / 1e6))).not.toBe(c.tier)
+    }
+  })
+})
+
 describe('lakeBar takes the arbiter\'s grain for prices', () => {
   it('the sub-$1 half-tick of PR0 (file 0.70005) enters the store as the vendor\'s settled 0.7001, not 0.7', () => {
     const cols = { t: [1765000000], o: [0.70005], h: [0.70185], l: [0.70005], c: [0.70305], v: [1234.987654] }
