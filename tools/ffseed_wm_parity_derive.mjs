@@ -21,7 +21,7 @@ const COLS = ['t', 'o', 'h', 'l', 'c', 'v']
 /** One symbol's pack rows as the engine hands them to the page (engine.js `_lookup`: pack, asof, whole, through). */
 function packCols(p) {
   if (!p) return null
-  const cols = { pack: true, ...(p.whole === false ? { seriesFrom: p.historyRev, build: 'b' } : { whole: true }), asof: p.asof, through: Date.UTC(+p.asof.slice(0, 4), +p.asof.slice(5, 7) - 1, +p.asof.slice(8, 10)) / 1000 + 86400 }
+  const cols = { pack: true, ...(p.whole === false ? { seriesFrom: p.historyRev, build: 'b' } : { whole: true }), ...(Number.isSafeInteger(p.endedOn) ? { endedOn: p.endedOn } : {}), asof: p.asof, through: Date.UTC(+p.asof.slice(0, 4), +p.asof.slice(5, 7) - 1, +p.asof.slice(8, 10)) / 1000 + 86400 }
   for (const k of COLS) cols[k] = Float64Array.from(p[k])
   return cols
 }

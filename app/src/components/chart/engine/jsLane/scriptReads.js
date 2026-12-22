@@ -178,7 +178,8 @@ export function parseReadKey(key) {
       ? { base: `|${tf}|close`, sym, tf, field, back: 0, raw: true } : null
   }
   if (parts.length === 4 && parts[3] === READ_INSIDE) {
-    if (tf !== 'D') return null
+    // a daily read (any symbol), or (2026-12-21) a weekly or monthly read of the chart's own symbol
+    if (!(tf === 'D' || (!sym && (tf === 'W' || tf === 'M')))) return null
     return { base: readHelperOf(field) ? `${sym}|${tf}|close` : `${sym}|${tf}|${field}`, sym, tf, field, back: 0, inside: true }
   }
   let back = 0

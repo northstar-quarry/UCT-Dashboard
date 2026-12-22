@@ -1392,6 +1392,7 @@ def build_env(sandbox: Path, tmp: Path, pins: dict, stub_port: int, flag_on: boo
         "TEMP": str(tmp), "TMP": str(tmp), "TMPDIR": str(tmp),
         "PYTHONUNBUFFERED": "1", "COMING_SOON_MODE": "0",
         "TWITTERAPI_IO_BASE_URL": f"http://127.0.0.1:{stub_port}", "TWITTERAPI_IO_API_KEY": "stub-key-not-real",
+        "SOCIALDATA_API_KEY": "", "SOCIALDATA_OFF": "1",      # the stub speaks the old vendor's shape; never spend here
         "NOTEBOOK_CONFLICT_UX_ON": "1", "NOTEBOOK_OFFLINE_READ_ON": "1", "NOTEBOOK_ATTACHMENTS_ON": "1",
         "SMOKE_AUTH_DB": str(sandbox / "auth.db"), "SMOKE_T0": str(t0),
         "SMOKE_DENIED_LOG": str(run / "outbound-denied.jsonl"), "SMOKE_FETCH_TRACE": str(run / "fetch-bars.jsonl"),
