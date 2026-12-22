@@ -12854,6 +12854,14 @@ function StockChartBody({
       { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride,
         plotWidthPx: plotWidthOf(chart, containerRef.current) })
     try { chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { /* mid-load */ }
+    // ⛔ (2026-12-22, the date sweep of 12-21 on production: 6 of 14 "Latest" presses on W/M charts moved a SECOND time
+    // 180-250 ms after the click: 52 bars across, then 125) THIS FRAME ENDS A SWITCH'S SETTLING GUARD, as every frame stated
+    // outright does (restoreView: the double buffer's mirror, UCT Agent's Undo). A timeframe press arms the guard with the
+    // OUTGOING view's width (a D chart's 125 bars) and only a later commit of the same bar count releases it; a date jump
+    // on D/W/M commits no rows (the anchor frame is this effect's), so the guard was still armed when the date was
+    // handed back, and the first commit after it (the present's revalidation) re-pinned that old width over the default
+    // this effect had just drawn: two pictures for one press. Later commits keep this frame (the bars-from-right remap).
+    pendingTfReframeRef.current = null
     reReportAtAnchor()
   }, [_anchorKey, anchorIdx, filteredBars, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride])  // eslint-disable-line react-hooks/exhaustive-deps -- anchorDate is in _anchorKey
 
