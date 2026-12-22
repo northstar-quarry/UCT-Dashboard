@@ -8,6 +8,7 @@
 import { NOT_RUN_HEADLINE } from '../runsHere'
 import { foldReply } from './foldReply'
 import { consolidatedNotes, friendlyRefusal, plainLines, plainText, splitDoesNot } from './plainWords'
+import { changedLine } from './changedWords'
 
 /** Did UCT's own check run this on bars? The answer's facts say so (`verified`); the sentence is for an answer kept from before. */
 const uctRanIt = (t) => !!(t.verified && Number(t.verified.bars) > 0) || /\bChecked on \d+ /.test(t.said || '')
@@ -105,7 +106,7 @@ export function withoutCountLine(text) {
   return out === text ? text : out.replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n').trim()
 }
 
-export function dockText(t, { current = false, words = '', tableRows = null } = {}) {
+function replyText(t, { current = false, words = '', tableRows = null } = {}) {
   // ...and a name in code-style backticks is a name: the dock sets no code, so the marks themselves were shown
   if (t && typeof t.said === 'string') t = { ...t, said: withoutCountLine(t.said).replace(/`([^`\n]{1,60})`/g, '$1') }
   const out = { meaning: '', text: [], more: '', notIncluded: [], notes: [], steps: [], choices: [], tone: null }
@@ -143,9 +144,18 @@ export function dockText(t, { current = false, words = '', tableRows = null } = 
   return { ...out, text: plainLines(t.lines).slice(0, 3) }
 }
 
+/** The text of one entry (see the note above `replyText`), with `changed`: what a follow-up changed, read off the indicator
+ *  itself (`whatChanged.js`, said by `changedWords.js`), drawn under the reply. '' for every entry that carries none. */
+export function dockText(t, ctx) {
+  const d = replyText(t, ctx)
+  const kind = t && t.kind
+  const shows = kind === 'patched' || kind === 'script-js'
+  return { ...d, changed: shows ? changedLine(t.changed) : '' }
+}
+
 /** The same as one block of text, for a reader that has no dock: the card's meaning first, as the eye meets it. */
 export function dockPlain(t, ctx) {
   const d = dockText(t, ctx)
-  return [d.meaning, ...d.text, d.more ? `[Folded. The member sees this only after pressing "More about this": ${d.more}]` : '', d.notIncluded.length ? `Not included: ${d.notIncluded.join('; ')}.` : '', ...d.notes,
+  return [d.meaning, ...d.text, d.more ? `[Folded. The member sees this only after pressing "More about this": ${d.more}]` : '', d.changed, d.notIncluded.length ? `Not included: ${d.notIncluded.join('; ')}.` : '', ...d.notes,
     d.steps.length || d.choices.length ? `[Buttons: ${[...d.steps.map((s) => s.label), ...d.choices].join(' | ')}]` : ''].filter(Boolean).join('\n')
 }

@@ -20,7 +20,7 @@ describe('fire count', () => {
     const expected = bars.map((_, i) => i).filter((i) => i >= start && i % 10 === 0).length
     expect(f.count).toBe(expected)
     expect(f.key).toBe('buy')
-    expect(firedWords(f)).toBe(`Fired ${expected} times in the last year`)
+    expect(firedWords(f)).toBe(`Happened ${expected} times in the last year`)
   })
   it('a NaN (an events column) is not a yes', () => {
     const bars = days(30)
@@ -39,7 +39,7 @@ describe('fire count', () => {
       .toEqual(['a', 'c'])
   })
   it('zero fires is said as such', () => {
-    expect(firedWords({ count: 0, days: 365 })).toBe('Did not fire in the last year on this chart')
-    expect(firedWords({ count: 1, days: 365 })).toBe('Fired once in the last year')
+    expect(firedWords({ count: 0, days: 365 })).toBe('Did not happen in the last year on this chart')
+    expect(firedWords({ count: 1, days: 365 })).toBe('Happened once in the last year')
   })
 })

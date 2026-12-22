@@ -1,0 +1,13 @@
+/* The picture waiting to go with the next message (PictureTray.jsx). */
+.tray { padding: 0 14px; }
+.held { display: flex; align-items: center; gap: 10px; }
+.thumb { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid var(--menu-border, #2c2c30); background: var(--menu-card, #121214); }
+.words { min-width: 0; overflow-wrap: anywhere; }
+
+/* a file dragged over the conversation: the whole column says it will take the drop */
+:global([data-picture-drop='true']) { outline: 2px dashed var(--menu-accent, #dcbb5e); outline-offset: -4px; }
+
+/* touch tier: Remove is a full tap target */
+@media (max-width: 1024px) {
+  .remove { min-height: var(--tap-min, 44px); padding: 0 6px; }
+}

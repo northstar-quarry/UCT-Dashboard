@@ -58,6 +58,7 @@ REVOKE_AT_REQUEST = (
     ("sessions", "user_id"),
     ("web_push_subscriptions", "user_id"),
     ("app_push_devices", "user_id"),
+    ("app_live_activities", "user_id"),   # a running lock-screen watch is a push credential too (lane L)
 )
 
 STATUSES = ("ticket", "scheduled", "running", "canceled", "completed", "failed")

@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Member-experience audit of 2026-12-21, item 12: a picture gets into the Create Indicator conversation by the picker, a paste or a drop, is previewed before it is sent, and a file the door cannot read (wrong kind, too large, unreadable) is explained in one sentence and never attached. The two rules the browser states are the server's.",
+ "mutants": [
+  {
+   "id": "PIC-1",
+   "mutant": "a file that is not a picture the door reads is attached without a word",
+   "file": "app/src/components/chart/builder/authoring/picturePick.js",
+   "from": "  if (!PICTURE_TYPES.includes(type)) {",
+   "to": "  if (type === 'never') {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/pictureIntake.test.jsx",
+   "expectRed": "is named as not a picture it can read"
+  },
+  {
+   "id": "PIC-2",
+   "mutant": "a picture over the size the door reads is attached and the turn is spent on it",
+   "file": "app/src/components/chart/builder/authoring/picturePick.js",
+   "from": "  if (size > PICTURE_MAX_BYTES) {",
+   "to": "  if (size > PICTURE_MAX_BYTES * 1000) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/pictureIntake.test.jsx",
+   "expectRed": "a picture over the size the door reads says its size"
+  },
+  {
+   "id": "PIC-3",
+   "mutant": "pasted words are thrown away when the clipboard also holds a picture of them",
+   "file": "app/src/components/chart/builder/authoring/picturePick.js",
+   "from": "  if (text.trim()) return null",
+   "to": "  if (text.trim() === 'never') return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/pictureIntake.test.jsx",
+   "expectRed": "pasted words"
+  },
+  {
+   "id": "PIC-4",
+   "mutant": "a refused file replaces the picture that was already attached",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "    if (got.picture) setPicture(got.picture)",
+   "to": "    setPicture(got.picture)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/pictureIntake.test.jsx",
+   "expectRed": "the picture already there stays"
+  },
+  {
+   "id": "PIC-5",
+   "mutant": "a dropped file is not taken by the dock (the browser opens it in the tab)",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "      onDragOver={blocked ? undefined : overPicture} onDrop={blocked ? undefined : dropPicture}",
+   "to": "      onDragOver={undefined} onDrop={undefined}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/pictureIntake.test.jsx",
+   "expectRed": "a picture dropped on the conversation is attached"
+  },
+  {
+   "id": "PIC-6",
+   "mutant": "the preview shows no picture",
+   "file": "app/src/components/chart/builder/studio/PictureTray.jsx",
+   "from": "  const thumb = pictureThumb(picture)",
+   "to": "  const thumb = ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/pictureIntake.test.jsx",
+   "expectRed": "shows the picture itself"
+  },
+  {
+   "id": "PIC-7",
+   "mutant": "the browser states a size limit that is not the server's",
+   "file": "app/src/components/chart/builder/authoring/picturePick.js",
+   "from": "export const PICTURE_MAX_BYTES = 5 * 1024 * 1024",
+   "to": "export const PICTURE_MAX_BYTES = 8 * 1024 * 1024",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_picture_pick_client.py",
+   "expectRed": "test_the_browsers_picture_size_is_the_servers"
+  }
+ ]
+}

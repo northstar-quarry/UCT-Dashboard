@@ -15,6 +15,7 @@ import { LONG_PRESS_MS } from './mobile/useLongPress'
 import { haptic } from '../lib/nativeBridge'
 import UIcon from './ui/UIcon'
 import CompareSymbolSearch from './CompareSymbolSearchLazy'   // (2026-11-29, first-open bytes: its own chunk)
+import SendToPhone from './SendToPhone'
 import { targetsFor } from '../pages/journal-2-0/lib/captureTargets'
 // ⛔ `buildWidgetEmbedAttrs` / `sendCaptureToJournal` are LAZY (see the loader's
 // header): a static import here put the whole Pine chart engine in the entry chunk.
@@ -454,6 +455,11 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
             ))}
           </div>
         )}
+
+        {/* Send to my phone (Lane P, X8): this ticker's hub on the member's own phone. Draws nothing on a phone, or
+            until a phone is connected. LAST, so its arrival (a lazy chunk, one status read) moves no other row. */}
+        <SendToPhone ticker={sym} className={styles.item} label={`Send ${sym} to my phone`} iconSize={13}
+          iconStyle={{ verticalAlign: '-2px', marginRight: 5 }} onSent={onClose} />
     </>
   )
 
