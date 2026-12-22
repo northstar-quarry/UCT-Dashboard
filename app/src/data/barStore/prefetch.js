@@ -164,8 +164,11 @@ const COOLDOWN_MAX_KEYS = 400
 const URGENT = Object.freeze({ urgent: true })
 /** ⚡ (2026-12-02) Nothing waits on this hydrate (persist.hydrate `warm`): its IndexedDB reads are held until input is
  *  quiet. Passed ONLY by a warm no display waits on: the list's background warm (`_warmOne` at 'background'),
- *  the list's warm from the edge (never the shown symbol's `own`), the IDB -> memory promotion. Every other hydrate passes nothing and is never held. */
+ *  the list's warm from the edge (never the shown symbol's `own`), the IDB -> memory promotion, and (2026-12-22) a typed
+ *  prefix's top name (deviceWarm `hold`, urgent: its device read is not held). Every other hydrate passes nothing and is never held. */
 const WARM = Object.freeze({ warm: true })
+/** (2026-12-22, deviceWarm `hold`) the device read beside a held hydrate: urgent, and it wakes nothing (persist.refreshDevice) */
+const HELD_DEVICE_LOOK = Object.freeze({ urgent: true, wake: false })
 /** ⭐ (review of #2558, P4-L2) A re-read of a device copy the rule REFUSED: urgent, and asking the device for a copy newer
  *  than the one held (persist.refreshDevice `newer`), so the client's recently-read cache (20 s) cannot answer it with the
  *  very copy just refused. Only where the rule says 'stale'; every other read keeps the cache. */
@@ -2306,18 +2309,31 @@ export function createPrefetch(o = {}) {
   // going to persist.refreshDevice itself makes the empty entry this function exists to prevent.
   // (2026-12-10) `dwell`: a read for a row a member rests on (with `background`): the entry it makes goes first out of the
   // registry once no chart shows the symbol, as every dwell warm's does (registry _evict).
-  function deviceWarm(sym, tf, { showExtended, viewWindow = null, background = false, dwell = false } = {}) {
+  // ⚡ (2026-12-22, typed switches on the slow-device rig at 3x CPU: the names a typist goes THROUGH, the top of each prefix,
+  // AA and AAP on the way to AAPL, were hydrated at their keys: the saved copy and the deep history read from IndexedDB (their
+  // structured clone), decoded, built into rows and dispatched, ~27 ms of main thread a typed ticker, landing between the
+  // keys and in front of the device read of the name the member stopped on) `hold`: THE KEY PRESS'S HYDRATE WITH ITS
+  // INDEXEDDB READS HELD FOR INPUT QUIET (persist.hydrate `warm`). The device read leaves now on the urgent lane exactly as
+  // before, and its copy enters the store when it lands (what the typed name is judged and drawn on); only the saved copy
+  // and the deep history wait, until the page is input-quiet or something starts waiting on the key: a display's look, a
+  // subscriber (the hidden layer the name re-targets), the switch's own read, a key press's read of it without `hold` (the
+  // text decided on it). A prefix typed through therefore reads nothing from IndexedDB in front of the next key. The device
+  // read beside it wakes nothing (refreshDevice `wake: false`). Only the urgent lane; `background` ignores it.
+  function deviceWarm(sym, tf, { showExtended, viewWindow = null, background = false, dwell = false, hold = false } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key || deviceTfOf(parseKey(key)?.cacheTf) == null) return Promise.resolve(false)
     const st = S()
     const made = dwell && !st.peek(key)
     let read = null
-    const lane = background ? undefined : URGENT
-    // (two literal calls, not `_hydrate(key, lane)`: prefetch.hydrateLanes.test.js L1 classifies each call site by its
-    // arguments, so each lane is pinned: the key press's URGENT, the typed text's later completions plain, never held)
+    const held = hold === true && !background
+    const lane = background ? undefined : held ? HELD_DEVICE_LOOK : URGENT
+    // (literal calls, not `_hydrate(key, lane)`: prefetch.hydrateLanes.test.js L1 classifies each call site by its
+    // arguments, so each lane is pinned: the key press's URGENT, a typed prefix's top held (WARM), the typed text's later
+    // completions plain, never held)
     try {
       if (!st.peek(key)) {
         if (background) read = _hydrate(key)
+        else if (held) _hydrate(key, { ...URGENT, ...WARM })
         else _hydrate(key, URGENT)
       }
     } catch { /* a store with no registry: the read below still leaves */ }

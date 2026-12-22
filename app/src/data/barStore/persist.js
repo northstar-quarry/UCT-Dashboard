@@ -1410,9 +1410,11 @@ export function createPersist({
       _wmReleased.set(key, now())
       if (_wmReleased.size > 200) _wmReleased.delete(_wmReleased.keys().next().value)
     },
-    refreshDevice(key, { urgent = false, newer = false, behind = false } = {}) {
+    // `wake: false` (2026-12-22, a typed prefix's top: prefetch.deviceWarm `hold`): the hydrate that made the key's entry holds
+    // its IndexedDB reads for input quiet on purpose, and this device read beside it is no display's look: nothing is woken
+    refreshDevice(key, { urgent = false, newer = false, behind = false, wake = true } = {}) {
       const p = parseKey(key)
-      _wakeRead(key)   // the switch's own look at the key: a held warm read of it goes now
+      if (wake !== false) _wakeRead(key)   // the switch's own look at the key: a held warm read of it goes now
       // `behind` (2026-12-09): the member's own ask says the saved copy held is behind the clock (_savedHeld above)
       const s0 = registry.peek(key)
       const vouched = urgent === true && behind === true && !_deviceMay(s0) && _savedHeld(s0)
