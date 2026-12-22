@@ -122,6 +122,10 @@ def describe(*, source: Any = None, alert: Optional[dict] = None, sym: Any = Non
         return None
 
 
+#: Bell row types whose `data.research_url` is the exact chart a View chart button opens.
+_EXACT_CHART_SOURCES = ("price_alert", "price_alert_expired")
+
+
 def for_bell_row(row: Any) -> Optional[dict]:
     """The buttons of one bell row, for the DESKTOP app (uct-desktop capability `notification-actions`), or None.
 
@@ -130,6 +134,8 @@ def for_bell_row(row: Any) -> Optional[dict]:
     draws for the same alert. It is `describe` fed from the row, with exactly the inputs the fire sites pass it
     (`watchlist_alert_service`): the row is the `alert`, its `type` the source, its `data.symbol` the ticker, its
     `data` the data, and a price alert's `data.research_url` (its exact chart, `/charts?sym=..&alert=<id>`) the chart.
+    An expired price alert's notice (`watchlist_alert_service.expiry_notice`, Lane R1) gets the same View chart +
+    Dismiss, on phones and the desktop alike; it is quiet (no push, no toast), so these serve the row, not a banner.
     One rule, one authority: a change to `describe` reaches the phones and the desktop together.
     Never raises: the feed must load with or without its buttons."""
     try:
@@ -137,7 +143,9 @@ def for_bell_row(row: Any) -> Optional[dict]:
             return None
         d = row.get("data") if isinstance(row.get("data"), dict) else {}
         source = row.get("type")
-        chart = d.get("research_url") if source == "price_alert" else None
+        # A price alert's row, and an expired price alert's notice (Lane R1), name their exact chart: the alert's own
+        # card on it (`/charts?sym=..&alert=<id>`), where the expired one is renewed. Neither can be snoozed.
+        chart = d.get("research_url") if source in _EXACT_CHART_SOURCES else None
         return describe(source=source, alert=row, sym=d.get("symbol"), data=d, chart=chart)
     except Exception as e:  # noqa: BLE001 -- the feed matters more than its buttons
         _logger.warning("alert actions: could not describe a bell row (%s)", type(e).__name__)

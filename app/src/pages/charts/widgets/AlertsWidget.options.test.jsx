@@ -106,3 +106,32 @@ describe('createPriceAlert: a new row lands at once where it can be read', () =>
     expect(await read(ALL_ALERTS_KEY)).toEqual(['px', 'move'])
   })
 })
+
+describe('the Alerts widget, expired alerts (Lane R1 #2)', () => {
+  const EXP = { id: 'e1', sym: 'NVDA', target_price: 5, direction: 'below', is_active: 0, triggered_at: null, alert_type: 'pct_move', created_at: '2026-12-01T10:00:00Z', expires_at: '2026-12-01T23:59:59Z' }
+  it('lists an expired alert as expired (not "triggered") with Renew, which sets it again and clears it', async () => {
+    rows = [EXP, PRICE]
+    const deletes = []
+    fetch.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') { const b = JSON.parse(init.body); posts.push(b); return answer(200, { id: 'n1', is_active: 1, ...b }) }
+      if (init?.method === 'DELETE') { deletes.push(String(url)); rows = rows.filter((r) => !String(url).endsWith(r.id)); return answer(200, { ok: true }) }
+      return answer(200, rows)
+    })
+    mount()
+    await screen.findByText('Expired · 1')
+    expect(screen.queryByText('Recently triggered')).toBeNull()
+    expect(screen.getByText('Expired Dec 1 before it went off')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Renew the NVDA alert' }))
+    await waitFor(() => expect(deletes).toEqual(['/api/watchlist-alerts/e1']))
+    const { expires_at, ...rest } = posts[0]
+    expect(rest).toEqual({ sym: 'NVDA', target_price: 5, direction: 'below', alert_type: 'pct_move' })
+    expect(Date.parse(expires_at)).toBeGreaterThan(Date.now())
+  })
+
+  it('a frozen capture reads its own rows, never today\'s clock: an armed row stays armed', async () => {
+    const armedThen = { ...PRICE, expires_at: '2020-01-01T00:00:00Z', levelAtCapture: 150, priceAtCapture: 149 }
+    render(<SWRConfig value={{ provider: () => new Map() }}><AlertsWidget frozenAlerts={[armedThen]} readOnly /></SWRConfig>)
+    await screen.findByText('Live Alerts · 1')
+    expect(screen.queryByText(/Expired/)).toBeNull()
+  })
+})
