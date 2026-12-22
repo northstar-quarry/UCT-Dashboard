@@ -16,6 +16,14 @@ program the recorders do not fit (or that no longer runs with them) is not probe
 
 JavaScript lane only. Only for a turn that names an alert or asks why something did not happen, so a build that needs
 neither pays for no second run. `DOOR_RUN_PROBE=off` turns it off. Never raises.
+
+(2026-12-21, later, rig drive P5751: the sentence reached 1 of 3 members.) THE ALERT'S RECORDER RIDES THE CHECK'S OWN
+RUN. All three drives wrote a cross this module reads, and the recorder saw 11 against 5 in each; what stopped two of
+them was the clock: the check's run on the chart's longer history had already used its `PROBE_MAX_SPENT_S`, so the
+second run was never made. A turn that names an alert (and does not ask why) now has its check runs made WITH the
+cross recorder (`run_carrying`), the recorder's messages taken back out of the run's alerts, and no second run at all.
+Only a cross whose two sides are plain reads (no call) rides this way: the recorder reads them once more on the bar,
+and a call there could move the program's own state. Any other cross keeps the separate run, under the clock.
 """
 from __future__ import annotations
 
@@ -315,7 +323,9 @@ def probe_source(source: Any, since: int = -1, alert: bool = True, conditions: b
         for n, name in names:
             adds.append((n, 1, f"__uctC({json.dumps(name)}, {name});"))
         if cross and cross["kind"] == "hand":
-            adds.append((cross["line"], 0, f"__uctX(({cross['now']}), ({cross['a']}), ({cross['b']}));"))
+            # in a `try`: `r && r.n >= lvl` guards a read the recorder makes unguarded, and a recorder never stops a run
+            adds.append((cross["line"], 0, f"try {{ __uctX(({cross['now']}), ({cross['a']}), ({cross['b']})); }} "
+                                           f"catch (__uctE) {{}}"))
         for n, where, text in sorted(adds, key=lambda a: (a[0], a[1]), reverse=True):
             pad = re.match(r"[ \t]*", lines[n]).group(0)
             lines.insert(n + where, pad + text)
@@ -323,6 +333,58 @@ def probe_source(source: Any, since: int = -1, alert: bool = True, conditions: b
                 "names": [name for _, name in names]}
     except Exception:                                  # noqa: BLE001 -- a program that cannot be read is not probed
         return None
+
+
+def rides(cross: Any) -> bool:
+    """May this cross's recorder ride the check's own run? The helper's wrapper only reads; a hand-written cross is
+    read once more on its bar, so its sides must be plain reads: no call that could move the program's state."""
+    if not isinstance(cross, Mapping):
+        return False
+    if cross.get("kind") == "helper":
+        return True
+    return cross.get("kind") == "hand" and not any("(" in str(cross.get(k) or "(") for k in ("now", "a", "b"))
+
+
+def carried_plan(source: Any, message: Any) -> Optional[Dict[str, Any]]:
+    """The program with its cross recorder, for a turn that names an alert and does not ask why (a why-question's
+    counts start after the newest signal, which only a finished run knows); None for any other turn or program."""
+    try:
+        said = message if isinstance(message, str) else ""
+        if (not on() or not isinstance(source, str) or WHY_NOT.search(said) or not ALERT_ASK.search(said)
+                or not _ALERT_CALL.search(source)):
+            return None
+        plan = probe_source(source, -1, alert=True, conditions=False)
+        return plan if plan is not None and rides(plan["cross"]) else None
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
+def without_marks(alerts: Any) -> Dict[Any, List[Any]]:
+    """A run's alerts with the recorders' own messages taken out: what the program itself said, bar by bar."""
+    out: Dict[Any, List[Any]] = {}
+    for i, msgs in (alerts or {}).items():
+        own = [m for m in msgs or [] if not (isinstance(m, str) and m.startswith(MARK))]
+        if own:
+            out[i] = own
+    return out
+
+
+def run_carrying(source: Any, message: Any, run: Callable[[str], Any]) -> Tuple[Any, Optional[Dict[str, Any]]]:
+    """``(the run's result, what its cross recorder saw)``: ``run(source)`` made once, with the recorder riding where
+    `carried_plan` allows, so an alert turn pays for no second run. The result is the program's own (the recorder's
+    messages are taken out of its alerts). A run the recorder does not survive is made again plain; whatever the plain
+    run raises is raised, as if this were ``run(source)``."""
+    plan = carried_plan(source, message)
+    if plan is not None:
+        try:
+            got = run(plan["source"])
+            if isinstance(got, dict):
+                seen = read_back(got.get("alerts"))
+                clean = {**got, "alerts": without_marks(got.get("alerts"))}
+                return clean, {"cross": plan["cross"], "seen": seen, "alerts": clean["alerts"]}
+        except Exception:                              # noqa: BLE001 -- the plain run below answers for the program
+            pass
+    return run(source), None
 
 
 def read_back(alerts: Any) -> Optional[Dict[str, Any]]:
@@ -374,9 +436,15 @@ def alert_met_said(met: Any) -> Optional[str]:
         from api.services import door_self_verify as dsv
         value, level = (f"{int(x):,}" if float(x).is_integer() and abs(x) < 1e15 else dsv._fact_number(float(x))
                         for x in (met["value"], met["level"]))      # a count is said as a count: 11, never 11.00
-        back = "drops back below and crosses up again" if met.get("up") else "rises back above and crosses down again"
-        return (f"UCT's check: the alert's condition is already past its trigger at the newest reading ({value} against "
-                f"{level}), so the alert stays silent until it {back}.")
+        # (2026-12-21, later; the one drive that said it was graded "repeats self-check jargon") plain words: it will
+        # not fire yet, where the watched number stands, and what has to happen first
+        if met.get("up"):
+            return (f"UCT's check: this alert will not fire yet, because the number it watches is already at {value}, "
+                    f"above its level of {level}; it fires only after that number drops below {level} and climbs "
+                    f"back to it.")
+        return (f"UCT's check: this alert will not fire yet, because the number it watches is already at {value}, "
+                f"below its level of {level}; it fires only after that number rises above {level} and falls "
+                f"back to it.")
     except Exception:                                  # noqa: BLE001 -- nothing is said
         return None
 
@@ -435,13 +503,19 @@ def _newest_fire(facts: Mapping[str, Any], bars: Sequence[Any]) -> int:
 
 
 def facts(source: Any, message: Any, known: Mapping[str, Any], bars: Sequence[Mapping[str, Any]],
-          run: Callable[[str], Any], spent: float = 0.0) -> Dict[str, Any]:
+          run: Callable[[str], Any], spent: float = 0.0, carried: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The probe's facts for one checked build, to lay over the run's own: ``alert_met`` and / or ``conditions``. {}
     when the turn asks for neither, the program does not fit the recorders, or the probe run did not finish. ``run``
-    runs a source on the bars (and reads) the facts are of. Never raises."""
+    runs a source on the bars (and reads) the facts are of. ``carried``: what `run_carrying` brought back from the run
+    the facts are of; with it the alert's answer costs no run and is never dropped for the clock. Never raises."""
     try:
         said = message if isinstance(message, str) else ""
         why = bool(WHY_NOT.search(said))
+        if isinstance(carried, Mapping) and not why:
+            if not on() or not bars or not isinstance(carried.get("seen"), Mapping):
+                return {}
+            met = alert_met(carried.get("cross"), carried["seen"], carried.get("alerts"), bars)
+            return {"alert_met": met} if met else {}
         wants_alert = (why or bool(ALERT_ASK.search(said))) and isinstance(source, str) and bool(_ALERT_CALL.search(source))
         if not on() or not (why or wants_alert) or spent > PROBE_MAX_SPENT_S or not bars:
             return {}

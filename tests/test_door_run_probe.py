@@ -73,8 +73,8 @@ def test_an_alert_whose_cross_is_already_past_its_trigger_is_said(source):
     v = checked(source, "alert me when the close reaches 100", ABOVE)
     assert v.ran and v.facts.get("alert_met") == {"up": True, "value": 110.0, "level": 100.0}
     line = dsv.line_for(v) or ""
-    assert ("UCT's check: the alert's condition is already past its trigger at the newest reading (110 against 100), "
-            "so the alert stays silent until it drops back below and crosses up again.") in line
+    assert ("UCT's check: this alert will not fire yet, because the number it watches is already at 110, above its "
+            "level of 100; it fires only after that number drops below 100 and climbs back to it.") in line
     # the reply's own checks know the sentence as UCT's, by its lead
     from api.services import reply_claims
     assert reply_claims.DOOR_LINE.search(probe.alert_met_said(v.facts["alert_met"]))
@@ -86,7 +86,7 @@ def test_an_alert_whose_cross_is_already_past_its_trigger_is_said(source):
 @pytest.mark.parametrize("source", [HAND, HELPER])
 def test_CONTROL_a_cross_that_can_still_happen_says_nothing(source):
     v = checked(source, "alert me when the close reaches 100", BELOW)
-    assert v.ran and "alert_met" not in v.facts and "already past" not in (dsv.line_for(v) or "")
+    assert v.ran and "alert_met" not in v.facts and "will not fire yet" not in (dsv.line_for(v) or "")
 
 
 @pytest.mark.parametrize("source", [LEVEL_ONLY, EITHER])
@@ -95,14 +95,102 @@ def test_CONTROL_an_alert_that_is_not_one_cross_says_nothing(source):
     assert v.ran and "alert_met" not in v.facts
 
 
-def test_CONTROL_a_turn_that_names_no_alert_makes_no_second_run(monkeypatch):
+def counted_runs(monkeypatch):
     runs = []
     real = ssl.run
     monkeypatch.setattr(ssl, "run", lambda src, *a, **k: (runs.append(src), real(src, *a, **k))[1])
+    return runs
+
+
+def test_CONTROL_a_turn_that_names_no_alert_runs_no_recorder(monkeypatch):
+    runs = counted_runs(monkeypatch)
     v = checked(HAND, "make the line thicker", ABOVE)
-    assert v.ran and "alert_met" not in v.facts and not any("__uctP" in s for s in runs)
-    v = checked(HAND, "alert me when the close reaches 100", ABOVE)
-    assert sum("__uctP" in s for s in runs) == 1 and "alert_met" in v.facts
+    assert v.ran and "alert_met" not in v.facts and runs and not any("__uctP" in s for s in runs)
+
+
+@pytest.mark.parametrize("source", [HAND, HELPER])
+def test_an_alert_turn_costs_no_run_more_than_a_turn_without_one(monkeypatch, source):
+    runs = counted_runs(monkeypatch)
+    checked(source, "make the line thicker", ABOVE)
+    plain = len(runs)
+    del runs[:]
+    v = checked(source, "alert me when the close reaches 100", ABOVE)
+    assert "alert_met" in v.facts and len(runs) == plain
+    assert sum("__uctP" in s for s in runs) == 1         # the recorder rode the run the facts are of
+
+
+# (rig drive P5751, set N N118: the cross was read and 11 against 5 recorded in all three drives; in two the check had
+# already used its seconds on the chart's longer history, so the second run was never made and nothing was said)
+@pytest.mark.parametrize("source", [HAND, HELPER])
+def test_the_sentence_does_not_depend_on_how_long_the_check_has_taken(monkeypatch, source):
+    monkeypatch.setattr(probe, "PROBE_MAX_SPENT_S", -1.0)      # the clock has always run out
+    v = checked(source, "alert me when the close reaches 100", ABOVE)
+    assert v.facts.get("alert_met") == {"up": True, "value": 110.0, "level": 100.0}
+    assert "this alert will not fire yet" in dsv.line_for(v)
+
+
+#: a cross whose newest side is a call: the recorder would make the call a second time on the bar, so it does not ride
+CALLS = HAND.replace("bar.close >= i.lvl", "Math.max(bar.close, 0) >= i.lvl")
+
+
+def test_CONTROL_a_cross_that_reads_through_a_call_keeps_its_own_run_and_its_clock(monkeypatch):
+    assert probe.alert_cross(CALLS)["kind"] == "hand" and not probe.rides(probe.alert_cross(CALLS))
+    assert probe.rides(probe.alert_cross(HAND)) and probe.rides(probe.alert_cross(HELPER))
+    assert probe.carried_plan(CALLS, "alert me when the close reaches 100") is None
+    runs = counted_runs(monkeypatch)
+    v = checked(CALLS, "alert me when the close reaches 100", ABOVE)
+    assert v.facts.get("alert_met") == {"up": True, "value": 110.0, "level": 100.0}
+    assert "__uctP" in runs[-1] and not any("__uctP" in s for s in runs[:-1])     # the last run, and only it
+    monkeypatch.setattr(probe, "PROBE_MAX_SPENT_S", -1.0)
+    assert "alert_met" not in checked(CALLS, "alert me when the close reaches 100", ABOVE).facts
+
+
+def test_CONTROL_only_an_alert_turn_that_does_not_ask_why_rides():
+    assert probe.carried_plan(HAND, "alert me when the close reaches 100") is not None
+    for words in ("make the line thicker", "why did the alert not fire?", ""):
+        assert probe.carried_plan(HAND, words) is None, words
+    assert probe.carried_plan(LEVEL_ONLY, "alert me when the close reaches 100") is None
+
+
+@pytest.mark.parametrize("source", [HAND, HELPER])
+@pytest.mark.parametrize("rows", [ABOVE, BELOW])
+def test_the_run_with_the_recorder_is_the_programs_own_run(source, rows):
+    plain = ssl.run(source, rows)
+    got, carried = probe.run_carrying(source, "alert me when the close reaches 100", lambda src: ssl.run(src, rows))
+    assert carried is not None and carried["seen"] is not None
+    assert got == plain                                 # every column, the drawings, the header, and the alerts
+    assert got["alerts"] and not any(m.startswith(probe.MARK) for said in got["alerts"].values() for m in said)
+    # CONTROL: a turn that names no alert is the plain run, nothing carried
+    assert probe.run_carrying(source, "make it blue", lambda src: ssl.run(src, rows)) == (plain, None)
+
+
+def test_a_run_the_recorder_breaks_is_made_again_plain_and_a_program_that_throws_still_throws():
+    seen = []
+
+    def run(src):
+        seen.append("__uctP" in src)
+        if "__uctP" in src:
+            raise ssl.ScriptRefused(ssl.GUARD_RUN, "the recorder did not fit")
+        return ssl.run(src, ABOVE)
+    got, carried = probe.run_carrying(HAND, "alert me when the close reaches 100", run)
+    assert seen == [True, False] and carried is None and got == ssl.run(HAND, ABOVE)
+
+    def throws(src):
+        raise ssl.ScriptRefused(ssl.GUARD_RUN, "x is not defined")
+    with pytest.raises(ssl.ScriptRefused):
+        probe.run_carrying(HAND, "alert me when the close reaches 100", throws)
+
+
+def test_a_side_the_program_guards_does_not_stop_the_run_when_the_recorder_reads_it(monkeypatch):
+    # `r` is null on the first bar and the program's own `r !== null &&` guards it; the recorder reads `r.c` unguarded
+    guarded = (HAND.replace("const prev = bar.state.prev ?? null",
+                            "const prev = bar.state.prev ?? null\n    const r = bar.index > 0 ? { c: bar.close } : null")
+               .replace("prev !== null && prev < i.lvl && bar.close >= i.lvl", "r !== null && prev < i.lvl && r.c >= i.lvl"))
+    assert probe.alert_cross(guarded)["a"] == "r.c"
+    runs = counted_runs(monkeypatch)
+    v = checked(guarded, "alert me when the close reaches 100", ABOVE)
+    assert v.ran and not v.findings and v.facts.get("alert_met") == {"up": True, "value": 110.0, "level": 100.0}
+    assert all("__uctP" in s for s in runs[:1]) and "try { __uctX(" in runs[0]
 
 
 def test_CONTROL_the_cross_firing_on_the_newest_bar_is_not_called_silent():
@@ -116,7 +204,8 @@ def test_a_cross_down_is_said_the_other_way_round():
     down = HAND.replace("prev < i.lvl && bar.close >= i.lvl", "prev > i.lvl && bar.close <= i.lvl")
     v = checked(down, "alert when the close drops to 100", bars([110.0] * 20 + [90.0] * 60))
     assert v.facts.get("alert_met") == {"up": False, "value": 90.0, "level": 100.0}
-    assert "until it rises back above and crosses down again" in dsv.line_for(v)
+    assert ("already at 90, below its level of 100; it fires only after that number rises above 100 and falls back "
+            "to it.") in dsv.line_for(v)
 
 
 def test_the_switch_turns_it_off(monkeypatch):
@@ -251,5 +340,6 @@ def test_a_cross_read_once_a_session_is_judged_by_the_newest_sessions_reading():
 
 
 def test_a_count_is_said_as_a_count_and_a_price_with_its_cents():
-    assert "(11 against 5)" in probe.alert_met_said({"up": True, "value": 11.0, "level": 5.0})
-    assert "(75.31 against 70)" in probe.alert_met_said({"up": True, "value": 75.3112, "level": 70.0})
+    assert "already at 11, above its level of 5;" in probe.alert_met_said({"up": True, "value": 11.0, "level": 5.0})
+    said = probe.alert_met_said({"up": True, "value": 75.3112, "level": 70.0})
+    assert "already at 75.31, above its level of 70; it fires only after that number drops below 70 " in said

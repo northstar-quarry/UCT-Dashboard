@@ -1,0 +1,46 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "an alert turn's cross recorder rides the self-check's own run, so the already-past-its-trigger sentence never waits on the clock (2026-12-21, rig drive P5751, set N N118).",
+ "mutants": [
+  {
+   "id": "RP-1",
+   "mutant": "what the recorder carried back is ignored: the alert's sentence waits on the clock again",
+   "file": "api/services/door_run_probe.py",
+   "from": "        if isinstance(carried, Mapping) and not why:",
+   "to": "        if False and isinstance(carried, Mapping) and not why:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_run_probe.py"
+  },
+  {
+   "id": "RP-2",
+   "mutant": "the recorder reads a guarded side with no try: it stops the run it rides",
+   "file": "api/services/door_run_probe.py",
+   "from": "            adds.append((cross[\"line\"], 0, f\"try {{ __uctX(({cross['now']}), ({cross['a']}), ({cross['b']})); }} \"\n                                           f\"catch (__uctE) {{}}\"))",
+   "to": "            adds.append((cross[\"line\"], 0, f\"__uctX(({cross['now']}), ({cross['a']}), ({cross['b']}));\"))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_run_probe.py"
+  },
+  {
+   "id": "RP-3",
+   "mutant": "the recorders' messages stay among the program's alerts",
+   "file": "api/services/door_run_probe.py",
+   "from": "        if own:\n            out[i] = own",
+   "to": "        out[i] = list(msgs or [])",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_run_probe.py"
+  },
+  {
+   "id": "RP-4",
+   "mutant": "a cross that reads through a call rides the check's own run",
+   "file": "api/services/door_run_probe.py",
+   "from": "    return cross.get(\"kind\") == \"hand\" and not any(",
+   "to": "    return cross.get(\"kind\") == \"hand\" or not any(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_run_probe.py"
+  },
+  {
+   "id": "RP-5",
+   "mutant": "a why-question rides without its conditions",
+   "file": "api/services/door_run_probe.py",
+   "from": "or WHY_NOT.search(said) or not ALERT_ASK.search(said)",
+   "to": "or not ALERT_ASK.search(said)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_run_probe.py"
+  }
+ ]
+}
