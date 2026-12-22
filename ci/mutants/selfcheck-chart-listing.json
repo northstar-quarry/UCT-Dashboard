@@ -60,10 +60,37 @@
    "id": "S7",
    "mutant": "the listing is asked on any timeframe",
    "file": "api/services/door_self_verify.py",
-   "from": "    if tf != listing_history.LISTING_TF:\n        return False\n    return lookup.ask(None, listing_history.chart_from_listing, sym) is False",
-   "to": "    return lookup.ask(None, listing_history.chart_from_listing, sym) is False",
+   "from": "    if tf != listing_history.LISTING_TF:\n        return False\n    known = lookup.ask(None, listing_history.chart_from_listing, sym)\n",
+   "to": "    known = lookup.ask(None, listing_history.chart_from_listing, sym)\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
    "expectRed": "not a daily chart"
+  },
+  {
+   "id": "S8",
+   "mutant": "a pass that rests on a start nobody vouched for leaves no word in the log",
+   "file": "api/services/door_self_verify.py",
+   "from": "    if known is None:\n        # (2026-12-21, rig drive P5800",
+   "to": "    if False:\n        # (2026-12-21, rig drive P5800",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
+   "expectRed": "test_CONTROL_without_the_file_the_pass_stands_and_the_log_says_what_it_rested_on"
+  },
+  {
+   "id": "S9",
+   "mutant": "the member is not told which chart draws the script",
+   "file": "api/services/door_self_verify.py",
+   "from": "this chart's bars don't reach back that far; a daily chart that starts on the symbol's first trading \"\n                    \"day can draw it\"),",
+   "to": "this chart's bars don't reach back that far\"),",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
+   "expectRed": "test_THE_WORDS_say_why_and_what_chart_draws_it"
+  },
+  {
+   "id": "S10",
+   "mutant": "not known is taken as a chart that does not start at its listing",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return known is False\n",
+   "to": "    return known is not True\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_chart_listing.py",
+   "expectRed": "test_THE_DOOR_CONTROL_not_known_or_a_chart_from_its_listing_gets_the_reply_as_written"
   }
  ]
 }

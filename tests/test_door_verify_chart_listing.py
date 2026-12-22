@@ -178,3 +178,106 @@ def test_IT_RUNS_CONTROL_the_same_script_where_the_chart_starts_at_the_listing_o
         assert v.ran, v.skipped
         assert not dsv.chart_cannot_draw([dsv.finding_tag(f) for f in v.findings]), (ipo, [f.code for f in v.findings])
         assert v.facts.get("bars") == len(BARS) and v.facts.get("lines") == 1
+
+
+# ── (2026-12-21, rig drive P5800, candidate sample 2 of pine_edit-D004) WHERE THE FACT COMES FROM, AND WHAT IS SAID ────
+#
+# The drive's door passed the very script this check was written for: its data folder held no first-trade answer for
+# the symbol, so the check could not know where the member's chart starts, kept the pass and left no word of it in the
+# trace. The fact is one small file a chart's own `/api/ticker-ipo` read leaves on the pod; a door that does not hold
+# it (a rig sandbox) passes every such script. These hold the file's contract, the word in the log, and the reply.
+
+@pytest.fixture
+def pod(monkeypatch, tmp_path, engine):
+    """A pod whose first-trade answers are the real cache FILES (`ticker_ipo.peek`: memory, then disk), empty to start."""
+    folder = tmp_path / "ticker_ipo_cache"
+    monkeypatch.setattr(ticker_ipo, "_CACHE_DIR", str(folder))
+    monkeypatch.setattr(ticker_ipo, "_mem", type(ticker_ipo._mem)())
+    monkeypatch.setattr(ticker_ipo, "get_ipo_date", lambda *a, **k: pytest.fail("a provider path was asked"))
+    monkeypatch.setattr(local_bars, "read_bars", lambda sym, tf, want: list(BARS) if tf == "D" else [])
+    return folder
+
+
+def _hold(folder, answer):
+    import json
+    folder.mkdir(exist_ok=True)
+    (folder / f"{answer['symbol']}.json").write_text(json.dumps(answer), encoding="utf-8")
+
+
+NOT_KNOWN = "listing: not known"
+
+
+def test_THE_FILE_a_first_trade_answer_on_disk_is_all_the_check_needs(pod, caplog):
+    """The answer as `/api/ticker-ipo` serves it, saved under the symbol's name: read with no other set-up."""
+    _hold(pod, OFF)
+    with caplog.at_level("INFO", logger=dsv.logger.name):
+        v = dsv.verify_pine(READS_BACK, "mark each turn up with a label and plot the newest mark", CHART, runtime_permitted=True)
+    assert [dsv.finding_tag(f) for f in v.findings] == [f"chart-refuses:{dsv.HISTORY_START}"]
+    assert NOT_KNOWN not in caplog.text
+
+
+def test_CONTROL_without_the_file_the_pass_stands_and_the_log_says_what_it_rested_on(pod, caplog):
+    with caplog.at_level("INFO", logger=dsv.logger.name):
+        v = dsv.verify_pine(READS_BACK, "mark each turn up with a label and plot the newest mark", CHART, runtime_permitted=True)
+    assert v.ran and not v.findings and v.facts.get("bars") == len(BARS)
+    said = [r.getMessage() for r in caplog.records if NOT_KNOWN in r.getMessage()]
+    assert len(said) == 1 and said[0].startswith("[self-verify] OLD D:")
+
+
+def test_CONTROL_nothing_is_logged_for_a_chart_that_starts_at_its_listing_or_a_script_that_does_not_need_it(pod, caplog):
+    _hold(pod, dict(FINAL, history_from_first_trade=True))
+    with caplog.at_level("INFO", logger=dsv.logger.name):
+        v = dsv.verify_pine(READS_BACK, "mark each turn up with a label and plot the newest mark", CHART, runtime_permitted=True)
+        w = dsv.verify_pine('//@version=5\nindicator("Close")\nplot(close)\n', "plot the close", {"sym": "NEVER", "tf": "D"},
+                            runtime_permitted=True)
+    assert v.ran and not v.findings and w.ran
+    assert NOT_KNOWN not in caplog.text
+
+
+def test_THE_WORDS_say_why_and_what_chart_draws_it():
+    said = dsv.REFUSED_SAYS[dsv.HISTORY_START]
+    assert "this chart's bars don't reach back that far" in said
+    assert "a daily chart that starts on the symbol's first trading day can draw it" in said
+    assert dsv.member_safe(said) and dsv.member_sentence(dsv.Finding("chart-refuses", dsv.HISTORY_START, "x")) == said
+
+
+# ── the door: a member pastes a script and asks for a change ───────────────────────────────────────────────────────
+
+from tests.test_door_named_pine_lane import pine_writes  # noqa: E402
+from tests.test_door_pine_decline_to_js import ACCEPTS_JS, tools_called  # noqa: E402
+from tests.test_door_verify_every_lane import lane  # noqa: E402,F401 -- fixture by name
+from tests.test_p2_truth_server import conv, empty_view, model  # noqa: E402,F401 -- fixtures by name
+from tests.test_p2x_truth_converse import clean_env  # noqa: E402,F401 -- fixture by name
+
+PASTED = ('Swap the shape for real labels and keep the last 10 of them:\n//@version=5\nindicator("Swing marks", overlay=true)\n'
+          'up = close > close[1] and close[1] < close[2]\nplotshape(up, "Turn", shape.labelup, location.belowbar, text="T")\n')
+WRITTEN = "Each turn up is marked with its own label, and the oldest goes once there are more than 10."
+
+
+@pytest.fixture
+def door(conv, clean_env, model, lane, pod, monkeypatch):
+    from api.services import runtime_definitions as rd
+    monkeypatch.setattr(rd, "pane_permitted", lambda role, user_id=None: True)
+
+    def ask():
+        client = model([pine_writes(READS_BACK, WRITTEN)])
+        return client, conv.converse(PASTED, user_id="u1", view=empty_view(0), chart=CHART, admin=True, accepts=ACCEPTS_JS)
+    return ask
+
+
+def test_THE_DOOR_the_refusal_reaches_the_member_with_its_reason_and_the_check_is_not_a_pass(door, pod):
+    _hold(pod, OFF)
+    client, r = door()
+    assert r["ok"] is True and r["script"]["pine"] == READS_BACK
+    assert r["verified"]["ok"] is False and r["verified"]["findings"] == ["chart-refuses"]
+    assert dsv.REFUSED_SAYS[dsv.HISTORY_START] in r["reply"] and r["reply"] == r["envelope"]["reply"]
+    assert tools_called(client) == ["emit_script"]          # (ruling REPAIR-B) a history refusal is said, never rewritten in Pine
+
+
+@pytest.mark.parametrize("held", [None, dict(FINAL, history_from_first_trade=True)])
+def test_THE_DOOR_CONTROL_not_known_or_a_chart_from_its_listing_gets_the_reply_as_written(door, pod, held):
+    if held:
+        _hold(pod, held)
+    client, r = door()
+    assert r["ok"] is True and r["verified"]["ok"] is True and r["verified"]["findings"] == []
+    assert "can't draw" not in r["reply"] and WRITTEN in r["reply"]
