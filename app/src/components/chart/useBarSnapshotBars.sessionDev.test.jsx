@@ -16,6 +16,7 @@ import { renderHook, act } from '@testing-library/react'
 import { pinWallClock } from '../../testing/pinnedWallClock'
 import { getBarStore, _resetBarStoreForTests } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
+import { legacyBars } from '../../data/barStore/adapter'
 import { memClear } from '../../utils/barsMemCache'
 import { BoardVisibilityContext, createBoardVisibility } from './boardVisibility'
 
@@ -126,8 +127,10 @@ describe('a session flip: the developing bar the show paints', () => {
     await frame()
     act(() => { vis.set('hidden') })
     const rth = RTH()
-    rth[rth.length - 2] = { ...rth[rth.length - 2], v: 101 }   // the 13:10 bar, closed, restated by one share
+    rth[5] = { ...rth[5], c: 10.6, v: 101 }   // the 09:55 bar, closed, restated
     await joinBothSessions(rth)
+    const held = legacyBars(getBarStore().getBaseSnapshot(K)).find((x) => x.t === et(9, 55))
+    expect(held, 'NON-VACUITY: the store holds the restated bar').toMatchObject({ c: 10.6, v: 101 })
     const atShow = watchShow(vis, devRef)
     act(() => { vis.flip('visible') })
     expect(atShow.length, 'NON-VACUITY: the show was seen').toBe(1)
