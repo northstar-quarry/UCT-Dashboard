@@ -19964,9 +19964,68 @@ OWN_DATA_REQUEST_RULE = (
     "once filled, and say in `reply` that UCT cannot read their broker's average cost")
 
 
+#: ⭐⭐ (2026-12-22) "MY TRADE" IN A RULE THE MEMBER DESCRIBES IS NOT THEIR JOURNAL (`DOOR_OWN_DATA_NARROW`). Under the one
+#: JavaScript lane an own-data ask is the only new build that still starts on the formula lane, and the words above also
+#: fit a strategy's own trades (a fixed risk on every trade, the stop moved up to "my entry"), a state machine that
+#: follows "my trade" from flat to stopped, a sizing calculator ("my position" worked out from equity and a risk percent)
+#: and an entry date the member asks to type in themselves. None reads a journal series: each spent a formula call that
+#: could not hold it before the script lane got a shortened turn. A request the words above fit is still the journal's
+#: when it NAMES the journal (`_OWN_DATA_NAMED`), or when nothing in it describes a simulated or sized trade
+#: (`_OWN_DATA_DESCRIBED`): "show my position on the chart" and "mark my entries and exits" stay formula-first.
+#: `DOOR_OWN_DATA_NARROW=off` (or 0 / false / no) is the rollback with no deploy: the words above alone decide, as before.
+OWN_DATA_NARROW_ENV = "DOOR_OWN_DATA_NARROW"
+OWN_DATA_NARROW_OFF = frozenset({"off", "0", "false", "no"})
+#: the journal by name: one of its series, the journal, trades or fills in the plural, a statistic only a journal holds,
+#: a trade the member says they made ("I bought", "I took a trade": theirs, never a rule's)
+_OWN_DATA_NAMED = re.compile(
+    r"\bMY:OWN_[A-Z0-9_]+"
+    r"|\b(?:my|our)\s+(?:own\s+)?(?:trade\s+|trading\s+)?(?:journal|history|log|record)\b"
+    r"|\bmy\s+(?:own\s+)?(?:actual\s+|real\s+|recorded\s+|logged\s+|closed\s+|past\s+|last\s+(?:\d+\s+)?)?"
+    r"(?:trades|fills|executions|holdings|r[- ]multiples)\b"
+    r"|\bmy\s+(?:own\s+)?(?:average\s+r|avg\.?\s+r|win[- ]?rate|cost[- ]basis|average\s+cost|avg\.?\s+cost|"
+    r"p\s*&\s*l|pnl|shares\s+held)\b"
+    r"|\b(?:trades?|positions?)\s+(?:that\s+)?I(?:\s+have|'ve|’ve)?\s+(?:took|taken|made|logged|recorded|closed|opened)\b"
+    r"|\bI\s+(?:bought|sold|shorted|traded|took\s+(?:a\s+)?(?:trade|position))\b", re.I)
+#: a trade the request itself describes: a strategy or a backtest, a state machine, a sizing sum, a plan drawn from a
+#: pattern, or an entry the member asks to type in. ⛔ Never a bare rule verb ("sell when ..."): a member's real entry
+#: with a rule beside it is still theirs, and the unsure side stays formula-first
+_OWN_DATA_DESCRIBED = re.compile(
+    r"\b(?:back[- ]?tests?|back[- ]?testing|strateg(?:y|ies)|simulat\w+|hypothetical|paper[- ]trad\w+)\b"
+    r"|\b(?:per|each|every)\s+trade\b"
+    r"|\brisk(?:ing|s)?\s+\$?\d|\brisk\s+(?:percent|percentage|budget|amount|per)\b|\bmy\s+(?:account\s+)?equity\b"
+    r"|\bposition\s+siz\w+|\bsiz(?:e|es|ed|ing)\s+(?:my|the|a|each)\s+(?:position|trade)s?\b"
+    r"|\baccount\s+(?:impact|risk|size|balance|equity)\b|\b\d[\d,.]*k?\s+account\b"
+    r"|\bstate\s+machine\b|\b(?:two|three|four|five|six|\d+)\s+states\b|\btrade\s+plans?\b"
+    r"|\b(?:go(?:es)?|going)\s+(?:long|short|flat)\b"
+    r"|\blet\s+me\s+(?:type|enter|set|input|key\s+in|fill\s+in|pick|choose)\b"
+    r"|\bI(?:'ll|’ll|\s+will|\s+can)?\s+(?:type|input|key\s+in|fill\s+in)\b", re.I)
+
+
+def own_data_narrow() -> bool:
+    """Is the narrowed own-data reading on? On unless `DOOR_OWN_DATA_NARROW` is off / 0 / false / no. Read per turn.
+    Never raises (on)."""
+    try:
+        return (os.environ.get(OWN_DATA_NARROW_ENV) or "").strip().lower() not in OWN_DATA_NARROW_OFF
+    except Exception:                              # noqa: BLE001
+        return True
+
+
+def describes_its_own_trade(message: Any) -> bool:
+    """Do the words describe the trade themselves (a strategy, a state machine, a sizing sum, a typed entry) without
+    naming the member's journal? Never raises (False: the journal's)."""
+    try:
+        return (isinstance(message, str) and not _OWN_DATA_NAMED.search(message)
+                and bool(_OWN_DATA_DESCRIBED.search(message)))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def own_data_ask(message: Any) -> bool:
-    """Does the request ask about the member's own journal, positions or trades (``MY:OWN_*``)?"""
-    return isinstance(message, str) and bool(_OWN_DATA_ASK.search(message))
+    """Does the request ask about the member's own journal, positions or trades (``MY:OWN_*``)? Never a trade the
+    request describes itself (`describes_its_own_trade`), unless `DOOR_OWN_DATA_NARROW` is off."""
+    if not (isinstance(message, str) and bool(_OWN_DATA_ASK.search(message))):
+        return False
+    return not (own_data_narrow() and describes_its_own_trade(message))
 
 
 def says_formula_only(result: Any) -> bool:
