@@ -299,11 +299,15 @@ def periods_on_rows(code: str, field: str, rows: List[Mapping[str, Any]]) -> Lis
     forming one so far), each day its own period's value (``scriptColumns.js::periodsInside``, the twin)."""
     from api.services import ast_interpret
     periods: List[Dict[str, Any]] = []
-    period_of: List[int] = []
+    period_of: List[Optional[int]] = []
     last_key: Any = object()
     for row in rows:
         iso = ast_interpret._iso_day(row.get("t"))
-        key = None if iso is None else ast_interpret._tf_bucket(iso, code)
+        if iso is None:
+            # (2026-12-21) a row whose day cannot be read is in no period: no value (``periodsInside``, the twin, skips it)
+            period_of.append(None)
+            continue
+        key = ast_interpret._tf_bucket(iso, code)
         if not periods or key != last_key:
             periods.append({"t": row.get("t"), "o": row.get("o"), "h": row.get("h"), "l": row.get("l"), "c": row.get("c"), "v": 0})
             last_key = key
@@ -323,7 +327,7 @@ def periods_on_rows(code: str, field: str, rows: List[Mapping[str, Any]]) -> Lis
     col = ast_interpret.interpret(read_tree("", "", field, 0), periods, opts={"tf": code})
     out: List[Any] = []
     for k in period_of:
-        v = col[k] if k < len(col) else None
+        v = col[k] if k is not None and k < len(col) else None
         out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
     return out
 

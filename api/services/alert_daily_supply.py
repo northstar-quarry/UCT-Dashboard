@@ -5,7 +5,15 @@ shows the last FINISHED day (``dailyReadSupply.js``). The evaluator has the char
 (``ast_interpret.daily_read_placement``); this module hands it the bars, the chart's own rows (``bars_fetch``'s formatter
 over the store) to the chart's own depth, and the proof the newest of them is finished.
 
-* ⛔ TODAY IS NEVER HANDED OVER. Every row of the alert's own New York day, or later, is cut: the chart shows none of them.
+* ⛔ TODAY'S STORED ROW IS NEVER HANDED OVER. Every stored row of the alert's own New York day, or later, is cut: the store
+  keeps a day as it was last read, and a read of the last finished day never shows one.
+* ⭐⭐ (2026-12-21) ...BUT A READ OF THE DAY THE BAR IS INSIDE READS TODAY AS IT FORMS (``forming=True``): a Deepvue program's
+  own daily read and its weekly or monthly read (the period the bar is inside, measured on Deepvue's real chart) draw from
+  the open on the chart, whose daily frame holds the forming day. ⚰️ Cut, every bar of today was placed on no row, so such
+  an alert answered nothing all session ("close crosses weekly EMA 8" could never fire intraday while the chart drew
+  481.63 from the open). The forming day is built from the alert's OWN regular-session bars of the day up to the newest
+  (open first, high max, low min, close last, volume summed: ``forming_row``). Another symbol's day as it forms is not in
+  hand (the alert holds only its own bars): refused by name. A read of the last finished day never sees it.
 * ⛔ A STORED DAY IS FINISHED ONLY WHEN THE PROVIDER WAS ASKED ON A LATER DAY. The store keeps a day as it was last read: one
   read at 11:00 is keyed as the whole day, and the next morning its high would be taken for the prior day's. The answer's
   instant is the series' ``verified_through``; ``alert_bars_freshness`` asks once each new day for the series armed alerts
@@ -88,10 +96,47 @@ def finished(ticker: str, day: str, depth: int) -> Tuple[List[Dict[str, Any]], O
     return rows, None
 
 
-def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: Sequence[Mapping[str, Any]]):
+#: the regular session, New York minutes: the day a daily bar is
+_SESSION = (9 * 60 + 30, 16 * 60)
+
+
+def forming_row(bars: Sequence[Mapping[str, Any]], day: str) -> Optional[Dict[str, Any]]:
+    """The day ``day`` as it forms, from the alert's own intraday bars of its regular session up to the newest: ``{t, o, h,
+    l, c, v}`` (``t`` the ISO day), or None when none is held yet (before the open)."""
+    from zoneinfo import ZoneInfo
+    ny = ZoneInfo("America/New_York")
+    row: Optional[Dict[str, Any]] = None
+    for b in bars or []:
+        sec = _seconds(b.get("t"))
+        if sec is None or day_of(b.get("t")) != day:
+            continue
+        at = _dt.datetime.fromtimestamp(sec, ny)
+        if not (_SESSION[0] <= at.hour * 60 + at.minute < _SESSION[1]):
+            continue
+        o, h, lo, c, v = (b.get(k) for k in ("o", "h", "l", "c", "v"))
+        num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and x == x  # noqa: E731
+        if row is None:
+            row = {"t": day, "o": o if num(o) else None, "h": h if num(h) else None, "l": lo if num(lo) else None,
+                   "c": c if num(c) else None, "v": v if num(v) else 0}
+            continue
+        if num(h):
+            row["h"] = h if row["h"] is None else max(row["h"], h)
+        if num(lo):
+            row["l"] = lo if row["l"] is None else min(row["l"], lo)
+        if num(c):
+            row["c"] = c
+        if num(v):
+            row["v"] += v
+    return row
+
+
+def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: Sequence[Mapping[str, Any]],
+              forming: bool = False, forming_others: Sequence[str] = ()):
     """``({"bars", "symbols", "newestFinal"}, None)`` for ``ast_interpret`` (``opts["frames"]["D"]``), or
     ``(None, (code, sentence))``. ``others``: the other symbols its daily reads name; ``data_reads``: the UCT data reads
-    among them, placed on these daily bars as on a daily chart. One read not in hand and nothing is computed."""
+    among them, placed on these daily bars as on a daily chart. One read not in hand and nothing is computed.
+    ``forming``: a read of the day the bar is inside is among them, so the alert's own day as it forms is handed over too
+    (``forming_row``; ``newestFinal`` is then False). ``forming_others``: another symbol read that way, refused by name."""
     from api.services import ast_data_supply
     from api.services.alert_user_series import store_ticker
     day = day_of(bars[-1].get("t")) if bars else None
@@ -101,6 +146,12 @@ def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: 
     own, why = finished(store_ticker(sym), day, depth)
     if why:
         return None, why
+    if forming_others:
+        return None, (NOT_FINISHED, "this indicator reads %s's day as it forms, built from that symbol's own bars of the day, "
+                                    "and this alert holds only %s's" % (", ".join(sorted(forming_others)), sym))
+    today = forming_row(bars, day) if forming else None
+    if today is not None:
+        own = own + [today]
     symbols: Dict[str, list] = {}
     for t in others:
         symbols[t], why = finished(store_ticker(t), day, depth)
@@ -111,7 +162,7 @@ def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: 
         if refused:
             return None, next(iter(refused.values()))
         symbols.update(got)
-    return {"bars": own, "symbols": symbols, "newestFinal": True}, None
+    return {"bars": own, "symbols": symbols, "newestFinal": today is None}, None
 
 
 def stale_series(now: float, alerts: Sequence[Mapping[str, Any]]) -> List[str]:
