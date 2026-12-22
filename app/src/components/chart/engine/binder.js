@@ -1938,6 +1938,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         if (!rstate0) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => rlayer.set(null, '')); continue }
         if (labelSpacingOn(def, inst) && rstate0.labels.length) {
           rstate0.labelSpacing = true
+          if (fitsWholeLines(def)) rstate0.portedLabels = true      // a Deepvue port's labels do not avoid candles (`objectCanvas.js`)
           if (def.placement && def.placement.target === 'price') rstate0.labelBars = bars
         }
         let rstate = rstate0

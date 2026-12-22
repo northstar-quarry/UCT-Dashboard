@@ -395,6 +395,12 @@ function levelBars(state) {
   }
   return out
 }
+/** ⭐⭐ (2026-12-22, Deepvue 768: "658.52" hung off its high beside the 520 price) A PASTED DEEPVUE INDICATOR'S LABELS DO NOT
+ *  AVOID CANDLES (`state.portedLabels`, set by the binder off the program's own mark). Each stays at its point, on the side
+ *  its author chose, and moves only off another label, by as little as it takes: every one is the stagger's
+ *  (`labelStaggers`), as a level's name is, and none is the spread's (`labelLifts`), which walks a body past the candles
+ *  and may put it on its bar's other side. */
+const EVERY_BAR = Object.freeze({ has: () => true })
 const isPointerName = (lb) => !!(lb.text && lb.color && LABEL_ANCHOR[lb.style] && LABEL_ANCHOR[lb.style].dy !== 0 && !SHAPE_STYLES.has(lb.style))
 
 /** The distance each label's body moves (`spreadLabels`), for the labels with a body above or below their bar. */
@@ -484,7 +490,7 @@ function labelStaggers(ctx, state, { xy, priceToY, top, height, width, levels })
     // away from the candle at its own bar, where it stands over one
     const own = Number.isInteger(lb.bx) ? (state.labelBars || [])[lb.bx] : null
     const [hi, lo] = own ? [priceToY(own.h), priceToY(own.l)] : []
-    const over = Number.isFinite(hi) && Number.isFinite(lo) && box.y1 > hi && box.y0 < lo
+    const over = !state.portedLabels && Number.isFinite(hi) && Number.isFinite(lo) && box.y1 > hi && box.y0 < lo
     of.push({ lb, at: c.at, ...box, away: over ? ((box.y0 + box.y1) / 2 <= (hi + lo) / 2 ? -1 : 1) : 0 })
   }
   of.sort((a, b) => a.at - b.at)                              // oldest first, as drawn
@@ -797,8 +803,8 @@ export function paintObjects(ctx, state, m) {
   }
 
   // ⭐ (2026-12-12) how far each body stands off its bar so that none covers another (`objectLabelSpread.js`)
-  const levels = state.labelSpacing ? levelBars(state) : null
-  const lifts = state.labelSpacing ? labelLifts(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
+  const levels = state.labelSpacing ? (state.portedLabels ? EVERY_BAR : levelBars(state)) : null
+  const lifts = state.labelSpacing && !state.portedLabels ? labelLifts(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
   // ⭐ (2026-12-21) ... and how far each label at a price of its own moves off the others it would lie on (`objectLabelStagger.js`)
   const staggers = state.labelSpacing ? labelStaggers(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, width }) : null
   /** A label above or below its bar: the bar's own extreme and a marker's gap, where these are the candles' prices. In a
@@ -823,9 +829,10 @@ export function paintObjects(ctx, state, m) {
   // starts inside the plot (`objectLabelSpread.js::leftEdgeShift`). ⛔ A text with no body is measured only at a bar near
   // the left edge, so every other label makes the canvas calls it made (the painter's calls are pinned by golden).
   const NEAR_LEFT_PX = 240
-  const inFromLeft = (x0, anchorX) => (state.labelSpacing ? leftEdgeShift({ x0, anchorX, left: 0, right: plotRight }) : 0)
+  const edgeIn = state.labelSpacing && !state.portedLabels      // a ported label moves off another label only
+  const inFromLeft = (x0, anchorX) => (edgeIn ? leftEdgeShift({ x0, anchorX, left: 0, right: plotRight }) : 0)
   const textInFromLeft = (lines, x, align) => {
-    if (!state.labelSpacing || align === 'left' || !lines.length || !(x >= 0 && x <= NEAR_LEFT_PX) || typeof ctx.measureText !== 'function') return 0
+    if (!edgeIn || align === 'left' || !lines.length || !(x >= 0 && x <= NEAR_LEFT_PX) || typeof ctx.measureText !== 'function') return 0
     const tw = Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0)))
     return inFromLeft(align === 'right' ? x - tw : x - tw / 2, x)
   }

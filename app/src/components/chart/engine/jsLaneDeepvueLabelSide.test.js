@@ -6,11 +6,15 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { loadSandbox, runScript } from './jsLane/jsSandbox.js'
 import { definitionFromScript } from '../builder/authoring/jsScriptAnswer.js'
-import { computeFor } from './nativeRegistry'
+import * as registry from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane } from './scriptColumns'
 import { runtimeObjectsOf } from './runtime/runtimeObjects.js'
 import { toRenderState } from './objectRenderState'
-import { paintObjects } from './objectCanvas'
+import { paintObjects, LABEL_GEOMETRY } from './objectCanvas'
+import { createBinder } from './binder'
+import { addInstance, setInstanceLabelSpacing } from './instanceControls'
+import { mergeChartSettings } from '../chartDefaults'
+import { createFakeChart } from './__tests__/fakeChart'
 import './jsLane/install.js'
 
 const DAY = 86400
@@ -30,7 +34,7 @@ const stateOf = (src) => {
   const r = runScript(Q, src, { bars: BARS })
   expect(r.error || null).toBeNull()
   const def = definitionFromScript({ source: src }, r.meta, { id: 'u_dvside0001' })
-  return toRenderState(runtimeObjectsOf(computeFor(def, BARS, {}, { newestBarIsForming: false })).live, { bars: BARS })
+  return toRenderState(runtimeObjectsOf(registry.computeFor(def, BARS, {}, { newestBarIsForming: false })).live, { bars: BARS })
 }
 /** Where the painter put a state's one label: its body from the point [left, right, up, down], and whether its pointer touches the point. */
 const drawn = (rs, dx = 0, dy = 0) => {
@@ -79,5 +83,66 @@ describe("a Deepvue label's body stands on the side its word names, its pointer 
   it('a DECLARED label output keeps its word, as it did: no Deepvue picture shows its side', () => {
     const src = deepvue(`return bar.isLast ? { note: 'Hi', note_y: ${PRICE} } : {}`, "{ note: { type: 'label', color: '#333333', style: 'label_down' } }")
     expect(stateOf(src).labels[0].style).toBe('label_down')
+  })
+})
+
+// ⭐⭐ (2026-12-22, Deepvue 768) "658.52", `label_down` at a swing high, was pushed past the candles under it and read beside
+// the 520 price. On Deepvue a label stays at its point, over the candles, and only another label moves it.
+describe("a ported Deepvue label does not avoid candles", () => {
+  const IX = new Map(BARS.map((b, i) => [b.t, i]))
+  const FALL = BARS.map((b, i) => ({ ...b, h: 300 - 4 * i, l: 240 - 4 * i, o: 290 - 4 * i, c: 250 - 4 * i }))   // 60 px candles, falling away
+  /** The labels' boxes on the chart, as [text, x, top, bottom] in the order drawn, through the binder and the painter. */
+  const onChart = (src, { spacing = true } = {}) => {
+    const r = runScript(Q, src, { bars: FALL })
+    expect(r.error || null).toBeNull()
+    const def = registry.installUserDefinitions([definitionFromScript({ source: src }, r.meta, { id: 'u_dvside0002' })]).installed[0]
+    const fake = createFakeChart(); let state = null
+    const binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
+    try {
+      let cs = addInstance(mergeChartSettings({}), def.id, registry)
+      const id = cs.indicatorInstances.find((i) => i.defId === def.id).instanceId
+      if (!spacing) cs = setInstanceLabelSpacing(cs, id, false)
+      binder.sync({ enabled: true, cs, instances: cs.indicatorInstances.filter((i) => i.defId === def.id), registry, bars: FALL, tf: 'D',
+        symbol: { ticker: 'AMD', exchange: 'NASDAQ' }, newestBarIsForming: false, adjustTime: (t) => t, applyData: (s, d) => s.setData(d),
+        plan: { fresh: true }, resolvePlacement: () => ({ paneIndex: 0, scaleId: 'right', scaleOptions: {} }),
+        createObjectLayer: () => ({ set(s) { state = s }, clear() {}, invalidate() {} }) })
+    } finally { binder.teardown(); registry.uninstallUserDefinition(def.id) }
+    const rects = []; const words = []
+    const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? (t) => ({ width: t.length * 6 }) : (...a) => {
+      if (k === 'fillRect' && a[2] > 2) rects.push(a)                 // (a 1 px rectangle is the line joining a moved body to its point)
+      if (k === 'fillText') words.push(a[0])
+    }), set: () => true })
+    paintObjects(ctx, state, { timeToX: (t) => IX.get(t) * 14, priceToY: (p) => 400 - p, width: 500, height: 400 })
+    return rects.map((a, i) => [words[i], a[0], a[1], a[1] + a[3]])
+  }
+  const at = (calls) => deepvue(`if (bar.isLast) { ${calls} } return {}`)
+  const DOWN = "{ labelStyle: 'label_down', color: '#333333' }"
+  const Y = 400 - (300 - 4 * 10)                                          // the high of bar 10
+  const g = LABEL_GEOMETRY.normal
+
+  it("768's shape: a label under a high, over the candles, keeps its normal pointer distance", () => {
+    const [[, , top, bottom]] = onChart(at(`bar.label(10, ${300 - 4 * 10}, '658.52', ${DOWN})`))
+    expect([top - Y, bottom - Y]).toEqual([g.pointerV, g.pointerV + g.bodyH])
+    const [[, , bare]] = onChart(at(`bar.label(10, ${300 - 4 * 10}, '', ${DOWN})`))      // a bubble with no words too
+    expect(bare - Y).toBe(g.pointerV)
+  })
+  it("CONTROL: the chart's own label in the same place still moves off the candles", () => {
+    const [[, , top]] = onChart(`indicator({ pane: 'price', outputs: { c: { type: 'value' } }, compute(bar) {
+      if (bar.index === bar.count - 1) bar.label('l', 10, ${300 - 4 * 10}, '658.52', { style: 'up', color: '#333333' })
+      return { c: bar.close } } })`)
+    expect(Math.abs(top - (Y + g.pointerV))).toBeGreaterThan(20)
+  })
+  it('two that would overlap are both readable, each moved half the overlap, on the side each was given; spacing off leaves them', () => {
+    const src = at(`bar.label(10, 260, 'one', ${DOWN}); bar.label(11, 256, 'two', ${DOWN})`)
+    const [one, two] = onChart(src)
+    expect(two[2]).toBeGreaterThanOrEqual(one[3])                         // apart, in price order
+    expect(one[2] - (400 - 260 + g.pointerV)).toBe(-11)                   // 24 px tall, 4 px apart, a gap of 2: 22 px, half each
+    expect(two[2] - (400 - 256 + g.pointerV)).toBe(11)
+    const off = onChart(src, { spacing: false })
+    expect(off.map((b) => b[2])).toEqual([400 - 260 + g.pointerV, 400 - 256 + g.pointerV])
+  })
+  it('one that stands clear of the others does not move, wherever the candles are', () => {
+    const boxes = onChart(at(`bar.label(3, 288, 'a', ${DOWN}); bar.label(12, 252, 'b', { labelStyle: 'label_up', color: '#333333' }); bar.label(22, 150, 'c', ${DOWN})`))
+    expect(boxes.map((b) => b[2])).toEqual([400 - 288 + g.pointerV, 400 - 252 - g.pointerV - g.bodyH, 400 - 150 + g.pointerV])
   })
 })
