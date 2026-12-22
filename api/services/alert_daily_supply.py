@@ -5,7 +5,17 @@ shows the last FINISHED day (``dailyReadSupply.js``). The evaluator has the char
 (``ast_interpret.daily_read_placement``); this module hands it the bars, the chart's own rows (``bars_fetch``'s formatter
 over the store) to the chart's own depth, and the proof the newest of them is finished.
 
-* ⛔ TODAY IS NEVER HANDED OVER. Every row of the alert's own New York day, or later, is cut: the chart shows none of them.
+* ⛔ TODAY'S STORED ROW IS NEVER HANDED OVER. Every stored row of the alert's own New York day, or later, is cut: the store
+  keeps a day as it was last read, and a read of the last finished day never shows one.
+* ⭐⭐ (2026-12-21) ...BUT A READ OF THE DAY THE BAR IS INSIDE READS TODAY AS IT FORMS (``forming=True``): a Deepvue program's
+  own daily read and its weekly or monthly read (the period the bar is inside, measured on Deepvue's real chart) draw from
+  the open on the chart, whose daily frame holds the forming day. ⚰️ Cut, every bar of today was placed on no row, so such
+  an alert answered nothing all session ("close crosses weekly EMA 8" could never fire intraday while the chart drew
+  481.63 from the open). ⛔⛔ EACH BAR READS THE DAY SO FAR THROUGH ITSELF, NEVER A LATER BAR (``running_rows``): built from
+  the alert's OWN regular-session bars of the day up to and including that bar (13:00 on an NYSE early close). One row for
+  the day, from every bar handed in, was look-ahead: the forming bar after the judged one moved the judged value and its
+  ``prev``. Another symbol's day as it forms is not in hand (the alert holds only its own bars): refused by name. A read of
+  the last finished day never sees it. The raw daily walk (one array for every bar) is never handed it.
 * ⛔ A STORED DAY IS FINISHED ONLY WHEN THE PROVIDER WAS ASKED ON A LATER DAY. The store keeps a day as it was last read: one
   read at 11:00 is keyed as the whole day, and the next morning its high would be taken for the prior day's. The answer's
   instant is the series' ``verified_through``; ``alert_bars_freshness`` asks once each new day for the series armed alerts
@@ -88,10 +98,146 @@ def finished(ticker: str, day: str, depth: int) -> Tuple[List[Dict[str, Any]], O
     return rows, None
 
 
-def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: Sequence[Mapping[str, Any]]):
-    """``({"bars", "symbols", "newestFinal"}, None)`` for ``ast_interpret`` (``opts["frames"]["D"]``), or
+#: the regular session's open, New York minutes; it closes at 16:00, or at 13:00 on an NYSE early close (``_session_close``)
+_OPEN = 9 * 60 + 30
+
+
+def _session_close(day: str) -> int:
+    """The New York minute ``day``'s regular session closes: 13:00 on an NYSE early close (``nyse_calendar``), else 16:00.
+    ⚰️ A fixed 16:00 let a half day's post-market bars (2026-12-24 closes at 13:00) into the day's row."""
+    from api.services.nyse_calendar import NYSE_EARLY_CLOSES_YYYYMMDD
+    try:
+        early = int(day.replace("-", "")) in NYSE_EARLY_CLOSES_YYYYMMDD
+    except (AttributeError, ValueError):
+        early = False
+    return 13 * 60 if early else 16 * 60
+
+
+def _num(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and x not in (float("inf"), float("-inf"))
+
+
+def running_rows(bars: Sequence[Mapping[str, Any]], day: Optional[str] = None) -> List[Optional[Dict[str, Any]]]:
+    """⭐⭐⭐ (2026-12-21) ONE ROW PER BAR: ``day`` SO FAR, THROUGH THAT BAR AND NEVER A LATER ONE. For each of the alert's
+    bars of ``day`` in its regular session: ``{t, o, h, l, c, v}`` built from that session's bars up to and including it
+    (``o`` the first bar's with an open, ``h`` / ``l`` the running extremes, ``c`` its own close, ``v`` the running sum, None
+    while no bar carries a volume); a bar after the close holds the whole session; a bar before the open, None. ``day``
+    None: EVERY day the bars hold, each its own (a bar of yesterday reads yesterday so far through itself); else only
+    ``day``'s, every other day's bar None. ⚰️ ONE ROW FOR THE DAY, built from every bar handed in, was LOOK-AHEAD: the evaluator hands the forming bar
+    after the closed one, so the judged bar, its ``prev`` and every catch-up bar read the day's high, low and close as of
+    the newest (unclosed) bar: a cross that never existed at the bar's close, or one fired twice as the line moved."""
+    from zoneinfo import ZoneInfo
+    ny = ZoneInfo("America/New_York")
+    out: List[Optional[Dict[str, Any]]] = []
+    row: Optional[Dict[str, Any]] = None
+    on: Optional[str] = None
+    for b in bars or []:
+        sec = _seconds(b.get("t"))
+        d = day_of(b.get("t")) if sec is not None else None
+        if d is None or (day is not None and d != day):
+            out.append(None)
+            continue
+        if d != on:
+            on, row = d, None
+        close = _session_close(d)
+        at = _dt.datetime.fromtimestamp(sec, ny)
+        minute = at.hour * 60 + at.minute
+        if minute < _OPEN:
+            out.append(None)
+            continue
+        if minute < close:
+            o, h, lo, c, v = (b.get(k) for k in ("o", "h", "l", "c", "v"))
+            row = dict(row) if row is not None else {"t": d, "o": None, "h": None, "l": None, "c": None, "v": None}
+            if row["o"] is None and _num(o):
+                row["o"] = o
+            if _num(h):
+                row["h"] = h if row["h"] is None else max(row["h"], h)
+            if _num(lo):
+                row["l"] = lo if row["l"] is None else min(row["l"], lo)
+            if _num(c):
+                row["c"] = c
+            if _num(v):
+                row["v"] = v if row["v"] is None else row["v"] + v
+        out.append(dict(row) if row is not None else None)
+    return out
+
+
+def forming_row(bars: Sequence[Mapping[str, Any]], day: str) -> Optional[Dict[str, Any]]:
+    """``day`` so far through the newest of ``bars`` (``running_rows``' last), or None before the open."""
+    return next((r for r in reversed(running_rows(bars, day)) if r is not None), None)
+
+
+def _official_today(ticker: str, day: str, depth: int) -> Optional[Dict[str, Any]]:
+    """The stored row of ``day`` once it is proven finished (the provider was asked on a later day), else None."""
+    asked = asked_on(ticker)
+    if asked is None or asked <= day:
+        return None
+    return next((dict(r) for r in reversed(daily_rows(ticker, depth)) if day_of(r.get("t")) == day), None)
+
+
+def _day_so_far(bars: Sequence[Mapping[str, Any]], finished_rows: Sequence[Mapping[str, Any]], official_newest,
+                newest_day: str) -> List[Optional[Dict[str, Any]]]:
+    """``running_rows`` over EVERY day the bars hold (⛔⛔ 2026-12-21, review 2 of #5859: only the newest bar's day had them,
+    so when the forming bar was a new day's, yesterday's bars, the judged one, its ``prev`` and every catch-up bar, read
+    yesterday's WHOLE stored row), with two exceptions, both from the stored row of the day once it is finished:
+    * a bar after the close reads it (the whole session, nothing after the bar);
+    * a day the bars do not hold from its open (the window's first) has no day so far: its bars read None, but its bar
+      that ends at the close reads the finished row (it is the day so far)."""
+    from zoneinfo import ZoneInfo
+    ny = ZoneInfo("America/New_York")
+    rows = running_rows(bars)
+    stored = {day_of(r.get("t")): r for r in finished_rows or []}
+    minutes, days = [], []
+    for b in bars or []:
+        sec = _seconds(b.get("t"))
+        at = _dt.datetime.fromtimestamp(sec, ny) if sec is not None else None
+        minutes.append(at.hour * 60 + at.minute if at else None)
+        days.append(day_of(b.get("t")) if sec is not None else None)
+    asked: Dict[str, Optional[Dict[str, Any]]] = {}
+
+    def official(d):
+        if d not in asked:
+            asked[d] = (official_newest() if d == newest_day else stored.get(d))
+        return asked[d]
+    seen_before = False
+    j = 0
+    n = len(rows)
+    while j < n:
+        d = days[j]
+        k = j
+        while k < n and days[k] == d:
+            k += 1
+        if d is None:
+            j = k
+            continue
+        close = _session_close(d)
+        rth = [x for x in range(j, k) if minutes[x] is not None and _OPEN <= minutes[x] < close]
+        whole = bool(rth) and (seen_before or rth[0] > j or minutes[rth[0]] == _OPEN)
+        for x in range(j, k):
+            m = minutes[x]
+            if m is not None and m >= close:
+                off = official(d)
+                rows[x] = dict(off, t=d) if off is not None else (rows[x] if whole else None)
+            elif not whole and rows[x] is not None:
+                spacing = (minutes[x] - minutes[x - 1]) if x > j and minutes[x - 1] is not None else None
+                ends_at_close = x == rth[-1] and spacing is not None and minutes[x] + spacing >= close
+                off = official(d) if ends_at_close and k < n else None
+                rows[x] = dict(off, t=d) if off is not None else None
+        seen_before = True
+        j = k
+    return rows
+
+
+def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: Sequence[Mapping[str, Any]],
+              forming: bool = False, forming_others: Sequence[str] = (), own_names: Sequence[str] = ()):
+    """``({"bars", "symbols", "newestFinal"[, "today"]}, None)`` for ``ast_interpret`` (``opts["frames"]["D"]``), or
     ``(None, (code, sentence))``. ``others``: the other symbols its daily reads name; ``data_reads``: the UCT data reads
-    among them, placed on these daily bars as on a daily chart. One read not in hand and nothing is computed."""
+    among them, placed on these daily bars as on a daily chart. One read not in hand and nothing is computed.
+    ``bars`` is always the FINISHED days. ``forming``: a read of the day the bar is inside is among them, so ``today``
+    is handed beside them: ``{"day", "rows": running_rows(...) (one per alert bar), "own": names}``, each of today's bars
+    read on the finished days plus ITS OWN row (``ast_interpret.today_values``). After the close, the stored row once it
+    is proven finished stands for the whole session. ``forming_others``: another symbol read that way, refused by name.
+    ``own_names``: the names the alert's own symbol is read under (a read naming it reads today too)."""
     from api.services import ast_data_supply
     from api.services.alert_user_series import store_ticker
     day = day_of(bars[-1].get("t")) if bars else None
@@ -101,6 +247,13 @@ def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: 
     own, why = finished(store_ticker(sym), day, depth)
     if why:
         return None, why
+    if forming_others:
+        return None, (NOT_FINISHED, "this indicator reads %s's day as it forms, built from that symbol's own bars of the day, "
+                                    "and this alert holds only %s's" % (", ".join(sorted(forming_others)), sym))
+    today: Optional[Dict[str, Any]] = None
+    if forming:
+        rows = _day_so_far(bars, own, lambda: _official_today(store_ticker(sym), day, depth), day)
+        today = {"day": day, "rows": rows, "own": [str(n).upper() for n in own_names if n]}
     symbols: Dict[str, list] = {}
     for t in others:
         symbols[t], why = finished(store_ticker(t), day, depth)
@@ -111,7 +264,10 @@ def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: 
         if refused:
             return None, next(iter(refused.values()))
         symbols.update(got)
-    return {"bars": own, "symbols": symbols, "newestFinal": True}, None
+    frame: Dict[str, Any] = {"bars": own, "symbols": symbols, "newestFinal": True}
+    if today is not None:
+        frame["today"] = today
+    return frame, None
 
 
 def stale_series(now: float, alerts: Sequence[Mapping[str, Any]]) -> List[str]:

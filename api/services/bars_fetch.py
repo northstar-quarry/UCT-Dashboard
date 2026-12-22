@@ -547,6 +547,8 @@ def _record_intraday_request(ticker: str, tf: str) -> None:
     try:
         key = ticker.upper()
         with _recent_intraday_lock:
+            # re-inserted, so the dict's order is the order of the last asks (`_newest_first` breaks clock ties on it)
+            _recent_intraday.pop(key, None)
             _recent_intraday[key] = _time.time()
             if len(_recent_intraday) > _RECENT_INTRADAY_MAX:
                 # Drop the oldest ~20% so this prune is amortized, not per-call.
@@ -611,10 +613,16 @@ def shared_hot_intraday_tickers(max_n: int = 500) -> list[str]:
     try:
         with open(p, encoding="utf-8") as fh:
             snap = _json.load(fh)
-        items = sorted(((str(k), float(v)) for k, v in snap.items()), key=lambda kv: kv[1], reverse=True)
-        return [k for k, _ in items[:max_n]]
+        return _newest_first([(str(k), float(v)) for k, v in snap.items()], max_n)      # (JSON keeps the ask order)
     except Exception:  # noqa: BLE001
         return []
+
+
+def _newest_first(items, max_n: int) -> list[str]:
+    """Names of `(name, last ask epoch)` pairs, newest ask first. Equal stamps (asks inside one tick of a coarse clock:
+    ~15 ms on Windows) rank by their order in `items`, which is ask order, so the later ask still comes first."""
+    ranked = sorted(enumerate(items), key=lambda ikv: (ikv[1][1], ikv[0]), reverse=True)
+    return [kv[0] for _i, kv in ranked[:max_n]]
 
 
 def get_hot_intraday_tickers(max_n: int = 500) -> list[str]:
@@ -622,8 +630,8 @@ def get_hot_intraday_tickers(max_n: int = 500) -> list[str]:
     the prewarmer to keep user-viewed charts fresh regardless of the
     static universe-ordering cap."""
     with _recent_intraday_lock:
-        items = sorted(_recent_intraday.items(), key=lambda kv: kv[1], reverse=True)
-    return [k for k, _ in items[:max_n]]
+        items = list(_recent_intraday.items())
+    return _newest_first(items, max_n)
 
 
 # NYSE full-day closures. WITHOUT this, every market holiday looks like a

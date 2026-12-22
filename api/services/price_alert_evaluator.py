@@ -30,6 +30,11 @@ Design rules (this runs on the production web pod):
 * NEVER RAISES out of the loop, and cycles never overlap (non-blocking lock; the
   sleep is taken AFTER a cycle, so a slow cycle delays the next, not stacks).
 * ``market_closed`` rows are dropped, exactly as ``live_prices.py`` does.
+* LOCK-SCREEN WATCHES RIDE THIS CYCLE (uct-ios lane L, ``app_live_activity.py``, dark behind
+  ``APP_LIVE_ACTIVITY_ENABLED``): the symbols members are watching join the cycle's own batch
+  (``_watched_symbols``), the rows it fetched are handed on (``_after_quotes``) and expired
+  watches are ended from ``_tick``. No second loop, no second vendor call; each hook is
+  wrapped so a failure there can never cost an alert its fire.
 """
 from __future__ import annotations
 
@@ -107,6 +112,34 @@ def _armed_symbols() -> list[str]:
     finally:
         conn.close()
     return [r["sym"] for r in rows if r["sym"]]
+
+
+def _watched_symbols() -> list[str]:
+    """Symbols of the phone apps' running lock-screen watches (``app_live_activity``): [] while that
+    feature is off, and on ANY failure (a watch must never cost an alert its cycle)."""
+    try:
+        from api.services import app_live_activity
+        return list(app_live_activity.watched_symbols())
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _with_watched(armed: list[str]) -> list[str]:
+    """Armed symbols first and unchanged, then any watched symbol not already among them."""
+    extra = [s for s in _watched_symbols() if s and s not in set(armed)]
+    return armed + sorted(extra) if extra else armed
+
+
+def _after_quotes(quotes: dict, now: float) -> None:
+    """Hand the rows this cycle fetched to the lock-screen sender. It queues its own work and returns;
+    it never raises here."""
+    if not quotes:
+        return
+    try:
+        from api.services import app_live_activity
+        app_live_activity.on_quotes(quotes, now)
+    except Exception:  # noqa: BLE001
+        _logger.warning("[price-alert-eval] live-activity hand-off failed", exc_info=True)
 
 
 def _select(symbols: list[str]) -> list[str]:
@@ -280,7 +313,7 @@ def run_cycle(fetch_prices, now: float) -> dict:
         _count(report)
         return report
     try:
-        symbols = _select(_armed_symbols())
+        symbols = _select(_with_watched(_armed_symbols()))
         report["symbols"] = len(symbols)
         if not symbols:
             report["skipped"] = "no_armed_alerts"
@@ -289,6 +322,7 @@ def run_cycle(fetch_prices, now: float) -> dict:
         from api.services.watchlist_alert_service import prev_close_of
         prices: dict = {}
         prev: dict = {}
+        quotes: dict = {}  # the live rows as fetched, for the lock-screen watches
         for i in range(0, len(symbols), BATCH_SIZE):
             if i and _monotonic() - started >= MAX_CYCLE_SEC:
                 report["deadline_hit"] = True
@@ -319,7 +353,10 @@ def run_cycle(fetch_prices, now: float) -> dict:
                     continue
                 prices[sym] = price
                 prev[sym] = prev_close_of(info)
+                if isinstance(info, dict):
+                    quotes[sym] = info
         report["fetched"] = len(prices)
+        _after_quotes(quotes, now)
         if report["error"] and not prices:
             return report  # fired nothing; next cycle retries
         if prices:
@@ -345,7 +382,18 @@ def run_cycle(fetch_prices, now: float) -> dict:
         _count(report)
 
 
+def _sweep_watches(now: float) -> None:
+    """End lock-screen watches whose time is up (their session ended, or 8 hours passed). Runs every tick,
+    with the evaluator on or off and the market open or closed: an expiry needs a clock, not a price."""
+    try:
+        from api.services import app_live_activity
+        app_live_activity.sweep(now)
+    except Exception:  # noqa: BLE001
+        _logger.warning("[price-alert-eval] live-activity sweep failed", exc_info=True)
+
+
 def _tick() -> None:
+    _sweep_watches(time.time())
     try:
         report = run_cycle(default_fetch_prices, time.time())
         if report.get("skipped") != "disabled":

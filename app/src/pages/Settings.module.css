@@ -621,6 +621,13 @@
   :where(.page) :where(input[type='text'], input[type='url'], input[type='email'], input[type='password'], input[type='number'],
     input[type='search'], input[type='time'], input:not([type]), textarea, select) { font-size: 16px; }
   .sectionHeadIcon { display: none; }
+  /* QA pass 4 (2026-12-21): the profile row (photo, name and email, "Add photo") did not fit a phone: the button ran
+     off the card and the whole page panned sideways (45 px at 375, 30 px at 390, measured live). The row may shrink
+     now, and the button takes its own line under the name, clear of the photo. */
+  .avatarSection { flex: 1; min-width: 0; flex-wrap: wrap; row-gap: 10px; }
+  .profileWho { flex: 1 1 0; }
+  .profileEmail { overflow-wrap: anywhere; }
+  .avatarActions { flex: 1 0 100%; flex-direction: row; align-items: center; gap: 14px; padding-left: 80px; box-sizing: border-box; }
 }
 
 /* Touch tier (≤1024): finger-sized targets (rail: app/src/styles/tapFloor.test.js) */

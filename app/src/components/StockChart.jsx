@@ -245,6 +245,7 @@ import { withPreviewInstance, stripPreview } from './chart/builder/studio/chartP
 import * as engineRegistry from './chart/engine/nativeRegistry'
 import { expandPaneParts, parsePartId, hiddenPanesOf } from './chart/engine/paneParts'
 import IndicatorChip from './chart/legend/IndicatorChip'
+import { phoneTapOpensMenu } from './chart/legend/phoneChipTap'
 // ⭐ THE LEGEND ROW FOR THE THINGS THAT ARE NOT ENGINE INSTANCES — the MA
 // overlays and the volume pane. They became removable with `chartDefaults`'s
 // overlay tombstone, so they get the eye / gear / ✕ the chips have always had.
@@ -277,7 +278,7 @@ import { tourCardsOf, claimTour, tourClaimed } from './chart/legend/indicatorTou
 import { readoutPageHint } from './chart/legend/readoutPageHint'
 import CompassAssistButton from './voice/CompassAssistButton'
 import { needsScriptForUpgrade, UPGRADE_NOTICE_LABEL } from './chart/builder/memberPane/savedScriptUpgrade'
-import { kindOf as definitionKindOf, copyVerdict } from './chart/builder/definitionActions'
+import { kindOf as definitionKindOf, copyVerdict, editDoorOf } from './chart/builder/definitionActions'
 // ⭐ P1 — INFO VALUES: a header reference `{instanceId, plotKey, format}` to an
 // installed output, read from the binder's own latest value (`infoValueResolve`).
 import { addInfoValue, removeInfoValue, hasInfoValue, infoValueAddRefusal, infoValuesOf } from './chart/engine/infoValues'
@@ -8603,7 +8604,8 @@ function StockChartBody({
     chipHandlers && chipHandlers.onBodyTap ? { ...chipHandlers, onBodyTap: undefined } : chipHandlers
   ), [chipHandlers])
   const chipHandlersFor = (c) => (
-    chipReadoutHandlers !== chipHandlers && c && declaresReadout(engineRegistry.getDefinition(c.defId))
+    // (2026-12-21) ...and a chip of an indicator the member made: its menu is one tap away (`legend/phoneChipTap.js`)
+    chipReadoutHandlers !== chipHandlers && c && phoneTapOpensMenu(engineRegistry.getDefinition(c.defId), declaresReadout)
       ? chipReadoutHandlers
       : chipHandlers
   )
@@ -12852,6 +12854,14 @@ function StockChartBody({
       { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride,
         plotWidthPx: plotWidthOf(chart, containerRef.current) })
     try { chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { /* mid-load */ }
+    // ⛔ (2026-12-22, the date sweep of 12-21 on production: 6 of 14 "Latest" presses on W/M charts moved a SECOND time
+    // 180-250 ms after the click: 52 bars across, then 125) THIS FRAME ENDS A SWITCH'S SETTLING GUARD, as every frame stated
+    // outright does (restoreView: the double buffer's mirror, UCT Agent's Undo). A timeframe press arms the guard with the
+    // OUTGOING view's width (a D chart's 125 bars) and only a later commit of the same bar count releases it; a date jump
+    // on D/W/M commits no rows (the anchor frame is this effect's), so the guard was still armed when the date was
+    // handed back, and the first commit after it (the present's revalidation) re-pinned that old width over the default
+    // this effect had just drawn: two pictures for one press. Later commits keep this frame (the bars-from-right remap).
+    pendingTfReframeRef.current = null
     reReportAtAnchor()
   }, [_anchorKey, anchorIdx, filteredBars, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride])  // eslint-disable-line react-hooks/exhaustive-deps -- anchorDate is in _anchorKey
 
@@ -22494,6 +22504,7 @@ function StockChartBody({
             return !!key && storedPaneSizes(cs)[key] !== undefined
           })(),
           definitionKind: defKind,
+          definitionEditor: editDoorOf(def),
           canModify: (() => { try { return !!toolbarRef.current?.canModifyWithIntelligence?.() } catch { return false } })(),
           copyRefusal: copyCheck && !copyCheck.ok ? copyCheck.reason : undefined,
           // ⭐⭐ SAVED-SCRIPT AUTO-UPGRADE — a script saved before its source was kept.
