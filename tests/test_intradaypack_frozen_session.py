@@ -242,6 +242,19 @@ def test_a_fallback_pack_is_rebuilt_once_when_the_pass_publishes_under_new_urls(
     assert len(pub.manifests) == 2
 
 
+def test_a_revision_has_its_own_urls_and_seed(monkeypatch):
+    plain = _build(monkeypatch, FRIDAY + [FROZEN], proven=lambda sym, tf: True)
+    monkeypatch.setattr(ip, "_last_complete_session_ymd", lambda *a, **k: 20261221)
+    again = ip.build(num_shards=1, tickers=["UBER"], proven=lambda sym, tf: True, revision=2)
+    assert [s["idx"] for s in plain["manifest"]["shards"]] == [0]
+    assert [s["idx"] for s in again["manifest"]["shards"]] == [2 * ip.REVISION_STRIDE]
+    assert set(again["shards"]) == {"intradaypack/2026-12-21/2000.json.gz", "intradaypack/2026-12-21/delta.json.gz"}
+    assert again["manifest"]["seed"] == plain["manifest"]["seed"] + "r2" and again["manifest"]["revision"] == 2
+    import pytest
+    with pytest.raises(ip.BarsPackError):
+        ip.build(num_shards=1, tickers=["UBER"], proven=lambda sym, tf: True, revision=ip.MAX_REVISION + 1)
+
+
 def test_coverage_rebuilds_keep_the_namespace(monkeypatch, tmp_path):
     published = {"now": True}
     _loop_env(monkeypatch, tmp_path, FRIDAY + [FROZEN], published=published)
