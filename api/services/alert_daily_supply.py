@@ -15,7 +15,8 @@ over the store) to the chart's own depth, and the proof the newest of them is fi
   the alert's OWN regular-session bars of the day up to and including that bar (13:00 on an NYSE early close). One row for
   the day, from every bar handed in, was look-ahead: the forming bar after the judged one moved the judged value and its
   ``prev``. Another symbol's day as it forms is not in hand (the alert holds only its own bars): refused by name. A read of
-  the last finished day never sees it. The raw daily walk (one array for every bar) is never handed it.
+  the last finished day never sees it. (2026-12-22) The raw daily walk ends at each bar's own row too
+  (``script_server_lane.daily_raw_walk``).
 * ⛔ A STORED DAY IS FINISHED ONLY WHEN THE PROVIDER WAS ASKED ON A LATER DAY. The store keeps a day as it was last read: one
   read at 11:00 is keyed as the whole day, and the next morning its high would be taken for the prior day's. The answer's
   instant is the series' ``verified_through``; ``alert_bars_freshness`` asks once each new day for the series armed alerts

@@ -352,7 +352,8 @@ def test_a_rewrite_never_moves_the_version_back_or_loses_a_rollback(tmp_path, mo
     assert json.loads(repo.read_text(encoding="utf-8"))["rolled_back"] == [3, 4, 5]
 
 
-def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_keeps_a_tombstone(tmp_path, monkeypatch):
+def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_keeps_a_tombstone(tmp_path, monkeypatch,
+                                                                                                  capsys):
     """Review of #5949 r2, F4/F5: at the same version a device keeps its "whole from" claims at the old start (a short
     chart), and a leaving symbol's history term would fall to 0. The tool bumps the version for either, and keeps the
     leaving symbol in `retired` (its term stays); a symbol back in the table leaves `retired`."""
@@ -375,7 +376,10 @@ def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_
     later = run({**was, "B": {"since": "2025-06-02", "proof": "holder"}})
     assert later["version"] == 5                                                # a start moving LATER: no bump
     assert S.widened(later, {**was})[1] == ["B"]
+    capsys.readouterr()
     earlier = run(dict(was))                                                    # B back to 05-09: earlier
+    said = capsys.readouterr().out                                              # (r3, N6: the switch rule, said)
+    assert "FORCED" in said and "NEVER while 0" in said, said
     assert earlier["version"] == 6
     stitched = run({**was, "D": {"since": "2024-06-03", "proof": "dark", "from": "2019-01-02"}})
     assert stitched["version"] == 7                                             # the stitched start moved earlier

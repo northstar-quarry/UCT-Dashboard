@@ -300,6 +300,28 @@
       },
       "web_fallback": "The page answers the same keys itself in every browser and app (shortcut registry: `palette.toggle` Ctrl/Cmd+K, `app.search` /, `app.tab` Cmd/Ctrl+1..5 on the touch tier); only the hold-Command list is missing.",
       "added": "2026-12-22 (ios bridge v10: keyCommands.set, keyCommands.onCommand; uct-ios lane R2, top-tier audit 'iPad keyboard-shortcut menu'). The tab bar (components/mobile/AppTabBar.jsx) sends Search plus its visible tabs; UCTBridgeViewController returns them as UIKeyCommands (UIKit matches them before the web view sees the key, so a press is answered once) and hands the id back."
+    },
+    "orientation": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "A desktop window has no orientation: the chart's full screen is the window's own full screen."
+      },
+      "web_fallback": "The chart's CSS full screen; in a browser that can (Android Chrome) the Fullscreen API with screen.orientation.lock('landscape'). Rotating the phone gives the CSS landscape layout.",
+      "added": "2026-12-22 (ios + android bridge v11: orientation.lockLandscape / orientation.unlock; uct-ios lane R3, docs/offline-and-orientation.md). The phone chart's full-screen door (MobileChartsApp.jsx) asks the app to turn the phone sideways: iPhone via Capacitor's supportedOrientations + requestGeometryUpdate (iPad never locks: multitasking), Android via the activity with the system bars hidden. Inside the apps it replaces the Fullscreen API (WKWebView has none on iPhone; Android's Capacitor chrome client closes its view at once). Unlocked when the full screen ends, the chart unmounts or the page goes hidden; native also lets go on background and on every new document."
+    },
+    "offline-snapshot": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "The desktop app keeps its own offline path (DesktopStaleBanner and the bars lake on disk); an offline cold start of the desktop app is the desktop lane's own call, not this snapshot."
+      },
+      "web_fallback": "None: a browser offline shows its own error page. The site has no caching service worker by charter (a cache-first worker serves a stale bundle through a revert), so there is no offline open on the web.",
+      "added": "2026-12-22 (ios + android bridge v11: offline.save / offline.clear; uct-ios lane R3, docs/offline-and-orientation.md). While online the page hands the app small display-only pages (Today, the member's lists, the last chart: app/src/lib/offlineSnapshot.js via components/mobile/OfflineSnapshotWriter.jsx); a cold start without a network shows them read-only in the bundled shell, 'Offline. Showing data from 9:41 AM.', until the live site loads. One account at a time; cleared at sign-out and account deletion (the page and native), refused by native without a live session cookie, never in a backup."
     }
   }
 }

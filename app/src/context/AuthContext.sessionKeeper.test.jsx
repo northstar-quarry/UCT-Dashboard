@@ -12,6 +12,7 @@
 //   3. drop the 401 sessionRecover()               -> "a 401 asks the shell" RED
 //   4. recover on any 4xx (drop the 401 check)     -> "a 403 does not" RED
 //   5. drop the push unregister in logout          -> "unregisters this iPhone" RED
+//   6. drop either clearOfflinePages() in logout   -> "forgets them at sign-out" RED
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { AuthProvider, useAuth } from './AuthContext'
@@ -112,6 +113,20 @@ describe('the phone app keeps the member signed in', () => {
     expect(i).toBeGreaterThan(-1)
     expect(order.indexOf('/api/auth/logout')).toBeGreaterThan(i)
     expect(JSON.parse(bodies[0])).toEqual({ token: token.value })
+  })
+
+  it('a phone with offline pages forgets them at sign-out, before and after the logout request (uct-ios v11)', async () => {
+    shell.capabilities = ['session-keeper', 'offline-snapshot']
+    shell.offline = { save: vi.fn(async () => ({ saved: true })), clear: vi.fn(async () => { order.push('shell.offline.clear'); return true }) }
+    render(<AuthProvider><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('member@uct.dev'))
+    fireEvent.click(screen.getByText('logout'))
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('none'))
+    const clears = order.flatMap((x, i) => (x === 'shell.offline.clear' ? [i] : []))
+    const out = order.indexOf('/api/auth/logout')
+    expect(clears.length).toBe(2)
+    expect(clears[0]).toBeLessThan(out)
+    expect(clears[1]).toBeGreaterThan(out)
   })
 
   it('in a browser, logout is exactly as before', async () => {

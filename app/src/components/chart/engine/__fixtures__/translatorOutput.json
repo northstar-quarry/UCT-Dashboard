@@ -22,7 +22,8 @@
   "125": "34044defabd5a988",
   "128": "34044defabd5a988",
   "129": "12cbd6bdeebff0b2",
-  "131": "12cbd6bdeebff0b2"
+  "130": "c0a48391433acc59",
+  "131": "c0a48391433acc59"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -127,7 +128,7 @@
   ],
   "committed/banknifty-mcclellan-oscillator__A2qCyYWwcs.pine": [
    "refused:pine:request",
-   "68d15848d58da79b"
+   "refused:pine:request"
   ],
   "committed/bigbeluga-smart-money-concepts__e41b7abd03.pine": [
    "refused:null",
@@ -171,7 +172,7 @@
   ],
   "committed/camarilla-screener__UsBJPF3MkA.pine": [
    "refused:null",
-   "995e74b99cf6840e"
+   "1fd31426daf7a58b"
   ],
   "committed/camarilla__jw9faob08r.pine": [
    "refused:pine:window",
@@ -343,7 +344,7 @@
   ],
   "committed/heat-map-seasons__53acdf3223.pine": [
    "da3ad4e9733028dd",
-   "refused:runtime:call-undeclared-builtin-state"
+   "refused:runtime:conditional-history"
   ],
   "committed/heikin-ashi-supertrend__2fb7267210.pine": [
    "refused:pine:module",
@@ -475,7 +476,7 @@
   ],
   "committed/liquidity-heatmap-nephew-sam__7628c72c3d.pine": [
    "refused:pine:objects-only",
-   "refused:runtime:request"
+   "refused:lower-tf:store-unmeasured"
   ],
   "committed/liquidity-levels-sonarlab__bba13c46c4.pine": [
    "refused:pine:block",
@@ -595,7 +596,7 @@
   ],
   "committed/multi-timeframe-trend-indicator__fa4022ecf5.pine": [
    "refused:pine:request",
-   "refused:runtime:request"
+   "refused:lower-tf:store-unmeasured"
   ],
   "committed/multicator-table__486858895c.pine": [
    "0c36c043f299bb77",
@@ -1304,6 +1305,14 @@
   "e96GetterArith/13_conditional_ta_inside_a_constant_switch.pine": [
    "073c8caf2b2052cc",
    "e281a6b3de6ef9cd"
+  ],
+  "probe/request-through-parameter": [
+   "refused:pine:request",
+   "fca9b8e58c059a79"
+  ],
+  "probe/map-walk-mode-correlation": [
+   "refused:pine:reassign",
+   "8c159607a40fb31e"
   ],
   "probe/call-run-comma-line": [
    "d15e911aee71fa32",

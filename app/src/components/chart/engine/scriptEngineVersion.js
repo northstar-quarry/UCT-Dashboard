@@ -681,6 +681,20 @@
  *  `supertrend-explorer`, `cumulative-volume-delta` drew solid over the candles). Rail: perBarBandDefaultTransparency.test.js.
  *  Rails: builder/memberPane/runFills.test.js, builder/memberPane/costRoute.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.runFills.test.js. */
+/** 130 = (pine/symbol-helper-and-map-loop) RUNTIME LANE: AN ORDINARY SCRIPT THAT COMPARES SEVERAL SYMBOLS AND SHOWS A TABLE.
+ *  (A) a request whose symbol or timeframe is a function's PARAMETER (`chg(sym) => request.security(sym, …)`) is read at each
+ *  call: the call compiles its own copy with the parameter fixed to its argument (`pineRuntimeFrontend.js::
+ *  requestSpecialisation`), so every rule about the request is the one a request written there has; a symbol that changes from
+ *  bar to bar stays refused. ⚰️ And a request's region is planned in the MAIN program whatever function it is written in: a
+ *  window or a carried built-in inside one read plan entry 0, so `g() => request.security("SPY", …, ta.sma(close, 9))` drew
+ *  another function's 5-bar average. (B) `for [key, value] in <map>` walks the pairs in insertion order (captured), refused by
+ *  name where the body may change the map. (C) `ta.correlation` over a value the run computes (captured), and
+ *  `syminfo.ticker(symbol)`. (D) `array.mode`, the smallest of tied values (documented). (E) where the per-bar lane stopped at
+ *  something else than the formula lane, the member reads that (`builder/memberPane/decisiveReason.js`). Moves one committed
+ *  script: camarilla-screener, its labels drawn. Rails: runtime/__tests__/requestThroughParameter.test.js,
+ *  runtime/__tests__/requestRegionOwner.test.js, __tests__/vendorHarness/vendorHarness.forInMap.test.js,
+ *  __tests__/vendorHarness/vendorHarness.correlationRuntime.test.js, builder/memberPane/correlationBoard.test.js,
+ *  builder/memberPane/decisiveReason.test.js. */
 /** 131 = (pine/drawings-first-bar-values) A VALUE BEGUN BEFORE THE CHART IS TRADINGVIEW'S NUMBER OR NOTHING, IN A DRAWING AS IN A
  *  PLOT. The drawing lane never handed the document's `var` declaration to the evaluation: off the listing `var float f =
  *  close` was the close 250 bars back in a label ("since start 0.90" where TradingView says 1.51), with no word, beside a

@@ -522,6 +522,7 @@ def _alert(flagged: list[dict]) -> None:
             f"Fundamentals monitor: {len(flagged)} ticker(s) failing invariants after self-heal "
             f"({summary}) — {syms}",
             {"flagged": flagged[:15]},
+            discord=False,   # the embed below is this alert's one Discord post (it went out twice)
         )
     except Exception:  # pragma: no cover
         pass
