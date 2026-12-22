@@ -39,7 +39,7 @@ TIMEOUT = int(os.environ.get("TWEET_POLL_TIMEOUT_SECONDS", "10"))
 # Which features read SocialData. Each is switched on by its own deploy; SOCIALDATA_PIECES in the environment
 # (a comma list, "all" or "none") overrides this set without one.
 PIECES = ("tape", "search", "capture", "cleanup", "profile", "naaim", "wisdom")
-LIVE_PIECES: frozenset = frozenset()
+LIVE_PIECES: frozenset = frozenset({"tape"})
 _FOREGROUND = frozenset({"tape", "capture"})     # served up to the whole daily limit; the rest stop earlier
 _CAPTURE_TIMEOUT_S = 20.0                        # a member is waiting on this one
 WEB_DAILY_USD = 1.0                              # this service's share of the $3 a day the owner approved

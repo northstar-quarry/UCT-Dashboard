@@ -360,3 +360,24 @@ def test_the_fast_answer_skips_the_theme_queries(client, monkeypatch):
     # Without `fields` the full answer is unchanged.
     r = client.post("/api/breadth/industries", json={"tickers": ["MSFT"]})
     assert r.json()["themes"]["MSFT"] == "X"
+
+
+def test_the_industry_lookup_never_runs_on_the_event_loop(monkeypatch):
+    """It reads SQLite; on the loop it held every request of the process."""
+    import asyncio
+    import threading
+    from api.routers import breadth_monitor as bm
+    from api.services import industry_map
+    ran_on = []
+    monkeypatch.setattr(industry_map, "get_groups",
+                        lambda t: ran_on.append(threading.get_ident()) or {"NVDA": {"sector": "Tech", "industry": "Semis"}})
+
+    class Req:
+        async def json(self):
+            return {"tickers": ["nvda"], "fields": ["sector"]}
+
+    async def go():
+        return threading.get_ident(), await bm.breadth_industries(Req(), {"id": "u"})
+    loop_thread, out = asyncio.run(go())
+    assert out == {"industries": {"NVDA": "Semis"}, "sectors": {"NVDA": "Tech"}}
+    assert ran_on and ran_on[0] != loop_thread

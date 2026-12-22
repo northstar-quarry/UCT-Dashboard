@@ -29,13 +29,14 @@ import TickerHubSheet from './mobile/TickerHubSheet'
 import usePreferences from '../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
-const PREF_KEYS = ['theme']
+// `theme_choice` is not stored: usePreferences derives it from `theme` for a member on System (lib/theme/systemTheme.js).
+const PREF_KEYS = ['theme', 'theme_choice']
 import { ethSwitchOn } from '../data/deviceStore/ethSwitch'
 import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVars, writeThemeCache } from '../styles/appThemes'
 import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
-import { syncStatusBar } from '../lib/statusBar'
+import { syncStatusBar, syncThemeColor } from '../lib/statusBar'
 import { hasNativeCapability } from '../lib/nativeBridge'
 import { rememberScroll, flushScrollMemo, savedScroll, restoreScroll } from '../lib/scrollMemo'
 // X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
@@ -57,6 +58,8 @@ const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() 
 // The phone app's lock-screen watch (uct-ios lane L): keeps a running watch fed while the app is open. Fetched only
 // in a shell with the `live-activity` capability; off first load.
 const LockScreenWatchHost = lazy(() => import('./mobile/LockScreenWatchHost').catch(() => ({ default: () => null })))
+// The phone app's store-rating bookkeeping (uct-ios lane A1, lib/reviewPrompt.js): only in a shell with `store-review`.
+const ReviewPromptHost = lazy(() => import('./mobile/ReviewPromptHost').catch(() => ({ default: () => null })))
 // Offline / reconnecting on phones and tablets (top-tier audit #5): drawn rarely, so off first load.
 const ConnectionBanner = lazy(() => import('./mobile/ConnectionBanner').catch(() => ({ default: () => null })))
 
@@ -137,12 +140,15 @@ export default function Layout({ children }) {
   // BASE (oled/light) on data-theme so un-overridden tokens stay legible, then
   // write the theme's tokens as inline custom properties on <html>. Any other
   // value clears those inline props and uses the plain base theme.
+  //
+  // ⭐ System (stored 'auto', owner approved 2026-12-22): `prefs.theme` arrives here ALREADY RESOLVED to 'light' / 'oled'
+  // and changes live with the device (hooks/usePreferences + lib/theme/systemTheme.js); `theme_choice` is 'auto'.
   useEffect(() => {
     const el = document.documentElement
     const t = prefs.theme
     // Cache the resolved theme so the next load paints it BEFORE React mounts (the
     // inline script in index.html) — no OLED-black flash for a Graphite/uct: user.
-    writeThemeCache(t)
+    writeThemeCache(prefs.theme_choice ?? t)
     if (isUctTheme(t)) {
       const theme = APP_THEME_BY_ID[uctThemeId(t)]
       if (theme) { applyAppTheme(el, theme); return }
@@ -154,11 +160,12 @@ export default function Layout({ children }) {
     // tokens.css :root ramp (data-theme "dark" has no override block, so :root
     // shows through). 'light' is the other explicit base.
     el.dataset.theme = t === 'light' ? 'light' : t === 'oled' ? 'oled' : 'dark'
-  }, [prefs.theme])
+  }, [prefs.theme, prefs.theme_choice])
 
   // iOS app program PR-11: the status bar's text follows the theme (dark text on a light theme).
   // Runs after the theme effect above; a no-op outside a shell with `status-bar`.
-  useEffect(() => { syncStatusBar(document.documentElement) }, [prefs.theme])
+  // ...and so does <meta name="theme-color"> (the browser's and Android's bars), from the applied theme's own --bg.
+  useEffect(() => { syncStatusBar(document.documentElement); syncThemeColor(document.documentElement) }, [prefs.theme])
 
   // Smooth theme transitions
   useEffect(() => {
@@ -377,6 +384,7 @@ export default function Layout({ children }) {
           <CommandPaletteGate ref={paletteRef} />
           {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {hasNativeCapability('live-activity') && <Suspense fallback={null}><LockScreenWatchHost /></Suspense>}
+          {hasNativeCapability('store-review') && <Suspense fallback={null}><ReviewPromptHost /></Suspense>}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />

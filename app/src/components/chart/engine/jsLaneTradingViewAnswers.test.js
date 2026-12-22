@@ -1,8 +1,8 @@
 // ⭐ (2026-12-22) FOUR HELPER ANSWERS BROUGHT TO TRADINGVIEW'S, for a script written for this site: hma's last average, an
 // average across a missing value, the rsi of a price that never moved, and no first width of 0. Held to TradingView's own
 // numbers where a capture has them (`tests/fixtures/vendor/runtime/`), and else to the Pine door's engine and the chart's own
-// indicators, which are held to it by their vendor tests. A ported Deepvue program keeps its answers to the first three
-// (`prelude.js::__portedAnswers`; every helper's, in `jsLaneReferenceDeepvue.test.js`).
+// indicators, which are held to it by their vendor tests. A ported Deepvue program differs in two, as measured on Deepvue's
+// chart: hma and an rsi with no loss (`prelude.js::__portedAnswers`; every helper's, in `jsLaneReferenceDeepvue.test.js`).
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -67,10 +67,13 @@ describe('an average across a missing value', () => {
     expect([58, 59, 60, 61, 62, 63].map((i) => o.r[i] === null)).toEqual([false, false, true, true, true, false])
     expect([59, 60, 61, 62].map((i) => o.m[i] === null)).toEqual([false, true, true, false])
   })
-  it('a ported program starts again: nothing until a whole length of new values', () => {
-    const bars = missing(SERIES['random 1'](), [60]), o = ported({ e: "bar.ta.ema('close', 20)" }, bars).e, n = native({ e: "bar.ta.ema('close', 20)" }, bars).e
-    expect([o.slice(19, 60).includes(null), some(o.slice(60, 80)), o.slice(80).includes(null)]).toEqual([false, 0, false])
-    expect([n[60], n.slice(61).includes(null)]).toEqual([null, false])
+  // Deepvue counts the missing value as a price of 0 (measured: 487.93 fell to 399.22 on it); nobody meant that line
+  it('a ported program carries on too: no dip towards zero, and no blank stretch', () => {
+    const bars = missing(SERIES['random 1'](), [60])
+    const ask = { e: "bar.ta.ema('close', 20)", w: "bar.ta.rma('close', 14)", r: "bar.ta.rsi('close', 14)", m: "bar.ta.macd('close').signal", s: 'bar.ta.supertrend(3, 10).value' }
+    const o = ported(ask, bars), n = native(ask, bars)
+    for (const k of Object.keys(ask)) expect(apart(o[k], n[k]), k).toEqual([])
+    expect([o.e[59] > 50, o.e[60], o.e[61] > 50, o.e.slice(61).includes(null)]).toEqual([true, null, true, false])
   })
 })
 
@@ -88,7 +91,7 @@ describe("hma's last average is the floor of the square root long", () => {
 
 describe('rsi with no losses', () => {
   const line = (f) => dailyStamps(40).map((ms, i) => ({ t: ms / 1000, o: f(i), h: f(i), l: f(i), c: f(i), v: 1 }))
-  it.each([['never moved', () => 100.1, 100, 50], ['only rose', (i) => 100 + i, 100, 100], ['only fell', (i) => 100 - i, 0, 0]])('a price that %s', (_, f, want, wantPorted) => {
+  it.each([['never moved', () => 100.1, 100, null], ['only rose', (i) => 100 + i, 100, null], ['only fell', (i) => 100 - i, 0, 0]])('a price that %s', (_, f, want, wantPorted) => {
     const bars = line(f), ask = { r: "bar.ta.rsi('close', 14)" }, all = (v) => Array(26).fill(v)
     expect(native(ask, bars).r.slice(14)).toEqual(all(want))
     expect(list(computeRSI(bars, 14).map((x) => x.value)).slice(14)).toEqual(all(want))

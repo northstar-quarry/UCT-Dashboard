@@ -638,6 +638,16 @@
       ],
       "note": "TERM-087 (item 14 WF-C12), ENABLEMENT GATE, default OFF, read per request in api/services/ai_search_scan_object.py::enabled(). SERVICE: web. What it arms: an AI Search answer (POST /api/ai-search and /api/ai-search/stream) to a screen-shaped ask carries scan_object BESIDE the prose -- the scan formula produced by the builder's own concierge pipeline (definition_concierge.propose, kind=scan, its one validator) or an honest refusal {ok:false, gate, reason} with no tree; the widget re-checks it with the builder's evaluateFormula and offers Open in builder, which opens the existing BuilderSheet on the Conditions tab. MEMBER-VISIBLE when on, and it SPENDS: each screen-shaped ask adds one concierge model call (up to two), bounded by the concierge's per-member dollar cap and the member-lane global gate. Unset: wanted() is False, no model call, no key added to any response (tests/test_ai_search_scan_object.py). REVERSAL: unset it; nothing is stored server-side (a scan only persists if the member saves it through the builder's own Save). ARMED ON web 2026-09-30 22:43:57Z by owner ruling. Confirmed in config and loaded by the new boot; not exercised (a live AI call)."
     },
+    "ALERT_OTHER_SYMBOLS_INTRADAY_ENABLED": {
+      "status": "dark",
+      "where": [],
+      "default": "0",
+      "values": [
+        "0",
+        "1"
+      ],
+      "note": "DARK, default OFF, built 2026-12-22 (docs/plans/2026-12-22-intraday-alerts-other-symbol.md). SERVICE: web only (the alert evaluator runs on web's leader), read on every call by api/services/alert_other_symbols.py::enabled(), strictly '1'. ON: an intraday alert may read another symbol's day as it forms, and a read of another symbol at the alert's own timeframe takes bars-api's proven bars instead of whatever web's store holds. LOAD when on: at most ONE internal GET /internal/stored-bars per timeframe (1/5/15/30/60) per 60 s evaluator round, at most 12 distinct other symbols across all alerts, 0 vendor requests; a round waits at most 2.5 s for the answers; needs BARS_ORIGIN_URL and PUSH_SECRET on web and the route deployed on bars-api first. Read the load from one log line per round, '[alert-other-symbols] symbols= ... request_ms= ... calc_ms= ...'. OFF or unset: no request, no thread, the refusals and values of before. ROLLBACK: set it to 0 on web (a restart); such alerts go quiet and say why, nothing to clean up. Rails: tests/test_alert_other_symbols.py."
+    },
     "ALERT_ROUTING_ENABLED": {
       "status": "dark",
       "where": [],

@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import useSWR, { preload } from 'swr'
 import { tickerIpoKey } from './tickerIpoKey'
+import { TICKER_IPO_PREFIX, TICKER_IPO_TTL_MS } from '../lib/persistence/tickerCaches'
+import { noteCacheWriteFull } from '../lib/persistence/safeStorage'
 
 // Per-symbol IPO / first-listing date for the chart's first-bar "IPO" badge.
 // The listing date is immutable, so we persist it to localStorage and seed SWR's
@@ -13,8 +15,9 @@ const NULL_IPO = Object.freeze({ list_date: null })
 // run whose first bars rest on the listing waits on it instead of refusing (`requestSupply.js::aboveChartRead`).
 // ⛔ An answer that failed is NULL_IPO, never pending: a wait must end.
 export const PENDING_IPO = Object.freeze({ list_date: null, pending: true })
-const LS_PREFIX = 'tipo:'
-const LS_TTL = 30 * 24 * 60 * 60 * 1000 // 30 days (list_date never changes)
+// ⚠️ BOUNDED like tmeta: (lib/persistence/tickerCachePrune.js, safeStorage.js). Names + TTL: tickerCaches.js.
+const LS_PREFIX = TICKER_IPO_PREFIX
+const LS_TTL = TICKER_IPO_TTL_MS // 30 days (list_date never changes)
 // ⛔ Must EXCEED the hook's `dedupingInterval` (60 s below): SWR 2.x runs an interval
 // revalidation WITH dedupe, so a shorter poll is silently swallowed (measured: a 30 s
 // poll never refetched).
@@ -45,8 +48,9 @@ function lsPut(sym, data) {
   if (data.first_trade_final === false) return
   try {
     localStorage.setItem(LS_PREFIX + sym, JSON.stringify({ t: Date.now(), d: data }))
-  } catch {
-    /* quota / private mode — non-fatal, badge just isn't pre-warmed */
+  } catch (e) {
+    // quota: free the oldest per-ticker entries at idle, at most once a minute (lib/persistence/safeStorage.js)
+    noteCacheWriteFull(e)
   }
 }
 

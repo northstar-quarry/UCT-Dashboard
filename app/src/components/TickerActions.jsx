@@ -23,6 +23,7 @@ import { loadJournalCapture, peekJournalCapture } from './journalCaptureLoader'
 import { captureEnabled } from '../widgets/captureRelease'
 import styles from './TickerActions.module.css'
 import { writeListIntoCaches, addItemInCaches } from '../lib/watchlistCache'
+import { notePositiveMoment } from '../lib/reviewMoments'
 
 // ─── Wave R (R-2e): "Send chart to note" ─────────────────────────────────────
 //
@@ -230,6 +231,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
     })
     // (2026-11-28) the added row in every cached read at once, from the server's answer (lib/watchlistCache)
     try { if (r && r.ok) { const item = await r.clone().json(); if (item && item.id) addItemInCaches(listId, item) } } catch { /* the revalidation reads it */ }
+    if (r && r.ok) notePositiveMoment('watchlist_add') // the phone app may ask for a store rating (lib/reviewPrompt.js)
     if (effMutate) effMutate()
     setShowAddList(false)
     onClose()

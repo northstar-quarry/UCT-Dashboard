@@ -43,6 +43,12 @@ const NATIVE_FEATURE_METHODS = {
   // already shows and ends it (lib/lockScreenWatch.js); the shell owns the surface.
   'live-activity': ['liveActivity.isAvailable', 'liveActivity.start', 'liveActivity.update', 'liveActivity.end',
     'liveActivity.getState', 'liveActivity.onChange'],
+  // bridge v8 (uct-ios lane A1, "native feel"): the store's own rating sheet (iOS App Store, Google Play), asked for
+  // only at a positive moment the page picks (lib/reviewPrompt.js); the shell keeps its own cap on top.
+  'store-review': ['review.request'],
+  // bridge v8: the phone's text size (iOS Dynamic Type, Android font scale) as { scale, category }; the page scales
+  // its type tokens from it, clamped (lib/systemTextSize.js).
+  'text-size': ['textSize.get', 'textSize.onChange'],
 }
 
 const noop = () => {}
@@ -284,6 +290,16 @@ export const endLiveWatch = (reason = 'stopped') => ask('live-activity', 'liveAc
 export const getLiveWatchState = () => ask('live-activity', 'liveActivity.getState')
 /** Called with { type: 'token' | 'ended', id, symbol, reason, push }; returns an unsubscribe. */
 export const onLiveWatchChange = (cb) => listen('live-activity', 'liveActivity.onChange', cb)
+
+// "Native feel" (bridge v8, capabilities `store-review` and `text-size`). null / a no-op in a browser, the desktop app
+// and a phone app older than v8.
+/** Ask the shell for the store's rating sheet: { requested, reason }. Callers go through lib/reviewPrompt.js, which
+ *  picks the moment; never call this from a click (Apple: the sheet is never a response to a button). */
+export const requestStoreReview = () => ask('store-review', 'review.request')
+/** The phone's text size: { scale (1 = the default), category ('' on Android) }. */
+export const getSystemTextSize = () => ask('text-size', 'textSize.get')
+/** Called with { scale, category } when the member changes the phone's text size; returns an unsubscribe. */
+export const onSystemTextSizeChange = (cb) => listen('text-size', 'textSize.onChange', cb)
 
 /**
  * A link the app was opened with while it was running (phone: a universal link / App Link, or a home-screen quick
