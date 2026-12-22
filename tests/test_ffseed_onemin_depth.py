@@ -125,6 +125,32 @@ def test_the_quiet_stretch_does_not_cut_the_copy_in_the_nightly_builds_own_read_
         bars_sanitize.frozen.reset(tok)
 
 
+def test_unarmed_the_build_reads_only_its_frozen_state_and_armed_it_reads_the_span_store(monkeypatch):
+    """Re-review N1: the store's spans enter the build's frozen proofs only while FFSEED_1M_DEPTH is armed, so the flag
+    unset leaves every seed build as it was (9e3b705dce) and unsetting it rolls this read back too."""
+    monkeypatch.setenv("BARS_PROVEN_SPAN_PERSIST", "1")
+    _hold()
+    _sweep(_fetch_from(_vendor()))
+    bars_fetch._proven_cache.clear()
+    key = bars_fetch._proven_key("THIN", "1")
+    monkeypatch.setenv("FFSEED_1M_DEPTH", "0")
+    assert key not in ffseed_parallel.take_state([])["proofs"]
+    monkeypatch.delenv("FFSEED_1M_DEPTH")
+    assert key not in ffseed_parallel.take_state([])["proofs"]
+    monkeypatch.setenv("FFSEED_1M_DEPTH", "1")
+    assert ffseed_parallel.take_state([])["proofs"].get(key), "CONTROL: armed, the store's span is read"
+
+
+def test_ext1_is_weighted_for_its_topped_read_only_while_armed(monkeypatch):
+    monkeypatch.setenv("FFSEED_1M_DEPTH", "1")
+    assert ffseed_parallel.pack_weight("ext/1") == ffseed_parallel.EXT1_DEPTH_WEIGHT > ffseed_parallel.PACK_WEIGHT["ext/1"]
+    armed = ffseed_parallel.timeout_for("ext/1")
+    assert ffseed_parallel.pack_weight("1") == ffseed_parallel.PACK_WEIGHT["1"]
+    monkeypatch.setenv("FFSEED_1M_DEPTH", "0")
+    assert ffseed_parallel.pack_weight("ext/1") == ffseed_parallel.PACK_WEIGHT["ext/1"]
+    assert ffseed_parallel.timeout_for("ext/1") < armed
+
+
 def test_it_asks_once_a_symbol_and_never_a_symbol_deep_enough():
     _hold()
     asked = []
@@ -168,6 +194,27 @@ def test_a_proof_already_stale_before_the_top_up_is_never_revived():
     assert st["rows"] > 0 and st["proofs_carried"] == 0
     assert not onemin.known_complete(ASOF)("THIN")
     assert onemin.load_complete(ASOF)["symbols"]["THIN"] == [rev - 1, 1.0]
+
+
+def test_a_symbol_that_fails_after_it_wrote_still_carries_its_proof(monkeypatch):
+    """Re-review N2: round 1 writes, round 2's read fails (a 429): the revision has moved, so the proof moves with it, or
+    a pre-open rebuild would drop the name from the 1m pack."""
+    _hold()
+    monkeypatch.setattr(depth, "ROUND_ROWS", 10)
+    rev = onemin._store_rev("THIN")
+    onemin.save_complete({"v": 1, "asof": ASOF.isoformat(), "symbols": {"THIN": [rev, 1.0]}})
+    real, calls = _fetch_from(_vendor(quiet=None)), []
+
+    def fetch(sym, frm, to, limit):
+        calls.append(1)
+        if len(calls) > 1:
+            raise RuntimeError("vendor 429")
+        return real(sym, frm, to, limit)
+    st = _sweep(fetch)
+    assert st["failed"] == 1 and len(calls) == 2
+    assert onemin._store_rev("THIN") != rev, "round 1 wrote"
+    assert st["proofs_carried"] == 1 and onemin.known_complete(ASOF)("THIN")
+    assert "THIN" not in depth.load_state()["asked"], "still asked again later"
 
 
 # ---- the guards: never a wrong bar -----------------------------------------------------------------------------------

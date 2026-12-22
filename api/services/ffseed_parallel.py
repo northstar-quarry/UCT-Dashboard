@@ -255,12 +255,26 @@ class OneMinQuiet:
 #: includes the main pack's upload). The longest is started first, and each pack's time limit is derived from it.
 PACK_WEIGHT = {"ext/15": 1780, "ext/5": 1733, "D": 1325, "ext/1": 1278, "5": 1251, "15": 1110, "1": 1086,
                "ext/D": 650, "30": 616, "ext/60": 592, "ext/30": 581, "W": 500, "60": 463, "M": 340}
+#: ext/1's seconds while the 1m depth top-up is armed (`ffseed_onemin_depth`, PR #5984): a topped thin symbol costs the
+#: build's 1m read about what a liquid one does (measured locally 2026-12-22: 2.3 ms short, 16 ms topped, 20 ms liquid),
+#: ~1.9x the ext 1m read once every short name is topped (500 s -> ~950-1,200 s of the 1,278): ~1,278 + 700. It is then
+#: the longest pack, started first, and its time limit (3x) follows. Replace with the first armed weeks' logged seconds.
+EXT1_DEPTH_WEIGHT = 2000
+
+
+def pack_weight(key: str, default: float = 0) -> float:
+    """A pack's expected seconds (`PACK_WEIGHT`), ext/1 raised while the 1m depth top-up is armed."""
+    if key == "ext/1":
+        from api.services import ffseed_onemin_depth
+        if ffseed_onemin_depth.enabled():
+            return max(PACK_WEIGHT[key], EXT1_DEPTH_WEIGHT)
+    return PACK_WEIGHT.get(key, default)
 
 
 def timeout_for(key: str) -> float:
     """A pack's time limit: `FFSEED_PARALLEL_TIMEOUT_FACTOR` (3) x its logged seconds, at least the floor (900 s)."""
     return max(_env_float("FFSEED_PARALLEL_TIMEOUT_FLOOR", 900.0),
-               _env_float("FFSEED_PARALLEL_TIMEOUT_FACTOR", 3.0) * PACK_WEIGHT.get(key, 1780))
+               _env_float("FFSEED_PARALLEL_TIMEOUT_FACTOR", 3.0) * pack_weight(key, 1780))
 
 
 #: What the last pool did (tests and logs).
@@ -297,13 +311,16 @@ def take_state(meta_items: list) -> dict:
     items_with_expiry), and what the provider has proved to this process: the spans with nothing missing, without which
     an intraday series is cut at a long gap (bars_fetch `_contiguous_tail`), and the listing proofs, without which a
     young symbol's W / M is left out (`_wm_listing_start`)."""
-    from api.services import bars_fetch, proven_span_store
+    from api.services import bars_fetch, ffseed_onemin_depth, proven_span_store
     got = {k: v for k, v, _e in bars_fetch._proven_cache.items_with_expiry()}
     # ⛔ (2026-12-22, review of #5984 M2) AND THE STORE'S SPANS (`proven_span_store.snapshot`: every span that still stands,
-    # checked once here). The memory cache keeps a proof 24 h and loses it on a restart, so a build after a weekend or a
-    # worker deploy cut every thin series at its long quiet gaps though the store held the provider's proof of them.
-    for k, spans in proven_span_store.snapshot().items():
-        got[k] = _merge_spans(list(got.get(k) or ()) + list(spans))
+    # checked once here) WHILE THE 1m DEPTH TOP-UP IS ARMED. The memory cache keeps a proof 24 h and loses it on a
+    # restart, so a build after a weekend or a worker deploy cut every topped thin series at its long quiet gaps though
+    # the store held the provider's proof of them. ⛔ Gated on FFSEED_1M_DEPTH (re-review N1): unarmed, a seed build
+    # still reads only its frozen state (9e3b705dce), and unsetting the flag is the rollback of this read too.
+    if ffseed_onemin_depth.enabled():
+        for k, spans in proven_span_store.snapshot().items():
+            got[k] = _merge_spans(list(got.get(k) or ()) + list(spans))
     got.update({k: v for k, v, _e in bars_fetch.cache.items_with_expiry() if k.startswith("wmlisting_")})
     return {"meta": {k: v for k, v, _e in meta_items}, "proofs": got, "at": time.time()}
 
@@ -535,7 +552,7 @@ class PackPool:
                     self._finish(k, f"the scheduler failed: {type(e).__name__}: {e}")
 
     def _schedule_loop(self) -> None:
-        queue = sorted(self._file, key=lambda k: -PACK_WEIGHT.get(k, 0))
+        queue = sorted(self._file, key=lambda k: -pack_weight(k, 0))
         running: Dict[str, Tuple[subprocess.Popen, float]] = {}
         self._running = _ProcView(running)
         while queue or running:

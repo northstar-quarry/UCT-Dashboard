@@ -35,14 +35,15 @@ EVERY RULE HERE GUARDS A BAR; NONE MAKES A CLAIM.
     DAY OF ITS SERVED DAILY (`daily_start`: the daily serve path's listing cutoff, `bars_sanitize._apply_listing_cutoff`):
     a reused symbol's earlier company never enters the store through this read. No served daily: nothing is asked.
   * THE PROVIDER SPAN [the oldest stored answered row, the store's first row] is noted (`bars_fetch.note_provider_span`,
-    the server's own proof that the provider has nothing else there; persisted, and read by the nightly build through
-    `ffseed_parallel.take_state`), so a no-trade stretch of over seven days inside the answer does not cut the copy.
+    the server's own proof that the provider has nothing else there; persisted, and read by every seed build through
+    `ffseed_parallel.take_state` WHILE THIS IS ARMED: unarmed, a build reads only its frozen state), so a no-trade stretch of over seven days inside the answer does not cut the copy.
   * THE NIGHT'S PROOFS STAY TRUE (review of #5984 M1). A write moves the 1m series' revision, and the 1m completeness and
     quiet proofs of the published session (`ffseed_onemin.known_complete` / `known_quiet`) hold only while the revision is
     the one they recorded: a pre-open or gated-retry rebuild of that session would have called every topped name
     `incomplete` and devices would have dropped its 1m. Those proofs are about the session's TAIL, which a prepend does
     not touch, so an entry whose revision was the one before the write is moved to the revision after it
-    (`ProofCarry`), and only such an entry.
+    (`ProofCarry`, written before the next symbol starts), and only such an entry; a symbol that fails after a write
+    carries the revision it left (`depth_rev` on the exception).
   * ⛔ NO WHOLE-SERIES CLAIM. Nothing here writes a history-complete marker, a `series_from` or an `rth_whole`. A copy
     still short after the top-up (a young listing, a name too thin for MAX_DAYS) stays unproved exactly as before: the
     device joins the lake. A short copy painted as whole would be a SHORT chart.
@@ -92,8 +93,10 @@ WRITE_ROWS = 5000
 MIN_ROUND_SESSIONS = 5
 #: The density a store with no regular-session row is sized at (rows a session): small, so the read reaches far.
 MIN_DENSITY = 0.25
-#: Proof carries buffered before the completeness ledger is written (`ProofCarry`).
-CARRY_EVERY = 10
+#: Proof carries buffered before the completeness ledger is written (`ProofCarry`). 1 (re-review N3): each topped
+#: symbol's carry is written before the next symbol starts, so a SIGKILL (a deploy) loses none; one small JSON write a
+#: topped symbol, under a paced read (150 a minute).
+CARRY_EVERY = 1
 #: Seconds kept clear before the pre-open re-read's start and before the next session's 04:00.
 MARGIN_S = 120
 #: The daily rows read for the served daily's first day (`daily_start`): more than MAX_DAYS of sessions.
@@ -320,7 +323,21 @@ def top_up(sym: str, asof: date, h: Held, *, fetch: Callable = None, store: Call
     if lo is None:
         out["why"] = "no_daily"
         return out
-    rev0 = None
+    try:
+        return _rounds(sym, asof, h, out, lo, fetch, store, read_held, rev, split_listed, note_span, take)
+    except Exception as e:
+        if out.get("_rev0") is not None:
+            try:                                     # a write went in before the failure: the proof is carried still
+                e.depth_rev = (out["_rev0"], int(rev(sym)))   # (re-review N2)
+            except Exception:  # noqa: BLE001 - the revision unreadable: nothing carried
+                pass
+        raise
+    finally:
+        out.pop("_rev0", None)
+
+
+def _rounds(sym, asof, h, out, lo, fetch, store, read_held, rev, split_listed, note_span, take) -> dict:
+    out["_rev0"] = None
     for _ in range(rounds()):
         first_ts, first_c, rth, n_all = h
         first_day = datetime.fromtimestamp(int(first_ts), ffseed.ET).date()
@@ -344,14 +361,14 @@ def top_up(sym: str, asof: date, h: Held, *, fetch: Callable = None, store: Call
         if not older:
             out["why"] = "none_older"
             return out
-        if rev0 is None:
-            rev0 = int(rev(sym))
+        if out["_rev0"] is None:
+            out["_rev0"] = int(rev(sym))         # read right before the first write
         n = 0
         for i in range(len(older), 0, -WRITE_ROWS):  # newest first: a write cut short leaves the run beside the held rows
             n += int(store(sym, older[max(0, i - WRITE_ROWS):i], checked) or 0)
         note_span(sym, "1", int(older[0]["t"]), int(first_ts))
         out["rows"] += n
-        out["rev"] = (rev0, int(rev(sym)))
+        out["rev"] = (out["_rev0"], int(rev(sym)))
         h = read_held(sym, asof)                     # what the store HOLDS now: the rows it took, never the answer's count
         if h is None or h[2] >= target():
             out["why"] = "deep"
@@ -494,8 +511,10 @@ def sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, read_held: Cal
                 _note(s, iso, "pending", 0)             # BEFORE the reads: a crash never asks this symbol again
             try:
                 res = top_up(sym, asof, h, take=pacer.take, **top_kw)
-            except Exception:
+            except Exception as e:
                 with lock:                              # a failed read: forgotten, asked again by a later sweep
+                    if getattr(e, "depth_rev", None):
+                        carry.add(s, *e.depth_rev)      # it wrote before it failed: its proof moves too (N2)
                     count[0] -= 1
                     asked.pop(s, None)
                     _note(s, iso, None, 0)
