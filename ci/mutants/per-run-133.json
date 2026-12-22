@@ -3,10 +3,10 @@
  "mutants": [
   {
    "id": "PR1",
-   "mutant": "mean deviation taken over the runs, not the bars",
+   "mutant": "the mean of a mean deviation divided by n + 1",
    "file": "app/src/components/chart/engine/runtime/condHistory.js",
-   "from": "(v) => Math.abs(v - mean)) / n",
-   "to": "() => 0) / n",
+   "from": "for (let j = 0; j < n; j += 1) mean += st[off + RING_HEAD + 1 + 2 * ((cur - j + n + 1) % (n + 1))]\n  mean /= n\n  return sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n",
+   "to": "for (let j = 0; j < n; j += 1) mean += st[off + RING_HEAD + 1 + 2 * ((cur - j + n + 1) % (n + 1))]\n  mean /= n + 1\n  return sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
    "expectRed": "every column"
   },
@@ -44,7 +44,7 @@
    "from": "if (run > most) { most = run; best = s[i] }",
    "to": "if (run >= most) { most = run; best = s[i] }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
-   "expectRed": "every column|row 3"
+   "expectRed": "row 3"
   },
   {
    "id": "PR6",
@@ -66,10 +66,10 @@
   },
   {
    "id": "PR8",
-   "mutant": "a supertrend starts before its average is full",
+   "mutant": "a supertrend's line is the other band",
    "file": "app/src/components/chart/engine/runtime/condHistory.js",
-   "from": "const direction = first < n ? 1 :",
-   "to": "const direction = first < 1 ? 1 :",
+   "from": "const line = direction === -1 ? lower : upper",
+   "to": "const line = direction === -1 ? upper : lower",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
    "expectRed": "every column"
   },
@@ -80,7 +80,7 @@
    "from": "runMax: Object.freeze({ cells: () => 1, init: (st, off) => { st[off] = NaN }, step: everStep((v, w) => v > w) })",
    "to": "runMax: Object.freeze({ cells: () => 1, init: (st, off) => { st[off] = NaN }, step: everStep((v, w) => v < w) })",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
-   "expectRed": "row 4|every column"
+   "expectRed": "row 4"
   },
   {
    "id": "PR10",
