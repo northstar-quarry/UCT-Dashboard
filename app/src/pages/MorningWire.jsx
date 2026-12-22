@@ -98,6 +98,10 @@ function QuoteOfTheDay() {
       <div className={styles.quoteLabel}>
         <UIcon name="sparkle" size={11} style={{ verticalAlign: '-1px', marginRight: 5 }} />Quote of the Day
       </div>
+      {/* (QA pass 4 round 2) The quote comes from the server, and until it lands this block was only its label: the
+          quote, its author and Save then pushed the index grid and the whole Wire down (a 0.10 to 0.13 layout shift on
+          a phone profile, the largest left on this page). Its room is held, empty, at a two-line quote's height. */}
+      {!quote && <div className={styles.quoteHold} aria-hidden="true" data-testid="quote-hold" />}
       {quote && (
         <>
           <div className={styles.quoteText}>&#8220;{quote.t}&#8221;</div>
