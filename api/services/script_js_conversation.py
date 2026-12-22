@@ -2982,6 +2982,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
                     continue
+                # ⭐⭐ (2026-12-21, rig grades "found, and shipped unrepaired") an output that shows nothing on the whole
+                # history (`door_self_verify.SHOWS_NOTHING_CODES`) is repaired whenever a repair call fits the turn, not
+                # only inside the hint budget; this program is the fallback, and its note is said only then
+                if (not hint_fits and not verify_repaired and fallback is None and extra_state["attempts"] < MAX_CALLS
+                        and door_self_verify.shows_nothing(verdict.findings) and dconv.another_call_fits("js_repair")):
+                    verify_repaired = True
+                    fallback = (answer, reply, source)
+                    trace["js"]["verify_repaired"] = [f.code for f in found]
+                    trace["js"]["verify_silence_repair"] = True
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            door_self_verify.repair_note(verdict.facts, found))
+                    continue
                 # ⭐⭐ (2026-12-10, DOOR_SPEC=check) a clean run, judged against the turn's spec: ONE repair for its
                 # CONFIDENT findings (`door_check.spec_findings`), told to the model only; this program is the fallback
                 if (not verdict.findings and not verify_repaired and fallback is None

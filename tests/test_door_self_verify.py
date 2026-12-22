@@ -328,6 +328,8 @@ def test_THE_TURN_a_finding_gets_one_targeted_repair_and_the_fix_ships_verified(
 def test_THE_TURN_without_room_it_ships_with_the_honest_line(model, monkeypatch):
     from api.services import definition_conversation as dconv
     monkeypatch.setattr(dconv, "soft_repair_fits", lambda *_, **__: False)
+    # (2026-12-21) a marker that never fired is repaired whenever a call fits (`SHOWS_NOTHING_CODES`): no room is no call
+    monkeypatch.setattr(dconv, "another_call_fits", lambda *_, **__: False)
     model["answers"].append({"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."})
     r = _turn()
     assert r["ok"] and len(model["messages"]) == 1

@@ -2746,6 +2746,28 @@ def confirmed(findings: List[Finding], again: Optional[List[Finding]]) -> List[F
             if f.code not in SILENCE_CODES or (f.code, f.key) in seen]
 
 
+#: ⭐⭐ (2026-12-21, rig grades: 29 notes "the self-check found it, and the build shipped unrepaired with the finding as a note")
+#: AN OUTPUT THAT SHOWS NOTHING IS REPAIRED BEFORE IT IS SAID. A marker that never fired or a line with no value on any bar,
+#: confirmed on the chart's longer history (`confirmed`), is a part of the build the member will not see at all. Its one
+#: repair was gated as a hint (`definition_conversation.soft_repair_fits`: the turn so far plus a repair inside 45 s), so
+#: after a first call of 40 s the build shipped with "has no value on any bar" as its reply's last sentence. For these
+#: codes the repair is started whenever a repair call fits the turn (`another_call_fits`), and the note is the fallback.
+#: ⛔ Not `drawings-none`: a build that draws only what the member types into its settings (a trade planner whose slots
+#: start empty) rightly draws nothing on the defaults, and a forced repair there spends 20 s inventing sample values.
+SHOWS_NOTHING_CODES = ("never-fires", "plots-empty")
+
+
+def shows_nothing(findings: Sequence[Any]) -> bool:
+    """Does one of ``findings`` say an output shows nothing on the whole history read (`SHOWS_NOTHING_CODES`)? Never one
+    looked for in a few held sessions only (``sessions``: rare is what such a signal may be for, `quiet_signals`).
+    Never raises."""
+    try:
+        return any(getattr(f, "code", None) in SHOWS_NOTHING_CODES and not getattr(f, "sessions", 0)
+                   for f in findings or ())
+    except Exception:                                  # noqa: BLE001 -- a gate never breaks a turn
+        return False
+
+
 def with_long_states(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
     """⭐⭐ (2026-12-11, fix lane G) A STATE MACHINE IS JUDGED ON THE CHART'S LONGER HISTORY: ``findings`` with every
     `state-stuck` of the run on that history (``again``), and none of the check's short year (a lock shows over years;
