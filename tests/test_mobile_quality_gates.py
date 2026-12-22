@@ -295,3 +295,53 @@ def test_a_masked_region_in_either_image_is_excluded_from_the_diff(tmp_path):
     ImageDraw.Draw(a).rectangle([60, 60, 69, 69], fill=(200, 200, 200))  # a change OUTSIDE it still counts
     a.save(tmp_path / "a.png")
     assert vr.diff_ratio(tmp_path / "a.png", tmp_path / "b.png", 32)[0] == 0.01
+
+
+# ── the hub's one-time hint is pinned before any shot ────────────────────────────────────────
+
+class _Reply:
+    def __init__(self, status, body=None):
+        self.status, self.ok, self._body = status, status < 300, body
+
+    def json(self):
+        return self._body
+
+
+class _Request:
+    def __init__(self, prefs, get=200, post=200):
+        self.prefs, self._get, self._post, self.posts = prefs, get, post, []
+
+    def get(self, url):
+        return _Reply(self._get, self.prefs)
+
+    def post(self, url, data):
+        self.posts.append(data)
+        return _Reply(self._post)
+
+
+def test_the_hub_hint_is_saved_as_seen_and_the_rest_of_the_blob_is_kept():
+    req = _Request({"joystick_hub": json.dumps({"handedness": "left", "coachMarkSeen": False})})
+    vr.pin_one_time_hints(req, "http://x")
+    assert [p["key"] for p in req.posts] == ["joystick_hub"]
+    assert json.loads(req.posts[0]["value"]) == {"handedness": "left", "coachMarkSeen": True}
+
+
+def test_a_new_account_is_pinned_and_a_seen_one_is_left_alone():
+    fresh, seen = _Request({}), _Request({"joystick_hub": json.dumps({"coachMarkSeen": True})})
+    vr.pin_one_time_hints(fresh, "http://x")
+    vr.pin_one_time_hints(seen, "http://x")
+    assert json.loads(fresh.posts[0]["value"]) == {"coachMarkSeen": True}
+    assert seen.posts == []
+
+
+@pytest.mark.parametrize("codes", [{"get": 401}, {"post": 500}])
+def test_a_refused_pin_raises_instead_of_capturing_either_picture(codes):
+    with pytest.raises(RuntimeError):
+        vr.pin_one_time_hints(_Request({}, **codes), "http://x")
+
+
+def test_the_pinned_names_are_the_ones_the_hub_reads():
+    hub = ROOT / "app" / "src" / "hub"
+    assert f"show={{!settings.{vr.HUB_HINT_SEEN}}}" in (hub / "HubRoot.jsx").read_text(encoding="utf-8")
+    assert f"JOYSTICK_HUB_PREF_KEY = '{vr.HUB_PREF_KEY}'" in "".join(
+        p.read_text(encoding="utf-8") for p in hub.glob("*.js"))
