@@ -660,8 +660,10 @@ async function main() {
   if (CORES != null) await app.c.send('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: CORES }).then(() => say(`   cores: ${CORES} (emulated)`), (e) => say(`   CORES NOT EMULATED: ${e.message}`))
   if (CPU_TARGET != null) {
     calib.before = await calibrate(); calib.target = CPU_TARGET
-    CPU = Math.max(1, Math.min(6, Math.round(100 * CPU_TARGET / calib.before) / 100))
-    say(`   CPU: the fixed loop takes ${calib.before} ms on this machine; throttled ${CPU}x to reach ~${CPU_TARGET} ms`)
+    // never more than the PC tier's own 3x: a CPU whose loop is quick is not thereby quick at the app's work (measured
+    // 2026-12-22: a 122 ms loop throttled 3.85x was slower at every switch than a 160 ms loop throttled 2.94x)
+    CPU = Math.max(1, Math.min(3, Math.round(100 * CPU_TARGET / calib.before) / 100))
+    say(`   CPU: the fixed loop takes ${calib.before} ms on this machine; throttled ${CPU}x (3x at most) towards ~${CPU_TARGET} ms`)
   }
   if (CPU !== 1) {
     calib.before = calib.before ?? await calibrate(); calib.rate = CPU

@@ -2,6 +2,7 @@
 
     python scripts/proofs/switch-rig/verdict.py <dir> [--device slow|normal] [--noise FILE] [--md FILE] [--json FILE] [--min-pairs N]
     python scripts/proofs/switch-rig/verdict.py <dir> --aa [--device slow|normal] [--md FILE] [--json FILE]
+        [--write-noise noise.json --run <run id>]   (keeps the measured noise as that device class's entry of the file)
     python scripts/proofs/switch-rig/verdict.py --self-check
 
 <dir> holds pair-<n>/base/results.jsonl, pair-<n>/cand/results.jsonl and pair-<n>/pair.json (pair.py's export): one
@@ -412,13 +413,13 @@ def load_lines(facts):
     if not facts or not facts.get("browsers"):
         return []
     fam = facts["families"]
-    out = ["", f"load on production: {facts['browsers']} signed-in browsers; requests a minute per browser, busiest minute (mean): " + ", ".join(
+    out = ["", f"load on production: {facts['browsers']} signed-in browsers ('edge-r2' = device packs and deep history, answered by the edge from R2, never by the web pod); requests a minute per browser, busiest minute (mean): " + ", ".join(
         f"{f} {v['peakPerMin']} ({v['meanPerMin']})" for f, v in sorted(fam.items())) + f"; HTTP 429/503 answers: {facts['refused'] or 'none'}"]
     if facts.get("routes"):
         out.append("busiest routes, requests in all browsers together: " + ", ".join(f"{r} {c}" for r, c in facts["routes"].items()))
     for f, by in sorted((facts.get("edgeCache") or {}).items()):
         tot = sum(by.values())
-        if tot and f in ("market-data", "seed"):
+        if tot and f == "market-data":
             hit = sum(c for st, c in by.items() if st in ("hit", "revalidated", "updating", "stale"))
             out.append(f"{f}: {100 * hit / tot:.0f}% answered by the edge's cache ({', '.join(f'{st} {c}' for st, c in sorted(by.items(), key=lambda kv: -kv[1]))})")
     if facts.get("packsWaitSec"):
@@ -489,6 +490,20 @@ def main() -> int:
         code, lines, out = run_ab(pairs, device, noise, int(opt("--min-pairs", "4")))
     out["device"] = device
     out["minutes"] = minutes
+    if "--aa" in a and opt("--write-noise") and out.get("noise"):
+        path = opt("--write-noise")
+        try:
+            with open(path, encoding="utf-8") as f:
+                book = json.load(f)
+        except (OSError, ValueError):
+            book = {}
+        import datetime
+        book.setdefault("device", {})[device] = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"), "run": opt("--run"), **out["noise"]}
+        book["what"] = ("sd_d per metric: the rms difference between the two sides of a same-build pair on one runner (verdict.py --aa). "
+                        "verdict.py reads it as the A/B tolerance: 1.645 * sd_d / sqrt(valid pairs). Measure again after any change of runner image, Chrome pin or rig.")
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(book, f, indent=1, sort_keys=True)
+            f.write("\n")
     lines += load_lines(out.get("load") or load_facts(pairs))
     text = "\n".join(lines) + "\n"
     print(text)

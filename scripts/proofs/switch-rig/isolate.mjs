@@ -77,10 +77,12 @@ export function loadDist(dir) {
 // api/services/workspace_doc_store.py WORKSPACE_PREF_KEYS: the keys a write answers with a board revision
 const BOARD_KEYS = new Set(['aisearch_settings', 'breadth_widget_settings', 'chart_settings', 'charts_active_template', 'charts_merged', 'charts_theme', 'charts_vol_pane_pct', 'charts_workspace_groups', 'charts_workspace_layout', 'fundamentals_settings', 'theme_tracker_settings', 'watchlist_columns', 'watchlist_settings'])
 
-/** which of production's rate-limit families a path counts in (api/rate_limit_policy.py), as far as a sweep meets them */
+/** Where a request lands, as far as a sweep meets them. 'edge-r2': the device packs (/api/seed/) and the deep history
+ *  (/api/hist/), which the edge Worker answers straight from R2 (edge/bars-edge-router): they never reach the web pod or its
+ *  per-member limits. Everything else by production's rate-limit families (api/rate_limit_policy.py). */
 export function familyOf(path) {
-  if (path.startsWith('/api/seed/')) return 'seed'
-  if (/^\/api\/(bars|bars-history|bars-today-pack|barspack|hist|quote|quotes|chart-markers|ticker-search|ticker-universe|ticker-meta|market-calendar)(\/|$)/.test(path)) return 'market-data'
+  if (path.startsWith('/api/seed/') || path.startsWith('/api/hist/')) return 'edge-r2'
+  if (/^\/api\/(bars|bars-history|bars-today-pack|barspack|quote|quotes|chart|chart-markers|ticker-search|ticker-universe|ticker-meta|ticker-logo|market-calendar|delisted|single-stock-etfs|adjustment-basis)(\/|$)/.test(path)) return 'market-data'
   if (/^\/api\/(watchlists?|workspace|auth)(\/|$)/.test(path)) return 'member'
   if (path.startsWith('/api/')) return 'other-api'
   return null
@@ -260,13 +262,13 @@ if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig
     if (scrub(text).includes(gone)) fails.push(`not scrubbed: ${text.slice(0, 30)}`)
   }
   if (scrub('/home/someone NVDA 84 ms') !== '/home/someone NVDA 84 ms') fails.push('a plain line was changed')
-  for (const [p, f] of [['/api/bars/NVDA', 'market-data'], ['/api/seed/v1/latest.json', 'seed'], ['/api/watchlists/12', 'member'], ['/api/auth/preferences', 'member'], ['/api/health', 'other-api'], ['/assets/index-x.js', null]]) {
+  for (const [p, f] of [['/api/bars/NVDA', 'market-data'], ['/api/seed/v1/latest.json', 'edge-r2'], ['/api/hist/v1/index/s-NVDA.json', 'edge-r2'], ['/api/watchlists/12', 'member'], ['/api/auth/preferences', 'member'], ['/api/health', 'other-api'], ['/assets/index-x.js', null]]) {
     if (familyOf(p) !== f) fails.push(`familyOf(${p}) = ${familyOf(p)}, not ${f}`)
   }
   const ua = headlessArgs('158.0.8127.36').join(' ')
   if (!ua.includes('--headless=new') || !ua.includes('Chrome/158.0.0.0 ') || !ua.includes('primaryPointerType=4') || /Headless(?!=)/i.test(ua.replace('--headless=new', ''))) fails.push(`the headless arguments: ${ua}`)
   try { headlessArgs(''); fails.push('a headless browser with no version was allowed') } catch { /* refused, as it must be */ }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'isolate self-check: 6 secrets scrubbed, a plain line untouched, 6 paths classified, the user agent named')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'isolate self-check: 6 secrets scrubbed, a plain line untouched, 7 paths classified, the user agent named')
   process.exit(fails.length ? 1 : 0)
 }
