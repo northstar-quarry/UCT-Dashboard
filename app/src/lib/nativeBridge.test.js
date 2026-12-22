@@ -3,7 +3,7 @@ import { isDesktopApp } from './desktopBridge'
 import {
   getNativeInfo, hasNativeCapability, haptic, isMobileApp, isNativeApp, nativeBridgeInfo, nativePlatform,
   getPushToken, getSessionStatus, onPushToken, openExternal, reportAppEvent, sessionRecover, sessionSignOut, share,
-  shellBillingMode,
+  shellBillingMode, onStatusBarTap,
 } from './nativeBridge'
 import { nativeDeviceWords } from './nativeDeviceWords'
 
@@ -233,5 +233,27 @@ describe('the Android app (tests/fixtures/android_bridge.json, bridge v3)', () =
     expect(nativeDeviceWords()).toMatchObject({ device: 'iPhone', pushSource: 'Apple', focus: true })
     delete window.uctNative
     expect(nativeDeviceWords()).toMatchObject({ device: 'device', focus: false })
+  })
+})
+
+describe('status-bar tap (bridge v9, iOS only)', () => {
+  it('subscribes through the shell when it reports status-bar-tap, and unsubscribes', () => {
+    const off = vi.fn()
+    const onTap = vi.fn(() => off)
+    window.uctNative = ios({ bridgeVersion: 9, capabilities: ['status-bar-tap'], statusBar: { setStyle: vi.fn(), onTap } })
+    const cb = vi.fn()
+    const unsubscribe = onStatusBarTap(cb)
+    expect(onTap).toHaveBeenCalledWith(cb)
+    unsubscribe()
+    expect(off).toHaveBeenCalled()
+  })
+  it('is a no-op in a browser, on Android and on an older iPhone app (no capability)', () => {
+    expect(onStatusBarTap(() => {})).toBeTypeOf('function')
+    const onTap = vi.fn(() => () => {})
+    window.uctNative = ios({ bridgeVersion: 8, statusBar: { setStyle: vi.fn(), onTap } })
+    expect(() => onStatusBarTap(() => {})()).not.toThrow()
+    window.uctNative = { ...ios({ statusBar: { setStyle: vi.fn(), onTap } }), platform: 'android', bridgeVersion: 9 }
+    onStatusBarTap(() => {})
+    expect(onTap).not.toHaveBeenCalled()
   })
 })
