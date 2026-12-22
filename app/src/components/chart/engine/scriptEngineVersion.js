@@ -662,7 +662,22 @@
  *  on v5 / v6, twelfth on v1-v4); a window that does not fold to a whole number is still listed, and still withheld on the
  *  per-bar lane. Moves four committed scripts' documents. Rails: engine/__tests__/showLastDrawn.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.showLast.test.js, tests/test_plot_show_last_schema.py. */
-export const SCRIPT_ENGINE_VERSION = 125
+/** 130 = (test/generated-script-parity) WRONG NUMBERS FOUND BY GENERATED SCRIPTS (126 to 129 belong to other jobs). What a saved
+ *  document reads differently: (1) a `var` written whole on every bar (`var x = 0.0`, `x := close`) is that expression, not a
+ *  recurrence: it was blank on the chart's first bar; (2) a v6 `and` / `or` / `not` reads a crossing's warm-up as `false`, as v4 and
+ *  v5 do; (3) in v6, `x[k]` of a NUMBER that only holds 1 and 0 is `na` before the chart begins, and of a `bool` input `false`
+ *  (Q-BH0's rule is for a `bool`, and an input is one);
+ *  (4) the per-bar lane runs `ta.*` inside `request.security(<own symbol and timeframe>, …)` on every bar, also when the name is
+ *  read inside an `if`; (5) it withholds by name what depends on the newest bar of a v3 / v4 `security(…, "W")`, as for v5.
+ *  (6) a `ta.*` call written in a drawing's own price or text, in an `if` that runs only on some bars, is not drawn at the
+ *  every-bar number (capture `atr-trend-bands-misu-rddt-1d-2026-11-15`: five labels at `na`); the per-bar run makes that drawing.
+ *  (7) the per-bar lane keeps one block of state per call PATH: `h() => g()` called twice is two of `g`'s `var`s, not one
+ *  stepped twice (`separateCallPaths`).
+ *  With no new document: `ta.rsi` / `ta.macd` hold over a gap in their source (both lanes and the server), a state's history
+ *  before the first bar is `na` (`interpret.js::listingPass`), `ta.dev` / `ta.cci` keep the window they were handed
+ *  (`vm.js`), an `na` guard is a skipped block (`blockRuns.js`).
+ *  Rails: engine/__tests__/generatedParity/generatedPine.test.js (every shrunk case), tests/test_generated_script_parity.py. */
+export const SCRIPT_ENGINE_VERSION = 130
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

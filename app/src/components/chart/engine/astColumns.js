@@ -776,7 +776,16 @@ export function listingOptsFor(def, ctx) {
   }
   return { historyFromListing: true,
     ...(def.meta.naConditionFalse === true ? { naConditionFalse: true } : {}),
-    ...(listingSeedUnpinnedFor(def) ? { listingSeedUnpinned: true } : {}) }
+    ...(listingSeedUnpinnedFor(def) ? { listingSeedUnpinned: true } : {}),
+    // ⭐⭐ ENGINE 130 — and a document whose own stamp says v3 or later (the same stamp, asked the other way: one that says
+    // nothing is neither), translated by an engine that refuses a v3+ self-referencing declaration (engine 49)
+    ...(seedPinnedFor(def) ? { listingSeedPinned: true } : {}) }
+}
+
+function seedPinnedFor(def) {
+  const meta = def && def.meta
+  if (!meta || !Number.isInteger(meta.doorVersion) || !('pineVersion' in meta)) return false
+  return !listingSeedIsUnpinned(meta.pineVersion) && !(Number.isInteger(meta.engineVersion) && meta.engineVersion < 49)
 }
 
 /** ⭐⭐ W34-I4b — does this document's Pine version leave bar 0's history

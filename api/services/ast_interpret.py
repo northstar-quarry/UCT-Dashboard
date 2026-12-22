@@ -3410,10 +3410,10 @@ def _held_tr(h: Sequence[float], l: Sequence[float], c: Sequence[float], i: int)
     return max(a, b, d)
 
 
-def _fn_rsi_held(s: Sequence[float], n: int) -> List[float]:
+def _fn_rsi_held(s: Sequence[float], n: int, **seed) -> List[float]:
     """``compute_rsi_raw`` over the whole series (it holds) -- ``rsiOfSeries``."""
     out = _nan_col(len(s))
-    values = compute_rsi_raw(list(s), n)
+    values = compute_rsi_raw(list(s), n, **seed)
     for i, v in enumerate(values):
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             continue
@@ -3515,12 +3515,22 @@ def _adx_pine(k: int):
     return leg
 
 
+def _pine_macd(s: Sequence[float], fast: int, slow: int) -> List[float]:
+    """``interpret.js::pineMacd`` -- the MACD line over a source with a gap is Pine's ``ema - ema``, each holding across the
+    ``na``; with no gap after its first value it is ``FN["macd"]``, unchanged."""
+    first = next((i for i, v in enumerate(s) if _finite(v)), len(s))
+    if fast > slow or first >= _finite_tail_start((s,), len(s)):
+        return FN["macd"](s, fast, slow)
+    a, b = FN["ema"](s, fast), FN["ema"](s, slow)
+    return [x - y for x, y in zip(a, b)]
+
+
 FN_PINE: Dict[str, Callable[..., List[float]]] = {
     # ⭐ RMA-SEED -- Pine's ``ta.rsi`` seeds its two averages as ``ta.rma`` does (``_rma_seed_mean``); ``FN["rsi"]``
     # (the formula language's, the native RSI's) keeps the running-sum seed. Twin of ``interpret.js::FN_PINE.rsi``.
-    "rsi": lambda s, n: _bind_shipped(("c",), (s,), len(s),
-                                      lambda bars: compute_rsi_raw([b["c"] for b in bars], n,
-                                                                   seed_mean=_rma_seed_mean)),
+    # ⭐⭐ ENGINE 130 -- it holds across an ``na`` in its source (``_fn_rsi_held``), as the chart's does.
+    "rsi": lambda s, n: _fn_rsi_held(s, n, seed_mean=_rma_seed_mean),
+    "macd": _pine_macd,
     "rising": lambda series, n: _monotone_col(series, n, True, pine=True),
     "falling": lambda series, n: _monotone_col(series, n, False, pine=True),
     "percentrank": lambda series, n: [

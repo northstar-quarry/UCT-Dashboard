@@ -83,7 +83,9 @@ export function blockRunsFor(def, key) {
 }
 
 const isRun = (v) => v === true || (typeof v === 'number' && Number.isFinite(v) && v !== 0)
-const isSkip = (v) => v === false || v === 0
+// ⭐ ENGINE 130 — an `na` guard skips the block too, as Pine's `if na` does: `b = na(high[1])` / `if b[1]` is `na` on the
+// chart's first bar and runs on the second, so `ta.atr(2)` in it has seen one bar, not two. It read as neither.
+const isSkip = (v) => v === false || v === 0 || v === null || Number.isNaN(v)
 
 /** The first bar on which the block RUNS after a bar it SKIPPED —
  *  `{skipped, bar}` — or null when its executions are the bars it has run on. */
