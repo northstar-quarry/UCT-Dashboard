@@ -594,7 +594,7 @@ def test_a_present_but_unreadable_high_water_fails_closed_and_is_repaired(reused
         bars_series_start._reset_for_tests()
         with caplog.at_level(logging.ERROR, logger=bars_series_start.log.name):
             caplog.clear()
-            assert _served(monkeypatch, None, 2) == ("0", 5, None), bad          # dry: nothing written, still closed
+            assert _served(monkeypatch, None, 2) == ("0", 5, None), bad          # dry: no term of its own, still closed
         assert any("present but unreadable: FAIL CLOSED" in r.getMessage() for r in caplog.records), bad
         assert _served(monkeypatch, "1", 2) == ("0", 5, None), bad
         assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 5, bad       # repaired
