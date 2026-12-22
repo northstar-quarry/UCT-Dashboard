@@ -123,6 +123,7 @@ export default function Privacy() {
             journal are not.
           </li>
           <li><strong>SnapTrade</strong> — brokerage connections, only if you connect a broker</li>
+          <li><strong>Discord</strong> — our private staff channel: a short notice with your email address is posted there when you create an account or your plan changes. If you use our chart command in a Discord server, Discord also sends us your Discord ID and the command</li>
           <li><strong>Apple</strong> — delivers push notifications to the iPhone and iPad app (Apple Push Notification service), only if you allow notifications</li>
           <li><strong>Google</strong> — delivers push notifications to the Android app (Firebase Cloud Messaging), only if you allow notifications; it receives a device token and the notification itself</li>
           <li><strong>Sentry</strong> — error monitoring: crash reports from the iPhone, iPad and Android apps, and error reports from the website with personal details removed first (no account, email, IP address or page content); set not to store IP addresses</li>
@@ -245,7 +246,7 @@ export default function Privacy() {
             days before it is overwritten.
           </li>
           <li><strong>Data sent to AI providers</strong> — kept by the provider only as their terms allow (see Section 3)</li>
-          <li><strong>Deleted accounts</strong> — when you ask us to delete your account, your account and its data are deleted within 30 days of the request (a request made in Settings is carried out on day 30, and you can cancel it until then); copies in our backups are overwritten within 14 days after that. What is deleted, and the few things that are kept, are listed on the <Link to="/delete-account">Delete your account</Link> page</li>
+          <li><strong>Deleted accounts</strong> — when you ask us to delete your account, your account and its data are deleted within 30 days of the request (a request made in Settings is carried out on day 30, and you can cancel it until then); copies in our backups are overwritten within 14 days after that, and a backup that is restored deletes deleted accounts again before it is used. Every part of our service that stores data under your account is erased by this deletion. What is deleted, and the few things that are kept, are listed on the <Link to="/delete-account">Delete your account</Link> page</li>
         </ul>
 
         <h2>8. Data Security</h2>

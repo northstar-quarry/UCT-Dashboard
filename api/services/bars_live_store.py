@@ -595,19 +595,92 @@ def covered_cache_ttl(tf: str, default: int) -> int:
 #: apply took longer than this logs `[bars-live] slow push: Nms (write-lock wait Nms) rows=N m1=N minutes=N seq=N`.
 INGEST_SLOW_S = float(os.environ.get("BARS_LIVE_INGEST_SLOW_S", "1.0"))
 
+#: ⭐ WHAT A PUSH COSTS, EVERY FEW MINUTES (2026-12-21). `slow push` speaks only above INGEST_SLOW_S, so a session's
+#: record was its worst pushes: nothing said what an ordinary push cost, how long the store write lock was HELD inside
+#: one (the slow line names the wait for it), or that each had waited 3 s twice for a prefetch that never finished
+#: (`bars_sqlite._neighbour_sql`). Every push adds its duration, the store write lock's hold and wait inside it and
+#: its wait for the prefetch to a window; the first push after the window is PUSH_STATS_EVERY_S old logs it:
+#:     `[bars-live] push cost 300s: n=98 push ms p50=31 p95=842 max=1310 | lock ms p50=9 p95=402 max=611 |
+#:      lock wait ms p50=0 p95=0 max=12 | prefetch ms p50=3 p95=71 max=95 | rows max=4753 slow=2`
+#: (`lock ms` = held; nearest-rank percentiles; `slow` = pushes over INGEST_SLOW_S). The last window is `push_cost` on
+#: `status()`. Observation only; a window keeps at most PUSH_STATS_MAX pushes (its counts still cover every push).
+#: BARS_LIVE_PUSH_STATS_S=0 switches it off.
+PUSH_STATS_EVERY_S = float(os.environ.get("BARS_LIVE_PUSH_STATS_S", "300") or 0)
+PUSH_STATS_MAX = 2048
+_PUSH_COST_PARTS = (("push", "push ms"), ("lock", "lock ms"), ("wait", "lock wait ms"), ("prefetch", "prefetch ms"))
+_push_cost: dict = {"since": None, "n": 0, "slow": 0, "rows_max": 0, "last": None,
+                    "push": [], "lock": [], "wait": [], "prefetch": []}
+_push_cost_lock = threading.Lock()
+
+
+def _pctl(xs: list, p: float) -> float:
+    """Nearest-rank percentile `p` (0-1) of a non-empty list."""
+    s = sorted(xs)
+    k = int(p * len(s))
+    return s[min(len(s) - 1, max(0, k if k < p * len(s) else k - 1))]
+
+
+def _note_push_cost(dur_s: float, held_s: float, wait_s: float, prefetch_ms: float, rows: int,
+                    now: Optional[float] = None) -> Optional[str]:
+    """Add one push to the window. Returns the window's log line when this push closes it (it is PUSH_STATS_EVERY_S
+    old; the next push opens a new one), else None."""
+    if PUSH_STATS_EVERY_S <= 0:
+        return None
+    now = _now_mono() if now is None else now
+    with _push_cost_lock:
+        w = _push_cost
+        if w["since"] is None:
+            w["since"] = now
+        w["n"] += 1
+        w["slow"] += int(dur_s > INGEST_SLOW_S)
+        w["rows_max"] = max(w["rows_max"], int(rows))
+        if len(w["push"]) < PUSH_STATS_MAX:
+            w["push"].append(dur_s * 1000.0)
+            w["lock"].append(max(0.0, held_s) * 1000.0)
+            w["wait"].append(max(0.0, wait_s) * 1000.0)
+            w["prefetch"].append(max(0.0, prefetch_ms))
+        span = now - w["since"]
+        if span < PUSH_STATS_EVERY_S:
+            return None
+        last = {"seconds": round(span, 1), "n": w["n"], "slow": w["slow"], "rows_max": w["rows_max"]}
+        for key, _label in _PUSH_COST_PARTS:
+            last[key + "_ms"] = {"p50": round(_pctl(w[key], 0.5)), "p95": round(_pctl(w[key], 0.95)),
+                                 "max": round(max(w[key]))}
+        w.update(since=None, n=0, slow=0, rows_max=0, last=last, push=[], lock=[], wait=[], prefetch=[])
+    return "[bars-live] push cost %ds: n=%d %s | rows max=%d slow=%d" % (
+        last["seconds"], last["n"],
+        " | ".join("%s p50=%d p95=%d max=%d" % (label, last[key + "_ms"]["p50"], last[key + "_ms"]["p95"],
+                                              last[key + "_ms"]["max"]) for key, label in _PUSH_COST_PARTS),
+        last["rows_max"], last["slow"])
+
+
+def push_cost() -> Optional[dict]:
+    """The last closed window of `_note_push_cost` (None before the first one closes)."""
+    with _push_cost_lock:
+        return dict(_push_cost["last"]) if _push_cost["last"] else None
+
 
 def ingest(payload: dict) -> dict:
-    """`_ingest` timed: a push slower than INGEST_SLOW_S logs its duration and the store write-lock wait inside it."""
+    """`_ingest` timed: a push slower than INGEST_SLOW_S logs its duration and the store write-lock wait inside it,
+    and every push is added to the push-cost window (`_note_push_cost`)."""
     from api.services import bars_sqlite
     from api.services import bars_api_roles
     lock = bars_sqlite._WRITE_LOCK
     w0 = lock.thread_wait_s()
+    h0, p0 = _push_cost_readings(lock, bars_sqlite)
     u0 = bars_api_roles.thread_usage()
     t0 = time.perf_counter()
     try:
         return _ingest(payload)
     finally:
         dur = time.perf_counter() - t0
+        try:
+            h1, p1 = _push_cost_readings(lock, bars_sqlite)
+            line = _note_push_cost(dur, h1 - h0, lock.thread_wait_s() - w0, p1 - p0, len(payload.get("rows") or ()))
+            if line:
+                _log.info(line)
+        except Exception:  # noqa: BLE001 - observation only: never a reason to fail a push
+            pass
         if dur > INGEST_SLOW_S:
             # (2026-12-17) and what the push's thread did with that time (`usage_split`): `1175ms (write-lock wait 0ms)`
             # was its own work, a wait for a CPU (runq), or blocked off the CPU (storage I/O or the GIL)
@@ -616,6 +689,14 @@ def ingest(payload: dict) -> dict:
                          dur * 1000.0, (lock.thread_wait_s() - w0) * 1000.0, len(payload.get("rows") or ()),
                          len(payload.get("m1") or ()), len(payload.get("minutes") or ()), payload.get("seq"),
                          f" ({split})" if split else "")
+
+
+def _push_cost_readings(lock, bars_sqlite) -> tuple:
+    """(this thread's cumulative hold of the store write lock in s, its cumulative prefetch wait in ms); 0.0 for a part
+    that cannot be read (a test double's lock)."""
+    held = getattr(lock, "thread_held_s", None)
+    pre = getattr(bars_sqlite, "prefetch_thread_ms", None)
+    return (float(held()) if callable(held) else 0.0), (float(pre()) if callable(pre) else 0.0)
 
 
 def _ingest(payload: dict) -> dict:
@@ -4270,6 +4351,12 @@ def status() -> dict:
     s["enabled"] = enabled()
     s["stream_alive"] = stream_alive()
     s["daily_alive"] = daily_alive()
+    s["push_cost"] = push_cost()
+    try:
+        from api.services import bars_sqlite as _sq2
+        s["write_prefetch"] = _sq2.prefetch_stats()   # timeouts / skipped_lagging: a prefetch that cannot keep up
+    except Exception:  # noqa: BLE001 - a status read never fails
+        pass
     lp = s.pop("last_push_mono")
     s["last_push_age_s"] = None if lp is None else round(_now_mono() - lp, 1)
     dl = s.pop("daily_last_ok_mono")
@@ -4288,6 +4375,8 @@ def _reset_for_tests() -> None:
     _ckpt_worker["thread"] = None
     _ckpt_wake.set()
     _daily_ok.update(saved_mono=None, read_mono=None, read=None)
+    with _push_cost_lock:
+        _push_cost.update(since=None, n=0, slow=0, rows_max=0, last=None, push=[], lock=[], wait=[], prefetch=[])
     with _lock:
         for k in _state:
             _state[k] = 0 if isinstance(_state[k], int) and k not in (

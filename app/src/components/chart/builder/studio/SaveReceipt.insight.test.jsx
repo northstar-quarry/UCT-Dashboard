@@ -71,6 +71,8 @@ describe('SaveReceipt — what to do next with the saved indicator', () => {
     expect(screen.queryByTestId('save-receipt-next')).toBeNull()
     unmount()
     render(<SaveReceipt receipt={withInsight({ defId: ID, defHash: null, column: 'ind:nope' })} onDismiss={() => {}} />)
-    expect(screen.queryByTestId('save-receipt-next')).toBeNull()
+    // (2026-12-21) a stored indicator can always be shared, so the row is there; the two steps this test is about are not
+    expect(screen.queryByTestId('save-receipt-evidence')).toBeNull()
+    expect(screen.queryByTestId('save-receipt-column')).toBeNull()
   })
 })

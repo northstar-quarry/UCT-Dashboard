@@ -112,9 +112,11 @@ describe('no string-built regex lookbehind in app/src/agent (iOS 16 floor)', () 
 // (`guardIdText.js:35`) went red on the master deploy gate when engine 67 added two lines ABOVE the
 // same literal (35 -> 37) and held production: a file:line is a dated claim. A new or removed site
 // still changes the list; an edit that only moves it does not.
-const OUTSIDE_AGENT_TODAY = ['components/chart/engine/ast/guardIdText.js#site1',
-  'components/chart/builder/authoring/preflightRules.json#possessiveTicker', 'components/chart/builder/authoring/preflightRules.json#adjacentTicker',
-  'components/chart/builder/authoring/preflightRules.json#tickerToken', 'components/chart/builder/authoring/preflightRules.json#questionShape.clauseSplit']
+// ⭐ 2026-12-22: EMPTY, and it stays empty. The five sites pinned here (guardIdText.js and four shared rules in
+// preflightRules.json) were compiled in two chunks every chart page loads, so Charts did not load on iOS 16.0 to 16.3;
+// they are written without a lookbehind now, and the two tests below hold the rest of app/src at none. (A build-time
+// check over the emitted chunks is a separate pull request: it edits the vite config, which this file's may not.)
+const OUTSIDE_AGENT_TODAY = []
 function jsonFiles(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name)
@@ -122,7 +124,7 @@ function jsonFiles(dir, out = []) {
   }
   return out.sort()
 }
-describe('string-built lookbehind elsewhere in app/src (reported to its owners; not this PR’s files)', () => {
+describe('string-built lookbehind elsewhere in app/src (none: the iOS 16.0 floor)', () => {
   const outside = () => {
     const out = []
     for (const f of productFiles(SRC)) {
@@ -138,6 +140,6 @@ describe('string-built lookbehind elsewhere in app/src (reported to its owners; 
     }
     return out
   }
-  it.fails('KNOWN GAP: no product file outside app/src/agent carries one', () => { expect(outside()).toEqual([]) })
-  it('KNOWN GAP pinned: the sites outside the Agent are exactly these today', () => { expect(outside()).toEqual(OUTSIDE_AGENT_TODAY) })
+  it('no product file outside app/src/agent carries one (the gap is closed: 2026-12-22)', () => { expect(outside()).toEqual([]) })
+  it('…and the pinned list is empty', () => { expect(OUTSIDE_AGENT_TODAY).toEqual([]) })
 })

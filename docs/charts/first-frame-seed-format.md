@@ -715,6 +715,17 @@ series whose daily ENDED before the as-of session (halted, acquired, thin; `api/
 answers it from the store, not the delisted branch). Its server W / M are its STORED rows, so its exceptions cover every
 period through the one holding that session; a device composes them only from a D copy whose last row is that session
 (`codec.endedOf`, `resample.composeServed`). A ticker that trades again is not marked at the next build.
+(2026-12-21) **Which main tickers have no W / M copy, and why, is said by every build.** A ticker in neither pack is
+painted by the server on every W / M switch (build `20261219T1041Z`: 125 of the main D pack's 3,585 tickers had no W
+copy, 112 no M copy). The worker logs one line a timeframe and format version, `[ffseed] W/M main coverage build=...
+tf=W v2: N of M main tickers have a device copy (P%), K without: {reason: [EVERY ticker]}`, and an ERROR line
+`[ffseed] W/M MAIN COVERAGE BELOW FLOOR` when P is under `FFSEED_WM_MAIN_FLOOR_PCT` (worker, read per build, default 97;
+0 = no ERROR line). The reasons are the build's own (`seam`, `server-lacks`, `split`, `ended-moved`, `before-floor`,
+`too-many`), `d-partial` (the ticker's D copy is not its whole series) and, for a ticker bars-api published no rows of,
+`not-served:<its reason>` from `wm-served/left-out.json` (`api/services/wm_served.py` `LEFT_KEY`, written before its
+packs: `overlay-daily-hole`, `error-OffGrainError`, `ended:ended-unsettled`, `no-completed` ...). From outside:
+`python tools/ffseed_wm_parity.py --packs --symbols KO,XOM` prints the same count and compares the device's answer
+(this build's D pack record with the pack's bars laid over, through the shipped `resample.js`) with what a chart holds.
 
 **The daily delta** is one merged row per symbol per night (the new session's bar, plus any bar the serve path
 changed: a corrections-ledger edit, a healed split); a symbol named in the base manifest's `splits` is a whole

@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Member-experience audit of 2026-12-21, items 19 and 25: each limit says what it is, shows before it is hit and says what to do (no limit is changed); the share window confirms a copy and says what the recipient gets; the save receipt offers Share and the way to Your indicators.",
+ "mutants": [
+  {
+   "id": "LS-1",
+   "mutant": "the mirrored saved-indicator limit drifts from the server's",
+   "file": "app/src/components/chart/builder/limitWords.js",
+   "from": "export const MAX_SAVED_INDICATORS = 50",
+   "to": "export const MAX_SAVED_INDICATORS = 60",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/limitWords.test.jsx",
+   "expectRed": "saved indicators"
+  },
+  {
+   "id": "LS-2",
+   "mutant": "the saved count is shown from the first indicator (noise far from the limit)",
+   "file": "app/src/components/chart/builder/limitWords.js",
+   "from": "count < max - SAVED_NOTE_WITHIN) return ''",
+   "to": "count < 0) return ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/limitWords.test.jsx",
+   "expectRed": "nothing is said"
+  },
+  {
+   "id": "LS-3",
+   "mutant": "a preview on the chart is counted as a saved indicator",
+   "file": "app/src/components/chart/builder/limitWords.js",
+   "from": "filter((d) => d && STORED_ID.test(String(d.id || ''))).length",
+   "to": "filter((d) => d && String(d.id || '').startsWith('u_')).length",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/limitWords.test.jsx",
+   "expectRed": "only stored indicators are counted"
+  },
+  {
+   "id": "LS-4",
+   "mutant": "the reread note shows while every message is still read",
+   "file": "app/src/components/chart/builder/limitWords.js",
+   "from": "messages <= kept) return ''",
+   "to": "messages < kept) return ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/limitWords.test.jsx",
+   "expectRed": "everything is still read"
+  },
+  {
+   "id": "LS-5",
+   "mutant": "the studio sends a message that is over the limit",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "  const tooLong = !!(messageLengthNote(message) || {}).over",
+   "to": "  const tooLong = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/limitWords.test.jsx",
+   "expectRed": "Send is off and Enter sends nothing"
+  },
+  {
+   "id": "LS-6",
+   "mutant": "the over-limit count does not say by how much",
+   "file": "app/src/components/chart/builder/authoring/converseClient.js",
+   "from": "the limit is ${fmt(max)}. Shorten it by ${fmt(n - max)} to send it.",
+   "to": "the limit is ${fmt(max)}. Shorten it to send it.",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/limitWords.test.jsx",
+   "expectRed": "by how much to shorten it"
+  },
+  {
+   "id": "LS-7",
+   "mutant": "a refused copy is still confirmed as copied",
+   "file": "app/src/components/chart/builder/SharePanel.jsx",
+   "from": "    } catch {\n      setCopied(false)",
+   "to": "    } catch {\n      setCopied(true)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/limitWords.test.jsx",
+   "expectRed": "a copy the browser refused is not confirmed"
+  },
+  {
+   "id": "LS-8",
+   "mutant": "the receipt offers Share for a save that stored nothing",
+   "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+   "from": "  const canShare = !!(insight && typeof insight.defId === 'string' && insight.defId)",
+   "to": "  const canShare = true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/limitWords.test.jsx",
+   "expectRed": "stored nothing offers neither"
+  },
+  {
+   "id": "LS-9",
+   "mutant": "the copy is not confirmed in words",
+   "file": "app/src/components/chart/builder/SharePanel.jsx",
+   "from": "{copied ? LINK_COPIED_LINE : ''}</p>",
+   "to": "{''}</p>",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/limitWords.test.jsx",
+   "expectRed": "Copy says the link was copied"
+  }
+ ]
+}

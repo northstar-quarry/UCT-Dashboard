@@ -3972,6 +3972,14 @@
       "limit": "600/minute",
       "method": "GET",
       "params": "",
+      "path": "/api/me/send-to-phone",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
       "path": "/api/member-series",
       "rate_limit_family": "member-workspace",
       "tier": "member"
