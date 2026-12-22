@@ -2740,7 +2740,7 @@ function _copyUnder(action, ss) {
  *  plan (`lakeFrom`, seriesStart.js `_proven`)? Only then are its rows between `from` and `own` taken: a read the wrapper
  *  did not judge (the page's table had lost the symbol while the entry kept its statement, a read made before the
  *  statement was noted) is floored at `own`, like every other source. */
-const _lakeProven = (p, ss) => !!p && p.lakeFrom === ss.from
+const _lakeProven = (p, ss) => !!p && p.lakeFrom === ss.from && p.lakeOwn === ss.own
 
 /** The raw rows `raw` without those keyed before `floor` (the SAME array when none is). */
 function _rowsFrom(raw, tf, floor) {

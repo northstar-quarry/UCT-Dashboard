@@ -57,6 +57,26 @@ def reused(store, monkeypatch):
     bars_series_start._reset_for_tests()
 
 
+_REAL_HW = (bars_series_start.high_water, bars_series_start._raise_hw)
+
+
+@pytest.fixture(autouse=True)
+def _no_high_water(monkeypatch, tmp_path):
+    """Most rails here switch the mode back and forth to read each mode alone: the high-water, which forbids exactly
+    that on a real service, is off for them and railed by the tests that ask for it (`hw`). Never the real volume."""
+    monkeypatch.setenv(bars_series_start.HW_ENV, str(tmp_path / "hw.json"))
+    monkeypatch.setattr(bars_series_start, "high_water", lambda: 0)
+    monkeypatch.setattr(bars_series_start, "_raise_hw", lambda t: None)
+
+
+@pytest.fixture
+def hw(monkeypatch, tmp_path):
+    monkeypatch.setattr(bars_series_start, "high_water", _REAL_HW[0])
+    monkeypatch.setattr(bars_series_start, "_raise_hw", _REAL_HW[1])
+    bars_series_start._reset_for_tests()
+    return tmp_path / "hw.json"
+
+
 def _on(monkeypatch, value="1"):
     monkeypatch.setenv(bars_series_start.ENV, value)
 
@@ -492,14 +512,70 @@ def test_a_rolled_back_version_is_never_armed_again(reused, monkeypatch, caplog)
 def test_the_real_tables_version_stays_where_the_history_term_can_carry_it():
     """Review of #5884, M2. The rails above monkeypatch the version; this one reads the SHIPPED table: its version, and
     every version it lists as rolled back, is 1..MAX_VERSION (49: 2 x 49 + 1 = 99 units stay under serve_epoch's STEP),
-    and its live version is not one it lists as rolled back (arming it would serve "0")."""
+    and the version is never below a rolled-back one (review of #5949, H1: the documented order ships the
+    `rolled-back` record AT the live version, then `--next-version`; the live version may be listed meanwhile)."""
     from api.services import serve_epoch
     bars_series_start._reset_for_tests()
     doc = json.loads(bars_series_start.TABLE.read_text(encoding="utf-8"))
     assert isinstance(doc["version"], int) and 1 <= doc["version"] <= bars_series_start.MAX_VERSION
     assert isinstance(doc.get("rolled_back"), list)
     assert all(isinstance(v, int) and 1 <= v <= bars_series_start.MAX_VERSION for v in doc["rolled_back"])
-    assert doc["version"] not in doc["rolled_back"], "the shipped version is rolled back: re-arm with a new version"
+    assert doc["version"] >= max(doc["rolled_back"], default=0), "a version below a rolled-back one re-arms an old term"
     assert bars_series_start._version() == doc["version"]
     assert (2 * bars_series_start.MAX_VERSION + 1) * bars_series_start.EPOCH_STEP < serve_epoch.STEP
     assert (2 * (bars_series_start.MAX_VERSION + 1)) * bars_series_start.EPOCH_STEP >= serve_epoch.STEP   # (the bound is tight)
+
+
+def _served(monkeypatch, value, version, rolled=()):
+    """(effective mode, term, the REUSED contract's word) at switch `value` (None: unset) and table `version`."""
+    from api.services import bar_contract
+    monkeypatch.setattr(bars_series_start, "_doc", lambda: {"version": version, "rolled_back": list(rolled)})
+    if value is None:
+        monkeypatch.delenv(bars_series_start.ENV, raising=False)
+    else:
+        _on(monkeypatch, value)
+    rows = [{"t": b["t"], "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 1} for b in _rth(NEW[-1])]
+    c = bar_contract.compute("REUSED", "15", None, rows)
+    assert bars_series_start.history_epoch("REUSED", "15") == (bars_series_start.term() or 0) * bars_series_start.EPOCH_STEP
+    return bars_series_start.mode(), bars_series_start.term(), c.get("series_start", "absent")
+
+
+def test_the_documented_rollback_then_rearm_order_arms_again(reused, monkeypatch, hw):
+    """Review of #5949, H1. (1) "0"; (2) ship the `rolled-back` record; (3) "1" (still served as "0": listed);
+    (4) ship `table --next-version`. Every step serves a term no lower than the one before, and step 4 arms."""
+    steps = [("1", 2, ()), ("0", 2, ()), ("0", 2, (2,)), ("1", 2, (2,)), ("1", 3, (2,))]
+    got = [_served(monkeypatch, *s) for s in steps]
+    assert [g[1] for g in got] == [4, 5, 5, 5, 6]
+    assert [g[0] for g in got] == ["1", "0", "0", "0", "1"]
+    assert got[-1][2] == {"own": START_KEY, "from": START_KEY} and got[1][2] is None
+    assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 6
+
+
+def test_a_wrong_order_is_served_rolled_back_never_below_what_devices_hold(reused, monkeypatch, hw, caplog):
+    """Review of #5949, H1 / M2: a bumped version shipped while "0" (2(v+1)+1 above the re-armed 2(v+1)), an env-only
+    "0" flipped back to "1", "dry" after arming. Each would serve a term BELOW one already served (devices would ignore
+    every word and refuse every intraday answer as an older history): each is served as "0" at the next odd term at
+    or above the high-water, with an ERROR line; nothing is cut. The high-water outlives the process (the volume)."""
+    with caplog.at_level(logging.ERROR, logger=bars_series_start.log.name):
+        assert _served(monkeypatch, "1", 2)[:2] == ("1", 4)
+        assert _served(monkeypatch, "0", 2)[:2] == ("0", 5)
+        assert _served(monkeypatch, "0", 3)[:2] == ("0", 7)          # the bump shipped while "0"
+        assert _served(monkeypatch, "1", 3) == ("0", 7, None)          # 6 < 7: rolled back, not a lower term
+    said = [r for r in caplog.records if "below" in r.getMessage()]
+    assert len(said) == 1 and "2v > 7" in said[0].getMessage()
+    assert bars_series_start.cut_key("REUSED", "15") is None and len(_all("REUSED")) == len(OLD + NEW) * ROWS_A_DAY
+    # a new process (the same volume) still holds it; the next version arms
+    bars_series_start._reset_for_tests()
+    assert _served(monkeypatch, "1", 3)[:2] == ("0", 7)
+    assert _served(monkeypatch, "1", 4) == ("1", 8, {"own": START_KEY, "from": START_KEY})
+    # an env-only "0" flipped back to "1" at the same version; "dry" after arming (an even high-water: one more)
+    assert _served(monkeypatch, "0", 4)[:2] == ("0", 9)
+    assert _served(monkeypatch, "1", 4) == ("0", 9, None)
+    assert _served(monkeypatch, "1", 5)[:2] == ("1", 10)
+    assert _served(monkeypatch, None, 5) == ("0", 11, None)
+    assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 11
+
+
+def test_a_never_armed_server_writes_no_high_water_and_changes_nothing(reused, monkeypatch, hw):
+    assert _served(monkeypatch, None, 2) == ("dry", None, "absent")
+    assert not hw.exists() and bars_series_start.high_water() == 0

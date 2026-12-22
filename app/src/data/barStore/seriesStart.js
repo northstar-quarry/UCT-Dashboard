@@ -199,12 +199,21 @@ export function createSeriesStarts({ storage = _storage(), max = SERIES_START_MA
       const t = Number.isSafeInteger(term) && term > 0 ? term : 0
       if (t < top) return false
       const rose = t > top
+      const before = top
       if (rose) top = t
       const ss = statement ? seriesStart(statement.own, statement.from) : null
       // (against what the table HOLDS, void or not: the symbol's other entries may still carry a voided statement, and a
       // negative must reach them, registry `_noteStart`)
       if (sameSeriesStart(map.get(s)?.ss || null, ss)) {
-        if (ss && map.get(s).t !== t) { map.set(s, { ss, t }); save(s, map.get(s)) } else if (rose) save(null, null)
+        if (ss && map.get(s).t !== t) {
+          // (review of #5949, L1) the same statement at a higher term REVIVES a void one: the symbol's other entries
+          // (fresh ones went unfloored while it was void) are told, as for any change
+          const revived = map.get(s).t < before
+          map.set(s, { ss, t })
+          save(s, map.get(s))
+          return revived
+        }
+        if (rose) save(null, null)
         return false
       }
       map.delete(s)
@@ -259,10 +268,11 @@ export async function provenLakeFloor(feed, key, ss) {
   return since === ss.own ? ss.from : ss.own
 }
 /** (review of #5884, M3) THE PROOF MARK: rows that still hold a row before `own` passed the floor at `from` from an index
- *  made under the plan (`provenLakeFloor`), and say so (`lakeFrom`: that `from`). The reducer takes a lake row between
+ *  made under the plan (`provenLakeFloor`), and say so (`lakeFrom` / `lakeOwn`: the statement proved, both halves,
+ *  review of #5949 L2: two stitched statements may share a `from`). The reducer takes a lake row between
  *  `from` and `own` only from a read that carries the mark for its own statement (reducer `_lakeProven`): a read the
  *  wrapper did not judge (the table had lost the symbol, a window answered before the statement was noted) has none. */
-const _proven = (bars, f, ss) => (f === ss.from && ss.from < ss.own && bars.length && bars[0].t < ss.own ? { lakeFrom: ss.from } : null)
+const _proven = (bars, f, ss) => (f === ss.from && ss.from < ss.own && bars.length && bars[0].t < ss.own ? { lakeFrom: ss.from, lakeOwn: ss.own } : null)
 const _startOfKey = (key, startOf) => {
   const p = parseKey(key)
   if (!p || !isIntradayTf(p.tf)) return null

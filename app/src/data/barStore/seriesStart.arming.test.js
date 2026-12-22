@@ -6,7 +6,8 @@
 //       (`note`); a statement said under a lower term is void; a reload keeps the term
 //   A2  (L1) a `storage` event about another storage area is not the table's
 //   A3  (M3) the reducer takes a lake row between `from` and `own` only from a read the lake door proved
-//       (`lakeFrom`), and the lake door marks exactly the reads it proved (`provenLakeFloor`)
+//       (`lakeFrom` and `lakeOwn`: the whole statement, review of #5949 L2), and the lake door marks exactly the reads
+//       it proved (`provenLakeFloor`)
 // Synthetic prices only.
 import { describe, it, expect } from 'vitest'
 import { reduce, initialState } from './reducer'
@@ -136,6 +137,23 @@ describe('A1: a cached answer of an earlier term never brings an old statement b
     send(r, answer(K, '15', NEW.slice(-10), { rev: OFF, series_start: null, term: 3 }))
     expect(r.peek(K5).seriesStart ?? null).toBe(null)
   })
+
+  it('(review of #5949, L1) the same statement at a higher term revives a void one and tells the other entries', () => {
+    const storage = memStorage()
+    storage.setItem(SERIES_START_KEY, JSON.stringify({ v: 1, t: 2, m: { [SYM]: [OWN, OWN, 2] } }))
+    const { r, table } = page(storage)
+    table.note('OTH', null, 3)                                       // a higher term voids the held statement
+    expect(table.get(SYM)).toBe(null)
+    send(r, { type: ACTION.IDB_HIT, key: K60, payload: { bars: [...OLD60, ...rows(['2026-11-10'], 20, 60)] } })
+    expect(before(r.peek(K60)), 'unfloored while void').toBe(OLD60.length)
+    send(r, answer(K, '15', [...MID, ...NEW], { start: ARMED, rev: REARMED, term: 4 }))
+    expect(table.get(SYM)).toEqual(ARMED)
+    expect(before(r.peek(K60)), 'the other entry is told: its earlier rows go').toBe(0)
+    expect(r.peek(K60).seriesStart).toEqual(ARMED)
+    // an equal statement at an equal or higher term over a LIVE one changes nothing to tell
+    expect(table.note(SYM, ARMED, 4)).toBe(false)
+    expect(table.note(SYM, ARMED, 5)).toBe(false)
+  })
 })
 
 describe('A2: a storage event about another storage area is not the table\'s (L1)', () => {
@@ -167,10 +185,10 @@ describe('A3: the lake\'s rows between `from` and `own` need the lake door\'s pr
   for (const [name, make] of Object.entries(kinds)) {
     it(`${name}: unmarked or marked for another statement, floored at \`own\`; marked, from \`from\``, () => {
       const s0 = stitched()
-      for (const mark of [{}, { lakeFrom: OWN }, { lakeFrom: FROM + 3600 }]) {
+      for (const mark of [{}, { lakeFrom: OWN, lakeOwn: OWN }, { lakeFrom: FROM + 3600, lakeOwn: OWN }, { lakeFrom: FROM }, { lakeFrom: FROM, lakeOwn: OWN + 86400 }]) {
         expect(before(reduce(s0, make(s0, mark), CTX)), JSON.stringify(mark)).toBe(0)
       }
-      const s1 = reduce(s0, make(s0, { lakeFrom: FROM }), CTX)
+      const s1 = reduce(s0, make(s0, { lakeFrom: FROM, lakeOwn: OWN }), CTX)
       expect(before(s1), 'proven: the stitched rows').toBe(STITCH.length)
       expect(before(s1, FROM), 'and never a row before `from`').toBe(0)
     })
@@ -187,8 +205,8 @@ describe('A3: the lake\'s rows between `from` and `own` need the lake door\'s pr
     expect(await provenLakeFloor(lakeOf(null), K, STITCHED)).toBe(OWN)
     expect(await provenLakeFloor(proven, K, ARMED)).toBe(OWN)
     const w = withSeriesFloor(proven, () => STITCHED)
-    expect((await w.olderBars(K, MID.at(-1).t)).lakeFrom).toBe(FROM)
-    expect((await w.windowBars(`${K}@to=${MID[0].t}`, {})).lakeFrom, 'rows already at or after `from`: marked too').toBe(FROM)
+    expect((await w.olderBars(K, MID.at(-1).t))).toMatchObject({ lakeFrom: FROM, lakeOwn: OWN })
+    expect((await w.windowBars(`${K}@to=${MID[0].t}`, {})), 'rows already at or after `from`: marked too').toMatchObject({ lakeFrom: FROM, lakeOwn: OWN })
     const stale = withSeriesFloor(lakeOf(null), () => STITCHED)
     expect('lakeFrom' in (await stale.olderBars(K, MID.at(-1).t))).toBe(false)
     const none = withSeriesFloor(proven, () => null)

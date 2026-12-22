@@ -322,3 +322,31 @@ def test_the_table_keeps_its_version_and_rollbacks_and_a_rollback_is_recorded(tm
         S.table_doc(found, "2026-12-22", version=S.MAX_VERSION + 1)
     with pytest.raises(SystemExit):
         S.main(["table", "--out", str(out)])                                  # (table needs its inputs)
+
+
+def test_a_rewrite_never_moves_the_version_back_or_loses_a_rollback(tmp_path, monkeypatch):
+    """Review of #5949, M1: the version and the rollbacks are read from the file replaced AND the repo's table, so a
+    new --out path or a lagging checkout keeps the highest version and every rollback; `rolled-back` on a file behind
+    the repo's table is refused."""
+    repo = tmp_path / "repo.json"
+    found = {"B": {"since": "2025-05-09", "proof": "holder"}}
+    S._write(repo, S.table_doc(found, "2026-12-22", version=5, rolled_back=[3, 4]), indent=0)
+    monkeypatch.setattr(S, "TABLE", repo)
+    fresh, lagging = tmp_path / "new.json", tmp_path / "old.json"
+    S._write(lagging, S.table_doc(found, "2026-12-01", version=2, rolled_back=[]), indent=0)
+    assert S._history(fresh) == (5, {3, 4})
+    assert S._history(lagging) == (5, {3, 4})
+    monkeypatch.setattr(S, "read_indexes", lambda p: {})
+    monkeypatch.setattr(S, "starts", lambda *a: found)
+    monkeypatch.setattr(S.identity, "load_records", lambda p: [])
+    monkeypatch.setattr(S.identity, "load_holders", lambda *a: {})
+    for out, nxt, want in ((fresh, False, 5), (lagging, True, 6)):
+        argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl"), "--out", str(out)]
+        assert S.main(argv + (["--next-version"] if nxt else [])) == 0
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        assert (doc["version"], doc["rolled_back"]) == (want, [3, 4]), out.name
+    S._write(lagging, S.table_doc(found, "2026-12-01", version=2, rolled_back=[]), indent=0)
+    with pytest.raises(SystemExit):
+        S.main(["rolled-back", "--out", str(lagging)])
+    assert S.main(["rolled-back", "--out", str(repo)]) == 0
+    assert json.loads(repo.read_text(encoding="utf-8"))["rolled_back"] == [3, 4, 5]

@@ -49,6 +49,14 @@ The table's version stays at or under MAX_VERSION, 49 (2 x 49 + 1 = 99 units of 
 STEP; a rail reads the REAL table). IN CODE, NOT ONLY IN A RUNBOOK (review of #5884, M2): a rolled-back version is
 recorded in the table (`rolled_back`, `tools/history_lake/series_start.py rolled-back`), and "1" at a listed version
 is served as "0" with a log line, so re-arming without a new version cannot serve answers older than the rollback's.
+⛔⛔ THE ROLLBACK, THEN THE RE-ARM, IN THIS ORDER (review of #5949, H1): (1) set "0" on bars-api, worker and web
+(term 2v + 1); (2) ship the `rolled-back` record (version v listed); (3) set "1" on all three (still served as "0":
+v is listed); (4) ship `table --next-version` (v + 1, term 2(v + 1) > 2v + 1). ⛔ NEVER SHIP A BUMPED VERSION WHILE
+THE SWITCH IS "0": "0" at v + 1 serves 2(v + 1) + 1, above the re-armed 2(v + 1). THE HIGH-WATER (`HW_ENV`,
+`_effective`) holds the served term at or above the highest this service has served, so a wrong order, an env-only
+"0" flipped back to "1", or "dry" after arming is served as "0" with an ERROR line (it costs one more table version),
+never as a term below what devices hold (that would lock them out of every statement and refuse every intraday
+answer of the table's symbols as an older history).
 EVERY WORD CARRIES THE SERVER'S TERM (`series_start_term`: `term()`, 2 x version ON, + 1 rolled back): a device keeps
 the highest term it has seen and ignores a word from a lower one (a cached answer: a dated window is cached an hour).
 THE CLIENT HALF (app/src/data/barStore/seriesStart.js, reducer `reduce`): a device that meets `series_start` drops
@@ -124,11 +132,62 @@ def _version() -> int:
 
 
 _said_rolled = {"at": -1e18}
+_said_floor = {"at": -1e18}
+
+#: ⛔⛔ (review of #5949, H1 / M2) THE TERM NEVER GOES DOWN, WHATEVER THE SWITCH SAYS. Devices keep the highest term they
+#: have seen and ignore every word below it, and the history term (`history_epoch`) is the same count: a served term
+#: BELOW one already served locks every device out of the symbol's statements and makes every intraday answer of the
+#: table's symbols an OLDER history (refused). The switch alone cannot prevent it: "0" then "1" at the same version
+#: (an env-only rollback, never recorded), a bumped version shipped while "0" (2(v+1)+1 above the re-armed 2(v+1)), or
+#: "dry" after arming. So the highest term this service has served is kept on its data volume (HW_ENV, default
+#: DATA_DIR/bars_series_start_hw.json) and the server never serves below it: a computed term below the high-water is
+#: served as ROLLED BACK at the next odd term at or above it (the explicit negative, nothing cut, a history term no
+#: lower), with an ERROR line saying how to re-arm. A mistake costs a table version, never the members' charts.
+HW_ENV = "BARS_SERIES_START_HW"
+_hw = {"key": None, "path": None, "term": 0}
 
 
-def mode() -> str:
-    """The rule's EFFECTIVE mode: the switch, except that "1" at a table version listed in `rolled_back` is "0" (review
-    of #5884, M2: the rollback rules in code, never only in a runbook). Said once per LOG_EVERY_S when it applies."""
+def _hw_path() -> Path:
+    return Path(os.environ.get(HW_ENV) or os.path.join(os.environ.get("DATA_DIR", "/data"), "bars_series_start_hw.json"))
+
+
+def _read_hw(path: Path) -> int:
+    try:
+        t = int(json.loads(path.read_text(encoding="utf-8")).get("term") or 0)
+        return t if t > 0 else 0
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0
+
+
+def high_water() -> int:
+    """The highest term this service has served (0: none, or a volume that cannot say). Read once per process and
+    path: a switch or a table version only changes with a restart."""
+    key = (os.environ.get(HW_ENV), os.environ.get("DATA_DIR"))     # (no Path built on every store read)
+    if _hw.get("key") != key:
+        p = _hw_path()
+        _hw["key"], _hw["path"], _hw["term"] = key, p, _read_hw(p)
+    return _hw["term"]
+
+
+def _raise_hw(t: int) -> None:
+    with _lock:
+        p = _hw_path()
+        cur = max(high_water(), _read_hw(p))
+        if t > cur:
+            try:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                tmp = p.with_name(p.name + ".tmp")
+                tmp.write_text(json.dumps({"term": int(t), "at": time.time()}), encoding="utf-8")
+                os.replace(tmp, p)
+            except OSError as e:          # the term is still never served lower in this process
+                log.error("[series-start] cannot keep the high-water term %s at %s: %s", t, p, type(e).__name__)
+            cur = t
+        _hw["key"], _hw["path"], _hw["term"] = (os.environ.get(HW_ENV), os.environ.get("DATA_DIR")), p, cur
+
+
+def _wanted() -> str:
+    """The switch, except that "1" at a table version listed in `rolled_back` is "0" (review of #5884, M2: the rollback
+    rules in code, never only in a runbook). Said once per LOG_EVERY_S when it applies."""
     m = _switch()
     if m == "1" and _version() in rolled_back_versions():
         now = time.monotonic()
@@ -139,6 +198,35 @@ def mode() -> str:
                         ENV, _version())
         return "0"
     return m
+
+
+def _effective() -> tuple:
+    """(mode, term): what the server serves. The wanted mode's term (2 x version ON, + 1 rolled back, None dry), unless
+    it is below the high-water (above): then "0" at the next odd term at or above it."""
+    m = _wanted()
+    t = None if m == "dry" else 2 * _version() + (1 if m == "0" else 0)
+    hw = high_water()
+    if hw and (t is None or t < hw):
+        served = hw if hw % 2 else hw + 1
+        now = time.monotonic()
+        if now - _said_floor["at"] >= LOG_EVERY_S:
+            _said_floor["at"] = now
+            log.error("[series-start] %s=%s at table version %s would serve term %s, below %s already served (%s): "
+                      "served as 0 (rolled back) at term %s. Devices ignore a lower term and refuse a lower history. "
+                      "Re-arm only with a table version v where 2v > %s: record the rollback (series_start.py "
+                      "rolled-back), set 1, then ship `table --next-version`.",
+                      ENV, os.environ.get(ENV, "dry"), _version(), t, hw, _hw_path(), served, served)
+        if served > hw:
+            _raise_hw(served)
+        return "0", served
+    if t is not None and t > hw:
+        _raise_hw(t)
+    return m, t
+
+
+def mode() -> str:
+    """The rule's EFFECTIVE mode ("1", "0" or "dry"): `_wanted`, held at or above the high-water (`_effective`)."""
+    return _effective()[0]
 
 
 @functools.lru_cache(maxsize=1)
@@ -214,12 +302,7 @@ def term() -> Optional[int]:
     table's version does, and only up (module doc). Every word the contract carries (`series_start` or its negative)
     is sent beside it (`series_start_term`), so a device ignores a word from an earlier term: a cached answer (a dated
     window is cached an hour, the settled empty answer five minutes) never writes an old statement back."""
-    m = mode()
-    if m == "1":
-        return 2 * _version()
-    if m == "0":
-        return 2 * _version() + 1
-    return None
+    return _effective()[1]
 
 
 def history_epoch(ticker: str, tf: str) -> int:
@@ -292,6 +375,8 @@ def _reset_for_tests() -> None:
         _dry.clear()
         _logged["at"] = 0.0
         _said_rolled["at"] = -1e18
+        _said_floor["at"] = -1e18
+        _hw["key"], _hw["path"], _hw["term"] = None, None, 0
     for f in (_table, _stitched, _doc):
         clear = getattr(f, "cache_clear", None)      # (a test may have swapped one for a plain function)
         if clear is not None:

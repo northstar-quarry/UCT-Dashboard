@@ -182,6 +182,30 @@ def table_doc(found: Dict[str, dict], today: str, version: int = 2, rolled_back=
             "stitched": {d: " ".join(sorted(v)) for d, v in sorted(stitched.items())}}
 
 
+def _history(out: Path):
+    """(version, rolled_back) a rewrite must keep: the HIGHEST version and EVERY rolled-back version of the file it
+    replaces AND of the repo's table (review of #5949, M1: a new --out path, or a lagging checkout, read alone gave
+    version 2 and an empty list: the term would go backwards and devices would ignore every word)."""
+    version, rolled = 2, set()
+    for path in dict.fromkeys((Path(out), Path(TABLE))):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        try:
+            version = max(version, int(doc.get("version") or 0))
+        except (TypeError, ValueError):
+            pass
+        for v in doc.get("rolled_back") or []:
+            try:
+                rolled.add(int(v))
+            except (TypeError, ValueError):
+                continue
+    return version, rolled
+
+
 def _write(path: Path, doc: dict, indent=None) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
@@ -202,7 +226,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.what == "rolled-back":
         out = args.out or TABLE
         doc = json.loads(out.read_text(encoding="utf-8"))
-        doc["rolled_back"] = sorted({int(v) for v in (doc.get("rolled_back") or [])} | {int(doc.get("version") or 1)})
+        version, rolled = _history(out)
+        if int(doc.get("version") or 1) < version:
+            raise SystemExit(f"{out} is at version {doc.get('version')}, behind version {version} (the repo's table): "
+                             "record the rollback on the live version's file")
+        doc["rolled_back"] = sorted(rolled | {int(doc.get("version") or 1)})
         _write(out, doc, indent=0)
         print(f"version {doc['version']} recorded as rolled back -> {out}; re-arm with `table --next-version`")
         return 0
@@ -222,12 +250,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     found = starts(indexes, records, identity.load_holders())
     out = args.out or TABLE
-    try:
-        prev = json.loads(out.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        prev = {}
-    version = int(prev.get("version") or 2) + (1 if args.next_version else 0)
-    doc = table_doc(found, today, version=version, rolled_back=prev.get("rolled_back") or ())
+    version, rolled = _history(out)
+    doc = table_doc(found, today, version=version + (1 if args.next_version else 0), rolled_back=rolled)
     _write(out, doc, indent=0)
     print(f"{len(found)} symbols {doc['counts']} over {len(doc['start'])} days -> {out}")
     return 0

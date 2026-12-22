@@ -384,7 +384,7 @@ export const PARTIAL_JITTER_FROM = 2
 
 /** (review of #5884, M3) the lake door's proof mark of a read (seriesStart.js `_proven`), carried onto the action: the
  *  reducer takes a lake row between a stitched symbol's `from` and `own` only from a read that carries it */
-const _lakeMark = (got) => (got && Number.isSafeInteger(got.lakeFrom) ? { lakeFrom: got.lakeFrom } : null)
+const _lakeMark = (got) => (got && Number.isSafeInteger(got.lakeFrom) && Number.isSafeInteger(got.lakeOwn) ? { lakeFrom: got.lakeFrom, lakeOwn: got.lakeOwn } : null)
 
 export function createNetwork({
   registry, request = barsLaneRequest, promote = promoteLaneRequest,
@@ -727,7 +727,7 @@ export function createNetwork({
     if (ss.from >= ss.own) return { ticker: p.sym, tf: p.tf, bars: rows, series_start: statement, ...term }
     // (only a stitched symbol's landing waits on the lake: every other answer is judged in this task, as before)
     return _seriesFirstRows(p, key, ss, rows.length)
-      .then((first) => (first ? { ticker: p.sym, tf: p.tf, bars: first, series_start: statement, source: 'lake', lakeFrom: ss.from, ...term } : null))
+      .then((first) => (first ? { ticker: p.sym, tf: p.tf, bars: first, series_start: statement, source: 'lake', lakeFrom: ss.from, lakeOwn: ss.own, ...term } : null))
   }
   /** The first `n` rows of a stitched symbol's series, from `from` on, as the lake serves them through the lake door's
    *  floor (seriesStart.js `withSeriesFloor`: no row before `from`, none before `own` from an index not made under the
@@ -1056,7 +1056,7 @@ export function createNetwork({
     if (daily?.length && !_dailyAgrees(daily, rows.filter((b) => b.t < from || b.t > to))) return { gate: 'daily-disagrees' }
     // (review of #5884, M3) rows the plain entry holds between a stitched symbol's `from` and `own` were admitted under its
     // statement, from a proven lake read only (reducer `_lakeProven`): they carry that statement's proof on to the window
-    const held = s.seriesStart && s.seriesStart.from < s.seriesStart.own ? { lakeFrom: s.seriesStart.from } : null
+    const held = s.seriesStart && s.seriesStart.from < s.seriesStart.own ? { lakeFrom: s.seriesStart.from, lakeOwn: s.seriesStart.own } : null
     return { rows: { ticker: p.sym, tf: p.tf, bars: rows, source: 'lake', ...held } }
   }
   /**
