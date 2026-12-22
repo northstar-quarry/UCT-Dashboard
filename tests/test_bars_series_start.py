@@ -623,7 +623,7 @@ def test_the_high_water_is_written_under_an_os_lock_from_a_tmp_file_of_its_own(m
     bars_series_start._raise_hw(4)
     assert json.loads(hw.read_text(encoding="utf-8"))["term"] == 4
     assert any(m.endswith(f".{_os.getpid()}.{_th.get_ident()}.tmp") for m in moved), moved
-    assert synced, "the high-water is fsync'd"
+    assert len(synced) >= (2 if hasattr(_os, "fork") else 1), "the file and (on the pod) its folder are fsync'd"
     if fcntl is not None:
         assert fcntl.LOCK_EX in locked and fcntl.LOCK_UN in locked
 
