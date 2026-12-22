@@ -9,6 +9,7 @@
 // A split table is `[[execution_date 'YYYY-MM-DD', ratio], ...]`, ascending (what the symbol index
 // carries as `splits`). Pieces stay raw on disk and at the edge: a new split changes one small
 // table, never a piece.
+import { serverVolume } from '../deviceStore/price'
 
 const NY_HOUR = typeof Intl !== 'undefined'
   ? new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' })
@@ -83,4 +84,72 @@ export function adjustColumns(cols, table) {
     o[i] /= f; h[i] /= f; l[i] /= f; c[i] /= f; v[i] *= f
   }
   return cols
+}
+
+// ── THE 30m / 60m / 60e VOLUME OF A SPLIT-ADJUSTED LAKE BAR IS BARS-API'S (2026-12-22) ─────────────────────────────────
+// bars-api stores its 15m bars split-adjusted (Massive `adjusted=true`) as whole shares (`bars_fetch._safe_volume`,
+// `int(v)`), and its 30m / 60m / 60e are the SUM of those stored 15m bars' whole shares (`bars_fetch._aggregate_buckets`
+// via `_derive_from_stored_base`; `_session_resample_hourly` for 60e). The lake applies that rule to RAW volumes
+// (tools/history_lake/server_volume.py), so on the device a split-adjusted 30m / 60m bar was the raw sum times f,
+// truncated ONCE (`adjustColumns` then historyFeed `lakeBar` -> serverVolume): trunc(f * Σ v15), where bars-api answers
+// Σ trunc(f * v15). With a factor other than a whole number (a reverse split, a compound) the device bar carried up to a
+// share per 15m bar MORE than bars-api's (the 2026-12-22 wrong-candle sweep, class i1: NA 2022, AGD 2013, REK 2018,
+// +2 / +3 shares on a 60m), and a lake-first chart repainted when bars-api's answer landed, prices identical.
+// THE RULE HERE: a split-adjusted 30 / 60 / 60e bar's volume = Σ over the lake's 15m bars of its bucket of each one's
+// split-adjusted whole shares, serverVolume(v15 * f): exactly the volume the device gives that 15m bar itself, so the
+// device's 60m is the sum of the device's 15m, as bars-api's is of its own. tests/test_history_lake_rollup_fixture.py
+// pins the fixture's numbers to bars-api's functions; adjust.rollup.test.js / source.rollup.test.js pin this code to it.
+// ⛔ ONLY WHERE IT IS PROVABLY THAT BUCKET: a bar's 15m bars (those from its start, before the next bar and inside its
+// span) must sum, raw and in whole shares, to the bar's own raw volume (which server_volume.py made exactly that sum),
+// and share its factor. Otherwise (a 15m piece missing or cut, a bucket the 15m do not hold) the bar keeps the old rule.
+// A bar with f = 1 is never touched: an unadjusted symbol's bars are what they were.
+// ⛔ NOT COVERED (the server's own inconsistency, reported 2026-12-22): rows bars-api stored BEFORE a split and then
+// rescaled in place (`split_auto` -> `bars_sqlite` `v = CAST(round(v * f) AS INTEGER)`, each of 15 / 30 / 60 on its own)
+// are round(f * stored v) per timeframe, not this sum; no device rule can tell those rows from fetched ones.
+
+/** The series whose volume bars-api rolls up from its stored 15m bars, and the widest bucket of each (seconds). */
+export const ROLLED_SPAN = Object.freeze({ '30': 1800, '60': 3600, '60e': 3600 })
+export const ROLL_BASE = '15'
+
+/**
+ * The split-adjusted whole-share volumes bars-api gives the RAW `series` (30 / 60 / 60e) bars `cols`, built from the RAW
+ * 15m bars `base` of the same symbol (both `{ t, v }` columns ascending, as source.js joins them, BEFORE adjustColumns).
+ * Returns a Float64Array the length of `cols.t` (NaN: keep the bar's volume as adjustColumns makes it), or null when no
+ * bar has a factor other than 1.
+ */
+export function rolledVolumes(cols, base, table, series) {
+  const span = ROLLED_SPAN[series]
+  if (!span || !base) return null
+  const segs = segmentFactors(table)
+  if (segs.length === 1) return null
+  const { t, v } = cols
+  const bt = base.t
+  const bv = base.v
+  const n = t.length
+  const m = bt.length
+  const out = new Float64Array(n).fill(NaN)
+  let si = 0
+  let j = 0
+  let any = false
+  for (let i = 0; i < n; i++) {
+    const ti = t[i]
+    while (ti >= segs[si].before) si++
+    const f = segs[si].factor
+    if (f === 1) {
+      if (si === segs.length - 1) break
+      continue
+    }
+    const end = Math.min(i + 1 < n ? t[i + 1] : Infinity, ti + span, segs[si].before)
+    while (j < m && bt[j] < ti) j++
+    let raw = 0
+    let adj = 0
+    let k = j
+    for (; k < m && bt[k] < end; k++) {
+      raw += serverVolume(bv[k])
+      adj += serverVolume(bv[k] * f)
+    }
+    if (k > j && raw === v[i]) { out[i] = adj; any = true }
+    j = k
+  }
+  return any ? out : null
 }

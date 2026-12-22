@@ -14,7 +14,7 @@
 import { PieceError, T_UNIT, encodeSymbol } from './piece'
 import { sharedLakeDecoder } from './decoder'
 import { createLakeLane } from './lane'
-import { adjustColumns, cleanSplitTable } from './adjust'
+import { adjustColumns, cleanSplitTable, rolledVolumes, segmentFactors, ROLLED_SPAN, ROLL_BASE } from './adjust'
 
 // (the lake's paths, index URL and switch: ./lakeIndex.js, a leaf the page's boot imports too; re-exported here)
 export { HIST_BASE, lakeSymbol } from './lakeIndex'
@@ -306,16 +306,30 @@ export function createHistorySource(o = {}) {
       if (!index) return null
       const want = periodsFor(index, series, { from, to })
       if (!want.length) return index.series[series] ? emptyResult(symbol, series) : null
+      const splits = raw ? [] : cleanSplitTable(index.splits)
+      // a split-adjusted 30 / 60 / 60e bar takes bars-api's volume, the sum of its 15m bars' adjusted whole shares
+      // (adjust.js rolledVolumes): the 15m pieces under the bars a split moves are read beside the series' own
+      const baseWant = rollBaseEntries(index, series, want, splits)
+      const jobs = [...want.map((e) => [series, e]), ...baseWant.map((e) => [ROLL_BASE, e])]
       let parts
       try {
-        parts = await mapLimit(want, maxParallel, (e) => loadPiece(symbol, series, e, signal, wait, { wanted, rank, group }))
+        parts = await mapLimit(jobs, maxParallel, ([s, e]) => {
+          const p = loadPiece(symbol, s, e, signal, wait, { wanted, rank, group })
+          // a 15m piece that cannot be read leaves the bars their old volume, never fails the load
+          return s === series ? p : p.catch((err) => { if (signal?.aborted) throw err; return null })
+        })
       } catch (err) {
         if (err instanceof HistoryError && err.stale && attempt === 0) { refreshIndex(symbol); continue }
         throw err
       }
-      const out = join(parts)
-      const splits = raw ? [] : cleanSplitTable(index.splits)
+      const out = join(parts.slice(0, want.length))
+      const baseParts = parts.slice(want.length)
+      let rolled = null
+      if (baseParts.length && baseParts.every(Boolean)) {
+        try { rolled = rolledVolumes(out, join(baseParts), splits, series) } catch { rolled = null }
+      }
       if (splits.length) adjustColumns(out, splits)
+      if (rolled) for (let i = 0; i < rolled.length; i++) if (!Number.isNaN(rolled[i])) out.v[i] = rolled[i]
       return { symbol, series, ...out, pieces: want.length, adjusted: !raw }
     }
   }
@@ -355,6 +369,18 @@ export function createHistorySource(o = {}) {
   }
 
   return { loadIndex, refreshIndex, loadBars, warmPieces, warmEdge, raise: () => lane.raise() }
+}
+
+/** The 15m entries a split-adjusted read of `series` needs for its volume (adjust.js rolledVolumes): those under the
+ *  wanted pieces' bars from before the symbol's newest split. None for a raw read, a series bars-api does not roll up
+ *  from 15m, a symbol without splits, or bars all on the current basis. */
+function rollBaseEntries(index, series, want, splits) {
+  const span = ROLLED_SPAN[series]
+  if (!span || !splits.length || !want.length) return []
+  const segs = segmentFactors(splits)
+  const newest = segs[segs.length - 2].before        // bars from here on have f = 1
+  if (!(want[0].first < newest)) return []
+  return periodsFor(index, ROLL_BASE, { from: want[0].first, to: Math.min(want[want.length - 1].last + span, newest - 1) })
 }
 
 function emptyResult(symbol, series) {
