@@ -22,6 +22,7 @@ const LINKED = {
 const COMMUNITY = { id: 'c1', user_id: 'u9', name: 'Leaders', owner_name: 'Ravi', is_public: 1, items: [{ id: 'c1i', sym: 'NVDA', notes: '' }] }
 let mockMine = [PLAIN]
 let mockPrices = {}
+let mockStale = new Set()
 vi.mock('swr', () => ({
   default: (key) => {
     if (key === '/api/watchlists?include_prebuilt=0') return { data: mockMine, mutate: () => {} }
@@ -60,7 +61,7 @@ vi.mock('../hooks/usePreferences', () => ({
   },
 }))
 vi.mock('../hooks/useRealtimePrices', () => ({
-  default: () => ({ prices: mockPrices, isLoading: false, isStreaming: false, staleSymbols: new Set() }),
+  default: () => ({ prices: mockPrices, isLoading: false, isStreaming: false, staleSymbols: mockStale }),
 }))
 vi.mock('../hooks/useWatchlistPerformance', () => ({ default: () => ({ perfData: {}, isLoading: false }) }))
 vi.mock('../hooks/useWatchlistMeta', () => ({ default: () => ({ metaData: {}, isLoading: false }) }))
@@ -80,6 +81,7 @@ beforeEach(() => {
   localStorage.clear()
   mockTouch = false
   mockPrices = {}
+  mockStale = new Set()
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })))
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
@@ -98,4 +100,20 @@ test('the row is read as one element: symbol, price and the day change in words'
 test('before a quote lands the row says just its symbol, never a 0', () => {
   show()
   expect(row().getAttribute('aria-label')).toBe('AAPL')
+})
+
+// Audit #5: a symbol the price server says stopped updating is dimmed and said to be delayed, never shown as live.
+test('a stale symbol: the row is marked stale (its price and change dim) and its label says the price is delayed', () => {
+  mockPrices = { AAPL: { price: 181.2, change_pct: 2.3 } }
+  mockStale = new Set(['AAPL'])
+  show()
+  expect(row().hasAttribute('data-stale')).toBe(true)
+  expect(row().getAttribute('aria-label')).toMatch(/price delayed/)
+})
+
+test('CONTROL: a live symbol is not marked', () => {
+  mockPrices = { AAPL: { price: 181.2, change_pct: 2.3 } }
+  show()
+  expect(row().hasAttribute('data-stale')).toBe(false)
+  expect(row().getAttribute('aria-label')).not.toMatch(/delayed/)
 })

@@ -582,6 +582,9 @@ function alertPriceDefault(q) {
 
 const WatchRow = React.memo(function WatchRow({
   sym, name, price, changePct, volume, flagged, selected, orderedKeys, brandMark = false,
+  // Audit #5: the price server says this symbol stopped updating. Its price and change dim, and the spoken label says so:
+  // an old number is never shown as live.
+  stale = false,
   displayName = null,
   // Entity Master UC-2: "renamed from X" / "delisted" beside the current symbol. Null (the
   // default, and always while WATCHLIST_ENTITY_KEYS_ENABLED is off) renders nothing.
@@ -856,6 +859,7 @@ const WatchRow = React.memo(function WatchRow({
       className={`${styles.listRow} ${styles.wlRow}${isSelected ? ' ' + styles.listRowSelected : ''}`}
       style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       data-swipe={swipe.pending || undefined}
+      data-stale={stale || undefined}
       data-chrome-row=""
       onClick={activateRow}
       // touch-menu: rowMenuBind (useLongPress) on the sym cell opens the row menu on touch
@@ -873,7 +877,7 @@ const WatchRow = React.memo(function WatchRow({
       role="button"
       tabIndex={0}
       // Audit #14: the row is read as ONE element, "NVDA, NVIDIA, 181.20, up 2.3 percent" (watchlist/rowSpokenLabel.js)
-      aria-label={rowSpokenLabel({ sym, name: coName || name, price, changePct, flagged, isGroup, expanded })}
+      aria-label={rowSpokenLabel({ sym, name: coName || name, price, changePct, flagged, isGroup, expanded, stale })}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
@@ -2083,7 +2087,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (scanVisibleNeeded) setScanVisibleSyms(lastScanVisibleRef.current)
   }, [scanVisibleNeeded])
 
-  const { prices: feedPrices, isLoading: quotesLoading } = useRealtimePrices(allTickers)
+  // staleSymbols (audit #5): symbols the price server says have stopped updating; their rows dim (WatchRow `stale`)
+  const { prices: feedPrices, isLoading: quotesLoading, staleSymbols } = useRealtimePrices(allTickers)
   // The whole-list SORT VECTOR — one slow pass at 15 s, matching the server's own
   // quote-cache TTL. The fast feed above wins for any row you can actually see.
   //
@@ -3986,6 +3991,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         brandMark={breadth.isBreadth(sym)}
         price={q?.price ?? null}
         changePct={q?.change_pct ?? null}
+        stale={!!staleSymbols?.has?.(String(sym).toUpperCase())}
         libCells={libKeys.length ? libCellsFor(sym, q) : null}
         volume={q?.volume ?? null}
         dchg={colDerived.dchg(q)}

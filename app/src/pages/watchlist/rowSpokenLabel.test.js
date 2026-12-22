@@ -15,6 +15,10 @@ describe('rowSpokenLabel (audit #14: a ticker row read as one element)', () => {
     expect(rowSpokenLabel({ sym: 'AAPL', name: 'aapl', price: null, changePct: null })).toBe('AAPL')
     expect(rowSpokenLabel({ sym: 'AAPL', price: 0, changePct: NaN })).toBe('AAPL')
   })
+  it('says when the price is delayed (only when there is a price to be delayed)', () => {
+    expect(rowSpokenLabel({ sym: 'NVDA', price: 181.2, changePct: 1, stale: true })).toBe('NVDA, 181.20, up 1 percent, price delayed')
+    expect(rowSpokenLabel({ sym: 'NVDA', stale: true })).toBe('NVDA')
+  })
   it('says flagged, and a group row says it is a group and whether it is open', () => {
     expect(rowSpokenLabel({ sym: 'AMD', price: 150, changePct: 1, flagged: true })).toBe('AMD, 150.00, up 1 percent, flagged')
     expect(rowSpokenLabel({ sym: 'Semiconductors', isGroup: true, expanded: true })).toBe('Semiconductors, group, expanded')

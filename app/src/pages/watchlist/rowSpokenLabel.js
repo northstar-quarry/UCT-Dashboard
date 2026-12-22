@@ -6,11 +6,11 @@ const fmtPrice = (p) => (p >= 1 ? p.toFixed(2) : String(Number(p.toPrecision(4))
 
 /**
  * @param {{sym: string, name?: string|null, price?: number|null, changePct?: number|null, flagged?: boolean,
- *          isGroup?: boolean, expanded?: boolean}} row
+ *          isGroup?: boolean, expanded?: boolean, stale?: boolean}} row
  * @returns {string}
  */
 export function rowSpokenLabel({ sym, name = null, price = null, changePct = null, flagged = false,
-  isGroup = false, expanded = false } = {}) {
+  isGroup = false, expanded = false, stale = false } = {}) {
   const s = String(sym || '')
   if (isGroup) return `${s}, group, ${expanded ? 'expanded' : 'collapsed'}`
   const parts = [s]
@@ -23,6 +23,7 @@ export function rowSpokenLabel({ sym, name = null, price = null, changePct = nul
     const mag = Math.abs(c).toFixed(Math.abs(c) >= 10 ? 1 : 2).replace(/\.?0+$/, '')
     parts.push(c > 0 && mag !== '0' ? `up ${mag} percent` : c < 0 && mag !== '0' ? `down ${mag} percent` : 'unchanged')
   }
+  if (stale && price != null && Number.isFinite(p) && p > 0) parts.push('price delayed')
   if (flagged) parts.push('flagged')
   return parts.join(', ')
 }
