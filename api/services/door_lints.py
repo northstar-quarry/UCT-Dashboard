@@ -20,7 +20,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 #: the words that ask for a DISTANCE from a window's high or low ("below the highest high", "how far from its 52-week
 #: high", "% off the high", "proximity to the high")
@@ -258,6 +258,165 @@ def hardcoded_lengths(lane: str, source: Any) -> List[str]:
         return []
 
 
+#: ⭐⭐ (2026-12-21, shortfall triage theme 5 "settings hardcoded": 265 rows in 87 ideas, 53 FAIL items) A NUMBER THE MEMBER
+#: NAMED, WRITTEN INTO THE CODE. "only keep the last 20 of them" (pine_edit-D004: `count = 20`), "how far price is from
+#: its 52 week high" (pine_edit-D005), "make the line only 4 bars long" (capability-N043), "lines at +10, +20, +30%"
+#: (drawing_set-D007), "crosses up through 20" (long_conversation-D001): each built as a bare number, so the member's own
+#: number is the one thing on the chart they cannot change. Pine's rule 4 and the JavaScript writer's rules already say a
+#: number a member might change is a setting; this checks the build. `hardcoded_lengths` holds a `bar.ta` length; this one
+#: holds the member's words.
+#: ⛔ PRECISION FIRST (measured on the rig corpus of 2026-12-21, 56,522 builds): a number counts only when the words tie
+#: it to a quantity a trader tunes: a unit after it (20 day, 3 bars, 5%, 2 ATR, a 50 EMA, the last 8 quarters) or a
+#: comparison or window word before it (above 50, crosses up through 20, last 20, keep 8, RSI 14). Never: a range
+#: ("0 to 100", "-3 to -1"), a chart timeframe ("5 minute"), a year or a date, a number of 2 or less, an ordinal, a
+#: cycle ("the 4-year cycle"), a number some
+#: setting already holds as its default or names in its title, or a number used in the code only as a `* 100` / `/ 100`
+#: percent, an index (`a[3]`), a colour's transparency or a drawing's width or size.
+#: ⛔⛔ (2026-12-21, rig P5755: pine_edit-D005 went 3 PASS to 3 FAIL) NEVER ON AN EDIT OF A SCRIPT THE MEMBER PASTED. Asked
+#: to move a pasted table and add a "52 week high" row, the build wrote the 52 into a per-timeframe ternary; this lint sent
+#: it back, the repair turned the length into `math.round(input * 252 / 52)` and a `request.security` conversion, the
+#: engine could not run that length and the table cell was lost. An edit keeps the member's structure (`EDIT_SCOPE_RULE`):
+#: a pasted script is not linted here at all, and a number used only where the code converts between timeframes
+#: (`timeframe.isweekly ? 52 : ...`) or inside a list of three or more numbers (a grid's levels, drawing_set-D007: lifted
+#: one by one they became "Level 1 %" ... "Level 7 %") is not a finding on any build.
+_PASTED_CODE = re.compile(r"//@version|\bindicator\s*\(|\bstrategy\s*\(|```")
+_ASKED_NUM = re.compile(r"(?<![\w.:$#/])[+-]?(\d+(?:\.\d+)?)(?![\w:/]|\.\d)")
+_ASKED_RANGE = re.compile(r"[+-]?\d+(?:\.\d+)?\s*%?\s*(?:to|\u2013|\u2014)\s*[+-]?\d+(?:\.\d+)?", re.I)
+_ASKED_UNIT = re.compile(
+    r"\s*(?:%|-?\s*(?:(?:trading|calendar|market|regular|daily|weekly|monthly)\s+)?(?:days?|bars?|weeks?|months?|quarters?|"
+    r"years?|sessions?|periods?|candles?|labels?|lines?|marks?|markers?)\b(?![\w\s-]{0,24}\bcycle)|\s*(?:x\s+)?(?:atrs?|"
+    r"emas?|smas?|wmas?|mas?|moving\s+averages?|averages?|sd|std|standard\s+deviations?)\b)", re.I)
+_ASKED_BEFORE = re.compile(
+    r"(?:\b(?:above|below|over|under|through|beats?|exceeds?|at\s+least|at\s+most|more\s+than|less\s+than|greater\s+than|"
+    r"fewer\s+than|than|last|keep|top|first|ema|sma|wma|ma|rsi|atr|length|period|lookback|window|threshold|use|"
+    r"change\s+(?:it\s+)?to|set\s+(?:it\s+)?to)\s*|[<>]=?\s*)$", re.I)
+_ASKED_TIMEFRAME = re.compile(r"\s*-?\s*(?:min(?:ute)?s?|m|hours?|h|hr|sec(?:ond)?s?)\b", re.I)
+#: a keyword argument or option whose number is a drawing's look, never a quantity the member named
+_LOOK_KEY = re.compile(r"\b(?:width|size|linewidth|lineWidth|transp|max_\w+|minval|maxval|step|precision|offset|opacity|"
+                       r"alpha|z)\s*[:=]\s*-?\s*$")
+_CODE_NUM = re.compile(r"(?<![\w.$#])(\d+(?:\.\d+)?)(?![\w.])")
+#: a number that is itself an element of a bracketed list (`[30, ...`, `, -10]`, `[[30, '#26a69a'], ...`)
+_LIST_ELEMENT = re.compile(r"[\[,]\s*-?\d+(?:\.\d+)?\s*(?=[,\]])")
+
+
+def _drop_number_lists(body: str) -> str:
+    """``body`` with each outermost bracketed list that holds three or more numbers as elements emptied: a grid's or a
+    table's levels (`[30, 20, 10, -10, -20]`, `[[30, '#26a69a'], [20, ...]]`), never a one-number index (`a[3]`)."""
+    out, i = [], 0
+    while i < len(body):
+        if body[i] != "[":
+            out.append(body[i])
+            i += 1
+            continue
+        depth, j = 0, i
+        while j < len(body):
+            depth += {"[": 1, "]": -1}.get(body[j], 0)
+            if depth == 0 or body[j] == "\n":
+                break
+            j += 1
+        span = body[i:j + 1]
+        out.append("[]" if depth == 0 and len(_LIST_ELEMENT.findall(span)) >= 3 else span)
+        i = j + 1
+    return "".join(out)
+
+
+def asked_numbers(words: Any) -> List[str]:
+    """The numbers the member's own words tie to a tunable quantity (see the block above), as written, in order; the
+    text of a script they pasted is not read. [] on any failure."""
+    try:
+        if not isinstance(words, str):
+            return []
+        m = _PASTED_CODE.search(words)
+        prose = words[:m.start()] if m else words
+        ranges = [r.span() for r in _ASKED_RANGE.finditer(prose)]
+        out: List[str] = []
+        for n in _ASKED_NUM.finditer(prose):
+            text, v = n.group(1), float(n.group(1))
+            if v <= 2 or (1900 <= v <= 2100 and "." not in text) or any(a <= n.start() < b for a, b in ranges):
+                continue
+            after, before = prose[n.end():n.end() + 48], prose[max(0, n.start() - 28):n.start()]
+            if (_ASKED_TIMEFRAME.match(after) or re.match(r"(?:st|nd|rd|th)\b", after)
+                    or (v == 100 and after.lstrip().startswith("%"))):     # "at 100%": a whole, not a threshold
+                continue
+            if (_ASKED_UNIT.match(after) or _ASKED_BEFORE.search(before.rstrip("+- "))) and text not in out:
+                out.append(text)
+        return out
+    except Exception:                                  # noqa: BLE001
+        return []
+
+
+def _code_numbers(lane: str, source: str) -> List[float]:
+    """The bare numbers a program computes with: JavaScript inside compute, Pine outside its `input` and declaration
+    lines; comments, strings, colours and the look-only numbers of `_LOOK_KEY` / an index / a `* 100` not read."""
+    if lane == "js":
+        m = re.search(r"\bcompute\s*\(", source)
+        if not m:
+            return []
+        body = re.sub(r"/\*.*?\*/|//[^\n]*", " ", source[m.start():], flags=re.S)
+        body = re.sub(r"`(?:\\.|[^`\\])*`|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", "''", body)
+    else:
+        keep = [line.split("//", 1)[0] for line in source.splitlines()]
+        keep = [c for c in keep if not re.search(r"\binput(?:\.\w+)?\s*\(", c)
+                and not re.match(r"\s*(?:indicator|strategy|library)\s*\(", c)]
+        body = re.sub(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", "''", "\n".join(keep))
+        body = re.sub(r"\bcolor\.(?:new|rgb)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)", "c", body)
+    body = re.sub(r"#[0-9A-Fa-f]{6,8}\b", "c", body)
+    body = "\n".join("" if "timeframe" in line else line for line in body.split("\n"))   # a timeframe conversion
+    body = _drop_number_lists(body)                                                         # a list of levels
+    out: List[float] = []
+    for n in _CODE_NUM.finditer(body):
+        pre, post, v = body[max(0, n.start() - 30):n.start()], body[n.end():n.end() + 3], float(n.group(1))
+        if _LOOK_KEY.search(pre) or (re.search(r"\[\s*$", pre) and re.match(r"\s*\]", post)):
+            continue
+        if v == 100 and (re.search(r"[*/]\s*$", pre) or re.match(r"\s*[*/]", post)):
+            continue
+        out.append(v)
+    return out
+
+
+def _settings_hold(lane: str, source: str) -> Tuple[set, str]:
+    """The numbers the program's settings hold as defaults, and the text of their titles."""
+    if lane == "js":
+        block = _inputs_block(source)
+        return ({abs(float(x)) for x in re.findall(r"\bdefault\s*:\s*-?(\d+(?:\.\d+)?)", block)},
+                " ".join(t for _, t in re.findall(r"\blabel\s*:\s*(['\"`])((?:(?!\1).)*)\1", block)))
+    lines = [line for line in source.splitlines() if re.search(r"\binput(?:\.\w+)?\s*\(", line.split("//", 1)[0])]
+    text = "\n".join(lines)
+    return ({abs(float(x)) for x in re.findall(r"\binput(?:\.\w+)?\s*\(\s*(?:defval\s*=\s*)?-?(\d+(?:\.\d+)?)", text)},
+            " ".join(t for _, t in re.findall(r"(['\"])((?:(?!\1).)*)\1", text)))
+
+
+def hardcoded_asked(lane: str, source: Any, words: Any, said: Sequence[str] = ()) -> List[str]:
+    """The numbers the member named (`asked_numbers`) that a JavaScript or Pine program writes as a bare number where it
+    computes, with no setting holding that number (as its default, or in its title), at most 3, as written; a number
+    one of the ``said`` findings already names (`hardcoded_lengths`' calls) is left to that finding. [] on any failure,
+    and for the formula lane (its numbers are settings by construction)."""
+    try:
+        if lane not in ("js", "pine") or not isinstance(source, str):
+            return []
+        if isinstance(words, str) and _PASTED_CODE.search(words):
+            return []                                  # an edit of the member's own pasted script (see above)
+        asked = asked_numbers(words)
+        if not asked:
+            return []
+        used = set(_code_numbers(lane, source))
+        held, titles = _settings_hold(lane, source)
+        out = [t for t in asked if float(t) in used and float(t) not in held
+               and not any(re.search(rf"(?<![\w.]){re.escape(t)}(?![\w.]|\.\d)", x) for x in (titles, *said))]
+        return out[:3]
+    except Exception:                                  # noqa: BLE001 -- a lint never breaks a turn
+        return []
+
+
+#: the repair of a number the member named that the code fixes (`hardcoded_asked`)
+HARDCODED_ASKED_REPAIR = (
+    "A NUMBER THE MEMBER NAMED IS A SETTING: lift each number listed above to ONE input labelled as a trader says it "
+    "('Labels kept', 'Cross level'), whose default is that same number (a whole number stays a whole number: Pine "
+    "`input.int`; JavaScript an `inputs` entry read as bar.input.<key>), and put the input exactly where the number stood. "
+    "Never work a length out from it (no rounding, scaling, ternary or timeframe conversion of the input). The same digits "
+    "used for anything else stay as they are. Change nothing else.")
+
+
 def inert_settings(lane: str, source: Any) -> List[str]:
     """The settings a script declares and never reads (JavaScript `inputs: {name: {type...}}` without `input.name`;
     Pine `name = input...(` with no other use of `name`), comments not read. [] on any failure."""
@@ -385,6 +544,7 @@ REPAIRS: Dict[str, str] = {
     "each-reads-latest": EACH_EVENT_REPAIR,
     "inert-setting": INERT_SETTING_REPAIR,
     "hardcoded-length": HARDCODED_REPAIR,
+    "hardcoded-asked": HARDCODED_ASKED_REPAIR,
     "day-from-one-bar": DAY_EXTREME_REPAIR,
     "candle-handwritten": CANDLE_CATALOGUE_REPAIR,
 }
@@ -511,6 +671,12 @@ def lints(lane: str, built: Any, words: Any, tf: Any = None) -> List[Lint]:
         if hard:
             out.append(Lint("hardcoded-length", "its length" + ("s " if len(hard) > 1 else " ") + ", ".join(hard)
                             + (" are" if len(hard) > 1 else " is") + " fixed in the code, not a setting", HARDCODED_REPAIR))
+        asked = hardcoded_asked(lane, built, said, hard)
+        if asked:
+            nums = asked[0] if len(asked) == 1 else ", ".join(asked[:-1]) + " and " + asked[-1]
+            out.append(Lint("hardcoded-asked", (f"the number {nums} you named is fixed in the code, not a setting" if len(asked) == 1
+                                                else f"the numbers {nums} you named are fixed in the code, not settings"),
+                            HARDCODED_ASKED_REPAIR))
         inert = inert_settings(lane, built) if lane in ("js", "pine") else []
         if inert:
             # ⭐ (2026-12-14, set d picture-D003) the setting as the member sees it ("Bandwidth"), never its code key (`h`)
