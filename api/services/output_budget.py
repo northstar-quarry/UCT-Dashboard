@@ -286,16 +286,42 @@ def _whole_pieces(text: str) -> List[str]:
     return pieces
 
 
-def unbuilt_parts(asked: Any, source: Any) -> List[str]:
+#: ⭐⭐ (2026-12-21, set N: N148 "Not added yet: weighted by volume" over `bar.ta.vwma`, N524 "both as percents" over a
+#: table of `%` rows) how a PROGRAM spells a word a member writes out: a part with one of these in the code is built
+_CODE_SPELLING = {"volume": ("vwma", "vwap", "obv"), "weighted": ("wma", "vwap"), "percent": ("%", "pct"),
+                  "percentage": ("%", "pct")}
+
+
+def _stated(reply: Any) -> str:
+    """The reply's STATEMENTS, lower-cased: every sentence but a question (an offer, "Want the table added next?",
+    says nothing is built)."""
+    text = re.sub(r"\s+", " ", reply) if isinstance(reply, str) else ""
+    return " ".join(s for s in re.split(r"(?<=[.?!])\s+", text) if not s.rstrip().endswith("?")).lower()
+
+
+def _in_statements(word: str, stated: str) -> bool:
+    """Is this word of a part in the reply's statements? A long word by its first five letters ("switchable" is said by
+    "switched off"), a short one whole or in the plural ("bases" is not said by "based")."""
+    if len(word) > 5:
+        return re.search(r"\b" + re.escape(word[:5]), stated) is not None
+    return re.search(r"\b" + re.escape(word.rstrip("s")) + r"(?:e?s)?\b", stated) is not None
+
+
+def unbuilt_parts(asked: Any, source: Any, reply: Any = None) -> List[str]:
     """⭐⭐ (2026-12-13, failure study M9: wild-005 built 7 of ~22 parts and said nothing of the rest) THE PARTS OF A BIG ASK
     THE BUILD DOES NOT NAME AT ALL. Each part of the ask (its separators, `_PART_SPLIT`) whose every content word (four
     letters or more, not `_PART_STOP`) is absent from the program's source (its names, labels and comments included) is
     listed in the member's own words. Only for a big ask (`big_ask`), and only when the writer listed nothing itself.
-    Read off the build's declaration, never guessed: a part named anywhere in the program is never listed. Never raises."""
+    Read off the build's declaration, never guessed: a part named anywhere in the program is never listed. Never raises.
+    ⭐⭐ (2026-12-21, set N N148 / N524 / N435 / N044 / N458: 15 replies that described a part and then said "Not added yet:"
+    that same part) NOR IS A PART THE REPLY ITSELF STATES (``reply``: every word of the part is in one of its statements,
+    so it is either described as built or already said to be left out), nor one the program spells its own way
+    (`_CODE_SPELLING`). A part the reply only OFFERS in a question is still listed. Unsure is silent."""
     try:
         if not big_ask(asked) or not isinstance(source, str) or not source.strip():
             return []
         code = source.lower()
+        stated = _stated(reply)
         out: List[str] = []
         cut = False                                # the piece before ended mid-clause: this one is its other half
         for piece in _whole_pieces(str(asked)):
@@ -308,6 +334,10 @@ def unbuilt_parts(asked: Any, source: Any) -> List[str]:
                 continue
             words = [w for w in re.findall(r"[a-z][a-z0-9%]{3,}", text.lower()) if w not in _PART_STOP]
             if not words or any(w in code or w.rstrip("s") in code for w in words):
+                continue
+            if any(sp in code for w in words for sp in _CODE_SPELLING.get(w.rstrip("s"), ())):
+                continue
+            if stated and all(_in_statements(w, stated) for w in words):
                 continue
             # ⭐⭐ (2026-12-13, multi_part-D003: "L4 thicker" named missing over a script that draws L4 at width 3) a part
             # that asks for a LOOK, or names anything short the program also names (`L4`, `ATR`, `20`), cannot be read off
@@ -330,7 +360,7 @@ def next_parts(result: Dict[str, Any], answer: Any, with_line: Any, asked: Any =
     (`unbuilt_parts`), on the same line and the same press."""
     parts = later_parts(answer)
     if not parts and isinstance(answer, Mapping) and not answer.get("not_built"):
-        parts = unbuilt_parts(asked, answer.get("source"))
+        parts = unbuilt_parts(asked, answer.get("source"), result.get("reply"))
     if not parts:
         return result
     extra = len(parts) - UNBUILT_MAX
