@@ -56,6 +56,8 @@ const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() 
 // The phone app's lock-screen watch (uct-ios lane L): keeps a running watch fed while the app is open. Fetched only
 // in a shell with the `live-activity` capability; off first load.
 const LockScreenWatchHost = lazy(() => import('./mobile/LockScreenWatchHost').catch(() => ({ default: () => null })))
+// The phone app's store-rating bookkeeping (uct-ios lane A1, lib/reviewPrompt.js): only in a shell with `store-review`.
+const ReviewPromptHost = lazy(() => import('./mobile/ReviewPromptHost').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
   const location = useLocation()
@@ -355,6 +357,7 @@ export default function Layout({ children }) {
           <CommandPaletteGate ref={paletteRef} />
           {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {hasNativeCapability('live-activity') && <Suspense fallback={null}><LockScreenWatchHost /></Suspense>}
+          {hasNativeCapability('store-review') && <Suspense fallback={null}><ReviewPromptHost /></Suspense>}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />

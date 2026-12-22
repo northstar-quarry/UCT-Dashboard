@@ -2093,6 +2093,7 @@ import { runtimePaneEnabled } from './chart/engine/runtimePaneGate'
 import { armRuntimeLaneWarm } from './chart/engine/runtimeLaneWarm'
 import { alertRefusal, REFUSAL_MS } from '../lib/priceAlert'
 import { createPriceAlert } from '../hooks/useWatchlistAlerts'
+import { notePositiveMoment } from '../lib/reviewMoments'
 import { archiveHref } from '../utils/traderArchive'
 import { createAdaptiveFrameLoop } from './chart/adaptiveFrameLoop'
 import ReadoutIsland from './chart/ReadoutIsland'
@@ -18654,6 +18655,7 @@ function StockChartBody({
         body: JSON.stringify({ sym, notes: '' }),
       })
       showChartToast(r.ok ? `${sym} added` : 'Could not add')
+      if (r.ok) notePositiveMoment('watchlist_add') // the phone app may ask for a store rating (lib/reviewPrompt.js)
     } catch { showChartToast('Could not add') }
   }, [sym, showChartToast])
   const createAlertAtCursor = useCallback(async () => {
