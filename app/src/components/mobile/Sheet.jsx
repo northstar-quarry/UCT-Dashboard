@@ -4,6 +4,7 @@ import { useIsTouch } from '../../hooks/useBreakpoint'
 import { trapTabKey } from './useFocusTrap'
 import { acquireFullscreenSheet } from './fullscreenSheetAttr'
 import { inertBackground, openerLayer, MODAL_Z } from './backgroundInert'
+import useSheetHistory from './useSheetHistory'
 import styles from './Sheet.module.css'
 
 /* Sheet — responsive modal / drawer primitive.
@@ -56,6 +57,11 @@ import styles from './Sheet.module.css'
  *                      byte-identical. See ChartContextMenu.jsx for why its
  *                      touch bottom-sheet needs one (it can open from inside
  *                      TickerPopup, whose overlay now sits above --z-modal).
+ *   backCloses         default true — the sheet holds one history entry while open,
+ *                      so Android back, the iOS edge-swipe and the browser's Back
+ *                      close it (top-most first) instead of leaving the page
+ *                      (useSheetHistory.js). Pass false for a sheet whose open
+ *                      state IS a URL, where Back already closes it.
  */
 // W11-R82 m-1: the anchor's `display: none` is INLINE. `hidden` is only the UA's display:none, and an author rule such as
 // `.row > * { display: block }` beats it (recorded four times in this codebase), giving the anchor a box and a gap.
@@ -77,6 +83,7 @@ export default function Sheet({
   bodyClassName = '',
   returnFocusTo,
   zIndex,
+  backCloses = true,
 }) {
   const isTouch = useIsTouch()
   const titleId = useId()
@@ -108,6 +115,7 @@ export default function Sheet({
   // does not guarantee.
   const onCloseRef = useRef(onClose)
   useLayoutEffect(() => { onCloseRef.current = onClose }, [onClose])
+  useSheetHistory(open && backCloses, onClose)
   // The caller's named opener (see `returnFocusTo`), read at close through a ref like onClose, so a new element or
   // ref identity never re-runs the focus effect below.
   const returnFocusToRef = useRef(returnFocusTo)
