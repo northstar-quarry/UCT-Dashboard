@@ -6,6 +6,7 @@ Synthetic stores and providers only; every price is invented.
   R3  an unproven join is add-only: held rows are kept, missing dates are filled;
   R4  the first provider fault STOPS the job: nothing is written for that ticker or after it;
   R5  throttled: one ticker every max(MIN_INTERVAL_S, interval_s), never after the last;
+  R7-R9 a dry run also says what the chart would show (first day, largest step), from pure steps that write nothing;
   R6  the route: PUSH_SECRET only, dry_run by default, <= MAX_TICKERS, tfs a subset of D/W/M, one job at a time."""
 from __future__ import annotations
 
@@ -124,6 +125,40 @@ def test_R5_one_ticker_per_interval_never_faster_and_not_after_the_last(store, m
     slept = []
     R.run(["T1", "T2", "T3"], tfs=("D",), dry_run=True, interval_s=0.1, sleep=slept.append)
     assert slept == [R.MIN_INTERVAL_S, R.MIN_INTERVAL_S]
+
+
+def test_R7_a_dry_run_says_what_the_chart_would_show(store, monkeypatch):
+    """The third-basis store draws a x4 step at the floor; with the refill written it is gone."""
+    _third_basis_store("DRY")
+    _providers(monkeypatch, _bars(PRE, [19.9] * 60) + _bars(POST, POST_PX), _bars(POST, POST_PX))
+    d = R.run(["DRY"], tfs=("D",), dry_run=True, sleep=lambda s: None)["results"]["DRY"]["D"]["chart"]
+    assert d["before"] == {"first": PRE[0], "step": 4.0, "step_on": POST[0]}
+    assert d["after"]["first"] == PRE[0] and d["after"]["step"] < 1.02 and d["worse"] is False
+    wet = R.run(["DRY"], tfs=("D",), dry_run=False, sleep=lambda s: None)["results"]["DRY"]["D"]
+    assert "chart" not in wet
+    got = R.chart("DRY", "D", [])
+    assert got["before"] == d["after"], "the write gave the chart the dry run promised"
+
+
+def test_R8_an_unjoined_bar_does_not_change_the_promised_chart_and_a_worse_one_says_so(store):
+    _third_basis_store("UNJ")
+    apart = _bars(PRE, [50.0] * 60)
+    assert R.chart("UNJ", "D", [S.AddOnlyBar(b) for b in apart])["after"]["step"] == 4.0     # held rows stay
+    worse = R.chart("UNJ", "D", _bars(PRE, [1.0] * 60))
+    assert worse["after"]["step"] == 20.0 and worse["worse"] is True
+
+
+def test_R9_the_report_schedules_no_repair_and_a_rebuilt_ticker_says_it_is_rebuilt(store, monkeypatch):
+    """An unapplied 4:1 split in the store: the serve path would heal the answer AND schedule a store write."""
+    from api.services import bars_rebuild, bars_sanitize as Z
+    asked = []
+    monkeypatch.setattr(Z, "_schedule_store_repair", lambda *a, **k: asked.append(a))
+    monkeypatch.setattr(Z, "_serve_splits", lambda *a: [(POST[0], 4.0)])
+    monkeypatch.setattr(Z, "split_adjust_active", lambda: True)
+    S.put_bars("SPL", "D", _bars(PRE, [80.0] * 60) + _bars(POST, POST_PX), date_tf=True)
+    assert R.chart("SPL", "D", [])["before"]["step"] < 1.02 and asked == []
+    monkeypatch.setattr(bars_rebuild, "active", lambda t: True)
+    assert R.chart("SPL", "D", _bars(PRE, [1.0] * 60)) == {"rebuilt": True}
 
 
 def _client(monkeypatch, secret="s3cret"):

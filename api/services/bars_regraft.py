@@ -12,7 +12,8 @@ Every write is the ordinary `put_bars`, so history_rev moves when held history c
 Safety:
   * ADMIN ONLY (the route checks PUSH_SECRET); a named list of at most `MAX_TICKERS`; one job at a time (`claim`);
   * `dry_run` (the route's DEFAULT) writes NOTHING and reports, per (ticker, tf), the rows a write would replace,
-    add, keep (an unjoined bar never replaces a held row) and leave unchanged;
+    add, keep (an unjoined bar never replaces a held row) and leave unchanged. It also says what the CHART would
+    show, before and after (`chart`): the first day drawn and the largest step between two closes;
   * throttled: one ticker every `interval_s` (at least `MIN_INTERVAL_S`). Per ticker, one deep fetch per tf, and
     each deep fetch is one Massive aggregates call plus one yfinance period=max call;
   * it STOPS on the first provider fault (`provider_fault_scope`), because a fault can masquerade as an empty
@@ -89,6 +90,43 @@ def diff(ticker: str, tf: str, bars: list) -> dict:
     return out
 
 
+def _drawn(ticker: str, tf: str, bars: list) -> dict | None:
+    """The first day `bars` draws and its largest step between two closes, after the serve path's cuts and split check.
+
+    ⛔ The PURE steps of `bars_sanitize._repair_stored`, never `sanitize_daily_bars` itself: that one schedules a
+    store repair when it finds an unapplied split, and a dry run writes nothing."""
+    from api.services import bars_identity as BI
+    from api.services import bars_sanitize as Z
+    meta = Z._meta_cached(ticker)
+    bars = BI.apply(ticker, Z._apply_listing_cutoff(bars, meta, tf), tf, Z._identity_source)
+    splits = Z._serve_splits(ticker, meta) if Z.split_adjust_active() else []
+    unapplied = Z.unadjusted_splits(bars, splits) if splits else []
+    if unapplied:
+        bars = Z._apply_split_adjust(bars, splits, unapplied)
+    bars = [b for b in bars if (b.get("c") or 0) > 0]
+    if not bars:
+        return None
+    step, day = max(((max(b["c"] / a["c"], a["c"] / b["c"]), str(b["t"])[:10]) for a, b in zip(bars, bars[1:])),
+                    default=(1.0, None))
+    return {"first": str(bars[0]["t"])[:10], "step": round(step, 3), "step_on": day}
+
+
+def chart(ticker: str, tf: str, bars: list) -> dict:
+    """What the chart draws from the store as it is, and from the store with `bars` written. Reads only. `worse`: a
+    larger step or a later first day. A ticker with a rebuilt history (`bars_rebuild`) draws that, whatever is stored
+    here, so its answer is only that it is rebuilt."""
+    from api.services import bars_fetch as F
+    from api.services import bars_rebuild as _reb
+    from api.services import bars_sqlite as S
+    if _reb.active(ticker):
+        return {"rebuilt": True}
+    held = {str(b["t"])[:10]: b for b in F._fmt_sqlite_bars(S.get_bars(ticker, tf, 10 ** 6), tf)}
+    new = {str(b["t"])[:10]: b for b in S._writable_bars(ticker, tf, bars)[0]}   # what `put_bars` accepts
+    then = {**held, **{t: b for t, b in new.items() if t not in held or not isinstance(b, S.AddOnlyBar)}}
+    a, b = (_drawn(ticker, tf, [by[t] for t in sorted(by)]) for by in (held, then))
+    return {"before": a, "after": b, "worse": bool(a and (not b or b["step"] > a["step"] or b["first"] > a["first"]))}
+
+
 def run(tickers: list, tfs=TFS, dry_run: bool = True, interval_s: float = 5.0, sleep=time.sleep) -> dict:
     """The job body; the route runs it on a thread after `claim`. Returns the final state."""
     from api.services import bars_sqlite as S
@@ -111,6 +149,8 @@ def run(tickers: list, tfs=TFS, dry_run: bool = True, interval_s: float = 5.0, s
                     _log.warning("[regraft] %s", STATE["stopped"])
                     return status()
                 d = diff(t, tf, bars) if bars else {"replace": 0, "add": 0, "kept": 0, "unchanged": 0}
+                if dry_run and bars:
+                    d["chart"] = chart(t, tf, bars)
                 if not dry_run and bars:
                     d["written"] = S.put_bars(t, tf, bars, date_tf=True)
                 res[tf] = d

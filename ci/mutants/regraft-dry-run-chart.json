@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-22) The refill's dry run (POST /api/admin/bars/regraft) says what the chart would show before and after: the first day drawn and the largest step between two closes. It reads only.",
+  "mutants": [
+    {
+      "id": "RGC-1",
+      "mutant": "the dry run does not say what the chart would show",
+      "file": "api/services/bars_regraft.py",
+      "from": "                if dry_run and bars:\n",
+      "to": "                if False:\n",
+      "rail": "python -m pytest -q tests/test_bars_regraft.py",
+      "expectRed": "test_R7_a_dry_run_says_what_the_chart_would_show"
+    },
+    {
+      "id": "RGC-2",
+      "mutant": "an unjoined bar counts as written over a held row",
+      "file": "api/services/bars_regraft.py",
+      "from": "if t not in held or not isinstance(b, S.AddOnlyBar)}",
+      "to": "}",
+      "rail": "python -m pytest -q tests/test_bars_regraft.py",
+      "expectRed": "test_R8_an_unjoined_bar_does_not_change_the_promised_chart_and_a_worse_one_says_so"
+    },
+    {
+      "id": "RGC-3",
+      "mutant": "a larger step is not called worse",
+      "file": "api/services/bars_regraft.py",
+      "from": "b[\"step\"] > a[\"step\"] or ",
+      "to": "",
+      "rail": "python -m pytest -q tests/test_bars_regraft.py",
+      "expectRed": "test_R8_an_unjoined_bar_does_not_change_the_promised_chart_and_a_worse_one_says_so"
+    },
+    {
+      "id": "RGC-4",
+      "mutant": "an unapplied split the serve path heals is reported as a step",
+      "file": "api/services/bars_regraft.py",
+      "from": "    if unapplied:\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest -q tests/test_bars_regraft.py",
+      "expectRed": "test_R9_the_report_schedules_no_repair_and_a_rebuilt_ticker_says_it_is_rebuilt"
+    },
+    {
+      "id": "RGC-5",
+      "mutant": "a rebuilt ticker's report describes the store it does not draw",
+      "file": "api/services/bars_regraft.py",
+      "from": "    if _reb.active(ticker):\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest -q tests/test_bars_regraft.py",
+      "expectRed": "test_R9_the_report_schedules_no_repair_and_a_rebuilt_ticker_says_it_is_rebuilt"
+    }
+  ]
+}
