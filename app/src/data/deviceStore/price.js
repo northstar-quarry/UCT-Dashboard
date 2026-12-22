@@ -66,6 +66,30 @@ export function serverPrice(x) {
   return x < 0 ? -v : v
 }
 
+/** The lake's work scale: its pieces' prices are exact integers at 1e-6 (tools/history_lake/piece.py WORK_SCALE). */
+const LAKE_SCALE = 1e6
+
+/**
+ * ⭐ R5 OF ONE INTRADAY TRUTH (2026-12-22): a LAKE price at 4 decimals, decimal HALF-UP on its exact 1e-6 integer.
+ *
+ * The lake holds the vendor's minute files at up to 6 decimals; the vendor's own SETTLED bars carry them at 4, rounded
+ * half-up on the decimal value (PR0 #6035: file 0.70005 / 0.70185 / 0.70305 -> REST 0.7001 / 0.7019 / 0.7031).
+ * `serverPrice` (Python's round of the binary float) gives the lower value on many of those sub-$1 half-ticks (0.70005
+ * is 0.700049999... as a double), which is the i2 wrong-candle class. Python's half of the rule is
+ * tools/history_lake/intraday_truth.py `price4`, `(x + 50) // 100`; truthPrice.cases.json holds the cases both suites
+ * read.
+ *
+ * Only a price ON the 1e-6 grid (a raw lake price, `int / pscale`) has an exact integer to round; one off it keeps the
+ * server's rule. barStore/historyFeed.js lakeBar asks it for RAW-basis bars only (split-adjusted ones are PR7's).
+ * Non-numbers, NaN, ±Infinity and ±0 come back unchanged.
+ */
+export function truthPrice(x) {
+  if (typeof x !== 'number' || !Number.isFinite(x) || x === 0) return x
+  const n = Math.round(x * LAKE_SCALE)
+  if (!Number.isSafeInteger(n) || n / LAKE_SCALE !== x) return serverPrice(x)
+  return Math.floor((n + 50) / 100) / SCALE      // (n + 50) // 100, as Python's floor division (exact below 2^53)
+}
+
 /** A volume exactly as the server stores one: whole shares, `int(float(v))` (api/services/bars_fetch.py::_safe_volume,
  *  every provider boundary's volume): a fractional vendor volume truncated; null, NaN, a negative or an infinite one 0.
  *  (pinned against the Python rule by tests/test_device_store_server_price.py and price.test.js) */

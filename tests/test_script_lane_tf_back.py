@@ -178,17 +178,18 @@ def _five_and_days():
 
 
 def test_a_deepvue_program_walks_the_daily_bars_on_an_intraday_alert(qjs, monkeypatch):
-    """⭐⭐ the alert lane answers ``daily.series`` / ``daily.index`` off the finished daily bars, as the chart does: each
-    5 minute bar's index is the day it is inside and the program reads the day before's close."""
+    """⭐⭐ the alert lane answers ``daily.series`` / ``daily.index`` off the daily bars, as the chart does: each 5 minute bar's
+    index is the day it is inside (the 18th, still forming, too) and the program reads the day before's close."""
     from api.services import alert_daily_supply
     days, daily, five = _five_and_days()
-    monkeypatch.setattr(alert_daily_supply, "frame_for", lambda sym, o, d, bars, **kw: ({"bars": daily, "symbols": {}, "newestFinal": True}, None))
+    monkeypatch.setattr(alert_daily_supply, "daily_rows", lambda ticker, depth: daily)
+    monkeypatch.setattr(alert_daily_supply, "asked_on", lambda ticker: "2026-12-18")
     port = WALKS
     definition = {"id": DEF_ID, "compute": {"kind": "script", "source": port, "timeframes": ["D"], "symbols": []}}
     supply = aus._script_reads_supply(definition, {"|D|close": object()}, five, "5", "NVDA")
     idx = supply["read"]("|D|index|raw")["v"]
     assert idx == [2, 2, 2, 3, 3, 3, 4, 4, 4]
-    assert supply["read"]("|D|close|raw")["v"] == [r["c"] for r in daily]
+    assert supply["read"]("|D|close|raw")["v"] == [r["c"] for r in daily[:4]] + [None]     # the 18th is not finished: each bar's own
     from datetime import datetime, timezone
     midnight = datetime(2026, 12, 14, tzinfo=timezone.utc).timestamp() * 1000.0   # the chart's Date.parse('2026-12-14')
     assert supply["read"]("|D|time|raw")["v"][0] == midnight
