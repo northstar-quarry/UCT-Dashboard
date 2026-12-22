@@ -319,9 +319,26 @@ def build_roster_queries(handles: Iterable[str], since_id: Optional[str] = None,
     return queries
 
 
+def _tape_page(params: dict):
+    """One page of the roster search. SocialData answers about one page in forty with "temporary problem, retry" and
+    does not charge for it, so its server errors get two more tries before the whole search is given up."""
+    for wait in ((2, 5, None) if piece_live("tape") else (None,)):
+        try:
+            r = vendor_get("/twitter/tweet/advanced_search", params, "tape")
+            _raise_for_status(r)
+            return r
+        except OSError as e:
+            failed = TwitterApiTransientError(f"network error: {e}")
+        except TwitterApiTransientError as e:
+            failed = e
+        if wait is None:
+            raise failed
+        time.sleep(wait)
+
+
 def search_roster_since(handles: Iterable[str], since_id: Optional[str] = None,
                         since_unix: Optional[int] = None,
-                        max_pages: int = 10) -> tuple[list[dict], bool]:
+                        max_pages: int = 10, until_unix: Optional[int] = None) -> tuple[list[dict], bool]:
     """Every tweet by any of `handles` newer than since_id (or since_unix),
     newest-first, normalized like get_user_last_tweets.
 
@@ -335,17 +352,14 @@ def search_roster_since(handles: Iterable[str], since_id: Optional[str] = None,
     seen: set[str] = set()
     complete = True
     for query in build_roster_queries(handles, since_id=since_id, since_unix=since_unix):
+        query += f" until_time:{int(until_unix)}" if until_unix else ""
         cursor = None
         pages = 0
         while True:
             params = {"query": query, "queryType": "Latest"}
             if cursor:
                 params["cursor"] = cursor
-            try:
-                r = vendor_get("/twitter/tweet/advanced_search", params, "tape")
-            except OSError as e:
-                raise TwitterApiTransientError(f"network error: {e}") from e
-            _raise_for_status(r)
+            r = _tape_page(params)
             body = r.json()
             pages += 1
             for raw in _extract_tweets(body):

@@ -90,22 +90,24 @@ def test_on_socialdata_the_tape_never_rebuys_whole_timelines(monkeypatch, asked)
 def test_the_one_minute_poll_runs_only_on_socialdata_and_never_twice_at_once(monkeypatch):
     from api.services import tweet_poller
     runs = []
+    done = [{"handle": "a", "stored": 1, "status": "ok"}]
+    monkeypatch.setattr(tweet_poller.tweet_store, "get_search_state", lambda k: None)
 
     def search(accounts):
         runs.append(1)
         assert tweet_poller.poll_all_accounts() == []          # a second job arriving mid-search buys nothing
-        return ["done"]
+        return done
     monkeypatch.setattr(tweet_poller.tweet_store, "list_accounts", lambda enabled_only: [{"handle": "a"}])
     monkeypatch.setattr(tweet_poller, "poll_all_via_search", search)
     monkeypatch.setenv("SOCIALDATA_PIECES", "none")
     assert tweet_poller.poll_each_minute() == [] and not runs
     monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
-    assert tweet_poller.poll_each_minute() == ["done"] and len(runs) == 1
+    assert tweet_poller.poll_each_minute() == done and len(runs) == 1
     monkeypatch.setattr(tweet_poller, "poll_all_via_search", lambda a: 1 / 0)
     with pytest.raises(ZeroDivisionError):
         tweet_poller.poll_each_minute()
-    monkeypatch.setattr(tweet_poller, "poll_all_via_search", lambda a: ["again"])
-    assert tweet_poller.poll_each_minute() == ["again"]        # a crash does not leave the tape locked
+    monkeypatch.setattr(tweet_poller, "poll_all_via_search", lambda a: done)
+    assert tweet_poller.poll_each_minute() == done        # a crash does not leave the tape locked
 
 
 def test_a_tweet_listed_late_is_still_asked_for_and_the_cursor_never_goes_back(monkeypatch):
@@ -130,19 +132,81 @@ def _snow(ago_s):
     return (int((time.time() - ago_s) * 1000) - 1288834974657) << 22
 
 
-@pytest.mark.parametrize("ago, pages, reach", [(60, 10, 180), (3 * 86400, 100, 3 * 86400), (30 * 86400, 100, 7 * 86400)])
-def test_after_an_outage_the_tape_reads_all_it_missed_but_nothing_already_expired(monkeypatch, ago, pages, reach):
-    from api.services import tweet_poller
+@pytest.fixture
+def store(monkeypatch, tmp_path):
+    from api.services import tweet_store
+    monkeypatch.setattr(tweet_store, "_DB_PATH", str(tmp_path / "tweets.db"))
+    tweet_store._init_db()
+    tweet_store.add_account("a")
+    return tweet_store
+
+
+@pytest.mark.parametrize("days, back_to, stretches", [(3, 3, 24), (30, 7, 56)])
+def test_after_an_outage_the_tape_reads_all_it_missed_in_stretches_but_nothing_expired(monkeypatch, store, days, back_to, stretches):
+    import time
+
+    from api.services import tweet_poller as tp
     asked = []
-    monkeypatch.setattr(tweet_poller.tweet_store, "get_search_state", lambda k: {"since_id": str(_snow(ago))})
-    monkeypatch.setattr(tio, "search_roster_since", lambda h, since_id, since_unix, max_pages:
-                        asked.append((int(since_id), max_pages)) or ([], True))
+
+    def search(h, since_id, since_unix, max_pages, until_unix=None):
+        asked.append((((int(since_id) >> 22) + 1288834974657) / 1000, until_unix))
+        return [], True
+    monkeypatch.setattr(tio, "search_roster_since", search)
     monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
-    tweet_poller._roster_search("k", ["a"])
-    assert asked[0][1] == pages and abs(asked[0][0] - _snow(reach)) >> 22 < 5000
-    monkeypatch.setenv("SOCIALDATA_PIECES", "none")
-    tweet_poller._roster_search("k", ["a"])
-    assert asked[1][1] == 10
+    store.update_search_state(tp._SEARCH_KEY, status="ok", since_id=str(_snow(days * 86400)))
+    assert [s["status"] for s in tp.poll_all_accounts()] == ["ok"]
+    now = time.time()
+    assert abs(asked[0][0] - (now - back_to * 86400)) < 5
+    read = [a for a in asked if a[1]]
+    assert abs(len(read) - stretches) <= 1
+    assert all(b[0] <= a[1] for a, b in zip(asked, asked[1:]))       # each stretch starts where the last one ended
+    assert now - read[-1][1] < 3600 + 200                            # and it stops only when nothing is left behind
+    n = len(asked)
+    tp.poll_all_accounts()
+    assert len(asked) == n + 1 and asked[-1][1] is None              # up to date: one ordinary search
+
+
+@pytest.mark.parametrize("error, bad, tries, status", [
+    (tio.TwitterApiTransientError, 2, 3, "ok"),                     # a spell of failures passes: the rest is read
+    (tio.TwitterApiTransientError, 99, 6, "error"),                 # it does not: given up until the next run
+    (tio.TwitterApiPaymentRequired, 99, 1, "out_of_credits")])      # a refusal is never hammered
+def test_a_failed_stretch_is_asked_for_again_and_the_ones_before_it_are_kept(monkeypatch, store, error, bad, tries, status):
+    from api.services import tweet_poller as tp
+    calls, pauses = [], []
+    monkeypatch.setattr(tp.time, "sleep", pauses.append)
+
+    def search(h, since_id, since_unix, max_pages, until_unix=None):
+        calls.append(until_unix)
+        if 3 <= len(calls) < 3 + bad:
+            raise error("no")
+        return [], True
+    monkeypatch.setattr(tio, "search_roster_since", search)
+    monkeypatch.setattr(tp, "_down", {"since": None, "told": False})
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    store.update_search_state(tp._SEARCH_KEY, status="ok", since_id=str(_snow(3 * 86400)))
+    assert tp.poll_all_accounts()[0]["status"] == status
+    assert calls[2:2 + tries] == [calls[2]] * tries and pauses == [tp._STRETCH_PAUSE_S] * min(bad, tries - 1)
+    if status != "ok":
+        assert len(calls) == 2 + tries
+        kept = int(store.get_search_state(tp._SEARCH_KEY)["since_id"])
+        assert abs(((kept >> 22) + 1288834974657) / 1000 - calls[1]) < 2
+
+
+def test_a_temporary_page_error_is_tried_again_but_a_refusal_is_not(monkeypatch):
+    answers, waits = [], []
+    monkeypatch.setattr(tio.time, "sleep", waits.append)
+    monkeypatch.setattr(socialdata, "get", lambda *a, **k: answers.pop(0))
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    ok, bad = socialdata.Response(200, {"tweets": []}), socialdata.Response(500, None, "Retry")
+    answers[:] = [bad, bad, ok]
+    assert tio.search_roster_since(["a"], since_id="5") == ([], True) and waits == [2, 5]
+    answers[:] = [bad, bad, bad, ok]
+    with pytest.raises(tio.TwitterApiTransientError):
+        tio.search_roster_since(["a"], since_id="5")
+    answers[:] = [socialdata.Response(402, None, "daily_cap"), ok]
+    with pytest.raises(tio.TwitterApiPaymentRequired):
+        tio.search_roster_since(["a"], since_id="5")
+    assert answers == [ok]
 
 
 def test_the_dashboard_says_once_when_its_tweets_stop_and_once_when_they_return(monkeypatch):
