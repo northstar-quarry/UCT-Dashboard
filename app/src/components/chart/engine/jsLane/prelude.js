@@ -1781,9 +1781,26 @@ function __otext(v, who) {
   if (s.length > __caps.maxTextChars) __refuse("script:object", who + " is longer than " + __caps.maxTextChars + " characters");
   return s;
 }
+// ⭐⭐ (2026-12-22, rig P5599 r2, N145: a daily build read bar.tf('W', 'time') to find the bar a new week starts on, and
+// stopped) the refusal of a week's or month's date says the served way to find where one starts. ⛔ It comes BEFORE the list
+// of sources and is short: the door's self-check hands the writer a refusal's first 200 characters, cut back to the last
+// '; ' (door_self_verify._threw), and the engine's stack follows the message
+function __periodStartHint(f) {
+  if (f === "W") return "; a new week starts where bar.session.weekday is below the bar before's";
+  if (f === "M") return "; a new month starts where bar.session.day.slice(0, 7) differs from the bar before's";
+  return "";
+}
 function __oput(id, kind, props, who, cells) {
   var was = __objs.get(id);
-  if (was && was.kind !== kind) __refuse("script:object", who + ": the id '" + id + "' already names a " + was.kind + " on this chart; one id is one drawing");
+  // ⭐⭐ (2026-12-22, rig P5599 r2, N414 x2 and N145: "bar.polyline("b325"): the id 'b325' already names a box" and the chart
+  // drew NOTHING) AN ID DRAWN AGAIN AS ANOTHER KIND ON A LATER BAR IS A REDRAW: a base boxed while it is flat and traced as
+  // a cup once it deepens is one thing to the script, as a moved label is. The old drawing goes (as bar.remove takes it,
+  // its fills and its cells with it) and the new one is born on this bar. ⛔ Two kinds under one id ON THE SAME BAR are
+  // two drawings sharing a name, one of which would silently never show: still refused, by name.
+  if (was && was.kind !== kind) {
+    if (was.at === __i) __refuse("script:object", who + ": the id '" + id + "' already names a " + was.kind + " on this chart; one id is one drawing");
+    __draw.remove(id); was = undefined;
+  }
   if (!was && __objs.size >= __caps.maxDrawings) __refuse("script:object-cap", who + ": more than " + __caps.maxDrawings + " drawings at once; delete old ones with bar.remove(id), or reuse an id");
   var o = was || { kind: kind, born: __i };
   if (cells !== undefined) {
@@ -2811,6 +2828,135 @@ var __lib = (function () {
     });
     return r ? r.map(copy) : [];
   }
+  // ⭐⭐ (2026-12-20, set N N145 x3: "a flat base is any 25-bar window under 15%", "cup with handle left out", "a daily
+  // chart sized in weeks") BASES AS A GROWTH TRADER READS THEM, in WEEKS (5 bars a week on a daily chart, 1 on a weekly),
+  // each starting at its own peak after a prior advance of at least priorGain percent off the low of the priorWeeks before
+  // it (26: at 12 an index fund had one base in six years), measured on the bars before this one (never repainting):
+  //   flat          at least flatWeeks long, at most flatDepth percent deep; pivot = the peak
+  //   cup-handle    at least cupWeeks long, cupDepth[0]..cupDepth[1] percent deep; after the low the right side's high, then
+  //                 a handle of at least handleWeeks, at most handleDepth percent deep, its low in the cup's upper half;
+  //                 pivot = the handle's high
+  //   double-bottom at least cupWeeks long, the same depth; a second low undercutting the first by at most 5 percent, with
+  //                 a middle peak at least 40 percent back up the first decline; pivot = the middle peak
+  // ⭐⭐ (2026-12-21, P5599 x6 on five ideas, 13 of 30 against 8 of 30) THE ANSWER IS THE NEWEST BASE, AND IT SAYS WHERE IT
+  // STANDS. Three faults of the first cut, each read off the saved builds:
+  //   * a base was dropped the bar after one HIGH poked over its peak, so the close above its pivot a month later was no
+  //     breakout (three bases in a row on the rig's chart, the newest breakout two years old). A base found once now stays
+  //     armed at its pivot, growing bar by bar, until a close above the pivot (breakout), a close under its low or a run
+  //     past maxWeeks (failed), or a newer base;
+  //   * 'last' was the newest BREAKOUT's base and builds read it as "the newest base": a plan drawn off a pivot two years
+  //     old, 30 percent under the price. There is no 'last': the answer is the newest base itself, kept after it ends,
+  //     with status 'forming' | 'breakout' | 'failed' and age (bars since its last bar, 0 while forming);
+  //   * every kind was drawn as one box. 'points' are the corners of the shape itself, ready for bar.polyline: the peak,
+  //     the low(s), the middle peak or the right side and the handle's low, the last bar (a flat base: its four corners).
+  // After a breakout the next base starts at or after the breakout bar: the same cup is not bought twice off a new handle.
+  // { kind (null before the first base), status, age, start, end, pivot, depth, length, weeks, low, lowIndex,
+  //   mid (the right side's high or the middle peak), points, breakout (true on the ONE bar that first closes above the
+  //   pivot), breakoutBar }
+  function bases(opts) {
+    opts = opts || {};
+    function num(v, d, who) { v = v === undefined ? d : v; if (typeof v !== "number" || !(v > 0)) throw new Error("bar.ta.bases(opts): " + who + " is a number above 0, got " + JSON.stringify(v)); return v; }
+    var flatWeeks = num(opts.flatWeeks, 5, "flatWeeks"), flatDepth = num(opts.flatDepth, 15, "flatDepth"),
+      cupWeeks = num(opts.cupWeeks, 7, "cupWeeks"), handleWeeks = num(opts.handleWeeks, 1, "handleWeeks"),
+      handleDepth = num(opts.handleDepth, 12, "handleDepth"), priorGain = num(opts.priorGain, 20, "priorGain"),
+      priorWeeks = num(opts.priorWeeks, 26, "priorWeeks"), maxWeeks = num(opts.maxWeeks, 40, "maxWeeks");
+    var cupDepth = opts.cupDepth === undefined ? [12, 35] : opts.cupDepth;
+    if (!Array.isArray(cupDepth) || cupDepth.length !== 2 || !(cupDepth[0] >= 0) || !(cupDepth[1] > cupDepth[0])) throw new Error("bar.ta.bases(opts): cupDepth is [min, max] percent, got " + JSON.stringify(cupDepth));
+    var key = "__bases|" + [flatWeeks, flatDepth, cupWeeks, cupDepth[0], cupDepth[1], handleWeeks, handleDepth, priorGain, priorWeeks, maxWeeks].join("|");
+    var none = function () { return { kind: null, status: null, age: null, start: null, end: null, pivot: null, depth: null, length: null, weeks: null, low: null, lowIndex: null, mid: null, points: [], breakout: false, breakoutBar: null }; };
+    var r = walk(key, __i, function () { return { cur: null, minStart: 0, wk: null }; }, function (st, t) {
+      if (st.wk === null) { var res0 = __dvResolution(); st.wk = res0.isweekly ? 1 : res0.ismonthly ? 0.25 : 5; }
+      var wk = st.wk, e = t - 1, maxLen = Math.round(maxWeeks * wk);
+      if (e < 1) return none();
+      function baseFrom(P) {
+      var H = __at("high", P), q;
+      var len = e - P + 1;
+      if (len < Math.round(Math.min(flatWeeks, cupWeeks) * wk)) return null;
+      var L = null, Li = -1;
+      for (q = P + 1; q <= e; q++) { var lq = __at("low", q); if (lq !== null && (L === null || lq < L)) { L = lq; Li = q; } }
+      if (L === null) return null;
+      var pl = null;
+      for (q = Math.max(0, P - Math.round(priorWeeks * wk)); q < P; q++) { var x = __at("low", q); if (x !== null && (pl === null || x < pl)) pl = x; }
+      if (pl === null || !(H / pl - 1 >= priorGain / 100)) return null;
+      var depth = (H - L) / H * 100, out = null;
+      if (depth >= cupDepth[0] && depth <= cupDepth[1] && len >= Math.round(cupWeeks * wk)) {
+        var R = null, Ri = -1;
+        for (q = Li + 1; q <= e; q++) { var hr = __at("high", q); if (hr !== null && (R === null || hr >= R)) { R = hr; Ri = q; } }
+        if (R !== null && e - Ri + 1 >= Math.round(handleWeeks * wk)) {
+          var hl = null, hli = -1;
+          for (q = Ri + 1; q <= e; q++) { var lh = __at("low", q); if (lh !== null && (hl === null || lh < hl)) { hl = lh; hli = q; } }
+          if (hl !== null && (R - hl) / R * 100 <= handleDepth && hl >= L + (H - L) / 2)
+            out = { kind: "cup-handle", pivot: R, mid: Ri, pts: [[P, H], [Li, L], [Ri, R], [hli, hl]] };
+        }
+        if (!out && Li - P > Math.round(wk)) {
+          var L1 = null, L1i = -1;
+          for (q = P + 1; q <= Li - Math.max(1, Math.round(wk)); q++) { var l1 = __at("low", q); if (l1 !== null && (L1 === null || l1 < L1)) { L1 = l1; L1i = q; } }
+          if (L1 !== null && L <= L1 && L >= L1 * 0.95) {
+            var M = null, Mi = -1;
+            for (q = L1i + 1; q < Li; q++) { var hm = __at("high", q); if (hm !== null && (M === null || hm > M)) { M = hm; Mi = q; } }
+            if (M !== null && (M - L1) / (H - L1) >= 0.4) {
+              var above = false;
+              for (q = Mi + 1; q <= e; q++) { var hx = __at("high", q); if (hx !== null && hx > M) { above = true; break; } }
+              if (!above) out = { kind: "double-bottom", pivot: M, mid: Mi, pts: [[P, H], [L1i, L1], [Mi, M], [Li, L]] };
+            }
+          }
+        }
+      }
+      if (!out && depth <= flatDepth && len >= Math.round(flatWeeks * wk)) out = { kind: "flat", pivot: H, mid: null, pts: [] };
+      if (!out) return null;
+      return { P: P, len: len, L: L, Li: Li, depth: depth, out: out };
+      }
+      // the window's highest high (tried first, as before), and the TOPS no later bar (up to e) has exceeded, newest first:
+      // a bar of a decline (lower than the bar before) is no top, or a crash's own bars would fill the tries
+      var top = -1, run = null, tops = [];
+      for (var q = e; q >= Math.max(0, e - maxLen + 1); q--) {
+        var hq = __at("high", q);
+        if (hq === null || (run !== null && !(hq > run))) continue;
+        run = hq; top = q;
+        var hb = q > 0 ? __at("high", q - 1) : null;
+        if (hb === null || hq >= hb) tops.push(q);
+      }
+      // ⭐ (2026-12-20, P5599: "no arrow where price visibly closed above the drawn pivot", 6 breakouts in 1500 bars) a base
+      // that forms under an older, higher peak (a stock rebuilding after a deep correction) is measured from its OWN peak:
+      // the window's highest high first, then up to six newer tops, oldest first; none before the last breakout's bar
+      var found = null;
+      if (top >= 0) {
+        var tries = [top].concat(tops.filter(function (x) { return x !== top; }).reverse()).filter(function (x) { return x >= st.minStart; }).slice(0, 7);
+        for (var ti = 0; ti < tries.length && !found; ti++) found = baseFrom(tries[ti]);
+      }
+      var c = __at("close", t), cur = st.cur, breakout = false;
+      // a cup or double bottom whose handle or second low is unsettled for a bar reads as a flat base from the same peak:
+      // it is still the base it was, armed at the pivot it had
+      if (found && cur && cur.status === "forming" && cur.kind !== "flat" && found.out.kind === "flat" && found.P === cur.start) found = null;
+      if (found) {
+        cur = st.cur = { kind: found.out.kind, status: "forming", start: found.P, end: e, pivot: found.out.pivot, depth: found.depth,
+          low: found.L, lowIndex: found.Li, mid: found.out.mid, shape: found.out.pts, breakoutBar: null };
+      } else if (cur && cur.status === "forming") {
+        // found before and not on this bar (a high over its peak, a wick too deep): still the base, armed at its pivot
+        var ce = __at("close", e);
+        if (e - cur.start + 1 > maxLen || (ce !== null && ce < cur.low)) cur.status = "failed";
+        else cur.end = e;
+      }
+      if (cur && cur.status === "forming" && c !== null) {
+        if (c > cur.pivot) { cur.status = "breakout"; cur.breakoutBar = t; st.minStart = t; breakout = true; }
+        else if (!found && c < cur.low) cur.status = "failed";
+      }
+      if (!cur) return none();
+      var len = cur.end - cur.start + 1, pts;
+      if (cur.kind === "flat") pts = [[cur.start, cur.pivot], [cur.end, cur.pivot], [cur.end, cur.low], [cur.start, cur.low]];
+      else {
+        pts = cur.shape.slice();
+        var cl = __at("close", cur.end);
+        if (cl !== null && cur.end > pts[pts.length - 1][0]) pts.push([cur.end, cl]);
+      }
+      return { kind: cur.kind, status: cur.status, age: cur.status === "forming" ? 0 : t - cur.end, start: cur.start, end: cur.end,
+        pivot: cur.pivot, depth: cur.depth, length: len, weeks: len / wk, low: cur.low, lowIndex: cur.lowIndex, mid: cur.mid,
+        points: pts, breakout: breakout, breakoutBar: cur.breakoutBar };
+    });
+    if (!r) return none();
+    var o = copy(r); o.points = r.points.map(function (p) { return p.slice(); });
+    return o;
+  }
   // ⭐⭐ (2026-12-20, set N N126 x3: "relative volume divides by an average that includes today", "readings meant in days use
   // chart bars") TWO READINGS EVERY GROWTH TRADER USES, each defined once:
   //   adr(len = 20): average daily range percent, 100 * (the mean of high / low over the last len bars, this one included - 1)
@@ -3582,7 +3728,7 @@ var __lib = (function () {
   }
   var TA = {
     candles: candles, eventStats: eventStats, zscore: zscore, volumeProfile: volumeProfile, seasonality: seasonality,
-    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, divergence: divergence, structure: structure, adr: adr, rvol: rvol, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, bases: bases, divergence: divergence, structure: structure, adr: adr, rvol: rvol, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
@@ -3957,7 +4103,7 @@ function __run(IN) {
         __refuse("script:tf-back", "bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src === undefined ? "close" : src) + ", " + JSON.stringify(k) + "): k counts closed periods back, a whole number from 0 (the last closed one) to " + __READ_BACK_MAX);
       }
       if (src === "day" || src === "time") {
-        if (f !== "D") throw new Error("bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src) + "): a period's date is read on 'D' only (a finished day's date); on '" + f + "' read open, high, low, close, volume, hl2, hlc3 or ohlc4");
+        if (f !== "D") throw new Error("bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src) + "): a period's date is read on 'D' only (a finished day's date)" + __periodStartHint(f) + "; on '" + f + "' read open, high, low, close, volume, hl2, hlc3 or ohlc4");
         return __dayAt(src, back, __daily && (n < 2 || __gap < 345600000) ? t : null);   // a daily chart: its own bars
       }
       return __readAt("", f, src, back);
