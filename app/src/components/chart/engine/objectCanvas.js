@@ -71,7 +71,7 @@ export const LABEL_ANCHOR = Object.freeze({
   *  adapter reads the SAME vocabulary — a `size = size.small` label on the
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
-import { spreadLabels, leftEdgeShift } from './objectLabelSpread.js'
+import { spreadLabels, leftEdgeShift, paneEdgeShift } from './objectLabelSpread.js'
 import { staggerLabels, STAGGER_CAP } from './objectLabelStagger.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { paintTradeMarkers } from './tradeMarkerPaint.js'
@@ -402,7 +402,7 @@ function levelBars(state) {
  *  label does): every one is the stagger's
  *  (`labelStaggers`), as a level's name is, and none is the spread's (`labelLifts`), which walks a body past the candles
  *  and may put it on its bar's other side. ⭐ (2026-12-22, Deepvue 23 and 754) One with no body to be seen (`bareText`) is
- *  neither's: it is text its author placed, and Deepvue draws it exactly there, whatever it lies on. */
+ *  neither's: it is text its author placed, and Deepvue draws it exactly there, whatever it lies on (`bareShifts`). */
 const EVERY_BAR = Object.freeze({ has: () => true })
 const bareText = (lb) => lb.style === 'none' || isClearColour(lb.color)
 const isPointerName = (lb) => !!(lb.text && lb.color && LABEL_ANCHOR[lb.style] && LABEL_ANCHOR[lb.style].dy !== 0 && !SHAPE_STYLES.has(lb.style))
@@ -502,6 +502,36 @@ function labelStaggers(ctx, state, { xy, priceToY, top, height, width, levels })
   const moves = staggerLabels(of, { top, bottom: height })
   const out = new Map()
   of.forEach((b, i) => { if (moves[i]) out.set(b.lb, moves[i]) })
+  return out.size ? out : null
+}
+
+/** ⭐ (2026-12-22, Deepvue 754: "108.9M" over the tallest volume bar ran off the top of its pane) THE ONE MOVE A PORTED LABEL WITH
+ *  NO VISIBLE BODY MAKES: in from the pane's top or bottom edge where that would cut its text, by the least it takes. The
+ *  ones that share a point (one bar, one price) move as one, so their own spacing is the script's. A Map, or null. */
+function bareShifts(state, { xy, top, bottom, right }) {
+  const at = new Map()
+  for (const lb of state.labels || []) {
+    if (!lb.text || !bareText(lb) || SHAPE_STYLES.has(lb.style)) continue
+    const p = xy(lb.x, lb.y, lb.bx)
+    if (!p || p.y === null || !(p.x >= 0 && p.x <= right)) continue
+    const g = LABEL_GEOMETRY[labelSizeWord(lb.size)]
+    const rows = labelLines(lb.text).length - 1
+    const { dy } = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
+    // its first line's top, where the painter puts it: over the point, or centred in the body nobody sees
+    const y0 = p.y + (lb.offset_y || 0) + (lb.style === 'none' ? g.noneTop - rows * g.pitch
+      : dy * ((g.bodyH + rows * g.pitch) / 2 + (POINTER_STYLES.has(lb.style) ? g.pointerV : 0)) + g.centredTop - (rows / 2) * g.pitch)
+    const key = `${lb.x}|${lb.y}`
+    if (!at.has(key)) at.set(key, { y0: Infinity, y1: -Infinity, anchorY: p.y, of: [] })
+    const all = at.get(key)
+    all.y0 = Math.min(all.y0, y0)
+    all.y1 = Math.max(all.y1, y0 + rows * g.pitch + textSizePx(lb.size, 'label', LABEL_FONT_PX))   // the text itself, not its line's pitch
+    all.of.push(lb)
+  }
+  const out = new Map()
+  for (const { of, ...box } of at.values()) {
+    const by = paneEdgeShift({ ...box, top, bottom })
+    if (by) for (const lb of of) out.set(lb, by)
+  }
   return out.size ? out : null
 }
 
@@ -812,7 +842,13 @@ export function paintObjects(ctx, state, m) {
   const levels = state.labelSpacing ? (state.ported ? EVERY_BAR : levelBars(state)) : null
   const lifts = state.labelSpacing && !state.ported ? labelLifts(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
   // ⭐ (2026-12-21) ... and how far each label at a price of its own moves off the others it would lie on (`objectLabelStagger.js`)
-  const work = () => labelStaggers(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, width })
+  const paneTop = m.band ? m.band.top : 0
+  const paneEnd = m.band ? m.band.top + m.band.height : height
+  const work = () => {
+    const apart = labelStaggers(ctx, state, { levels, xy, priceToY, top: paneTop, height: paneEnd, width })
+    const bare = state.ported ? bareShifts(state, { xy, top: paneTop, bottom: paneEnd, right: plotRight }) : null
+    return apart && bare ? new Map([...apart, ...bare]) : apart || bare
+  }
   const staggers = !state.labelSpacing ? null : m.once ? m.once(work) : work()
   /** A label above or below its bar: the bar's own extreme and a marker's gap, where these are the candles' prices. In a
    *  pane of the indicator's own there are no candles, and it keeps the edge the pane has (below). ⭐ A second label on the

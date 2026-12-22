@@ -93,7 +93,7 @@ describe("a ported Deepvue label does not avoid candles", () => {
   const IX = new Map(BARS.map((b, i) => [b.t, i]))
   const FALL = BARS.map((b, i) => ({ ...b, h: 300 - 4 * i, l: 240 - 4 * i, o: 290 - 4 * i, c: 250 - 4 * i }))   // 60 px candles, falling away
   /** The labels' boxes on the chart, as [text, x, top, bottom] in the order drawn, through the binder and the painter. */
-  const onChart = (src, { spacing = true, texts = false } = {}) => {
+  const onChart = (src, { spacing = true, texts = false, plot = 500 } = {}) => {
     const r = runScript(Q, src, { bars: FALL })
     expect(r.error || null).toBeNull()
     const def = registry.installUserDefinitions([definitionFromScript({ source: src }, r.meta, { id: 'u_dvside0002' })]).installed[0]
@@ -113,7 +113,7 @@ describe("a ported Deepvue label does not avoid candles", () => {
       if (k === 'fillRect' && a[2] > 2) rects.push(a)                 // (a 1 px rectangle is the line joining a moved body to its point)
       if (k === 'fillText') { words.push(a[0]); at.push(a) }
     }), set: () => true })
-    paintObjects(ctx, state, { timeToX: (t) => IX.get(t) * 14, priceToY: (p) => 400 - p, width: 500, height: 400 })
+    paintObjects(ctx, state, { timeToX: (t) => IX.get(t) * 14, priceToY: (p) => 400 - p, width: plot, height: 400 })
     if (texts) return at
     return rects.map((a, i) => [words[i], a[0], a[1], a[1] + a[3]])
   }
@@ -182,6 +182,46 @@ describe("a ported Deepvue label does not avoid candles", () => {
       const both = ys(at(`${boxed(200, 'one')}; bar.label(10, 198, 'text', ${clear(0)}); ${boxed(196, 'two')}`))
       expect(both).toEqual([['one', put(200, -11)], ['text', put(198, 0)], ['two', put(196, 11)]])
       expect(both.filter(([t]) => t !== 'text')).toEqual(ys(at(`${boxed(200, 'one')}; ${boxed(196, 'two')}`)))
+    })
+    // (2026-12-22, Deepvue 754: "108.9M" and "87.7M", over the tallest volume bars, ran off the top of their pane)
+    const pair = (y, a, b) => at(`bar.label(10, ${y}, '87.7M', ${clear(a)}); bar.label(10, ${y}, '+96%', ${clear(b)})`)
+    const edge = 400 - EDGE_PAD - g.px
+    it.each([['a centred body', "labelStyle: 'label_center'", (y) => y], ["754's, above its point", "labelStyle: 'label_up'", (y) => y - g.pointerV - g.bodyH / 2],
+      ['no body at all', "labelStyle: 'none'", (y) => y + g.noneTop - g.centredTop]])('a pair cut by the top of the pane comes in whole, by the least it takes, its own spacing kept: %s', (_, how, mid) => {
+      const src = at(`bar.label(10, 395, '87.7M', ${clear(-16, how)}); bar.label(10, 395, '+96%', ${clear(-2, how)})`)
+      expect(ys(src, { spacing: false })[0]).toEqual(['87.7M', mid(5 - 16) + g.centredTop])      // where the script put it: cut
+      expect(ys(src)).toEqual([['87.7M', EDGE_PAD], ['+96%', EDGE_PAD + 14]])
+    })
+    it('and by the bottom', () => {
+      expect(ys(pair(5, 2, 16))).toEqual([['87.7M', edge - 14], ['+96%', edge]])
+    })
+    it('one that ends right at the edge is not cut, and does not move; a pixel lower it is', () => {
+      const dy = 400 - g.px - put(5, 0)                                    // its text ends on the pane's last pixel (23's '-29.5%')
+      expect(ys(at(`bar.label(10, 5, 'x', ${clear(dy)})`))).toEqual([['x', 400 - g.px]])
+      expect(ys(at(`bar.label(10, 5, 'x', ${clear(dy + 1)})`))).toEqual([['x', edge]])
+      const up = -put(395, 0)
+      expect(ys(at(`bar.label(10, 395, 'x', ${clear(up)})`))).toEqual([['x', 0]])
+      expect(ys(at(`bar.label(10, 395, 'x', ${clear(up - 1)})`))).toEqual([['x', EDGE_PAD]])
+    })
+    it('two lines in one label come in with both', () => {
+      expect(ys(at(`bar.label(10, 398, 'a\\nb', ${clear(-10)})`))).toEqual([['a', EDGE_PAD], ['b', EDGE_PAD + g.pitch]])
+    })
+    it('its point off the pane, above, below or to the side: where the script puts it, nothing sticks to an edge', () => {
+      expect(ys(pair(401, -16, -2))).toEqual([['87.7M', put(401, -16)], ['+96%', put(401, -2)]])
+      expect(ys(pair(-1, 2, 16))).toEqual([['87.7M', put(-1, 2)], ['+96%', put(-1, 16)]])
+      expect(ys(at(`bar.label(10, 395, 'x', ${clear(-16)})`), { plot: 100 })).toEqual([['x', put(395, -16)]])
+      expect(ys(at(`bar.label(10, 395, 'x', ${clear(-16)})`), { plot: 150 })).toEqual([['x', EDGE_PAD]])
+    })
+    it('only the labels of that point move: not one at another price or bar, nor a boxed one at the same point', () => {
+      const got = Object.fromEntries(ys(at(`bar.label(10, 395, 'cut', ${clear(-16)}); bar.label(10, 380, 'under', ${clear(0)}); bar.label(11, 395, 'beside', ${clear(4)});
+        bar.label(10, 395, 'box', { labelStyle: 'label_center', color: '#333333', offsetY: 40 })`)))
+      expect(got).toEqual({ cut: EDGE_PAD, under: put(380, 0), beside: put(395, 4), box: put(395, 40) })
+    })
+    it('a boxed one cut by the top is not brought in, nor a clear one of the chart\'s own script', () => {
+      expect(ys(at("bar.label(10, 398, 'box', { labelStyle: 'label_center', color: '#333333', offsetY: -10 })"))).toEqual([['box', put(398, -10)]])
+      expect(ys(`indicator({ pane: 'price', outputs: { c: { type: 'value' } }, compute(bar) {
+        if (bar.index === bar.count - 1) bar.label('a', 10, 398, 'a', { style: 'center', color: '#00000000', offsetY: -10 })
+        return { c: bar.close } } })`)).toEqual([['a', put(398, -10)]])
     })
     it('a faint body is a body: spaced', () => {
       const [a, b] = ys(at(`bar.label(10, 200, 'a', ${clear(0, undefined, "'#33333301'")}); bar.label(10, 200, 'b', ${clear(4, undefined, "'#33333301'")})`))
