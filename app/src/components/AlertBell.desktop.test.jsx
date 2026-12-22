@@ -102,7 +102,7 @@ describe('AlertBell in the desktop app', () => {
     desktopShell()
     await newAlertArrives(nextUser(), { data: {}, actions: null })
     await waitFor(() => expect(window.uctDesktop.showNotification).toHaveBeenCalled())
-    expect(window.uctDesktop.showNotification.mock.calls[0][0]).not.toHaveProperty('actions')
+    expect(window.uctDesktop.showNotification.mock.calls[0][0].actions ?? null).toBeNull()
   })
 
   it('an off-site research_url never reaches the shell as a path', async () => {

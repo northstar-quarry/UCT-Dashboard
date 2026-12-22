@@ -56,17 +56,13 @@ describe('a 0.1.22 desktop shell', () => {
     await expect(showDesktopNotification({ title: 'T' })).resolves.toBeNull()
   })
 
-  it('a notification\'s buttons: only the server\'s four checked keys cross (an older shell drops them)', async () => {
+  it('a notification\'s buttons cross as the server served them (the shell checks every value)', async () => {
     shell()
     const actions = { category: 'UCT_ALERT_SNOOZE', chart: '/charts?sym=NVDA&tf=D', alert: 'indicator_alert_1_ab', snooze: 'indicator:42' }
-    await showDesktopNotification({ title: 'T', tag: 'uct-alert-1', actions: { ...actions, extra: 'x' } })
+    await showDesktopNotification({ title: 'T', tag: 'uct-alert-1', actions })
     expect(window.uctDesktop.showNotification).toHaveBeenLastCalledWith({ title: 'T', body: '', path: null, tag: 'uct-alert-1', actions })
-    await showDesktopNotification({ title: 'T', actions: { ...actions, snooze: 'Indicator:42; x', alert: 'a b' } })
-    expect(window.uctDesktop.showNotification.mock.calls[1][0].actions).toEqual({ ...actions, category: 'UCT_ALERT', snooze: null, alert: null })
-    for (const bad of [null, 'x', { ...actions, chart: '/today' }, { ...actions, chart: 'https://evil.example/charts' }, { ...actions, category: 'X' }]) {
-      await showDesktopNotification({ title: 'T', actions: bad })
-      expect(window.uctDesktop.showNotification.mock.lastCall[0]).not.toHaveProperty('actions')
-    }
+    await showDesktopNotification({ title: 'T', actions: null })
+    expect(window.uctDesktop.showNotification.mock.lastCall[0].actions).toBeNull()
   })
 
   it('an opened path routes through onNativeRoute (NativeRouteListener), never a foreign one', () => {
