@@ -317,6 +317,10 @@ function validateMarker(plot, path, errors) {
       `${MARKER_SIZE_RANGE.max}, got ${fmt(m.size)}`,
     )
   }
+  // ⭐ (2026-12-22) a ported Deepvue program's own size in pixels (`markerPrimitive.dvSide`)
+  if (m.px !== undefined && !(typeof m.px === 'number' && Number.isFinite(m.px) && m.px > 0 && m.px <= 64)) {
+    errors.push(`${path}.marker.px: a Deepvue size in pixels, above 0 and at most 64, got ${fmt(m.px)}`)
+  }
   if (m.text !== undefined && typeof m.text !== 'string') {
     errors.push(`${path}.marker.text: expected a string, got ${fmt(m.text)}`)
   }

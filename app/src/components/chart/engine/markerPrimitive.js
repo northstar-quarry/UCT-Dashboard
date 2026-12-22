@@ -43,8 +43,32 @@ export const GLYPH_OF = Object.freeze({
 export const GLYPH_PX = 12
 export const GLYPH_GAP = 4
 const NATIVE_GLYPH = Object.freeze({ circle: 'circle', square: 'square', arrowUp: 'arrowup', arrowDown: 'arrowdown' })
-// a mark at the pane's edge is never LWC's: its markers have no such place
-const isNative = (m) => !m.edge && LWC_MARKER_SHAPES.includes(m.shape)
+
+/** ⭐⭐ (2026-12-22, the 8-marker scoring against Deepvue's own pictures: AMD 1D, 280 bars in view) A PORTED DEEPVUE
+ *  PROGRAM'S MARKER STANDS AT DEEPVUE'S OWN SIZE. Deepvue declares a marker's size in pixels (`size: 7`); the lane kept
+ *  only the named size it falls in ('tiny' at 8 or less), and a circle went to LWC's own markers, whose smallest is 7 px:
+ *  574's 5 px dots drew about twice Deepvue's size, 494's 7 px ones 8.1 px across against Deepvue's 5.8.
+ *  Measured as INK, the same way on both pictures (each pixel's share of the mark's colour over the background, summed
+ *  round the mark, as the diameter of a circle of that area; css px), Deepvue's beside ours at 0.72 x size:
+ *    494 circle 7: Deepvue 5.79, ours 5.08 (x 1.14) · 574 circle 5: 4.49, 3.68 (x 1.22) · 427 triangle 6: 7.60, 6.61 (x 1.15).
+ *    0.72 x the median ratio 1.15 = 0.83 x size. (A first fit by each mark's solid core alone, 0.717, read the
+ *    antialiased edge as background on one picture and not the other: a ratio on one instrument cancels that.)
+ *    stand:  centre to the bar's low / high: 5 -> 7.8, 6 -> 9.0, 7 -> 8.7, 8 -> 10.6.
+ *            Least squares: 3.6 + 0.83 x size (RMS 0.45 px; a fixed gap or a pure multiple misses by 0.8).
+ *  Only the shapes measured: circles and triangles. Every other shape, a Pine size ('tiny' ... 'huge', a multiplier) and a
+ *  JavaScript one keep the chart's own sizes (`GLYPH_PX`, LWC's markers): `marker.px` is set by the Deepvue facade alone
+ *  (`jsLane/prelude.js`). */
+export const DV_SIDE_PER_PX = 0.83
+export const DV_STAND_AT = 3.6
+export const DV_STAND_PER_PX = 0.83
+const DV_SIZED = new Set(['circle', 'triangleUp', 'triangleDown'])
+/** The side a Deepvue-sized mark is drawn at, or null for every other mark. */
+export const dvSide = (m) => (m && Number.isFinite(m.px) && m.px > 0 && DV_SIZED.has(m.shape) ? DV_SIDE_PER_PX * m.px : null)
+/** Its centre's distance from the bar's high (above) or low (below). */
+export const dvStand = (m) => DV_STAND_AT + DV_STAND_PER_PX * m.px
+
+// a mark at the pane's edge is never LWC's: its markers have no such place; nor is one at Deepvue's size (LWC's have a floor)
+const isNative = (m) => !m.edge && dvSide(m) === null && LWC_MARKER_SHAPES.includes(m.shape)
 
 /**
  * ⭐ (2026-12-12, lane V) WHERE A MARK AT THE PANE'S EDGE STANDS: its centre's y. Pine's `location.top` / `location.bottom` put
@@ -124,12 +148,13 @@ export function paintGlyphMarkers(ctx, markers, m) {
   const rows = createTextRows()
   for (const mk of markers) {
     if (Number.isFinite(mk.arrowPx)) { paintPineArrow(ctx, mk, m); continue }
-    const glyph = GLYPH_OF[mk.shape] || (mk.edge || mk.stranded ? NATIVE_GLYPH[mk.shape] : null)
+    const dv = dvSide(mk)
+    const glyph = GLYPH_OF[mk.shape] || (mk.edge || mk.stranded || dv !== null ? NATIVE_GLYPH[mk.shape] : null)
     if (!glyph) continue
     const x = m.timeToX(mk.time)
     if (mk.edge) {
       if (x == null || !Number.isFinite(m.height)) continue
-      const side = GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
+      const side = dv ?? GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
       const y = edgeRowY(mk.edge, side, m.height, m.margins || null)
       ctx.save()
       drawShape(ctx, glyph, x, y, side, mk.color || '#2962FF')
@@ -146,7 +171,7 @@ export function paintGlyphMarkers(ctx, markers, m) {
     const bar = valued ? held : own !== null ? { high: own, low: own, value: own }
       : (Number.isFinite(mk.stand) ? { high: mk.stand, low: mk.stand, value: mk.stand } : null)
     if (x == null || !bar) continue
-    const s = GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
+    const s = dv ?? GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
     const hi = Number.isFinite(bar.high) ? bar.high : bar.value
     const lo = Number.isFinite(bar.low) ? bar.low : bar.value
     const pos = mk.position || 'aboveBar'
@@ -162,7 +187,8 @@ export function paintGlyphMarkers(ctx, markers, m) {
       ctx.restore()
       continue
     }
-    const cy = pos === 'aboveBar' ? yRef - GLYPH_GAP - s / 2 : pos === 'belowBar' ? yRef + GLYPH_GAP + s / 2 : yRef
+    const off = dv !== null ? dvStand(mk) : GLYPH_GAP + s / 2
+    const cy = pos === 'aboveBar' ? yRef - off : pos === 'belowBar' ? yRef + off : yRef
     ctx.save()
     drawShape(ctx, glyph, x, cy, s, mk.color || '#2962FF')
     if (mk.text) glyphText(ctx, mk, x, cy, s, pos === 'belowBar', rows)
@@ -361,6 +387,7 @@ export function markersFor({ column, times, marker, color,
       m.text = marker.text ? `${marker.text} ${shown}` : shown
     }
     if (Number.isFinite(marker.size)) m.size = marker.size
+    if (Number.isFinite(marker.px) && marker.px > 0) m.px = marker.px
     // (2026-12-20, N041) where the host has no point on this bar, the value the glyph stands on (`binder.glyphStandColumn`)
     if (standColumn && i < standColumn.length && Number.isFinite(standColumn[i])) m.stand = standColumn[i]
     if (arrow) {
