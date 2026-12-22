@@ -93,7 +93,8 @@ def test_the_one_minute_poll_runs_only_on_socialdata_and_never_twice_at_once(mon
     done = [{"handle": "a", "stored": 1, "status": "ok"}]
     monkeypatch.setattr(tweet_poller.tweet_store, "get_search_state", lambda k: None)
 
-    def search(accounts):
+    def search(accounts, overlap_s):
+        assert overlap_s == tweet_poller._OVERLAP_S
         runs.append(1)
         assert tweet_poller.poll_all_accounts() == []          # a second job arriving mid-search buys nothing
         return done
@@ -103,10 +104,10 @@ def test_the_one_minute_poll_runs_only_on_socialdata_and_never_twice_at_once(mon
     assert tweet_poller.poll_each_minute() == [] and not runs
     monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
     assert tweet_poller.poll_each_minute() == done and len(runs) == 1
-    monkeypatch.setattr(tweet_poller, "poll_all_via_search", lambda a: 1 / 0)
+    monkeypatch.setattr(tweet_poller, "poll_all_via_search", lambda *a: 1 / 0)
     with pytest.raises(ZeroDivisionError):
         tweet_poller.poll_each_minute()
-    monkeypatch.setattr(tweet_poller, "poll_all_via_search", lambda a: done)
+    monkeypatch.setattr(tweet_poller, "poll_all_via_search", lambda *a: done)
     assert tweet_poller.poll_each_minute() == done        # a crash does not leave the tape locked
 
 
@@ -125,6 +126,19 @@ def test_a_tweet_listed_late_is_still_asked_for_and_the_cursor_never_goes_back(m
     monkeypatch.setenv("SOCIALDATA_PIECES", "none")
     tweet_poller._roster_search("k", ["a"])
     assert asked[1] == newest
+
+
+def test_the_hourly_job_looks_back_over_an_hour_for_posts_listed_very_late(monkeypatch, store):
+    from api.services import tweet_poller as tp
+    asked = []
+    monkeypatch.setattr(tio, "search_roster_since", lambda h, since_id, since_unix, max_pages, until_unix=None:
+                        asked.append((int(since_id), until_unix)) or ([], True))
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    store.update_search_state(tp._SEARCH_KEY, status="ok", since_id=str(_snow(30)))
+    tp.poll_each_minute()
+    tp.poll_all_accounts()
+    assert [u for _, u in asked] == [None, None]                     # neither is mistaken for an outage
+    assert [abs(a - _snow(s)) >> 22 < 5000 for (a, _), s in zip(asked, (180, 4500))] == [True, True]
 
 
 def _snow(ago_s):

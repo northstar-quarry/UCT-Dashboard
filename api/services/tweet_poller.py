@@ -136,6 +136,8 @@ _MAX_PAGES = int(os.environ.get("TWEET_SEARCH_MAX_PAGES", "10"))
 #: SocialData can list a tweet a minute or more after it was posted, with a lower id than the newest one already
 #: read, so a search from the cursor alone would never see it. Each search re-reads this far back (the store upserts).
 _OVERLAP_S = 180
+#: Rarely it is far later (2026-12-22: one of 77 took over ten minutes), so the hourly job re-reads more than an hour.
+_HOURLY_OVERLAP_S = 75 * 60
 
 
 #: After an outage longer than this the tape reads what it missed in stretches, oldest first, and saves after each. One
@@ -155,9 +157,9 @@ def _id_at(unix: float) -> int:
     return (int(unix * 1000) - 1288834974657) << 22
 
 
-def _overlap_from(since_id: str) -> str:
+def _overlap_from(since_id: str, overlap_s: int = _OVERLAP_S) -> str:
     now = time.time()
-    return str(max(min(int(since_id), _id_at(now - _OVERLAP_S)), _id_at(now - _KEEP_S)))
+    return str(max(min(int(since_id), _id_at(now - overlap_s)), _id_at(now - _KEEP_S)))
 
 
 def _stretch_end(since_id: Optional[str]) -> Optional[int]:
@@ -208,7 +210,7 @@ def poll_mode() -> str:
     return m if m in _MODES else "timeline"
 
 
-def _roster_search(key: str, handles: list[str]) -> tuple[list[dict], Optional[str], bool]:
+def _roster_search(key: str, handles: list[str], overlap_s: int = _OVERLAP_S) -> tuple[list[dict], Optional[str], bool]:
     """Search the roster from the stored cursor. Returns (tweets, new_cursor,
     complete). Raises TwitterApiError; the cursor only moves on success."""
     state = tweet_store.get_search_state(key) or {}
@@ -218,7 +220,7 @@ def _roster_search(key: str, handles: list[str]) -> tuple[list[dict], Optional[s
     if until:
         pages, bound = max(_MAX_PAGES, _STRETCH_PAGES), {"until_unix": until}
     tweets, complete = twitterapi_io.search_roster_since(
-        handles, since_id=_overlap_from(since_id) if since_id and twitterapi_io.piece_live("tape") else since_id,
+        handles, since_id=_overlap_from(since_id, _OVERLAP_S if until else overlap_s) if since_id and twitterapi_io.piece_live("tape") else since_id,
         since_unix=since_unix, max_pages=pages, **bound)
     cursor = str(_id_at(until)) if until else since_id        # a stretch nobody posted in still counts as read
     for t in tweets:
@@ -245,14 +247,14 @@ def _shadow_pass(handles: list[str]) -> None:
             pass
 
 
-def poll_all_via_search(accounts: list[dict]) -> list[dict]:
+def poll_all_via_search(accounts: list[dict], overlap_s: int = _OVERLAP_S) -> list[dict]:
     """Search mode: one roster search, results routed to each account's own
     poll_state so /api/admin/twitter-stats and the self-heal check keep
     working unchanged. Never raises."""
     handles = [a["handle"] for a in accounts]
     by_lower = {h.lower(): h for h in handles}
     try:
-        tweets, cursor, complete = _roster_search(_SEARCH_KEY, handles)
+        tweets, cursor, complete = _roster_search(_SEARCH_KEY, handles, overlap_s)
     except twitterapi_io.TwitterApiError as e:
         if isinstance(e, twitterapi_io.TwitterApiAuthError):
             status = "auth_error"
@@ -301,10 +303,10 @@ _search_lock = threading.Lock()
 def poll_each_minute() -> list[dict]:
     """The one-minute tape job. Only on SocialData, where a search is billed per new tweet (the old vendor's
     timelines would re-buy 20 tweets per account every minute)."""
-    return poll_all_accounts() if twitterapi_io.piece_live("tape") else []
+    return poll_all_accounts(_OVERLAP_S) if twitterapi_io.piece_live("tape") else []
 
 
-def poll_all_accounts() -> list[dict]:
+def poll_all_accounts(overlap_s: int = _HOURLY_OVERLAP_S) -> list[dict]:
     accounts = tweet_store.list_accounts(enabled_only=True)
     mode = poll_mode()
     if mode == "search":
@@ -312,7 +314,7 @@ def poll_all_accounts() -> list[dict]:
         if not accounts or not _search_lock.acquire(blocking=False):
             return []
         try:
-            out = poll_all_via_search(accounts)
+            out = poll_all_via_search(accounts, overlap_s)
             retries = 0
             for _ in range(_STRETCHES):
                 if not _stretch_end((tweet_store.get_search_state(_SEARCH_KEY) or {}).get("since_id")):
