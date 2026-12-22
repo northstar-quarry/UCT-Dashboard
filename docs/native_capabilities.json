@@ -236,6 +236,17 @@
       },
       "web_fallback": "The installed PWA's share_target (manifest.json -> /journal/share) is the web twin; Android's app opens that same page, iOS saves through POST /api/app/share (the same Notebook doors).",
       "added": "2026-12-21 (ios + android bridge v5, no methods; lane X11 share extension / share target into the Notebook import flow)"
+    },
+    "notification-actions": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "gap": {
+        "desktop": "The desktop app draws its own alert notifications while it runs (capability alert-notify) and a click opens the alert in place, but they carry no buttons. Windows toasts can have them (Electron Notification toastXml), so this should exist there; not built. Queued: docs/runbooks/one-change-everywhere.md section 8c, open item (6)."
+      },
+      "web_fallback": "No buttons on a browser's Web Push notification: a click opens the alert's page, and the bell (AlertBell) has Mark read. An indicator alert is snoozed from the chart's alert list.",
+      "added": "2026-12-21 (ios + android bridge v6, no methods; uct-ios lane N, roadmap X10: View chart / Dismiss / Snooze 1 hour on an alert notification, drawn natively; Dismiss and Snooze call POST /api/app/alerts/action with the app's scoped extension token, api/services/app_alert_actions.py). android CONDITIONAL (bridge.android.json `conditional`: only a build with google-services.json reports it, like native-push)"
     }
   }
 }

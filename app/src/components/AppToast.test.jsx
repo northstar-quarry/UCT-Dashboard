@@ -1,0 +1,60 @@
+// lib/appToast.js + AppToast: lib/ code with no screen says a sentence in the page, never a native alert() (2026-12-21).
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import AppToast from './AppToast'
+import { dismissAppToast, showAppToast } from '../lib/appToast'
+import { saveFileOrSay, NATIVE_MAX_BYTES, TOO_BIG, COULD_NOT_SAVE } from '../lib/saveFile'
+
+afterEach(() => { act(() => dismissAppToast()); delete window.uctNative; vi.restoreAllMocks(); vi.useRealTimers() })
+
+const inTheApp = (saveFile = vi.fn(async () => {})) => {
+  window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: ['saveFile'], saveFile }
+}
+
+describe('AppToast', () => {
+  it('a message sent before the toast mounts is shown when it does, and Dismiss hides it', () => {
+    showAppToast('Held for the toast.')
+    render(<AppToast />)
+    expect(screen.getByRole('status')).toHaveTextContent('Held for the toast.')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('goes away on its own, and a newer message is never cut short by the older one\'s timer', () => {
+    vi.useFakeTimers()
+    render(<AppToast />)
+    act(() => { showAppToast('first') })
+    act(() => { vi.advanceTimersByTime(4000) })
+    act(() => { showAppToast('second') })
+    act(() => { vi.advanceTimersByTime(4000) })
+    expect(screen.getByRole('status')).toHaveTextContent('second')
+    act(() => { vi.advanceTimersByTime(3000) })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+})
+
+describe('saveFileOrSay', () => {
+  it('a file too large for the app says the too-large sentence in the page, not in an alert', async () => {
+    inTheApp()
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    render(<AppToast />)
+    const big = { size: NATIVE_MAX_BYTES + 1, type: 'text/csv' }
+    let out
+    await act(async () => { out = await saveFileOrSay(big, 'big.csv') })
+    expect(out).toBe('refused')
+    expect(screen.getByRole('status')).toHaveTextContent(TOO_BIG)
+    expect(alertSpy).not.toHaveBeenCalled()
+  })
+
+  it('any other failure says one plain sentence, never the error text', async () => {
+    inTheApp()
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    // the file could not be read for the share sheet: a fault with its own (internal) text
+    const unreadable = { size: 1, type: 'text/plain', arrayBuffer: async () => { throw new Error('SecretInternalFault 0xdead') } }
+    render(<AppToast />)
+    await act(async () => { await saveFileOrSay(unreadable, 'x.txt') })
+    expect(screen.getByRole('status')).toHaveTextContent(COULD_NOT_SAVE)
+    expect(screen.getByRole('status')).not.toHaveTextContent('0xdead')
+    expect(alertSpy).not.toHaveBeenCalled()
+  })
+})

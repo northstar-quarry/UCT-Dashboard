@@ -159,6 +159,9 @@ def test_each_script_lane_puts_the_picture_first_and_the_words_after(lane_mod, b
     assert with_it[0]["content"][0]["source"]["data"] == PNG
     # (2026-12-13) the JavaScript lane also gives a picture the output budget of a heavy ask (`output_budget.budget_text`)
     budget = ("\n\n" + ob.budget_note()) if lane_mod is sjs else ""
+    if lane_mod is sjs:                    # (2026-12-21) and asks what the picture prints (`picture_reads.ASK_NOTE`)
+        from api.services import picture_reads
+        budget += picture_reads.ASK_NOTE
     assert with_it[0]["content"][1]["text"] == without[0]["content"] + budget + sc.script_picture_note()
 
 

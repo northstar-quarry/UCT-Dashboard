@@ -12,6 +12,8 @@
 // ⭐ (2026-12-09) AND WHAT TO DO NEXT WITH IT (`saveInsight.js`, on `receipt.insight`):
 //   • "How has it done?" opens the retro study for THAT saved definition (`EvidenceTab`, loaded only when asked);
 //   • "Use as a screener column" opens the Screener with its column added (`screenerColumnHref`).
+// ⭐ (2026-12-21) • "Set an alert" opens the chart's own alert form on this indicator (`receiptAlert.js`), where the host
+//   has one to open.
 // ⛔ A RECEIPT THE MEMBER IS USING DOES NOT FADE: pointing at it, focusing in it or pressing one of these keeps it
 // until it is dismissed.
 
@@ -21,6 +23,7 @@ import { createPortal } from 'react-dom'
 import { useInRouterContext, useNavigate } from 'react-router-dom'
 import { screenerColumnHref } from '../../../../pages/watchlist/indicatorColumns'
 import styles from './SaveReceipt.module.css'
+import { SET_ALERT_LABEL } from './receiptAlert'
 
 const EvidenceTab = lazy(() => import('../EvidenceTab'))
 
@@ -56,7 +59,7 @@ function place(anchorRef) {
 /**
  * @param {{receipt: object, onDismiss: Function, anchorRef?: {current: Element|null}}} props
  */
-export default function SaveReceipt({ receipt, onDismiss, anchorRef = null }) {
+export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSetAlert = null }) {
   // measured once per receipt, against the chart it was saved from
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `receipt` re-places a new receipt
   const pos = useMemo(() => place(anchorRef), [anchorRef, receipt])
@@ -75,6 +78,7 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null }) {
   const insight = receipt.insight || null
   const columnHref = insight ? screenerColumnHref(insight.column) : null
   const canEvidence = !!(insight && insight.defId && insight.defHash)
+  const canAlert = !!(insight && insight.defId && typeof onSetAlert === 'function')
 
   const card = (
     <div
@@ -103,7 +107,7 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null }) {
         ))}
       </ul>
       </div>
-      {(canEvidence || columnHref) && (
+      {(canEvidence || columnHref || canAlert) && (
         <div className={styles.next} data-testid="save-receipt-next">
           {canEvidence && (
             <button type="button" className={styles.nextBtn} data-testid="save-receipt-evidence" aria-expanded={evidenceOpen}
@@ -111,6 +115,12 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null }) {
               onClick={() => { setHeld(true); setEvidenceOpen((v) => !v) }}>{EVIDENCE_LABEL}</button>
           )}
           {columnHref && <ColumnLink href={columnHref} onUse={() => { setHeld(true); onDismiss?.() }} />}
+          {/* ⭐ (2026-12-21) the same alert form the bell opens, started on this indicator; the receipt gives way to it */}
+          {canAlert && (
+            <button type="button" className={styles.nextBtn} data-testid="save-receipt-alert"
+              title="Be told when this indicator does something, on this symbol"
+              onClick={() => { setHeld(true); onSetAlert(); onDismiss?.() }}>{SET_ALERT_LABEL}</button>
+          )}
         </div>
       )}
       {canEvidence && evidenceOpen && (
