@@ -25,6 +25,9 @@
 // through the day file, which holds the repaired minutes. Not bound by RESYNC_MAX_PER_DAY (a repair is the publisher's
 // own word, rare), but taken at most REPAIR_RESYNCS_PER_REPAIR times per repair, RESYNC_MIN_MS apart: a day file that
 // does not hold what the head declared can never make a device re-read it every minute.
+// ⭐ (2026-12-21) THE REPLAY IS LAZY (consumer.js `lazyReplay`, on here): the overlay is pointed at the CURRENT consumer's
+// rollup (`overlay.setEnsure`), so a read applies the rows it still queues for that symbol; a replaced or stopped
+// consumer's rollup is asked nothing.
 
 import { createMinuteFrameConsumer } from '../../lib/minuteFrames/consumer'
 import { etDateLabel } from '../../components/chart/barTime'
@@ -98,6 +101,8 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
       early: (info) => { if (live()) overlay.sink.early?.(info) },
       // the server's day rows after the close (codec FLAG_DAILY; live.js)
       daily: (info) => { if (live()) overlay.sink.daily?.(info) },
+      // a patch proved this symbol's part of a publisher hole (consumer.js, rollup.applyProven): it reads again (live.js)
+      proven: (...a) => { if (live()) overlay.sink.proven?.(...a) },
       // the publisher repaired the hole this device holds (consumer.js): start over from the day file that has it
       repaired: (info) => { if (live()) Promise.resolve().then(() => onRepaired(info)).catch(() => {}) },
       gap(info) {
@@ -122,9 +127,14 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
 
   function _create() {
     const gen = ++generation
-    return mod.createMinuteFrameConsumer({
-      sink: _sinkFor(gen), keep: _keepFor(gen), isVisible, now: clock, rollup: { tfs: ethKeeps || eth() === true ? [...STORED_TFS, '60e'] : [...STORED_TFS], ...(ethKeeps ? { only: { '60e': ethKeeps } } : {}), ...(accept ? { accept } : {}) }, ...consumerOpts,
+    const c = mod.createMinuteFrameConsumer({
+      sink: _sinkFor(gen), keep: _keepFor(gen), isVisible, now: clock, rollup: { tfs: ethKeeps || eth() === true ? [...STORED_TFS, '60e'] : [...STORED_TFS], ...(ethKeeps ? { only: { '60e': ethKeeps } } : {}), ...(accept ? { accept } : {}) },
+      lazyReplay: true, ...consumerOpts,
     })
+    // THE REPLAY IS LAZY (consumer.js): a read of a symbol applies the rows this consumer's rollup still queues for it
+    const ensure = c?.rollup?.ensure
+    overlay.setEnsure?.(typeof ensure === 'function' ? (name) => { if (gen === generation) ensure(name) } : null)
+    return c
   }
 
   const api = {
@@ -168,7 +178,7 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
       consumer.start()
       return true
     },
-    stop() { generation++; consumer?.stop(); consumer = null; starting = null; keep?.close() },
+    stop() { generation++; consumer?.stop(); consumer = null; starting = null; overlay.setEnsure?.(null); keep?.close() },
     running: () => !!consumer,
     status: () => ({ running: !!consumer, visible: isVisible(), resyncs: { ...resyncs, reasons: [...resyncs.reasons] },
       consumer: consumer?.status?.() ?? null, overlay: overlay.state(), ...(keep ? { keep: keep.status() } : {}) }),

@@ -108,6 +108,9 @@ export function metaOf(def) {
     if (mk && typeof mk.text === 'string' && mk.text) out.text = mk.text
     if (mk && typeof mk.textFrom === 'string' && mk.textFrom) out.textFrom = true
     if (mk && typeof mk.position === 'string') out.position = mk.position
+    // (2026-12-21) ... and its shape: the chart sets the texts of the marks it draws itself a row apart
+    // (`markerTextRows.js`), and the door's advice counts only an overlap the chart still shows
+    if (mk && (out.text || out.textFrom) && typeof mk.shape === 'string' && mk.shape) out.shape = mk.shape
     // (2026-12-12) its text is drawn in the mark's own colour (`door_self_verify.check_mark_contrast`)
     if (out.text && typeof p.color === 'string') out.textColor = p.color
     outputs[p.key] = out

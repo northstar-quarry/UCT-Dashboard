@@ -18,6 +18,7 @@ import pytest
 
 from api.services import bars_fetch, bars_sqlite, massive
 from tests.bars_window_waits import _bars_window_waits_as_the_rails_were_written  # noqa: F401 - autouse (2026-12-14)
+from tests.bars_window_waits import answer_after_fill
 from api.services.cache import cache
 
 ET = ZoneInfo("America/New_York")
@@ -84,7 +85,7 @@ def test_a_short_window_whose_fill_reached_the_listing_is_complete(store, monkey
     rows = _put("LIST", _sessions(END, 37))                     # 962 of 1,000
     monkeypatch.setattr(bars_fetch, "_TO_LISTING_EMPTY_DAYS", 1)
     monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", lambda *a, **k: [])
-    body = _body(bars_fetch._get_bars_to_response("LIST", "15", ASK, TO))
+    body = _body(answer_after_fill("LIST", "15", ASK, TO))
     assert len(body["bars"]) == 962 and not body.get("filling")
     assert body["window_complete"] is True
     assert body["series_first_t"] == rows[0]["t"]
@@ -95,7 +96,7 @@ def test_the_providers_floor_makes_a_short_window_complete(store, monkeypatch):
     _put("FLOOR", days)
     monkeypatch.setattr(bars_fetch, "_INTRADAY_FLOOR_YMD", (days[0] - _dt.timedelta(days=3)).isoformat())
     monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", lambda *a, **k: [])
-    body = _body(bars_fetch._get_bars_to_response("FLOOR", "15", ASK, TO))
+    body = _body(answer_after_fill("FLOOR", "15", ASK, TO))
     assert len(body["bars"]) == 520 and body["window_complete"] is True
 
 
@@ -146,7 +147,7 @@ def test_a_full_window_is_not_complete(store, monkeypatch):
 def test_the_settled_empty_answer_is_complete(store, monkeypatch):
     monkeypatch.setattr(bars_fetch, "_TO_LISTING_EMPTY_DAYS", 30)
     monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", lambda *a, **k: [])
-    body = _body(bars_fetch._get_bars_to_response("NOTHING", "15", ASK, TO))
+    body = _body(answer_after_fill("NOTHING", "15", ASK, TO))
     assert body.get("no_data") is True and body["bars"] == []
     assert body["window_complete"] is True and body["series_first_t"] is None
 
