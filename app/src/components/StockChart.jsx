@@ -6263,7 +6263,10 @@ function StockChartBody({
    *  render output, and deriving them from a ref would leave them a paint behind
    *  every time an indicator is added, removed or hidden — visible as a label
    *  that stays after its pane is gone. */
-  const [paneLegendKeys, setPaneLegendKeys] = useState(NO_PANE_KEYS)
+  // (2026-12-22, one pass per press) `useQuietState`: the draw pass writes these on every pass, nearly always the keys
+  // already held (`prev => prev`); after the fixes above it was the last write that re-ran this body in a press (the
+  // render-cause probe: 1.3 per two-chart switch)
+  const [paneLegendKeys, setPaneLegendKeys] = useQuietState(NO_PANE_KEYS)
   const indexPaneSeriesRef = useRef(null) // LineSeries for the index-comparison pane (Model Book ^IXIC)
   const indexMaSeriesRef = useRef(null)   // 50-period SMA line drawn on the index pane (matches the price chart's 50 SMA color)
   const indexScaleRef = useRef({ range: null, pin: false })  // fixed price range for the index pane's autoscaleInfoProvider (pins it steady across ticker switches; pin=false in Percent mode)

@@ -190,6 +190,7 @@ describe('the chart body clears per-symbol state without writing it (the code)',
     expect(chart).toMatch(/const \[dpSettingsBars, setDpSettingsBars\] = useQuietState\(null\)/)
     expect(chart).toMatch(/const \[warmingGaveUp, setWarmingGaveUp\] = useQuietState\(false\)/)
     expect(chart).toMatch(/const \[comparisonFramed, setComparisonFramed\] = useQuietState\(NO_FRAMED_COMPARISONS\)/)
+    expect(chart).toMatch(/const \[paneLegendKeys, setPaneLegendKeys\] = useQuietState\(NO_PANE_KEYS\)/)
     expect(code(SECONDARY_SRC).match(/const \[state, setState\] = useQuietState\(EMPTY\)/g)).toHaveLength(2)
     expect(code(FUNDAMENTAL_SRC)).toMatch(/const \[state, setState\] = useQuietState\(EMPTY\)/)
     expect(code(MARKETCAP_SRC)).toMatch(/const \[map, setMap\] = useQuietState\(null\)/)
