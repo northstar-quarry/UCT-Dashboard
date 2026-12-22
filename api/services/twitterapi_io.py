@@ -1,4 +1,11 @@
-"""TwitterAPI.io HTTP client.
+"""X posts, in TwitterAPI.io's shape.
+
+⛔ TwitterAPI.io SHUT DOWN on 2026-12-19: every call answers HTTP 410. The vendor is now SocialData
+(`api/services/socialdata.py`), which answers these same paths in this same shape. `vendor_get` is
+the one door: a piece named in `SOCIALDATA_PIECES` goes to SocialData, any other still goes to the
+dead vendor and fails exactly as it has since the shutdown (never a silent empty answer).
+
+The notes below describe the old vendor.
 
 Single endpoint we need: GET /twitter/get_user_last_tweets
 Auth: x-api-key header (no OAuth).
@@ -21,10 +28,48 @@ from typing import Iterable, Optional
 
 import requests
 
+from api.services import socialdata
+
 logger = logging.getLogger(__name__)
 
 BASE_URL = os.environ.get("TWITTERAPI_IO_BASE_URL", "https://api.twitterapi.io")
 TIMEOUT = int(os.environ.get("TWEET_POLL_TIMEOUT_SECONDS", "10"))
+
+
+# Which features read SocialData. Each is switched on by its own deploy; SOCIALDATA_PIECES in the environment
+# (a comma list, "all" or "none") overrides this set without one.
+PIECES = ("tape", "search", "capture", "cleanup", "profile", "naaim", "wisdom")
+LIVE_PIECES: frozenset = frozenset()
+_FOREGROUND = frozenset({"tape", "capture"})     # served up to the whole daily limit; the rest stop earlier
+_CAPTURE_TIMEOUT_S = 20.0                        # a member is waiting on this one
+WEB_DAILY_USD = 1.0                              # this service's share of the $3 a day the owner approved
+
+_data_dir = os.environ.get("DATA_DIR", "/data")
+socialdata.configure(WEB_DAILY_USD, os.path.join(_data_dir, "socialdata_spend.json")
+                     if os.path.isdir(_data_dir) else None)
+
+
+def piece_live(piece: str) -> bool:
+    """Does this feature read SocialData? Needs the key, and the piece switched on. Read per call."""
+    if piece not in PIECES:
+        raise ValueError(f"unknown tweet piece {piece!r}")
+    if not socialdata.enabled():
+        return False
+    raw = os.environ.get("SOCIALDATA_PIECES")
+    if raw is None:
+        return piece in LIVE_PIECES
+    chosen = {p.strip().lower() for p in raw.split(",")}
+    return "all" in chosen or piece in chosen
+
+
+def vendor_get(path: str, params: dict, piece: str, timeout: Optional[float] = None):
+    """GET one vendor path for one feature. Returns a response with .status_code / .text / .json();
+    raises an OSError (requests.RequestException is one) when the network fails."""
+    if piece_live(piece):
+        return socialdata.get(path, params, background=piece not in _FOREGROUND,
+                              timeout=_CAPTURE_TIMEOUT_S if piece == "capture" else None)
+    return requests.get(f"{BASE_URL}{path}", params=params, headers={"x-api-key": _api_key()},
+                        timeout=TIMEOUT if timeout is None else timeout)
 
 
 class TwitterApiError(Exception):
@@ -111,13 +156,8 @@ def get_user_last_tweets(handle: str, since_id: Optional[str] = None) -> list[di
         params["since_id"] = since_id
 
     try:
-        r = requests.get(
-            f"{BASE_URL}/twitter/user/last_tweets",
-            params=params,
-            headers={"x-api-key": _api_key()},
-            timeout=TIMEOUT,
-        )
-    except requests.RequestException as e:
+        r = vendor_get("/twitter/user/last_tweets", params, "tape")
+    except OSError as e:
         raise TwitterApiTransientError(f"network error: {e}") from e
 
     if r.status_code == 401:
@@ -195,13 +235,8 @@ def search_tweets(query: str, since_unix: Optional[int] = None,
     params = {"query": full_query, "queryType": query_type}
 
     try:
-        r = requests.get(
-            f"{BASE_URL}/twitter/tweet/advanced_search",
-            params=params,
-            headers={"x-api-key": _api_key()},
-            timeout=TIMEOUT,
-        )
-    except requests.RequestException as e:
+        r = vendor_get("/twitter/tweet/advanced_search", params, "search")
+    except OSError as e:
         raise TwitterApiTransientError(f"network error: {e}") from e
 
     if r.status_code == 401:
@@ -306,13 +341,8 @@ def search_roster_since(handles: Iterable[str], since_id: Optional[str] = None,
             if cursor:
                 params["cursor"] = cursor
             try:
-                r = requests.get(
-                    f"{BASE_URL}/twitter/tweet/advanced_search",
-                    params=params,
-                    headers={"x-api-key": _api_key()},
-                    timeout=TIMEOUT,
-                )
-            except requests.RequestException as e:
+                r = vendor_get("/twitter/tweet/advanced_search", params, "tape")
+            except OSError as e:
                 raise TwitterApiTransientError(f"network error: {e}") from e
             _raise_for_status(r)
             body = r.json()
@@ -369,27 +399,29 @@ def find_deleted_tweet_ids(tweet_ids: Iterable[str]) -> set[str]:
     still_resolves: set[str] = set()
     for start in range(0, len(ids), _TWEETS_BY_IDS_BATCH):
         batch = ids[start:start + _TWEETS_BY_IDS_BATCH]
-        for t in _request_tweets_by_ids(batch):
+        for t in _request_tweets_by_ids(batch, "cleanup"):
             tid = str(t.get("id") or t.get("id_str") or t.get("tweetId") or "")
             if tid:
                 still_resolves.add(tid)
 
-    return set(ids) - still_resolves
+    missing = set(ids) - still_resolves
+    if not missing or not piece_live("cleanup"):
+        return missing
+    # SocialData documents nothing about an id it leaves out, and a wrong "gone" deletes a member-visible
+    # post for good. So: something in this pass must have loaded, and each missing id must get its own 404.
+    if not still_resolves:
+        raise TwitterApiTransientError(f"none of {len(ids)} recent posts loaded; not treated as deletions")
+    return {i for i in sorted(missing) if socialdata.is_gone(i) is True}
 
 
-def _request_tweets_by_ids(batch: list[str]) -> list[dict]:
+def _request_tweets_by_ids(batch: list[str], piece: str) -> list[dict]:
     """ONE call to GET /twitter/tweets for `batch` (already within the per-call
     size) and the raw tweet dicts it returned. The single request helper behind
     `find_deleted_tweet_ids` and `get_tweets_by_ids`: the same per-status error
     handling and the same TwitterApi* classes for both."""
     try:
-        r = requests.get(
-            f"{BASE_URL}/twitter/tweets",
-            params={"tweet_ids": ",".join(batch)},
-            headers={"x-api-key": _api_key()},
-            timeout=TIMEOUT,
-        )
-    except requests.RequestException as e:
+        r = vendor_get("/twitter/tweets", {"tweet_ids": ",".join(batch)}, piece)
+    except OSError as e:
         raise TwitterApiTransientError(f"network error: {e}") from e
 
     if r.status_code == 401:
@@ -423,7 +455,7 @@ def get_tweets_by_ids(tweet_ids: Iterable[str]) -> list[dict]:
     ids = [str(i) for i in tweet_ids if i]
     out: list[dict] = []
     for start in range(0, len(ids), _TWEETS_BY_IDS_BATCH):
-        for raw in _request_tweets_by_ids(ids[start:start + _TWEETS_BY_IDS_BATCH]):
+        for raw in _request_tweets_by_ids(ids[start:start + _TWEETS_BY_IDS_BATCH], "capture"):
             if not (raw.get("id") or raw.get("id_str") or raw.get("tweetId")):
                 continue
             out.append(_normalize_tweet(raw, fallback_handle=""))
@@ -449,13 +481,8 @@ def get_user_profile_image(handle: str) -> Optional[str]:
     if not handle:
         return None
     try:
-        r = requests.get(
-            f"{BASE_URL}/twitter/user/info",
-            params={"userName": handle},
-            headers={"x-api-key": _api_key()},
-            timeout=TIMEOUT,
-        )
-    except requests.RequestException as e:
+        r = vendor_get("/twitter/user/info", {"userName": handle}, "profile")
+    except OSError as e:
         raise TwitterApiTransientError(f"network error: {e}") from e
     if r.status_code == 401:
         raise TwitterApiAuthError(f"auth failed: {r.text[:200]}")
