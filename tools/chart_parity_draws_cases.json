@@ -2,7 +2,7 @@
   "_readme": [
     "DRAWS cases (2026-12-21): run with `py tools/chart_parity.py --cases-file tools/chart_parity_draws_cases.json --same-build --base-a <dev server>`.",
     "A case here claims that an indicator's DRAWINGS are on the chart, gated by `expectObjectsB` (the exact object ids side B's layers hold, none on side A, and a picture that changed).",
-    "Kept out of chart_parity_cases.json on purpose: that file is the Flip program's exact-count corpus (every live case signs an exact `expect` and prices every region, and its counters and provenance lists are closed). A draws case whose baseline cannot hold a count still says so in `unsignedPixelsReason` instead.",
+    "Kept out of chart_parity_cases.json on purpose: that file is the Flip program's exact-count corpus (every live case signs an exact `expect` and prices every region, and its counters and provenance lists are closed). A draws case signs its exact `expect` too; one whose baseline cannot hold a count still says so in `unsignedPixelsReason` instead.",
     "Rails: tests/test_chart_parity_js_draws.py.",
     "`presets.classic_flat` is a COPY of the corpus' own (the fonts the gate's font check knows); tests/test_chart_parity_js_draws.py fails the moment the two differ."
   ],
@@ -44,8 +44,8 @@
           "inst:u_7a11d4a3c0de:0::x"
         ]
       ],
-      "unsignedPixelsReason": "The baseline cannot hold an exact count still: measured 2026-12-21 on a dev build, side A alone flips by 2,329 px (the future-axis whitespace series sometimes never lands under ?fixedbars=; ast_user_formula_sma20 flips by the same 2,329 px), so B-vs-A read 47,066 / 47,070 / 49,205 / 49,208 across 16 runs with B's own picture identical in every run. The claim gated here is that the drawings are ON the chart.",
-      "_measuredFrom": "chart_parity.py --base-a http://localhost:5191 --same-build --repeat 5 --cases js_script_draws_line_label_table on build 54a7e39cca33 (dev, QuickJS not pre-bundled): B's layers hold js:railLabel and js:railTable in every run, A holds none, changed 47,066-49,208. Fail-proof: with the QuickJS exclude removed from vite.config.js the run draws nothing and the case FAILS on its object list."
+      "expect": 47070,
+      "_measuredFrom": "chart_parity.py --base-a http://localhost:5191 --same-build --repeat 5 --cases-file tools/chart_parity_draws_cases.json, 2026-12-22 on a dev build with StockChart's owed future axis (`_futureWsOwedRef`): 47,070 changed px on 5 of 5 runs, side A one picture and side B one picture across all five (6 and 8 series). Before it, side A alone flipped by 2,329 px (the hidden future-axis line landed only when a metadata answer re-called it) and B-vs-A read 47,066 / 47,070 / 49,205 / 49,208. Fail-proof: with the QuickJS exclude removed from vite.config.js the run draws nothing and the case FAILS on its object list."
     }
   ],
   "presets": {
