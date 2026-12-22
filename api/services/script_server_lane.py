@@ -530,6 +530,17 @@ def _table_blanks(drawings: Any) -> Any:
         return None
 
 
+def _placed(drawings: Any, bars: int, dropped: Any) -> Dict[str, Any]:
+    """(2026-12-22) ``{"placed": where the run's boxes and lines start}`` for a picture build's compare
+    (`door_picture_facts.placed`); {} when there is nothing to keep, or the switch is off."""
+    try:
+        from api.services import door_picture_facts
+        spots = door_picture_facts.placed(drawings, bars, dropped)
+        return {"placed": spots} if spots else {}
+    except Exception:                                  # noqa: BLE001 -- nothing is kept
+        return {}
+
+
 def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
     ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
@@ -778,6 +789,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "tables": table_reads(drawings),
                          "blank": _table_blanks(drawings),
                          "newest": newest_placed(drawings),
+                         **_placed(drawings, len(rows), parsed.get("dropped")),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}
