@@ -29,6 +29,11 @@
      anchor rises to the bar's top less 4 px, so both clear the bar and the pad keeps its own spacing above them. */
   --m-hub-base: env(safe-area-inset-bottom, 0px);
   --m-gutter: 16px;
+  /* The two-pane layout's docked detail panel (Sheet variant="docked", MQ.dockPane): its width, shared with the
+     tablet chart shell's side panel (charts/mobile/MobileCharts.module.css .sidePanel), and its top, the fixed top bar's bottom
+     (MobileNav.module.css; 36 px in a short landscape window, below). */
+  --sheet-dock-w: clamp(320px, 42vw, 460px);
+  --sheet-dock-top: calc(var(--mobile-topbar-h) + env(safe-area-inset-top, 0px));
   --m-glass: color-mix(in srgb, var(--bg) 72%, transparent);
 }
 
@@ -56,3 +61,7 @@
   :root { --m-tabbar-row: 44px; }
 }
 /* An iPad in landscape at >= 1025 px with a touch screen keeps the desktop rail, so it gets no tab bar either. */
+/* The top bar is 36 px in a landscape window up to 900 px wide (MobileNav.module.css), so the dock starts there. */
+@media (max-width: 900px) and (orientation: landscape) {
+  :root { --sheet-dock-top: calc(36px + env(safe-area-inset-top, 0px)); }
+}
