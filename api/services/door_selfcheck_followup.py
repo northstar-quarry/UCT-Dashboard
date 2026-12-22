@@ -1,10 +1,9 @@
-"""ON A FOLLOW-UP, EVERY PART THE CHANGE ADDED OR ALTERED IS COUNTED AND SAID.
+"""ON A FOLLOW-UP, EVERY PART THE CHANGE ADDED OR ALTERED IS CHECKED, AND ONLY A PART THAT IS NOT WORKING IS SAID.
 
 (2026-12-21, shortfall triage theme 1: 53 grade notes "follow-up parts never exercised": capability-N070 "only the default
 EMA pair was run, so the new average choices were never checked working", capability-N145 "did not compare drawing counts
 before and after the change", capability-M038 "did not compare before and after".) The check line of a follow-up read
-like a first build's: the first two markers of the whole program, whether or not this turn touched them, and no word of a
-line, a level, a table or a drawing the change added.
+like a first build's: the first two markers of the whole program, whether or not this turn touched them.
 
 `with_changed_parts` runs the PREVIOUS program on the same bars the check's facts are of, and compares it with the new
 one, output by output:
@@ -13,9 +12,22 @@ one, output by output:
 * the drawings are changed when their number, their kinds or their tables differ;
 * the alert is changed when the bars it fired on differ, or the new program calls `bar.alert(` more often.
 
-Then (1) the changed markers (and a changed alert) go first among the facts' events, so the two the line names are this
-turn's, and (2) `changed_line` says every other changed part once: "`Signal line` has a value on 1,480 bars (newest
-52.31)", "`Stop level` is drawn at 1.2", "12 labels are on the chart".
+Each part is then WORKING or not (`ok`): a line with no value on any bar, and a marker, a bar colour or an alert that
+fired on none, are not. The parts ride on the answer as ``verified.changed``, and the changed markers (and a changed
+alert) go first among the facts' events, those not working first of all, so the two the check line names are this turn's.
+
+⭐⭐ WHAT THE MEMBER READS (rig P5782 on sets m and n: all grades still PASS, communication from the mid-70s to 56-60;
+"internal self-check lines (series value counts ...) are pasted into the member-facing reply", "a 'same bars' reference
+with nothing before it", "'6 labels are on the chart' ... the member's 5000-bar chart draws 12"):
+
+* A PART THAT WORKS IS NOT SAID. Its value count ("`Level band` has a value on 260 bars (newest 70.00)") is this
+  check's own arithmetic, its name is often a helper the member never asked for (the two edges of a shading), and a
+  count of drawings on this run's bars is not the count on the member's chart, which calculates on more of them.
+* A PART THAT IS NOT WORKING IS SAID ONCE, by the check line itself where it names it ("`Exit` has not fired"), else by
+  `changed_line` in ONE sentence that carries its own bars ("On the last 1500 daily bars, ending 11 Dec, ..."). The dock
+  takes the check line's count sentence out of the reply (`dockText.withoutCountLine`), so a sentence that leaned on it
+  ("Checked on the same bars ...") was left pointing at nothing; this one never refers to another sentence, and the
+  dock keeps it whole because it holds no count of fires.
 
 A restyle (a colour, a width, a label) changes no value and says nothing. Bounded: two sandbox runs on a worker that is
 left behind after `FOLLOWUP_CEILING_S`; any refusal, missing read or mismatch of bars leaves the verdict as it was.
@@ -31,13 +43,14 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 FOLLOWUP_CEILING_S = 4.0
 #: a check that itself took longer than this is not followed by two more runs
 CHECK_TOO_SLOW_S = 6.0
-#: the most parts the sentence names; the rest are counted
-CHANGED_SAID_MAX = 3
+#: the most parts that are not working the sentence names; the rest are counted
+NOT_WORKING_SAID_MAX = 3
 ALERT_KEY = "__alert"
-#: the sentence's opening under a check line that has already named the bars (`reply_claims.DOOR_LINE` knows "Checked on")
-SAME_BARS_LEAD = "Checked on the same bars for this change: "
+#: the output types whose silence is "has not coloured a bar" (they mark nothing: they colour the candles)
+_COLOUR_TYPES = ("barcolor",)
+#: what the check line (or its quiet / never-showed sentence) says of a part it has already called silent
+_SAID_SILENT = re.compile(r"\b(?:has not fired|never fired|did not fire|never showed|has no value)\b")
 _ALERT_CALL_RX = re.compile(r"\bbar\s*\.\s*alert\s*\(")
-_KIND_WORDS = {"label": "labels", "line": "lines", "box": "boxes", "table": "tables", "polyline": "lines"}
 
 
 def _code(source: str) -> str:
@@ -111,8 +124,9 @@ def changed_parts(new: Mapping[str, Any], old: Mapping[str, Any], n_bars: int,
             if was is not None and str(was.get("type", "line")) == kind and _same_column(cols.get(key), was_cols.get(key)):
                 continue
             col = list(cols.get(key) or [])[:n_bars]
-            if kind in dsv.FIRING_TYPES + ("barcolor",):
-                parts.append({**part, "kind": "event", "on": len(dsv._fired(col))})
+            if kind in dsv.FIRING_TYPES + _COLOUR_TYPES:
+                parts.append({**part, "kind": "event", "on": len(dsv._fired(col)),
+                              **({"colours": True} if kind in _COLOUR_TYPES else {})})
             else:
                 vals = dsv._finite(col)
                 parts.append({**part, "kind": "line", "values": len(vals), **({"last": vals[-1]} if vals else {})})
@@ -125,20 +139,38 @@ def changed_parts(new: Mapping[str, Any], old: Mapping[str, Any], n_bars: int,
         fired = lambda run: sorted(i for i, said in (run.get("alerts") or {}).items() if said)  # noqa: E731
         calls = lambda src: len(_ALERT_CALL_RX.findall(_code(src))) if isinstance(src, str) else 0  # noqa: E731
         if fired(new) != fired(old) or calls(new_source) > calls(old_source):
+            # (an alert made only where the chart ends cannot fire on a finished bar: its silence here says nothing,
+            # `door_self_verify.calls_alert`)
             parts.append({"key": ALERT_KEY, "label": "Alert", "kind": "alert", "new": not calls(old_source),
-                          "on": len(fired(new))})
+                          "on": len(fired(new)), **({} if dsv.calls_alert(new_source) else {"live_only": True})})
     except Exception:                                  # noqa: BLE001 -- what cannot be compared is not said
         return []
-    return parts
+    return [{**p, "ok": works(p)} for p in parts]
 
 
-def _events_first(events: Sequence[Mapping[str, Any]], keys: Sequence[str]) -> List[Mapping[str, Any]]:
-    """``events`` with those of ``keys`` first, each group in its own order. An alert the check already put first (the
-    member asked for it by name) stays first."""
+def works(part: Mapping[str, Any]) -> bool:
+    """Did this part of the change do anything on the bars read? A line with no value on any bar, and a marker, a bar
+    colour or an alert that fired on none, did not. A level and the drawings are parts only when they are there."""
+    kind = part.get("kind")
+    if kind == "line":
+        return bool(part.get("values"))
+    if kind == "alert":
+        return bool(part.get("on")) or bool(part.get("live_only"))
+    if kind == "event":
+        return bool(part.get("on"))
+    return True
+
+
+def _events_first(events: Sequence[Mapping[str, Any]], keys: Sequence[str],
+                  silent: Sequence[str] = ()) -> List[Mapping[str, Any]]:
+    """``events`` with those of ``keys`` first, the ``silent`` ones (changed and not working) before the other changed
+    ones, each group in its own order. An alert the check already put first (the member asked for it by name) stays first."""
     events = list(events or [])
     head = events[:1] if events and events[0].get("key") == ALERT_KEY else []
     rest = events[len(head):]
-    return head + [e for e in rest if e.get("key") in keys] + [e for e in rest if e.get("key") not in keys]
+    return (head + [e for e in rest if e.get("key") in keys and e.get("key") in silent]
+            + [e for e in rest if e.get("key") in keys and e.get("key") not in silent]
+            + [e for e in rest if e.get("key") not in keys])
 
 
 def with_changed_parts(verdict: Any, source: Any, prior_source: Any) -> Any:
@@ -172,70 +204,65 @@ def with_changed_parts(verdict: Any, source: Any, prior_source: Any) -> Any:
             return verdict
         parts = got[0]
         keys = [p["key"] for p in parts if p["kind"] in ("event", "alert")]
-        verdict.facts = {**facts, "changed": parts, "events": _events_first(facts.get("events") or [], keys)}
+        silent = [p["key"] for p in parts if not p["ok"]]
+        verdict.facts = {**facts, "changed": parts, "events": _events_first(facts.get("events") or [], keys, silent)}
     except Exception:                                  # noqa: BLE001 -- the verdict as the check made it
         pass
     return verdict
 
 
-def _named_first(facts: Mapping[str, Any]) -> List[str]:
-    """The keys of the events `door_self_verify.verified_line` names (its own rule: no state, no raw name, two at most)."""
+def _not_working(part: Mapping[str, Any]) -> str:
+    """One part that is not working, as a member reads it. A name the member did not write and would not say
+    (`door_self_verify._RAW_NAME`: a formula spelled out, a raw variable) is never said: the part is said by what it is."""
     from api.services import door_self_verify as dsv
-    bars = facts.get("bars") or 0
-    events = [e for e in facts.get("events") or [] if not (bars and e.get("on", e.get("count", 0)) > dsv.STATE_SHARE * bars)]
-    named = [e for e in events if not dsv._RAW_NAME.search(str(e.get("label")))]
-    return [str(e.get("key")) for e in (named[:2] or (events[:1] if len(events) == 1 else []))]
+    kind, label = part.get("kind"), str(part.get("label") or "")
+    plain = bool(label.strip()) and not dsv._RAW_NAME.search(label)
+    if kind == "alert":
+        return "the alert has not fired"
+    if kind == "line":
+        return f"`{label}` has no value on any bar" if plain else "a line it added has no value on any bar"
+    if part.get("colours"):
+        return f"`{label}` has not coloured a bar" if plain else "a bar colour it added has not coloured a bar"
+    return f"`{label}` has not fired" if plain else "a marker it added has not fired"
 
 
-def _said(part: Mapping[str, Any], facts: Mapping[str, Any]) -> Optional[str]:
+def _already_said(part: Mapping[str, Any], above: str, facts: Mapping[str, Any]) -> bool:
+    """Has the check's own line already said this part is silent? By its name in a sentence that says so; the alert as
+    "`Alert` has not fired"; the one unnamed event of a run as "it has not fired"."""
     from api.services import door_self_verify as dsv
-    name = f"`{part['label']}`"
-    if part["kind"] == "line":
-        if not part.get("values"):
-            return None                                # an empty line is the check's own finding, never said here
-        return f"{name} has a value on {part['values']:,} bars (newest {dsv._fact_number(float(part['last']))})"
-    if part["kind"] == "level":
-        return f"{name} is drawn at {dsv._fact_number(float(part['at']))}"
-    if part["kind"] in ("event", "alert"):
-        event = next((e for e in facts.get("events") or [] if e.get("key") == part["key"]), None)
-        if event is None or dsv._RAW_NAME.search(str(event.get("label"))):
-            return None
-        count, bars = int(event.get("count") or 0), facts.get("bars") or 0
-        if not count:
-            return f"{name} has not fired"
-        if bars and event.get("on", count) > dsv.STATE_SHARE * bars:
-            return f"{name} is on for {int(event.get('on', count)):,} bars"
-        return (f"{name} fired {'once' if count == 1 else f'{count:,} times'}, "
-                f"{'on' if count == 1 else 'most recently'} {event.get('last')}")
-    if part["kind"] == "drawings":
-        kinds = list(dict.fromkeys(_KIND_WORDS.get(k, k) for k in part.get("kinds") or []))
-        one = part["count"] == 1
-        if len(kinds) == 1:                            # "12 labels are on the chart"
-            return f"{part['count']:,} {kinds[0][:-2 if kinds[0] == 'boxes' else -1] if one else kinds[0]} {'is' if one else 'are'} on the chart"
-        return (f"{part['count']:,} drawing{'' if one else 's'} {'is' if one else 'are'} on the chart"
-                + (f" ({', '.join(kinds)})" if kinds else ""))
-    return None
+    label = str(part.get("label") or "")
+    name = "`Alert`" if part.get("kind") == "alert" else f"`{label}`"
+    for clause in re.split(r"(?<=\.)\s+|;\s+", above):
+        if not _SAID_SILENT.search(clause):
+            continue
+        if name in clause:
+            return True
+        events = facts.get("events") or []
+        if (len(events) == 1 and events[0].get("key") == part.get("key") and dsv._RAW_NAME.search(label)
+                and re.search(r"\bit has not fired\b", clause)):
+            return True
+    return False
 
 
 def changed_line(facts: Any) -> Optional[str]:
-    """The sentence for the parts a follow-up changed (``facts["changed"]``) that the check line has not already named:
-    "Checked on the same bars for this change: ..." under the check's own line, else "On the last 1500 daily bars,
-    ending 11 Dec, from this change: ...". None when there is nothing more to say. Never raises."""
+    """The ONE sentence for the parts a follow-up added or altered (``facts["changed"]``) that are NOT WORKING and that
+    the check's own line has not already said so of: "On the last 1500 daily bars, ending 11 Dec, from this change:
+    `Exit` has not fired." It carries its own bars and refers to no other sentence. None when every changed part works
+    (a working part is never said: see the module's note) or when each silent one is already said. Never raises."""
     try:
         from api.services import door_self_verify as dsv
         if not isinstance(facts, Mapping) or not facts.get("changed") or not facts.get("bars") or not facts.get("tf"):
             return None
-        if facts.get("quiet"):
+        silent = [p for p in facts["changed"] if isinstance(p, Mapping) and not p.get("ok", works(p))]
+        if not silent:
             return None
-        named = _named_first(facts) if not facts.get("results") else [str(e.get("key")) for e in facts.get("events") or []]
-        said = [s for p in facts["changed"] if p.get("key") not in named for s in [_said(p, facts)] if s]
+        above = str(dsv.verified_line({k: v for k, v in facts.items() if k != "changed"}) or "")
+        said = list(dict.fromkeys(_not_working(p) for p in silent if not _already_said(p, above, facts)))
         if not said:
             return None
-        more = len(said) - CHANGED_SAID_MAX
-        listed = "; ".join(said[:CHANGED_SAID_MAX]) + (f"; and {more} more" if more > 0 else "")
-        # one opening per reply: after the check's own line ("On the last 1500 daily bars, ...") the bars are not said again
-        above = str(dsv.verified_line({k: v for k, v in facts.items() if k != "changed"}) or "")
-        lead = SAME_BARS_LEAD if above.startswith("On the last ") else dsv._checked_on(facts) + "from this change: "
-        return lead + listed + "."
+        more = len(said) - NOT_WORKING_SAID_MAX
+        listed = "; ".join(said[:NOT_WORKING_SAID_MAX]) + (
+            f"; and {more} more part{'' if more == 1 else 's'} of it did nothing" if more > 0 else "")
+        return dsv._checked_on(facts) + "from this change: " + listed + "."
     except Exception:                                  # noqa: BLE001 -- a note is never a failure
         return None
