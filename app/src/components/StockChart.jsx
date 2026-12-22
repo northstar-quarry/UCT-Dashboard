@@ -96,6 +96,8 @@ import { useChartTickerMeta, useChartTickerIpo } from './chart/restedReaders'
 import useStrategyHistoryWindow from '../hooks/useStrategyHistoryWindow'
 import { isStrategyWindowDefinition, strategyNeedsFullDailyHistory } from './chart/engine/strategyWindow'
 import { servedFromListingOf, listingReferenceDate, listingStartOf, listingOutOfReachOf } from './chart/engine/listingSeed'
+import { tvRunStartFor } from './chart/engine/tvRunStartStamp'
+import { tvStartPermitted } from '../lib/runtimePanePermission'
 import { definitionWithholdsOffListing, wantsListingDeepen, listingDeepenGate } from './chart/engine/listingDeepen'
 import useWatermarkDrag from '../hooks/useWatermarkDrag'
 import { panelFor, toolbarFor, commandBarFor, parseColor, luminance, menuThemeVars } from '../utils/dividerColor'
@@ -2095,6 +2097,7 @@ import { runtimePaneEnabled } from './chart/engine/runtimePaneGate'
 import { armRuntimeLaneWarm } from './chart/engine/runtimeLaneWarm'
 import { alertRefusal, REFUSAL_MS } from '../lib/priceAlert'
 import { createPriceAlert } from '../hooks/useWatchlistAlerts'
+import { notePositiveMoment } from '../lib/reviewMoments'
 import { archiveHref } from '../utils/traderArchive'
 import { createAdaptiveFrameLoop } from './chart/adaptiveFrameLoop'
 import ReadoutIsland from './chart/ReadoutIsland'
@@ -10941,12 +10944,22 @@ function StockChartBody({
   // ⭐⭐ (2026-12-21) a DAILY chart known never to start at the listing (`listingSeed.listingOutOfReachOf`): a document
   // that runs from the listing is then drawn by the form this chart can draw (`engine/ordinaryForm.js`), not refused.
   const listingOutOfReach = !historyFromListing && listingOutOfReachOf({ tf: resolvedTf, ipo: ipoInfo })
+  // ⭐⭐ HISTORY PARITY — THE FIRST BAR TRADINGVIEW USES ON THIS INTRADAY CHART, or why it is not certain
+  // (`chart/engine/tvRunStartStamp.js`, latched per series). Null unless PINE_TV_START admits this member (then every
+  // context below is what it was), and on a daily, weekly or monthly chart. A replay, a fixed range and the 24-hour view
+  // hold other bars than TradingView counts: said, never guessed.
+  const _tvStartOn = tvStartPermitted()
+  const tvRunStart = useMemo(() => (!_tvStartOn ? null : tvRunStartFor({
+    bars: __heavy.filteredBars, tf: resolvedTf, extended: !!showExtended, sym, exchange: symbolMeta?.exchange ?? null,
+    securityType: symbolMeta?.securityType ?? null, listDate: listingReferenceDate(ipoInfo),
+    cut: !!(replayCutoff || exactDateRange || barsOverride || overnightOn),
+  })), [_tvStartOn, filteredBars, resolvedTf, showExtended, sym, symbolMeta, ipoInfo?.list_date, ipoInfo?.first_trade_date, replayCutoff, exactDateRange, barsOverride, overnightOn])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
   // ⭐ 2026-11-19 -- THE CHART AS THE ENGINE SEES IT, for a check made BESIDE the chart
-  // (`chart/builder/runsHere.js`): the bars the binder computes on and the six facts of the compute
-  // context it is handed below (`sym`, `symbol`, `tf`, `newestBarIsForming`, `historyFromListing`, and
-  // the listing fact where it is not served, `listingStart`).
+  // (`chart/builder/runsHere.js`): the bars the binder computes on and the seven facts of the compute
+  // context it is handed below (`sym`, `symbol`, `tf`, `newestBarIsForming`, `historyFromListing`, the
+  // listing fact where it is not served, `listingStart`, and the first bar TradingView uses, `tvRunStart`).
   // A script judged on anything else would be judged on a chart the member is not looking at.
-  // `engineChart.test.js` holds these six to the binder's own, expression for expression.
+  // `engineChart.test.js` holds these seven to the binder's own, expression for expression.
   const engineChart = useMemo(() => ({
     bars: __heavy.filteredBars,
     ctx: {
@@ -10956,12 +10969,13 @@ function StockChartBody({
       newestBarIsForming: __heavy.data?.newest_bar_is_forming ?? null,
       historyFromListing,
       ...(listingUnserved ? { listingStart: true } : {}),
+      ...(tvRunStart ? { tvRunStart } : {}),
     },
     // ⭐ 2026-11-21 -- WHAT THE CHART HAS DRAWN for its indicators right now (`binder.bindings()`), for a reader
     // beside the chart that must compute nothing (`chart/builder/authoring/emptyOnChart.js`). A getter over the
     // ref: this object's identity and its dependency list are what they were. Read-only, `[]` with no binder.
     bindings: drawnBindingsReader(engineRef),
-  }), [filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, historyFromListing, listingUnserved])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
+  }), [filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, historyFromListing, listingUnserved, tvRunStart])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
 
   // ═══ A METADATA ANSWER LANDING BETWEEN RENDERS (metadata islands, 2026-11-20) ═══════════════════════════════
   // `ChartMetaFeed` publishes; this body is NOT re-rendered. What the answer changes on screen is redrawn here,
@@ -15351,6 +15365,8 @@ function StockChartBody({
         historyFromListing,
         // ⭐⭐ (2026-11-20) the listing FACT where it holds and is not served (W / M), for a true sentence
         ...(listingUnserved ? { listingStart: true } : {}),
+        // ⭐⭐ HISTORY PARITY — the first bar TradingView uses on this chart (see `tvRunStart` above)
+        ...(tvRunStart ? { tvRunStart } : {}),
         // ⭐⭐ (2026-12-21) the listing known to be out of this daily chart's reach (see `listingOutOfReach` above)
         ...(listingOutOfReach ? { listingOutOfReach: true } : {}),
         // ⭐⭐ W9-T11-F1 — the strategy window (see `strategyHistoryWindow` above). The binder hands it
@@ -16554,7 +16570,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran
@@ -18675,6 +18691,7 @@ function StockChartBody({
         body: JSON.stringify({ sym, notes: '' }),
       })
       showChartToast(r.ok ? `${sym} added` : 'Could not add')
+      if (r.ok) notePositiveMoment('watchlist_add') // the phone app may ask for a store rating (lib/reviewPrompt.js)
     } catch { showChartToast('Could not add') }
   }, [sym, showChartToast])
   const createAlertAtCursor = useCallback(async () => {
@@ -22298,11 +22315,15 @@ function StockChartBody({
   // (2026-12-10) ...and a date the symbol did not trade at (anchorInGap): the last bars before it are shown, and the chart
   // says so. Only where that is proved (anchorGapProved): never from a read still out, failed or short.
   const _gapBar = _anchorBox && _anchorFound >= 0 ? __heavy.filteredBars[_anchorFound] : null
+  // (2026-12-22) ...and a date before the symbol's CURRENT LISTING (its final first-trade day, `_firstTradeDate`): a reused
+  // symbol's intraday rows from before it are the last before the date, and its days start at the listing (anchorGapProved)
+  const _listedMs = _firstTradeDate ? _dateToMs(_firstTradeDate) : null
   const _anchorGap = !!_gapBar && !barsOverridePending && (!!barsOverride || (BARSTORE && !isValidating)) && anchorGapProved({
-    dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs,
+    dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
     ownRows: barsOverride ? __heavy.filteredBars : null,
     settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow } : {}) } catch { return null } },
   })
+  const _gapBeforeListing = _anchorGap && Number.isFinite(_listedMs) && _listedMs > _dateToMs(anchorDate)
   const _anchorHistoryDone = anchorHistoryDone({
     anchorEarliest: !!anchorEarliest, hasOverride: !!barsOverride, overridePending: !!barsOverridePending, intraday: !!isIntraday,
     validating: !!isValidating, fetchDepth, fullTarget: _fullTarget, store: !!BARSTORE, deepPending: () => storeDeepPending(sym, resolvedTf),
@@ -22315,7 +22336,11 @@ function StockChartBody({
       data-live-badge={liveBadge}>
       {_anchorGap && (
         <div className={styles.replayBadge} role="status" data-view-date-note="">
-          {`No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
+          {/* (review of #6008, F1) before the current listing: the listing named and what the rows shown are, never an issuer
+              (a final `first_trade_date` can be the vendor's list_date: a reused symbol, or the same company listed again) */}
+          {_gapBeforeListing
+            ? `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}. ${sym}'s current listing began ${_mdy(_firstTradeDate)}; shown: earlier rows under the symbol, to ${_mdy(_gapBar.t)}`
+            : `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
         </div>
       )}
       {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
