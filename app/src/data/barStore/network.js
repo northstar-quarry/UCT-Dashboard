@@ -39,7 +39,7 @@
 
 import { isRatioSymbol } from '../../lib/ratioSymbol'
 import { barsLaneRequest, barsBeforeUrl, promoteLaneRequest } from '../../utils/prefetchBars'
-import { lastPress, ensurePressClock, PRESS_OR_TYPE } from '../../lib/pressClock'
+import { lastPress, ensurePressClock, onPress, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { serverNow } from '../../lib/serverClock'
 import { historyWindowUrl, prependOlder, etDateOf, HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS, lakeTargetBars } from '../../utils/historyPrepend'
 import {
@@ -330,6 +330,8 @@ export function lastTextInput() {
   const text = lastPress(_TEXT_ONLY)
   return text >= lastPress(_KEY_OR_POINTER) ? text : -Infinity
 }
+/** `cb(event)` at the next key or pointer press (the presses that end `lastTextInput`'s text). Returns the release. */
+export function onTextEnd(cb) { return onPress(cb, _KEY_OR_POINTER) }
 
 /** A background deepening's window lands within this long even when the page is never idle. */
 export const DEEPEN_IDLE_TIMEOUT_MS = 1000
@@ -418,6 +420,8 @@ export function createNetwork({
   lastInput = lastTypedInput,
   // () => ms of the last text input alone (a background window's typing hold, `_landBackground`; tests pass their own)
   lastText = lastTextInput,
+  // (cb) => release: `cb` at the next key or pointer press, the end of a background window's typing hold (tests pass their own)
+  pressEnds = onTextEnd,
   // () => ms of the last key / pointer press / text input (the shown depth's quiet gate; tests pass their own)
   lastPress = lastPagePress,
   // () => ms now, on THEIR clock: the PC's (lib/pressClock). ⛔ Never `now`, which the app's store sets to the server's
@@ -1679,15 +1683,24 @@ export function createNetwork({
       // gap between two keys, so the window waits for the rest of that quiet and for idle time again, BG_LAND_TYPING_MAX_MS
       // at most from its first idle time. What is asked is unchanged, and so is the order: a job queued for the key
       // meanwhile lands it first (`_flushIdle`: `now`), and Enter leaving the key drops it by the rule above.
+      // The hold ENDS at Enter, an arrow or a pointer press (`pressEnds`), not at the rest of the quiet: a window held when
+      // the switch is made gets its next idle time, as it did before the hold (held on, it landed ~0.4 s after Enter, in
+      // the preparation of the member's next press; the double buffer's other layer still holds the old key).
       const t0 = pressNow()
-      let timer = null
-      pending.run = (now = false) => {
-        if (r.idleLand !== pending) return
+      let timer = null, unpress = null
+      const unhold = () => {
         if (timer != null) { clearTimer(timer); timer = null }
+        if (unpress) { try { unpress() } catch { /* gone */ } unpress = null }
+      }
+      const again = () => { unhold(); if (r.idleLand === pending) pending.cancel = idle(pending.run) }
+      pending.run = (now = false) => {
+        unhold()
+        if (r.idleLand !== pending) return
         const left = now === true ? 0 : BG_LAND_TYPING_QUIET_MS - sincePress(lastText())
         if (left > 0 && sincePress(t0) < BG_LAND_TYPING_MAX_MS) {
-          pending.cancel = () => { if (timer != null) { clearTimer(timer); timer = null } }
-          timer = setTimer(() => { timer = null; if (r.idleLand === pending) pending.cancel = idle(pending.run) }, left)
+          pending.cancel = unhold
+          timer = setTimer(again, left)
+          unpress = pressEnds(again)
           return
         }
         r.idleLand = null

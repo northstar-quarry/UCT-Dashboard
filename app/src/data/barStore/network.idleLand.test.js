@@ -252,6 +252,91 @@ describe('a background window does not land while a ticker is being typed', () =
     expect(oldest(c.w), 'CONTROL').toBe(OPEN)
   })
 
+  it('a window already held ends its hold at the next key or pointer press: its next idle time, not the rest of the quiet; the listener is released', async () => {
+    const typedAt = { at: -Infinity }
+    const subs = new Set()
+    const pressEnds = (cb) => { subs.add(cb); return () => { subs.delete(cb) } }
+    const press = () => { for (const cb of [...subs]) cb() }
+    const w = world({ lastText: () => typedAt.at, pressEnds })
+    w.registry.acquire(key)
+    w.net.fetchOnce(key)
+    await vi.advanceTimersByTimeAsync(20)
+    const bg = w.net.scrollBack(key, { priority: 'grid' })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(subs.size).toBe(0)                             // nothing listens before a hold
+    typedAt.at = Date.now() - 100
+    w.runIdle()                                           // held: the rest of the quiet is ~500 ms
+    await vi.advanceTimersByTimeAsync(5)
+    expect(oldest(w)).toBe(OPEN)
+    expect(w.idleQ.length).toBe(0)
+    expect(subs.size).toBe(1)                             // the hold listens for its end
+    typedAt.at = -Infinity                                // Enter: the text is no longer being typed...
+    press()                                               // ...and the press ends the hold at once
+    expect(subs.size).toBe(0)                             // released
+    expect(w.idleQ.length).toBe(1)                        // its next idle time is asked for now, ~500 ms early
+    w.runIdle()
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 900)
+    await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS)
+    expect(w.idleQ.length).toBe(0)                        // the quiet's timer was cleared with it: nothing asked again
+    expect(subs.size).toBe(0)
+  })
+
+  it('the hold releases its press listener however it ends: the quiet, the cap, a queued job, a chart that left the key', async () => {
+    const subs = new Set()
+    const pressEnds = (cb) => { subs.add(cb); return () => { subs.delete(cb) } }
+    // the quiet ends
+    {
+      const typedAt = { at: -Infinity }
+      const w = world({ lastText: () => typedAt.at, pressEnds })
+      w.registry.acquire(key)
+      w.net.fetchOnce(key)
+      await vi.advanceTimersByTimeAsync(20)
+      const bg = w.net.scrollBack(key, { priority: 'grid' })
+      await vi.advanceTimersByTimeAsync(20)
+      typedAt.at = Date.now() - 100
+      w.runIdle()
+      expect(subs.size).toBe(1)
+      await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS)
+      expect(subs.size, 'the quiet ended').toBe(0)
+      w.runIdle()
+      await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    }
+    // a job queued for the key lands it first
+    {
+      const typedAt = { at: -Infinity }
+      const w = world({ lastText: () => typedAt.at, pressEnds })
+      w.registry.acquire(key)
+      w.net.fetchOnce(key)
+      await vi.advanceTimersByTimeAsync(20)
+      const bg = w.net.scrollBack(key, { priority: 'grid' })
+      await vi.advanceTimersByTimeAsync(20)
+      typedAt.at = Date.now() - 100
+      w.runIdle()
+      expect(subs.size).toBe(1)
+      w.net.scrollBack(key)
+      await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+      expect(subs.size, 'a queued job landed it').toBe(0)
+    }
+    // the chart left the key (Enter) and the quiet ends: dropped, released
+    {
+      const typedAt = { at: -Infinity }
+      const w = world({ lastText: () => typedAt.at, pressEnds })
+      w.registry.acquire(key)
+      const stop = w.net.start(key)
+      await vi.advanceTimersByTimeAsync(50)
+      w.runIdle()
+      await vi.advanceTimersByTimeAsync(50)
+      typedAt.at = Date.now() - 100
+      w.runIdle()
+      expect(subs.size).toBe(1)
+      stop()
+      await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS)
+      w.runIdle()
+      expect(subs.size, 'dropped').toBe(0)
+    }
+  })
+
   it('a page nobody types on lands in its first idle time, as before', async () => {
     const { w, bg, typedAt } = await waiting()
     typedAt.at = Date.now() - BG_LAND_TYPING_QUIET_MS     // the last character is exactly the quiet old
@@ -338,6 +423,40 @@ describe("the typing hold on the page's own press clock", () => {
     const { w, bg } = await waitingOnPage()
     press()
     await vi.advanceTimersByTimeAsync(100)
+    w.runIdle()
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 900)
+  })
+
+  it.each([ENTER, ARROW, POINTER])('%s while a window is ALREADY held ends the hold at once: its next idle time, not the rest of the quiet', async (_, press) => {
+    const { w, bg } = await waitingOnPage()
+    typeChar()
+    await vi.advanceTimersByTimeAsync(100)
+    w.runIdle()                                           // held: ~500 ms of quiet left
+    await vi.advanceTimersByTimeAsync(5)
+    expect(oldest(w)).toBe(OPEN)
+    expect(w.idleQ.length).toBe(0)
+    press()
+    expect(w.idleQ.length).toBe(1)                        // its next idle time, asked for at the press
+    w.runIdle()
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 900)
+  })
+
+  it('CONTROL: the next character while held keeps it held (its keydown asks idle time again; its text holds it again)', async () => {
+    const { w, bg } = await waitingOnPage()
+    typeChar('N')
+    await vi.advanceTimersByTimeAsync(100)
+    w.runIdle()
+    await vi.advanceTimersByTimeAsync(5)
+    expect(oldest(w)).toBe(OPEN)
+    await vi.advanceTimersByTimeAsync(80)
+    typeChar('V')                                         // the next key of the same ticker
+    w.runIdle()
+    await vi.advanceTimersByTimeAsync(5)
+    expect(oldest(w), 'still held').toBe(OPEN)
+    expect(w.idleQ.length).toBe(0)
+    await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS)
     w.runIdle()
     await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
     expect(oldest(w)).toBe(OPEN - 900)
