@@ -649,7 +649,13 @@
  *  fixes `len`, and `color = tone(20)` was withheld "not an expression this lane reads as a colour" because only a hold for an
  *  untyped colour parameter was asked. The copy the call compiles answers now; asking is not a call (`simpleSpecialisation`'s
  *  `asked`). Rails: builder/memberPane/windowHeldColourFunction.test.js. */
-export const SCRIPT_ENGINE_VERSION = 123
+/** 124 = (pine/text-run-fold) A TEXT A FUNCTION BODY BUILDS IN ONE UNBROKEN RUN IS ONE TEXT AT EACH CALL SITE
+ *  (`objectFnInline.js::foldTextRuns`): a text literal, ascending literal-bounded loops over one literal append, plain appends.
+ *  The info-panel helper that pads a label with line breaks lost every label (`pine:state`). And a function's local changed
+ *  only by `+=` (`-=`, `*=`, `/=`, `%=`) is a reassigned local (`bodyNames`): it was read as its FIRST value (`t = "a"`,
+ *  `t += "b"` drew "a"; cells addressed by a `row += 1` counter all sat on the first row). Moves one committed script:
+ *  ict-killzones-pivots-tfo, 12 cells refused by name. Rails: engine/ast/textRunFold.test.js. */
+export const SCRIPT_ENGINE_VERSION = 124
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
