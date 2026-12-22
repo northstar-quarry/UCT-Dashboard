@@ -1,0 +1,213 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) the build was right and the reply said something false: a boundary at a setting's default, the door's list of what is drawn, a part called missing, the once-a-day sentence of an unread read, a symbol with no earnings reports, today among finished days, a reason that denies data UCT holds (api/services/door_reply_facts.py).",
+ "mutants": [
+  {
+   "id": "RF-1",
+   "mutant": "the boundary check reads comparisons against written numbers only, so 'at least N' over a setting whose default is N is cut for another quantity's strict test",
+   "file": "api/services/reply_claims.py",
+   "from": "    built = door_reply_facts.boundaries_with_settings(_code_boundaries(code), code)\n",
+   "to": "    built = _code_boundaries(code)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_THE_CASE_at_least_n_over_a_setting_whose_default_is_n_is_not_a_false_sentence"
+  },
+  {
+   "id": "RF-2",
+   "mutant": "a setting's test is added on a side the check never judged, so a sentence that was unjudged can now be called false",
+   "file": "api/services/door_reply_facts.py",
+   "from": "                held |= {c for c in classes if any(_SIDE[c] == _SIDE[h] for h in built[n])}\n",
+   "to": "                held |= set(classes)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_CONTROL_a_number_or_a_side_the_check_never_judged_stays_unjudged"
+  },
+  {
+   "id": "RF-3",
+   "mutant": "a product of a setting counts as a test at the setting's default",
+   "file": "api/services/door_reply_facts.py",
+   "from": "(?!=)\\s*\" + ref + r\"(?!\\s*[*/+\\-%^])\", text):",
+   "to": "(?!=)\\s*\" + ref, text):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_CONTROL_a_sentence_the_program_really_contradicts_is_still_found"
+  },
+  {
+   "id": "RF-4",
+   "mutant": "the door's own list of what a program draws says 'drawn a table' again",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        parts.append(door_reply_facts.drawing_words(calls, bool(parts)))",
+   "to": "        parts.append(\"drawn \" + \" and \".join(calls))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_THE_CASE_a_table_is_a_table_never_drawn_a_table"
+  },
+  {
+   "id": "RF-5",
+   "mutant": "a part of a big ask is called missing off the shipped reply alone, though the writer's own reply described it",
+   "file": "api/services/output_budget.py",
+   "from": "door_reply_facts.said_of_parts(result.get(\"reply\"), answer))",
+   "to": "result.get(\"reply\"))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_THE_CASE_a_part_the_writers_own_reply_described_is_not_said_missing"
+  },
+  {
+   "id": "RF-6",
+   "mutant": "the once-a-day sentence of a read whose use cannot be told off the text is taken out too",
+   "file": "api/services/door_reply_facts.py",
+   "from": "                if read_in_code(source, data_id) is False:\n",
+   "to": "                if read_in_code(source, data_id) is not True:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_CONTROL_a_read_the_program_reads_keeps_its_sentence"
+  },
+  {
+   "id": "RF-7",
+   "mutant": "the JavaScript turn no longer drops the once-a-day sentence of a read the program never reads",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_reply_facts.daily_notes_true(said, source, chart)",
+   "to": "            said = said",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_THE_TURN_the_unread_read_has_no_sentence_and_an_index_is_told_it_has_no_earnings"
+  },
+  {
+   "id": "RF-8",
+   "mutant": "a build that also reads something an index's chart has is told the symbol has none",
+   "file": "api/services/door_reply_facts.py",
+   "from": "        if not ids or any(k is None for k in kinds):\n",
+   "to": "        if not ids:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_CONTROL_not_ready_stays_where_the_door_does_not_know_the_symbol_has_none"
+  },
+  {
+   "id": "RF-9",
+   "mutant": "a company whose earnings are not in yet is told its symbol has none",
+   "file": "api/services/door_reply_facts.py",
+   "from": "        if doc is None or doc.get(\"familyState\") != \"none\" or not ids:\n",
+   "to": "        if doc is None or not ids:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_the_figures_in_hand_say_this_symbol_has_none"
+  },
+  {
+   "id": "RF-10",
+   "mutant": "the JavaScript turn says 'not ready' again under a build of earnings reports on an index",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            checked = door_reply_facts.symbol_none_line(checked, source, chart)",
+   "to": "            checked = checked",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_THE_TURN_the_unread_read_has_no_sentence_and_an_index_is_told_it_has_no_earnings"
+  },
+  {
+   "id": "RF-11",
+   "mutant": "a build left unwritten on a fund's chart is refused as 'did not return a program' again",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        return _refused(SHAPE_GATE, door_reply_facts.fund_refusal(trace[\"js\"].get(\"shape\"), chart)\n                        or \"the assistant",
+   "to": "        return _refused(SHAPE_GATE, None\n                        or \"the assistant",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_THE_TURN_a_funds_chart_is_refused_with_the_plain_reason"
+  },
+  {
+   "id": "RF-12",
+   "mutant": "any shape failure on a fund's chart is given the fund reason",
+   "file": "api/services/door_reply_facts.py",
+   "from": " or not problem.startswith(lead + \":\"):\n",
+   "to": ":\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_THE_CASE_a_build_sent_back_for_a_funds_chart_is_refused_in_plain_words"
+  },
+  {
+   "id": "RF-13",
+   "mutant": "today's session is denied over a build that reads the chart's own bar or clock",
+   "file": "api/services/door_reply_facts.py",
+   "from": "                or CLOSED_DAY_NOTE in text or not reads_finished_days_only(source)):\n",
+   "to": "                or CLOSED_DAY_NOTE in text):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_CONTROL_the_sentence_stays_where_it_may_be_true_or_claims_nothing"
+  },
+  {
+   "id": "RF-14",
+   "mutant": "today's session is denied on a daily chart, whose last bar is today",
+   "file": "api/services/door_reply_facts.py",
+   "from": " or not ast_interpret.is_below_a_day(chart.get(\"tf\"))\n",
+   "to": "\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_CONTROL_the_sentence_stays_where_it_may_be_true_or_claims_nothing"
+  },
+  {
+   "id": "RF-15",
+   "mutant": "'included once it closes' is read as the claim that today is counted now",
+   "file": "api/services/door_reply_facts.py",
+   "from": "            m = None if s.rstrip().endswith(\"?\") or _ONCE_CLOSED.search(s) else _TODAY_IN.search(s)\n",
+   "to": "            m = None if s.rstrip().endswith(\"?\") else _TODAY_IN.search(s)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_CONTROL_the_sentence_stays_where_it_may_be_true_or_claims_nothing"
+  },
+  {
+   "id": "RF-16",
+   "mutant": "the JavaScript turn leaves 'today's session is included' over finished days",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_reply_facts.with_closed_day_truth(said, source, chart)",
+   "to": "            said = said",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_THE_TURN_today_is_not_said_to_be_among_finished_days"
+  },
+  {
+   "id": "RF-17",
+   "mutant": "a reason is taken off on a chart the series is not served on, where it may be true",
+   "file": "api/services/door_reply_facts.py",
+   "from": "                if tf in (entry.get(\"charts\") or ()) and re.search(offered, text):\n",
+   "to": "                if re.search(offered, text):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_CONTROL_a_reason_the_door_cannot_call_false_stays_as_written"
+  },
+  {
+   "id": "RF-18",
+   "mutant": "a reason about a timeframe is taken off",
+   "file": "api/services/door_reply_facts.py",
+   "from": "                        and not _ABOUT_A_TIMEFRAME.search(why.group(0)) and held_and_offered(item[:why.start()])):\n",
+   "to": "                        and held_and_offered(item[:why.start()])):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_CONTROL_a_reason_the_door_cannot_call_false_stays_as_written"
+  },
+  {
+   "id": "RF-19",
+   "mutant": "a reason about something other than the item's own series is taken off",
+   "file": "api/services/door_reply_facts.py",
+   "from": "                if (why and _POINTS_BACK.match(why.group(\"subject\").strip())\n",
+   "to": "                if (why\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_CONTROL_a_reason_the_door_cannot_call_false_stays_as_written"
+  },
+  {
+   "id": "RF-20",
+   "mutant": "the reply keeps a reason that denies data beside the door's own line that UCT holds it",
+   "file": "api/services/definition_conversation.py",
+   "from": "            result = door_reply_facts.with_reason_true(result, chart)",
+   "to": "            result = result",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_THE_TURN_the_false_reason_is_gone_beside_the_doors_own_line"
+  },
+  {
+   "id": "RF-21",
+   "mutant": "the pieces of a pasted study are listed as parts left out again",
+   "file": "api/services/output_budget.py",
+   "from": "        parts = door_reply_facts.named_parts_only(parts, asked)",
+   "to": "        parts = parts",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_THE_CASE_a_pasted_study_has_no_parts_cut_at_its_semicolons"
+  },
+  {
+   "id": "RF-22",
+   "mutant": "an ask that holds code is still cut into parts by name",
+   "file": "api/services/door_reply_facts.py",
+   "from": "        if not listed or not on(BY_NAME_ENV) or holds_code(asked):\n",
+   "to": "        if not listed or not on(BY_NAME_ENV):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_the_named_parts_alone"
+  },
+  {
+   "id": "RF-23",
+   "mutant": "a piece that is program text is listed as a part",
+   "file": "api/services/door_reply_facts.py",
+   "from": "            if _CODE_PIECE.search(p):\n                continue\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_facts.py",
+   "expectRed": "test_the_named_parts_alone"
+  }
+ ]
+}
