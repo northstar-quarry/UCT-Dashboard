@@ -56,6 +56,16 @@ if (import.meta.env.PROD) {
   else window.addEventListener('load', startBeacon, { once: true })
 }
 
+// Keep the per-ticker localStorage caches bounded (tmeta:/tipo:, lib/persistence/tickerCachePrune.js): expired entries
+// out, at most TICKER_CACHE_CAP each, in idle slices. Loaded after the load event: never part of first-open bytes.
+{
+  const startPrune = () => setTimeout(() => {
+    import('./lib/persistence/tickerCachePrune').then((m) => m.pruneTickerCaches()).catch(() => {})
+  }, 0)
+  if (document.readyState === 'complete') startPrune()
+  else window.addEventListener('load', startPrune, { once: true })
+}
+
 // We no longer register a service worker — the previous SW used cache-first
 // for static assets, making bundle updates invisible until users manually
 // cleared site data. Browser HTTP cache + Cache-Control headers handle this

@@ -315,9 +315,10 @@ def _email_second_transport(alert_key, message, recipients):
 
 
 def emit(alert_key: str, severity: str, message: str, metadata: Optional[dict] = None,
-         *, email: bool = True) -> bool:
+         *, email: bool = True, discord: bool = True) -> bool:
     """Emit an alert if not throttled. Returns True if emitted. A CRITICAL alert
-    also pages Discord (fire-and-forget, own cooldown).
+    also pages Discord (fire-and-forget, own cooldown). `discord=False`: the producer
+    posts its own, fuller Discord message for this alert, so this one would be a duplicate.
 
     ⛔ THE THROTTLE IS PER (KEY, SEVERITY) AND THE ORDER BELOW IS WHY THAT MATTERS:
     this returns on the throttle BEFORE `_should_page_discord` runs, so anything
@@ -338,7 +339,7 @@ def emit(alert_key: str, severity: str, message: str, metadata: Optional[dict] =
             "metadata": metadata or {},
             "emitted_at": now,
         })
-        page = _should_page_discord(
+        page = discord and _should_page_discord(
             alert_key, severity, now,
             # TERM-011 step 3: the same OPS-class resolution the POST uses, so the
             # gate and the transport can never disagree about which channel exists.

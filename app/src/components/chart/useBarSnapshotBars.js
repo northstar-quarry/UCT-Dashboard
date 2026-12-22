@@ -29,6 +29,7 @@ import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnap
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
+import { windowHeldPastEnd } from '../../data/barStore/historyFeed'
 import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow, whileBoardShown } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
@@ -533,10 +534,15 @@ export function useBarSnapshotBars({
     return () => clearTimeout(id)
   }, [_cutShort, key])
   const _cutGaveUp = _cutShort && _cutGaveUpKey === key
+  // ⛔ (2026-12-22) A REPLAY NEVER HOLDS A BAR AFTER ITS CUTOFF. A window at a date before the symbol's series starts is
+  // answered with the series' FIRST rows (network `_beforeStartRows`: the date box frames them, "showing the earliest").
+  // Every one of them is after a replay's cutoff, where the chart cuts them all: so a replay reads that window as what
+  // it was before those rows were read, the settled empty window with its own note (`data` below).
+  const _replayPastEnd = !!replayCutoff && !_hasOverride && !!key && windowHeldPastEnd(key, snap?.bars)
   let chosen = null
   if (_overrideArr) chosen = barsOverride
   else if (barsOverridePending || _econId) chosen = null
-  else if (_deviceRefused) chosen = null
+  else if (_deviceRefused || _replayPastEnd) chosen = null
   // ⛔ (2026-12-10) the live feed's one forming candle, before any bar or answer, is not this chart: W / M keep the held
   // daily's weeks and months (below), anything else shows nothing
   else if (_loneCandle) chosen = _aggBars?.length ? _aggBars : null
@@ -1126,6 +1132,8 @@ export function useBarSnapshotBars({
   // ── `data` / `error`: the server's answer as the legacy SWR surfaced it ─────────
   const data = useMemo(() => {
     if (!snap) return undefined
+    // (2026-12-22) a replay at a date before the series starts: the empty window, said as one (`_replayPastEnd`)
+    if (_replayPastEnd) return { ticker: snap.sym, tf: snap.tf, bars: [], no_data: true, reason: 'empty_window', dated: true }
     if (snap.error === 'no_data' && !snap.bars.length && !snap.developing) {
       // (confirm A/B 46169544941) a terminal no_data for a key AT A DATE (a window before the listing) says so: the symbol
       // IS carried, so the provider sentence ("doesn't carry this symbol") would be untrue there
@@ -1159,7 +1167,7 @@ export function useBarSnapshotBars({
       // this source told its strategies "unknown" at every hour, so a closed newest bar was read as forming.
       newest_bar_is_forming: newestBarIsFormingOf(snap),
     }
-  }, [snap, _emptyWindowNote, _foreignVerdict, _viewDrawsNone])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [snap, _emptyWindowNote, _foreignVerdict, _viewDrawsNone, _replayPastEnd])  // eslint-disable-line react-hooks/exhaustive-deps
   const _snapError = useMemo(() => {
     const e = snap?.error
     if (!e || e === 'no_data') return undefined

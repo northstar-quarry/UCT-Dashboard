@@ -199,7 +199,7 @@ import { runtimePaneEnabled, runtimePaneBuilt, runtimePanePermitted } from './ru
 // never imported by the compute closure.
 import './lowerTfGate.js'
 import { runtimeWarmupOf, RUNTIME_OBJECTS_KEY, withRunHalfState, carriesRunHalf, runHalfOf } from './runtime/runtimeObjects'
-import { parsePartId, partDefinition, partDefinitionsOf, isMultiPane, wholeOfPart } from './paneParts'
+import { parsePartId, partDefinition, partDefinitionsOf, partDrawings, isMultiPane, wholeOfPart } from './paneParts'
 import { LIMIT_NAMES } from './runtime/limits'
 import { registeredObjectRuntimeValues, inputsAtDefaults, registerObjectComputeFor } from './objectRuntimeSeam.js'
 import { manifestAtDefaults } from './paramLiteral.js'
@@ -3383,18 +3383,26 @@ export function computeFor(def, bars, inputs, ctx) {
 registerObjectComputeFor(computeFor)
 
 const _partCols = new WeakMap()
-/** A non-home part's view of its whole's columns: the same columns and every marker on them (errors, pending, reads)
- *  except the drawings, which the home part draws. The home part reads the record itself. Same object per record. */
+/** A part's view of its whole's columns: the same columns and every marker on them (errors, pending, reads), and the
+ *  drawings that are its own (`paneParts.partDrawings`: nearly always the home part's, all of them). A part that draws the
+ *  whole run's drawings reads the record itself. Same object per record and part. */
 function partColumns(cols, part) {
-  if (!cols || typeof cols !== 'object' || (part.partOf && part.partOf.home)) return cols
-  let hit = _partCols.get(cols)
+  if (!cols || typeof cols !== 'object') return cols
+  const all = cols[RUNTIME_OBJECTS_KEY]
+  let byPart = _partCols.get(cols)
+  // (a record's drawings may be put on it after it was first read)
+  if (!byPart || byPart.all !== all) { byPart = { all, parts: new Map() }; _partCols.set(cols, byPart) }
+  let hit = byPart.parts.get(part.id)
   if (hit) return hit
+  const mine = partDrawings(all, part)
+  if (part.partOf && part.partOf.home && mine === (all || null)) return cols
   hit = {}
   for (const k of Reflect.ownKeys(cols)) {
     if (k === RUNTIME_OBJECTS_KEY) continue
     Object.defineProperty(hit, k, Object.getOwnPropertyDescriptor(cols, k))
   }
-  _partCols.set(cols, hit)
+  if (mine) Object.defineProperty(hit, RUNTIME_OBJECTS_KEY, { value: mine, enumerable: false, configurable: true })
+  byPart.parts.set(part.id, hit)
   return hit
 }
 

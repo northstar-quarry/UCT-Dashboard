@@ -1,4 +1,4 @@
-import { mergeMonotonic } from './barsMerge'
+import { mergeMonotonic, seriesStartStamp } from './barsMerge'
 import { serverStampNow } from '../lib/serverClock'
 import { BAR_BUDGET_DESKTOP, barBudget, registerBarHolder, isDailyTf } from '../lib/barBudget'
 // Synchronous in-memory LRU cache of chart bars, keyed by `${SYM}_${TF}`.
@@ -101,7 +101,11 @@ export function memPut(sym, tf, bars, { savedAt, meta } = {}) {
 // an equal tail (see mergeMonotonic `curIsNewer`).
 export function memPutMonotonic(sym, tf, bars, { savedAt, delta = false, startedAt = null, meta = null } = {}) {
   if (!sym || !tf || !bars?.length) return null
-  const cur = _map.get(_key(sym, tf))
+  const held = _map.get(_key(sym, tf))
+  // (2026-12-22) a record written under another series-start statement, or under none, is not a base for this write
+  // (barsMerge `seriesStartStamp`, barsIDB's stamp rule): it is replaced, never merged, so the rows a reused ticker's
+  // entry dropped do not stay in memory under the new write. Two writes with no statement: exactly as before.
+  const cur = held && seriesStartStamp(held.meta) !== seriesStartStamp(meta) ? null : held
   const curIsNewer = Number.isFinite(startedAt) && Number.isFinite(cur?.savedAt) && cur.savedAt > startedAt
   const next = mergeMonotonic(cur?.bars ?? null, bars, { delta, curIsNewer })
   if (next && next === cur?.bars && meta) cur.meta = meta   // same rows, newer provenance

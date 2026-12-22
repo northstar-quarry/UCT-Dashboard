@@ -93,6 +93,9 @@ export const ACTION = Object.freeze({
   // (2026-12-11) an intraday entry no chart shows keeps only its newest `rows` (registry.trimView: the neighbour hold's rows
   // that are not about to be shown); its deep history is joined again from the lake on demand
   TRIM_VIEW: 'trim-view',
+  // (2026-12-22) the page learned where this symbol's intraday series starts (`start`: `{ own, from }`, or null: the server
+  // stopped stating it) from an answer of ANOTHER key of the symbol (registry: seriesStart.js; reducer `reduce`)
+  SERIES_START: 'series-start',
 })
 
 /** Where the developing bar's current value came from. */

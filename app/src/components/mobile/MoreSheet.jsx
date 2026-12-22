@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import useSWR from 'swr'
 import { useAuth } from '../../context/AuthContext'
@@ -80,13 +81,21 @@ export const NAV_SECTIONS = [
 const WEBSITE_URL = 'https://whop.com/uncharted/uncharted'
 
 // Every row draws the same leading icon and trailing chevron: one helper each (the menu ships in the first-open bundle).
+export const SIGN_OUT_ARM_MS = 4000
 const lead = (name) => <span className={styles.icon} aria-hidden="true"><UIcon name={name} size={20} /></span>
 const trail = (name = 'chevronRight') => <span className={styles.chev} aria-hidden="true"><UIcon name={name} size={16} /></span>
 
 export default function MoreSheet({ open, onClose }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { user, plan, isPaid } = useAuth()
+  const { user, plan, isPaid, logout } = useAuth()
+  // Sign out (top-tier audit #14): the menu's last row. Two taps, so a thumb brushing the bottom of the sheet never
+  // signs a member out (in the phone app that also drops the saved sign-in): the first tap arms it for SIGN_OUT_ARM_MS.
+  const [signOutArmed, setSignOutArmed] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+  const armTimer = useRef(null)
+  useEffect(() => { if (!open) setSignOutArmed(false) }, [open])
+  useEffect(() => () => clearTimeout(armTimer.current), [])
   const isAdmin = user?.role === 'admin'
   const showAll = isPaid  // admin + pro/premium/lifetime (AuthContext single source)
   // Where the client may not sell (the phone apps) a locked row says so plainly and goes nowhere (QA pass 2).
@@ -113,6 +122,21 @@ export default function MoreSheet({ open, onClose }) {
 
   if (!open) return null
   const go = (to) => { onClose?.(); navigate(to) }
+  const signOut = async () => {
+    if (signingOut) return
+    if (!signOutArmed) {
+      setSignOutArmed(true)
+      clearTimeout(armTimer.current)
+      armTimer.current = setTimeout(() => setSignOutArmed(false), SIGN_OUT_ARM_MS)
+      return
+    }
+    clearTimeout(armTimer.current)
+    setSigningOut(true)
+    try { await logout?.() } finally {
+      onClose?.()
+      navigate('/login', { replace: true })   // the same landing as Settings > Sign out
+    }
+  }
   const isActive = (to) => pathname === to || pathname.startsWith(`${to}/`)
 
   const planLabel = isAdmin ? 'Admin'
@@ -235,6 +259,20 @@ export default function MoreSheet({ open, onClose }) {
               {trail()}
             </a>
           </PurchaseSurface>
+          {user && (
+            <button
+              type="button"
+              className={`${styles.item} ${signOutArmed ? styles.signOutArmed : ''}`}
+              data-sign-out={signOutArmed ? 'armed' : 'idle'}
+              aria-busy={signingOut || undefined}
+              onClick={signOut}
+            >
+              {lead('unlock')}
+              <span className={styles.itemLabel}>
+                {signingOut ? 'Signing out…' : signOutArmed ? 'Tap again to sign out' : 'Sign out'}
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </Sheet>
