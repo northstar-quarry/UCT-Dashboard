@@ -74,6 +74,7 @@ def test_the_committed_term_list_is_hashes_only():
     "badword", "this is a BADWORD", "b4dw0rd", "bad\u200bword", "baaaadword", "b a d w o r d",
     "\uff42\uff41\uff44\uff57\uff4f\uff52\uff44",          # full-width letters (NFKC)
     "I will hurt you now", "hurt  you\u2060 now",
+    "bad\u202eword", "bad\u2066word", "bad\u00adword",   # bidi override / isolate, soft hyphen: every format char (Cf)
 ])
 def test_evasions_still_match_the_block_list(text):
     assert ugc_filter.match_terms(text)[:2] in {("block", "hate"), ("block", "violence")}

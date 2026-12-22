@@ -88,6 +88,7 @@ import Checkbox from '../ui/Checkbox'
 import { routeIndicatorAuthoring } from '../../agent/indicatorEntry'
 import { onFavoriteToolsChange, readFavoriteTools, toggledFavorites, writeFavoriteTools } from './drawToolFavorites'
 import { scriptOpenTarget, formulaEditorOpensStudio } from './builder/scriptDoors'
+import { receiptAlertTarget } from './builder/studio/receiptAlert'
 
 // ─── SVG icon factory ────────────────────────────────────────────────────────
 const I = (children) => (
@@ -2090,6 +2091,7 @@ function ChartToolbar({
               chartInstances={chartInstances}
               initial={alertInitial}
               chartId={chartId}
+              chartTf={tf}
             />
           )}
         </div>
@@ -2318,7 +2320,11 @@ function ChartToolbar({
 
         {saveReceipt && (
           <Suspense fallback={null}>
-            <SaveReceipt receipt={saveReceipt} anchorRef={anchorRef || favBoundsRef} onDismiss={() => setSaveReceipt(null)} />
+            <SaveReceipt receipt={saveReceipt} anchorRef={anchorRef || favBoundsRef} onDismiss={() => setSaveReceipt(null)}
+              // ⭐ (2026-12-21) "Set an alert" on what was just saved: the SAME form the bell and the chip open, on this
+              // indicator's instance on this chart (`receiptAlert.js`); not offered when it is not on the chart
+              onSetAlert={receiptAlertTarget(saveReceipt, chartInstances, currentSym)
+                ? () => { setAlertInitial(receiptAlertTarget(saveReceipt, chartInstances, currentSym)); setAlertPopoverOpen(true) } : null} />
           </Suspense>
         )}
 

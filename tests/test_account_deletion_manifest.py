@@ -55,7 +55,21 @@ def _doc_purged() -> set[str]:
 #: and a second database's `| **Anonymised** (<db>) |` columns), and the tables `_cascade_delete_user`
 #: deletes beside the account row. Each has its own rail below.
 _NOT_A_DELETE = ("| **Anonymised** |", "| **With the account row** |", "| **Anonymised** (",
-                 "| **Former member** (")
+                 "| **Former member** (", "| **Staff column** |")
+
+
+def test_the_doc_lists_as_STAFF_COLUMNS_exactly_what_the_purge_clears():
+    """2026-12-21: the id or email of the admin who acted, cleared when that admin's own account is deleted."""
+    from api.services.journal_two import account_purge
+    conn = sqlite3.connect(":memory:")
+    try:
+        report = account_purge.purge_user_data("j4-manifest-probe-no-such-user", conn)
+    finally:
+        conn.close()
+    runtime = set(report["staff_columns_cleared"])
+    doc = _doc_rows_marked("| **Staff column** |")
+    assert {"ticket_messages", "admin_todos"} <= runtime, runtime     # non-vacuity, by name
+    assert doc == runtime == {t for t, _c, _h in account_purge._STAFF_CLEARED}, (doc, runtime)
 _SECOND_DB_ANON_ROW = re.compile(r"^\|\s*`([a-z][a-z0-9_]*)`\s*\|\s*`([a-z][a-z0-9_]*)`\s*\|\s*\*\*Anonymised\*\* \(")
 
 

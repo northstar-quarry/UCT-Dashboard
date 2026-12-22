@@ -767,6 +767,9 @@ def _sample_closed(book: dict) -> list[dict]:
         out.append(row)
     for row, q in zip(out, wsources._quartiles([r.pop("_size") for r in out])):
         row["size_quartile"] = q
+    # The same run-of-trades fields as the real scan (1e33cf0675: prior_result, day_order, day_load), else a new
+    # member's sample card split by "The trade before" read "no earlier trade" on every row.
+    wsources._sequence(out)
     return out
 
 

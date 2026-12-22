@@ -28,6 +28,7 @@ import { markerPercentText } from './markerValueText'
 import { createWindowedMarkers } from '../windowedChart'
 import { drawShape } from './objectCanvas'
 import { marks } from './alertMarks.js'
+import { createTextRows } from './markerTextRows.js'
 
 /** ⭐⭐ VISUAL STEP 3c (2026-12-08) — THE FULL MARKER SET. Lightweight-charts 5.2 draws four marker shapes; Pine names
  *  twelve. The four go to LWC's own markers exactly as before; every other shape is drawn by a series primitive
@@ -101,12 +102,16 @@ export function paintTextLabel(ctx, mk, x, cy, up, scale = 1) {
   ctx.fillText(String(mk.text), x, bTop + h / 2)
 }
 
-function glyphText(ctx, mk, x, cy, s, under) {
+function glyphText(ctx, mk, x, cy, s, under, rows = null) {
   ctx.font = '11px sans-serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = under ? 'top' : 'bottom'
   ctx.fillStyle = mk.color || '#2962FF'
-  ctx.fillText(String(mk.text), x, under ? cy + s / 2 + 2 : cy - s / 2 - 2)
+  const base = under ? cy + s / 2 + 2 : cy - s / 2 - 2
+  // (2026-12-21) a text that would lie on a neighbour's stands a row further from its bar (`markerTextRows.js`)
+  const mt = rows && typeof ctx.measureText === 'function' ? ctx.measureText(String(mk.text)) : null
+  const out = mt && Number.isFinite(mt.width) ? rows.offset(mt.width, x, base, under) : 0
+  ctx.fillText(String(mk.text), x, base + out)
 }
 
 /**
@@ -116,6 +121,7 @@ function glyphText(ctx, mk, x, cy, s, under) {
  *   (a candle host has high/low, a line host only value) or null.
  */
 export function paintGlyphMarkers(ctx, markers, m) {
+  const rows = createTextRows()
   for (const mk of markers) {
     if (Number.isFinite(mk.arrowPx)) { paintPineArrow(ctx, mk, m); continue }
     const glyph = GLYPH_OF[mk.shape] || (mk.edge || mk.stranded ? NATIVE_GLYPH[mk.shape] : null)
@@ -128,7 +134,7 @@ export function paintGlyphMarkers(ctx, markers, m) {
       ctx.save()
       drawShape(ctx, glyph, x, y, side, mk.color || '#2962FF')
       // its words go inward, where there is room
-      if (mk.text) glyphText(ctx, mk, x, y, side, mk.edge === 'top')
+      if (mk.text) glyphText(ctx, mk, x, y, side, mk.edge === 'top', rows)
       ctx.restore()
       continue
     }
@@ -159,7 +165,7 @@ export function paintGlyphMarkers(ctx, markers, m) {
     const cy = pos === 'aboveBar' ? yRef - GLYPH_GAP - s / 2 : pos === 'belowBar' ? yRef + GLYPH_GAP + s / 2 : yRef
     ctx.save()
     drawShape(ctx, glyph, x, cy, s, mk.color || '#2962FF')
-    if (mk.text) glyphText(ctx, mk, x, cy, s, pos === 'belowBar')
+    if (mk.text) glyphText(ctx, mk, x, cy, s, pos === 'belowBar', rows)
     ctx.restore()
   }
 }

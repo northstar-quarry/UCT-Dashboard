@@ -55,7 +55,9 @@ def test_payload_shape_and_privacy():
     out = pp.track_record(tok, conn)
     assert out["displayName"] == "Pat G"
     assert out["stats"]["tradeCount"] == 2
-    assert out["stats"]["totalPnl"] == 100.0            # gross, dollars included
+    # NET of fees, dollars included: the public total reads the long/short distribution, which is net since
+    # 076b41b4e7 ("one definition per statistic"); 200 - 100 gross less the two trades' $1 fees.
+    assert out["stats"]["totalPnl"] == 98.0
     assert out["stats"]["winRate"] == pytest.approx(0.5)
     assert len(out["curve"]) == 2
     assert out["recentTrades"][0]["symbol"] == "NVDA"

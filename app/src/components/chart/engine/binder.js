@@ -141,7 +141,7 @@ import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighb
 import { rescaleOf, rescalePriceFormat } from './rescale'
 // ⭐ P2b — what a render state dropped, for the member's drawing note.
 import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
-import { aheadSig, drawnHidden, drawnSig, withAheadStyled, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
+import { aheadSig, drawnHidden, drawnSig, fillThing, withAheadStyled, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
 import { LISTING_LATER_NOTES } from './ast/interpret'
@@ -3614,7 +3614,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // ⭐ UCT RS design round (2026-11-08) — `fill.activeWhen`: a band the member
       // switches (the RS line's "Shade vs average"). Off ⇒ exactly the no-fill
       // path below: the primitive comes off, the columns are untouched.
-      const fillWith = fillSpec && typeof fillSpec.with === 'string' && fillActiveFor(fillSpec, b) ? fillSpec.with : null
+      // (a member may switch the fill off on this chart and keep the line: `fillThing`, the panel's own row)
+      const fillWith = fillSpec && typeof fillSpec.with === 'string' && fillActiveFor(fillSpec, b) && !drawnHidden(b.inst, fillThing(b.plot.key)) ? fillSpec.with : null
       if (fill && (b.source !== 'same' || !fillWith)) {
         attempt(() => series.detachPrimitive(fill.primitive))
         fill = null
