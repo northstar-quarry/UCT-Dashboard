@@ -1564,6 +1564,7 @@
   "array.max",
   "array.median",
   "array.min",
+  "array.mode",
   "array.new",
   "array.new_bool",
   "array.new_box",

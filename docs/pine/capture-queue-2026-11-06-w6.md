@@ -35,7 +35,8 @@ What W6-T8 serves (`runtime/maps.js`, in `collections.js`'s one table): `new` (k
 a present key keeps its place (the reference: "the order does not change"); a key removed and then put again is a new
 key, at the end (the reference calls it new; the manual names removal as "the only exception"). A map holds at most
 50,000 pairs (the manual); the 50,001st stops by name. Runtime pane only: the C18 object door refuses the whole family
-as master did. `for [k, v] in` a map stays refused (W6-F1, T6).
+as master did. `for [k, v] in` a map is served since engine 126 and graded by `vw-w6-forin-map-rddt-1d-2026-11-16`;
+a map changed while it is walked stays refused (Q-SHM-3, `capture-queue-2026-12-22-symbol-helper-map-loop.md`).
 
 | id | probe | chart | question | engine today |
 |---|---|---|---|---|
@@ -65,7 +66,8 @@ float (no fractional element), now stop by name until H01-H02 / I01-I03 are capt
 does not change it; I04 measures it for the coordinator.
 
 Note for the reviewer: `array.mode`'s reference entry does state a tie rule ("it returns the smallest value"); the
-breakdown keeps it refused until W6-A1 (review B3), so M01 confirms the sentence before it is served.
+breakdown kept it refused until W6-A1 (review B3). ⭐ Engine 126 serves it on that sentence, by the owner's order; M01
+is still uncaptured, so it is documented and not measured (Q-SHM-1).
 `array.sort_indices` on text, and its `na` ordering, are served on master (a pre-W6 choice: JavaScript string order,
 `na` sinks); T01-T08 and S03-S04 measure them, and W6-T5 does not change them (it would move the live C18 door).
 

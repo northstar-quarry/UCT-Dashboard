@@ -443,6 +443,70 @@ const closeOf = (toks, open) => {
   return -1
 }
 
+// ── ⭐⭐ ENGINE 126 — `for [key, value] in <map>` ──────────────────────────────────────────────
+//
+// The Pine User Manual, Maps: "Maps maintain insertion order", and a `for…in` over a map hands the
+// key-value pairs in that order. CAPTURED: `vw-w6-forin-map-rddt-1d-2026-11-16` (K01-K03: a map put in the
+// order b, a, c is walked in three passes, b, a, c, each key beside its own value).
+// ⛔ A MAP CHANGED WHILE IT IS WALKED is in no capture (whether a key put during the walk is reached, whether
+// a removed one still is), so the walk is served only where the body provably leaves the map alone.
+
+/** Every `map.*` member that changes the map (Pine reference). */
+export const MAP_MUTATORS = Object.freeze(new Set(['put', 'put_all', 'remove', 'clear']))
+
+/** The targets of every map-changing call in the statements, and in every function of the script they call:
+ *  the changed name, or `null` where this reader cannot name it (a call's result, a change inside a called
+ *  function, whose own names mean nothing here). A method spelling (`x.clear()`) is listed whatever `x` is:
+ *  the lane, which knows its type, drops an array's. */
+export function mapChangeTargets(list, { isPunct, isDefined, fnDefs }) {
+  const out = new Set()
+  const seen = new Set()
+  const scan = (items, inFn) => {
+    for (const s2 of items || []) {
+      const ts = s2.header || []
+      for (let i = 0; i < ts.length; i += 1) {
+        const tk = ts[i]
+        if (!tk || tk.kind !== 'ident' || !isPunct(ts[i + 1], '(')) continue
+        const v = String(tk.value)
+        const dot = v.lastIndexOf('.')
+        const recv = dot >= 0 ? v.slice(0, dot) : ''
+        const member = v.slice(dot + 1)
+        if (dot >= 0 && MAP_MUTATORS.has(member) && recv !== 'array' && recv !== 'matrix' && !isDefined(member)) {
+          let target = recv || null
+          if (recv === 'map') {
+            const t = ts[i + 2]
+            target = t && t.kind === 'ident' && (isPunct(ts[i + 3], ',') || isPunct(ts[i + 3], ')')) ? String(t.value) : null
+          }
+          out.add(inFn ? null : target)
+        }
+        const fn = fnDefs.has(v) ? v : (dot > 0 && fnDefs.has(member) ? member : null)
+        if (fn && !seen.has(fn)) { seen.add(fn); scan(fnDefs.get(fn).body, true) }
+      }
+      scan(s2.sub, inFn)
+    }
+  }
+  scan(list, false)
+  return out
+}
+
+/** Is `name` bound exactly once in `list` (at any depth), to a map made there and then (`map.new<…>()` or
+ *  `map.copy(…)`), never assigned again, and no parameter of any function? Two different names that both are
+ *  hold two different maps: neither can be the other's second name. */
+export function isOwnNewMap(list, name, { isPunct, fnDefs }) {
+  for (const def of fnDefs.values()) {
+    if (def.overloaded || (def.params || []).some((p) => p.name === name)) return false
+  }
+  const mine = bindingsOf([...(list || []), ...[...fnDefs.values()].flatMap((d) => d.body || [])], isPunct)
+    .filter((b) => b.names.includes(name))
+  if (!mine.length || mine.some((b) => b.op !== '=' || b.names.length !== 1)) return false
+  // a function's body is listed twice (in the script and as its definition): one binding, one token
+  if (new Set(mine.map((b) => b.rhs[0])).size !== 1) return false
+  const { rhs } = mine[0]
+  if (!rhs.length || (rhs[0].value !== 'map.new' && rhs[0].value !== 'map.copy')) return false
+  const open = rhs.findIndex((x) => isPunct(x, '('))
+  return open > 0 && closeOf(rhs, open) === rhs.length - 1
+}
+
 export function bodyMayWriteList(list, name, opts) {
   const { allowed = null, isPunct, isDefined, fnDefs, reassignKeepsWalk = false, followHelpers = false } = opts
   const seenFns = new Set()

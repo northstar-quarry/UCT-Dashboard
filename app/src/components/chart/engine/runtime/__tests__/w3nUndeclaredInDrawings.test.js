@@ -8,6 +8,11 @@
 //   volume-profile-auto-line-v2                `time(timeframe)` (function form)     -> real missing builtin
 // and `ta.correlation` (heat-map-seasons, v5) is the same name in its v5 spelling.
 //
+// ⭐⭐ ENGINE 126 — `correlation` OVER RUNTIME STATE IS SERVED: the capture this file waited for exists
+// (`vw-bi-correlation-{v4,v6}-spy-1d-2026-11-19`, graded by `vendorHarness.correlationRuntime.test.js`). TradingView's
+// number DOES leave [-1, 1] over a source with `na` holes, by the same composition that gave -47.64 here.
+// What follows is the outcome as it stood until then.
+//
 // OUTCOME (D3 fix r1): NOTHING is served by the runtime lane. The first build re-spelled
 // `correlation` over runtime state through the host lane's builder, but the committed capture
 // (r11-corr-pct-spy-2026-09-11.json) pins only na-free self-correlation, and over a source that
@@ -84,16 +89,28 @@ const near = (ours, ref) => {
 
 const GAP_SLOT = 'var float z = na\nz := bar_index % 7 == 3 ? na : close\n'
 
-describe('correlation over runtime state stays refused by name (no capture pins na handling)', () => {
+describe('correlation over runtime state (engine 126)', () => {
   it.each([
     ['v5 mutable slots', 5, 'plot(ta.correlation(x, y, 8))\n'],
     ['v4 mutable slots, bare spelling', 4, 'plot(correlation(x, y, 8))\n'],
     ['one slot and one bar field', 5, 'plot(ta.correlation(x, volume, 8))\n'],
-    ['the na-gapped slot probe that served -47.64', 5, `${GAP_SLOT}plot(ta.correlation(z, y, 5))\n`],
-  ])('%s', (_, version, body) => {
-    const r = refusalOf(version, body)
-    expect(r.guard).toBe('runtime:call-undeclared-builtin-state')
-    expect(r.token).toMatch(/correlation$/)
+  ])('%s: Pearson, from the definition', (_, version, body) => near(run(version, body), pearson(X, Y, 8)))
+  it('over a source with `na` holes it is the captured composition, past 1 included (row C4 of the capture)', () => {
+    const z = BARS.map((b, i) => (i % 7 === 3 ? NaN : b.c))
+    // each average skips its own holes: over the last n values it holds
+    const lastN = (xs, i, n) => xs.slice(0, i + 1).filter(Number.isFinite).slice(-n)
+    const mean = (a) => a.reduce((p, q) => p + q, 0) / a.length
+    const dev = (a) => Math.sqrt(mean(a.map((q) => (q - mean(a)) ** 2)))
+    const zy = z.map((q, i) => q * Y[i])
+    const out = run(5, `${GAP_SLOT}plot(ta.correlation(z, y, 5))\n`)
+    let past = 0
+    for (let i = 12; i < N; i += 1) {
+      if (!Number.isFinite(z[i])) continue
+      const [a, b, c] = [lastN(z, i, 5), lastN(Y, i, 5), lastN(zy, i, 5)]
+      expect(out[i], `bar ${i}`).toBeCloseTo((mean(c) - mean(a) * mean(b)) / (dev(a) * dev(b)), 6)
+      if (Math.abs(out[i]) > 1) past += 1
+    }
+    expect(past).toBeGreaterThan(0)
   })
   it('the wrong spelling for the version is refused the same way (v5 bare, v4 ta.)', () => {
     expect(refusalOf(5, 'plot(correlation(x, y, 8))\n').token).toBe('correlation')

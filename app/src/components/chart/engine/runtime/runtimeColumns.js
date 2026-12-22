@@ -171,7 +171,10 @@ export function probeRuntimeProgram(source, { objectsInRun = false } = {}) {
   } catch (err) {
     return { ok: false, refusal: { guard: 'runtime:build', message: String((err && err.message) || err) } }
   }
-  if (!built.ok) return { ok: false, refusal: built.refusal || { guard: 'runtime:build', message: '' } }
+  if (!built.ok) {
+    return { ok: false, refusal: built.refusal || { guard: 'runtime:build', message: '' },
+      ...((built.diagnostics || {}).requestParamsUnfixed ? { requestParamsUnfixed: built.diagnostics.requestParamsUnfixed } : {}) }
+  }
   let program
   try {
     // ⭐⭐ RT3 — lowered as the member door's FALLBACK document runs: from the
@@ -197,6 +200,8 @@ export function probeRuntimeProgram(source, { objectsInRun = false } = {}) {
     // ⭐ RS RATING L5 — the host's reading of each request (`pineRuntimeFrontend.js`), so the
     // member door can ask whether a run's requests are servable by the host's rules
     requestTargets: (program.requests || []).map((r) => r.target || null),
+    // ⭐ ENGINE 126 — the calls that hand a request's symbol or timeframe a value not fixed for the whole run
+    ...((built.diagnostics || {}).requestParamsUnfixed ? { requestParamsUnfixed: built.diagnostics.requestParamsUnfixed } : {}),
     // ⭐ RT5 — how many drawing operations the build lowered (0 unless asked).
     objectOps: (program.objectOps || []).length,
     // ⭐⭐ ENGINE 54 — each drawing-making op's source call and family (`objectSiteKey`), so the

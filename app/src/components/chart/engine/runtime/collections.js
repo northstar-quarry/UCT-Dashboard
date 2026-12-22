@@ -708,7 +708,7 @@ const MAP_FNS = buildMapFns({ CollectionError })
  *     an array the run cannot prove is float (`provablyFloat`).
  *  ⛔ Kept out of the table altogether, so the front end refuses them `runtime:array`
  *  at build: `percentile_linear_interpolation` (which interpolation), `standardize`
- *  (biased or unbiased stdev), `percentrank` (`<` or `<=` in practice), `mode` (ties).
+ *  (biased or unbiased stdev), `percentrank` (`<` or `<=` in practice).
  *  (The three binary searches were here too until the UDT unit served them from their own
  *  entries: `W19R2B_MEMBERS`.) */
 const W6A1 = 'the Pine v6 reference does not settle it, so the run stops here rather than '
@@ -911,6 +911,29 @@ const W6T5_MEMBERS = {
       // question this answer cannot raise. ⚰️ It stopped the signal-follow-through-ledger run on SPY at
       // its last bar (`array.median(btpArr)` over 161 whole bar counts), where TradingView prints "15".
       return xs[(n - 1) / 2]
+    },
+  },
+  // ⭐⭐ ENGINE 126 — `array.mode(id)`. The reference entry: "If there are several values with the same frequency, it
+  // returns the smallest value." So the winner is the highest count, and the smallest of the values that share it
+  // (an array of all-different values is the all-tied case: its smallest). ⛔ DOCUMENTED, NOT MEASURED: row M01 of
+  // the W6-A1 probe (`vw-w6-array-members.pine`, "M01 mode ties") has no capture yet. Equal means the same number
+  // (a built-in is not the operator rule: `indexOfValue`'s note on the binary searches).
+  // ⛔ An `na` element, and an empty array, are the W6-A1 questions the entry does not answer: each stops by name.
+  'array.mode': {
+    args: ['array'], returns: 'number',
+    fn: (a, budget) => {
+      budget.charge('ARRAY_OPERATIONS', a[0].length)
+      const xs = sortedAscending(realsNoNa(a[0], 'array.mode'))
+      if (!xs.length) throw unpinned('array.mode of an empty array')
+      let best = xs[0]
+      let bestRun = 0
+      let run = 0
+      for (let i = 0; i < xs.length; i += 1) {
+        run = i > 0 && xs[i] === xs[i - 1] ? run + 1 : 1
+        // ascending, so a later value takes the place only by a HIGHER count: a tie keeps the smaller value
+        if (run > bestRun) { bestRun = run; best = xs[i] }
+      }
+      return best
     },
   },
   'array.percentile_nearest_rank': {
@@ -1261,7 +1284,7 @@ const READS_ALL = new Set(['array.indexof', 'array.includes', 'array.sort_indice
   'array.sum', 'array.avg', 'array.median', 'array.stdev',
   // ⭐ W6-T5 — every new member that compares, reduces or formats the elements
   'array.lastindexof', 'array.range', 'array.abs', 'array.join', 'array.variance', 'array.covariance',
-  'array.percentile_nearest_rank', 'array.sort', 'array.every', 'array.some',
+  'array.percentile_nearest_rank', 'array.sort', 'array.every', 'array.some', 'array.mode',
   // ⭐ UDT unit — the binary searches compare every element
   'array.binary_search', 'array.binary_search_leftmost', 'array.binary_search_rightmost'])
 // ⭐ UIE PHASE 4 (M3) — only the members that READ are wrapped (profiled: wrapping every
@@ -1295,7 +1318,7 @@ const ARRAY_WRITES = Object.freeze({
   'array.fill': 'elements', 'array.insert': 'size', 'array.reverse': 'elements', 'array.sort': 'elements',
   'array.lastindexof': 'none', 'array.range': 'none', 'array.abs': 'none', 'array.join': 'none',
   'array.variance': 'none', 'array.covariance': 'none', 'array.percentile_nearest_rank': 'none',
-  'array.every': 'none', 'array.some': 'none',
+  'array.every': 'none', 'array.some': 'none', 'array.mode': 'none',
   // ⭐ UDT unit
   'array.binary_search': 'none', 'array.binary_search_leftmost': 'none', 'array.binary_search_rightmost': 'none',
   // ⭐ W6-T7
