@@ -302,10 +302,9 @@ describe('a switch onto rows the store holds: the body renders ONCE in the press
       for (const s of out) {
         expect(s.held, `${s.sym}: non-vacuity, the store held its rows before the press`).toBeGreaterThan(100)
         expect(s.drawnInPress, `${s.sym}: drawn by the press itself`).toBe(100 * SYMS[s.sym])
-        // (onto a LONGER row this harness adds one: its mocked library reports the visible range synchronously, inside the
-        // chart's draw, and the old view's right edge reads as "off the last bar" once (`lastBarOff`, the header). The
-        // real library reports the range from its own frame, after the press: the probe saw no such write in one.)
-        expect(s.press, `${tf} ${s.sym}: StockChart body renders inside the press`).toBe(HELD_PRESS_RENDERS + (s.longer ? 1 : 0))
+        // (onto a LONGER row too: before the fixes that press rendered twice on D and three times on 60m. The second was
+        // `setPaneLegendKeys(prev => prev)` from the draw pass, an equal write React could not drop early.)
+        expect(s.press, `${tf} ${s.sym}: StockChart body renders inside the press`).toBe(HELD_PRESS_RENDERS)
         expect(s.renders, `${tf} ${s.sym}: body renders until the chart is still`).toBeLessThanOrEqual(HELD_MAX_RENDERS[tf])
         expect(s.painted, `${s.sym} still drawn`).toBe(100 * SYMS[s.sym])
       }
