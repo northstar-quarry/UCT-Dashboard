@@ -15,10 +15,16 @@ chart. Rig drive of 21 Dec, three builds in fifteen (local, never in the repo):
 Both errors were one-line fixes the engine had named.
 
 ⭐⭐ (2026-12-22, the full measurement of master: 563 answers, local) the same again, 3 JavaScript builds: two had a first
-call of 30 s and 33 s and got no repair (a week's date read the chart does not serve), with 50 s of the turn unused;
-one was repaired and came back stopping (a choice setting with one option), with no call left. A fourth build read an
-earnings series the chart serves on daily charts only, on the weekly chart the member asked on: the check cannot run a
-build that reads data, so nothing was found, and the chart refused the whole script.
+call of 30 s and 33 s and got no repair (a week's date read, which the chart did not serve then), with 50 s of the turn
+unused; one was repaired and came back stopping (a choice setting with one option), with no call left. A fourth build
+read an earnings series the chart served on daily charts only, on the weekly chart the member asked on: the chart
+refused the whole script.
+
+⭐⭐ (2026-12-22, later the same day: the engine moved) a week's and a month's date are served now (#5970), so only the
+date of a period below a day is still refused by name (`PLAIN`). And a read the chart's timeframe is not served no longer
+stops the script (#6000): the chart leaves that one read blank, names it, and draws the rest; the days since a report
+are placed on weekly and monthly charts too, and the catalogue's ``charts`` says so. So such a build is no longer sent
+back: it ships, and its reply names the blank read (`with_blank_note`).
 
 So, in this order, all inside the lane's own calls (never one more):
 
@@ -31,8 +37,8 @@ So, in this order, all inside the lane's own calls (never one more):
 4. otherwise (a first build) it ships under `reply_for`: that it does not run yet, what the error is in plain words, and
    that "fix it" repairs it. Never the writer's account of what it draws. The follow-up is then told the error
    (`with_problem`);
-5. a financial read the chart serves on other timeframes only is sent back before it is offered, by name
-   (`unserved_problem`: the chart's own rule, `otherSymbols.js::financialDecision`, read from the same catalogue).
+5. a financial read the chart serves on other timeframes only is left blank by the chart, and the reply says so by
+   name (`with_blank_note`: the chart's own rule, `pineFinancial.js::financialChartsOf`, read from the same catalogue).
 
 `DOOR_STOPPED_BUILD=off` turns all of it off. ⛔ No function here raises or makes a model call. A turn whose build runs
 does exactly what it did.
@@ -73,8 +79,10 @@ PLAIN = (
     (re.compile(r"the id '([^']{1,40})' already names an? (\w+)"),
      lambda m: f"it draws two different kinds of drawing under one name ('{m.group(1)}'), and the chart keeps one "
                "drawing per name"),
-    (re.compile(r"a period's date is read on 'D' only"),
-     lambda m: "it reads the date of a week or a month, and the chart gives a date for finished days only"),
+    # (2026-12-22, #5970: a week's and a month's date are served) only a period below a day has no date
+    (re.compile(r"a period's date is read on 'D', 'W' and 'M' only"),
+     lambda m: "it reads the date of a period shorter than a day, and the chart gives a date for finished days, weeks "
+               "and months only"),
     (re.compile(r"more than ([\d,]+) drawings at once"),
      lambda m: f"it keeps more than {m.group(1)} drawings on the chart at once"),
     (re.compile(r"more than ([\d,]+) table cells"),
@@ -258,41 +266,89 @@ def repair_note(note: Any, source: Any, findings: Any) -> Any:
 _PLACED_ON = {"D": "daily", "1D": "daily", "W": "weekly", "1W": "weekly", "M": "monthly", "1M": "monthly"}
 
 
-def unserved_problem(data_ids: Any, chart: Any, catalogue: Callable[[], Any]) -> Optional[str]:
-    """⭐⭐ (2026-12-22, a weekly chart's earnings marks: the whole script was refused on the member's chart, and the
-    check, which cannot run a build that reads data, had said only "I couldn't test this one") A FINANCIAL READ THE
-    CHART SERVES ON OTHER TIMEFRAMES ONLY, on this daily, weekly or monthly chart: the sentence its repair is sent, or
-    None. The chart's own rule (`otherSymbols.js::financialDecision`: the catalogue's ``charts`` of the read does not
-    hold the chart's code, so it is refused by name and the script stops), read from the same catalogue
-    (``catalogue()``: `definition_conversation.formula_data_reads`). Never for a read with no ``charts``, another
-    family, or an intraday chart. Never raises."""
+#: what `bar.earnings().gap` reads on a daily chart: the move across a report (`scriptColumns.js::EARNINGS_GAP_READ`)
+EARNINGS_GAP_READ = "EV-FRG-D0"
+#: what a member reads of a read the chart leaves blank on this timeframe (the chart's own strip says the same:
+#: `scriptColumns.js::timeframeReadSentence`)
+BLANK_NOTE = ("{name} is served on a {served} chart only, so on this {here} chart it is left blank; the rest of this "
+              "indicator still draws.")
+BLANK_NOTES_MAX = 3
+_EARNINGS_CALL = r"[A-Za-z_$][\w$]*\.earnings\(\s*\)"
+_GAP_DIRECT = re.compile(_EARNINGS_CALL + r"\s*\.gap\b")
+_GAP_TAKEN = re.compile(r"\{[^{}]*\bgap\b[^{}]*\}\s*=\s*" + _EARNINGS_CALL)
+_EARNINGS_NAMED = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*" + _EARNINGS_CALL)
+
+
+def reads_earnings_gap(source: Any) -> bool:
+    """Does the program read the gap of `bar.earnings()`: `bar.earnings().gap`, `const { gap } = bar.earnings()`, or
+    `.gap` of a name it gave `bar.earnings()`? Never another object's `gap`. Never raises."""
+    try:
+        if not isinstance(source, str) or ".earnings(" not in source:
+            return False
+        if _GAP_DIRECT.search(source) or _GAP_TAKEN.search(source):
+            return True
+        return any(re.search(rf"(?<![\w$.]){re.escape(name)}\.gap\b", source)
+                   for name in set(_EARNINGS_NAMED.findall(source)))
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+def blank_reads(data_ids: Any, source: Any, chart: Any, catalogue: Callable[[], Any]) -> List[Tuple[str, str, str]]:
+    """⭐⭐ (2026-12-22) THE FINANCIAL READS THIS DAILY, WEEKLY OR MONTHLY CHART LEAVES BLANK: ``[(id, the charts that
+    serve it, this chart)]`` for each read of ``data_ids`` (and the gap of `bar.earnings()`, when ``source`` reads it:
+    `EARNINGS_GAP_READ`) whose catalogue ``charts`` does not hold this chart's code. The chart's own rule
+    (`pineFinancial.js::financialChartsOf`), read from the same catalogue (``catalogue()``:
+    `definition_conversation.formula_data_reads`). Never a read with no ``charts``, another family, or an intraday
+    chart (read another way: the last finished day). Never raises."""
     try:
         if not on() or not isinstance(chart, Mapping):
-            return None
+            return []
         here = _PLACED_ON.get(str(chart.get("tf") or "").strip().upper())
         if not here:
-            return None
+            return []
         reads = catalogue()
-        out: List[str] = []
-        only: List[str] = []
-        for value in data_ids or ():
-            entry = reads.get(value) if isinstance(value, str) and isinstance(reads, Mapping) else None
+        ids = [v for v in data_ids or () if isinstance(v, str)]
+        if EARNINGS_GAP_READ not in ids and reads_earnings_gap(source):
+            ids.append(EARNINGS_GAP_READ)
+        out: List[Tuple[str, str, str]] = []
+        for value in ids:
+            entry = reads.get(value) if isinstance(reads, Mapping) else None
             charts = entry.get("charts") if isinstance(entry, Mapping) else None
             if not isinstance(entry, Mapping) or entry.get("family") != "financial" or not isinstance(charts, list):
                 continue
             served = [_PLACED_ON[c] for c in charts if c in _PLACED_ON]
-            if not served or here in served:
+            if served and here not in served and all(value != got[0] for got in out):
+                out.append((value, " or ".join(served), here))
+        return out
+    except Exception:                                  # noqa: BLE001 -- the build ships as it would have
+        return []
+
+
+def with_blank_note(reply: Any, source: Any, chart: Any, catalogue: Callable[[], Any], data_ids: Any) -> str:
+    """``reply`` with one sentence for each read the chart leaves blank on this timeframe (`blank_reads`), in the
+    read's own words and never its id: a read the program lists and never makes is not said, and a sentence already
+    in the reply is not repeated. At most `BLANK_NOTES_MAX`. The build is never sent back for it: the chart draws the
+    rest (⚰️ `unserved_problem`, which sent it back while the chart refused the whole script). Never raises."""
+    text = str(reply or "")
+    try:
+        found = blank_reads(data_ids, source, chart, catalogue)
+        if not found:
+            return text
+        from api.services import door_reply_facts      # noqa: PLC0415
+        reads, said = catalogue(), 0
+        for value, served, here in found:
+            if value != EARNINGS_GAP_READ and door_reply_facts.read_in_code(source, value) is False:
                 continue
-            out.append(value)
-            only = only or served
-        if not out:
-            return None
-        return (f"data lists {', '.join(out[:5])}, which is served on a {' or '.join(only)} chart only, and this chart is "
-                f"{here}: the chart refuses that read and the whole script stops, so nothing draws. Do not read it "
-                f"here: build every part that does not need it, use a read this {here} chart serves for the rest "
-                "where one exists, and otherwise leave that part out and say so in `reply` and `not_built`")
-    except Exception:                                  # noqa: BLE001 -- the build goes on to its other checks
-        return None
+            name = door_reply_facts.plain_read_name(str(reads[value].get("words") or "").split(" (")[0].strip())
+            if not name or said >= BLANK_NOTES_MAX:
+                continue
+            said += 1
+            line = BLANK_NOTE.format(name=name, served=served, here=here)
+            if line not in text:
+                text = f"{text.rstrip()} {line}".strip()
+        return text
+    except Exception:                                  # noqa: BLE001
+        return str(reply or "")
 
 
 def told_it_stopped(turns: Any) -> bool:

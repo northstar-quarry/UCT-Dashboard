@@ -91,9 +91,13 @@ def test_a_read_not_served_for_another_symbol_is_refused_by_name_with_why():
 
 
 def test_its_placement_is_the_base_reads():
-    with pytest.raises(dconv._Refused) as e:
-        dconv.check_data_reads({"ops": [_create(SYM("EV-FRD-D0@NVDA"))]}, {"sym": "AAPL", "tf": "W"})
-    assert e.value.gate == "envelope:data-read-placement"
+    """(2026-12-22) The days since a report are served on a weekly chart now, so the read for another symbol is too;
+    on a chart of two weeks neither is."""
+    for read in ("EV-FRD-D0", "EV-FRD-D0@NVDA"):
+        dconv.check_data_reads({"ops": [_create(SYM(read))]}, {"sym": "AAPL", "tf": "W"})       # served: no refusal
+        with pytest.raises(dconv._Refused) as e:
+            dconv.check_data_reads({"ops": [_create(SYM(read))]}, {"sym": "AAPL", "tf": "2W"})
+        assert e.value.gate == "envelope:data-read-placement", read
 
 
 def test_the_member_who_named_nvda_gets_it_and_one_who_did_not_does_not(conv, clean_env, model):

@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-22) a build the door's own check saw stop on the member's chart: repaired whenever a call of the lane's own fits, before any lesser repair, with the line that raised the engine's message; a build of the turn that runs ships before it; a follow-up keeps the indicator it had; a first build's reply leads with the fact; a financial read the chart's timeframe is not served is sent back by name.",
+ "about": "(2026-12-22) a build the door's own check saw stop on the member's chart: repaired whenever a call of the lane's own fits, before any lesser repair, with the line that raised the engine's message; a build of the turn that runs ships before it; a follow-up keeps the indicator it had; a first build's reply leads with the fact; a financial read the chart's timeframe is not served is named blank in the reply and never sent back (the chart draws the rest); a week's and a month's date are served, so only a period below a day is said as a refused date.",
  "mutants": [
   {
    "id": "SB-1",
@@ -166,21 +166,21 @@
   },
   {
    "id": "SB-19",
-   "mutant": "a read this chart's timeframe is not served is offered all the same",
+   "mutant": "a read this chart leaves blank is not named in the reply",
    "file": "api/services/script_js_conversation.py",
-   "from": "                problem = problem or door_stopped_build.unserved_problem(\n                    declared_data(source), chart, dconv.formula_data_reads)\n",
+   "from": "            if named != said:\n                trace[\"js\"][\"blank_read_named\"] = True\n                said = named\n",
    "to": "",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
-   "expectRed": "test_THE_TURN_a_read_the_weekly_chart_is_not_served_is_sent_back_before_it_is_offered"
+   "expectRed": "test_THE_TURN_a_build_reading_earnings_on_a_weekly_chart_is_never_sent_back_and_a_blank_gap_is_named"
   },
   {
    "id": "SB-20",
-   "mutant": "a read served on this chart is sent back too",
+   "mutant": "a read served on this chart is named blank too",
    "file": "api/services/door_stopped_build.py",
-   "from": "            if not served or here in served:\n",
-   "to": "            if not served:\n",
+   "from": "            if served and here not in served and all(value != got[0] for got in out):\n",
+   "to": "            if served and all(value != got[0] for got in out):\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
-   "expectRed": "test_a_financial_read_served_on_other_charts_only_is_a_problem_on_this_chart_by_name"
+   "expectRed": "test_a_financial_read_served_on_other_charts_only_is_blank_on_this_chart_by_name"
   },
   {
    "id": "SB-21",
@@ -217,6 +217,60 @@
    "to": "",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
    "expectRed": "test_THE_ORDER_a_draft_that_stopped_and_claims_what_it_does_not_draw_is_repaired_for_the_stop"
+  },
+  {
+   "id": "SB-25",
+   "mutant": "the vocabulary lists the days since a report on a daily chart only again, so its build on a weekly chart is named blank",
+   "file": "app/src/components/chart/engine/ast/formulaDataReads.json",
+   "from": "        \"D\",\n        \"W\",\n        \"M\"\n      ],\n      \"otherSymbol\": true\n    },\n    {\n      \"ticker\": \"EV-FRD-DB1\",",
+   "to": "        \"D\"\n      ],\n      \"otherSymbol\": true\n    },\n    {\n      \"ticker\": \"EV-FRD-DB1\",",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_THE_CATALOGUE_the_days_since_a_report_are_on_all_three_charts_and_the_gap_on_a_daily_one"
+  },
+  {
+   "id": "SB-26",
+   "mutant": "the retired rule is put back: a week's or a month's date is said as one the chart does not give",
+   "file": "api/services/door_stopped_build.py",
+   "from": "    (re.compile(r\"a period's date is read on 'D', 'W' and 'M' only\"),\n     lambda m: \"it reads the date of a period shorter than a day, and the chart gives a date for finished days, weeks \"\n               \"and months only\"),\n",
+   "to": "    (re.compile(r\"a period's date is read on 'D'\"),\n     lambda m: \"it reads the date of a week or a month, and the chart gives a date for finished days only\"),\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_the_one_date_still_refused_is_a_period_below_a_day_in_the_engines_own_words"
+  },
+  {
+   "id": "SB-27",
+   "mutant": "any object's gap is read as the gap of bar.earnings()",
+   "file": "api/services/door_stopped_build.py",
+   "from": "        return any(re.search(rf\"(?<![\\w$.]){re.escape(name)}\\.gap\\b\", source)\n                   for name in set(_EARNINGS_NAMED.findall(source)))\n",
+   "to": "        return \".gap\" in source\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_the_gap_of_bar_earnings_is_read_off_the_program_and_never_another_gap"
+  },
+  {
+   "id": "SB-28",
+   "mutant": "a read the program lists and never makes is named blank",
+   "file": "api/services/door_stopped_build.py",
+   "from": "            if value != EARNINGS_GAP_READ and door_reply_facts.read_in_code(source, value) is False:\n                continue\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_the_blank_read_is_said_once_in_its_own_words_and_only_when_the_program_reads_it"
+  },
+  {
+   "id": "SB-29",
+   "mutant": "the gap of bar.earnings() on a weekly chart is not looked for, so nothing is said of it",
+   "file": "api/services/door_stopped_build.py",
+   "from": "        if EARNINGS_GAP_READ not in ids and reads_earnings_gap(source):\n            ids.append(EARNINGS_GAP_READ)\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_THE_CATALOGUE_the_days_since_a_report_are_on_all_three_charts_and_the_gap_on_a_daily_one"
+  },
+  {
+   "id": "SB-30",
+   "mutant": "the steps of a stopped build are not among the routes the telemetry store keeps",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"stopped_repair\", \"stopped_fallback\", \"stopped_reply\", \"stopped_kept_prior\", \"stopped_context\", \"blank_read_named\",\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_stopped_build.py",
+   "expectRed": "test_every_step_this_module_marks_on_a_turn_is_a_route_the_telemetry_store_keeps"
   }
  ]
 }

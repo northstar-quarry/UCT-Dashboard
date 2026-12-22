@@ -74,12 +74,13 @@ def test_the_field_hands_the_calendar_sessions_to_the_anchor_read():
 
 def test_the_catalog_serves_the_latest_read_daily_as_days_since():
     f = CATALOG["families"]["financial"]["fields"]["UCT_LATEST_EARNINGS_DAYS_SINCE"]
-    assert f["periods"] == {"D": "latest_report_day"} and f["derive"] == "daysSince" and f["charts"] == ["D"]
+    assert f["periods"] == {"D": "latest_report_day"} and f["derive"] == "daysSince"
+    assert f["charts"] == ["D", "W", "M"]                # (2026-12-22) a count of days is placed on a week and a month too
     assert f["store"] == "earnings_reports" and "reportLag" not in f
     assert "LATEST" in f["disclosure"] and "before the open" in f["disclosure"]
     assert "latest_report_day" in u.ANCHOR_SERIES and "report_day" in u.ANCHOR_SERIES
     row = [r for r in READS["reads"] if r["ticker"] == "EV-FRL-D0"]
-    assert row and row[0]["field"] == "UCT_LATEST_EARNINGS_DAYS_SINCE" and row[0]["charts"] == ["D"]
+    assert row and row[0]["field"] == "UCT_LATEST_EARNINGS_DAYS_SINCE" and row[0]["charts"] == ["D", "W", "M"]
     # the days-since read no longer claims UCT never holds the report's session
     rd = CATALOG["families"]["financial"]["fields"]["UCT_EARNINGS_DAYS_SINCE"]["disclosure"]
     assert "does not hold whether" not in rd and "before the open" in rd

@@ -1978,9 +1978,11 @@
       "field": "UCT_EARNINGS_DAYS_SINCE",
       "period": "D",
       "venue": "@event",
-      "words": "calendar days since the report, for the latest earnings report (the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
+      "words": "calendar days since the report, for the latest earnings report (the calendar days from an earnings report's date to each bar's last session, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
       "charts": [
-        "D"
+        "D",
+        "W",
+        "M"
       ],
       "otherSymbol": true
     },
@@ -1990,9 +1992,11 @@
       "field": "UCT_EARNINGS_DAYS_SINCE",
       "period": "D",
       "venue": "@event",
-      "words": "calendar days since the report, for the earnings report 1 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
+      "words": "calendar days since the report, for the earnings report 1 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each bar's last session, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
       "charts": [
-        "D"
+        "D",
+        "W",
+        "M"
       ],
       "otherSymbol": true
     },
@@ -2002,9 +2006,11 @@
       "field": "UCT_EARNINGS_DAYS_SINCE",
       "period": "D",
       "venue": "@event",
-      "words": "calendar days since the report, for the earnings report 2 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
+      "words": "calendar days since the report, for the earnings report 2 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each bar's last session, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
       "charts": [
-        "D"
+        "D",
+        "W",
+        "M"
       ],
       "otherSymbol": true
     },
@@ -2014,9 +2020,11 @@
       "field": "UCT_EARNINGS_DAYS_SINCE",
       "period": "D",
       "venue": "@event",
-      "words": "calendar days since the report, for the earnings report 3 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
+      "words": "calendar days since the report, for the earnings report 3 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each bar's last session, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
       "charts": [
-        "D"
+        "D",
+        "W",
+        "M"
       ],
       "otherSymbol": true
     },
@@ -2026,9 +2034,11 @@
       "field": "UCT_EARNINGS_DAYS_SINCE",
       "period": "D",
       "venue": "@event",
-      "words": "calendar days since the report, for the earnings report 4 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
+      "words": "calendar days since the report, for the earnings report 4 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each bar's last session, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
       "charts": [
-        "D"
+        "D",
+        "W",
+        "M"
       ],
       "otherSymbol": true
     },
@@ -2038,9 +2048,11 @@
       "field": "UCT_EARNINGS_DAYS_SINCE",
       "period": "D",
       "venue": "@event",
-      "words": "calendar days since the report, for the earnings report 5 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
+      "words": "calendar days since the report, for the earnings report 5 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each bar's last session, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
       "charts": [
-        "D"
+        "D",
+        "W",
+        "M"
       ],
       "otherSymbol": true
     },
@@ -2050,9 +2062,11 @@
       "field": "UCT_EARNINGS_DAYS_SINCE",
       "period": "D",
       "venue": "@event",
-      "words": "calendar days since the report, for the earnings report 6 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
+      "words": "calendar days since the report, for the earnings report 6 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each bar's last session, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
       "charts": [
-        "D"
+        "D",
+        "W",
+        "M"
       ],
       "otherSymbol": true
     },
@@ -2062,9 +2076,11 @@
       "field": "UCT_EARNINGS_DAYS_SINCE",
       "period": "D",
       "venue": "@event",
-      "words": "calendar days since the report, for the earnings report 7 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
+      "words": "calendar days since the report, for the earnings report 7 before the latest one, as UCT knew it on each bar (the calendar days from an earnings report's date to each bar's last session, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report)",
       "charts": [
-        "D"
+        "D",
+        "W",
+        "M"
       ],
       "otherSymbol": true
     },
@@ -2279,9 +2295,11 @@
       "field": "UCT_LATEST_EARNINGS_DAYS_SINCE",
       "period": "D",
       "venue": "@event",
-      "words": "the latest daily calendar days since the latest earnings report (the calendar days from the LATEST earnings report's date to each daily bar from the session it became known, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); every bar before that session holds no value, so a line anchored on its first value starts at the latest report only, and moves to the next report (its earlier bars then hold no value) once another is made)",
+      "words": "the latest daily calendar days since the latest earnings report (the calendar days from the LATEST earnings report's date to each bar's last session from the session it became known, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); every bar before that session holds no value, so a line anchored on its first value starts at the latest report only, and moves to the next report (its earlier bars then hold no value) once another is made)",
       "charts": [
-        "D"
+        "D",
+        "W",
+        "M"
       ]
     },
     {

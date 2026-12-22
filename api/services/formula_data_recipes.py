@@ -210,7 +210,9 @@ RECIPES: tuple = (
     # ⭐ (2026-12-02 final sweep, T165, lane "patterns") "average daily range in the 10 days after earnings vs normal ADR"
     # was built as a ROLLING sma(high / low, 10) shown inside the window, so on day 3 it averaged seven PRE-report
     # sessions, against a rolling ADR 20 that took in the post-report sessions too.
-    {"id": "post_earnings_adr", "name": "ADR after earnings versus the ADR before them",
+    # (2026-12-22) ``charts``: it counts and averages DAILY sessions, so it is a daily chart's recipe, whatever charts
+    # its reads are placed on (the days since a report are placed on weeks and months too)
+    {"id": "post_earnings_adr", "name": "ADR after earnings versus the ADR before them", "charts": ("D",),
      "asked": ("post earnings adr", "post earnings average daily range", "post earnings range expansion",
                ("adr", "after earnings"), ("average daily range", "after earnings"), ("daily range", "after earnings"),
                ("adr", "since earnings"), ("average daily range", "since earnings"), ("adr", "after the report"),
@@ -266,10 +268,11 @@ def asked(recipe: Mapping[str, Any], message: Any) -> bool:
 
 def recipes_for(message: Any, reads: Mapping[str, Mapping[str, Any]], chart_code: str,
                 recipes: Iterable[Mapping[str, Any]] = RECIPES) -> List[Dict[str, str]]:
-    """The recipes the member's words name whose every read is served on this chart: ``[{name, formula, means}]``."""
+    """The recipes the member's words name whose every read is served on this chart: ``[{name, formula, means}]``.
+    A recipe whose own sentence holds on some charts only says so (``charts``) and is offered on those."""
     out = []
     for r in recipes:
-        if not asked(r, message):
+        if not asked(r, message) or chart_code not in r.get("charts", (chart_code,)):
             continue
         if all(chart_code in ((reads.get(t) or {}).get("charts") or ()) for t in tickers_of(r)):
             out.append({"name": r["name"], "formula": r["formula"], "means": r["means"]})

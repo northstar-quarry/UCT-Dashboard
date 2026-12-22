@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) the catalogue lists the days since an earnings report on daily, weekly and monthly charts, as the chart places them, and the gap on a daily chart; every door reads that one list. Alerts and scans never read it: they refuse these reads by name on their own rule, and a widened chart list must not widen them.",
+ "mutants": [
+  {
+   "id": "EW-1",
+   "mutant": "the latest report's day count is listed as daily only again",
+   "file": "app/src/components/chart/engine/pineDataCatalog.json",
+   "from": "\"formulaOnly\": true,\n          \"derive\": \"daysSince\",\n          \"charts\": [\n            \"D\",\n            \"W\",\n            \"M\"\n          ],",
+   "to": "\"formulaOnly\": true,\n          \"derive\": \"daysSince\",\n          \"charts\": [\n            \"D\"\n          ],",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_earnings_reads_on_weekly_charts.py",
+   "expectRed": "test_THE_CATALOGUE_three_fields_carry_a_list_the_day_counts_on_all_three_charts_the_gap_on_days"
+  },
+  {
+   "id": "EW-2",
+   "mutant": "the gap after a report is listed on weekly and monthly charts, where it has no value",
+   "file": "app/src/components/chart/engine/pineDataCatalog.json",
+   "from": "\"derive\": \"gap\",\n          \"charts\": [\n            \"D\"\n          ],",
+   "to": "\"derive\": \"gap\",\n          \"charts\": [\n            \"D\",\n            \"W\",\n            \"M\"\n          ],",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_earnings_reads_on_weekly_charts.py",
+   "expectRed": "test_THE_CATALOGUE_three_fields_carry_a_list_the_day_counts_on_all_three_charts_the_gap_on_days"
+  },
+  {
+   "id": "EW-3",
+   "mutant": "the vocabulary the doors read lists the day count as daily only, so a weekly build is refused at the gate",
+   "file": "app/src/components/chart/engine/ast/formulaDataReads.json",
+   "from": "        \"D\",\n        \"W\",\n        \"M\"\n      ],\n      \"otherSymbol\": true\n    },\n    {\n      \"ticker\": \"EV-FRD-DB1\",",
+   "to": "        \"D\"\n      ],\n      \"otherSymbol\": true\n    },\n    {\n      \"ticker\": \"EV-FRD-DB1\",",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_earnings_reads_on_weekly_charts.py",
+   "expectRed": "test_THE_CASE_the_day_counts_pass_every_door_gate_on_a_weekly_and_a_monthly_chart"
+  },
+  {
+   "id": "EW-4",
+   "mutant": "alerts widened by mistake: the server is said to supply the earnings store, so an alert reads the day count",
+   "file": "api/services/ast_data_supply.py",
+   "from": "SERVER_FINANCIAL_STORES = frozenset((\"iv_history\", ",
+   "to": "SERVER_FINANCIAL_STORES = frozenset((\"earnings_reports\", \"iv_history\", ",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_earnings_reads_on_weekly_charts.py",
+   "expectRed": "test_AN_ALERT_still_refuses_each_by_name_on_every_timeframe"
+  },
+  {
+   "id": "EW-5",
+   "mutant": "alerts widened by mistake: the server's timeframes follow the chart's list",
+   "file": "api/services/ast_data_supply.py",
+   "from": "SERVER_TIMEFRAMES = (\"D\",)",
+   "to": "SERVER_TIMEFRAMES = (\"D\", \"W\", \"M\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_earnings_reads_on_weekly_charts.py",
+   "expectRed": "test_the_server_s_own_list_of_timeframes_is_not_the_chart_s"
+  },
+  {
+   "id": "EW-6",
+   "mutant": "the chart keeps a second list of its own beside the catalogue's",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "  if (!read || !Array.isArray(read.charts)) return FINANCIAL_TIMEFRAMES\n",
+   "to": "  if (!read || !Array.isArray(read.charts) || read.derive === 'daysSince') return FINANCIAL_TIMEFRAMES\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_earnings_reads_on_weekly_charts.py",
+   "expectRed": "test_the_chart_has_no_second_list_of_its_own"
+  },
+  {
+   "id": "EW-7",
+   "mutant": "the writer's row for bar.earnings() no longer says where the gap is blank",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": " Works on daily, weekly and monthly charts; gap is daily only (blank and named on other charts).",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_earnings_reads_on_weekly_charts.py",
+   "expectRed": "test_the_writer_s_row_for_bar_earnings_says_where_it_works_and_where_the_gap_is_blank"
+  },
+  {
+   "id": "EW-8",
+   "mutant": "the builder's gate in the browser refuses the day count on a weekly chart (the list narrowed for the earlier reports' field)",
+   "file": "app/src/components/chart/engine/pineDataCatalog.json",
+   "from": "\"reportLag\": 7,\n          \"derive\": \"daysSince\",\n          \"charts\": [\n            \"D\",\n            \"W\",\n            \"M\"\n          ],",
+   "to": "\"reportLag\": 7,\n          \"derive\": \"daysSince\",\n          \"charts\": [\n            \"D\"\n          ],",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "every financial read of the vocabulary is served on exactly the charts the chart places it on"
+  },
+  {
+   "id": "EW-9",
+   "mutant": "a recipe that counts daily sessions is handed to the writer on a weekly chart",
+   "file": "api/services/formula_data_recipes.py",
+   "from": "        if not asked(r, message) or chart_code not in r.get(\"charts\", (chart_code,)):\n",
+   "to": "        if not asked(r, message):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_earnings_reads_on_weekly_charts.py",
+   "expectRed": "test_a_recipe_that_counts_daily_sessions_is_still_a_daily_chart_s"
+  }
+ ]
+}

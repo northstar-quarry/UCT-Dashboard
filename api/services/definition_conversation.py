@@ -16559,6 +16559,8 @@ ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_
 
 #: the JavaScript lane's step flags `routes_of` names when they fired (closed: a key is code, its value is never read out)
 JS_STEP_FLAGS = (
+    # (2026-12-22, `door_stopped_build`) a build that stopped on the chart's bars, first: a long list keeps its first names
+    "stopped_repair", "stopped_fallback", "stopped_reply", "stopped_kept_prior", "stopped_context", "blank_read_named",
     "vague_new_build", "yes_no_offer", "shape", "shape_extra", "spec_repair", "verify_repaired", "rewrite_repaired",
     "edit_lost", "stale_names", "reply_fidelity", "reply_fidelity_soft", "empty_reply", "mended_bar_color",
     "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",

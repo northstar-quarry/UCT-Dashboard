@@ -133,7 +133,9 @@ def test_every_new_read_reaches_the_vocabulary_with_its_charts():
     assert reads["EV-FNE-D0"]["current"] is True and reads["EV-FND-D0"]["current"] is True
     assert reads["EV-FNS-D0"]["current"] is True and "before the open" in reads["EV-FNS-D0"]["words"]
     assert reads["EV-FRG-DB3"]["charts"] == ["D"]
-    assert reads["EV-FRD-D0"]["charts"] == ["D"] and reads["EV-FRA-D0"]["charts"] == ["D", "W", "M"]
+    # (2026-12-22) the days since a report are placed on weekly and monthly charts too; the gap needs daily bars
+    assert reads["EV-FRD-D0"]["charts"] == ["D", "W", "M"] == reads["EV-FRD-DB3"]["charts"]
+    assert reads["EV-FRA-D0"]["charts"] == ["D", "W", "M"]
     assert "gap" in reads["EV-FRG-D0"]["words"] and "3 before the latest" in reads["EV-FRA-DB3"]["words"]
 
 

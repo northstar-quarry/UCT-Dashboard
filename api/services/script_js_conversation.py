@@ -2658,6 +2658,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = f"{said} {bench}".strip()
             said = dconv.with_daily_only_note(said, declared_data(source), chart)   # (X) once a day, every lane
             said = door_reply_facts.daily_notes_true(said, source, chart)   # (2026-12-22) only for a read it reads
+            # (2026-12-22) a read this chart's timeframe leaves blank is named; the build is never sent back for it
+            named = door_stopped_build.with_blank_note(said, source, chart, dconv.formula_data_reads,
+                                                       declared_data(source))
+            if named != said:
+                trace["js"]["blank_read_named"] = True
+                said = named
             said = _sc.with_kept_line(said, prior, source, trace["js"], REPLY_MAX_CHARS)
             steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
             if steps and steps not in said:
@@ -2865,9 +2871,6 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             problem = None if answered else shape_problem(source)
             if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
                 problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
-                # (2026-12-22) ...nor a financial read this chart's timeframe is not served (`door_stopped_build`)
-                problem = problem or door_stopped_build.unserved_problem(
-                    declared_data(source), chart, dconv.formula_data_reads)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
             from api.services import script_conversation as _scut
             cut = _scut.cut_problem(msg, "program")

@@ -2,8 +2,9 @@
 a call of the lane's own fits the turn, before any lesser repair, with the engine's words and the line that raised
 them; an earlier build that runs ships before it; a follow-up whose repair fails keeps the indicator the member had;
 a first build ships with a reply that leads with "does not run yet", why in plain words, and that "fix it" repairs
-it, which the follow-up is then told. A financial read the chart's timeframe is not served is sent back by name.
-`DOOR_STOPPED_BUILD=off` turns it all off. The scripts and asks below are written for this file."""
+it, which the follow-up is then told. A financial read the chart's timeframe is not served is left blank by the chart:
+the build ships and its reply names that read (never sent back: the chart draws the rest). `DOOR_STOPPED_BUILD=off`
+turns it all off. The scripts and asks below are written for this file."""
 from __future__ import annotations
 
 import datetime as dt
@@ -47,8 +48,14 @@ def program(body: str) -> str:
 RUNS = program("    if (on) { bar.label('hiText', bar.index, bar.high, 'High'); bar.line('hiLine', bar.index, bar.high, bar.index + 5, bar.high) }")
 #: stops once the chart is 90 bars long: a label and a line under ONE name, which the engine refuses by name
 ONE_NAME = program("    if (on && bar.index > 90) { bar.label('hi', bar.index, bar.high, 'High'); bar.line('hi', bar.index, bar.high, bar.index + 5, bar.high) }")
-#: stops on another line: a week's date, which the chart serves for days only
-WEEK_DATE = program("    if (bar.index > 90) bar.state.w = bar.tf('W', 'time')").replace("inputs:", "timeframes: ['W'],\n  inputs:")
+#: stops on another line and under another name: a box and a line as 'zone'
+TWO_KINDS = program("    if (on && bar.index > 90) { bar.box('zone', bar.index - 2, bar.high, bar.index, bar.low); bar.line('zone', bar.index, bar.high, bar.index + 5, bar.high) }")
+
+
+def dated(code, src):
+    """A program that reads the date of a finished period (`bar.tf(code, 'time' | 'day')`)."""
+    return program(f"    if (bar.index > 90) bar.state.w = bar.tf('{code}', '{src}')").replace(
+        "inputs:", f"timeframes: ['{code}'],\n  inputs:")
 #: an edit that runs but drops the setting (a rewrite the lane sends back), and nothing else
 CLAIMS = "A red triangle marks each new 20 day high, with a label and a short line at the newest one."
 
@@ -66,9 +73,36 @@ def check(source):
 @quickjs
 def test_THE_RUN_the_scripts_of_this_file_stop_or_run_on_the_charts_bars_as_they_say():
     assert codes(check(RUNS)) == [] and stop.runs(check(RUNS))
-    for source in (ONE_NAME, WEEK_DATE):
+    for source in (ONE_NAME, TWO_KINDS):
         v = check(source)
         assert v.ran and "runtime-error" in codes(v) and stop.stopped(v.findings) and not stop.runs(v)
+
+
+@quickjs
+@pytest.mark.parametrize("code", ["W", "M", "D"])
+@pytest.mark.parametrize("src", ["time", "day"])
+def test_THE_ENGINE_MOVED_a_weeks_and_a_months_date_are_served_such_a_build_runs(code, src):
+    """⚰️ `bar.tf('W', 'time')` stopped every run ("a period's date is read on 'D' only") and this file said so to a
+    member. The chart serves it now: the run goes to its end, and nothing is said of it."""
+    v = check(dated(code, src))
+    assert v.ran and codes(v) == [] and stop.runs(v) and stop.reply_for(v) is None
+
+
+ENGINE = (__import__("pathlib").Path(__file__).resolve().parents[1]
+          / "app/src/components/chart/engine/jsLane/prelude.js").read_text(encoding="utf-8")
+
+
+def test_the_one_date_still_refused_is_a_period_below_a_day_in_the_engines_own_words():
+    """The refusal the rule reads is the engine's own line (a period below a day, e.g. '60'), found in its source: when
+    the engine's words move again, this fails and the rule moves with them. Not a week's or a month's."""
+    line = next(l for l in ENGINE.splitlines() if "a period's date is read on" in l)
+    assert 'if (f === "W" || f === "M") return __periodAt(f, src, back);' in ENGINE
+    assert "read on 'D', 'W' and 'M' only; on '\" + f + \"' read open" in line
+    said = stop.plain("bar.tf(\"60\", \"time\"): a period's date is read on 'D', 'W' and 'M' only; on '60' read open, high")
+    assert said == ("it reads the date of a period shorter than a day, and the chart gives a date for finished days, "
+                    "weeks and months only")
+    old = stop.plain("bar.tf(\"W\", \"time\"): a period's date is read on 'D' only")
+    assert "week or a month" not in old and "shorter than a day" not in old      # the retired words name no rule
 
 
 def F(code, sentence="said"):
@@ -88,8 +122,9 @@ def test_only_a_run_that_stopped_is_a_stopped_build():
     ("it stops with an error on these bars (on the chart's 1,500 bars: bar.polyline(\"b325\"): the id 'b325' already "
      "names a box on this chart; one id is one drawing)",
      "bar.polyline(\"b325\"): the id 'b325' already names a box on this chart; one id is one drawing"),
-    ("it stops with an error on these bars (Error: bar.tf(\"W\", \"time\"): a period's date is read on 'D' only at tf "
-     "(<input>:3956) at compute (<input>))", "bar.tf(\"W\", \"time\"): a period's date is read on 'D' only"),
+    ("it stops with an error on these bars (Error: bar.tf(\"60\", \"time\"): a period's date is read on 'D', 'W' and 'M' "
+     "only at tf (<input>:3956) at compute (<input>))",
+     "bar.tf(\"60\", \"time\"): a period's date is read on 'D', 'W' and 'M' only"),
     ("it stops with an error on these bars (TypeError: cannot read property 'x' of undefined at compute (<input>:4)",
      "cannot read property 'x' of undefined"),
     ("it stops with an error on these bars", ""),
@@ -102,8 +137,8 @@ def test_the_engines_words_are_read_without_the_lead_the_error_type_and_the_stac
 @pytest.mark.parametrize("words, says, never", [
     ("bar.polyline(\"b325\"): the id 'b325' already names a box on this chart; one id is one drawing",
      "two different kinds of drawing under one name ('b325')", "bar.polyline"),
-    ("bar.tf(\"W\", \"time\"): a period's date is read on 'D' only (a finished day's date)",
-     "reads the date of a week or a month", "bar.tf"),
+    ("bar.tf(\"60\", \"time\"): a period's date is read on 'D', 'W' and 'M' only; on '60' read open, high, low, close",
+     "reads the date of a period shorter than a day", "bar.tf"),
     ("bar.box(\"z9\"): more than 500 drawings at once; delete old ones with bar.remove(id), or reuse an id",
      "keeps more than 500 drawings on the chart at once", "bar.remove"),
     ("bar.symbol('QQQ') is not declared in the indicator's symbols list", "reads another symbol it did not list", "bar."),
@@ -243,14 +278,14 @@ def test_THE_TURN_CONTROL_a_build_that_runs_keeps_the_writers_reply_and_its_repl
 def test_THE_TURN_a_first_build_whose_repair_stops_too_leads_with_the_fact_and_never_gets_a_third_call(model, monkeypatch):
     from api.services import script_js_conversation as sjs
     monkeypatch.setattr(sjs, "shape_extra_fits", lambda: True)           # room for one more would not be taken
-    model["answers"] += [answer(ONE_NAME), answer(WEEK_DATE), answer(RUNS)]
+    model["answers"] += [answer(ONE_NAME), answer(TWO_KINDS), answer(RUNS)]
     trace = {}
     r = turn(trace=trace)
     assert len(model["messages"]) == 2 == sjs.MAX_CALLS
     assert "already names a label" in sent(model, 2)
-    assert r["ok"] and r["script"]["source"] == WEEK_DATE and r["verified"]["ok"] is False
+    assert r["ok"] and r["script"]["source"] == TWO_KINDS and r["verified"]["ok"] is False
     said = r["reply"]
-    assert said.startswith("This indicator does not run yet") and "date of a week or a month" in said
+    assert said.startswith("This indicator does not run yet") and "under one name ('zone')" in said
     assert "red triangle" not in said and "Reply \"fix it\"" in said     # nothing presented as working
     assert trace["js"]["stopped_reply"] is True and model["reply_calls"] == 0
 
@@ -280,14 +315,14 @@ CHANGE = "also label the newest one with its price"
 @quickjs
 def test_THE_FOLLOW_UP_a_change_that_stops_twice_is_not_applied_the_member_keeps_the_indicator_they_had(model):
     model["answers"] += [answer(ONE_NAME, "The newest high now carries its price."),
-                         answer(WEEK_DATE, "The newest high now carries its price.")]
+                         answer(TWO_KINDS, "The newest high now carries its price.")]
     trace = {}
     r = turn(CHANGE, trace=trace, turns=EARLIER, prior=PRIOR)
     assert len(model["messages"]) == 2
     assert r["ok"] and r["unchanged"] is True and "script" not in r        # the browser keeps the working indicator
     said = r["reply"]
     assert said.startswith("I did not apply that change: the new version stopped with an error")
-    assert "date of a week or a month" in said and "I left the indicator as it was." in said
+    assert "under one name ('zone')" in said and "I left the indicator as it was." in said
     assert "Nothing in the script changed" not in said and "carries its price" not in said
     assert stop.STOPPED_MARK not in said                                  # the kept indicator did not stop: no "fix it" turn
     assert r["envelope"]["reply"] == said and trace["js"]["stopped_kept_prior"] is True
@@ -307,7 +342,7 @@ def test_THE_FOLLOW_UP_with_no_room_for_a_repair_the_change_is_not_applied_eithe
 def test_THE_FOLLOW_UP_CONTROL_an_indicator_that_itself_stopped_is_replaced_and_says_it_does_not_run_yet(model):
     """"fix it" after a first build that stopped: there is no working indicator to keep, so the new version ships
     where the next "fix it" can reach it."""
-    model["answers"] += [answer(WEEK_DATE), answer(ONE_NAME.replace("'hi'", "'top'"))]
+    model["answers"] += [answer(TWO_KINDS), answer(ONE_NAME.replace("'hi'", "'top'"))]
     r = turn("fix it", turns=STOPPED_TURNS, prior={"lane": "js", "source": ONE_NAME, "name": "New highs"})
     assert len(model["messages"]) == 2 and "unchanged" not in r
     assert r["script"]["source"] == ONE_NAME.replace("'hi'", "'top'")
@@ -402,8 +437,8 @@ def test_the_stop_is_named_first_in_a_note_that_names_three_findings():
 
 
 @pytest.mark.parametrize("words, source, line", [
-    ("bar.tf(\"W\", \"time\"): a period's date is read on 'D' only",
-     "compute(b) {\n  const d = b.tf('D', 'close')\n  const wt = b.tf('W', 'time')\n  return {}\n}", (3, "const wt = b.tf('W', 'time')")),
+    ("bar.tf(\"60\", \"time\"): a period's date is read on 'D', 'W' and 'M' only",
+     "compute(b) {\n  const d = b.tf('D', 'close')\n  const ht = b.tf('60', 'time')\n  return {}\n}", (3, "const ht = b.tf('60', 'time')")),
     ("bar.polyline(\"b325\"): the id 'b325' already names a box",
      "compute(bar) {\n  bar.box('b' + n, 1, 2, 3, 4)\n  bar.polyline('b' + n, pts)\n}", (3, "bar.polyline('b' + n, pts)")),
     ("inputs.htf: a choice setting needs options: a list of 2 to 30 texts",
@@ -411,7 +446,7 @@ def test_the_stop_is_named_first_in_a_note_that_names_three_findings():
      (3, "htf: { type: 'choice', options: ['D'] },")),
     ("zones is not defined", "compute(bar) {\n  const z = 1\n  return { a: zones.length }\n}", (3, "return { a: zones.length }")),
     ("the stop must be below the entry for a long", "compute(bar) {\n  return {}\n}", None),   # CONTROL: names nothing
-    ("bar.tf(\"W\", \"time\"): a period's date", "compute(bar) {\n  return { a: bar.close }\n}", None),   # CONTROL: not there
+    ("bar.tf(\"60\", \"time\"): a period's date", "compute(bar) {\n  return { a: bar.close }\n}", None),   # CONTROL: not there
 ])
 def test_the_line_that_raised_the_engines_message_is_read_from_what_the_message_names(words, source, line):
     assert stop.offending_line(source, words) == line
@@ -440,7 +475,7 @@ def test_THE_SWITCH_off_a_stopped_build_ships_as_it_did_before_this_module(model
     assert "does not run yet" not in r["reply"] and not any(k.startswith("stopped") for k in trace["js"])
     assert model["reply_calls"] == 1
     assert not stop.on() and not stop.stopped([F("runtime-error")])
-    assert stop.unserved_problem(["EV-X"], {"sym": "COST", "tf": "W"}, lambda: READS) is None
+    assert stop.blank_reads(["EV-X"], "", {"sym": "COST", "tf": "W"}, lambda: READS) == []
 
 
 @quickjs
@@ -458,59 +493,117 @@ def test_THE_SWITCH_CONTROL_a_build_that_runs_is_answered_the_same_on_and_off_wi
     assert got["on"] == got["off"] and got["on"][1:] == (1, 1)
 
 
-# ------------------------------------------------------------- a financial read this chart's timeframe is not served
+# --------------------------------------------- a financial read this chart's timeframe leaves blank: named, never sent back
 
-READS = {"EV-X": {"family": "financial", "charts": ["D"]}, "EV-Y": {"family": "financial", "charts": ["D", "W", "M"]},
+READS = {"EV-X": {"family": "financial", "charts": ["D"], "words": "earnings gap (percent), for the latest report (..)"},
+         "EV-Y": {"family": "financial", "charts": ["D", "W", "M"], "words": "days since the report"},
          "EV-Z": {"family": "financial"}, "VIX9": {"family": "index", "charts": ["D"]},
-         "EV-V": {"family": "financial", "charts": ["D", "W"]}}
+         "EV-V": {"family": "financial", "charts": ["D", "W"], "words": "a weekly figure"}}
+WEEKLY, DAILY = {"sym": "COST", "tf": "W"}, {"sym": "COST", "tf": "D"}
 
 
-def test_a_financial_read_served_on_other_charts_only_is_a_problem_on_this_chart_by_name():
-    weekly, daily = {"sym": "COST", "tf": "W"}, {"sym": "COST", "tf": "D"}
-    said = stop.unserved_problem(["EV-Y", "EV-X"], weekly, lambda: READS)
-    assert said.startswith("data lists EV-X, which is served on a daily chart only, and this chart is weekly")
-    assert "EV-Y" not in said and "`not_built`" in said
-    assert "served on a daily or weekly chart only, and this chart is monthly" in \
-        stop.unserved_problem(["EV-V"], {"sym": "COST", "tf": "1M"}, lambda: READS)
+def test_a_financial_read_served_on_other_charts_only_is_blank_on_this_chart_by_name():
+    assert stop.blank_reads(["EV-Y", "EV-X", "EV-X"], "", WEEKLY, lambda: READS) == [("EV-X", "daily", "weekly")]
+    assert stop.blank_reads(["EV-V"], "", {"sym": "COST", "tf": "1M"}, lambda: READS) == [("EV-V", "daily or weekly", "monthly")]
     # CONTROLS: served here; a daily chart; an intraday chart (read another way); no list; another family; no chart
-    assert stop.unserved_problem(["EV-Y", "EV-V"], weekly, lambda: READS) is None
-    assert stop.unserved_problem(["EV-X"], daily, lambda: READS) is None
-    assert stop.unserved_problem(["EV-X"], {"sym": "COST", "tf": "5"}, lambda: READS) is None
-    assert stop.unserved_problem(["EV-Z", "VIX9", "NOPE", 7], weekly, lambda: READS) is None
-    assert stop.unserved_problem(["EV-X"], None, lambda: READS) is None
+    assert stop.blank_reads(["EV-Y", "EV-V"], "", WEEKLY, lambda: READS) == []
+    assert stop.blank_reads(["EV-X"], "", DAILY, lambda: READS) == []
+    assert stop.blank_reads(["EV-X"], "", {"sym": "COST", "tf": "5"}, lambda: READS) == []
+    assert stop.blank_reads(["EV-Z", "VIX9", "NOPE", 7], "", WEEKLY, lambda: READS) == []
+    assert stop.blank_reads(["EV-X"], "", None, lambda: READS) == []
 
     def broken():
         raise RuntimeError("no catalogue")
-    assert stop.unserved_problem(["EV-X"], weekly, broken) is None
+    assert stop.blank_reads(["EV-X"], "", WEEKLY, broken) == []
+    assert stop.with_blank_note("It draws.", "", WEEKLY, broken, ["EV-X"]) == "It draws."
 
 
-def test_THE_CATALOGUE_the_earnings_day_count_is_served_on_a_daily_chart_only_and_the_quarters_on_all_three():
-    """The chart's rule reads this same list (`otherSymbols.js::financialDecision`): if the catalogue changes, the two
-    ids this file's turn test names change with it."""
+def test_the_blank_read_is_said_once_in_its_own_words_and_only_when_the_program_reads_it():
+    reads = "data: ['EV-X'], compute(bar) { return { g: bar.data('EV-X') } }"
+    said = stop.with_blank_note("It draws.", reads, WEEKLY, lambda: READS, ["EV-X"])
+    assert said == ("It draws. Earnings gap is served on a daily chart only, so on this weekly chart it is left blank; "
+                    "the rest of this indicator still draws.")
+    assert "EV-X" not in said                                             # the read's words, never its id
+    assert stop.with_blank_note(said, reads, WEEKLY, lambda: READS, ["EV-X"]) == said          # not repeated
+    # CONTROLS: listed and never read; a daily chart; a read served here
+    assert stop.with_blank_note("It draws.", "data: ['EV-X'], compute(bar) { return {} }", WEEKLY, lambda: READS, ["EV-X"]) == "It draws."
+    assert stop.with_blank_note("It draws.", reads, DAILY, lambda: READS, ["EV-X"]) == "It draws."
+    assert stop.with_blank_note("It draws.", reads.replace("EV-X", "EV-Y"), WEEKLY, lambda: READS, ["EV-Y"]) == "It draws."
+
+
+@pytest.mark.parametrize("body, reads", [
+    ("const g = bar.earnings().gap", True),
+    ("const e = bar.earnings()\n  if (e.reported) bar.label('g', bar.index, bar.high, bar.fmt(e.gap))", True),
+    ("const { reported, gap } = bar.earnings()", True),
+    ("const e = b.earnings(); return { g: e.gap }", True),
+    ("const e = bar.earnings()\n  return { er: e.reported, d: e.daysSince }", False),          # CONTROL: never the gap
+    ("const e = bar.earnings()\n  const z = { gap: 2 }\n  return { er: e.reported, w: z.gap }", False),   # another gap
+    ("const gap = bar.open / bar.close - 1\n  return { g: gap, w: zone.gap }", False),          # no earnings read
+])
+def test_the_gap_of_bar_earnings_is_read_off_the_program_and_never_another_gap(body, reads):
+    assert stop.reads_earnings_gap(body) is reads
+    assert not stop.reads_earnings_gap(None) and not stop.reads_earnings_gap("")
+
+
+def test_THE_CATALOGUE_the_days_since_a_report_are_on_all_three_charts_and_the_gap_on_a_daily_one():
+    """⭐⭐ (2026-12-22, #6000: the chart places the days since a report on weeks and months) THE CATALOGUE SAYS WHAT
+    THE CHART DRAWS, and the door reads it: a build that reads the day count on a weekly or monthly chart is left
+    alone; one that reads the gap there ships with the blank read named. The chart's rule reads this same list
+    (`pineFinancial.js::financialChartsOf`), and the gap's id is the chart's own."""
     reads = dconv.formula_data_reads()
-    assert reads["EV-FRD-D0"]["family"] == "financial" and reads["EV-FRD-D0"]["charts"] == ["D"]
-    assert stop.unserved_problem(["EV-FRD-D0"], {"sym": "COST", "tf": "W"}, dconv.formula_data_reads)
-    assert stop.unserved_problem(["EV-FED-Q0"], {"sym": "COST", "tf": "W"}, dconv.formula_data_reads) is None
+    for days in ("EV-FRD-D0", "EV-FRL-D0"):
+        assert reads[days]["family"] == "financial" and reads[days]["charts"] == ["D", "W", "M"]
+    assert reads["EV-FRG-D0"]["charts"] == ["D"]
+    for tf in ("W", "M", "D"):
+        chart = {"sym": "COST", "tf": tf}
+        assert stop.blank_reads(["EV-FRD-D0", "EV-FRL-D0", "EV-FED-Q0"], "const e = bar.earnings(); return { er: e.reported }",
+                                chart, dconv.formula_data_reads) == []
+    assert stop.blank_reads(["EV-FRG-D0"], "", WEEKLY, dconv.formula_data_reads) == [("EV-FRG-D0", "daily", "weekly")]
+    assert stop.blank_reads(["EV-FRD-D0"], "const e = bar.earnings(); return { g: e.gap }", {"sym": "COST", "tf": "M"},
+                            dconv.formula_data_reads) == [("EV-FRG-D0", "daily", "monthly")]
+    assert stop.blank_reads(["EV-FRD-D0"], "const e = bar.earnings(); return { g: e.gap }", DAILY, dconv.formula_data_reads) == []
+    columns = (__import__("pathlib").Path(__file__).resolve().parents[1]
+               / "app/src/components/chart/engine/scriptColumns.js").read_text(encoding="utf-8")
+    assert f"const EARNINGS_GAP_READ = '{stop.EARNINGS_GAP_READ}'" in columns
+
+
+EARNINGS = RUNS.replace("inputs:", "data: ['EV-FRD-D0'],\n  inputs:").replace(
+    "const top =", "const e = bar.earnings(), top =")
+GAP_SAID = ("Earnings gap is served on a daily chart only, so on this {here} chart it is left blank; the rest of this "
+            "indicator still draws.")
 
 
 @quickjs
-@pytest.mark.parametrize("tf, sent_back", [("W", True), ("D", False)])
-def test_THE_TURN_a_read_the_weekly_chart_is_not_served_is_sent_back_before_it_is_offered(model, monkeypatch, tf, sent_back):
+@pytest.mark.parametrize("tf, source, blank", [
+    ("W", EARNINGS, None),                                               # THE CASE: the day count on a weekly chart
+    ("M", EARNINGS, None),
+    ("W", EARNINGS.replace("return { hi: on }", "return { hi: on && e.gap !== null }"), "weekly"),   # the gap: named
+    ("M", EARNINGS.replace("return { hi: on }", "return { hi: on && e.gap !== null }"), "monthly"),
+    ("D", EARNINGS.replace("return { hi: on }", "return { hi: on && e.gap !== null }"), None),       # CONTROL: daily
+    ("W", RUNS.replace("inputs:", "data: ['EV-FRG-D0'],\n  inputs:").replace(
+        "return { hi: on }", "return { hi: on && bar.data('EV-FRG-D0') !== null }"), "weekly"),
+], ids=["days-weekly", "days-monthly", "gap-weekly", "gap-monthly", "gap-daily", "gap-read-weekly"])
+def test_THE_TURN_a_build_reading_earnings_on_a_weekly_chart_is_never_sent_back_and_a_blank_gap_is_named(
+        model, monkeypatch, tf, source, blank):
+    """⚰️ The day count on a weekly chart was sent back by name ("served on a daily chart only") and its repair took the
+    turn's one call. The chart draws it now. The gap there is left blank by the chart and the rest draws, so the build
+    ships after ONE writer call and the reply names the blank read."""
     from api.services import script_js_conversation as sjs
-    reads = RUNS.replace("inputs:", "data: ['EV-FRD-D0'],\n  inputs:")
-    assert sjs.declared_data(reads) == ["EV-FRD-D0"]
+    assert "EV-FR" in "".join(sjs.declared_data(source))
     monkeypatch.setitem(CHART, "tf", tf)
     real = dsv.verify_js                                                 # (reading the series itself is not this test's)
-    monkeypatch.setattr(dsv, "verify_js", lambda source, *a, **k: real(RUNS, *a, **k))
-    model["answers"] += [answer(reads), answer(RUNS)]
+    monkeypatch.setattr(dsv, "verify_js", lambda src, *a, **k: real(RUNS, *a, **k))
+    model["answers"] += [answer(source), answer(RUNS)]
     trace = {}
     r = turn(trace=trace)
-    notes = [sent(model, n) for n in range(2, len(model["messages"]) + 1)]
-    named = [n for n in notes if "EV-FRD-D0, which is served on a daily chart only" in n]
-    if sent_back:
-        assert len(named) == 1 and named[0].startswith("[js:shape] data lists") and r["script"]["source"] == RUNS
+    assert len(model["messages"]) == 1 and r["ok"] and r["script"]["source"] == source      # never sent back
+    assert trace["js"].get("blank_read_named") is (True if blank else None)
+    assert "js:blank_read_named" in dconv.route_names() and "js:stopped_repair" in dconv.route_names()
+    assert "served on a daily chart only" not in "".join(str(m) for m in model["messages"])
+    if blank:
+        assert r["reply"].count(GAP_SAID.format(here=blank)) == 1
     else:
-        assert not named                                                 # CONTROL: a daily chart is served it
+        assert "left blank" not in r["reply"]
 
 
 @quickjs
@@ -592,7 +685,7 @@ def test_what_a_member_reads_of_a_stopped_build_is_plain():
     def not_plain(text):
         return list(words.machine_words(text)) + code_said.findall(text) + (["<code>"] if words.reads_as_code(text) else [])
     engine = ["bar.polyline(\"b325\"): the id 'b325' already names a box on this chart; one id is one drawing",
-              "bar.tf(\"W\", \"time\"): a period's date is read on 'D' only (a finished day's date)",
+              "bar.tf(\"60\", \"time\"): a period's date is read on 'D', 'W' and 'M' only; on '60' read open, high",
               "bar.box(\"z9\"): more than 500 drawings at once; delete old ones with bar.remove(id), or reuse an id",
               "bar.table(\"t\"): more than 400 table cells", "bar.symbol('QQQ') is not declared in the indicator's symbols list",
               "inputs.htf: a choice setting needs options: a list of 2 to 30 texts (each at most 40 characters)",
@@ -604,3 +697,16 @@ def test_what_a_member_reads_of_a_stopped_build_is_plain():
             assert not_plain(reply) == [], (said, reply)
     assert stop.plain("bar.state.levels[3] is undefined") == stop.UNSAID                 # code is never quoted
     assert "<code>" in not_plain("the chart's engine reported \"bar.state.levels[3] is undefined\"")   # CONTROL: it would fail
+
+
+def test_every_step_this_module_marks_on_a_turn_is_a_route_the_telemetry_store_keeps():
+    """The trace keys the lane writes for a stopped build (and for a blank read it named) are in the producer's own
+    tuple (`definition_conversation.JS_STEP_FLAGS`), which the store reads: a key written and not listed is dropped."""
+    import pathlib
+    import re
+    lane = (pathlib.Path(__file__).resolve().parents[1] / "api/services/script_js_conversation.py").read_text(encoding="utf-8")
+    written = set(re.findall(r'trace\["js"\]\["(stopped_[a-z_]+|blank_read_named)"\]', lane))
+    assert written == {"stopped_repair", "stopped_fallback", "stopped_reply", "stopped_kept_prior", "stopped_context",
+                       "blank_read_named"}
+    assert written <= set(dconv.JS_STEP_FLAGS)
+    assert dconv.routes_of({"js": {"stopped_repair": 2, "verify_repaired": ["x"]}}) == "js:stopped_repair,js:verify_repaired"

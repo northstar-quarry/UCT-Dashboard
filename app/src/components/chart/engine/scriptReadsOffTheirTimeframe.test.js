@@ -10,6 +10,8 @@ import { computeFor, columnErrors, externalReadNotices } from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane, timeframeReadSentence } from './scriptColumns'
 import { financialDecision, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
 import { FINANCIAL_KEY, deriveDaysSince, financialChartsOf, financialReadOf } from './pineFinancial'
+import { FORMULA_DATA_READS } from './ast/parse.js'
+import { applyPatch } from '../builder/authoring/applyPatch'
 import './jsLane/install.js'
 
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10)
@@ -147,5 +149,44 @@ describe('(b) a read the timeframe truly cannot serve: blank, named, and the res
     expect(marked(days, vals(cols.er))).toEqual(['2025-02-07'])
     expect(vals(cols.g)[days.length - 1]).toBeCloseTo(0, 6)
     expect(said(def, cols)).toEqual([])
+  })
+})
+
+// ⭐⭐ (2026-12-22, later) THE CATALOGUE'S LIST IS THE ONE LIST. The days-since reads were listed as daily and the chart
+// added weeks and months to that list in code; the builder's gate and the writer's index read the catalogue and kept
+// saying "daily". The catalogue lists all three now, and every reader below reads it.
+describe('(c) one list: the catalogue\'s, for the chart, the builder\'s gate and the vocabulary', () => {
+  const env = (ticker) => ({ contract: 'uct.authoring.patch/1', baseRevision: 0, assumptions: [],
+    ops: [{ op: 'create', name: 'Since earnings', placement: 'pane',
+      outputs: [{ key: 'd', label: 'Days', tree: { type: 'sym', value: ticker, args: [{ type: 'series', name: 'close' }] } }] }] })
+
+  it('⭐ every financial read of the vocabulary is served on exactly the charts the chart places it on', () => {
+    const fin = Object.entries(FORMULA_DATA_READS).filter(([, r]) => r.family === 'financial')
+    expect(fin.length).toBeGreaterThan(100)
+    for (const [ticker, r] of fin) expect([ticker, [...r.charts]]).toEqual([ticker, financialChartsOf(financialReadOf(ticker))])
+    expect([...FORMULA_DATA_READS['EV-FRD-D0'].charts]).toEqual(['D', 'W', 'M'])
+    expect([...FORMULA_DATA_READS['EV-FRL-D0'].charts]).toEqual(['D', 'W', 'M'])
+    expect([...FORMULA_DATA_READS['EV-FRG-D0'].charts]).toEqual(['D'])
+  })
+
+  it('⭐ the builder\'s gate admits the days since a report on a weekly and a monthly chart; the gap stays daily, by name', () => {
+    for (const tf of ['W', 'M', 'D']) {
+      for (const ticker of ['EV-FRD-D0', 'EV-FRL-D0']) {
+        const ok = applyPatch(null, env(ticker), { gateCtx: { tf, symbol: 'COST' } })
+        expect(ok.status, `${ticker} ${tf} ${JSON.stringify(ok.errors)}`).toBe('applied')
+      }
+    }
+    const gap = applyPatch(null, env('EV-FRG-D0'), { gateCtx: { tf: 'W', symbol: 'COST' } })
+    expect(gap.status).not.toBe('applied')
+    expect(JSON.stringify(gap.errors)).toContain('is served on a daily chart, not this weekly one')
+    expect(applyPatch(null, env('EV-FRG-D0'), { gateCtx: { tf: 'D', symbol: 'COST' } }).status).toBe('applied')
+  })
+
+  it('⭐ an earlier report\'s day count (the same field) is placed on a weekly chart too', () => {
+    const d = financialDecision('EV-FRD-DB1', { ...ctx('W'), chartBars: WEEKS })
+    expect(d.code).toBe(undefined)
+    const got = new Map(d.series.map((r) => [r.t, r.c]))
+    expect(got.get('2025-04-18')).toBe(70)                   // the report before the latest: 6 Feb, to Thursday 17 Apr
+    expect(got.get('2025-02-07')).toBe(undefined)            // one report known: none before it
   })
 })

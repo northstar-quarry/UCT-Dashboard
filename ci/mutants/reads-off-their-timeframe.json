@@ -4,10 +4,10 @@
  "mutants": [
   {
    "id": "OFFTF-1",
-   "mutant": "the days since a report kept to the catalogue's daily chart",
-   "file": "app/src/components/chart/engine/pineFinancial.js",
-   "from": "|| read.derive === 'daysSince') return FINANCIAL_TIMEFRAMES",
-   "to": ") return FINANCIAL_TIMEFRAMES",
+   "mutant": "the catalogue lists the days since a report on a daily chart only again",
+   "file": "app/src/components/chart/engine/pineDataCatalog.json",
+   "from": "\"reportLag\": 7,\n          \"derive\": \"daysSince\",\n          \"charts\": [\n            \"D\",\n            \"W\",\n            \"M\"\n          ],",
+   "to": "\"reportLag\": 7,\n          \"derive\": \"daysSince\",\n          \"charts\": [\n            \"D\"\n          ],",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
    "expectRed": "THE CASE: a weekly chart draws the pane"
   },

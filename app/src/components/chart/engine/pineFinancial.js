@@ -512,13 +512,14 @@ export function deriveDaysSince(series, tfCode = 'D', today = todayInNewYork()) 
 
 /**
  * ⭐⭐ (2026-12-22, scoring run X056) THE CHARTS A READ IS PLACED ON: the catalogue's own list, or daily, weekly and
- * monthly where it names none. A DAYS-SINCE read is listed as daily, the chart it was written for, but it needs no daily
- * bar: the last report known by a week's or a month's end is one date, and the days from it to that end are a count, so
- * it is placed on all three (`deriveDaysSince`). The move across a report (`gap`) does need the two daily bars around it.
- * ⛔ The server (alerts, scans) and the builder's own list are untouched: they keep to the catalogue, by name.
+ * monthly where it names none. A DAYS-SINCE read needs no daily bar: the last report known by a week's or a month's end
+ * is one date, and the days from it to that end are a count (`deriveDaysSince`), so the catalogue lists all three for it.
+ * The move across a report (`gap`) does need the two daily bars around it, and is listed as daily.
+ * ⛔ ONE LIST: the catalogue's. Nothing is added to it here. The server (alerts, scans) never reads it: that lane
+ * refuses these reads by name on its own rule (`ast_data_supply.lane_refusal`).
  */
 export function financialChartsOf(read) {
-  if (!read || !Array.isArray(read.charts) || read.derive === 'daysSince') return FINANCIAL_TIMEFRAMES
+  if (!read || !Array.isArray(read.charts)) return FINANCIAL_TIMEFRAMES
   return read.charts
 }
 
