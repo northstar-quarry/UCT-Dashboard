@@ -94,8 +94,9 @@ export function unpackRows(pack) {
  *  `withChartNewestDay` from the same rows: likewise carried, never needed (a chart's context never holds it). */
 // ⭐⭐ (2026-11-20) `listingStart`: the listing FACT on a weekly / monthly chart where it is not served (`listingSeed.
 // listingStartOf`), read by the host lane's notes (`astColumns.listingOptsFor`, `interpret.chartClockSentence`)
+// `today`: the New York day a caller fixed for reads that end today (`otherSymbols.js`); absent, each thread reads its clock
 export const HOST_CTX_FIELDS = Object.freeze(['tf', 'newestBarIsForming', 'historyFromListing', 'barIndexFromFirstBar', 'framed',
-  'requestCode', 'below', 'chartNewestDay', 'chartBars', 'listingStart'])
+  'requestCode', 'below', 'chartNewestDay', 'chartBars', 'listingStart', 'today'])
 /** The context fields that cross by their own rule (not plain). `workSink` is the headless export's
  *  counter and never on a chart's context. ⭐⭐ U-DAILY (e96) — `dailyFrame` (the daily bars a daily read is computed
  *  on, with the chart's projection as `place`, a function) never crosses: a document handed one is computed on the

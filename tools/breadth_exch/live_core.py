@@ -275,6 +275,37 @@ PRODUCER_VINTAGES = "/data/breadth_v2_producer/vintages"
 REMAP_TABLES = ("adjusted_guard_table.json", "dividend_basis_table.json", "first_raw_session.json")
 
 
+#: The only metrics the producer may omit by rule (`breadth_v2_producer.validate_batch`: a ratio whose N-session
+#: window was not complete when the session was published).
+ABSENT_BY_RULE_ALLOWED = frozenset({"ratio_5day", "ratio_10day"})
+
+
+def us_parity(vals: dict, prows: dict, session: str, absent_by_rule=()) -> dict:
+    """The leg's `us` rows against the US V2 publication: {exact, mismatch, missing, absent_by_rule}.
+
+    A row the publication does not hold is `missing` (refuses) UNLESS the publication itself declared that metric
+    absent by rule AND it is one of the two the producer's rule can omit. 2026-12-03 was published before 12-02
+    existed, so its 5- and 10-day ratios are declared absent; the leg computes them later with the window complete,
+    and counting them as missing refused that session, and every later one, from 12-05 on."""
+    declared = set(absent_by_rule or ()) & ABSENT_BY_RULE_ALLOWED
+    out: dict = {"exact": 0, "mismatch": [], "missing": 0, "absent_by_rule": []}
+    for (u, m), v in vals.items():
+        if u != "us" or m == "unchanged":
+            continue
+        pv = prows.get((session, m))
+        if pv is None:
+            if m in declared:
+                out["absent_by_rule"].append(m)
+            else:
+                out["missing"] += 1
+        elif pv == v:
+            out["exact"] += 1
+        else:
+            out["mismatch"].append([m, v, pv])
+    out["absent_by_rule"].sort()
+    return out
+
+
 def _json_diff(a, b, path=""):
     if isinstance(a, dict) and isinstance(b, dict):
         out = []

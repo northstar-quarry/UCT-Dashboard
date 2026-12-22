@@ -102,7 +102,9 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
       const n = rowsForTotals.length, a = new Array(n)
       for (let j = 0; j < n; j++) {
         const r = rowsForTotals[j]
-        a[j] = name === 'open' ? r[0] : name === 'high' ? r[1] : name === 'low' ? r[2] : name === 'close' ? r[3] : name === 'volume' ? r[4]
+        // (2026-12-22) an average of a missing price is missing, as the sandbox's own ('prelude.js::__run')
+        const gap = (name === 'hl2' || name === 'hlc3' || name === 'ohlc4') && (r[1] === null || r[2] === null || (name !== 'hl2' && r[3] === null) || (name === 'ohlc4' && r[0] === null))
+        a[j] = gap ? null : name === 'open' ? r[0] : name === 'high' ? r[1] : name === 'low' ? r[2] : name === 'close' ? r[3] : name === 'volume' ? r[4]
           : name === 'hl2' ? (r[1] + r[2]) / 2 : name === 'hlc3' ? (r[1] + r[2] + r[3]) / 3 : (r[0] + r[1] + r[2] + r[3]) / 4
       }
       const col = new Float64Array(n).fill(NaN)

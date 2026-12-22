@@ -15,7 +15,7 @@
 // * Never on a note that already has a ticker, or a read-only (locked, unreadable) note.
 // * Reads the body on the editor's `update` event, debounced, never on every render.
 import { useEffect, useState } from 'react'
-import { findTickerRanges } from '../../lib/tickerChip'
+import { findTickerRanges } from '../../lib/tickerRanges'
 import styles from './TickerSuggestion.module.css'
 
 export const TICKER_SUGGEST_DISMISS_KEY = 'uct.nb.tickerSuggest.no.'

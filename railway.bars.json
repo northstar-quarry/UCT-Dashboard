@@ -376,6 +376,7 @@
       "api/services/split_known.py",
       "api/services/split_repair_sweep.py",
       "api/services/store_retention.py",
+      "api/services/stored_bars_window.py",
       "api/services/ticker_meta.py",
       "api/services/ticker_resolver.py",
       "api/services/ticker_search_index.py",

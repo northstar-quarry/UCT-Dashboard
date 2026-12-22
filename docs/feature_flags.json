@@ -638,6 +638,16 @@
       ],
       "note": "TERM-087 (item 14 WF-C12), ENABLEMENT GATE, default OFF, read per request in api/services/ai_search_scan_object.py::enabled(). SERVICE: web. What it arms: an AI Search answer (POST /api/ai-search and /api/ai-search/stream) to a screen-shaped ask carries scan_object BESIDE the prose -- the scan formula produced by the builder's own concierge pipeline (definition_concierge.propose, kind=scan, its one validator) or an honest refusal {ok:false, gate, reason} with no tree; the widget re-checks it with the builder's evaluateFormula and offers Open in builder, which opens the existing BuilderSheet on the Conditions tab. MEMBER-VISIBLE when on, and it SPENDS: each screen-shaped ask adds one concierge model call (up to two), bounded by the concierge's per-member dollar cap and the member-lane global gate. Unset: wanted() is False, no model call, no key added to any response (tests/test_ai_search_scan_object.py). REVERSAL: unset it; nothing is stored server-side (a scan only persists if the member saves it through the builder's own Save). ARMED ON web 2026-09-30 22:43:57Z by owner ruling. Confirmed in config and loaded by the new boot; not exercised (a live AI call)."
     },
+    "ALERT_OTHER_SYMBOLS_INTRADAY_ENABLED": {
+      "status": "dark",
+      "where": [],
+      "default": "0",
+      "values": [
+        "0",
+        "1"
+      ],
+      "note": "DARK, default OFF, built 2026-12-22 (docs/plans/2026-12-22-intraday-alerts-other-symbol.md). SERVICE: web only (the alert evaluator runs on web's leader), read on every call by api/services/alert_other_symbols.py::enabled(), strictly '1'. ON: an intraday alert may read another symbol's day as it forms, and a read of another symbol at the alert's own timeframe takes bars-api's proven bars instead of whatever web's store holds. LOAD when on: at most ONE internal GET /internal/stored-bars per timeframe (1/5/15/30/60) per 60 s evaluator round, at most 12 distinct other symbols across all alerts, 0 vendor requests; a round waits at most 2.5 s for the answers; needs BARS_ORIGIN_URL and PUSH_SECRET on web and the route deployed on bars-api first. Read the load from one log line per round, '[alert-other-symbols] symbols= ... request_ms= ... calc_ms= ...'. OFF or unset: no request, no thread, the refusals and values of before. ROLLBACK: set it to 0 on web (a restart); such alerts go quiet and say why, nothing to clean up. Rails: tests/test_alert_other_symbols.py."
+    },
     "ALERT_ROUTING_ENABLED": {
       "status": "dark",
       "where": [],
@@ -1657,6 +1667,15 @@
       ],
       "owner": "trade-exchange-news",
       "note": "Trade Exchange News Checkpoint C (2026-10-27). S7 trigger type news-match (api/services/alert_taxonomy/news_match.py), owner-approved at Checkpoint A, built DARK. ON: POST/GET/DELETE /api/alerts/taxonomy/news-match (admin-only while the News widget is dark) and the pipeline's NEW-headline hook evaluates member rules (tickers and/or keywords, no AI) on its own thread and fires once per member per headline through receipts.record_fire + delivery.deliver. Not registered at boot (CP3 unsigned; routes register on demand). Needs TXN_ENABLED to have any headlines. OFF: routes 404, hook is a no-op. Rollback = unset."
+    },
+    "ALERT_NEWS_MATCH_TWEETS_ENABLED": {
+      "status": "dark",
+      "since": "2026-12-22",
+      "where": [
+        "web"
+      ],
+      "owner": "socialdata",
+      "note": "Tweets of the followed X accounts evaluated against the same news-match rules (api/services/alert_taxonomy/news_match.py::on_tweet, called by tweet_poller per stored tweet). Needs ALERT_NEWS_MATCH_ENABLED=1 as well. ON: a new tweet (posted under 10 minutes ago, not a retweet, naming at most 3 stocks) fires once per member through receipts.record_fire + delivery.deliver for rules naming the stock it is about, a keyword, or the member's own watchlists; a stock already alerted in the last 30 minutes stays quiet. Rules are admin-only today. OFF: the hook returns at once, no reads, no writes. The owner is asked before any member gets these. Rollback = unset."
     },
     "TXN_ENABLED": {
       "status": "armed",
@@ -2742,6 +2761,19 @@
       "owner": "pine support loop",
       "owner_decision": "Owner decision 2026-10-30: approved, and turned on in production on web the same day.",
       "note": "Phase A (PR #539): the opt-in \"Doesn't match TradingView?\" report, the ONE place a member's pasted source is stored (api/services/indicator_support.py::reports_enabled, read per call; 1/true/on/yes). Requires the member's explicit consent per report; kept only to fix support; withdrawable; deleted 30 days after fixed/wontfix and in any case after 365 days (docs/pine/support-loop/PHASE-A.md). Phase B (docs/pine/support-loop/PHASE-B.md) triages these reports. Rollback: blank it on web and redeploy (verify a NEW boot); unset refuses every create with 404, stores nothing, and the client hides every report button."
+    },
+    "PINE_TV_START": {
+      "status": "dark",
+      "since": "2026-12-22",
+      "where": [],
+      "default": "off",
+      "values": [
+        "off",
+        "admins",
+        "all"
+      ],
+      "owner": "pine parity programme (history parity)",
+      "note": "WHO sees a pasted Pine script that carries values from bar to bar run, on an intraday chart, from the first bar TradingView uses there (docs/pine/HISTORY-PARITY.md section 10, docs/plans/2026-12-22-pine-after-the-listing.md build step 1). A MODE: off (default; unset, empty or unrecognised all read off), admins (role == 'admin' only), all. Read PER REQUEST in api/services/runtime_definitions.py::tv_start_permitted, declared in PINE_RUNTIME_MODE_FLAGS, delivered on the auth payload as pine_tv_start_enabled (api/routers/auth.py::_access_payload) and latched per tab by app/src/lib/runtimePanePermission.js, exactly as PINE_RUNTIME_STAGE is. Off: no chart stamps a start and every such script answers as before (runtime:history-start). On: a script runs only where the chart holds that bar and the bar is certain; it opens nothing where PINE_RUNTIME_STAGE does not. Alerts, scans and the server lanes never read it. NOT TO BE TURNED ON before the live comparison beside TradingView listed in the pull request. Turn on: PINE_TV_START=admins on web, then all. Rollback: set off (a variable, no rebuild; an open tab applies a no at its next permission re-check, a yes at its next load)."
     },
     "PINE_SERVER_RETRANSLATE": {
       "status": "dark",

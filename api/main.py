@@ -6543,36 +6543,14 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] integrity smoke probe error (non-fatal): {e}")
 
-        # ── 2. Deferred full quick_check — deep net, OFF the congestion window ──
-        if _os_ic.environ.get("BARS_INTEGRITY_FULL_ENABLED", "1") != "1":
-            return
-        _marker = _os_ic.path.join(_os_ic.environ.get("DATA_DIR", "/data"), ".bars_integrity_full_ok_ts")
-        _skip_h = float(_os_ic.environ.get("BARS_INTEGRITY_FULL_SKIP_HOURS", "24"))
+        # ── 2. Deferred full quick_check — deep net, OFF the congestion window, ONLY in the quiet window ──
+        # ⛔ 2026-12-22 14:42Z: this 25.7 GB scan (238.5 s) ran in the leader at boot+600 s, twelve minutes into the
+        # session, and the leader stopped answering (web down/timeouts ~15 min). The marker's 24 h expiry drifts with
+        # the boots, so the hour it lands on is luck: `boot_heavy_scans` runs it only in the quiet window, asked at
+        # run time, and DEFERS (no marker) otherwise. Rails: tests/test_boot_heavy_scans.py.
         try:
-            if _skip_h > 0 and _os_ic.path.exists(_marker):
-                _age = _ic_t.time() - _os_ic.path.getmtime(_marker)
-                if _age < _skip_h * 3600:
-                    print(f"[startup] bars.db full integrity check SKIPPED (passed {_age/3600:.1f}h ago; gate {_skip_h}h)")
-                    return
-        except Exception:
-            pass
-        # Defer past the post-deploy load spike so the ~3-min scan lands on a warm,
-        # steady pod instead of the moment traffic swings onto the fresh instance.
-        try:
-            _ic_t.sleep(float(_os_ic.environ.get("BARS_INTEGRITY_FULL_DELAY_SECS", "600")))
-        except Exception:
-            pass
-        try:
-            _ic_t0 = _ic_t.time()
-            if not _bs_check.integrity_ok():
-                _resync(f"failed full quick_check after {_ic_t.time()-_ic_t0:.1f}s")
-            else:
-                print(f"[startup] bars.db full integrity check passed ({_ic_t.time()-_ic_t0:.1f}s)")
-                try:
-                    with open(_marker, "w") as _mf:
-                        _mf.write(str(int(_ic_t.time())))
-                except Exception:
-                    pass
+            from api.services import boot_heavy_scans as _bhs
+            _bhs.bars_full_check(integrity_ok=_bs_check.integrity_ok, on_fail=_resync)
         except Exception as e:
             print(f"[startup] bars.db full integrity_check error (non-fatal): {e}")
     if not _light_skip("sqlite-integrity"):
@@ -9703,29 +9681,17 @@ async def lifespan(app: FastAPI):
             print(f"[scheduler] market_tide_history_capture job registration error: {e}")
 
         # -- Twitter News Ingestion (spec 2026-05-25) ----------------------
-        # Burst windows (every 2 min) cover the high-value pre-market and
-        # post-close trading hours; regular cadence handles mid-day; slow
-        # hourly job is a safety net (since_id makes overlap free).
         _tw_poll_on = False
         if os.environ.get("TWITTERAPI_IO_ENABLED", "").lower() in ("1", "true", "yes"):
             _tw_poll_on = True
-            from api.services.tweet_poller import poll_all_accounts as _tw_poll
+            from api.services.tweet_poller import poll_all_accounts as _tw_poll, poll_each_minute as _tw_poll_minute
 
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="4-9", minute="*/2", timezone=_ET),
-                               id="tweet_poll_burst_premarket", max_instances=1, replace_existing=True)
-            # tweet_poll_burst_open (09:30-09:58 every 2 min) was REMOVED 2026-11-07:
-            # the premarket job above already fires every 2 min through 09:58, so it
-            # polled the open twice per tick -- billed twice under the timeline mode.
-            # ⛔ replace_existing does not delete a job id that is no longer added;
-            # the scheduler's job store is in-memory, so a restart is what retires it.
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="15", minute="30-58/2", timezone=_ET),
-                               id="tweet_poll_burst_close", max_instances=1, replace_existing=True)
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="16-19", minute="*/2", timezone=_ET),
-                               id="tweet_poll_burst_amc", max_instances=1, replace_existing=True)
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="10-15", minute="*/15", timezone=_ET),
-                               id="tweet_poll_regular_midday", max_instances=1, replace_existing=True)
-            # Slow safety-net -- overlap with burst is intentional; since_id
-            # makes duplicate fetches free.
+            # Weekdays 04:00-19:59 ET: one roster search a minute while the tape reads SocialData, nothing
+            # otherwise (2026-12-22; it replaced the every-2 and every-15-minute jobs of the old vendor).
+            # On the half minute, clear of the hourly job below.
+            _scheduler.add_job(_tw_poll_minute, trigger=CronTrigger(day_of_week="mon-fri", hour="4-19", second="30", timezone=_ET),
+                               id="tweet_poll_minute", max_instances=1, coalesce=True, replace_existing=True)
+            # Nights, weekends, and the safety net: since_id makes the overlap free.
             _scheduler.add_job(_tw_poll, trigger=CronTrigger(minute="0", timezone=_ET),
                                id="tweet_poll_slow", max_instances=1, replace_existing=True)
         # THE EXPIRY JOBS ARE NOT PART OF THE POLLER. They used to be registered inside the `if`
@@ -12297,11 +12263,12 @@ async def lifespan(app: FastAPI):
             # in the first 20 s of every boot, while members reconnect after the deploy
             # gap. Corruption is still caught and alerted, 10 minutes later.
             time.sleep(_BOOT_QUIET_S["flow_integrity_probe"])
+            # ⛔ And only in the quiet window (2026-12-22): a 1.65 GB quick_check + integrity_check on every boot ran
+            # beside the bars.db scan at 14:42Z in the session; web reads no flow.db (flow-worker serves it).
             try:
+                from api.services import boot_heavy_scans as _bhs_flow
                 from api import flow_backup
-                _fb = flow_backup.startup_integrity_check()
-                if not _fb.get("ok"):
-                    print(f"[startup] FLOW DB INTEGRITY FAILED: {_fb.get('detail')}")
+                _bhs_flow.flow_probe(check=flow_backup.startup_integrity_check)
             except Exception as _e:
                 print(f"[startup] flow.db integrity check failed (non-fatal): {_e}")
         if not _light_skip("flow-integrity-probe"):

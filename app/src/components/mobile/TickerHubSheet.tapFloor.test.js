@@ -29,6 +29,8 @@ const read = (p) => readFileSync(join(process.cwd(), 'src', p), 'utf8')
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '')
 const CSS = stripComments(read('components/mobile/TickerHubSheet.module.css'))
 const JSX = read('components/mobile/TickerHubSheet.jsx')
+// The hub's chart block lives in the lazy stock page (audit #13); the hub passes it the box class and the chart props.
+const PAGE_JSX = read('components/mobile/StockPage.jsx')
 const SEL = '.compareRow button'
 
 function pinned(block, selector, prop) {
@@ -157,7 +159,9 @@ describe('TickerHubSheet "+ Compare" badge touch floor', () => {
   it('on touch the chart gets back the height the reserve costs it, so the legend still fits', () => {
     // The reserve comes out of the chart's own height. Without it the price pane lost 52px and
     // the legend's responsive collapse hid it entirely (WebKit, 390 and 834).
-    expect(JSX).toMatch(/stockChartProps=\{\{\s*(?:\/\/[^\n]*\n\s*)*height: 'var\(--hub-chart-h, 240px\)'/)
+    expect(JSX).toMatch(/HUB_STOCK_CHART_PROPS = Object\.freeze\(\{\s*(?:\/\/[^\n]*\n\s*)*height: 'var\(--hub-chart-h, 240px\)'/)
+    expect(JSX).toMatch(/stockChartProps: HUB_STOCK_CHART_PROPS/)
+    expect(PAGE_JSX).toMatch(/stockChartProps=\{\{ \.\.\.chartProps\.stockChartProps,/)
     for (const d of FINGERS) {
       const raw = value(mediaBodiesOn(CSS, d), '.chartWrap', '--hub-chart-h')
       // written as the sum it is -- the 240px chart, plus the reserve, less the natural axis --
@@ -183,7 +187,8 @@ describe('TickerHubSheet "+ Compare" badge touch floor', () => {
     // At 390 the identity row is a fixed two lines (71px, the sum of the --hub-id-* tokens: see
     // TickerHubSheet.identityRowHeight.test.js); before that it was 49px in a regular session and
     // 75px in pre/post, and the 49px reserve left the box 26px short out of market hours.
-    const expected = { 390: 71 + 45, 834: 34 + 45, 1194: 34 + 45 }
+    // (audit #13) the 45px timeframe bar is gone: the range tabs sit under the box, held by `.rangeReserve` (44px).
+    const expected = { 390: 71, 834: 34, 1194: 34 }
     for (const d of FINGERS) {
       const block = mediaBodiesOn(CSS, d)
       expect(value(block, '.chartWrap .chartLoading', 'height'), `@${d.width}`)
@@ -192,11 +197,15 @@ describe('TickerHubSheet "+ Compare" badge touch floor', () => {
     }
     expect(value(mediaBodiesOn(CSS, DESKTOP_MOUSE), '.chartWrap .chartLoading', 'height')).toBeNull()
     // the chart's fallback is the `.chartLoading` INSIDE `.chartWrap` (the fundamentals one is not)
-    expect(JSX).toMatch(/data-ticker-hub-chart="">\s*<Suspense fallback=\{<div className=\{styles\.chartLoading\}>Loading chart/)
+    expect(JSX).toMatch(/<div className=\{styles\.chartWrap\} data-ticker-hub-chart=""><div className=\{styles\.chartLoading\}>Loading chart/)
+    // ...between the session line's and the range row's reserves, the two pieces the loaded block draws around it
+    expect(JSX).toMatch(/styles\.sessionReserve[\s\S]*?Loading chart[\s\S]*?styles\.rangeReserve/)
+    expect(CSS).toMatch(/\.rangeReserve \{ min-height: 44px; \}/)
   })
 
   it("the chart area the rules name is the one that holds the hub's ChartPane (the wire)", () => {
-    expect(JSX).toMatch(/<div className=\{styles\.chartWrap\} data-ticker-hub-chart="">\s*<Suspense\b[\s\S]*?>\s*<ChartPane\b\b/)
+    expect(JSX).toMatch(/chartProps=\{\{ wrapClassName: styles\.chartWrap,/)
+    expect(PAGE_JSX).toMatch(/<div className=\{chartProps\.wrapClassName\} data-ticker-hub-chart="">\s*<ChartPane\b/)
     // the classes the rules name are the ones the chart renders
     expect(STOCK_JSX).toMatch(/className=\{`\$\{styles\.scaleToggleBtn\}/)
     expect(STOCK_JSX).toMatch(/styles\.studyMore\b/)

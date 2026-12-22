@@ -22,12 +22,38 @@ import { extname, join, sep } from 'node:path'
 export function chromeVersionOf(binary) {
   try { return (/(\d+\.\d+\.\d+\.\d+)/.exec(String(execFileSync(binary, ['--version'], { timeout: 20000 }))) || [])[1] || '' } catch { return '' }
 }
-/** Off-screen Chrome (headless=new draws real frames). Its default user agent says HeadlessChrome, which is neither what a
- *  member's browser sends nor what the site's edge expects, so the real one is named (speed-rig/rig.mjs --headless). */
-export function headlessArgs(version) {
-  if (!/^\d+\.\d+\.\d+\.\d+$/.test(String(version))) throw new Error('a headless browser needs its version X.Y.Z.W (--chrome-version): the binary did not say its own')
+/** the version of a Chrome binary WITHOUT starting it, or '' (on Windows `chrome.exe --version` prints nothing and may open a
+ *  browser, so the file's own version resource is read instead) */
+export function chromeFileVersion(binary) {
+  if (process.platform !== 'win32') return chromeVersionOf(binary)
+  try {
+    const v = String(execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Item -LiteralPath '${String(binary).replace(/'/g, "''")}').VersionInfo.ProductVersion`], { timeout: 20000 })).trim()
+    return /^\d+\.\d+\.\d+\.\d+$/.test(v) ? v : ''
+  } catch { return '' }
+}
+/** the user agent a member's desktop Chrome of this version sends (the reduced form: Chrome/<major>.0.0.0) */
+export function chromeUserAgent(version) {
   const os = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64'
-  return ['--headless=new', `--user-agent=Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${String(version).replace(/\.\d+\.\d+\.\d+$/, '.0.0.0')} Safari/537.36`,
+  return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${String(version).replace(/\.\d+\.\d+\.\d+$/, '.0.0.0')} Safari/537.36`
+}
+// The words the site's user-agent readers match (api/open_reads_gate.py ua_class, client_platform / session_guard /
+// member_sync / client_errors, app/src perfBeacon / studySound / useDeskUsage): a tag holding one is dropped, so the mark
+// can never move this browser into another class.
+const UA_WORDS = /bot|crawl|spider|slurp|facebook|preview|monitor|uptime|headless|puppeteer|playwright|phantom|python|httpx|aiohttp|urllib|curl|wget|node|axios|undici|discord|electron|uctapp|appreview|android|iphone|ipad|ipod|macintosh|cros|mobile|tablet/i
+/** The rig's mark at the END of the user agent, so production ops can tell this traffic from a member's: ` UCTRig/<rig>-<tag>`.
+ *  A user-agent suffix, never a custom header (a custom header can add CORS preflights and change what is timed). */
+export function rigToken(rig, tag) {
+  const clean = (s) => String(s ?? '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 48)
+  const r = UA_WORDS.test(clean(rig)) ? 'rig' : clean(rig) || 'rig'
+  const t = UA_WORDS.test(clean(tag)) ? '' : clean(tag)
+  return `UCTRig/${t ? `${r}-${t}` : r}`
+}
+/** Off-screen Chrome (headless=new draws real frames). Its default user agent says HeadlessChrome, which is neither what a
+ *  member's browser sends nor what the site's edge expects, so the real one is named (speed-rig/rig.mjs --headless),
+ *  followed by the rig's mark when one is given. */
+export function headlessArgs(version, token = '') {
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(String(version))) throw new Error('a headless browser needs its version X.Y.Z.W (--chrome-version): the binary did not say its own')
+  return ['--headless=new', `--user-agent=${chromeUserAgent(version)}${token ? ` ${token}` : ''}`,
     // a headless browser reports NO mouse (`(hover: hover) and (pointer: fine)` is false: measured on a runner, 2026-12-22), so
     // the app would lay itself out and behave as on a touch device. A member's desktop has one: hover = hover (2), pointer = fine (4).
     '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4']
@@ -268,7 +294,14 @@ if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig
   const ua = headlessArgs('158.0.8127.36').join(' ')
   if (!ua.includes('--headless=new') || !ua.includes('Chrome/158.0.0.0 ') || !ua.includes('primaryPointerType=4') || /Headless(?!=)/i.test(ua.replace('--headless=new', ''))) fails.push(`the headless arguments: ${ua}`)
   try { headlessArgs(''); fails.push('a headless browser with no version was allowed') } catch { /* refused, as it must be */ }
+  // the rig's mark: appended after the member's user agent, sanitised, and never a word the site's readers classify by
+  const marked = headlessArgs('158.0.8127.36', rigToken('cloud', 'r123-p1-cand')).find((x) => x.startsWith('--user-agent='))
+  if (marked !== `--user-agent=${chromeUserAgent('158.0.8127.36')} UCTRig/cloud-r123-p1-cand`) fails.push(`the marked user agent: ${marked}`)
+  if (headlessArgs('158.0.8127.36').join(' ') !== ua) fails.push('the unmarked arguments changed')
+  for (const [tag, want] of [['CLEAN1222-s2', 'UCTRig/goal-CLEAN1222-s2'], ['a b;c\"d', 'UCTRig/goal-abcd'], ['robot1', 'UCTRig/goal'], ['Electron/1', 'UCTRig/goal'], ['preview', 'UCTRig/goal'], ['', 'UCTRig/goal']]) {
+    if (rigToken('goal', tag) !== want) fails.push(`rigToken(goal, ${tag}) = ${rigToken('goal', tag)}, not ${want}`)
+  }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'isolate self-check: 6 secrets scrubbed, a plain line untouched, 7 paths classified, the user agent named')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'isolate self-check: 6 secrets scrubbed, a plain line untouched, 7 paths classified, the user agent named and marked (6 tags)')
   process.exit(fails.length ? 1 : 0)
 }

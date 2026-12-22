@@ -1,6 +1,7 @@
 """Watchlist alerts API — per-symbol price / line / trendline alerts."""
 
 import math
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,7 +17,11 @@ class AlertCreate(BaseModel):
     sym: str
     target_price: float
     direction: str  # 'above' or 'below'
-    alert_type: str = "price"  # 'price' | 'line' | 'trendline'
+    alert_type: str = "price"  # 'price' | 'line' | 'trendline' | 'pct_move' (target_price = the percent)
+    # Audit #10: when it switches off unfired (ISO date-time, or YYYY-MM-DD = end of that day UTC; absent = never),
+    # and "every time" instead of once.
+    expires_at: Optional[str] = None
+    repeat: bool = False
     # Trendline anchors (two chart points as unix-seconds + price); ignored otherwise.
     anchor_t1: Optional[int] = None
     anchor_p1: Optional[float] = None
@@ -29,12 +34,30 @@ class AlertCreate(BaseModel):
 
 
 @router.get("/api/watchlist-alerts")
-def list_alerts(active_only: bool = True, user: dict = Depends(get_current_user)):
+def list_alerts(active_only: bool = True, include_moves: bool = False, user: dict = Depends(get_current_user)):
     # active_only defaults True (back-compat with the bell + useWatchlistAlerts hook);
     # the Alerts widget passes active_only=false to also show recently-triggered rows.
     # `check_note`: why this alert can never be checked, or None (2026-12-12). The row itself is never changed.
+    # ⛔ include_moves (audit #10): % move alerts carry a PERCENT in target_price, so only a caller that knows that
+    # asks for them; every older reader (the chart's alert lines among them) never sees one.
     return alert_checkability.with_notes(
-        watchlist_alert_service.list_user_alerts(user["id"], active_only=active_only), alert_checkability.PRICE)
+        watchlist_alert_service.list_user_alerts(user["id"], active_only=active_only, include_moves=include_moves),
+        alert_checkability.PRICE)
+
+
+def _check_move_pct(direction: str, pct: float) -> None:
+    if not math.isfinite(pct) or pct <= 0 or pct > 100 or (direction == "below" and pct >= 100):
+        raise HTTPException(status_code=400, detail="A move alert needs a percent above 0 (and below 100 for a drop)")
+
+
+def _expiry(raw) -> Optional[str]:
+    try:
+        out = watchlist_alert_service.utc_iso(raw)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="expires_at must be a date or a date-time") from None
+    if out is not None and out <= datetime.now(timezone.utc).isoformat():
+        raise HTTPException(status_code=400, detail="That expiry has already passed")
+    return out
 
 
 @router.post("/api/watchlist-alerts")
@@ -46,13 +69,18 @@ def create_alert(body: AlertCreate, user: dict = Depends(get_current_user)):
         alert_checkability.require(body.sym, alert_checkability.PRICE)
     except alert_checkability.NotCheckable as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    alert_type = body.alert_type if body.alert_type in ("price", "line", "trendline") else "price"
+    alert_type = body.alert_type if body.alert_type in watchlist_alert_service.ALERT_TYPES else "price"
+    if alert_type == watchlist_alert_service.PCT_MOVE:
+        _check_move_pct(body.direction, body.target_price)
+        if body.drawing_id:
+            raise HTTPException(status_code=400, detail="A move alert cannot follow a chart line")
     anchors = None
     if alert_type == "trendline" and None not in (body.anchor_t1, body.anchor_p1, body.anchor_t2, body.anchor_p2):
         anchors = (body.anchor_t1, body.anchor_p1, body.anchor_t2, body.anchor_p2)
     return watchlist_alert_service.create_alert(
         user["id"], body.sym, body.target_price, body.direction,
         alert_type=alert_type, anchors=anchors, drawing_id=body.drawing_id,
+        expires_at=_expiry(body.expires_at), repeat=bool(body.repeat),
     )
 
 
@@ -94,9 +122,13 @@ def delete_bound(drawing_id: str, user: dict = Depends(get_current_user)):
 
 
 class AlertEdit(BaseModel):
-    """X1: a new level and side for an ARMED alert (the chart's alert card, the bell)."""
+    """X1: a new level and side for an ARMED alert (the chart's alert card, the bell). Audit #10: the phone's
+    alert sheet also sends `expires_at` (null clears it; left out = unchanged) and `repeat`. For a % move
+    alert `target_price` is the percent."""
     target_price: float
     direction: str
+    expires_at: Optional[str] = None
+    repeat: Optional[bool] = None
 
 
 # ⛔ DECLARED AFTER `/bound/{drawing_id}` (first match wins, see above).
@@ -106,8 +138,17 @@ def edit_alert(alert_id: str, body: AlertEdit, user: dict = Depends(get_current_
         raise HTTPException(status_code=400, detail="direction must be 'above' or 'below'")
     if not math.isfinite(body.target_price) or body.target_price <= 0:
         raise HTTPException(status_code=400, detail="target_price must be a positive number")
+    mine = [a for a in watchlist_alert_service.list_user_alerts(user["id"], active_only=False, include_moves=True)
+            if a["id"] == alert_id]
+    if mine and mine[0].get("alert_type") == watchlist_alert_service.PCT_MOVE:
+        _check_move_pct(body.direction, body.target_price)
+    extra = {}
+    if "expires_at" in body.model_fields_set:
+        extra["expires_at"] = _expiry(body.expires_at)
+    if body.repeat is not None:
+        extra["repeat"] = bool(body.repeat)
     out = watchlist_alert_service.edit_alert(
-        user["id"], alert_id, target_price=body.target_price, direction=body.direction)
+        user["id"], alert_id, target_price=body.target_price, direction=body.direction, **extra)
     if out is None:
         raise HTTPException(status_code=404, detail="Alert not found")
     if isinstance(out, str):

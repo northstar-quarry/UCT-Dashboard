@@ -1,0 +1,161 @@
+# promotion-gate: no — ADVISORY, PR-only. It never runs on a master push and is not a required check.
+# ─── THE SERVER SCRIPT LANE'S TESTS, ON EVERY PR THAT CAN BREAK THEM ───────────────────────────────────────────
+#
+# WHY (2026-12-22). api/services/script_server_lane.py runs a member's JavaScript indicator on the server (alerts, scans)
+# with the chart's own jsLane/prelude.js. 72 test files use it. Measured on master 6b47423d53: a PR changing only
+# prelude.js ran 20 of them and a PR changing only the lane ran 27 (pine heavy's Python legs, the app/src rails); 45 ran in
+# no PR job at all, so either file could merge with them red.
+#
+# THE LIST IS DERIVED (tools/ci_server_lane_rails.py, never a hand list): every test file whose code names the lane. The
+# `plan` job selects from the PR's own diff: a change to a source of the lane runs all of them, a change to one test file
+# runs that file, anything else starts no shard. `paths:` takes every Python file under tests/ so that a new test file
+# that imports the lane runs on the PR that adds it, whatever it is called; for a PR that touches no lane test that costs
+# the plan job alone. tests/test_ci_server_lane_rails.py (run by `plan`) fails when a file that matters is missing below.
+#
+# ⭐ MEASURED: about 7 min of test time on a standard runner (the 2026-12-21 nightly's junit), 3 shards. The two parity
+# files are most of it (scan ~170 s, alert ~185 s) and each fills a shard. Shards are cut by the nightly's newest timings
+# (the actions/cache entry full-suite-report.yml saves), or by the committed file. 18 of the files also run in pine heavy
+# when its paths match; they are kept here so that this one check answers for the whole lane.
+# 20 cases of tests/test_door_table_blanks.py (the self-check over the served builds) SKIP here as on every CI runner:
+# they need the server's market bars, which are not in the repo.
+#
+# In pine heavy's environment (its setup action: Node 20, cached node_modules, EMPTY licence-held stores, the no-network
+# wrapper). No secrets, no pull_request_target, read-only token, standard runners only.
+name: server lane rails (PR)
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      # the test files, their helpers and conftest: `plan` decides which PRs start a shard
+      - 'tests/**.py'
+      - 'api/**/test_*.py'
+      - 'api/**_test.py'
+      # the lane and the api modules it imports
+      - 'api/services/script_server_lane.py'
+      - 'api/services/alert_user_series.py'
+      - 'api/services/ast_interpret.py'
+      - 'api/services/conversation_preflight.py'
+      - 'api/services/data_registry.py'
+      - 'api/services/member_own_data.py'
+      # the chart's half: the prelude's folder, and the engine modules and tables it imports
+      - 'app/src/components/chart/engine/jsLane/**'
+      - 'app/src/components/chart/engine/astColumns.js'
+      - 'app/src/components/chart/engine/crossSymbolCode.js'
+      - 'app/src/components/chart/engine/dataRegistry.js'
+      - 'app/src/components/chart/engine/nativeRegistry.js'
+      - 'app/src/components/chart/engine/paneParts.js'
+      - 'app/src/components/chart/engine/ast/formulaDataReads*.json'
+      - 'app/src/components/chart/engine/runtime/runtimeObjects.js'
+      - 'app/src/components/chart/engine/scriptColumns.js'
+      - 'app/src/components/chart/builder/authoring/crossContext.json'
+      - 'app/src/components/chart/builder/authoring/dataRegistry.json'
+      # the lane's callers. Every door_* file starts `plan`, which decides whether a shard runs: a new caller among them is
+      # then never missing here (door_dropped_drawings.py was, 2026-12-22, and every PR touching the lane went red)
+      - 'api/services/definition_recheck.py'
+      - 'api/services/door_*.py'
+      - 'api/services/picture_compare.py'
+      - 'api/services/screener/scan_evaluator.py'
+      - 'api/services/screener/scan_script.py'
+      - 'api/services/script_js_conversation.py'
+      # this job's own definition, tooling and environment (requirements.txt pins quickjs, the lane's JavaScript engine)
+      - '.github/workflows/server-lane-rails.yml'
+      - '.github/actions/pine-heavy-setup/**'
+      - 'tools/ci_server_lane_rails.py'
+      - 'tools/ci_offline.sh'
+      - 'requirements.txt'
+      - 'conftest.py'
+      - 'pytest.ini'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # ⛔ the out-of-git stores, pinned to directories the setup action creates EMPTY (and refuses if not), as pine heavy
+  UCT_VENDOR_CAPTURE_STORE: /tmp/pine-heavy-empty-store/captures
+  UCT_HARNESS_SUPPLY_STORE: /tmp/pine-heavy-empty-store/supply
+  CI_TOOLS: .pine-heavy-ci
+
+jobs:
+  plan:
+    name: server lane rails (which files this PR runs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      n: ${{ steps.plan.outputs.n }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # the PR's merge commit and both its parents: `git diff HEAD^1 HEAD` is what the PR changes against its base
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: This file follows the tool (tests/test_ci_server_lane_rails.py)
+        run: |
+          python -m pip install --quiet pytest pyyaml
+          python -m pytest tests/test_ci_server_lane_rails.py -q --noconftest -c /dev/null --rootdir . -p no:cacheprovider
+      # the newest per-file times the nightly saved; the key never matches, so the newest entry with the prefix is taken
+      - name: The nightly's newest test timings
+        uses: actions/cache/restore@v4
+        with:
+          path: .pytest-timings/pytest_shard_timings.json
+          key: pytest-shard-timings-${{ github.run_id }}
+          restore-keys: pytest-shard-timings-
+      - name: The files this PR runs, in shards (tools/ci_server_lane_rails.py --plan)
+        id: plan
+        run: |
+          set -euo pipefail
+          # an empty list means ALL: a plan that cannot see the diff must not pass by running nothing
+          if git rev-parse -q --verify HEAD^2 >/dev/null; then git diff --name-only --no-renames HEAD^1 HEAD > changed.txt; else : > changed.txt; fi
+          echo "this PR changes $(wc -l < changed.txt) file(s)"
+          python tools/ci_server_lane_rails.py --plan --changed changed.txt --timings .pytest-timings/pytest_shard_timings.json | tee -a "$GITHUB_OUTPUT"
+
+  lane:
+    name: server lane rails (shard ${{ matrix.shard }}/${{ needs.plan.outputs.n }})
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          path: ${{ env.CI_TOOLS }}
+          sparse-checkout: |
+            .github/actions
+            tools
+      - uses: ./.pine-heavy-ci/.github/actions/pine-heavy-setup
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: The production dependency set + pytest
+        run: |
+          sudo mkdir -p /data && sudo chown "$(id -u):$(id -g)" /data
+          python -m pip install --quiet -r requirements.txt pytest httpx pyyaml
+          # most of these tests SKIP when the lane's JavaScript engine is missing: without it a green run says nothing
+          python -c "from api.services import script_server_lane as lane; assert lane.available(), 'quickjs is missing'"
+      - name: The lane's tests, this shard (offline)
+        env:
+          FILES: ${{ matrix.files }}
+          SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.n }}
+        run: |
+          set -euo pipefail
+          test -n "$FILES"      # pytest with no paths would run the whole tree
+          start=$(date +%s); rc=0
+          # shellcheck disable=SC2086
+          bash "$CI_TOOLS/tools/ci_offline.sh" python -m pytest $FILES -q -p no:cacheprovider -rfE --durations=5 --continue-on-collection-errors || rc=$?
+          echo "server lane rails, shard $SHARD: $(echo $FILES | wc -w) files, wall $(( $(date +%s) - start )) s (exit $rc)" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $rc

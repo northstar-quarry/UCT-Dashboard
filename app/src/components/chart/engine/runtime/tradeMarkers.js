@@ -101,9 +101,10 @@ export const MARKER_WITHHELD_SENTENCE = "Trade markers are not drawn: they are d
 
 /** ⭐ W9-T12 r2 (N1) — THE OUTCOME EQUALS THE PICTURE. When the layer the served markers ride is
  *  cleared (the host drawings withheld, or a render that failed), the published outcome is this
- *  refusal, never `ok` over an empty pane. A non-`ok` outcome passes through unchanged. */
+ *  refusal, never `ok` over an empty pane. An outcome that draws nothing passes through unchanged. */
+const drawsAny = (r) => !!r && (r.status === 'ok' || (r.status === 'partial' && r.markers.length > 0))
 export function markersWithheldWith(result) {
-  if (!result || result.status !== 'ok') return result
+  if (!drawsAny(result)) return result
   return refusal(MARKER_WITHHELD_GUARD, MARKER_WITHHELD_SENTENCE, {}, result.asOfBar)
 }
 
@@ -112,13 +113,58 @@ export const MARKER_UNWITNESSED_GUARD = 'runtime:strategy-markers-unwitnessed'
 export const MARKER_UNWITNESSED_SENTENCE = 'Trade markers are not drawn: at least one fill here comes from an order '
   + 'kind whose marker has not been measured on TradingView yet (a plain order command, or a margin call). '
   + "The script's plots are not affected."
-/** ⭐ MK-LOOK — two or more orders filled on ONE bar, on one side, at ONE price: the order TradingView lists (and
- *  stacks) them in is not settled. mk-look-markers-all fills `XA` then `XB` in the order they were placed; w9-x2-partial
- *  fills `P2` before `P1`, placed after it (both captures 2026-11/12, same bar, same price). Which one sits nearest the
- *  bar is a guess either way, so the set refuses whole by name until a capture settles the rule (capture row MK-LOOK-2). */
+/** ⭐⭐ MK-LOOK — A TIE: two or more orders filled on ONE bar, on one side, at ONE price. TradingView stacks them in the order it
+ *  filled them, the first nearest the bar, and which it fills first was measured AT A BAR'S OPEN (2026-12-11,
+ *  `docs/pine/evidence/2026-12-11-mk2-fill-order` S0-S13 and `-mk3-fill-order` S0-S13):
+ *    1. a market order first (mk2 S12, S13; mk3 S12, S13);
+ *    2. then a stop, then a limit (mk2 S8, S9; mk3 S6-S9, one level);
+ *    3. within one kind, the level nearest the price first (mk2 S4, S5; mk3 S0-S5);
+ *    4. otherwise the first placed first (mk2 S0-S3, S6, S7, S10; mk3 S10, S11).
+ *  And one pair of market orders: a `strategy.close` placed before the opposite entry fills first (40 of 40 bars of
+ *  `s1q-q-s1d-close-and-enter-rddt-1d-2026-12-10`, its report's `filledOrders`). ⚠️ INFERRED, NOT SEEN: that capture recorded no
+ *  markers, so where its two arrows sit rests on the fill order and on "the first fill is nearest the bar", true of every pair seen.
+ *  A tie whose fills in our broker follow those is drawn, in that order (`measuredTie`).
+ *  ⛔ NOT MEASURED, SO ITS BAR IS LEFT WITHOUT MARKERS (`status: 'partial'`, this guard, and a sentence with how many bars): a tie
+ *  inside a bar or at its close, any other two market orders, a trailing stop, a stop-limit, one command closing several trades.
+ *  ⚰️ Until 2026-12-22 any tie refused the whole set: one bar on which a half and the rest were stopped out took every arrow away.
+ *  Nothing on another bar reads the tied bar's ORDER: markers stack per bar and side (`stackOffsets`), each label and size is its own
+ *  order's. One thing reads its COUNT, TradingView's text switch (`textHiddenAt`, markers in view), so the markers left out go to the
+ *  painter as `blank` ones: counted, never drawn. */
 export const MARKER_TIE_GUARD = 'runtime:strategy-markers-tie-order'
-export const MARKER_TIE_SENTENCE = 'Trade markers are not drawn: at least two orders filled on the same bar at the same '
-  + 'price, and the order TradingView stacks such markers in has not been measured yet. The script\'s plots are not affected.'
+export const markerTieSentence = (bars) => `Trade markers are left off ${bars} ${bars === 1 ? 'bar' : 'bars'}: two or more orders `
+  + 'filled there at the same price, and the order TradingView stacks such markers in has not been measured yet. Every '
+  + 'other bar has its markers, and the list of trades in the strategy report has every trade.'
+
+/** What a filled order was, for rules 1-3: `[kind, level]` (0 market, 1 stop, 2 limit), or null for one no capture tied. */
+function tieKindOf(o) {
+  const lv = (v) => (Number.isFinite(v) ? v : null)
+  if (o.kind === 'close' || o.kind === 'close_all') return [0, null]
+  if (o.kind === 'entry') {
+    const stop = lv(o.stop)
+    const limit = lv(o.limit)
+    if (stop !== null && limit !== null) return null
+    return stop !== null ? [1, stop] : limit !== null ? [2, limit] : [0, null]
+  }
+  if (o.kind !== 'exit' || !o.legs) return null
+  const level = o.leg === 'loss' ? lv(o.legs.loss) : o.leg === 'profit' ? lv(o.legs.profit) : null
+  return level === null ? null : [o.leg === 'loss' ? 1 : 2, level]
+}
+
+/** Do these tied orders, in the order our broker filled them, follow the four measured rules? */
+export function measuredTie(orders) {
+  return orders.every((b, i) => {
+    if (b.fillTick !== 'open' || !Number.isInteger(b.fillSeq)) return false
+    if (i === 0) return true
+    const a = orders[i - 1]
+    const [ka, kb] = [tieKindOf(a), tieKindOf(b)]
+    if (!ka || !kb || (a.kind === b.kind && a.id === b.id)) return false
+    if (ka[0] !== kb[0]) return ka[0] < kb[0]
+    if (ka[0] === 0) return a.kind === 'close' && b.kind === 'entry' && a.n < b.n
+    const far = (k) => Math.abs(k[1] - b.fillPrice)
+    return ka[1] === kb[1] ? a.n < b.n : far(ka) < far(kb)
+  })
+}
+
 /** The order kinds whose markers the MK-LOOK captures witness, and the role each is filed under. */
 const MARKER_ROLE_OF = Object.freeze({ entry: 'entry', exit: 'exit', close: 'exit', close_all: 'exit' })
 
@@ -144,7 +190,8 @@ export const qtyTextOf = (side, qty) => `${side === 'buy' ? '+' : '-'}${String(q
  * @param {object|null} record  the run's `strategy` record (`strategyRecord.js`), or null
  * @param {{isPinned?: (rule: string) => boolean}} [opts]  TESTS ONLY: the pin predicate
  * @returns {null | {status: 'refused', guard, sentence, asOfBar, ...}
- *               | {status: 'ok', asOfBar, stamp, markers: Array}}
+ *               | {status: 'ok', asOfBar, stamp, markers: Array}
+ *               | {status: 'partial', guard, sentence, asOfBar, stamp, markers: Array, tied: {bars, ties, markers}}}
  */
 export function tradeMarkersOf(record, opts = {}) {
   if (record === null || record === undefined) return null
@@ -188,12 +235,12 @@ export function tradeMarkersOf(record, opts = {}) {
     return refusal(MARKER_RECORD_GUARD, MARKER_RECORD_SENTENCE, { errors: bad }, asOfBar)
   }
   // ⭐⭐ MK-LOOK: ONE MARKER PER FILLED ORDER (TradingView's `filledOrders`), in fill sequence (bar time, then the
-  // order log's own order). A reversal is ONE order: one entry marker whose size is what it closed plus what it
+  // order the broker filled them in: `fillSeq`; placement order for a record that does not state it). A reversal is ONE order: one entry marker whose size is what it closed plus what it
   // opened (`Short2` / `-2`). An order split over several trades (a partial exit, a FIFO exit) is one marker.
   const unlabelled = []
   const unwitnessed = []
   const orders = record.orders.filter((o) => o.status === 'filled' && (o.opened.length || o.closed.length))
-    .slice().sort((a, b) => (a.fillTime - b.fillTime) || (a.n - b.n))
+    .slice().sort((a, b) => (a.fillTime - b.fillTime) || ((a.fillSeq || 0) - (b.fillSeq || 0)) || (a.n - b.n))
   const markers = []
   for (const o of orders) {
     const role = MARKER_ROLE_OF[o.kind]
@@ -218,17 +265,23 @@ export function tradeMarkersOf(record, opts = {}) {
   if (bad.length) return refusal(MARKER_RECORD_GUARD, MARKER_RECORD_SENTENCE, { errors: bad }, asOfBar)
   if (unwitnessed.length) return refusal(MARKER_UNWITNESSED_GUARD, MARKER_UNWITNESSED_SENTENCE, { fills: unwitnessed }, asOfBar)
   if (unlabelled.length) return refusal(MARKER_UNLABELLED_GUARD, MARKER_UNLABELLED_SENTENCE, { fills: unlabelled }, asOfBar)
-  const ties = new Map()
+  const groups = new Map()
+  const byN = new Map(orders.map((o) => [o.n, o]))
   for (const m of markers) {
     const k = `${m.time}|${m.side}|${m.price}`
-    ties.set(k, (ties.get(k) || 0) + 1)
+    if (groups.has(k)) groups.get(k).push(byN.get(m.order))
+    else groups.set(k, [byN.get(m.order)])
   }
-  const tied = [...ties.entries()].filter(([, n]) => n > 1).map(([k]) => k)
-  if (tied.length) return refusal(MARKER_TIE_GUARD, MARKER_TIE_SENTENCE, { ties: tied }, asOfBar)
+  const ties = [...groups.entries()].filter(([, g]) => g.length > 1 && !measuredTie(g))
   const stack = stackOffsets(markers)
-  const out = markers.map((m, i) => Object.freeze({ ...m, n: i + 1, stackPx: stack[i], trades: Object.freeze(m.trades) }))
-  return Object.freeze({ schema: TRADE_MARKERS_SCHEMA, status: 'ok', asOfBar, stamp: markerStampOf(asOfBar),
-    markers: Object.freeze(out) })
+  const all = markers.map((m, i) => Object.freeze({ ...m, n: i + 1, stackPx: stack[i], trades: Object.freeze(m.trades) }))
+  const whole = { schema: TRADE_MARKERS_SCHEMA, status: 'ok', asOfBar, stamp: markerStampOf(asOfBar), markers: Object.freeze(all) }
+  if (!ties.length) return Object.freeze(whole)
+  // the bar is left out whole, both sides of it: some of a bar's markers would read as all of them
+  const bars = new Set(ties.map(([, g]) => g[0].fillTime))
+  return Object.freeze({ ...whole, status: 'partial', guard: MARKER_TIE_GUARD, sentence: markerTieSentence(bars.size),
+    markers: Object.freeze(all.filter((m) => !bars.has(m.time))),
+    tied: Object.freeze({ bars: bars.size, ties: Object.freeze(ties.map(([k]) => k)), markers: Object.freeze(all.filter((m) => bars.has(m.time))) }) })
 }
 
 /** One marker's text, as TradingView reads it top to bottom BELOW a bar: the label, then the signed size. */
@@ -242,11 +295,13 @@ export function markerText(m) {
  * drawing), carrying the marker itself for the MK-LOOK painter (`joinMarkersToState` -> `tradeMarkers`).
  */
 export function tradeMarkerObjects(result) {
-  if (!result || result.status !== 'ok') return []
-  return result.markers.map((m) => ({
+  if (!drawsAny(result)) return []
+  const blank = new Set(result.tied ? result.tied.markers : [])
+  return [...result.markers, ...blank].map((m) => ({
     id: `mk:${m.n}`,
     family: 'label',
     marker: m,
+    ...(blank.has(m) ? { blank: true } : {}),
     props: {
       x: m.time * 1000,   // `xloc.bar_time` is milliseconds; the record is seconds
       xloc: 'bar_time',
@@ -273,7 +328,9 @@ export function tradeMarkerObjects(result) {
  */
 export function joinMarkersToState(state, liveIds, createdBars, markLive, { bars, tf, theme } = {}) {
   if (!state || !Array.isArray(markLive) || !markLive.length) return { state, liveIds, createdBars }
-  const m = toRenderState(markLive.map(({ marker: _m, ...o }) => o), { bars, tf, theme })
+  const drawn = markLive.filter((o) => !o.blank)
+  const place = (list) => toRenderState(list.map(({ marker: _m, blank: _b, ...o }) => o), { bars, tf, theme })
+  const m = place(drawn)
   const barAt = new Map((bars || []).map((b, i) => [b.t, i]))
   const byId = new Map(markLive.map((o) => [o.id, o.marker]))
   const items = []
@@ -295,6 +352,9 @@ export function joinMarkersToState(state, liveIds, createdBars, markLive, { bars
     items.push({ id: l.id, x: l.x, bx: l.bx, role: mk.role, side: mk.side, pos: mk.pos, high: hi, low: lo,
       price: mk.price, label: mk.label, qty: mk.qtyText, stackPx: mk.stackPx })
   }
+  // a marker left out for its tie: only where it would stand, for the painter's count of the markers in view. Not a dropped drawing
+  const blanks = markLive.filter((o) => o.blank)
+  if (blanks.length) for (const l of place(blanks).labels) items.push({ id: l.id, x: l.x, bx: l.bx, blank: true })
   const plus = (a, b) => {
     const out = { ...(a || {}) }
     for (const [k, v] of Object.entries(b || {})) out[k] = (Number.isFinite(out[k]) ? out[k] : 0) + v
@@ -308,8 +368,8 @@ export function joinMarkersToState(state, liveIds, createdBars, markLive, { bars
       dropped: plus(state.dropped, dropped),
       unplaced: plus(state.unplaced, unplaced),
     },
-    liveIds: (liveIds || []).concat(markLive.map((o) => o.id)),
-    createdBars: (createdBars || []).concat(markLive.map((o) => (placedBar.has(o.id) ? placedBar.get(o.id) : null))),
+    liveIds: (liveIds || []).concat(drawn.map((o) => o.id)),
+    createdBars: (createdBars || []).concat(drawn.map((o) => (placedBar.has(o.id) ? placedBar.get(o.id) : null))),
   }
 }
 
@@ -324,48 +384,5 @@ export function memberTradeMarkers(cols) {
   return tradeMarkersOf(runtimeStrategyOf(cols))
 }
 
-// ─── the outcome a member surface reads (the report panel, T13b) ───────────────────────────
-//
-// ⭐ SCOPED BY BINDER, THEN BY INSTANCE (as `objectRenderNotice.js`): one instance id can be drawn
-// by several binders at once (a grid cell, a workspace widget, a popup), so an instance-only key
-// let chart A's sync or teardown overwrite or erase chart B's outcome. An absent scope is `''`.
-// ⭐ EMITS ONLY ON A CHANGE BY VALUE: `tradeMarkersOf` builds a fresh object every sync, so an
-// identity check would re-render a listener on every sync with nothing changed.
-
-/** scope → instanceId → `{ result, key }` */
-const published = new Map()
-const listeners = new Set()
-const valueKey = (r) => JSON.stringify(r)
-const emit = (instanceId, scope) => {
-  for (const fn of [...listeners]) { try { fn(instanceId, scope) } catch { /* a listener never breaks the chart */ } }
-}
-
-/** Record (or clear, with null) one instance's marker outcome in one binder's scope. */
-export function publishTradeMarkers(instanceId, result, scope = '') {
-  if (!instanceId) return
-  const sc = scope || ''
-  const own = published.get(sc)
-  const had = own ? own.get(instanceId) : undefined
-  if (!result) {
-    if (!had) return
-    own.delete(instanceId)
-    if (!own.size) published.delete(sc)
-    emit(instanceId, sc)
-    return
-  }
-  const key = valueKey(result)
-  if (had && had.key === key) return
-  if (own) own.set(instanceId, { result, key })
-  else published.set(sc, new Map([[instanceId, { result, key }]]))
-  emit(instanceId, sc)
-}
-/** One instance's outcome in one binder's scope, or null. */
-export function tradeMarkersFor(instanceId, scope = '') {
-  const own = published.get(scope || '')
-  const hit = own ? own.get(instanceId) : undefined
-  return hit ? hit.result : null
-}
-/** ⭐ Subscribe; returns the unsubscribe. */
-export function onTradeMarkersChange(fn) { listeners.add(fn); return () => listeners.delete(fn) }
-/** ⛔ TEST SEAM. */
-export function resetTradeMarkers() { published.clear(); listeners.clear() }
+// the published outcome lives beside the other strip stores, so the pane reads it without loading this file
+export { publishTradeMarkers, tradeMarkersFor, onTradeMarkersChange, resetTradeMarkers } from '../tradeMarkerNotice.js'

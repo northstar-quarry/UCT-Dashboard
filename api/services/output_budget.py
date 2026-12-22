@@ -360,7 +360,9 @@ def next_parts(result: Dict[str, Any], answer: Any, with_line: Any, asked: Any =
     (`unbuilt_parts`), on the same line and the same press."""
     parts = later_parts(answer)
     if not parts and isinstance(answer, Mapping) and not answer.get("not_built"):
-        parts = unbuilt_parts(asked, answer.get("source"), result.get("reply"))
+        from api.services import door_reply_facts      # noqa: PLC0415 -- (2026-12-22) the writer's own words count too
+        parts = unbuilt_parts(asked, answer.get("source"), door_reply_facts.said_of_parts(result.get("reply"), answer))
+        parts = door_reply_facts.named_parts_only(parts, asked)   # never a fragment of pasted code, nor half of a pair
     if not parts:
         return result
     extra = len(parts) - UNBUILT_MAX

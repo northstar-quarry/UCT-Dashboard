@@ -16,10 +16,15 @@ import styles from './MobileCharts.module.css'
  * taps). The SAME opener the sheet row and the desktop top bar use (`toolbarApiRef.openCreateIndicator`, through
  * `MobileChartsApp.createIndicator`); shown only when the host hands it `onCreateIndicator` (an account that may use
  * Create Indicator), so a member who cannot use it never sees a dead control.
+ *
+ * ⭐ (2026-12-22, top-tier audit #6) AN OPTIONAL FULL-SCREEN DOOR at the right end: the chart over the whole screen
+ * (and landscape where the browser allows it), pressed again to come back. Here rather than in the range row, whose
+ * eight tabs need the row's whole width for 44 px targets; the toolbar stays on screen in full screen, so the way out
+ * is where the way in was.
  */
 export const CREATE_INDICATOR_TOOLBAR_LABEL = 'Create indicator'
 
-export default function MobileChartToolbar({ onOpenType, onOpenIndicators, onOpenWatchlist, onOpenMore, indicatorCount = 0, onCreateIndicator = null }) {
+export default function MobileChartToolbar({ onOpenType, onOpenIndicators, onOpenWatchlist, onOpenMore, indicatorCount = 0, onCreateIndicator = null, fullscreen = false, onToggleFullscreen = null }) {
   return (
     <div className={styles.toolbar} role="toolbar" aria-label="Chart controls" data-testid="mobile-chart-toolbar">
       <button type="button" className={styles.tbBtn} onClick={onOpenType} aria-label="Chart type" aria-haspopup="dialog">
@@ -52,6 +57,12 @@ export default function MobileChartToolbar({ onOpenType, onOpenIndicators, onOpe
       <button type="button" className={styles.tbBtn} onClick={onOpenMore} aria-label="More tools" aria-haspopup="dialog">
         <UIcon name="more" size={19} gold={false} />
       </button>
+      {typeof onToggleFullscreen === 'function' && (
+        <button type="button" className={styles.tbBtn} onClick={onToggleFullscreen}
+          aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} aria-pressed={fullscreen} data-testid="chart-fullscreen">
+          <UIcon name={fullscreen ? 'collapse' : 'expand'} size={19} gold={false} />
+        </button>
+      )}
     </div>
   )
 }

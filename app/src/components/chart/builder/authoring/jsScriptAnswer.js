@@ -14,8 +14,9 @@ import { DATE_INPUT_PATTERN } from '../../engine/defSchema.js'
 import { chipName } from '../../engine/labelText.js'
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
 import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
+import { DEEPVUE_READS, DEEPVUE_SYMBOL_PATTERN, DEEPVUE_SYMBOL_MAX, DEEPVUE_SYMBOL_HINT, uctReadOf } from '../../engine/jsLane/deepvueReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
-import { panePartsOf, partDefinition } from '../../engine/paneParts.js'
+import { homePartOf, panePartsOf, partDefinition } from '../../engine/paneParts.js'
 
 export const MAX_JS_ROUNDS = 2
 // ⭐⭐ (2026-12-16, capability K025 / K028 / K032, dev J021: "the markers are tiny and easy to miss") A SIGNAL IS DRAWN TO BE SEEN.
@@ -71,6 +72,11 @@ export function storedInputOf(key, s) {
     ...(aw ? { activeWhen: aw } : {}) }
   if (s.type === 'symbol') {
     const v = typeof s.default === 'string' ? s.default.trim().toUpperCase() : ''
+    // ⭐⭐ (2026-12-22) a ported Deepvue program's symbol setting takes UCT's market breadth too, by the read's own name
+    if (s.uctReads === true && (uctReadOf(DEEPVUE_READS, v) || v === '' || new RegExp(CROSS.tickerPattern).test(v))) {
+      return { ...base, default: uctReadOf(DEEPVUE_READS, v) || v, pattern: DEEPVUE_SYMBOL_PATTERN, case: 'upper', maxLength: DEEPVUE_SYMBOL_MAX,
+        placeholder: 'SPY', hint: DEEPVUE_SYMBOL_HINT, scriptRead: 'symbol' }
+    }
     // ⭐ (2026-12-20) an EMPTY default is "not set yet" (a trade planner's eight ticker boxes): the box stays, for the member
     // to type into, and nothing is read until they do (`scriptDocumentAt` skips an empty value; the schema allows it).
     // ⚰️ Dropped here, the boxes never reached the panel and the build could never draw (P5564n capability-N044).
@@ -154,10 +160,15 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
   }
 }
 
-/** The first pane a multi-pane program names that holds nothing drawn, or null. */
-export function emptyPaneOf(meta) {
+/** The first pane a multi-pane program names that holds nothing drawn, or null. `drawings`: the run's own. A pane its lines,
+ *  labels, boxes or tables stand in is not empty (2026-12-22, challenge-X011: "the price pane holds no drawn output" was
+ *  said over the trend lines drawn there; the server's check has said so since 12-19, `door_self_verify.js_checks`). */
+export function emptyPaneOf(meta, drawings = []) {
   const def = definitionFromScript({ source: '' }, meta, { id: 'u_check' })
+  const home = homePartOf(def)
+  const drawnIn = new Set((Array.isArray(drawings) ? drawings : []).map(({ props: p } = {}) => (p && p.force_overlay === true ? 'price' : p && p.own_pane === true ? 'own' : home)))
   for (const part of panePartsOf(def)) {
+    if (drawnIn.has(part)) continue
     const d = partDefinition(def, part)
     if (!d.plots.some((p) => p && !p.hidden) && !(d.paints || []).length) return part
   }
@@ -180,7 +191,7 @@ export async function checkJs(source, chart) {
     if (why) return { ok: false, error: `${why.guard}: ${why.message}` }
     // ⭐⭐ (2026-12-12, plan V1) a program drawing in more than one pane draws something in every pane it names, or the
     // member's chart gets an empty rectangle (`engine/paneParts.js`)
-    const empty = emptyPaneOf(r.meta)
+    const empty = emptyPaneOf(r.meta, r.drawings)
     if (empty) return { ok: false, error: `script:pane-empty: the ${empty} pane holds no drawn output; draw something there or give its outputs another pane` }
     return { ok: true, meta: r.meta }
   } catch (e) {

@@ -11,6 +11,7 @@
 // with the bare form kept for the eight that shipped before it.
 import useSWR, { mutate } from 'swr'
 import { useAuth } from '../context/AuthContext'
+import { notePositiveMoment } from '../lib/reviewMoments'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : { alerts: [] }))
@@ -201,6 +202,7 @@ export async function createIndicatorAlert(payload) {
   }
   if (r.ok) {
     revalidateListings()
+    notePositiveMoment('alert_created') // the phone app may ask for a store rating a moment later (lib/reviewPrompt.js)
     let id = null
     try { id = (await r.json())?.id ?? null } catch { /* a body-less 200 is still an accepted alert */ }
     return { ok: true, id }
