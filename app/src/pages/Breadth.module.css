@@ -260,6 +260,16 @@
   .thBtn { min-height: var(--tap-min); }
 }
 
+/* QA pass 4 (2026-12-21): on a tablet in portrait (820 px) the one fixed row (the min-width: 761px rule near the top of this file) is past its limit. Monitor's buttons
+   do not fit beside the tabs and none of them may shrink, so the bar ran 40 px past the screen and the whole page
+   panned sideways (measured live in the iPad app). On the touch tier the bar wraps when it has to, as a phone's
+   always has; a row that fits is still one row, and the desktop tier keeps the fixed one. (Placed AFTER the first
+   touch block on purpose: breadth/monitorSize.test.js reads that one for the Monitor's row height.) */
+@media (max-width: 1024px) {
+  .page .sigHeader { height: auto; max-height: none; flex-wrap: wrap-reverse; }
+  .page .sigHeader > div { flex-wrap: wrap; }
+}
+
 /* ── Sticky thead — the header row moves as one unit */
 .table thead {
   position: sticky;

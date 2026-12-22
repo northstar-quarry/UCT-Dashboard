@@ -236,6 +236,28 @@
       },
       "web_fallback": "The installed PWA's share_target (manifest.json -> /journal/share) is the web twin; Android's app opens that same page, iOS saves through POST /api/app/share (the same Notebook doors).",
       "added": "2026-12-21 (ios + android bridge v5, no methods; lane X11 share extension / share target into the Notebook import flow)"
+    },
+    "notification-actions": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "gap": {
+        "desktop": "The desktop app draws its own alert notifications while it runs (capability alert-notify) and a click opens the alert in place, but they carry no buttons. Windows toasts can have them (Electron Notification toastXml), so this should exist there; not built. Queued: docs/runbooks/one-change-everywhere.md section 8c, open item (6)."
+      },
+      "web_fallback": "No buttons on a browser's Web Push notification: a click opens the alert's page, and the bell (AlertBell) has Mark read. An indicator alert is snoozed from the chart's alert list.",
+      "added": "2026-12-21 (ios + android bridge v6, no methods; uct-ios lane N, roadmap X10: View chart / Dismiss / Snooze 1 hour on an alert notification, drawn natively; Dismiss and Snooze call POST /api/app/alerts/action with the app's scoped extension token, api/services/app_alert_actions.py). android CONDITIONAL (bridge.android.json `conditional`: only a build with google-services.json reports it, like native-push)"
+    },
+    "live-activity": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "A Windows desktop has no Lock Screen or Dynamic Island surface, and the desktop app's window is where a member already watches the chart. While it runs it shows alerts itself (alert-notify); a price to glance at is the chart or the watchlist."
+      },
+      "web_fallback": "No control is drawn: a browser cannot put a live price on a phone's Lock Screen. The member watches the chart or the watchlist, and the price alert itself still arrives (Web Push, the bell).",
+      "added": "2026-12-21 (ios + android bridge v7: liveActivity.isAvailable / start / update / end / getState / onChange; uct-ios lane L, roadmap X14: 'Watch a ticker' on the Lock Screen. iPhone: a Live Activity (Lock Screen + Dynamic Island, iOS 16.2+; the app answers 'os' below it and the site draws no control). Android: one silent ongoing notification on its own channel, no foreground service. The page starts it from the phone chart's Tools sheet and feeds it the prices it already shows (app/src/lib/lockScreenWatch.js); the server keeps it current with the app closed once push is armed (api/services/app_live_activity.py, APP_LIVE_ACTIVITY_ENABLED, dark). iPad: the app has the capability, but the control lives on the phone chart only in version 1.)"
     }
   }
 }

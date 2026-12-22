@@ -421,11 +421,22 @@ function __dvAccessor(bar, q) {
   // day's open and a past day carries that day's final values (12:50 on Dec 17 read the SMA 496.20, the day's final
   // 496.19; the morning's own close would have given 495.98). So a daily read here is the day the bar is inside
   // (READ_INSIDE), the forming day's so far; a Pine script's daily read stays the last finished day.
-  var inside = code === "D" && !sym && __dvResolution().isintraday === true;
+  // ⭐⭐⭐ (2026-12-21, MEASURED on Deepvue's REAL chart) A WEEKLY OR MONTHLY READ OF THE CHART'S SYMBOL is the period the bar
+  // is inside too, on a daily chart and below a day: community 284 (weekly EMA 9 / 8) on the owner's AMD daily chart read
+  // 482.92 / 481.63 on Mon 12-21, the week holding Monday (the last COMPLETED week gives 477.41 / 474.98), and so did its
+  // AMD 5 minute chart. A monthly read
+  // follows the same rule (not measured). Another symbol's weekly or monthly read stays the last completed period here.
+  var res0 = __dvResolution();
+  var inside = !sym && ((code === "D" && res0.isintraday === true) || ((code === "W" || code === "M") && (res0.isintraday === true || res0.isdaily === true)));
+  // ⭐⭐ (2026-12-21, MEASURED on Deepvue) ANOTHER SYMBOL'S DAILY READ is the day the bar is inside too: an AMD 5 minute
+  // chart's bar.symbol('spy') at '1D' read SPY's same-day close (719.14 on 12-17 10:35, 727.39 on 12-18 10:55), as AMD's
+  // own daily read did.
+  var insideSym = code === "D" && !!sym && __dvResolution().isintraday === true && __readsSupplied !== null;
   // another symbol at the chart's own timeframe, read as its gaps mode says (__dvSymSeries)
   var fill = !!sym && !code && q.gaps !== "none" && __readsSupplied !== null;
   var at = function (src) {
     if (fill) return __num(__S[__dvSymSeries(sym, src === undefined ? "close" : src, true)][__i]);
+    if (insideSym) return __num(__readCol(sym, "D", src === undefined ? "close" : src, "now")[__i]);
     return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src);
   };
   // (2026-12-21) its helpers depend on the symbol and timeframe alone (and the run's one bar object): made once a run for each
@@ -455,7 +466,7 @@ function __dvAccessor(bar, q) {
       if (src !== null && __BUILTIN.indexOf(src) < 0) return null;
       if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) return null;
       if (__readsSupplied === null) return null;
-      return __num(__readCol(sym, f, name + "(" + (src !== null ? src + "," : "") + len + ")", 0)[__i]);
+      return __num(__readCol(sym, f, name + "(" + (src !== null ? src + "," : "") + len + ")", insideSym ? "now" : 0)[__i]);
     };
     __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return symTa(n, src, len); }; });
     ta.smma = function (src, len) { return symTa("rma", src, len); };
@@ -475,7 +486,7 @@ function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   // ⭐⭐ (2026-12-20, SEC-06) ON AN INTRADAY CHART THE DAILY ACCESSOR WALKS THE DAILY BARS' OWN ARRAYS, as Deepvue's does:
   // daily.series is one value per DAILY bar and daily.index the day this bar is inside (the same day its values are,
   // SEC-15), read off the daily frame the host holds (scriptReads.js READ_RAW). A check run (no reads) holds no days.
-  if (inside) {
+  if (inside && code === "D") {
     var dcols = null;
     var draw = function (f) { return __readsSupplied === null ? [] : __readCol("", "D", f, "raw"); };
     var di = __readsSupplied === null ? null : __num(draw("index")[__i]);
@@ -539,7 +550,7 @@ function __dvResolutionOf() {
   var r = { isintraday: gap < day * 0.9, isdaily: gap >= day * 0.9 && gap < day * 3, isweekly: gap >= day * 3 && gap < day * 20, ismonthly: gap >= day * 20 && gap !== Infinity };
   r.isdwm = r.isdaily || r.isweekly || r.ismonthly;
   // bar.interval and bar.timeframe as Deepvue spells them: 5 and '5m', 1 and '1D', 1 and '1W', 1 and '1M'
-  if (r.isintraday) { var mins = Math.max(1, Math.round(gap / 60000)); r.interval = mins % 60 === 0 && mins >= 60 ? mins / 60 : mins; r.timeframe = r.interval + (mins % 60 === 0 && mins >= 60 ? "H" : "m"); }
+  if (r.isintraday) { var mins = Math.max(1, Math.round(gap / 60000)); r.minutes = mins; r.interval = mins % 60 === 0 && mins >= 60 ? mins / 60 : mins; r.timeframe = r.interval + (mins % 60 === 0 && mins >= 60 ? "H" : "m"); }
   else { r.interval = 1; r.timeframe = r.isweekly ? "1W" : r.ismonthly ? "1M" : "1D"; }
   return r;
 }
@@ -550,6 +561,17 @@ function __dvSessionOf(j) {
   if (!s) return undefined;
   if (s.minute === null || s.minute === undefined) return "regular";
   return s.minute < 570 ? "pre" : s.minute < 960 ? "regular" : "post";
+}
+// (2026-12-21, rig P5712) bar j is its regular session's LAST bar: a regular bar of an intraday chart whose span [minute,
+// minute + the bar's length) reaches the 16:00 close (the 15:55 bar of a 5-minute chart, 15:45 of a 15-minute one, 15:00 of an
+// hourly one stamped on the clock hour, 15:30 of one stamped from the open). Read off the clock, never off the bar after it,
+// which a live chart does not have yet. A half day's 13:00 close is not known here (there is no exchange calendar): such a
+// session's last bar is found on the bar after it (bar.trade's flat: 'session')
+function __sessionEnds(j) {
+  var s = __sessionAt ? __sessionAt(j) : null;
+  if (!s || !s.regular || s.minute === null || s.minute === undefined) return false;
+  var res = __dvResolution();
+  return !!res.isintraday && s.minute + res.minutes >= 960;
 }
 // a time as its exchange's (New York) wall clock, in a Date read with getUTC*: a bar a day or longer is stamped at UTC
 // midnight of its trading date, so its date IS that date
@@ -1222,9 +1244,11 @@ function __dvHeaderOf(dv) {
     });
     // ⭐⭐ (2026-12-20, SEC-15 measured on Deepvue) on an intraday chart a DAILY read of the chart's symbol is the day the
     // bar is inside, exactly as Deepvue draws it (__dvAccessor): no difference, so no note (the reply lists differences).
-    // A weekly or monthly read, or another symbol's, is the last completed period (Deepvue's not yet measured): said
+    // (2026-12-21, measured) another symbol's daily read is too, and a weekly or monthly read of the chart's symbol is the
+    // last completed period on Deepvue as here. Another symbol's weekly or monthly read is the last completed period here
+    // (Deepvue's not measured): said
     var closedIn = [];
-    Object.keys(h.reqs).forEach(function (a) { var q = h.reqs[a]; if (q.tf && !(q.tf === "D" && !q.sym)) closedIn.push("'" + a + "'"); });
+    Object.keys(h.reqs).forEach(function (a) { var q = h.reqs[a]; if (q.tf && q.tf !== "D" && !!q.sym) closedIn.push("'" + a + "'"); });
     if (closedIn.length) notes.push("on an intraday chart its " + closedIn.join(", ") + " read" + (closedIn.length > 1 ? "s use" : " uses") +
       " the last completed period, not the one still forming");
   }
@@ -1316,11 +1340,20 @@ function __window(src, len, j) {
 }
 // ⭐ (2026-12-12) the same sum in the same order as over '__window', without building the list: a 170-bar average of a
 // 11,588-bar chart took a second, most of it in those lists. null where any bar of the window has no value
+var __HOST_TOTAL_SRC = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
+var __HOST_TOTAL_LEN_MAX = 4096, __HOST_TOTAL_COLS_MAX = 64;
+var __hostTotals = {}, __hostTotalsN = 0;
 function __total(src, len, j) {
   len = Math.floor(len);
   if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
   if (j - len + 1 < 0) return null;
   if (typeof src === "number") { var w = __window(src, len, j); if (!w) return null; var t = 0; for (var q = 0; q < len; q++) t += w[q]; return t; }
+  // (2026-12-21) the chart's own prices: their window sums made once by the host, the same sums ('jsRun.js::__uctHostTotals')
+  if (__running && len <= __HOST_TOTAL_LEN_MAX && __HOST_TOTAL_SRC.indexOf(src) >= 0 && typeof __uctHostTotals === "function") {
+    var key = src + "|" + len, col = __hostTotals[key];
+    if (col === undefined && __hostTotalsN < __HOST_TOTAL_COLS_MAX) { col = __hostTotals[key] = new Float64Array(__uctHostTotals(src, len)); __hostTotalsN++; }
+    if (col !== undefined) { var hv = col[j]; return hv === undefined || hv !== hv ? null : hv; }
+  }
   var a = __src(src), s = 0;
   for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; s += v; }
   return s;
@@ -1597,7 +1630,38 @@ function __tfTa(code, name, a, b, inside) {
   if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who() + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
   if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who() + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
   if (__readsSupplied === null) return null;
-  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && f === "D" ? "now" : 0)[__i]);
+  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && (f === "D" || f === "W" || f === "M") ? "now" : 0)[__i]);
+}
+// ⭐⭐ (2026-12-21, set n capability-N134: "list every distribution day of the last 25 sessions: its date, ...") THE DATE OF
+// A FINISHED DAY. bar.tf('D', 'day', k) is the day ("2026-12-04", as bar.session.day spells it) whose values
+// bar.tf('D', src, k) reads, and bar.tf('D', 'time', k) that day's time (ms, a daily bar's bar.time). ⚰️ A script had the
+// values of 25 finished days and no date for them, so it collected days from the chart's own sessions in bar.state: the
+// member's 5 minute chart opens with 960 bars (five sessions), and 8 of 9 dates in the table read n/a. Below a day the
+// date comes off the daily frame's own times (the |D|time|raw read both hosts answer), placed as the daily read is: the
+// last day before the bar's own session, then k before it. On a daily chart it is the chart's own bar k back. A day whose
+// close the read does not give (not held, not yet final) has no date either, so a date never names another day's values.
+var __dayList = null;   // the daily frame's days, oldest first, spelled once a run
+function __isoDay(ms) { return typeof ms === "number" && isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null; }
+function __dayAt(src, back, own) {
+  if (__readsSupplied === null) return null;
+  // both reads are asked before either is judged, so one round gathers them (a read not sent yet stops the run there)
+  var cl = __readAt("", "D", "close", back), raw = own ? null : __readCol("", "D", "time", "raw"), ms = null;
+  if (cl === null) return null;
+  if (own) {
+    ms = __i - back >= 0 ? own[__i - back] : null;
+  } else {
+    if (!__dayList || __dayList.length !== raw.length) __dayList = raw.map(__isoDay);
+    var s = __sessionAt ? __sessionAt(__i) : null;
+    if (!s) return null;
+    var lo = 0, hi = __dayList.length - 1, at = -1;
+    while (lo <= hi) {   // the last day before this bar's own session (days are oldest first)
+      var mid = (lo + hi) >> 1, d = __dayList[mid];
+      if (d !== null && d < s.day) { at = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    ms = at - back >= 0 ? raw[at - back] : null;
+  }
+  if (typeof ms !== "number" || !isFinite(ms)) return null;
+  return src === "time" ? ms : __isoDay(ms);
 }
 function __readAt(sym, tf, src, back) {
   if (__readsSupplied === null) return null;
@@ -1984,6 +2048,8 @@ var __parts = (function () {
       if (f !== undefined && f !== null && !Object.prototype.hasOwnProperty.call(FORMATS, f)) __refuse("script:object", who(r) + ": the format is one of " + Object.keys(FORMATS).join(", ") + ", not " + JSON.stringify(f));
       if (f && !blank && typeof v !== "number") __refuse("script:object", who(r) + ": '" + f + "' formats a number, not " + JSON.stringify(v));
       if (typeof v === "boolean") v = v ? "Yes" : "No";
+      // (2026-12-21, N535: "Max drawdown +0.62%" read as a gain) a drawdown is a size, never a result: no plus sign, no win colour
+      if (f === "signedPct" && /draw-?\s?down/i.test(String(row[0]))) f = "pct";
       var text = blank ? "n/a" : f ? FORMATS[f](v) : v;
       // ⛔ nothing else is coloured: a cell that names no colour or size is drawn in the chart's own table look ('objectTableLook.js')
       var ink = f === "signedPct" && !blank && shows(Math.abs(v), 2) ? (v > 0 ? pick(o.up, "#26A69A") : pick(o.down, "#EF5350")) : o.value;
@@ -1992,6 +2058,13 @@ var __parts = (function () {
       out.push(row.length < 2 ? [left] : [left, { text: text, color: pick(own.color, ink), bg: bg, size: sz }]);
     }
     return __draw.table(id, position, out, { bg: o.bg === null ? undefined : o.bg, border: o.border === null ? undefined : o.border });
+  }
+  // ⭐⭐ (2026-12-21, capability N535, 7 of 12 gradings: a trade's result printed as "0", "0.17", "-0.54") 'bar.fmt(value,
+  // format)': the text 'bar.rows' writes for that number, for a label or a cell written by hand. 'signedPct' is a result
+  // (+0.17%, -0.54%, and 0.00% for one that rounds to nothing, never -0.00%); a value there is none of reads "n/a".
+  function fmt(v, f) {
+    if (typeof f !== "string" || !Object.prototype.hasOwnProperty.call(FORMATS, f)) __refuse("script:object", "bar.fmt(value, format): the format is one of " + Object.keys(FORMATS).join(", ") + ", not " + JSON.stringify(f));
+    return typeof v === "number" && isFinite(v) ? FORMATS[f](v) : "n/a";
   }
   function pct(part, whole) {
     part = __num(part); whole = __num(whole);
@@ -2057,6 +2130,7 @@ var __parts = (function () {
     name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings);
     // (2026-12-13) is this bar inside a session window ("0930-1600", "1800-0200:23456"), in New York or a UTC zone
     name(bar, "inSession", function (spec, tz) { return __inSession(times[__i], sessionAt(__i), daily, spec, tz); });
+    name(bar, "fmt", fmt);
     // (2026-12-15) bar.gradient / bar.alpha were taken back out: bisect H measured them -- builds that reached for them washed
     // colours out (aesthetics -1.29 across set d; -4.9 on the ideas that used alpha). Colours stay '#RRGGBB(AA)' literals.
     name(bar.ta, "support", function (n) { return level(n, false); });
@@ -2190,6 +2264,118 @@ var __lib = (function () {
       return { value: s.st, dir: -dir };
     });
     return r ? copy(r) : { value: null, dir: null };
+  }
+  // ── ⭐⭐ (2026-12-20, set N N189 / N496 / N574; reworked 2026-12-21 after a six-sample drive: 16 of 18 builds wrote their own
+  // machine, and the two that called the first cut sat in 'rally' for five years, because a rally attempt past 'maxDay' had
+  // no way out) THE MARKET CYCLE, one tested machine in which EVERY STATE HAS AN EXIT.
+  //   'correction' the low reached pct% under the reference high     -> 'rally' (day 1) | 'uptrend' (recovered)
+  //   'rally'      a rally attempt: day 1 was the first up close     -> 'uptrend' (follow-through day, or recovered)
+  //                                                                     | 'correction' (rally low undercut, or maxDay passed)
+  //   'uptrend'    confirmed (and where the bars open: no correction seen yet) -> 'pressure' | 'correction'
+  //   'pressure'   distMax or more live distribution days            -> 'uptrend' (they expired) | 'correction'
+  // THE REFERENCE HIGH is the highest high of the last 'highLen' bars, never looking back past the low of the latest
+  // correction: a market 3% off its low is not "8% under the old high" all over again (one decline is one correction).
+  // THE RALLY LOW is the lowest low since the correction began, day 1's bar included; a low under it ('failed') goes back to
+  // 'correction' from 'rally', 'uptrend' or 'pressure', and the first up close from there (that bar included) is a new day 1.
+  // A FOLLOW-THROUGH DAY is day minDay..maxDay closing gain% or more above the session before, on more volume than it when
+  // 'volume' is true ('waive': the volume test is dropped on the exchange's 13:00 closes, or on bars where a named series is
+  // non-zero). With a 'maxDay', an attempt that reaches it unconfirmed has 'lapsed': back to 'correction', and day 1 needs a
+  // down close first. RECOVERED: a close above every high of the 'highLen' bars before it ends a correction or an attempt
+  // with no follow-through day (a market at a new high is not correcting), so neither can outlast the window it is measured in.
+  // A DISTRIBUTION DAY closes distPct% or more down on more volume than the session before. It stays live for distLen bars,
+  // or until a close distGain% above its own close, and the list starts empty at each new uptrend. 'symbol' runs the whole
+  // machine on another declared symbol's bars (an index ETF), on the chart's own bar indexes; a bar that symbol has no bar
+  // for changes nothing, and "the session before" is its last bar.
+  var MC_OPTS = ["symbol", "pct", "highLen", "minDay", "maxDay", "gain", "volume", "waive", "distPct", "distLen", "distGain", "distMax"];
+  function marketCycle(o) {
+    o = o === undefined ? {} : o;
+    if (o === null || typeof o !== "object") throw new Error("bar.ta.marketCycle takes one object of options: " + MC_OPTS.join(", "));
+    for (var name in o) if (MC_OPTS.indexOf(name) < 0) throw new Error("bar.ta.marketCycle has no option '" + name + "': it takes " + MC_OPTS.join(", "));
+    function num(k, d) {
+      var x = o[k];
+      if (x === undefined) return d;
+      if (typeof x !== "number" || !isFinite(x) || x < 0) throw new Error("bar.ta.marketCycle: " + k + " is a number of 0 or more (percent), got " + JSON.stringify(x));
+      return x;
+    }
+    function int(k, d, min) { return whole(o[k] === undefined ? d : o[k], "marketCycle", min); }
+    var pct = num("pct", 8), highLen = int("highLen", 252, 1), minDay = int("minDay", 4, 1);
+    var maxDay = o.maxDay === undefined || o.maxDay === null ? null : int("maxDay", null, minDay);
+    var gain = num("gain", 1.25), vol = o.volume !== false, distPct = num("distPct", 0.2), distLen = int("distLen", 25, 1);
+    var distGain = o.distGain === null ? null : num("distGain", 5), distMax = int("distMax", 6, 1);
+    var waive = o.waive === undefined || o.waive === null || o.waive === false ? null : o.waive;
+    if (waive !== null && (typeof waive !== "string" || !waive)) throw new Error("bar.ta.marketCycle: waive is 'halfDay' or the name of a series set with bar.set");
+    var sym = null;
+    if (o.symbol !== undefined && o.symbol !== null && o.symbol !== "") {
+      sym = String(o.symbol).trim().toUpperCase();
+      if (__syms.indexOf(sym) < 0) throw new Error("bar.ta.marketCycle({ symbol: '" + sym + "' }) is not declared in the indicator's symbols list");
+    }
+    // a check run supplies no other symbol: every bar of it reads as missing, and the state stays where the bars open
+    function rd(f, t) {
+      if (!sym) return __at(f, t);
+      return __readsSupplied === null || t < 0 ? null : __num(__readCol(sym, "", f, 0)[t]);
+    }
+    function waived(t) {
+      if (waive === null) return false;
+      if (waive !== "halfDay") { var w = __at(waive, t); return w !== null && w !== 0; }
+      var ss = __sessionAt ? __sessionAt(t) : null;
+      return !!ss && __parts.closeMinute(ss.day) < 960;
+    }
+    var key = "__mc|" + [sym, pct, highLen, minDay, maxDay, gain, vol, waive, distPct, distLen, distGain, distMax].join("|");
+    var r = walk(key, __i, function () {
+      return { state: "uptrend", low: null, lowBar: null, floor: 0, top: null, day: null, d1: null, ftdAt: null, wait: false, dist: [], changed: null, pc: null, pv: null };
+    }, function (s, t) {
+      var h = rd("high", t), l = rd("low", t), c = rd("close", t), v = rd("volume", t);
+      var ev = { correction: false, day1: false, ftd: false, ftdWaived: false, failed: false, lapsed: false, recovered: false, pressure: false, distDay: false };
+      if (h === null || l === null || c === null) return mcSnap(s, ev);
+      var pc = s.pc, pv = s.pv, was = s.state;
+      var up = pc !== null && c > pc, down = pc !== null && c < pc, chg = pc !== null && pc > 0 ? (c / pc - 1) * 100 : null;
+      var volUp = v !== null && pv !== null && v > pv;
+      s.pc = c; s.pv = v;
+      function highOf(a, b) { var m = null; for (var k = Math.max(0, a); k <= b; k++) { var x = rd("high", k); if (x !== null && (m === null || x > m)) m = x; } return m; }
+      function newHigh() { var m = highOf(t - highLen, t - 1); return m !== null && c > m; }
+      function lowAt() { s.low = l; s.lowBar = t; s.floor = t; s.day = null; s.d1 = null; s.wait = false; }
+      function confirm() { s.state = "uptrend"; s.dist = []; }
+      if (was === "uptrend" || was === "pressure") {
+        s.top = highOf(Math.max(t - highLen + 1, s.floor), t);
+        var under = s.low !== null && l < s.low;
+        if (under || (s.top !== null && l <= s.top * (1 - pct / 100))) { s.state = "correction"; lowAt(); s.ftdAt = null; ev.correction = true; ev.failed = under; }
+        else if (s.day !== null) s.day += 1;
+      } else if (was === "rally") {
+        if (l < s.low) { s.state = "correction"; lowAt(); ev.failed = true; }
+        else {
+          s.day += 1;
+          var off = vol && !volUp && waived(t);
+          if (s.day >= minDay && (maxDay === null || s.day <= maxDay) && chg !== null && chg >= gain && (!vol || volUp || off)) { confirm(); s.ftdAt = t; ev.ftd = true; ev.ftdWaived = off; }
+          else if (newHigh()) { confirm(); ev.recovered = true; }
+          else if (maxDay !== null && s.day >= maxDay) { s.state = "correction"; s.day = null; s.d1 = null; s.wait = true; ev.lapsed = true; }
+        }
+      } else if (l < s.low) lowAt();
+      else if (newHigh()) { confirm(); ev.recovered = true; }
+      // day 1: the first up close of a correction (the bar that set its low included); after a lapse, the first after a down close
+      if (s.state === "correction" && !ev.lapsed) {
+        if (s.wait) { if (down) s.wait = false; }
+        else if (up) { s.state = "rally"; s.day = 1; s.d1 = t; ev.day1 = true; }
+      }
+      if (chg !== null && chg <= -distPct && volUp) { ev.distDay = true; s.dist.push([t, c]); }
+      s.dist = s.dist.filter(function (d) { return t - d[0] < distLen && (distGain === null || c < d[1] * (1 + distGain / 100)); });
+      if (s.state === "uptrend" && s.dist.length >= distMax) { s.state = "pressure"; ev.pressure = true; }
+      else if (s.state === "pressure" && s.dist.length < distMax) s.state = "uptrend";
+      if (s.state !== was) s.changed = t;
+      return mcSnap(s, ev);
+    });
+    var e = r ? r.ev : {};
+    return { state: r ? r.state : "uptrend", daysInRally: r ? r.day : null, day1Bar: r ? r.d1 : null, rallyLow: r ? r.low : null,
+      rallyLowBar: r ? r.lowBar : null, ftdBar: r ? r.ftdAt : null, high: r ? r.top : null,
+      distributionCount: r ? r.dist.length : 0, distributionBars: r ? r.dist.slice() : [], lastChange: r ? r.changed : null,
+      correction: !!e.correction, day1: !!e.day1, ftd: !!e.ftd, ftdWaived: !!e.ftdWaived, failed: !!e.failed, lapsed: !!e.lapsed,
+      recovered: !!e.recovered, pressure: !!e.pressure, distDay: !!e.distDay };
+  }
+  // one bar's answer: the rally's own fields only while there is a rally (an attempt, or the uptrend it became)
+  function mcSnap(s, ev) {
+    var on = s.state === "rally" || s.state === "uptrend" || s.state === "pressure";
+    return { state: s.state, day: on ? s.day : null, d1: on ? s.d1 : null, low: on ? s.low : null, lowBar: on ? s.lowBar : null,
+      ftdAt: s.state === "uptrend" || s.state === "pressure" ? s.ftdAt : null, top: s.top,
+      dist: s.dist.map(function (d) { return d[0]; }), changed: s.changed, ev: ev };
   }
   // ── TradingView's ta.dmi(diLength, adxSmoothing): +DI, -DI and ADX (Wilder's averages; a DI with no value keeps its last)
   function dmi(len, smooth) {
@@ -3405,7 +3591,7 @@ var __lib = (function () {
     valuewhen: valuewhen,
     // one pair read once (__crossPair): two calls would each take a scalar slot, the second only on some bars
     cross: function (a, b, id) { var p = __crossPair(a, b, id); return p !== null && ((p[0] > p[1] && p[2] <= p[3]) || (p[0] < p[1] && p[2] >= p[3])); },
-    supertrend: supertrend, dmi: dmi, percentrank: percentrank, percentile: percentile, median: median, linreg: linreg,
+    supertrend: supertrend, marketCycle: marketCycle, dmi: dmi, percentrank: percentrank, percentile: percentile, median: median, linreg: linreg,
     correlation: correlation, roc: roc, vwma: vwma, hma: hma, mfi: mfi, pivotPoints: pivotPoints, zigzag: zigzag,
     alma: alma, mom: mom, dev: dev, variance: variance, cmo: cmo, tsi: tsi, rising: rising, falling: falling, swma: swma,
     cog: cog, range: range, kc: kc, kcw: kcw, bbw: bbw,
@@ -3454,6 +3640,19 @@ var __trades = (function () {
         if (hit0) { close(hit0 === "stop" ? f.stop : f.target, hit0); st.last.exitBar = st.last.bar; st.last.bars = 0; return; }
       }
     }
+    // ⭐ (2026-12-20, set N N535 x3: "intraday trades are held overnight and stops fill on after-hours bars") flat: 'session'
+    // closes the trade at the close of its regular session's last bar on an intraday chart, never at a gap or an after-hours
+    // print. That bar is known by the clock and the trade is closed ON it (below, after the stop and the target). (2026-12-21,
+    // rig P5712) THIS IS THE FALLBACK, for a last bar the clock could not name (a half day's 12:55, a session whose last bars
+    // are missing): told on the first bar after it, recorded on that last bar (exitBar), so it is bar.trade.last HERE while
+    // its exitBar is the bar before
+    if (t.flat && __sessionAt && __i > 0 && __dvResolution().isintraday) {
+      var sp = __sessionAt(__i - 1), sn = __sessionAt(__i);
+      if (sp && sp.regular && (!sn || !sn.regular || sn.day !== sp.day) && t.bar <= __i - 1) {
+        var cp = __at("close", __i - 1);
+        if (cp !== null) { close(cp, "session"); st.last.exitBar = __i - 1; st.last.bars = __i - 1 - st.last.bar; return; }
+      }
+    }
     var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
     var stopGap = t.stop !== null && (long ? o <= t.stop : o >= t.stop), tgtGap = t.target !== null && (long ? o >= t.target : o <= t.target);
     if (stopGap) return close(o, "stop");
@@ -3464,6 +3663,15 @@ var __trades = (function () {
     var was = { left: t.left, eq: st.eq };
     if (t.stop !== null && (long ? l <= t.stop : h >= t.stop)) { was.px = t.stop; was.reason = "stop"; close(t.stop, "stop"); st.last.inside = was; return; }
     if (t.target !== null && (long ? h >= t.target : l <= t.target)) { was.px = t.target; was.reason = "target"; close(t.target, "target"); st.last.inside = was; return; }
+    // ⭐⭐ (2026-12-21, rig P5712: a backtest looked for its exit with exitBar === bar.index, never saw a session close, and
+    // kept a stale stop and took no entry for the rest of the month) flat: 'session' closes ON the regular session's last bar,
+    // at its close: told on that bar (bar.trade.last, exitBar === bar.index, reason 'session'). After the stop and the target,
+    // which the bar reached first; an exit the script makes at this bar's open is taken ahead of it (exit, below). Never on the
+    // newest bar, which may still be forming: a live chart closes nothing early (the next run, with the bar complete, does)
+    if (t.flat && __i < __n - 1 && __sessionEnds(__i)) {
+      var cs = __at("close", __i);
+      if (cs !== null) { was.px = cs; was.reason = "session"; close(cs, "session"); st.last.inside = was; return; }
+    }
     if (t.maxBars !== null && __i - t.bar >= t.maxBars) { var c = __at("close", __i); if (c !== null) return close(c, "time"); }
     if (t.trail !== null || t.trailPct !== null) { t.best = long ? Math.max(t.best, h) : Math.min(t.best, l); trailTo(t, t.best); }
   }
@@ -3505,12 +3713,17 @@ var __trades = (function () {
       // (2026-12-16, K006 again: 73 of 177 gap days opened at their low and were left out of "buy every gap, stop at the day's low")
       // a stop AT the fill is a stop with nothing to lose, not a wrong one: the trade is taken and the stop is tested from the next bar
       if ((stop !== null && (side === "long" ? stop > px : stop < px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      // (2026-12-20, N535) flat: 'session' trades the regular session only: no entry on a pre-market or after-hours bar
+      if (o.flat !== undefined && o.flat !== null && o.flat !== "session") __refuse("script:object", who + "'s flat is 'session' (close at the regular session's last bar), got " + JSON.stringify(o.flat));
+      var flat = o.flat === "session" && __dvResolution().isintraday;
+      // (2026-12-21, rig P5712) nor one filled at the close of the session's last bar, where it would be closed at once
+      if (flat) { var sc = __sessionAt ? __sessionAt(__i) : null; if (!sc || !sc.regular || (px === c && __sessionEnds(__i))) { st.skipped += 1; return false; } }
       var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
       if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
       // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
       var size = share(o.size, who + "'s size");
       st.open = { side: side, entry: px, bar: __i, stop: stop, target: target, trail: trail, trailPct: trail === null ? trailPct : null,
-                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0 };
+                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0, flat: flat };
       if (trail !== null || trailPct !== null) trailTo(st.open, px);
       if (atOpen && (st.open.stop !== null || target !== null)) st.open.first = { stop: st.open.stop, target: target };
       return true;
@@ -3602,6 +3815,14 @@ var __trades = (function () {
   };
   Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
   Object.defineProperty(api, "last", { get: function () { return view(st.last); }, enumerable: true });
+  // ⭐⭐ (2026-12-21, capability N535: "the stop runs straight from one trade's stop into the next, tall vertical connectors")
+  // THE STOP TO DRAW: the open trade's stop, and null while no trade is held AND on a bar a trade closed on. A trade that
+  // opens on the bar another closed on (a stop-and-reverse, a re-entry) left no empty bar between the two stops, so a line
+  // or step drawn from a hand-kept level joined them; here the new trade's stop starts on the bar after. A value the script
+  // gives 'bar.trade.stop' itself is kept as its own for the run.
+  Object.defineProperty(api, "stop", { enumerable: true,
+    get: function () { return st.ownStop ? st.ownStop.v : st.open && !st.last && st.open.stop !== null ? st.open.stop : null; },
+    set: function (v) { st.ownStop = { v: v }; } });
   // (2026-12-16) THE EQUITY CURVE: 100 at the start, every closed trade compounded, the open one marked at this bar's close
   Object.defineProperty(api, "equity", { get: function () {
     var eq = st.eq, c = st.open ? __at("close", __i) : null;
@@ -3734,6 +3955,10 @@ function __run(IN) {
       var back = k === undefined || k === null ? 0 : k;
       if (typeof back !== "number" || Math.floor(back) !== back || back < 0 || back > __READ_BACK_MAX) {
         __refuse("script:tf-back", "bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src === undefined ? "close" : src) + ", " + JSON.stringify(k) + "): k counts closed periods back, a whole number from 0 (the last closed one) to " + __READ_BACK_MAX);
+      }
+      if (src === "day" || src === "time") {
+        if (f !== "D") throw new Error("bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src) + "): a period's date is read on 'D' only (a finished day's date); on '" + f + "' read open, high, low, close, volume, hl2, hlc3 or ohlc4");
+        return __dayAt(src, back, __daily && (n < 2 || __gap < 345600000) ? t : null);   // a daily chart: its own bars
       }
       return __readAt("", f, src, back);
     }
@@ -3974,6 +4199,8 @@ function __run(IN) {
     // (2026-12-16) how its number is shown in the legend: decimals (a count is 0), or as a volume (1.2M) or a percent
     if (typeof od.decimals === "number" && Math.floor(od.decimals) === od.decimals && od.decimals >= 0 && od.decimals <= 8) m3.decimals = od.decimals;
     if (od.format === "volume" || od.format === "percent") m3.format = od.format;
+    // (2026-12-21, N535) a percent that is a RESULT (a trade's return, a change): a marker's text from it carries its sign
+    else if (od.format === "signedPercent") { m3.format = "percent"; m3.signed = true; }
     // ⭐ (2026-12-20, headline HL1220 breadth-D003: a count axis printed "20000.00") a line, step or histogram in a pane of
     // its own whose every value is a whole number (a count, a streak, a stage) is shown without decimals, unless it says
     else if (od.decimals === undefined && (t3 === "line" || t3 === "histogram" || t3 === "step")

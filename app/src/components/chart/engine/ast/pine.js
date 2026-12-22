@@ -4107,7 +4107,25 @@ export function blockStatements(toks, indents, indent) {
     // exactly as a binding one does. Pine runs the comma-joined statements of a
     // line left to right, which is what two lines do; the all-or-nothing rule
     // above is unchanged (one segment of any other shape and nothing splits).
-    if (parts.length > 1 && parts.every((p) => isBindingSegment(p) || isReassignSegment(p))) {
+    //
+    // ⭐⭐ CALL-RUN — `hline(70), hline(30), plot(x)` AND `len = input(14), plot(sma(close, len))`:
+    // ONE WHOLE CALL is a statement segment too (`isCallSegment`). Pine runs a comma line's
+    // statements left to right (User Manual, "Script structure": statements on one line are
+    // separated by commas). ⚰️ Left whole, the value walk dispatched the line by its FIRST word
+    // and never saw the rest: `hline(70), plot(x)` lost its plot with no refusal naming it
+    // (`pine:no-output` on a script that plots), and a line ending in a comma (`hline(70),
+    // hline(30),`, as published v1-v4 scripts end theirs) took the NEXT line's `plot` with it,
+    // because a trailing comma keeps the statement open (`danglesIntoNextLine`). The drawing
+    // reader already runs such a line as its statements (`objectFnInline.js::splitCommaStatements`,
+    // measured against TradingView's label count), and so does the per-bar lane; this is the same
+    // reading for the walk that collects outputs. ⛔ Still all or nothing: an arrow, a method chain,
+    // a bare expression or an empty segment, and the line is left exactly as it was.
+    // ⛔ GLOBAL SCOPE ONLY (`indent === 0`), which is where a plot can be written at all. Inside a block
+    // or a function body the line is left to the lanes that run statements, under their own gates: a
+    // function ending `a = x, g(a)` returns its LAST statement, and the drawing door refuses that
+    // shape by name until it is proven (`__tests__/p3WsaDarkGate.test.js`, `fnComma`).
+    const callRun = indent === 0
+    if (parts.length > 1 && parts.every((p) => (callRun && isCallSegment(p)) || isBindingSegment(p) || isReassignSegment(p))) {
       for (const part of parts) out.push({ header: part, body: [], sub: [] })
       continue
     }
@@ -4293,6 +4311,25 @@ function isBindingSegment(toks) {
 function isReassignSegment(toks) {
   if (toks.length < 3 || toks[0].kind !== 'ident') return false
   return toks[1].kind === 'punct' && MUTATORS.has(toks[1].value)
+}
+
+/** ⭐⭐ CALL-RUN — is this token run ONE WHOLE CALL, `name(…)` and nothing after its closing
+ *  bracket? `hline(70)`, `label.delete(l)`, `plot(x, color = c)`. ⛔ Not a call with anything
+ *  after it (`f(x).g()`, `f(x) + 1`, `f(x) => x`): that is not a statement this split can name.
+ *  (A block word cannot reach here: its line carries a block, and such a line never splits.) */
+function isCallSegment(toks) {
+  if (toks.length < 3 || toks[0].kind !== 'ident' || !isPunct(toks[1], '(')) return false
+  let depth = 0
+  for (let i = 1; i < toks.length; i += 1) {
+    const tok = toks[i]
+    if (tok.kind !== 'punct') continue
+    if (tok.value === '(' || tok.value === '[') depth += 1
+    else if (tok.value === ')' || tok.value === ']') {
+      depth -= 1
+      if (depth === 0) return i === toks.length - 1
+    }
+  }
+  return false
 }
 
 /** The index of the first token at bracket depth 0 matching `pred`, or -1. */
@@ -7299,6 +7336,20 @@ function historyReadBufferOf(source) {
 
 function foldWindow(node) {
   const v = constantValueOf(node)
+  // ⭐⭐ (2026-12-21, rig P5755 pine_edit-D005) A TIMEFRAME CHOICE BETWEEN COMPUTED WHOLE NUMBERS. `ta.highest(high,
+  // timeframe.isweekly ? wk : math.round(wk * 252 / 52))` (wk an input) cannot fold here: the selector is a clock
+  // name, known only once a chart is chosen. Each ARM can: an input is folded to its default, so an arm worked out from
+  // it is a fixed number. Folding the arms leaves `isweekly ? 52 : 252`, which the bind-time escape below accepts
+  // (`isBindFoldableLength`: a clock selector over two literals). Before this, only an arm that was ALREADY a bare
+  // literal or input passed, and an arm such as `math.round(...)` or `math.max(1, ...)` refused the whole length with
+  // "a Pine length has to reach the engine as a plain whole number", which TradingView compiles. An arm that does not
+  // fold to a whole number of at least 0 is left as it was, so it meets the same refusal as before.
+  if (v === null && node && node.type === 'op' && node.name === '?:' && (node.args || []).length === 3) {
+    const [selector, whenTrue, whenFalse] = node.args
+    const a = foldWindow(whenTrue)
+    const b = foldWindow(whenFalse)
+    return a === whenTrue && b === whenFalse ? node : cOp('?:', [selector, a, b])
+  }
   if (v === null || !Number.isInteger(v) || v < 0) return node
   const out = cNum(v)
   // ⭐⭐ TRACK F (DEC-006) — CARRY A PARAMETER TAG THROUGH THE FOLD, WHEN THE
@@ -31073,6 +31124,8 @@ function translatePineResult(source, opts = {}) {
   let overlay = null
   // PRICE-SCALE JOIN: which scale the declaration puts the script on (`declarationScale`).
   let declScale = null
+  // How the declaration says every plot's number reads (`declarationFormat`): `'percent'`, or null.
+  let declFormat = null
   const levels = []
   /** ⭐⭐ e96 — every `hline(…)` the script writes, bare (`hline(70)`) or bound to a handle
    *  (`h = hline(70)`), in source order: its arguments and the scope they were written in.
@@ -31770,6 +31823,7 @@ function translatePineResult(source, opts = {}) {
       // here in the tokens and was walked past.
       overlay = declarationOverlay(toks)
       declScale = declarationScale(toks)
+      declFormat = declarationFormat(toks)
       notes.push(noteOf('pine:declaration',
         'the indicator() declaration decides how a chart draws, and a screen reads none of it',
         first))
@@ -31792,6 +31846,8 @@ function translatePineResult(source, opts = {}) {
       for (const argName of DECLARATION_PRESENTATION_ARGS) {
         const a = callNamedArgToks(toks, argName)
         if (!a) continue
+        // (a percent format IS carried, `presentation.format`, so it is not listed as left behind)
+        if (argName === 'format' && declFormat) continue
         notes.push(noteOf('pine:chart-only', chartOnlyNote(word, { arg: argName }), a.nameTok))
       }
       continue
@@ -31810,6 +31866,7 @@ function translatePineResult(source, opts = {}) {
         title = firstString ? firstString.value : null
         overlay = declarationOverlay(toks)
         declScale = declarationScale(toks)
+        declFormat = declarationFormat(toks)
         notes.push(noteOf('pine:strategy-chart', STRATEGY_CHART_NOTE, first))
         calcBarsDeclared(toks, word)
         continue
@@ -34196,6 +34253,8 @@ function translatePineResult(source, opts = {}) {
       overlay,
       // Present only when the declaration passes `scale =`, so every other result keeps its shape.
       ...(declScale ? { scale: declScale } : {}),
+      // Present only when the declaration passes `format = format.percent` (`declarationFormat`).
+      ...(declFormat ? { format: declFormat } : {}),
       levels,
       // ⭐ e96 — the `hline`s this door could not read, by ordinal and reason; present only when there are any.
       ...(levelsWithheld.length ? { levelsWithheld } : {}),
@@ -37566,6 +37625,12 @@ function outputPresentation(args, ctx) {
   // ⭐⭐ (2026-12-14, set d picture-D005) `histbase`: where a histogram's bars grow from (`presentation.histogramBaseline`)
   const hb = numberValue((arg('histbase') || {}).value)
   if (hb !== null) pres.base = hb
+  // `plot(..., format = format.percent)`: this one plot's number reads as a percent, whatever the declaration says; any
+  // other format constant it names keeps it off the declaration's percent (`PLOT_FORMATS`). Absent stays absent.
+  const fmt = kind === 'plot' ? arg('format') : null
+  if (fmt && fmt.value && fmt.value.type === 'name' && Object.prototype.hasOwnProperty.call(PLOT_FORMATS, fmt.value.name)) {
+    pres.format = PLOT_FORMATS[fmt.value.name]
+  }
 
   // ⭐⭐ C3A — A MARKER CALL'S `style=` IS A SHAPE, NOT A PLOT STYLE.
   //
@@ -37835,6 +37900,19 @@ function declarationScale(toks) {
   }
   return 'other'
 }
+
+/** `indicator(..., format = format.percent)`: every plot's number reads as a percent on the legend and the scale.
+ *  `'percent'` for exactly that constant; `null` for an absent argument, another constant or an expression (the chart
+ *  then formats the number its own way, as before, and the argument is listed as chart-only). */
+function declarationFormat(toks) {
+  const a = callNamedArgToks(toks, 'format')
+  if (!a) return null
+  const v = a.value
+  return v.length === 1 && v[0].kind === 'ident' && v[0].value === 'format.percent' ? 'percent' : null
+}
+/** What a plot's own `format =` says: a percent, or a format that is not one (which keeps the plot off the
+ *  declaration's percent). `format.inherit` is the declaration's, so it is not listed. */
+const PLOT_FORMATS = Object.freeze({ 'format.percent': 'percent', 'format.price': 'other', 'format.volume': 'other', 'format.mintick': 'other' })
 
 /** ⭐⭐ P0 0H (2026-10-05) — ONE NAMED ARGUMENT OF THE FIRST CALL IN A STATEMENT,
  *  as its value tokens, or `null` when the call does not pass it.

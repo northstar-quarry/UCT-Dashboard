@@ -99,7 +99,7 @@ import { shownIndicatorName, untruncatedLabel } from './labelText'
 import { semanticName, namesItselfSemantically } from './semanticName'
 import { formatFundamentalValue, fundamentalFormatOfInstance } from './fundamentalFormat'
 import { tfLabel } from '../timeframes'
-import { parsePartId } from './paneParts.js'
+import { parsePartId, wholeOfPart } from './paneParts.js'
 import { safeCssColour } from './objectColour'
 // ⭐ THE SECOND PURE IMPORT, AND IT KEEPS THE PURITY CLAIM TOO. `readoutSchema`
 // resolves a definition's `readout[]` over scalars handed to it — no registry,
@@ -274,8 +274,15 @@ export function chipValueText(chip) {
   }
   if (chip.compact === true) return compactValue(chip.value)
   // ⭐ visual step 12 — an output a member reads as a percent (its value is already in percent units)
-  if (chip.percent === true) return `${chip.value.toFixed(Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)}%`
-  return chip.value.toFixed(Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)
+  if (chip.percent === true) return `${fixedText(chip.value, Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)}%`
+  return fixedText(chip.value, Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)
+}
+
+/** A number at `decimals` places. ⭐ (2026-12-21) One that ROUNDS to zero is zero: -0.004 at two places is "0.00", never
+ *  "-0.00" (`toFixed` keeps the sign of what it rounded away), as the axis already writes it (`pool.percentText`). */
+function fixedText(value, decimals) {
+  const s = value.toFixed(decimals)
+  return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s
 }
 
 /** The name a PANE STRIP should print for an instance: its compact identity when
@@ -644,7 +651,21 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     // unknown. The binding answers for its own bars instead: a number on a run,
     // NaN on a gap (the chip is dropped and the legend row shows no value), and
     // `undefined` only for a bar it has no row for, which keeps the fallback.
-    if (typeof e.valueAt === 'function' && hoveredTime !== undefined) {
+    // ⭐⭐ (2026-12-21, measured on Deepvue's real charts) A DEEPVUE PROGRAM'S LINE, NOT DRAWN ON THE HOVERED BAR, SHOWS ITS LAST
+    // DRAWN VALUE AT OR BEFORE IT (`gapRuns.carryAtFor`), as Deepvue's legend does; drawn nowhere up to there, no value
+    let carried = false
+    if (!Number.isFinite(value) && typeof e.carryAt === 'function' && hoveredTime !== undefined) {
+      const v = e.carryAt(hoveredTime)
+      if (v !== undefined) {
+        if (!Number.isFinite(v)) continue
+        value = v
+        carried = true
+        // the colour of the bar the value is carried from (a line coloured bar by bar), else the declared one
+        const cc = typeof e.carryColorAt === 'function' ? e.carryColorAt(hoveredTime) : null
+        barColour = typeof cc === 'string' && cc ? cc : null
+      }
+    }
+    if (!carried && typeof e.valueAt === 'function' && hoveredTime !== undefined) {
       const v = e.valueAt(hoveredTime)
       if (v !== undefined) {
         if (!Number.isFinite(v)) continue
@@ -709,6 +730,11 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       // row (`legend/legendRows.js`) each value is printed after its name, so a member can tell the upper band from the stop
       ...(def.compute && def.compute.kind === 'script' && typeof plot.label === 'string' && plot.label.trim() && plot.label !== label
         ? { plotName: plot.label.trim() } : {}),
+      // ⭐ (2026-12-21) ...and ALONE on its row too, when the indicator reads other named lines somewhere else (another pane
+      // of its own, or a sibling with no value on this bar): "Pullback backtest Trend EMA 101.20". ⚰️ A backtest's trend
+      // average on the price chart read "<the backtest's name> 101.20", as if it were the strategy's result.
+      ...(def.compute && def.compute.kind === 'script' && typeof plot.label === 'string' && plot.label.trim() && plot.label !== label
+        && readsSeveralNamedLines(def) ? { plotNameAlone: true } : {}),
       value,
       text: valueHidden ? label : `${label} ${chipValueText({ value, decimals, compact, percent, format, observation, ...(names ? { names } : {}) })}`,
       ...(frameSuffix ? { frameSuffix } : {}),
@@ -1046,8 +1072,14 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
   const entries = (Array.isArray(bindings) ? bindings : [])
     .filter(b => b && b.series)
     .map(b => ({ defId: b.defId, plotKey: b.plotKey, series: b.series, lastValue: b.lastValue, instanceId: b.instanceId,
+      // ⭐ (2026-12-21) the newest point's colour travels with its value. ⚰️ The binder recorded it and `chipsFrom` read it,
+      // and this list named every field but that one: off the crosshair, a line coloured bar by bar kept its declared colour
+      // in the legend (three slope-coloured averages read yellow, purple and cyan beside green and red lines).
+      ...(typeof b.lastColor === 'string' && b.lastColor ? { lastColor: b.lastColor } : {}),
       ...(b.millions === true ? { millions: true } : {}),
       ...(typeof b.valueAt === 'function' ? { valueAt: b.valueAt } : {}),
+      ...(typeof b.carryAt === 'function' ? { carryAt: b.carryAt } : {}),
+      ...(typeof b.carryColorAt === 'function' ? { carryColorAt: b.carryColorAt } : {}),
       ...(typeof b.frame === 'string' && b.frame ? { frame: b.frame } : {}),
       ...(typeof b.observationAt === 'function' ? { observationAt: b.observationAt } : {}) }))
   // ⛔ PER INSTANCE, NEVER PER DEFINITION. `cs.indicators[defId]` is the LEGACY
@@ -1267,6 +1299,21 @@ function withInstanceSuffixes(chips) {
     c.suffix = suffix
   }
   return chips
+}
+
+/** The styles that draw a value a member reads as a number (`jsLane/scriptReadings.js`'s own list, and a dot per bar). */
+const VALUE_LINE_STYLES = new Set(['line', 'histogram', 'area', 'stepline'])
+/** Does this indicator, across ALL of its panes, draw more than one named value line? Then one of them alone on a legend
+ *  row has to say which it is. A part's definition (`paneParts`) answers for the whole indicator it belongs to. */
+function readsSeveralNamedLines(def) {
+  const whole = wholeOfPart(def) || def
+  const names = new Set()
+  for (const p of (Array.isArray(whole.plots) ? whole.plots : [])) {
+    if (!p || p.hidden === true || !(VALUE_LINE_STYLES.has(p.style) || (p.style === 'markers' && !p.marker))) continue
+    if (p.legend && p.legend.hide === true) continue
+    if (typeof p.label === 'string' && p.label.trim()) names.add(p.label.trim())
+  }
+  return names.size > 1
 }
 
 /** What a member's indicator is written in, as the product says it. */

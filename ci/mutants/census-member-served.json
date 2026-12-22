@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "The census production lane as production runs it (2026-12-09): a host-refused script counts clean only when the runtime lane's own result is clean AND the server admits it (not killed, not closed-bar-only, not placing orders); the host verdict is kept as cleanHostOnly. Each rule broken once must turn its rail red. 2026-12-09 (run half): a runtime-on row whose run half served (cleanByRunHalf) is credited runtime-run-half on the same gates, never on a host-listed script.",
+ "about": "The census production lane as production runs it (2026-12-09): a host-refused script counts clean only when the runtime lane's own result is clean AND the server admits it (not killed, not closed-bar-only, not placing orders); the host verdict is kept as cleanHostOnly. Each rule broken once must turn its rail red. 2026-12-09 (run half): a runtime-on row whose run half served (cleanByRunHalf) is credited runtime-run-half on the same gates, never on a host-listed script. 2026-12-21 (run colour): a host document whose withheld paint colour the run reads and draws, bound (cleanBound), is credited host-run-colour on the run half's gates.",
  "mutants": [
   {
    "id": "MS-1",
@@ -118,6 +118,69 @@
    "to": "    if not runtime_admitted(u, admission, closed_bars_served=True):\n        return None",
    "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
    "expectRed": "test_a_run_half_answers_to_the_runtime_lanes_gates"
+  },
+  {
+   "id": "MS-RC1",
+   "mutant": "a host document whose paint the run draws is not credited",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "        return \"host-run-colour\"",
+   "to": "        return None",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_a_host_document_whose_paint_the_run_draws_is_credited_as_host_run_colour"
+  },
+  {
+   "id": "MS-RC2",
+   "mutant": "the bound check is not asked: a colour the run did not serve on the bars is credited",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "r.get(\"clean\") is True and r.get(\"cleanBound\") is True and r0.get(\"lane\") == \"host\"",
+   "to": "r.get(\"clean\") is True and r0.get(\"lane\") == \"host\"",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_CONTROL_a_paint_the_run_did_not_draw_is_not_credited"
+  },
+  {
+   "id": "MS-RC3",
+   "mutant": "a paint still withheld with the pane on is credited",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "            and (r0.get(\"withheldPaints\") or 0) == 0 and (r0.get(\"withheldPaintsTranslated\") or 0) > 0",
+   "to": "            and (r0.get(\"withheldPaintsTranslated\") or 0) > 0",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_CONTROL_a_paint_the_run_did_not_draw_is_not_credited"
+  },
+  {
+   "id": "MS-RC4",
+   "mutant": "a document that withheld no paint is credited by the run-colour branch",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": " and (r0.get(\"withheldPaintsTranslated\") or 0) > 0",
+   "to": "",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_CONTROL_only_a_host_document_that_withheld_a_paint_takes_this_branch"
+  },
+  {
+   "id": "MS-RC5",
+   "mutant": "the production row need not be the attached host document with a paint withheld",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "            and bool((prod_row or {}).get(\"attached\")) and (p0.get(\"withheldPaints\") or 0) > 0)",
+   "to": "            )",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_CONTROL_only_a_host_document_that_withheld_a_paint_takes_this_branch"
+  },
+  {
+   "id": "MS-RC6",
+   "mutant": "the host known-divergence list is ignored for a run colour",
+   "file": "tools/pine_coverage/coverage_map.py",
+   "from": "    if host_run_paints_served(prod_row, rt_row) and not host_listed:",
+   "to": "    if host_run_paints_served(prod_row, rt_row):",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_a_run_colour_answers_to_the_run_halfs_gates"
+  },
+  {
+   "id": "MS-RC7",
+   "mutant": "assemble never consults the run colour",
+   "file": "tools/pine_coverage/census_full.py",
+   "from": "cm.host_run_paints_served(r, rt_row)",
+   "to": "False",
+   "rail": "python -m pytest -q tests/test_pine_census_member_served.py",
+   "expectRed": "test_assemble_records_host_run_colour_and_keeps_the_host_verdict"
   }
  ]
 }

@@ -61,9 +61,16 @@ export function createJsWorkerClient({ factory = defaultFactory, setTimer = setT
     if (lost < MAX_LOST && job.tries === 0) again(job)
     else settle(job, { unavailable: why })
   }
-  function clockStopped(job) {
+  // ⭐⭐ (2026-12-21) THE STOP KEEPS THE BAR IT REACHED (`reached`, `bars`): the chart fits a program whose work grows with the
+  // square of the history to a shorter one from it (`scriptColumns.js::fitAfterStop`). ⚰️ The second stop settled with a
+  // fresh error that named no bar (and the terminate-timer's never had one), so a slow program met the clock twice and the
+  // member saw the refusal. Now the retried run's own error is kept; a run the timer ended keeps the last bar a run reported.
+  function clockStopped(job, err) {
+    const said = err && Number.isInteger(err.reached) ? { reached: err.reached, ...(Number.isInteger(err.bars) ? { bars: err.bars } : {}) } : null
+    if (said) job.reachedSaid = said
     if (job.tries === 0) return again(job)
-    return settle(job, { error: { code: 'script:deadline', message: clockSentence(limitsFor(job.n).deadlineMs) } })
+    return settle(job, { error: { ...(err || {}), code: 'script:deadline',
+      message: (err && err.message) || clockSentence(limitsFor(job.n).deadlineMs), ...(said || job.reachedSaid || {}) } })
   }
   function onAnswer(m) {
     const job = busy
@@ -83,7 +90,7 @@ export function createJsWorkerClient({ factory = defaultFactory, setTimer = setT
       }
       return post(job)
     }
-    if (m.error && m.error.code === 'script:deadline') return clockStopped(job)
+    if (m.error && m.error.code === 'script:deadline') return clockStopped(job, m.error)
     return settle(job, m)
   }
   function post(job) {

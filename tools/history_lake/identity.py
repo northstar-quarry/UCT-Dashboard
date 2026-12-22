@@ -25,20 +25,56 @@ CONSERVATIVE BY DESIGN: the vendor's events are noisy (Agilent's record names AW
 used only when its newest event names its own ticker; a cut needs another company (a different CIK, or
 a different FIGI where a CIK is missing) to have held the symbol before; a stitched window is dropped
 when any other company's events touch that symbol inside it, and stitching stops at the first window
-dropped. KNOWN LIMIT: an earlier holder that is not in the events file (a delisted company) cannot be
-seen, so its bars are not cut.
+dropped.
+
+AN EARLIER HOLDER THE EVENTS FILE CANNOT NAME (2026-12-22). The events file holds today's tickers only, so a
+delisted earlier holder makes no claim and its bars stayed in front of the current company's: MMA served
+Municipal Mortgage & Equity's 2003-2008 minutes as Mixed Martial Arts Group's (listed 2024-03-28), B served
+Barnes Group's as Barrick's. Measured over the lake, 2026-12-21: 922 symbols (364 of the charted universe).
+Every symbol whose bars stop at least 21 days before its current run is asked about: who held it on the day of
+its last bar before the run, per the vendor's reference AS OF that day (`prior_holders.json`, written by
+series_start.py; `holder_says`). A symbol is cut at the day its run began (`since`) on one of two proofs:
+
+  HOLDER  the record names ANOTHER company: a different CIK, or a different FIGI where a CIK is missing (B: Barnes
+          Group before Barrick, dark 104 days; S: Sprint before SentinelOne).
+  DARK    the record cannot say (the vendor holds no record of that day, or one with no CIK and no FIGI: MMA's
+          "MUNICIPAL MTG & EQTY LLC") AND nobody traded the symbol for DARK_DAYS (150) calendar days before the
+          run's first bar (`dark_symbols`). 150 days is the product's standing rule for the daily chart, the RS
+          Rating and the screener: "a gap this long starts a new listing whatever the price did"
+          (api/services/listing_break.GAP_STANDALONE_DAYS, pinned by test): the daily chart already cuts that
+          stretch.
+The SAME company keeps its history however long it was away (review of #5858: HTZ, CBL, BTU, DAL, DG, SFD came
+back under their own symbols after 150+ days; DARK alone would have cut them).
+
+NEVER CUT ON DOUBT: no usable record (`current_since` None: 25,001 lake symbols, the delisted ones), bars that
+run up to the run's first day (2,211: the vendor dates a rename, a reverse split or a holding-company change of
+the SAME security there: WEN 2011, RL 2011, GEVO 2018; and the rare same-day handover, AA 2016, which these
+sources cannot tell from them), a symbol nobody asked the vendor about, a short dark stretch whose prior holder
+is unknown. Nothing is deleted: the pieces stay in the packs and an index entry is dropped or given `from`,
+exactly as for a cut the events prove.
 """
 from __future__ import annotations
 
 import copy
 import datetime as _dt
 import json
+import re
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
 EVENTS_FILE = "ticker_events.jsonl"
+#: The prior-holder records beside this file (series_start.py writes it; exported with the lake's code).
+HOLDERS_FILE = Path(__file__).resolve().parent / "prior_holders.json"
+#: A symbol nobody traded for this many calendar days before its current run starts a new listing
+#: (api/services/listing_break.GAP_STANDALONE_DAYS: tests/test_history_lake_identity.py pins them equal).
+DARK_DAYS = 150
+#: The vendor's events begin on its own archive floor (2003-09-10): a run dated there says nothing a dated window
+#: could use (symbol_since.py). The lake holds no bar before that floor, so the proofs below need no such bound.
+MIN_SINCE = "2003-10-01"
+#: The series whose entries say where a symbol's bars are (the finest pieces first: a month, a quarter, a year).
+_SPAN_SERIES = ("1", "5", "15", "30", "60", "60e")
 #: The separator of a stitched entry's key, `<period>~<symbol>` (a period never holds it).
 STITCH_SEP = "~"
 
@@ -89,10 +125,107 @@ def _events(r: dict) -> List[tuple]:
     return sorted(ev)
 
 
-def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None) -> Dict[str, dict]:
+def current_since(record: dict) -> Optional[str]:
+    """The first day of the record's current run on its own ticker, or None (no events, or the newest names
+    another symbol: noise)."""
+    ev = _events(record)
+    t = record.get("ticker")
+    if not ev or ev[-1][1] != t:
+        return None
+    i = len(ev) - 1
+    while i > 0 and ev[i - 1][1] == t:
+        i -= 1
+    return ev[i][0]
+
+
+def load_holders(path: Optional[Path] = None) -> Dict[str, dict]:
+    """{symbol: {"asof": day, "cik", "composite_figi", "name"}}: who held the symbol on `asof`, per the vendor's
+    reference (prior_holders.json). {} when the file is missing or unreadable: no proof, nothing cut by it."""
+    try:
+        doc = json.loads(Path(path or HOLDERS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for sym, h in (doc.get("holders") or {}).items():
+        d = (h or {}).get("asof")
+        if isinstance(d, str) and len(d) == 10 and d[4] == "-" and d[7] == "-":
+            out[str(sym)] = h
+    return out
+
+
+#: Reference types of a company's own shares. A fund, a note or a preferred shares its issuer's CIK with every
+#: other one of that issuer (IBCB: the 2016 iBonds fund and the 2036 one), so "the same CIK" says nothing there.
+_COMPANY_TYPES = frozenset(("CS", "ADRC", "OS"))
+
+
+def _name_key(name) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(name or "").lower())[:5]
+
+
+def holder_says(h: Optional[dict], record: dict) -> Optional[bool]:
+    """What a prior-holder record says of `record`'s company: False (ANOTHER company held the symbol), True (the
+    SAME company did), None (it cannot say).
+    ⛔ THE SAME IDS ARE NOT YET THE SAME COMPANY (2026-12-22, measured on the 59 long-dark symbols whose ids
+    matched). The vendor's CURRENT record of a recycled symbol can carry the earlier holder's CIK and FIGI (INT:
+    "Corgi INTC 2x Daily ETF" under World Fuel Services' ids; SIX, HLTH, GOGL the same), its as-of read answers a
+    day it has no record of with the current record, and a fund or a note shares its issuer's CIK. So "same" is
+    said only of a company's own shares (`_COMPANY_TYPES`) whose name starts as the current one's does, in a
+    record that was listed by that day. Anything less cannot say."""
+    if h is None:
+        return None
+    same = _same_company((h.get("cik") or None, h.get("composite_figi") or None), _who(record))
+    if same is not True:
+        return same
+    key = _name_key(h.get("name"))
+    if (h.get("type") in _COMPANY_TYPES and len(key) == 5 and key == _name_key(record.get("name"))
+            and not str(h.get("list_date") or "") > h["asof"]):
+        return True
+    return None
+
+
+def _own_spans(doc: dict) -> List[tuple]:
+    """[(first, last), ...] of the symbol's OWN entries (never a stitched one) in its finest series."""
+    series = doc.get("series") or {}
+    for s in _SPAN_SERIES:
+        got = [(e["first"], e["last"]) for per, e in (series.get(s) or {}).items() if STITCH_SEP not in per]
+        if got:
+            return sorted(got)
+    return []
+
+
+def dark_symbols(indexes: Dict[str, dict], records: Iterable[dict], days: int = DARK_DAYS) -> Dict[str, dict]:
+    """{symbol: {"last": epoch of its last bar before the run, "first": epoch of the run's first bar or None}} for
+    every symbol with a usable run start (`current_since`) that holds bars before the run and NONE in the `days`
+    before the run's first bar. An entry that spans the run's first day hides where
+    its bars stop: the symbol is not dark (never cut on doubt)."""
+    out: Dict[str, dict] = {}
+    for r in records:
+        t, since = r.get("ticker"), current_since(r)
+        doc = indexes.get(t)
+        if doc is None or since is None:
+            continue
+        vf = et_midnight(since)
+        spans = _own_spans(doc)
+        before = [last for first, last in spans if first < vf]
+        if not before or max(before) >= vf:
+            continue
+        after = [first for first, _last in spans if first >= vf]
+        first = min(after) if after else None
+        if (first if first is not None else vf) - max(before) >= days * 86400:
+            out[t] = {"last": max(before), "first": first}
+    return out
+
+
+def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
+         holders: Optional[Dict[str, dict]] = None, dark: Optional[Iterable[str]] = None) -> Dict[str, dict]:
     """{symbol: {"since": date, "cut": bool, "segments": [{"sym", "from", "until"}, ...oldest first]}}
-    for the symbols with anything to change. `have`: the lake's symbols (others are skipped)."""
+    for the symbols with anything to change. `have`: the lake's symbols (others are skipped).
+    `holders` (`load_holders`) and `dark` (`dark_symbols`): the proofs of an earlier holder the events cannot name
+    (`holder_says`); a cut one of them proves carries `"proof": "holder" | "dark"`. A symbol with no holder record
+    was never asked about and is never cut by either."""
     have = set(have) if have is not None else None
+    holders = holders or {}
+    dark = set(dark) if dark is not None else set()
     claims: Dict[str, list] = {}                     # symbol -> [(date, who, record ticker)]
     parsed = []
     for r in records:
@@ -115,6 +248,14 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None) -> Dict[
             i -= 1
         since = ev[i][0]
         cut = any(d < since and t != T and _same_company(w, me) is False for d, w, t in claims.get(T, ()))
+        proof = None
+        h = holders.get(T)
+        if not cut and h is not None and h["asof"] < since:
+            says = holder_says(h, r)
+            if says is False:
+                cut, proof = True, "holder"
+            elif says is None and T in dark:
+                cut, proof = True, "dark"
 
         segments: List[dict] = []
         until, j = since, i - 1
@@ -134,6 +275,8 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None) -> Dict[
             until, j = start, k - 1
         if cut or segments:
             out[T] = {"since": since, "cut": cut, "segments": segments[::-1]}
+            if proof:
+                out[T]["proof"] = proof
     return dict(sorted(out.items()))
 
 
@@ -188,6 +331,8 @@ def apply(indexes: Dict[str, dict], plans: Dict[str, dict]) -> dict:
         if splits is not None:
             doc["splits"] = sorted(splits)
         doc["identity"] = {"since": p["since"], "cut": p["cut"], "stitched": p["segments"]}
+        if p.get("proof"):
+            doc["identity"]["proof"] = p["proof"]
         stats["cut"] += bool(p["cut"])
         stats["stitched"] += bool(added)
         stats["entries_added"] += added

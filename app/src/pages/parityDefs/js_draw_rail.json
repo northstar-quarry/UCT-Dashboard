@@ -1,0 +1,37 @@
+[
+  {
+    "schemaVersion": 1,
+    "id": "u_7a11d4a3c0de",
+    "version": 1,
+    "compute": {
+      "kind": "script",
+      "fn": "script:u_7a11d4a3c0de",
+      "rev": 1,
+      "source": "indicator({ pane: 'price', outputs: { x: { type: 'line', color: '#ff00ff', label: 'Rail line' } },\n  compute(bar) {\n    if (bar.isLast) {\n      bar.label('railLabel', bar.index, bar.close, 'RAIL LABEL', { color: '#2962FF' })\n      bar.table('railTable', 'top_right', [['Rail', 'TABLE 7']])\n    }\n    return { x: bar.close + 2 }\n  } })",
+      "data": []
+    },
+    "meta": {
+      "name": "Indicator",
+      "shortName": "Indicator",
+      "category": "Custom",
+      "description": "",
+      "tags": [
+        "custom",
+        "javascript"
+      ]
+    },
+    "placement": {
+      "target": "price"
+    },
+    "inputs": [],
+    "plots": [
+      {
+        "key": "x",
+        "label": "Rail line",
+        "color": "#ff00ff",
+        "style": "line",
+        "width": 2
+      }
+    ]
+  }
+]

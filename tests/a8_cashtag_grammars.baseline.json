@@ -72,6 +72,31 @@
       "path": "tools/wisdom/null_screens.py",
       "pattern": "\\$[A-Za-z]{1,6}\\b",
       "reason": "Offline wisdom null-screen tool; a measurement grammar, not a product path."
+    },
+    {
+      "path": "api/services/earnings_flash.py",
+      "pattern": "\\$([A-Z]{1,5}(?:\\.[A-Z])?)\\b",
+      "reason": "Earnings flash (4323233d50): a newswire post's companies with class-share suffix ($BRK.B), each held to its own report date (2 days), so a non-reporter it matches joins nothing. Registered 2026-12-21 (Lane R)."
+    },
+    {
+      "path": "api/services/indicator_demand.py",
+      "pattern": "\\$[A-Za-z]{1,6}\\b",
+      "reason": "Create Indicator demand normaliser (3a49c76b09): strips the $ off a member's ask so two wordings land on one token set; it rewrites text, never resolves a ticker. Registered 2026-12-21 (Lane R)."
+    },
+    {
+      "path": "api/services/tx_headline_match.py",
+      "pattern": "\\$([A-Z]{1,5}(?:\\.[A-Z])?)\\b",
+      "reason": "Discord /news TradeXchange headline reader (75c69f2b71): one of four forms ($, paren, leading, glued) offered as candidates that the symbol universe then resolves. Registered 2026-12-21 (Lane R)."
+    },
+    {
+      "path": "api/services/uct_agent/turn.py",
+      "pattern": "\\$[A-Za-z]{1,6}\\b|(?<![A-Za-z0-9])[A-Z]{1,5}(?![A-Za-z0-9])",
+      "reason": "Agent W1.1 NB-5 guard (d8960db740): a ticker as typed ($RTY or an ALL-CAPS word) marks a real request, never the nonsense clarify; a yes/no test, not a scan. Registered 2026-12-21 (Lane R)."
+    },
+    {
+      "path": "tools/agent_v2_corpus_cost.py",
+      "pattern": "^\\$([A-Za-z]+)(?:\\[(\\d+)\\])?(?:\\{\\w+\\})?$",
+      "reason": "Offline cost tool (e132c0c971): resolves a corpus target reference $name[i]{field} to a section variable; a reference syntax, not a cashtag. Registered 2026-12-21 (Lane R)."
     }
   ]
 }

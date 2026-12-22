@@ -5,7 +5,7 @@
 // Shown only when there is something new to this device: the server leaves out what this device opened since, and
 // "Dismiss" hides the card until a newer place exists (per device, localStorage). Nothing when the member switched
 // recording off (Settings > Privacy & data) or the read fails: Today works the same without it.
-import { useContext, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
 import { AuthContext } from '../../context/AuthContext'
@@ -13,25 +13,59 @@ import jsonFetcher from '../../utils/jsonFetcher'
 import { timeAgoShort } from '../../utils/timeAgo'
 import { safeInternalPath } from '../../utils/safeInternalPath'
 import UIcon from '../../components/ui/UIcon'
-import { PLACES_URL, PICKUP_DISMISSED_KEY, placeDeviceId, placesToOffer } from '../../lib/places'
+import { PLACES_URL, PICKUP_DISMISSED_KEY, PICKUP_ROWS_KEY, placeDeviceId, placesToOffer, placeTitle } from '../../lib/places'
+import { titleForPath } from '../../surfaces/pageTitle'
 import styles from './Today.module.css'
 
 function readDismissed() {
   try { return Number(localStorage.getItem(PICKUP_DISMISSED_KEY)) || 0 } catch { return 0 }
 }
 
+// ⭐ (QA pass 4, 2026-12-21) THE CARD KEEPS ITS ROOM WHILE IT LOADS. It sits above everything on Today and is drawn only
+// once its places arrive, so on a member's second device it pushed the whole page down a second or two after the
+// page appeared: measured cold on a phone profile, a layout shift of 0.2 from this card alone (0.1 is the "good"
+// line). The number of rows it had last time on THIS device (0 to 3, nothing about the member) is kept, and that
+// much room is held, empty, until the answer comes. A device that never showed the card holds nothing.
+function readRows() {
+  try { return Math.max(0, Math.min(3, Number(localStorage.getItem(PICKUP_ROWS_KEY)) || 0)) } catch { return 0 }
+}
+// A count is written for "no card" too ('0'): the key missing means only that this device has never had an answer.
+function writeRows(n) {
+  try { localStorage.setItem(PICKUP_ROWS_KEY, String(Math.max(0, Math.min(3, n)))) } catch { /* private mode: no room is held next time */ }
+}
+
+// ⭐ (Lane M3, 2026-12-22) THE FIRST LAUNCH ON A DEVICE. With nothing remembered here, no room can be held, and the card
+// of a member who uses another device landed above the whole page: measured cold on the live site (phone profile, 4x CPU
+// + Fast 4G), Today's layout shift was 0.24 to 0.65, all of it this card (238 px) arriving 0.3 s after the widgets. So
+// Today keeps its widgets laid out but unseen until this answer (or Today's cap), and nothing visible moves.
+/** True when this device has never had a Pick up answer (Today then waits for it before showing its widgets). */
+export function pickUpUnknownHere() {
+  try { return localStorage.getItem(PICKUP_ROWS_KEY) === null } catch { return false }
+}
+
 const ago = (at) => { const t = timeAgoShort(at); return t && t !== 'now' ? `${t} ago` : t }
 
-export default function PickUpCard() {
+/** `onSettled()`: called once the card knows what it is (answered, failed, or no read to make). */
+export default function PickUpCard({ onSettled } = {}) {
   const auth = useContext(AuthContext)
   const navigate = useNavigate()
   const deviceId = useMemo(() => placeDeviceId(), [])
   const key = auth?.user?.id && deviceId ? `${PLACES_URL}?device_id=${encodeURIComponent(deviceId)}` : null
   // Read on open and on focus (the member comes back to the app after working on the desktop), never polled.
-  const { data } = useSWR(key, jsonFetcher, { revalidateOnFocus: true, shouldRetryOnError: false })
+  const { data, error } = useSWR(key, jsonFetcher, { revalidateOnFocus: true, shouldRetryOnError: false })
   const [dismissed, setDismissed] = useState(readDismissed)
+  const [held] = useState(readRows)
   // Switched off, the server answers no places (member_places.recent): it is the one authority on that.
   const places = placesToOffer(data?.places, dismissed)
+  const answered = data !== undefined
+  const shown = places.length
+  useEffect(() => { if (answered) writeRows(shown) }, [answered, shown])
+  const settled = answered || !!error || !key
+  useEffect(() => { if (settled) onSettled?.() }, [settled, onSettled])
+  // Still loading, and this device drew the card last time: its room, empty. A failed read holds nothing.
+  if (!answered && !error && key && held > 0) {
+    return <div className={styles.pickUpHold} style={{ '--pickup-rows': held }} aria-hidden="true" data-today-pickup-hold="" />
+  }
   if (!places.length) return null
 
   const dismiss = () => {
@@ -60,7 +94,8 @@ export default function PickUpCard() {
                 <button type="button" className={styles.row} disabled={!to} data-pickup-url={p.url}
                   onClick={() => to && navigate(to)}>
                   <span className={styles.rowMain}>
-                    <span className={styles.rowTitle}>{p.title}</span>
+                    {/* placeTitle: a place stored under the site's own name ("UCT Intelligence: Coming soon") reads as its page */}
+                    <span className={styles.rowTitle}>{placeTitle(p, titleForPath)}</span>
                     <span className={styles.rowSub}>On {p.device_label}</span>
                   </span>
                   <span className={styles.rowMeta}>{ago(p.at)}</span>

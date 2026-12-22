@@ -304,6 +304,19 @@ DOORS: dict[str, Door] = {
         "(door_call_shape.output_cap), a reply cut at the cap asked for once more; effort COMPARE_EFFORT only when "
         "definition_concierge.door_effort_kwargs() returns its kwargs; 0 HTTP retries, timeout COMPARE_TIMEOUT_S cut to "
         "the turn's time left (>= 3 s)"),
+    # 2026-12-21 (Lane R, full-suite red, the census found it; registration only, the gap is reported): eb60bbd931 /
+    # a20cc6cb69 (2026-12-12/13) added the proven Pine translation, armed by default.
+    "api/services/pine_translate.py": Door(
+        "member", "POST /api/pine/translate (its own require_paid), and the /converse door's answer to the engine's "
+        "refusal of a member's own PASTED Pine script (definition_conversation -> pine_translate.door_answer); both "
+        "start a background translation through record_for",
+        "ONE model call per distinct script, ever: the record is cached per script hash (only a failed translation is "
+        "retried, by the next ask); at most MAX_JOBS=2 translations at a time per process (a third ask answers busy); "
+        "model definition_concierge.MODEL, max_tokens 32000, streamed, timeout 900 s, 0 HTTP retries; kill switch "
+        "PINE_TRANSLATE_ENABLED=0. Its cost is written on the record only (cost_usd), never to cost_guard or a "
+        "member's `concierge:<user>` allowance",
+        gap="no ai_meters key, no population cap and no per-member or daily $ counter: a paid member pasting "
+            "distinct scripts is bounded only by the two-job concurrency; reported to the owner 2026-12-21"),
     # 2026-12-10 (plan "capable of anything", step 1): the intent spec of a /converse turn, one call, behind
     # DOOR_SPEC (unset = off in production). HOUSE COST: UCT checking its own work is never charged to the member's
     # `concierge:<user>` allowance; it is written under its own BACKGROUND ledger ticker and listed in the turn's usage.
