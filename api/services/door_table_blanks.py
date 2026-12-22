@@ -10,6 +10,17 @@ it, and both replies described the numbers as if they were there. Two small step
     `MIN_BLANK` cells read "n/a" and they are at least as many as the cells that hold a number. The repair is told what
     to do about it; a table with a few blanks among its numbers is left alone.
 
+⭐⭐ (2026-12-22, rig Tn-P5821-c1 / -c2, capability-N042) THE FINDING IS NEVER LOST. In c1 the table read n/a on 7 of 12
+values and the member was told nothing: the build's first call took 30.6 s, a hint repair may start only inside the 45 s
+hint budget, and a finding that is not the run's own (`Verdict.findings`) is never said. Two more steps:
+
+  * `whenever_fits`: its one repair is started whenever a repair call fits the turn, as an output that shows nothing is
+    (`door_self_verify.SHOWS_NOTHING_CODES`), not only inside the hint budget;
+  * `said_with`: the build that SHIPS (unrepaired, or repaired and still mostly n/a) says so in one plain sentence.
+
+In c2 the repair was made and its table said why, but the rewrite also swapped the day's low for one bar's low: the
+repair is now told to keep every other read, setting and drawing.
+
 Kill switch: `DOOR_TABLE_BLANKS=off`. Never raises.
 """
 from __future__ import annotations
@@ -28,7 +39,10 @@ DETAIL = ("A table that reads n/a at its default settings shows the member nothi
           "the wrong side of price, a choice that has no value on this chart, a lookback longer than the bars loaded), "
           "choose the default that gives values here. If a value is read from bars the chart does not load, read it from "
           "the series that holds it. What the symbol truly does not have stays n/a: then write the reason in the table "
-          "in place of the blanks, and say it in `reply`.")
+          "in place of the blanks, and say it in `reply`. Keep every other read, setting and drawing exactly as written.")
+CODE = "table-blank"
+#: what the member reads when the build that ships still has the table
+SAID = "On this chart, at its default settings, {blank} of the {total} values in its table read n/a."
 
 
 def on() -> bool:
@@ -76,8 +90,32 @@ def mostly_blank(record: Any) -> List[Any]:
         blank, values = int(read.get("blank") or 0), int(read.get("values") or 0)
         if blank < MIN_BLANK or blank < values:
             return []
-        return [Finding("table-blank", str(read.get("table") or "table"),
+        return [Finding(CODE, str(read.get("table") or "table"),
                         f"on these bars, at its default settings, {blank} of the {blank + values} values its table "
                         f"shows read n/a", detail=DETAIL)]
     except Exception:                              # noqa: BLE001 -- a check never breaks a turn
         return []
+
+
+def whenever_fits(findings: Any) -> bool:
+    """Is a mostly-n/a table among ``findings``? Its repair is started whenever a repair call fits the turn (the caller
+    asks `definition_conversation.another_call_fits`), not only inside the hint budget. Never raises."""
+    try:
+        return any(getattr(f, "code", None) == CODE for f in findings or ())
+    except Exception:                              # noqa: BLE001 -- a gate never breaks a turn
+        return False
+
+
+def said_with(said: Any, record: Any) -> Any:
+    """``said`` with the one sentence (`SAID`) when the shipped build's run (``record``) has a table that is mostly n/a;
+    unchanged otherwise, and when it is already there. Never raises."""
+    try:
+        found = mostly_blank(record)
+        if not found or not isinstance(said, str):
+            return said
+        read = record["drawings"]["blank"]
+        blank, values = int(read["blank"]), int(read["values"])
+        line = SAID.format(blank=blank, total=blank + values)
+        return said if line in said else f"{said} {line}".strip()
+    except Exception:                              # noqa: BLE001 -- the reply stands as written
+        return said

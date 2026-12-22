@@ -144,6 +144,75 @@ def test_IN_THE_TURN_CONTROL_a_table_of_numbers_is_never_sent_back(model):
     assert out["ok"] and len(model["messages"]) == 1 and "verify_repaired" not in trace["js"]
 
 
+# ── (2026-12-22, rig Tn-P5821-c1) THE FINDING IS NEVER LOST: repaired whenever a call fits, and said when it still ships ──
+from api.services import definition_conversation as dconv  # noqa: E402
+
+SENTENCE = "On this chart, at its default settings, 6 of the 7 values in its table read n/a."
+
+
+def _clock(monkeypatch, spent):
+    """The turn has run ``spent`` seconds of its ceiling."""
+    monkeypatch.setattr(dconv, "turn_seconds_left", lambda: dconv.TURN_CEILING_S - spent)
+
+
+def test_PAST_THE_HINT_BUDGET_a_mostly_blank_table_is_still_repaired_while_a_call_fits(model, monkeypatch):
+    _clock(monkeypatch, 31.0)                      # the drive's first call took 30.6 s
+    assert not dconv.soft_repair_fits("js_repair") and dconv.another_call_fits("js_repair")
+    fixed = SIZER.replace("default: 2,", "default: -2,")
+    model["answers"] += [_answer(SIZER), _answer(fixed)]
+    model["records"] += [BLANK, FULL]
+    trace = {}
+    out = _turn(trace)
+    assert out["script"]["source"] == fixed and len(model["messages"]) == 2
+    assert trace["js"]["verify_repaired"] == ["table-blank"] and trace["js"]["verify_must_repair"] is True
+    assert "read n/a" not in out["reply"]          # the repaired table has its values: nothing is said of blanks
+
+
+def test_PAST_THE_HINT_BUDGET_CONTROL_a_table_of_numbers_starts_no_call(model, monkeypatch):
+    _clock(monkeypatch, 31.0)
+    model["answers"] += [_answer(SIZER)]
+    model["records"] += [FULL]
+    trace = {}
+    out = _turn(trace)
+    assert out["ok"] and len(model["messages"]) == 1 and "verify_repaired" not in trace["js"]
+    assert "read n/a" not in out["reply"]
+
+
+def test_NO_ROOM_FOR_A_REPAIR_the_member_reads_it_in_one_plain_sentence(model, monkeypatch):
+    _clock(monkeypatch, 72.0)
+    assert not dconv.another_call_fits("js_repair")
+    model["answers"] += [_answer(SIZER)]
+    model["records"] += [BLANK]
+    trace = {}
+    out = _turn(trace)
+    assert out["script"]["source"] == SIZER and len(model["messages"]) == 1 and "verify_repaired" not in trace["js"]
+    assert out["reply"].count(SENTENCE) == 1 and out["envelope"]["reply"] == out["reply"]
+
+
+def test_A_REPAIR_THAT_COMES_BACK_STILL_BLANK_is_said_too(model):
+    again = SIZER.replace("'Sizer'", "'Sizer 2'")          # a second answer, as blank as the first
+    model["answers"] += [_answer(SIZER), _answer(again)]
+    model["records"] += [BLANK, BLANK]
+    out = _turn({})
+    assert out["script"]["source"] == again and out["reply"].count(SENTENCE) == 1
+
+
+def test_said_with_says_it_once_and_only_of_a_mostly_blank_table(monkeypatch):
+    assert tb.said_with("A table of sizes.", BLANK) == "A table of sizes. " + SENTENCE
+    assert tb.said_with("A table of sizes. " + SENTENCE, BLANK) == "A table of sizes. " + SENTENCE
+    for record in (FULL, None, {"drawings": None}, {"drawings": {"blank": {"table": "t", "values": 5, "blank": 2}}}):
+        assert tb.said_with("A table of sizes.", record) == "A table of sizes."
+    monkeypatch.setenv(tb.ENV, "off")
+    assert tb.said_with("A table of sizes.", BLANK) == "A table of sizes."
+
+
+def test_whenever_fits_names_only_this_finding_and_the_repair_is_told_to_keep_the_rest():
+    blank = tb.mostly_blank(BLANK)
+    assert tb.whenever_fits(blank) and not tb.whenever_fits([]) and not tb.whenever_fits(None)
+    assert not tb.whenever_fits([sv.Finding("never-fires", "x", "it never fires")])
+    assert "Keep every other read, setting and drawing exactly as written." in sv.repair_note({}, blank)
+
+
 # ── THE RAIL: the check is asked of every build we serve as good, where it can run ──────────────────────────────────────
 from api.services import house_gallery_builds as hgb  # noqa: E402
 
