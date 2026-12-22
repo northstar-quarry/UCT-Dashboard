@@ -2591,8 +2591,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             from api.services import script_conversation as _sc
             offer = reply_voice.closing_offer(said)    # (2026-12-20) kept last, after every door line below
             # ⭐⭐ (2026-12-09, communication audit D2 / D3) how to read it, and the numbers chosen on a first build
-            drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source")))   # an edit: only what is new
-            legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source)
+            drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source"), turns))   # an edit: only what is new
+            legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source, turns)
                                                      if i not in drawn_before])
             if legend:
                 trace["js"]["legend"] = True
