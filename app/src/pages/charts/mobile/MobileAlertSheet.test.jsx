@@ -44,8 +44,9 @@ describe('a new alert', () => {
     open()
     fireEvent.click(screen.getByText('Alert above'))
     await waitFor(() => expect(writes()).toHaveLength(1))
-    expect(writes()[0]).toMatchObject({ url: '/api/watchlist-alerts', method: 'POST',
-      body: { sym: 'NVDA', target_price: 181.2, direction: 'above', repeat: false } })
+    // Exactly the desktop right-click's body: the plain alert rides the hook's createAlert unchanged.
+    expect(writes()[0]).toMatchObject({ url: '/api/watchlist-alerts', method: 'POST' })
+    expect(writes()[0].body).toEqual({ sym: 'NVDA', target_price: 181.2, direction: 'above' })
     expect(writes()[0].body).not.toHaveProperty('expires_at')
     expect(writes()[0].body).not.toHaveProperty('alert_type')
   })

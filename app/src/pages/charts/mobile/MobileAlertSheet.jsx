@@ -4,7 +4,7 @@ import Sheet from '../../../components/mobile/Sheet'
 import UIcon from '../../../components/ui/UIcon'
 import haptics from '../../../components/mobile/haptics'
 import useWatchlistAlerts, { createPriceAlert } from '../../../hooks/useWatchlistAlerts'
-import { editPriceAlert, deletePriceAlert } from '../../../hooks/priceAlertEdits'
+import { editPriceAlert } from '../../../hooks/priceAlertEdits'
 import { alertRefusal } from '../../../lib/priceAlert'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import { useIsTablet } from '../../../hooks/useBreakpoint'
@@ -49,8 +49,10 @@ const isMove = (a) => a?.alert_type === 'pct_move'
 const followsLine = (a) => !!a?.drawing_id || a?.alert_type === 'trendline'
 
 function AlertBody({ sym, onClose }) {
-  const { getAlertsForSym } = useWatchlistAlerts()
-  const { data } = useSWR(SHEET_ALERTS_KEY, fetchList, { refreshInterval: 30000, dedupingInterval: 10000 })
+  const { createAlert, deleteAlert, getAlertsForSym } = useWatchlistAlerts()
+  // No poll of its own: the hook above already polls the plain list, and every write here revalidates every
+  // `/api/watchlist-alerts*` key (revalidateAllAlerts), this one included.
+  const { data } = useSWR(SHEET_ALERTS_KEY, fetchList, { dedupingInterval: 10000 })
   const { prices } = useRealtimePrices([sym])
   const S = String(sym || '').toUpperCase()
   // The symbol's armed alerts, so state is visible and nobody stacks blind duplicates. Until the sheet's own read
@@ -77,11 +79,14 @@ function AlertBody({ sym, onClose }) {
     if (!valid) return
     if (move && direction === 'below' && num >= 100) return
     try {
+      const exp = expiryFor(expiry)
+      // A plain price alert (once, never expires) is the desktop right-click's own call, byte for byte; only the new
+      // options build the fuller body.
+      const plain = !move && !repeat && !exp
       const body = { sym, target_price: num, direction, repeat }
       if (move) body.alert_type = 'pct_move'
-      const exp = expiryFor(expiry)
       if (exp) body.expires_at = exp
-      const refused = alertRefusal(await createPriceAlert(body))
+      const refused = alertRefusal(await (plain ? createAlert(sym, num, direction) : createPriceAlert(body)))
       if (refused) { setStatus('refused'); setRefusal(refused); return }
       haptics.success()
       setStatus('done')
@@ -195,7 +200,7 @@ function AlertBody({ sym, onClose }) {
                   type="button"
                   className={styles.alertDel}
                   aria-label={`Delete ${a.direction} alert at ${isMove(a) ? fmtPct(a.target_price) : a.target_price}`}
-                  onClick={() => { haptics.tap(); deletePriceAlert(a.id) }}
+                  onClick={() => { haptics.tap(); deleteAlert(a.id) }}
                 >
                   <UIcon name="trash" size={15} gold={false} />
                 </button>
