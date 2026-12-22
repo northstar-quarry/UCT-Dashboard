@@ -1392,3 +1392,88 @@
 /* ⛔ THE ONE BADGE THAT CHANGES WHETHER YOU SHOULD TAP THE ROW AT ALL. */
 .symBadge_delisted { background: rgba(255, 91, 91, 0.16); color: #ff8b8b; }
 .resultRowDelisted .resultTicker, .resultRowDelisted .resultName { opacity: 0.62; }
+
+/* ── Range tabs (Lane C, top-tier audit #7) ───────────────────────────────
+   1D 1W 1M 3M YTD 1Y 5Y All under the chart, Robinhood's row, with the
+   full-screen door at its right end. Quiet until chosen: the active range is
+   the one gold touch (UCT Signature "the mix"). */
+.rangeRow {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+}
+.rangeTabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+}
+.rangeTab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.rangeTabActive {
+  color: var(--ut-gold);
+  background: color-mix(in srgb, var(--ut-gold) 14%, transparent);
+}
+.rangeFull {
+  flex: 0 0 auto;
+  width: 40px;
+  min-height: var(--tap-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (pointer: coarse) {
+  .rangeTab, .rangeFull { transition: transform 90ms ease, background-color 90ms ease; }
+  .rangeTab:active, .rangeFull:active { transform: scale(0.94); }
+}
+
+/* The scrub readout (audit #6): while a hold scrubs the chart, the strip's
+   name line is the bar's date and time, and the quote is that bar's. */
+.scrubTime { color: var(--text); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.quoteScrub .price { color: var(--text-bright); }
+
+/* Full screen (audit #6): the chart takes the whole screen, the bottom
+   toolbar steps aside, the strip and range row stay (the readout and the way
+   out). Over the app bars, under every sheet (--z-modal). A rotated phone
+   keeps the landscape rules above. */
+.shell.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-fab) + 1);
+  height: 100vh;
+  height: 100dvh;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+.shell.fullscreen .toolbar { display: none; }
+.shell.fullscreen .rangeRow { padding-bottom: env(safe-area-inset-bottom, 0px); }
