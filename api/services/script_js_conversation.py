@@ -2579,6 +2579,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if line not in said:
                     said = f"{said} {line}".strip()
             said = with_pane_note(said, source)
+            # (2026-12-21, set d multi_timeframe-D001) a no-repaint ask: how the higher-timeframe values are read, from the code
+            from api.services import closed_bar_note   # noqa: PLC0415
+            said = closed_bar_note.with_note(said, message, "js", source)
             said = with_drawing_cap_note(said, source)   # (2026-12-07 exam) a cap that cuts history is said
             said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
             said = without_false_drawing_limit(said, source)   # ⭐⭐ (2026-12-06 exam class D)
