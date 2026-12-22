@@ -105,6 +105,8 @@ def test_nothing_is_served_before_the_company_itself():
     bars = [{"t": t, "c": c} for t, c in (("2006-11-27", 90.0), ("2006-11-28", 4.5), ("2010-12-15", 14.0))]
     assert [b["t"] for b in BI.apply("AG", bars, "D", lambda s, tf: [])] == ["2006-11-28", "2010-12-15"]
     assert BI.history_epoch("AG", "D") == 0                                 # nothing served today changes
+    z = [{"t": "2015-08-14", "c": 73.21}, {"t": "2015-08-17", "c": 24.8}]        # class A, then class C
+    assert [b["t"] for b in BI.apply("Z", z, "D", lambda s, tf: [])] == ["2015-08-17"]
     monkey = [{"t": "2003-09-12", "c": 1.0}]
     assert BI.apply("MS", monkey, "D", lambda s, tf: []) is monkey          # only where the table says so
 
@@ -112,7 +114,7 @@ def test_nothing_is_served_before_the_company_itself():
 def test_the_table_is_whole():
     doc = json.loads(BI.OWN_FROM.read_text(encoding="utf-8"))["symbols"]
     got = BI._own_from()
-    assert set(got) == set(doc) and got["MS"] == (OWN, None) and len(got) == 33
+    assert set(got) == set(doc) and got["MS"] == (OWN, None) and len(got) == 35
     for sym, (own, born) in got.items():
-        assert dt.date(2003, 9, 10) < own and (born is None or born < own), sym
+        assert dt.date(2003, 9, 10) < own and (born is None or born <= own), sym
         assert doc[sym]["why"], sym
