@@ -48,7 +48,7 @@ def test_the_contract_carries_the_caps_and_its_worked_examples_are_the_fixtures(
     from api.services import script_js_conversation as conv
     text = conv.contract()
     assert not re.findall(r"\{\{[A-Z_]+\}\}", text)
-    assert f"at most {BOUNDS['maxDrawings']} drawings" in text and f"{BOUNDS['maxTableCells']} table cells" in text
+    assert f"the newest {BOUNDS['maxDrawings']} drawings of each kind are kept" in text and f"{BOUNDS['maxTableCells']} table cells" in text
     blocks = re.findall(r"```javascript\n(.*?)```", text, re.S)
     assert FX["cases"]["trendEma"]["source"] in blocks and FX["cases"]["openingRange"]["source"] in blocks
 
