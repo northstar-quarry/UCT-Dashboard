@@ -2514,7 +2514,12 @@ var __lib = (function () {
   // or until a close distGain% above its own close, and the list starts empty at each new uptrend. 'symbol' runs the whole
   // machine on another declared symbol's bars (an index ETF), on the chart's own bar indexes; a bar that symbol has no bar
   // for changes nothing, and "the session before" is its last bar.
-  var MC_OPTS = ["symbol", "pct", "highLen", "minDay", "maxDay", "gain", "volume", "waive", "distPct", "distLen", "distGain", "distMax"];
+  // (2026-12-22, rig N496, six of six builds) 'exit' is the MEMBER'S OWN END of a confirmed uptrend. Asked to keep a
+  // follow-through day "on until the rally low is undercut", every build read the state above, which also ends on a new
+  // decline from the uptrend's high: the shading stopped with the low never touched. exit: 'rallyLow' drops that second way
+  // out for an uptrend a follow-through day began (and only for it: the opening uptrend and a recovered one have no
+  // follow-through day's low to wait for, so they still correct on the decline, and every state still has an exit).
+  var MC_OPTS = ["symbol", "pct", "highLen", "minDay", "maxDay", "gain", "volume", "waive", "exit", "distPct", "distLen", "distGain", "distMax"];
   function marketCycle(o) {
     o = o === undefined ? {} : o;
     if (o === null || typeof o !== "object") throw new Error("bar.ta.marketCycle takes one object of options: " + MC_OPTS.join(", "));
@@ -2532,6 +2537,8 @@ var __lib = (function () {
     var distGain = o.distGain === null ? null : num("distGain", 5), distMax = int("distMax", 6, 1);
     var waive = o.waive === undefined || o.waive === null || o.waive === false ? null : o.waive;
     if (waive !== null && (typeof waive !== "string" || !waive)) throw new Error("bar.ta.marketCycle: waive is 'halfDay' or the name of a series set with bar.set");
+    var exit = o.exit === undefined || o.exit === null ? "any" : o.exit;
+    if (exit !== "any" && exit !== "rallyLow") throw new Error("bar.ta.marketCycle: exit is 'any' or 'rallyLow', got " + JSON.stringify(exit));
     var sym = null;
     if (o.symbol !== undefined && o.symbol !== null && o.symbol !== "") {
       sym = String(o.symbol).trim().toUpperCase();
@@ -2548,7 +2555,7 @@ var __lib = (function () {
       var ss = __sessionAt ? __sessionAt(t) : null;
       return !!ss && __parts.closeMinute(ss.day) < 960;
     }
-    var key = "__mc|" + [sym, pct, highLen, minDay, maxDay, gain, vol, waive, distPct, distLen, distGain, distMax].join("|");
+    var key = "__mc|" + [sym, pct, highLen, minDay, maxDay, gain, vol, waive, exit, distPct, distLen, distGain, distMax].join("|");
     var r = walk(key, __i, function () {
       return { state: "uptrend", low: null, lowBar: null, floor: 0, top: null, day: null, d1: null, ftdAt: null, wait: false, dist: [], changed: null, pc: null, pv: null };
     }, function (s, t) {
@@ -2566,7 +2573,8 @@ var __lib = (function () {
       if (was === "uptrend" || was === "pressure") {
         s.top = highOf(Math.max(t - highLen + 1, s.floor), t);
         var under = s.low !== null && l < s.low;
-        if (under || (s.top !== null && l <= s.top * (1 - pct / 100))) { s.state = "correction"; lowAt(); s.ftdAt = null; ev.correction = true; ev.failed = under; }
+        var lowOnly = exit === "rallyLow" && s.ftdAt !== null;
+        if (under || (!lowOnly && s.top !== null && l <= s.top * (1 - pct / 100))) { s.state = "correction"; lowAt(); s.ftdAt = null; ev.correction = true; ev.failed = under; }
         else if (s.day !== null) s.day += 1;
       } else if (was === "rally") {
         if (l < s.low) { s.state = "correction"; lowAt(); ev.failed = true; }
