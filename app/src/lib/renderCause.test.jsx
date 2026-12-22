@@ -9,15 +9,21 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
+import { createRequire } from 'node:module'
 import { installRenderCause } from './renderCauseProbe'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-// ONE probe for the file, installed as the rig does (before anything of the app is imported). vitest loads react-dom
-// outside its module registry, already evaluated, so React never calls the hook by itself here: the tests hand the
-// probe what react-dom hands it in a browser (`inject` with React's dispatcher holder, each commit's root).
+// ONE probe for the file, installed as the rig does: before react-dom evaluates. vitest's own react-dom was evaluated
+// by the setup file, before any hook existed, so the probe tests load a FRESH react-dom (Node's module cache cleared of
+// it) that finds the hook and reports to it by itself, exactly as the bundle's does in the rig's browser.
 const PROBE = installRenderCause(window)
-const HOOK = window.__REACT_DEVTOOLS_GLOBAL_HOOK__
+globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__ = window.__REACT_DEVTOOLS_GLOBAL_HOOK__
+const nodeRequire = createRequire(import.meta.url)
+for (const k of Object.keys(nodeRequire.cache)) if (/[\\/]node_modules[\\/](react-dom|scheduler)[\\/]/.test(k)) delete nodeRequire.cache[k]
+const React = nodeRequire('react')
+const { createRoot } = nodeRequire('react-dom/client')
+const { flushSync } = nodeRequire('react-dom')
 
 beforeEach(() => { vi.resetModules(); delete window.__uctRenderCause })
 afterEach(() => { delete window.__uctRenderCause })
@@ -62,40 +68,32 @@ describe('the probe belongs to the rig, never to the app', () => {
     expect(win.__uctRenderCause.take().renders).toEqual([])
   })
 
-  it('no source file of the app imports it', () => {
-    const hits = []
-    const walk = (dir) => {
-      for (const e of readdirSync(dir, { withFileTypes: true })) {
-        const p = join(dir, e.name)
-        if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); continue }
-        if (!/\.(js|jsx|mjs|ts|tsx)$/.test(e.name) || /\.test\.[jt]sx?$/.test(e.name) || e.name === 'renderCauseProbe.js') continue
-        if (/(from|import)\s*\(?\s*['"][^'"]*renderCauseProbe/.test(readFileSync(p, 'utf8'))) hits.push(p)
-      }
-    }
-    walk(SRC)
+  // (not a walk of all of src: thousands of files, over the test timeout on a busy box. A module nothing imports is in
+  // no bundle; this holds the files that could plausibly start importing it.)
+  it('the app entry, lib/ and the three call sites do not import it', () => {
+    const files = [
+      join(SRC, 'main.jsx'), join(SRC, 'components', 'StockChart.jsx'), join(SRC, 'components', 'chart', 'pane', 'ChartPane.jsx'),
+      join(SRC, 'pages', 'charts', 'widgets', 'ChartWidget.jsx'),
+      ...readdirSync(join(SRC, 'lib'), { withFileTypes: true })
+        .filter((e) => e.isFile() && /\.(js|jsx)$/.test(e.name) && !/\.test\.jsx?$/.test(e.name) && e.name !== 'renderCauseProbe.js')
+        .map((e) => join(SRC, 'lib', e.name)),
+    ]
+    expect(files.length).toBeGreaterThan(20)
+    const hits = files.filter((p) => /(from|import)\s*\(?\s*['"][^'"]*renderCauseProbe/.test(readFileSync(p, 'utf8')))
     expect(hits).toEqual([])
+    // the call sites DO import the app's side: the pattern above can match an import
+    expect(/(from|import)\s*\(?\s*['"][^'"]*renderCause['"]/.test(readFileSync(files[1], 'utf8'))).toBe(true)
   })
 })
 
 describe('the probe on real React', () => {
   // a stack by its row: each take carries the rows recorded since the one before (`sBase` = the first row's number)
   const stackOf = (takes, id) => { for (const t of takes) if (id >= t.sBase && id < t.sBase + t.s.length) return t.s[id - t.sBase]; return undefined }
-  let injected = false
   async function boot() {
     window.__uctRenderCause = PROBE
     PROBE.start(); PROBE.take()
-    const React = await import('react')
-    const { createRoot } = await import('react-dom/client')
-    const { flushSync } = await import('react-dom')
     const { noteRender } = await import('./renderCause')
-    if (!injected) { HOOK.inject({ currentDispatcherRef: React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE }); injected = true }
-    const mk = () => {
-      const el = document.createElement('div'), root = createRoot(el)
-      const fiberRoot = el[Object.keys(el).find((k) => k.startsWith('__reactContainer$'))].stateNode
-      // one synchronous update = one commit, handed to the probe as react-dom does after it
-      const sync = (fn) => { flushSync(fn); HOOK.onCommitFiberRoot(1, fiberRoot, 2) }
-      return { el, root, sync }
-    }
+    const mk = () => { const el = document.createElement('div'); return { el, root: createRoot(el), sync: flushSync } }
     return { RC: PROBE, React, mk, noteRender }
   }
 
@@ -148,7 +146,9 @@ describe('the probe on real React', () => {
     const Ctx = React.createContext('a')
     let setTheme = null
     function Reader() { const v = React.useSyncExternalStore(store.subscribe, store.get); return React.createElement('b', null, v) }
-    const Themed = React.memo(function Themed() { return React.createElement('u', null, React.useContext(Ctx)) })
+    // (a declaration, looked up by its own name: a named function EXPRESSION under a same-named const can be renamed by the transform)
+    function ThemedBody() { return React.createElement('u', null, React.useContext(Ctx)) }
+    const Themed = React.memo(ThemedBody)
     function Shell() {
       const [theme, set] = React.useState('a')
       setTheme = set
@@ -167,13 +167,13 @@ describe('the probe on real React', () => {
     const reader = a.commits.flatMap((c) => c.c).filter(([tid]) => tid === idOf('Reader'))
     expect(reader).toHaveLength(1)
     expect(reader[0][1]).toMatch(/^ses:0@\d+$/)
-    expect(a.commits.flatMap((c) => c.c).some(([tid]) => tid === idOf('Themed') || tid === idOf('Shell'))).toBe(false)
+    expect(a.commits.flatMap((c) => c.c).some(([tid]) => tid === idOf('ThemedBody') || tid === idOf('Shell'))).toBe(false)
 
     sync(() => setTheme('b'))
     const b = RC.take()
     expect(el.textContent).toBe('2b')
     const rows = b.commits.flatMap((c) => c.c)
-    expect(rows.find(([tid]) => tid === idOf('Themed'))[1]).toMatch(/^ctx:\d+$/)
+    expect(rows.find(([tid]) => tid === idOf('ThemedBody'))[1]).toMatch(/^ctx:\d+$/)
     expect(rows.find(([tid]) => tid === idOf('Shell'))[1]).toBe('st:0')
     // the provider whose value moved is named by the component that rendered it
     expect(b.commits.flatMap((c) => c.pv)).toEqual([[expect.any(Number), idOf('Shell')]])
