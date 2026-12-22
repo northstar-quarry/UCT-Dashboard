@@ -15,9 +15,6 @@ export const MOST_PX = 96
 const across = (a, b) => a.x0 < b.x1 && a.x1 > b.x0
 const meets = (a, b) => across(a, b) && a.y0 < b.y1 + GAP && a.y1 + GAP > b.y0
 
-/** Going to the other side of its bar costs this much: a label stays on the side it was given unless that is clearly worse. */
-const OTHER_SIDE_PX = 30
-
 /**
  * @param boxes   `{x0, x1, y0, y1, dir, other?}` in the order drawn (oldest first); `dir` -1 a label above its bar, 1 below;
  *                `other` the `{y0, y1}` it would have on the bar's other side
@@ -45,10 +42,12 @@ export function spreadLabels(boxes, { top = 0, height, blocks = () => [] }) {
       }
       return null
     }
+    // ⭐ (2026-12-22, M002: a 'down' label at the newest bar's high was drawn under it, with room above) THE SIDE ITS SCRIPT GAVE IT
+    // FIRST, as far out as `MOST_PX`; its bar's other side only where that one has no free place in reach, or none inside the pane
     const here = free(b, b.dir)
-    const there = oneSided && b.other && !(here && Math.abs(here.dy) <= OTHER_SIDE_PX) ? free(b.other, -b.dir) : null
-    const flip = !!there && (!here || Math.abs(there.dy) + OTHER_SIDE_PX < Math.abs(here.dy))
-    const took = flip ? there : here
+    const there = !here && oneSided && b.other ? free(b.other, -b.dir) : null
+    const flip = !!there
+    const took = here || there
     if (took) out[i] = { dy: took.dy, flip }
     placed.push(took ? took.now : { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 })
   }

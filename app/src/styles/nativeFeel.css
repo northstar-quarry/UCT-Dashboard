@@ -1,0 +1,34 @@
+/* app/src/styles/nativeFeel.css — the native-feel baseline for touch screens (top-tier audit #11, 2026-12-22).
+ *
+ * What Robinhood and TradingView feel like under a finger: no grey flash on a tap, no long-press link preview or
+ * "Save image" callout on buttons, rows and tabs, a press you can see on every row and button, and a scroller that
+ * does not drag the whole page (top bar and tab bar) with it at its ends.
+ *
+ * ⛔ SCOPE: a device whose primary input is a finger, (hover: none) and (pointer: coarse): the iPhone / iPad / Android
+ *    apps and phone browsers. A desktop browser, a laptop with a touch screen (its primary pointer is the trackpad) and
+ *    the desktop app match none of this, so they render exactly as before.
+ * ⛔ READING STAYS SELECTABLE: only controls lose text selection. Note text, inputs, contenteditable and links in
+ *    prose keep selection and their callouts (a member long-presses a link in a note to copy it).
+ * ⛔ SPECIFICITY 0 (:where) for the pressed state, so any component's own :active / opacity rule still wins.
+ */
+@media (hover: none) and (pointer: coarse) {
+  html { -webkit-tap-highlight-color: transparent; }
+
+  /* The document never rubber-bands: <main> scrolls, and the bars stay put at its ends (and in the app shell). */
+  html, body { overscroll-behavior: none; }
+  #main-content { overscroll-behavior-y: contain; }
+
+  /* Controls: no long-press callout and no accidental text selection. */
+  :where(button, [role='button'], [role='tab'], [role='menuitem'], [role='option'], [role='switch'], summary,
+    nav a, [role='tablist'] a, [role='menu'] a, [role='navigation'] a) {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* A press shows at once (UITableView / Material ripple stand-in): a quick dim, no animation left running. */
+  :where(button:not(:disabled):active, [role='button']:not([aria-disabled='true']):active, [role='tab']:active,
+    [role='menuitem']:active, [role='option']:active, nav a:active) {
+    opacity: 0.62;
+  }
+}

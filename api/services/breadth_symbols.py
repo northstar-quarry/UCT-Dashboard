@@ -2107,8 +2107,24 @@ def _exchange_availability(uid: str):
 
 
 def display_floor(uid: str):
-    ex = _exchange_availability(uid)
-    return ex["floor"] if ex is not None else None
+    """The floor `_exchange_availability(uid)` would report, WITHOUT reading a row: that floor is the
+    constant `START[uid]` whatever rows exist (the dates it walks feed only first/last/rows, never the floor).
+
+    ⛔ NEVER READ THE HISTORY HERE (Lane Y2, 2026-12-22). `library_rows()` asks this once per metric of
+    every published universe, and `/api/ticker-search` (every keystroke), `/api/breadth-symbols` and the
+    indicator catalogue build those rows. Reading `universe_dates` -> `_rows` here walked the exchange
+    authority's SQLite slice (cold after every deploy, ~9 s per metric) and sorted every session date,
+    per metric, per request: in the market-hours cold boots of 2026-12-22 it was the largest single
+    leaf in the leader's busy AnyIO threads (534 of 4,389 samples under ticker_search alone, 703 in all)
+    while the pool sat at 64/64 with hundreds of requests waiting.
+    Rail: tests/test_breadth_display_floor_reads_no_rows.py."""
+    try:
+        from api.services import breadth_exchange_authority as _ea
+    except Exception:
+        return None
+    if uid not in _ea.UNIVERSES or _ea.mode() != "v1":
+        return None
+    return _ea.START[uid]
 
 
 def availability() -> dict:

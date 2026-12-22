@@ -24,8 +24,8 @@
    "id": "MC-3",
    "mutant": "an uptrend no longer ends on a new decline from its own high: its only exit is the old rally low, and it sticks for years",
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
-   "from": "if (under || (s.top !== null && l <= s.top * (1 - pct / 100))) {",
-   "to": "if (under || (was === \"x\" && s.top !== null && l <= s.top * (1 - pct / 100))) {",
+   "from": "if (under || (!lowOnly && s.top !== null && l <= s.top * (1 - pct / 100))) {",
+   "to": "if (under || (!lowOnly && was === \"x\" && s.top !== null && l <= s.top * (1 - pct / 100))) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
    "expectRed": "uptrend -> correction on a new 8% decline"
   },
@@ -190,6 +190,33 @@
    "to": "means this chart:",
    "rail": "python -m pytest tests/test_js_market_cycle_gate.py -q -p no:cacheprovider",
    "expectRed": "test_the_steer_says_whose_bars_to_read_keeps_the_asked_parts_and_forbids_a_second_machine"
+  },
+  {
+   "id": "MC-22",
+   "mutant": "exit 'rallyLow' is taken and ignored: the uptrend still ends on a new decline from its own high",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "var lowOnly = exit === \"rallyLow\" && s.ftdAt !== null;",
+   "to": "var lowOnly = false;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "outlasts a new 8% decline and ends where its rally low is undercut"
+  },
+  {
+   "id": "MC-23",
+   "mutant": "exit 'rallyLow' also holds an uptrend no follow-through day began, which then has no exit at all",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "var lowOnly = exit === \"rallyLow\" && s.ftdAt !== null;",
+   "to": "var lowOnly = exit === \"rallyLow\";",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMarketCycle.test.js",
+   "expectRed": "an uptrend no follow-through day began still corrects on the decline"
+  },
+  {
+   "id": "MC-24",
+   "mutant": "the steer no longer hands the member's own exit to the option",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "'on until the rally low is undercut' -> exit: 'rallyLow'), each number a setting.",
+   "to": "), each number a setting.",
+   "rail": "python -m pytest tests/test_js_market_cycle_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_the_members_own_exit_is_an_option_and_the_steer_hands_it_over"
   }
  ]
 }

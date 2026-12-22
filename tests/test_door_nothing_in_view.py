@@ -121,7 +121,7 @@ def test_levels_above_the_prices_on_screen_are_said_with_their_range(bars):
     assert math.isclose(view["lo"], close * 1.5) and math.isclose(view["hi"], close * 1.6)
     said = div.sentence(view)
     assert f"its lines and labels run from {div.price(close * 1.5)} to {div.price(close * 1.6)}, above the newest 200 bars' prices" in said
-    assert said.endswith("so zoom out on the price axis to see them.")
+    assert said.endswith("so drag the price scale to see them.")
 
 
 @sandbox
@@ -172,7 +172,10 @@ def test_levels_out_of_reach_beside_ones_in_view_are_named_and_nothing_is_never_
 @sandbox
 def test_a_ladder_wholly_out_of_reach_beside_a_drawn_average_is_named_too(bars):
     view = _view(ABOVE_WITH_LINE)
-    assert view["why"] == "some" and len(view["levels"]) == 3 and "nothing" not in div.sentence(view)
+    close = ROWS[-1]["c"]
+    assert view["why"] == "some" and view["levels"] == [] and "nothing" not in div.sentence(view)
+    # three levels: never more than two prices in the sentence, and those two are the ends of what is off
+    assert f"its lines and labels from {div.price(close * 1.5)} to {div.price(close * 1.6)} are above the prices on screen" in div.sentence(view)
 
 
 @sandbox
@@ -222,9 +225,9 @@ def test_CONTROL_too_many_drawings_to_place_or_an_unknown_kind_says_nothing(monk
     box = {"kind": "box", "props": {"left": 1, "top": 5.0, "right": 2, "bottom": 4.0}}
     assert div.placed([box] * (div.PLACED_MAX + 1)) is None
     meta = {"pane": "price", "outputs": {}}
-    known = {"count": 1, "placed": div.placed([box])}
+    known = {"count": 1, div.STAND: div.placed([box])}
     assert div.fact("D", ROWS, meta, {}, known)["why"] == "old"
-    assert div.fact("D", ROWS, meta, {}, {"count": 1, "placed": [{"k": "hologram"}]}) is None
+    assert div.fact("D", ROWS, meta, {}, {"count": 1, div.STAND: [{"k": "hologram"}]}) is None
     assert div.fact("D", ROWS, meta, {}, {"count": 1}) is None                       # a run that kept no positions
     assert div.fact("D", ROWS, {"pane": "price", "outputs": {"x": {"type": "candles"}}}, {}, known) is None
 
@@ -298,13 +301,13 @@ def test_only_the_doors_check_keeps_the_record_an_alert_or_scan_run_is_as_it_was
     import contextvars
     monkeypatch.delenv(div.ENV, raising=False)
     plain = contextvars.Context().run(lambda: ssl.run(RETIRED, ROWS))
-    assert plain["drawings"]["placed"] is None and plain["drawings"]["drew"] is None
+    assert plain["drawings"][div.STAND] is None and plain["drawings"]["drew"] is None
 
     def watched():
         div.watch()
         return ssl.run(RETIRED, ROWS)
     kept = contextvars.Context().run(watched)
-    assert kept["drawings"]["drew"] == {"wrote": {"line": 759}, "off": {"line": 760}} and kept["drawings"]["placed"] == []
+    assert kept["drawings"]["drew"] == {"wrote": {"line": 759}, "off": {"line": 760}} and kept["drawings"][div.STAND] == []
     assert {k: v for k, v in kept.items() if k != "drawings"} == {k: v for k, v in plain.items() if k != "drawings"}
 
 
@@ -393,3 +396,146 @@ def test_an_older_signal_the_checks_own_line_already_sends_the_member_back_for_i
     assert div.lead(told, verdict) == told
     assert div.lead("It marks rare days.", verdict).startswith("On the last 800 daily bars, ending 14 Mar, nothing this draws is in")
     assert div.lead("It marks rare days.", dsv.Verdict(ran=False, facts={div.FACT: view})) == "It marks rare days."
+
+
+# ------------------------------------- (2026-12-22, the rig drive of this change) the sentence is true, or it is absent
+#: THE SHAPE THE DRIVE FOUND. An upper and a lower level for each "session" of 150 bars (50, 200, 350, 500, 650), each
+#: pair drawn across its own session and the newest two pairs kept. The newest pair (650 to 799) is at the prices on
+#: screen; the pair before it (500 to 649) ended 49 bars inside the wide window and 25 bars before the chart's own first
+#: view (the newest 126), with its upper level far above.
+def _sessions(upper_then, upper_now):
+    return _program(
+        "if (bar.index < 50) return { v: bar.close }; const k = Math.floor((bar.index - 50) / 150), s = 50 + k * 150; "
+        "if (bar.index === s && k >= 2) { bar.remove('u' + (k - 2)); bar.remove('d' + (k - 2)) } "
+        f"const up = k === 3 ? {upper_then} : k === 4 ? {upper_now} : 300, dn = k === 3 ? 230 : k === 4 ? 215 : 90; "
+        "bar.line('u' + k, s, up, Math.max(bar.index, s + 1), up, {}); bar.line('d' + k, s, dn, Math.max(bar.index, s + 1), dn, {}); "
+        "return { v: bar.close }")
+
+
+@sandbox
+def test_a_level_of_an_earlier_session_that_ended_before_the_bars_on_screen_is_never_named(bars):
+    """It said "its lines at 737.22 are above the prices on screen" of YESTERDAY's upper level, beside a chart whose two
+    levels were today's. That line ended before the chart's own first view: it is on no screen that opens on today."""
+    assert div.sure("D") == 126 and div.window("D") == 200 and div.sure("5") == 78
+    verdict = _checked(_sessions(upper_then=420, upper_now=262))
+    stand = [r["g"] for r in ssl_run_stand(_sessions(upper_then=420, upper_now=262))]
+    assert [420.0, 230.0, 262.0, 215.0] == [g[1] for g in stand] and stand[0][2] == 649.0   # the four alive at the end
+    assert verdict.ran and div.FACT not in verdict.facts
+
+
+@sandbox
+def test_CONTROL_the_same_far_level_on_the_newest_session_is_named_at_the_price_it_stands_at_now(bars):
+    view = _view(_sessions(upper_then=262, upper_now=420))
+    assert view["why"] == "some" and view["side"] == "above" and view["levels"] == [420.0]
+    assert "its lines at 420 are above the prices on screen (the newest 200 bars run 219 to 260.8), so drag the price scale to see them." in div.sentence(view)
+
+
+def ssl_run_stand(source, rows=ROWS):
+    div.watch()
+    return ssl.run(source, rows)["drawings"][div.STAND]
+
+
+@sandbox
+def test_an_upper_and_a_lower_level_off_both_sides_are_said_as_one_above_and_one_below(bars):
+    pair = _program("if (bar.isLast) { bar.line('u', bar.index - 30, 420, bar.index, 420, {}); "
+                    "bar.line('d', bar.index - 30, 100, bar.index, 100, {}) } return { v: bar.close }")
+    view = _view(pair)
+    assert view["why"] == "off" and view["side"] == "both" and view["up"] == [420.0, 420.0] and view["down"] == [100.0, 100.0]
+    said = div.sentence(view)
+    assert said == (f"On the last 800 daily bars, ending {_day(N - 1)}, nothing this draws is at the prices on screen: its "
+                    "lines are at 420, above the newest 200 bars' prices (219 to 260.8), and at 100, below them, so drag "
+                    "the price scale to see them.")
+    assert not_plain(said) == [] and dsv.member_safe(said) and reply_claims.DOOR_LINE.search(said)
+    assert [s.strip() for s in reply_voice.sentences(said)] == [said]
+    # beside an average that is always drawn the rest is in view: the same two prices, and never "nothing"
+    some = _view(pair.replace("v: { type: 'value', label: 'Close' }", "v: { type: 'line', label: 'Average' }"))
+    assert some["why"] == "some" and some["side"] == "both"
+    assert "its lines at 420 are above and at 100 are below the prices on screen (the newest 200 bars run " in div.sentence(some)
+    assert "nothing" not in div.sentence(some)
+
+
+@sandbox
+def test_several_levels_off_both_sides_are_said_without_a_price(bars):
+    many = _program("if (bar.isLast) { [400, 420, 100, 120].forEach((y, i) => bar.line('l' + i, bar.index - 30, y, bar.index, y, {})) } "
+                    "return { v: bar.close }")
+    view = _view(many)
+    said = div.sentence(view)
+    assert view["why"] == "off" and view["side"] == "both" and view["levels"] == []
+    assert "its lines are above and below the newest 200 bars' prices (219 to 260.8), so drag the price scale" in said
+    assert not any(n in said for n in ("400", "420", "100", "120"))
+
+
+@sandbox
+def test_CONTROL_a_pair_the_charts_own_scale_brings_into_view_says_nothing(bars):
+    """Candles from 219 to 260.8: the scale may hold 83.6 points. 275 and 205 make 70, so both join it."""
+    pair = "if (bar.isLast) {{ bar.line('u', bar.index - 30, {0}, bar.index, {0}, {{}}); bar.line('d', bar.index - 30, {1}, bar.index, {1}, {{}}) }} return {{ v: bar.close }}"
+    assert _view(_program(pair.format(275, 205))) is None
+    # ...and with the lower one at 150 the upper joins and the lower cannot: that one alone is named
+    view = _view(_program(pair.format(275, 150)))
+    assert view["why"] == "some" and view["side"] == "below" and view["levels"] == [150.0]
+    assert "its lines at 150 are below the prices on screen" in div.sentence(view)
+
+
+@sandbox
+def test_a_line_that_ended_before_the_window_is_earlier_on_the_chart_never_above_or_below(bars):
+    ended = _program("if (bar.index === 300) bar.line('l', 100, 500, 300, 500, {}); return { v: bar.close }")
+    view = _view(ended)
+    said = div.sentence(view)
+    assert view["why"] == "old" and view["on"] == _day(300) and "side" not in view
+    assert said.endswith("so scroll back on the chart to see it.") and "above" not in said and "price scale" not in said
+
+
+@sandbox
+def test_a_sloped_line_is_read_at_both_ends_and_one_across_the_edge_of_the_prices_says_nothing(bars):
+    sloped = "if (bar.isLast) bar.line('s', bar.index - 40, {0}, bar.index, {1}, {{}}); return {{ v: bar.close }}"
+    assert _view(_program(sloped.format("bar.close", "bar.close * 2"))) is None      # it starts at the prices on screen
+    view = _view(_program(sloped.format(400, 500)))                                 # wholly above them: both ends said
+    assert view["why"] == "off" and view["side"] == "above" and (view["lo"], view["hi"]) == (400.0, 500.0)
+    assert "its lines run from 400 to 500, above the newest 200 bars' prices" in div.sentence(view)
+
+
+@sandbox
+def test_a_line_pointed_again_is_read_where_it_stands_after_the_last_bar(bars):
+    moved = "const y = bar.index < 790 ? {0} : {1}; if (bar.index >= 20) bar.line('l', bar.index - 20, y, bar.index, y, {{}}); return {{ v: bar.close }}"
+    now = _checked(_program(moved.format(500, "bar.close")))                      # far above once, at the prices now
+    assert now.ran and now.findings == [] and div.FACT not in now.facts
+    assert ssl_run_stand(_program(moved.format(500, "bar.close"))) == [{"k": "line", "g": [779.0, ROWS[-1]["c"], 799.0, ROWS[-1]["c"]]}]
+    view = _view(_program(moved.format("bar.close", 500)))                          # ...and the other way about
+    assert view["why"] == "off" and view["levels"] == [500.0] and "its lines run at 500, above" in div.sentence(view)
+
+
+def test_only_a_drawing_on_the_bars_on_screen_for_certain_is_called_off_the_prices(monkeypatch):
+    """The fact alone, on rows written here: a flat line far above, ending at each of three places."""
+    monkeypatch.delenv(div.ENV, raising=False)
+    meta = {"pane": "price", "outputs": {}}
+    line = lambda x1, x2, y: {"k": "line", "g": [float(x1), float(y), float(x2), float(y)]}   # noqa: E731
+    at = lambda rows: div.fact("D", ROWS, meta, {}, {"count": len(rows), div.STAND: rows})    # noqa: E731
+    assert at([line(500, 590, 500)])["why"] == "old"                    # ended before the wide window: further back
+    assert at([line(500, 660, 500)]) is None                            # ...inside it, before the chart's first view
+    assert at([line(500, 700, 500)])["why"] == "off"                    # ...on the chart's first view (from bar 674)
+    # beside one in view: named only when it stands on the first view
+    assert at([line(500, 660, 500), line(700, 799, 240)]) is None
+    assert at([line(500, 700, 500), line(700, 799, 240)])["levels"] == [500.0]
+
+
+def test_a_sentence_quotes_two_prices_of_the_drawings_at_most():
+    base = {"bars": 800, "tf": "D", "to": "2023-03-14", "window": 200, "kinds": ["line"], "view_lo": 219.0, "view_hi": 260.8}
+    import re
+    for view in ({**base, "why": "some", "side": "above", "lo": 400.0, "hi": 440.0, "up": [400.0, 440.0], "down": None,
+                  "levels": [400.0, 410.0, 420.0, 440.0]},
+                 {**base, "why": "off", "side": "both", "lo": 100.0, "hi": 440.0, "up": [400.0, 440.0], "down": [100.0, 100.0], "levels": []},
+                 {**base, "why": "some", "side": "both", "lo": 100.0, "hi": 440.0, "up": [440.0, 440.0], "down": [100.0, 120.0], "levels": []}):
+        said = div.sentence(view)
+        own = re.sub(r"\(.*?\)", "", said.split("ending", 1)[1].split(",", 1)[1])       # past the head, without the screen's range
+        assert len(re.findall(r"\d+(?:\.\d+)?", own.replace("newest 200 bars", ""))) <= 2, said
+    assert div.sentence({**base, "why": "off", "side": "both", "lo": 1.0, "hi": 2.0, "up": None, "down": [1.0, 1.0]}) is None
+
+
+def test_the_scale_joins_a_drawing_by_the_charts_own_arithmetic():
+    """`price_band` restates one line of `drawingAnchor.js::drawingsRangeWithRoom`: read here, so a change there is seen."""
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "app/src/components/chart/engine/drawingAnchor.js").read_text(encoding="utf-8")
+    assert "const joins = !grows || (span * inner) / (next.max - next.min) >= keep" in js
+    assert "list.sort((a, b) => a.near - b.near || a.far - b.far)" in js
+    import inspect
+    assert "if not grows or span * SCALE_INNER / (hi - lo) >= CANDLES_KEEP:" in inspect.getsource(div.price_band)

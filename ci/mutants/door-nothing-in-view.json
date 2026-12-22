@@ -22,10 +22,10 @@
   },
   {
    "id": "NIV-3",
-   "mutant": "a drawing at the prices on screen no longer counts as in view",
+   "mutant": "a drawing at the prices on screen no longer counts as in view (the band is one price, the highest high)",
    "file": "api/services/door_in_view.py",
-   "from": "        reaching = [o for o in over if not (o[2] >= band_lo and o[1] <= band_hi)]",
-   "to": "        reaching = [o for o in over if True or not (o[2] >= band_lo and o[1] <= band_hi)]",
+   "from": "        band_lo, band_hi = min(band[2], band_sure[2]), max(band[3], band_sure[3])\n",
+   "to": "        band_lo, band_hi = high, high\n",
    "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
    "expectRed": "test_CONTROL_anything_in_view_or_not_placed_for_certain_says_nothing"
   },
@@ -73,6 +73,33 @@
    "to": "SCALE_INNER = 1000.0\n",
    "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
    "expectRed": "test_a_zone_below_the_prices_on_screen_is_said_with_its_range"
+  },
+  {
+   "id": "NIV-9",
+   "mutant": "a drawing that only reaches the wide window's oldest bars (an earlier session's level) is named as off the prices on screen",
+   "file": "api/services/door_in_view.py",
+   "from": "    return min(window(tf), int(dsv.FIRST_VIEW_BARS.get(str(tf).upper(), 0) or SURE_BARS_MIN))\n",
+   "to": "    return window(tf)\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_level_of_an_earlier_session_that_ended_before_the_bars_on_screen_is_never_named"
+  },
+  {
+   "id": "NIV-10",
+   "mutant": "drawings off both sides of the prices on screen are said as above only",
+   "file": "api/services/door_in_view.py",
+   "from": "            side = \"both\" if up and down else \"above\" if up else \"below\"\n",
+   "to": "            side = \"above\" if up else \"below\"\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_an_upper_and_a_lower_level_off_both_sides_are_said_as_one_above_and_one_below"
+  },
+  {
+   "id": "NIV-11",
+   "mutant": "a sentence lists every level that is off screen, however many",
+   "file": "api/services/door_in_view.py",
+   "from": "SOME_LEVELS_MAX = 2\n",
+   "to": "SOME_LEVELS_MAX = 9\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_ladder_wholly_out_of_reach_beside_a_drawn_average_is_named_too"
   }
  ]
 }

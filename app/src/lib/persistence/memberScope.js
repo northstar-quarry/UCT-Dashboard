@@ -27,6 +27,7 @@
 // belongs here; `memberScope.test.js` fails for a manifest `work` entry that is neither listed nor marked per-account.
 
 import { OWNER_KEY } from './memberOwner'
+import { safeSetItem } from './safeStorage'
 
 export { OWNER_KEY }                                   // '<id>' | '~out:<id>' (signed out; data still <id>'s)
 export const VAULT_PREFIX = 'uct.memberVault:'        // + '<id>:' + key
@@ -95,30 +96,42 @@ export function ownsLiveStorage(id, ls = safeStorage()) {
 
 const isPrefixed = (full, p) => full.startsWith(p) && !NOT_MEMBER.has(full)
 
-/** Move every live member key into `id`'s vault. A key that cannot be moved is REMOVED (privacy over a local copy). */
+/** Move every live member key into `id`'s vault. A key that cannot be moved is REMOVED (privacy over a local copy).
+ *  ⛔ (2026-12-22) THE COPY FIRST: the vault copy is written (safeSetItem evicts caches when the store is full) and the
+ *  live key goes only once its copy is stored. Removing first lost the member's keys whenever the store was full. Only
+ *  if there is still no room does the old order run (remove, then write into the room that freed). */
 function sealLive(ls, id) {
   const seal = (k) => {
     let v = null
     try { v = ls.getItem(k) } catch { return }
     if (v == null) return
-    try { ls.removeItem(k) } catch { return }   // removed first: the move never needs twice the space
-    try { ls.setItem(vaultKey(id, k), v) } catch { /* quota: the key is gone from the live set either way */ }
+    if (safeSetItem(vaultKey(id, k), v, ls)) {
+      try { ls.removeItem(k) } catch { /* */ }
+      return
+    }
+    try { ls.removeItem(k) } catch { return }
+    try { ls.setItem(vaultKey(id, k), v) } catch { /* still no room: the key is gone from the live set either way */ }
   }
   for (const k of MEMBER_LOCAL_KEYS) seal(k)
   const names = keysOf(ls)
   for (const p of MEMBER_LOCAL_PREFIXES) for (const full of names) if (isPrefixed(full, p)) seal(p + full.slice(p.length))
 }
 
-/** Move `id`'s vault back into the live keys. `keepLive`: a live value wins (written later by the same member). */
+/** Move `id`'s vault back into the live keys. `keepLive`: a live value wins (written later by the same member).
+ *  ⛔ (2026-12-22) A vault copy is removed only once the live copy is stored: with no room it STAYS in the vault (still
+ *  the member's, restored at their next arrival), never dropped. */
 function restoreVault(ls, id, keepLive) {
   const pre = vaultKey(id, '')
   const restore = (k) => {
     let v = null
     try { v = ls.getItem(vaultKey(id, k)) } catch { return }
     if (v == null) return
-    try { ls.removeItem(vaultKey(id, k)) } catch { return }
-    if (keepLive) { let cur = null; try { cur = ls.getItem(k) } catch { /* */ } if (cur != null) return }
-    try { ls.setItem(k, v) } catch { /* quota: the vault copy is gone; nothing of another member's was shown */ }
+    if (keepLive) {
+      let cur = null
+      try { cur = ls.getItem(k) } catch { /* */ }
+      if (cur != null) { try { ls.removeItem(vaultKey(id, k)) } catch { /* */ } return }
+    }
+    if (safeSetItem(k, v, ls)) { try { ls.removeItem(vaultKey(id, k)) } catch { /* */ } }
   }
   for (const k of MEMBER_LOCAL_KEYS) restore(k)
   const vaulted = keysOf(ls).filter((vk) => vk.startsWith(pre)).map((vk) => vk.slice(pre.length))
@@ -166,7 +179,7 @@ export function sealMemberStorage(ls = safeStorage()) {
   clearSession()
   if (owner == null) return
   sealLive(ls, owner)
-  try { ls.setItem(OWNER_KEY, OUT + owner) } catch { /* */ }
+  safeSetItem(OWNER_KEY, OUT + owner, ls)
 }
 
 /** Make the live member keys `id`'s. Returns true when anything moved (the owner changed). */
@@ -189,7 +202,7 @@ export function reconcileMemberStorage(id, ls = safeStorage()) {
       restoreVault(ls, me, false)
     }
   }
-  try { ls.setItem(OWNER_KEY, me) } catch { /* */ }
+  safeSetItem(OWNER_KEY, me, ls)
   return true
 }
 
@@ -211,11 +224,13 @@ export function claimUnclaimedTracings(id, ls = safeStorage()) {
     let v = null
     try { v = ls.getItem(vaultKey(UNCLAIMED, k)) } catch { continue }
     if (v == null) continue
-    try { ls.removeItem(vaultKey(UNCLAIMED, k)) } catch { continue }
     let cur = null
     try { cur = ls.getItem(k) } catch { /* */ }
-    if (cur != null) continue
-    try { ls.setItem(k, v); moved = true } catch { /* */ }
+    if (cur == null) {
+      if (!safeSetItem(k, v, ls)) continue          // no room: the unclaimed copy stays, never dropped
+      moved = true
+    }
+    try { ls.removeItem(vaultKey(UNCLAIMED, k)) } catch { /* */ }
   }
   return moved
 }

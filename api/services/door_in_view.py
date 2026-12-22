@@ -20,6 +20,8 @@ SEES ON OPEN? When none is and something exists elsewhere, the reply opens with 
 One more, said as an ordinary line and never as "nothing": ``some`` of its drawings on the newest bars are off the prices
 there while the rest is in view (a ladder whose upper rungs are out of reach): those are named by their prices.
 Which prices are "on screen" is decided in ONE function, `price_band`.
+A drawing is called off those prices only when it stands on the chart's own first view (`sure`); it is said as above,
+below, or both sides, with two of its prices at most, each one a price it stands at there now (`SOME_LEVELS_MAX`).
 
 ⛔ THE FALSE ALARM COSTS MORE THAN THE MISS. Anything in the window, anything this cannot place (a table, a kind it does
 not know, a run that reported no geometry) and the fact is None: nothing is said. The window is wider than the chart's
@@ -41,6 +43,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 logger = logging.getLogger(__name__)
 
 ENV = "DOOR_NOTHING_IN_VIEW"
+#: where a run's drawings stand, in its drawing facts (`script_server_lane.run`; `placed` there is the picture compare's)
+STAND = "stand"
 #: the fact's key in a verdict's facts (and so in the answer's ``verified``)
 FACT = "view"
 #: THE WINDOW: the newest bars a member sees on open. The chart's own count is `door_self_verify.FIRST_VIEW_BARS`
@@ -62,7 +66,17 @@ VIEW_PAD = 0.15
 #: SOME OF IT OFF SCREEN is said only when the drawings off the prices are at least this share of the drawings on the
 #: newest bars (one stray zone among forty is not worth a sentence), and their prices are named one by one up to this many
 SOME_OFF_SHARE = 0.25
-SOME_LEVELS_MAX = 4
+#: ...and a sentence quotes at most this many prices of the drawings: each one a price a drawing stands at NOW on the
+#: bars on screen, or the two ends of what is off on one side. More than that and the side alone is said.
+SOME_LEVELS_MAX = 2
+#: ⭐⭐ (2026-12-22, rig drive of this change, ask N110: "its lines at 737.22 are above the prices on screen" beside a chart
+#: whose two levels were 716.71 and 690.29) WHICH BARS ARE ON SCREEN FOR CERTAIN. The wide window above is generous for
+#: "is it in view"; read the other way it named a level of YESTERDAY's session, whose line ended 8 bars inside the 200
+#: and 192 bars before the newest: on no screen that opens on today. A drawing is called off the prices on screen only
+#: when it stands on the chart's OWN first view (`door_self_verify.FIRST_VIEW_BARS`, 78 five-minute bars); one that
+#: only reaches the bars between the two windows is neither named nor counted as seen at a price it is off. This is the
+#: count for a timeframe the chart's table does not hold (the smallest it does).
+SURE_BARS_MIN = 65
 #: a line carried on to the right is followed this many bars past the newest one (the chart's own blank space there)
 RIGHT_PAD_BARS = 50
 #: past this many drawings the run's positions are not kept, and nothing is said (four kinds of `maxDrawings` 500)
@@ -210,6 +224,13 @@ def window(tf: Any) -> int:
     return max(VIEW_BARS_MIN, int(dsv.FIRST_VIEW_BARS.get(str(tf).upper(), 0) or 0))
 
 
+def sure(tf: Any) -> int:
+    """How many of the newest bars are on screen FOR CERTAIN when the chart opens: its own first view, never more than
+    `window`. Only a drawing standing on these is called off the prices on screen (`SURE_BARS_MIN`)."""
+    from api.services import door_self_verify as dsv
+    return min(window(tf), int(dsv.FIRST_VIEW_BARS.get(str(tf).upper(), 0) or SURE_BARS_MIN))
+
+
 def _span_y(g: Sequence[Optional[float]], ext: Optional[str], first: int, last: int) -> Optional[Tuple[Any, Any]]:
     """The prices a LINE covers inside bars ``first``..``last`` (``(lo, hi)``), ``()`` when it does not reach them, None
     when its prices are not known (then it is counted as seen)."""
@@ -348,11 +369,14 @@ def fact(tf: Any, bars: Sequence[Mapping[str, Any]], meta: Any, columns: Any, dr
             if newest_out is not None:
                 return {**base, "why": "old", "word": newest_out[1], "on": _day(bars, newest_out[0])}
             return None                                # nothing was ever drawn: `drawings-none` / `pane-empty` say that
-        rows = drawings.get("placed")
+        rows = drawings.get(STAND)
         if not isinstance(rows, list) or not rows:
             return None
         on_price_pane = meta.get("pane") == "price"
-        over: List[Tuple[str, float, float]] = []       # the drawings over the newest bars, and the prices they cover
+        sure_first = max(first, n - sure(tf))          # the bars on screen for certain start here
+        #: the drawings over the newest bars: kind, the prices each covers there, and the prices it covers on the bars
+        #: on screen for certain (None: it does not stand on those)
+        over: List[Tuple[str, float, float, Optional[Tuple[float, float]]]] = []
         newest_old: Optional[Tuple[float, str]] = None
         for row in rows:
             if not isinstance(row, Mapping) or row.get("k") not in PLACED_KINDS:
@@ -366,27 +390,44 @@ def fact(tf: Any, bars: Sequence[Mapping[str, Any]], meta: Any, columns: Any, dr
                 continue
             if not (on_price_pane or row.get("p")):
                 return None                            # in the indicator's own pane, whose scale this does not know
-            over.append((str(row["k"]), span[0], span[1]))
-        band = price_band(list(bars)[first:], [(o[1], o[2]) for o in over])
-        if band is None:
+            near = _reach(row, sure_first, last + RIGHT_PAD_BARS)[1]
+            if near is None:
+                return None
+            over.append((str(row["k"]), span[0], span[1], (near[0], near[1]) if near else None))
+        view = list(bars)[first:]
+        # ⭐ the scale's room is shared by the drawings on screen, and which those are depends on how many bars the
+        # screen holds: the band is read with every drawing over the wide window AND with only the ones on the bars on
+        # screen for certain, and a drawing is off the prices only when it is outside BOTH
+        band, band_sure = (price_band(view, [(o[1], o[2]) for o in over]),
+                           price_band(view, [(o[1], o[2]) for o in over if o[3]]))
+        if band is None or band_sure is None:
             return None
-        low, high, band_lo, band_hi = band
-        reaching = [o for o in over if not (o[2] >= band_lo and o[1] <= band_hi)]   # off the prices on screen
-        there = len(over) - len(reaching)                                            # ...and at them
-        if reaching:
-            lo, hi = min(r[1] for r in reaching), max(r[2] for r in reaching)
-            side = "above" if lo > high else "below" if hi < low else "both"
-            off = {**base, "kinds": list(dict.fromkeys(r[0] for r in reaching)), "lo": lo, "hi": hi,
-                   "side": side, "view_lo": low, "view_hi": high}
+        low, high = band[0], band[1]
+        band_lo, band_hi = min(band[2], band_sure[2]), max(band[3], band_sure[3])
+        reaching = [o for o in over if not (o[2] >= band_lo and o[1] <= band_hi)]   # wholly off the prices on screen
+        there = len(over) - len(reaching)                                            # ...and at them, or across their edge
+        named = [o for o in reaching if o[3]]          # ...of those, the ones on the bars on screen for certain
+        if reaching and not named:
+            return None                                # off the prices, on bars no screen is sure to show: not said
+        if named:
+            # each is wholly above or wholly below (one across the edge is in view); its prices are the ones it covers
+            # on the bars on screen, so a number said is a price a drawing stands at there now
+            up = [o[3] for o in named if o[1] > band_hi]
+            down = [o[3] for o in named if o[2] < band_lo]
+            side = "both" if up and down else "above" if up else "below"
+            ends = lambda part: [min(s[0] for s in part), max(s[1] for s in part)] if part else None   # noqa: E731
+            lo, hi = min(s[0] for s in up + down), max(s[1] for s in up + down)
+            off = {**base, "kinds": list(dict.fromkeys(o[0] for o in named)), "lo": lo, "hi": hi, "side": side,
+                   "up": ends(up), "down": ends(down), "view_lo": low, "view_hi": high}
+            # the prices to name one by one: only when every drawing named is flat and they stand at no more than
+            # `SOME_LEVELS_MAX` prices in all
+            flat = sorted({round(s[0], 6) for s in up + down}) if all(s[0] == s[1] for s in up + down) else []
+            levels = flat if 0 < len(flat) <= SOME_LEVELS_MAX else []
             if not there and not seen:
-                return {**off, "why": "off"}
+                return {**off, "why": "off", "levels": levels}
             # ⭐⭐ SOME OF IT IS OFF THE PRICES ON SCREEN and the rest is in view (a ladder whose upper rungs are out of
             # reach): those are named, never "nothing". Only where they are a real share of what it draws on these bars
-            if side != "both" and len(reaching) >= SOME_OFF_SHARE * (len(reaching) + there):
-                raw = [r[1] for r in reaching if r[1] == r[2]]       # the flat ones: each is one price
-                flat = sorted({round(v, 6) for v in raw})
-                # (named one by one only when they span all of what is off: a box between two of them adds no price)
-                levels = flat if raw and len(flat) <= SOME_LEVELS_MAX and min(raw) <= lo and max(raw) >= hi else []
+            if len(named) >= SOME_OFF_SHARE * len(over):
                 return {**off, "why": "some", "levels": levels}
             return None
         if there or seen:
@@ -424,6 +465,11 @@ def unconfirmed(facts: Any) -> bool:
 
 # ------------------------------------------------------------------------------------------------------ the words
 
+#: ⭐ THE ADVICE FITS THE CASE. Off the PRICES: the price scale is what a member moves, in the app's own words for it
+#: (`ChartSettingsModal.jsx`: "drag the price scale to stretch it"). Further BACK: "scroll back on the chart".
+PRICE_ADVICE = "so drag the price scale to see them"
+
+
 def price(v: float) -> str:
     """A price as a member reads it: 1,234 / 399.3 / 0.0421."""
     if abs(v) >= 1000:
@@ -446,24 +492,36 @@ def sentence(view: Any) -> Optional[str]:
         from api.services import door_self_verify as dsv
         head = dsv._checked_on(view)
         why = view["why"]
-        if why == "off":
-            kinds = [_PLURALS.get(k, "drawings") for k in view.get("kinds") or []] or ["drawings"]
-            lo, hi = price(view["lo"]), price(view["hi"])
-            at = f"at {lo}" if lo == hi else f"from {lo} to {hi}"
+        if why in ("off", "some"):
+            kinds = _listed([_PLURALS.get(k, "drawings") for k in view.get("kinds") or []] or ["drawings"], "and")
+            n, side = view["window"], view.get("side")
             seen = f"{price(view['view_lo'])} to {price(view['view_hi'])}"
-            where = {"above": f"above the newest {view['window']} bars' prices ({seen})",
-                     "below": f"below the newest {view['window']} bars' prices ({seen})"}.get(
-                         view.get("side"), f"off the newest {view['window']} bars' prices ({seen})")
-            return (f"{head}nothing this draws is at the prices on screen: its {_listed(kinds, 'and')} run {at}, {where}, "
-                    "so zoom out on the price axis to see them.")
-        if why == "some":
-            kinds = [_PLURALS.get(k, "drawings") for k in view.get("kinds") or []] or ["drawings"]
-            levels = [price(v) for v in view.get("levels") or []]
-            lo, hi = price(view["lo"]), price(view["hi"])
-            at = f"at {_listed(levels, 'and')}" if levels else f"at {lo}" if lo == hi else f"from {lo} to {hi}"
-            seen = f"{price(view['view_lo'])} to {price(view['view_hi'])}"
-            return (f"{head}its {_listed(kinds, 'and')} {at} are {view['side']} the prices on screen (the newest "
-                    f"{view['window']} bars run {seen}), so zoom out on the price axis to see them.")
+            up, down = view.get("up"), view.get("down")
+            if side == "both":
+                if not up or not down:
+                    return None
+                # two prices at most: one on each side, and only when each side stands at ONE price
+                one_each = up[0] == up[1] and down[0] == down[1]
+                if why == "off":
+                    where = (f"its {kinds} are at {price(up[0])}, above the newest {n} bars' prices ({seen}), and at "
+                             f"{price(down[0])}, below them" if one_each else
+                             f"its {kinds} are above and below the newest {n} bars' prices ({seen})")
+                    return f"{head}nothing this draws is at the prices on screen: {where}, {PRICE_ADVICE}."
+                where = (f"its {kinds} at {price(up[0])} are above and at {price(down[0])} are below" if one_each else
+                         f"some of its {kinds} are above and some are below")
+                return f"{head}{where} the prices on screen (the newest {n} bars run {seen}), {PRICE_ADVICE}."
+            if side not in ("above", "below"):
+                return None
+            part = up if side == "above" else down
+            lo, hi = (part[0], part[1]) if part else (view["lo"], view["hi"])
+            levels = [price(v) for v in (view.get("levels") or [])[:SOME_LEVELS_MAX]]
+            at = (f"at {_listed(levels, 'and')}" if levels else f"at {price(lo)}" if price(lo) == price(hi)
+                  else f"from {price(lo)} to {price(hi)}")
+            if why == "off":
+                return (f"{head}nothing this draws is at the prices on screen: its {kinds} run {at}, {side} the newest "
+                        f"{n} bars' prices ({seen}), {PRICE_ADVICE}.")
+            return (f"{head}its {kinds} {at} are {side} the prices on screen (the newest {n} bars run {seen}), "
+                    f"{PRICE_ADVICE}.")
         if why == "old":
             if not view.get("on"):
                 return None
