@@ -194,3 +194,140 @@ def plainly_an_edit(words: Any, vocabulary: Iterable[str] = (), declared: Any = 
         return None
     except Exception:                              # noqa: BLE001
         return None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# ⭐⭐ (2026-12-22, the saved follow-ups replayed on master after the rules above: 25 of 2,876 sent with a working script
+# were still read as NEW, 8 distinct messages, and the whole rewrites that remain are exactly those: "show the tally in a
+# table in the corner" kept 40% and 47% of the script's lines) A FOLLOW-UP THAT REFERS TO WHAT IS THERE IS AN EDIT.
+#
+# The rules above read the WORDS. These read the words against what the conversation HOLDS: the program's own words
+# (its name, titles, keys, identifiers and the strings it writes into tables and labels) and what the member asked for
+# in the earlier turns. "New" keeps its positive signs with the caller (an indicator asked for by that word, a built-in
+# by name, "a new ...", "start over") and every long request that points at nothing here.
+#
+#   * `it_opens`      "it flickers too much. A class must hold 5 days ...": a message that OPENS on "it" or "they" has
+#                     nothing of its own for the word to stand for;
+#   * `itself`        "show the reading itself ...": the opening verb's object "itself" is something that is there;
+#   * `shows_it_in`   "show the tally in a table in the corner": a definite thing, shown or put INTO a table, a label, a
+#                     pane, a legend or a corner, when the thing is a word of the program or of the earlier asks, or a
+#                     word for what a program reads out (`_READ_OUT`);
+#   * `its_own`       "round the shares down to the nearest 10": the opening verb's own object is "the / its / my /
+#                     those <a word the program holds>" (a string it writes counts: the row is called "Shares"); a
+#                     pointing word further on is not its object ("... one stopped at the anchor bar's low"), and
+#                     a verb that also builds ("show", "plot", "add") takes a thing of its own;
+#   * `counted_parts` "shade the gap between the two lines ...": "the two lines", "both bands", "those three levels";
+#   * `the_one`       "I only need the weekly one in the end": "the <word> one" picks one of several that are there;
+#   * `part_of_its_own` "put a small table top right with trades, win rate and net profit": one table, label or legend
+#                     ADDED, whose words are at least two of the conversation's own.
+#
+# Kill switch for these alone: ``DOOR_FOLLOWUP_REFERS=off``.
+REFERS_ENV = "DOOR_FOLLOWUP_REFERS"
+_IT_OPENS = re.compile(_LEAD + r"(?:it|they)(?:'s|'re|\s+(?:is|are|was|were))?\s+(?!should\s+(?:show|plot|draw)\b)[a-z]", re.I)
+#: "... the reading itself": said of the opening verb's own object (a list's "the low itself" is not)
+_ITSELF = re.compile(r"\s+(?:(?:just|only|me)\s+)?(?:the|its|their|that|this|those|these)\s+(?:[\w%'-]+\s+){1,3}?"
+                     r"(?:itself|themselves)\b", re.I)
+_POINTER = r"(?:the|its|their|my|those|these|both(?:\s+the)?|all\s+(?:the|of\s+the))"
+#: what a thing is shown IN: a display of a value, never a kind of plot ("as a line" builds one)
+_CONTAINER = (r"(?:tables?|labels?|panes?|panels?|sub-?panes?|legend|corner|rows?|columns?|tooltips?|read-?outs?|"
+              r"status\s+line|data\s+window)")
+_SHOWS_IT_IN = re.compile(
+    _LEAD + r"(?:show|display|put|move|list|print|write|place|give\s+me)\s+" + _POINTER + r"\s+((?:[\w%'-]+\s+){1,5}?)"
+    r"(?:in|into|inside|on|onto|to)\s+(?:an?|the|its\s+own|their\s+own)\s+(?:[\w-]+\s+){0,2}?" + _CONTAINER + r"\b", re.I)
+#: words for what a program reads out, whatever it calls it
+_READ_OUT = frozenset("""tally reading result count stat statistic figure total score readout summary outcome
+record streak""".split())
+#: the opening verb's own object: the pointing word right after the verb, then at most two words before the thing
+_POINTED = re.compile(r"\s+(?:(?:just|only|me)\s+)?" + _POINTER + r"\s+((?:[\w%'-]+\s+){0,2}?[A-Za-z][\w'-]*)", re.I)
+_COUNTED_PARTS = re.compile(
+    r"\b(?:(?:the|those|these|my)\s+(?:two|three|four|five|2|3|4|5)|both(?:\s+(?:the|of\s+the))?)\s+(?:[a-z-]+\s+)?"
+    r"(?:lines?|bands?|averages?|levels?|markers?|arrows?|labels?|dots?|box(?:es)?|zones?|plots?|curves?|series|"
+    r"channels?|tables?|panes?|signals?|histograms?|settings?|inputs?|stops?|targets?|columns?|rows?)\b", re.I)
+_ADDS_A_PART = re.compile(
+    _LEAD + r"(?:add|put|show|display|include|give\s+me|draw|place|make)\s+(?:me\s+)?an?\s+(?:[\w-]+\s+){0,3}?"
+    r"(?:table|label|legend|panel|read-?out|tooltip|note|summary|row|column)\b", re.I)
+#: "the weekly one", "that slower one": one of several things that are there
+_THE_ONE = re.compile(r"\b(?:the|that|this)\s+(?!new\b|next\b|only\b|right\b|best\b)[a-z][\w-]*\s+one\b(?!\s+(?:of|that|which|from)\b)", re.I)
+_STRING = re.compile(r"'((?:[^'\\\n]|\\.){1,80})'|\"((?:[^\"\\\n]|\\.){1,80})\"")
+_WORD = re.compile(r"[A-Za-z][A-Za-z0-9]{2,}")
+#: where the opening verb's own clause ends: what follows says when or how, and stands for itself
+_CLAUSE_END = re.compile(r"\b(?:when|whenever|if|once|while|where|unless|so\s+that|because)\b|[.;:!?]", re.I)
+
+
+def refers_on() -> bool:
+    try:
+        return on() and (os.environ.get(REFERS_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+    except Exception:                              # noqa: BLE001
+        return True
+
+
+def _words_of(text: Any) -> set:
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(text or "")).replace("_", " ")
+    return {_singular(w.lower()) for w in _WORD.findall(spaced)}
+
+
+def written_words(source: Any) -> frozenset:
+    """The words of the strings a program writes (its table rows, labels and titles), singular. Never raises."""
+    try:
+        return frozenset(w for m in _STRING.finditer(str(source or "")) for w in _words_of(m.group(1) or m.group(2)))
+    except Exception:                              # noqa: BLE001
+        return frozenset()
+
+
+def earlier_words(earlier: Any) -> frozenset:
+    """The words of what the member said in the earlier turns (texts, or ``{role, text}`` rows whose role is the
+    member's), singular; pasted code is left out. Never raises."""
+    try:
+        out: set = set()
+        for row in earlier or ():
+            if isinstance(row, dict):
+                if str(row.get("role") or "member") not in ("member", "user"):
+                    continue
+                row = row.get("text")
+            if isinstance(row, str):
+                out |= _words_of(row.split("//@version", 1)[0].split("indicator(", 1)[0][:1200])
+        return frozenset(out)
+    except Exception:                              # noqa: BLE001
+        return frozenset()
+
+
+def _held(word: str, holds: frozenset) -> bool:
+    w = _singular(word.lower().strip("'"))
+    return len(w) > 2 and w in holds and w not in GENERIC and word.lower() not in GENERIC
+
+
+def refers_to_what_is_there(words: Any, program: Iterable[str] = (), earlier: Iterable[str] = ()) -> Optional[str]:
+    """The name of the rule by which these words refer to what the conversation already holds, or None. ``program`` is
+    the working program's own words (its vocabulary and `written_words`), ``earlier`` the member's earlier words
+    (`earlier_words`). None for words that ask for an indicator by that word, and with a switch off. The caller keeps
+    "new" for a built-in asked for by name. Never raises (None)."""
+    try:
+        if not isinstance(words, str) or not words.strip() or not refers_on() or _AN_INDICATOR.search(words):
+            return None
+        said = words.strip()
+        own = frozenset(program or ())
+        holds = own | frozenset(earlier or ())
+        if _IT_OPENS.match(said):
+            return "it_opens"
+        opens = _OPEN_VERB.match(said)
+        if opens and _ITSELF.match(said, opens.end()):
+            return "itself"
+        shown = _SHOWS_IT_IN.match(said)
+        if shown and any(_held(w, holds) or _singular(w.lower()) in _READ_OUT for w in _WORD.findall(shown.group(1))):
+            return "shows_it_in"
+        if opens:
+            end = _CLAUSE_END.search(said, opens.end())
+            clause = said[opens.end():end.start() if end else len(said)]
+            # (a verb that also builds takes a thing of its own: "show the distribution of daily returns as ...")
+            m = None if _ALSO_BUILDS.search(opens.group(0)) else _POINTED.match(said, opens.end())
+            if m and any(_held(w, own) for w in _WORD.findall(m.group(1))):
+                return "its_own"
+            if _COUNTED_PARTS.search(clause):
+                return "counted_parts"
+        if _THE_ONE.search(said) and len(said.split()) <= 14:
+            return "the_one"
+        if _ADDS_A_PART.match(said) and len({_singular(w.lower()) for w in _WORD.findall(said) if _held(w, holds)}) >= 2:
+            return "part_of_its_own"
+        return None
+    except Exception:                              # noqa: BLE001
+        return None

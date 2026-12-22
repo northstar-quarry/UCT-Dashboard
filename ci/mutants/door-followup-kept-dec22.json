@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) A follow-up that only adds or shows something leaves the parts that were there giving the same results: a kept part the change moved is sent back once, and said in one sentence if it still ships.",
+ "mutants": [
+  {
+   "id": "FK-1",
+   "mutant": "a moved part is a finding whatever the member's words ask for",
+   "file": "api/services/door_followup_kept.py",
+   "from": "        if not on() or not parts or not only_adds_or_shows(message):",
+   "to": "        if not on() or not parts:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_kept.py",
+   "expectRed": "test_THE_RULE_a_show_only_message_that_names_none_of_the_moved_parts_did_not_ask_for_them"
+  },
+  {
+   "id": "FK-2",
+   "mutant": "a part the member's words name is still called unasked",
+   "file": "api/services/door_followup_kept.py",
+   "from": "        if any(_named(message, c) for c in parts):",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_kept.py",
+   "expectRed": "test_THE_RULE_a_show_only_message_that_names_none_of_the_moved_parts_did_not_ask_for_them"
+  },
+  {
+   "id": "FK-3",
+   "mutant": "a message with a word that changes a rule is judged as if it only added something",
+   "file": "api/services/door_followup_kept.py",
+   "from": "        if _CHANGES.search(message):\n            return False",
+   "to": "        if False:\n            return False",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_kept.py",
+   "expectRed": "test_CONTROL_a_message_that_may_change_a_rule_is_never_judged"
+  },
+  {
+   "id": "FK-4",
+   "mutant": "a marker is compared by its numbers, so a restyle reads as a changed part",
+   "file": "api/services/door_followup_kept.py",
+   "from": "                if now_on != was_on:",
+   "to": "                if _numbers(now_cols.get(now_key), n_bars) != was_vals:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_kept.py",
+   "expectRed": "test_CONTROL_a_restyle_a_rename_and_an_added_part_move_nothing"
+  },
+  {
+   "id": "FK-5",
+   "mutant": "a stat moved into a table with another number is not read",
+   "file": "api/services/door_followup_kept.py",
+   "from": "                    if differs:                    # the legend value became a table row with another number",
+   "to": "                    if False:                    # the legend value became a table row with another number",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_kept.py",
+   "expectRed": "test_THE_CASE_a_stat_moved_into_a_table_with_another_number_is_a_changed_part"
+  },
+  {
+   "id": "FK-6",
+   "mutant": "one warm-up bar of a line is a changed part",
+   "file": "api/services/door_followup_kept.py",
+   "from": "            if apart >= max(1.0, LINE_MIN_SHARE * n_bars) or (kind == \"value\" and apart and last_moved):",
+   "to": "            if apart >= 1 or (kind == \"value\" and apart and last_moved):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_kept.py",
+   "expectRed": "test_a_line_is_changed_by_its_numbers_and_not_by_one_warm_up_bar"
+  },
+  {
+   "id": "FK-7",
+   "mutant": "the kill switch no longer stops the check",
+   "file": "api/services/door_followup_kept.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_kept.py",
+   "expectRed": "test_the_switch_off_finds_and_says_nothing"
+  },
+  {
+   "id": "FK-8",
+   "mutant": "the comparison no longer leaves the kept parts on the facts",
+   "file": "api/services/door_selfcheck_followup.py",
+   "from": "        if kept and kept[0]:                       # rides on the facts whether or not a part was added or altered",
+   "to": "        if False and kept and kept[0]:                       # rides on the facts whether or not a part was added or altered",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_kept.py",
+   "expectRed": "test_ON_REAL_RUNS_the_rewritten_marker_rides_on_the_facts_and_the_asked_note_alone_does_not"
+  },
+  {
+   "id": "FK-9",
+   "mutant": "the rewritten part is never sent back for its repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                if (moved and not verify_repaired and not rewrite_repaired and fallback is None",
+   "to": "                if (False and moved and not verify_repaired and not rewrite_repaired and fallback is None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_kept.py",
+   "expectRed": "test_THE_TURN_the_rewritten_part_is_sent_back_once_and_the_repaired_program_says_nothing"
+  },
+  {
+   "id": "FK-10",
+   "mutant": "a program that ships with a moved part says nothing of it",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if moved and moved not in said:\n                trace[\"js\"][\"kept_said\"] = True",
+   "to": "            if False and moved and moved not in said:\n                trace[\"js\"][\"kept_said\"] = True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_kept.py",
+   "expectRed": "test_THE_TURN_a_writer_that_keeps_the_rewrite_ships_with_the_one_sentence"
+  }
+ ]
+}

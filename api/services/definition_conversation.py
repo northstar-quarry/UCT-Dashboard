@@ -18085,7 +18085,7 @@ def _makes_its_own_word(words: str, its_words: Any) -> bool:
 
 
 def _plainly_edits_it(words: str, prior: Mapping[str, Any], its_names: Any, its_words: Any, chart: Any,
-                      can_add: Any) -> bool:
+                      can_add: Any, earlier: Any = None) -> bool:
     """⭐⭐ (2026-12-21, every saved rig follow-up replayed: 635 of 7,747 sent with a working script were read as NEW, and
     25 of the 28 distinct messages plainly change the script) `followup_edits.plainly_an_edit` over this script's own
     words and declared titles. "make the ..." is left to the ordinary reads when the door answers its words by name
@@ -18096,13 +18096,26 @@ def _plainly_edits_it(words: str, prior: Mapping[str, Any], its_names: Any, its_
         rule = followup_edits.plainly_an_edit(words, set(its_names) | set(its_words), declared, its_names)
         if rule == "makes_the" and door_answers_by_name(words, chart, can_add):
             return False
+        if rule is None:
+            # ⭐⭐ (2026-12-22) ...and the words read against what the conversation HOLDS: the program's own words, the
+            # strings it writes, the member's earlier asks (`followup_edits.refers_to_what_is_there`). A built-in asked
+            # for by name stays a new indicator ("show the RSI in a pane")
+            source = str(prior.get("source") or "")
+            rule = followup_edits.refers_to_what_is_there(
+                words, set(its_names) | set(its_words) | followup_edits.written_words(source),
+                followup_edits.earlier_words(earlier))
+            if rule is not None and rule != "it_opens" and (door_answers_by_name(words, chart, can_add)
+                                                            or own_data_ask(words)):
+                return False
+            if rule in ("shows_it_in", "itself", "part_of_its_own") and _names_another_indicator(words, chart, can_add):
+                return False                       # shown, put or added: an indicator the ordinary routes know by name
         return rule is not None
     except Exception:                              # noqa: BLE001
         return False
 
 
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
-                   can_add: Any = frozenset()) -> str:
+                   can_add: Any = frozenset(), earlier: Any = None) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
     is the working artifact. EDIT: the words point at the script ("it", "the line", its name or title) or a part of
     it, open by changing something, are a bare setting, use an edit cue ("instead", "only") or the script's own words
@@ -18120,7 +18133,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         its_names, its_words = _script_vocabulary(prior)
         # (2026-12-21) "a separate pane", "add a second one at 40" and, in a plain edit, "a new 30 bar high" say nothing
         # of a new indicator
-        plain_edit = _plainly_edits_it(words, prior, its_names, its_words, chart, can_add)
+        plain_edit = _plainly_edits_it(words, prior, its_names, its_words, chart, can_add, earlier)
         if _NEW_CUE.search(followup_edits.without_part_phrases(words, plain_edit)) and not _A_SECOND_PART.search(words):
             return CARRIED_NEW
         names_it = bool(said & its_names)
@@ -18900,7 +18913,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         prior, prior_refusal = None, None
     elif isinstance(message, str):
         stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
-        intent = carried_intent(message, stand_in, chart, can_add) if stand_in is not None else CARRIED_EDIT
+        intent = (carried_intent(message, stand_in, chart, can_add, earlier=snippets) if stand_in is not None
+                  else CARRIED_EDIT)
         if intent == CARRIED_NEW:
             trace["carried_new"] = True
             prior, prior_refusal = None, None
