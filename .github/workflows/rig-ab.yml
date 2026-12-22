@@ -342,7 +342,7 @@ jobs:
           DEVICE: ${{ needs.plan.outputs.device }}
           AA: ${{ needs.plan.outputs.aa }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           extra=()
           [ "$AA" = "true" ] && extra+=(--aa)
           python3 scripts/proofs/switch-rig/pair.py --pair "$PAIR" --base-dist "$RUNNER_TEMP/dist-base" --cand-dist "$RUNNER_TEMP/dist-cand" \
@@ -399,7 +399,8 @@ jobs:
           SHA_BASE: ${{ needs.plan.outputs.base_sha }}
           SHA_CAND: ${{ needs.plan.outputs.cand_sha }}
         run: |
-          set -uo pipefail
+          # (the runner's shell is `bash -e`: a NO-ARM is exit 1, and must still be stamped and printed)
+          set +e -uo pipefail
           out="$RUNNER_TEMP/verdict"; mkdir -p "$out"
           mode=(); [ "$AA" = "true" ] && mode=(--aa)
           python3 scripts/proofs/switch-rig/verdict.py "$RUNNER_TEMP/pooled" --device "$DEVICE" "${mode[@]}" --md "$out/table.md" --json "$out/verdict.json" > /dev/null
