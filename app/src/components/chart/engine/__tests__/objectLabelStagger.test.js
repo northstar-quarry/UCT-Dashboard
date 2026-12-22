@@ -120,3 +120,95 @@ describe('drawn', () => {
     expect(now.rects.length).toBe(paint(pair, false).rects.length + 1)                 // `objectLabelSpread.js`'s joining line, once
   })
 })
+
+// ⭐⭐ (2026-12-22, Deepvue 76 "Previous Period Highs and Lows") A LEVEL'S NAME WITH A POINTER UP OR DOWN STAYS ON ITS LEVEL.
+// Six names at the newest bar, 'label_upper_right' (the body below its point), at the levels' own prices. They were walked
+// as the bar's labels (`objectLabelSpread.js`): off a candle they never pointed at and on down past each other, a column
+// that no longer read as its prices ("D 1 High" at 515 drawn near 390). Now: each on its own level, in price order, moved
+// only off a name it truly lies on.
+describe("a level's name beside the newest candle", () => {
+  const paint = (labels, spaced = true, labelBars = undefined) => {
+    const rects = []; const texts = []
+    const ctx = new Proxy({ measureText: (t) => ({ width: t.length * 6 }), fillRect: (...a) => rects.push(a), fillText: (t, x, y) => texts.push([t, x, y]) },
+      { get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => { o[k] = v; return true } })
+    paintObjects(ctx, { lines: [], boxes: [], tables: [], fills: [], polylines: [], labels, ...(labelBars ? { labelBars } : {}), ...(spaced ? { labelSpacing: true } : {}), frame: { n: 61, first: 0, second: 1, prev: 59, last: 60 } },   // (the bars' spacing: the spread keeps off their candles)
+      { timeToX: (t) => t * 10, priceToY: (v) => 400 - v, width: 800, height: 400 })
+    return { rects, texts }
+  }
+  // AMD 1D on 2026-12-21, its prices at 0.6 px a dollar (the member's chart): the newest candle 514.30 / 494.18
+  const v = (price) => (price - 300) * 0.6
+  const bars = Array.from({ length: 61 }, () => ({ o: v(506.38), h: v(514.3), l: v(494.18), c: v(504.94) }))
+  const name = (price, text, more = {}) => ({ x: 60, bx: 60, y: v(price), yloc: 'price', text, style: 'label_upper_right', color: '#363A45', textcolor: '#FFFFFF', size: 'normal', ...more })
+  const SIX = [name(594, 'M 1 High'), name(370.4, 'M 1 Low'), name(515.64, 'W 1 High'), name(403.6879, 'W 1 Low'), name(515.64, 'D 1 High'), name(491.23, 'D 1 Low')]
+  const bodies = (r) => r.rects.filter((a) => a[2] >= 10 && a[3] >= 10)              // (not the 1 px line joining a moved body)
+  const clear = (rs) => rs.every((a, i) => rs.every((b, j) => i === j || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]))
+  const yOf = (r) => new Map(r.texts.map((t) => [t[0], t[2]]))
+
+  it("76's six names: each within one label's height of its own level, in price order, none on another", () => {
+    const at = yOf(paint(SIX, false, bars)); const now = paint(SIX, true, bars); const y = yOf(now)
+    const h = bodies(now)[0][3]
+    for (const lb of SIX) expect(Math.abs(y.get(lb.text) - at.get(lb.text)), lb.text).toBeLessThanOrEqual(h)
+    const byPrice = [...SIX].sort((a, b) => b.y - a.y).map((lb) => y.get(lb.text))
+    expect(byPrice).toEqual([...byPrice].sort((a, b) => a - b))                        // higher price, higher on the screen
+    expect(clear(bodies(now))).toBe(true)
+  })
+  it("and today's high with them: its price IS the newest bar's high, and it is a level's name all the same", () => {
+    for (const seven of [[...SIX, name(514.3, 'Today High')], [name(514.3, 'Today High'), ...SIX]]) {
+      const at = yOf(paint(seven, false, bars)); const now = paint(seven, true, bars); const y = yOf(now)
+      const h = bodies(now)[0][3] + STAGGER_GAP
+      const byPrice = [...seven].sort((a, b) => b.y - a.y).map((lb) => y.get(lb.text))
+      expect(byPrice).toEqual([...byPrice].sort((a, b) => a - b))
+      expect(clear(bodies(now))).toBe(true)
+      // four names within 15 px share the crowding (half of three heights at most, and what they stood apart); the rest one height
+      for (const lb of seven) expect(Math.abs(y.get(lb.text) - at.get(lb.text)), lb.text).toBeLessThanOrEqual(lb.y > v(480) && lb.y < v(520) ? 1.5 * h + 15 : h)
+    }
+  })
+  it('names past the newest bar, where there is no candle to point at, the same', () => {
+    const ahead = [name(520, 'A', { x: 62, bx: 62 }), name(515, 'B', { x: 62, bx: 62 }), name(510, 'C', { x: 62, bx: 62 })]
+    const at = yOf(paint(ahead, false, bars)); const now = paint(ahead, true, bars); const y = yOf(now)
+    expect(clear(bodies(now))).toBe(true)
+    expect(y.get('A')).toBeLessThan(y.get('B')); expect(y.get('B')).toBeLessThan(y.get('C'))
+    expect(Math.abs(y.get('B') - at.get('B'))).toBeLessThanOrEqual(1)                    // the middle one stays: the others make room
+  })
+  it('two names at one price (W 1 High, D 1 High) are both readable, next to each other', () => {
+    const r = paint(SIX, true, bars); const y = yOf(r); const h = bodies(r)[0][3]
+    expect(Math.abs(y.get('W 1 High') - y.get('D 1 High'))).toBeGreaterThanOrEqual(h)
+    expect(Math.abs(y.get('W 1 High') - y.get('D 1 High'))).toBeLessThanOrEqual(h + 2 * STAGGER_GAP)
+    expect(r.texts.map((t) => t[0]).sort()).toEqual(SIX.map((lb) => lb.text).sort())   // none hidden
+  })
+  it('a crowded cluster of five keeps its order, and the shift is spread around its levels', () => {
+    const five = [700, 699, 698.5, 697, 696].map((pr, i) => name(pr, `L${i}`))
+    const at = yOf(paint(five, false, bars)); const now = paint(five, true, bars); const y = yOf(now)
+    const h = bodies(now)[0][3]
+    expect(five.map((lb) => y.get(lb.text))).toEqual(five.map((lb) => y.get(lb.text)).sort((a, b) => a - b))
+    expect(clear(bodies(now))).toBe(true)
+    const shifts = five.map((lb) => y.get(lb.text) - at.get(lb.text))
+    expect(Math.abs(shifts.reduce((a, b) => a + b, 0))).toBeLessThanOrEqual(5)           // around the levels, not all one way
+    for (const d of shifts) expect(Math.abs(d)).toBeLessThanOrEqual(2.5 * (h + STAGGER_GAP))
+  })
+  it('⛔ CONTROL: one name alone, over its candle, is not moved', () => {
+    const one = [name(515.64, 'W 1 High')]
+    expect(paint(one, true, bars)).toEqual(paint(one, false, bars))
+  })
+  it("⛔ CONTROL: a label pointing at its bar's own high or low is still the bar's (walked off what it covers)", () => {
+    const pair = [name(514.3, 'top', { style: 'label_down' }), name(514.3, 'top 2', { style: 'label_down' })]
+    const r = paint(pair, true, bars)
+    expect(r.rects.length).toBe(paint(pair, false, bars).rects.length + 1)             // `objectLabelSpread.js`'s joining line, once
+  })
+  it("⛔ CONTROL: a signal written a little outside its bar, or at its close, is still the bar's: kept off the candles beside it", () => {
+    const signal = (price, style) => {
+      const near = bars.map((b, i) => (i === 58 ? { ...b, h: v(560), l: v(440) } : b))
+      const one = [name(price, 'BUY', { style, x: 57, bx: 57 })]
+      const r = paint(one, true, near); const [x0, y0, w, h] = bodies(r)[0]
+      const wall = { x0: 580 - 4, x1: 580 + 4, y0: 400 - v(560), y1: 400 - v(440) }
+      return { over: x0 < wall.x1 && x0 + w > wall.x0 && y0 < wall.y1 && y0 + h > wall.y0, moved: y0 !== bodies(paint(one, false, near))[0][1] }
+    }
+    for (const [price, style] of [[494.18 * 0.99, 'label_up'], [514.3 * 1.01, 'label_down'], [504.94, 'label_up']]) {
+      expect(signal(price, style), `${price}`).toEqual({ over: false, moved: true })
+    }
+  })
+  it("⛔ CONTROL: a Pine script's names (no label spacing) stand where it put them", () => {
+    const r = paint(SIX, false, bars)
+    expect(clear(bodies(r))).toBe(false)
+  })
+})
