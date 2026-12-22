@@ -125,6 +125,64 @@ def test_a_tweet_listed_late_is_still_asked_for_and_the_cursor_never_goes_back(m
     assert asked[1] == newest
 
 
+def _snow(ago_s):
+    import time
+    return (int((time.time() - ago_s) * 1000) - 1288834974657) << 22
+
+
+@pytest.mark.parametrize("ago, pages, reach", [(60, 10, 180), (3 * 86400, 100, 3 * 86400), (30 * 86400, 100, 7 * 86400)])
+def test_after_an_outage_the_tape_reads_all_it_missed_but_nothing_already_expired(monkeypatch, ago, pages, reach):
+    from api.services import tweet_poller
+    asked = []
+    monkeypatch.setattr(tweet_poller.tweet_store, "get_search_state", lambda k: {"since_id": str(_snow(ago))})
+    monkeypatch.setattr(tio, "search_roster_since", lambda h, since_id, since_unix, max_pages:
+                        asked.append((int(since_id), max_pages)) or ([], True))
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    tweet_poller._roster_search("k", ["a"])
+    assert asked[0][1] == pages and abs(asked[0][0] - _snow(reach)) >> 22 < 5000
+    monkeypatch.setenv("SOCIALDATA_PIECES", "none")
+    tweet_poller._roster_search("k", ["a"])
+    assert asked[1][1] == 10
+
+
+def test_the_dashboard_says_once_when_its_tweets_stop_and_once_when_they_return(monkeypatch):
+    from api.services import tweet_poller as tp
+    said = []
+    monkeypatch.setattr(tp, "_alert", lambda title, text: said.append((title, text)))
+    monkeypatch.setattr(tp, "_down", {"since": None, "told": False})
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    tp._note_health("error", "HTTP 500", 1000)
+    tp._note_health("ok", now=1060)
+    tp._note_health("error", "HTTP 500", 1100)
+    tp._note_health("rate_limited", "429", 1600)
+    assert not said                                                 # a blip, or under ten minutes: silence
+    tp._note_health("error", "HTTP 500", 1700)
+    tp._note_health("error", "HTTP 500", 1760)
+    tp._note_health("ok", now=1800)
+    tp._note_health("ok", now=1860)
+    assert [t for t, _ in said] == ["Dashboard tweets are down", "Dashboard tweets are back"]
+    tp._note_health("out_of_credits", "daily_cap: our own limit", 1900)       # lasting: at once, with its reason
+    assert "daily_cap" in said[2][1]
+    monkeypatch.setenv("SOCIALDATA_PIECES", "none")
+    tp._note_health("ok", now=2000)
+    assert len(said) == 3
+
+
+def test_the_tape_alert_goes_to_the_operations_channel(monkeypatch):
+    from api.services import alert_destination, discord_notify, tweet_poller as tp
+    sent = []
+    monkeypatch.setattr(alert_destination, "ops_webhook", lambda: "https://ops.example")
+    monkeypatch.setattr(discord_notify, "_send_webhook", lambda embed, url=None: sent.append(url))
+    monkeypatch.setattr(tp, "_down", {"since": None, "told": False})
+    monkeypatch.setattr(tp.tweet_store, "get_search_state", lambda k: None)
+    monkeypatch.setattr(tp.tweet_store, "update_search_state", lambda *a, **k: None)
+    monkeypatch.setattr(tp.tweet_store, "update_poll_state", lambda *a, **k: None)
+    monkeypatch.setattr(tio, "search_roster_since", lambda *a, **k: (_ for _ in ()).throw(tio.TwitterApiAuthError("no key")))
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    tp.poll_all_via_search([{"handle": "a"}])
+    assert sent == ["https://ops.example"]
+
+
 # ---- deletion: a member-visible post goes only on proof
 
 def _lookup(returned):
