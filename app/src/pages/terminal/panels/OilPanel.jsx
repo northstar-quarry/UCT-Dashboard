@@ -1,6 +1,6 @@
 // OIL: the EIA's weekly oil report. The week's crude build or draw in plain words, the week it covers,
 // the day it came out and the next weekly report from the release calendar; one row per series
-// (crude, gasoline and distillate stocks, the SPR, production, refinery utilization, pump prices) with
+// (crude, gasoline and distillate stocks, the SPR, production, refinery utilization, natural gas storage, pump prices) with
 // its latest week, the week before, the change and the same week a year ago; two years of crude stocks
 // as a line; the EIA's required credit line at the foot. `OIL`.
 //
@@ -58,6 +58,9 @@ function Head({ head }) {
         {nextSentence('EIA weekly petroleum report', head.next)}
         {head.note ? ` ${head.note}.` : ''}
       </p>
+      {head.gasNext ? (
+        <p className={own.label} data-testid="terminal-oil-gas-next">{nextSentence('EIA natural gas storage report', head.gasNext)}</p>
+      ) : null}
       <p className={own.label} data-testid="terminal-oil-pump-next">{nextSentence('EIA pump price survey', head.pumpNext)}</p>
     </section>
   )
@@ -204,8 +207,8 @@ function Footer({ credits }) {
   return (
     <div className={own.footer} data-testid="terminal-oil-footer">
       <p>
-        Each figure is the EIA&apos;s own, as published, except the weekly build or draw, a UCT calculation from the
-        EIA&apos;s stock figures. The changes from the week before and from a year ago are worked out here from the
+        Each figure is the EIA&apos;s own, as published, except the weekly changes in crude oil and natural gas stocks,
+        UCT calculations from the EIA&apos;s stock figures. The changes from the week before and from a year ago are worked out here from the
         EIA&apos;s figures. Pump prices are the EIA&apos;s Monday survey. No futures prices and no forecasts. A series
         name opens it on the chart.
       </p>
@@ -234,6 +237,8 @@ function Oil({ code, inPanel, range: rangeProp }) {
     USSPR: useMarketRead(at('USSPR'), opts),
     USCRUDEPROD: useMarketRead(at('USCRUDEPROD'), opts),
     USREFUTIL: useMarketRead(at('USREFUTIL'), opts),
+    USNATGASSTOR: useMarketRead(at('USNATGASSTOR'), opts),
+    USNATGASCHG: useMarketRead(at('USNATGASCHG'), opts),
     USGASPRICE: useMarketRead(at('USGASPRICE'), opts),
     USDIESELPRICE: useMarketRead(at('USDIESELPRICE'), opts),
   }
@@ -244,7 +249,7 @@ function Oil({ code, inPanel, range: rangeProp }) {
     histories[s] = r && r.body ? historyPoints(r.body, s) : null
     historyState[s] = historyStateOf(r ? { wanted: want[s], body: r.body, error: r.error, loading: r.loading } : null, s)
   }
-  // nine short histories and one 105-week line: cheap, and it runs only when a read answers
+  // eleven short histories and one 105-week line: cheap, and it runs only when a read answers
   const view = oilRead({ latest: latest.body, histories, historyState, today, weeks: LINE_RANGES[range].weeks })
   const ok = !latest.loading && !!latest.body && view.state === 'ok'
   usePanelFreshness(ok ? panelAsOf(OIL_SOURCE, view.newestT) : null)
