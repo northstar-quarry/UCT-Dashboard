@@ -19571,7 +19571,11 @@ const TYPE_WORDS_BINDABLE = Object.freeze(new Set(['color', 'float', 'int', 'boo
 export function boundName(toks, eqIndex) {
   const tok = toks[eqIndex - 1]
   if (!tok || tok.kind !== 'ident') return null
-  if (TYPE_WORDS.has(tok.value)) return eqIndex === 1 && TYPE_WORDS_BINDABLE.has(tok.value) ? tok : null
+  if (TYPE_WORDS.has(tok.value)) {
+    // ⭐ ENGINE 135 — and one standing AFTER its type is the name too (`color color = na`, a published script's)
+    const typed = eqIndex >= 2 && toks[eqIndex - 2].kind === 'ident' && TYPE_WORDS_BINDABLE.has(toks[eqIndex - 2].value)
+    return (eqIndex === 1 || typed) && TYPE_WORDS_BINDABLE.has(tok.value) ? tok : null
+  }
   return tok
 }
 
