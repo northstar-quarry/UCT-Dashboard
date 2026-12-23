@@ -340,7 +340,7 @@ describe('⭐⭐ OZ r1 — a STOPPED run draws nothing and says why, on both lan
     const m = mount(RT_TWO_STARTS)
     expect(m.def.compute.objects).toBe(true)
     const why = objectRenderDropsFor(m.id).why
-    expect(why[STOPPED_KEY]).toMatch(/^None of this script's drawings are shown on this chart: its drawings are not drawn on a chart whose history does not start/)
+    expect(why[STOPPED_KEY]).toMatch(/^None of this script's drawings are shown on this chart: its drawings are not drawn on a chart whose history is not known to start at the symbol's first bar/)
     expect(m.text).toContain(why[STOPPED_KEY])
     m.binder.teardown()
   })
