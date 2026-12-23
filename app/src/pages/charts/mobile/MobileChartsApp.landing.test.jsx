@@ -13,20 +13,24 @@
  * rail. The sheets (timeframe, more/widgets, symbol search) are exercised
  * through the same cold-hydrated board.
  */
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { forwardRef } from 'react'
 import MobileChartsApp, { chartWidgetIndex } from './MobileChartsApp'
 import { instanceTombstone } from '../../../components/chart/instanceShape'
 import { WorkspaceContext, WORKSPACE_FALLBACK } from '../WorkspaceContext'
+import { registerMainChartWriter } from '../../../components/chart/pane/mainChartWriter'
 
 // The chart engine. The shell composes ChartPane directly; the props it passes
 // (sym / tf / chartId / density / showTfBar) ARE the binding under test, so the
 // mock surfaces them as data- attributes.
+const paneSeen = vi.hoisted(() => ({}))
 vi.mock('../../../components/chart/pane/ChartPane', () => ({
-  default: forwardRef(function ChartPaneMock({ sym, tf, chartId, density, showTfBar, stockChartProps }, ref) {
+  default: forwardRef(function ChartPaneMock({ sym, tf, chartId, density, showTfBar, stockChartProps, stored, onStore }, ref) {
     void ref
+    paneSeen.stored = stored
+    paneSeen.onStore = onStore
     return (
       <div
         data-testid="chart-pane"
@@ -52,9 +56,10 @@ vi.mock('../WidgetHost', () => ({
   default: ({ widget }) => <div data-testid={`widget-body-${widget.type}`}>{widget.type}</div>,
 }))
 
+let mockPrefs = {}
 // Network-backed hooks off the path under test.
 vi.mock('../../../hooks/usePreferences', () => ({
-  default: () => ({ prefs: {}, setPref: vi.fn(), loading: false }),
+  default: () => ({ prefs: mockPrefs, setPref: vi.fn(), loading: false }),
 }))
 vi.mock('../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
 vi.mock('../../../hooks/useTickerMeta', () => ({ default: () => null }))
@@ -105,9 +110,34 @@ function renderApp(widgets, handlers = makeHandlers(), ctx = {}, extraProps = {}
 beforeEach(() => {
   localStorage.clear()
   mockActiveAlerts = []
+  mockPrefs = {}
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ results: [] }) })))
 })
 afterEach(() => { vi.unstubAllGlobals() })
+
+describe('the phone draws the MAIN chart\'s settings wherever they live', () => {
+  const MINE = { candleUp: '#111' }; const TAB = { candleUp: '#222' }; const NEXT = { candleUp: '#333' }
+  const board = [
+    { id: 'c1', type: 'chart', color: 'A', opts: { settings: MINE, chartTabs: [{ id: 'k', settings: TAB }] } },
+    { id: 'n', type: 'news', color: 'A', opts: {}, wtabs: [{ id: 't', type: 'chart', opts: { settings: TAB } }] },
+  ]
+  test('the widget\'s own settings by default, written on the widget', () => {
+    const { handlers } = renderApp(board)
+    expect(paneSeen.stored).toBe(MINE)
+    act(() => paneSeen.onStore(NEXT))
+    expect(handlers.onOptsChange).toHaveBeenCalledWith('c1', expect.objectContaining({ settings: NEXT }))
+  })
+  test.each(['c1:k', 'n:t'])('a main chart in a tab (%s): its settings, written through the one main-chart door', (key) => {
+    mockPrefs = { charts_default_chart_widget: JSON.stringify([key]) }
+    const door = vi.fn(); const off = registerMainChartWriter(door)
+    const { handlers } = renderApp(board)
+    expect(paneSeen.stored).toBe(TAB)
+    act(() => paneSeen.onStore(NEXT))
+    expect(door).toHaveBeenCalledWith(NEXT)
+    expect(handlers.onOptsChange).not.toHaveBeenCalled()
+    off()
+  })
+})
 
 describe('chartWidgetIndex — the binding rule, stated once', () => {
   test('picks the first chart wherever it sits', () => {
@@ -132,6 +162,10 @@ describe('chartWidgetIndex — the binding rule, stated once', () => {
   })
   test('else the first chart widget holding settings (the main chart the other surfaces draw)', () => {
     expect(chartWidgetIndex(TWO)).toBe(2)
+  })
+  test('a chart in another widget\'s tab is never bound as a widget: the first chart widget is', () => {
+    const list = [{ id: 'n', type: 'news', wtabs: [{ id: 't', type: 'chart', opts: {} }] }, TWO[0]]
+    expect(chartWidgetIndex(list, '["n:t"]')).toBe(1)
   })
   test('a default naming no chart widget falls back to the same rule', () => {
     expect(chartWidgetIndex(TWO, 'gone')).toBe(2)

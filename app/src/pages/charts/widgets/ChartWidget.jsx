@@ -1693,7 +1693,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 {canBecomeMain && (
                   <button type="button" className={styles.chartCtxItem} data-menu-id="main-chart" onClick={() => {
                     const ok = ws.chooseMainChart?.(paneChartId)
-                    setCtxToast(ok ? 'This is now your main chart. Every other chart follows it.' : 'A chart inside a widget tab cannot be the main chart yet')
+                    setCtxToast(ok ? 'This is now your main chart. Every other chart follows it.' : 'Your main chart was not changed. Try again from the Charts page.')
                     closeCtx()
                   }}>
                     <UIcon name="pin" size={14} className={styles.chartCtxIcon} />Use as my main chart

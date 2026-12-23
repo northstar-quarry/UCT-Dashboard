@@ -64,8 +64,9 @@ Next (owner go 2026-12-22): a "use as my main chart" choice, the other note widg
 
 - **Main chart choice.** A chart's right-click menu has "Use as my main chart"; the chosen one wears a "Main" mark. Both show
   only on a board with two or more charts. Stored in `charts_default_chart_widget` as a list, newest first, so each saved
-  layout keeps its own choice (`ownChartSettings.js`: the ONE resolution order). A chart tab can be chosen; a chart inside a
-  *widget* tab cannot yet.
+  layout keeps its own choice (`ownChartSettings.js`: the ONE resolution order). Any chart on the board can be chosen: a
+  widget, one of its chart tabs, or a chart in another widget's tab. The phone reads and writes the main chart's settings
+  where they live (`MobileChartsApp.jsx` `mainInTab`).
 - **Note widgets.** News, Calendar, Alerts and Indexes read their look from the member's board (`useBoardWidgetLook`),
   Breadth and Fundamentals from their own preference. The note keeps the data it captured.
 - **Replay** (notes and trades) mounts `ChartPane` on the bars revealed so far (`ReplayChart.jsx`): settings, indicators,

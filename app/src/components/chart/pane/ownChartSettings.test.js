@@ -56,6 +56,30 @@ describe('the member\'s chosen main chart ("Use as my main chart", 2026-12-22)',
     expect(locateOwnChartSettings(raw(tabbed), '["c3"]')).toEqual({ widgetId: 'c3', tabIndex: null, empty: true })
     expect(resolveOwnChartSettingsSource(raw(tabbed), '["c3"]')).toBeNull()
   })
+  it('a chart in another widget\'s tab can be chosen, itself or one of its chart tabs, and is written where it lives', () => {
+    const board = layoutOf(chart('c1', { settings: LINE }), { id: 'wl', type: 'watchlist', opts: { settings: { bg: '#000' } }, wtabs: [
+      { id: 'n1', type: 'news', opts: {} }, { id: 'wt1', type: 'chart', opts: { settings: AREA, chartTabs: [{ id: 't9' }] } }] })
+    expect(locateOwnChartSettings(raw(board), null)).toEqual({ widgetId: 'c1', tabIndex: null, empty: false })   // never unless chosen
+    expect(chooseMainChart(board, null, 'wl:wt1')).toEqual(['wl:wt1'])
+    expect(chooseMainChart(board, null, 'wl:n1')).toBeNull()          // a news tab is no chart
+    expect(chooseMainChart(board, null, 'wl')).toBeNull()
+    expect(mainChartKeyOf(raw(board), '["wl:wt1"]')).toBe('wl:wt1')
+    expect(mainChartKeyOf(raw(board), '["wl:wt1:t9"]')).toBe('wl:wt1:t9')
+    expect(resolveOwnChartSettingsSource(raw(board), '["wl:wt1"]')).toEqual(AREA)
+    const next = withOwnChartSettings(board, '["wl:wt1"]', LINE)
+    expect(next.widgets[2].wtabs[1].opts).toEqual({ settings: LINE, chartTabs: [{ id: 't9' }] })
+    expect(next.widgets[2].opts).toBe(board.widgets[2].opts)          // the watchlist's own look is not the chart's
+    expect(next.widgets[2].wtabs[0]).toBe(board.widgets[2].wtabs[0])
+    expect(next.widgets[1]).toBe(board.widgets[1])
+    expect(withOwnChartSettings(board, '["wl:wt1:t9"]', LINE).widgets[2].wtabs[1].opts.chartTabs[0]).toEqual({ id: 't9', settings: LINE })
+  })
+
+  it('on a board whose only chart sits in a widget tab, that is the main chart', () => {
+    const board = layoutOf({ id: 'wl', type: 'watchlist', wtabs: [{ id: 'wt1', type: 'chart', opts: { settings: AREA } }] })
+    expect(resolveOwnChartSettingsSource(raw(board), null)).toEqual(AREA)
+    expect(mainChartKeyOf(raw(board), null)).toBeNull()
+  })
+
   it('choosing leads the list, drops this board\'s older choice, keeps other layouts\' choices, and refuses a key not here', () => {
     expect(chooseMainChart(tabbed, '["c1","other-layout"]', 'c2')).toEqual(['c2', 'other-layout'])
     expect(chooseMainChart(tabbed, null, 'c1:t2')).toEqual(['c1:t2'])
