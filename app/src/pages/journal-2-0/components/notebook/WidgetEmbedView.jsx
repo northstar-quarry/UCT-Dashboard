@@ -10,6 +10,7 @@ import { widgetMeta, isTraderBlock, paramsPlainText } from '../../../../widgets/
 import { chartsLinkPath } from '../../../../lib/chartDeepLink'
 import { peekDrawings } from '../../../../components/chart/drawingsPeek' // not drawingsStore: keeps it off Notebook first open
 import { useCoarsePointer } from '../../../../components/chart/coarsePointer'
+import { isNativeTf } from '../../../../components/chart/timeframes'
 import { captureElementPng, storeFallbackImage, kickSnapshotWarm } from '../../lib/embedArchive'
 import { RENDER_UNAVAILABLE, showsUnavailableFrame } from '../../../../lib/captureSafety'
 import UIcon from '../../../../components/ui/UIcon'
@@ -487,11 +488,15 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   // a typed key opens it with that key (`openWith`), as on /charts.
   const canRetarget = attrs.widgetId === 'chart' && decision.kind === 'live' && !shareView
     && editor?.isEditable !== false && !frozen
+  // (2026-12-22) On a computer the chart's own header carries the ticker search and the timeframes, as on the Charts
+  // page, so the toolbar repeats neither; the touch tier keeps the toolbar's 44 px controls.
   // SymbolSearch's imperative handle, once its chunk has loaded. A ref plus a ready FLAG, never the
   // handle in state: the handle is a new object on every render, and storing it would loop.
   const symRef = useRef(null)
   const [symReady, setSymReady] = useState(false)
   const setSymApi = useCallback((h) => { symRef.current = h; setSymReady(Boolean(h)) }, [])
+  const [chartReady, setChartReady] = useState(false)
+  const setChartApi = useCallback((h) => { chartRef.current = h; setChartReady(Boolean(h)) }, [])
   const [pendingSearch, setPendingSearch] = useState(null)
   const switchSymbol = (sym) => {
     const next = resymbolChartParams(attrs, sym)
@@ -523,12 +528,18 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
     return () => el.removeEventListener(CHART_EMBED_TYPE_EVENT, onType)
   }, [canRetarget])
   useEffect(() => {
-    if (pendingSearch == null || !symReady || !symRef.current?.openWith) return
-    symRef.current.openWith(pendingSearch)
+    if (pendingSearch == null) return
+    if (symReady && symRef.current?.openWith) symRef.current.openWith(pendingSearch)
+    else if (!(chartReady && chartRef.current?.openSymbolSearch?.(pendingSearch))) return
     setPendingSearch(null)
-  }, [pendingSearch, symReady])
+  }, [pendingSearch, symReady, chartReady])
 
   const switchTf = (newTf) => {
+    // The header offers the member's own favourites, custom ones included; a note cannot keep those (above).
+    if (!isNativeTf(String(newTf))) {
+      setToolbarMsg('A note chart uses the standard timeframes, 1m to 1M.')
+      return
+    }
     const next = retimeChartParams(attrs, newTf)
     if (!next) return
     // Refuse a switch the render chain can't serve live (e.g. 1m beyond its
@@ -548,53 +559,39 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
     updateAttributes?.({ params: next.params, searchText: next.searchText, fallback: null })
   }
 
-  // Per-chart settings (spec: the embed's gear opens the standard Chart Settings
-  // modal, scoped to THIS chart). ChartPane persists every settings edit through
-  // onStore → here, into the embed's OWN params.settings — never the reader's
-  // global chart_settings. The stored blob is also the chart's settingsOverride
-  // base, so the change applies live to this chart only. The archive is left as
-  // is (Re-capture re-freezes it) to avoid churning the capture pipeline on
-  // every colour pick.
-  // Sync from my chart (chart-parity round): re-freeze this embed with the
-  // user's CURRENT resolved own-chart settings + the symbol's /charts
-  // drawings. This is the deliberate door for "I changed my chart on the
-  // Charts page and want it here" — frozen snapshots never live-couple to the
-  // workspace, and older embeds that froze the bare seed heal with one click.
-  // Settings come from the STAMPED editor-storage blob — the exact blob the
-  // slash/palette inserts freeze (one authority), kept fresh by
-  // NoteEditorPage whenever prefs change. Reading it at CLICK time means no
-  // per-embed usePreferences subscription (N embeds re-rendering on every
-  // pref write) and nothing auth-scoped ever fetched from the public share
-  // page; an absent stamp (prefs still loading) no-ops instead of freezing
-  // pure defaults over the user's customized look (review findings).
+  // The look (settings, indicators, header) is the MAIN chart's, drawn live (ChartEmbed.jsx, owner 2026-12-22): nothing
+  // here stores or pulls it. Drawings are the note's own, so this copies the ticker's Charts-page drawings in.
   const syncFromMyChart = () => {
-    const stamped = editor?.storage?.uctJournalWidgets?.chartSettings
-    if (!stamped) { setToolbarMsg('chart settings still loading — try again'); return }
-    const params = attrsRef.current.params || {}
     // MERGE drawings by id — marks the user drew ON this embed (Draw mode
     // writes only the node's attrs) must survive; a wholesale replace with an
     // empty store destroyed them and the archive together (review finding).
     // A same-id /charts drawing wins (fresher); embed-only marks are kept.
-    const fromStore = peekDrawings(params.symbol)
+    const fromStore = peekDrawings(attrsRef.current.params?.symbol)
+    if (!fromStore.length) { setToolbarMsg('no drawings on this ticker on your Charts page'); return }
     const storeIds = new Set(fromStore.map((d) => d?.id))
     const existing = Array.isArray(attrsRef.current.annotations) ? attrsRef.current.annotations : []
-    // The look changes → the archived PNG is stale; clear + re-arm (the
-    // switchTf/onEmbedSettings idiom).
     archivedOnceRef.current = false
     updateAttributes?.({
-      params: { ...params, settings: stamped },
       annotations: [...fromStore, ...existing.filter((d) => !storeIds.has(d?.id))],
       fallback: null,
     })
-    setToolbarMsg('synced from your chart')
+    setToolbarMsg('drawings copied from your chart')
   }
 
+  // A settings edit made on this chart went to the main chart; only this note's archived image is now stale. Clear it
+  // and re-arm the self-archive (the switchTf idiom); its settle timer debounces rapid colour picks. Read live: a
+  // read-only note or a chart whose image cannot be retaken keeps the image it has.
+  const canRefreezeRef = useRef(false)
+  canRefreezeRef.current = embedEditable && decision.kind === 'live' && attrs.mode === 'snapshot'
+  const onLookEdited = useCallback(() => {
+    if (!canRefreezeRef.current || !attrsRef.current.fallback) return
+    archivedOnceRef.current = false
+    updateAttributes?.({ fallback: null })
+  }, [updateAttributes])
+
+  // The other widget kinds keep their own settings on the node.
   const onEmbedSettings = useCallback((next) => {
     if (!next) return
-    // A settings change alters the chart's look, so the archived PNG (and the
-    // note-card thumbnail derived from it) is now stale. Clear it and re-arm the
-    // self-archive to re-freeze with the new settings (the switchTf idiom). The
-    // 3.5s settle timer debounces rapid colour picks.
     archivedOnceRef.current = false
     updateAttributes?.({ params: { ...(attrsRef.current.params || {}), settings: next }, fallback: null })
   }, [updateAttributes])
@@ -878,8 +875,8 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   //    is written, a reload reopens anchored. While it is on, the More button lights (toolBtnActive).
   //  - Re-capture: only where a NEW capture can happen -- for image-only widget types the archive IS
   //    the capture, and clearing it would destroy the only image with nothing to re-arm the pipeline.
-  //  - Chart settings: the standard modal, scoped to THIS chart. Sync: re-freeze with the CURRENT
-  //    Charts-page settings and drawings. Freeze: keep the real canvas but make it static.
+  //  - Chart settings: the standard modal, on the member's ONE chart. Sync drawings: copy the ticker's CURRENT
+  //    Charts-page drawings (the settings are always the main chart's, nothing to pull). Freeze: keep the real canvas but make it static.
   const isLiveChart = attrs.widgetId === 'chart' && decision.kind === 'live'
   const moreItems = [
     // S12: on a phone the compact header drops Draw, Plan and Replay; they are here, same guards, same setters.
@@ -904,10 +901,10 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
       onClick: togglePeek,
     },
     decision.kind === 'live' && { label: 'Re-capture', hint: 'Re-capture the archive image', onClick: recapture },
-    isLiveChart && { label: 'Chart settings', hint: 'Settings for this chart only', onClick: openEmbedSettings },
+    isLiveChart && { label: 'Chart settings', hint: 'Your chart settings, the same on every chart', onClick: openEmbedSettings },
     isLiveChart && {
-      label: 'Sync',
-      hint: 'Pull your current Charts-page settings and drawings into this embed',
+      label: 'Sync drawings',
+      hint: 'Copy your drawings on this ticker from the Charts page into this note',
       onClick: syncFromMyChart,
     },
     decision.kind === 'live' && {
@@ -938,7 +935,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
       <EmbedErrorBoundary fallback={archived}>
         <Suspense fallback={<div className={styles.loading} style={{ height }} {...RENDER_UNAVAILABLE} />}>
           <Live
-            ref={attrs.widgetId === 'chart' ? chartRef : undefined}
+            ref={attrs.widgetId === 'chart' ? setChartApi : undefined}
             attrs={attrs}
             height={height}
             annotate={annotate}
@@ -946,7 +943,11 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
             onBarsReady={handleBarsReady}
             crosshairBus={crosshairBus}
             peekToNow={canPeek && peek}
-            onStoreSettings={onEmbedSettings}
+            {...(attrs.widgetId === 'chart' ? {
+              onLookEdited,
+              onSymbolChange: canRetarget && !annotate ? switchSymbol : null,
+              onTfChange: canRetarget && !annotate ? switchTf : null,
+            } : { onStoreSettings: onEmbedSettings })}
             // 13H-4: the complete fix for the touch Draw-mode bug 13H-3 worked
             // around by growing the embed — give StockChart's annotationsEditable
             // branch the same MobileDrawBar swap showDrawingTools already has, on
@@ -1026,7 +1027,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
               misclick (the 8/10 builder-sweep defect class). */}
           {/* S3: the ticker button -- the Charts page's SymbolSearch. A key typed over the
               selected chart opens it with that key. */}
-          {!annotate && !phoneMode && canRetarget && attrs.params?.symbol && (
+          {touchTier && !annotate && !phoneMode && canRetarget && attrs.params?.symbol && (
             <span className={styles.tickerBtn} data-tour="chart-embed-ticker">
               <EmbedErrorBoundary fallback={null}>
                 <Suspense fallback={<span className={styles.toolBtn} aria-hidden="true">{attrs.params.symbol}</span>}>
@@ -1056,7 +1057,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
               </button>
             </span>
           )}
-          {!annotate && !phoneMode && attrs.widgetId === 'chart' && decision.kind === 'live' && (
+          {touchTier && !annotate && !phoneMode && attrs.widgetId === 'chart' && decision.kind === 'live' && (
             <select
               className={styles.toolSelect}
               value={String(attrs.params?.tf ?? 'D')}

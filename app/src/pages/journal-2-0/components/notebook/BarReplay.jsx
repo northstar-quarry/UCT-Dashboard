@@ -37,6 +37,8 @@ import {
 } from 'lightweight-charts'
 import Sheet from '../../../../components/mobile/Sheet'
 import UIcon from '../../../../components/ui/UIcon'
+import useChartSurfaceSettings from '../../../../components/chart/pane/useChartSurfaceSettings'
+import { chartTypeCanvasEntry } from '../../../../components/chart/pane/headerChrome'
 import styles from './BarReplay.module.css'
 
 export const SPEEDS = [1, 2, 4, 8]
@@ -61,26 +63,30 @@ const reducedMotion = () => typeof window !== 'undefined'
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /**
- * The chart's colours, read from the theme's tokens at the moment the chart is created
- * (FIN-A11Y round 2). A canvas cannot use `var(--x)`, so each token is resolved to its value
- * here. This chart is the Notebook's OWN lightweight-charts instance (see the header), so its
- * colours are a choice made in this file, not in StockChart. A token that cannot be read
- * (no stylesheet loaded) falls back to the dark literal the chart always had.
- * The window is short-lived: a theme switched while it is open applies the next time it opens.
+ * The chart's colours: the member's MAIN chart (owner 2026-12-19: every chart location looks like the main chart widget;
+ * this one had been missed until 12-22, drawn in the site theme's colours). `cs` is what the canvas draws with
+ * (useChartSurfaceSettings `canvasCs`) and `theme` the /charts theme. This is the Notebook's OWN lightweight-charts
+ * instance (see the header), so it takes the look by value: canvas, text, grid and candles; no indicators.
+ * The accent (a price line with no colour of its own) stays the site's.
  */
-export function replayChartColors() {
-  const cs = typeof window !== 'undefined' && typeof getComputedStyle === 'function'
+export function replayChartColors(cs, theme) {
+  const tokens = typeof window !== 'undefined' && typeof getComputedStyle === 'function'
     ? getComputedStyle(document.documentElement) : null
-  const token = (name, fallback) => (cs?.getPropertyValue(name) || '').trim() || fallback
-  const border = token('--border', '#2a2a2e')
+  const entry = chartTypeCanvasEntry(cs, theme)
+  const k = cs.candles
+  const gradient = theme !== 'sunrise' && cs.bgMode === 'gradient' && cs.bgGradient
   return {
-    background: token('--bg-surface', '#0b0b0d'),
-    text: token('--text-muted', '#8a8a8a'),
-    grid: cs?.getPropertyValue('--border')?.trim() ? border : 'rgba(255,255,255,0.04)',
-    border,
-    up: token('--gain', '#22c55e'),
-    down: token('--loss', '#ef4444'),
-    accent: token('--accent', '#c9a84c'),
+    background: gradient
+      ? { type: ColorType.VerticalGradient, topColor: cs.bgGradient.top, bottomColor: cs.bgGradient.bottom }
+      : { type: ColorType.Solid, color: entry.canvas },
+    text: theme === 'sunrise' ? entry.chrome.text : cs.textColor,
+    fontSize: cs.textSize || 11,
+    grid: cs.grid.color,
+    gridVisible: cs.grid.visible !== false,
+    border: entry.divider || cs.grid.color,
+    up: k.upColor, down: k.downColor,
+    upWick: k.upWick || k.upColor, downWick: k.downWick || k.downColor,
+    accent: (tokens?.getPropertyValue('--accent') || '').trim() || '#c9a84c',
   }
 }
 
@@ -96,6 +102,9 @@ export default function BarReplay({
   const [idx, setIdx] = useState(0)          // bars revealed so far
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(2)
+
+  const { canvasCs, theme } = useChartSurfaceSettings()
+  const lookKey = JSON.stringify(replayChartColors(canvasCs, theme))
 
   const chartElRef = useRef(null)
   const chartRef = useRef(null)
@@ -136,15 +145,15 @@ export default function BarReplay({
   // ── Chart lifecycle (create on bars-ready, destroy on close) ────────────
   useEffect(() => {
     if (!bars || !chartElRef.current) return undefined
-    const c = replayChartColors()
+    const c = JSON.parse(lookKey)
     const chart = createChart(chartElRef.current, {
       layout: {
-        background: { type: ColorType.Solid, color: c.background },
-        textColor: c.text, fontSize: 11,
+        background: c.background,
+        textColor: c.text, fontSize: c.fontSize,
       },
       grid: {
-        vertLines: { color: c.grid },
-        horzLines: { color: c.grid },
+        vertLines: { color: c.grid, visible: c.gridVisible },
+        horzLines: { color: c.grid, visible: c.gridVisible },
       },
       timeScale: { borderColor: c.border, rightOffset: 4 },
       rightPriceScale: { borderColor: c.border },
@@ -152,7 +161,7 @@ export default function BarReplay({
     })
     const series = chart.addSeries(CandlestickSeries, {
       upColor: c.up, downColor: c.down,
-      wickUpColor: c.up, wickDownColor: c.down,
+      wickUpColor: c.upWick, wickDownColor: c.downWick,
       borderVisible: false,
     })
     chartRef.current = chart
@@ -173,7 +182,7 @@ export default function BarReplay({
       seriesRef.current = null
       markersRef.current = null
     }
-  }, [bars, startIdx, autoplay])
+  }, [bars, startIdx, autoplay, lookKey])
 
   // ── Price lines, applied IN PLACE: a caller's levels can arrive after the bars (a note's
   // plan is read by the server), and recreating the chart for them would throw away the
@@ -187,11 +196,11 @@ export default function BarReplay({
     for (const line of JSON.parse(linesKey)) {
       if (!Number.isFinite(line?.price)) continue
       priceLineRefs.current.push(series.createPriceLine({
-        price: line.price, color: line.color || replayChartColors().accent, lineStyle: LineStyle.Dashed,
+        price: line.price, color: line.color || JSON.parse(lookKey).accent, lineStyle: LineStyle.Dashed,
         lineWidth: 1, title: line.title || '',
       }))
     }
-  }, [linesKey, bars])
+  }, [linesKey, bars, lookKey])
 
   // ── Apply reveal state to the chart (append fast-path, setData on scrub) ─
   useEffect(() => {
@@ -208,7 +217,7 @@ export default function BarReplay({
   useEffect(() => {
     if (!markersRef.current || !bars) return
     markersRef.current.setMarkers(markersAt ? markersAt(idx, bars) : [])
-  }, [idx, bars, markersAt])
+  }, [idx, bars, markersAt, lookKey])
 
   // ── Playback clock ──────────────────────────────────────────────────────
   useEffect(() => {

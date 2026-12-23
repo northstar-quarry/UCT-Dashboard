@@ -480,8 +480,8 @@ describe('WidgetEmbedView draw mode', () => {
   it('Draw collapses the toolbar to the lone Done button (the chart drawing toolbar owns the top strip)', async () => {
     render(<WidgetEmbedView node={{ attrs: liveChartAttrs() }} selected={false} updateAttributes={() => {}} />)
     await screen.findByTestId('chart-embed-stub')
-    // Full toolbar before drawing: the timeframe and More in the row, the rest under More.
-    expect(screen.getByLabelText('Embed timeframe')).toBeTruthy()
+    // Full toolbar before drawing: Plan's row and More; the timeframes are in the chart's own header.
+    expect(screen.getByText('Snapshot')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', MORE))
     expect(screen.getByRole('menuitem', { name: 'Remove embed' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Re-capture' })).toBeTruthy()
@@ -496,7 +496,7 @@ describe('WidgetEmbedView draw mode', () => {
     expect(screen.queryByText('Re-capture')).toBeNull()
     expect(screen.queryByText('Live')).toBeNull()
     expect(screen.queryByText('Half')).toBeNull()
-    expect(screen.queryByLabelText('Embed timeframe')).toBeNull()
+    expect(screen.queryByText('Snapshot')).toBeNull()
 
     fireEvent.click(screen.getByText('Done'))
     expect(screen.getByText('Draw')).toBeTruthy()
@@ -832,7 +832,7 @@ describe('stampChartSettings', () => {
 // MERGES the symbol's /charts drawings into the embed's annotations by id —
 // marks the user drew ON the embed survive (review finding: wholesale replace
 // destroyed them and the archive together, reported as success).
-describe('WidgetEmbedView — Sync from my chart', () => {
+describe('WidgetEmbedView — Sync drawings from my chart', () => {
   const RESOLVED = { background: '#abc123', header: { showMarketCap: true } }
   const makeEditor = (stamp = RESOLVED) => ({
     isEditable: true,
@@ -859,7 +859,7 @@ describe('WidgetEmbedView — Sync from my chart', () => {
     drawingsStore._reset()
   })
 
-  it('re-freezes settings from the STAMPED blob, merges drawings, clears the stale archive', async () => {
+  it('merges the Charts-page drawings, clears the stale archive, and never touches settings (they are the main chart\'s)', async () => {
     localStorage.setItem('uct-chart-drawings', JSON.stringify({ NVDA: [{ id: 'store-line', type: 'horizontal', points: [{ price: 5 }] }] }))
     const updateAttributes = vi.fn()
     const attrs = { ...liveChartAttrs(), annotations: [{ id: 'embed-mark', type: 'text', points: [{ price: 9 }] }], fallback: { url: '/api/old.png', w: 800, h: 400 } }
@@ -867,12 +867,10 @@ describe('WidgetEmbedView — Sync from my chart', () => {
     render(<WidgetEmbedView node={{ attrs }} selected={false} updateAttributes={updateAttributes} editor={makeEditor()} />)
     await screen.findByTestId('chart-embed-stub')
 
-    pickMore('Sync')
-    const call = updateAttributes.mock.calls.find(([a]) => a?.params?.settings)
-    expect(call).toBeTruthy()
-    const [patch] = call
-    expect(patch.params.settings).toEqual(RESOLVED)            // the stamped blob, verbatim
-    expect(patch.params.symbol).toBe('NVDA')                   // rest of params untouched
+    pickMore('Sync drawings')
+    expect(updateAttributes).toHaveBeenCalledTimes(1)
+    const [patch] = updateAttributes.mock.calls[0]
+    expect(patch).not.toHaveProperty('params')
     const ids = patch.annotations.map((d) => d.id).sort()
     expect(ids).toEqual(['embed-mark', 'store-line'])          // MERGED, never replaced
     expect(patch.fallback).toBeNull()                          // stale archive cleared for re-freeze
@@ -883,27 +881,19 @@ describe('WidgetEmbedView — Sync from my chart', () => {
     const attrs = { ...liveChartAttrs(), annotations: [{ id: 'embed-mark', type: 'text', points: [{ price: 9 }] }] }
     render(<WidgetEmbedView node={{ attrs }} selected={false} updateAttributes={updateAttributes} editor={makeEditor()} />)
     await screen.findByTestId('chart-embed-stub')
-    pickMore('Sync')
-    const [patch] = updateAttributes.mock.calls.find(([a]) => a?.params?.settings)
-    expect(patch.annotations).toEqual([expect.objectContaining({ id: 'embed-mark' })])
-  })
-
-  it('no stamped blob yet (prefs still loading) → Sync no-ops instead of freezing defaults', async () => {
-    const updateAttributes = vi.fn()
-    render(<WidgetEmbedView node={{ attrs: liveChartAttrs() }} selected={false} updateAttributes={updateAttributes} editor={makeEditor(null)} />)
-    await screen.findByTestId('chart-embed-stub')
-    pickMore('Sync')
-    expect(updateAttributes).not.toHaveBeenCalled()
+    pickMore('Sync drawings')
+    expect(updateAttributes).not.toHaveBeenCalled()            // nothing to copy: the marks and the image stay
+    expect(screen.getByText('no drawings on this ticker on your Charts page')).toBeTruthy()
   })
 
   it('renders on chart embeds only — a NON-chart embed on the live render path gets no Sync', async () => {
     render(<WidgetEmbedView node={{ attrs: liveChartAttrs() }} selected={false} updateAttributes={() => {}} editor={makeEditor()} />)
     await screen.findByTestId('chart-embed-stub')
     fireEvent.click(screen.getByRole('button', MORE))
-    expect(screen.getByRole('menuitem', { name: 'Sync' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Sync drawings' })).toBeTruthy()
     closeMore()
     fireEvent.click(screen.getByText('Draw'))
-    expect(screen.queryByRole('menuitem', { name: 'Sync' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Sync drawings' })).toBeNull()
     fireEvent.click(screen.getByText('Done'))
 
     // The control must actually REACH decision.kind==='live' or the widgetId
@@ -920,7 +910,7 @@ describe('WidgetEmbedView — Sync from my chart', () => {
     const [, breadthMore] = screen.getAllByRole('button', MORE)
     fireEvent.click(breadthMore)
     expect(screen.getByRole('menuitem', { name: 'Re-capture' })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: 'Sync' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Sync drawings' })).toBeNull()
   })
 })
 
