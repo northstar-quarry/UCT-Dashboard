@@ -191,9 +191,9 @@ export default function Layout({ children }) {
   const [morePageKey, setMorePageKey] = useState(pageKey)
   if (morePageKey !== pageKey) { setMorePageKey(pageKey); if (moreOpen) setMoreOpen(false) }
   const openMore = () => { warmMore(); setMoreOpen(true) }
-  // Each opening gets a fresh boundary, so a chunk that failed to load (offline) is tried again on the next tap.
-  const [moreTry, setMoreTry] = useState(0)
-  const toggleMore = () => { warmMore(); moreDoor.reset(); setMoreTry((n) => n + 1); setMoreOpen((v) => !v) }
+  // A chunk that failed to load (offline) is tried again on the next opening: closed and never loaded, the door is not
+  // rendered at all, so each opening mounts a fresh boundary, and reset() gives it a fresh lazy.
+  const toggleMore = () => { warmMore(); moreDoor.reset(); setMoreOpen((v) => !v) }
 
   // The visible NavBar/MobileNav search triggers (2026-09-03 discoverability
   // slice) open the SAME palette the Ctrl/Cmd+K hotkey does — CommandPalette
@@ -403,7 +403,7 @@ export default function Layout({ children }) {
               begins. Display none at >= 1025 px and on the full-screen phone chart. */}
           <AppTabBar onMore={toggleMore} onMoreIntent={warmMore} moreOpen={moreOpen} onSearch={openPalette} />
           {(moreOpen || moreDoor.loaded()) && (
-            <DoorBoundary key={moreTry} door={moreDoor} fallback={() => null}>
+            <DoorBoundary door={moreDoor} fallback={() => null}>
               <Suspense fallback={null}><DoorBody door={moreDoor} open={moreOpen} onClose={() => setMoreOpen(false)} /></Suspense>
             </DoorBoundary>
           )}
