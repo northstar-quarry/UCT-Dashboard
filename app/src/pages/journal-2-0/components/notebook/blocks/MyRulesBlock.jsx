@@ -36,7 +36,8 @@ const EMPTY = 'You have no rules yet. Turn a recurring mistake into a rule from 
 /** The element to focus after the next render: an Edit button or a form's first field, by rule id. */
 const focusKey = (kind, id) => `${kind}:${id}`
 
-export default function MyRulesBlock({ params, editable }) {
+// `emptyText`: a place that lets the member write a rule right there says so, instead of pointing at Insights.
+export default function MyRulesBlock({ params, editable, emptyText = EMPTY }) {
   const which = setting(params, 'which')
   const { rules, rulesState, refresh, showSaved } = useMyRulesSources({ which })
   const [editing, setEditing] = useState(null)   // { id, label, evidence, note } of the open form
@@ -95,7 +96,7 @@ export default function MyRulesBlock({ params, editable }) {
   if (!rules.length) {
     return (
       <div ref={rootRef} className={styles.empty}>
-        <BlockEmpty title={EMPTY} />
+        <BlockEmpty title={emptyText} />
         {statusLine}
       </div>
     )

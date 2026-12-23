@@ -28,10 +28,11 @@ describe('GP hands the chart', () => {
   })
 
   it('for a currency pair: live updates off and the daily-only switches', () => {
-    render(<ChartPanel sym="BTCUSD" tf="D" liveUpdates={false} chartProps={{ breadthSeries: true, watermarkName: 'Bitcoin' }} />)
+    render(<ChartPanel sym="BTCUSD" tf="D" liveUpdates={false} chartProps={{ breadthSeries: true, forceExtendedHours: true, roundTheClock: true, watermarkName: 'Bitcoin' }} />)
     expect(typeof chartSpy.mock.calls.at(-1)[0].onSettingsPersist).toBe('function')
     expect(chartSpy.mock.calls.at(-1)[0]).toMatchObject({
       sym: 'BTCUSD', tf: 'D', height: '100%', showDrawingTools: false, hideReplay: true, liveUpdates: false, breadthSeries: true, watermarkName: 'Bitcoin',
+      forceExtendedHours: true, roundTheClock: true,      // (2026-12-22) both were dropped here: PEPEUSD read 0.00
     })
   })
 })

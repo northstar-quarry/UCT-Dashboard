@@ -1,3 +1,4 @@
+import { light as hapticLight } from '../components/mobile/haptics'
 import { dataUrlToBlob, saveFileOrSay } from '../lib/saveFile'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { useState, useEffect, useMemo, useRef } from 'react'
@@ -1725,7 +1726,7 @@ function YearRecapPopover({ year, anchor }) {
         {ready && data.market_tone && <span className={styles.recapTone}>{data.market_tone}</span>}
       </div>
       {!ready && !unavailable && <div className={styles.recapLoading}>Writing the {year} market recap…</div>}
-      {unavailable && <div className={styles.recapLoading}>Recap for {year} isn’t available yet — hover again shortly.</div>}
+      {unavailable && <div className={styles.recapLoading}>Recap for {year} isn’t available yet. Try again shortly.</div>}
       {ready && (
         <>
           {data.headline && <div className={styles.recapHeadline}>{data.headline}</div>}
@@ -2026,7 +2027,7 @@ export default function ModelBook() {
         lpStart.current = { x: e.clientX, y: e.clientY }
         clear()
         lpTimer.current = setTimeout(() => {
-          try { navigator.vibrate?.(10) } catch { /* noop */ }
+          hapticLight()   // through the one haptics door (mobile/haptics.js): the phone apps feel it too
           lpFiredAt.current = e.timeStamp || performance.now()
           setStockCtx({ x: e.clientX, y: e.clientY, stock: s })
         }, 450)

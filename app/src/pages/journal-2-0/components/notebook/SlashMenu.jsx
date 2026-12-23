@@ -631,7 +631,7 @@ export function snapshotCommand(kind, params) {
       // The insert, and final review M-2's writability check, run in the module the fetch loads (first-open
       // bytes). `pos` is read when it runs, so anything typed meanwhile is mapped through.
       // Review N-2: a throw inside the insert says the failed sentence (it replaces the busy toast, never strands it).
-      const landed = await widgetsFetch().then((m) => withInsertDoor(via, () => m.landSnapshot(editor, kind.id, { ...res.payload, ...params }, () => pos, kind.title)),
+      const landed = await widgetsFetch().then((m) => withInsertDoor(via, () => m.landSnapshot(editor, kind.as || kind.id, { ...res.payload, ...params }, () => pos, kind.title)),
         lost).catch(() => ({ ok: false, message: failed }))
       // Review m-3: the insert's chunk lost while offline is said as offline (lost() names no sentence for it).
       if (landed.reason) landed.message = offline

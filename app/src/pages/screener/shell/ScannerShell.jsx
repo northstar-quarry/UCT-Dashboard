@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../components/mobile/Sheet'
 import StructureProvenance from '../../../components/screener/StructureProvenance'
 import MethodologyPanel from '../../../components/screener/MethodologyPanel'
@@ -119,7 +119,8 @@ const galleryCardSelector = (ticker) => `[data-testid="gallery-card-${ticker}"]`
 // board's feed, and must never go blank because that unrelated fetch failed.
 // `toolbarLead` (opt-in, default none) renders first in the toolbar's row; the Focus
 // layout's Table mode passes its List | Table switch so that mode has one bar.
-export default function ScannerShell({ embedded = false, toolbarLead = null }) {
+// `apiRef`: { flush() } for a host that reads the screen from the address as it closes this page.
+export default function ScannerShell({ embedded = false, toolbarLead = null, apiRef = null }) {
   const { meta, error: metaError, retry: retryMeta } = useScreenerMeta()
   const isPhone = useIsPhone()
   const viewColumnsFor = useMemo(() => {
@@ -127,6 +128,8 @@ export default function ScannerShell({ embedded = false, toolbarLead = null }) {
     return key => map[key] || map.overview || null
   }, [meta])
   const s = useScreenSpec({ viewColumnsFor })
+  const { flush } = s
+  useImperativeHandle(apiRef, () => ({ flush }), [flush])
   // Retry must change the spec's JSON or useScreenerScan's key-diff refires
   // nothing. `_retry` rides the spec; Pydantic v2 ignores unknown fields, so
   // the server never sees it as anything but noise. Zero is omitted so the

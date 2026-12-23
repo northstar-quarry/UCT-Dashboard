@@ -665,7 +665,7 @@ describe('portfolioAggregates', () => {
     expect(agg.invested * 100).toBeCloseTo(1.1, 4)
   })
 
-  it('skips positions with missing price (contributes 0 to sums)', () => {
+  it('a position with no price adds nothing to value or heat, is counted as unpriced, and still counts its risk', () => {
     const positions = [
       mkP({ symbol: 'A', shares: 10, entryPrice: 100, stopPrice: 95 }),
       mkP({ symbol: 'B', shares: 5, entryPrice: 50, stopPrice: 48 }),
@@ -674,7 +674,11 @@ describe('portfolioAggregates', () => {
     const agg = portfolioAggregates(positions, prices, 100_000)
     expect(agg.count).toBe(2) // count still reflects both
     expect(agg.value).toBe(1100) // but sums only include A
-    expect(agg.risk).toBe(50)
+    expect(agg.unrealized).toBe(100)
+    expect(agg.heat).toBe(150)
+    expect(agg.unpriced).toBe(1)
+    // entry to stop needs no price: leaving B out under-reported open risk whenever the feed was quiet
+    expect(agg.risk).toBe(60)
   })
 
   it('long + short mix', () => {

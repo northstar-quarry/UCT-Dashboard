@@ -430,6 +430,8 @@ GATE_READ_PATHS = (
     # (The read-set rail does not name it: rail ② builds the directory with join(), which the
     # literal scan cannot see. Read from the test's own pyModules(J2_SERVICES) walk instead.)
     "api/services/journal_two/trader_blocks.py",
+    # board/untagged.test.js reads the engine's own word for a trade with no setup
+    "api/services/journal_two/widget_engine/sources.py",
     # generators the rails execute, and the artifacts they byte-compare
     "tools/hub_surface_matrix.mjs",
     "tools/chart_parity_cases.json",

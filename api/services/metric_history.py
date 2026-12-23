@@ -1,0 +1,387 @@
+"""One Screener metric over time, for a few stocks and their group: what the Terminal's METR panel draws.
+
+Every value is read from the screener's HISTORY ARCHIVE (`screener/asof_archive.py`: one file per market session since
+2006), never computed here. Two sets of columns share one store (`screener_series`: one panel per column and year):
+
+  * `screener_series.READS`, the columns a formula reads. That module indexes them; this one only reads them.
+  * `COLUMNS` below, the ones a chart wants and no formula read needs (a formula has its own words for price, volume
+    and filings). This module indexes them, under the same keys but with its OWN progress record (`MANIFEST_KEY`), so
+    the formula vocabulary and its index never change with this list.
+
+⭐ PROGRESS IS KEPT PER COLUMN AND YEAR, so a column added to `COLUMNS` later gets its whole history: a year that lacks it
+is read again for that column only. The newest year goes first, so a new column is useful at once.
+
+⛔ A value sits on THE SESSION IT DESCRIBES (the Screener shows it the next morning). That is right for a member reading a
+picture and wrong for a signal: a formula or a test must read `screener_series`, which places it a session later.
+⛔ A session with no value stays a gap. A column an old session does not hold begins later, and the answer says when.
+⛔ THE GROUP IS TODAY'S: the median of the companies in that industry or sector now, not of those in it at the time.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
+
+import numpy as np
+
+from api.services import screener_series as store
+
+_log = logging.getLogger("metric_history")
+
+MANIFEST_KEY = f"{store.PREFIX}/metric-history-manifest.json"
+
+#: Columns indexed here. ⛔ Nothing per share and no share count: the archive keeps those as traded, so a split would draw
+#: a cliff that never happened.
+COLUMNS = (
+    # strength and trend
+    "rs_rank", "mansfield", "clenow_score", "chg_pct_1m", "chg_pct_3m", "chg_pct_6m", "chg_pct_1y",
+    "dist_52w_high_pct", "dist_52w_low_pct", "pct_vs_ema21", "pct_vs_sma50", "pct_vs_sma200", "atr_ext_sma50", "rsi14",
+    # volatility and volume
+    "atr_pct", "adr_pct", "hv_20", "hv_60", "vol_ratio", "vol_updown_ratio", "dollar_vol_30d",
+    "up_capture_1y", "down_capture_1y",
+    # valuation
+    "market_cap", "pe_ttm", "ps", "pb", "p_fcf", "fcf_yield", "dividend_yield", "ev_ebitda", "ev_sales",
+    # growth and quality
+    "eps_growth", "rev_growth", "eps_past_5y_growth", "sales_past_5y_growth", "gross_margin", "op_margin", "net_margin",
+    "roe", "roa", "roic", "income_quality", "asset_turnover", "payout_ratio", "shares_chg_1y", "debt_to_equity",
+    "current_ratio",
+    # analysts, reports and short interest
+    "pt_upside_pct", "eps_rev_net_30d", "post_earn_drift_5d", "short_float_pct", "short_ratio",
+)
+#: `READS` columns that make no picture over time: calendar facts, memberships, counts of years, price levels, yes / no.
+NOT_DRAWN = frozenset({
+    "seas_month_avg", "seas_month_up_pct", "seas_month_years", "days_to_lockup", "index_sp500", "index_ndx", "stage2",
+    "stage4", "pattern_engine_dir", "pattern_engine_vcp", "pattern_engine_flat_base", "base_pivot_px",
+    "base_relation_count", "rrg_quadrant", "earnings_setup_grade", "insider_cluster_days",
+})
+
+MAX_SYMBOLS = 5
+GROUPS = ("industry", "sector")
+#: A group's median needs this many companies with a value on the day; fewer is a gap.
+GROUP_MIN = 5
+SPANS = {"6M": 0.5, "1Y": 1, "2Y": 2, "5Y": 5, "10Y": 10, "20Y": 20, "HISTORY": None}
+#: Longer than this is drawn on each week's last session.
+DAILY_YEARS = 2
+
+
+class HistoryRefused(ValueError):
+    """The question cannot be answered; the message is for the member."""
+
+
+def drawn_columns() -> List[str]:
+    return [c for c in store.READS if c not in NOT_DRAWN] + list(COLUMNS)
+
+
+# ── the index (the worker) ────────────────────────────────────────────────────────────────────────────────────────────
+
+def _empty() -> dict:
+    return {"version": 1, "years": {}, "panels": {}, "begins": {}, "updated": None}
+
+
+def _index_year(year: int, columns: List[str], sessions: List[int], keep: bool, load: Callable[[int], Any],
+                upload: bool, m: dict) -> set:
+    """Write `sessions` of one year into those columns' panels; returns the sessions that could not be read. `keep`: the
+    panel's other sessions stay (a new night); else it is written afresh (a new column)."""
+    failed: set = set()
+    for g in range(0, len(columns), store.COLUMN_GROUP):
+        group = columns[g:g + store.COLUMN_GROUP]
+        old: Dict[str, Any] = {}
+        if keep:
+            for col in group:
+                key = store.panel_key(col, year)
+                raw = store._read_local(key) or (store._r2_get(key) if upload else None)
+                if raw:
+                    old[col] = store.Panel(raw)
+                elif str(year) in (m["panels"].get(col) or {}):
+                    # published before and unreadable now: writing would drop every other session of the year
+                    raise RuntimeError(f"panel {key} could not be read back")
+        days = {c: sorted(set(old[c].sessions if c in old else []) | set(sessions)) for c in group}
+        rows: Dict[str, Dict[str, np.ndarray]] = {c: {} for c in group}
+        for c, p in old.items():
+            at = np.array([days[c].index(s) for s in p.sessions], dtype=np.int64)
+            for t, arr in p.rows().items():
+                full = np.full(len(days[c]), np.nan, dtype=np.float32)
+                full[at] = arr
+                rows[c][t] = full
+            for s in sessions:                       # a republished session: its old values go
+                i = days[c].index(s)
+                for full in rows[c].values():
+                    full[i] = np.nan
+        for s in sessions:
+            sess = load(s)
+            if sess is None:
+                failed.add(s)
+                continue
+            for c in group:
+                vals = sess.col(c)
+                if not isinstance(vals, np.ndarray):
+                    continue
+                i = days[c].index(s)
+                for j in np.flatnonzero(np.isfinite(vals)):
+                    t = sess.tickers[j]
+                    if t not in rows[c]:
+                        rows[c][t] = np.full(len(days[c]), np.nan, dtype=np.float32)
+                    rows[c][t][i] = vals[j]
+        for c in group:
+            if not rows[c]:
+                continue
+            key = store.panel_key(c, year)
+            data = store.encode_panel(c, year, days[c], rows[c])
+            store._write_local(key, data)
+            if upload and not store._r2_put(key, data, "application/octet-stream"):
+                raise RuntimeError(f"metric history panel {key} upload failed")
+            m["panels"].setdefault(c, {})[str(year)] = time.time()
+            first = min(int(np.argmax(np.isfinite(r))) for r in rows[c].values() if np.isfinite(r).any())
+            m["begins"][c] = min(int(m["begins"].get(c) or 99999999), days[c][first])
+    return failed
+
+
+def update(load: Optional[Callable[[int], Any]] = None, sessions: Optional[Iterable[int]] = None,
+           at_map: Optional[Mapping[int, float]] = None, *, upload: bool = True, columns: Iterable[str] = COLUMNS,
+           seconds: Optional[float] = None) -> dict:
+    """Bring every year of every column up to date, newest year first; the record is saved after each year, so a stopped
+    pass resumes. `seconds`: start no further year after that long."""
+    from api.services.screener import asof_archive
+    load = load or store._load_once
+    if sessions is None:
+        sessions = asof_archive.available_sessions(force=True)
+        at_map = dict(asof_archive._AVAIL.get("at_map") or {})
+    at_map = {int(k): float(v or 0.0) for k, v in (at_map or {}).items()}
+    columns = list(columns)
+    by_year: Dict[int, List[int]] = {}
+    for s in sorted(int(x) for x in sessions):
+        by_year.setdefault(s // 10000, []).append(s)
+    m = _manifest_for_writing(upload)
+    began, wrote, left = time.time(), 0, 0
+    for year in sorted(by_year, reverse=True):
+        rec = m["years"].get(str(year)) or {"columns": [], "sessions": {}}
+        held = [c for c in columns if c in rec["columns"]]
+        added = [c for c in columns if c not in rec["columns"]]
+        fresh = [s for s in by_year[year]
+                 if str(s) not in rec["sessions"] or at_map.get(s, 0.0) > float(rec["sessions"][str(s)] or 0.0)]
+        if not added and not (fresh and held):
+            continue
+        if seconds is not None and time.time() - began > seconds:
+            left += 1
+            continue
+        now = time.time()
+        failed = _index_year(year, held, fresh, True, load, upload, m) if held and fresh else set()
+        failed |= _index_year(year, added, by_year[year], False, load, upload, m) if added else set()
+        # a session that could not be read is asked for again next time, by every column
+        rec["sessions"].update({str(s): now for s in (by_year[year] if added else fresh)})
+        for s in failed:
+            rec["sessions"].pop(str(s), None)
+        rec["columns"] = [*rec["columns"], *added]
+        m["years"][str(year)] = rec
+        m["updated"] = time.time()
+        data = json.dumps(m, sort_keys=True).encode()
+        store._write_local(MANIFEST_KEY, data)
+        if upload and not store._r2_put(MANIFEST_KEY, data, "application/json"):
+            raise RuntimeError("metric history manifest upload failed")
+        wrote += 1
+        left += bool(failed)
+    _forget()
+    return {"years": wrote, "left": left}
+
+
+def _manifest_for_writing(upload: bool) -> dict:
+    """⛔ A record that exists and cannot be read now stops the pass: a pass that began again from nothing would be only
+    slow, but one that saved an empty record would hide every panel already published."""
+    if upload:
+        from api.services.screener import asof_archive
+        raw, read = asof_archive._r2_get_checked(MANIFEST_KEY)
+        if not read:
+            raise RuntimeError("the metric history record could not be read")
+    else:
+        raw = store._read_local(MANIFEST_KEY)
+    return store._parse_manifest(raw) or _empty()
+
+
+PASS_SECONDS = 2 * 3600.0
+
+
+def start_worker_job(boot_delay: float = 1800.0) -> bool:
+    """After the formula index's own first pass, then on its schedule. The pass is a child process, so its memory goes
+    back; the switch is that index's (`SCREENER_SERIES_INDEX_ENABLED`)."""
+    if not store.enabled():
+        return False
+
+    def loop():
+        import subprocess
+        import sys
+        time.sleep(boot_delay)
+        while True:
+            try:
+                p = subprocess.run([sys.executable, "-m", "api.services.metric_history", "--update"],
+                                   capture_output=True, text=True, timeout=PASS_SECONDS + 3600)
+                _log.info("[metric-history] pass %s: %s", p.returncode,
+                          (p.stdout or p.stderr or "").strip()[-300:])
+            except Exception as exc:  # noqa: BLE001 -- the schedule outlives any surprise
+                _log.warning("[metric-history] pass failed (%s)", type(exc).__name__)
+            time.sleep(store.INTERVAL_S)
+    from api.services import bars_cpu_pin
+    threading.Thread(target=bars_cpu_pin.bg(loop), daemon=True, name="metric-history").start()
+    return True
+
+
+# ── the reads (the web) ───────────────────────────────────────────────────────────────────────────────────────────────
+
+_MANIFEST: dict = {"at": 0.0, "m": None}
+_GROUP_CACHE: Dict[tuple, dict] = {}
+_LOCK = threading.Lock()
+
+
+def _forget() -> None:
+    with _LOCK:
+        _MANIFEST["at"], _MANIFEST["m"] = 0.0, None
+        _GROUP_CACHE.clear()
+
+
+def _own_manifest() -> dict:
+    now = time.time()
+    with _LOCK:
+        if _MANIFEST["m"] is not None and now - _MANIFEST["at"] < store.MANIFEST_TTL_S:
+            return _MANIFEST["m"]
+    m = store._parse_manifest(store._r2_get(MANIFEST_KEY)) or store._parse_manifest(store._read_local(MANIFEST_KEY)) \
+        or _MANIFEST["m"] or _empty()
+    with _LOCK:
+        _MANIFEST["at"], _MANIFEST["m"] = now, m
+    return m
+
+
+def _panels_of(column: str) -> dict:
+    """{panels: {year: published}, begins} for either set."""
+    m = store.manifest() if column in store.READS else _own_manifest()
+    return {"panels": {int(y): float(at or 0.0) for y, at in (m["panels"].get(column) or {}).items()},
+            "begins": m["begins"].get(column)}
+
+
+def catalog() -> dict:
+    """Every metric that can be drawn now and the day its history begins. A column not indexed yet is not offered."""
+    out = []
+    for c in drawn_columns():
+        got = _panels_of(c)
+        if got["panels"] and got["begins"]:
+            out.append({"key": c, "begins": store._iso(got["begins"])})
+    return {"columns": out, "max_symbols": MAX_SYMBOLS, "groups": list(GROUPS), "spans": list(SPANS)}
+
+
+def _group_members(symbol: str, kind: str) -> tuple:
+    """(name, tickers) of the industry or sector `symbol` is in today; (None, []) when it has none."""
+    from api.services.screener import snapshot_db
+    if kind not in GROUPS:                       # `kind` is a column name below
+        raise HistoryRefused("A group is an industry or a sector.")
+    with snapshot_db.connect() as conn:
+        got = conn.execute(f"SELECT {kind} FROM screener_rows WHERE ticker=?", (symbol,)).fetchone()
+        name = got[0] if got else None
+        if not name:
+            return None, []
+        return name, [r[0] for r in conn.execute(f"SELECT ticker FROM screener_rows WHERE {kind}=?", (name,))]
+
+
+def _weekly(days: List[int]) -> List[int]:
+    """The place of each ISO week's last session."""
+    weeks = [date(d // 10000, d // 100 % 100, d % 100).isocalendar()[:2] for d in days]
+    return [i for i, w in enumerate(weeks) if i + 1 == len(weeks) or weeks[i + 1] != w]
+
+
+def _clean(values: np.ndarray, coded: bool) -> list:
+    return [None if not np.isfinite(v) else (int(v) if coded else float(f"{v:.6g}")) for v in values]
+
+
+def history(column: str, symbols: Iterable[str], span: str = "5Y", group: Optional[str] = None,
+            today: Optional[date] = None) -> dict:
+    """`{column, dates, series: [{symbol, values}], group, begins, weekly}`: one value per date, None where the archive
+    holds none. The group is the first symbol's."""
+    if column not in drawn_columns():
+        raise HistoryRefused("That metric has no history to chart.")
+    span = str(span or "").upper()
+    if span not in SPANS:
+        raise HistoryRefused(f"A span is one of {', '.join(SPANS)}.")
+    syms: List[str] = []
+    for s in symbols:
+        s = str(s or "").strip().upper()
+        if s and s not in syms:
+            syms.append(s)
+    if not syms or any(not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", s) for s in syms):
+        raise HistoryRefused("Name at least one stock.")
+    if len(syms) > MAX_SYMBOLS:
+        raise HistoryRefused(f"At most {MAX_SYMBOLS} stocks at a time.")
+    if group is not None and group not in GROUPS:
+        raise HistoryRefused("A group is an industry or a sector.")
+    today = today or date.today()
+    years = SPANS[span]
+    since = 0 if years is None else int((date.fromordinal(today.toordinal() - round(years * 365.25))).strftime("%Y%m%d"))
+    meta = _panels_of(column)
+    wanted = sorted(y for y in meta["panels"] if y >= since // 10000)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        panels = [p for p in pool.map(lambda y: store._panel(column, y, meta["panels"][y]), wanted)]
+    if wanted and any(p is None for p in panels):
+        raise RuntimeError(f"a {column} panel could not be read")      # a missing year is a failure, never a gap
+    days = [s for p in panels for s in p.sessions]
+    keep = [i for i, s in enumerate(days) if s >= since]
+    weekly = years is None or years > DAILY_YEARS
+    if weekly:
+        last = set(_weekly(days))
+        keep = [i for i in keep if i in last]
+
+    def line(ticker: str) -> np.ndarray:
+        parts = []
+        for p in panels:
+            r = p.row(ticker)
+            parts.append(r if r is not None else np.full(len(p.sessions), np.nan, dtype=np.float32))
+        return np.concatenate(parts)[keep] if parts else np.array([], dtype=np.float32)
+
+    def named(symbol: str) -> np.ndarray:
+        got = line(symbol)                       # a share class is held with a dash or a dot, by source
+        for a, b in (("-", "."), (".", "-")):
+            if not np.isfinite(got).any() and a in symbol:
+                got = line(symbol.replace(a, b))
+        return got
+
+    coded = column in store.READS and store.READS[column][0] != "num"
+    out = {"column": column, "span": span, "weekly": weekly, "dates": [store._iso(days[i]) for i in keep],
+           "begins": store._iso(meta["begins"]) if meta["begins"] else None,
+           "series": [{"symbol": s, "values": _clean(named(s), coded)} for s in syms], "group": None}
+    if group and keep:
+        key = (column, group, syms[0], span, today, tuple(sorted(meta["panels"].items())))
+        with _LOCK:
+            hit = _GROUP_CACHE.get(key)
+        if hit is None:
+            name, members = _group_members(syms[0], group)
+            rows = [r for r in (line(t) for t in members) if np.isfinite(r).any()]
+            if name and len(rows) >= GROUP_MIN:
+                grid = np.vstack(rows)
+                n = np.isfinite(grid).sum(axis=0)
+                mid = np.full(grid.shape[1], np.nan)
+                enough = n >= GROUP_MIN
+                if enough.any():
+                    mid[enough] = np.nanmedian(grid[:, enough], axis=0)
+                hit = {"kind": group, "name": name, "companies": len(rows), "values": _clean(mid, False)}
+            else:
+                hit = {"kind": group, "name": name, "companies": len(rows), "values": None}
+            with _LOCK:
+                while len(_GROUP_CACHE) >= 64:
+                    _GROUP_CACHE.pop(next(iter(_GROUP_CACHE)))
+                _GROUP_CACHE[key] = hit
+        out["group"] = hit
+    return out
+
+
+def main(argv: List[str]) -> int:
+    if "--update" in argv:
+        logging.basicConfig(level=logging.INFO)
+        print(json.dumps(update(upload="--no-upload" not in argv, seconds=PASS_SECONDS)))
+        return 0
+    print("usage: python -m api.services.metric_history --update [--no-upload]")
+    return 2
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main(sys.argv[1:]))

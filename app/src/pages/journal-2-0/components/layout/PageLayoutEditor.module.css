@@ -22,7 +22,7 @@
 .footer { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .actions { display: flex; align-items: center; gap: 8px; }
 .spacer { flex: 1 1 auto; }
-.error { margin: 0; color: var(--danger-ink); font-size: 13px; }
+.error { margin: 0; color: var(--error-ink); font-size: 13px; }
 .share { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px solid var(--border); }
 .shareStatus { margin: 0; font-size: 13px; color: var(--text); }
 .form { display: flex; flex-direction: column; gap: 12px; }

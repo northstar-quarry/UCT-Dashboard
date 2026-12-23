@@ -7,6 +7,7 @@ const startIdleTabWarm = vi.hoisted(() => vi.fn(() => () => {}))
 vi.mock('../context/AuthContext', () => ({ useAuth: () => auth.value }))
 vi.mock('../lib/memberSync', () => ({ startMemberSync: () => () => {} }))
 vi.mock('./a11y/DisplayPrefsHost', () => ({ default: () => null }))
+vi.mock('./ResumeRevalidate', () => ({ default: () => null }))
 vi.mock('../lib/idleWarm', () => ({ startIdleTabWarm }))
 const { default: MemberSync } = await import('./MemberSync')
 

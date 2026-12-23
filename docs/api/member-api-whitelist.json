@@ -5644,6 +5644,22 @@
       "limit": "600/minute",
       "method": "GET",
       "params": "",
+      "path": "/api/screener/history",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{column}, symbols (required), span=5Y, group",
+      "path": "/api/screener/history/{column}",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
       "path": "/api/screener/layout-gallery",
       "rate_limit_family": "screener",
       "tier": "paid"
@@ -6213,6 +6229,14 @@
       "method": "GET",
       "params": "tickers (required), hours=24",
       "path": "/api/tweets/has-tweets-batch",
+      "rate_limit_family": "research",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{sym}",
+      "path": "/api/tweets/popular/{sym}",
       "rate_limit_family": "research",
       "tier": "member"
     },
@@ -6882,6 +6906,7 @@
     }
   ],
   "excluded_no_rate_family": [
+    "/api/me/ticker-context/{sym}",
     "/api/notifications/kinds"
   ],
   "personal_token": [

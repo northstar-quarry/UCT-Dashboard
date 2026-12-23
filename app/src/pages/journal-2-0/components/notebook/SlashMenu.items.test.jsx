@@ -954,7 +954,7 @@ describe('snapshot widget items (Task 8)', () => {
     latchNotebookFlags({ notebook_widgets_w4_enabled: true })
     localStorage.setItem(CAPTURE_FLAG_KEY, '1')
     try {
-      expect(snapshotWidgetItems('market').map((i) => i.title)).toEqual(['Market context'])
+      expect(snapshotWidgetItems('market').map((i) => i.title)).toEqual(['Market context', 'Market map', 'Market Tide'])
       expect(snapshotWidgetItems('marketcontext').map((i) => i.title)).toEqual(['Market context'])
       // Control: a word that is neither the title nor the keyword offers nothing.
       expect(snapshotWidgetItems('marketcontextx')).toEqual([])

@@ -1,0 +1,43 @@
+// The boards' words can be read in every theme. The Terminal's rail measures every stylesheet against the app's own
+// backgrounds and cannot follow `--scr-*`; here each word is measured on what it is drawn on: the Screener's surfaces.
+import fs from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
+import { expect, it } from 'vitest'
+import { allThemes, resolveVars, SURFACES } from '../../../terminal/a11y/__tests__/terminalContrast'
+import { failingTextRules } from '../../../terminal/a11y/__tests__/reachableContrast'
+
+const SRC = path.join(process.cwd(), 'src/pages/screener')
+const read = f => fs.readFileSync(path.join(SRC, f), 'utf8')
+const SHEETS = fs.readdirSync(path.join(SRC, 'workspace')).filter(f => f.endsWith('.css'))
+const valuesOf = selector => {
+  const css = read('focus/FocusMenus.module.css')
+  const at = css.indexOf(selector)
+  return [...css.slice(at, css.indexOf('}', at)).matchAll(/(--scr-[a-z-]+):\s*([^;]+);/g)].map(m => [m[1], m[2]])
+}
+const DARK = valuesOf(':global(:root)'), LIGHT = valuesOf(":global([data-theme='light'])")
+const ON = ['--scr-menu', '--scr-card', '--scr-raised', '--scr-well'] // a sheet, a card on it, a hovered row, a box to type in
+const app = allThemes()
+const isLight = vars => vars.get('--bg-elevated') === app.light.get('--bg-elevated') || Number.parseInt(vars.get('--bg').slice(1, 3), 16) > 128
+const themes = Object.fromEntries(Object.entries(app).map(([name, vars]) => {
+  const scr = new Map([...vars, ...DARK, ...(isLight(vars) ? LIGHT : [])])
+  const drawn = ON.map(s => resolveVars(`var(${s})`, scr))
+  const inks = [...scr].filter(([k]) => k.startsWith('--scr-')).map(([k, v]) => [k, resolveVars(v, scr)])
+  return [name, new Map([...vars, ...inks, ...SURFACES.map((s, i) => [s, drawn[i]])])]
+}))
+// Widget settings is dark in every theme (density/WidgetSettingsWindow.module.css pins it), and `.place` is a card in it.
+const inWindow = { window: new Map([...app.dark, ['--menu-text', '#ededed'], ...SURFACES.map(s => [s, '#17181a'])]) }
+const failing = (file, css) => failingTextRules(file, css, themes).filter(r => !r.selector.startsWith('.place'))
+  .concat(failingTextRules(file, css, inWindow).filter(r => r.selector.startsWith('.place')))
+ .map(r => `${file} ${r.selector}: ${r.unreadable || `${r.worst.toFixed(2)} in ${r.theme} on ${r.surface}`}`)
+
+it('every word of the boards reads at 4.5 or better on the surface it is drawn on, in every theme', () => {
+  expect(SHEETS.length).toBeGreaterThan(3)
+  expect(Object.keys(themes).length).toBeGreaterThan(15)
+  expect(SHEETS.flatMap(f => failing(f, read(`workspace/${f}`)))).toEqual([])
+})
+it('CONTROL: a word that is too faint is named', () => {
+  expect(failing('x.css', '.dim { color: var(--scr-outline); }')).toHaveLength(1)
+  expect(failing('x.css', '.place small { color: #55534e; }')).toHaveLength(1)
+  expect(read('../charts/density/WidgetSettingsWindow.module.css')).toMatch(/--menu-text: #ededed !important/)
+})

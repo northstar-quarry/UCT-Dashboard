@@ -53,7 +53,7 @@ function defaultLabelFor(mistake) {
 // Match the Psychology section's dollar formatter so the evidence reads the same.
 const money = (v) => {
   if (!v) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
+  return `${v > 0 ? '+' : '-'}$${/* privacy: formatter; its figures are marked where they render */ Math.abs(v).toFixed(2)}`
 }
 
 export default function MakeRuleButton({ mistake, count, total, accountId, onCreated }) {
@@ -74,7 +74,7 @@ export default function MakeRuleButton({ mistake, count, total, accountId, onCre
     if (closeTimer.current) clearTimeout(closeTimer.current)
   }, [])
 
-  const evidence = `${mistake} tagged ${count}× · ${money(total)} lifetime`
+  const evidence = `${mistake} tagged ${count}× · ${/* privacy: rendered in the data-private evidence paragraph */ money(total)} lifetime`
 
   const openConfirm = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current)
@@ -140,7 +140,7 @@ export default function MakeRuleButton({ mistake, count, total, accountId, onCre
                   maxLength={140}
                 />
               </div>
-              <p className={styles.evidence}>{evidence}</p>
+              <p className={styles.evidence} data-private>{evidence}</p>
               <div className={styles.actions}>
                 <button type="button" className={styles.cancel} onClick={() => setOpen(false)}>
                   Cancel

@@ -9722,8 +9722,9 @@ async def lifespan(app: FastAPI):
             # Nights, weekends, and the safety net: since_id makes the overlap free.
             _scheduler.add_job(_tw_poll, trigger=CronTrigger(minute="0", timezone=_ET),
                                id="tweet_poll_slow", max_instances=1, replace_existing=True)
-            # Our own accounts' pages, for the odd post the search never lists (~$0.07 a day).
-            from api.services.tweet_poller import backfill_own_posts as _tw_own
+            # Our own accounts' pages, for the odd post the search never lists (~$0.07 a day). It runs in web's jobs
+            # process (jobs_split "tweet_own_pages"); this one steps aside at run time and is the copy for a hand-back.
+            from api.services.tweet_poller import own_pages_on_leader as _tw_own
             _scheduler.add_job(_tw_own, trigger=CronTrigger(hour="6-21/3", minute="20", timezone=_ET),
                                id="tweet_poll_own_pages", max_instances=1, replace_existing=True)
         # THE EXPIRY JOBS ARE NOT PART OF THE POLLER. They used to be registered inside the `if`
@@ -12333,6 +12334,12 @@ async def lifespan(app: FastAPI):
         event_loop_watchdog.start_watchdog()
     except Exception as _e:
         print(f"[startup] event-loop watchdog failed to start (non-fatal): {_e}")
+    # Python's full garbage collection stops every request while it walks ~2 GB of rows: timed, and kept short.
+    try:
+        from api.services import gc_watch
+        gc_watch.start()
+    except Exception as _e:
+        print(f"[startup] gc watch failed to start (non-fatal): {_e}")
 
     # -- Discord render V2 runtime (docs/discord-render/03-architecture.md) ---
     # Dark unless DISCORD_RENDER_V2_ENABLED. On boot it RESUMES the jobs a dead pod

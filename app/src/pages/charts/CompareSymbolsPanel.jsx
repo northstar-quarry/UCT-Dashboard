@@ -16,6 +16,7 @@ import c from './CompareSymbolsPanel.module.css'
 import Input from '../../components/ui/Input'
 import useFocusTrap from '../../components/mobile/useFocusTrap'
 import { COMPARE_OPEN_EVENT, compareChartApi, GROUP_TYPES, fetchGroupList, fetchGroupMembers, withGroupAdded, withoutGroup, withGroupScale } from './compareGroups'
+import { isCoarsePointer, pressVerb } from '../../components/chart/touchWords'
 
 const CompareRotation = lazy(() => import('./CompareRotation'))
 
@@ -127,7 +128,12 @@ export default function CompareSymbolsPanel({ chartApiById, activeChartRef, onCl
     return () => { alive = false }
   }, [groupType])
 
+  // The list as it stands, for an answer that arrives later. The chart is told from the press itself, never from inside a
+  // state update: React runs those while it draws, and the chart's own page must not change then.
+  const symbolsRef = useRef(symbols)
+  useEffect(() => { symbolsRef.current = symbols }, [symbols])
   const push = useCallback((next) => {
+    symbolsRef.current = next
     setSymbols(next)
     apiRef.current?.setComparison(next)
   }, [])
@@ -140,15 +146,10 @@ export default function CompareSymbolsPanel({ chartApiById, activeChartRef, onCl
     // a grammar.
     const s = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9.:$^-]/g, '')
     if (!s) return
-    setSymbols(prev => {
-      if (prev.some(x => x.sym === s)) return prev
-      const used = prev.map(x => x.color)
-      const next = [...prev, { sym: s, enabled: true, color: pickComparisonColor(prev.length, used), scaleMode: 'new' }]
-      apiRef.current?.setComparison(next)
-      return next
-    })
+    const prev = symbolsRef.current
+    if (!prev.some(x => x.sym === s)) push([...prev, { sym: s, enabled: true, color: pickComparisonColor(prev.length, prev.map(x => x.color)), scaleMode: 'new' }])
     setEntry('')
-  }, [])
+  }, [push])
 
   const addGroup = useCallback(async (name) => {
     if (!groupType || !name) return
@@ -156,16 +157,12 @@ export default function CompareSymbolsPanel({ chartApiById, activeChartRef, onCl
       const members = (await fetchGroupMembers(groupType, name))?.symbols || []
       if (!members.length) return
       // The one list write for a group (compareGroups.withGroupAdded), shared with the Agent's chartSetup.compareGroup.
-      setSymbols(prev => {
-        const next = withGroupAdded(prev, name, members, pickComparisonColor)
-        if (next === prev) return prev
-        apiRef.current?.setComparison(next)
-        return next
-      })
+      const next = withGroupAdded(symbolsRef.current, name, members, pickComparisonColor)
+      if (next !== symbolsRef.current) push(next)
       setGroupType(null)
       setGroupQuery('')
     } catch { /* ignore */ }
-  }, [groupType])
+  }, [groupType, push])
 
   const removeSymbol = useCallback((sym) => { push(symbols.filter(x => x.sym !== sym)) }, [symbols, push])
   const removeGroup = useCallback((name) => { push(withoutGroup(symbols, name)) }, [symbols, push])
@@ -365,7 +362,7 @@ export default function CompareSymbolsPanel({ chartApiById, activeChartRef, onCl
               title={hideBase ? 'Show the base chart, volume and moving averages again' : 'Hide the base chart so only the comparison lines show'}
             >
               <span className={c.hideBaseBox}>{hideBase ? '✓' : ''}</span>
-              <span>{hideBase ? 'Group only — base chart hidden (click to bring it back)' : 'Group only — hide the base chart'}</span>
+              <span>{hideBase ? `Group only — base chart hidden (${pressVerb(isCoarsePointer())} to bring it back)` : 'Group only — hide the base chart'}</span>
             </button>
           )}
           <div className={c.hint}>Normalized to 0% at the left edge of the framed range.</div>

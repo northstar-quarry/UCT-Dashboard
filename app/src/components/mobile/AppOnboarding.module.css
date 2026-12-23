@@ -64,3 +64,34 @@
   .chip:hover { border-color: var(--border-accent); }
   .skip:hover { color: var(--m-ink); }
 }
+
+/* Lane SR: the watch step's search (OnboardingWatchSearch.jsx) and the UCT 20 preset. */
+.search { display: flex; flex-direction: column; gap: 8px; }
+.searchInput {
+  min-height: var(--tap-min);
+  padding: 0 14px;
+  border: 1px solid var(--m-line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--m-ink);
+  font: inherit;
+  font-size: 16px; /* no iOS zoom on focus */
+}
+.results { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.result, .resultOn {
+  width: 100%;
+  min-height: var(--tap-min);
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 4px;
+  border: 0; border-bottom: 1px solid var(--m-line);
+  background: transparent;
+  color: var(--m-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.resultSym { flex: 0 0 auto; min-width: 60px; font-family: var(--font-mono); font-weight: 700; font-size: 14px; }
+.resultName { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--m-ink-2); font-size: 14px; }
+.resultAdd { flex: 0 0 auto; color: var(--m-accent); font-weight: 600; font-size: 14px; }
+.resultOn .resultAdd { color: var(--m-ink-3); }
+.preset { align-self: flex-start; }

@@ -284,19 +284,19 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
             display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 20px',
           }}>
             {[
-              ['Entry', money(trade.entryPrice)],
-              ['Exit', money(trade.exitPrice)],
+              ['Entry', /* privacy: price */ money(trade.entryPrice)],
+              ['Exit', /* privacy: price */ money(trade.exitPrice)],
               ['Entry Date', dateShort(trade.entryDate)],
               ['Exit Date', dateShort(trade.exitDate)],
               ['Shares', trade.shares != null ? trade.shares.toLocaleString() : '—'],
               ['Setup', trade.setup || '—'],
               ['P&L $', (
-                <span style={{ color: isWin ? '#22c55e' : isLoss ? '#ef4444' : 'inherit' }}>
+                <span data-private style={{ color: isWin ? '#22c55e' : isLoss ? '#ef4444' : 'inherit' }}>
                   {moneySigned(trade.pnlDollar)}
                 </span>
               )],
               ['Net P&L', (
-                <span style={{ color: isWin ? '#22c55e' : isLoss ? '#ef4444' : 'inherit' }}>
+                <span data-private style={{ color: isWin ? '#22c55e' : isLoss ? '#ef4444' : 'inherit' }}>
                   {moneySigned(net)}
                 </span>
               )],
@@ -374,9 +374,9 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
             <CompassAssistButton
               pageHint={`TradeDrawer · ${trade.symbol} ${trade.side || ''} · `
-                + `entered ${dateShort(trade.entryDate)} at ${money(trade.entryPrice)}`
-                + ` · exited ${dateShort(trade.exitDate)} at ${money(trade.exitPrice)}`
-                + ` · ${moneySigned(net)} (${percent(trade.pnlPercent, { signed: true, dp: 1 })})`
+                + `entered ${dateShort(trade.entryDate)} at ${/* privacy: voice page hint sent to the member's own Compass session, never drawn */ money(trade.entryPrice)}`
+                + ` · exited ${dateShort(trade.exitDate)} at ${/* privacy: voice page hint sent to the member's own Compass session, never drawn */ money(trade.exitPrice)}`
+                + ` · ${/* privacy: voice page hint sent to the member's own Compass session, never drawn */ moneySigned(net)} (${percent(trade.pnlPercent, { signed: true, dp: 1 })})`
                 + (trade.setup ? ` · setup: ${trade.setup}` : '')}
               label={<><UIcon name="mic" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Talk about this trade</>}
             />

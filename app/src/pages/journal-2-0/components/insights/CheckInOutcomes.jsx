@@ -38,7 +38,7 @@ const TABS = Object.freeze([
 const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
 const fmtDollar = (v) => {
   if (!v) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
+  return `${v > 0 ? '+' : '-'}$${/* privacy: formatter; its figures are marked where they render */ Math.abs(v).toFixed(2)}`
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
@@ -151,7 +151,7 @@ function LevelRow({ r }) {
         <span>{winRate === null ? '—' : fmtPct(winRate)}</span>
         {rangeText && <span className={styles.range}>{rangeText}</span>}
       </td>
-      <td
+      <td data-private
         className={`${styles.num} ${avg === null ? '' : avg >= 0 ? styles.pos : styles.neg}`}
       >
         {avg === null ? '—' : fmtDollar(avg)}
