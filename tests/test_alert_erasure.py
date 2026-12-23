@@ -750,12 +750,13 @@ def _auth_with_late_alert_rows(tmp_path):
     at.ensure_table(conn)
     conn.execute(f"INSERT INTO {at.TABLE} (user_id, deleted_at) VALUES (?, '2026-10-30')", (GONE,))
     conn.executescript(ia._SCHEMA)
-    from api.services import alert_durability, web_push, app_push, device_login, app_live_activity
+    from api.services import alert_durability, web_push, app_push, device_login, app_live_activity, push_senders
     conn.executescript(alert_durability._SCHEMA)
     conn.executescript(web_push._SCHEMA)
     conn.executescript(app_push._SCHEMA)
     conn.executescript(device_login._SCHEMA)
     conn.executescript(app_live_activity._SCHEMA)
+    conn.executescript(push_senders._SCHEMA)
     for uid in (GONE, STAYS):
         _insert(conn, "inbound_alert_tokens", {"user_id": uid, "token_hash": f"h-{uid}"})
         _insert(conn, "inbound_alert_receipts", {"user_id": uid})
@@ -764,6 +765,7 @@ def _auth_with_late_alert_rows(tmp_path):
         _insert(conn, "app_push_devices", {"user_id": uid, "token_hash": f"d-{uid}", "platform": "ios"})
         _insert(conn, "app_push_prefs", {"user_id": uid, "category": "community"})
         _insert(conn, "app_push_settings", {"user_id": uid})
+        _insert(conn, "push_community_sends", {"user_id": uid, "conversation": f"thread:{uid}", "sent_at": 1.0})
         _insert(conn, "app_live_activities", {"user_id": uid, "activity_id": f"w-{uid}", "platform": "ios"})
         _insert(conn, "app_device_credentials", {"user_id": uid, "id": f"c-{uid}"})
         _insert(conn, "app_session_handoffs", {"user_id": uid, "code_hash": f"h-{uid}"})
@@ -772,7 +774,7 @@ def _auth_with_late_alert_rows(tmp_path):
 
 
 _SWEPT_AUTH = ("inbound_alert_tokens", "inbound_alert_receipts", "user_alerts", "web_push_subscriptions",
-               "app_push_devices", "app_push_prefs", "app_push_settings", "app_live_activities",
+               "app_push_devices", "app_push_prefs", "app_push_settings", "push_community_sends", "app_live_activities",
                "app_device_credentials", "app_session_handoffs")
 
 
