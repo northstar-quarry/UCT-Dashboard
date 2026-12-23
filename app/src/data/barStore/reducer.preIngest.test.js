@@ -8,6 +8,9 @@
 //   PI5 built rows are used once: a second dispatch of the same raw rows builds its own
 //   PI6 (2026-12-11) a saved copy's payload: rows built with its stamps (series_rev, adj_basis) are used by its dispatch,
 //       and rows built with other stamps (or none) are not: the dispatch builds its own (same entry either way)
+// (2026-12-22) A lake load's rows are built as the lake's (`source` 'lake', as network.lakeSeed builds them): they carry
+// the lake's mark (reducer `_lakeContradicts`), and rows built without it are not used by a lake dispatch
+// (reducer.lakeOverSaved L7).
 import { describe, it, expect } from 'vitest'
 import { reduce, initialState, preIngestLocal, __preIngestedFor, PRE_INGEST_CHUNK } from './reducer'
 import { keyOf, ACTION } from './types'
@@ -41,7 +44,7 @@ describe('a background join builds its rows before its dispatch (preIngestLocal)
     const reads = { n: 0 }
     const raw = rawRows(300, reads)
     const s0 = initialState(K, ctx)
-    expect(await preIngestLocal(raw, s0)).toBe(true)
+    expect(await preIngestLocal(raw, s0, null, null, 'lake')).toBe(true)
     expect(__preIngestedFor(raw)).toBe(true)
     reads.n = 0
     const got = join(s0, raw)
@@ -64,7 +67,7 @@ describe('a background join builds its rows before its dispatch (preIngestLocal)
   it('PI4 rows built for one series are not used for another', async () => {
     const reads = { n: 0 }
     const raw = rawRows(300, reads)
-    await preIngestLocal(raw, initialState(K, ctx))
+    await preIngestLocal(raw, initialState(K, ctx), null, null, 'lake')
     const expected = join(initialState(K2, ctx), rawRows(300, { n: 0 }))
     reads.n = 0
     const got = join(initialState(K2, ctx), raw)
@@ -76,7 +79,7 @@ describe('a background join builds its rows before its dispatch (preIngestLocal)
     const reads = { n: 0 }
     const raw = rawRows(300, reads)
     const s0 = initialState(K, ctx)
-    await preIngestLocal(raw, s0)
+    await preIngestLocal(raw, s0, null, null, 'lake')
     join(s0, raw)
     expect(__preIngestedFor(raw)).toBe(false)
     reads.n = 0
@@ -101,7 +104,7 @@ describe('a background join builds its rows before its dispatch (preIngestLocal)
 
     const reads2 = { n: 0 }
     const raw2 = rawRows(300, reads2)
-    await preIngestLocal(raw2, s0)                            // built as a lake load (no stamps)
+    await preIngestLocal(raw2, s0, null, null, 'lake')        // built as a lake load (no stamps)
     reads2.n = 0
     const got2 = hit(s0, raw2)
     expect(reads2.n).toBeGreaterThanOrEqual(300)              // another stamp: built again in the dispatch
