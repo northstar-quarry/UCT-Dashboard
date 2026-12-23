@@ -74,6 +74,8 @@
   "pine": {
    "admitted": [
     "collections:array",
+    "collections:map",
+    "collections:matrix",
     "compound-assign",
     "conditional-ta",
     "core",
