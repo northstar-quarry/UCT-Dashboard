@@ -81,7 +81,8 @@ describe('PsychologySection', () => {
     // breakdown rows
     expect(screen.getByText('fomo')).toBeInTheDocument()
     expect(screen.getByText('chasing')).toBeInTheDocument()
-    expect(screen.getByText('-$40.00')).toBeInTheDocument()
+    // the figure is its own privacy-masked span now (privacy mode), so the avg line and the row can both read it
+    expect(screen.getAllByText('-$40.00').length).toBeGreaterThanOrEqual(1)
   })
 
   it('lists revenge flags and "Not revenge" dismisses one + persists it', () => {

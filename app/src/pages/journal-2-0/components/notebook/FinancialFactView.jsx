@@ -121,7 +121,7 @@ export default function FinancialFactView({ node, editor, deleteNode }) {
         <div className={styles.rows}>
           <div className={styles.row}>
             <span className={styles.rowLabel}>Captured</span>
-            <span className={styles.rowValue}>{formatValue(fact.value, fact.unit)}</span>
+            <span className={styles.rowValue}>{/* privacy: a company's reported figure, market data */ formatValue(fact.value, fact.unit)}</span>
           </div>
           {/* Only a live_and_snapshot fact has this row (today: price), so its change is unreadable exactly
               when its current value is (P2a review H): never a 0.00%. */}
@@ -130,7 +130,7 @@ export default function FinancialFactView({ node, editor, deleteNode }) {
               <span className={styles.rowLabel}>Current</span>
               <span className={styles.rowValue}>
                 {hasCurrent && currentValue !== null && currentValue !== undefined
-                  ? formatValue(currentValue, fact.unit)
+                  ? /* privacy: a company's reported figure, market data */ formatValue(currentValue, fact.unit)
                   : <span className={styles.muted}>Couldn&apos;t refresh · change unavailable</span>}
               </span>
             </div>
@@ -139,7 +139,7 @@ export default function FinancialFactView({ node, editor, deleteNode }) {
             <div className={styles.row}>
               <span className={styles.rowLabel}>Change</span>
               <span className={styles.rowValue}>
-                {change >= 0 ? '+' : ''}{formatValue(change, fact.unit)}
+                {change >= 0 ? '+' : ''}{/* privacy: a company's reported figure, market data */ formatValue(change, fact.unit)}
                 {changePct !== null && ` (${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%)`}
               </span>
             </div>

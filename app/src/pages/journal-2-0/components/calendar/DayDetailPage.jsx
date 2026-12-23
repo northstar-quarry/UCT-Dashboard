@@ -25,6 +25,8 @@ import {
 } from '../../lib/calendar'
 import { useFeatureFlag } from '../../featureFlags'
 import { renderDayCardPng } from '../../lib/dayCardPng'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
 import styles from './DayDetailPage.module.css'
 
@@ -37,7 +39,7 @@ function buildOptionsActivitySummary(strategies) {
     lines.push(`Closed ${closed.length} option ${closed.length === 1 ? 'strategy' : 'strategies'}:`)
     for (const s of closed) {
       const pnl = s.pnlDollar == null ? '—'
-        : `${s.pnlDollar >= 0 ? '+' : ''}$${Math.abs(s.pnlDollar).toFixed(2)}`
+        : `${s.pnlDollar >= 0 ? '+' : ''}$${/* privacy: recap draft the member inserts into their own note on request */ Math.abs(s.pnlDollar).toFixed(2)}`
       const r = s.rMultiple == null ? ''
         : ` (${s.rMultiple >= 0 ? '+' : ''}${s.rMultiple.toFixed(2)}R)`
       lines.push(`- ${buildStrategyLabel(s)} → ${pnl}${r} · ${s.result || s.status}`)
@@ -209,10 +211,12 @@ export default function DayDetailPage() {
  */
 function DayCardActions({ date, metrics, trades }) {
   const flagOn = useFeatureFlag('tradePng')
+  const privacy = usePrivacyOn()   // privacy mode holds an image of the member's amounts
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
   if (!flagOn || !metrics) return null
+  if (privacy) return <PrivacyShareNote className={styles.dayCardErr} />
 
   const run = async (deliver) => {
     setError(null)

@@ -52,7 +52,7 @@ function AccountRow({ acc, active, onSelect, onRequestDelete }) {
         aria-hidden="true"
       />
       <span className={styles.itemName}>{acc.name}</span>
-      <span className={styles.itemBalance}>{money(acc.balance)}</span>
+      <span data-private className={styles.itemBalance}>{money(acc.balance)}</span>
     </button>
   )
 }
@@ -147,7 +147,7 @@ export default function AccountSelector({ onNewAccount }) {
             />
             <span className={styles.name}>{account?.name || '—'}</span>
             {account && (
-              <span className={styles.balance}>
+              <span data-private className={styles.balance}>
                 {comparisonError && !(account.id in balanceById) ? "balance didn't load" : money(balanceFor(account))}
               </span>
             )}
