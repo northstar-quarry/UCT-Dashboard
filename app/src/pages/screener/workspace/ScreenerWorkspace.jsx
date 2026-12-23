@@ -84,7 +84,7 @@ const nothing = () => {}
 function Preview({ widget }) {
   const live = useContext(WorkspaceContext), board = useScreenerBoard()
   const quiet = useMemo(() => withValues(live, { setGroupSym: nothing }), [live])
-  const ofBoard = useMemo(() => ({ ...board, bus: readOnlyBus(board.bus), places: { get: id => board.places.get(id), set: nothing }, visitFor: nothing, onKept: nothing, addResults: nothing }), [board])
+  const ofBoard = useMemo(() => ({ ...board, copy: true, bus: readOnlyBus(board.bus), places: { get: id => board.places.get(id), set: nothing }, visitFor: nothing, onKept: nothing, addResults: nothing }), [board])
   return (
     <WorkspaceContext.Provider value={quiet}>
       <ScreenerBoardContext.Provider value={ofBoard}>

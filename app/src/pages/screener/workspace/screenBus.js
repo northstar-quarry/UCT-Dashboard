@@ -39,7 +39,8 @@ const nothing = () => {}
 export const readOnlyBus = bus => ({ ...bus, say: nothing, drop: nothing, use: nothing, arrange: nothing })
 
 // { bus, ask, places, visitFor(id), onKept(id), addResults(color, opts) } for the widgets of one board. `visitFor`
-// answers WAITING while the screen a link asked for is still being read.
+// answers WAITING while the screen a link asked for is still being read. `copy`: this is the settings
+// window's drawing of a widget, which must leave the keyboard to the widget itself.
 export const WAITING = Object.freeze({ waiting: true })
 export const ScreenerBoardContext = createContext(null)
 export const useScreenerBoard = () => useContext(ScreenerBoardContext)

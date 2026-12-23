@@ -21,6 +21,7 @@ vi.mock('../../../charts/widgets/ChartWidget', async () => {
   } }
 })
 vi.mock('../../../../components/StockChart', () => ({ default: () => null }))
+vi.mock('../../../charts/grid/MultiChartGrid', () => ({ default: ({ mc, onCellPress }) => mc.state.cells.filter(c => c.sym).map(c => <div key={c.id} data-testid={`cell-${c.sym}`} onPointerDown={() => onCellPress(c.sym)} />) }))
 vi.mock('../../shell/ScannerShell', () => ({ default: () => <div data-testid="scan-builder" /> }))
 vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
 vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
@@ -253,6 +254,20 @@ describe('the board', () => {
     fireEvent.click(inWidget('w-r').getByRole('button', { name: 'Results settings' }))
     const copy = within(await screen.findByRole('dialog')).getByTestId('focus-row-AMD')
     expect(copy).toHaveAttribute('aria-selected', 'true')
+  })
+  test('a list can be shown as charts; pressing one puts its stock on the colour', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(inWidget('w-r').getByRole('button', { name: 'More for this list' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Charts' }))
+    const cell = await inWidget('w-r').findByTestId('cell-AMD')
+    expect(inWidget('w-r').queryByTestId('focus-row-AMD')).toBeNull()
+    fireEvent.pointerDown(cell)
+    await waitFor(() => expect(sym()).toBe('AMD'))
+    expect((await saved()).find(w => w.id === 'w-r').opts.rows).toBe('charts')
+    // Its settings draw a copy of it, which must not claim the keys the list has.
+    fireEvent.click(inWidget('w-r').getByRole('button', { name: 'Results settings' }))
+    expect(await within(await screen.findByRole('dialog')).findByTestId('cell-AMD')).toBeInTheDocument()
   })
   test('a new board asks for its name in its tab, and the Layouts menu renames there too', async () => {
     open()

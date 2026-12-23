@@ -18,6 +18,7 @@ const ROWS = { label: 'Rows', rows: [
   { key: 'rows', label: 'Row style', type: 'segmented', options: LIST_STYLES.map(([key, label]) => ({ key, label })) },
   ...SWITCHES.map(([key, label]) => ({ key, label, type: 'segmented', options: ON_OFF })),
 ] }
+const STYLE = { ...ROWS, rows: ROWS.rows.slice(0, 1) } // charts have no rows for the switches to change
 const SWITCH_KEYS = SWITCHES.map(([key]) => key)
 
 export default function WidgetSettings({ type, title, opts, onOptsChange, list = false }) {
@@ -49,7 +50,7 @@ export default function WidgetSettings({ type, title, opts, onOptsChange, list =
       {open && (
         <Suspense fallback={null}>
           <NewsSettingsPanel title={`${title} settings`} widgetType={type} settings={shown} onChange={change} onReset={() => onOptsChange({ ...(opts || {}), settings: undefined })}
-            onClose={() => setOpen(false)} textHint="symbols and names" perfLabel="change on the day" extraSections={list ? [SIZE, ROWS] : [SIZE]} />
+            onClose={() => setOpen(false)} textHint="symbols and names" perfLabel="change on the day" extraSections={list ? [SIZE, shown.rows === 'charts' ? STYLE : ROWS] : [SIZE]} />
         </Suspense>
       )}
     </>

@@ -1,7 +1,7 @@
 /* The Screener's own widgets, inside the Charts frame. The frame draws the edge, the title row and the
    window buttons; these fill what is left. Colours: the Screener's Signature values (--scr-*,
    focus/FocusMenus.module.css). Gold only on what is chosen. */
-.results { container: screener-results / inline-size; display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--scr-text); font-family: var(--font-sans); }
+.results { container: screener-results / size; display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--scr-text); font-family: var(--font-sans); }
 .body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 /* the list fills the widget; on the page it is a 340px column */
 .body > * { flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; border: 0; border-radius: 0; background: transparent; }
@@ -38,3 +38,19 @@
 .head :global([data-guide='screener.screens'] > svg) { flex: none; }
 /* the frame's own icon stands in front of it */
 .head :global([data-guide='screener.screens'] > svg:first-child) { display: none; }
+
+/* A narrow widget keeps its controls on one line by standing them closer. */
+@container screener-results (max-width: 460px) {
+  .bar { column-gap: 9px; padding-left: 10px; padding-right: 6px; }
+  .bar .quiet { padding: 0 5px; }
+}
+/* A short one gives its height to the stocks: the controls stay on one line and slide sideways, with Save and the
+   rest always in view, and the market sentence takes one line; at the shortest it waits for a taller widget. */
+@container screener-results (max-height: 340px) {
+  .bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .bar::-webkit-scrollbar { display: none; }
+  .ends { position: sticky; right: 0; background: var(--scr-pane); }
+  .note { padding: 2px 12px; }
+  .note > :global([role='note']) > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@container screener-results (max-height: 240px) { .note:not([role='alert']) { display: none; } }

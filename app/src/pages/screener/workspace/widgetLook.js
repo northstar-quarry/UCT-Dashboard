@@ -7,8 +7,8 @@ import { dividerFor } from '../../../utils/dividerColor'
 import { mergeNhnlSettings } from '../../charts/widgets/nhnlSettings'
 import { ROW_STYLES } from '../focus/board/boardModel'
 
-// How a list draws its rows: the scan board's styles, and a table.
-export const LIST_STYLES = [...ROW_STYLES, ['table', 'Table']]
+// How a list draws its rows: the scan board's styles, a table, and the stocks' charts.
+export const LIST_STYLES = [...ROW_STYLES, ['table', 'Table'], ['charts', 'Charts']]
 export const TEXT_SIZES = [[10, 'Small'], [11, 'Standard'], [12, 'Large'], [13, 'Larger'], [14, 'Largest']]
 const STANDARD = 11
 const PALE_GOLD = '#7a5c16' // the app's gold on its light theme (styles/tokens.css)

@@ -2,8 +2,9 @@
 // board can have as many different ones as fit. The logic is the Screener page's own (useFocusScreen);
 // this file is only how it sits in a widget: the screen's name in the frame's title row, one line of
 // controls, the list, and one line under it.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import lazy from '../../../utils/lazyWithRetry'
 import { useUctHeaderSlotAlways } from '../../charts/uctHeaderSlot'
 import { useWorkspace } from '../../charts/WorkspaceContext'
 import { scanErrorText } from '../shell/scanErrorText'
@@ -39,6 +40,9 @@ import WidgetSettings from './WidgetSettings'
 import { RESULTS } from './widgetTypes'
 import css from './Widgets.module.css'
 
+const ScreenerChartGrid = lazy(() => import('../focus/ScreenerChartGrid')) // the charts and their settings come with it
+const SHOW_AS = [['line', 'List'], ['table', 'Table'], ['charts', 'Charts']]
+
 // What is kept, as text: a widget that finds something else in its options than it last wrote (Undo,
 // another window, a link) starts again on it.
 const keptKey = opts => JSON.stringify(keptIn(cleanBag(opts)))
@@ -62,7 +66,7 @@ export default function ResultsWidget({ id, color, opts = null, onOptsChange }) 
 }
 
 function OpenScreen({ id, color, opts, setOpts }) {
-  const { bus, ask, places, visitFor, onKept } = useScreenerBoard()
+  const { bus, ask, places, copy, visitFor, onKept } = useScreenerBoard()
   const [home] = useState(() => createWidgetHome({ opts, ask, visit: visitFor?.(id) || null, keep: next => { setOpts(next); onKept?.(id) } }))
   const lead = useBus(bus, b => b.lead(color) === id)
   const drives = useBus(bus, b => b.drives(id))
@@ -78,8 +82,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
     bus.use(id)
     setGroupSym(color, row.ticker)
   }, [bus, id, color, setGroupSym])
-  const asTable = opts.rows === 'table'
-  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols })
+  const asTable = opts.rows === 'table', asCharts = opts.rows === 'charts'
+  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols })
   const { s, ed, sel, selected, listRows, rowsKey, pending, current, paneProps } = x
 
   // A NEW screen puts its first stock on the colour, from the leading list only. A refresh never does:
@@ -130,6 +134,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
       // Changing screens keeps the pool the list is on; a plan says its own, and one that says none means the whole market.
       for (const k of POOL_KEYS) if (!spec.filters.some(f => f.key === k)) ed.setFilter(k, null)
     },
+    // A chart in the list was pressed; one typed into a chart there need not be on the list.
+    pick: t => { const i = listRows.findIndex(r => r.ticker === t); if (i >= 0) sel.select(i); else { bus.use(id); setGroupSym(color, t) } },
     select: t => { const i = listRows.findIndex(r => r.ticker === t); if (i >= 0) sel.select(i) },
   })
   useEffect(() => {
@@ -192,6 +198,12 @@ function OpenScreen({ id, color, opts, setOpts }) {
         canAlert={x.doors.alert} canNotebook={x.hasResult && !pending} count={count} hasResult={x.hasResult}
         onSaveScreen={x.saveAsScreen} onFrozenList={x.frozenList} onAlert={x.standingAlert} onNotebook={x.toNotebook} />
       <Menu label="More for this list" trigger="⋯" triggerClassName={`${focus.linkBtn} ${css.quiet}`} align="right" width={250} testId="results-more">
+        <MenuHeading>Show as</MenuHeading>
+        {SHOW_AS.map(([style, label]) => {
+          const on = style === 'line' ? !asTable && !asCharts : rows === style
+          return <MenuItem key={style} hint={on ? 'on' : null} onSelect={() => { if (!on) setOpts({ rows: style }) }}>{label}</MenuItem>
+        })}
+        <MenuDivider />
         {openSettings && <><MenuItem onSelect={openSettings}>Rows and colors</MenuItem><MenuDivider /></>}
         {x.rsAlert && <MenuItem hint={x.rsAlert.on ? 'on' : 'off'} onSelect={async () => { const r = await x.rsAlert.set(!x.rsAlert.on).catch(() => null); if (!r?.ok) x.say(RS_ALERT_FAILED) }}>{RS_ALERT_LABEL}</MenuItem>}
         {x.liveSortEligible && <MenuItem hint={x.liveSortOn ? 'on' : 'off'} onSelect={() => x.setLiveSortOn(v => !v)}>Re-sort by live price</MenuItem>}
@@ -200,6 +212,10 @@ function OpenScreen({ id, color, opts, setOpts }) {
       </Menu>
       </span>
     </div>
+  )
+  const receipt = (
+    <DataReceipt snapshotDate={x.listed?.snapshot_date} live={x.listed?.snapshot?.live} premarket={x.listed?.snapshot?.premarket} coverage={x.listed?.coverage}
+      notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, ...x.drops].filter(Boolean)} />
   )
   let body
   if (x.error) {
@@ -213,6 +229,13 @@ function OpenScreen({ id, color, opts, setOpts }) {
       : <EmptyState filterCount={x.filterCount} lastChange={x.lastChange} onUndo={x.undoLast} onOpenFilters={() => x.openFilters()} pending={pending}
         spec={x.answered.shown?.baseSpec || null} meta={x.meta} coverage={x.listed?.coverage || null}
         onRemoveFilter={k => ed.setFilter(k, null)} onRemoveLogic={() => ed.setLogic(null)} />
+  } else if (asCharts) {
+    body = (
+      <Suspense fallback={<ListSkeleton />}>
+        <ScreenerChartGrid rows={listRows} total={x.newOnlyOn ? listRows.length : x.shownTotal} hasMore={x.listHasMore} onLoadMore={s.loadMore} resetKey={rowsKey}
+          own={{ layout: opts.grid, onLayout: grid => setOpts({ grid: grid || undefined }), to: linked, onPick: acts.pick, keys: main && !copy, end: receipt }} />
+      </Suspense>
+    )
   } else {
     body = (
       <ResultList idBase={`list-${id.replace(/[^A-Za-z0-9_-]/g, '-')}`} rows={listRows} index={sel.index} onSelect={sel.select} onKeyDown={x.onListKeyDown} livePrices={x.prices} radar={x.radar}
@@ -226,8 +249,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
               rows={x.rows} listRows={listRows} hasMore={x.hasMore} onFound={sel.select} steady={x.rsSteady} />
           )}
           <span className={css.spacer} />
-          <DataReceipt snapshotDate={x.listed?.snapshot_date} live={x.listed?.snapshot?.live} premarket={x.listed?.snapshot?.premarket} coverage={x.listed?.coverage}
-            notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, ...x.drops].filter(Boolean)} />
+          {receipt}
         </>} />
     )
   }
