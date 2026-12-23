@@ -688,3 +688,16 @@ whose ROOT fields disagree with each other, 128 match their own-time count and s
 NOT covered: the other failing causes (TICKER_REUSE_DIFFERENT_ISSUER, HISTORICAL_SPLIT_EVIDENCE_UNRESOLVED,
 LEDGER_SPLIT_UNRESOLVED, the gate B / C outliers, the gate G split case KUST). Every gate still decides; nothing publishes
 while one fails.
+
+## 20. Shares follow a split the prices were re-based for (2026-12-23) -- methodology MCAP_V1-M3.3
+A ticker's stored rows end where one of them is not confirmed as final (277 symbols in run-20261222T111500Z). The price
+authority still re-bases them for every later reference split, but the builder took splits only up to the ticker's last
+row, so its share count stayed behind: JOB, TOVX and KALA 30x, BTOC 16x, CDT 1,600x over their whole history. Gates B and
+C refused every refresh, correctly.
+- `price_authority.materialize` writes `basis_applied(ticker, effective, factor)` into the build input (outside
+  `content_sha`, which covers rows only); `build.rebased_for` reads it. A renamed symbol's old rows follow a split under
+  the new symbol (`stitched_closes`).
+- A row stored before a split is confirmed with the rounding its factor carries (JOB 6.45 against 6.4485 at x30).
+- Two different reference splits on one day hold the TICKER; before, they stopped the refresh (run-20261106).
+Measured on run-20261222T111500Z's own inputs (30 issuers named by gates B, C, G and R): ten of the twelve gate C blocks
+clear or shrink; HOST, OFAL and RBNE stay (a listed split their own counts contradict).
