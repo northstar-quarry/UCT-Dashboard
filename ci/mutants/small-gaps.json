@@ -325,6 +325,15 @@
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
    "expectRed": "108"
+  },
+  {
+   "id": "SG37",
+   "mutant": "a candle missing a price is graded as painted in no colour",
+   "file": "app/src/components/chart/engine/__tests__/vendorHarness/ourSide.js",
+   "from": "if (!p || !Number.isFinite(p.close)) return undefined",
+   "to": "if (!p || !Number.isFinite(p.close)) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.candleBody.test.js",
+   "expectRed": "a candle missing one of its prices"
   }
  ]
 }

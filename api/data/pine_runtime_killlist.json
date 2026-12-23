@@ -731,7 +731,8 @@
       "reason": "a probe script of an infinite value: five of its 30 reads (`math.min`, `==`, `math.sign`, a list's sum and largest value) differ, because this chart's columns hold no infinity where TradingView's do",
       "evidence": {
         "capture": "hist-check-113-rddt-1d-2026-12-23",
-        "verdict": "DIVERGE"
+        "verdict": "INCONCLUSIVE",
+        "lanes": "host lane DIVERGE (five of its 30 plots); on the host known-divergence list since, so the door asks the runtime lane, INCONCLUSIVE"
       },
       "liftWhen": "the engine keeps an infinite value through these five reads, then a runtime-on re-grade to MATCH on hist-check-113-rddt-1d-2026-12-23",
       "addedBy": "engine 142 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
@@ -743,7 +744,8 @@
       "reason": "a probe script of an infinite value: five of its 30 reads (`math.min`, `==`, `math.sign`, a list's sum and largest value) differ, because this chart's columns hold no infinity where TradingView's do",
       "evidence": {
         "capture": "hist-check-114-rddt-1d-2026-12-23",
-        "verdict": "DIVERGE"
+        "verdict": "INCONCLUSIVE",
+        "lanes": "host lane DIVERGE (five of its 30 plots); on the host known-divergence list since, so the door asks the runtime lane, INCONCLUSIVE"
       },
       "liftWhen": "the engine keeps an infinite value through these five reads, then a runtime-on re-grade to MATCH on hist-check-114-rddt-1d-2026-12-23",
       "addedBy": "engine 142 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
