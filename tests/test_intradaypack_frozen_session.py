@@ -13,8 +13,10 @@ Pinned here (intradaypack module doc, "A CLOSED SESSION IS NOT A FINISHED ONE"):
   * the default proof is the night pass's ledger, and a series written since the pass is not proven;
   * (review of #6052) a STALE series (its newest stored session older than the target) is held back too unless proven;
     the marker records the session the pack was built FOR and whether its pass had published; a fallback pack is
-    rebuilt ONCE when the pass publishes, under new shard URLs and a new seed (devices that took it ingest it again),
-    never again after; a pack the code before the gate built is never rebuilt and never republished over
+    rebuilt ONCE when the pass publishes, under new shard URLs and the SAME seed (round 2, R4: a new seed forced a full
+    ingest that lands nothing; with the same seed a device on the session before takes the rebuild's delta, which
+    carries the held-back session, and a device that took the fallback is not made to re-ingest), at most one attempt
+    per session per process even when the state file cannot be written; a pack the code before the gate built is never rebuilt and never republished over
     (`_republish_refusal`, `_live_manifest` fails closed), so 2026-12-21 / 2026-12-22 are left as devices hold them.
 """
 import json
@@ -170,13 +172,21 @@ def test_a_stale_series_newest_session_is_held_back_unless_proven(monkeypatch):
 
 # ── one loop step: the marker, the fallback's one rebuild, the pre-gate packs ───────────────────────────────────────
 class _Pub:
-    """`publish` without R2: records each manifest it is handed."""
+    """`publish` without R2: records each manifest (and its shards) it is handed."""
     def __init__(self):
         self.manifests = []
+        self.built = []
 
     def __call__(self, built):
         self.manifests.append(built["manifest"])
+        self.built.append(built)
         return built["manifest"]
+
+
+def _delta_times(built, sym="UBER", tf="60"):
+    import gzip
+    d = json.loads(gzip.decompress(built["shards"][built["manifest"]["delta"]["name"]]))
+    return d["tickers"].get(sym, {}).get(tf, {}).get("t", [])
 
 
 def _loop_env(monkeypatch, tmp_path, rows, *, published, live=None):
@@ -194,6 +204,7 @@ def _loop_env(monkeypatch, tmp_path, rows, *, published, live=None):
     monkeypatch.setattr(ip, "_pass_published", lambda sess: published["now"])
     monkeypatch.setattr(ip, "_session_proof", lambda sess: (lambda sym, tf: published["now"]))
     monkeypatch.setattr(ip, "_live_manifest", lambda: live["m"] if live else None)
+    monkeypatch.setattr(ip, "_proof_rebuilt", set())                   # a fresh process
     pub = _Pub()
     monkeypatch.setattr(ip, "publish", pub)
     real = ip.build
@@ -236,20 +247,45 @@ def test_a_fallback_pack_is_rebuilt_once_when_the_pass_publishes_under_new_urls(
     assert second["version"] == first["version"] == "2026-12-21"
     assert second["revision"] == 1 and _packed_versions(second) == [ip.REVISION_STRIDE]
     assert all(s["name"].endswith(f"/{ip.REVISION_STRIDE:03d}.json.gz") for s in second["shards"])
-    assert second["seed"] == first["seed"] + "r1"                       # every device that took the fallback re-ingests
+    # R4: the SAME seed. barsPackClient skips a version it holds when the seed is unchanged (`localV === version`,
+    # :305), so a device that took the fallback is not forced into a full ingest; a device on the session before has
+    # the same seed and takes the DELTA (:319), which now carries the held-back session.
+    assert second["seed"] == first["seed"]
+    assert FROZEN["t"] not in _delta_times(pub.built[0])               # the fallback's delta held Monday back
+    assert FROZEN["t"] in _delta_times(pub.built[1])                   # the rebuild's delta carries it
+    assert second["delta"]["name"] == first["delta"]["name"]           # (the one `{date}/delta` URL: module doc caveat)
     assert _state(tmp_path) == {"session": 20261221, "final": True, "revision": 1}
     assert ip._should_build_now(later) is False                        # once
     assert len(pub.manifests) == 2
 
 
-def test_a_revision_has_its_own_urls_and_seed(monkeypatch):
+def test_one_rebuild_attempt_per_session_even_when_the_state_file_cannot_be_written(monkeypatch, tmp_path):
+    published = {"now": False}
+    pub = _loop_env(monkeypatch, tmp_path, FRIDAY + [FROZEN], published=published)
+    later = _et(2026, 12, 22, 7, 10)
+    real_should = ip._should_build_now
+    monkeypatch.setattr(ip, "_should_build_now", lambda now=None: real_should(now or later))
+    monkeypatch.setattr(ip, "_fallback_due", lambda sess, now: True)
+    assert ip._run_once()["revision"] == 0                             # the fallback, its state written
+    published["now"] = True
+    real_write = ip._write_marker
+    monkeypatch.setattr(ip, "_write_marker", lambda s, c=0.0, final=None, revision=0: real_write(s, c))   # no state
+    assert ip._run_once()["revision"] == 1                             # the rebuild; its state never lands
+    assert _state(tmp_path) == {"session": 20261221, "final": False, "revision": 0}
+    assert ip._should_build_now(later) is False                        # one attempt: not every 30 min
+    assert ip._run_once() is None and len(pub.manifests) == 2
+    monkeypatch.setattr(ip, "_proof_rebuilt", set())                   # CONTROL: a new process tries once more
+    assert ip._should_build_now(later) is True
+
+
+def test_a_revision_has_its_own_urls_and_the_same_seed(monkeypatch):
     plain = _build(monkeypatch, FRIDAY + [FROZEN], proven=lambda sym, tf: True)
     monkeypatch.setattr(ip, "_last_complete_session_ymd", lambda *a, **k: 20261221)
     again = ip.build(num_shards=1, tickers=["UBER"], proven=lambda sym, tf: True, revision=2)
     assert [s["idx"] for s in plain["manifest"]["shards"]] == [0]
     assert [s["idx"] for s in again["manifest"]["shards"]] == [2 * ip.REVISION_STRIDE]
     assert set(again["shards"]) == {"intradaypack/2026-12-21/2000.json.gz", "intradaypack/2026-12-21/delta.json.gz"}
-    assert again["manifest"]["seed"] == plain["manifest"]["seed"] + "r2" and again["manifest"]["revision"] == 2
+    assert again["manifest"]["seed"] == plain["manifest"]["seed"] and again["manifest"]["revision"] == 2
     import pytest
     with pytest.raises(ip.BarsPackError):
         ip.build(num_shards=1, tickers=["UBER"], proven=lambda sym, tf: True, revision=ip.MAX_REVISION + 1)

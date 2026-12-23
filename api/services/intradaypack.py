@@ -50,9 +50,16 @@ DARK by default: INTRADAYPACK_ENABLED=1 to build. Strictly additive on the clien
     same date"), so a second build of a session under the same URLs reaches nobody who took the first. So:
     (a) A FALLBACK build (no pass published: `final` False in the marker's state file) is rebuilt ONCE when the pass
         later publishes for that session (`_should_build_now`), under a NEW shard namespace (`revision`: shard idx +
-        revision x REVISION_STRIDE; the router and the edge take any 1-4 digit idx) and a new `seed` (`r<revision>`),
-        which makes every device that took the fallback ingest it in full from the new URLs (barsPackClient: a seed
-        change is a full ingest). The next session's pack carries the plain seed again (one more full ingest).
+        revision x REVISION_STRIDE; the router and the edge take any 1-4 digit idx) and the SAME `seed`: new devices
+        and the edge get the rebuilt shards; a device still on the session before takes the rebuild's DELTA, which
+        carries the held-back session (`mergeDelta`: the delta wins); a device that took the fallback keeps it (same
+        version and seed) and gets the session from /api/bars and the next pack's delta. ⛔ NEVER a new seed for a
+        rebuild (review of #6052, round 2, R4): a seed change is a FULL ingest, and a full ingest keeps any local
+        record at least as deep as the pack's (barsIDB `_keepLocalOverPack`; `_closeMismatch(null)` is false), so the
+        held-back session never landed, devices on the session before lost the delta that adds it, and every device
+        paid two full downloads. Caveat: `{date}/delta` has no revision, so the edge may serve the fallback's delta
+        for up to a day (fewer rows of the session, never wrong ones). At most ONE rebuild attempt per session per
+        process (`_proof_rebuilt`), so a state file that cannot be written never re-uploads every loop.
     (b) Coverage rebuilds keep the marker's revision (never a namespace a device already cached for other bars).
     (c) A pack built by the code before this one (no state file for its session: `legacy`) is NEVER rebuilt, and
         `publish` refuses a version the live manifest holds when that manifest carries no `session` (built before this
@@ -353,8 +360,7 @@ def build(num_shards: int = NUM_SHARDS, tickers: list[str] | None = None,
     shards[delta_key] = delta_gz
 
     seed = hashlib.md5(",".join(sorted(included)).encode()).hexdigest()[:12]
-    if revision:
-        seed += f"r{revision}"     # every device that took this version's earlier revision ingests this one in full
+    # ⛔ the same seed for every revision (module doc, R4): a new seed would force a full ingest that lands nothing
     manifest = {
         "version": date,
         "seed": seed,
@@ -531,11 +537,15 @@ def _should_build_now(now: datetime | None = None) -> bool:
     st = _marker_state(m_sess)
     if st["legacy"]:
         return False        # built by the code before the gate: never rebuilt under its version (module doc)
-    if not st["final"] and _pass_published(sess):
+    if not st["final"] and int(sess) not in _proof_rebuilt and _pass_published(sess):
         return True         # the fallback, once the pass has published: rebuilt ONCE, in a new namespace
     if m_ratio < _COMPREHENSIVE_RATIO:
         return _coverage_ratio() >= m_ratio + _COVERAGE_IMPROVE_MIN
     return False
+
+
+#: sessions whose fallback this process has already tried to rebuild (one attempt each, whatever the state file says)
+_proof_rebuilt: set = set()
 
 
 def _revision_for(session_ymd: int, final: bool) -> int:
@@ -567,6 +577,9 @@ def _run_once() -> dict | None:
     # read BEFORE the build: the pack is final only if the pass had published before the proof was read
     final = _pass_published(sess)
     rev = _revision_for(sess, final)
+    m_sess, _ = _read_marker()
+    if int(sess) == int(m_sess) and final and not _marker_state(m_sess)["final"]:
+        _proof_rebuilt.add(int(sess))        # the fallback's proof rebuild: ONE attempt, before anything can fail
     why = _republish_refusal(_session_date(sess).isoformat(), sess, rev, _live_manifest())
     if why:
         log.warning("[intradaypack] session %s not built: %s", sess, why)

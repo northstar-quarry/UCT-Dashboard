@@ -30,7 +30,7 @@ every `fix` row (old and new) to a JSONL plan with its sha256.
 APPLY (--apply PLAN --plan-sha256 SHA): only the rows of a reviewed plan, only in quiet hours (`bars_vendor_check.
 _must_stop`: never 04:00-20:00 ET) AND only once the night's packs are out (`night_refusal`: the seed's marker
 `ffseed._read_marker` and the intraday pack's (`intradaypack._read_marker`, with its state `final`) at or past the last
-closed session; in practice from ~01:10-04:25 ET to 04:00 ET), never a ticker whose split is pending
+closed session, and no seed gated retry due (`ffseed.gated_retry_due`); in practice from ~01:10-04:25 ET to 04:00 ET), never a ticker whose split is pending
 (`bars_regrain._split_pending`). ⛔ Why the markers (review of #6052, finding 4): `_must_stop`'s other checks (the night
 fill, a split run, the settle) are the WORKER PROCESS's in-memory state, always idle in this separate CLI process, so
 only its clock bites here; and a write between the night pass and the packs bumps the series' rev (`_swap` ->
@@ -233,7 +233,7 @@ def _five(x) -> Optional[tuple]:
 
 
 def night_refusal(now: Optional[datetime] = None, *, seed_marker=None, pack_marker=None, pack_state=None,
-                  last_closed=None) -> Optional[str]:
+                  last_closed=None, retry_due=None) -> Optional[str]:
     """Why a write must wait for the night's packs, or None (module doc, APPLY). Read from the PUBLISHED markers on
     disk (the worker's DATA_DIR), never from in-process state: the seed's (`ffseed._read_marker`) and the intraday
     pack's (`intradaypack._read_marker` + its state: a fallback build waits for its proof rebuild) must both be at or
@@ -244,10 +244,15 @@ def night_refusal(now: Optional[datetime] = None, *, seed_marker=None, pack_mark
         seed = int((seed_marker or ffseed._read_marker)() or 0)
         ip_sess = int((pack_marker or intradaypack._read_marker)()[0] or 0)
         st = (pack_state or intradaypack._marker_state)(ip_sess)
+        # the seed's gated retry (a file and the clock: it reads the same from a CLI) re-runs the pass and the packs
+        # in the same quiet gap; a write now would void what it proves
+        retry = (retry_due or ffseed.gated_retry_due)(now)
     except Exception as e:  # noqa: BLE001
         return f"the night's markers are unreadable ({type(e).__name__}): nothing written"
     if not sess:
         return "no last closed session (no Eastern clock): nothing written"
+    if retry is not None:
+        return f"the seed's gated retry is due for {retry}: nothing written"
     if seed < int(sess):
         return f"the seed has not published session {sess} (its marker: {seed}): nothing written"
     if ip_sess < int(sess) or not st.get("final"):

@@ -276,3 +276,18 @@ def test_a_null_price_or_volume_is_never_written(store, tmp_path):
     assert (res["written"], res["null"]) == (0, 1)
     assert _row(sq) == FROZEN
     assert dr._five([1, 2, 3, 4, None]) is None and dr._five([1, 2, 3, 4, 5]) == (1.0, 2.0, 3.0, 4.0, 5)
+
+
+def test_night_refusal_waits_for_the_seeds_gated_retry(store, monkeypatch):
+    """(review of #6052, round 2) the seed's gated retry re-runs the pass and the packs in the same quiet gap: while it
+    is due (`ffseed.gated_retry_due`, a file and the clock: the same answer in a CLI), nothing is written."""
+    from datetime import date
+    from api.services import ffseed
+    late = datetime(2026, 12, 23, 3, 55, tzinfo=ET)
+    _publish_markers(20261222, 20261222)
+    assert dr.night_refusal(late) is None                                           # CONTROL: no retry file
+    monkeypatch.setattr(ffseed, "gated_retry_due", lambda now=None: date(2026, 12, 22))
+    assert "gated retry" in dr.night_refusal(late)
+    sq = store
+    assert "gated retry" in dr.apply([], "t1", now=late, pending=set())["refused"]
+    assert "gated retry" in dr.undo("t1", now=late, pending=set())["refused"]
