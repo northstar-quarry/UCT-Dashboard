@@ -22,7 +22,6 @@ with no data is reported in `missing` rather than drawn.
 from __future__ import annotations
 
 import datetime as _dt
-import json
 import logging
 import math
 import os
@@ -161,23 +160,16 @@ def _snapshot_series(key: str) -> dict:
     """{snapshot date: value} for one DAILY metric from the collector's rows. Daily
     series only — a weekly survey must be dated by its survey date (aaii_store)."""
     try:
-        from api.services import breadth_monitor as bm
+        from api.services import breadth_monitor as bm, breadth_snapshot_values
         with bm._conn() as c:
-            rows = c.execute("SELECT date, metrics FROM breadth_snapshots ORDER BY date ASC").fetchall()
+            rows = list(breadth_snapshot_values.by_day(c, key))
     except Exception as exc:
         _log.info("positioning: snapshot read failed (%s)", type(exc).__name__)
         return {}
     out = {}
-    for row in rows:
-        d = _iso10(row[0])
-        try:
-            m = json.loads(row[1]) if row[1] else None
-        except Exception:
-            m = None
-        if not d or not isinstance(m, dict):
-            continue
-        v = _finite(m.get(key))
-        if v is not None:
+    for day, value in rows:
+        d, v = _iso10(day), _finite(value)
+        if d and v is not None:
             out[d] = v
     return out
 

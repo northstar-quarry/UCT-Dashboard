@@ -29,7 +29,6 @@ how a survey series acquires a point nobody took.
 """
 from __future__ import annotations
 
-import json
 import logging
 from typing import Optional
 
@@ -93,32 +92,21 @@ def _from_snapshots(key: str) -> dict:
     revision is.
     """
     try:
-        from api.services import breadth_monitor as bm
+        from api.services import breadth_monitor as bm, breadth_snapshot_values
     except Exception:
         return {}
     out = {}
     try:
         with bm._conn() as c:
-            rows = c.execute(
-                "SELECT date, metrics FROM breadth_snapshots ORDER BY date ASC"
-            ).fetchall()
+            rows = list(breadth_snapshot_values.by_day(c, key, _SURVEY_DATE_KEY))
     except Exception as e:
         _log.warning("aaii: snapshot read failed (%s) — archive only", e)
         return {}
-    for row in rows:
-        raw = row[1] if not hasattr(row, "keys") else row["metrics"]
-        if not raw:
-            continue
-        try:
-            m = json.loads(raw)
-        except Exception:
-            continue
-        if not isinstance(m, dict):
-            continue
-        v = _finite(m.get(key))
+    for _day, value, surveyed in rows:
+        v = _finite(value)
         if v is None:
             continue
-        d = _iso10(m.get(_SURVEY_DATE_KEY))
+        d = _iso10(surveyed)
         if d is None:
             # ⛔ NOT DATED BY THE SNAPSHOT'S OWN DAY. See the module header: that
             # would turn one survey into one observation per trading day.
