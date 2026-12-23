@@ -993,11 +993,11 @@ def test_every_member_delete_in_every_alert_store_uses_an_index(stores):
 
 def test_every_auth_db_delete_the_sweep_runs_uses_an_index(tmp_path):
     from api.services import tombstone_sweep, inbound_alerts, alert_durability, web_push, app_push, device_login
-    from api.services import app_live_activity
+    from api.services import app_live_activity, push_senders
     from api.services import indicator_alert_service as ias, alert_fired_log as afl, alert_rev_migration as arm
     conn = sqlite3.connect(tmp_path / "auth.db")
     for ddl in (inbound_alerts._SCHEMA, alert_durability._SCHEMA, web_push._SCHEMA, app_push._SCHEMA,
-                device_login._SCHEMA, app_live_activity._SCHEMA,
+                device_login._SCHEMA, app_live_activity._SCHEMA, push_senders._SCHEMA,
                 ias._SCHEMA, afl._SCHEMA, arm._SCHEMA):
         conn.executescript(ddl)
     scans = []
