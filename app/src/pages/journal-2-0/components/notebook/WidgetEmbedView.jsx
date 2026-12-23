@@ -73,6 +73,7 @@ const EMBED_COMPONENTS = {
   // host — no /charts widget exists behind them (registry `captureOnly`).
   screener: lazyLeaf(() => import('./ScreenerEmbed')),
   cot: lazyLeaf(() => import('./CotEmbed')),
+  visual: lazyLeaf(() => import('./VisualEmbed')),
   modelbook: lazyLeaf(() => import('./ModelBookEmbed')),
   // The rest of the Charts page (2026-12-23): two lazy modules, so only a drawn chart loads the chart library.
   ...Object.fromEntries(['nhnl', 'volumescan', 'profile', 'optionsflow', 'periodsort'].map((k) => [k, lazyLeaf(() => import('./boardLists'), undefined, k)])),

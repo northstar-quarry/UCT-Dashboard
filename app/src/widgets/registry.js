@@ -905,6 +905,17 @@ const PANEL_MANIFESTS = {
       && Array.isArray(p?.columns) && p.columns.length > 0
       && typeof p?.total === 'number' && Number.isFinite(p.total) && p.total >= 0,
   },
+  // A picture card (visualCapture.js): `view` picks the drawing, `data` is its finished figures.
+  visual: {
+    labels: { header: 'Picture', menu: 'Picture', tab: 'Picture' },
+    defaults: { w: 6, h: 8, minW: 3, minH: 4 },
+    placement: _NARROW,
+    menus: _NO_MENU,
+    captureOnly: true,
+    paramsSchema: [..._keys('string', 'view', 'title', 'day', 'clock'), _key('data', 'json', true)],
+    plainText: (p) => `[picture: ${p?.title || 'market'}${p?.day ? ` ${p.day}` : ''}]`,
+    reconstructable: (p) => _isRecord(p?.data),
+  },
   cot: {
     labels: { header: 'COT Positioning', menu: 'COT Positioning', tab: 'COT' },
     defaults: { w: 5, h: 8, minW: 3, minH: 4 },

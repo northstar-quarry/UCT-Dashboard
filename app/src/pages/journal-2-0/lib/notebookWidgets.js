@@ -113,6 +113,11 @@ export const CAPTURE_KINDS = Object.freeze([
   { id: 'scatter', title: 'Market map', description: 'Your axes from Charts, frozen', keywords: ['scatter'] },
   { id: 'profile', title: 'Stock profile', cmd: 'profile', description: 'What it does, its year and its last earnings' },
   { id: 'periodsort', title: 'Period sort', day: 1, description: 'The strongest stocks over your dates', keywords: ['periodsort'] },
+  // The picture cards: `as` is the widget kind each inserts.
+  { id: 'breadthRibbon', as: 'visual', title: 'Breadth heat ribbon', description: 'Three months of breadth in color', keywords: ['ribbon', 'visual'] },
+  { id: 'breadthToday', as: 'visual', title: 'Breadth today', description: 'Six charts of the session', keywords: ['visual'] },
+  { id: 'marketTide', as: 'visual', title: 'Market Tide', description: 'Call against put money through the day', keywords: ['tide', 'visual'] },
+  { id: 'weekAhead', as: 'visual', title: 'The week ahead', description: "The week's earnings and events", keywords: ['week', 'visual'] },
 ].map((k) => ({ wave: 4, group: 'more', ...k,
   // Review m-2: a capture that fails says it failed; only the module not loading rejects (the menu's lost chunk).
   capture: (p) => slashCaptures().then((m) => m[k.id](p).catch(() => ({ ok: false, reason: 'failed' }))) })))
