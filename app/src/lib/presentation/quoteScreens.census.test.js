@@ -48,6 +48,8 @@ export const MIGRATED = {
  *  too: its "Ends today" expiry is the ET day's end (`marketTime.etEndOfDay`), never the phone's `setHours`. */
 export const DATE_MIGRATED = {
   'components/mobile/stockPageModel.js': 0,
+  'components/research/sections/NewsSection.jsx': 0,
+  'utils/timeAgo.js': 0,
   'pages/charts/mobile/MobileAlertSheet.jsx': 0,
   'pages/charts/widgets/newsFeedModel.js': 0,
   'pages/today/Today.jsx': 0,
