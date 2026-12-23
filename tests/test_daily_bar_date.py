@@ -65,10 +65,24 @@ def test_before_1990_too_and_nothing_else_is_a_date():
         t = midnight(dt.date(2025, 1, 3)) + hours * 3600
         assert ic.bar_open_instant(t, "D") == t
     assert ic.bar_date_key(True, "D") is None and ic.bar_date_key(math.nan, "D") is None
+
+
+def test_the_stores_own_key_is_the_date_it_spells():
+    """(2026-12-23) a ``YYYYMMDD`` int: what an alert and the nightly scan are handed. It read as no date at all, so every
+    calendar read was blank there and a comparison with it answered 0."""
     d = dt.date(1950, 1, 1)
-    while d.year < 2050:                                       # a YYYYMMDD int is never read as a midnight
-        assert ic.bar_open_instant(d.year * 10000 + d.month * 100 + d.day, "D") is None
+    while d.year < 2050:
+        n = d.year * 10000 + d.month * 100 + d.day
+        for tf in ("D", "W", "M"):
+            assert ic.bar_date_key(n, tf) == d.isoformat()
+            assert ic.bar_open_instant(n, tf) == ic.bar_open_instant(d.isoformat(), tf) is not None
+        assert ic.bar_date_key(n, "60") is None
         d += dt.timedelta(days=1)
+    for n in (20250230, 20251301, 20250100, 19000100, 20250115.5, 1, 99999999):
+        assert ic.bar_date_key(n, "D") is None, n
+    every = [bar(int((dt.date(2025, 1, 1) + dt.timedelta(days=i)).strftime("%Y%m%d")), i) for i in range(30)]
+    assert ic.keeps_midnight_instants(every, "D") is False
+    assert list(run("dayofmonth", every)) == [i + 1 for i in range(30)]
 
 
 def test_a_market_that_trades_every_day_keeps_its_midnight_open():
