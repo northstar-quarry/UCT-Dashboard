@@ -306,6 +306,52 @@ def test_the_spend_file_lives_on_the_volume_only():
     assert path is None or os.path.isdir(os.path.dirname(path))
 
 
+NOON = 1_797_872_400.0
+
+
+def _two(kind, tmp_path):
+    p = str(tmp_path / f"{kind.__name__}.json")
+    return kind(1.0, p), kind(1.0, p)
+
+
+def test_two_processes_count_one_days_spend(tmp_path):
+    """web's leader and its jobs process both buy tweets. The plain Budget loses the other's spend; this one adds it."""
+    for kind, total in ((socialdata.Budget, 0.5), (tio.SharedBudget, 0.7)):      # really spent: 0.7
+        leader, jobs = _two(kind, tmp_path)
+        leader.note(1000, NOON), jobs.note(500, NOON), leader.note(1000, NOON), jobs.note(1000, NOON)
+        assert kind(1.0, leader.path).spent(NOON) == pytest.approx(total), kind
+    assert leader.spent(NOON) == jobs.spent(NOON) == pytest.approx(0.7)
+    assert not leader.allows(True, NOON) and leader.allows(False, NOON)      # background stops at 70% of the SHARED day
+    assert leader.spent(NOON + 86400) == 0.0
+
+
+def test_a_spend_file_that_cannot_be_read_never_lowers_the_day(tmp_path):
+    b = tio.SharedBudget(1.0, str(tmp_path / "spend.json"))
+    b.note(1000, NOON)
+    (tmp_path / "spend.json").write_text("{half a fi", encoding="utf-8")
+    assert b.spent(NOON) == pytest.approx(0.2)
+    b.note(1000, NOON)
+    assert tio.SharedBudget(1.0, b.path).spent(NOON) == pytest.approx(0.4)
+
+
+def test_additions_at_the_same_moment_are_all_counted(tmp_path):
+    pytest.importorskip("fcntl")                                             # the lock the pod has; not on Windows
+    import threading
+    both = _two(tio.SharedBudget, tmp_path)
+    ts = [threading.Thread(target=lambda b=b: [b.note(1, NOON) for _ in range(100)]) for b in both for _ in range(3)]
+    [t.start() for t in ts], [t.join() for t in ts]
+    assert both[0].spent(NOON) == pytest.approx(600 * socialdata.USD_PER_ITEM)
+
+
+def test_web_shares_its_spend_count():
+    import subprocess
+    import sys
+    out = subprocess.run([sys.executable, "-c", "from api.services import socialdata as s, twitterapi_io as t; "
+                          "print(type(s.BUDGET) is t.SharedBudget, s.BUDGET.limit)"], capture_output=True, text=True,
+                         env={k: v for k, v in os.environ.items() if k != "SOCIALDATA_DAILY_USD"})
+    assert out.stdout.split() == ["True", "1.0"], out.stderr
+
+
 @pytest.mark.parametrize("flag, key, on", [("1", "", True), ("0", "k", False), ("", "k", True), (None, "k", True), (None, "", False)])
 def test_removing_the_old_vendors_switch_does_not_stop_the_poller(monkeypatch, flag, key, on):
     monkeypatch.setenv("SOCIALDATA_API_KEY", key)

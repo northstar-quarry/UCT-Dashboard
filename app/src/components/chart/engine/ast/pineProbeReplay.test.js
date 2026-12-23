@@ -255,8 +255,9 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
       // syminfo-type (ENGINE NUMBER PENDING): this script reads `syminfo.type` (lines 155-161), which now resolves as a
       // symbol-scoped name instead of refusing, so its Resolver walks further: 1430 -> 1480 steps (both paths alike).
       // Engine 135: a length that may divide is worked out before the call reads it (`cutLengths`): 1480 -> 1494, same refusals.
+      // Engine 141 (small built-ins): 17 nodes more are walked, 1494 -> 1511; its refusals are the same, word for word.
       '72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt': {
-        plain: [92, 1494, '30f78c3fddc03932'], manifest: [92, 1494, '30f78c3fddc03932'] },
+        plain: [92, 1511, 'e58cfba34b2c17d0'], manifest: [92, 1511, 'e58cfba34b2c17d0'] },
     }
     const got = {}
     for (const name of Object.keys(PINNED)) {

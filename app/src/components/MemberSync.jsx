@@ -5,16 +5,20 @@
 // over with that member's counter; signed out, nothing runs.
 // It also carries the member's display preferences host (components/a11y/DisplayPrefsHost.jsx, Lane A): riding this
 // lazy leaf costs the entry nothing, where a lazy host of its own put the Notebook first open over its byte budget.
+// And, for the same reason, the return-to-the-app refresh (components/ResumeRevalidate.jsx, lane SP): a lazy mount of its
+// own in Layout cost the Notebook first open 608 B against 364 B of room.
 import { useEffect } from 'react'
 import { useSWRConfig } from 'swr'
 import { useAuth } from '../context/AuthContext'
 import { startMemberSync } from '../lib/memberSync'
 import DisplayPrefsHost from './a11y/DisplayPrefsHost'
+import ResumeRevalidate from './ResumeRevalidate'
 
 export default function MemberSync() {
   const { user, loading } = useAuth()
   const { cache } = useSWRConfig()
   const id = !loading && user ? user.id : null
   useEffect(() => (id == null ? undefined : startMemberSync({ cache })), [id, cache])
-  return <DisplayPrefsHost />
+  if (id == null) return <DisplayPrefsHost />
+  return <><ResumeRevalidate /><DisplayPrefsHost /></>
 }
