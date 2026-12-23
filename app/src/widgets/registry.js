@@ -112,9 +112,17 @@ export const SCREENER_CAPTURE_ROW_CAP = 50
 export const COT_CAPTURE_GROUPS = Object.freeze(['commercials', 'largeSpecs', 'smallSpecs'])
 
 // A captured Charts widget: its payload keys, whether it holds rows, and its first names for the note's search line.
-const _keys = (type, ...keys) => keys.map((key) => ({ key, type }))
+const _key = (key, type, required) => (required ? { key, type, required } : { key, type })
+const _keys = (type, ...keys) => keys.map((key) => _key(key, type))
 const _hasRows = (r) => Array.isArray(r) && r.length > 0
 const _names = (r) => (_hasRows(r) ? ` ${r.slice(0, 10).map((x) => x.sym || x.ticker || x.label).join(' ')}` : '')
+// Values most entries share, written once: this file is in the Notebook's first open, where every byte is counted.
+const _ON_BOARD = { workspace: true, tab: true, mobile: false, journal: false }
+const _ON_BOARD_AND_PHONE = { ..._ON_BOARD, mobile: true }
+const _NO_MENU = { ..._ON_BOARD, workspace: false, tab: false }
+const _NARROW = { family: 'panel', fill: 'narrow' }
+const _WIDE = { family: 'panel', fill: 'wide' }
+const _SETTINGS = { key: 'settings', type: 'json' }
 const _isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const _isIsoDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
 
@@ -333,13 +341,13 @@ function snapshotManifest(label, payloadSchema, plainText) {
   return {
     labels: { header: label, menu: label, tab: label },
     defaults: { w: 6, h: 8, minW: 3, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: false, tab: false, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _NO_MENU,
     captureOnly: true,
     themeFollow: true,
     paramsSchema: [
-      { key: 'asOf', type: 'string', required: true },    // ISO UTC, stamped by the server
-      { key: 'source', type: 'string' },                   // broker | manual | mixed | market
+      _key('asOf', 'string', true),    // ISO UTC, stamped by the server
+      _key('source', 'string'),                   // broker | manual | mixed | market
       ...[...(typeof payloadSchema === 'string' ? payloadSchema.split(' ') : payloadSchema), ..._SNAP_COMMON].map(_snapField),
       { key: 'share', type: 'boolean', default: false },   // the member's publish switch (an editor transaction)
     ],
@@ -361,8 +369,8 @@ function blockManifest(label, paramsSchema, line) {
   return {
     labels: { header: label, menu: label, tab: label },
     defaults: { w: 6, h: 4, minW: 3, minH: 2 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: false, tab: false, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _NO_MENU,
     captureOnly: true,
     block: true,
     themeFollow: true,
@@ -388,11 +396,11 @@ const PANEL_MANIFESTS = {
     menus: { workspace: true, tab: true, mobile: true, journal: true },
     themeFollow: false,
     paramsSchema: [
-      { key: 'symbol', type: 'symbol', required: true },
+      _key('symbol', 'symbol', true),
       { key: 'tf', type: 'tf', default: 'D' },
-      { key: 'from', type: 'ts' },              // visible-range start at capture
-      { key: 'to', type: 'ts' },                // visible-range end = the anchor
-      { key: 'settings', type: 'json' },        // fully-MERGED chart settings blob
+      _key('from', 'ts'),              // visible-range start at capture
+      _key('to', 'ts'),                // visible-range end = the anchor
+      _SETTINGS,        // fully-MERGED chart settings blob
     ],
     plainText: (p) => `[chart: ${p.symbol} ${tfText(p.tf)}]`,
     reconstructable: chartReconstructable,
@@ -401,49 +409,47 @@ const PANEL_MANIFESTS = {
   watchlist: {
     labels: { header: 'Watchlist', menu: 'Watchlist', tab: 'Watchlist' },
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: true, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD_AND_PHONE,
     themeFollow: true,
     paramsSchema: [
-      { key: 'watchKey', type: 'string', required: true },  // 'flagged' | user:<id> | community:<id> | tag:<color>
-      { key: 'watchName', type: 'string' },
-      { key: 'watchTab', type: 'string' },
-      { key: 'settings', type: 'json' },
-      { key: 'cols', type: 'json' },            // column layout lives in localStorage, NOT opts — freeze it
-      { key: 'symbols', type: 'json' },         // resolved membership at capture (lists mutate/delete)
+      _key('watchKey', 'string', true),  // 'flagged' | user:<id> | community:<id> | tag:<color>
+      ..._keys('string', 'watchName', 'watchTab'),
+      _SETTINGS,
+      _key('cols', 'json'),            // column layout lives in localStorage, NOT opts — freeze it
+      _key('symbols', 'json'),         // resolved membership at capture (lists mutate/delete)
       // The captured LIST as it stood (owner-approved payload freeze, panel
       // batch 3): {sym, note, price, chgPct} per row — lists mutate and
       // delete, so the payload is the only durable record. Rendered by
       // FrozenList (the live Watchlists page is a page-grade renderer — the
       // P2 disqualification).
-      { key: 'rows', type: 'json' },
+      _key('rows', 'json'),
     ],
     plainText: (p) => `[watchlist: ${p.watchName || p.watchKey}${Array.isArray(p.symbols) ? ` — ${p.symbols.length} symbols` : ''}]`,
-    reconstructable: (p) => Array.isArray(p?.rows) && p.rows.length > 0,
+    reconstructable: (p) => _hasRows(p?.rows),
     liveCapable: false,
   },
   themes: {
     labels: { header: 'Themes', menu: 'Theme Tracker', tab: 'Themes' },
     defaults: { w: 6, h: 10, minW: 3, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: true, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD_AND_PHONE,
     themeFollow: true,
     paramsSchema: [
       { key: 'period', type: 'enum', options: ['1d', '1w', '1m', '3m', '1y', 'ytd'], default: '1d' },
       { key: 'sortDir', type: 'enum', options: ['asc', 'desc'], default: 'desc' },
-      { key: 'openTheme', type: 'string' },
-      { key: 'search', type: 'string' },
-      { key: 'selectedSym', type: 'symbol' },
-      { key: 'settings', type: 'json' },        // GLOBAL theme_tracker_settings — merged copy
+      ..._keys('string', 'openTheme', 'search'),
+      _key('selectedSym', 'symbol'),
+      _SETTINGS,        // GLOBAL theme_tracker_settings — merged copy
       // The captured LEADERBOARD as it stood (owner-approved payload freeze,
       // panel batch 3): {sym: ETF ticker, note: theme name, chgPct: period
       // return, extraValue: top holdings} per row. The taxonomy versions
       // forward and returns have no as-of endpoint — the payload is the only
       // honest record of that day's ranking. Rendered by FrozenList.
-      { key: 'rows', type: 'json' },
+      _key('rows', 'json'),
     ],
     plainText: (p) => `[themes: ${p.period}${p.openTheme ? ` — ${p.openTheme}` : ''}]`,
-    reconstructable: (p) => Array.isArray(p?.rows) && p.rows.length > 0,
+    reconstructable: (p) => _hasRows(p?.rows),
     liveCapable: false,
   },
   scanner: {
@@ -451,23 +457,23 @@ const PANEL_MANIFESTS = {
     // minW matches the Watchlist widget (2) so the Scanner can be narrowed to a
     // thin rail; the results table scrolls/shrinks rather than forcing a wide cell.
     defaults: { w: 8, h: 10, minW: 2, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: true, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD_AND_PHONE,
     themeFollow: true,
     paramsSchema: [
-      { key: 'scanKey', type: 'string', required: true },   // the WIRE contract (names get re-copywritten)
-      { key: 'scanName', type: 'string' },                   // display copy at capture
-      { key: 'settings', type: 'json' },
-      { key: 'cols', type: 'json' },
-      { key: 'asOf', type: 'string' },                       // backend ET stamp shown in the footer
+      _key('scanKey', 'string', true),   // the WIRE contract (names get re-copywritten)
+      _key('scanName', 'string'),                   // display copy at capture
+      _SETTINGS,
+      _key('cols', 'json'),
+      _key('asOf', 'string'),                       // backend ET stamp shown in the footer
       // The captured RESULT LIST (owner-approved payload freeze): ranked
       // symbols with price/±% as they stood. Rendered by FrozenList — the
       // live Watchlists-page table is a page-grade renderer (the P2
       // disqualification), so the embed renders the payload, not the page.
-      { key: 'rows', type: 'json' },
+      _key('rows', 'json'),
     ],
     plainText: (p) => `[scanner: ${p.scanName || p.scanKey}]`,
-    reconstructable: (p) => Array.isArray(p?.rows) && p.rows.length > 0,                     // scans are strictly as-of-now, no date parameter
+    reconstructable: (p) => _hasRows(p?.rows),                     // scans are strictly as-of-now, no date parameter
     liveCapable: false,
   },
   fundamentals: {
@@ -478,19 +484,19 @@ const PANEL_MANIFESTS = {
     // dock:'below-chart' — the fundamentals strip always docks under a chart when one
     // exists (a short full-width strip beneath it), not into the sidebar rail.
     placement: { family: 'panel', fill: 'wide', dock: 'below-chart' },
-    menus: { workspace: true, tab: true, mobile: true, journal: false },
+    menus: _ON_BOARD_AND_PHONE,
     themeFollow: true,
     paramsSchema: [
-      { key: 'symbol', type: 'symbol', required: true },
+      _key('symbol', 'symbol', true),
       // Freeze the EFFECTIVE view — the widget silently falls annual↔quarterly
       // when a dataset is missing, and the capture must show what was shown.
       { key: 'view', type: 'enum', options: ['annual', 'quarterly', 'analyst', 'ownership'], default: 'quarterly', live: true },
-      { key: 'company', type: 'string' },
-      { key: 'settings', type: 'json' },        // GLOBAL fundamentals_settings — merged copy
+      _key('company', 'string'),
+      _SETTINGS,        // GLOBAL fundamentals_settings — merged copy
       // The captured table itself ({annual[], quarterly[]}) — owner-approved
       // payload freeze: reported rows are immutable and a few KB, and there
       // is no as-of endpoint, so the payload IS the only honest re-render.
-      { key: 'data', type: 'json' },
+      _key('data', 'json'),
     ],
     plainText: (p) => `[fundamentals: ${p.symbol} — ${String(p.view || 'quarterly').replace(/^./, c => c.toUpperCase())}]`,
     reconstructable: (p) => !!(p?.data && (p.data.annual?.length || p.data.quarterly?.length)),
@@ -499,19 +505,19 @@ const PANEL_MANIFESTS = {
   breadth: {
     labels: { header: 'Breadth', menu: 'Breadth', tab: 'Breadth' },
     defaults: { w: 8, h: 10, minW: 4, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
       { key: 'hiddenMetrics', type: 'json', default: [] },
       { key: 'tileStyle', type: 'enum', options: ['values', 'spark', 'area', 'ghost'], default: 'values' },
-      { key: 'settings', type: 'json' },        // GLOBAL breadth_widget_settings — merged copy
+      _SETTINGS,        // GLOBAL breadth_widget_settings — merged copy
       // A mid-session capture shows the LIVE intraday row, which the system
       // DISCARDS at the 4:15 collector — no endpoint can serve it back. The
       // frozen row is the only honest record of what the user saw.
-      { key: 'row', type: 'json' },
-      { key: 'series', type: 'json' },          // sparkline arrays for visible keys
-      { key: 'updated', type: 'string' },
+      _key('row', 'json'),
+      _key('series', 'json'),          // sparkline arrays for visible keys
+      _key('updated', 'string'),
     ],
     plainText: (p) => `[breadth: heatmap${p.updated ? ` — ${p.updated}` : ''}]`,
     // Owner-approved payload freeze: the row (and per-metric spark series)
@@ -523,8 +529,8 @@ const PANEL_MANIFESTS = {
   indexes: {
     labels: { header: 'Indexes', menu: 'Indexes', tab: 'Indexes' },
     defaults: { w: 6, h: 6, minW: 3, minH: 3 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
       { key: 'hiddenSymbols', type: 'json', default: [] },
@@ -532,8 +538,8 @@ const PANEL_MANIFESTS = {
       // ⛔ The tint is NOT stored beside them — direction derives from `chg`
       // in one shared helper, so a frozen row's colour can never disagree
       // with its own number (lesson_a_second_authority_over_one_value).
-      { key: 'rows', type: 'json' },
-      { key: 'updated', type: 'string' },        // ET clock at capture
+      _key('rows', 'json'),
+      _key('updated', 'string'),        // ET clock at capture
     ],
     plainText: (p) => {
       const rows = Array.isArray(p?.rows) ? p.rows : []
@@ -550,14 +556,14 @@ const PANEL_MANIFESTS = {
     // CLOSE), and a member who captured an intraday reading captured it on
     // purpose. Re-fetching would quietly substitute one number for another
     // under the same caption. The frozen rows are the only honest record.
-    reconstructable: (p) => Array.isArray(p?.rows) && p.rows.length > 0,
+    reconstructable: (p) => _hasRows(p?.rows),
     liveCapable: false,
   },
   marketcontext: {
     labels: { header: 'Market Context', menu: 'Market Context', tab: 'Context' },
     defaults: { w: 5, h: 8, minW: 3, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
       // The captured market state: {marketPhase, exposureScore, exposureDelta,
@@ -565,18 +571,18 @@ const PANEL_MANIFESTS = {
       // ⛔ powerTrend is null BY OWNER DIRECTION (2026-04-17, "rule not yet
       // defined") and renders as an em dash. It is stored so the note records
       // that the reading was undefined at capture, not merely absent.
-      { key: 'readings', type: 'json' },
-      { key: 'wireDate', type: 'string' },       // the wire run the readings came from
-      { key: 'updated', type: 'string' },        // ET clock at capture
+      _key('readings', 'json'),
+      _key('wireDate', 'string'),       // the wire run the readings came from
+      _key('updated', 'string'),        // ET clock at capture
       // Notebook P2a (IR-S6, IR-S11): which rows a note's stamp shows, and the stamp a note gained
       // after it was written (nothing was captured, by rule). ⛔ The options are journalBlocks.js's
       // marketcontext `fields` (S20, railed by registry.test.js).
       { key: 'fields', type: 'enum', options: ['all', 'regime', 'indexes'], default: 'all' },
-      { key: 'uncaptured', type: 'boolean' },
+      _key('uncaptured', 'boolean'),
       // R-T12-C fix round 2 (M-3): why a stamp is uncaptured. "budget" = the create-mode read ran out of
       // time; absent = "Update layout" (IR-S11). ⛔ A STRING, never an enum: an unknown future reason
       // must still validate (an enum would degrade the stamp to a placeholder).
-      { key: 'reason', type: 'string' },
+      _key('reason', 'string'),
     ],
     plainText: (p) => {
       if (p?.uncaptured === true) return '[market context: not captured]'
@@ -605,14 +611,14 @@ const PANEL_MANIFESTS = {
   aisearch: {
     labels: { header: 'AI Search', menu: 'AI Search', tab: 'AI Search' },
     defaults: { w: 7, h: 10, minW: 3, minH: 3 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
       // The widget already supports thread restore first-class (initialThread
       // + chrome={false}); the frozen thread is the whole capture.
-      { key: 'thread', type: 'json', required: true },
-      { key: 'settings', type: 'json' },        // GLOBAL aisearch_settings — merged copy
+      _key('thread', 'json', true),
+      _SETTINGS,        // GLOBAL aisearch_settings — merged copy
     ],
     plainText: (p) => {
       const last = Array.isArray(p.thread) && p.thread.length ? p.thread[p.thread.length - 1] : null
@@ -621,40 +627,39 @@ const PANEL_MANIFESTS = {
     // The captured THREAD is the params (never re-queried — re-running would
     // return a DIFFERENT answer): AiSearchEmbed re-renders the stored
     // conversation read-only via the widget's own initialThread seam.
-    reconstructable: (p) => Array.isArray(p?.thread) && p.thread.length > 0,
+    reconstructable: (p) => _hasRows(p?.thread),
     liveCapable: false,
   },
   news: {
     labels: { header: 'News', menu: 'News & Catalysts', tab: 'News' },
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
-      { key: 'symbol', type: 'symbol', required: true },
+      _key('symbol', 'symbol', true),
       { key: 'filter', type: 'enum', options: ['all', 'up', 'down'], default: 'all', live: true },
-      { key: 'company', type: 'string' },
-      { key: 'settings', type: 'json' },
+      _key('company', 'string'),
+      _SETTINGS,
       // The captured feed itself — owner-approved payload freeze: headlines
       // + moves as they read on capture day, rendered verbatim forever.
-      { key: 'events', type: 'json' },
+      _key('events', 'json'),
     ],
     plainText: (p) => `[news: ${p.symbol}${p.filter && p.filter !== 'all' ? ` · ${p.filter}` : ''}]`,
-    reconstructable: (p) => Array.isArray(p?.events) && p.events.length > 0,
+    reconstructable: (p) => _hasRows(p?.events),
     liveCapable: false,
   },
 
   notebook: {
     labels: { header: 'Notebook', menu: 'Notebook', tab: 'Notebook' },
     defaults: { w: 5, h: 11, minW: 3, minH: 5 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     // Per-widget nav (selected folder + open note) + appearance; no symbol.
     paramsSchema: [
-      { key: 'folderId', type: 'string' },
-      { key: 'noteId', type: 'string' },
-      { key: 'settings', type: 'json' },
+      ..._keys('string', 'folderId', 'noteId'),
+      _SETTINGS,
     ],
     plainText: () => '[notebook]',
     reconstructable: false,
@@ -663,15 +668,15 @@ const PANEL_MANIFESTS = {
   profile: {
     labels: { header: 'Profile', menu: 'Stock Profile', tab: 'Profile' },
     defaults: { w: 6, h: 12, minW: 3, minH: 5 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
-      { key: 'symbol', type: 'symbol', required: true },
-      { key: 'company', type: 'string' },
-      { key: 'statYear', type: 'number' },      // "<year> Gain" reads the ambient clock — freeze it
+      _key('symbol', 'symbol', true),
+      _key('company', 'string'),
+      _key('statYear', 'number'),      // "<year> Gain" reads the ambient clock — freeze it
       ..._keys('json', 'stats', 'earnings', 'profile', 'fund', 'peers', 'asof'),
-      { key: 'settings', type: 'json' },
+      _SETTINGS,
     ],
     plainText: (p) => `[profile: ${p.symbol}${p.company ? ` — ${p.company}` : ''}]`,
     reconstructable: (p) => !!p?.stats || !!p?.profile || _hasRows(p?.earnings),   // YTD stats have no as-of parameter
@@ -680,21 +685,21 @@ const PANEL_MANIFESTS = {
   alerts: {
     labels: { header: 'Alerts', menu: 'Alerts', tab: 'Alerts' },
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
       // The payload IS the params: the user's mutable alert list × the live
       // price at that instant. levelAtCapture/priceAtCapture per row are
       // mandatory or the above/below badges render blank/wrong later.
       { key: 'alerts', type: 'json', default: [] },
-      { key: 'settings', type: 'json' },
+      _SETTINGS,
     ],
     plainText: (p) => `[alerts: ${Array.isArray(p.alerts) ? p.alerts.length : 0} price alerts]`,
     // Owner-approved payload freeze: the captured list (with levelAtCapture/
     // priceAtCapture per row) renders verbatim — deleted alerts are gone from
     // the server, so the embed is the only durable record of the list.
-    reconstructable: (p) => Array.isArray(p?.alerts) && p.alerts.length > 0,
+    reconstructable: (p) => _hasRows(p?.alerts),
     liveCapable: false,
   },
   calendar: {
@@ -705,17 +710,17 @@ const PANEL_MANIFESTS = {
     // (a reviewed Agent change, like PICKER_ONLY_WIDGETS). Members never see these.
     agentLabels: { header: 'UCT Terminal', menu: 'UCT Terminal', tab: 'Terminal' },
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
       // The widget renders ONE DAY (the week is only the fetch granularity).
-      { key: 'date', type: 'string', required: true },       // 'YYYY-MM-DD'
+      _key('date', 'string', true),       // 'YYYY-MM-DD'
       { key: 'econStars', type: 'number', default: 3, min: 1, max: 3, integer: true, live: true },   // the widget's own [1, 2, 3] (CalendarWidget)
-      { key: 'selectedSym', type: 'symbol' },
+      _key('selectedSym', 'symbol'),
       { key: 'tbdOpen', type: 'boolean', default: false },
-      { key: 'sections', type: 'json' },        // {bmo,amc} × {sortBy,sortDir,showAll} — child-local state, lifted at capture
-      { key: 'settings', type: 'json' },
+      _key('sections', 'json'),        // {bmo,amc} × {sortBy,sortDir,showAll} — child-local state, lifted at capture
+      _SETTINGS,
     ],
     plainText: (p) => `[calendar: ${p.date}]`,
     // The calendar endpoints are date-parameterized + backfilled, so a
@@ -738,16 +743,16 @@ const PANEL_MANIFESTS = {
   optionsflow: {
     labels: { header: 'Options Flow', menu: 'Options Flow', tab: 'Flow' },
     defaults: { w: 8, h: 12, minW: 4, minH: 5 },
-    placement: { family: 'panel', fill: 'wide' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _WIDE,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
       { key: 'lead', type: 'enum', options: ['tape', 'biggest', 'sentiment'], default: 'tape', live: true },
       { key: 'scope', type: 'enum', options: ['market', 'symbol'], default: 'market', live: true },
-      { key: 'symbol', type: 'symbol' },        // only meaningful when scope==='symbol'
-      { key: 'filters', type: 'json' },         // {minPrem, cp, type, dir}
+      _key('symbol', 'symbol'),        // only meaningful when scope==='symbol'
+      _key('filters', 'json'),         // {minPrem, cp, type, dir}
       ..._keys('json', 'rows', 'split', 'asof'),
-      { key: 'settings', type: 'json' },
+      _SETTINGS,
     ],
     plainText: (p) => `[flow: ${p.scope === 'symbol' && p.symbol ? p.symbol : 'market'} · ${p.lead}${_names(p.rows)}]`,
     reconstructable: (p) => _hasRows(p?.rows),  // flow at a past instant is not replayable: the captured rows are
@@ -757,15 +762,15 @@ const PANEL_MANIFESTS = {
     // ~fits Flag·Symbol·%·Industry with no blank filler
     labels: { header: 'Period Sort', menu: 'Period Sort', tab: 'Period Sort' },
     defaults: { w: 6, h: 12, minW: 3, minH: 5 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: false, tab: false, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _NO_MENU,
     themeFollow: true,
     paramsSchema: [
-      { key: 'start', type: 'number', required: true },      // YYYYMMDD int (the widget's wire format)
-      { key: 'end', type: 'number', required: true },        // YYYYMMDD int
+      _key('start', 'number', true),      // YYYYMMDD int (the widget's wire format)
+      _key('end', 'number', true),        // YYYYMMDD int
       { key: 'group', type: 'enum', options: ['theme', 'sector', 'industry'], live: true },
-      { key: 'settings', type: 'json' },
-      { key: 'colCfg', type: 'json' },          // session-only ephemeral columns — freeze or lose them
+      _SETTINGS,
+      _key('colCfg', 'json'),          // session-only ephemeral columns — freeze or lose them
       ..._keys('json', 'title', 'asof', 'total', 'rows'),
     ],
     plainText: (p) => `[periodsort: ${ymdText(p.start)} → ${ymdText(p.end)}${p.group ? ` · ${p.group}` : ''}${_names(p.rows)}]`,
@@ -777,13 +782,13 @@ const PANEL_MANIFESTS = {
     // twin-panel scanner. Wants width (two columns) and height (event logs).
     labels: { header: 'New Highs / Lows', menu: 'New Highs / Lows', tab: 'NH / NL' },
     defaults: { w: 8, h: 12, minW: 3, minH: 5 },
-    placement: { family: 'panel', fill: 'wide' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _WIDE,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
       { key: 'minPrice', type: 'number', default: 0 },
       { key: 'minCount', type: 'number', default: 1, min: 1, max: 260, integer: true },  // StockChart buildFutureWhitespace: Math.min(260, Math.max(1, n))
-      { key: 'settings', type: 'json' },
+      _SETTINGS,
       ..._keys('json', 'label', 'group', 'value', 'window', 'asof', 'highs_total', 'lows_total', 'highs', 'lows'),
     ],
     plainText: (p) => `[new highs / lows${p?.highs ? `: ${p.highs_total} highs${_names(p.highs)} · ${p.lows_total} lows${_names(p.lows)}` : ''}]`,
@@ -795,11 +800,11 @@ const PANEL_MANIFESTS = {
     // scanner. Wants width for the time axis; less height than the scanner.
     labels: { header: 'H/L Pulse', menu: 'H/L Pulse', tab: 'H/L Pulse' },
     defaults: { w: 6, h: 8, minW: 3, minH: 4 },
-    placement: { family: 'panel', fill: 'wide' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _WIDE,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
-      { key: 'settings', type: 'json' },
+      _SETTINGS,
       ..._keys('json', 'window', 'asof', 'series', 'stats'),
     ],
     plainText: () => '[h/l pulse]',
@@ -812,15 +817,15 @@ const PANEL_MANIFESTS = {
     // RVOL), so minW is 2 (like the Watchlist) — it can be dragged very thin.
     labels: { header: 'Volume Surge', menu: 'Volume Surge', tab: 'Volume' },
     defaults: { w: 6, h: 12, minW: 2, minH: 5 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
       { key: 'minRvol', type: 'number', default: 2 },
       { key: 'minMove', type: 'number', default: 0.25 },
-      { key: 'minDollarK', type: 'number' },   // $-vol/min floor ($thousands); blank = session-aware auto
+      _key('minDollarK', 'number'),   // $-vol/min floor ($thousands); blank = session-aware auto
       { key: 'showLogos', type: 'boolean', default: false, live: true },   // company logos next to tickers (off by default)
-      { key: 'settings', type: 'json' },
+      _SETTINGS,
       ..._keys('json', 'listName', 'window', 'asof', 'total', 'rows'),
     ],
     plainText: (p) => `[volume surge${_names(p?.rows)}]`,
@@ -834,15 +839,15 @@ const PANEL_MANIFESTS = {
     labels: { header: 'Market Map', menu: 'Market Map', tab: 'Map' },
     defaults: { w: 10, h: 12, minW: 5, minH: 6 },
     placement: { family: 'chart', fill: 'wide' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
       { key: 'source', type: 'string', default: 'index' },   // universe descriptor
       { key: 'value', type: 'string', default: 'sp500' },
       { key: 'xKey', type: 'string', default: 'rvol' },
       { key: 'yKey', type: 'string', default: 'chg_today' },
-      { key: 'sizeKey', type: 'string' },                    // '' = uniform dots
-      { key: 'settings', type: 'json' },
+      _key('sizeKey', 'string'),                    // '' = uniform dots
+      _SETTINGS,
       ..._keys('json', 'label', 'xMeta', 'yMeta', 'sizeLabel', 'labelMode', 'asof', 'total', 'points'),
     ],
     plainText: (p) => `[market map: ${p.value || p.source || 'market'} — ${p.yKey || 'y'} vs ${p.xKey || 'x'}]`,
@@ -860,19 +865,16 @@ const PANEL_MANIFESTS = {
     // every member's menus. No Notebook capture: `menus.journal` is false.
     labels: { header: 'News', menu: 'News', tab: 'News' },
     defaults: { w: 4, h: 10, minW: 2, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: true, tab: true, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _ON_BOARD,
     themeFollow: true,
     paramsSchema: [
-      { key: 'settings', type: 'json' },
+      _SETTINGS,
       { key: 'follow', type: 'boolean', default: true, live: true },
       { key: 'linked', type: 'boolean', default: false, live: true, clears: ['presetId'] },
-      { key: 'watchlistId', type: 'string' },
+      _key('watchlistId', 'string'),
       // UCT News V2: the Saved Headlines view (the toolbar bookmark) and its filters.
-      { key: 'view', type: 'string' },
-      { key: 'collection', type: 'string' },
-      { key: 'ticker', type: 'string' },
-      { key: 'sort', type: 'string' },
+      ..._keys('string', 'view', 'collection', 'ticker', 'sort'),
     ],
     plainText: () => '[news: Trade Exchange headlines]',
     reconstructable: false,                     // a live feed at a past instant is not replayable here
@@ -888,20 +890,15 @@ const PANEL_MANIFESTS = {
     // Agent's lists and golden manifest are exactly as they were.
     labels: { header: 'UCT News', menu: 'Research Library', tab: 'News' },
     defaults: { w: 4, h: 10, minW: 2, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: false, tab: false, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _NO_MENU,
     themeFollow: true,
     paramsSchema: [
-      { key: 'settings', type: 'json' },
-      { key: 'collection', type: 'string' },
-      { key: 'ticker', type: 'string' },
-      { key: 'from', type: 'string' },
-      { key: 'to', type: 'string' },
-      { key: 'sort', type: 'string' },
-      { key: 'view', type: 'string' },
+      _SETTINGS,
+      ..._keys('string', 'collection', 'ticker', 'from', 'to', 'sort', 'view'),
       { key: 'follow', type: 'boolean', default: true, live: true },
       { key: 'linked', type: 'boolean', default: false, live: true, clears: ['presetId'] },
-      { key: 'watchlistId', type: 'string' },
+      _key('watchlistId', 'string'),
     ],
     plainText: () => '[library: saved UCT News headlines]',
     reconstructable: false,                     // personal, server-side state
@@ -918,21 +915,21 @@ const PANEL_MANIFESTS = {
   screener: {
     labels: { header: 'Screener', menu: 'Screener', tab: 'Screener' },
     defaults: { w: 6, h: 10, minW: 3, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: false, tab: false, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _NO_MENU,
     captureOnly: true,
     themeFollow: true,
     paramsSchema: [
       // Ruling 1: a FROZEN SNAPSHOT of the result set as the member saw it. It
       // never re-runs on open — "Run this scan now" is a NEW run, labelled so.
-      { key: 'name', type: 'string', required: true },       // the screen's name as shown
-      { key: 'criteria', type: 'json' },                     // [string] — the definition as text (the chips)
-      { key: 'spec', type: 'json' },                         // the definition itself, for "Run this scan now"
-      { key: 'asOf', type: 'string', required: true },       // the data's own as-of, as the Screener states it
-      { key: 'columns', type: 'json', required: true },      // [{key, label}] — the columns shown
-      { key: 'rows', type: 'json', required: true },         // [{ticker, cells:[string]}] — ≤ SCREENER_CAPTURE_ROW_CAP
-      { key: 'total', type: 'number', required: true },      // the total match count
-      { key: 'coverage', type: 'json' },                     // [{label, coverage}] — CoverageLine's four counts
+      _key('name', 'string', true),       // the screen's name as shown
+      _key('criteria', 'json'),                     // [string] — the definition as text (the chips)
+      _key('spec', 'json'),                         // the definition itself, for "Run this scan now"
+      _key('asOf', 'string', true),       // the data's own as-of, as the Screener states it
+      _key('columns', 'json', true),      // [{key, label}] — the columns shown
+      _key('rows', 'json', true),         // [{ticker, cells:[string]}] — ≤ SCREENER_CAPTURE_ROW_CAP
+      _key('total', 'number', true),      // the total match count
+      _key('coverage', 'json'),                     // [{label, coverage}] — CoverageLine's four counts
     ],
     // ⭐ THE TICKERS ARE IN THE SEARCH LINE. Ruling 1 freezes up to 50 rows, and a
     // member searching their notes for a ticker must find the screen it was in.
@@ -953,22 +950,22 @@ const PANEL_MANIFESTS = {
   cot: {
     labels: { header: 'COT Positioning', menu: 'COT Positioning', tab: 'COT' },
     defaults: { w: 5, h: 8, minW: 3, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: false, tab: false, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _NO_MENU,
     captureOnly: true,
     themeFollow: true,
     paramsSchema: [
       // ⛔ `market`, NEVER `symbol`. A CFTC code ('ES', 'CL') is not an equity
       // ticker, and `notes._sync_note_sidecars` files any `params.symbol` into
       // j2_note_embeds as one — 'ES' would become Eversource.
-      { key: 'market', type: 'string', required: true },
-      { key: 'marketName', type: 'string' },
-      { key: 'reportDate', type: 'string', required: true }, // 'YYYY-MM-DD' — the report week shown
+      _key('market', 'string', true),
+      _key('marketName', 'string'),
+      _key('reportDate', 'string', true), // 'YYYY-MM-DD' — the report week shown
       // {commercials|largeSpecs|smallSpecs: {net, wow, index}} — ruling 2's figures.
-      { key: 'groups', type: 'json', required: true },
-      { key: 'openInterest', type: 'json' },                 // {value, wow, index}
-      { key: 'bias', type: 'json' },                         // the rail's contrarian-bias verdict, as shown
-      { key: 'crowding', type: 'json' },                     // the rail's crowding verdict, as shown
+      _key('groups', 'json', true),
+      _key('openInterest', 'json'),                 // {value, wow, index}
+      _key('bias', 'json'),                         // the rail's contrarian-bias verdict, as shown
+      _key('crowding', 'json'),                     // the rail's crowding verdict, as shown
     ],
     plainText: (p) => {
       const verdicts = [p?.bias?.label, p?.crowding?.label].filter((s) => typeof s === 'string' && s)
@@ -984,20 +981,20 @@ const PANEL_MANIFESTS = {
   modelbook: {
     labels: { header: 'Model Book', menu: 'Model Book', tab: 'Model Book' },
     defaults: { w: 6, h: 8, minW: 3, minH: 4 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: false, tab: false, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _NO_MENU,
     captureOnly: true,
     themeFollow: true,
     paramsSchema: [
       // Ruling 3: a REFERENCE to the canonical stock (year + symbol) and, if one
       // was selected, the setup. It re-renders from the Model Book store.
-      { key: 'year', type: 'number', required: true },
-      { key: 'symbol', type: 'symbol', required: true },
-      { key: 'setupId', type: 'number' },                    // the setup row selected at capture
-      { key: 'setupType', type: 'string' },                  // …and its canonical identity, for a re-keyed row
-      { key: 'setupDate', type: 'string' },                  // label_date, 'YYYY-MM-DD'
-      { key: 'title', type: 'string' },                      // the captured title — the tombstone's words
-      { key: 'annotation', type: 'string' },                 // the member's own words, typed at capture
+      _key('year', 'number', true),
+      _key('symbol', 'symbol', true),
+      _key('setupId', 'number'),                    // the setup row selected at capture
+      _key('setupType', 'string'),                  // …and its canonical identity, for a re-keyed row
+      _key('setupDate', 'string'),                  // label_date, 'YYYY-MM-DD'
+      _key('title', 'string'),                      // the captured title — the tombstone's words
+      _key('annotation', 'string'),                 // the member's own words, typed at capture
     ],
     plainText: (p) => {
       const setup = [p?.setupType, p?.setupDate].filter(Boolean).join(' ')
@@ -1018,16 +1015,16 @@ const PANEL_MANIFESTS = {
   tradeExchangeHeadline: {
     labels: { header: 'UCT News headline', menu: 'UCT News headline', tab: 'Headline' },
     defaults: { w: 4, h: 3, minW: 2, minH: 2 },
-    placement: { family: 'panel', fill: 'narrow' },
-    menus: { workspace: false, tab: false, mobile: false, journal: false },
+    placement: _NARROW,
+    menus: _NO_MENU,
     captureOnly: true,
     themeFollow: true,
     paramsSchema: [
-      { key: 'eventId', type: 'string', required: true },     // the permanent archive reference
-      { key: 'content', type: 'string', required: true },     // the headline, verbatim
-      { key: 'receivedAtMs', type: 'number', required: true },// UCT's receipt time (Trade Exchange sends none)
-      { key: 'source', type: 'string' },                      // 'Trade Exchange'
-      { key: 'tickers', type: 'json' },                       // [string] the resolver linked
+      _key('eventId', 'string', true),     // the permanent archive reference
+      _key('content', 'string', true),     // the headline, verbatim
+      _key('receivedAtMs', 'number', true),// UCT's receipt time (Trade Exchange sends none)
+      _key('source', 'string'),                      // 'Trade Exchange'
+      _key('tickers', 'json'),                       // [string] the resolver linked
     ],
     plainText: (p) => {
       const tickers = Array.isArray(p?.tickers) ? p.tickers.filter((t) => typeof t === 'string' && t) : []
@@ -1132,7 +1129,7 @@ const PANEL_MANIFESTS = {
   // blocks/useBlockParams.js (spec §P2 integrity rule; lib/blocks/blockDoors.test.js).
   // The enum options and defaults mirror lib/journalBlocks.js (registry.test.js S20 pins them).
   preEntryChecklist: blockManifest('Pre-entry checklist', [
-    { key: 'setup', type: 'string' },
+    _key('setup', 'string'),
     { key: 'includeRules', type: 'enum', options: ['yes', 'no'], default: 'yes' },
     { key: 'requireAll', type: 'enum', options: ['no', 'yes'], default: 'no' },
     { key: 'checked', type: 'json', default: [] },
@@ -1141,37 +1138,36 @@ const PANEL_MANIFESTS = {
     { key: 'on', type: 'enum', options: ['no', 'yes'], default: 'no' },
   ], '[price stamps]'),
   positionSizing: blockManifest('Position sizing', [
-    { key: 'entry', type: 'number' },
-    { key: 'stop', type: 'number' },
+    ..._keys('number', 'entry', 'stop'),
     { key: 'grade', type: 'enum', options: ['A', 'A+', 'B'], default: 'A' },
-    { key: 'accountSize', type: 'number' },
+    _key('accountSize', 'number'),
     { key: 'regimeId', type: 'enum', options: ['green', 'amber', 'orange', 'red'] },
-    { key: 'regimeAsOf', type: 'string' },
+    _key('regimeAsOf', 'string'),
   ], '[position sizing]'),
   // Wave 10 (Task 10.20, W10-R8): the position size calculator, a live trader block (no catalog row). Params are only
   // what the member typed; the account size is read live, and the line never names a number.
   sizeCalc: blockManifest('Position size calculator', [
-    { key: 'symbol', type: 'string' }, { key: 'entry', type: 'number' }, { key: 'stop', type: 'number' },
-    { key: 'riskPct', type: 'number' }, { key: 'accountSize', type: 'number' },
+    _key('symbol', 'string'), _key('entry', 'number'), _key('stop', 'number'),
+    _key('riskPct', 'number'), _key('accountSize', 'number'),
   ], '[position size calculator]'),
   // P2 Tier 1 (part b): capture-only blocks bound in BLOCK_COMPONENTS only (IR-B2, part b).
   myRules: blockManifest('My rules', [
     { key: 'which', type: 'enum', options: ['active', 'all'], default: 'active' },
   ], '[my rules]'),
   prepWire: blockManifest('Morning wire and exposure', [
-    { key: 'snapshot', type: 'json' },
+    _key('snapshot', 'json'),
   ], '[morning wire and exposure]'),
   prepEarnings: blockManifest('Earnings for my names', [
-    { key: 'snapshot', type: 'json' },
+    _key('snapshot', 'json'),
   ], '[earnings for my names]'),
   prepMovers: blockManifest('My movers', [
-    { key: 'snapshot', type: 'json' },
+    _key('snapshot', 'json'),
   ], '[my movers]'),
   prepLevels: blockManifest('Key levels from my plans', [
-    { key: 'snapshot', type: 'json' },
+    _key('snapshot', 'json'),
   ], '[key levels from my plans]'),
   tradeReview: blockManifest('Post-trade review', [
-    { key: 'tradeId', type: 'string' },
+    _key('tradeId', 'string'),
   ], '[post-trade review]'),
   // P2 Tier 3 (R-T3-V1): strings, not enums -- the check-in has no style setting, so S20 allows no enum.
   // lib/blocks/checkinWords.js checks the levels ('1'..'5'); the plain text never names a mood.
