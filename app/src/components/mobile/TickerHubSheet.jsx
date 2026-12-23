@@ -22,7 +22,8 @@ import CompareSymbolSearch from '../CompareSymbolSearchLazy'
 import TickerActionsMenu, { useTickerActions } from '../TickerActions'
 import MoreDoor from './MoreDoor'
 import SendToPhone from '../SendToPhone'
-import { quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quoteFormat'
+// quoteCore, not quoteFormat: this sheet is in the entry chunk (Notebook first open); see quoteCore.js.
+import { quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quoteCore'
 
 // The stock page (top-tier audit #13, StockPage.jsx): the session line + the SAME chart the /charts workspace renders
 // (ChartPane) + its range tabs, and below the actions the key stats, About, Earnings and News. ONE lazy chunk, loaded

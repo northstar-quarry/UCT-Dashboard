@@ -13,6 +13,7 @@ import as from './MobileAlertSheet.module.css'
 import { SHEET_ALERTS_KEY, EXPIRY_CHOICES, expiryFor } from './alertSheetModel'
 import IndicatorAlertRows from './IndicatorAlertRows'
 import { priceInput, quoteNumber, quotePrice } from '../../../lib/presentation/quoteFormat'
+import { etDate } from '../../../lib/presentation/marketTime'
 
 /* Price alert from the chart — the TradingView-mobile staple. A big decimal
  * input seeded from the live price, and two commit buttons that ARE the
@@ -46,9 +47,8 @@ const fetchList = (url) => fetch(url).then((r) => (r.ok ? r.json() : [])).catch(
 // editable box is `priceInput` (plain digits, the same precision), so the value a member edits still parses.
 const fmtPx = (v) => quotePrice(quoteNumber(v))
 const fmtPct = (v) => `${Number(v)}%`.replace(/\.0+%$/, '%')
-const fmtDay = (iso) => {
-  try { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) } catch { return '' }
-}
+// The end date in the market's calendar and US form ("Dec 22"), never the phone's region (a German phone read "22.12.").
+const fmtDay = (iso) => etDate(iso)
 const isMove = (a) => a?.alert_type === 'pct_move'
 const followsLine = (a) => !!a?.drawing_id || a?.alert_type === 'trendline'
 

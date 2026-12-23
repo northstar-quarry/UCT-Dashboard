@@ -10,6 +10,7 @@
 
 import { formatNumber } from '../../lib/presentation/presentationPrimitives'
 import { quoteNumber, quotePrice, quoteVolume } from '../../lib/presentation/quoteFormat'
+import { calendarDate } from '../../lib/presentation/marketTime'
 
 export const FUND_KEY = (sym) => (sym ? `/api/fundamentals/${encodeURIComponent(sym)}` : null)
 export const FULL_KEY = (sym) => (sym ? `/api/fundamentals-full/${encodeURIComponent(sym)}` : null)
@@ -35,14 +36,9 @@ export function fmtPe(v) {
   return n == null ? DASH : formatNumber(n, { decimals: 1 })
 }
 
-/** 'YYYY-MM-DD' -> "Feb 25" (this year) / "Feb 25, 2027"; read as a calendar date, never shifted by a time zone. */
+/** 'YYYY-MM-DD' -> "Feb 25" (this ET year) / "Feb 25, 2027"; read as a calendar date, never shifted by a time zone. */
 export function fmtDay(iso, now = new Date()) {
-  const m = typeof iso === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) : null
-  if (!m) return DASH
-  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
-  if (Number.isNaN(d.getTime())) return DASH
-  const sameYear = +m[1] === now.getFullYear()
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC', ...(sameYear ? {} : { year: 'numeric' }) })
+  return calendarDate(iso, { now, absent: DASH })
 }
 
 /** The grid, in reading order: [{ key, label, value }]. Always every cell, so the grid never changes shape. */

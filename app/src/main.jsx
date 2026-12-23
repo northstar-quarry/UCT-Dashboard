@@ -10,7 +10,6 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import { installErrorBeacon } from './lib/errorBeacon'
-import { installLayoutShiftDebug } from './lib/clsDebug'
 import { legacyRegistrations } from './utils/webPush'
 import { stampInAppMode } from './lib/inAppMode'
 import { installAiConsentFetch } from './lib/aiConsent'
@@ -24,7 +23,11 @@ installErrorBeacon()
 // request again (lib/aiConsent.js). Before the first render, so the first AI request of a session is covered.
 installAiConsentFetch()
 // Debug only, off by default: a layout-shift logger behind localStorage `uct.debug.layoutShift` = 1 (lib/clsDebug.js).
-installLayoutShiftDebug()
+// ⚡ Loaded only when that switch is on, so it is not in the entry chunk (the Notebook's first open, ~1 KB); its
+// observer is `buffered`, so shifts before it loads are still logged. clsDebug.test.js pins this key to CLS_DEBUG_KEY.
+try {
+  if (localStorage.getItem('uct.debug.layoutShift') === '1') import('./lib/clsDebug').then((m) => m.installLayoutShiftDebug())
+} catch { /* storage unavailable: the logger stays off, as it would anyway */ }
 // iOS app program: `html[data-native]` before the first paint, so in-app CSS never flashes its browser variant.
 stampInAppMode()
 // The phone app's text size (iOS Dynamic Type, Android font size; uct-ios bridge v8 `text-size`): the type tokens scale,

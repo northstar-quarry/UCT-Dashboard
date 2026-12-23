@@ -7,6 +7,8 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import { loadSandbox, runScript, barTimeMs } from './jsLane/jsSandbox.js'
+import { answerJob } from './jsLane/jsWorkerCore.js'
+import { packBars } from './jsLane/packBars.js'
 
 const ROOT = path.resolve(globalThis.process.cwd(), '..')
 const FX = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/js_time_parity.json'), 'utf8'))
@@ -28,4 +30,24 @@ describe('a script reads the same time on the chart and on the server', () => {
       for (const [k, col] of Object.entries(c.columns)) expect(vals(r.columns[k]), `${name}.${k}`).toEqual(col)
     })
   }
+  // ⛔⛔ (2026-12-22) the chart runs a script in the worker, over packed rows; the worker read their time a second time
+  it('⭐⭐ the chart\'s worker gives the dates the page gives, 1962 to today, on date bars and intraday bars', () => {
+    const src = 'indicator({ outputs: { t: {}, y: {} }, compute(bar) { return { t: bar.time, y: new Date(bar.time).getUTCFullYear() } } })'
+    const days = ['1962-01-02', '1969-12-31', '1970-01-01', '1970-06-01', '1971-06-07', '1973-03-02', '1973-03-05', '1999-12-31', '2026-12-21']
+    const row = (t) => ({ t, o: 1, h: 1, l: 1, c: 1, v: 1 })
+    const chart = days.map(row)
+    const worker = (bars) => answerJob(Q, { id: 1, source: src, bars: packBars(bars) }).columns
+    expect(vals(worker(chart).t)).toEqual(days.map((d) => Date.parse(d)))
+    expect(vals(worker(chart).y)).toEqual(days.map((d) => Number(d.slice(0, 4))))
+    expect(vals(worker(chart).t)).toEqual(vals(runScript(Q, src, { bars: chart }).columns.t))
+    expect(vals(worker([row(1772116200), row(1772116500)]).t)).toEqual([1772116200000, 1772116500000])
+  })
+  it('⭐⭐ the lowest low of the last 3 years is not one of 1971', () => {
+    const src = `indicator({ outputs: { lo: {} }, compute(bar) {
+      const s = bar.state; s.t = s.t || []; s.l = s.l || []; s.t.push(bar.time); s.l.push(bar.low)
+      const from = bar.time - 3 * 365.25 * 864e5
+      return { lo: Math.min(...s.l.filter((_, i) => s.t[i] >= from)) } } })`
+    const bars = [['1971-06-07', 1], ['2001-01-02', 20], ['2024-06-03', 90], ['2026-12-21', 100]].map(([t, l]) => ({ t, o: l, h: l, l, c: l, v: 1 }))
+    expect(vals(answerJob(Q, { id: 1, source: src, bars: packBars(bars) }).columns.lo)[3]).toBe(90)
+  })
 })

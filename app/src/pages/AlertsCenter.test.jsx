@@ -60,7 +60,7 @@ test('a % move alert reads as a move (never a dollar level) and every row says i
   expect(screen.getByRole('button', { name: 'Delete the NVDA alert at 5%' })).toBeTruthy()
   expect(describeRow({ ...ARMED, repeat: 1 })).toBe('When it goes above $140.00 · every time')
   expect(describeRow({ id: 'm2', sym: 'X', target_price: 3, direction: 'below', is_active: 0, alert_type: 'pct_move', triggered_at: '2026-12-18T19:31:00Z' }))
-    .toBe('Was down 3% on the day on Dec 18')
+    .toBe('Was down 3% on the day on Dec 18 at 2:31 PM ET')
 })
 
 // Lane R1 #2 (2026-12-22): an alert that expired before it went off is listed as EXPIRED, with a one-tap Renew.

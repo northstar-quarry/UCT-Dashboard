@@ -1,6 +1,6 @@
 """⭐⭐ (2026-12-22, found with set x X051) A MONTHLY READ ON A WEEKLY RUN IS THE CALENDAR MONTH, computed on the days inside each
-week (``jsLaneMonthsOnWeekly.test.js``, the chart's twin). The door's own check hands it the days; the alert lane holds none, so
-it groups the weeks on every bar as before and its diagnostics say so."""
+week (``jsLaneMonthsOnWeekly.test.js``, the chart's twin). The door's own check and a weekly alert hand it the days
+(``test_alert_days_inside.py``); where none are held it groups the weeks on every bar and its diagnostics say so."""
 from __future__ import annotations
 
 import datetime as dt
@@ -86,7 +86,13 @@ def _alert(tf, rows):
     return supply["read"]("|M|close")["v"], supply["notes"]
 
 
-def test_AN_ALERT_WITHOUT_THE_DAYS_keeps_its_weeks_on_every_bar_and_says_so():
+@pytest.fixture()
+def no_days(monkeypatch):
+    from api.services import alert_daily_supply
+    monkeypatch.setattr(alert_daily_supply, "daily_rows", lambda ticker, depth: [])
+
+
+def test_AN_ALERT_WITHOUT_THE_DAYS_keeps_its_weeks_on_every_bar_and_says_so(no_days):
     rows = weekly()
     got, notes = _alert("W", rows)
     at = [b["t"] for b in rows].index("2026-07-10")
@@ -96,7 +102,7 @@ def test_AN_ALERT_WITHOUT_THE_DAYS_keeps_its_weeks_on_every_bar_and_says_so():
 
 
 @pytest.mark.skipif(not ssl.available(), reason="QuickJS is not installed here")
-def test_the_alerts_diagnostics_carry_it():
+def test_the_alerts_diagnostics_carry_it(no_days):
     definition = {"id": "u_m", "name": "Months", "plots": [{"key": "c", "type": "line"}],
                   "compute": {"kind": "script", "source": SRC, "timeframes": ["M"]}}
     _fns, note = aus._admit_script_definition({}, "u_m", definition, weekly(), {}, tf="W", sym="XOM")

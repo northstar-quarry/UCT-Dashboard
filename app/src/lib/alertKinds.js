@@ -10,6 +10,7 @@
 // rows (`ALL_ALERTS_KEY`), so the older readers (the chart's alert lines, Terminal) never take a percent for a price.
 //
 // ⛔ Kept OUT of hooks/useWatchlistAlerts.js, which the always-loaded bell imports: nothing here may join first paint.
+import { etDate } from './presentation/marketTime'
 export { ALL_ALERTS_KEY } from '../hooks/useWatchlistAlerts'
 
 export const PCT_MOVE = 'pct_move'
@@ -47,10 +48,8 @@ export const followsLine = (a) => !!a?.drawing_id || a?.alert_type === 'trendlin
 
 export const fmtPct = (v) => `${Number(v)}%`.replace(/\.0+%$/, '%')
 
-export const fmtDay = (iso) => {
-  const d = iso ? new Date(iso) : null
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
-}
+/** "Dec 22", the day in the market's calendar (ET), never the phone's zone (lib/presentation/marketTime). */
+export const fmtDay = (iso) => etDate(iso)
 
 /**
  * Where an alert stands: 'armed', 'fired' (it went off: `triggered_at`), or 'expired' (its expiry passed before it
