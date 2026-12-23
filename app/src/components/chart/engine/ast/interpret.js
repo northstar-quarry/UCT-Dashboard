@@ -5660,7 +5660,8 @@ function windowLiteral(node, index) {
   // ⚠️ NOT CAPPED AT 100 HERE. Above-100 behaviour is unmeasured, and refusing
   // it would be a guess wearing a guard; the manifest declares no upper bound
   // either, so this stays a floor.
-  const ZERO_IS_IN_DOMAIN = new Set(['occurrence', 'percentage'])
+  // (the two counts of a pivot: no bar on one side leaves nothing to beat there, `hist-check-106`)
+  const ZERO_IS_IN_DOMAIN = new Set(['occurrence', 'percentage', 'leftPeriod', 'rightPeriod'])
   const min = ZERO_IS_IN_DOMAIN.has(role) ? 0 : 1
   if (!arg || arg.type !== 'num' || typeof arg.value !== 'number'
       || !Number.isInteger(arg.value) || arg.value < min) {

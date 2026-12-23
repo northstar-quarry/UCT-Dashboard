@@ -2653,6 +2653,10 @@ function pivotAtConfirmation(name, args) {
       + 'engine has to know that number when it builds the formula — write it '
       + 'as a plain whole number' }
   }
+  // (no bar on either side: every bar would be a pivot, and no reading says so)
+  if (Number(right.value) === 0 && left && left.type === 'num' && Number(left.value) === 0) {
+    return { refusal: `\`${name}\` with no bar on either side is not one this engine has read on TradingView` }
+  }
   const call = cCall(name, [src, left, right])
   if (Number(right.value) === 0) return call
   const shifted = { type: 'offset', value: Number(right.value), args: [call] }

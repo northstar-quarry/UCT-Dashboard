@@ -727,10 +727,13 @@ function readTypeFields(toks) {
     if (idents.length < 2) continue
     const nameTok = idents[idents.length - 1]
     const typeTok = idents[idents.length - 2]
+    // ⚰️ `float[] s` is `array<float> s`, the older spelling (`foldBracketParamTypes` reads it on a parameter). It was a
+    // field of one `float`, so `z.s.push(x)` was no call on a list and the script was refused.
+    const list = isPunct(head[head.indexOf(typeTok) + 1], '[') && isPunct(head[head.indexOf(typeTok) + 2], ']')
     out.push({
       name: nameTok.value,
-      type: typeTok.value,
-      typeArgs: Array.isArray(typeTok.typeArgs) ? typeTok.typeArgs.slice() : null,
+      type: list ? 'array' : typeTok.value,
+      typeArgs: list ? [String(typeTok.value)] : Array.isArray(typeTok.typeArgs) ? typeTok.typeArgs.slice() : null,
       def: eq > 0 ? run.slice(eq + 1) : null,
       tok: nameTok,
     })
@@ -5158,8 +5161,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       case 'ta.pivothigh': case 'ta.pivotlow': {
         if (args !== 2 && args !== 3) return null
         const high = name === 'ta.pivothigh'
-        const [left, right] = [whole(given[args - 2]), whole(given[args - 1])]
-        if (left === null || right === null || left + right + 1 > MAX_PIVOT_SPAN) return null
+        const [left, right] = [whole(given[args - 2], 0), whole(given[args - 1], 0)]
+        if (left === null || right === null || left + right === 0 || left + right + 1 > MAX_PIVOT_SPAN) return null
         return back('runPivot', left + right + 1, args === 3 ? val(given[0]) : chart(high ? 'high' : 'low'), [right, high ? 1 : -1])
       }
       case 'supertrendvalue': case 'supertrenddirection': {
@@ -6426,25 +6429,48 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const m = /^([a-z]+)\.new$/.exec(String(node.name || ''))
     return m ? m[1] : null
   }
-  /** `{family, arm}` for `c ? <family>.new(…) : na` (arm `yes`) or `c ? na : <family>.new(…)`
-   *  (arm `no`), a witnessed pair only; null for any other value. */
-  const drawArmFamily = (value, scope) => {
-    if (!objectsInRun || !value || value.type !== 'ternary') return null
-    for (const [arm, other] of [['yes', 'no'], ['no', 'yes']]) {
-      const family = drawArmCreateFamily(value[arm])
-      if (family && DRAW_ARM_WITNESSED[arm].has(family) && isBuiltinNa(value[other], scope)) return { family, arm, other }
+  /** The family of the drawings a `?:` makes where every arm is one of: `<family>.new(…)`, `na`, a name that holds that
+   *  family's handle, or another such `?:` (`hist-check-108`: a8, c1, c3); null for any other value. */
+  const drawArmFamily = (value, scope, d = 0) => {
+    if (!objectsInRun || !value || value.type !== 'ternary' || d > 24) return null
+    let made = null
+    for (const arm of ['yes', 'no']) {
+      const n = value[arm]
+      if (isBuiltinNa(n, scope)) continue
+      const family = drawArmCreateFamily(n)
+      if (family) {
+        if (!DRAW_ARM_WITNESSED[arm].has(family) || (made && made !== family)) return null
+        made = family
+        continue
+      }
+      // (a name is judged by the caller's drawing: `drawArmReads` below, asked once the family is known)
+      if (n && n.type === 'name') continue
+      const inner = drawArmFamily(n, scope, d + 1)
+      if (!inner || (made && made !== inner.family)) return null
+      made = inner.family
     }
-    return null
+    if (!made || (d === 0 && !drawArmReads(value, made, scope))) return null
+    return { family: made }
   }
-  const drawArmRoots = new WeakMap()
+  /** Does every name an arm of this `?:` hands on hold a handle of `family`? */
+  const drawArmReads = (value, family, scope) => ['yes', 'no'].every((arm) => {
+    const n = value[arm]
+    if (n && n.type === 'ternary') return drawArmReads(n, family, scope)
+    if (!n || n.type !== 'name' || isBuiltinNa(n, scope)) return true
+    const slot = lookupReadable(n.name, scope)
+    const ty = slot === null || slot === undefined ? null : slotTy(slot)
+    return !!ty && ty.kind === 'drawing' && ty.name === family
+  })
+  const drawArmRoots = new WeakSet()
+  /** Marks a `?:` that is the WHOLE value of a declaration, of a `:=`, or of a block: only the arm that is taken makes its
+   *  drawing. At the root and in a function body (Q-RT5a, 2026-12-18 E03 / E04), and in a block that runs on some bars
+   *  (`hist-check-108` a3, a4). ⛔ Not in a loop, and not where an arm or a test inside one keeps history. */
   const markDrawArmRoot = (value, scope) => {
-    // (2026-12-18, the same capture, E03 / E04) ...or the whole value of a declaration in a FUNCTION BODY: a label and a
-    // line made in the ELSE arm inside `f3()` / `f4()`, called on every bar, appear on the up bars only
-    if (atObjectDoor || loopDepth > 0 || condDepth > 0 || inRequestValue || armDepth > 0) return
-    const shape = drawArmFamily(value, scope)
-    if (!shape) return
-    if (lexArmHistory(value[shape.arm])) return     // history in the arm: `armHistoryGuard` names it
-    drawArmRoots.set(value, shape)
+    if (atObjectDoor || loopDepth > 0 || inRequestValue || armDepth > 0) return
+    if (!drawArmFamily(value, scope)) return
+    if (lexArmHistory(value.yes) || lexArmHistory(value.no)) return     // history in the arm: `armHistoryGuard` names it
+    const mark = (n) => { if (n && n.type === 'ternary') { drawArmRoots.add(n); mark(n.yes); mark(n.no) } }
+    mark(value)
   }
   const DRAW_ARM_PURE_KINDS = new Set([EXPR.NUM, EXPR.STR, EXPR.CONCAT, EXPR.COLOUR, EXPR.TEXT,
     EXPR.SERIES, EXPR.CLOCK, EXPR.COLUMN, EXPR.READ, EXPR.HIST, EXPR.HIST_DYN, EXPR.HIST_SLOT_DYN,
@@ -6638,6 +6664,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐ W6-T9 — a script's own method of this name shadows the drawing member only for its
     // own receiver type (`userMethodShadows`; without a scope, master's rule).
     if (!Object.hasOwn(ANY_METHODS, node.name) || userMethodShadows(node.name, node.recv, scope)) return null
+    // ⭐ ENGINE 144 — in an arm of `?:` (`z.l.size() > 0 ? z.l.last().get_x1() : na`) a getter of a receiver whose family
+    // is known is that family's getter, which may stand there; one of an unknown family may not (`isArmSafeObjectOp`)
+    if (armDepth > 0 && scope) {
+      const ty = exprType(node.recv, scope)
+      const named = ty && ty.kind === 'drawing' ? `${ty.name}.${node.name}` : null
+      if (named && isArmSafeObjectOp(named)) return { fn: named, recv: node.recv }
+    }
     return { fn: `any.${node.name}`, recv: node.recv }
   }
   /** A drawing call on a line of its own → the statement, or null. A call that
@@ -12679,16 +12712,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // lowered at this `?:`'s own depth so its ONE create is admitted; a `?:` inside its
         // arguments is still an arm (`lowerArm`) and keeps the refusal.
         // ⭐ L4d — the same for the witnessed ELSE-arm label and THEN-arm box (`DRAW_ARM_WITNESSED`).
+        // ⭐ ENGINE 144 — and two arms that draw, or one `?:` inside another (`hist-check-108`)
         if (drawArmRoots.has(node)) {
-          const shape = drawArmRoots.get(node)
           const test = lowerExpr(node.test, scope)
-          const made = lowerExpr(node[shape.arm], scope)
-          if (!made || made.kind !== EXPR.OBJECT_OP || !drawArmArgsPure(made.args)) {
-            refuseObject(String(node[shape.arm].name), 'a drawing call inside one arm of `?:` whose arguments keep history or '
-              + 'have an effect — Pine runs them only on the bars that arm is taken, and no capture settles that for a drawing', node[shape.arm].tok)
+          const armOf = (n) => {
+            if (drawArmRoots.has(n)) return lowerExpr(n, scope)
+            if (!drawArmCreateFamily(n)) return lowerArm(n, scope)
+            const made = lowerExpr(n, scope)
+            if (!made || made.kind !== EXPR.OBJECT_OP || !drawArmArgsPure(made.args)) {
+              refuseObject(String(n.name), 'a drawing call inside one arm of `?:` whose arguments keep history or '
+                + 'have an effect — Pine runs them only on the bars that arm is taken, and no capture settles that for a drawing', n.tok)
+            }
+            return made
           }
-          const naArm = lowerArm(node[shape.other], scope)
-          return { ...(shape.arm === 'yes' ? ternary(test, made, naArm) : ternary(test, naArm, made)), lazy: true }
+          const yes = armOf(node.yes)
+          return { ...ternary(test, yes, armOf(node.no)), lazy: true }
         }
         // ⭐⭐⭐ W4 T4 — AN ARM WITH WITNESSED HISTORY RUNS ONLY WHEN IT IS CHOSEN
         // (`armHistoryGuard` cleared this node). Each arm is its own conditional
@@ -13347,12 +13385,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             // ⭐ THREE ARGUMENTS ONLY. `ta.pivothigh(leftbars, rightbars)` reads `high`
             // (`low`) and mentions no mutable value, so it is PURE wherever it sits —
             // the columnar lane answers it and it never reaches this lane.
-            // ⛔ BOTH COUNTS ARE AT LEAST 1: the columnar `pivothigh` refuses 0
-            // ("a whole number of at least 1"), and a zero served here would be a
-            // value no differential can grade. Pine allows 0; it stays refused.
+            // ⭐ ONE COUNT MAY BE 0 (`hist-check-106`): `ta.pivothigh(high, 3, 0)` is the bar as high as its three before,
+            // known at once. ⚰️ Refused until engine 144. ⛔ Not both: no reading.
             const srcIr = lowerExpr(given[0], scope)
-            const left = foldWhole(given[1], 'left bar count', 1)
-            const right = foldWhole(given[2], 'right bar count', 1)
+            const left = foldWhole(given[1], 'left bar count', 0)
+            const right = foldWhole(given[2], 'right bar count', left === 0 ? 1 : 0)
             if (left + right + 1 > MAX_PIVOT_SPAN) {
               throw new RuntimeRefusal('runtime:builtin-args',
                 `\`${node.name}\` spans ${left + right + 1} bars, past this engine's ceiling of ${MAX_PIVOT_SPAN}`, at)
@@ -18002,6 +18039,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (const name of [...env.keys()]) if (!held.has(name)) env.delete(name)
     for (const [name, was] of held) if (env.get(name) !== was) env.set(name, was)
   }
+  /** The lines of an `if` / `else` block written as a statement (engine 144). */
+  const ifBlockLists = new WeakSet()
+  const WRITE_MARKS = new Set(['=', ':=', '=>', '+=', '-=', '*=', '/=', '%='])
   const lowerStmts = (list0, scope, rootHoist = false, fnHoist = false) => {
     // RT5: `label.delete(a[1]), line.delete(b[1])` is a line of STATEMENTS
     // (the host object lane's own split, `objectFnInline.splitCommaStatements`).
@@ -18754,6 +18794,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const test = lowerExpr(a.test, scope)
           allInv = allInv && invariantTest(a.test, scope)
           const armScope = new Scope(scope)
+          if (a.from.sub) ifBlockLists.add(a.from.sub)
           // L4: a constant arm (and every arm before it constant) is an every-bar list for RT5
           const body = inR4Region(allInv, () => { everyBarArmNext = allInv; return inBlock(() => lowerStmts(a.from.sub || [], armScope)) })
           objectBlocks.push({ scope: armScope, body })
@@ -18762,6 +18803,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         let tail = []
         if (finalElse) {
           const elseScope = new Scope(scope)
+          if (finalElse.sub) ifBlockLists.add(finalElse.sub)
           tail = inR4Region(allInv, () => { everyBarArmNext = allInv; return inBlock(() => lowerStmts(finalElse.sub || [], elseScope)) })
           objectBlocks.push({ scope: elseScope, body: tail })
         }
@@ -18934,6 +18976,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (slot === null) refuseUnboundReassign(nameTok, toks)
         // ⭐ W6-T10 — `x := E.field` only into a variable of that enum (`admitEnumAssign`).
         admitEnumAssign(slot, value, scope, nameTok)
+        markDrawArmRoot(value, scope)
         out.push(assign(slot, lowerExpr(value, scope)))
         continue
       }
@@ -19286,7 +19329,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           frameLocalDefs.set(slot, { expr: value, scope })
         }
         // ⭐⭐ L4c — `t = c ? label.new(…) : na`, the whole value of this declaration
-        if (objectsInRun && !mutable) markDrawArmRoot(value, scope)
+        markDrawArmRoot(value, scope)
         out.push(declare(slot, lowerExpr(value, scope)))
         continue
       }
@@ -19295,6 +19338,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (word === 'fill' && isPunct(toks[1], '(')) {
         emitFill(parseWholeExpression(toks), scope, out, locate(first))
         continue
+      }
+
+      // ── ⭐⭐ ENGINE 144 — A `?:` ON A LINE OF ITS OWN (`hist-check-108`) ──
+      // TradingView throws the line away whole, the drawings in it included, unless it is the last line of its block: a1, a2,
+      // a5 and b2 make no label, a3 does. (At the top level it is no Pine at all.) ⛔ The last line of a loop, or of anything
+      // but an `if` block, was not read and keeps its refusal.
+      if (!atObjectDoor && !rootHoist && findTop(toks, (t) => isPunct(t, '?')) > 0
+        && findTop(toks, (t) => t.kind === 'punct' && WRITE_MARKS.has(t.value)) < 0) {
+        const choice = parseWholeExpression(toks)
+        if (choice && choice.type === 'ternary') {
+          if (i < list.length - 1) { note('runtime:discarded-value'); continue }
+          if (ifBlockLists.has(list0) && loopDepth === 0) {
+            markDrawArmRoot(choice, scope)
+            if (drawArmRoots.has(choice)) { out.push(exprStmt(lowerExpr(choice, scope), 1)); continue }
+            if (!argumentHasEffect(choice)) { note('runtime:discarded-value'); continue }
+          }
+        }
       }
 
       // ── a bare call statement ──

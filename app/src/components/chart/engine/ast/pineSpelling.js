@@ -8,6 +8,7 @@
 //   to v4: `color(c, transp)` is `color.new`; `interval` is `timeframe.multiplier`
 //   to v5: `offset(x, n)` is `x[n]`; `max` / `min` / `round(x, n)` / `round_to_mintick` / `tonumber` are `math.` / `str.` ones
 //   any  : `fill(a, b)` with no colour is painted in the version's own default (`hist-check-80` / `81` / `82`)
+//   any  : `ta.pivothigh(source = x, leftbars = l, rightbars = r)`, in any order, is `ta.pivothigh(x, l, r)` (`hist-check-106`)
 //   any  : `second` and `weekofyear` are the fields of the bar's own `time`; `math.round(number = …, precision = …)`
 //
 // ⛔ BOUNDED BY THE VERSION the script states: a v5 script writing `offset(…)` is not writing Pine.
@@ -112,6 +113,35 @@ function overloadsByCount(tokens) {
   })
 }
 
+const PIVOTS = new Set(['pivothigh', 'pivotlow'])
+const PIVOT_NAMES = ['source', 'leftbars', 'rightbars']
+/** ⭐ A pivot whose arguments are named, written in the reference's order: `(source, leftbars, rightbars)`, or the two counts.
+ *  Tokens as they came where a name is not one of these, is given twice, comes before one without a name, or is left out. */
+function pivotsInOrder(tokens, version) {
+  let out = tokens
+  for (let k = 0; k < out.length; k += 1) {
+    const t = out[k]
+    const bare = t.kind === 'ident' ? String(t.value).replace(/^ta\./, '') : ''
+    if (!PIVOTS.has(bare) || !isP(out[k + 1], '(') || isP(out[k - 1], '.')) continue
+    if (bare === t.value && (!(version <= 4) || out.some((x, j) => x.value === bare && isP(out[j + 1], '(') && isP(out[(argsOf(out, j + 1) || {}).close + 1], '=>')))) continue
+    const call = argsOf(out, k + 1)
+    if (!call) continue
+    const nameOf = ([a]) => (out[a].kind === 'ident' && isP(out[a + 1], '=') ? out[a].value : null)
+    const first = call.args.findIndex((a) => nameOf(a) !== null)
+    if (first < 0 || call.args.slice(first).some((a) => nameOf(a) === null)) continue
+    const names = call.args.length === 2 && !call.args.some((a) => nameOf(a) === 'source') ? PIVOT_NAMES.slice(1) : PIVOT_NAMES
+    const slots = new Array(names.length).fill(null)
+    call.args.forEach((a, i) => {
+      const at = nameOf(a) === null ? i : names.indexOf(nameOf(a))
+      if (at >= 0 && slots[at] === null) slots[at] = out.slice(nameOf(a) === null ? a[0] : a[0] + 2, a[1])
+    })
+    if (call.args.length !== names.length || slots.some((s) => !s || !s.length)) continue
+    const comma = { ...out[k + 1], value: ',' }
+    out = [...out.slice(0, k + 2), ...slots.flatMap((s, i) => (i ? [comma, ...s] : s)), ...out.slice(call.close)]
+  }
+  return out
+}
+
 /** `tokens` with the spellings above in the form the lanes read; the same array when there is none. A new array keeps the one it
  *  was read from as `written`: the script's identity (`scriptKey`, where a member's saved settings are) is what was typed. */
 export function pineSpellingTokens(written, version, v1Declared = false) {
@@ -121,7 +151,7 @@ export function pineSpellingTokens(written, version, v1Declared = false) {
 }
 
 function respelled(written, version, v1Declared) {
-  const tokens = overloadsByCount(written)
+  const tokens = pivotsInOrder(overloadsByCount(written), version === null || version === undefined ? (v1Declared ? 1 : NaN) : Number(version))
   // (v1-v3 read the days by a bare name: `sunday` is `dayofweek.sunday` from v4, the migration guide)
   const v = version === null || version === undefined ? (v1Declared ? 1 : null) : Number(version)
   if (!tokens.some((t) => t.kind === 'ident' && WORDS.has(t.value))) return tokens

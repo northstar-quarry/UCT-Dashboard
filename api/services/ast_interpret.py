@@ -4329,7 +4329,8 @@ def _window_literal(node: dict, index: int) -> int:
     spec = _fn_spec(node.get("name"))
     roles = spec.get("argRoles") if isinstance(spec.get("argRoles"), (list, tuple)) else None
     role = roles[index] if roles and index < len(roles) else None
-    min_value = 0 if role == "occurrence" else 1
+    # (the two counts of a pivot: no bar on one side leaves nothing to beat there, `hist-check-106`)
+    min_value = 0 if role in ("occurrence", "leftPeriod", "rightPeriod") else 1
     ok = (isinstance(arg, dict) and arg.get("type") == "num"
           and _is_number(arg.get("value"))
           and float(arg["value"]).is_integer() and arg["value"] >= min_value)
