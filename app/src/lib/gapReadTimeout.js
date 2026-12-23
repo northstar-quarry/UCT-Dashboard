@@ -10,16 +10,16 @@
 //   * no gap in progress: the timer fires at `timeoutMs`, as before (a dead endpoint still fails fast);
 //   * a gap IS in progress when the timer fires: the read keeps waiting, up to `ceilingMs` (GAP_READ_CEILING_MS) from
 //     its start, so a held read gets its late answer. "In progress" means: a front-door gap answer (`X-Front-Gap`) was
-//     seen in the last GAP_SEEN_WINDOW_MS (lib/deployRetryFetch.js writes every one it sees to window[FRONT_GAP_AT_KEY]), the "Updating" banner's
-//     detector (lib/serverGap.js) is checking or showing, or one quick /api/health ask, sent GAP_PROBE_LEAD_MS before
-//     the deadline (exempt from the door's hold, so it answers at once), came back as the door's gap answer;
+//     seen in the last GAP_SEEN_WINDOW_MS (lib/deployRetryFetch.js writes every one it sees to
+//     window[FRONT_GAP_AT_KEY]), or one quick /api/health ask, sent GAP_PROBE_LEAD_MS before the deadline (exempt from
+//     the door's hold, so it answers at once), came back as the door's gap answer;
 //   * a WRITE is never extended (`idempotent: false`): only a read can wait without anything happening twice;
 //   * offline: no probe, the timer fires (the member's own network is down, not a deploy).
 // It never retries anything itself: the ride-through (lib/deployRetryFetch.js) owns retries, and honours Retry-After.
 // ⛔ BYTES: import this from ONE chunk's code only (today strategyWindow.js). A second importer in another chunk makes it a
 // shared chunk of its own, and every chunk that opens either one then names that file in its preload list: measured
-// +158 B on Notebook first open with two importers plus deployRetryFetch.
-import { appServerGap } from './serverGap'
+// +158 B on Notebook first open with two importers plus deployRetryFetch. And it imports NOTHING from the entry chunk
+// (lib/serverGap.js is there): such an import makes the entry export the name, +9 B measured.
 
 export const GAP_READ_CEILING_MS = 40_000
 export const GAP_SEEN_WINDOW_MS = 20_000
@@ -44,11 +44,7 @@ export function noteFrontGap(t = Date.now()) { try { globalThis[FRONT_GAP_AT_KEY
 
 /** Is a deploy gap known to be in progress right now, without asking the network? */
 export function gapKnown(t = Date.now()) {
-  if (t - lastGapAt() < GAP_SEEN_WINDOW_MS) return true
-  try {
-    const s = appServerGap().getState()
-    return s === 'updating' || s === 'checking'
-  } catch { return false }
+  return t - lastGapAt() < GAP_SEEN_WINDOW_MS
 }
 
 const offlineNow = () => typeof navigator !== 'undefined' && navigator.onLine === false

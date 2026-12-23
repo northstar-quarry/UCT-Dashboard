@@ -3,11 +3,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { armGapReadTimeout, probeFrontGap, noteFrontGap, gapKnown, isFrontGapResponse, GAP_READ_CEILING_MS,
   GAP_SEEN_WINDOW_MS, GAP_PROBE_LEAD_MS, __resetGapReadTimeoutForTests } from './gapReadTimeout'
-import { __resetServerGapForTests } from './serverGap'
 
 const res = (status, headers = {}) => new Response(`s${status}`, { status, headers })
 
-beforeEach(() => { __resetGapReadTimeoutForTests(); __resetServerGapForTests(); vi.useFakeTimers() })
+beforeEach(() => { __resetGapReadTimeoutForTests(); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 
 const opts = (extra = {}) => ({ known: () => false, probe: async () => false, isOffline: () => false, ...extra })
