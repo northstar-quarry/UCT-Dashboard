@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 // 2026-12-23: a height dragged on the desktop was also forced on a phone, where "Who is crowded" then showed 4 of its 8
 // readings and the COT heat map 3 of its 8 groups. A card made of rows is never shorter than its rows.
-const css = readFileSync(resolve(__dirname, 'VisualEmbed.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/VisualEmbed.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => [sel.trim(), body])
 
 describe('picture cards made of rows', () => {
