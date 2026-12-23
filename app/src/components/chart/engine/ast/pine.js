@@ -8853,6 +8853,64 @@ function depthRefusalOf(name, maxDepth, sourcePath, tok) {
     locate(tok))
 }
 
+/** ⭐⭐ (engine 140) HOW MANY TERMS ONE NAME MAY COME TO, WRITTEN OUT IN FULL. A read of a name is replaced by its formula,
+ *  so a name that reads the one before it twice is twice as long, and a chain of flags and `var`s rewritten through
+ *  nested `if`s doubles at every link. ⚰️ MEASURED (a published market-structure script of 2,080 lines): 1,589 terms at
+ *  the first flag, 58,450 at the direction it sets, 467,852 four reads later, 1,146,778 for the two signals together,
+ *  and so on until the host's own `Set` ran out of room after 86 s, with a raw `RangeError` for an answer.
+ *  ⭐ ABOVE EVERY FORMULA A SCRIPT NEEDS: over the 476 committed scripts the longest one a chart saves is 12,141 terms and
+ *  the longest one built on the way to a drawn script is 53,812. Past the bound the name refuses, by name, and the
+ *  refusal says where the script can be drawn: the bar-by-bar run executes the statements and writes nothing out. */
+export const PINE_WRITTEN_OUT_MAX = 100000
+
+/** Does this tree come to more than `max` terms written out in full? A part used twice counts twice, and the count stops
+ *  at the bound, so a shared part that would never end is never walked past it. */
+function writtenOutPast(tree, max) {
+  let terms = 0
+  const stack = [tree]
+  while (stack.length) {
+    const node = stack.pop()
+    if (!node || typeof node !== 'object') continue
+    terms += 1
+    if (terms > max) return true
+    if (Array.isArray(node.args)) for (const a of node.args) stack.push(a)
+  }
+  return false
+}
+
+/** The names already found too long, or built from one that is, each with the `var` builds it was read inside
+ *  (`stateBuilds`: what a read answers depends on them). ⚰️ Measured: one flag was written out to 116,953 terms and
+ *  refused 64 times over, 20 s of 23.
+ *  A plain recurrence's marker is made anew at each read (`resolveBindingInner`'s `buildMarker`) and changes an answer
+ *  in one way only: its own past reads as `self` there and as the whole accumulator elsewhere. So where the past of no
+ *  script name was read (`pastReads`), any plain name's build is the same; where one was, only that name's.
+ *  Never served inside a call's frame, whose arguments are its own. */
+const WRITTEN_OUT_BEFORE = new WeakMap()
+function writtenOutBefore(bound, resolver) {
+  const held = bound && resolver.frames.length === 0 ? WRITTEN_OUT_BEFORE.get(bound) : undefined
+  const now = resolver.stateBuilds
+  const same = (x, y, past) => x === y || (!!x.plain && !!y.plain && (!past || x.plain === y.plain))
+  const hit = held && held.find(({ builds, past }) => builds.length === now.length && builds.every((x, i) => same(x, now[i], past)))
+  return hit || null
+}
+function noteWrittenOut(bound, resolver, { name, tok }, past) {
+  if (writtenOutBefore(bound, resolver)) return
+  if (!WRITTEN_OUT_BEFORE.has(bound)) WRITTEN_OUT_BEFORE.set(bound, [])
+  WRITTEN_OUT_BEFORE.get(bound).push({ builds: [...resolver.stateBuilds], past, name, tok })
+}
+
+function writtenOutRefusal(name, tok) {
+  // one template, no template inside it: the closure check's comment stripper loses its place at an escaped backtick there
+  const what = name ? '`' + name + '`' : 'an expression'
+  const refusal = new PineRefusal('pine:budget',
+    `${REFUSALS['pine:budget']} — ${what} is built from values that read each other over `
+    + 'and over, and the script\'s formulas grow too large to hold as one',
+    locate(tok))
+  refusal.route = 'runtime'
+  refusal.writtenOut = { name, tok }
+  return refusal
+}
+
 /** A V8 stack overflow — and ONLY that: a `RangeError` for a bad array length or
  *  an out-of-range `toFixed` is a real defect and must keep propagating.
  *  ⛔ NO REGEX HERE. With the stack nearly gone V8 cannot compile one, and it
@@ -9563,6 +9621,8 @@ export class Resolver {
      *  inside that name's own update and the whole accumulator offset a bar
      *  anywhere else; without this marker the two cannot be told apart. */
     this.buildingRecurrence = null
+    // how often the past of one of the script's own names was read (`plainRecurrence`): see `noteWrittenOut`
+    this.pastReads = 0
     /** The `var` accumulators being built RIGHT NOW, innermost last, keyed by
      *  the chain's SEED object (every binding of one `var` shares it — see
      *  `reassignState` and `foldIfChain`). Read only by `partialStateRead`. */
@@ -9951,10 +10011,17 @@ export class Resolver {
       this.depthTripped = true
       throw depthRefusalOf(name, this.maxDepth, this.sourcePath, tok)
     }
+    const tooLong = writtenOutBefore(bound, this)
+    if (tooLong) {
+      if (tooLong.past) this.pastReads += 1
+      throw writtenOutRefusal(tooLong.name, tooLong.tok)
+    }
+    const pastReads = this.pastReads
     this.depth += 1
     if (this.depth > this.peakDepth) this.peakDepth = this.depth
     try {
       const res = this.resolveBindingInner(bound, tok, name)
+      if (writtenOutPast(res, PINE_WRITTEN_OUT_MAX)) throw writtenOutRefusal(name, tok)
       // ⭐ C48 (object lane) — a `var` holding a call its block runs on only some
       // bars: the tree this read answers is noted with that block's guard, for the
       // object pass to carry beside the drawing (`buildObjectProgram`'s `stateRunSink`).
@@ -9979,6 +10046,7 @@ export class Resolver {
       // ⭐ C31 — a refusal reached THROUGH a binding made below a stepped-over
       // loop says so (`markAfterLoop`); only the object lane's `rtAdmits` reads it.
       if (bound && bound.afterLoop && err && typeof err === 'object') err.afterLoop = true
+      if (bound && err && err.writtenOut) noteWrittenOut(bound, this, err.writtenOut, this.pastReads !== pastReads)
       throw err
     } finally { this.depth -= 1 }
   }
@@ -13375,6 +13443,7 @@ export class Resolver {
   plainRecurrence(node, tok) {
     if (!(node.n >= 1) || !node.arg || node.arg.type !== 'name') return null
     const name = node.arg.name
+    if (this.env.has(name)) this.pastReads += 1
     // ⭐ A PLAIN SELF-REFERENCE REACHES HERE TOO. `buildingRecurrence` is set for
     // both spellings, so `x[1]` inside the update emits `self` through this one
     // rule rather than a second copy of it. The `mutated` half stays because

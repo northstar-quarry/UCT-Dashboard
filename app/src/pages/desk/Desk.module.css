@@ -285,7 +285,7 @@
   background: none; border: none; padding: 0; font-size: var(--text-sm); cursor: pointer; font-family: var(--font-sans);
 }
 .adminLink { color: var(--ut-gold); }
-.adminLinkDanger { color: var(--loss); }
+.adminLinkDanger { color: var(--error); }
 
 /* ── Publications manager + member form ── */
 .form { padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-md); }
@@ -297,7 +297,7 @@
 }
 .input:focus, .textarea:focus { outline: none; border-color: var(--ut-gold-glow); }
 .textarea { resize: vertical; }
-.formErr { color: var(--loss); font-size: var(--text-sm); }
+.formErr { color: var(--error); font-size: var(--text-sm); }
 .formActions { display: flex; justify-content: flex-end; gap: var(--space-sm); margin-top: var(--space-sm); }
 .cancelBtn {
   background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text);

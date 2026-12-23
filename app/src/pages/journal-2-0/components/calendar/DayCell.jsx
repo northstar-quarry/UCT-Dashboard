@@ -57,8 +57,9 @@ export default function DayCell({ cell, summary, mode = 'pct', isToday = false, 
       type="button"
       className={`${styles.cell} ${isToday ? styles.today : ''}`}
       style={{ background: bg }}
+      data-private-tone
       onClick={onClick}
-      aria-label={`${cell.date}${summary ? (privacy ? ', P&L hidden' : `, P&L ${fmtSignedDollar(summary.pnlDollar)}`) : ', no trades'}`}
+      aria-label={`${cell.date}${summary ? (privacy ? ', P&L hidden' : `, P&L ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(summary.pnlDollar)}`) : ', no trades'}`}
     >
       <div className={styles.head}>
         <span className={styles.day}>{cell.day}</span>

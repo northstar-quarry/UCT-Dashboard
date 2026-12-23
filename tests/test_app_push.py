@@ -555,6 +555,9 @@ class TestRoutes:
     # wired the three that had no sender (api/services/push_senders.py), so every switch is offered now, and a sender's
     # kill switch takes its switch out again: the switch and the sender answer to one authority.
     LANE_P = {"morning_wire", "uct20", "community"}
+    # Round 3, T-4: nothing sends these two yet, so their switches are hidden. Pinned by name: a new category without a
+    # sender, or a sender shipping without deleting its flag here, fails `test_the_unsent_kinds_are_exactly_these`.
+    NO_SENDER = {"account_security", "market_regime"}
 
     def _offered(self, client):
         return {c["id"] for c in client.get("/api/app/push/prefs").json()["available"]}
@@ -563,7 +566,7 @@ class TestRoutes:
         _arm(monkeypatch)
         for k in ("MORNING_WIRE_PUSH_ENABLED", "UCT20_PUSH_ENABLED", "COMMUNITY_PUSH_ENABLED"):
             monkeypatch.delenv(k, raising=False)
-        assert self._offered(client) == set(ap.CATEGORIES)
+        assert self._offered(client) == set(ap.CATEGORIES) - self.NO_SENDER
         assert {c["id"] for c in client.get("/api/app/push/config").json()["categories"]} >= self.LANE_P
 
     def test_a_senders_kill_switch_takes_its_switch_out_of_settings(self, client, monkeypatch):
@@ -594,3 +597,21 @@ class TestRoutes:
         ex = _Ex()
         monkeypatch.setattr(ap, "_get_executor", lambda: ex)
         assert client.post("/api/app/push/test").json() == {"queued": True}
+
+    def test_the_unsent_kinds_are_exactly_these(self):
+        assert {c for c, m in ap.CATEGORIES.items() if m.get("has_sender", True) is False} == self.NO_SENDER
+        assert not any(ap.has_sender(c) for c in self.NO_SENDER)
+
+    def test_the_unsent_kinds_are_hidden_on_every_list(self, client, monkeypatch):
+        _arm(monkeypatch)
+        assert not (self._offered(client) & self.NO_SENDER)
+        assert not ({c["id"] for c in client.get("/api/app/push/config").json()["categories"]} & self.NO_SENDER)
+
+    def test_a_choice_stored_before_the_switch_was_hidden_holds_nothing_back(self):
+        # A member who turned "Account and security" off before T-4 can no longer see its switch, so their "Send a
+        # test" (category account_security) must still arrive: a hidden kind reads as its default. Control: a kind
+        # that IS offered keeps the member's off.
+        ap.set_prefs("u_hidden", categories={"account_security": False, "market_regime": False, "catalysts": False})
+        cats = ap.get_prefs("u_hidden")["categories"]
+        assert cats["account_security"] is True and cats["market_regime"] is True
+        assert cats["catalysts"] is False

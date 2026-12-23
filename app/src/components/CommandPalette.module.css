@@ -243,3 +243,48 @@
   .dialogFoot { display: none; }
   .hintKey { display: none; } /* QA pass 4: an "Esc" key beside the field on a phone (the foot's key hints were already hidden) */
 }
+
+/* Lane SR (2026-12-23): a symbol row carries its price and day change, then its ☆ and 🔔 actions; the inline alert
+   form opens under it. The option button keeps its own box (a finger target), the actions sit beside it. */
+.resultLine { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.resultLine > .resultRow { flex: 1 1 0; min-width: 0; width: auto; }
+.resultLine > form { flex: 1 0 100%; }
+.resultActions { flex: 0 0 auto; display: inline-flex; align-items: center; }
+.resultQuote {
+  flex: 0 0 auto;
+  display: inline-flex; flex-direction: column; align-items: flex-end;
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.resultPrice { font-size: 12.5px; font-weight: 600; color: var(--menu-text, #f0f0f2); }
+.resultChg { font-size: 11.5px; color: var(--menu-text-dim, #9a9aa0); }
+.up { color: var(--m-up-ink, var(--success-ink, #34d17c)); }
+.down { color: var(--m-down-ink, var(--danger-ink, #f24b42)); }
+.groupHead {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 10px 4px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase;
+  color: var(--menu-text-faint, #6c6c70);
+}
+.groupClear {
+  font: inherit; text-transform: none; letter-spacing: 0;
+  color: var(--menu-text-dim, #9a9aa0);
+  background: transparent; border: none; padding: 2px 6px; border-radius: 6px; cursor: pointer;
+}
+.groupClear:hover { color: var(--menu-text, #f0f0f2); }
+.resultHint {
+  padding: 10px 10px 2px;
+  color: var(--menu-text-faint, #6c6c70);
+  font-size: 12px;
+}
+.srOnly {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+@media (max-width: 640px) {
+  .hideNarrow { display: none; }
+}
+@media (max-width: 1024px) {
+  .groupClear { min-height: var(--tap-min); }
+}

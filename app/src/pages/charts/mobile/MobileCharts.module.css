@@ -706,7 +706,7 @@
 .alertBtnDown:active { background: color-mix(in srgb, var(--loss) 20%, transparent); }
 
 .alertOk { color: var(--success-ink); font-size: 13px; }
-.alertErr { color: var(--danger-ink); font-size: 13px; }
+.alertErr { color: var(--error-ink); font-size: 13px; }
 
 /* ── Landscape immersive (phone rotated) ───────────────────────────────────
  * TradingView's rotate-to-fullscreen: while the chart shell is mounted, a
@@ -1361,7 +1361,7 @@
 }
 .layoutPrimary:disabled { opacity: 0.45; cursor: default; }
 
-.layoutErr { color: var(--danger-ink, #ef4444); font-size: 12.5px; }
+.layoutErr { color: var(--error-ink, #ef4444); font-size: 12.5px; }
 .layoutNote { color: var(--text-dim); font-size: 12px; line-height: 1.5; padding: 4px 12px 10px; }
 
 /* ─── symbol search: disambiguation (item 5) ───────────────────────────────

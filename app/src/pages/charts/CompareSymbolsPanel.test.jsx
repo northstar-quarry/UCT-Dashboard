@@ -137,3 +137,19 @@ describe('group controls', () => {
     expect(api.setComparison).toHaveBeenLastCalledWith([...SEMI, QQQ, ...SOFT])
   })
 })
+
+// ROUND-3 #7 (lane CH): the Compare panel opens from the phone chart's More sheet too, so its words follow the
+// device: "tap" on a coarse pointer (phone, iPad, the apps), "click" with a mouse.
+describe('Group only wording follows the pointer', () => {
+  let savedMM
+  beforeEach(() => { savedMM = window.matchMedia })
+  afterEach(() => { window.matchMedia = savedMM })
+  const coarse = (on) => { window.matchMedia = (q) => ({ matches: q === '(pointer: coarse)' ? on : false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) }
+  const api = () => ({ ...makeApi([{ sym: 'QQQ', enabled: true, color: '#60a5fa', scaleMode: 'new' }]), setBaseHidden: vi.fn(), getBaseHidden: vi.fn(() => false) })
+  test.each([[true, 'tap'], [false, 'click']])('coarse=%s says "%s to bring it back"', (on, verb) => {
+    coarse(on)
+    render(<Wrap api={api()} />)
+    fireEvent.click(screen.getByText('Group only — hide the base chart'))
+    expect(screen.getByText(`Group only — base chart hidden (${verb} to bring it back)`)).toBeInTheDocument()
+  })
+})

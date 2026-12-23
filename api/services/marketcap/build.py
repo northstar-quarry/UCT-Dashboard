@@ -598,6 +598,121 @@ def rebased_for(px, ticker: str) -> list[tuple[date, float]]:
         return []
 
 
+# splits BEFORE the price root whose raw official closes were read by hand (the root holds adjusted rows only):
+# (cik, ex date) -> (ratio, raw close before, raw close on the day)
+PRICE_PROVEN_SPLITS = {
+    (1948864, date(2026, 8, 31)): (1 / 35, 0.2413, 8.41),        # HCWC, now HOST
+    (1813783, date(2026, 6, 17)): (1 / 10, 0.261, 3.5),          # VMAR
+    (1813783, date(2026, 8, 26)): (1 / 10, 0.7182, 9.3),         # VMAR
+    (1969863, date(2026, 8, 6)): (1 / 5, 0.3824, 1.96),          # SUGP
+}
+
+# ⭐ M3.4 A COUNT THAT MULTIPLIED WHILE THE REAL PRICE NEVER FELL BY THAT FACTOR IS NEW SHARES, NOT A SPLIT. From the
+# session after the price root every row is the official close, re-based only for a recorded split, so the rows answer.
+PRICE_ROOT_LAST = date(2026, 9, 29)
+# Windows that begin before it: the raw official closes were read by hand (2026-12-23).
+# (cik, last count, next count) -> the largest one-session FALL of the raw close between them (previous / next)
+RAW_FALLS_READ = {
+    (906107, date(2026, 7, 24), date(2026, 10, 30)): 1.042,      # EQR + AVB = VMRK: 374.9M -> 774.8M
+    (1757715, date(2026, 8, 12), date(2026, 11, 13)): 1.109,     # ATER 18.0M -> 261.9M
+    (1785424, date(2026, 7, 31), date(2026, 11, 6)): 1.231,      # KPLT 5.0M -> 84.8M
+    (1749723, date(2026, 7, 31), date(2026, 10, 31)): 1.328,     # NFE 5.7M (after its 1-for-50) -> 16.3M
+    (1066923, date(2026, 5, 11), date(2026, 11, 13)): 1.401,     # FTFT
+    (1651721, date(2026, 8, 14), date(2026, 11, 16)): 1.417,     # GIPR
+}
+
+
+# An offering whose own prospectus states a multiple of the count in force, read by hand because its text has no quantity the
+# parser takes: cik -> [(public day, accession, shares before, shares after)]. Counts dated before it are withheld from
+# that day until a newer one (the REGISTERED_ISSUANCE rule, for these).
+ISSUANCE_READ = {2004489: [(date(2026, 10, 8), "0001493152-26-046355", 1582111, 7582111)]}     # BMGL, plus 6.0M warrants
+
+
+def price_shows_no_split(gap: dict, cik: int, days: list, closes: dict) -> bool:
+    """The real price rules this suspected FORWARD split out: between the two counts no session fell by even the square
+    root of its factor. A REVERSE one (a count that fell) is never lifted here: it can be a wrong count."""
+    if gap["direction"] != "FORWARD":
+        return False
+    lo, hi = gap["prev_asof"], gap["next_asof"]
+    fall = RAW_FALLS_READ.get((cik, lo, hi))
+    if fall is None:
+        if lo <= PRICE_ROOT_LAST:
+            return False
+        win = [d for d in days if lo - timedelta(days=7) <= d <= hi + timedelta(days=7) and closes.get(d)]
+        before = [d for d in win if d <= lo]
+        after = [d for d in win if d >= hi]
+        if not before or not after:
+            return False
+        win = [d for d in win if before[-1] <= d <= after[0]]
+        if any((b - a).days > 7 for a, b in zip(win, win[1:])):
+            return False                                          # a break in the rows could hide it
+        fall = max((closes[a] / closes[b] for a, b in zip(win, win[1:])), default=1.0)
+    return fall < math.sqrt(gap["k"])
+
+
+def renamed_on(ref_p, ref_o, cik: int) -> date | None:
+    """The day this CIK's security moved from symbol O to P: one share-class FIGI on both records, P's latest
+    ticker_change to P (M3.4)."""
+    if not (ref_p and ref_o and ref_p.share_class_figi and ref_p.share_class_figi == ref_o.share_class_figi):
+        return None
+    if any(r_.cik is None or int(r_.cik) != int(cik) for r_ in (ref_p, ref_o)):
+        return None
+    return max((e[0] for e in ref_p.events or [] if e[1] == "ticker_change" and e[2] == ref_p.ticker and e[0]), default=None)
+
+
+def symbol_taken_on(ref_p, ref_o, cik: int, days_o: list, days_p: list) -> date | None:
+    """The day security O took over the symbol P that another company used before (M3.4), or None: both records are this
+    CIK's with the same share-class FIGI, P's latest ticker_change is to P, O's rows end within 10 days before it, and P
+    has rows from before it."""
+    e = renamed_on(ref_p, ref_o, cik)
+    if not (e and days_o and days_p):
+        return None
+    ok = days_o[-1] < e and (e - days_o[-1]).days <= 10 and days_p[0] < e <= days_p[-1]
+    return e if ok else None
+
+
+def price_proven(s, cik: int, events: dict) -> bool:
+    """The RAW official price moved by this split's factor on its day (M3.4). The price authority re-bases a ticker's rows
+    only after its official closes on both sides confirm the factor, so the shares must follow. The issuer's counts can
+    look unmoved when it sold a multiple of its shares right after (HOST 32.5M -> /35 -> 28.2M; RBNE 1.33M -> /75 -> 1.09M)."""
+    known = [(e, 1 / f) for evs in events.values() for e, f in evs if f]
+    known += [(d_, v[0]) for (c_, d_), v in PRICE_PROVEN_SPLITS.items() if c_ == cik]
+    return any(e == s.ex_date and abs(math.log(r / s.ratio)) < 0.01 for e, r in known)
+
+
+def price_moved_by(s, days: list, closes: dict) -> bool:
+    """The rows step by this split's inverse factor on its day (within 1.5x): the rows before it are not on its basis."""
+    step = _px_step(s, days, closes)
+    return bool(step) and abs(math.log(s.ratio)) >= math.log(2) and abs(math.log(step * s.ratio)) < math.log(1.5)
+
+
+def unchanged_across(s, obs: list) -> date | None:
+    """The date of the last count dated on/after a price-proven split that still equals, to the share, the last count before
+    it (M3.4): whether that count (BUUU 10-26) or that class (OFAL's Class B) went through the split is not established."""
+    if abs(math.log(s.ratio)) < math.log(2):
+        return None
+    pre = [o for o in obs if o.as_of < s.ex_date and o.value > 0]
+    if not pre:
+        return None
+    last = max(pre, key=lambda o: o.as_of).value
+    same = [o.as_of for o in obs if o.as_of >= s.ex_date and abs(o.value / last - 1) < 1e-6]
+    return max(same) if same else None
+
+
+def offering_after_split(s, counts: list, offer_days: list) -> date | None:
+    """The first offering filed after a reverse split while the newest count is still from before it and over 180 days old
+    (M3.4: PN, a count of 2025-09-30 carried over its 1-for-20 and an August 2026 offering, 11x low)."""
+    if s.ratio >= 1 or not counts:
+        return None
+    for x in (x for x in offer_days if x > s.ex_date):
+        have = max((a for a in counts if a <= x), default=None)
+        if have is not None and have >= s.ex_date:
+            return None
+        if have is not None and (x - have).days > 180:
+            return x
+    return None
+
+
 def stitched_closes(old_days: list, old_closes: dict, old_events: list, new_events: list) -> dict:
     """The OLD symbol's closes on the NEW symbol's basis (M3.3). The authority re-bases rows by ticker, so a split under
     the new symbol after the rename left the old symbol's rows behind (VRME -> OPNW 2026-10-06, 1-for-10 on 12-07)."""
@@ -971,6 +1086,7 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
 
     # identity: every equity ticker with bars
     listings, bars, decisions = {}, {}, {}
+    succ_of: list = []              # (symbol, boundary): the same boundaries by symbol
     succ_before: list = []          # M3.1: the successor side -- valued days before these boundaries are withheld
     basis_end: dict = {}            # the day through which splits are in a symbol's prices (M3.1 cuts, M3.3 re-basing)
     px_events: dict = {}
@@ -1002,6 +1118,11 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                 if not days:
                     continue
             else:
+                # M3.4: `last` is the last ACCEPTED run that saw the symbol; the security's own rows go on to the day it was renamed
+                ren_ = max((e_ for e_ in (renamed_on(D.ref.get(p_, (None, []))[0], ref, cik) for p_ in current if p_ != t) if e_),
+                           default=None)
+                if ren_ is not None and ren_ > last:
+                    last = ren_ - timedelta(days=1)
                 after = sum(1 for d in days if d > last)
                 days = [d for d in days if d <= last]
                 closes = {d: closes[d] for d in days}
@@ -1012,6 +1133,7 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
             for p_, plast in _predecessors_of(D, cik, t):
                 sb = succession_boundary(D, p_, cik, plast)
                 succ_before.append(sb["succ_from"])
+                succ_of.append((t, sb["succ_from"]))
                 w["identity_retention"].append((cik, t, plast.isoformat(), "SUCCESSOR_FROM", json.dumps(
                     {"predecessor_cik": p_, "kind": sb["kind"], "successor_from": _i(sb["succ_from"]),
                      "withheld_from": _i(sb["cut"]), "evidence": sb["evidence"]}, default=str), len(days), 0))
@@ -1035,10 +1157,23 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
     # dated E -- and the bars hand over at E without overlap (O ends <= E <= P starts): ANY -> DRK on 2026-09-17.
     # The series is O's history then P's; O's split ledger stays with it. Never across CIKs, never with an overlap.
     # M3.3: without a fitting event, the two records' list_dates can say the same (`handover_date`).
+    # ⭐ M3.4 A SYMBOL TAKEN FROM ANOTHER COMPANY (Indivior, INDV, renamed itself SUPN on 2026-11-03 after buying Supernus,
+    # whose symbol SUPN had been since 2012): two current symbols of one CIK with ONE share-class FIGI are one security,
+    # and the taken symbol's rows before the hand-over are the other company's. They are cut, then the stitch joins.
+    taken_over: dict = {}
+    for P_ in [t for t in current if t in listings]:
+        for O_ in [t for t in listings if t != P_]:
+            E_ = symbol_taken_on(D.ref.get(P_, (None, []))[0], D.ref.get(O_, (None, []))[0], cik, bars[O_][0], bars[P_][0])
+            if E_ is not None:
+                own_ = [d for d in bars[P_][0] if d >= E_]
+                bars[P_] = (own_, {d: bars[P_][1][d] for d in own_})
+                D.ref[P_] = (D.ref[P_][0], [x for x in D.ref[P_][1] if x.ex_date >= E_])
+                taken_over[P_] = O_
+                succ_before[:] = [b_ for t_, b_ in succ_of if t_ != P_]
     for P_ in [t for t in current if t in listings]:
         refP = D.ref.get(P_, (None, []))
         evs = [e[0] for e in ((refP[0].events if refP[0] else None) or []) if e[1] == "ticker_change" and e[2] == P_ and e[0]]
-        for O_ in [t for t in list(listings) if t in kept and t != P_]:
+        for O_ in [t for t in list(listings) if (t in kept or taken_over.get(P_) == t) and t != P_]:
             od, pd_ = bars[O_][0], bars[P_][0]
             if not (od and pd_ and od[-1] < pd_[0]):
                 continue
@@ -1054,7 +1189,7 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
             refO = D.ref.get(O_, (None, []))
             D.ref[P_] = (refP[0], sorted({(x.ex_date, x.ratio): x for x in list(refO[1]) + list(refP[1])}.values(),
                                          key=lambda x: (x.ex_date, x.ratio)))
-            w["identity_retention"].append((cik, O_, kept[O_].isoformat(), "RENAMED_INTO", json.dumps(
+            w["identity_retention"].append((cik, O_, kept.get(O_, od[-1]).isoformat(), "RENAMED_INTO", json.dumps(
                 {"into": P_, "ticker_change_date": E_.isoformat(), "old_last_bar": _i(od[-1]), "new_first_bar": _i(pd_[0])}),
                 len(od), 0))
             del listings[O_], bars[O_], decisions[O_]
@@ -1307,6 +1442,7 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
     reasons_by_day: dict = {}
     struct_summary = []
     obs_rows_written = set()
+    basis_undecided: list = []            # M3.4: (from, until, class, ratio) a count unchanged across a price-proven split
     ledger_unresolved: list = []          # ledger splits the counts neither confirm nor contradict (all regimes)
     price_splices: list = []              # price-only factors carried back to a bar splice
     ledgers_used: list = []               # (kind, Ledger) per class, for the post-state evidence check
@@ -1389,10 +1525,11 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                         # ...unless the issuer RESTATED a pre-split date by exactly that factor after the split (CTNT:
                         # its 2025-12-31 balance sheet, 3,418,587 when first filed, re-filed as 17,096 after the 2026
                         # 1-for-200): the split happened; post-split issuance merely offset it
+                        proven = price_proven(s_, cik, px_events)
                         restated = any(x.as_of == y.as_of and x.as_of < s_.ex_date and x.known_from <= s_.ex_date < y.known_from
                                        and x.value > 0 and y.value > 0 and abs(math.log(y.value / x.value) - math.log(s_.ratio)) < 0.05
                                        for _k1, x, _m1 in obs for _k2, y, _m2 in obs if _k1 == _k2)
-                        if restated or abs(math.log(b0 / a0)) >= math.log(1.5):
+                        if proven or restated or abs(math.log(b0 / a0)) >= math.log(1.5):
                             verdict = "CONFIRMED"
                         elif clean_factor(s_.ratio):
                             step_ = _px_step(s_, cdays_all, ccloses)
@@ -1420,6 +1557,11 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                                                        None, f"price-only factor {s_.ratio:g} carried back to a one-session "
                                                              f"step on {sp_}"))
                         if verdict == "CONTRADICTED":
+                            if s_.ratio < 1 and price_moved_by(s_, cdays_all, ccloses):
+                                # OPNW 2026-09-29: the price went 0.98 -> 8.14 on the day of its 1-for-10 while the counts read
+                                # 13.17M and 13.47M (a merger two days later replaced the shares). The old count is
+                                # right before the split and ten times too high after it: withheld until the next count
+                                basis_undecided.append((s_.ex_date, min(o.known_from for o in post), c.class_key, s_.ratio))
                             w["split_gap"].append((cik, s_.ex_date.isoformat(), None, "LEDGER", c.class_key, None, None,
                                                    "LEDGER_SPLIT_CONTRADICTED", s_.ex_date.isoformat(), s_.ratio, "LEDGER",
                                                    None, f"raw {a0:.0f} -> {b0:.0f}"))
@@ -1432,6 +1574,12 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                                                    "HELD_LEDGER_SPLIT_UNRESOLVED", s_.ex_date.isoformat(), s_.ratio, "LEDGER",
                                                    None, f"raw {a0:.0f} -> {b0:.0f}; no contemporaneous count on either side"))
                     kept_splits.append(s_)
+                if st.kind != "ADR":
+                    for s_ in kept_splits:
+                        eq_ = unchanged_across(s_, cobs_raw) if price_proven(s_, cik, px_events) else None
+                        if eq_ is not None:
+                            nxt_ = min((o.known_from for o in cobs_raw if o.as_of > eq_), default=None)
+                            basis_undecided.append((s_.ex_date, nxt_, c.class_key, s_.ratio))
                 extra_c = [s_ for s_ in (extra_splits or []) if s_.ex_date <= basis_end.get(c.price_ticker, cdays_all[-1])]
                 ledger = Ledger(merge_evidence_splits(kept_splits, extra_c))
                 ledgers_used.append((st.kind, ledger, cand_splits))
@@ -1491,6 +1639,11 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                         last_off = next((x for x in reversed(offer_days) if x <= s_.ex_date), None)
                         if last_off is not None:
                             events.append((s_.ex_date, R.REVERSE_SPLIT_RECOUNT, last_off))
+                        late = offering_after_split(s_, [ch.obs.as_of for ch in checked if ch.usable and ch.effective_from],
+                                                    offer_days) if st.kind != "ADR" else None
+                        if late is not None:
+                            events.append((late, R.REVERSE_SPLIT_RECOUNT))
+                events += [(d_, R.ISSUANCE_EXCEEDS_STATE, d_) for d_, _a, _b, _n in ISSUANCE_READ.get(int(cik), [])]
                 counts_ = sorted((ch.obs.as_of, ch.obs.value) for ch in checked if ch.usable and "REDUNDANT" not in ch.flags)
                 events += unlisted_split_events(cdays_all, ccloses, ref_c[1], counts_)
                 if st.kind == "ADR":
@@ -1577,6 +1730,18 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                 reasons_by_day[d] = lin_reason
                 n_aff += 1
         w["lineage_applied"].append((cik, lin[0], lin[1], lin[2], pred_cik_used or lin[3], lin[4], n_aff, lin_note[:300]))
+    # ⛔ M3.4: a class whose count did not move across a price-proven split: no value from the split until every such class
+    # reports a different count
+    for lo_, hi_, ck_, r_ in basis_undecided:
+        hit_ = [d for d in caps if lo_ <= d and (hi_ is None or d < hi_)]
+        if hit_:
+            w["split_gap"].append((cik, lo_.isoformat(), None, "LEDGER", ck_, None, None, "HELD_COUNT_UNCHANGED_ACROSS_SPLIT",
+                                   lo_.isoformat(), r_, "LEDGER", None, "the count is equal to the share on both sides"))
+        for d in hit_:
+            del caps[d]
+            reasons_by_day[d] = R.LEDGER_SPLIT_UNRESOLVED
+    if basis_undecided:
+        first_val = min(caps) if caps else None
     gaps = split_ledger_gaps(_runs_by_class(w, issuer_id), bars[primary][1], caps)
     gaps += split_like_gaps(_runs_by_class(w, issuer_id), caps,
                             [r_ for r_ in w["observation"] if r_[1] == issuer_id and r_[8] and r_[18] not in
@@ -1584,6 +1749,11 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                             sorted(v["filing_date"] for v in filings.values() if v["form"] in CAPITAL_EVENT_FORMS),
                             sorted({s_.ex_date.isoformat() for _k, l_, c_ in ledgers_used for s_ in list(l_.splits) + list(c_)}),
                             {g_["date"] for g_ in gaps})
+    for g_ in [g_ for g_ in gaps if price_shows_no_split(g_, cik, *bars[primary])]:
+        gaps.remove(g_)
+        w["split_gap"].append((cik, g_["date"].isoformat(), g_["k"], g_["direction"], g_["cls"], g_["prev_asof"].isoformat(),
+                               g_["next_asof"].isoformat(), "NEW_SHARES_NOT_A_SPLIT", None, None, "PRICE", None,
+                               "the real price never fell by that factor between the two counts"))
     if ledger_unresolved:
         lu = max(ledger_unresolved)
         for d in [d for d in caps if d < lu]:

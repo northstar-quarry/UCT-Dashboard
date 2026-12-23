@@ -75,7 +75,7 @@
    names stays readable — the sentence is the message, this only points. */
 .editor :global(.cm-lintRange-error) {
   background: none;
-  text-decoration: underline wavy var(--loss);
+  text-decoration: underline wavy var(--error);
   text-underline-offset: 3px;
 }
 

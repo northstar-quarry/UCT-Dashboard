@@ -430,7 +430,7 @@
 
 .deleteBtn {
   background: rgba(239,68,68,0.08);
-  color: var(--loss);
+  color: var(--error);
   border: 1px solid rgba(239,68,68,0.2);
   padding: 4px 10px;
   border-radius: var(--radius-sm);
@@ -1613,7 +1613,7 @@
   padding: 0 4px;
   transition: color 0.15s;
 }
-.todoDelete:hover { color: var(--loss); }
+.todoDelete:hover { color: var(--error); }
 .todoDelete:disabled { cursor: not-allowed; opacity: 0.5; }
 
 /* ── Admin console (2026-12-09): a section rail, one section at a time, UCT Signature ───────────────────────────
