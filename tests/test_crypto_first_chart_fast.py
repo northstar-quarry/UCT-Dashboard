@@ -466,3 +466,64 @@ def test_the_oldest_packed_bar_is_judged_against_its_neighbour():
     got = cb._unpack("BTCUSD@1", cb.PACKED_ROWS)["series"]
     assert len(got) == cb.PACKED_ROWS and got[0]["t"] == rows[5]["t"]
     assert got[0]["h"] == max(rows[4]["h"], rows[6]["h"], rows[5]["o"], rows[5]["c"])
+
+
+# ── which pairs are recorded ────────────────────────────────────────────────────────────────────────────────────
+
+def run_loop(monkeypatch, clock, answers, turns):
+    """The recorder's own loop for `turns` reads; `answers(i)` is the list its i-th ask gets. [(second, pairs, full)]."""
+    asked, reads = [], []
+    start = clock.now
+
+    def pairs():
+        asked.append(clock.now - start)
+        return answers(len(asked) - 1), "test"
+
+    def read_once(pairs, full=False):
+        reads.append((clock.now - start, list(pairs), full))
+        return True
+
+    def wait(s):
+        clock.now += s
+        if len(reads) >= turns:
+            rec._stop.set()
+    monkeypatch.setattr(cp, "pairs", pairs)
+    monkeypatch.setattr(rec, "read_once", read_once)
+    monkeypatch.setattr(rec, "replay", lambda: 0)
+    monkeypatch.setattr(fl, "active", lambda: True)
+    monkeypatch.setattr(rec, "_stop", SimpleNamespace(is_set=lambda: bool(done), set=lambda: done.append(1), wait=wait,
+                                                     clear=done_clear))
+    done.clear()
+    rec._loop()
+    return asked, reads
+
+
+done = []
+
+
+def done_clear():
+    done.clear()
+
+
+TOP = [f"C{i}USD" for i in range(150)]
+
+
+def test_a_list_that_is_still_loading_is_asked_for_again_soon(monkeypatch, clock):
+    """Production, 2026-12-23: the first ask of a process got one pair, and it was kept for ten minutes."""
+    asked, reads = run_loop(monkeypatch, clock, lambda i: ["BTCUSD"] if i < 2 else TOP, 20)
+    assert reads[0][1] == ["BTCUSD"]
+    first = next(r for r in reads if len(r[1]) == 150)
+    assert first[0] <= 2 * rec.PAIRS_RETRY_S + rec.TICK_S and first[2] is True       # and its day is read at once
+    assert len(asked) == 3                                 # the real list is kept for ten minutes
+
+
+def test_after_a_restart_the_last_real_list_is_recorded_from_the_first_read(monkeypatch, clock):
+    run_loop(monkeypatch, clock, lambda i: TOP, 1)
+    asked, reads = run_loop(monkeypatch, clock, lambda i: ["BTCUSD"], 12)
+    assert all(r[1] == TOP for r in reads) and len(asked) > 1
+    newer = TOP[1:] + ["NEWUSD"]
+    asked, reads = run_loop(monkeypatch, clock, lambda i: newer, 1)
+    assert reads[0][1] == newer and rec._remembered() == newer
+    with open(rec._pairs_path(), "w", encoding="utf-8") as fh:
+        fh.write("[")                                      # unreadable: as if there were none
+    assert run_loop(monkeypatch, clock, lambda i: ["BTCUSD"], 1)[1][0][1] == ["BTCUSD"]
