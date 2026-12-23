@@ -80,7 +80,8 @@ def test_the_document_is_built_and_is_the_same_every_time():
     # 2026-12-10: 42k -> 42.5k for rule 16's empty-array loop sentence (the document was within 40 characters of 42k)
     # 2026-12-10: 42.5k -> 44.5k for the house gallery's six readings (rules 3, 4 and 9) and rule 16's array reads
     # 2026-12-10: 44.5k -> 45k (rule 5's var-seed sentence; rule 4's plot-title sentence, #4620)
-    assert 8_000 < len(doc) < 45_000
+    # 2026-12-23: 45k -> 46k for engine 135's loop half of the `conditional-ta` sentence (the calls a loop takes, by name)
+    assert 8_000 < len(doc) < 46_000
     assert doc.startswith("You write ONE complete Pine Script indicator")
     for heading in ("LANGUAGE YOU MAY USE", "WHAT A SCRIPT CAN SHOW", "VALUE FUNCTIONS AND VARIABLES", "DRAWING: TABLE",
                     "DRAWING: LINE", "DRAWING: LABEL", "DRAWING: BOX", "DRAWING CONSTANTS", "LIMITS", "TEXT", "ARRAYS",
@@ -259,13 +260,58 @@ def test_engine_133_the_gate_sentence_says_where_a_block_that_skips_bars_is_draw
     assert "export const LISTING_SERVED_TFS = Object.freeze(['D', 'W'])" in listing
     assert "drawn on a daily or weekly chart whose bars start at the symbol's first bar" in gate
     assert "every intraday chart" in gate and "it is withheld by name (`pine:block`)" in gate
-    # what is still refused in 133
-    for still in ("a `ta.*` call inside a loop", "`ta.sar`", "`ta.vwap`", "`(close + open)[1]`"):
-        assert still in gate, still
+    # what is still refused: `ta.sar` where the code skips bars (`historyPerRunArms.test.js` BLANK_FOR_GOOD)
+    assert "`ta.sar` in a block that skips bars" in gate
     # ⛔ no sentence the assistant reads calls the skipping block refused any more
     assert "is refused by name" not in gate
     shows = next(e["shows"] for e in REF["examples"] if e["id"] == "average-by-type")
     assert "is refused" not in shows and "counts only the bars it ran on" in shows
+
+
+def _per_loop_builtins():
+    """The built-ins the per-bar run steps inside a loop: `PER_LOOP` in `pineRuntimeFrontend.js`, read from its source
+    (it is a local of the compiler, so it cannot be imported), with the two tables it spreads."""
+    src = (ROOT / "app" / "src" / "components" / "chart" / "engine" / "ast" / "pineRuntimeFrontend.js").read_text(
+        encoding="utf-8")
+
+    def block(start):
+        at = src.index(start)
+        return src[at:src.index("\n  const ", at + len(start))]
+
+    names = set()
+    for start in ("const PER_RUN_WINDOWS = ", "const PER_RUN_STEPS = "):
+        names |= set(re.findall(r"'((?:ta|math)\.[a-z_]+)':", block(start)))
+    loop = block("const PER_LOOP = ")
+    assert "...Object.keys(PER_RUN_WINDOWS)" in loop and "...Object.keys(PER_RUN_STEPS)" in loop
+    names |= set(re.findall(r"'((?:ta|math)\.[a-z_]+)'", loop))
+    return names
+
+
+#: ⭐⭐ ENGINE 135 (#6128, 2026-12-23): a built-in in a loop keeps one value a bar (`hist-check-10` `l_*` / `m_*` / `n_*`,
+#: `runtime/__tests__/historyPerRunArms.test.js`), for the calls `PER_LOOP` lists; any other stays refused by name
+#: (`runtime:conditional-history`, the same file's last block). `ta.vwap` in a block and `(close + open)[1]` in a block are
+#: served (evidence items 8 and 9), so the sentence no longer calls them refused.
+def test_engine_135_the_gate_sentence_names_the_calls_a_loop_takes():
+    gate = REF["capabilityWords"]["conditional-ta"]
+    assert "or inside a `for` / `while` loop" in gate
+    assert "In a loop a call keeps one value a bar" in gate and "`ta.valuewhen` counts every pass" in gate
+    taken = gate[gate.index("A loop takes "):gate.index("such a script is drawn only")]
+    named = set(re.findall(r"`((?:ta|math)\.[a-z_]+)`", taken))
+    assert named == _per_loop_builtins()                                  # every call the run steps, and no other
+    refused = gate[gate.index("Still refused: any other `ta.*` call in a loop"):]
+    for other in ("ta.linreg", "ta.cci", "ta.percentrank"):
+        assert f"`{other}`" in refused and other not in _per_loop_builtins(), other
+    assert "a loop of `ta.*` calls inside a value `request.security` asks for" in gate
+    assert "drawn only on a daily or weekly chart whose bars start at the symbol's first bar" in gate
+    # ⛔ the engine-133 limits engine 135 lifted are not said any more
+    for lifted in ("a `ta.*` call inside a loop,", "`ta.vwap`", "`(close + open)[1]`"):
+        assert lifted not in gate, lifted
+
+
+def test_CONTROL_the_loop_table_reader_sees_a_call_outside_it_as_outside():
+    names = _per_loop_builtins()
+    assert {"ta.sma", "ta.ema", "ta.valuewhen", "math.sum", "ta.highestbars"} <= names
+    assert not names & {"ta.linreg", "ta.cci", "ta.percentrank", "ta.sar", "ta.vwap"}
 
 
 def test_CONTROL_a_reference_that_does_not_word_a_gate_worded_capability_leaves_it_unworded():
