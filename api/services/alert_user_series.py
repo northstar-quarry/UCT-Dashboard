@@ -1181,16 +1181,19 @@ def _make_value_fn(def_id: str, plot_key: str,
         ⛔ ONE reader, for the column AND for every check of its gates, so a gate is
         never asked under opts the plot itself was not computed with."""
         daily = daily_of(params)
+        months, late = month_days(bars, tf, sym)
+        if late is not None:
+            return None
         if not supplied_syms and not data_syms and not daily:
-            return lane_opts
+            return dict(lane_opts, **months) if months else lane_opts
         if not tf:
             return None
-        frames = {}
+        frames = dict(months)
         if daily:
             frame, why = daily_frame(bars, tf, sym, params)
             if why is not None:
                 return None
-            frames = {"tf": tf, "frames": {_lane.DAILY_READ: frame}}
+            frames.update(tf=tf, frames={_lane.DAILY_READ: frame})
         # ⭐ L3 (review round 2) — `bars or []`: the evaluator's fetch may hand back None
         want = min(_SYMBOL_MAX_BARS, len(bars or []) + int(getattr(fn, "lookback", 0) or 0))
         here = [t for t in supplied_syms if not daily or t in daily[2]]
@@ -1214,6 +1217,19 @@ def _make_value_fn(def_id: str, plot_key: str,
                 return None
             symbols.update(got)
         return dict(lane_opts, symbols=symbols, **frames)
+
+    month_syms = _lane.month_read_symbols(tree)
+
+    def month_days(bars: list, tf: Optional[str], sym: Optional[str]) -> tuple:
+        """(2026-12-22) The days a month read (``tf(x, 'M')``) on a WEEKLY alert is computed on, as the chart's is: ``(opts, None)``,
+        or ``({}, (code, sentence))`` while the newest finished week is not confirmed whole."""
+        if not month_syms or not sym or str(tf or "").strip().upper() != "W":
+            return {}, None
+        days = _days_inside_supply(sym, bars, "W")
+        try:
+            return {"tf": "W", "monthDays": {"bars": days(""), "symbols": {t: days(t) for t in month_syms if t}}}, None
+        except _lane.TableRefusal as exc:
+            return {}, (exc.guard, str(exc))
 
     def live_others(tf: Optional[str], sym: Optional[str], params: Optional[Mapping]) -> tuple:
         """(2026-12-22) The other symbols whose bars of TODAY this plot reads at these settings: at the alert's own timeframe,
@@ -1257,7 +1273,7 @@ def _make_value_fn(def_id: str, plot_key: str,
 
     def daily_why(bars: list, params: Optional[Mapping], tf: Optional[str], sym: Optional[str]) -> Optional[tuple]:
         """``(code, sentence)`` when this plot's daily reads have nothing to be computed on here, or None."""
-        return daily_frame(bars, tf, sym, params)[1] if tf and daily_of(params) else None
+        return daily_frame(bars, tf, sym, params)[1] if tf and daily_of(params) else month_days(bars, tf, sym)[1]
 
     def withheld(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
                  sym: Optional[str] = None) -> Optional[str]:
@@ -1382,6 +1398,10 @@ def _make_value_fn(def_id: str, plot_key: str,
     fn.reads_daily = (tuple(t for t in _lane.daily_read_symbols(tree) if t not in data_syms)
                       if reads_daily else None)         # type: ignore[attr-defined]
     column.reads_daily = fn.reads_daily                 # type: ignore[attr-defined]
+    # (2026-12-22) it reads months: a weekly alert hands it the timeframe and the symbol (`call_series`), and
+    # `alert_bars_freshness` keeps those daily series confirmed
+    fn.reads_months = column.reads_months = (           # type: ignore[attr-defined]
+        tuple(t for t in month_syms if t) if month_syms else None)
     fn.daily_why = daily_why                            # type: ignore[attr-defined]
     # ⭐ THE TREE'S OWN DECLARED HISTORY, CARRIED ON THE ADMITTED OBJECT. The
     # evaluator sizes its bar fetch from this BEFORE it fetches, and a second
@@ -2535,13 +2555,13 @@ def call_series(f: Any, bars: list, params: Mapping, *, tf: Optional[str] = None
     own = {"ticker": sym} if getattr(f, "takes_ticker", False) else {}
     if getattr(f, "reads_data", None) or getattr(f, "reads_daily", None) is not None:
         return f(bars, params, tf=tf, sym=sym, **own)
+    if getattr(f, "reads_months", None) is not None and str(tf or "").strip().upper() == "W":
+        return f(bars, params, tf=tf, sym=sym, **own)
     if getattr(f, "reads_symbols", None):
         from api.services import alert_other_symbols
         if alert_other_symbols.enabled():
             own = own or {"sym": sym}           # (2026-12-22) which of those symbols is the alert's own
         return f(bars, params, tf=tf, **own)
-    if getattr(f, "reads_months", None) is not None and str(tf or "").strip().upper() == "W":
-        return f(bars, params, tf=tf, sym=sym, **own)
     return f(bars, params, **own)
 
 

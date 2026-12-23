@@ -2656,17 +2656,19 @@ def chart_off_listing(answer: Any, sym: str, tf: str, lookup: Any) -> bool:
     return known is False
 
 
-def daily_supply(lookup: Any, sym: str, keys: Sequence[Any], rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+def daily_supply(lookup: Any, sym: str, keys: Sequence[Any], rows: Sequence[Mapping[str, Any]], tf: str = "") -> Dict[str, Any]:
     """⭐⭐ (2026-12-12) The DAILY bars a build reads on an intraday chart (``keys``: the chart's symbol first, then any other),
     as the chart fetches them beside its own, and whether the newest of them is a finished day: it is when the chart's
-    newest bar is of a later New York day. A symbol not held is left out: the caller then checks nothing, by name."""
+    newest bar is of a later New York day. A symbol not held is left out: the caller then checks nothing, by name.
+    (2026-12-22) On a weekly chart, the days inside every week the longest check reads (a formula's months)."""
     from api.services import door_verify_engine as dve
     bars: Dict[str, Any] = {}
     newest = None
+    deep = 5 * confirm_cap("W") + 60 if tf == "W" else confirm_cap("D")
     for key in keys:
         if not isinstance(key, str):
             continue
-        got = read_history(key, "D", confirm_cap("D")) if key == sym else lookup.ask([], read_other, key, "D", confirm_cap("D"))
+        got = read_history(key, "D", deep) if key == sym else lookup.ask([], read_other, key, "D", deep)
         if len(got) >= 30:
             bars[key] = dve.chart_bars(got)
             newest = newest or bar_date(got[-1].get("t"))
@@ -3745,7 +3747,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 got = lookup.ask([], read_other, key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
                 if len(got) >= 30:
                     other[key] = dve.chart_bars(got)
-            daily = daily_supply(lookup, sym, days, rows) if days else {}
+            daily = daily_supply(lookup, sym, days, rows, tf) if days else {}
             if len(other) == len(needs) and len(daily.get("dailyBars") or {}) == len(days):
                 supplied_keys = list(other)
                 exchanges = lookup.ask({}, exchanges_of, lane, supplied_keys)
