@@ -333,6 +333,11 @@ def boundary_session(m: dict) -> str | None:
     return (_d.fromisoformat(m["as_of"]) + _td(days=1)).isoformat()
 
 
+def root_taken(m: dict) -> str:
+    """The last session whose public counts a ROOT's current-state fields could reflect (same late-never-early rule)."""
+    return boundary_session({**m, "kind": "APPEND"})
+
+
 def lineage(store: Store, vid: str) -> list[str]:
     out = []
     while vid:
@@ -358,8 +363,9 @@ def current_history(store: Store, vid: str) -> dict:
             val = [(r[1] or {}).get(k) for k in SHARE_FIELDS]
             h = hist.setdefault(t, [])
             if not h:
-                h.append([b if m["kind"] != "ROOT" else None] + val)
-            elif h[-1][1:] != val:
+                # M3.2: the ROOT's fields speak for all history (None), and say when they were taken (4th item)
+                h.append([b] + val if m["kind"] != "ROOT" else [None] + val + [root_taken(m)])
+            elif h[-1][1:3] != val:
                 h.append([b] + val)
     return {t: h for t, h in sorted(hist.items()) if len(h) > 1}
 

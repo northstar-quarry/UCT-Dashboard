@@ -201,6 +201,23 @@ def split_in_trading_break(days: list, ex: date) -> bool:
     return 0 < i < len(days) and (days[i] - days[i - 1]).days > 90 and days[i - 1] < ex
 
 
+def share_fields_diverge(scs, ws, obs, taken=None) -> bool:
+    """Do a reference version's share fields say its share class is not the whole company? `taken`: the session the
+    fields were pulled for (M3.2: only counts public by then can answer; None = every count)."""
+    dv = bool(scs and ws and abs(scs / ws - 1) > 0.05)
+    # ⛔ Massive's WEIGHTED figure is a stale period average (APH: 2.47B weighted vs 1.23B current after its 2024
+    # 2:1 split): weighted vs share-class divergence flagged 207 single-class issuers as multi-class suspects
+    # (2026-10-01). The divergence counts only if Massive's CURRENT share-class figure also disagrees (> 5%) with
+    # OUR latest authoritative non-dimensional count -- equal means the total IS that one class. (Detection only.)
+    if dv and scs:
+        latest = max(((o.as_of, o.value) for k_, o, _m in obs if k_ == "COMMON"
+                      and o.source in (R.COVER_XBRL, R.BALANCE_SHEET_XBRL) and o.value > 0
+                      and (taken is None or o.known_from <= taken)), default=None)
+        if latest and abs(latest[1] / scs - 1) <= 0.05:
+            dv = False
+    return dv
+
+
 def own_counts_continuous(obs: list, eff: date, factor=lambda d: 1.0) -> bool:
     """A successor's OWN periodic history before the effective date is the listed security's only when its share count
     carries through (a holding-company formation keeps the count: MDU 2019, O-I 2019). A pre-merger SHELL's counts do not
@@ -1179,18 +1196,6 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
     pref = D.ref.get(primary, (None, []))[0]
     if pref is not None and primary in kept and pref.cik is not None and int(pref.cik) != int(cik):
         pref = None     # M3.1: a REASSIGNED symbol's current record describes the successor, never this predecessor (GORO)
-    def _diverge_of(scs, ws):
-        dv = bool(scs and ws and abs(scs / ws - 1) > 0.05)
-        # ⛔ Massive's WEIGHTED figure is a stale period average (APH: 2.47B weighted vs 1.23B current after its 2024
-        # 2:1 split): weighted vs share-class divergence flagged 207 single-class issuers as multi-class suspects
-        # (2026-10-01). The divergence counts only if Massive's CURRENT share-class figure also disagrees (> 5%) with
-        # OUR latest authoritative non-dimensional count -- equal means the total IS that one class. (Detection only.)
-        if dv and scs:
-            latest = max(((o.as_of, o.value) for k_, o, _m in obs if k_ == "COMMON"
-                          and o.source in (R.COVER_XBRL, R.BALANCE_SHEET_XBRL) and o.value > 0), default=None)
-            if latest and abs(latest[1] / scs - 1) <= 0.05:
-                dv = False
-        return dv
     # ⭐ M3.1 CURRENT-STATE EVIDENCE IS NOT HISTORICAL AUTHORITY (owner decision 2026-10-06). Massive's share fields
     # describe the security AT THE PULL. The accepted reference's fields keep the accepted interpretation; a field
     # value first seen in a later reference version speaks only from that version's PIT boundary (the session its
@@ -1199,8 +1204,13 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
     segs = [(None, pref.share_class_shares, pref.weighted_shares)] if pref is not None else []
     hist_ = (getattr(D, "ref_hist", None) or {}).get(primary) if pref is not None else None
     if hist_:
-        segs = [(date.fromisoformat(b_) if b_ else None, s_, w_) for b_, s_, w_ in hist_]
-    seg_div = [(b_, _diverge_of(s_, w_)) for b_, s_, w_ in segs]
+        segs = [(date.fromisoformat(h_[0]) if h_[0] else None, h_[1], h_[2]) for h_ in hist_]
+    # ⭐ M3.2 A SHARE FIELD IS JUDGED BY THE COUNTS PUBLIC WHEN IT WAS PULLED. The accepted reference's 2026-09-30
+    # fields were compared with the NEWEST count, so a later filing that moved the count by > 5% turned the accepted
+    # history of a single-class issuer into MULTI_CLASS (MNST 979.5M accepted, 1,957.5M filed after; FMC, MLM, PSA,
+    # RHP, BANR: 2026-12-22). A segment is taken at its own boundary; the ROOT entry carries its date as a 4th item.
+    taken_ = [h_[3] if len(h_) > 3 else h_[0] for h_ in hist_] if hist_ else [None] * len(segs)
+    seg_div = [(b_, share_fields_diverge(s_, w_, obs, date.fromisoformat(t_) if t_ else None)) for (b_, s_, w_), t_ in zip(segs, taken_)]
     diverge = seg_div[-1][1] if seg_div else False
     # a RETAINED symbol is a second class only while it trades beside another listing (NXAT beside KWM: the accepted hold);
     # an earlier symbol of a renamed issuer (OLD until the rename, NEW after) is the same security, never a second class

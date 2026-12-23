@@ -674,3 +674,17 @@ GAP_REASON_CHANGED, EVIDENCE_CITATION_CHANGED (listed). The ONLY authorization: 
 correction attached to the candidate (a reference correction in its lineage the authority lacks; an
 IDENTITY_HISTORICAL_CORRECTION named by id in review.history_corrections). A correction's own impact run fails if
 anything outside its issuers changes. Reason codes authorize nothing.
+
+## 19. A share field is judged by its own time (2026-12-22) -- methodology MCAP_V1-M3.2
+Every refresh from 2026-10-07 on failed gates R / HISTORY. The largest cause (59 of the 92 issuers that would lose
+more than 60 valued days in run-20261222T111500Z): section 18.2 gives each reference version's share fields their own
+period, but the multi-class detector still compared them with the NEWEST filed count. MNST: accepted 2026-09-30 fields
+979,525,882 / 1,959,051,764, own count then 979,525,882 (one class); the next 10-Q said 1,957.5M, and 5,256 accepted days
+became MULTI_CLASS_UNRESOLVED. Also FMC, MLM, PSA, RHP, BANR, MVIS.
+RULE (build.py `share_fields_diverge`): the count that can clear a suspicion is the latest one public by the session the
+fields were pulled for. The ROOT entry of `ref_current_history.json` carries that session as a 4th item (its as_of + 1).
+No count public by then: the suspicion stands (as before). Checked against the served build: of 309 issuers with values
+whose ROOT fields disagree with each other, 128 match their own-time count and stay single-class.
+NOT covered: the other failing causes (TICKER_REUSE_DIFFERENT_ISSUER, HISTORICAL_SPLIT_EVIDENCE_UNRESOLVED,
+LEDGER_SPLIT_UNRESOLVED, the gate B / C outliers, the gate G split case KUST). Every gate still decides; nothing publishes
+while one fails.
