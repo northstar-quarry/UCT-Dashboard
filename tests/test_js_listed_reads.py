@@ -54,3 +54,22 @@ def test_THE_TURN_ships_the_listed_program_in_one_call(turn):  # noqa: F811
     client, r, trace = turn(source, None)
     assert r["ok"] is True and len(client.calls) == 1 and trace["listed_reads"] is True
     assert r["script"]["source"] == sjs.with_listed_reads(source) and r["script"]["data"] == ["EV-FRD-D0"]
+
+
+@pytest.mark.parametrize("head,read,want", [
+    ("", "bar.ta.periodReturn('M', 1)", ["D"]),
+    ("timeframes: ['W'], ", "bar.ta.periodReturn(bar.input.by, 0) + bar.tf('W', 'close')", ["W", "D"]),
+    ("timeframes: ['D'], ", "bar.ta.periodReturn('Y', 2)", ["D"]),
+    ("", "bar.ta.periodReturn('M')", []),                                           # no count: it reads the chart's own bars
+    ("", "\"periodReturn('M', 1)\".length", []),                                    # a text reads nothing
+])
+def test_A_PERIODS_RETURN_COUNTED_BACK_lists_the_days_it_reads(head, read, want):
+    """(2026-12-22, set x X051) its closes are the days inside each bar on a weekly chart, so 'D' is declared on every chart."""
+    assert sjs.declared_timeframes(sjs.with_listed_reads(_src(head, read))) == want
+
+
+def test_THE_DAYS_INSIDE_A_WEEK_are_not_a_lower_timeframe_sent_back():
+    weekly = {"tf": "W"}
+    for read in ("bar.ta.periodReturn('M', 1)", "bar.ta.seasonality('month').rows[0].avgPct", "bar.intrabars('D', 'close').length"):
+        assert sjs.timeframe_problem(_src("timeframes: ['D'], ", read), weekly) is None, read
+    assert "below this chart's own timeframe" in sjs.timeframe_problem(_src("timeframes: ['D'], ", "bar.tf('D', 'close')"), weekly)

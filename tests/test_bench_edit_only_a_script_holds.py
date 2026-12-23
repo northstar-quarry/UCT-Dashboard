@@ -139,3 +139,40 @@ def test_THE_CASE_the_first_rewrite_is_marked_too(conv, clean_env, model, lane):
     model([emits(env(1, [add_average()], reply="Added it.")), emits(declined), js_writes()])
     r = conv.converse(ASK, user_id="u1", view=bench(), chart=DAILY, admin=True, accepts=ACCEPTS_JS)
     assert r["turn"] == "js" and r["script"].get("replaces_bench") is True
+
+
+# ── (2026-12-22, rig idea M009: "the old stop still draws" / "added as a second indicator") the rewrite takes the
+#    formula's place in the window (`authoringState.scriptTakesBench`), and the door's line says that ───────────────────
+def test_THE_LINE_says_the_rewrite_takes_the_indicators_place_and_how_to_get_it_back():
+    from api.services import door_finding_words as words
+    line = dc.BENCH_REWRITTEN_LINE
+    assert "takes your indicator's place" in line and "Undo brings the original back" in line
+    for untrue_now in ("unchanged", "of its own", "second indicator"):
+        assert untrue_now not in line
+    assert not words.machine_words(line) and not words.reads_as_code(line)        # plain words
+    assert len(line) <= 220
+    # CONTROL: a Pine script written from the bench opens in the editor as a script of its own, and still says so
+    assert "of its own" in dc.BENCH_PINE_LINE and "unchanged" in dc.BENCH_PINE_LINE
+
+
+def test_THE_CASE_once_the_window_put_it_in_place_the_next_edit_changes_the_script(conv, clean_env, model, lane):
+    """The window now sends the rewrite with an EMPTY bench (the formula stepped aside): the turn is the JavaScript
+    lane's edit of that script, with no formula call."""
+    from tests.test_p2_truth_server import empty_view
+    client = model([js_writes()])
+    r = conv.converse("make the average 55", user_id="u1", view=empty_view(2), chart=DAILY, admin=True,
+                      accepts=ACCEPTS_JS, script=REWRITE)
+    assert tools_called(client) == [sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert r["ok"] is True and r["turn"] == "js"
+    assert "the rewrite before this edit" in str(client.calls[0]["messages"])
+    assert "indicator you are editing is unchanged" not in r["reply"]
+
+
+def test_the_browser_suites_copy_of_the_line_is_the_line():
+    """(2026-12-22, #6033) the two browser suites that check the member reads this line once read it from
+    `tests/fixtures/bench_rewritten_line.json`, not from this module (the vitest gate's read set names `tests/fixtures`,
+    not the door). The copy is the constant, so a rewording here fails by name until the fixture follows."""
+    import json
+    import pathlib
+    fixture = json.loads((pathlib.Path(__file__).parent / "fixtures" / "bench_rewritten_line.json").read_text(encoding="utf-8"))
+    assert fixture["line"] == dc.BENCH_REWRITTEN_LINE
