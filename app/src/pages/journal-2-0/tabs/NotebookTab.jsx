@@ -96,6 +96,7 @@ import { TIPS_PREF, seenTips } from '../lib/notebookTips'
 import TourOfferDoor from '../components/notebook/onboarding/TourOfferDoor'
 import NotebookPlusFab from '../components/notebook/NotebookPlusFab'
 import { holdImageForNote } from '../lib/pendingImageInsert'
+import { todayET } from '../lib/calendar'
 import { GettingStartedSkipLink } from '../components/notebook/onboarding/keyboardDoors'
 import GettingStartedChecklist, { useGettingStartedCardUp } from '../components/notebook/GettingStartedChecklist'
 // Fix round 1 (first-open bytes): what the list needs before a press about the sample notebook is its keys module and
@@ -869,11 +870,14 @@ export default function NotebookTab() {
       raf = requestAnimationFrame(() => {
         const node = wrapRef.current
         if (!node) return
+        // On a Journal board the widget is the frame: its card's height, whatever that is.
+        if (node.closest('[data-jboard-part]')) { node.style.height = '100%'; return }
         if (window.innerWidth <= 640) { node.style.height = ''; return } // phones: page scroll
         const top = node.getBoundingClientRect().top
         // Leave room for the journal layout's bottom padding so the page itself
-        // never gains a scrollbar (44 ≈ .root padding-bottom).
-        node.style.height = `${Math.max(360, window.innerHeight - top - 44)}px`
+        // never gains a scrollbar (44 ≈ .root padding-bottom; the boards' page says its own).
+        const foot = parseFloat(getComputedStyle(node).getPropertyValue('--journal-page-foot')) || 44
+        node.style.height = `${Math.max(360, window.innerHeight - top - foot)}px`
       })
     }
     fit()
@@ -1512,7 +1516,7 @@ export default function NotebookTab() {
   // Review, Invalidated. Ordinary saved-view rows once created -- fully
   // renameable/deletable like any other.
   const addStarterThesisViews = async () => {
-    const todayIso = new Date().toISOString().slice(0, 10)
+    const todayIso = todayET()     // the trading day, not the day in London
     const starters = [
       { name: 'Active Theses', filter: [{ propertyId: 'builtin:thesis_status', op: 'eq', value: 'active' }] },
       {

@@ -19,6 +19,9 @@ import { META, installFetch, net, pin, prefPosts, resetNet } from '../../focus/_
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
 import { WORKSPACE_PREF } from '../boardModel'
 import { RESULTS } from '../widgetTypes'
+import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
+
+preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
 
 const [ONE, TWO] = PLAIN_STARTERS
 const row = (ticker, price) => ({ ticker, company: `${ticker} Inc`, price, chg_pct_1d: 1.5, rs_rank: 90 })
@@ -100,6 +103,41 @@ describe('a sentence', () => {
     expect(made.opts.spec.filters).toEqual([PLAN.spec.filters[0]])
     expect(made.opts.screen).toMatchObject({ name: 'Under fifty', kind: 'made' })
     expect(made.opts.rows).not.toBe('table')
+  })
+  describe('about a screen that keeps its best few', () => {
+    const BEST = { id: 'starter_best', name: 'Best fifty', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], rank: { criteria: [{ key: 'rs_rank', weight: 1 }], top_n: 50 } } }
+    const TECH = { key: 'sector', op: 'in', values: ['Technology'] }, LOW = { key: 'price', op: 'lte', max: 80 }
+    const optsOf = async id => (await kept()).find(w => (id ? w.id === id : w.type === RESULTS && w.id !== 'w-r')).opts
+    beforeEach(() => {
+      net.starters = [...PLAIN_STARTERS, BEST]
+      net.scan = body => (!body.rank ? [row('NVDA', 100), row('AMD', 90)] : body.only ? { rows: [row('MU', 70)], total: 1, whole: 2 } : [row('LLY', 900), row('MU', 70)])
+      answer = { ...PLAN, name: 'Best tech', notes: [], columns: [], screens: [BEST.name], spec: { filters: [TECH], logic: null, sort: null, rank: null } }
+    })
+    test('"but only tech" picks from those few, stays with the new list, and can be lifted there', async () => {
+      const plan = await start('best fifty, but only tech')
+      expect(await plan.findByText('1')).toBeInTheDocument()
+      expect(plan.getByRole('checkbox', { name: /^Of those, only sector: Technology$/i })).toBeChecked()
+      fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+      await waitFor(() => expect(lists()).toHaveLength(2))
+      const made = lists().find(el => el.dataset.widgetId !== 'w-r')
+      expect(await within(made).findByRole('group', { name: 'Only part of the list is shown' })).toHaveTextContent(/sector: Technology/i)
+      expect(await optsOf()).toMatchObject({ screen: { id: BEST.id }, spec: BEST.spec, part: { filters: [TECH] } })
+      fireEvent.click(within(made).getByRole('button', { name: 'Show all' }))
+      expect(await within(made).findByTestId('focus-row-LLY')).toBeInTheDocument()
+      expect(await optsOf()).not.toHaveProperty('part')
+    })
+    test('the same said about the open list, and once more about the plan', async () => {
+      net.prefs = board([{ ...LIST, opts: { spec: BEST.spec, screen: { ...BEST, kind: 'starter' } } }, CHART])
+      answer = { ...answer, screens: [], from_open: true, spec: { ...BEST.spec, logic: null, sort: null, filters: [TECH, ...BEST.spec.filters] } }
+      await start('now only tech')
+      answer = { ...answer, spec: { ...BEST.spec, logic: null, sort: null, filters: [...BEST.spec.filters, LOW] } }
+      await say('and under $80')
+      const plan = within(await screen.findByRole('region', { name: 'The plan' }))
+      await waitFor(() => expect(plan.getAllByRole('checkbox', { name: /^Of those, only / })).toHaveLength(2))
+      fireEvent.click(plan.getByRole('button', { name: `Show only these in ${BEST.name}` }))
+      await waitFor(() => expect(screen.getByRole('group', { name: 'Only part of the list is shown' })).toHaveTextContent('1 of 2'))
+      expect(await optsOf('w-r')).toMatchObject({ screen: { id: BEST.id }, spec: BEST.spec, part: { filters: [TECH, LOW] } })
+    })
   })
   test('that asked for numbers opens as a table of them', async () => {
     answer = { ...PLAN, as_table: true }
@@ -220,6 +258,42 @@ describe('the other kinds of answer', () => {
     const plan = await start('add my screens')
     fireEvent.click(plan.getByRole('button', { name: /^Add / }))
     expect((await kept()).map(w => w.type)).toContain('screenScreens')
+  })
+  test('a widget comes set to what was asked, about the screen that was named', async () => {
+    net.meta = { ...META, filters: [...META.filters, { key: 'sector', column: 'sector', label: 'Sector', category: 'technical', type: 'enum', presets: [] }] }
+    answer = { kind: 'widget', name: '', notes: [], columns: [], as_table: false, widget: 'screenGroups', fields: ['sector'], measures: [{ stat: 'median', field: 'rs_rank' }], screens: [TWO.name] }
+    const plan = await start('median RS by sector')
+    expect(sent[0].screens).toEqual(expect.arrayContaining([ONE.name, TWO.name]))
+    expect(plan.getByText(/Median RS rank by sector/)).toHaveTextContent(`Breakdown Median RS rank by sector · ${TWO.name}`)
+    expect(await plan.findByText('2')).toBeInTheDocument() // how many stocks that is, before it is added
+    fireEvent.click(plan.getByRole('button', { name: 'Add Breakdown' }))
+    expect((await kept()).find(w => w.type === 'screenGroups').opts).toEqual({ by: 'sector', stat: 'median', field: 'rs_rank', of: { id: TWO.id, name: TWO.name, kind: 'starter', spec: TWO.spec } })
+  })
+  test('one about the list in use follows that list', async () => {
+    answer = { kind: 'widget', name: '', notes: [], columns: [], as_table: false, widget: 'screenSpread', fields: ['price'], measures: [], screens: [ONE.name] }
+    const plan = await start('spread of price')
+    fireEvent.click(plan.getByRole('button', { name: /^Add / }))
+    expect((await kept()).find(w => w.type === 'screenSpread').opts).toEqual({ field: 'price' })
+  })
+  test('a screen named with something added is that screen with the rule added', async () => {
+    answer = { ...PLAN, name: 'Cheap ones', columns: [], notes: [], screens: [TWO.name], spec: { filters: [{ key: 'price', op: 'lte', max: 50 }], logic: null, sort: null, rank: null } }
+    const plan = await start('the cheap ones of it')
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    const made = (await kept()).find(w => w.type === RESULTS && w.id !== 'w-r').opts
+    expect(made.spec.filters).toEqual([...TWO.spec.filters.filter(f => f.key !== 'price'), { key: 'price', op: 'lte', max: 50 }])
+    expect([made.screen.kind, made.screen.name]).toEqual(['made', 'Cheap ones'])
+  })
+  test('a screen named by itself is opened as itself', async () => {
+    answer = { ...PLAN, name: 'whatever', columns: [], notes: [], screens: [TWO.name], spec: { filters: [], logic: null, sort: null, rank: null } }
+    const plan = await start('open it')
+    fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+    expect((await kept()).find(w => w.type === RESULTS && w.id !== 'w-r').opts.screen).toMatchObject({ id: TWO.id, name: TWO.name, kind: 'starter' })
+  })
+  test('parts that cannot run together say so', async () => {
+    const was = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => (String(u) === '/api/screener/scan' && o.body.includes('"max":50') ? { ok: false, status: 400, json: async () => ({ detail: 'nested too deep' }) } : was(u, o)))
+    const plan = await start('cheap leaders')
+    expect(await plan.findByText('The Screener cannot run all of this together. Take a part out.')).toBeInTheDocument()
   })
   test('a formula goes to the formula builder in the member\'s words, and opens as a list once it is saved', async () => {
     answer = { kind: 'formula', name: '', notes: [], columns: [], as_table: false, formula: 'crossed the 50-day within 10 days' }

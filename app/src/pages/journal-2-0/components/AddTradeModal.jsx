@@ -28,8 +28,7 @@ import UIcon from '../../../components/ui/UIcon'
 import SecuritySymbolInput from './SecuritySymbolInput'
 import useLogTradeChecklist from '../hooks/useLogTradeChecklist'
 import LogTradeChecklistSlot from './LogTradeChecklistSlot'
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
+import { todayET } from '../lib/calendar'
 
 export default function AddTradeModal({ settings, onSave, onClose, accountName, accountId, preEntryChecklist = false }) {
   const titleId = useId()
@@ -40,10 +39,10 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
   const [side, setSide] = useState('Long')
   const [shares, setShares] = useState('')
   const [entryPrice, setEntryPrice] = useState('')
-  const [entryDate, setEntryDate] = useState(TODAY_ISO())
+  const [entryDate, setEntryDate] = useState(todayET())
   const [entryTime, setEntryTime] = useState('')
   const [exitPrice, setExitPrice] = useState('')
-  const [exitDate, setExitDate] = useState(TODAY_ISO())
+  const [exitDate, setExitDate] = useState(todayET())
   const [exitTime, setExitTime] = useState('')
   const [originalStop, setOriginalStop] = useState('')
   const [setupVal, setSetupVal] = useState('')
@@ -312,7 +311,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
                 value={entryDate}
                 onChange={(e) => setEntryDate(e.target.value)}
                 className={styles.textInput}
-                max={TODAY_ISO()}
+                max={todayET()}
               />
               <input
                 type="time"
@@ -347,7 +346,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
                 value={exitDate}
                 onChange={(e) => setExitDate(e.target.value)}
                 className={styles.textInput}
-                max={TODAY_ISO()}
+                max={todayET()}
               />
               <input
                 type="time"

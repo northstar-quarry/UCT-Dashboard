@@ -90,6 +90,17 @@ describe('dateShort (MM/DD/YY)', () => {
     expect(dateShort(ET_LATE_EVENING)).toBe('04/09/26')
     expect(dateShort(ET_JUST_AFTER_MIDNIGHT)).toBe('04/09/26')
   })
+  // The server stores a day typed without a time as exact midnight UTC. In New York that is the evening before, so the
+  // Open book showed every hand-typed position one day early. One second later it is a real moment again.
+  it('a day typed without a time is that day', () => {
+    for (const typed of ['2026-12-20', '2026-12-20T00:00:00+00:00', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00.000Z']) {
+      expect(dateShort(typed)).toBe('12/20/26')
+      expect(dateLong(typed)).toBe('12/20/2026')
+    }
+    expect(dateShort('2026-12-20T00:00:01Z')).toBe('12/19/26')
+    expect(dateShort('2026-12-20T00:00:00-05:00')).toBe('12/20/26')
+    expect(dateShort('2026-13-45')).toBe('—')
+  })
   it('null → dash', () => expect(dateShort(null)).toBe('—'))
   it('invalid string → dash', () => expect(dateShort('not a date')).toBe('—'))
 })

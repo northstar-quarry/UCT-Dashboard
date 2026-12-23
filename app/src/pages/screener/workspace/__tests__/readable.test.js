@@ -6,10 +6,11 @@ import process from 'node:process'
 import { expect, it } from 'vitest'
 import { allThemes, resolveVars, SURFACES } from '../../../terminal/a11y/__tests__/terminalContrast'
 import { failingTextRules } from '../../../terminal/a11y/__tests__/reachableContrast'
+import { tileColor } from '../analysis/fields'
 
 const SRC = path.join(process.cwd(), 'src/pages/screener')
 const read = f => fs.readFileSync(path.join(SRC, f), 'utf8')
-const SHEETS = fs.readdirSync(path.join(SRC, 'workspace')).filter(f => f.endsWith('.css'))
+const SHEETS = fs.readdirSync(path.join(SRC, 'workspace'), { recursive: true }).map(f => f.replaceAll('\\', '/')).filter(f => f.endsWith('.css'))
 const valuesOf = selector => {
   const css = read('focus/FocusMenus.module.css')
   const at = css.indexOf(selector)
@@ -32,12 +33,20 @@ const failing = (file, css) => failingTextRules(file, css, themes).filter(r => !
  .map(r => `${file} ${r.selector}: ${r.unreadable || `${r.worst.toFixed(2)} in ${r.theme} on ${r.surface}`}`)
 
 it('every word of the boards reads at 4.5 or better on the surface it is drawn on, in every theme', () => {
-  expect(SHEETS.length).toBeGreaterThan(3)
+  expect(SHEETS.length).toBeGreaterThan(4)
+  expect(SHEETS).toContain('analysis/Analysis.module.css')
   expect(Object.keys(themes).length).toBeGreaterThan(15)
   expect(SHEETS.flatMap(f => failing(f, read(`workspace/${f}`)))).toEqual([])
+})
+it('a stock is readable on its heat map tile, at the strongest color a tile takes', () => {
+  const ink = read('workspace/analysis/Analysis.module.css').match(/\n\.tile \{[^}]*?[; ]color: ([^;]+);/)[1]
+  for (const by of ['--success-ink', '--danger-ink', '--scr-text']) {
+    for (const share of [0, 1]) expect(failing('tile.css', `.tile { color: ${ink}; background: ${tileColor(by, share)}; }`), `${by} at ${share}`).toEqual([])
+  }
 })
 it('CONTROL: a word that is too faint is named', () => {
   expect(failing('x.css', '.dim { color: var(--scr-outline); }')).toHaveLength(1)
   expect(failing('x.css', '.place small { color: #55534e; }')).toHaveLength(1)
+  expect(failing('tile.css', `.tile { color: var(--scr-faint); background: ${tileColor('--scr-text', 1)}; }`)).toHaveLength(1)
   expect(read('../charts/density/WidgetSettingsWindow.module.css')).toMatch(/--menu-text: #ededed !important/)
 })

@@ -8916,6 +8916,7 @@ function writtenOutBefore(bound, resolver) {
 function noteWrittenOut(bound, resolver, { name, tok }, past) {
   if (writtenOutBefore(bound, resolver)) return
   if (!WRITTEN_OUT_BEFORE.has(bound)) WRITTEN_OUT_BEFORE.set(bound, [])
+  writtenOutNotes += 1
   WRITTEN_OUT_BEFORE.get(bound).push({ builds: [...resolver.stateBuilds], past, name, tok })
 }
 
@@ -9254,6 +9255,104 @@ const BUDGET_CHECK_MASK = 4095
  *  type, free text), not a plain number, and `resolveInput`'s existing
  *  refusal path already handles every kind this set does not name. */
 const PARAM_MANIFEST_ELIGIBLE_KINDS = Object.freeze(new Set(['input', 'int', 'float', 'bool']))
+
+/** ⭐⭐ KEPT READS — one name read again in exactly the same state is answered from the first answer.
+ *
+ *  ⚰️ MEASURED (2026-12-23, six slow community scripts): 82 to 95% of all name reads repeated a read the same Resolver
+ *  had made in the same scope, each one resolving the whole definition again (6.3 of 7.4 million in one script), and
+ *  a paste is translated three to five times.
+ *
+ *  ⛔ SAME STATE MEANS EVERY FIELD OF THE RESOLVER, read off the object (`keptFieldsOf`), never a list typed here: a
+ *  field added later is in the key the day it lands. Left out are only the counters a replay charges exactly
+ *  (`KEPT_COUNTERS`) and the four fields compared by what they hold (scope, call frames, `var` builds, cycle stack).
+ *  ⛔ KEPT ONLY WHEN THE READ LEFT NOTHING BEHIND: a read that minted a setting, filled a cache, noted a block or moved
+ *  any field is resolved for real the next time too, so ids, notes and records are written in the order they always were.
+ *  ⛔ THE COUNTERS MOVE AS IF IT HAD RUN: this Resolver's steps, the call's steps, the depth reached. A replay that would
+ *  pass a limit is resolved for real instead, so a refusal still fires at the node it always did.
+ *  ⛔ A REFUSAL comes back only for the same token, as a copy of its own (a caller may write on the one it catches);
+ *  a budget, depth or cycle refusal is never kept. */
+const KEPT_COUNTERS = new Set(['budgetSteps', 'depth', 'peakDepth', 'pastReads', 'cycleReads', 'touchedReads',
+  'keptReads', 'keptFields', 'env', 'frames', 'stateBuilds', 'stack'])
+/** The records a read only ever adds to and never asks about: one that has grown since changes no answer. */
+const KEPT_RECORDS = new Set(['usedInputs', 'windowBoundInputs', 'displacementBoundInputs', 'displaceSettingInputs',
+  'baseFolds', 'knobReads'])
+const KEPT_PER_NAME = 12
+let writtenOutNotes = 0
+/** Off only in a rail: the same script translated without it must give the same answer, byte for byte. */
+let keptReadsOn = true
+export function __keptReadsForTests(on = true) { keptReadsOn = on !== false }
+
+const heldSize = (v) => (v instanceof Map || v instanceof Set ? v.size : Array.isArray(v) ? v.length : -1)
+
+/** Every field of the resolver but the counters, with the size of each one that holds things. One scan answers "as it
+ *  was" for the common case: the last snapshot is handed back while nothing moved. */
+function keptFieldsOf(r) {
+  if (r.keptFields && sameKeptFields(r, r.keptFields, true)) return r.keptFields
+  const names = Object.keys(r).filter((k) => !KEPT_COUNTERS.has(k))
+  const values = names.map((k) => r[k])
+  r.keptFields = { names, values, sizes: values.map((v) => (v !== null && typeof v === 'object' ? heldSize(v) : -1)), keys: Object.keys(r).length }
+  return r.keptFields
+}
+
+/** Does `r` hold what `was` recorded? `exactly`: every size too; else a record only ever added to may have grown. */
+function sameKeptFields(r, was, exactly) {
+  const { names, values, sizes } = was
+  for (let i = 0; i < names.length; i += 1) {
+    const v = values[i]
+    if (!Object.is(r[names[i]], v)) return false
+    if (sizes[i] < 0) continue
+    const size = heldSize(v)
+    if (size !== sizes[i] && (exactly || size < sizes[i] || !KEPT_RECORDS.has(names[i]))) return false
+  }
+  return Object.keys(r).length === was.keys
+}
+
+/** The module's own records a read writes to, and the counts it moves: equal before and after, the read left nothing. */
+function keptCountsOf(r) {
+  const reads = r.selfReads
+  const period = PERIOD_READ_SINK
+  return [
+    reads ? reads.bare : 0, reads ? reads.history : 0, reads ? reads.guarded : 0, reads ? reads.guardDepth : 0,
+    r.paramMint ? r.paramMint.counter : 0, r.paramSwitchSpend ? r.paramSwitchSpend.nodes : 0, r.cycleReads, writtenOutNotes,
+    period ? period.names.size : 0, period && period.outside ? 1 : 0, period && period.current ? period.current.size : 0,
+    LOWER_TF_SINK ? LOWER_TF_SINK.size : 0, OTHER_SYMBOL_SINK ? OTHER_SYMBOL_SINK.size : 0,
+  ]
+}
+/** Which of the module's records are open: a read kept under one set of them says nothing under another. */
+const keptSinksOf = () => [PERIOD_READ_SINK, PERIOD_READ_SINK && PERIOD_READ_SINK.current,
+  !!(PERIOD_READ_SINK && PERIOD_READ_SINK.inOutput), LOWER_TF_SINK, OTHER_SYMBOL_SINK, SYMBOL_INPUT_SINK, DECL_WORDS_SINK]
+
+const sameItems = (a, b) => {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false
+  return true
+}
+/** Two stacks of `var` builds: the same chains, in the same order. A plain recurrence's marker is made anew at each read
+ *  and is only ever compared with a chain's seed, so two for the same name are one. */
+function sameBuilds(a, b) {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i] && !(a[i].plain && a[i].plain === b[i].plain)) return false
+  return true
+}
+/** Two stacks of call frames holding the same arguments, each written in the same scope (a frame is made anew at each
+ *  call, so its own identity says nothing). */
+function sameFrames(a, b) {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] === b[i]) continue
+    if (a[i].length !== b[i].length) return false
+    for (let k = 0; k < a[i].length; k += 1) {
+      const x = a[i][k]
+      const y = b[i][k]
+      if (x === y) continue
+      if (!x || !y || x.kind !== 'expr' || y.kind !== 'expr' || x.node !== y.node || x.env !== y.env) return false
+    }
+  }
+  return true
+}
+
+/** A copy with every own property, the unlisted ones (a setting's id, an arm's stamp) included. */
+const ownCopyOf = (v) => Object.create(Object.getPrototypeOf(v), Object.getOwnPropertyDescriptors(v))
 
 export class Resolver {
   constructor(env, table, types, opts = {}) {
@@ -9650,6 +9749,12 @@ export class Resolver {
     /** ⭐ pinecov — `{ seed, depth }` while `partialStateRead` resolves a chain's
      *  partial update OUTSIDE that chain's build (`selfOffsetLag`), else null. */
     this.partialSelf = null
+    /** ⭐ The reads this Resolver keeps (`keptFieldsOf`), by binding and scope; the bindings the read in flight went through, and
+     *  how many cycle refusals it met. */
+    this.keptReads = new WeakMap()
+    this.keptFields = null
+    this.touchedReads = null
+    this.cycleReads = 0
   }
 
   /** The LAST binding of the `var` whose binding in scope is `bound`, when
@@ -9935,7 +10040,96 @@ export class Resolver {
     return refusal
   }
 
+  /** A name's read: the kept answer where there is one for exactly this state, else resolved, and kept if it may be. */
   resolveBinding(bound, tok, name) {
+    if (!keptReadsOn || !bound || typeof bound !== 'object' || this.onCondition) return this.readBinding(bound, tok, name)
+    const { env } = this
+    const envSize = env.size
+    const fields = keptFieldsOf(this)
+    const sinks = keptSinksOf()
+    let scopes = this.keptReads.get(bound)
+    const kept = scopes && scopes.get(env)
+    if (kept) {
+      for (let i = kept.length - 1; i >= 0; i -= 1) {
+        const hit = kept[i]
+        if (hit.name !== name || hit.envSize !== envSize || (hit.error && hit.tok !== tok)
+          || !sameFrames(hit.frames, this.frames) || !sameBuilds(hit.builds, this.stateBuilds)
+          || !sameItems(hit.sinks, sinks) || (hit.fields !== fields && !sameKeptFields(this, hit.fields, false))) continue
+        // a limit it would pass, or a name being resolved right now that it goes through: resolved for real
+        if ((this.maxDepth > 0 && this.depth + hit.deep >= this.maxDepth)
+          || (this.maxSteps > 0 && this.budgetSteps + hit.steps > this.maxSteps)
+          || (WINDOW_OPEN && CALL_MAX_STEPS > 0 && CALL_STEPS + hit.callSteps > CALL_MAX_STEPS)) break
+        let cycle = false
+        for (const b of this.stack) if (hit.touched.has(b)) { cycle = true; break }
+        if (cycle) break
+        return this.replayRead(bound, hit, tok)
+      }
+    }
+    const outer = this.touchedReads
+    const touched = new Set([bound])
+    const counts = keptCountsOf(this)
+    const frames = this.frames.slice()
+    const builds = this.stateBuilds.slice()
+    const steps = this.budgetSteps
+    const callSteps = CALL_STEPS
+    const pastReads = this.pastReads
+    const peak = this.peakDepth
+    const periodCount = PERIOD_READ_SINK ? PERIOD_READ_SINK.count : 0
+    this.touchedReads = { names: touched } // held in an object: `firstTimeMark` counts every Set of this Resolver
+    this.peakDepth = this.depth
+    let tree = null
+    let error = null
+    try {
+      tree = this.readBinding(bound, tok, name)
+      return tree
+    } catch (err) {
+      error = err
+      throw err
+    } finally {
+      const deep = this.peakDepth - this.depth
+      if (peak > this.peakDepth) this.peakDepth = peak
+      this.touchedReads = outer
+      if (outer) for (const b of touched) outer.names.add(b)
+      const keepable = error ? error instanceof PineRefusal && error.guard !== 'pine:timeout' && error.guard !== 'pine:cycle'
+        : tree !== null && typeof tree === 'object'
+      if (keepable && env === this.env && env.size === envSize && CALL_STEPS >= callSteps
+        && sameItems(counts, keptCountsOf(this)) && sameItems(sinks, keptSinksOf()) && sameKeptFields(this, fields, true)) {
+        scopes = this.keptReads.get(bound)
+        if (!scopes) this.keptReads.set(bound, scopes = new WeakMap())
+        const list = scopes.get(env) || []
+        if (!list.length) scopes.set(env, list)
+        if (list.length >= KEPT_PER_NAME) list.shift()
+        list.push({
+          name, tok, envSize, frames, builds, fields, sinks, touched, deep, error: error ? ownCopyOf(error) : null,
+          tree: tree && tree.type === 'num' ? ownCopyOf(tree) : tree, // the reader may write a setting's id on the one it got
+          steps: this.budgetSteps - steps, callSteps: CALL_STEPS - callSteps, pastReads: this.pastReads - pastReads,
+          periodReads: (PERIOD_READ_SINK ? PERIOD_READ_SINK.count : 0) - periodCount,
+        })
+      }
+    }
+  }
+
+  /** The kept answer, with every counter moved as the read itself moved it. */
+  replayRead(bound, hit, tok) {
+    bound.read = true
+    if (doorTripped()) throw trippedDoorRefusal()
+    if (WINDOW_OPEN && WINDOW_TRIP) throw WINDOW_TRIP
+    const before = this.budgetSteps
+    this.budgetSteps += hit.steps
+    if (WINDOW_OPEN) CALL_STEPS += hit.callSteps
+    workPulse(WINDOW_OPEN ? hit.callSteps : hit.steps) // the worker's heartbeat counts the same steps (`countCallStep`)
+    this.pastReads += hit.pastReads
+    if (PERIOD_READ_SINK) PERIOD_READ_SINK.count += hit.periodReads
+    if (this.depth + hit.deep > this.peakDepth) this.peakDepth = this.depth + hit.deep
+    if (this.touchedReads) for (const b of hit.touched) this.touchedReads.names.add(b)
+    const period = BUDGET_CHECK_MASK + 1
+    if (Math.floor(before / period) !== Math.floor(this.budgetSteps / period)) this.checkClock(tok)
+    if (hit.error) throw ownCopyOf(hit.error)
+    // a setting's id is written onto the number it folded to (`resolveInput`), so a number is never shared
+    return hit.tree.type === 'num' ? ownCopyOf(hit.tree) : hit.tree
+  }
+
+  readBinding(bound, tok, name) {
     // ⭐⭐ THE ONE CHOKE POINT EVERY BINDING READ GOES THROUGH, so the mark is
     // taken here and nowhere else. `case 'bound'` and `resolveName` both funnel
     // in, and the binding OBJECTS are shared out of `env`, so a mark set by one
@@ -10460,6 +10654,7 @@ export class Resolver {
         bound.at || locate(tok))
     }
     if (this.stack.has(bound)) {
+      this.cycleReads += 1
       throw new PineRefusal('pine:cycle', `${REFUSALS['pine:cycle']} — \`${name}\``, locate(tok))
     }
     const wasBuilding = this.buildingRecurrence
@@ -11046,7 +11241,8 @@ export class Resolver {
     if (!shape) return null
     const andOp = PINE_OP_TO_TABLE.and
     if (!own(this.table.operators, andOp) || !own(this.table.operators, '!')) return null
-    if (this.stack.has(binding)) return null
+    if (this.stack.has(binding)) { this.cycleReads += 1; return null }
+    if (this.touchedReads) this.touchedReads.names.add(binding)
 
     this.stack.add(binding)
     const prevEnv = this.env
@@ -11097,7 +11293,8 @@ export class Resolver {
       if (!frame) return null
       try { return this.throughBinding(frame[bound.index], fn) } finally { this.frames.push(frame) }
     }
-    if (this.stack.has(bound)) return null
+    if (this.stack.has(bound)) { this.cycleReads += 1; return null }
+    if (this.touchedReads) this.touchedReads.names.add(bound)
     this.stack.add(bound)
     const prevEnv = this.env
     if (bound.env) this.env = bound.env
@@ -12731,6 +12928,7 @@ export class Resolver {
       // doing. Pine answers `na` here and so do we — the note is the difference
       // between reproducing Pine and leaving a member guessing.
       if (!vec.slots[k]) {
+        this.cycleReads += 1 // a note is written at every read: never kept
         this.noteSink(VEC.UNWRITTEN_NOTE,
           VEC.unwrittenSlotMessage(vec.arrayName, k, vec.line), node.tok)
         return cOp('/', [cNum(0), cNum(0)])
@@ -15759,7 +15957,9 @@ export class Resolver {
     if (!s || !s.node || !Array.isArray(s.params)) return null
     const args = node.args || []
     if (args.some((a) => !a || a.name) || args.length !== s.params.length) return null
+    if (this.stack.has(s)) this.cycleReads += 1
     if (this.frames.length >= MAX_CALL_DEPTH || this.stack.has(s)) return null
+    if (this.touchedReads) this.touchedReads.names.add(s)
     const callerEnv = this.env
     // the names the script bound before the function, then its parameters, then its own bindings, in order
     const bodyEnv = new Map(s.env || callerEnv || [])
@@ -16173,7 +16373,7 @@ export class Resolver {
       return typeof fallback === 'function' ? fallback(err) : fallback
     } finally {
       this.paramMint = minted
-      if (used) for (const k of [...this.usedInputs.keys()]) if (!used.has(k)) this.usedInputs.delete(k)
+      if (used) for (const k of [...this.usedInputs.keys()]) if (!used.has(k)) { this.usedInputs.delete(k); this.keptReads = new WeakMap() }
       this.budgetSteps = steps
       restoreCallBudget(call)
     }

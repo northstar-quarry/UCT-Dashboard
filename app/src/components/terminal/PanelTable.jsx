@@ -409,6 +409,23 @@ export function PanelTableHead({ table, testId = null }) {
   )
 }
 
+/**
+ * A plain table made sortable: the element, its header row and the sorted rows, for a panel with no Columns menu.
+ *   <SortedTable columns={COLS} rows={rows} limit={12} className={…} aria-label="…">{(r, i) => <tr key={r.id}>…</tr>}</SortedTable>
+ * `limit` cuts AFTER the sort, so a click on a header orders the whole list, never only the rows on screen.
+ */
+export function SortedTable({ columns, rows, limit = null, slot = null, children, 'aria-label': label, ...rest }) {
+  const table = usePanelTable({ columns, slot })
+  const { apply } = table
+  const shown = useMemo(() => { const all = apply(rows); return limit == null ? all : all.slice(0, limit) }, [rows, apply, limit])
+  return (
+    <table {...rest} aria-label={label}>
+      <PanelTableHead table={table} testId={rest['data-testid'] || null} />
+      <tbody>{shown.map(children)}</tbody>
+    </table>
+  )
+}
+
 /** Pure: where the floating Columns menu goes, in viewport pixels (`position: fixed`). Under the
  *  button, its left edge on the button's, kept `GAP` inside the window on both sides; above the
  *  button when there is more room there than below; `maxHeight` is the room it has. */

@@ -19,6 +19,7 @@ import useCloses, { closesProvenance, failedText, formingThrough } from './useCl
 import WarmingState from './WarmingState'
 import RrgGraph, { RrgMethodNote } from '../../../components/rotation/RrgGraph'
 import { RRG_METHOD, collectSymbols, rrgPath, withArgsKey } from './relativeMath'
+import { SortedTable } from '../../../components/terminal/PanelTable'
 import styles from './comparePanels.module.css'
 
 /** The 11 SPDR Select Sector ETFs — the same set `api/services/sector_strength.py`
@@ -68,6 +69,16 @@ export function rrgRows(series, syms) {
 // the Compare panel's Rotation tab draws the same one (UCT RS Phase 3, unit 3-12). `placeLabels`
 // is re-exported for the callers that import it from here.
 export { placeLabels } from '../../../components/rotation/RrgGraph'
+
+/** Sortable by every column; the order they come in (the quadrants' own) is the default. */
+const rrgColumns = (unit) => [
+  { key: 'sym', label: 'Symbol', type: 'text', sort: (r) => r.sym, required: true },
+  { key: 'quadrant', label: 'Quadrant', type: 'text', sort: (r) => r.quadrant },
+  { key: 'in', label: `${unit === 'week' ? 'Weeks' : 'Sessions'} in it`, sort: (r) => r.inQuadrant, thClass: styles.phoneWrap },
+  { key: 'ratio', label: 'RS-Ratio', sort: (r) => r.ratio, phoneHide: true },
+  { key: 'momentum', label: 'RS-Momentum', sort: (r) => r.momentum, phoneHide: true },
+  { key: 'rel', label: `vs ${RRG_BENCHMARK}, last ${RRG_METHOD.tail} ${unit}s`, sort: (r) => r.relRet, thClass: styles.phoneWrap },
+]
 
 export default function RrgPanel({ sym, tf, onRun, onRows, ...props }) {
   const cadence = rrgCadence(tf)
@@ -135,15 +146,9 @@ export default function RrgPanel({ sym, tf, onRun, onRows, ...props }) {
       )}
       <RrgGraph rows={rows} benchmark={RRG_BENCHMARK} />
       <div className={styles.tableBox}>
-        <table className={styles.table} data-testid="terminal-rrg-table" aria-label={`Rotation quadrants vs ${RRG_BENCHMARK}`}>
-          <thead>
-            <tr>
-              <th scope="col">Symbol</th><th scope="col">Quadrant</th><th scope="col" className={styles.phoneWrap}>{unit === 'week' ? 'Weeks' : 'Sessions'} in it</th>
-              <th scope="col" className={styles.phoneHide}>RS-Ratio</th><th scope="col" className={styles.phoneHide}>RS-Momentum</th><th scope="col" className={styles.phoneWrap}>vs {RRG_BENCHMARK}, last {RRG_METHOD.tail} {unit}s</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
+        <SortedTable className={styles.table} data-testid="terminal-rrg-table" aria-label={`Rotation quadrants vs ${RRG_BENCHMARK}`}
+          columns={rrgColumns(unit)} rows={rows}>
+          {(r, i) => (
               <tr key={r.sym} data-testid={`terminal-rrg-row-${r.sym}`}>
                 <td className={styles.phoneWrap}>
                   <button type="button" className={styles.rowBtn} onClick={() => onRun?.(`$${r.sym}`, { keepFunction: true })} aria-current={linked === r.sym ? 'true' : undefined}
@@ -162,9 +167,8 @@ export default function RrgPanel({ sym, tf, onRun, onRows, ...props }) {
                   {formatPercent(r.relRet, { decimals: 1, signed: true })}
                 </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            )}
+        </SortedTable>
       </div>
       {state.failed.length > 0 && (
         <p className={styles.note} role="status" data-testid="terminal-rrg-failed">

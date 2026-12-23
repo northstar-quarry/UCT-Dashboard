@@ -17,11 +17,13 @@ import { useGridSort } from '../../../lib/presentation/dataGrid'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { usePlanStatuses } from '../hooks/usePlanGrade'
 import useGridRoving from '../lib/useGridRoving'
+import { pickOfTrade, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import styles from './TradesTable.module.css'
 
 export function buildTradesColumns() {
   return [
     { key: 'symbol', label: 'Symbol', nonHideable: true, align: 'left', tooltip: 'Ticker.' },
+    { key: 'side', label: 'Side', align: 'left', tooltip: 'Long or short.' },
     { key: 'result', label: 'Result', align: 'left', tooltip: 'Win / Loss / BE per settings.breakevenRange.' },
     { key: 'shares', label: 'Shares', align: 'right', tooltip: 'Shares closed in this trade record.' },
     { key: 'entryPrice', label: 'Entry $', align: 'right', tooltip: 'Entry price.' },
@@ -50,6 +52,12 @@ function resultBadge(result) {
 }
 
 const dash = <span className={styles.dash}>—</span>
+
+/** Long or Short, in words. An option strategy has neither, so it says nothing rather than guess. */
+function sideWord(trade) {
+  if (trade.isOption || (trade.side !== 'Long' && trade.side !== 'Short')) return dash
+  return <span className={trade.side === 'Short' ? styles.sideShort : styles.side}>{trade.side}</span>
+}
 
 // Privacy mode (lib/privacyMode.js): the member's own size and dollars, masked as "••••" while it is on. Prices,
 // percents and R stay.
@@ -101,6 +109,8 @@ function cellFor(key, trade, opts) {
         </span>
       )
     }
+    case 'side':
+      return sideWord(trade)
     case 'result':
       return resultBadge(trade.result)
     case 'shares':
@@ -234,7 +244,7 @@ function TradeCard({ trade, onRowAction, reviewedIds, planStatuses }) {
         </span>
       </div>
       <div className={styles.cardMeta}>
-        <span data-private>{fmtShares(trade.shares, !Number.isInteger(trade.shares))}</span> @ {/* privacy: price; the share count is marked */ money(trade.entryPrice)} → {money(trade.exitPrice)}
+        {!trade.isOption && trade.side === 'Short' ? 'Short ' : ''}<span data-private>{fmtShares(trade.shares, !Number.isInteger(trade.shares))}</span> @ {/* privacy: price; the share count is marked */ money(trade.entryPrice)} → {money(trade.exitPrice)}
       </div>
       <div className={styles.cardMeta}>
         {dateShort(trade.entryDate)} – {dateShort(trade.exitDate)}
@@ -244,12 +254,28 @@ function TradeCard({ trade, onRowAction, reviewedIds, planStatuses }) {
   )
 }
 
-export default function TradesTable({ trades, visibleColumns, onRowAction, reviewedIds, setups, onUpdateSetup }) {
+// `quietPlans` (a journal board): when NONE of the trades shown had a plan, that is one sentence, not a chip on every row.
+export const NO_PLANS = 'None of these trades had a plan written before entry.'
+export default function TradesTable({ trades, visibleColumns, onRowAction, reviewedIds, setups, onUpdateSetup, quietPlans = false }) {
   const isPhone = useIsPhone()
   // Option rows are strategies, not j2_trades rows: they are never graded in v1.
-  const { statuses: planStatuses } = usePlanStatuses(
+  const { statuses } = usePlanStatuses(
     (trades || []).filter((t) => !t.isOption).map((t) => String(t.id)),
   )
+  const known = Object.values(statuses || {})
+  const nonePlanned = quietPlans && known.length > 1 && known.every((x) => ['unplanned', 'member_none'].includes(x?.status))
+  const planStatuses = nonePlanned ? null : statuses
+  // A press anywhere on a trade opens it, except on something that has its own use (the setup list), and not
+  // when the press was the end of selecting text.
+  // Beside a chart that follows (a Journal board), the row goes to the chart and its symbol opens the trade.
+  const toChart = useBoardPick()
+  const onChart = useBoardPickedId()
+  const openRow = (e, trade) => {
+    if (e.target.closest('select, button, a, input, label')) return
+    if (window.getSelection?.()?.toString()) return
+    if (toChart && !e.target.closest('[data-grid-cell]') && toChart(pickOfTrade(trade))) return
+    onRowAction('open', trade)
+  }
   // Default sort: entryDate DESC (spec §11.3). Clicking a header re-sorts.
   // The sort state, the blanks-sink comparator and the header semantics come
   // from the S10 DataGrid seed (TERM-065); the markup below is unchanged.
@@ -329,19 +355,13 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
         <tbody tabIndex={-1} data-route-landing="" aria-label="Trades" data-grid-typeahead=""
           ref={tradesGrid.ref} onKeyDown={tradesGrid.onKeyDown} onFocus={tradesGrid.onFocus}>
           {sorted.map((t) => (
-            <tr key={t.id} className={styles.row} data-trade-row="">
+            <tr key={t.id} className={onRowAction ? `${styles.row} ${styles.rowOpens}` : styles.row} data-trade-row="" data-on-chart={toChart && onChart === String(t.id) ? '' : undefined}
+              title={toChart ? 'Show on the chart. The symbol opens the trade.' : undefined}
+              onClick={onRowAction ? (e) => openRow(e, t) : undefined}>
               {visibleColumns.map((c) => (
                 <td
                   key={c.key}
                   className={`${styles.td} ${c.align === 'right' ? styles.tdRight : styles.tdLeft}`}
-                  onClick={
-                    onRowAction && c.key === 'symbol'
-                      ? () => onRowAction('open', t)
-                      : undefined
-                  }
-                  style={
-                    onRowAction && c.key === 'symbol' ? { cursor: 'pointer' } : undefined
-                  }
                   // Seam: the phone TradeCard above is already a real
                   // <button> (fully keyboard-accessible); this desktop
                   // symbol-cell click-through was not -- the same feature
@@ -371,6 +391,7 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
           ))}
         </tbody>
       </table>
+      {nonePlanned && <p className={styles.tableNote} data-testid="no-plans">{NO_PLANS}</p>}
     </div>
   )
 }

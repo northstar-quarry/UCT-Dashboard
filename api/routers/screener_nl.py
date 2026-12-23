@@ -10,6 +10,7 @@ bounded by the shared client's timeout with zero SDK retries.
 from __future__ import annotations
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -94,6 +95,8 @@ class CreateIn(BaseModel):
     text: str
     screen: OpenScreen | None = None
     widgets: list[OfferedWidget] = Field([], max_length=60)
+    #: the names of the screens the member can open, never their rules
+    screens: list[Annotated[str, Field(max_length=120)]] = Field([], max_length=200)
 
 
 def _boards_armed(user: dict = Depends(require_paid)) -> None:
@@ -110,4 +113,4 @@ def create_from_words(body: CreateIn, user: dict = Depends(require_paid)):
     from api.services.screener import nl_create
     return _metered(user["id"], lambda: nl_create.create(
         body.text, screen=body.screen.model_dump() if body.screen else None,
-        widgets=[w.model_dump() for w in body.widgets], user_id=user["id"]))
+        widgets=[w.model_dump() for w in body.widgets], screens=body.screens, user_id=user["id"]))
