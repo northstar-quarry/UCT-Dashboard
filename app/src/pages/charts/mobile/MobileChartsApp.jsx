@@ -34,6 +34,8 @@ import { chartJournalCapture } from '../widgets/chartJournalCapture'
 import { sendCaptureToJournal } from '../../journal-2-0/lib/sendToJournal'
 import MobileLayoutsSheet from './MobileLayoutsSheet'
 import MobileBoardsSheet from './MobileBoardsSheet'
+import MobileReplaySheet from './MobileReplaySheet'
+import usePhoneReplay from './usePhoneReplay'
 import CompareSymbolsPanel from '../CompareSymbolsPanel'
 import { useVersionHistoryAvailable } from '../VersionHistory'
 // The ACTIVE board's name for the Tools row's subtitle. Read here rather than
@@ -116,7 +118,7 @@ export default function MobileChartsApp({
   // registration below for how it reaches this chart).
   const [compareOpen, setCompareOpen] = useState(false)
 
-  // null | 'symbol' | 'tf' | 'type' | 'indicators' | 'alert' | 'more' | 'layouts'
+  // null | 'symbol' | 'tf' | 'type' | 'indicators' | 'alert' | 'more' | 'layouts' | 'replay' | …
   const [sheet, setSheet] = useState(null)
   // Wave 10: a legend-chip tap opens the indicator sheet ALREADY INSIDE that
   // study's editor — {kind:'study', defId, instanceId}. Cleared with the sheet
@@ -342,6 +344,22 @@ export default function MobileChartsApp({
     if (!chartWidget || code === tf) return
     onOptsChange(chartWidget.id, { ...(chartWidget.opts || {}), tf: code })
   }, [chartWidget, tf, onOptsChange])
+  // The timeframe sheet's "+ Custom interval": the desktop's ChartPane.addCustomTf on the phone (save the code into
+  // header.customTimeframes, then switch to it), so a phone-built interval joins the list every surface reads.
+  // ⛔ ONE write when the settings live on this widget: settings and timeframe both ride `chartWidget.opts`, and two
+  // back-to-back onOptsChange calls built from the same opts would let the second drop the first's new list.
+  const customTfs = useMemo(() => (Array.isArray(cs?.header?.customTimeframes) ? cs.header.customTimeframes : []), [cs])
+  const addCustomTf = useCallback((code) => {
+    if (!chartWidget || !code) return
+    const next = customTfs.includes(code) ? null
+      : { ...cs, header: { ...(cs?.header || {}), customTimeframes: [...customTfs, code] }, preset: 'custom' }
+    if (next && !mainInTab) {
+      onOptsChange(chartWidget.id, { ...(chartWidget.opts || {}), settings: next, ...(code !== tf ? { tf: code } : {}) })
+      return
+    }
+    if (next) write(next)
+    handleTf(code)
+  }, [chartWidget, customTfs, cs, mainInTab, onOptsChange, tf, write, handleTf])
 
   // ── Range tabs (top-tier audit #7): 1D 1W 1M 3M YTD 1Y 5Y All ─────────────
   // A range is an interval plus a window (components/chart/rangeTabs.js). On the interval already drawn the loaded
@@ -634,6 +652,9 @@ export default function MobileChartsApp({
   // the screener's phone sheet hosts this shell and adds the row's setup pivot.
   const hostOverlay = useContext(ChartHostOverlayContext)
   const hostPriceLines = hostOverlay?.priceLinesFor?.(sym) || null
+  // ROUND-3 #7 (lane CH): bar replay on the phone chart. The same replay props ChartWidget hands StockChart, from the
+  // workspace's one shared replay (usePhoneReplay.js); `props` changes only when the replay does.
+  const phoneReplay = usePhoneReplay(chartWidget?.id || null)
   const stockChartProps = useMemo(() => ({
     ...(hostPriceLines?.length ? { priceLines: hostPriceLines } : {}),
     chartId: chartWidget?.id || null,
@@ -668,7 +689,8 @@ export default function MobileChartsApp({
     onPlotDoubleTap,
     rangeFrameRef,
     onDateNavApi,
-  }), [chartWidget?.id, legendStudyTap, hostPriceLines, onTouchScrub, onPlotDoubleTap, onDateNavApi])
+    ...(phoneReplay.props || {}),
+  }), [chartWidget?.id, legendStudyTap, hostPriceLines, onTouchScrub, onPlotDoubleTap, onDateNavApi, phoneReplay.props])
 
   // The widget page's shared pieces (used by BOTH presentations):
   // phone = full-screen overlay with a back button; tablet = docked panel with
@@ -821,7 +843,8 @@ export default function MobileChartsApp({
         onClose={closeSheet}
         tf={tf}
         onTf={handleTf}
-        customTfs={Array.isArray(cs?.header?.customTimeframes) ? cs.header.customTimeframes : []}
+        customTfs={customTfs}
+        onAddCustom={addCustomTf}
         className={sheetTheme}
       />
       <MobileChartTypeSheet
@@ -884,6 +907,17 @@ export default function MobileChartsApp({
         onOpenCompare={chartWidget && chartApiById ? () => setCompareOpen(true) : undefined}
         onOpenVersionHistory={versionHistoryAvailable ? onOpenVersionHistory : undefined}
         onOpenCompany={() => setSheet('company')}
+        onOpenReplay={chartWidget && phoneReplay.start ? () => setSheet('replay') : undefined}
+        replayActive={phoneReplay.active}
+        className={sheetTheme}
+      />
+      <MobileReplaySheet
+        open={sheet === 'replay'}
+        onClose={closeSheet}
+        active={phoneReplay.active}
+        cutoff={phoneReplay.cutoff}
+        onStart={phoneReplay.start}
+        onExit={phoneReplay.exit}
         className={sheetTheme}
       />
       <MobileCompanySheet

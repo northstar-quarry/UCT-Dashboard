@@ -675,6 +675,12 @@ export const FUNCTIONS = [
   { code: 'FUND', label: 'Company metrics over time (revenue, EPS, margins, cash flow, valuation; point in time from SEC filings)', group: 'Security',
     ticker: { panel: 'FundMetrics', args: [{ kind: 'fundMetric', prop: 'line' }, { kind: 'fundMetrics', prop: 'metrics' },
       { kind: 'fundPeers', prop: 'peers', rest: true }] } },
+  // METR (2026-12-23): any Screener metric over time, back to 2006 where the record goes that far, for the stock, up to four
+  // more, and the median of its industry or sector (GET /api/screener/history). FUND is filings by quarter; this is the
+  // Screener's own value day by day. `NVDA METR PE 10Y AMD INDUSTRY`. METR is not in the site's universe.
+  { code: 'METR', label: 'Any Screener metric over time (P/E, RS rank, IV rank, ratings, short interest), against other stocks or its group', group: 'Security',
+    ticker: { panel: 'MetricHistory', args: [{ kind: 'metrMetric', prop: 'metric' }, { kind: 'chartSpan', prop: 'span' }, { kind: 'metrGroup', prop: 'group' },
+      { kind: 'metrPeers', prop: 'peers', rest: true }] } },
   // MKTH (2026-11-21): market history. Every decline of 10% or more in the S&P 500 or the Nasdaq-100
   // on closing prices (a correction to 20%, a bear market past it), newest first, each with its peak,
   // low, sessions down and the day the peak was regained; open one for the index 1, 3, 6 and 12 months
@@ -1171,6 +1177,9 @@ const FUNCTION_WORDS = {
   FUND: { example: 'NVDA FUND', keywords: ['fundamentals history', 'metrics', 'revenue history', 'eps history', 'margins',
     'fcf', 'roe', 'pe history', 'valuation history', 'financial history'],
     note: "Point in time from SEC filings: each figure dated by when its filing became public. Valuation is composed with UCT's stored prices." },
+  METR: { example: 'NVDA METR PE 10Y', keywords: ['metric history', 'metric over time', 'pe over time', 'rs rank history', 'iv rank history',
+    'short interest history', 'market cap history', 'against its industry'],
+    note: "The Screener's own value for each stored day. The group line is the median of the companies in it today." },
   MKTH: { example: 'MKTH', keywords: ['market history', 'corrections', 'bear market', 'drawdowns', 'rallies', 'past corrections',
     'rally leaders'],
     note: 'Every decline of 10% or more on closing prices, the rally after each low and its leaders. A record, not a forecast.' },

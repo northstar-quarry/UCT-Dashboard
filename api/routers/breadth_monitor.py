@@ -1778,6 +1778,9 @@ def _live_payload(force: bool, persist: bool) -> dict:
                                                    extremes={k: v[:3] for k, v in day.items()})
             except Exception:
                 pass
+            # (2026-12-23) a record that began late gets its missing start back from the kept per-stock minutes
+            from api.services import breadth_live_gapfill
+            breadth_live_gapfill.maybe_start(payload["session_date"])
         # (2026-12-04) custom breadth metrics: keep this minute's per-stock arrays. Gated only on a live session
         # (not on anchored/degraded): a custom metric counts stocks directly, so a coverage drift that degrades
         # the headline read does not make its per-stock prices wrong.

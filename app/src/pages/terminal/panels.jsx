@@ -171,6 +171,8 @@ export const PANEL_IMPORTERS = {
   Oil: () => import('./panels/OilPanel'),
   // FUND (2026-11-21): one company's metrics over time from its SEC filings, up to three more beside it
   FundMetrics: () => import('./panels/FundMetricsPanel'),
+  // METR (2026-12-23): one Screener metric over time, up to four more stocks and the group's median beside it
+  MetricHistory: () => import('./panels/MetricHistoryPanel'),
   // MKTH (2026-11-21): every correction and bear market of the S&P 500 or the Nasdaq-100, the rally after each low, its leaders
   MarketHistory: () => import('./panels/MarketHistoryPanel'),
   // GRPS (2026-11-21): every sector or industry, one row each: median growth, margins, valuation and breadth

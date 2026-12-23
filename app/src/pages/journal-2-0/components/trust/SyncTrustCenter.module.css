@@ -1,13 +1,6 @@
 /* SyncTrustCenter — broker sync trust panel (P3 Task B8).
    Matches the J2 card / CSS-module idiom (bg-surface, --border, --ut-gold). */
 
-.manualLine {
-  margin: 0 0 10px;
-  padding: 0 2px;
-  font-size: 12px;
-  color: var(--text-muted, #8a909a);
-}
-
 .panel {
   display: flex;
   flex-direction: column;

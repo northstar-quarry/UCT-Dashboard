@@ -605,6 +605,7 @@ def resolve_tbd_sessions(days: dict, today_str: str | None = None, *,
     before = _health_counts()
     try:
         stats = _resolve(days, today_str, budget_s)
+        stats["dup_removed"] += _one_row_per_company(days)
     finally:
         after = _health_counts()
         failed = sorted(k for k, (ok, fail) in after.items()
@@ -614,6 +615,36 @@ def resolve_tbd_sessions(days: dict, today_str: str | None = None, *,
         if after != before:
             _persist_health()
     return stats
+
+
+def _one_row_per_company(days: dict) -> int:
+    """One row per symbol per day. Two sources can each carry the same report: a schedule row that already has its
+    session, and an unconfirmed row the pass above has just placed beside it (PAYX and KBH, 2026-12-22, each shown
+    twice). A row with a session beats one without, then a company-confirmed row; what the kept row lacks (its market
+    cap, its confirmation) is filled from the other. Mutates `days`; returns how many rows went."""
+    gone = 0
+    for day in days.values():
+        if not isinstance(day, dict):
+            continue
+        rows: dict[str, list] = {}
+        for b in ("bmo", "amc", "tbd"):
+            for e in day.get(b) or []:
+                if e.get("sym"):
+                    rows.setdefault(str(e["sym"]).upper(), []).append((b, e))
+        for same in rows.values():
+            if len(same) < 2:
+                continue
+            same.sort(key=lambda r: (r[0] == "tbd", not r[1].get("date_confirmed")))
+            keep = same[0][1]
+            for b, e in same[1:]:
+                for k, v in e.items():
+                    if keep.get(k) is None and k != "date_est":
+                        keep[k] = v
+                day[b] = [x for x in day[b] if x is not e]
+                gone += 1
+            if keep.get("date_confirmed"):
+                keep.pop("date_est", None)
+    return gone
 
 
 def _resolve(days: dict, today_str: str | None, budget_s: float) -> Counter:

@@ -130,3 +130,6 @@
 :global([data-jboard-part]) .notableDot {
   background: #c9c6be;
 }
+
+/* One card across on a phone: it takes the whole row, not two thirds of it. */
+@media (max-width: 640px) { .card { max-width: none; } }

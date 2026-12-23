@@ -220,7 +220,7 @@ def _fetch_trades(
     if account_id:
         sql += " AND account_id = ?"
         params.append(account_id)
-    frag, filter_params = trades_where(spec)
+    frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
     if frag:
         sql += " " + frag
         params.extend(filter_params)
