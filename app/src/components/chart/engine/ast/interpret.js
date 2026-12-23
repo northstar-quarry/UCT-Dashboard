@@ -11059,6 +11059,21 @@ export function tfLiveReads(isos, code, at) {
   return out
 }
 
+/** ⭐⭐ `barstate.isconfirmed` ON A REQUESTED WEEK OR MONTH: 1 on every one that is over, 0 on the newest while it is not, whatever
+ *  the chart's own newest bar says. READ off `previous-n-daysweeksmonths-high-low` (AMEX:SPY 1D, 2026-11-14, a Saturday; every
+ *  daily bar finished): `lowest(low, 6)[barstate.isconfirmed ? 0 : 1]` at "M", look-ahead on, is 714.99 on each of November's
+ *  ten bars, the low of May to October; with 1 there it would be 716.58, June to November. The week, over that Friday, and
+ *  every finished month read 1. `null`: the chart cannot say whether its newest bar, which ends the period, is finished. */
+function periodsOver(closes, chartBars, o) {
+  const out = new Float64Array(closes.length).fill(1)
+  const days = barDays(chartBars)
+  const own = days.length ? requestedBarMoments([days[days.length - 1]], 'D') : null
+  if (!own || !closes.length) return null
+  if (own.close[0] < closes[closes.length - 1] || o.newestBarIsForming === true) out[closes.length - 1] = 0
+  else if (o.newestBarIsForming !== false) return null
+  return out
+}
+
 /** ⭐⭐ RS RATING L5 — WHICH REQUESTED BAR EACH CHART BAR READS, AND WHICH CHART BARS ARE
  *  WITHHELD, for the runtime lane's `request.security`: the host lane's own answer.
  *
@@ -11141,6 +11156,7 @@ export function requestAlignment({ chartBars, srcBars, code = null, other = null
   }
   // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of each requested bar, where the request reads them (`requestedBarMoments`)
   const when = moments ? requestedBarMoments(code !== null ? runBars.map((b) => b.t) : barDays(runBars), code === null ? 'D' : code) : null
+  if (when && code !== null) when.confirmed = periodsOver(when.close, chartBars, o)
   return { runBars, index, withheld, ...(when ? { moments: when } : {}) }
 }
 

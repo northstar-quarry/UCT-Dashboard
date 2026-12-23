@@ -16270,6 +16270,13 @@ export class Resolver {
     const spelled = this.otherSymbolSpellingDeclineOf(node)
     if (spelled) return { cause: 'request:symbol-unservable', subject: spelled.code, why: spelled.why, message: spelled.message }
 
+    // ⭐ whether the period the bar is inside is over (`securityAsNode`): the run's to answer
+    const read = this.requestPeriodReads ? null : this.requestWordsQuietly(() => this.requestTargetOf(node), null)
+    if (read && this.asksPeriodOver(positional[2], read.code, read.live)) {
+      return { cause: 'request:period-over', why: '`barstate.isconfirmed` asks whether the week or month this request reads is over, '
+        + 'which only a script run bar by bar answers' }
+    }
+
     // 1. THE SESSION. `ticker.new(prefix, sym, session.extended)` asks for pre- and
     //    post-market prints; `sym` serves the regular session. The rewrite keeps
     //    the symbol and states the session this engine can actually answer for.
@@ -16286,7 +16293,8 @@ export class Resolver {
         const isSession = a.name === 'session' || (!a.name && i === 2)
         if (!isSession) continue
         const spelled = a.value && a.value.type === 'name' ? a.value.name : null
-        if (spelled && spelled !== 'session.regular') {
+        // (`isess = session.regular` names the regular session: `tickerCallArg` reads the call so)
+        if (spelled && this.builtinNameThrough(a.value) !== 'session.regular') {
           return {
             cause: 'request:session',
             subject: spelled,
@@ -17170,6 +17178,8 @@ export class Resolver {
   securityAsNode(node, resolveInner) {
     const target = this.requestTargetOf(node)
     if (!target) return null
+    // ⛔ whether the week or month the bar is inside is over: the run's alone (`asksPeriodOver`)
+    if (!this.requestPeriodReads && this.asksPeriodOver(target.positional[2], target.code, target.live)) return null
     // ⛔ HA-OWN — a transformed series of the chart's own bars is the run's alone: the host holds no such series
     if (target.chartType) return null
     const { other, code, live } = target
@@ -17576,7 +17586,7 @@ export class Resolver {
     if (renkoOwn) return { own, other, venue, code, live, positional, folded, chartType: 'renko', chartParam: renkoOwn }
     // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` on another period: read by the run's reader alone (`requestArgsDecline`)
     const gapsOn = code !== null && this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
-    return { own, other, venue, code, live, positional, folded, ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long ? { runOnly: true } : {}) }
+    return { own, other, venue, code, live, positional, folded, ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long || this.asksPeriodOver(positional[2], code, live) ? { runOnly: true } : {}) }
   }
 
   /** ⭐⭐ E105 — is this request, on a resolver not told the chart, an intraday HIGHER-timeframe read rather than a
@@ -17743,6 +17753,25 @@ export class Resolver {
       && this.requestLookaheadOf(args, placed) === true
   }
 
+  /** ⭐⭐ Does a look-ahead read of a higher period ask `barstate.isconfirmed`? There it answers for the REQUESTED bar, so on a
+   *  chart at rest it is still 0 on the unfinished week or month (`interpret.js::periodsOver`, captured). A column of this lane
+   *  answers the chart's own newest bar, 1. ⚰️ That was drawn: the unfinished period read as a finished one. On a pane only;
+   *  with look-ahead off the period read is always over, and both agree. */
+  asksPeriodOver(node, code, live) {
+    if (!this.strict || !live || code === null) return false
+    const asks = (n, depth, seen) => {
+      if (!n || typeof n !== 'object' || depth > 64) return false
+      if (Array.isArray(n)) return n.some((x) => asks(x, depth + 1, seen))
+      if (n.type === 'name' || n.type === 'call') {
+        if (n.name === 'barstate.isconfirmed') return true
+        const bound = !seen.has(n.name) && this.env ? this.env.get(n.name) : null
+        if (bound && bound.kind === 'expr' && asks(bound.node, depth + 1, new Set([...seen, n.name]))) return true
+      }
+      return Object.entries(n).some(([k, v]) => k !== 'tok' && v && typeof v === 'object' && asks(v, depth + 1, seen))
+    }
+    return asks(node, 0, new Set())
+  }
+
   /** ⭐ C27 — THE `lookahead` A REQUEST ASKS FOR: true (on), false (off), or null
    *  for a spelling this door cannot read (the whole call then declines). Split
    *  out of `requestTargetOf`, never copied, so `securityDeclineReason` names a
@@ -17792,11 +17821,13 @@ export class Resolver {
       // `ilookaehad = barmerge.gaps_on`; v4 types all four constants `const bool` and states no
       // value for any of them) — is not a look-ahead value this door can read, and still declines.
       // ⛔ RULED (coordinator, 2026-11-16): served only if exactly one reading MATCHes that script's own
-      // captures. Neither can be graded there (its next wall, `pine:offset-literal`, refuses first), so it
-      // stays refused; Q-REQ2 (`capture-queue-2026-11-16-request-security.md`) is the probe that parts them.
+      // captures. ⭐⭐ GRADED (2026-12-23): `barmerge.gaps_on` there is look-ahead ON in v4. Its weekly and monthly plots
+      // read the period the bar is inside (RDDT 1D 647 of 647 bars, SPY 1D 8,488); off misses 249 and 3,505 of the
+      // weekly highs. `barmerge.gaps_off` there is in no capture, and v5 types the two apart: both still decline.
       const through = a.name === 'lookahead' ? this.builtinNameThrough(v) : null
       if (through === 'barmerge.lookahead_on') { live = true; continue }
       if (through === 'barmerge.lookahead_off') { live = false; continue }
+      if (this.pineVersion === 4 && through === 'barmerge.gaps_on') { live = true; continue }
 
       // ⛔ ANYTHING ELSE STILL DECLINES THE WHOLE CALL. This admits the two
       // declared constants and the two keywords Pine spells them with — never
@@ -34270,6 +34301,9 @@ function translatePineResult(source, opts = {}) {
             // never carried `hidden`, so the runtime document drew a plot
             // TradingView does not draw (nadaraya-watson's `Alert Stream`).
             Object.defineProperty(row, '_authorHidden', { value: outputHidden(pargs), enumerable: false })
+            // ⭐ and its `show_last`, by the reader a translated row's comes from (an input's value too: `show_last = bars`)
+            const lastBars = outputShowLast(pargs, out.kind, resolver)
+            if (lastBars && Number.isInteger(lastBars.value)) row.showLast = lastBars.value
             // ⭐ e98 E1 — and its `linestyle`, by the one reader (`outputLineStyleOf`): the runtime lane draws this row
             // from these fields, never solid where the author asked for a dashed or dotted line
             if (out.kind === 'plot') {

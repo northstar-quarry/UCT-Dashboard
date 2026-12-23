@@ -59,7 +59,7 @@
 //     (`Resolver.requestTargetOf`) reads it exactly as it reads a literal, and the supply applies
 //     its rules unchanged: a timeframe it does not serve is refused with its own sentence;
 //   * at the default nothing is handed, and the run builds the author's program, exactly.
-import { lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName } from '../ast/pine.js'
+import { lexPine, blockStatements, parseWholeExpression, findTop, isPunct, boundName, objectEnumValue } from '../ast/pine.js'
 import { KEY_RE } from '../ast/parse.js'
 import { pineColourHex } from '../pinePalette.js'
 import { isSessionString, TIME_INPUT_MAX_ABS_MS } from '../defSchema.js'
@@ -256,7 +256,7 @@ const TEXT_KIND_OF_LEGACY_TYPE = Object.freeze({
 
 /** Which TEXT input this call is (`string`, `text_area`, `session`, `timeframe`, `symbol`),
  *  or null. A v4 `input(…)` is text when its `type` says so, or — with no type — when its
- *  default is a quoted string (Pine infers the input's type from `defval`). */
+ *  default is text, quoted or a named constant (Pine infers the input's type from `defval`). */
 export function textInputKindOf(node) {
   if (!node || node.type !== 'call' || typeof node.name !== 'string') return null
   if (Object.prototype.hasOwnProperty.call(TEXT_KIND_OF_CALL, node.name)) return TEXT_KIND_OF_CALL[node.name]
@@ -264,7 +264,8 @@ export function textInputKindOf(node) {
   const legacy = legacyInputType(node)
   if (legacy) return TEXT_KIND_OF_LEGACY_TYPE[legacy] || null
   const d = argOf(node, 'defval', 0)
-  return d && d.type === 'string' ? 'string' : null
+  // ⭐ and a named text constant is one too: `input(size.normal, options = [size.large, size.normal])`
+  return d && (d.type === 'string' || (d.type === 'name' && typeof objectEnumValue(d.name) === 'string')) ? 'string' : null
 }
 
 /** ⛔ WHICH TEXT INPUTS MUST NEVER BE FOLDED BY THE COLUMNAR LANE: the ones a member can SET.
