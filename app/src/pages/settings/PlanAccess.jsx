@@ -50,8 +50,11 @@ export default function PlanAccess({ user, plan, trial, onSubscribe }) {
       + (sellsHere ? `UCT Intelligence has no free tier, so access ends with the trial unless you subscribe to Pro${price}.` : ''),
     premium: 'Your plan opens every page of UCT Intelligence.',
     lifetime: 'Your plan opens every page of UCT Intelligence, with nothing more to pay.',
-    admin: `Admins see every page. Members reach them with a Pro subscription${price}; there is no free tier.`,
-    none: `UCT Intelligence has no free tier: every page is part of Pro${price}.`,
+    // in the phone apps no plan is named and nothing is offered (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
+    admin: sellsHere ? `Admins see every page. Members reach them with a Pro subscription${price}; there is no free tier.`
+      : 'Admins see every page.',
+    none: sellsHere ? `UCT Intelligence has no free tier: every page is part of Pro${price}.`
+      : 'This account has no access to UCT Intelligence yet.',
   }[state]
 
   const offerPro = sellsHere && (state === 'trial' || state === 'none')

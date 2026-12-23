@@ -30,7 +30,7 @@ const COMMUNITY_WL = {
 const mutateMine = vi.fn()
 const toggleFlag = vi.fn()
 // Prebuilt rows are swapped per test (an alias pick needs one carrying `alias`).
-const hoisted = vi.hoisted(() => ({ prebuilt: [] }))
+const hoisted = vi.hoisted(() => ({ prebuilt: [], mineError: false }))
 // Keys are matched on the PATH: the prebuilt catalogue is now requested as the
 // slim directory (`?include_items=0`), and a prebuilt list's MEMBERSHIP arrives
 // through a separate array-keyed fetch. Matching whole URL strings made this mock
@@ -39,7 +39,9 @@ const hoisted = vi.hoisted(() => ({ prebuilt: [] }))
 const _key = (k) => (typeof k === 'string' ? k.split('?')[0] : null)
 vi.mock('swr', () => ({
   default: (key) => {
-    if (_key(key) === '/api/watchlists') return { data: [WL], mutate: mutateMine }
+    if (_key(key) === '/api/watchlists') return hoisted.mineError
+      ? { data: undefined, error: new Error('503'), mutate: mutateMine }
+      : { data: [WL], mutate: mutateMine }
     if (_key(key) === '/api/watchlists/public') return { data: [COMMUNITY_WL], mutate: () => {} }
     if (_key(key) === '/api/watchlists/prebuilt') return { data: hoisted.prebuilt, mutate: () => {} }
     return { data: undefined, mutate: () => {} }
@@ -94,6 +96,7 @@ const Watchlists = (await import('./Watchlists')).default
 
 let fetchMock
 beforeEach(() => {
+  hoisted.mineError = false
   mutateMine.mockClear()
   toggleFlag.mockClear()
   createAlert.mockClear()
@@ -122,6 +125,33 @@ test('swipe RIGHT removes the row, and Undo puts it back', async () => {
   expect(undo.textContent).toMatch(/Removed AAPL/)
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
   await waitFor(() => expect(calls('POST').some(([u, init]) => u === '/api/watchlists/wl1/items' && JSON.parse(init.body).sym === 'AAPL')).toBe(true))
+})
+
+// Top-tier audit round 2 (Lane E): "Removed AAPL · Undo" only once the server has removed it. A refused or failed
+// remove says so in the app toast, and the row's Undo never offers to put back something that was never taken out.
+test('swipe RIGHT on a remove the server refuses: no "Removed" toast, the app toast says it failed', async () => {
+  const { subscribeAppToast, dismissAppToast } = await import('../lib/appToast')
+  let toast = null
+  const off = subscribeAppToast((t) => { toast = t })
+  fetchMock.mockImplementation((u, init) => Promise.resolve(
+    (init?.method === 'DELETE') ? { ok: false, status: 500, json: () => Promise.resolve({}) }
+      : { ok: true, status: 200, json: () => Promise.resolve({}) }))
+  try {
+    renderOwned()
+    drag(symCell('AAPL'), 60, 20, 160, 22)
+    await waitFor(() => expect(toast?.message).toMatch(/Couldn't remove AAPL/))
+    expect(screen.queryByTestId('wl-swipe-undo')).toBeNull()
+  } finally { off(); dismissAppToast() }
+})
+
+test('a failed read of the lists says so with Retry, never "Loading…" for ever', () => {
+  hoisted.mineError = true
+  renderOwned()
+  expect(screen.getByText("Your lists didn't load.")).toBeInTheDocument()
+  expect(screen.queryByText('Loading…')).toBeNull()
+  mutateMine.mockClear()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(mutateMine).toHaveBeenCalled()
 })
 
 test('swipe LEFT flags the symbol; a LONG swipe left opens its price alert instead', async () => {

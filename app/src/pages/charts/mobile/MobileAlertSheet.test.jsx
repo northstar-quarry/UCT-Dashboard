@@ -11,7 +11,10 @@ vi.mock('../../../hooks/useBreakpoint', () => ({ useIsTablet: () => false }))
 vi.mock('../../../hooks/useRealtimePrices', () => ({
   default: () => ({ prices: { NVDA: { price: 181.2, prev_close: 180 } } }),
 }))
-vi.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
+vi.mock('../../../context/AuthContext', async () => {
+  const { createContext } = await import('react')
+  return { useAuth: () => ({ user: { id: 'u1' } }), AuthContext: createContext({ user: { id: 'u1' } }) }
+})
 
 import MobileAlertSheet from './MobileAlertSheet'
 import { expiryFor } from './alertSheetModel'
@@ -147,4 +150,69 @@ describe('expiryFor', () => {
     expect(new Date(expiryFor('week', now)).getDate()).toBe(29)
     expect(new Date(expiryFor('month', now)).getMonth()).toBe(0)
   })
+})
+
+// Lane R1 #4 (2026-12-22): the symbol's indicator alerts (made on the desktop chart) are listed here, with On / Off and
+// Delete through the desktop's own doors.
+describe('indicator alerts on the phone', () => {
+  const IND = [
+    { id: 7, sym: 'NVDA', indicator: 'rsi', instance_label: 'RSI(14)', condition: 'crosses_above', threshold: 70, tf: 'D', active: 1 },
+    { id: 8, sym: 'NVDA', indicator: 'macd', instance_label: 'MACD', condition: 'crosses_signal', threshold: null, tf: '60', active: 0,
+      state: 'needs_attention', state_detail: 'No stored bars for this timeframe.' },
+    { id: 9, sym: 'AMD', indicator: 'rsi', instance_label: 'RSI(14)', condition: 'crosses_below', threshold: 30, tf: 'D', active: 1 },
+  ]
+  const withIndicators = () => {
+    const base = globalThis.fetch
+    globalThis.fetch = vi.fn((url, init = {}) => {
+      if (String(url) === '/api/indicator-alerts' && (init.method || 'GET') === 'GET') {
+        calls.push({ url: String(url), method: 'GET', body: null })
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ alerts: IND }) })
+      }
+      return base(url, init)
+    })
+  }
+
+  it('lists only this symbol\'s, in the desktop\'s words, with the sweep\'s own fault sentence', async () => {
+    withIndicators()
+    open()
+    const box = await screen.findByTestId('indicator-alerts')
+    expect(box.textContent).toContain('Indicator alerts on NVDA')
+    expect(box.textContent).toContain('RSI(14) crosses_above @ 70 · D')
+    expect(box.textContent).toContain('MACD crosses_signal · 60')
+    expect(box.textContent).toContain('No stored bars for this timeframe.')
+    expect(box.textContent).not.toContain('crosses_below')       // AMD's is not this chart's
+    expect(screen.getByRole('button', { name: /RSI\(14\).*: on, turn it off/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: /MACD.*: off, turn it on/ }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('On / Off and Delete are the desktop\'s own doors', async () => {
+    withIndicators()
+    open()
+    fireEvent.click(await screen.findByRole('button', { name: /RSI\(14\).*: on, turn it off/ }))
+    await waitFor(() => expect(writes().map((w) => [w.method, w.url])).toEqual([['POST', '/api/indicator-alerts/7/toggle']]))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete MACD crosses_signal · 60' }))
+    await waitFor(() => expect(writes().map((w) => [w.method, w.url])).toContainEqual(['DELETE', '/api/indicator-alerts/8']))
+  })
+
+  it('CONTROL: a member with no indicator alert on this symbol sees no such section', async () => {
+    open()
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/indicator-alerts')).toBe(true))
+    expect(screen.queryByTestId('indicator-alerts')).toBeNull()
+  })
+})
+
+// The sheet is mounted by surfaces with no AuthProvider above them (MobileChartsApp's own tests, a bare chart). The
+// indicator section must then draw nothing, never throw the page down.
+it('outside an AuthProvider the indicator section draws nothing, and the price form still works', async () => {
+  const { AuthContext } = await import('../../../context/AuthContext')
+  render(
+    <AuthContext.Provider value={null}>
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <MobileAlertSheet open onClose={() => {}} sym="NVDA" />
+      </SWRConfig>
+    </AuthContext.Provider>,
+  )
+  expect(screen.getByText('Alert above')).toBeTruthy()
+  expect(screen.queryByTestId('indicator-alerts')).toBeNull()
+  expect(calls.some((c) => c.url === '/api/indicator-alerts')).toBe(false)
 })

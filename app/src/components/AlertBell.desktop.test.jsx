@@ -98,6 +98,26 @@ describe('AlertBell in the desktop app', () => {
     expect(window.uctDesktop.showNotification).toHaveBeenCalledWith({ title: 'Alert new', body: 'm', path: '/charts?sym=NVDA&tf=D', tag: 'uct-alert-new', actions })
   })
 
+  // Lane R1 (2026-12-22): an expired alert's notice is QUIET: counted on the badge, never shown, never chimed.
+  it('a quiet row (an expired alert\'s notice) is counted but neither shown nor chimed; the next real one is', async () => {
+    desktopShell()
+    const userId = nextUser()
+    await newAlertArrives(userId, { type: 'price_alert_expired', severity: 'info', data: { quiet: true, research_url: '/charts?sym=NVDA&alert=a1' } })
+    await waitFor(() => expect(window.uctDesktop.setBadge).toHaveBeenCalledWith(2))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(window.uctDesktop.showNotification).not.toHaveBeenCalled()
+    expect(playAlertSound).not.toHaveBeenCalled()
+    expect(showBrowserNotification).not.toHaveBeenCalled()
+    // control: a real alert arriving after it is shown and chimes
+    feed = [row('real'), ...feed]
+    await act(async () => {
+      await swrMutate(['/api/alerts?limit=20', userId])
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    await waitFor(() => expect(window.uctDesktop.showNotification).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(playAlertSound).toHaveBeenCalledWith('chime'))
+  })
+
   it('a row without buttons sends none', async () => {
     desktopShell()
     await newAlertArrives(nextUser(), { data: {}, actions: null })

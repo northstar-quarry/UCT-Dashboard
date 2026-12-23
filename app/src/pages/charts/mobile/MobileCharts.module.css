@@ -173,6 +173,8 @@
 }
 .chgUp { color: var(--success-ink); }
 .chgDown { color: var(--danger-ink); }
+/* A move that rounds to 0.00% (or none): grey, never green (lib/presentation/quoteFormat.quoteTone). */
+.chgFlat { color: var(--text-muted); }
 
 /* The timeframe pill — top-right of the strip (moved up from the bottom
    toolbar 2026-09-11 so that row can carry shortcut tools). The primary

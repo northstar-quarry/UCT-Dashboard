@@ -66,9 +66,10 @@ describe('⭐ matrix.new — rows / columns "Optional. The default value is 0"; 
     expect(() => runPine('m = matrix.new<float>(na, 2, na)\nplot(matrix.rows(m))')).toThrow(/matrix\.new with an `na` row count.*W6-M1/)
     expect(() => runPine('m = matrix.new<float>(2, na)\nplot(matrix.rows(m))')).toThrow(/`na` column count.*W6-M1/)
   })
-  it('⛔ a negative or fractional count, and a sized bool / string matrix with no initial value, stop by name', () => {
+  it('⛔ a negative or fractional count, and a sized colour matrix with no initial value, stop by name', () => {
     expect(() => runPine('m = matrix.new<float>(-1, 2, 0.0)\nplot(matrix.rows(m))')).toThrow(W6M1)
-    expect(() => runPine('m = matrix.new<bool>(1, 1)\nplot(matrix.rows(m))')).toThrow(/matrix\.new<bool>\(1, 1\) with no initial value.*W6-M1/)
+    // engine 132: a bool or string matrix takes the default TradingView gives (`matrixOperations.test.js` B01, E01)
+    expect(() => runPine('m = matrix.new<color>(1, 1)\nplot(matrix.rows(m))')).toThrow(/matrix\.new<color>\(1, 1\) with no initial value.*W6-M1/)
   })
 })
 
@@ -153,10 +154,9 @@ describe('⭐ matrix.add_row — "Must be a value from 0 to `matrix.rows(id)`"; 
     const [x] = runPine(`${M22}a = array.from(close, close)\nmatrix.add_row(m, 0, a)\narray.set(a, 0, -1.0)\nplot(matrix.get(m, 0, 0))`)
     expect(x).toEqual(per((b) => b.c))
   })
-  it('⛔ an array of the wrong length, an index past rows, and the default row on an empty matrix stop by name', () => {
-    expect(() => runPine(`${M22}matrix.add_row(m, 0, array.from(close))\nplot(close)`)).toThrow(/matrix\.add_row: an array of 1 into a matrix of 2×2.*W6-M1/)
+  it('⛔ an array of the wrong length and an index past rows stop by name', () => {
+    expect(() => runPine(`${M22}matrix.add_row(m, 0, array.from(close))\nplot(close)`)).toThrow(/the array holds 1 value and the matrix has 2 columns/)
     expect(() => runPine(`${M22}matrix.add_row(m, 3, array.from(close, open))\nplot(close)`)).toThrow(/row index 3 outside 0 to 2.*W6-M1/)
-    expect(() => runPine('e = matrix.new<float>()\nmatrix.add_row(e)\nplot(close)')).toThrow(/no array on an empty matrix.*W6-M1/)
   })
 })
 
@@ -184,10 +184,8 @@ describe('⭐ matrix.remove_row / remove_col — "removes the row at `row` index
     expect(c).toEqual(per(() => 1))
     expect(w).toEqual(per((b) => b.o))
   })
-  it('⛔ the omitted index (its stated default, matrix.rows(), is past the last row), the last row and an outside index stop by name', () => {
-    expect(() => runPine(`${M22}x = matrix.remove_row(m)\nplot(close)`)).toThrow(/remove_row with the row omitted.*W6-M1/)
-    expect(() => runPine('m = matrix.new<float>(1, 2, close)\nx = matrix.remove_row(m, 0)\nplot(close)')).toThrow(/remove_row of the last row.*W6-M1/)
-    expect(() => runPine('m = matrix.new<float>(2, 1, close)\nx = matrix.remove_col(m, 0)\nplot(close)')).toThrow(/remove_col of the last column.*W6-M1/)
+  it('⛔ an outside index stops by name, and so does a removal from a matrix with no rows left', () => {
+    expect(() => runPine('m = matrix.new<float>(1, 2, close)\nx = matrix.remove_row(m)\ny = matrix.remove_row(m)\nplot(close)')).toThrow(/remove_row: row index -1.*W6-M1/)
     expect(() => runPine(`${M22}x = matrix.remove_row(m, 2)\nplot(close)`)).toThrow(/remove_row: row index 2.*W6-M1/)
   })
 })
@@ -237,12 +235,9 @@ describe('⭐ matrix.min / max / avg — "returns the smallest value from the ma
     const [a] = runPine('m = matrix.new<int>(1, 2, 1)\nmatrix.set(m, 0, 1, 3)\nplot(matrix.avg(m))')
     expect(a).toEqual(per(() => 2))
   })
-  it('⛔ avg of a `matrix<int>` with a FRACTIONAL mean stops by name (its `series int` form does not say how)', () => {
-    expect(() => runPine('m = matrix.new<int>(1, 2, 1)\nmatrix.set(m, 0, 1, 2)\nplot(matrix.avg(m))')).toThrow(/matrix\.avg of a matrix that may be `matrix<int>`.*W6-M1/)
-  })
-  it('⛔ an `na` cell (in min, max and avg) and an empty matrix stop by name', () => {
+  it('⛔ a matrix with no number in it, `na` in every cell or empty, stops by name', () => {
     for (const fn of ['min', 'max', 'avg']) {
-      expect(() => runPine(`m = matrix.new<float>(2, 2)\nmatrix.set(m, 0, 0, close)\nplot(matrix.${fn}(m))`)).toThrow(new RegExp(`matrix\\.${fn} over an \`na\` element.*W6-M1`))
+      expect(() => runPine(`m = matrix.new<float>(2, 2)\nplot(matrix.${fn}(m))`)).toThrow(new RegExp(`matrix\\.${fn} of a matrix whose every cell is \`na\`.*W6-M1`))
       expect(() => runPine(`m = matrix.new<float>()\nplot(matrix.${fn}(m))`)).toThrow(new RegExp(`matrix\\.${fn} of an empty matrix.*W6-M1`))
     }
   })
@@ -259,31 +254,20 @@ describe('⭐ matrix.sum — "the sum of two matrices `id1` and `id2`, or of an 
     const [a] = runPine('m = matrix.new<int>(1, 1, 2)\ns = matrix.sum(m, 3)\nplot(matrix.get(s, 0, 0))')
     expect(a).toEqual(per(() => 5))
   })
-  it('⛔ a `matrix<int>` plus a fraction, an `na`, and two sizes stop by name', () => {
-    expect(() => runPine('m = matrix.new<int>(1, 1, 2)\ns = matrix.sum(m, 0.5)\nplot(close)')).toThrow(/matrix\.sum of a matrix that may be `matrix<int>`.*W6-M1/)
+  it('⛔ an `na` scalar and two sizes stop by name', () => {
     expect(() => runPine('m = matrix.new<float>(1, 1, 2.5)\ns = matrix.sum(m, na)\nplot(close)')).toThrow(/`na` scalar.*W6-M1/)
     expect(() => runPine('m = matrix.new<float>(1, 1, 2.5)\nk = matrix.new<float>(2, 1, 2.5)\ns = matrix.sum(m, k)\nplot(close)')).toThrow(/a 1×1 and a 2×1 matrix.*W6-M1/)
-    expect(() => runPine('m = matrix.new<float>(1, 1)\ns = matrix.sum(m, 1.5)\nplot(close)')).toThrow(/matrix\.sum over an `na` element.*W6-M1/)
   })
 })
 
 describe('⛔ what the lane does not serve is refused by name', () => {
-  it('the linear-algebra members and the rest of the family are refused at build (runtime:array, naming the member)', () => {
-    for (const m of ['det', 'inv', 'pinv', 'rank', 'transpose', 'eigenvalues', 'reshape', 'median', 'mode', 'sort']) {
-      const b = build(`m = matrix.new<float>(2, 2, 1.5)\nplot(matrix.${m}(m))`)
+  it('a name that is no matrix member is refused at build by its canonical name, in both spellings', () => {
+    for (const call of ['matrix.cube(m)', 'm.cube()']) {
+      const b = build(`m = matrix.new<float>(2, 2, 1.5)\nplot(${call})`)
       expect(b.ok).toBe(false)
       expect(b.refusal.guard).toBe('runtime:array')
-      expect(b.refusal.message).toContain(`matrix.${m}`)
+      expect(b.refusal.message).toContain('`matrix.cube`')
     }
-    const k = build('m = matrix.new<float>(2, 2, 1.5)\nx = matrix.kron(m, m)\nplot(close)')
-    expect(k.ok).toBe(false)
-    expect(k.refusal.message).toContain('matrix.kron')
-  })
-  it('the method form refuses by the canonical name', () => {
-    const b = build('m = matrix.new<float>(2, 2, 1.5)\nplot(m.det())')
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:array')
-    expect(b.refusal.message).toContain('`matrix.det`')
   })
   it('an `na` matrix is a named stop, never the VM\'s kind sentence', () => {
     expect(() => runPine('var matrix<float> m = na\nplot(matrix.rows(m))')).toThrow(/`matrix\.rows`: the matrix is `na`/)
@@ -292,20 +276,17 @@ describe('⛔ what the lane does not serve is refused by name', () => {
     expect(() => runPine('m = matrix.new<float>(1, 1, 1.5)\nplot(array.size(m))')).toThrow(/`array\.size` argument 1 takes an array, got matrix/)
     expect(() => runPine('a = array.from(1.5)\nplot(matrix.rows(a))')).toThrow(/`matrix\.rows` argument 1 takes a matrix, got array/)
   })
-  it('`for … in` over a matrix keeps its W6-F1 refusal (runtime:loop), now reached past the creation', () => {
-    const b = build('m = matrix.new<float>(2, 2, 0.5)\nfor r in m\n    log.info("x")\nplot(close)')
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:loop')
-    expect(b.refusal.message).toMatch(/a walk over a matrix is not yet captured \(W6-F1\)/)
-  })
 })
 
 describe('⭐ the one table: every matrix member is a collection member, classified and door-gated', () => {
   const names = Object.keys(ARRAY_FNS).filter((n) => n.startsWith('matrix.'))
   it('the roster', () => {
-    expect(names.sort()).toEqual(['matrix.add_col', 'matrix.add_row', 'matrix.avg', 'matrix.col', 'matrix.columns',
-      'matrix.copy', 'matrix.elements_count', 'matrix.fill', 'matrix.get', 'matrix.max', 'matrix.min', 'matrix.new',
-      'matrix.remove_col', 'matrix.remove_row', 'matrix.row', 'matrix.rows', 'matrix.set', 'matrix.sum', 'matrix.submatrix'].sort())
+    // Pine v6's whole `matrix.*` family
+    expect(names.map((n) => n.slice(7)).sort()).toEqual(['add_col', 'add_row', 'avg', 'col', 'columns', 'concat', 'copy', 'det', 'diff',
+      'eigenvalues', 'eigenvectors', 'elements_count', 'fill', 'get', 'inv', 'is_antidiagonal', 'is_antisymmetric', 'is_binary',
+      'is_diagonal', 'is_identity', 'is_square', 'is_stochastic', 'is_symmetric', 'is_triangular', 'is_zero', 'kron', 'max', 'median',
+      'min', 'mode', 'mult', 'new', 'pinv', 'pow', 'rank', 'remove_col', 'remove_row', 'reshape', 'reverse', 'row', 'rows', 'set', 'sort',
+      'submatrix', 'sum', 'swap_columns', 'swap_rows', 'trace', 'transpose'])
   })
   it('each declares what it writes (the v6 `for` bound guard reads it); shape changes are `size`', () => {
     for (const n of names) expect(['none', 'elements', 'size']).toContain(ARRAY_FNS[n].writes)
@@ -382,13 +363,11 @@ describe('⭐ a drawing held in a matrix cell counts as held in a collection (th
 // ⛔ review N1 — the DEGENERATE shapes no reference sentence pins: whether Pine errors on them,
 // or counts a 0×k / k×0 matrix as "empty", is W6-M1 (rows D01-D04 of the probe).
 describe('⛔ zero-length lines and empty submatrices stop by name (W6-M1, review N1)', () => {
-  it('add_row of a zero-length row into a k×0 matrix (default and an empty array)', () => {
-    expect(() => runPine('m = matrix.new<float>(2, 0)\nmatrix.add_row(m)\nplot(close)')).toThrow(/matrix\.add_row of a zero-length row into a matrix of 2×0.*W6-M1/)
-    expect(() => runPine('m = matrix.new<float>(2, 0)\nmatrix.add_row(m, 0, array.new_float(0))\nplot(close)')).toThrow(/matrix\.add_row of a zero-length row.*W6-M1/)
+  it('add_row of an empty array into a k×0 matrix', () => {
+    expect(() => runPine('m = matrix.new<float>(2, 0)\nmatrix.add_row(m, 0, array.new_float(0))\nplot(close)')).toThrow(/matrix\.add_row: an array of 0 into a matrix of 2×0.*W6-M1/)
   })
-  it('add_col of a zero-length column into a 0×k matrix (default and an empty array)', () => {
-    expect(() => runPine('m = matrix.new<float>(0, 3)\nmatrix.add_col(m)\nplot(close)')).toThrow(/matrix\.add_col of a zero-length column into a matrix of 0×3.*W6-M1/)
-    expect(() => runPine('m = matrix.new<float>(0, 3)\nmatrix.add_col(m, 0, array.new_float(0))\nplot(close)')).toThrow(/matrix\.add_col of a zero-length column.*W6-M1/)
+  it('add_col of an empty array into a 0×k matrix', () => {
+    expect(() => runPine('m = matrix.new<float>(0, 3)\nmatrix.add_col(m, 0, array.new_float(0))\nplot(close)')).toThrow(/matrix\.add_col: an array of 0 into a matrix of 0×3.*W6-M1/)
   })
   it('submatrix of an empty row range and of an empty column range', () => {
     expect(() => runPine(`${M22}s = matrix.submatrix(m, 1, 1)\nplot(close)`)).toThrow(/matrix\.submatrix of an empty range.*W6-M1/)

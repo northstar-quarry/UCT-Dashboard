@@ -169,6 +169,7 @@ const AUDIT = {
     'uct.j2.nudges.dismissed.*', 'uct.nb.widgetDraft.*', 'uct.nb.widgetDraft.me', 'uct.nb.widgetUses.*',
     'uct.screener.landingSeed:*', 'uct.screener.lastScreen:*', 'uct.support.seen.*', 'uct.indicators.history.v1:*',
     'uct.nb.kindOfferApplied.*', 'uct.nb.kindOfferApplied.anon', 'uct.memberVault:*:*', 'uct.memberVault:~unclaimed:*',
+    'uct.appOnboarding.done.*', // lane R2: the key is the member's id; it only ever says "this account finished them"
   ],
   'own-owner': ['uct.boardSnapshot.v1', 'uct.meSnapshot.v1', 'uct.userDefinitions.v1', 'uct.communityGate.v1', 'uct.layoutDockWidth.v1'],
   device: [

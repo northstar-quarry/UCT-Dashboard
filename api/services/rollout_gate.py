@@ -700,7 +700,8 @@ PINE_CAPABILITY_MIN_COMMUNITY_SCRIPTS = 1
 #: (`tools/vendor_harness/w9_probes.py` writes every `tools/visual_conformance/probes/w9-*.pine`) are titled
 #: `W9_<ROW>` and captured as `w9-<row>-...`; without these the classifier counted 35 of the 60 W9 Strategy
 #: Tester captures as COMMUNITY scripts, so a strategy capability could have been admitted on our probes alone.
-PINE_PROBE_PREFIXES = ("uctprobe", "vw-", "probe-", "uct-", "w9_", "w9-")
+#: `grid check ` (2026-12-22): our three matrix probes, `tools/visual_conformance/probes/vw-matrix-grid-{1,2,3}.pine`.
+PINE_PROBE_PREFIXES = ("uctprobe", "vw-", "probe-", "uct-", "w9_", "w9-", "grid check ")
 #: A probe's own variants: a `v<n>` version and a NEG / POS / ALT suffix, after `_`, `-` or a space.
 _PINE_PROBE_VARIANT_RX = re.compile(r"[_\- ](?:v\d+|neg|pos|alt)$", re.I)
 
