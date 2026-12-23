@@ -365,7 +365,9 @@ describe('⭐⭐ what each shape is worth on the corpus', () => {
     // exact: a second script that does not reach `carried` turns this red, and so does this
     // one reaching `carried` or ceasing to be blocked.
     // ⭐ (engine 133) and `ta.percentrank` over a mutable variable is executed: the exception is gone.
-    const KNOWN_WINDOW_COMPOSITE_ONLY = {}
+    // ⭐ (engine 141) one again: v3's `interval` is read, so this script gets as far as `alma` over a length worked out
+    // from the chart's timeframe, a windowed builtin the run does not feed yet.
+    const KNOWN_WINDOW_COMPOSITE_ONLY = { 'curated/14-bollinger-bands-fixed-timeframe.pine': 'windowComposite' }
     const notCarried = Object.entries(report.members)
       .filter(([k]) => !k.split('+').includes('carried'))
       .flatMap(([k, v]) => v.map((f) => [f, k]))

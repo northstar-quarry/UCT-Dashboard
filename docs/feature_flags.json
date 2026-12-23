@@ -4737,6 +4737,22 @@
       "owner": "owner",
       "note": "DARK until armed after the edge Worker with the /api/seed/v1/eth/<build>/ext/ paths is deployed: the extended-hours EXT packs (api/services/ffseed_eth.py THE EXT PACKS). With FFSEED_ETH_ENABLED=1 and the main build's ext packs on (FFSEED_EXT=1), every extended-hours publish of the worker also builds, per timeframe, a pack of the ext universe's extended-hours rows (the tickers of the device's x-slot packs, most traded first by 20-session dollar volume), ffseed/eth/<build>/ext/<tf>.ffs with its delta, named in eth/latest.json under `ext`. The main extended packs are built, proven and uploaded first and unchanged; an ext pack only beside a main one of its timeframe; any failure publishes the main ones without them. Reads stop at FFSEED_ETH_EXT_DEADLINE_S (600 s); FFSEED_ETH_EXT_SYMBOLS (0 = all) caps them; not begun within that budget of the quiet gap's end. The pre-open re-publish carries them. Devices keep them under slots y1/y5/y15/y30/y60 and read one through the e slot for a ticker the main extended pack does not hold (app/src/data/deviceStore/engine.js), giving up their room first. Arm: deploy the edge Worker from master (npx wrangler@4.166.0 deploy in edge/bars-edge-router), then railway variables --service worker --set FFSEED_ETH_EXT=1 and a worker redeploy (the variable is read per publish, from the process environment). Rollback: unset or 0 (the next publish names none; devices drop theirs). Rails: tests/test_ffseed_eth.py (THE EXT PACKS), app/src/data/deviceStore/engine.ethExtPacks.test.js, edge seed.test.mjs."
     },
+    "FFSEED_D_FIRST": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed_dfirst.py::mode, read once per night on the worker at the start of ffseed._nightly (before the 1m / intraday passes)",
+      "kind": "mode",
+      "status": "dark",
+      "since": "2026-12-23",
+      "default": "unset = 0 (off)",
+      "values": [
+        "0",
+        "dry",
+        "1"
+      ],
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK until armed after review: the session's EVENING D pack (api/services/ffseed_dfirst.py). Armed (1), at the start of the night's build, once bars-api's mark bars-final/daily.json says its daily of the session is the vendor's grouped daily (written by bars_live_store after its proven final pass, at or after 20:10 ET; the daily row moves with every poll until 20:00 ET, half days too) AND the worker's own final daily pass (FFSEED_DAILY_FINAL) landed every row, it builds the D pack alone and republishes the held manifest with ONLY its D entries replaced (their own build; delta required, else nothing is published), so devices take the session's daily ~3-7 h before the night's build. The night's build stays the authority: its D delta is from the evening build plus a one-step chain for devices on the build before (engine.js _chainStep). It leaves out of the evening D every ticker whose session row is not bars-api's (its rows file bars-final/daily-rows.json.gz, named by sha256 in the mark) or that the worker's final pass left as it was. dry: every check runs and is logged, with the line '[ffseed-dfirst] dry compare as-of ...: n= diff= only_worker= kept= kept_diff=' (THE GATE before 1: read it for one night), nothing is built or published. ORDER: web (engine.js) and bars-api (the mark) deployed first, the web build live about a day (an old tab ignores chain and takes the full D once), then railway variables --service worker --set FFSEED_D_FIRST=dry, a manual worker deploy after 05:30Z and that night's [ffseed] published, read '[ffseed-dfirst] ... DRY, every check holds' and the dry compare line, then set 1. ROLLBACK: unset (the next night's build supersedes as before). Rails: tests/test_ffseed_dfirst.py, app/src/data/deviceStore/engine.chain.test.js."
+    },
     "FFSEED_1M_DEPTH": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ffseed_onemin_depth.py::enabled, read per builder-loop turn on the worker (ffseed.tick -> ffseed_onemin_depth.due)",

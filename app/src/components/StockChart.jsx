@@ -91,6 +91,7 @@ import useTouchScrub from './chart/useTouchScrub'
 import { rangeSpec, rangeBarCount } from './chart/rangeTabs'
 import { readAngleSnap, saveAngleSnap } from './chart/angleSnap'
 import { haptic } from '../lib/nativeBridge'
+import { light as hapticLight } from './mobile/haptics'
 import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W, COMPACT_WATERMARK, compactWatermarkOpacity } from './chart/watermarkPrimitive'
 import { clusterDarkPoolPrints } from './chart/darkPoolCluster'
 import { useChartTickerMeta, useChartTickerIpo } from './chart/restedReaders'
@@ -20708,8 +20709,7 @@ function StockChartBody({
       lpTimer = setTimeout(() => {
         lpTimer = null
         if (activeToolRef.current) return              // tool armed mid-press
-        try { navigator.vibrate?.(10) } catch { /* noop */ }
-        haptic('light')                                // the iOS/Android app's haptic engine (bridge)
+        hapticLight()   // ONE cue: the app's haptic engine, else navigator.vibrate (mobile/haptics.js); both buzzed twice on Android
         lpFiredAt = performance.now()
         openMenuAt(cx, cy, null)
       }, LONG_PRESS_MS)
@@ -22137,10 +22137,11 @@ function StockChartBody({
     ctl.step(t.view, t.load)
     return true
   }
-  // the Replay door is on this chart only where the primary toolbar mounts visibly with its Replay button (not a grid
-  // cell, not the phone shell) and the workspace offers replay (replayControls)
+  // the Replay door is on this chart only where the chart's replay is offered (not a grid cell) and the workspace
+  // offers replay (replayControls): the desktop toolbar's Replay button, or the phone shell's More > Bar replay row
+  // (pages/charts/mobile/usePhoneReplay.js hands the phone chart the same replayControls)
   replayCtlRef.current = {
-    can: !!replayControls && !!showDrawingTools && !hideReplay && !mobileDrawBar,
+    can: !!replayControls && !!showDrawingTools && !hideReplay,
     controls: replayControls, mode: !!(replayCutoff && replayControls?.active), playing: !!replayControls?.playing,
     speed: replayControls?.speed ?? 1, bars: sessionBars, shown: replayShown, tf: resolvedTf, stepBy: replayStepBy,
   }

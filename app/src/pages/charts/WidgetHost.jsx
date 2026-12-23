@@ -249,6 +249,9 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   // identity row becomes the title bar, hosting the link dot + window controls and acting
   // as the drag handle (WidgetChromeContext). Every other host is unaffected.
   integratedChartHeader = false,
+  // A host outside /charts that has controls of its own (a Journal board): what its integrated chart header holds in
+  // place of the link dot and window controls, `{ left, right, dragHandleClass }`. Unset on /charts.
+  hostChrome = null,
   // UCT frame (owner 11-13) — opt-in, passed by the /charts board (grid, floating, pop-out
   // windows): every non-merged widget wears the chart widget's style — a titled one-surface
   // header (icon + link badge · name · quiet window controls), rounded corners, soft shadow.
@@ -475,7 +478,9 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
     return () => { try { item.removeAttribute('data-uct-frame'); item.removeAttribute('data-uct-merged') } catch { /* gone */ } }
   }, [uctFramed, mergedOn])
   useFrameHold(widgetRootRef, uctFramed)   // the hover bars' keep-open state (density/frameHold.js)
-  const integratedChromeNow = integrated
+  const integratedChromeNow = integrated && hostChrome
+    ? { left: hostChrome.left, right: hostChrome.right, dragHandleClass: hostChrome.dragHandleClass }
+    : integrated
     ? {
         left: cloneElement(header, { part: 'dot' }),
         right: cloneElement(header, { part: 'controls' }),

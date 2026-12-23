@@ -3,6 +3,7 @@ import { UNSAFE_NavigationContext } from 'react-router-dom'
 import Sheet from '../../../../../../components/mobile/Sheet'
 import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
 import { money, moneySigned, rMultiple } from '../../../../../../lib/journal-2-0/format'
+import usePrivacyOn from '../../../../../../components/a11y/usePrivacyOn'
 import { drillBuilt, failureText } from '../../../../lib/builtWidgets'
 import { tradeHref } from './builtModel'
 import { noteHref, openNoteInPlace } from '../../../../lib/noteHref'
@@ -92,6 +93,7 @@ const symbolOf = (sourceKey, r) => (
 const plainClick = (e) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
 function DrillBody({ params, state, onLink }) {
+  usePrivacyOn()      // its rows are written as text (hideIfPrivate), so they are written again when the mode changes
   const sourceKey = params?.sourceKey
   // The app router's history, when the widget is drawn inside it (null outside any router): a note or a strategy
   // opens through it on a plain click, as the note editor's own links do; a modified click is the browser's.

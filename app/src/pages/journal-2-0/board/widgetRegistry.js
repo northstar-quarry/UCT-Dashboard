@@ -5,7 +5,8 @@
 // validates every plan in it with the engine's own validator (tests/test_journal_board_catalogue.py).
 import catalogue from './catalogue.json'
 // The Journal's own pieces (trade log, open book, calendar): widgets with a component instead of a plan.
-import { MARKET_GROUP, PARTS, PARTS_GROUP, SAVED } from './parts'
+import { MARKET_GROUP, PARTS, PARTS_GROUP, RETIRED, SAVED } from './parts'
+export { RETIRED }
 
 const ALL = [...PARTS, ...catalogue.widgets.map(w => Object.freeze(w))]
 export const GROUPS = Object.freeze([PARTS_GROUP, MARKET_GROUP, ...catalogue.groups])
@@ -21,7 +22,7 @@ export const widgetDef = type => WIDGETS[type] || null
 // The glyph in a widget's title bar (UIcon names), as every widget on the Charts board carries its catalogue
 // icon: a piece's own, else what the widget draws, else its group's. A wrong or missing glyph is never an error.
 const PART_ICONS = Object.freeze({
-  'trade-log': 'rows', 'open-book': 'book', 'month-calendar': 'calendar', 'coach-strip': 'sparkle', 'week-strip': 'calendar',
+  'trade-log': 'rows', 'open-book': 'book', 'open-summary': 'book', 'month-calendar': 'calendar', 'coach-strip': 'sparkle', 'week-strip': 'calendar',
   goals: 'flag', 'checklist-today': 'check', 'my-rules': 'shield', regime: 'markets', 'today-note': 'edit', notices: 'bell',
   'my-metrics': 'dashboard', 'week-review': 'document', 'day-recap': 'document', 'insights-page': 'sparkle',
   'compass-page': 'compass', 'accounts-page': 'user', 'community-page': 'community',
@@ -70,3 +71,12 @@ export function cardFor(widget, board) {
   if (board?.scope && Object.keys(board.scope).length) settings.scope = board.scope
   return defId ? { key: widget.id, defId, settings } : { key: widget.id, def: def.plan, settings }
 }
+
+// What one row of a split is, for the head of a table's first column.
+const ROW_NAMES = Object.freeze({
+  setup: 'Setup', symbol: 'Symbol', side: 'Side', month: 'Month', day: 'Day', weekday: 'Weekday', entry_hour_et: 'Time', hold_bucket: 'Held for',
+  size_quartile: 'Size', regime: 'Market', r_bucket: 'Result in R', account: 'Account', had_stop: 'Stop', mistake: 'Mistake', emotion: 'Feeling',
+  plan_linked: 'Plan', result: 'Result', origin: 'Came from', mood: 'Mood', had_day_note: 'Day note', routine: 'Routine', strategy: 'Strategy',
+  underlying: 'Underlying', direction: 'Direction', folder: 'Folder', prior_result: 'After a', day_order: 'Trade', day_load: 'Trades that day',
+})
+export const rowNameOf = def => ROW_NAMES[def?.plan?.split?.by] || null
