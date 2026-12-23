@@ -5764,7 +5764,7 @@ HTML (NOT React components)** via a `useEffect` + one delegated click handler in
 
 ## Twitter News Ingestion (built 2026-05-25)
 
-Single-stock catalyst news from a curated set of TwitterAPI.io accounts, surfaced inline on MoversSidebar (🐦 icon per row, via `useTickerTweets`). Designed for morning watchlist building from overnight + pre-market catalysts.
+Single-stock catalyst news from a curated set of X accounts, surfaced inline on MoversSidebar (🐦 icon per row, via `useTickerTweets`). Designed for morning watchlist building from overnight + pre-market catalysts.
 
 ⚰️ **Two of the three surfaces this section claimed do not exist — and the third
 MOVED.** There is **no "ON THE TAPE" section** on `MoversSidebar.jsx` (`3dc5036a`
@@ -5779,8 +5779,8 @@ pipeline below (poller, store, cleanup, admin panel) is real and running. See
 
 ### Architecture
 - **Database:** SQLite at `/data/tweets.db` (web service Railway volume, WAL mode). 7-day rolling retention.
-- **Source:** TwitterAPI.io REST. Single `x-api-key` header, `$0.15 / 1K tweets` pay-as-you-go pricing, `since_id` pagination minimizes spend.
-- **Scheduler:** APScheduler in `api/main.py` next to COT — burst (every 2min Mon–Fri 4–9:30am ET + 3:30–7pm ET), regular (every 15min 10am–3:15pm), slow safety-net (every hour always), cleanup (3am ET daily). All gated by `TWITTERAPI_IO_ENABLED=1`.
+- **Source:** SocialData (socialdata.tools) since 2026-12-22; TwitterAPI.io shut down 2026-12-19. `api/services/socialdata.py` answers in the old vendor's shape, so `twitterapi_io.py` and its callers kept their names. $0.20 / 1K tweets, a daily limit shared across processes (`SharedBudget`), `since_id` pagination minimizes spend.
+- **Scheduler:** APScheduler in `api/main.py` next to COT — one roster search a minute (Mon–Fri 4 AM–8 PM ET), an hourly safety net (always), our own accounts' pages every 3 hours (6 AM–9 PM ET), cleanup (3am ET daily, runs even when polling is off).
 - **No worker/R2 bridge** — bars uses one because of write-side cost; tweets are small enough to run inline on the web service.
 
 ### Files
@@ -5799,8 +5799,8 @@ pipeline below (poller, store, cleanup, admin panel) is real and running. See
 - `tools/seed_twitter_accounts.py` — one-shot to insert the initial curated list.
 
 ### Env vars
-- `TWITTERAPI_IO_API_KEY` — required for polling.
-- `TWITTERAPI_IO_ENABLED=1` — master switch for the scheduler block AND the lifespan DB-init. Set to enable polling.
+- `SOCIALDATA_API_KEY` — required for polling. (`TWITTERAPI_IO_API_KEY` is gone: nothing reads it.)
+- `TWITTERAPI_IO_ENABLED` — keeps the old vendor's name: `0` turns the poll jobs off; unset = on when `SOCIALDATA_API_KEY` is set.
 - `VITE_TWITTER_UI_ENABLED=1` — frontend kill-switch (default ON; "0" hides the 🐦 icons. ⚰️ It was documented as also hiding "ON THE TAPE + EarningsModal tweets section" — neither surface is reachable, so today the flag gates the icons alone).
 - `TWEET_RETENTION_DAYS=7` (default 7).
 - `TWEET_POLL_TIMEOUT_SECONDS=10` (default 10).
