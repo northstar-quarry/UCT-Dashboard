@@ -8,8 +8,8 @@
   "bundle_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
  },
  "recordedOn": {
-  "node": "v22.24.0",
-  "v8": "12.4.254.21-node.57"
+  "node": "v24.24.0",
+  "v8": "13.6.233.17-node.66"
  },
  "barsSha256": {
   "d5000": "d5b3de21c6ad04e4503d5ba048b2218fb37de475e5e51d3b252b0a6d29c84956",
@@ -927,7 +927,7 @@
   },
   "transcendental@calcwindow": {
    "status": "ok",
-   "digest": "8baba462d4ea4dcfc565ead14f36dcd9e7d385af88099a54544d17d8ae52e57b",
+   "digest": "8484e83f0ae5b22a41fbffd4580e2868d586afd892a35510d2a8ca31d2474dc8",
    "guards": [],
    "warmup": null
   },
@@ -941,13 +941,13 @@
   },
   "transcendental@forming": {
    "status": "ok",
-   "digest": "146ced2f4c341af8994b22fb001b242d0f499acf438548f601ed8afa1b601771",
+   "digest": "bb383ec933a07e8d84be0636453cfb783a3c5d7932f18cfdd32081afc4bd5fcd",
    "guards": [],
    "warmup": null
   },
   "transcendental@listing": {
    "status": "ok",
-   "digest": "15f4512283707187f4be9c7f65aed952c978a5ad4514803118a63dd8d5446ecc",
+   "digest": "6c6050fdb6f90b872968879660c0b7f0be055ebc5be4b224f0c0c61f7746a407",
    "guards": [],
    "warmup": null
   },
