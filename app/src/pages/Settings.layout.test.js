@@ -64,7 +64,7 @@ describe('the Settings map (pick B)', () => {
     expect(S.cards.preferences).toBeUndefined()
     expect(S.cards.appearance).toContain('appearance')
     expect(S.cards.charts).toEqual(expect.arrayContaining(['chartDefaults', 'chartSettings', 'fasterCharts']))
-    expect(S.cards.notifications).toEqual(['notifications', 'notifyRouting', 'notifyLists'])
+    expect(S.cards.notifications).toEqual(['notifications', 'notifyKinds', 'notifyRouting', 'notifyLists'])
     expect(S.cards.charts[0]).toBe('chartPreview')
     expect(S.cards.charts).toContain('shortcuts')
     expect(S.cards.alerts).toEqual(['indicatorAlerts', 'filingWatches', 'digest', 'tags'])

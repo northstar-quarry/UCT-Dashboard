@@ -20,7 +20,7 @@ export function useBlockParams({ attrs, updateAttributes, editable }) {
   // transaction, never two). Only the market context stamp's "Capture now" passes it: a stamp is a
   // dated reading. Every block calls setParams(patch) alone, so its write is exactly what it was.
   // Fix round 2 (I-1): `{ clearArchive: true }` adds `fallback: null` to that same call -- the archived
-  // image showed the uncaptured frame, so it goes with the capture (the switchTf / onEmbedSettings /
+  // image showed the uncaptured frame, so it goes with the capture (the switchTf /
   // syncFromMyChart idiom; the node view re-arms its self-archive for that call).
   // P2 Tier 3 final fix M2: `patch` may be a FUNCTION of the latest params, for a block whose next
   // value depends on its current one (the check-in's day rule). It is resolved against `latest`, never

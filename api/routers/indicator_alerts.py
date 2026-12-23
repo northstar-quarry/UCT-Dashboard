@@ -400,7 +400,7 @@ def _rs_prefill_value(address: str, bars: list, params: dict, tf: str,
     turns into ``{"value": null, "detail": ...}``."""
     import time as _time
     from api.services import alert_rs_series, alert_series
-    i = indicator_alert_evaluator.closed_bar_index(bars, tf or "", _time.time())
+    i = indicator_alert_evaluator.closed_bar_index(bars, tf or "", _time.time(), sym)
     if i < 0:
         return None
     fn = alert_series.series_function(address)

@@ -75,7 +75,7 @@ import MultiChartGrid from './grid/MultiChartGrid'
 import MultiChartMenu from './grid/MultiChartMenu'
 import GridGlyph from './grid/GridGlyph'
 import { parseLayoutId } from './grid/gridLayouts'
-import { locateOwnChartSettings, resolveOwnChartSettingsSource, withOwnChartSettings } from '../../components/chart/pane/ownChartSettings'
+import { chooseMainChart, locateOwnChartSettings, mainChartKeyOf, resolveOwnChartSettingsSource, withOwnChartSettings } from '../../components/chart/pane/ownChartSettings'
 import useMultiChartState from './grid/useMultiChartState'
 import useGridAgentControl from './grid/useGridAgentControl'
 import { deviceClassOf } from './presentation/devicePresentation'
@@ -2076,6 +2076,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // `groupSyms` reads the store when it is read; `useWorkspace()` replaces it with a subscribed snapshot.
   // (Lane G) the workspace's ref-delegating doors, made ONCE: a recompute of the value below keeps their identity, so a
   // kept board's slot value compares equal at its show (sameSlotValue) and its widgets are not re-rendered by it
+  const chooseMainChartRef = useRef(null)
+  // which chart every other chart follows (null with a single chart: nothing to mark). A string: a layout edit that does
+  // not move it re-renders no widget.
+  const mainChartKey = useMemo(() => mainChartKeyOf(layout, prefs?.charts_default_chart_widget ?? null),
+    [layout, prefs?.charts_default_chart_widget])
   const stableWorkspaceDoors = useMemo(() => ({
     floatNewWidget: (type, at) => floatNewWidgetRef.current?.(type, at),
     applyThemeToAllCharts: (theme) => applyThemeAllRef.current?.(theme),
@@ -2085,13 +2090,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId),
     startReplayAt: (iso) => startReplayAtRef.current?.(iso),
     openReplay: () => openReplayRef.current?.(),
+    chooseMainChart: (key) => chooseMainChartRef.current?.(key) ?? false,
     stepReplayTo,
     setReplayPlayId,
     setReplaySpeed,
   }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const workspaceValue = useMemo(
-    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, replayLoadCutoff: replay.load, replayOrigin: replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
-    [matchChartState, groupSymsStore, setGroupSym, groupTfStore, pressChartTf, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, replay.load, replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
+    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, replayLoadCutoff: replay.load, replayOrigin: replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState, mainChartKey }),
+    [mainChartKey, matchChartState, groupSymsStore, setGroupSym, groupTfStore, pressChartTf, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, replay.load, replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
   )
 
   // ── TERM-021 read-new: the Watchlist column layout rides the board document ──
@@ -2557,6 +2563,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       return out
     })
   }, [scheduleSave, setPref])
+  // "Use as my main chart" (a chart's right-click menu): from here every other chart in the app follows that one.
+  chooseMainChartRef.current = (key) => {
+    const board = layoutRef.current
+    if (!chooseMainChart(board, defaultChartWidgetRef.current, key) || typeof setPrefMerged !== 'function') return false
+    // merged onto the list as it stands when the write lands: another tab may have chosen for another layout
+    setPrefMerged('charts_default_chart_widget', (current) => chooseMainChart(board, current, key))
+    return true
+  }
   // ⭐ (owner 2026-12-19) every surface that draws "my chart" (a popup over this page included) writes
   // the main chart through THIS writer while the workspace is mounted: the board lives in memory here
   // and is autosaved, so a write to the layout pref behind its back would be overwritten (mainChartWriter.js).

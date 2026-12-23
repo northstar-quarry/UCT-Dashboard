@@ -50,6 +50,10 @@ afterAll(() => { vi.unstubAllEnvs() })
 // ⭐ …and the gate on serving itself (`lowerTfGate.js`, default OFF): this file is
 // the grade of the SERVED read. The flag-off behaviour is the last block.
 vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
+// ⭐⭐ "closes only" (2026-12-22) — this file grades the RULE on TRADINGVIEW'S OWN bars, so what holds of OUR bars
+// (closes only, at 15 / 60 / 240: `lowerTfProven.js`, `lowerTfServing.js`) is set aside here. The product's scope: `lowerTfClosesOnly.test.js`.
+vi.mock('../../lowerTfProven.js', async (orig) => ({ ...(await orig()), lowerTfSeriesUnproven: () => null }))
+vi.mock('../../lowerTfServing.js', async (orig) => ({ ...(await orig()), lowerTfCodeUnproven: () => null }))
 /** Run `fn` with the gate OFF (the default every build ships with), then put it back. */
 const gateOff = (fn) => {
   vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '')

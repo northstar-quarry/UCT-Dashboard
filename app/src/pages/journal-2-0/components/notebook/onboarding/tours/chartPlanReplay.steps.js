@@ -1,5 +1,5 @@
 // Tour `chart-plan-replay` (W14-B2, plan 4.2 row 14; D6: the second of two chart-plan tours).
-// Anchors live in WidgetEmbedView.jsx (the chart, its Replay button and timeframe switch) and
+// Anchors live in WidgetEmbedView.jsx (the chart and its Replay button) and
 // BarReplay.jsx (the replay's own controls), the capability's own components (wave 13 lane
 // 13H-2). The replay controls are on screen only while a replay is open: the Replay step
 // waits for the member to open it (`waitFor`, W14-C1); the engine skips that step otherwise.
@@ -11,7 +11,7 @@ export const STEPS = Object.freeze([
   step('chart', 'chart-embed', EMBED),
   Object.freeze({ id: 'replay', anchor: 'chart-plan-replay', file: EMBED, waitFor: 'chart-replay-controls' }),
   step('controls', 'chart-replay-controls', REPLAY),
-  step('context', 'chart-embed-timeframe', EMBED),
+  step('context', 'chart-embed', EMBED),
 ])
 
 export const COPY = Object.freeze({
@@ -29,6 +29,6 @@ export const COPY = Object.freeze({
   }),
   context: Object.freeze({
     title: 'More context',
-    body: 'Switch the timeframe here. In a note, type /vs and a symbol to see it beside SPY, QQQ or its sector, or /mtf, a symbol and W for a weekly, daily and hourly stack.',
+    body: 'Switch the timeframe at the top of the chart. In a note, type /vs and a symbol to see it beside SPY, QQQ or its sector, or /mtf, a symbol and W for a weekly, daily and hourly stack.',
   }),
 })

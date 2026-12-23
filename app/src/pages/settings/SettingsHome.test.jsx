@@ -36,6 +36,13 @@ describe('homeStatus: each tile says what is set now', () => {
   })
   it('sound off says so', () => {
     expect(homeStatus({ ...base, prefs: { ...base.prefs, alert_sound: 'off' } }).notifications.join(' ')).toMatch(/Sound off/)
+  })  // Lane E2 (owner decision 2026-12-22): in the phone apps the plan tile names no invoices or referral rewards.
+  it('the plan tile: renewal date when known; with none, the web points at invoices and the app does not', () => {
+    expect(homeStatus(base).billing[1]).toMatch(/^Renews /)
+    expect(homeStatus({ ...base, subscription: null }).billing[1]).toBe('Invoices and referrals')
+    const app = homeStatus({ ...base, subscription: null, sells: false }).billing.join(' ')
+    expect(app).not.toMatch(/invoice|referr|billing|\$|upgrade|subscri/i)
+    expect(homeStatus({ ...base, sells: false }).billing[1]).toMatch(/^Renews /)
   })
 })
 

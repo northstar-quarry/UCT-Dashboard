@@ -414,6 +414,6 @@ describe('C47 — measured: the KNN vote against INSTRUCTIONS_PER_BAR', () => {
     expect([20, 80]).toContain(knnVal)
     // the count the task asked for: the worst bar of the whole run
     expect(budget.counts.INSTRUCTIONS_PER_BAR).toBeLessThan(200000)   // inside even the pre-2026-12-10 ceiling
-    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBe(5139)   // (4944 until engine 133: the averages of a skipped branch keep their own runs)
+    expect(budget.counts.INSTRUCTIONS_PER_BAR).toBe(5169)   // (5139 until engine 135: a look-back that can stop the run is a jump, not a select; 4944 until engine 133: the averages of a skipped branch keep their own runs)
   }, 120000)
 })
