@@ -156,7 +156,7 @@ def test_the_system_prompt_carries_ONE_cache_breakpoint_and_the_tool_is_unchange
     conv.converse("make it 80", user_id="u1", view=view(1, [out("value", RSI_GT_70)]))
     sent = client.calls[0]
     assert sent["system"] == conv.system_blocks()
-    assert sent["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert sent["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}   # (2026-12-22) `door_cache`: an hour
     assert sent["system"][0]["text"] == conv.system_prompt()
     assert sent["tools"] == [conv.anthropic_tool()] and "cache_control" not in sent["tools"][0]
 

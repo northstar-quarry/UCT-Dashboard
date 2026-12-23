@@ -264,8 +264,9 @@ _EDGE_ABORT_SECONDS = 8.0
 _EDGE_MARGIN_SECONDS = 1.0
 # ⭐⭐ ON bars-api THE EDGE DOES NOT WAIT 8 s: IT HEDGES AT 2.5 s (2026-12-01, measured on production). Since 2026-11-21
 # the Worker asks web after BARS_HISTORY_REV_HEDGE_MS (worker.js) and the shared tail aborts its tier read at
-# TAIL_TIER_TIMEOUT_MS (tail.js), both 2.5 s; a web win or a tail abort opens a FAILED breaker window (20 s of reads sent
-# to web in that isolate). Cold 15m reads here answered `delta-deadline` at 2,804-2,814 ms (CALM, CCOI ...: ~150 ms live
+# TAIL_TIER_TIMEOUT_MS (tail.js), both 2.5 s; a web win or a tail abort opens a FAILED breaker window (BARS_BREAKER_MS:
+# reads sent to web in that isolate; 5 s since 2026-12-22, 20 s before).
+# Cold 15m reads here answered `delta-deadline` at 2,804-2,814 ms (CALM, CCOI ...: ~150 ms live
 # derive + the delta wait's own 2.5 s ceiling): always just AFTER web had won. So on bars-api every wait of a request
 # also fits under the hedge, minus room for the answer's trip back (`_EDGE_HEDGE_MARGIN_SECONDS`): the stale-but-honest
 # answer (unverified + Retry-After; the job still lands for the re-poll) beats the hedge instead of losing to it. web is
@@ -6354,7 +6355,9 @@ def _massive_raw_to_iso(raw, ticker: str | None = None) -> list[dict]:
             "l": _px(bar["l"]), "c": _px(bar["c"]),
             "v": int(_bar_volume(bar)),
         })
-    return session_daily(out, ticker)
+    from api.services import bars_identity as _bid
+    # another company's days under this ticker are not this ticker's rows, whoever stores them
+    return _bid.first_source_own(ticker, session_daily(out, ticker))
 
 
 # Hard deadline for the REQUEST-path yfinance daily tail-fill. 3.5s bounds a cold

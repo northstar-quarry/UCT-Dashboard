@@ -55,3 +55,8 @@
 .muted { margin: 0; color: var(--text-muted); font-size: var(--text-sm); min-height: 20px; }
 .panel { padding: 0; }
 .shareBtn { align-self: flex-start; }
+
+/* A pointer that hovers (an iPad trackpad): the range tab under it lights (lane R2). */
+@media (hover: hover) {
+  .range:not(.rangeOn):hover { color: var(--text-bright); background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+}

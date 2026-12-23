@@ -71,9 +71,19 @@ export const HEDGE_METHODS = new Set(["GET", "HEAD"]);
 // straight to web (`X-Bars-Edge: web-breaker`), and if web itself fails they still try the tier. When the
 // window ends the next read asks the tier again, and a tier that still fails re-opens it.
 // ⚠️ THE COST: one slow tier answer (a cold read past the hedge) also sends this isolate's reads to web for
-// the window: web's store, not the tier's, for up to 20 s. The hedge fires for well under 1% of reads.
+// the window: web's store, not the tier's. The hedge fires for well under 1% of reads.
 // Never for other methods (they never hedge either), and a deliberate 503 shed is an answer, not a failure.
-export const BARS_BREAKER_MS = 20000;
+// ⛔ (2026-12-22, production incident 16:45-16:54Z) 20 s -> 5 s. The window is the amplifier: while it is open every
+// read in the isolate is a FULL request to web, thrown away (a 499 on web, its serve still running) whenever the
+// tier's probe wins. After a bars-api restart the slow-but-alive tier re-opened windows in many isolates and web's
+// lanes filled. 5 s still turns a ~15 s restart into at most three hedges per isolate, never one per read.
+export const BARS_BREAKER_MS = 5000;
+
+// ⛔ (2026-12-22) THE WEB LEG HAS ITS OWN TIMEOUT. Before, web was aborted only when the tier won, so a member whose
+// tier failed waited for web as long as web took (11-48 s answers on 12-22). Past this the web leg is a failure: the
+// tier, if still pending, can still answer; if the tier failed too the browser gets a retryable 503
+// (`X-Bars-Shed: edge-timeout`, `webTimeoutShed`), which the chart holds its rows on and asks again.
+export const BARS_WEB_TIMEOUT_MS = 8000;
 
 // ⭐⭐ AN OPEN BREAKER STILL PROBES THE TIER WHEN WEB IS SLOW (2026-12-01, measured on production).
 // The 15:36Z merge redeployed web AND bars-api. web's new pod swapped at 15:42:49Z; bars-api's at 15:43:58Z, with
@@ -175,15 +185,40 @@ export function hedgeFor(pathname) {
 export async function routeToTier(fetchImpl, tierUrl, webUrl, opts,
                                   { timeoutMs = BARS_TIMEOUT_MS, hedgeMs = BARS_HEDGE_MS,
                                     breaker = TIER_BREAKER, historyRev = false, tierHeaders = {},
-                                    probeMs = BARS_BREAKER_PROBE_MS } = {}) {
+                                    probeMs = BARS_BREAKER_PROBE_MS, webTimeoutMs = BARS_WEB_TIMEOUT_MS } = {}) {
   const hedgeable = HEDGE_METHODS.has(String(opts.method || "GET").toUpperCase());
   if (hedgeable && breaker && breaker.isOpen(historyRev)) {
-    const viaBreaker = await breakerRead(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, breaker, tierHeaders, probeMs });
-    if (viaBreaker) return viaBreaker;
-    // web failing (and no probe answer): the tier is the only answer left
-    return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders });
+    const viaBreaker = await breakerRead(fetchImpl, tierUrl, webUrl, opts,
+                                         { timeoutMs, breaker, tierHeaders, probeMs, webTimeoutMs });
+    if (viaBreaker instanceof Response) return viaBreaker;
+    // web failed (and no probe answered): the tier is the only answer left. ⛔ (review of #5993 MED-1) web is NOT asked
+    // a second time: its first serve may still be running (an abort is a 499 on web, the thread goes on), and a
+    // second full web leg for the read that just found web overloaded is the amplification of 2026-12-22.
+    return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders, webTimeoutMs,
+                                                         webFailedBefore: viaBreaker });
   }
-  return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders });
+  return routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders, webTimeoutMs });
+}
+
+/** The answer when the tier failed and web gave no answer to hand over: a retryable shed, never stored. Web ran out of
+ *  BARS_WEB_TIMEOUT_MS (`edge-timeout`), or could not be reached at all (`edge-unreachable`; a Worker exception before). */
+export const WEB_TIMEOUT_EDGE = "web-timeout";
+export const WEB_UNREACHABLE_EDGE = "web-unreachable";
+function edgeShed(shed, edge) {
+  return new Response(JSON.stringify({ error: shed.replace("-", "_"), bars: [] }), {
+    status: 503,
+    headers: { "content-type": "application/json", "cache-control": "no-store", "retry-after": "2",
+               [TIER_SHED_HEADER]: shed, "x-bars-edge": edge },
+  });
+}
+export function webTimeoutShed() { return edgeShed("edge-timeout", WEB_TIMEOUT_EDGE); }
+export function webUnreachableShed() { return edgeShed("edge-unreachable", WEB_UNREACHABLE_EDGE); }
+
+/** Abort `ac` after `ms` (the web leg's own timeout); returns { timedOut(), clear() }. */
+function webDeadline(ac, ms) {
+  let fired = false;
+  const t = ms != null ? setTimeout(() => { fired = true; ac.abort(); }, ms) : null;
+  return { timedOut: () => fired, clear: () => { if (t) clearTimeout(t); } };
 }
 
 /** The web request for a tier read: it says it is the edge's fallback (`x-bars-edge-fallback: 1`, 2026-12-01), so web
@@ -208,11 +243,13 @@ function tierOptsFor(opts, tierHeaders, signal) {
 
 /**
  * A read while the breaker is open: web first; the tier too once web has taken `probeMs` (BARS_BREAKER_PROBE_MS).
- * Returns web's answer (`web-breaker`), the tier's (`tier-probe`, and the breaker closes), or null when web failed
- * and no probe answered (the caller then takes the normal tier path, which still falls back to web).
+ * Returns web's answer (`web-breaker`), the tier's (`tier-probe`, and the breaker closes), or, when web failed and no
+ * probe answered, `{ webAnswer, webTimedOut }` (web's own 5xx Response or null; whether web ran out of its timeout): the
+ * caller then asks the tier alone and hands that over if the tier fails too, never asking web again.
  * Only a real tier answer (< 500) wins the race: a deliberate shed is not a reason to leave a pending web answer.
  */
-async function breakerRead(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, breaker, tierHeaders, probeMs }) {
+async function breakerRead(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, breaker, tierHeaders, probeMs,
+                                                                webTimeoutMs = BARS_WEB_TIMEOUT_MS }) {
   const webAc = new AbortController();
   const tierAc = new AbortController();
   let tierTimer = null;
@@ -220,11 +257,15 @@ async function breakerRead(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, breake
   const probeGate = new Promise((res) => { openProbe = res; });
   const probeTimer = setTimeout(() => openProbe(), probeMs);
 
+  // web past its own timeout is a web failure: the probe (started at once if it was not yet) can still answer
+  const webDl = webDeadline(webAc, webTimeoutMs);
+  let webAnswer = null;         // web's own 5xx: handed over if the tier fails too
   const webP = fetchImpl(webUrl, webOptsFor(opts, webAc.signal)).then(async (r) => {
+    webDl.clear();
     if (r.status < 500) return { src: "web", r };
-    try { await r.body?.cancel(); } catch (_e) { /* nothing to release */ }
+    webAnswer = r;
     throw new Error("web " + r.status);
-  });
+  }, (e) => { webDl.clear(); throw e; });
   let webFailed = false;
   webP.catch(() => { webFailed = true; });
 
@@ -247,7 +288,8 @@ async function breakerRead(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, breake
   }
   clearTimeout(probeTimer);
   if (tierTimer) clearTimeout(tierTimer);
-  if (!won) { tierAc.abort(); return null; }
+  webDl.clear();
+  if (!won) { tierAc.abort(); return { webAnswer, webTimedOut: webDl.timedOut() }; }
   if (won.src === "web") {
     tierAc.abort();
     const out = new Response(won.r.body, won.r);
@@ -255,13 +297,22 @@ async function breakerRead(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, breake
     return out;
   }
   webAc.abort();
+  if (webAnswer && webAnswer.body) { try { webAnswer.body.cancel().catch(() => {}); } catch (_e) { /* nothing */ } }
   breaker.close("tier-probe");
   const out = new Response(won.r.body, won.r);
   out.headers.set("X-Bars-Edge", "tier-probe");
   return out;
 }
 
-async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders = {} }) {
+// ⛔⛔ (2026-12-22, review of #5988 MED-1) A WEB 5xx NEVER WINS WHILE THE TIER MAY STILL ANSWER, AND NEVER OPENS THE
+// BREAKER. web now answers an edge-fallback read it cannot start at once with a fast 503 (`X-Bars-Shed: web-busy`). Taken
+// as an answer, that shed beat a slow-but-alive tier in the hedge race (a read the tier would have served at 3-5 s got
+// a 503 at 2.5 s, its tier read aborted), and the "web won" then opened a FAILED breaker window that sent the isolate's
+// reads to the busy web first. Now a web status >= 500 is a web FAILURE, exactly as `breakerRead` has always read it:
+// the race keeps waiting for the tier (bounded by its own timeout), and web's 5xx is served only when the tier failed
+// too (`X-Bars-Edge` as before), without opening the breaker: web cannot serve, so sending reads to it first is no help.
+async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs, breaker, historyRev, tierHeaders = {},
+                                                             webTimeoutMs = BARS_WEB_TIMEOUT_MS, webFailedBefore = null }) {
   const tierAc = new AbortController();
   const webAc = new AbortController();
   const tierTimer = setTimeout(() => tierAc.abort(), timeoutMs);
@@ -287,19 +338,46 @@ async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs,
     return { src: "tier", r };
   })();
   tierP.catch(() => { why = handedOff ? HANDOFF_EDGE : "web-fallback"; openWeb(); });   // a tier failure (or handoff) asks web now
-  const webP = webGate.then(() => fetchImpl(webUrl, webOptsFor(opts, webAc.signal)))
-    .then((r) => ({ src: "web", r }));
+  let webDl = null;
+  // web's own 5xx (a `web-busy` shed included): served only when the tier failed too
+  let webFailedAnswer = webFailedBefore ? webFailedBefore.webAnswer : null;
+  // web already failed for this read (an open breaker asked it first): no second web leg, the tier alone answers
+  const webP = webFailedBefore ? Promise.reject(new Error("web already failed for this read")) : webGate.then(() => {
+    webDl = webDeadline(webAc, webTimeoutMs);
+    return fetchImpl(webUrl, webOptsFor(opts, webAc.signal));
+  }).then((r) => {
+    webDl.clear();
+    if (r.status < 500) return { src: "web", r };
+    webFailedAnswer = r;
+    throw new Error("web " + r.status);
+  }, (e) => { if (webDl) webDl.clear(); throw e; });
 
   let won;
   try {
     won = await Promise.any([tierP, webP]);
   } catch (e) {
     clearTimeout(tierTimer); if (hedgeTimer) clearTimeout(hedgeTimer);
-    // Both failed: surface web's error, exactly as the sequential fallback did.
-    throw (e && e.errors && e.errors[e.errors.length - 1]) || e;
+    // Both failed. web answered a 5xx: hand it over as before (a shed carries its own Retry-After), breaker untouched.
+    if (webFailedAnswer) {
+      const out = new Response(webFailedAnswer.body, webFailedAnswer);
+      out.headers.set("X-Bars-Edge", why);
+      return out;
+    }
+    // web ran out of its own timeout, or could not be reached: a retryable shed, never a Worker exception.
+    if ((webDl && webDl.timedOut()) || (webFailedBefore && webFailedBefore.webTimedOut)) return webTimeoutShed();
+    return webUnreachableShed();
   }
   clearTimeout(tierTimer); if (hedgeTimer) clearTimeout(hedgeTimer);
-  if (won.src === "tier") webAc.abort(); else tierAc.abort();
+  if (webDl) webDl.clear();
+  if (won.src === "tier") {
+    webAc.abort();
+    // the tier answered a read an open breaker had sent to web first: it is back (review of #5993 LOW-4)
+    if (webFailedBefore && breaker) breaker.close("tier");
+    const unread = webFailedAnswer && webFailedAnswer.body;                // the shed nobody will read
+    if (unread) { try { unread.cancel().catch(() => {}); } catch (_e) { /* nothing to release */ } }
+  } else {
+    tierAc.abort();
+  }
   // Web answered for a tier that failed or was out-waited by the hedge: stop asking it for a while.
   // A history_rev read that web won by its LONG hedge: the tier is effectively down, a window they honour.
   if (won.src === "web" && hedgeable && breaker && !handedOff) breaker.open(historyRev && why === "web-hedge" ? "web-hedge-long" : why);

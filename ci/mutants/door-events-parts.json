@@ -6,8 +6,8 @@
    "id": "EP-1",
    "mutant": "a report is any change of the days-since read, not its fall",
    "file": "app/src/components/chart/engine/jsLane/prelude.js",
-   "from": "        var r = x !== null && (p !== null ? x < p : x <= 4);\n",
-   "to": "        var r = x !== null && (p !== null ? x !== p : x <= 4);\n",
+   "from": "        var r = x !== null && (p !== null ? x < p : x <= (barDays > 8 ? 31 : barDays > 2 ? 7 : 4));\n",
+   "to": "        var r = x !== null && (p !== null ? x !== p : x <= (barDays > 8 ? 31 : barDays > 2 ? 7 : 4));\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEarnings.test.js",
    "expectRed": "marks every one of the 15 reports"
   },
