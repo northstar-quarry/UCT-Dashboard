@@ -91,9 +91,9 @@ except ImportError:  # script mode: `python tools/history_lake/build.py`
     import bucketing  # type: ignore[no-redef]
 
 def _brotli():
-    """brotli, imported where a body is compressed or decompressed, never at import: the production image does not
-    install it (tests/ci-only-packages.txt), and bars-api's parity pass (api/services/bars_lake_parity.py) imports this
-    module for its paths and periods. A reader without it gets ModuleNotFoundError at the first piece it decodes."""
+    """brotli, imported where a body is compressed or decompressed, never at import: a reader that only needs this
+    module's paths and periods works without it, and one without it gets ModuleNotFoundError at the first piece it
+    decodes (bars_lake_parity then runs digest-only: `unclassified`). requirements.txt carries it since 2026-12-23."""
     import brotli
     return brotli
 

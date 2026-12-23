@@ -516,7 +516,8 @@ def test_d_w_m_are_never_compared():
 # ── review of #6216: brotli, store_absent, store-only symbols, the per-GET deadline, the preflight ─────────────────
 
 def test_the_module_imports_without_brotli():
-    """The production image has no brotli (tests/ci-only-packages.txt): importing the pass must not need it."""
+    """An interpreter without brotli (requirements.txt carries it since 2026-12-23; an older image did not) still
+    imports the pass, and runs it digest-only."""
     import subprocess
     import sys
     code = ("import sys; sys.modules['brotli'] = None; import api.services.bars_lake_parity as m; "

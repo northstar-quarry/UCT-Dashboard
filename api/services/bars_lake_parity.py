@@ -31,8 +31,8 @@ THE CLASSES of a compared (symbol, tf, day), per bucket:
                 the whole day is `basis` and none of its buckets is counted as drift (refused, as the plan says)
 Day verdicts: `match` (the store's digest equals the lake's: no piece read), `differs` (with the classes above),
 `store_absent` (the store holds no arbitrable row of the series that day while the lake does: never counted as holes,
-PR4 must not fill it), `unclassified` (the digests differ but this interpreter cannot decode a piece: brotli is not in
-the production image, so on a pod without it every differing cell is this; never a class, never clean),
+PR4 must not fill it), `unclassified` (the digests differ but this interpreter cannot decode a piece: brotli is missing
+(requirements.txt pins it since 2026-12-23; an older image lacks it); never a class, never clean),
 `lake_unproven` (the lake's piece, at the grain, does not hash to its own digest: a spike repair laid over, or a stale
 fold; classes are still listed, PR4 must not act on them), or a SKIP that is never a clean verdict: `not_in_scope`,
 `lake_read_failed`, `store_read_failed`. A DAY is skipped whole (`skipped_days`) as `unsettled` (R3), `no_digest` or
@@ -151,7 +151,7 @@ def store_tickers(conn: sqlite3.Connection, days: Sequence[str], tfs: Sequence[s
 
 
 def pieces_available() -> bool:
-    """Can this interpreter decode a lake piece? (brotli: in CI, not in the production image.)"""
+    """Can this interpreter decode a lake piece? (brotli: requirements.txt since 2026-12-23.)"""
     try:
         import brotli  # noqa: F401
     except ImportError:
@@ -449,7 +449,7 @@ def compare_cell(ticker: str, tf: str, day: str, digest: dict, rows: Sequence[tu
         rec["verdict"] = "store_absent"
         return rec
     if not pieces_available():
-        # brotli absent (the production image): the digest says the cell differs, the piece cannot say how
+        # brotli absent (an image older than its requirements.txt pin): the digest says the cell differs, the piece cannot say how
         rec["verdict"] = "unclassified"
         return rec
     if row is None or not lake_cell:
