@@ -741,7 +741,11 @@
  *  field counts bars wherever it is written, and a function's or a built-in's own runs; `na(k[1])` of a record is asked of the record; a
  *  guard's other side is not run. (C) A `ta.*` call, a function with a past, or `(a + b)[1]` written in an `if`, a later condition, an arm,
  *  a loop counts its own runs in a drawing too: the fast engine hands it to the bar-by-bar one. What the readings leave open is refused by
- *  name. Rails: runtime/__tests__/{clockAndRecords,drawingCallsCountRuns}.test.js. */
+ *  name. (D) `timeframe.change(tf)`, `time(tf)` and `time_close(tf)` with a timeframe only known while the script runs (a function's
+ *  parameter, one chosen by an `if`). (E) Bars that hold no time of day (a
+ *  saved indicator's alert or scan on daily rows keyed by a date) withhold `time`, `hour` and a session window by name, in both engines:
+ *  they read a confident "outside the window". Rails: runtime/__tests__/{clockAndRecords,drawingCallsCountRuns}.test.js,
+ *  ast/periodAnchorParity.test.js and its Python twin. */
 export const SCRIPT_ENGINE_VERSION = 139
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

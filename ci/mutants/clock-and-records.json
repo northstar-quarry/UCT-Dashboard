@@ -113,7 +113,7 @@
    "id": "CR13",
    "mutant": "a drawing in a block reads every bar",
    "file": "app/src/components/chart/engine/ast/pineObjects.js",
-   "from": "} else if ((inLoop || loopIds.length || variesAbove(guards.map((g) => g.toks))) && !definitionHeader(t, h)) {",
+   "from": "} else if ((inLoop || loopIds.length || guards.some((g) => variesAbove([g.toks], !!g.negate))) && !definitionHeader(t, h)) {",
    "to": "} else if (false) {",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/drawingCallsCountRuns.test.js",
    "expectRed": "handed over"
@@ -144,6 +144,60 @@
    "to": "if (false && rhsToks.some((t, i) =>",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-76\"",
    "expectRed": "hist-check-76"
+  },
+  {
+   "id": "CR17",
+   "mutant": "a timeframe picked as it runs is read from the next one",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "      return values[i]\n    } },\n  // (engine 139) the bar's opening",
+   "to": "      return values[i + 1]\n    } },\n  // (engine 139) the bar's opening",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"timeframe known only\"",
+   "expectRed": "hist-check-57"
+  },
+  {
+   "id": "CR18",
+   "mutant": "a timeframe no reading covers is answered with nothing",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "if (why !== undefined) throw new PineRuntimeError(`\\`${name}(\"${text}\")\\`: ${why}`)",
+   "to": "if (why !== undefined) return NaN",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"timeframe known only\"",
+   "expectRed": "stops the script by its name"
+  },
+  {
+   "id": "CR19",
+   "mutant": "a create that runs once on bar 0 is refused again",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "r.onceOnBarZero = () => colourOpFirstBarOnly && r.depth === 0",
+   "to": "r.onceOnBarZero = () => false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c45ArmRuns.test.js -t \"L1\"",
+   "expectRed": "a `var` create"
+  },
+  {
+   "id": "CR20",
+   "mutant": "the once-only leave is not taken back for the next drawing",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    colourOpFirstBarOnly = false   // (the guard is read on every bar)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c45ArmRuns.test.js -t \"L1\"",
+   "expectRed": "NEXT"
+  },
+  {
+   "id": "CR21",
+   "mutant": "bars without a time of day answer a clock read with nothing",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  if (noClock) add(typeof tf === 'string' && tf !== '' ? 'time-clock:unreadable' : DAY_NO_TIMEFRAME)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js",
+   "expectRed": "na(D rth) 139"
+  },
+  {
+   "id": "CR22",
+   "mutant": "the server answers a clock read on such bars with nothing",
+   "file": "api/services/ast_interpret.py",
+   "from": "        add(\"time-clock:unreadable\" if isinstance(tf, str) and tf != \"\" else DAY_NO_TIMEFRAME)\n    if not clocked:",
+   "to": "        pass\n    if not clocked:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_period_anchor_parity.py",
+   "expectRed": "na(D rth) 139"
   }
  ]
 }

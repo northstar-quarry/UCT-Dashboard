@@ -40,7 +40,11 @@ const READINGS = [
 const LOOP = ['k__ = 0.0', 'for i__ = 0 to 1', '    k__ := k__ + i__']
 /** A window written out, `"0930-1600"`, chosen by what the loop above counted. */
 const WINDOW = /"(\d{4}-\d{4}[^"]*)"/
-const gradeAll = (f, tf, forced, late = false) => {
+/** …and a timeframe written out, the only thing its clock is asked. */
+const FRAME = /\b(time|time_close|timeframe\.change)\("([^"]*)"\)/g
+const lateFrame = (l) => l.replace(FRAME, '$1(k__ > 0 ? "$2" : "7")')
+const LATE = { window: (l) => l.replace(WINDOW, '(k__ > 0 ? "$1" : "0000-0001")'), frame: lateFrame }
+const gradeAll = (f, tf, forced, late = null) => {
   const cap = JSON.parse(fs.readFileSync(`${DIR}/hist-check-${f}.json`, 'utf8'))
   const btc = f.includes('btc')
   const raw = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
@@ -51,14 +55,14 @@ const gradeAll = (f, tf, forced, late = false) => {
   const rest = {}
   cap.study.plots.forEach((p, k) => {
     if (btc && p.title === 'a8') return
-    if (late && !lines.some((l) => l.includes(`"${p.title}"`) && WINDOW.test(l))) return
+    if (late && !lines.some((l) => l.includes(`"${p.title}"`) && LATE[late](l) !== l)) return
     asked += 1
     let src = lines.filter((l) => !/^plot\(/.test(l) || l.includes(`"${p.title}"`))
     if (forced) {
       const at = src.findIndex((l) => /^(indicator|study)\(/.test(l))
       src = [...src.slice(0, at + 1), ...LOOP, ...src.slice(at + 1).map((l) => (/^plot\(/.test(l) ? l.replace(/^plot\((.*), ("[^"]*")\)$/, 'plot(k__ > 0 ? ($1) : 0, $2)') : l))]
     }
-    if (late) src = src.map((l) => (/^plot\(/.test(l) ? l.replace(WINDOW, '(k__ > 0 ? "$1" : "0000-0001")') : l))
+    if (late) src = src.map((l) => (/^plot\(/.test(l) ? LATE[late](l) : l))
     const r = paste(src.join('\n'), { bars, tf })
     if (!r.ok) { rest[p.title] = 'refused'; return }
     const at = cap.plotValues.fields.indexOf(`plot_${k}`)
@@ -90,6 +94,28 @@ describe('the window known only while the script runs', () => {
     ['58-btcusd-60-2026-12-23', '60', 10], ['72-rddt-1d-2026-12-22', 'D', 8], ['72-rddt-15-2026-12-22', '15', 8],
     ['72-rddt-15-ext-2026-12-22', '15', 8]])('hist-check-%s', (f, tf, asked) => {
     const week = /^51/.test(f) ? { a9: 'refused' } : /^57/.test(f) ? { a13: 'refused' } : {}
-    expect(gradeAll(f, tf, true, true)).toEqual({ asked, rest: week })
+    expect(gradeAll(f, tf, true, 'window')).toEqual({ asked, rest: week })
   }, 120000)
+})
+describe('the timeframe known only while the script runs', () => {
+  it.each([['51-rddt-1d-2026-12-23', 'D', 12], ['51-rddt-15-2026-12-23', '15', 12], ['57-rddt-15-2026-12-23', '15', 13],
+    ['57-rddt-15-ext-2026-12-23', '15', 13], ['57-rddt-60-2026-12-23', '60', 13]])('hist-check-%s', (f, tf, asked) => {
+    expect(gradeAll(f, tf, true, 'frame')).toEqual({ asked, rest: f.startsWith('51-rddt-15') ? { b12: [0, 1272] } : {} })
+  }, 120000)
+  const bars = JSON.parse(fs.readFileSync(`${DIR}/hist-check-57-rddt-15-2026-12-23.json`, 'utf8')).bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
+  const run = (body) => paste(`//@version=6\nindicator("t")\n${body}`, { bars, tf: '15' })
+  it('a function handed its timeframe, twice in one script, reads each as if it were written out', () => {
+    const r = run('fresh(string tf) =>\n    var int n = 0\n    if timeframe.change(tf)\n        n += 1\n    n\nplot(fresh("60"))\nplot(fresh("D"))\n')
+    expect(r.ok, r.reason).toBe(true)
+    const w = run('var int a = 0\nvar int b = 0\nif timeframe.change("60")\n    a += 1\nif timeframe.change("D")\n    b += 1\nplot(a)\nplot(b)\n')
+    expect(r.plots.map((p) => Array.from(p))).toEqual(w.plots.map((p) => Array.from(p)))
+    expect(r.plots[0].at(-1)).toBeGreaterThan(r.plots[1].at(-1))
+  })
+  it('⛔ a timeframe no reading covers stops the script by its name, and only where it is asked for', () => {
+    const src = (n) => `var float k = 0.0\nk += 1\nplot(time(k > ${n} ? "7" : "60"))\n`
+    expect(run(src(bars.length)).ok).toBe(true)
+    const r = run(src(5))
+    expect(r.ok && r.plots[0] && Array.from(r.plots[0]).some(Number.isFinite)).toBeFalsy()
+    expect(JSON.stringify(r.errors)).toMatch(/time\(.*7.*not one of the timeframes read here/)
+  })
 })

@@ -60,8 +60,8 @@
    "id": "X7",
    "mutant": "the 09:30 window is the day anchor again (04:00 on an extended-hours chart)",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "      return sessionDayWindowNode(start, end, days, this.pineVersion !== null)",
-   "to": "      return start === 570 ? cOp('?:', [inside, dayAnchorNode(this.pineVersion !== null), cOp('/', [cNum(0), cNum(0)])]) : sessionDayWindowNode(start, end, days, this.pineVersion !== null)",
+   "from": "      return { inside, value: this.pineVersion !== null ? cOp('*', [secs, cNum(1000)]) : secs }",
+   "to": "      return { inside, value: start === 570 ? dayAnchorNode(this.pineVersion !== null) : this.pineVersion !== null ? cOp('*', [secs, cNum(1000)]) : secs }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineBuiltinsUnit.test.js",
    "expectRed": "S1_secs_D_rth"
   },

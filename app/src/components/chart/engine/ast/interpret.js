@@ -7396,9 +7396,9 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'chart there is no answer to copy: what this indicator draws from `time("D")` is withheld on them (and, for a '
     + 'value read further back, on the bars that read them), and every other bar draws. What would settle it: '
     + 'nothing to capture; TradingView shows no such bar.',
-  [DAY_NO_TIMEFRAME]: () => '`time("D")` and `time("D", session)` are read on a chart: the open of the '
+  [DAY_NO_TIMEFRAME]: () => '`time("D")`, a session window and the time of day (`time`, `hour`) are read on a chart: the open of the '
     + 'session a bar is in, and whether the bar falls in a window of that day. These bars state no timeframe '
-    + '(an alert or a scan reading a saved indicator), so neither has an answer here, and everything this '
+    + '(an alert or a scan reading a saved indicator), so none has an answer here, and everything this '
     + 'indicator draws from them is withheld rather than read as `na`. On a chart it draws. What would settle '
     + 'it: nothing to capture; the bars need their timeframe.',
   [DAY_SESSION_OTHER_CHART]: (tf) => '`time("D", session)` is the start of the window on the bar\'s day, measured '
@@ -7435,7 +7435,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + `timeframe is ${tfSpelled(tf)}, so everything this indicator draws from them is withheld on this chart `
     + 'rather than assumed. What would settle it here: the `vw-time-tf` probe measured on this timeframe.',
   'time-clock:unreadable': () => `${ANCHOR_SPELLED}, ${CLOSE_SPELLED}, \`time(timeframe.period)\` and `
-    + '`time("60")` are placed by each bar\'s own date and time. These bars carry no clock this engine can read '
+    + '`time("60")`, a session window and `hour` are placed by each bar\'s own date and time. These bars carry no clock this engine can read '
     + '(they are keyed by a date number, not a date, or reach back before 1883), so the day of the week a bar '
     + 'falls on — and whether the symbol trades weekends — cannot be told, and everything this indicator draws '
     + 'from them is withheld. What would settle it: nothing to capture — the bars\' own keys.',
@@ -7883,7 +7883,12 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   // ⭐ 2026-11-17 — an opening range is asked about on a chart that STATES its timeframe. An
   // unstated one is the server's daily consumers: the reader itself answers nothing there.
   const ranged = scan.ranges.length > 0 && typeof tf === 'string' && tf !== ''
-  if (!clocked && !scan.folds.length && !dayLeaves && !ranged) return null
+  // ⭐ ENGINE 139 — bars that hold no time of day (a date number; a date and no timeframe stated, as a saved pane's alert
+  // reads them) leave `time` and `hour` blank, and `na(time(timeframe.period, "0930-1600"))` read a confident "outside" on
+  // every bar: said by name. One bar settles it: the unit gate reads the key's kind, the same on every bar.
+  const noClock = scan.leaves.length > 0 && Array.isArray(bars) && bars.length > 0
+    && Number.isNaN(clockColumn(ccLeaf('hour'), bars.slice(0, 1), inputs, budget, scalars, opts)[0])
+  if (!clocked && !scan.folds.length && !dayLeaves && !ranged && !noClock) return null
   const why = []
   const add = (code) => { if (!why.includes(code)) why.push(code) }
   if (ranged) {
@@ -7896,6 +7901,7 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   // another timeframe: those are not the bars it asked for (`requestBaseNode`). An
   // unstated timeframe is the server's daily consumers, and is served as it always was.
   if (typeof tf === 'string' && tf && scan.folds.some((base) => base !== tf)) add('request:other-timeframe')
+  if (noClock) add(typeof tf === 'string' && tf !== '' ? 'time-clock:unreadable' : DAY_NO_TIMEFRAME)
   if (!clocked) {
     // a tree reading only plain clock leaves: withheld on an FX-shaped daily chart,
     // and nothing else changes for it (it reported no regime before, and still does)

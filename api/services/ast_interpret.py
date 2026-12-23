@@ -9199,7 +9199,11 @@ def _chart_clock_whole(tree: Any, bars: List[dict], inputs, budget, scalars, opt
     # (``interpret.js::chartClockWhole``); an unstated one is the daily consumers, where the
     # reader itself answers nothing
     ranged = bool(ranges) and isinstance(tf, str) and tf != ""
-    if not clocked and not folds and not day_leaves and not ranged:
+    # ENGINE 139 -- bars that hold no time of day leave ``time`` and ``hour`` blank: said by name
+    # (``interpret.js::chartClockWhole``, ``noClock``)
+    no_clock = bool(leaves) and bool(bars) and math.isnan(
+        _clock_column(_cc_leaf("hour"), bars[:1], inputs, budget, scalars, opts)[0])
+    if not clocked and not folds and not day_leaves and not ranged and not no_clock:
         return None
     why: List[str] = []
 
@@ -9216,6 +9220,8 @@ def _chart_clock_whole(tree: Any, bars: List[dict], inputs, budget, scalars, opt
     # timeframe (``interpret.js::requestBaseNode``). An unstated timeframe is served.
     if isinstance(tf, str) and tf and any(base != tf for base in folds):
         add("request:other-timeframe")
+    if no_clock:
+        add("time-clock:unreadable" if isinstance(tf, str) and tf != "" else DAY_NO_TIMEFRAME)
     if not clocked:
         if day_leaves and _chart_clock_regime_of(
                 bars, inputs, budget, scalars, opts)["kind"] == "one-weekend-day":

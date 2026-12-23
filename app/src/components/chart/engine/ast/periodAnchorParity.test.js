@@ -33,6 +33,7 @@ import { tradingViewCloseMinute } from '../../../../lib/marketClock/tradingViewS
 
 const FIXTURE = '../tests/fixtures/ast/period_anchor_parity.json'
 const WRITE = process.env.PERIOD_ANCHOR_PARITY_WRITE === '1'
+const BEFORE_139 = JSON.parse(readFileSync('../tests/fixtures/ast/clock_trees_before_139.json', 'utf8')).trees
 
 const iso = (d) => d.toISOString().slice(0, 10)
 /** `n` daily bars from a UTC date. `days`: 'sessions' (the vendor's own session
@@ -184,9 +185,6 @@ const PINE = {
   'na(W)': 'plot(na(time("W")) ? 111 : 222)',
   'change(W)': 'plot(ta.change(time("W")) != 0 ? 1 : 0)',
   'change(M)': 'plot(ta.change(time("M")) != 0 ? 1 : 0)',
-  own: 'plot(time(timeframe.period))',
-  sixty: 'plot(time("60"))',
-  'na(own)': 'plot(na(time(timeframe.period)) ? 111 : 222)',
   closeW: 'plot(time_close("W"))',
   closeM: 'plot(time_close("M"))',
   'na(closeW)': 'plot(na(time_close("W")) ? 111 : 222)',
@@ -200,20 +198,35 @@ const PINE = {
   // ⭐⭐ U-BUILTIN T-D (2026-11-19) — `time("D")`, the session's 09:30 open, and `time("D", session)`
   D: 'plot(time("D"))',
   'change(D)': 'plot(ta.change(time("D")) != 0 ? 1 : 0)',
-  'D rth': 'plot(time("D", "0930-1600"))',
-  'D window': 'plot(time("D", "1000-1100"))',
   // ⭐⭐ U-BUILTIN T-D EXT (2026-11-20) — a window that starts before the extended session, one that wraps, and
   // the anchor read two bars back (its overnight reach)
-  'D premarket': 'plot(time("D", "0000-0930"))',
-  'D wrap': 'plot(time("D", "1800-0200"))',
   'D[2]': 'plot(time("D")[2])',
   // and under a function whose memory is unbounded: a count of new days
   'cum(change(D))': 'plot(ta.cum(ta.change(time("D")) != 0 ? 1 : 0))',
+  // ⭐⭐ ENGINE 139 — a number of minutes (counted from the day's open), its close, the close of the day, a length inside a
+  // window, two windows, and the exchange's own window with its half days
+  45: 'plot(time("45"))',
+  'own 139': 'plot(time(timeframe.period))',
+  'na(own) 139': 'plot(na(time(timeframe.period)) ? 111 : 222)',
+  'sixty 139': 'plot(time("60"))',
+  'D rth 139': 'plot(time("D", "0930-1600"))',
+  'na(D rth) 139': 'plot(na(time("D", "0930-1600")) ? 111 : 222)',
+  'D wrap 139': 'plot(time("D", "1800-0200"))',
+  'na(hour)': 'plot(na(hour) ? 111 : 222)',
+  'close45': 'plot(time_close("45"))',
+  'closeD': 'plot(time_close("D"))',
+  '45 in a window': 'plot(time("45", "1000-1500"))',
+  'close45 in a window': 'plot(time_close("45", "1000-1500"))',
+  'two windows': 'plot(time("60", "0930-1130,1300-1600"))',
+  'regular': 'plot(time_close("D", session.regular))',
+  'change(45)': 'plot(timeframe.change("45") ? 1 : 0)',
 }
 /** Trees no translation writes TODAY but a saved document still carries. */
 const BUILT = {
   // C36's `time(timeframe.period)` / `time("60")` tree: 1D and 60 minutes only
   'own (C36 tree)': () => chartOwnTimeNode(true, OWN_TIME_WITNESSED_TF_C36),
+  // ⭐ ENGINE 139 — what engines 49 to 138 wrote for these lines, which a document saved then still holds
+  ...Object.fromEntries(Object.entries(BEFORE_139).map(([k, tree]) => [k, () => tree])),
 }
 const treeOf = (key) => {
   if (BUILT[key]) return BUILT[key]()
@@ -324,6 +337,20 @@ const CASES = [
     [`${k} · every day · D · pine`, k, 'everyDay', { tf: 'D', pineCompare: true }],
   ]),
   ...['D', 'D rth'].map((k) => [`${k} · rth 60m, overnight bars · 60 · pine`, k, 'rth60night', { tf: '60', pineCompare: true }]),
+  // ⭐⭐ ENGINE 139 — on every kind of chart above, as a Pine document reads them and as any other does
+  ...['45', 'close45', 'closeD', '45 in a window', 'close45 in a window', 'two windows', 'regular', 'change(45)',
+    'own 139', 'na(own) 139', 'sixty 139', 'D rth 139', 'na(D rth) 139', 'D wrap 139', 'na(hour)'].flatMap((k) => [
+    [`${k} · weekdays · no tf (an alert)`, k, 'weekdays', null],
+    [`${k} · rth 15m · 15`, k, 'rth15', { tf: '15' }],
+    [`${k} · rth 60m · 60 · pine`, k, 'rth60', { tf: '60', pineCompare: true }],
+    [`${k} · extended 60m · 60 · pine`, k, 'ext60', { tf: '60', pineCompare: true }],
+    [`${k} · extended 60m · 60`, k, 'ext60', { tf: '60' }],
+    [`${k} · around the clock 60m · 60 · pine`, k, 'around60', { tf: '60', pineCompare: true }],
+    [`${k} · weekdays · D · pine`, k, 'weekdays', { tf: 'D', pineCompare: true }],
+    [`${k} · date ints · D (the scan sweep)`, k, 'dateInts', { tf: 'D' }],
+    [`${k} · every day · D · pine`, k, 'everyDay', { tf: 'D', pineCompare: true }],
+    [`${k} · weekly · W`, k, 'weekly', { tf: 'W' }],
+  ]),
   ['cum(change(D)) · extended 60m · 60 · pine', 'cum(change(D))', 'ext60', { tf: '60', pineCompare: true }],
   ['cum(change(D)) · extended 60m, overnight bars · 60 · pine', 'cum(change(D))', 'ext60night', { tf: '60', pineCompare: true }],
 ]
@@ -364,6 +391,21 @@ describe('C36 · the fixture is the member door\'s own trees over the bars this 
   })
   it('every barset is the one this file builds', () => {
     for (const [k, f] of Object.entries(BARSETS)) expect(PARITY.bars[k], k).toEqual(f())
+  })
+})
+
+describe('⭐ ENGINE 139 — bars that hold no time of day', () => {
+  it('every formula that asks one is withheld by name there, and none answers a confident "no"', () => {
+    for (const k of ['own 139', 'na(own) 139', 'sixty 139', 'D rth 139', 'na(D rth) 139', 'D wrap 139', 'na(hour)', 'regular', 'change(45)']) {
+      for (const [where, code] of [['weekdays · no tf (an alert)', 'time-day:no-timeframe'], ['date ints · D (the scan sweep)', 'time-clock:unreadable']]) {
+        const c = byName.get(`${k} · ${where}`)
+        expect(c.expected.every((v) => v === null), c.name).toBe(true)
+        expect(c.codes, c.name).toEqual([code])
+      }
+      // CONTROL: the same formula on the same days with their timeframe stated answers
+      expect(byName.get(`${k} · weekdays · D · pine`).codes, k).toEqual([])
+    }
+    expect(new Set(byName.get('na(D rth) 139 · weekdays · D · pine').expected)).toEqual(new Set([222]))
   })
 })
 

@@ -32,7 +32,7 @@
       "id": "AR5",
       "mutant": "a name's past in a block is held by the block",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "    if (at && (at.r4Cond > 0 || perRunBody) && srcNode.type === 'name') return null\n",
+      "from": "    if (at && (at.r4Cond > 0 || perRunBody) && srcNode.type === 'name' && !isFieldPath(srcNode, scope)) return null\n",
       "to": "",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
       "expectRed": "refuses in words"
