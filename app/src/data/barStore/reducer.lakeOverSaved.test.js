@@ -19,6 +19,8 @@
 //   N4 the saved row's volume is unknown (`vu`)                                                    vu clause
 //   N5a / N6a / N7a open / high / low 2e-4 outside the lake's (the rest a frozen partial)          open / high / low
 //   N5b / N6b / N7b ...1e-4 outside, within the grain: the lake's row wins (the tolerance's floor)
+//   N8 an UNSTAMPED copy (a pack record, no series_rev: it ties with the lake's rows on `rev`) keeps its repaired row
+//      against the lake's wick in both orders; its frozen partial still loses (the tie no longer decides)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { reduce, initialState, preIngestLocal, ingestCounts } from './reducer'
 import { keyOf } from './types'
@@ -146,4 +148,13 @@ describe('only the frozen-partial shape loses to the lake: every other contradic
   it('N5b the open 1e-4 away: within the grain, the lake\'s row', () => lakeWon(FULL, { ...FROZEN, o: 60.2801 }))
   it('N6b the high 1e-4 above: within the grain, the lake\'s row', () => lakeWon(FULL, { ...FROZEN, h: 60.8701 }))
   it('N7b the low 1e-4 below: within the grain, the lake\'s row', () => lakeWon(FULL, { ...FROZEN, l: 59.8299 }))
+  it('N8 an unstamped copy: the shape decides, never the tie (a repaired row kept, a frozen partial replaced)', () => {
+    const plainHit = (bars) => ({ type: 'idb-hit', payload: { bars } })
+    const orders = (lakeOver, savedOver) => [
+      at(reduce(lakeFirst(lakeOver), plainHit(savedRows(savedOver)), ctx), AT),
+      at(reduce(reduce(initialState(K, ctx), plainHit(savedRows(savedOver)), ctx), lakeHit(lakeRows(lakeOver)), ctx), AT),
+    ]
+    for (const b of orders({ ...FULL, l: 57.0 }, FULL)) expect(ohlcv(b)).toEqual(FULL)
+    for (const b of orders(FULL, FROZEN)) expect(ohlcv(b)).toEqual(FULL)
+  })
 })

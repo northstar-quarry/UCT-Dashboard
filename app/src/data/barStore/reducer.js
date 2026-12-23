@@ -402,9 +402,12 @@ function _wins(inc, held, state) {
   // over the server — S8); otherwise a sealed row is immutable.
   if (inc.src === 'rest' && held.src === 'local') return true
   if (_isSealed(state, held)) return false
-  // ⛔ (2026-12-22, the c-arw A/B: 25 of 114 big 60m changes) A LOCAL COPY'S ROW THAT IS A PART OF THE LAKE ROW'S BUCKET (a
-  // frozen partial hour) LOSES TO THE LAKE'S, whichever landed first (`_partOfLake`).
-  if (inc.src === 'local' && held.src === 'local' && !inc.lk !== !held.lk && (inc.lk ? _partOfLake(held, inc) : _partOfLake(inc, held))) return !!inc.lk
+  // ⛔ (2026-12-22, the c-arw A/B: 25 of 114 big 60m changes) BETWEEN A LAKE ROW AND ANOTHER LOCAL COPY'S ROW OF ONE BUCKET,
+  // THE SHAPE DECIDES, whichever landed first (`_partOfLake`): the lake's wins only over a part of its bucket (a frozen
+  // partial hour); otherwise the other copy's row (bars-api's, review of #6072 F1 / F2) is kept. Before this, an UNSTAMPED
+  // copy (a pack record, a device copy: no `rev`) tied with the lake's rows and lost to a lake landing after it, so a
+  // spike-repaired row became the lake's wick and was written back under the next answer (persist.savedFrozenHeal H3).
+  if (inc.src === 'local' && held.src === 'local' && !inc.lk !== !held.lk) return inc.lk ? _partOfLake(held, inc) : !_partOfLake(inc, held)
   // ⭐ (2026-12-11) A FRAME MARKED `rest_post_close` NEVER REPLACES A FINAL WE HOLD. The stream marks an ENDED post-market
   // bucket it built from the vendor's REST minute bars, which carry late closing-price prints for a while (META 60m 16:00:
   // 286,780 on the stream, 119,202 in the store and, by 22:15 ET, in the vendor's own bars). Where the chart already holds
@@ -451,7 +454,7 @@ function _holdsFinal(held, state) {
  *           the 30m / 60m roll-up grain, R6, is a few shares). A bucket's volume only grows as its trades are counted,
  *           the doctrine the stream-vs-server rule above keeps; an unknown volume (`vu`) proves nothing
  *   range   inside the lake's (high no higher, low no lower, within LAKE_PRICE_TOL); the close is free
- * Anything else is left to the old rule (a saved row keeps its `rev`) and to the server's answer. Never on an early-close
+ * Anything else keeps the other copy's row (`_wins`) until the server's answer judges it. Never on an early-close
  * day (R2: the files hold no minute from 13:01 to 15:59). (Only a lake load marks a row, and the lake is intraday only,
  * historyLake/piece SERIES_IDS: R4, a day bar is not its minutes, cannot arise.) Pure.
  */
