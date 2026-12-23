@@ -101,7 +101,7 @@ import { yieldsOf, compileRules, SENTENCE_RULES, didYouMean } from './sentence.j
 // 4 that would drift the day the interpreter moves. A translated body that
 // looked back further would build a tree that translates and then refuses at
 // evaluation time, which is a refusal at the wrong door.
-import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, minuteBarCloseNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree } from './interpret.js'
+import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, minuteBarCloseNode, dayCloseNode, halfDayNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree } from './interpret.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
 // ⭐⭐ T4 E2 — `request.earnings` / `request.dividends` / `request.splits` (`eventAsSecurity`, `otherSymbolOf`)
@@ -762,7 +762,7 @@ const clockTfCodeOf = (lit) => {
   return PINE_TF_SPELLING[key] || (Object.prototype.hasOwnProperty.call(CLOCK_TF_ALIASES, key) ? CLOCK_TF_ALIASES[key] : null)
 }
 /** ⭐⭐ ENGINE 139 — the length in minutes a timeframe text names, a day (1440, `"D"`) at most, or null: `"45"`, `"1440"`, `"D"`. */
-const minutesOfTf = (raw) => {
+export const minutesOfTf = (raw) => {
   const key = String(raw).trim().toUpperCase()
   const code = PINE_TF_SPELLING[key] || key
   const n = code === 'D' ? 1440 : /^[0-9]{1,4}$/.test(code) ? Number(code) : 0
@@ -790,6 +790,16 @@ const TF_CODES = Object.freeze(new Set(Object.values(PINE_TF_SPELLING)))
  *  clock column (`hour`, `minute`, `dayofweek`) is already read in. A symbol, so
  *  no string a script could write compares equal to it. */
 const SESSION_EXCHANGE_TZ = Symbol('exchange timezone')
+export const SESSION_CONSTANTS = Object.freeze({ __proto__: null, 'session.regular': '0930-1600', 'session.extended': '0400-2000' })
+/** ⭐⭐ ENGINE 139 — `time(<tf>, bars_back = n)` is `time(<tf>)[n]` (`hist-check-72` t14, t15: `""` and `"60"`, one bar back, on three
+ *  charts) → the call without it and `n`, or null. Only a whole number written out, 0 or more: a negative one asks for a bar to come. */
+export const barsBackOf = (node) => {
+  if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return null
+  const at = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
+  const v = at < 0 ? null : node.args[at].value
+  if (!v || v.type !== 'number' || !Number.isInteger(v.value) || v.value < 0) return null
+  return { call: { ...node, args: node.args.filter((_, i) => i !== at) }, back: v.value }
+}
 
 /** ⭐⭐ WHICH CODES ARE A PLAIN NUMBER OF MINUTES. Pine spells an intraday
  *  timeframe as the minute count itself (`"5"`, `"60"`), which is why
@@ -14104,6 +14114,11 @@ export class Resolver {
     const offer = this.mintickGuardOffer(node)
     if (offer) throw offer
     const name = node.name
+    const barsBack = this.strict && !this.shadowedByDefinition(name) ? barsBackOf(node) : null
+    if (barsBack) {
+      const of = this.resolve(barsBack.call)
+      return barsBack.back === 0 ? of : { type: 'offset', value: barsBack.back, args: [of] }
+    }
     const dot = name.indexOf('.')
     const ns = dot > 0 ? name.slice(0, dot) : null
     const base = dot > 0 ? name.slice(dot + 1) : name
@@ -15015,6 +15030,9 @@ export class Resolver {
         + BUILTIN_TIMEFRAME_RULED[name]
       : `${REFUSALS['pine:function']} — \`time_close(<timeframe>)\`: ${why}`, at)
     const args = (node.args || []).filter(Boolean)
+    // ⭐ ENGINE 139 — a zone where the session goes is no session, and TradingView reads the call without it (`hist-check-72` t4)
+    if (!isChange && args.length === 2 && !args.some((a) => a.name)
+      && this.sessionTextOf(args[1].value !== undefined ? args[1].value : args[1]) === SESSION_EXCHANGE_TZ) args.pop()
     if (!isChange && this.strict && (args.length === 2 || args.length === 3)
       && !args.some((a) => a.name && !['timeframe', 'session', 'timezone'].includes(a.name))) return this.sessionClockOf(args, node.tok, true)
     if (args.some((a) => a.name && a.name !== 'timeframe')) {
@@ -15086,6 +15104,7 @@ export class Resolver {
         : `only a number of minutes, "D", and "W" and "M" on a daily chart, are measured, and this asks `
           + `for ${JSON.stringify(lit)}. The bare \`time_close\` — this bar’s own close — does translate`)
     }
+    if (this.strict) return dayCloseNode(this.pineVersion !== null)
     const leaf = clockLeaf('dayclosetime')
     return this.pineVersion !== null ? cOp('*', [leaf, cNum(1000)]) : leaf
   }
@@ -15300,10 +15319,15 @@ export class Resolver {
     if (isOwnTf && this.basePeriod !== 'D' && !/^[0-9]+$/.test(this.basePeriod)) {
       throw no(`it was measured on daily and intraday charts, and this one is \`${this.basePeriod}\``)
     }
-    const gridSecs = isOwnTf ? clockLeaf('periodseconds') : cNum(minutes * 60)
+    // ⭐ (a chart of whole days holds no shorter bar: every length answers the window itself, `hist-check-72` t5, t7, t9 on 1D)
+    const daySecs = () => cNum(86400)
+    const gridSecs = isOwnTf ? clockLeaf('periodseconds') : minutes === 1440 ? daySecs()
+      : cOp('?:', [cOp('<', [clockLeaf('periodseconds'), daySecs()]), cNum(minutes * 60), daySecs()])
 
     // ── 2. THE SESSION STRING. ───────────────────────────────────────────────
     const spec = this.sessionTextOf(sessNode)
+    // ⭐ (the exchange's own window ends when the exchange does: 13:00 on a half day, `hist-check-72` t1, t3 on 27 November 2026)
+    const endsEarly = sessNode.type === 'name' && sessNode.name === 'session.regular' && !this.env.get(sessNode.name)
     if (spec === null || spec === SESSION_EXCHANGE_TZ) {
       throw no('the session has to be text this translation can read before the '
         + 'first bar — a literal like `"0930-1600"`, an input\'s default, or those joined with `+`')
@@ -15330,7 +15354,8 @@ export class Resolver {
     // ⭐ ENGINE 139 — two windows or more mean Monday to Friday in v5 and v6 too (`hist-check-52`, `-54`, `-55` a12).
     let days = halves[2] ? [...new Set(halves[2].split('').map(Number))].sort()
       : this.pineVersion === null || this.pineVersion < 5 || spans.length > 1 ? [2, 3, 4, 5, 6] : null
-    if (spans.length > 1 && (spans.some((s) => s.wraps) || days.join('') !== '23456')) {
+    // (every day written out is read too: `hist-check-72` t16)
+    if (spans.length > 1 && (spans.some((s) => s.wraps) || !['23456', '1234567'].includes(days.join('')))) {
       throw no(`\`"${spec}"\` is several windows, read here within one day and Monday to Friday only: no reading says which `
         + 'windows a day list belongs to')
     }
@@ -15422,6 +15447,7 @@ export class Resolver {
       ? days.map((k) => cOp('==', [d, cNum(k)])).reduce((acc, t) => (acc ? cOp('||', [acc, t]) : t), null)
       : null)
     const seconds = (m) => cOp('*', [m, cNum(60)])
+    const endOf = (end) => (endsEarly ? cOp('?:', [halfDayNode(), cNum(780), cNum(end)]) : cNum(end))
     const na = () => cOp('/', [cNum(0), cNum(0)])
     const membershipOnly = this.sessionMembershipTok === tok
     const answerOf = ({ start, end, wraps }) => {
@@ -15436,7 +15462,7 @@ export class Resolver {
           ? cOp('||', [cOp('&&', [late, onDays(tomorrow)]), cOp('&&', [early, onDays(dow)])])
           : cOp('||', [late, early])
       } else {
-        inside = cOp('&&', [cOp('>=', [minuteOfDay, cNum(start)]), cOp('<', [minuteOfDay, cNum(end)])])
+        inside = cOp('&&', [cOp('>=', [minuteOfDay, cNum(start)]), cOp('<', [minuteOfDay, endOf(end)])])
         if (days) inside = cOp('&&', [inside, onDays(dow)])
       }
       // ⭐ membership only (`na(time(…))`, see `resolveCall`): any finite value inside, `na` outside —
@@ -15449,7 +15475,7 @@ export class Resolver {
       // ⭐⭐ ENGINE 139 — `time_close(tf, session)` is the end of that same bar, cut short by the end of the window
       // (`hist-check-57` b1 to b6)
       const secs = closing
-        ? cOp('+', [cSeries('time'), cCall('min', [cOp('-', [gridSecs, gone]), seconds(round(cOp('-', [cNum(end), minuteOfDay])))])])
+        ? cOp('+', [cSeries('time'), cCall('min', [cOp('-', [gridSecs, gone]), seconds(round(cOp('-', [endOf(end), minuteOfDay])))])])
         : cOp('-', [cSeries('time'), gone])
       // Pine's `time` is milliseconds for a versioned script — the same gate the
       // bare name and `time("D")` use (`clockTransformFor`).
@@ -15472,6 +15498,8 @@ export class Resolver {
     if (node.type === 'name' && node.name === 'syminfo.timezone' && !this.env.get(node.name)) {
       return SESSION_EXCHANGE_TZ
     }
+    // ⭐ ENGINE 139 — the two session constants are the exchange's own windows (`hist-check-72` t1 to t3)
+    if (node.type === 'name' && SESSION_CONSTANTS[node.name] && !this.env.get(node.name)) return SESSION_CONSTANTS[node.name]
     const lit = this.stringValueOf(node)
     if (lit !== null) return lit
     if (node.type === 'ternary') {

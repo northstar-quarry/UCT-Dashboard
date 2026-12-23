@@ -27,7 +27,7 @@
 
 import { formatNumber, formatNumberWhy } from '../objectRuntime.js'
 import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy, messageDateText } from '../pineTextFormat.js'
-import { timestampMs, instantField, INSTANT_FIELDS } from './clockFns.js'
+import { timestampMs, instantField, INSTANT_FIELDS, sessionOf, sessionInstant } from './clockFns.js'
 // ⭐ ONE AUTHORITY for "a Pine runtime error, the script stops here": `collections.js`'s
 // `PineRuntimeError` (name 'runtime.error', guard 'runtime:runtime.error'). The pane
 // pipeline (`runtimeColumns.js`) tells a reached runtime error from an engine failure by
@@ -473,6 +473,13 @@ function runTickText(v, tick) {
 const num6 = ['number', 'number', 'number', 'number', 'number', 'number']
 export const CLOCK_TEXT_FNS = Object.freeze({
   'timestamp/zone': { args: ['string', ...num6], returns: 'number', fn: (z, y, mo, d, h, mi, s) => timestampMs(z, y, mo, d, h, mi, s) },
+  // (engine 139) the bar's opening instant, the chart's own bar length in seconds, minutes, session, zone, 1 for `time_close`, 1 before v5
+  'time/session': { args: ['number', 'number', 'number', 'string', 'string', 'number', 'number'], returns: 'number',
+    fn: (t, own, minutes, text, zone, closing, weekdays) => {
+      const session = sessionOf(text, weekdays === 1)
+      if (typeof session === 'string') throw new PineRuntimeError(`\`${closing === 1 ? 'time_close' : 'time'}\`: ${session}`)
+      return sessionInstant(t, own, minutes, session, zone, closing === 1)
+    } },
   ...Object.fromEntries(INSTANT_FIELDS.map((f) => [`${f}/instant`, {
     args: ['number', 'string'], returns: 'number', fn: (t, z) => instantField(f, t, z),
   }])),

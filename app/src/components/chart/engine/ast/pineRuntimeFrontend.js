@@ -49,6 +49,7 @@ import {
   takesTwoSeries,
   rsiOfTwoSeries,
   constantValueOf,
+  minutesOfTf, SESSION_CONSTANTS,
 } from './pine.js'
 import { CLOCK_REALTIME } from '../../indicators.js'
 import { clockColumnsOf } from '../clockMemo.js'
@@ -105,7 +106,7 @@ import {
   isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
 import { TEXT_FNS, producesText, compileTimeFormat } from '../runtime/text.js'
-import { canonicalZone, dateStringMs, INSTANT_FIELDS } from '../runtime/clockFns.js'
+import { canonicalZone, dateStringMs, INSTANT_FIELDS, constantZoneOffsetMin } from '../runtime/clockFns.js'
 import { ARRAY_FNS, producesArray, producesMap, isVoid, argKind, DOOR_GATED_ARRAY, CALL_SITE_RUNS, ALERT_EMIT } from '../runtime/collections.js'
 import { MAP_TYPE_SEP, MAP_ANSWER_READ } from '../runtime/maps.js'
 import { COLLECTION_RESULT } from '../runtime/collectionResults.js'
@@ -11042,7 +11043,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** Does this subtree — or a binding it reads — hold one? */
   const runtimeClockCallIn = (node, scope, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 32) return false
-    if (isRuntimeClockCall(node)) return true
+    if (isRuntimeClockCall(node) || (node.type === 'call' && sessionClockPlanOf(node, scope))) return true
     if (node.type === 'name') {
       const bound = scope && scope.lookup(node.name) === null ? env.get(node.name) : null
       return !!(bound && bound.kind === 'expr' && runtimeClockCallIn(bound.node, scope, depth + 1))
@@ -11055,6 +11056,54 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return false
   }
+  /** ⭐⭐ ENGINE 139 — `time(<tf>, <session>[, <zone>])` or `time_close(…)` → `[tf, session, zone]`, by place or by name, or null. */
+  const sessionClockArgsOf = (node) => {
+    if (!node || (node.name !== 'time' && node.name !== 'time_close')) return null
+    const NAMES = ['timeframe', 'session', 'timezone']
+    const out = []
+    let pos = 0
+    for (const a of node.args || []) {
+      const k = a && a.name ? NAMES.indexOf(a.name) : pos++
+      if (k < 0 || k > 2 || out[k]) return null
+      out[k] = a && a.value !== undefined ? a.value : a
+    }
+    return out[0] && out[1] ? out : null
+  }
+  /** ⭐⭐ ENGINE 139 — THE SESSION CLOCK A COLUMN CANNOT HOLD: a zone that keeps daylight saving, or a session text only known while the
+   *  script runs (`str.format("{0}:1234567", hours)`). Asked bar by bar (`clockFns.js::sessionInstant`). Every other call keeps the
+   *  columns, and a timeframe that is no number of minutes keeps their refusal. → what to ask, or null. */
+  const sessionClockPlanOf = (node, scope) => {
+    const given = sessionClockArgsOf(node)
+    if (!given || atObjectDoor || inRequestValue || pineVersion === null || !isBarTimeNode({ type: 'name', name: 'time' }, scope)) return null
+    const [tf, session, zn] = given
+    if (isExchangeZoneNode(session, scope)) return null
+    const own = tf.type === 'name' && OWN_TF_NAMES.has(tf.name) && !legacyPeriodUndeclared(tf.name, pineVersion)
+      && scope.lookup(tf.name) === null && !env.has(tf.name)
+    const c = own ? { ownTf: tf.name } : constantArgOf(tf, scope)
+    const minutes = typeof c.ownTf === 'string' || c.text === '' ? 0 : typeof c.text === 'string' ? minutesOfTf(c.text) : null
+    if (minutes === null) return null
+    const named = zn === undefined || isExchangeZoneNode(zn, scope) ? null : constantArgOf(zn, scope).text
+    const canonical = named === null ? 'exchange' : typeof named === 'string' ? canonicalZone(named) : null
+    if (canonical === null) return null
+    if (isUnboundBuiltinName(session, session.name, scope) && SESSION_CONSTANTS[session.name]) return null
+    const text = constantArgOf(session, scope).text
+    // (a session and an offset that never move are the columns')
+    if (typeof text === 'string' && !(canonical.startsWith('iana:') && constantZoneOffsetMin(canonical.slice(5)) === null)) return null
+    if (typeof text !== 'string' && !holdsText(session, scope)) return null
+    return { minutes, zn, session, text }
+  }
+  const runSessionClock = (node, scope) => {
+    const plan = sessionClockPlanOf(node, scope)
+    if (!plan) return null
+    const { minutes, zn, session, text } = plan
+    const at = locate(node.tok)
+    const zone = clockZoneOf(zn, scope, at, node.name)
+    return textCall('time/session', [
+      lowerExpr({ type: 'name', name: 'time', tok: node.tok }, scope),
+      column(columnOf({ type: 'call', name: 'timeframe.in_seconds', args: [], tok: node.tok }, at)),
+      num(minutes), typeof text === 'string' ? str(text) : lowerExpr(session, scope), str(zone),
+      num(node.name === 'time_close' ? 1 : 0), num(pineVersion < 5 ? 1 : 0)])
+  }
   /** The lowering, or `null` when the call is not one of these shapes (the
    *  arms below then answer or refuse it as before). */
   const runtimeClockLowering = (node, scope) => {
@@ -11064,6 +11113,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // function, and the call arm's user-function path runs before this one is
     // reached (mutation-proved: a copy of that check here could not fail).
     const args = node.args || []
+    const session = runSessionClock(node, scope)
+    if (session) return session
     if (args.some((a) => a && a.name)) return null
     const given = args.map((a) => (a && a.value !== undefined ? a.value : a))
     const at = locate(node.tok)
