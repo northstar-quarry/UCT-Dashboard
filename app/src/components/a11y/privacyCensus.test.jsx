@@ -114,9 +114,11 @@ describe('privacy census: every member-money figure is masked when privacy mode 
     // Today's Compass tile renders the server's insight sentences (focus, headline, body): every one goes through it,
     // and no insight's text is rendered bare. (Percents and R multiples stay visible: owner decision 2026-12-23.)
     const tile = readFileSync(join(SRC, 'components/tiles/CompassTodayTile.jsx'), 'utf8')
+    // (it renders them with its own maskDollars over splitDollars, not an import of PrivateDollars: bytes, see the tile)
     for (const field of ['todayFocus.body', 'ins.headline', 'ins.body']) {
-      expect(tile, field).toMatch(new RegExp(`<PrivateDollars text=\\{${field.replace('.', '\\.')}\\b`))
+      expect(tile, field).toMatch(new RegExp(`maskDollars\\(${field.replace('.', '\\.')}\\b`))
     }
+    expect(tile).toMatch(/splitDollars\(text \|\| ''\)\.map\(\(p, i\) => \(p\.money \? <span key=\{i\} data-private>/)
     expect(tile).not.toMatch(/(?:>|^)\s*\{(?:ins|todayFocus)\.(?:headline|body)\}/m)   // a bare child, not a prop
   })
 

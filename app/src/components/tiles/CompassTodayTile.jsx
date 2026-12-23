@@ -20,7 +20,6 @@ import TileCard from '../TileCard'
 import { VoiceContext } from '../../context/VoiceContext'
 import useRealtimeSession from '../../hooks/useRealtimeSession'
 import UIcon from '../ui/UIcon'
-import PrivateDollars from '../a11y/PrivateDollars'
 import { splitDollars, hideIfPrivate } from '../../lib/privacyMode'
 import styles from './CompassTodayTile.module.css'
 
@@ -60,6 +59,11 @@ function isRecent(ins) {
   return Date.now() - t < RECENCY_MS
 }
 
+// The server's sentences about the member's own book: their dollar figures carry the privacy mask (lib/privacyMode.js
+// splitDollars decides what a dollar figure is, the one rule PrivateDollars.jsx renders too). ⛔ BYTES: not an import of
+// PrivateDollars.jsx: a second importer split it into a shared chunk named on Notebook first open (+81 B, #6251).
+const maskDollars = (text) =>
+  splitDollars(text || '').map((p, i) => (p.money ? <span key={i} data-private>{p.text}</span> : p.text))
 // An attribute (the dismiss button's label) is out of the CSS mask's reach: its dollar figures go through
 // hideIfPrivate, read when the row renders.
 const hideDollars = (text) => splitDollars(text).map((p) => (p.money ? hideIfPrivate(p.text) : p.text)).join('')
@@ -177,7 +181,7 @@ function CompassTodayBody({ todayFocus, noticed, mutate }) {
           <div className={styles.focusLabel}>Today's focus</div>
           {/* The server writes these sentences about the member's own book, so a dollar figure in them (a P&L, a
               position's size) is masked in privacy mode; percents and R multiples stay readable (owner, 2026-12-23). */}
-          <div className={styles.focusBody}><PrivateDollars text={todayFocus.body || todayFocus.headline || ''} /></div>
+          <div className={styles.focusBody}>{maskDollars(todayFocus.body || todayFocus.headline)}</div>
         </div>
       )}
 
@@ -204,9 +208,9 @@ function CompassTodayBody({ todayFocus, noticed, mutate }) {
                           {ins.symbol}
                         </Link>
                       )}
-                      <PrivateDollars text={ins.headline || ''} />
+                      {maskDollars(ins.headline)}
                     </div>
-                    {ins.body && <div className={styles.feedItemBody}><PrivateDollars text={ins.body} /></div>}
+                    {ins.body && <div className={styles.feedItemBody}>{maskDollars(ins.body)}</div>}
                   </div>
                   <button
                     type="button"
