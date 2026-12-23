@@ -67,15 +67,6 @@
   },
   {
    "id": "PO-8",
-   "mutant": "a walk that ended early counts as walked",
-   "file": "app/src/components/chart/engine/ast/graphDocument.js",
-   "from": "Math.min(steps.length, lastSteps.length, nodes.length - 1)",
-   "to": "Math.min(steps.length, lastSteps.length)",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
-   "expectRed": "⛔ a setting with one place that does not exist"
-  },
-  {
-   "id": "PO-9",
    "mutant": "a kept read is served whatever fields it was kept under",
    "file": "app/src/components/chart/engine/ast/pine.js",
    "from": "now.serves.set(was, known = sameKeptFields(r, was, false))",

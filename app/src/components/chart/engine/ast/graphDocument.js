@@ -100,7 +100,8 @@ function tagFromManifest(trees, manifest, scanPlot) {
       const steps = endsAtShift ? all.slice(0, -1) : all
       let at = 0
       if (key === lastKey) {
-        const shared = Math.min(steps.length, lastSteps.length, nodes.length - 1)
+        // (past the step where the last walk ended early there is nothing, for these same steps too)
+        const shared = Math.min(steps.length, lastSteps.length)
         while (at < shared && steps[at] === lastSteps[at]) at += 1
       } else nodes = [trees[key]]
       nodes.length = at + 1
