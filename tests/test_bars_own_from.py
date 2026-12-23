@@ -114,7 +114,57 @@ def test_nothing_is_served_before_the_company_itself():
 def test_the_table_is_whole():
     doc = json.loads(BI.OWN_FROM.read_text(encoding="utf-8"))["symbols"]
     got = BI._own_from()
-    assert set(got) == set(doc) and got["MS"] == (OWN, None) and len(got) == 35
+    assert set(got) == set(doc) and got["MS"] == (OWN, None) and len(got) == 37
     for sym, (own, born) in got.items():
         assert dt.date(2003, 9, 10) < own and (born is None or born <= own), sym
         assert doc[sym]["why"], sym
+
+
+#: ticker, the day, new ADS per old one (the company's or the depositary's own figure), the closes around it on the scale of
+#: today's ADS: the last one before the day, and the day's
+CONSOLIDATED = [("SKM", "2021-11-30", 0.6073625, 49.143, 46.00), ("UMC", "2007-10-09", 0.69716643, 4.983, 4.287)]
+
+
+@pytest.mark.parametrize("sym, day, ratio, last, first", CONSOLIDATED)
+@pytest.mark.parametrize("fetch, tf", [("_fetch_daily", "D"), ("_fetch_weekly", "W"), ("_fetch_monthly", "M")])
+def test_a_share_consolidation_is_no_jump_and_the_days_around_it_are_unchanged(monkeypatch, store, sym, day, ratio, last, first, fetch, tf):
+    from api.services import massive
+    d = dt.date.fromisoformat(day)
+    keys = days((d - dt.timedelta(days=300)).isoformat(), (d + dt.timedelta(days=200)).isoformat())
+    at = keys.index(day)
+    real = {t: round((last if i < at else first) * (1 + ((i - at) % 7 if i >= at else (at - 1 - i) % 5) / 200), 4) for i, t in enumerate(keys)}
+    old = {t: real[t] * (ratio if t < day else 1) for t in keys}                        # the first source, not consolidated
+    assert real[keys[at - 1]] == last and real[day] == first
+    monkeypatch.setattr(massive, "get_agg_bars", lambda *a, **k: raw(keys, old.get))
+    monkeypatch.setattr(F, "_fetch_daily_yf", lambda *a, **k: [
+        {"t": t, "o": real[t], "h": real[t], "l": real[t], "c": real[t], "v": 1000} for t in keys])
+
+    def chart():
+        store.put_bars(sym, tf, getattr(F, fetch)(sym, 12500, deep=True), date_tf=True)
+        got = [(str(r[0]), r[4]) for r in store.get_bars(sym, tf, 9999)]
+        return got, max(b / a for (_, a), (_, b) in zip(got, got[1:]))
+
+    own = dict(BI._own_from())
+    with monkeypatch.context() as m:                                                    # CONTROL: without the row, the jump is stored
+        m.setattr(BI, "_own_from", lambda: {k: v for k, v in own.items() if k != sym})
+        before, jump = chart()
+        assert jump > 1.2
+    after, jump = chart()
+    assert jump < 1.05 and [t for t, _ in after] == [t for t, _ in before]              # gone, and not one bar more or less
+    key = day.replace("-", "")
+    if tf == "D":
+        assert dict(after)[key] == first and round(dict(after)[key] / last, 4) == round(first / last, 4)    # the day's real move
+        assert dict(after) == {t.replace("-", ""): pytest.approx(real[t]) for t in keys}
+        # every other day moves by exactly what it moved by before, and from the day on nothing is touched
+        assert [x for x in after if x[0] >= key] == [x for x in before if x[0] >= key]
+        for (a, b), (c, e) in zip(zip(before, before[1:]), zip(after, after[1:])):
+            if b[0] != key:
+                assert e[1] / c[1] == pytest.approx(b[1] / a[1], abs=1e-4), b[0]
+
+
+def test_each_consolidation_names_its_ratio_and_its_source():
+    doc = json.loads(BI.OWN_FROM.read_text(encoding="utf-8"))["symbols"]
+    for sym, day, ratio, *_ in CONSOLIDATED:
+        row = doc[sym]
+        assert row["from"] == day and str(ratio) in row["why"] and "company_from" not in row
+        assert row["sources"] and all("https://" in x for x in row["sources"]), sym
