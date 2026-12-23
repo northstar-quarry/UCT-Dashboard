@@ -57,7 +57,7 @@
 // press's own task: a commit whose switch key was ALREADY read (the row's text, level or info moving after the switch's frame
 // read, or a step's re-read after an owed fit ran on the show), where only a key change was deferred). With `deferMeasure`
 // EVERY read a commit owes is taken in the next animation frame, before that frame paints, unless the commit is the ladder's
-// own frame read (its steps' re-reads stay synchronous there, as before). The first measure of a newly mounted pane still
+// own frame read or an owed fit run on a show (their steps' re-reads stay synchronous there, as before: runOwed's ⛔). The first measure of a newly mounted pane still
 // reads at once (a mount is not on the switch path; ChartPane.widthBeforePaint). The answer is the same: the frame reads the
 // row as it then stands and steps it synchronously (flushSync) while it clips, so no paint ever shows a level that then moves.
 // ⛔ A COMMIT MADE INSIDE A FRAME (the live price store's per-frame flushSync, review of #3175) asks for the NEXT frame's
@@ -265,8 +265,6 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const netElRef = useRef(null)
   const netFnRef = useRef(null)
   const dropNet = () => { if (netElRef.current) _disarmNet(netElRef.current, netFnRef.current); netElRef.current = null }
-  // (an owed fit run in a TASK, the show's microtask: its steps' re-reads wait for the frame, as any task's do)
-  const owedTaskRef = useRef(false)
   // (the first measure's own commit chain: its climb reads at once, below)
   const mountChainRef = useRef(false)
   useEffect(() => () => {
@@ -351,10 +349,15 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (el && _armNet(el, netFnRef.current)) netElRef.current = el
   }
   // (hidden layer) the owed fit: read and step now (idle time, or the show's microtask); its steps' own reads run in the
-  // renders flushSync commits inside it, as a frame's do. ⚡ (2026-12-23) Run in a TASK (`inTask`: the show's microtask),
-  // the steps' re-reads go to the frame instead: the first read stays where it was measured best (#5399), the forced
-  // re-read after each step's write does not.
-  const runOwed = (inTask = false) => {
+  // renders flushSync commits inside it, as a frame's do.
+  // ⛔ (2026-12-23, R2a's cloud A/B c-r2a: NO-ARM on click, p50 +12, matched clicks +5 ms [+1, +11]) THE SHOW'S STEPS AND THEIR
+  // RE-READS STAY IN THE SHOW'S TASK. R2a's first head moved the re-read after each step to the show's frame. A click's
+  // hidden layer is re-targeted at the press, ~100 ms before the click, so its fit is still owed at the show and usually
+  // needs steps (another symbol's header). The steps' renders then ran in the frame callback, after the chart's own frame
+  // work, so the chart's draw for them landed a frame later. An arrow's layer is named a flip ahead and its fit has
+  // already run in idle time, so arrows never took this path (arrow p50 -16 came from the commit reads below). Same lesson
+  // as #5399: a click's show must not move work into its frame.
+  const runOwed = () => {
     cancelIdle()
     if (!owedRef.current) return
     owedRef.current = false
@@ -362,8 +365,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     _owedStats.onShow += 1
     owedRunRef.current = true
     inFrameRef.current = true
-    owedTaskRef.current = !!inTask
-    try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false; owedRunRef.current = false; owedTaskRef.current = false }
+    try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false; owedRunRef.current = false }
   }
   const owe = () => {
     owedRef.current = true
@@ -383,12 +385,12 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const showRafRef = useRef(null)
   useEffect(() => {
     if (typeof subscribeVisibility !== 'function') return undefined
-    const runIfOwed = (inTask = false) => { if (owedRef.current && !isHidden()) runOwed(inTask) }
+    const runIfOwed = () => { if (owedRef.current && !isHidden()) runOwed() }
     const off = subscribeVisibility(() => {
       if (!owedRef.current || isHidden()) return
       let aimed = false
       try { aimed = live.current.aimedNow?.() === true } catch { aimed = false }
-      if (!aimed || typeof requestAnimationFrame !== 'function') { queueMicrotask(() => runIfOwed(typeof requestAnimationFrame === 'function')); return }
+      if (!aimed || typeof requestAnimationFrame !== 'function') { queueMicrotask(runIfOwed); return }
       if (showRafRef.current != null) return
       showRafRef.current = requestAnimationFrame(() => { showRafRef.current = null; runIfOwed() })
     })
@@ -478,7 +480,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (isHidden()) { owe(); return }
     // a commit's read waits for the frame (one pending at a time; the frame reads the row as it then stands): every commit
     // made in a task (2026-12-23, above), not only a switch's; the ladder's own frame read steps and re-reads here at once
-    if (deferMeasure && !(inFrameRef.current && !owedTaskRef.current) && measuredRef.current !== null && !mountChainRef.current &&
+    if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && !mountChainRef.current &&
         typeof requestAnimationFrame === 'function' && (measuredRef.current !== measureKey || !clipKnownNow())) {
       deferToFrame()
       return

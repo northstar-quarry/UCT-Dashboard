@@ -14,8 +14,8 @@
 //      that same frame (after its layout, before its paint), never left for the next frame
 //   N2 NEGATIVE: a commit made in a task: the frame's callback reads first and DROPS the net; the delivery reads nothing
 //   N3 no row element (fitEl absent / null): the frame's callback alone, nothing observed; unmount leaves nothing armed
-//   S1 the show's owed fit (a click/arrow show, a microtask of its task): the first read there as before, the step's
-//      re-read in the show's frame; S2 NEGATIVE: the aimed show reads in its frame and re-reads there at once
+//   S1 NEGATIVE (c-r2a: moving them cost clicks a frame) a click/arrow show's owed fit reads AND steps in the show's task,
+//      nothing in its frame; S2 the aimed show reads in its frame and re-reads there at once
 // jsdom lays nothing out: `isClipped` is a fake (the row clips below `need`); rAF and ResizeObserver are manual queues.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -181,7 +181,7 @@ describe('useRowLadder: no layout read in a task commit', () => {
     expect([frames.length, observed(), frameNetPending()]).toEqual([0, 0, 0])
   })
 
-  it('S1 a click/arrow show: the owed fit reads in the show\'s microtask, the step\'s re-read in the show\'s frame', async () => {
+  it('S1 NEGATIVE a click/arrow show: the owed fit reads and steps in the show\'s task; nothing goes to its frame', async () => {
     const { result, rerender, p0 } = mount(2, { aimedNow: () => false })
     hidden = true
     need = 4
@@ -189,12 +189,9 @@ describe('useRowLadder: no layout read in a task commit', () => {
     frames = []
     reads = 0
     await act(async () => { hidden = false; for (const cb of [...shownCbs]) cb({}); await Promise.resolve() })
-    expect(reads, 'the first read stays in the show\'s task (measured best, #5399)').toBe(1)
-    expect(result.current).toBe(3)
-    expect(frames.length).toBe(1)
-    act(() => runFrame())
+    expect(reads, 'clipped at 2, 3; fits at 4: all in the show\'s task').toBe(3)
     expect(result.current).toBe(4)
-    expect(frames.length).toBe(0)
+    expect(frames.length, 'the click\'s show moved its steps into its frame (c-r2a: a frame later on clicks)').toBe(0)
   })
 
   it('S2 NEGATIVE: the aimed show reads in its frame and re-reads there at once', async () => {
