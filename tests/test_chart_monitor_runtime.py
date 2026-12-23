@@ -502,8 +502,29 @@ def test_an_unverified_that_heals_on_the_third_retry_at_the_open_passes():
 
 
 def test_the_same_answer_mid_session_still_fails_after_one_retry():
-    v, calls, _ = _tail_verdict(["unverified", "unverified", "current"], at(WED, 14, 3))
+    v, calls, _ = _tail_verdict(["unverified", "unverified", "current"], at(WED, 14, 3, 30))
     assert v.status == C.FAIL and calls == 2
+
+
+def test_a_minute_that_has_just_closed_is_given_the_time_it_takes_to_land():
+    """Asked 2 s after 14:03 closed: a second retry is allowed, and it heals. Asked 21 s after: one retry, as ever."""
+    v, calls, slept = _tail_verdict(["unverified", "unverified", "current"], at(WED, 14, 4, 2))
+    assert v.status == C.PASS and calls == 3, v.detail
+    v, calls, _ = _tail_verdict(["unverified", "unverified", "current"], at(WED, 14, 4, runner.LANDING_S + 1))
+    assert v.status == C.FAIL and calls == 2
+
+
+def test_a_minute_that_never_lands_fails_on_the_same_probe():
+    v, calls, slept = _tail_verdict(["unverified"] * 50, at(WED, 14, 4, 2))
+    assert v.status == C.FAIL and 2 + sum(slept[:-1]) < runner.LANDING_S <= 2 + sum(slept)
+    v, _, slept = _tail_verdict(["unverified"] * 50, at(WED, 14, 4, 2), retry_after="60")
+    assert v.status == C.FAIL and slept == [10.0, 10.0]                # a long Retry-After is capped, and still ends
+
+
+def test_the_landing_window_follows_the_bucket_not_the_clock_minute():
+    assert runner.closed_bucket_age(at(WED, 14, 4, 2), "1", None) == 2
+    assert runner.closed_bucket_age(at(WED, 14, 4, 2), "15", None) == 242           # 14:00 closed 242 s ago
+    assert runner.closed_bucket_age(at(WED, 4, 0, 30), "1", None) is None           # nothing has closed yet today
 
 
 def test_at_the_open_the_retries_are_bounded_in_count_and_in_time():
@@ -515,7 +536,7 @@ def test_at_the_open_the_retries_are_bounded_in_count_and_in_time():
 
 def test_the_open_window_ends():
     v, calls, _ = _tail_verdict(["unverified", "unverified", "current"],
-                                at(WED, 9, 30) + runner.OPEN_TAIL_WINDOW_S + 60)
+                                at(WED, 9, 30) + runner.OPEN_TAIL_WINDOW_S + 90)
     assert v.status == C.FAIL and calls == 2
 
 

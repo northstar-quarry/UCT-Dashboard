@@ -72,6 +72,20 @@ def open_tail_retries(now: int) -> tuple[int, float]:
     return 1, 10.0
 
 
+#: ⭐ A MINUTE THAT CLOSED FOUR SECONDS AGO HAS NOT BEEN PUBLISHED YET (2026-12-23). Measured in session on 16 liquid
+#: names: a closed minute is served 4.5-7.3 s after it closes. Of 448 asks, 2 were still `unverified` after their one
+#: retry, both asked in the first five seconds of a minute; the 443 asked later all settled. A cycle starts every 300 s,
+#: so one name (IWM) met that instant round after round and held ``tail_status|1`` open. The retries therefore go on
+#: until the newest closed bucket is LANDING_S old. A bucket still missing then FAILS as before, on the same probe.
+LANDING_S = int(os.environ.get("CHART_MONITOR_LANDING_S", "20"))
+
+
+def closed_bucket_age(now: float, tf: str, session: Optional[str]) -> Optional[float]:
+    """Seconds since the newest closed bucket of this series ended; None when no bucket of the session has closed."""
+    ends = [e for _, e in C.day_buckets(C.session_day_for(int(now)), tf, session or "eth") if e <= now]
+    return now - ends[-1] if ends else None
+
+
 #: checks whose per-ticker FAIL folds into the (check, tf) alert key
 PAIR_CHECKS = ("http", "tail_status", "freshness", "ohlc", "dup_sorted", "grid", "rth_gaps_today",
                "rth_gaps_prev", "missing_days", "forming")
@@ -180,10 +194,14 @@ def check_series(http: Http, sym: str, label: str, tf: str, session: Optional[st
     n_retries = 0
     if first == "unverified":
         # One Retry-After retry, as the client does; at the open up to OPEN_TAIL_RETRIES within
-        # OPEN_TAIL_RETRY_BUDGET_S of waiting (see `open_tail_retries`).
+        # OPEN_TAIL_RETRY_BUDGET_S of waiting (see `open_tail_retries`), and anywhere until the newest
+        # closed bucket is LANDING_S old.
         max_retries, budget = open_tail_retries(now)
+        age = closed_bucket_age(now, tf, session)
+        landing = LANDING_S - age if age is not None else 0.0
+        budget = max(budget, landing + 10.0)       # the last wait may end after the landing window, never start after it
         waited, last = 0.0, r
-        while n_retries < max_retries:
+        while n_retries < max_retries or (waited < landing and n_retries < OPEN_TAIL_RETRIES):
             try:
                 ra = float(last["headers"].get("retry-after") or body.get("retry_after") or 3)
             except (TypeError, ValueError):
