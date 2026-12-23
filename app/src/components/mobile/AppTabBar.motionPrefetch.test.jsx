@@ -10,7 +10,7 @@ vi.mock('./motionLoader', () => ({ motion }))
 const { default: AppTabBar } = await import('./AppTabBar')
 
 test('signed in, the bar asks for the motion chunk on mount (and not before anything is drawn)', () => {
-  global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ enabled: true }) }))
+  globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ enabled: true }) }))
   render(
     <SWRConfig value={{ provider: () => new Map() }}>
       <AuthContext.Provider value={{ user: { id: 'u1' }, isPaid: true }}>

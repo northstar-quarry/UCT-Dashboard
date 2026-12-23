@@ -10,7 +10,7 @@ import { motion } from './motionLoader'
 
 function Where() { return <div data-testid="where">{useLocation().pathname}</div> }
 function renderBar() {
-  global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ enabled: true }) }))
+  globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ enabled: true }) }))
   return render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <AuthContext.Provider value={{ user: { id: 'u1', role: 'member' }, isPaid: true }}>
