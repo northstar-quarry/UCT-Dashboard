@@ -86,7 +86,7 @@ describe('a built-in through a function of one line', () => {
       }
     }
   }, T)
-  it('the past of an expression is the call\'s own, as a name\'s is; ⛔ a running offset, and `x[k]` in a drawing\'s loop, are not proven', () => {
+  it('the past of an expression is the call\'s own, as a name\'s is; ⛔ a running offset is not proven', () => {
     const bars = barsOf(cap('rddt'))
     const arm = (body, v = 6) => draw(`${v === 6 ? HEAD : HEAD.replace('=6', `=${v}`)}own(x) => ${body}\n${inBranch('arm', 'own(close)')}`, bars, { objectTrees: [] })
     expect(typeof arm('x[bar_index % 3]')).toBe('string')
@@ -100,6 +100,7 @@ describe('a built-in through a function of one line', () => {
     const three = bars.map((b, i) => { let j = i - 3; while (j >= 0 && !(bars[j].c > bars[j].o)) j -= 1; return b.c > b.o && j >= 0 ? bars[j].c : NaN })
     expect(misses(fromInput, three), 'x[k], k an input').toBe(0)
     const loop = `${HEAD}own(x) => x[1]\nfloat s = 0.0\nfor i = 0 to 2\n    s += own(close)\nplot(s)\n`
-    expect(typeof draw(loop, bars, { objectsInRun: true })).toBe('string')
+    // (engine 133: in a loop the call reads what the last pass of an earlier bar left, `hist-check-1` / `-2` K5)
+    expect(misses(draw(loop, bars, { objectsInRun: true }), bars.map((_, i) => (i ? 3 * bars[i - 1].c : NaN)))).toBe(0)
   })
 })
