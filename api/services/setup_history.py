@@ -55,16 +55,26 @@ about 42 minutes of one core once a week in the quiet span (2,370 bars read a st
 signals (about 36 MB held, under 60 MB at the summaries' peak, inside the 150 MB budget; the largest setup,
 the pocket pivot, about 400,000, under `MAX_SIGNALS_PER_SETUP`), so `BUILD_MARGIN_S` is 90 minutes. The
 phase rows rest on the corrections inside those 8 years, and every row says how many signals it rests on.
+
+RESTARTS (2026-12-23). Measured on production that night: a build was still reading after 34 minutes when a deploy
+ended the process, and each later one started again from the first stock, so the study stayed a month old. A running
+build now writes where it stands every `CHECKPOINT_S` (`PARTIAL`, beside the answer), and the next build of the SAME week
+goes on from there: same stocks, same session, same index declines, same order, so the answer is the one an unbroken
+build gives (`tests/test_setup_history.py` holds the two equal). A checkpoint of another week, library, or version of
+the two files that do the sums (`_engine`) is not used. The Screener's evaluator is NOT in that fingerprint: it changes
+several times a day for reasons that do not touch these seven screens, and counting it would restart the build again.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Callable, Optional
 
 from api.services import held_build, held_bytes, held_reads
@@ -82,6 +92,8 @@ INDEX_NAME = "S&P 500"
 HISTORY_YEARS = 8               # the study's window: the newest 8 years (integrator, 2026-11-22; see MEASURED)
 MAX_SYMBOLS = 8000              # the universe read never exceeds this many symbols (MKTH's cap)
 MAX_SIGNALS_PER_SETUP = 600_000  # signals one setup may store (about 17 MB); past it its numbers are withheld
+CHECKPOINT_S = 120.0            # a running build writes down where it stands this often (see RESTARTS)
+RESUME_MARGIN_S = 15 * 60       # the least of the quiet span a CONTINUED build needs, however little is left to read
 YIELD_S = 0.005                 # the build sleeps this long after every stock, in the quiet span
 YIELD_BUSY_S = 0.05             # and this long should it run on past the quiet span
 BUILD_MARGIN_S = 90 * 60        # a build starts only with at least this much of the quiet span left
@@ -97,6 +109,8 @@ STOCK_MAX_ROWS = 300            # signals one stock's answer lists (the newest; 
 LAG_RECHECK_S = 1800.0          # a stock whose bars stop short of the session is read again after this
 DISK = ("setup_history", "setup_history_v1.json")
 DISK_VERSION = 1
+PARTIAL = ("setup_history", "setup_history_partial_v1.bin")
+PARTIAL_VERSION = 1
 
 #: what one build cost on invented bars (the dev PC, not production); see the module docstring
 MEASURED = ("dev PC, invented bars: about 0.28 ms of CPU per stored bar per stock for the seven setups plus "
@@ -140,9 +154,11 @@ def week_key(now: datetime) -> str:
     return (d - timedelta(days=(d.weekday() - 5) % 7)).isoformat()
 
 
-def build_window_open(now: datetime) -> bool:
-    """Pure: a build may start now (inside the quiet span, with `BUILD_MARGIN_S` of it left)."""
-    return quiet(now) and quiet(now + timedelta(seconds=BUILD_MARGIN_S))
+def build_window_open(now: datetime, read: Optional[float] = None) -> bool:
+    """Pure: a build may start now (inside the quiet span, with `BUILD_MARGIN_S` of it left). `read` is the share a
+    stopped build had already read: going on needs only the rest of that time, and never under `RESUME_MARGIN_S`."""
+    left = BUILD_MARGIN_S if read is None else max(RESUME_MARGIN_S, BUILD_MARGIN_S * (1 - read))
+    return quiet(now) and quiet(now + timedelta(seconds=left))
 
 
 def window_start(key: str, years: Optional[int] = None) -> str:
@@ -203,7 +219,88 @@ def phase_source(market: dict) -> Optional[dict]:
     info = {"index": INDEX_NAME, "first": block.get("first"), "last": block.get("last"), "episodes": len(eps),
             "built_at": market.get("built_at"), "definition": (market.get("definition") or {}).get("text"),
             "words": dict(C.PHASE_WORDS), "after_low_months": C.AFTER_LOW_MONTHS, "hindsight": HINDSIGHT}
-    return {"map": C.PhaseMap(eps, block.get("first"), block.get("last")), "info": info}
+    raw = {"episodes": [{"peak": {"date": (e.get("peak") or {}).get("date")},
+                         "trough": {"date": (e.get("trough") or {}).get("date")}} for e in eps],
+           "first": block.get("first"), "last": block.get("last")}
+    return {"map": C.PhaseMap(eps, block.get("first"), block.get("last")), "info": info, "raw": raw}
+
+
+# ── where a build stands, kept across a restart ──────────────────────────────────────────────
+
+def _partial_path() -> Optional[str]:
+    base = os.environ.get("DATA_DIR", "/data")
+    return os.path.join(base, *PARTIAL) if os.path.isdir(base) else None
+
+
+@lru_cache(maxsize=1)
+def _engine() -> str:
+    """A fingerprint of the two files that do the study's sums."""
+    h = hashlib.sha256()
+    for mod in (C, bt):
+        with open(mod.__file__, "rb") as fh:
+            h.update(fh.read().replace(b"\r\n", b"\n"))
+    return h.hexdigest()[:16]
+
+
+def _partial_head(week: str) -> Optional[dict]:
+    """The first line of the checkpoint when it belongs to `week` and to this code, else None. Never raises."""
+    path = _partial_path()
+    try:
+        with open(path, "rb") as fh:
+            head = json.loads(fh.readline().decode("utf-8"))
+        ok = (head["v"], head["week"], head["library"], head["engine"]) == (PARTIAL_VERSION, week, library_version(), _engine())
+        return head if ok and 0 < head["done"] <= len(head["symbols"]) else None
+    except (OSError, TypeError, ValueError, KeyError, AttributeError):
+        return None
+
+
+def _load_partial(week: str) -> Optional[tuple]:
+    """`(head, study)` to go on from, or None. A torn or foreign file is no checkpoint, never an error."""
+    if _partial_head(week) is None:
+        return None
+    try:
+        with open(_partial_path(), "rb") as fh:
+            head = json.loads(fh.readline().decode("utf-8"))
+            ph = head["phases"]
+            study = C.Study.load(fh, C.PhaseMap(ph["episodes"], ph["first"], ph["last"]))
+        return head, study
+    except (OSError, EOFError, TypeError, ValueError, KeyError, IndexError):
+        return None
+
+
+def _save_partial(head: dict, study: C.Study) -> None:
+    """Write where the build stands. A failure costs the checkpoint, never the build. Another process's build of the
+    same week that has read MORE is left alone."""
+    path = _partial_path()
+    if not path:
+        return
+    other = _partial_head(head["week"])
+    if other is not None and other["done"] > head["done"]:
+        return
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "wb") as fh:
+            fh.write(json.dumps(head, separators=(",", ":")).encode("utf-8") + b"\n")
+            study.dump(fh)
+        os.replace(tmp, path)
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("[setup-history] where the build stands could not be written (%s)", type(exc).__name__)
+        _remove(tmp)
+
+
+def _remove(path: Optional[str]) -> None:
+    try:
+        if path:
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def unfinished(now: Optional[datetime] = None) -> Optional[float]:
+    """READ ONLY: the share (0 to 1) of this week's study a stopped build had read, or None when there is none."""
+    head = _partial_head(week_key(now or now_et()))
+    return head["done"] / len(head["symbols"]) if head else None
 
 
 # ── the universe study (part 1) ──────────────────────────────────────────────────────────────
@@ -232,21 +329,42 @@ def build_study(previous: Optional[dict] = None, *, now: Optional[datetime] = No
     started, cpu0 = time.time(), time.thread_time()
     try:
         now = now or now_et()
-        key, wk = evening_key(now), week_key(now)
-        src = phase_source(_market(MKTH_WAIT_S))
-        if src is None:
-            raise held_build.Stop("unavailable", "index_not_held", hold=NOT_HELD_RETRY_S,
-                                  note="the S&P 500 declines are not held yet")
-        frm = window_start(key)
+        wk = week_key(now)
+        got = _load_partial(wk)
+        if got is not None:
+            head, study = got                       # the same stocks, session and declines the stopped build had
+            _log.info("[setup-history] going on from stock %d of %d", head["done"], len(head["symbols"]))
+        else:
+            src = phase_source(_market(MKTH_WAIT_S))
+            if src is None:
+                raise held_build.Stop("unavailable", "index_not_held", hold=NOT_HELD_RETRY_S,
+                                      note="the S&P 500 declines are not held yet")
+            key = evening_key(now)
+            study = C.Study(src["map"], window_start(key), key, max_signals=MAX_SIGNALS_PER_SETUP)
+            head = {"v": PARTIAL_VERSION, "week": wk, "library": library_version(), "engine": _engine(), "key": key,
+                    "symbols": list(symbols if symbols is not None else _universe())[:MAX_SYMBOLS], "done": 0,
+                    "tally": {"read": 0, "not_held": 0, "failed": 0}, "seconds": 0.0, "cpu": 0.0, "restarts": -1,
+                    "phases": {**src["raw"], "info": src["info"]}}
+        head["restarts"] += 1
+        key, frm, syms, tally, info = head["key"], study.frm, head["symbols"], head["tally"], head["phases"]["info"]
+        before_s, before_cpu = head["seconds"], head["cpu"]
         want = read_sessions()
-        syms = list(symbols if symbols is not None else _universe())[:MAX_SYMBOLS]
-        study = C.Study(src["map"], frm, key, max_signals=MAX_SIGNALS_PER_SETUP)
-        tally = {"read": 0, "not_held": 0, "failed": 0}
-        for sym in syms:
-            tally[_scan_one(study, sym, key, want)] += 1
+
+        def stand(done: int) -> None:
+            head.update({"done": done, "seconds": before_s + time.time() - started,
+                         "cpu": before_cpu + time.thread_time() - cpu0})
+            _save_partial(head, study)
+
+        saved = time.monotonic()
+        for i in range(head["done"], len(syms)):
+            tally[_scan_one(study, syms[i], key, want)] += 1
             pause(YIELD_S if quiet(now_et()) else YIELD_BUSY_S)
+            if time.monotonic() - saved >= CHECKPOINT_S:
+                stand(i + 1)
+                saved = time.monotonic()
+        stand(len(syms))                             # the summaries take a while too: a restart here only repeats them
         setups = study.result()
-        cpu = time.thread_time() - cpu0
+        cpu = before_cpu + time.thread_time() - cpu0
         method = bt._method_block(warmup=max(s.warmup for s in C.LIBRARY), min_signals=C.MIN_SIGNALS,
                                   horizons=C.HORIZONS)
         method.update({"observations": OBSERVATIONS, "one_signal_per_run": ONE_PER_RUN, "phase": HINDSIGHT,
@@ -268,16 +386,17 @@ def build_study(previous: Optional[dict] = None, *, now: Optional[datetime] = No
             "source": SOURCE,
             "universe": universe,
             "method": method,
-            "phases": src["info"],
+            "phases": info,
             "horizons": list(C.HORIZONS),
             "min_signals": C.MIN_SIGNALS,
             "setups": setups,
             "dropped": [dict(d) for d in C.DROPPED],
-            "build": {"seconds": round(time.time() - started, 1), "cpu_seconds": round(cpu, 1),
-                      "signals_stored": study.signal_count()},
+            "build": {"seconds": round(before_s + time.time() - started, 1), "cpu_seconds": round(cpu, 1),
+                      "signals_stored": study.signal_count(), "restarts": head["restarts"]},
         }
         note = (f"symbols={len(syms)} read={tally['read']} not_held={tally['not_held']} failed={tally['failed']} "
-                f"signals={study.signal_count()} cpu_s={cpu:.0f}")
+                f"signals={study.signal_count()} cpu_s={cpu:.0f} restarts={head['restarts']}")
+        _remove(_partial_path())
         return answer, note
     finally:
         _building.clear()
@@ -290,7 +409,7 @@ def _valid_study(answer: dict) -> bool:
 
 def _study_due(answer: dict, checked: float) -> bool:
     now = now_et()
-    return (answer.get("built_for") or "") < week_key(now) and build_window_open(now)
+    return (answer.get("built_for") or "") < week_key(now) and build_window_open(now, unfinished(now))
 
 
 _STUDY = held_build.HeldBuild("setup-history", lambda previous: build_study(previous), _study_due,
@@ -303,7 +422,7 @@ WAITING_DETAIL = ("The study of every setup is worked out once a week, outside t
 def get_study(now: Optional[datetime] = None) -> dict:
     """The universe study (see the module docstring). NEVER builds on the caller's thread."""
     now = now or now_et()
-    if _STUDY.peek() is None and not _building.is_set() and not build_window_open(now):
+    if _STUDY.peek() is None and not _building.is_set() and not build_window_open(now, unfinished(now)):
         return {"status": "waiting", "detail": WAITING_DETAIL}
     ans = _STUDY.get(wait_s=0.0)
     if ans.get("status") == "ok":

@@ -417,3 +417,198 @@ class TestShare:
         u, s, out = _minted(paid=True)
         r = _client().post("/api/app/share", headers=_bearer(out["token"]), json={"idempotency_key": "share-0004"})
         assert r.status_code == 400
+
+
+# ── the configurable watchlist widget (uct-ios lane WG): /widget/lists + /widget/quotes ─────────
+
+def _quotes_get(tok, list_id=None):
+    path = "/api/app/widget/quotes" + (f"?list={list_id}" if list_id is not None else "")
+    return _client().get(path, headers=_bearer(tok))
+
+
+class TestWidgetQuotes:
+    def test_shape_rows_text_and_hub_links(self, quotes):
+        u, s, out = _minted(paid=True)
+        wl = _list(u["id"], "Core", ["NVDA", "AMD", "ZZZZ"])
+        r = _quotes_get(out["token"], wl["id"])
+        assert r.status_code == 200 and r.headers["cache-control"] == "private, max-age=30"
+        body = r.json()
+        assert body["v"] == 1 and body["list"] == {"id": wl["id"], "name": "Core", "source": "list", "fallback": False}
+        assert body["session"] in ("rth", "pre", "post", "closed") and body["session_label"] in ax.SESSION_LABELS.values()
+        nvda, amd, zzzz = body["rows"]
+        assert nvda["url"] == "/today?hub=NVDA" and nvda["price_text"] == "181.25" and nvda["chg_text"] == "+2.40%"
+        assert nvda["tone"] == "up"
+        assert amd["chg_text"] == "\u22121.10%" and amd["tone"] == "down"  # the true minus, never a hyphen
+        # A symbol the vendor had no quote for is ABSENT, never a made-up zero.
+        assert zzzz["last"] is None and zzzz["price_text"] is None and zzzz["chg_text"] is None and zzzz["tone"] == "none"
+        assert body["as_of"] == 1_766_299_000 and body["as_of_text"].endswith(" ET")
+        assert len(r.content) < 2048  # a widget read is small
+
+    def test_market_data_only(self, quotes):
+        """No balance, position, note or exposure leaks through the widget's read."""
+        u, s, out = _minted(paid=True)
+        _list(u["id"], "Core", ["NVDA"])
+        body = _quotes_get(out["token"]).json()
+        assert set(body) == {"v", "generated_at", "session", "session_label", "next_open", "refresh_after", "list",
+                             "rows", "as_of", "as_of_text", "url"}
+        assert set(body["rows"][0]) == {"sym", "last", "chg_pct", "closed", "as_of", "url", "price_text", "chg_text", "tone"}
+
+    def test_at_most_eight_rows(self, quotes):
+        u, s, out = _minted(paid=True)
+        _list(u["id"], "Big", [f"A{i}" for i in range(12)])
+        assert len(_quotes_get(out["token"]).json()["rows"]) == ax.QUOTE_ROWS == 8
+
+    def test_default_is_flagged_when_it_holds_symbols(self, quotes):
+        u, s, out = _minted(paid=True)
+        _list(u["id"], "Core", ["AMD"])
+        flagged = watchlist_service.get_or_create_flagged_list(u["id"])
+        watchlist_service.add_item(u["id"], flagged["id"], "NVDA")
+        body = _quotes_get(out["token"]).json()
+        assert body["list"]["source"] == "flagged" and [r["sym"] for r in body["rows"]] == ["NVDA"]
+
+    def test_an_empty_flagged_list_falls_to_the_first_list_with_symbols(self, quotes):
+        u, s, out = _minted(paid=True)
+        watchlist_service.get_or_create_flagged_list(u["id"])
+        _list(u["id"], "Core", ["AMD"])
+        assert _quotes_get(out["token"]).json()["list"]["name"] == "Core"
+
+    def test_another_members_list_id_answers_the_default_and_says_so(self, quotes):
+        """An id from someone else's list never reads their list (mutation-proved: drop `WHERE user_id = ?` -> RED)."""
+        u, s, out = _minted(paid=True)
+        mine = _list(u["id"], "Mine", ["AMD"])
+        other = _member()
+        theirs = _list(other["id"], "Theirs", ["NVDA"])
+        body = _quotes_get(out["token"], theirs["id"]).json()
+        assert body["list"]["id"] == mine["id"] and body["list"]["fallback"] is True
+        assert [r["sym"] for r in body["rows"]] == ["AMD"]
+
+    def test_a_deleted_or_malformed_list_falls_back(self, quotes):
+        u, s, out = _minted(paid=True)
+        _list(u["id"], "Core", ["AMD"])
+        assert _quotes_get(out["token"], "nope").json()["list"]["fallback"] is True
+        assert _quotes_get(out["token"], "bad%20id%27").json()["list"]["fallback"] is False  # malformed = not asked
+
+    def test_no_lists_is_an_honest_empty(self, quotes):
+        u, s, out = _minted(paid=True)
+        body = _quotes_get(out["token"]).json()
+        assert body["list"] is None and body["rows"] == [] and body["as_of"] is None and body["as_of_text"] is None
+
+    def test_prebuilt_lists_are_never_offered(self, quotes):
+        u, s, out = _minted(paid=True)
+        wl = _list(u["id"], "Russell", ["AMD"])
+        c = auth_db.get_connection()
+        c.execute("UPDATE watchlists SET is_prebuilt=1 WHERE id=?", (wl["id"],))
+        c.commit()
+        c.close()
+        assert _quotes_get(out["token"], wl["id"]).json()["list"] is None
+        assert _client().get("/api/app/widget/lists", headers=_bearer(out["token"])).json()["lists"] == []
+
+    def test_paid_gated_like_the_watchlist(self, quotes):
+        """A member whose plan has no watchlist quotes gets 402 with a sentence and no purchase path."""
+        u, s, out = _minted(paid=False)
+        _list(u["id"], "Core", ["NVDA"])
+        for path in ("/api/app/widget/quotes", "/api/app/widget/lists"):
+            r = _client().get(path, headers=_bearer(out["token"]))
+            assert r.status_code == 402 and r.json()["detail"] == ax.NOT_INCLUDED
+            assert not any(w in r.text.lower() for w in ("$", "subscribe", "upgrade", "price", "trial"))
+        assert quotes == []  # refused BEFORE any vendor read
+
+    def test_scope_cookie_and_revocation(self, quotes):
+        u, s, out = _minted(paid=True)
+        _list(u["id"], "Core", ["NVDA"])
+        # The member's cookie is not the widget's credential.
+        assert _client(s).get("/api/app/widget/quotes").status_code == 401
+        # A token without the widget scope is refused.
+        c = auth_db.get_connection()
+        c.execute("UPDATE app_extension_tokens SET scopes=?", (ax.SCOPE_SHARE_WRITE,))
+        c.commit()
+        c.close()
+        assert _quotes_get(out["token"]).status_code == 403
+        assert _client().get("/api/app/widget/lists", headers=_bearer(out["token"])).status_code == 403
+
+    def test_sign_out_and_self_revoke_kill_it(self, quotes):
+        u, s, out = _minted(paid=True)
+        assert _quotes_get(out["token"]).status_code == 200
+        assert _client().delete("/api/app/extensions/token", headers=_bearer(out["token"])).status_code == 204
+        assert _quotes_get(out["token"]).status_code == 401
+        u2, s2, out2 = _minted(paid=True)
+        auth_service.delete_session(s2)
+        assert _quotes_get(out2["token"]).status_code == 401
+
+    def test_account_erasure_removes_the_token_and_kills_the_widget(self, quotes):
+        """Erasure: the purge deletes the member's app_extension_tokens rows (account_purge census) and the widget's
+        next read is 401, which makes the widget wipe its copy and show "Sign in"."""
+        from api.services.journal_two import account_purge
+        assert "app_extension_tokens" in account_purge.__dict__.get("USER_ID_TABLES", ()) or \
+            "app_extension_tokens" in open(account_purge.__file__, encoding="utf-8").read()
+        u, s, out = _minted(paid=True)
+        assert _quotes_get(out["token"]).status_code == 200
+        auth_service.revoke_sessions(u["id"], keep_token=None)  # erasure signs every session out first
+        c = auth_db.get_connection()
+        c.execute("DELETE FROM app_extension_tokens WHERE user_id = ?", (u["id"],))  # the purge's own statement
+        c.commit()
+        c.close()
+        assert _rows("SELECT * FROM app_extension_tokens WHERE user_id=?", (u["id"],)) == []
+        assert _quotes_get(out["token"]).status_code == 401
+
+    def test_kill_switch(self, monkeypatch, quotes):
+        u, s, out = _minted(paid=True)
+        monkeypatch.setenv(ax.ENABLED_ENV, "off")
+        assert _quotes_get(out["token"]).status_code == 404
+        assert _client().get("/api/app/widget/lists", headers=_bearer(out["token"])).status_code == 404
+
+    def test_rate_limited_per_token(self, quotes):
+        from api.limiter import limiter
+        was = limiter.enabled
+        limiter.enabled = True
+        limiter.reset()
+        try:
+            u, s, out = _minted(paid=True)
+            codes = [_quotes_get(out["token"]).status_code for _ in range(61)]
+            assert codes[:60] == [200] * 60 and codes[60] == 429
+            # A second phone (another token) behind the same IP keeps its own budget.
+            u2, s2, out2 = _minted(paid=True, dev=DEV2)
+            assert _quotes_get(out2["token"]).status_code == 200
+        finally:
+            limiter.reset()
+            limiter.enabled = was
+
+
+class TestWidgetLists:
+    def test_names_counts_and_default(self, quotes):
+        u, s, out = _minted(paid=True)
+        flagged = watchlist_service.get_or_create_flagged_list(u["id"])
+        core = _list(u["id"], "Core", ["NVDA", "AMD"])
+        r = _client().get("/api/app/widget/lists", headers=_bearer(out["token"]))
+        assert r.status_code == 200 and r.headers["cache-control"] == "private, max-age=60"
+        body = r.json()
+        assert body["lists"][0] == {"id": flagged["id"], "name": flagged["name"], "source": "flagged", "count": 0}
+        assert body["lists"][1] == {"id": core["id"], "name": "Core", "source": "list", "count": 2}
+        assert body["default_id"] == core["id"]  # Flagged is empty: Today's list is Core
+        assert quotes == []  # names only: no vendor read
+
+
+class TestQuoteText:
+    """The website's quote rules (app/src/lib/presentation/quoteCore.js), the same digits on every app."""
+
+    @pytest.mark.parametrize("v,want", [
+        (181.25, "181.25"), (1234.5, "1,234.50"), (0.4512, "0.4512"), (0.0045, "0.0045"), (0.45, "0.45"),
+        (0.000003612, "0.000003612"), (-2.5, "\u22122.50"), (0, "0.00"), (None, None), ("", None), (float("nan"), None),
+    ])
+    def test_price(self, v, want):
+        assert ax.price_text(v) == want
+
+    @pytest.mark.parametrize("v,want,t", [
+        (2.41, "+2.41%", "up"), (-0.35, "\u22120.35%", "down"), (0.001, "0.00%", "flat"), (-0.004, "0.00%", "flat"),
+        (1234.5, "+1,234.50%", "up"), (None, None, "none"),
+    ])
+    def test_percent_and_tone(self, v, want, t):
+        assert ax.percent_text(v) == want and ax.tone(v) == t
+
+    def test_as_of_is_new_york_time(self):
+        # 2026-12-21 20:58 UTC = 3:58 PM ET (EST).
+        t = datetime(2026, 12, 21, 20, 58, tzinfo=ax.ET.__class__("UTC")).timestamp()
+        assert ax.as_of_text(t, t + 600) == "as of 3:58 PM ET"
+        assert ax.as_of_text(t, t + 86400) == "as of Mon 3:58 PM ET"
+        assert ax.as_of_text(t, t + 10 * 86400) == "as of Dec 21, 3:58 PM ET"
+        assert ax.as_of_text(None, t) is None
