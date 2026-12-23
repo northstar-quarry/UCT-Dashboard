@@ -149,23 +149,32 @@ describe('tickerUniverse: the common shares beyond the cap universe', () => {
   })
   // ⭐ (2026-12-23, typed gap T2) the EXACT text of an `other` symbol is listed, so the device lane reads it at the keystroke
   // Mutation proof (remote runs): the `_other` clause of rankedCompletions removed -> U-T2a red; `_set.has(p)` replaced
-  // by a Set built from `_other` on each call -> U-T2b red.
+  // by a Set built from `_other` on each call -> U-T2b red; the `_list[lo] !== p` guard dropped -> U-T2a red (listed twice);
+  // the `exactOther === true` gate dropped -> U-T2a red (DEFAULT) and localSuggestions LS-T2 red.
+  const X = { exactOther: true }
   it('U-T2a an `other` symbol typed EXACTLY is listed first; a prefix of one never; a symbol in neither stays unlisted', async () => {
     const f = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('common-stocks')
-      ? { ready: true, rows: [['ZZSM', 'NYSE'], ['OZK', 'NASDAQ']], other: ['zzsmw', 'KIXTR', 'OZ'] } : { v: 'c', symbols: ['CRM'], pop: [1] }) }))
+      ? { ready: true, rows: [['ZZSM', 'NYSE'], ['OZK', 'NASDAQ']], other: ['zzsmw', 'KIXTR', 'OZ', 'ZZSM', 'CRM'] } : { v: 'c', symbols: ['CRM'], pop: [1] }) }))
     await ensureTickerUniverse({ fetchImpl: f })
-    expect(rankedCompletions('KIXTR', 3), 'CONTROL: before the other symbols are held').toEqual([])
+    expect(rankedCompletions('KIXTR', 3, X), 'CONTROL: before the other symbols are held').toEqual([])
     expect(await ensureCommonShares({ fetchImpl: f })).toBe(true)
-    expect(rankedCompletions('KIXTR', 3)).toEqual(['KIXTR'])
-    expect(rankedCompletions('kixtr ', 3)).toEqual(['KIXTR'])
-    expect(rankedCompletions('ZZSMW', 3)).toEqual(['ZZSMW'])
-    expect(rankedCompletions('OZ', 3), 'the exact text first, then the shares it starts').toEqual(['OZ', 'OZK'])
-    expect(rankedCompletions('OZ', 1)).toEqual(['OZ'])
-    expect(rankedCompletions('KIX', 3), 'a prefix of one is never completed to it').toEqual([])
-    expect(rankedCompletions('ZZSM', 3), 'nor is the share it extends').toEqual(['ZZSM'])
-    expect(rankedCompletions('KIXTR', 3, { exclude: 'kixtr' }), 'the chart\'s own symbol never').toEqual([])
-    expect(rankedCompletions('QQZZX', 3), 'a symbol in neither list').toEqual([])
-    expect(rankedCompletions('CRM', 3), 'a share as before').toEqual(['CRM'])
+    expect(rankedCompletions('KIXTR', 3, X)).toEqual(['KIXTR'])
+    expect(rankedCompletions('kixtr ', 3, X)).toEqual(['KIXTR'])
+    expect(rankedCompletions('ZZSMW', 3, X)).toEqual(['ZZSMW'])
+    expect(rankedCompletions('OZ', 3, X), 'the exact text first, then the shares it starts').toEqual(['OZ', 'OZK'])
+    expect(rankedCompletions('OZ', 1, X)).toEqual(['OZ'])
+    expect(rankedCompletions('KIX', 3, X), 'a prefix of one is never completed to it').toEqual([])
+    expect(rankedCompletions('ZZSM', 3, X), 'nor is the share it extends').toEqual(['ZZSM'])
+    expect(rankedCompletions('KIXTR', 3, { exclude: 'kixtr', exactOther: true }), 'the chart\'s own symbol never').toEqual([])
+    expect(rankedCompletions('QQZZX', 3, X), 'a symbol in neither list').toEqual([])
+    expect(rankedCompletions('CRM', 3, X), 'a share as before').toEqual(['CRM'])
+    // (review of #6108) a symbol held by BOTH a list and `other` (every ETF, 228 cap names on production): once, order unchanged
+    expect(rankedCompletions('ZZSM', 3, X), 'in both: listed once').toEqual(['ZZSM'])
+    expect(rankedCompletions('CRM', 3, X), 'in both: listed once').toEqual(['CRM'])
+    expect(rankedCompletions('ZZ', 3, X), 'in both: the completions as without the option').toEqual(rankedCompletions('ZZ', 3))
+    // (review of #6108) only for a caller that asks: the visible suggestion list's call is unchanged
+    expect(rankedCompletions('KIXTR', 3), 'DEFAULT: no exact other symbol').toEqual([])
+    expect(rankedCompletions('OZ', 3), 'DEFAULT: the shares alone, as before').toEqual(['OZK'])
   })
   it('U-T2b the exact lookup costs one Set read: 20,000 calls over ~20,000 symbols stay far under a keystroke frame', async () => {
     const pad = (i) => String(i).padStart(5, '0')
@@ -175,9 +184,9 @@ describe('tickerUniverse: the common shares beyond the cap universe', () => {
       ? { ready: true, rows, other } : { v: 'c', symbols: ['CRM'], pop: [1] }) }))
     await ensureTickerUniverse({ fetchImpl: f })
     await ensureCommonShares({ fetchImpl: f })
-    expect(rankedCompletions('OT04321W', 3), 'NON-VACUITY: the exact text is found').toEqual(['OT04321W'])
+    expect(rankedCompletions('OT04321W', 3, X), 'NON-VACUITY: the exact text is found').toEqual(['OT04321W'])
     const t0 = performance.now()
-    for (let i = 0; i < 20000; i++) rankedCompletions(`OT${pad(i % 8000)}W`, 3)
+    for (let i = 0; i < 20000; i++) rankedCompletions(`OT${pad(i % 8000)}W`, 3, X)
     const ms = performance.now() - t0
     // measured ~1-3 us a call; a list or Set built per call (8,000 symbols) is ~0.3 ms+ a call, 6 s+ here
     expect(ms).toBeLessThan(1000)

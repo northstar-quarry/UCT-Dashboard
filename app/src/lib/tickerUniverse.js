@@ -36,7 +36,7 @@ let _common = null       // the common shares beyond it (sorted), or null
 // EVERY OTHER SYMBOL OF THE SEARCH INDEX (units, warrants, rights, preferreds, funds: the common-shares answer's `other`).
 // KNOWN at the keystroke (isKnownTicker), so their typed warm leaves on the last key like a stock's; never a completion
 // (a prefix still completes to shares and ETFs only, as before). (2026-12-23) The EXACT text is listed (rankedCompletions),
-// so the device lane reads it at the keystroke like a share.
+// so the device lane reads it at the keystroke like a share (`exactOther`: never the visible list).
 let _other = null
 let _commonLoading = null
 let _commonAt = 0
@@ -252,9 +252,11 @@ export function hasLongerCompletion(text) {
  * typedLocalList) and the candidate pool (SymbolSearch) list only what this returns, so a typed IDACU read nothing from the
  * device at its keystroke and named no hidden layer: the switch waited for the intent lane's server answer. Only the EXACT
  * text: a prefix still completes to shares and ETFs alone (KIX never becomes KIXTR). The test is one lookup in `_set`
- * (built once when a list is adopted, `_rebuild`), never a list built on the keystroke.
+ * (built once when a list is adopted, `_rebuild`), never a list built on the keystroke. ONLY FOR A CALLER THAT ASKS
+ * (`exactOther: true`, review of #6108): the visible suggestion list (chart/localSuggestions) keeps its rows as before
+ * ("Go to IDACU", then the server's answer).
  */
-export function rankedCompletions(prefix, k = 3, { score = null, exclude = null } = {}) {
+export function rankedCompletions(prefix, k = 3, { score = null, exclude = null, exactOther = false } = {}) {
   if (!_list || !(k > 0)) return []
   const p = String(prefix || '').trim().toUpperCase()
   if (!p) return []
@@ -263,7 +265,7 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null 
   while (lo < hi) { const mid = (lo + hi) >> 1; if (_list[mid] < p) lo = mid + 1; else hi = mid }
   const rows = []
   // `_set` is the readers' list and `_other` together: held there and not at `lo` means `_other` alone holds it
-  if (p !== ex && _list[lo] !== p && _set.has(p)) rows.push({ s: p, exact: true, sc: 0, pop: Infinity })
+  if (exactOther === true && p !== ex && _list[lo] !== p && _set.has(p)) rows.push({ s: p, exact: true, sc: 0, pop: Infinity })
   for (let i = lo; i < _list.length && _list[i].startsWith(p); i++) {
     const s = _list[i]
     if (s === ex) continue
