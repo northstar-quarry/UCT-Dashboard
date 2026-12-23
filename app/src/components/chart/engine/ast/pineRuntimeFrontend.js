@@ -5148,7 +5148,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if ((node.args || []).some((a) => !a || a.name)) return null
     const open = (arg) => {
       const c = constValueOf(arg, scope)
-      if (c && typeof c.frameName === 'string') throw frameBoundRefusal(c.frameName, locate(node.tok), `is an argument of \`${key}\``)
+      // (a name the body itself gives a value, `[position, x] = settings()`, is one no call can settle: it is read on each bar)
+      if (c && typeof c.frameName === 'string') {
+        if (!frameParameter(c.frameName, scope)) return true
+        throw frameBoundRefusal(c.frameName, locate(node.tok), `is an argument of \`${key}\``)
+      }
       return !c
     }
     if (kind === 'pivot') {
@@ -14340,7 +14344,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // this chart's.
           if (!inRequestValue && given[0] && !needsRuntime(given[0], scope) && !node.args.some((a) => a && a.name)) {
             const len = constValueOf(given[1], scope)
-            if (len && typeof len.frameName === 'string') {
+            if (len && typeof len.frameName === 'string' && frameParameter(len.frameName, scope)) {
               throw frameBoundRefusal(len.frameName, at, `sizes the window of \`${node.name}\``)
             }
             if (len && Number.isInteger(len.value) && len.value >= 1) {
@@ -14476,7 +14480,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               + 'so the ring it needs cannot be sized before bar 0', scope, node.name)
           } catch (err) {
             if (!(err instanceof RuntimeRefusal) || err.guard !== 'runtime:history-dynamic-offset'
-              || typeof err.frameName === 'string' || !seriesLengthFn(node.name, node)) throw err
+              || (typeof err.frameName === 'string' && frameParameter(err.frameName, scope)) || !seriesLengthFn(node.name, node)) throw err
             // a length that FOLDS to a number which is no whole length (2.5, -3) is a mistake, not a per-bar
             // length: it keeps the build refusal
             const folded = constValueOf(given[1], scope)
@@ -19811,6 +19815,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
       }
 
+      // `(l[1]).delete()` — a method on a value in brackets, on a line of its own: the same call as `line.delete(l[1])`, asked of
+      // the one reader each spelling goes to.
+      if (objectsInRun && !atObjectDoor && isPunct(first, '(')) {
+        const call = parseWholeExpression(toks)
+        const done = call && call.type === 'method' ? receiverStmtOf(call, scope) || objectStmtOf(call, scope) : null
+        if (done) { out.push(done); continue }
+      }
       // ── a bare call statement ──
       if (word && isPunct(toks[1], '(')) {
         // ⭐⭐ C23 — `alert(message, freq)` IS A PRESENTATION CALL AND DRAWS NOTHING
