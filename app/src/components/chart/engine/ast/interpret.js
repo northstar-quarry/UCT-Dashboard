@@ -6246,12 +6246,12 @@ export function dailyReadKey(node) {
 
 /** The tree with each top-level daily read replaced by a leaf (path copy: every other node keeps its identity, so the
  *  pass's memo still shares them). The same read written twice is one leaf and one column. `reads`: [{node, name}],
- *  one per distinct read, in walk order. */
-function withDailyLeaves(tree, reads) {
+ *  one per distinct read, in walk order. `is` / `holds`: which reads (a month read on a weekly chart is another kind). */
+function withDailyLeaves(tree, reads, is = isDailyRead, holds = treeReadsDaily) {
   const named = new Map()
   const visit = (n) => {
     if (!n || typeof n !== 'object') return n
-    if (isDailyRead(n)) {
+    if (is(n)) {
       const key = dailyReadKey(n)
       let name = named.get(key)
       if (name === undefined) {
@@ -6261,7 +6261,7 @@ function withDailyLeaves(tree, reads) {
       }
       return { type: 'series', name }
     }
-    if (!Array.isArray(n.args) || !treeReadsDaily(n)) return n
+    if (!Array.isArray(n.args) || !holds(n)) return n
     return { ...n, args: n.args.map(visit) }
   }
   return visit(tree)
@@ -6344,12 +6344,93 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
   return col
 }
 
+// ─── ⭐⭐⭐ (2026-12-22) A FORMULA'S MONTH ON A WEEKLY CHART IS THE CALENDAR MONTH: `tf(x, 'M')` ───────────────────────────
+//
+// A week does not end when its month does, so months grouped from the chart's own weeks ran from Friday to Friday. The caller
+// hands the DAYS (`opts.monthDays = {bars, symbols}`: the chart's symbol, and each symbol a `sym` around such a read names)
+// and the read is computed on them exactly as on a daily chart; each week shows what its last held day shows there. No days
+// handed: the weeks are grouped as before, on every bar, and the chart says so (`monthsOnWeeks.js`). A week whose days are not
+// held has no value, nor has a bar within the tree's reach of one. ⛔ Only a formula's `tf`: Pine's reads keep their own
+// rule. Python twin: `ast_interpret._interpret_months_on_days`. The script lane's: `scriptColumns.js::monthsOnDays`.
+const isMonthRead = (n) => !!n && typeof n === 'object' && n.type === 'tf' && String(n.value) === 'M'
+
+/** Whose months this tree reads: `''` the chart's own symbol, else the ticker of the `sym` around the read. Sorted. */
+export function monthReadSymbols(tree) {
+  const out = new Set()
+  const stack = [[tree, '']]
+  while (stack.length) {
+    const [n, who] = stack.pop()
+    if (!n || typeof n !== 'object') continue
+    if (isMonthRead(n)) out.add(who)
+    const under = n.type === 'sym' && typeof n.value === 'string' ? n.value.trim().toUpperCase() : who
+    if (Array.isArray(n.args)) for (const a of n.args) stack.push([a, under])
+  }
+  return [...out].sort()
+}
+
+/** Does this tree read a month of the bars IN HAND (not inside another read, whose own pass places it)? */
+function readsMonthHere(tree) {
+  const stack = [tree]
+  while (stack.length) {
+    const n = stack.pop()
+    if (!n || typeof n !== 'object') continue
+    if (isMonthRead(n)) return true
+    if (!SCOPE_TYPES.has(n.type) && Array.isArray(n.args)) for (const a of n.args) stack.push(a)
+  }
+  return false
+}
+
+/** The days handed for the bars in hand, on a weekly chart; null: the weeks are grouped. */
+function monthDaysOf(opts) {
+  const d = opts && opts.monthDays
+  return d && String(opts.tf).toUpperCase() === 'W' && Array.isArray(d.bars) && d.bars.length ? d : null
+}
+
+function interpretMonthsOnDays(ast, bars, inputs, budget, scalars, opts) {
+  assertSymPlacement(ast, refuse)
+  const days = monthDaysOf(opts).bars
+  const chart = Array.isArray(bars) ? bars : []
+  const lastDay = new Map()                         // each week's last held day
+  days.forEach((d, j) => { const iso = isoDay(d && d.t); if (iso) lastDay.set(tfBucket(iso, 'W'), j) })
+  const at = chart.map((b) => { const iso = isoDay(b && b.t); const j = iso ? lastDay.get(tfBucket(iso, 'W')) : undefined; return j === undefined ? -1 : j })
+  const reads = []
+  const leafTree = withDailyLeaves(ast, reads, isMonthRead, readsMonthHere)
+  const memo = opts.crossMemo instanceof Map ? opts.crossMemo : null
+  let dayMemo
+  if (memo) {
+    dayMemo = memo.get('tf\u0001M\u0001days')
+    if (!(dayMemo instanceof Map)) { dayMemo = new Map(); memo.set('tf\u0001M\u0001days', dayMemo) }
+  }
+  const columns = Object.create(null)
+  for (const { node, name } of reads) {
+    const col = toColumn(interpret(node, days, inputs, budget, scalars, {
+      ...opts, tf: DAILY_READ, monthDays: undefined, symbols: undefined, frames: undefined, [DAILY_READ_COLUMNS]: undefined,
+      newestBarIsForming: null, historyFromListing: undefined, listingStart: undefined, barIndexAbsolute: undefined,
+      lowerTf: undefined, prefixProbe: undefined, probeBase: undefined, crossMemo: dayMemo, chartClockSink: new Map(),
+      withheldBarsSink: undefined }), days.length)
+    columns[name] = Float64Array.from(at, (j) => (j >= 0 ? col[j] : NaN))
+  }
+  const out = toColumn(interpret(leafTree, bars, inputs, budget, scalars, { ...opts, [DAILY_READ_COLUMNS]: { bars: chart, columns } }), chart.length)
+  const col = Float64Array.from(out)
+  const reach = maxLookback(leafTree)
+  for (const c of Object.values(columns)) {
+    let last = -Infinity
+    for (let i = 0; i < chart.length; i++) {
+      if (!Number.isFinite(c[i])) last = i
+      if (i - last <= reach) col[i] = NaN
+    }
+  }
+  return col
+}
+
 export function interpret(ast, bars, inputs, budget, scalars, opts) {
   if (!_constantFastPathOff && ast && ast.type === 'num' && typeof ast.value === 'number' && Number.isFinite(ast.value)
     && Array.isArray(bars) && noOwnKeys(inputs)) return toColumn(ast.value, bars.length)
   if (readsSwitchedState(ast)) opts = withSwitchedKept(opts)
   // ⭐⭐ U-DAILY — a tree that reads a daily value is evaluated by the one function that places it (see above)
   if (treeReadsDaily(ast)) return interpretDailyReads(ast, bars, inputs, budget, scalars, opts)
+  // (2026-12-22) and a month read on a weekly chart, on the days inside each week
+  if (monthDaysOf(opts) && readsMonthHere(ast)) return interpretMonthsOnDays(ast, bars, inputs, budget, scalars, opts)
   // ⭐ C36 — a tree whose `time(<timeframe>)` / `time_close(<timeframe>)` cannot
   // be answered on THIS chart at all (it is not daily, its daily bars include one
   // weekend day but not the other, …) is withheld whole and NAMED before it is
@@ -11056,6 +11137,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const child = toColumn(
           interpret(n.args[0], series, inputs, budget, scalars,
             { ...(opts || {}), crossMemo: scopedCrossMemo(`sym\u0001${ticker}`), probeBase: undefined,
+              // the months of THIS symbol are its own days' (`interpretMonthsOnDays`), never the chart's
+              ...(opts && opts.monthDays ? { monthDays: { bars: (opts.monthDays.symbols || {})[ticker] } } : {}),
               historyFromListing: undefined, withheldBarsSink: undefined }),
           series.length)
 
