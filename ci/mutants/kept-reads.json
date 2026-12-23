@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "kept reads: a name read again is answered from the first answer only in exactly the same state, with every counter moved as the read itself moved it.",
+ "mutants": [
+  {
+   "id": "KR-1",
+   "mutant": "nothing is kept",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (keepable && env === this.env",
+   "to": "      if (false && keepable && env === this.env",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⭐ a name read twice at each of twelve levels"
+  },
+  {
+   "id": "KR-2",
+   "mutant": "the call's arguments are not compared",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": " || !sameFrames(hit.frames, this.frames)",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⛔ a helper read with another argument"
+  },
+  {
+   "id": "KR-3",
+   "mutant": "the `var` being built is not compared",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": " || !sameBuilds(hit.builds, this.stateBuilds)",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⭐ every committed script keeps its answer"
+  },
+  {
+   "id": "KR-4",
+   "mutant": "no field of the resolver is compared",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (!Object.is(r[names[i]], v)) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⭐⛔ every field a Resolver has is in the key"
+  },
+  {
+   "id": "KR-5",
+   "mutant": "a read that left something behind is kept too",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        && sameItems(counts, keptCountsOf(this)) && sameItems(sinks, keptSinksOf()) && sameKeptFields(this, fields, true)) {",
+   "to": "        ) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⭐ every committed script keeps its answer"
+  },
+  {
+   "id": "KR-6",
+   "mutant": "a number is shared between two settings",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return hit.tree.type === 'num' ? ownCopyOf(hit.tree) : hit.tree",
+   "to": "return hit.tree",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⛔ two settings that fold to one named number"
+  },
+  {
+   "id": "KR-7",
+   "mutant": "a refusal comes back for another place",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(hit.error && hit.tok !== tok)\n          ||",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⛔ a refused name refuses again"
+  },
+  {
+   "id": "KR-8",
+   "mutant": "a replay costs no steps",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    this.budgetSteps += hit.steps\n    if (WINDOW_OPEN)",
+   "to": "    if (WINDOW_OPEN)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⭐ a name read twice at each of twelve levels"
+  },
+  {
+   "id": "KR-9",
+   "mutant": "a replay jumps over the step limit",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "          || (this.maxSteps > 0 && this.budgetSteps + hit.steps > this.maxSteps)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⛔ a step limit is met at the same step"
+  },
+  {
+   "id": "KR-10",
+   "mutant": "a replay jumps over the depth limit",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(this.maxDepth > 0 && this.depth + hit.deep >= this.maxDepth)\n          || (this.maxSteps",
+   "to": "(this.maxSteps",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⛔ a depth limit is met at the same depth"
+  },
+  {
+   "id": "KR-11",
+   "mutant": "the depth a replay reached is not recorded",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (this.depth + hit.deep > this.peakDepth) this.peakDepth = this.depth + hit.deep\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⭐ a name read twice at each of twelve levels"
+  }
+ ]
+}
