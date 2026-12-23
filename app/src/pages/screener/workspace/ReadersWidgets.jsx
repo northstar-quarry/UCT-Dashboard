@@ -8,6 +8,9 @@ import usePinnedScreens from '../focus/usePinnedScreens'
 import usePreferences from '../../../hooks/usePreferences'
 import focus from '../focus/FocusScreener.module.css'
 import { useBus, useScreenerBoard } from './screenBus'
+import { lookStyle } from './widgetLook'
+import WidgetSettings from './WidgetSettings'
+import { SCREENS, WHY } from './widgetTypes'
 import css from './Widgets.module.css'
 
 const useLead = color => {
@@ -15,7 +18,17 @@ const useLead = color => {
   return useBus(bus, b => b.get(b.lead(color)))
 }
 
-export function WhyWidget({ color }) {
+// Its gear, and the colours and text size it wears.
+const Dressed = ({ type, title, opts, onOptsChange, children }) => (
+  <div className={css.reader} style={lookStyle(opts?.settings)}>
+    <WidgetSettings type={type} title={title} opts={opts} onOptsChange={next => onOptsChange?.(next)} />
+    {children}
+  </div>
+)
+export const WhyWidget = p => <Dressed type={WHY} title="Why it's here" {...p}><Why color={p.color} /></Dressed>
+export const ScreensWidget = p => <Dressed type={SCREENS} title="Screens" {...p}><Screens color={p.color} /></Dressed>
+
+function Why({ color }) {
   const v = useLead(color)
   const { groupSyms } = useWorkspace()
   const linked = groupSyms?.[color] || null
@@ -44,7 +57,7 @@ export function WhyWidget({ color }) {
   )
 }
 
-export function ScreensWidget({ color }) {
+function Screens({ color }) {
   const v = useLead(color)
   const { addResults } = useScreenerBoard()
   const { saved, starters } = useSavedScreens()

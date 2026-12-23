@@ -1,0 +1,55 @@
+// How one of the Screener's own widgets looks when it has colours or a text size to wear: its own
+// (Widget settings), or the board's (boardColors.js). The settings are the ones New Highs / Lows has
+// (charts/widgets/nhnlSettings.js), so the Charts themes, header colours and settings window read them.
+// They are put on the widget as the Screener's own colour names (--scr-*), so nothing inside it changes.
+import { readableInk } from '../../../components/chart/chartThemes'
+import { dividerFor } from '../../../utils/dividerColor'
+import { mergeNhnlSettings } from '../../charts/widgets/nhnlSettings'
+
+export const TEXT_SIZES = [[10, 'Small'], [11, 'Standard'], [12, 'Large'], [13, 'Larger'], [14, 'Largest']]
+const STANDARD = 11
+const PALE_GOLD = '#7a5c16' // the app's gold on its light theme (styles/tokens.css)
+
+export const textScale = settings => {
+  const size = Number(settings?.fontSize)
+  return size >= 10 && size <= 14 ? size / STANDARD : 1
+}
+
+/** Style for the widget's root, or undefined when it has nothing of its own to wear. Only what was set is
+ *  put on: a widget with just a bigger text size keeps the page's colours. */
+export function lookStyle(saved) {
+  if (!saved || typeof saved !== 'object') return undefined
+  const s = mergeNhnlSettings(saved)
+  const style = {}
+  const canvas = ['bgMode', 'bg', 'bgGradient'].some(k => k in saved)
+  const gradient = s.bgMode === 'gradient'
+  const solid = gradient ? s.bgGradient.top : s.bg
+  const ink = s.textColor || (canvas ? readableInk(solid) : '')
+  if (ink) {
+    const soft = pct => `color-mix(in srgb, ${ink} ${pct}%, transparent)`
+    Object.assign(style, {
+      '--scr-text': ink, '--scr-bright': ink, '--scr-rest': soft(84), '--scr-dim': soft(74), '--scr-faint': soft(66),
+      '--scr-soft': soft(6), '--scr-soft-hi': soft(11), '--scr-ring': soft(45), '--text': ink, '--text-bright': ink, '--text-muted': soft(70),
+    })
+  }
+  if (canvas) {
+    const over = pct => `color-mix(in srgb, ${ink} ${pct}%, ${solid})`
+    Object.assign(style, {
+      background: gradient ? `linear-gradient(180deg, ${s.bgGradient.top}, ${s.bgGradient.bottom})` : s.bg,
+      '--bg': solid, '--scr-menu': solid, '--scr-card': over(4), '--scr-raised': over(7), '--scr-selected': over(13),
+      ...(readableInk(solid) === readableInk('#ffffff') ? { '--ut-gold': PALE_GOLD, '--warn': PALE_GOLD } : {}),
+      '--scr-line': dividerFor(solid) || over(12), '--scr-outline': dividerFor(solid, { strong: true }) || over(20),
+    })
+  }
+  if (s.upColor) style['--success-ink'] = s.upColor
+  if (s.downColor) style['--danger-ink'] = s.downColor
+  const scale = textScale(s)
+  if (scale !== 1) style['--scr-size'] = scale.toFixed(3)
+  return Object.keys(style).length ? style : undefined
+}
+
+/** The same without the background, for what the widget draws in the frame's title row. */
+export function inkStyle(saved) {
+  const { background: _canvas, ...ink } = lookStyle(saved) || {}
+  return ink
+}

@@ -471,14 +471,14 @@ function nudgeAnchor(anchor, dir, columns, ghostFamily, ghostCenterY) {
 // Lay the ghost out as its own full-height column at `gap`. The widest chart column
 // (the flex column) gives up `gw` width; columns re-tile left→right with no gaps, so
 // the chart shrinks/shifts while rails keep their width. Returns { place, mutations }.
-function resolveOwnColumn(columns, gap, ghostType, cols, rows) {
-  const d = defOf(ghostType)
+function resolveOwnColumn(columns, gap, ghostType, cols, rows, defs) {
+  const d = defOf(ghostType, defs)
   const isChart = familyOf(ghostType) === 'chart'
   const chartCols = columns.filter(c => c.family === 'chart')
   const pool = chartCols.length ? chartCols : columns
   const flex = pool.reduce((a, b) => (!a || b.w > a.w ? b : a), null)
   if (!flex) return null
-  const flexMinW = Math.min(...flex.members.map(m => defOf(m.type).minW || 2))
+  const flexMinW = Math.min(...flex.members.map(m => defOf(m.type, defs).minW || 2))
 
   let gw
   if (isChart) gw = Math.max(d.minW || 2, Math.floor(flex.w / 2))
@@ -507,7 +507,7 @@ function resolveOwnColumn(columns, gap, ghostType, cols, rows) {
     const dx = x - c.x
     const dw = s.w - c.w
     for (const m of c.members) {
-      const mMinW = defOf(m.type).minW || 2
+      const mMinW = defOf(m.type, defs).minW || 2
       const nx = (m.x | 0) + dx
       const nw = Math.max(mMinW, Math.min((m.w | 0) + dw, s.w))
       const patch = { id: m.id }
@@ -524,8 +524,8 @@ function resolveOwnColumn(columns, gap, ghostType, cols, rows) {
 // Stack the ghost into column `colKey` at half-slot `slot` by splitting the member at
 // that boundary: even slot = above member[slot/2] (member shifts down), odd slot =
 // below member[(slot-1)/2] (member stays, ghost takes its bottom half).
-function resolveStack(columns, colKey, slot, ghostType, cols, rows) {
-  const d = defOf(ghostType)
+function resolveStack(columns, colKey, slot, ghostType, cols, rows, defs) {
+  const d = defOf(ghostType, defs)
   const c = columns.find(col => col.key === colKey)
   if (!c) return null
   if ((d.minW || 2) > c.w) return null                 // a chart won't cram into a narrow rail
@@ -534,7 +534,7 @@ function resolveStack(columns, colKey, slot, ghostType, cols, rows) {
   const si = Math.max(0, Math.min(slot | 0, members.length * 2 - 1))
   const target = members[Math.floor(si / 2)]
   const above = si % 2 === 0
-  const tMinH = defOf(target.type).minH || 3
+  const tMinH = defOf(target.type, defs).minH || 3
   const dMinH = d.minH || 3
   let gh = Math.floor((target.h | 0) / 2)
   gh = Math.max(dMinH, Math.min(gh, (target.h | 0) - tMinH))
@@ -554,7 +554,8 @@ function resolveStack(columns, colKey, slot, ghostType, cols, rows) {
 // dir ∈ 'up' | 'down' | 'left' | 'right'. `cur` = the current pendingAdd
 // { type, place, mutations, anchor? }. Returns { place, mutations, anchor } for the
 // moved ghost, or null when the move isn't possible (→ that arrow is hidden).
-export function nudgePlan(widgets, cur, dir, cols = 24, rows = 20) {
+// `defs`: a board's own widget sizes, as planPlacement's.
+export function nudgePlan(widgets, cur, dir, cols = 24, rows = 20, defs = undefined) {
   const orig = (widgets || []).filter(
     w => w && Number.isFinite(w.x) && Number.isFinite(w.y) && Number.isFinite(w.w) && Number.isFinite(w.h)
   )
@@ -568,8 +569,8 @@ export function nudgePlan(widgets, cur, dir, cols = 24, rows = 20) {
   if (!next) return null
 
   const resolved = next.kind === 'stack'
-    ? resolveStack(columns, next.colKey, next.slot, cur.type, cols, rows)
-    : resolveOwnColumn(columns, next.gap, cur.type, cols, rows)
+    ? resolveStack(columns, next.colKey, next.slot, cur.type, cols, rows, defs)
+    : resolveOwnColumn(columns, next.gap, cur.type, cols, rows, defs)
   if (!resolved) return null
 
   // Don't offer a move that lands the ghost exactly where it already sits.

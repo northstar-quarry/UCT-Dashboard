@@ -208,10 +208,11 @@ export function roomFor(widgets, type, types) {
   const { place, mutations } = planPlacement(widgets, type, COLS, ROWS, types)
   return place ? { box: place, resize: mutations } : null
 }
-export function addWidget(state, type, seed, types, extra = null) {
+// `chosen`: a place the member was shown and chose (the ghost), in roomFor's shape.
+export function addWidget(state, type, seed, types, extra = null, chosen = null) {
   if (!typeOk(type)) return state
   return onCurrent(state, board => {
-    const room = board.widgets.length < MAX_WIDGETS ? roomFor(board.widgets, type, types) : null
+    const room = board.widgets.length < MAX_WIDGETS ? chosen || roomFor(board.widgets, type, types) : null
     const made = room && cleanWidget({ ...(extra || {}), id: newId('w-', seed, widgetIds(board)), type, ...room.box }, types)
     if (!made) return board
     const resized = new Map(room.resize.map(r => [r.id, r]))

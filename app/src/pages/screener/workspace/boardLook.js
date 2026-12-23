@@ -3,10 +3,11 @@
 import { useMemo } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
 import {
-  boardThemeOf, deleteLook, densityAttrs, gapFor, mergeDensity, resolveDensity, saveLook, savedLooksOf, setBoardTheme,
+  deleteLook, densityAttrs, gapFor, mergeDensity, resolveDensity, saveLook, savedLooksOf,
 } from '../../charts/density/boardDensity'
 
-export default function useBoardLook(merged) {
+// `theme` / `setTheme`: the UCT theme these boards wear (boardColors.js). That one is the Screener's own.
+export default function useBoardLook(merged, theme, setTheme) {
   const { prefs, setPrefMerged } = usePreferences()
   const stored = prefs?.charts_density
   return useMemo(() => {
@@ -15,12 +16,11 @@ export default function useBoardLook(merged) {
     return {
       density, attrs: densityAttrs(density), gap: gapFor(density, merged),
       look: {
-        density, savedLooks: savedLooksOf(stored), boardTheme: boardThemeOf(stored),
+        density, savedLooks: savedLooksOf(stored), boardTheme: theme || null, setBoardTheme: setTheme,
         setDensity: change => write(mergeDensity(change)),
-        setBoardTheme: theme => write(setBoardTheme(theme)),
         saveLook: name => write(saveLook(name, density)),
         deleteLook: id => write(deleteLook(id)),
       },
     }
-  }, [stored, merged, setPrefMerged])
+  }, [stored, merged, setPrefMerged, theme, setTheme])
 }

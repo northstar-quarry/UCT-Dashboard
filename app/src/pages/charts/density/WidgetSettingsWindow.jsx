@@ -30,7 +30,7 @@ import styles from './WidgetSettingsWindow.module.css'
 // Widget types whose ⚙ has settings to dock (drawn in the window's settings column).
 export const HAS_OWN_SETTINGS = new Set(['news', 'alerts', 'aisearch', 'calendar', 'notebook', 'optionsflow', 'profile',
   'tradeExchangeNews', 'researchLibrary', 'breadth', 'fundamentals', 'nhnl', 'nhnlPulse', 'scatter', 'volumescan',
-  'themes', 'watchlist', 'scanner', 'indexes', 'marketcontext', 'periodsort'])
+  'themes', 'watchlist', 'scanner', 'indexes', 'marketcontext', 'periodsort', 'screenResults', 'screenWhy', 'screenList'])
 
 // The rule (owner 12-09, "multiple areas… overlap"): the BOARD sets the defaults, a WIDGET can be an exception,
 // CHARTS are set in Chart settings. One board-wide page, Board: Colors (Match the chart, or one UCT theme for every

@@ -21,13 +21,16 @@ import { ListSkeleton, EmptyState, ErrorState } from '../focus/FocusStates'
 import { RsEmptyState, RsMarketLine } from '../focus/RsScreenParts'
 import Menu, { MenuItem, MenuDivider, MenuHeading } from '../focus/Menu'
 import { RS_ALERT_FAILED, RS_ALERT_LABEL } from '../focus/rsAlerts'
-import { ROW_STYLES, SWITCHES } from '../focus/board/boardModel'
 import focus from '../focus/FocusScreener.module.css'
 import { cleanBag } from './boardModel'
 import ControlMenus from './ControlMenus'
 import useActs from './useActs'
 import { createWidgetHome, keptIn } from './widgetHome'
 import { WAITING, useBus, useScreenerBoard } from './screenBus'
+import { inkStyle, lookStyle } from './widgetLook'
+import useOpenSettings from './useOpenSettings'
+import WidgetSettings from './WidgetSettings'
+import { RESULTS } from './widgetTypes'
 import css from './Widgets.module.css'
 
 // What is kept, as text: a widget that finds something else in its options than it last wrote (Undo,
@@ -46,8 +49,9 @@ export default function ResultsWidget({ id, color, opts = null, onOptsChange }) 
     setMine(m => ({ key: keptKey(next), n: m.n }))
     latest.current.onOptsChange?.(next)
   }, [])
-  if (visitFor?.(id) === WAITING) return <div className={css.results}><div className={css.body}><ListSkeleton /></div></div>
-  return <OpenScreen key={mine.n} id={id} color={color} opts={opts || {}} setOpts={setOpts} />
+  const settings = <WidgetSettings type={RESULTS} title="Results" opts={opts} onOptsChange={next => onOptsChange?.(cleanBag(next) || {})} list />
+  if (visitFor?.(id) === WAITING) return <div className={css.results} style={lookStyle(opts?.settings)}>{settings}<div className={css.body}><ListSkeleton /></div></div>
+  return <>{settings}<OpenScreen key={mine.n} id={id} color={color} opts={opts || {}} setOpts={setOpts} /></>
 }
 
 function OpenScreen({ id, color, opts, setOpts }) {
@@ -108,9 +112,10 @@ function OpenScreen({ id, color, opts, setOpts }) {
   useEffect(() => () => bus.drop(id), [bus, id])
 
   const row = useUctHeaderSlotAlways('screenResults')
+  const openSettings = useOpenSettings()
   const count = pending ? null : x.shownTotal
   const head = (
-    <div className={css.head}>
+    <div className={css.head} style={inkStyle(opts.settings)}>
       <ScreenMenu landing={!x.landed} pool={x.pool} currentName={current?.name} currentId={current?.id} isEdited={x.isEdited}
         count={count} countPending={pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
         onApply={acts.chooseScreen}
@@ -139,11 +144,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
         canAlert={x.doors.alert} canNotebook={x.hasResult && !pending} count={count} hasResult={x.hasResult}
         onSaveScreen={x.saveAsScreen} onFrozenList={x.frozenList} onAlert={x.standingAlert} onNotebook={x.toNotebook} />
       <Menu label="More for this list" trigger="⋯" triggerClassName={`${focus.linkBtn} ${css.quiet}`} align="right" width={250} testId="results-more">
-        <MenuHeading>Rows</MenuHeading>
-        {ROW_STYLES.map(([k, name]) => <MenuItem key={k} hint={rows === k ? '✓' : undefined} onSelect={() => setOpts({ rows: k })}>{name}</MenuItem>)}
-        <MenuDivider />
-        {SWITCHES.map(([k, name]) => <MenuItem key={k} hint={opts[k] ? 'on' : 'off'} onSelect={() => setOpts({ [k]: opts[k] ? undefined : true })}>{name}</MenuItem>)}
-        <MenuDivider />
+        {openSettings && <><MenuItem onSelect={openSettings}>Rows and colors</MenuItem><MenuDivider /></>}
         {x.rsAlert && <MenuItem hint={x.rsAlert.on ? 'on' : 'off'} onSelect={async () => { const r = await x.rsAlert.set(!x.rsAlert.on).catch(() => null); if (!r?.ok) x.say(RS_ALERT_FAILED) }}>{RS_ALERT_LABEL}</MenuItem>}
         {x.liveSortEligible && <MenuItem hint={x.liveSortOn ? 'on' : 'off'} onSelect={() => x.setLiveSortOn(v => !v)}>Re-sort by live price</MenuItem>}
         <MenuItem onSelect={x.exportCsv}>Export CSV</MenuItem>
@@ -184,7 +185,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   }
   return (
     <FloatMenusContext.Provider value={true}>
-      <div ref={pageRef} className={css.results} data-testid={`results-${id}`} data-lead={lead ? '' : undefined}
+      <div ref={pageRef} className={css.results} style={lookStyle(opts.settings)} data-testid={`results-${id}`} data-lead={lead ? '' : undefined}
         onKeyDownCapture={x.markTouched} onPointerDownCapture={x.markTouched} onWheelCapture={x.markTouched}>
         {row ? createPortal(head, row) : head}
         {bar}

@@ -19,6 +19,7 @@ import { ChartHostOverlayContext } from '../../charts/widgets/chartHostOverlay'
 import UIcon from '../../../components/ui/UIcon'
 import styles from '../../charts/ChartsWorkspace.module.css'
 import usePivotLines from '../focus/usePivotLines'
+import AddGhost from './AddGhost'
 import { COLS, ROWS } from './boardModel'
 import { useBus, useScreenerBoard } from './screenBus'
 import { TYPES } from './widgetTypes'
@@ -60,7 +61,7 @@ export const BoardWidget = memo(function BoardWidget({ widget: w, acts, ...frame
   )
 })
 
-export default function ScreenerBoard({ widgets: stored, api, acts, gap, merged, body, onAdd }) {
+export default function ScreenerBoard({ widgets: stored, api, acts, gap, merged, body, onAdd, pending = null, setPending, onPlace }) {
   // Measured before the first paint, so the board is drawn once, at its size. `body` is the element that
   // holds the board, handed in once it exists: a parent's ref is still empty when this effect first runs.
   const [size, setSize] = useState(null)
@@ -123,6 +124,7 @@ export default function ScreenerBoard({ widgets: stored, api, acts, gap, merged,
         <MergedSeamOverlay widgets={widgets} cols={COLS} rows={ROWS} colWidth={size.width / COLS} rowHeight={size.rowHeight} minWFor={minWFor} minHFor={minHFor}
           onResize={(next, done) => { if (done) { api.acceptBoxes(next); setSeam(null) } else setSeam(next) }} />
       )}
+      {pending && size && <AddGhost widgets={stored} pending={pending} setPending={setPending} onPlace={onPlace} body={body} gap={merged ? 0 : gap} rowHeight={size.rowHeight} />}
       {stored.length === 0 && (
         <div className={styles.emptyBoard} data-testid="empty-board">
           <div className={styles.emptyBoardTitle}>This board is empty</div>

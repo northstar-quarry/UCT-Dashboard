@@ -21,7 +21,13 @@
 .quiet:hover { background: var(--scr-soft); }
 .n { margin-left: 5px; padding: 0 5px; border-radius: 5px; background: var(--scr-soft-hi); color: var(--scr-bright); font-size: 11px; font-variant-numeric: tabular-nums; }
 .spacer { flex: 1 1 0; min-width: 0; }
+/* when the data is from: always one line */
+.spacer + *, .spacer + * button { flex: none; white-space: nowrap; }
 .note { display: flex; align-items: center; gap: 10px; flex: none; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--scr-line); font-size: 12px; line-height: 1.45; color: var(--scr-dim); }
+
+/* Why it's here, Screens: a root of their own to wear colours on */
+.reader { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.reader > * { flex: 1 1 auto; min-height: 0; }
 
 .empty { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; height: 100%; box-sizing: border-box; padding: 16px; font-family: var(--font-sans); font-size: 13px; line-height: 1.5; color: var(--scr-dim); }
 .empty p { margin: 0; }
@@ -30,3 +36,5 @@
 /* the market sentence on one row with its button beside it */
 .note > :global([role='note']) { flex: 1 1 auto; flex-wrap: nowrap; }
 .head :global([data-guide='screener.screens'] > svg) { flex: none; }
+/* the frame's own icon stands in front of it */
+.head :global([data-guide='screener.screens'] > svg:first-child) { display: none; }

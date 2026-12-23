@@ -6,8 +6,8 @@ import { MENU_TYPES, RESULTS, SCREENER_WIDGETS, SCREENS, WHY } from './widgetTyp
 
 const parts = {
   [RESULTS]: { component: ResultsWidget, props: ({ colorKey, opts, onOptsChange, groupId }) => ({ id: groupId, color: colorKey, opts, onOptsChange }) },
-  [WHY]: { component: WhyWidget, props: ({ colorKey }) => ({ color: colorKey }) },
-  [SCREENS]: { component: ScreensWidget, props: ({ colorKey }) => ({ color: colorKey }) },
+  [WHY]: { component: WhyWidget, props: ({ colorKey, opts, onOptsChange }) => ({ color: colorKey, opts, onOptsChange }) },
+  [SCREENS]: { component: ScreensWidget, props: ({ colorKey, opts, onOptsChange }) => ({ color: colorKey, opts, onOptsChange }) },
 }
 export const SCREENER_HOST = Object.freeze({
   types: Object.freeze(Object.fromEntries(Object.entries(parts).map(([type, p]) => [type, Object.freeze({ ...p, label: SCREENER_WIDGETS[type].label, icon: SCREENER_WIDGETS[type].icon })]))),

@@ -118,7 +118,7 @@ export default function useScreenerWorkspace(tier = null) {
 
   const api = useMemo(() => ({
     pickBoard: id => apply(model.pickBoard, [id], false),
-    addWidget: (type, extra) => apply(model.addWidget, [type, seed(), TYPES, extra]),
+    addWidget: (type, extra, chosen) => apply(model.addWidget, [type, seed(), TYPES, extra, chosen]),
     removeWidget: id => apply(model.removeWidget, [id]),
     duplicateWidget: id => apply(model.duplicateWidget, [id, seed(), TYPES]),
     replaceWidget: (id, next) => apply(model.replaceWidget, [id, next, TYPES], model.isBoardEdit(stateRef.current, id, next)),

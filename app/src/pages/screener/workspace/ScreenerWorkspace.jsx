@@ -28,8 +28,9 @@ import styles from '../../charts/ChartsWorkspace.module.css'
 import { SAVED_SCREEN_PARAM } from '../shell/useScreenSpec'
 import '../focus/FocusMenus.module.css'
 import { backFromBuilder, clearArrivalFromAddress, handToBuilder, readArrival, savedScreen } from './arrival'
+import { boardColors, dress, undress, withValues } from './boardColors'
 import BoardTabs from './BoardTabs'
-import { inOrder } from './boardModel'
+import { inOrder, roomFor } from './boardModel'
 import useBoardLook from './boardLook'
 import { presetsFor } from './presets'
 import { createScanBatcher } from './scanBatch'
@@ -39,7 +40,7 @@ import { SCREENER_HOST } from './screenerWidgets'
 import useActs from './useActs'
 import useScreenerWorkspace from './useScreenerWorkspace'
 import { AddWidgetMenu, LayoutsMenu, ToolsMenu } from './WorkspaceMenus'
-import { RESULTS, typeMeta, typeName } from './widgetTypes'
+import { RESULTS, TYPES, typeMeta, typeName } from './widgetTypes'
 import css from './Workspace.module.css'
 
 const WidgetSettingsWindow = lazy(() => import('../../charts/density/WidgetSettingsWindow'))
@@ -48,6 +49,7 @@ const StructureProvenance = lazy(() => import('../../../components/screener/Stru
 const ScannerShell = lazy(() => import('../shell/ScannerShell'))
 const SHOT_EXCLUDE = [styles.rzHandle, styles.rzPlaceholder]
 const NO_CHROME = Object.freeze({})
+const NO_ROOM = 'There is no room left on this board for that widget. Close or shrink one first.'
 const UNSAVED = {
   'too-big': 'These boards are too big to save. Remove a widget or a board.',
   unread: 'Your boards could not be read, so changes here are not saved.',
@@ -72,8 +74,7 @@ function arrangementOf(widgets) {
 const nothing = () => {}
 function Preview({ widget }) {
   const live = useContext(WorkspaceContext), board = useScreenerBoard()
-  // `groupSyms` and `groupTfs` are getters: copied as they are, never read here.
-  const quiet = useMemo(() => Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(live), setGroupSym: { value: nothing, enumerable: true } }), [live])
+  const quiet = useMemo(() => withValues(live, { setGroupSym: nothing }), [live])
   const ofBoard = useMemo(() => ({ ...board, bus: readOnlyBus(board.bus), visitFor: nothing, onKept: nothing, addResults: nothing }), [board])
   return (
     <WorkspaceContext.Provider value={quiet}>
@@ -100,14 +101,21 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const { prefs } = usePreferences()
   const chartsTheme = prefs?.charts_theme || 'default'
   const merged = settings.merged === true
-  const { density, attrs, gap, look } = useBoardLook(merged)
+  const setTheme = useCallback(theme => api.setSetting('theme', theme ? { id: theme.id, name: theme.name } : undefined), [api])
+  const { density, attrs, gap, look } = useBoardLook(merged, settings.theme, setTheme)
 
   // Every chart here draws the member's own /charts chart, and an edit to its settings goes there.
-  const { withMain, splitOpts } = useFollowMainChart()
-  const widgets = useMemo(() => board.widgets.map(w => (w.type === 'chart' ? withMain(w) : w)), [board.widgets, withMain])
+  const { mainSettings, withMain, splitOpts } = useFollowMainChart()
+  // Every other widget wears the board's colours: that chart's, unless the member chose otherwise.
+  const colors = useMemo(() => boardColors(settings, mainSettings || prefs?.chart_settings), [settings, mainSettings, prefs?.chart_settings])
+  const widgets = useMemo(() => dress(board.widgets.map(w => (w.type === 'chart' ? withMain(w) : w)), colors), [board.widgets, withMain, colors])
   const widgetCanvasById = useMemo(() => Object.fromEntries(widgets.map(w => [w.id, widgetOwnChrome(w, chartsTheme)]).filter(([, c]) => c)), [widgets, chartsTheme])
   const widgetCanvasByType = useMemo(() => ({ ...NO_CHROME, chart: chartTypeCanvasEntry(prefs?.chart_settings, chartsTheme) }), [prefs?.chart_settings, chartsTheme])
-  const live = useDrillWorkspace({ chartsTheme, widgetCanvasByType, widgetCanvasById })
+  const drill = useDrillWorkspace({ chartsTheme, widgetCanvasByType, widgetCanvasById })
+  const matching = settings.match !== false
+  const live = useMemo(() => withValues(drill, {
+    matchChart: { on: matching, chartId: null }, setMatchChart: on => api.setSetting('match', on ? undefined : false),
+  }), [drill, matching, api])
 
   // ── what the widgets share ──
   const [bus] = useState(createScreenBus)
@@ -122,10 +130,11 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
     return () => { here = false }
   }, [wait])
   const mainList = arrangementOf(board.widgets).lists[0] || null
+  const newResults = (color, opts = null) => ({ color: /^[A-H]$/.test(color) ? color : 'A', opts: { rows: 'line', nth: arrangementOf(board.widgets).lists.length, ...(opts || {}) } })
   const shared = useActs({
     visitFor: id => (arrival && id === mainList ? (arrival.wait ? WAITING : arrival) : null),
     onKept: id => { if (arrival && id === mainList) { setArrival(null); clearArrivalFromAddress() } },
-    addResults: (color, opts = null) => api.addWidget(RESULTS, { color: /^[A-H]$/.test(color) ? color : 'A', opts: { rows: 'line', nth: arrangementOf(board.widgets).lists.length, ...(opts || {}) } }),
+    addResults: (color, opts = null) => api.addWidget(RESULTS, newResults(color, opts)),
   })
   // `arrival` is in the value on purpose: a widget waiting for a shared screen draws when it is here.
   const ofBoard = useMemo(() => ({ bus, ask, arrival, ...shared }), [bus, ask, arrival, shared])
@@ -145,11 +154,12 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const [away, setAway] = useState([]) // ids
   const back = useCallback(id => setAway(a => (a.includes(id) ? a.filter(x => x !== id) : a)), [])
   const placed = widgets.filter(w => !away.includes(w.id))
+  const stored = id => board.widgets.find(w => w.id === id)
   const acts = useActs({
     onRemove: id => { back(id); api.removeWidget(id) },
     onColor: (id, color) => api.setWidget(id, { color }),
-    onOpts: (id, opts) => api.setOpts(id, board.widgets.find(w => w.id === id)?.type === 'chart' ? splitOpts(opts) : opts),
-    onReplace: (id, next) => { if (next) api.replaceWidget(id, next.type === 'chart' ? { ...next, opts: splitOpts(next.opts) } : next) },
+    onOpts: (id, opts) => { const w = stored(id); if (w) api.setOpts(id, w.type === 'chart' ? splitOpts(opts) : undress(w, { ...w, opts }, colors).opts) },
+    onReplace: (id, next) => { if (next) api.replaceWidget(id, undress(stored(id), next.type === 'chart' ? { ...next, opts: splitOpts(next.opts) } : next, colors)) },
     onPopOut: id => setAway(a => (a.includes(id) ? a : [...a, id])),
   })
 
@@ -164,7 +174,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const optsFor = (key, opts) => {
     const [id, tabId] = String(key).split('~')
     if (!tabId) { acts.onOpts(id, opts); return }
-    const w = board.widgets.find(x => x.id === id)
+    const w = widgets.find(x => x.id === id)
     if (w) acts.onReplace(id, patchWidgetTabOpts(w, tabId, opts))
   }
   const showTab = useCallback((id, index) => { const w = board.widgets.find(x => x.id === id); if (w) api.replaceWidget(id, setActiveWidgetTab(w, index)) }, [api, board.widgets])
@@ -181,7 +191,19 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
     setBuilder(null)
   }
   const [body, setBody] = useState(null)
-  const addWidget = type => (type === RESULTS ? shared.addResults('A') : api.addWidget(type))
+  // From the Add widget menu. One that others must give up room for is shown first (AddGhost.jsx).
+  const [pending, setPending] = useState(null) // { board, type, extra, place, mutations }
+  const [refused, setRefused] = useState(null) // the widgets it was refused beside: any change to them takes the words away
+  const addWidget = type => {
+    const extra = type === RESULTS ? newResults('A') : undefined
+    const room = roomFor(board.widgets, type, TYPES)
+    setRefused(room ? null : board.widgets)
+    if (!room) return
+    if (room.resize.length) setPending({ board: board.id, type, extra, place: room.box, mutations: room.resize })
+    else api.addWidget(type, extra)
+  }
+  const placePending = () => { api.addWidget(pending.type, pending.extra, { box: pending.place, resize: pending.mutations }); setPending(null) }
+  const refusal = refused === board.widgets ? NO_ROOM : null
 
   if (builder) {
     return (
@@ -214,7 +236,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                     ['book', 'Methodology', () => setSheet('methodology')],
                     ['library', 'Structure library', () => setSheet('library')],
                   ]} />
-                  <span className={styles.tbSpacer}>{UNSAVED[save] && <span className={css.said} role="status">{UNSAVED[save]}</span>}</span>
+                  <span className={styles.tbSpacer}>{(UNSAVED[save] || refusal) && <span className={css.said} role="status">{UNSAVED[save] || refusal}</span>}</span>
                   <WorkspaceShotButton getBoard={() => body} layoutName={board.name} excludeClasses={SHOT_EXCLUDE} />
                   <button type="button" className={styles.tbIcon} aria-pressed={merged} aria-label={merged ? 'Unmerge Widgets' : 'Merge Widgets'}
                     title={merged ? 'Unmerge widgets: unlock the board and restore widget borders' : 'Merge widgets: lock the board in place, remove all borders, and blend every widget together'}
@@ -225,7 +247,8 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                   <div className={styles.workspaceMainCol}>
                     <main ref={setBody} className={`${styles.workspaceBody} ${merged ? styles.workspaceBodyMerged : ''}`}>
                       {waiting ? <div className={css.waiting}><SkeletonTable rows={12} cols={6} /></div>
-                        : body && <ScreenerBoard key={board.id} widgets={placed} api={api} acts={acts} gap={gap} merged={merged} body={body} onAdd={() => setAdding(true)} />}
+                        : body && <ScreenerBoard key={board.id} widgets={placed} api={api} acts={acts} gap={gap} merged={merged} body={body} onAdd={() => setAdding(true)}
+                          pending={pending?.board === board.id ? pending : null} setPending={setPending} onPlace={placePending} />}
                     </main>
                   </div>
                 </div>
@@ -236,7 +259,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                 ))}
                 {page && (
                   <Suspense fallback={null}>
-                    <WidgetSettingsWindow page={page} setPage={setPage} onClose={() => setPage(null)} widgets={placed} labelOf={typeName} iconOf={t => typeMeta(t).icon || 'board'}
+                    <WidgetSettingsWindow page={page} setPage={setPage} onClose={() => setPage(null)} widgets={widgets} labelOf={typeName} iconOf={t => typeMeta(t).icon || 'board'}
                       density={density} densityDom={attrs} theme={chartsTheme} setSlotEl={setSlotEl} onOptsFor={optsFor} onShowTab={showTab} onPanelReset={() => panelReset.current?.()}
                       renderPreview={w => <Preview widget={w} />} />
                   </Suspense>

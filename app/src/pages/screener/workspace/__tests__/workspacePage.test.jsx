@@ -76,6 +76,7 @@ const sym = (color = 'A') => screen.getAllByTestId(`chart-${color}`)[0].dataset.
 // The grid writes percentages of its width (the body's, less 6 px a side) until something moves, then pixels.
 const px = v => Math.round(v.endsWith('%') ? parseFloat(v) * (box.clientWidth - 12) / 100 : parseFloat(v))
 const boxes = () => [...document.querySelectorAll('[data-widget-id]')].map(el => [el.dataset.widgetId, ...['left', 'top', 'width', 'height'].map(k => px(el.style[k]))].join(' '))
+const savedWidgets = () => prefPosts(WORKSPACE_PREF).at(-1)?.boards[0].widgets || []
 const saved = async () => { await waitFor(() => expect(prefPosts(WORKSPACE_PREF).length).toBeGreaterThan(0), { timeout: 3000 }); return prefPosts(WORKSPACE_PREF).at(-1).boards[0].widgets }
 const settle = ms => act(() => new Promise(r => setTimeout(r, ms)))
 
@@ -166,6 +167,34 @@ describe('the board', () => {
     await rowOf('w-r', 'NVDA')
     fireEvent.click(screen.getByText('recolour A'))
     await waitFor(() => expect(chartsWrites().map(b => [b.key, JSON.stringify(b.value).includes('edited')])).toEqual([['charts_workspace_layout', true]]), { timeout: 3000 })
+  })
+  test("the gear opens the widget's page in Widget settings, and a change there is this widget's", async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    expect(widget('w-r').querySelector('[data-testid="results-w-r"]').style.background).toBeTruthy() // it wears the chart
+    fireEvent.click(inWidget('w-r').getByRole('button', { name: 'Results settings' }))
+    const slot = await screen.findByTestId('widget-settings-slot', {}, { timeout: 5000 })
+    fireEvent.click(await within(slot).findByText('Company logos', {}, { timeout: 5000 }))
+    await waitFor(() => expect(savedWidgets().find(w => w.id === 'w-r').opts.logos).toBe(true), { timeout: 3000 })
+    const kept = savedWidgets().find(w => w.id === 'w-r').opts
+    expect(kept.settings).toBeUndefined()
+    expect(kept.ownLook).toBeUndefined()
+    expect(kept.screen.id).toBe(ONE.id)
+  })
+  test('a widget that others must give up room for is shown before it is placed, and Cancel leaves the board alone', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    const add = () => { fireEvent.click(screen.getByRole('button', { name: 'Add widget' })); fireEvent.click(document.querySelector(`[data-add-widget="${SCREENS}"]`)) }
+    add()
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    expect(document.querySelectorAll('[data-widget-id]')).toHaveLength(3)
+    add()
+    await screen.findByRole('button', { name: 'Place' })
+    expect(document.querySelectorAll('[data-widget-id]')).toHaveLength(3)
+    fireEvent.keyDown(window, { key: 'Enter' })
+    await waitFor(() => expect(document.querySelectorAll('[data-widget-id]')).toHaveLength(4))
+    expect((await saved()).map(w => w.type)).toContain(SCREENS)
+    expect(screen.queryByRole('button', { name: 'Place' })).toBeNull()
   })
   test('a pop-up the browser blocks leaves the widget on the board', async () => {
     const was = window.open
