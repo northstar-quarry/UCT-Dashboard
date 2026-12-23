@@ -80,6 +80,22 @@ describe('its limits', () => {
     const got = run('plot(k > 0 ? x[k - 1] : -1)')
     for (let i = 0; i < N; i += 1) expect(got[i], `bar ${i}`).toBeCloseTo(K[i] > 0 ? at(X, i, K[i] - 1) : -1, 7)
   })
+  it.each([['x', X], ['close', S[3]]])('⭐ ...whatever the test is: a true / false variable, `na` on some bars, a number (`%s`)', (name, series) => {
+    for (const [test, taken] of [['var bool g = false\ng := k > 0\n@g', (i) => K[i] > 0], ['var bool g = na\ng := close > open ? na : true\n@g', (i) => K[i] > 0], ['@k', (i) => K[i] !== 0]]) {
+      const [lines, cond] = test.split('@')
+      const got = run(`${lines}plot(${cond} ? ${name}[k - 1] : -1)`)
+      for (let i = 0; i < N; i += 1) expect(got[i], `${cond}, bar ${i}`).toBeCloseTo(taken(i) ? at(series, i, K[i] - 1) : -1, 7)
+    }
+  })
+  it('⭐ a fraction is cut, of a price as of a value', () => {
+    const got = run('plot(close[k / 2 + 0.4])')
+    for (let i = 0; i < N; i += 1) {
+      const w = at(S[3], i, Math.trunc(K[i] / 2 + 0.4))
+      if (Number.isNaN(w)) expect(got[i]).toBeNaN()
+      else expect(got[i], `bar ${i}`).toBeCloseTo(w, 7)
+    }
+    expect(K.some((k) => k % 2 === 1)).toBe(true)
+  })
   it('⛔ a name born in a loop of a block keeps its refusal: no reading shows its past', () => {
     const r = build('float y = na\nif close > open\n    for i = 0 to 2\n        b = close * i\n        y := b[k + 1]\nplot(y)')
     expect(r.ok).toBe(false)

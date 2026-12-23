@@ -15,7 +15,7 @@
       "mutant": "a window in a loop counts every pass",
       "file": "app/src/components/chart/engine/runtime/vm.js",
       "from": "            if (save.bar === committed) winObsN[wi] = save.n\n",
-      "to": "",
+      "to": "            if (save.bar === committed) save.n = winObsN[wi]\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
       "expectRed": "TradingView"
     },
@@ -77,8 +77,8 @@
       "id": "OH1",
       "mutant": "a fractional look-back into a price is rounded",
       "file": "app/src/components/chart/engine/runtime/vm.js",
-      "from": "          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)\n          // ⭐ a STRICT read",
-      "to": "          const n = Number.isNaN(raw) ? 0 : Math.round(raw)\n          // ⭐ a STRICT read",
+      "from": "where rounding misses 235 and 350)\n          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)",
+      "to": "where rounding misses 235 and 350)\n          const n = Number.isNaN(raw) ? 0 : Math.round(raw)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
       "expectRed": "openHistoryOffset"
     },
@@ -97,15 +97,6 @@
       "file": "app/src/components/chart/engine/runtime/vm.js",
       "from": "            if (histPlan[historyBase + a].strict === true) {",
       "to": "            if (false) {",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
-      "expectRed": "openHistoryOffset"
-    },
-    {
-      "id": "OH4",
-      "mutant": "both arms of a choice are read",
-      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "          return openReads > before || readsMatrix",
-      "to": "          return readsMatrix",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
       "expectRed": "openHistoryOffset"
     },
@@ -133,6 +124,15 @@
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
       "from": "      depth = MAX_BARS_BACK_CEILING\n    }\n    if (depth === 0) return read(varSlot)\n    const h = owner !== null\n      ? fnHistorySlotFor(owner, varSlot, depth, at, strict)",
       "to": "      depth = 10\n    }\n    if (depth === 0) return read(varSlot)\n    const h = owner !== null\n      ? fnHistorySlotFor(owner, varSlot, depth, at, strict)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
+      "expectRed": "openHistoryOffset"
+    },
+    {
+      "id": "OH4",
+      "mutant": "both arms of a choice are read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          return openReads > before || readsMatrix",
+      "to": "          return readsMatrix",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
       "expectRed": "openHistoryOffset"
     }
