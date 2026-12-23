@@ -30,6 +30,9 @@ THE CLASSES of a compared (symbol, tf, day), per bucket:
   basis         the day's shared closes sit at ONE ratio off 1 (a split the store has not applied, or applied twice):
                 the whole day is `basis` and none of its buckets is counted as drift (refused, as the plan says)
 Day verdicts: `match` (the store's digest equals the lake's: no piece read), `differs` (with the classes above),
+`store_absent` (the store holds no arbitrable row of the series that day while the lake does: never counted as holes,
+PR4 must not fill it), `unclassified` (the digests differ but this interpreter cannot decode a piece: brotli is not in
+the production image, so on a pod without it every differing cell is this; never a class, never clean),
 `lake_unproven` (the lake's piece, at the grain, does not hash to its own digest: a spike repair laid over, or a stale
 fold; classes are still listed, PR4 must not act on them), or a SKIP that is never a clean verdict: `not_in_scope`,
 `lake_read_failed`, `store_read_failed`. A DAY is skipped whole (`skipped_days`) as `unsettled` (R3), `no_digest` or
@@ -42,9 +45,17 @@ READ-ONLY. bars.db is opened `file:...?mode=ro` (SQLITE_OPEN_READONLY): a SELECT
 clustered primary key, never BEGIN IMMEDIATE, so it never takes the store's write lock (a WAL reader does not block the
 writer). The lake is read with GETs only. The one file this writes is its own report (and, with --state, its cursor).
 
+UNIVERSE. `--symbols`, or every symbol of the days' digests PLUS the store's own tickers holding a row of the window
+(found by key seeks, `store_tickers`: the `lake_absent` junk the digests cannot name); the report's `universe` says how
+many and whether that walk completed.
+
+PREFLIGHT. The CLI reads the lake's `state/` (the digest listing and the split reference) BEFORE it opens bars.db, and
+exits 4 with one line naming why when it cannot.
+
 BOUNDED. `--max-cells` symbol-days (2,000), `--max-reads` lake object reads (listing aside: the split reference,
 digests, an index and a piece per symbol and period; 1,500), `--budget-s` seconds
-(600), the deadline checked before every symbol and every read. Off-hours only (20:00-04:00 ET on weekdays, any hour on
+(600), the deadline checked before every symbol and every read, and every R2 GET bounded by its own timeout (GET_TIMEOUT_S, 2
+attempts), so a pass ends within budget_s + ~50 s. Off-hours only (20:00-04:00 ET on weekdays, any hour on
 weekends) unless `--any-hour`. Thin symbols first (their 60m volume in the first digest, ORDER only: no verdict comes
 from it). `--state PATH` resumes a cut run at the next symbol.
 
@@ -85,7 +96,7 @@ VERSION = 1
 #: bars-api's intraday tfs and the lake series each is compared with (bars-api's 60 is the rth grid, the lake's `60`)
 TFS = ("1", "5", "15", "30", "60")
 CLASSES = ("junk", "hole", "rounding", "volume_grain", "drift", "basis")
-SKIPS = ("not_in_scope", "lake_read_failed", "store_read_failed")
+SKIPS = ("not_in_scope", "lake_read_failed", "store_read_failed", "unclassified")
 #: R6: how many 15m parts a bucket of the series holds at most (the `volume_grain` tolerance in shares)
 PARTS_OF = {"1": 1, "5": 1, "15": 1, "30": 2, "60": 4}
 #: `basis`: at least this many shared buckets, their median close ratio outside [1 - BASIS_OFF, 1 + BASIS_OFF], and
@@ -95,6 +106,9 @@ MAX_CELLS, MAX_READS, BUDGET_S = 2000, 1500, 600.0
 #: keys listed per class and cell in the report (PR4 re-derives every key it acts on; this is evidence, not a work list)
 KEYS_LISTED = 200
 DEFAULT_BUCKET, DEFAULT_PREFIX = "uct-bars-snapshots", "hist/"
+#: one R2 GET's own bound (2 attempts x (connect GET_TIMEOUT_S / 4 + read GET_TIMEOUT_S)): with the deadline checked
+#: before every GET, a pass ends within budget_s + 50 s
+GET_TIMEOUT_S = 20
 
 
 # ── the store side ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -112,6 +126,37 @@ def store_rows(conn: sqlite3.Connection, ticker: str, tf: str, day: str) -> List
     ctx = bucketing.day_context(bucketing.to_ymd(day))
     return conn.execute("SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? ORDER BY ts",
                         (ticker, tf, int(ctx.mid0), int(ctx.mid1))).fetchall()
+
+
+def store_tickers(conn: sqlite3.Connection, days: Sequence[str], tfs: Sequence[str], deadline: float,
+                  clock: Callable[[], float] = time.monotonic) -> Tuple[List[str], bool]:
+    """The store's tickers holding at least one row of `tfs` inside the days' window, by SEEKS on the clustered
+    (ticker, tf, ts) key (the next ticker after the last one, then one LIMIT 1 per tf): never a scan of the table.
+    Returns (tickers, complete); `complete` is False when the deadline cut the walk."""
+    lo = int(bucketing.day_context(bucketing.to_ymd(min(days))).mid0)
+    hi = int(bucketing.day_context(bucketing.to_ymd(max(days))).mid1)
+    out, last = [], ""
+    while True:
+        if clock() >= deadline:
+            return out, False
+        row = conn.execute("SELECT ticker FROM ohlcv WHERE ticker > ? ORDER BY ticker LIMIT 1", (last,)).fetchone()
+        if row is None:
+            return out, True
+        last = row[0]
+        for tf in tfs:
+            if conn.execute("SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<? LIMIT 1",
+                            (last, tf, lo, hi)).fetchone():
+                out.append(last)
+                break
+
+
+def pieces_available() -> bool:
+    """Can this interpreter decode a lake piece? (brotli: in CI, not in the production image.)"""
+    try:
+        import brotli  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 def store_grain(rows: Sequence[tuple], tf: str, day: str) -> Tuple[np.ndarray, int, int]:
@@ -146,12 +191,40 @@ class Lake:
 
     def __init__(self, get: Callable, listdir: Callable[[str], List[str]], *, max_reads: int = MAX_READS):
         self._get, self._list, self.max_reads, self.reads = get, listdir, max_reads, 0
+        #: set by `run`: no GET starts at or past it (each GET is itself bounded: `r2_lake`'s GET_TIMEOUT_S)
+        self.deadline: Optional[float] = None
+        self.clock: Callable[[], float] = time.monotonic
+        self._splits: Optional[bytes] = None
 
     def get(self, key: str, start: Optional[int] = None, length: Optional[int] = None):
+        if self.deadline is not None and self.clock() >= self.deadline:
+            raise BudgetExceeded("time")
         if self.reads >= self.max_reads:
             raise BudgetExceeded("reads")
         self.reads += 1
         return self._get(key, start, length)
+
+    def splits_blob(self) -> bytes:
+        """`state/splits.json`, read once per pass (the preflight's read is the pass's)."""
+        if self._splits is None:
+            blob = self.get("state/splits.json")
+            if blob is None:
+                raise LakeError("no split reference (state/splits.json)")
+            self._splits = blob
+        return self._splits
+
+    def preflight(self) -> Optional[str]:
+        """None when the lake's state/ answers (a digest listing and the split reference); else ONE line naming why,
+        before any store read. Exception TYPES only: never a key, a URL or a message that could carry one."""
+        try:
+            if not self.digest_days():
+                return "no day digest under state/digests/"
+            self.splits_blob()
+        except LakeError as e:
+            return str(e)
+        except Exception as e:  # noqa: BLE001
+            return f"lake state/ unreadable ({type(e).__name__})"
+        return None
 
     def digest_days(self) -> List[str]:
         names = self._list("state/digests/") or self._list("digests/")
@@ -210,7 +283,8 @@ def r2_lake(bucket: str = DEFAULT_BUCKET, prefix: str = DEFAULT_PREFIX, *, max_r
     env = os.environ
     s3 = boto3.client("s3", endpoint_url=env["DATA_SYNC_ENDPOINT_URL"], aws_access_key_id=env["DATA_SYNC_ACCESS_KEY"],
                       aws_secret_access_key=env["DATA_SYNC_SECRET_KEY"], region_name=env.get("DATA_SYNC_REGION", "auto"),
-                      config=Config(retries={"max_attempts": 4, "mode": "standard"}, read_timeout=60))
+                      config=Config(retries={"total_max_attempts": 2, "mode": "standard"},
+                                    connect_timeout=GET_TIMEOUT_S // 4, read_timeout=GET_TIMEOUT_S))
 
     def get(key, start, length):
         kw = {"Bucket": bucket, "Key": prefix + key}
@@ -369,6 +443,15 @@ def compare_cell(ticker: str, tf: str, day: str, digest: dict, rows: Sequence[tu
     if factor == 1 and cell_of(store) == lake_cell:
         rec["verdict"] = "match"
         return rec
+    if store.shape[0] == 0:
+        # the store holds NOTHING of this series that day (never fetched, or cut by a series start): not N holes of a
+        # series it covers. PR4 must not fill it as holes.
+        rec["verdict"] = "store_absent"
+        return rec
+    if not pieces_available():
+        # brotli absent (the production image): the digest says the cell differs, the piece cannot say how
+        rec["verdict"] = "unclassified"
+        return rec
     if row is None or not lake_cell:
         # the lake holds no bar of this series that day: every stored arbitrable bucket is one the lake lacks
         rec.update(verdict="differs", lake_absent=row is None)
@@ -457,12 +540,12 @@ def run(conn: sqlite3.Connection, lake: Lake, days: Sequence[str], *, symbols: O
     tot = report["totals"]
     digests: Dict[str, dict] = {}
     tables: Dict[str, list] = {}
+    lake.deadline, lake.clock = deadline, clock
+    report["pieces"] = pieces_available()
     try:
         listing = lake.digest_days()
-        blob = lake.get("state/splits.json")
-        if blob is None:
-            raise LakeError("no split reference")
-        tables = split_tables(json.loads(blob.decode("utf-8")), as_of or datetime.now(_ET).date().isoformat())
+        tables = split_tables(json.loads(lake.splits_blob().decode("utf-8")),
+                              as_of or datetime.now(_ET).date().isoformat())
         for d in days:
             if d not in listing:
                 report["skipped_days"][d] = "no_digest"
@@ -481,17 +564,25 @@ def run(conn: sqlite3.Connection, lake: Lake, days: Sequence[str], *, symbols: O
                     if symbols:          # memory: keep only the asked symbols' cells (a whole day is ~12.8k symbols)
                         doc["symbols"] = {x: doc["symbols"][x] for x in symbols if x in doc["symbols"]}
                     digests[d] = doc
-    except BudgetExceeded:
-        report["stopped"] = "reads"
+    except BudgetExceeded as e:
+        report["stopped"] = "time" if str(e) == "time" else "reads"
     except Exception as e:  # noqa: BLE001  the listing or the split reference: nothing can be judged
         report["stopped"] = "lake_unreadable"
         report["error"] = type(e).__name__
     if report["stopped"]:
         digests = {}
     universe = set(symbols) if symbols else set()
-    if not symbols:
+    report["universe"] = {"asked": len(universe)} if symbols else None
+    if not symbols and digests:
         for doc in digests.values():
             universe |= set(doc["symbols"])
+        # the store's own tickers the digests lack (lake_absent junk): found by key seeks, never a table scan
+        extra, complete = store_tickers(conn, sorted(digests), tfs, deadline, clock)
+        extra = [x for x in extra if x not in universe]
+        report["universe"] = {"digest": len(universe), "store_only": len(extra), "store_scan": complete}
+        universe |= set(extra)
+        if not complete:
+            report["stopped"] = "time"
     order = thin_first(next(iter(digests.values()), None), universe) if digests else []
     report["symbols_total"] = len(order)
     cells = 0
@@ -578,11 +669,15 @@ def summary_line(report: dict) -> str:
     tot = report["totals"]
     cls = {c: sum(tot["classes"][tf][c] for tf in tot["classes"]) for c in CLASSES}
     v = tot["verdicts"]
-    return ("[lake-parity] (dry) days=%d skipped_days=%d symbols=%d/%d cells=%d match=%d differs=%d lake_unproven=%d "
+    u = report.get("universe") or {}
+    return ("[lake-parity] (dry) days=%d skipped_days=%d symbols=%d/%d store_only=%s cells=%d match=%d differs=%d "
+            "lake_unproven=%d store_absent=%d unclassified=%d pieces=%s "
             "skipped=%d %s outside_session=%d left_out_r2=%d reads=%d elapsed=%.1fs stop=%s" % (
                 len(report["days"]) - len(report["skipped_days"]), len(report["skipped_days"]),
-                report.get("symbols_done", 0), report.get("symbols_total", 0), tot["cells"], v.get("match", 0),
-                v.get("differs", 0), v.get("lake_unproven", 0),
+                report.get("symbols_done", 0), report.get("symbols_total", 0),
+                u.get("store_only", "-") if u.get("store_scan", True) else f"{u.get('store_only')}(cut)",
+                tot["cells"], v.get("match", 0), v.get("differs", 0), v.get("lake_unproven", 0),
+                v.get("store_absent", 0), v.get("unclassified", 0), "on" if report.get("pieces") else "off",
                 sum(n for k, n in v.items() if k in SKIPS), " ".join(f"{c}={cls[c]}" for c in CLASSES),
                 tot["outside_session"], tot["left_out_r2"], report.get("reads", 0), report.get("elapsed_s", 0.0),
                 report.get("stopped") or "end"))
@@ -632,6 +727,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         prev = json.loads(Path(state).read_text("utf-8"))
         if prev.get("key") == key and isinstance(prev.get("next"), int):
             start = prev["next"]
+    why = lake.preflight()
+    if why:
+        print(f"[lake-parity] refused: {why}", file=sys.stderr)
+        return 4
     conn = open_store(a.db)
     try:
         rep = run(conn, lake, parse_days(a.days), symbols=syms or None, tfs=[t for t in a.tfs.split(",") if t],

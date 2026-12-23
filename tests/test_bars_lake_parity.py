@@ -498,3 +498,93 @@ def test_the_summary_line_and_the_report_carry_no_price(world):
 
 def test_d_w_m_are_never_compared():
     assert not set(LP.TFS) & {"D", "W", "M"}
+
+
+# ── review of #6216: brotli, store_absent, store-only symbols, the per-GET deadline, the preflight ─────────────────
+
+def test_the_module_imports_without_brotli():
+    """The production image has no brotli (tests/ci-only-packages.txt): importing the pass must not need it."""
+    import subprocess
+    import sys
+    code = ("import sys; sys.modules['brotli'] = None; import api.services.bars_lake_parity as m; "
+            "assert m.pieces_available() is False; print('ok')")
+    r = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                       text=True, timeout=120)
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr[-1500:]
+
+
+def test_without_brotli_a_differing_cell_is_unclassified_never_a_class(world, monkeypatch):
+    tmp, per_day, lake = world
+    monkeypatch.setattr(LP, "pieces_available", lambda: False)
+    rows = full_store(per_day)
+    rows.remove(next(r for r in rows if r[:2] == ("AAA", "60") and r[2] < ts(D2, 0, 0)))
+    rep = run_on(tmp, lake, rows)
+    c = only(rep, "AAA", "60", D1)
+    assert c["verdict"] == "unclassified" and "classes" not in c and rep["pieces"] is False
+    assert all(n == 0 for tf in rep["totals"]["classes"].values() for n in tf.values())
+
+
+def test_a_series_the_store_holds_nothing_of_is_store_absent_never_holes(world):
+    tmp, per_day, lake = world
+    rows = [r for r in full_store(per_day) if not (r[:2] == ("BBB", "15") and r[2] < ts(D2, 0, 0))]
+    rep = run_on(tmp, lake, rows)
+    c = only(rep, "BBB", "15", D1)
+    assert c["verdict"] == "store_absent" and "classes" not in c and c["lake_n"] > 0
+    assert rep["totals"]["classes"]["15"]["hole"] == 0
+    # one bar short is still a hole (store_absent fires only on an empty series)
+    rows2 = full_store(per_day)
+    rows2.remove(next(r for r in rows2 if r[:2] == ("BBB", "15") and r[2] < ts(D2, 0, 0)))
+    assert only(run_on(tmp, lake, rows2), "BBB", "15", D1)["classes"] == {"hole": 1}
+
+
+def test_a_full_run_also_walks_the_store_s_own_tickers(world):
+    tmp, per_day, lake = world
+    rows = full_store(per_day) + [("ZZZ", "60", ts(D1, 10, 30), 5.0, 5.0, 5.0, 5.0, 1),
+                                  ("OLD", "60", ts("2026-06-01", 10, 30), 5.0, 5.0, 5.0, 5.0, 1)]
+    rep = run_on(tmp, lake, rows)                                   # no --symbols: a full run
+    c = only(rep, "ZZZ", "60", D1)
+    assert c["classes"] == {"junk": 1} and c["lake_absent"] is True
+    assert rep["universe"] == {"digest": 2, "store_only": 1, "store_scan": True}
+    assert "OLD" not in {x["ticker"] for x in rep["cells"]}        # no row in the window: not walked in
+    assert " store_only=1 " in LP.summary_line(rep)
+
+
+def test_the_store_walk_is_bounded_by_the_deadline(world):
+    tmp, per_day, lake = world
+    db = make_store(tmp / "walk.db", full_store(per_day))
+    conn = LP.open_store(db)
+    got, complete = LP.store_tickers(conn, [D1, D2], LP.TFS, deadline=0.0, clock=lambda: 1.0)
+    assert (got, complete) == ([], False)
+    got, complete = LP.store_tickers(conn, [D1, D2], LP.TFS, deadline=10.0, clock=lambda: 1.0)
+    conn.close()
+    assert (got, complete) == (["AAA", "BBB"], True)
+
+
+def test_no_lake_get_starts_past_the_deadline(world):
+    tmp, per_day, lake = world
+    lk = LP.dir_lake(lake)
+    lk.deadline, lk.clock = 5.0, lambda: 6.0
+    with pytest.raises(LP.BudgetExceeded, match="time"):
+        lk.get("state/splits.json")
+    assert lk.reads == 0
+    t = [0.0]
+
+    def clock():                       # the deadline passes while the digests load
+        t[0] += 0.4
+        return t[0]
+    rep = run_on(tmp, lake, full_store(per_day), budget_s=1.0, clock=clock)
+    assert rep["stopped"] == "time" and rep["totals"]["cells"] == 0
+
+
+def test_the_preflight_refuses_before_any_store_read(world, tmp_path, capsys):
+    tmp, per_day, lake = world
+    empty = tmp_path / "emptylake"
+    empty.mkdir()
+    missing_db = tmp_path / "no-such.db"                         # opening it read-only would raise: it is never opened
+    assert LP.main(["one", "AAA", "--db", str(missing_db), "--lake", str(empty), "--days", D1, "--any-hour"]) == 4
+    err = capsys.readouterr().err.strip().splitlines()
+    assert err == ["[lake-parity] refused: no day digest under state/digests/"]
+    (lake / "state" / "splits.json").unlink()
+    assert LP.main(["one", "AAA", "--db", str(missing_db), "--lake", str(lake), "--days", D1, "--any-hour"]) == 4
+    assert "split reference" in capsys.readouterr().err
+    assert not missing_db.exists()

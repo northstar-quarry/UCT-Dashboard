@@ -83,13 +83,20 @@ import re
 import zlib
 from typing import Callable, Dict, Optional
 
-import brotli
 import numpy as np
 
 try:  # package import (tests, `python -m tools.history_lake.build`)
     from . import bucketing
 except ImportError:  # script mode: `python tools/history_lake/build.py`
     import bucketing  # type: ignore[no-redef]
+
+def _brotli():
+    """brotli, imported where a body is compressed or decompressed, never at import: the production image does not
+    install it (tests/ci-only-packages.txt), and bars-api's parity pass (api/services/bars_lake_parity.py) imports this
+    module for its paths and periods. A reader without it gets ModuleNotFoundError at the first piece it decodes."""
+    import brotli
+    return brotli
+
 
 MAGIC = b"UBH"
 FORMAT_VERSION = 1
@@ -428,7 +435,7 @@ def encode_piece(symbol: str, series: str, period: str, bars: Dict, *,
         raise PieceError("header too large")
     prefix = MAGIC + bytes([FORMAT_VERSION]) + len(hjson).to_bytes(2, "little") + hjson
     prefix += (zlib.crc32(prefix) & 0xFFFFFFFF).to_bytes(4, "little")
-    return prefix + brotli.compress(body, quality=int(quality))
+    return prefix + _brotli().compress(body, quality=int(quality))
 
 
 def _parse_prefix(data: bytes):
@@ -481,6 +488,7 @@ def read_header(data: bytes) -> Dict:
 
 
 def _decompress_body(data: bytes, offset: int, header: Dict) -> bytes:
+    brotli = _brotli()
     try:
         body = brotli.decompress(bytes(data[offset:]))
     except brotli.error as exc:
