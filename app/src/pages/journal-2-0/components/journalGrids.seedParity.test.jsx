@@ -42,6 +42,11 @@
 // Positions' Shares, P&L $, Risk $, B/E Sell and Heat cells, Trades' Shares, P&L $, Net P&L and Fees cells, read
 // off the snapshot diff tag by tag. Nothing else differs: the digests moved because they hash the whole table.
 //
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-23 (the Journal boards' polish pass). PositionsTable's side badge says the side as
+// written, as TradesTable's "Side" column already does: "LONG" -> "Long", "SHORT" -> "Short", "LONG CALL" -> "Long Call".
+// Read off the snapshot diff tag by tag: 12 badge texts and nothing else; the 31 per-click digests moved because they hash
+// the whole table. TradesTable and the empty states are untouched.
+//
 // What it pins, per grid, from ONE fixture built to hit every branch the
 // comparator has (null, '', ties that reach the tiebreak, text vs numeric, the
 // option row, the unstopped row, the unpriced row):

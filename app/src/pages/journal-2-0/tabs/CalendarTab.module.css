@@ -87,3 +87,5 @@
     padding-right: 172px;
   }
 }
+
+:global([data-jboard-part]) .wrap { min-height: 100%; gap: 12px; }

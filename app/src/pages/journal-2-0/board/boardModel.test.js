@@ -254,6 +254,13 @@ describe('a board that fills the screen', () => {
     expect(m.fitRowHeight(0, 16, 7)).toBe(m.ROW_H)
     expect(m.fitRowHeight(900, 0, 7)).toBe(m.ROW_H)
   })
+  it('on a tablet the rows only grow: a tall screen is filled, a short one keeps the row a finger needs', () => {
+    const tall = m.fitRowHeight(910, 16, 7, m.ROW_H)
+    expect(tall).toBeGreaterThan(m.ROW_H)
+    expect(16 * tall + 15 * 7).toBeCloseTo(910)
+    expect(m.fitRowHeight(700, 16, 7)).toBeLessThan(m.ROW_H)            // a desktop window closes up
+    expect(m.fitRowHeight(700, 16, 7, m.ROW_H)).toBe(m.ROW_H)           // a tablet does not
+  })
 })
 
 describe('the grid', () => {

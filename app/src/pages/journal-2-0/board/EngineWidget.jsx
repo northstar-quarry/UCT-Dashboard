@@ -1,6 +1,8 @@
 // One engine widget on a journal board, LIVE: it draws the payload the board's one request brought
 // back (useBoardData) with the Notebook's own views, and a click or Enter on a number, bar, point,
 // cell or row opens the trades behind it (DrillPanel, the only request a widget itself makes).
+// `waits`: the view it is about to draw, for the shape shown until then.
+// `hush`: another widget on the board already says why there is nothing, so this one only says that there is nothing.
 // `symbols`: its rows are symbols or trades, so a click also goes to the board's chart (lib/boardChart.js).
 // A Notebook embed of the same widget is a frozen snapshot; this is not. Nothing here fetches on mount.
 import { useEffect, useRef, useState } from 'react'
@@ -15,10 +17,11 @@ import HeatView from '../components/notebook/widgets/builtViews/HeatView'
 import ListView from '../components/notebook/widgets/builtViews/ListView'
 import ProgressView from '../components/notebook/widgets/builtViews/ProgressView'
 import DrillPanel from '../components/notebook/widgets/builtViews/DrillPanel'
-import { CoverageNote, Footnotes } from '../components/notebook/widgets/builtViews/Counts'
-import { LOG_TRADE_HREF } from '../components/notebook/widgets/builtViews/builtModel'
+import { CoverageNote, Footnotes, SmallKey } from '../components/notebook/widgets/builtViews/Counts'
+import { LOG_TRADE_HREF, anySmall, boardModel, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
 import { LOOKS } from './DayViews'
-import { FAILED_SENTENCE, FILTERED_OUT, LOADING_SENTENCE, NOT_APPLIED, unappliedScope } from './boardWords'
+import { FAILED_SENTENCE, FILTERED_OUT, NOTHING_YET, NOT_APPLIED, unappliedScope } from './boardWords'
+import Waiting from './Waiting'
 import { lookOf, shapeRows, kindOf } from './widgetLook'
 import { setUntaggedAside } from './untagged'
 import { progressNoticeOf, withoutMoney } from '../components/notebook/widgets/builtViews/builtModel'
@@ -32,8 +35,14 @@ const VIEWS = {
   // A board widget may draw a bar payload its own way (catalogue `look`): upright columns or a calendar heat map.
   ...Object.fromEntries(Object.entries(LOOKS).map(([k, V]) => [`bar:${k}`, V])),
 }
+// What stands in for each view while its figures are on their way (Waiting.jsx has the shapes).
+const WAITS = { compare: 'number', progress: 'number', line: 'chart', scatter: 'chart', heat: 'chart' }
 // Views that are a picture of the figures: their shape says as much as their words.
 const DRAWN = new Set(['bar', 'line', 'scatter', 'heat'])
+// Views that are one or a few figures: each says its own count, so they have no foot line.
+const FIGURES = new Set(['number', 'compare', 'progress'])
+// Views that mark a small sample with a ring; what the ring means is said once, in the foot line.
+const RINGED = new Set(['bar', 'line', 'table'])
 const viewKey = (view, look) => (view === 'bar' && look && Object.hasOwn(VIEWS, `bar:${look}`) ? `bar:${look}` : view)
 /** The frame body's own padding (top and bottom), the gap between a widget's blocks, and the least change in the
  *  room worth a re-layout. */
@@ -46,7 +55,7 @@ export function lineRoom(bodyH, blocks, chartH) {
   const rest = blocks.reduce((a, h) => a + h, 0) + BLOCK_GAP * Math.max(0, blocks.length - 1) - chartH
   return Math.max(0, Math.floor(bodyH - BODY_PAD - Math.max(0, rest)))
 }
-export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null, title = null, opts = null, symbols = false, rowName = null }) {
+export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null, title = null, opts = null, symbols = false, rowName = null, waits = 'number', hush = false }) {
   const toChart = useBoardPick()
   const hide = usePrivacyOn()
   const [drill, setDrill] = useState(null)
@@ -63,7 +72,10 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
     const read = () => {
       const svg = inner.querySelector('[data-testid="built-line-view"], [data-testid="built-bar-view"]')
       if (!svg) return
-      const next = lineRoom(body.clientHeight, [...inner.children].map((el) => el.offsetHeight), svg.getBoundingClientRect().height)
+      // From the first block's top to the last one's foot: the gaps and margins between them are counted too.
+      const all = [...inner.children].map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0)
+      const extent = Math.max(...all.map((r) => r.bottom)) - Math.min(...all.map((r) => r.top))
+      const next = lineRoom(body.clientHeight, [Math.ceil(extent)], svg.getBoundingClientRect().height)
       setRoom((prev) => (Math.abs(prev - next) < TALL_STEP ? prev : next))
     }
     const ro = new ResizeObserver(read)
@@ -78,7 +90,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
     if (el.isConnected && typeof el.focus === 'function') el.focus()
   }, [drill])
 
-  if (!card) return <p className={s.wNote} role="status">{LOADING_SENTENCE}</p>
+  if (!card) return <Waiting kind={asTable ? 'table' : WAITS[waits] || waits} />
   if (!card.payload) return <p className={s.wNote} role="status">{(typeof card.message === 'string' && card.message) || FAILED_SENTENCE}</p>
   // Privacy mode: the member's dollars are out of the words before any view sees them, and a chart of them is blurred.
   const raw = hide ? withoutMoney(card.payload) : card.payload
@@ -105,23 +117,31 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
   return (
     <div className={s.wInner} ref={wrap} data-testid="engine-widget" data-view={view} data-masked={masked ? '' : undefined}
       data-private-chart={masked && DRAWN.has(view) ? '' : undefined}>
-      {filteredOut
-        ? <p className={s.wNote}>{FILTERED_OUT}</p>
+      {empty && hush
+        ? <div className={s.wEmpty}><p className={s.wNote}>{NOTHING_YET}</p></div>
+        : filteredOut
+        ? <div className={s.wEmpty}><p className={s.wNote}>{FILTERED_OUT}</p></div>
         : empty
-          ? <p className={s.wNote}>{empty}{p.sourceKey === 'closed_trades' && <>{' '}<a className={s.wLink} href={LOG_TRADE_HREF}>Log a trade</a></>}</p>
+          ? <div className={s.wEmpty}><p className={s.wNote}>{empty}{p.sourceKey === 'closed_trades' && <>{' '}<a className={s.wLink} href={LOG_TRADE_HREF}>Log a trade</a></>}</p></div>
           : asTable && view !== 'table'
             ? <TableAlt params={p} onDrill={onDrill} look={fine} rowName={rowName} board />
             : <View params={p} onDrill={onDrill} width={width} title={title} board look={fine} rowName={view === 'table' ? rowName : undefined} height={(view === 'line' || view === 'bar') && room ? room : undefined} />}
-      {!empty && fine.notes && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={p} />}
+      {!empty && !FIGURES.has(view) && (
+        <div className={s.wFoot}>
+          {(RINGED.has(view) || asTable) && !(view === 'bar' && look && !asTable) && anySmall(boardModel(tableModelOf(p))) && <SmallKey />}
+          {fine.notes && <CoverageNote params={p} />}
+          {fine.notes && <Footnotes params={p} />}
+        </div>
+      )}
       {/* A goal widget says its own notice in place of its bar (ProgressView): never twice. */}
       {typeof p.notice === 'string' && p.notice && !(view === 'progress' && progressNoticeOf(p) !== null) && <p className={s.wSmall}>{p.notice}</p>}
       {skipped.length > 0 && <p className={s.wSmall} data-testid="scope-not-applied">{NOT_APPLIED(skipped)}</p>}
       {!empty && aside.note && <p className={s.wSmall} data-testid="untagged-note">{aside.note}</p>}
       {Number(p.truncated) > 0 && <p className={s.wSmall}>{`${p.truncated} more not shown.`}</p>}
-      {!empty && fine.notes && <Footnotes params={p} />}
+      {!empty && fine.notes && FIGURES.has(view) && <Footnotes params={p} />}
       {drill && (
         <DrillPanel key={drill.n} params={{ ...p, live: true }} cell={drill.cell} what={drill.what} opener={drill.opener}
-          onClose={(back) => { refocus.current = back ? drill.opener || null : null; setDrill(null) }} container={wrap} />
+          onClose={(back) => { refocus.current = back ? drill.opener || null : null; setDrill(null) }} container={wrap} board />
       )}
     </div>
   )
