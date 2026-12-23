@@ -734,7 +734,15 @@
  *  matches nothing is `false`, a v5 `bool(na)` is `na`; an input's text, a list, a number, a date and a volume print as TradingView prints
  *  them; a function sees a global as of its last call. (E) `timeframe.change` of 2 to 12 months. What the readings leave open is refused by
  *  name. Rails: runtime/__tests__/{historyPerRunArms,openHistoryOffset,requestBuiltUp,settledLengths,fracLength,missingTextAndPasts}.test.js. */
-export const SCRIPT_ENGINE_VERSION = 135
+/** 139 = (pine/clock-and-records) SESSION CLOCKS, THE PAST OF A RECORD'S FIELD, AND WHAT A DRAWING PRINTS FROM A CALL IN A BLOCK, on eighteen
+ *  readings of 2026-12-22/23 (`hist-check-51` ... `-76`, docs/pine/evidence/2026-12-23-clock-and-records/EVIDENCE.md). (A) `time` and
+ *  `time_close` with any number of minutes, a window, several windows, days, a zone that keeps daylight saving, `session.regular` /
+ *  `session.extended`, `bars_back`, and a window only known while the script runs; `timeframe.change` of minutes. (B) `b.h[n]` of a record's
+ *  field counts bars wherever it is written, and a function's or a built-in's own runs; `na(k[1])` of a record is asked of the record; a
+ *  guard's other side is not run. (C) A `ta.*` call, a function with a past, or `(a + b)[1]` written in an `if`, a later condition, an arm,
+ *  a loop counts its own runs in a drawing too: the fast engine hands it to the bar-by-bar one. What the readings leave open is refused by
+ *  name. Rails: runtime/__tests__/{clockAndRecords,drawingCallsCountRuns}.test.js. */
+export const SCRIPT_ENGINE_VERSION = 139
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

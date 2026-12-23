@@ -4,7 +4,8 @@
 //
 // Every plotted column of nineteen TradingView readings (`hist-check-51` to `-59`, `-70`, `-72`, `-73`, `-76`), one at a time: the
 // script cut down to that plot, pasted at the member door, computed as the chart computes it and compared bar by bar. Twice:
-// as pasted, and with a loop above it, which sends the whole script to the bar-by-bar engine.
+// as pasted, and with a loop above it, which sends the whole script to the bar-by-bar engine. The clock columns a third time, with the
+// window a text only known while the script runs (`clockFns.js::sessionInstant`).
 // A column we do not draw is NAMED here with the bars it leaves out; none of them may hold a number that differs.
 // The BTCUSD charts' clock is UTC. Their bars are moved so that New York reads the same wall time, so two things are not asked
 // there: the night New York changes its clocks (2026-11-01, an hour UTC does not have twice) and the column that names a zone (`a8`).
@@ -37,7 +38,9 @@ const READINGS = [
   ['72-rddt-15-ext-2026-12-22', '15', 16, { t13: [0, 1322], t14: [1, 0], t15: [1, 0] }],
 ]
 const LOOP = ['k__ = 0.0', 'for i__ = 0 to 1', '    k__ := k__ + i__']
-const gradeAll = (f, tf, forced) => {
+/** A window written out, `"0930-1600"`, chosen by what the loop above counted. */
+const WINDOW = /"(\d{4}-\d{4}[^"]*)"/
+const gradeAll = (f, tf, forced, late = false) => {
   const cap = JSON.parse(fs.readFileSync(`${DIR}/hist-check-${f}.json`, 'utf8'))
   const btc = f.includes('btc')
   const raw = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
@@ -48,12 +51,14 @@ const gradeAll = (f, tf, forced) => {
   const rest = {}
   cap.study.plots.forEach((p, k) => {
     if (btc && p.title === 'a8') return
+    if (late && !lines.some((l) => l.includes(`"${p.title}"`) && WINDOW.test(l))) return
     asked += 1
     let src = lines.filter((l) => !/^plot\(/.test(l) || l.includes(`"${p.title}"`))
     if (forced) {
       const at = src.findIndex((l) => /^(indicator|study)\(/.test(l))
       src = [...src.slice(0, at + 1), ...LOOP, ...src.slice(at + 1).map((l) => (/^plot\(/.test(l) ? l.replace(/^plot\((.*), ("[^"]*")\)$/, 'plot(k__ > 0 ? ($1) : 0, $2)') : l))]
     }
+    if (late) src = src.map((l) => (/^plot\(/.test(l) ? l.replace(WINDOW, '(k__ > 0 ? "$1" : "0000-0001")') : l))
     const r = paste(src.join('\n'), { bars, tf })
     if (!r.ok) { rest[p.title] = 'refused'; return }
     const at = cap.plotValues.fields.indexOf(`plot_${k}`)
@@ -75,5 +80,16 @@ afterAll(closeDoor)
 describe.each([['as pasted', false], ['bar by bar', true]])('%s', (_n, forced) => {
   it.each(READINGS)('hist-check-%s', (f, tf, asked, rest) => {
     expect(gradeAll(f, tf, forced)).toEqual({ asked, rest })
+  }, 120000)
+})
+describe('the window known only while the script runs', () => {
+  // (Pine v1, `-59`, keeps its refusal)
+  it.each([['51-rddt-1d-2026-12-23', 'D', 12], ['51-rddt-15-2026-12-23', '15', 12], ['57-rddt-15-2026-12-23', '15', 20],
+    ['57-rddt-15-ext-2026-12-23', '15', 20], ['57-rddt-60-2026-12-23', '60', 20], ['52-btcusd-60-2026-12-23', '60', 11],
+    ['53-btcusd-60-2026-12-23', '60', 10], ['54-btcusd-60-2026-12-23', '60', 11], ['55-btcusd-60-2026-12-23', '60', 11],
+    ['58-btcusd-60-2026-12-23', '60', 10], ['72-rddt-1d-2026-12-22', 'D', 8], ['72-rddt-15-2026-12-22', '15', 8],
+    ['72-rddt-15-ext-2026-12-22', '15', 8]])('hist-check-%s', (f, tf, asked) => {
+    const week = /^51/.test(f) ? { a9: 'refused' } : /^57/.test(f) ? { a13: 'refused' } : {}
+    expect(gradeAll(f, tf, true, true)).toEqual({ asked, rest: week })
   }, 120000)
 })

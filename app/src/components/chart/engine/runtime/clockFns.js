@@ -236,7 +236,7 @@ export function instantField(field, ms, zone) {
 /** ⭐⭐ ENGINE 139 — A SESSION TEXT, READ: `{ spans: [{ start, end, wraps }], days }`, or a sentence saying why it is not one read here.
  *  `days` is the set of Pine's weekdays (1 = Sunday), or null for every day; `weekdays` is what a text without a day list means before
  *  Pine v5. The one grammar for a session known only while the script runs; `pine.js::sessionClockOf` holds the same one as a tree for a
- *  session fixed before the first bar, and `sessionInstant.test.js` holds the two equal on the captures. */
+ *  session fixed before the first bar, and `clockAndRecords.test.js` holds the two equal on the captures. */
 const SESSIONS = new Map()
 export function sessionOf(text, weekdays) {
   const key = `${weekdays ? 1 : 0}${text}`
