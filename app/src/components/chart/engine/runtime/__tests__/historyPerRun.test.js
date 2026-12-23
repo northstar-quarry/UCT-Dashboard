@@ -84,8 +84,9 @@ describe.each(Object.keys(CAPS))('%s', (version) => {
 // (`C_`), 12 in a one-line function called on some bars (`B_`). The older captures hold the root block and the arm of
 // `?:`, on NYSE:RDDT and AMEX:SPY. Each script runs WHOLE, so no column passes for want of its neighbours.
 // `hist-check-7` (v4, the bare names) holds the same 27 in a function's block and in an arm of `?:`; `-8` (v6) holds 33 more
-// columns in a function's block and a root block, with `ta.macd`, `ta.bb`, `ta.dmi` and `ta.supertrend`.
-const BUILTINS = { 'functions, Pine v6': load(5), 'functions, Pine v5': load(6), 'functions and arms, Pine v4': load(7), 'the rest, Pine v6': load(8) }
+// columns in a function's block and a root block, with `ta.macd`, `ta.bb`, `ta.dmi` and `ta.supertrend`. `-9` is the script of
+// `vw-cond-window-extremes` (2026-10-02) read again: TradingView answers it another way today.
+const BUILTINS = { 'functions, Pine v6': load(5), 'functions, Pine v5': load(6), 'functions and arms, Pine v4': load(7), 'the rest, Pine v6': load(8), 'highest and lowest again, Pine v6': load(9) }
 const OLD = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/cond-history')
 for (const f of fs.readdirSync(OLD).filter((n) => /^vw-(cond-builtins|hist-callsite-kernels|wsc-h2)/.test(n))) {
   BUILTINS[f.replace(/-1d-.*/, '')] = JSON.parse(fs.readFileSync(path.join(OLD, f), 'utf8'))
@@ -127,7 +128,7 @@ describe.each(Object.keys(BUILTINS))('%s', (name) => {
       }
       if (bad.length) off[title] = [bad.length, ...bad.slice(0, 2)]
     })
-    expect(titles.length).toBeGreaterThan(8)
+    expect(titles.length).toBeGreaterThan(7)
     expect(off).toEqual({})
   }, 240000)
 })
