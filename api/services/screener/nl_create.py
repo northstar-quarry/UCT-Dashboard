@@ -1,0 +1,415 @@
+"""One sentence -> a PLAN for the Screener's board: a whole screen, columns, a widget, or a formula to build.
+
+`nl_compile` turns English into FILTERS. A member who says "top 20 semis by RS, strongest first, show me short
+interest" has asked for filters, an order, a ranking and a column; one who says "now only tech" has asked for a change
+to the screen in front of them. This door answers those. It adds nothing to the screen itself: it returns a plan the
+member reads and places (or refines, or drops).
+
+THE MODEL PROPOSES, THE ENGINE'S OWN CHECKS DECIDE, exactly as in `nl_compile`:
+  * rules are TEXT in the where-grammar, read by `grammar.parse` and `logic.validate`;
+  * a value of a list field (a sector, an industry, a candle) must be one the data holds. A close miss is sent back with
+    the nearest real values: an unknown value used to be accepted and match nothing, which reads as a quiet market;
+  * the ranking goes through `ranking.parse`, columns and sort keys must exist, a widget must be one the page offered.
+  All problems of a plan go back in ONE repair call; a second bad plan is a sentence, never a guess.
+
+WHAT IT CANNOT WRITE IT KEEPS. The screen in front of the member can hold parts with no words here (one of their saved
+scans, arithmetic). Changing that screen keeps those parts as they are and says so (`_split_open`).
+
+BOUNDS: the member's day is `nl_compile`'s own counter (one allowance for all plain-English screens), then the
+population cap; at most two asks of the model (`door_call_shape` may re-ask once inside one). The fields and the data's
+values are the cached part of the prompt; the member's words, their screen and the page's widgets come after it.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import time
+from typing import Any, Callable
+
+from . import filters, grammar, logic, nl_compile, ranking, snapshot_db
+from .nl_compile import CompileError
+
+TOOL_NAME = "emit_plan"
+MAX_TOKENS = 4096
+CALL_TIMEOUT_S = 40.0
+TURN_S = 70.0
+MAX_COLUMNS = 30
+MAX_TICKERS = 200
+KINDS = ("screen", "columns", "widget", "formula", "cannot")
+#: columns a table can show that are not filters: what each one is, for the model
+SHOW_ONLY = {"company": "Company name", "base_render": "Chart structure in words (its base)", "candle_label": "Today's candle pattern",
+             "bar_character_label": "Today's bar in words", "prev_day_high": "Previous day's high", "prev_day_low": "Previous day's low",
+             "prev_day_close": "Previous day's close"}
+#: a filter whose column holds a list is shown through the column that says it in words
+SHOWN_AS = {"base_structure": "base_render", "candle_type": "candle_label", "bar_character": "bar_character_label"}
+
+
+def model() -> str:
+    """The door model (Opus 5.5, the owner's choice for paid paths). Not `SCREENER_NL_MODEL`: that call forces its tool,
+    which this model rejects (`forced_tool_choice`). With the call shape's kill switch on, the model that takes a forced call."""
+    from api.services import door_call_shape
+    return os.environ.get("SCREENER_CREATE_MODEL") or ("claude-opus-5-5" if door_call_shape.is_auto() else nl_compile.DEFAULT_MODEL)
+
+
+# ── what the model is told ────────────────────────────────────────────────────────────────────────────
+
+#: the where-grammar in words, as the older door says it: one text
+_LANGUAGE = nl_compile.SYSTEM.split("LANGUAGE\n", 1)[1].split("\nRULES\n", 1)[0].strip()
+SYSTEM = """You plan one change to a stock trader's screener board from one sentence. You answer only through the emit_plan tool. A person sees your plan in plain words and decides whether to use it.
+
+KINDS
+- screen: a list of stocks. Rules, order, ranking, columns, or a change to the open screen.
+- columns: only "show me X as well" for the open screen's table. Put the fields in columns.
+- widget: the person asks for a thing on the board (a chart, a breakdown, news, a number). widget is one key from the WIDGETS list in the message. fields are the fields it should measure or group by, in the order its description names them, or empty. Fill the screen parts too only if they describe a new set of stocks.
+- formula: the request needs something no field holds: events in order ("crossed the 50-day, then a volume dry-up within 10 days"), a lookback no field has, or a calculation of their own. Put the request in formula as one precise sentence. Never approximate it with a field that means something else.
+- cannot: it is not about finding, ranking, showing or charting stocks. Say so in say.
+
+THE OPEN SCREEN
+- If the request changes or narrows it ("now only tech", "drop the price rule", "sort by volume"), set from_open true and return the WHOLE new screen: every rule it should have afterwards, its order, ranking and columns, with only what was asked changed.
+- Otherwise set from_open false and leave the open screen out of it.
+
+THE PARTS OF A SCREEN
+- name: two to five words a trader would use for it, sentence case. No quotes.
+- criteria: the rules in the LANGUAGE below, or empty.
+- sort_key and sort_dir: the field the list is ordered by. Choose the one the request is about. Empty keeps the order.
+- rank and top_n: "the top 20 by X" is rank [X] with top_n 20. Several fields make a score: weight them, and set lower_is_better where less is better. Otherwise rank is empty and top_n is 0.
+- pool: "uct" for liquid tradeable stocks only, "all" for the whole market, "default" when the request does not say.
+- tickers: symbols the person named, to search only among them. lists: names of the person's own watchlists they mentioned, as written. "flagged" is one of them.
+- columns: fields worth reading beside each stock for this request, at most eight, or empty. The symbol is always shown. Always include fields the person asked to see.
+- notes: one short plain sentence for each threshold or reading you chose yourself, and for anything you left out. Empty when you chose nothing.
+- say: only for cannot. One sentence.
+
+RULES
+- Use ONLY field keys and list values from the tables, spelled exactly. For a list field write the value in quotes.
+- Two limits on one field are one rule: `field between A and B`. To leave values out write `field not in ["A"]`.
+- Prefer a conventional threshold over asking. Do not add rules the request does not imply.
+- Leave a part empty ("", [], 0, false) when it does not apply.
+
+LANGUAGE
+""" + _LANGUAGE + "\n"
+
+_TOOL = {
+    "name": TOOL_NAME,
+    "description": "The plan for this one request. Every part is present; a part that does not apply is empty.",
+    "input_schema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "kind": {"type": "string", "enum": list(KINDS)},
+            "from_open": {"type": "boolean"},
+            "name": {"type": "string"},
+            "criteria": {"type": "string"},
+            "sort_key": {"type": "string"},
+            "sort_dir": {"type": "string", "enum": ["desc", "asc"]},
+            "rank": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False,
+                "properties": {"key": {"type": "string"}, "weight": {"type": "number"}, "lower_is_better": {"type": "boolean"}},
+                "required": ["key", "weight", "lower_is_better"]}},
+            "top_n": {"type": "integer"},
+            "pool": {"type": "string", "enum": ["default", "all", "uct"]},
+            "tickers": {"type": "array", "items": {"type": "string"}},
+            "lists": {"type": "array", "items": {"type": "string"}},
+            "columns": {"type": "array", "items": {"type": "string"}},
+            "widget": {"type": "string"},
+            "fields": {"type": "array", "items": {"type": "string"}},
+            "formula": {"type": "string"},
+            "notes": {"type": "array", "items": {"type": "string"}},
+            "say": {"type": "string"},
+        },
+    },
+}
+_TOOL["input_schema"]["required"] = list(_TOOL["input_schema"]["properties"])
+
+_CACHE_S = 600.0
+_vocab_memo: tuple[float, dict] | None = None
+
+
+def vocabulary() -> dict[str, dict[str, str]]:
+    """{list field: {a value as a member reads it: what the engine stores}}, from the data itself."""
+    global _vocab_memo
+    if _vocab_memo and time.monotonic() - _vocab_memo[0] < _CACHE_S:
+        return _vocab_memo[1]
+    out = {}
+    for key, o in filters.field_options().items():
+        wire = o.get("wire") or {}
+        values = {str(v): str(wire.get(v, v)) for v in o.get("values") or []}
+        if values:
+            out[key] = values
+    _vocab_memo = (time.monotonic(), out)
+    return out
+
+
+def tables() -> str:
+    vocab, seen, lines = vocabulary(), {}, []
+    for f in filters.field_catalog():
+        if f.get("agent_omit"):
+            continue
+        lines.append(f"{f['key']} | {f['label']} | {f['type']}" + (f" | {f['unit']}" if f.get("unit") else ""))
+    lines += ["", "COLUMNS THAT ARE NOT RULES (for columns only)"] + [f"{k} | {v}" for k, v in SHOW_ONLY.items()]
+    lines += ["", "VALUES OF THE LIST FIELDS"]
+    for key, values in vocab.items():
+        names = tuple(values)
+        lines.append(f"{key}: same values as {seen[names]}" if names in seen else f"{key}: {'; '.join(names)}")
+        seen.setdefault(names, key)
+    return "\n".join(lines)
+
+
+def _system() -> list[dict]:
+    return [{"type": "text", "text": f"{SYSTEM}\nFIELDS (key | label | type | unit)\n{tables()}",
+             "cache_control": {"type": "ephemeral"}}]
+
+
+# ── the open screen, in the model's own language ──────────────────────────────────────────────────────
+
+_SIGN = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "gt_col": ">", "gte_col": ">=", "lt_col": "<", "lte_col": "<="}
+_POOL = ("universe", "list", "tickers")
+
+
+def _values_text(key: str, values: list) -> str:
+    said = {wire: name for name, wire in vocabulary().get(key, {}).items()}
+    return ", ".join('"' + said.get(str(v), str(v)).replace('"', "") + '"' for v in values)
+
+
+def write(node: dict) -> str:
+    """A logic tree as where-grammar text: `grammar.parse(write(n))` runs the same screen. ValueError for a part the
+    language has no words for."""
+    for group, joint in (("all", " and "), ("any", " or "), ("none", " or ")):
+        if group in node:
+            text = joint.join(write(n) if "key" in n else f"({write(n)})" for n in node[group])
+            return f"not ({text})" if group == "none" else text
+    if "not" in node:
+        return f"not ({write(node['not'])})"
+    key, op = node.get("key"), node.get("op")
+    f = filters.FILTERS.get(key)
+    if not f or key in filters.RETIRED:
+        raise ValueError(f"no words for {key!r}")
+    if op in ("in", "not_in") and node.get("values"):
+        return f"{key} {'not in' if op == 'not_in' else 'in'} [{_values_text(key, node['values'])}]"
+    if op == "contains":
+        return f"{key} in [{_values_text(key, [node['value']])}]" if filters.is_token_list(key) else f'{key} contains "{node["value"]}"'
+    if op == "eq" and f["type"] == "bool":
+        return f"{key} = {'true' if node.get('value') else 'false'}"
+    if op == "eq" and f["type"] == "enum":
+        return f"{key} in [{_values_text(key, [node['value']])}]"
+    if op == "eq":
+        return f"{key} = {node['value']:g}"
+    if op == "between":
+        return f"{key} between {node['min']!r} and {node['max']!r}"
+    if op in _SIGN:
+        right = node["other"] if op.endswith("_col") else node["max" if op[0] == "l" else "min"]
+        return f"{key} {_SIGN[op]} {right}"
+    raise ValueError(f"no words for {op!r}")
+
+
+def _split_open(screen: dict) -> tuple[str, list[dict], dict | None]:
+    """(its rules as text, the filters kept as they are, the logic kept as it is)."""
+    said, kept = [], []
+    for f in screen.get("filters") or []:
+        if f.get("key") == "universe":
+            continue                                    # the pool is said on its own line
+        try:
+            if f.get("key") in _POOL:
+                raise ValueError("a pool")
+            said.append(write(f))
+        except (ValueError, KeyError, TypeError):
+            kept.append(f)
+    tree = screen.get("logic")
+    if tree:
+        try:
+            said.append(f"({write(tree)})")
+            tree = None
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
+    return " and ".join(said), kept, tree or None
+
+
+def _message(text: str, screen: dict | None, widgets: list[dict]) -> str:
+    parts = []
+    if screen:
+        rules, kept, tree = _split_open(screen)
+        pool = next((f.get("value") for f in screen.get("filters") or [] if f.get("key") == "universe"), None)
+        rank = screen.get("rank") or {}
+        parts.append("OPEN SCREEN\n" + json.dumps({
+            "name": screen.get("name") or "", "criteria": rules, "sort": screen.get("sort") or None,
+            "rank": [{k: c.get(k) for k in ("key", "weight", "ascending")} for c in rank.get("criteria") or []],
+            "top_n": rank.get("top_n") or 0, "pool": pool or "default", "columns": screen.get("columns") or [],
+        }) + ("\nIt also has parts you cannot see (one of the person's own lists, scans or calculations). They stay when from_open is true."
+              if kept or tree else ""))
+    if widgets:
+        parts.append("WIDGETS (key | name | what it shows)\n" + "\n".join(f"{w['type']} | {w['name']} | {w['about']}" for w in widgets))
+    return "\n\n".join(parts + [f"REQUEST\n{text}"])
+
+
+# ── the checks ────────────────────────────────────────────────────────────────────────────────────────
+
+def _near(word: str, known: list[str]) -> str:
+    low = {k.lower(): k for k in known}
+    hits = difflib.get_close_matches(word.lower(), list(low), n=4, cutoff=0.5) or [k for k in low if word.lower() in k][:4]
+    return f"; the closest are {', '.join(repr(low[h]) for h in hits)}" if hits else ""
+
+
+def settle_values(node: dict, problems: list[str]) -> dict:
+    """The tree with every list value as the engine stores it. A value the data does not hold is a problem, by name."""
+    if "key" not in node:
+        k = next(iter(node))
+        return {k: settle_values(node[k], problems)} if k == "not" else {k: [settle_values(n, problems) for n in node[k]]}
+    known = vocabulary().get(node["key"])
+    if not known or not {"value", "values"} & set(node):
+        return node
+    by_name = {**{w.strip(",").lower(): w for w in known.values()}, **{n.lower(): w for n, w in known.items()}}
+    word = str(node.get("value", ""))
+    if node["op"] == "contains" and not filters.is_token_list(node["key"]):
+        if not any(word.lower() in n for n in by_name):
+            problems.append(f"no {node['key']} contains '{word}'")
+        return node
+    out = []
+    for v in node.get("values") if "values" in node else [word]:
+        wire = by_name.get(str(v).strip(", ").lower())
+        if wire is None:
+            problems.append(f"'{v}' is not a value of {node['key']}{_near(str(v), list(known))}")
+        out.append(wire or v)
+    return {**node, "values": out} if "values" in node else {**node, "value": out[0]}
+
+
+def _column(key: str) -> str | None:
+    """The column that shows this field, or None when there is none."""
+    key = SHOWN_AS.get(key, key)
+    return key if key in snapshot_db.COLUMNS and (key in SHOW_ONLY or key in SHOWN_AS.values() or key in filters.FILTERS) else None
+
+
+def check(raw: dict, *, screen: dict | None, widgets: list[dict], user_id=None) -> tuple[dict, list[str]]:
+    """The model's plan -> (what the page places, what is wrong with it). `problems` empty = every part runs."""
+    problems: list[str] = []
+    text = lambda k: str(raw.get(k) or "").strip()      # noqa: E731
+    many = lambda k: [str(v).strip() for v in raw.get(k) or [] if str(v).strip()]      # noqa: E731
+    kind = raw.get("kind")
+    plan: dict[str, Any] = {"kind": kind, "name": text("name").strip('"')[:60], "notes": [n[:240] for n in many("notes")][:8]}
+    if kind not in KINDS:
+        return plan, [f"kind must be one of {', '.join(KINDS)}"]
+    if kind == "cannot":
+        return {**plan, "say": text("say")[:240] or "That isn't something the Screener can show."}, []
+    if kind == "formula":
+        return {**plan, "formula": text("formula")[:600]}, [] if text("formula") else ["formula is empty"]
+
+    columns = []
+    for key in many("columns"):
+        if key == "ticker":
+            continue                                    # always shown
+        col = _column(key)
+        if col is None:
+            problems.append(f"'{key}' is not a column{_near(key, [*filters.FILTERS, *SHOW_ONLY])}")
+        elif col not in columns:
+            columns.append(col)
+    plan["columns"] = columns[:MAX_COLUMNS]
+    if kind == "columns":
+        return plan, problems or ([] if columns else ["columns is empty"])
+    if kind == "widget":
+        plan["widget"] = text("widget")
+        if plan["widget"] not in {w["type"] for w in widgets}:
+            problems.append(f"'{plan['widget']}' is not one of the WIDGETS")
+        plan["fields"] = many("fields")[:4]
+        problems += [f"'{k}' is not a field{_near(k, list(filters.FILTERS))}" for k in plan["fields"] if k not in filters.FILTERS]
+
+    from_open = bool(raw.get("from_open") and screen)
+    flat: list[dict] = []
+    tree, rules = None, []
+    kept, kept_tree = [], None
+    if from_open:
+        _rules, kept, kept_tree = _split_open(screen)
+    if text("criteria"):
+        try:
+            said_tree = grammar.parse(text("criteria"))
+            logic.validate(said_tree)
+            tree, rules = settle_values(said_tree, problems), grammar.explain(said_tree)
+        except ValueError as e:
+            problems.append(f"criteria: {e}")
+            tree = None
+    simple = nl_compile.flatten_to_filters(tree) if tree else None
+    if simple:
+        flat, tree = simple, None
+    if kept_tree:
+        tree = {"all": [kept_tree, tree]} if tree else kept_tree
+    pool = raw.get("pool")
+    if pool in ("all", "uct"):
+        flat.append({"key": "universe", "op": "eq", "value": pool})
+    elif from_open:
+        flat += [f for f in screen.get("filters") or [] if f.get("key") == "universe"]
+    tickers = list(dict.fromkeys(t.upper().lstrip("$") for t in many("tickers")))[:MAX_TICKERS]
+    lists = many("lists")
+    for name in lists:
+        try:
+            flat += grammar.resolve_scopes([[{"kind": "list", "value": name.lower().lstrip("#").replace(" ", "_")}]], user_id)
+        except ValueError:
+            raise CompileError(f'You have no single list called "{name[:60]}". Use its exact name, or leave it out.') from None
+    if tickers:
+        flat.append({"key": "tickers", "op": "in", "values": tickers})
+    said = {f["key"] for f in flat}
+    flat += [f for f in kept if f.get("key") not in said or f.get("key") == "scan"]
+
+    rank = None
+    if raw.get("rank"):
+        try:
+            asked = {"criteria": [{"key": c.get("key"), "weight": c.get("weight") or 1, "ascending": bool(c.get("lower_is_better"))}
+                                  for c in raw["rank"]], **({"top_n": raw["top_n"]} if raw.get("top_n") else {})}
+            ranking.parse(asked)
+            rank = asked
+        except ValueError as e:
+            problems.append(f"rank: {e}")
+    sort = None
+    if text("sort_key"):
+        sort = {"key": text("sort_key"), "dir": "asc" if raw.get("sort_dir") == "asc" else "desc"}
+        if sort["key"] not in snapshot_db.COLUMNS:
+            problems.append(f"'{sort['key']}' cannot be sorted by{_near(sort['key'], list(filters.FILTERS))}")
+    elif from_open and not rank:
+        sort = screen.get("sort")
+    spec = {"filters": flat, "logic": tree, "sort": sort, "rank": rank}
+    has_screen = bool(tree or rank or sort or [f for f in flat if f["key"] != "universe"])
+    if kind == "screen" and not has_screen and not (from_open or pool in ("all", "uct")):
+        problems.append("a screen needs at least one rule, ranking, order, ticker or list")
+    if kind == "screen" or (text("criteria") or rank or tickers or lists):
+        plan.update(spec=spec, rules=rules, from_open=from_open, kept=bool(kept or kept_tree))
+    return plan, problems
+
+
+# ── the call ──────────────────────────────────────────────────────────────────────────────────────────
+
+def _call(messages: list[dict]) -> dict:
+    """One ask: {"id", "input"} of the plan the model emitted. CompileError when it emitted none."""
+    from api.services import capped_call, door_call_shape
+    from api.services.engine import _get_anthropic_client
+    client = _get_anthropic_client().with_options(max_retries=0, timeout=CALL_TIMEOUT_S)
+    ends = time.monotonic() + TURN_S
+    msg = door_call_shape.create(lambda **r: client.messages.create(**r), dict(
+        model=model(), max_tokens=MAX_TOKENS, system=_system(), tools=[_TOOL], tool_choice={"type": "tool", "name": TOOL_NAME},
+        output_config={"effort": "low"}, messages=messages), lambda: ends - time.monotonic())
+    if not capped_call.is_cut(msg):
+        for block in getattr(msg, "content", None) or []:
+            if getattr(block, "type", None) == "tool_use" and block.name == TOOL_NAME:
+                return {"id": block.id, "input": dict(block.input or {})}
+    raise CompileError("That could not be read as a request for the Screener. Try saying it another way.")
+
+
+def create(text: str, *, screen: dict | None = None, widgets: list[dict] | None = None, user_id=None,
+           caller: Callable[[list[dict]], dict] | None = None) -> dict[str, Any]:
+    """The sentence -> a plan (see `check`). Raises CompileError with a sentence for the member. Does not meter."""
+    text = (text or "").strip()
+    if not text:
+        raise CompileError("Say what you want to see.")
+    if len(text) > nl_compile.MAX_ENGLISH:
+        raise CompileError(f"Keep it under {nl_compile.MAX_ENGLISH} characters.")
+    caller, widgets = caller or _call, widgets or []
+    messages = [{"role": "user", "content": _message(text, screen, widgets)}]
+    out = caller(messages)
+    plan, problems = check(out["input"], screen=screen, widgets=widgets, user_id=user_id)
+    if problems:
+        messages = messages + [
+            {"role": "assistant", "content": [{"type": "tool_use", "id": out["id"], "name": TOOL_NAME, "input": out["input"]}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": out["id"], "is_error": True,
+                                          "content": "The screener refused this plan:\n- " + "\n- ".join(problems)
+                                                     + "\nSend the whole plan again, corrected."}]}]
+        out = caller(messages)
+        plan, problems = check(out["input"], screen=screen, widgets=widgets, user_id=user_id)
+        if problems:
+            raise CompileError(f"That could not be turned into something the Screener can run ({problems[0]}). Try saying it another way.")
+    return plan
