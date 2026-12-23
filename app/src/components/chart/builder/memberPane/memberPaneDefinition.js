@@ -69,7 +69,7 @@ import { readsAsPercent, withPercentRead } from './declaredFormat'
 import { objectLossNote, RUN_HALF_DRAWING_SENTENCE } from '../../engine/ast/objectLoss'
 // ⭐ ENGINE 53 — the run half's door reads the store's cap as the save door counts it.
 import { DOCUMENT_BYTE_BUDGET } from '../../engine/ast/graphDocument'
-import { storedBytesOf, sentDocument, pyJsonBytes } from './storedBytes'
+import { storedBytesOf, sentDocument, pyJsonBytes, storeCapOf, hostPartBytesOf, RUNTIME_DOCUMENT_BYTE_BUDGET } from './storedBytes'
 import { DEFAULT_LIMITS, LIMIT_PLAIN } from '../../engine/runtime/limits'
 import { runHalfProgramDigest, isGraphForm, RUN_HALF_PROGRAM_STAMP, RUN_HALF_PROGRAM_GRAPH_STAMP } from '../../engine/runHalfProgram'
 import { objectsOnlyPaneEnabled } from '../../engine/objectsOnlyPaneGate'
@@ -2010,7 +2010,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // ⭐⭐ ENGINE 54 — the program the run half rides beside, stamped (`runHalfProgram.js`)
     docOut = withRunHalfProgramStamps(definition)
     const bytes = storedBytesOf(docOut)
-    if (bytes > DOCUMENT_BYTE_BUDGET) {
+    // ⭐ engine 147 — the run half may take the document to a run document's 128 KiB; the host part keeps its 64
+    const cap = storeCapOf(docOut)
+    if (bytes > cap || hostPartBytesOf(docOut) > DOCUMENT_BYTE_BUDGET) {
       docOut = withoutRunHalf(definition, t)
       notesOut = notes.filter(notOnlyTheRunHalfs(definition, t)).map(withoutRunHalfSentence)
       // ⭐ A6 — THE SENTENCE NAMES THE TRUE CAUSE. ⚰️ It always blamed the run half: vdubus-pattern-gen-v2 read
@@ -2023,7 +2025,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         ? `the document is ${hostBytes} bytes as the store counts it WITHOUT the run half, already past its `
           + `${DOCUMENT_BYTE_BUDGET}-byte cap; the run half would add ${share} bytes`
         : `with the run half the document is ${bytes} bytes as the store counts it, past its `
-          + `${DOCUMENT_BYTE_BUDGET}-byte cap (${hostBytes} without it; the run half adds ${share})` } }
+          + `${cap}-byte cap (${hostBytes} without it; the run half adds ${share})` } }
     }
   }
   // ⛔⛔ DOOR-ROBUSTNESS — A DOCUMENT THE INSTALL DOOR WILL REFUSE IS REFUSED HERE, BY NAME.
@@ -2072,9 +2074,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
 /** ⭐⭐ ITEM 2 — the guard a host document the store cannot hold is refused at ADD by. */
 export const DOCUMENT_SIZE_GUARD = 'pine:document-size'
 
-/** Mirrors `api/services/runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES` (a runtime document's store cap;
- *  `oversizeKeep.test.js` reads the server's line and holds the two equal). */
-export const RUNTIME_DOCUMENT_BYTE_BUDGET = 128 * 1024
+/** A runtime document's store cap (its home: `storedBytes.js`). */
+export { RUNTIME_DOCUMENT_BYTE_BUDGET }
 
 /** The member's sentence for a host document past the store's cap, the bytes as the store counts them. */
 export function documentSizeSentence(bytes, cap = DOCUMENT_BYTE_BUDGET) {
@@ -2119,7 +2120,7 @@ function withOversizeKeep(answer, { source, id, name, t, no }) {
   const doc = answer && answer.ok ? answer.definition : null
   if (!doc || !doc.compute || doc.compute.kind !== 'ast') return answer
   const bytes = storedBytesOf(doc)
-  if (bytes <= DOCUMENT_BYTE_BUDGET) return answer
+  if (bytes <= storeCapOf(doc)) return answer   // (one with a run half was measured in both its parts when it was minted)
   const why = documentSizeSentence(bytes)
   const base = { guard: DOCUMENT_SIZE_GUARD, bytes, cap: DOCUMENT_BYTE_BUDGET }
   if (!runtimePaneEnabled()) return { ...answer, oversize: { ...base, refusal: why } }
@@ -2379,7 +2380,7 @@ export function pineTreeStamps(t) {
  *      timeframe, has no unsettled `na` test, and holds no strategy broker;
  *    · every visible host row pairs one to one with a run output (`pairRunRows`, the
  *      runtime document's own pairing) — the column rail at bind compares exactly these;
- *    · the document still fits the store's 64 KiB.
+ *    · the document still fits the store: 128 KiB with the run half, 64 KiB without it (`storedBytes.js`).
  *  ⛔ IT NEVER CREATES A REFUSAL: a decline is the host document as it always was. */
 function hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, routeHostPartial }) {
   const loss = objectsGate && objectsGate.loss
@@ -2446,7 +2447,7 @@ function hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, 
   // never be compared, and a run half that cannot be compared is not drawn.
   const sites = runHalfSites(t, definition.objects, probe.objectSites)
   if (!sites.ok) return declined('run-half:site-unpaired', sites.why)
-  // ⛔ The store's 64 KiB cap is asked of the FINISHED document, as the store will count it
+  // ⛔ The store's cap is asked of the FINISHED document, as the store will count it
   // (`storedBytes.js`), at the end of `memberPaneDefinition` (`runHalfOverCap`).
   return { runtimeObjects: { source, outputs, sites: sites.sites, ...runtimeVersionStamp(probe.outputs) },
     otherSymbols: otherSymbolsOfRun(t, probe.requestTargets) }
