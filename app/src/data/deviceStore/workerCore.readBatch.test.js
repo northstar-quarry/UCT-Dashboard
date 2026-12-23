@@ -8,8 +8,9 @@
 //       the siblings' `replies`; (negative) the unmarked ones still go together
 //   RB6 createReplyBatcher: a `now` reply is posted in the call, no straggler wait armed for it; a read that never settles
 //       (stuck) holds nobody: its siblings leave at the straggler timer; (negative) all settled: one message, no timer
-//   RB7 a batched read is the SAME leader request as the plain read (one builder: `ext: false` reaches it, which a hand copy
-//       of the fields could drop): its answer equals the plain read's, and differs from the `ext` read's (non-vacuity)
+//   RB7 a batched read is the SAME leader request as the plain read (one builder: `piece: true` reaches it, which a hand copy
+//       of the fields could drop): a symbol no pack holds asks the edge's piece from a batch exactly as from a plain read;
+//       (negative) without `piece`, from neither
 import { describe, it, expect, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { createWorkerCore, createReplyBatcher, BATCH_STRAGGLER_MS } from './workerCore'
@@ -46,7 +47,7 @@ function tab() {
   let n = 0
   const send = async (msg) => { const id = `A${++n}`; await core.onMessage({ ...msg, id }); return posted.find((m) => m.id === id) }
   const ingest = async () => { await send({ op: 'ingest', manifestUrl: MANIFEST }); await settle(); for (const w of waits.splice(0)) w.resolve(); await core.ingesting() }
-  return { core, send, ingest, posted }
+  return { core, send, ingest, posted, fetchFn }
 }
 const plain = (res) => (res ? { t: [...res.t], c: [...res.c], v: [...res.v], build: res.build } : null)
 
@@ -136,18 +137,22 @@ describe('review of #6215', () => {
     expect(posted[0].replies.map((r) => r.id)).toEqual(['A', 'B'])
   })
 
-  it('RB7 a batched read is the plain read\'s request (ext:false reaches it)', async () => {
+  it('RB7 a batched read is the plain read\'s request (piece:true reaches it)', async () => {
     const A = tab()
     await A.ingest()
-    const plainNoExt = plain((await A.send({ op: 'read', sym: 'AAA', tf: '5', urgent: true, ext: false })).res)
-    const plainExt = plain((await A.send({ op: 'read', sym: 'AAA', tf: '5', urgent: true })).res)
-    expect(plainNoExt, 'NON-VACUITY: ext changes the answer').not.toEqual(plainExt)
-    const before = A.posted.length
-    await A.core.onMessage({ op: 'readBatch', id: 'B4', reads: [{ op: 'read', id: 'E0', sym: 'AAA', tf: '5', urgent: true, ext: false },
-      { op: 'read', id: 'E1', sym: 'BBB', tf: '5', urgent: true }] })
+    const edgeAsks = () => A.fetchFn.mock.calls.map(([u]) => String(u)).filter((u) => u !== MANIFEST && !u.endsWith('.ffs')).length
+    const e0 = edgeAsks()
+    await A.send({ op: 'read', sym: 'ZZA', tf: '5', urgent: true })
     await settle(10)
-    const r = A.posted.slice(before).flatMap((m) => m.replies || (m.id ? [m] : [])).find((x) => x.id === 'E0')
-    expect(plain(r.res)).toEqual(plainNoExt)
+    expect(edgeAsks(), '(negative) no piece asked: no edge ask').toBe(e0)
+    await A.send({ op: 'read', sym: 'ZZB', tf: '5', urgent: true, piece: true })
+    await settle(10)
+    const e1 = edgeAsks()
+    expect(e1, 'NON-VACUITY: a plain piece read asks the edge').toBe(e0 + 1)
+    await A.core.onMessage({ op: 'readBatch', id: 'B4', reads: [{ op: 'read', id: 'E0', sym: 'ZZC', tf: '5', urgent: true, piece: true },
+      { op: 'read', id: 'E1', sym: 'ZZD', tf: '5', urgent: true }] })
+    await settle(10)
+    expect(edgeAsks(), 'the batched piece read asks the edge too; its sibling does not').toBe(e1 + 1)
     A.core.close()
   })
 })
