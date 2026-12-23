@@ -655,6 +655,19 @@ export function foldConstantVarsIntoInputs(node, consts) {
   return node
 }
 
+/** ⭐⭐ (engine 147) A SOURCE SETTING, in each of Pine's spellings: `input.source(…)`, v4's `input(…, type = input.source)`, and
+ *  the plain `input(close)`, whose type Pine takes from its default (User Manual, Inputs: a built-in series such as `close`
+ *  makes it a source). The one answer the settings, the member's choice and a request's value all read. */
+export function isSourceInputCall(node) {
+  if (!node || node.type !== 'call') return false
+  if (node.name === 'input.source') return true
+  if (node.name !== 'input') return false
+  const type = argOf(node, 'type', 2)
+  if (type && type.type === 'name') return type.name === 'input.source' || type.name === 'source'   // (v2, v3 write `source`)
+  const def = argOf(node, 'defval', 0)
+  return !!def && def.type === 'name' && RUNTIME_SOURCES.has(def.name)
+}
+
 function specOf(name, node, rhsToks, version, lookup, opts = {}) {
   const call = node.name
   const legacyType = call === 'input' ? argOf(node, 'type', 2) : undefined
@@ -708,7 +721,7 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
     }
     return { spec: { key: name, type: 'session', default: def.value, label: titleOf() } }
   }
-  if (call === 'input.color' || legacy === 'input.color' || call === 'input.source' || legacy === 'input.source') {
+  if (call === 'input.color' || legacy === 'input.color' || isSourceInputCall(node)) {
     const titleArg = argOf(node, 'title', 1)
     const label = titleArg && titleArg.type === 'string' && titleArg.value ? titleArg.value : name
     if (call === 'input.color' || legacy === 'input.color') {

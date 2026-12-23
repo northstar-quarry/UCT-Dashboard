@@ -102,7 +102,7 @@ import { strategyRepaintConstruct } from './strategyRepaint.js'
 // ⭐⭐ Engine 77 (#1833, fix/strategy-disarmed-taint) — what a broker document may draw when its broker run is refused
 import { strategyTaintSinks, strategyDisarmOf, requestNewestReachOf } from './strategyTaint.js'
 import {
-  RUNTIME_SOURCES as MEMBER_SOURCES, textInputKindOf, textInputIsMemberSet, isTimeInputCall,
+  RUNTIME_SOURCES as MEMBER_SOURCES, isSourceInputCall, textInputKindOf, textInputIsMemberSet, isTimeInputCall,
   timeInputDefaultOf, isTimeValue, isSessionString, constantVarsOf, foldConstantVarsIntoInputs, textInputVarsOf,
   isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
@@ -2070,7 +2070,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       && (call.name === 'input' || call.name === 'input.string' || call.name === 'input.symbol')
     const kind = timeframeCall ? 'timeframe'
       : call.name === 'input.color' || legacy === 'input.color' || colourDefault ? 'color'
-        : call.name === 'input.source' || legacy === 'input.source' ? 'source'
+        : isSourceInputCall(call) ? 'source'
           : stringDefault ? 'string' : null
     // a text value of a kind this step does not place (`input.session`, …): read where it is used, as before
     if (!kind && !has(inputDefaults)) return
@@ -15120,7 +15120,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⚰️ It fell through to the refusal below (`runtime:input-state`) for EVERY request, weekly included, while the
         // same input read outside a request drew. ⛔ Only a bare bar series (`MEMBER_SOURCES`: the settings' own list);
         // a source input naming anything else (another indicator's output) keeps the refusal.
-        if (inRequestValue && node.name === 'input.source') {
+        // ⭐ engine 147 — in every spelling of one (`isSourceInputCall`): v4's and v5's plain `input(close)` was refused here
+        if (inRequestValue && isSourceInputCall(node)) {
           const args = Array.isArray(node.args) ? node.args : []
           const named = args.find((a) => a && a.name === 'defval')
           const positional = args.find((a) => a && !a.name)
@@ -20048,6 +20049,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           for (const s of logStmtsOf(parseWholeExpression(toks), scope, first)) out.push(s)
           continue
         }
+        const unused = unusedCallStmt(toks, scope)
+        if (unused) { out.push(unused); continue }
         note('runtime:expression-statement')
         throw new RuntimeRefusal('runtime:expression-statement', `\`${word}()\``, locate(first))
       }
@@ -20110,6 +20113,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  name, parameters, its own frame, its own persistent-local count, a body and
    *  a result. Not a macro, and not re-parsed at each call: the CODE is shared and
    *  only the state is per call site. */
+  /** ⭐⭐ engine 147 — A BUILT-IN'S VALUE ON A LINE OF ITS OWN (`barssince(up)`, `nz(x)`), WHICH NOTHING READS: computed on
+   *  this bar and dropped, as a script's own function is above, so what it keeps between bars stays in step. ⛔ Null where
+   *  the expression is not a call or does not lower (a name nobody declared, several values): the caller refuses by name.
+   *  The object door keeps its own answer. */
+  const unusedCallStmt = (toks, scope) => {
+    if (atObjectDoor) return null
+    try {
+      const node = parseWholeExpression(toks)
+      return node && node.type === 'call' ? exprStmt(lowerExpr(node, scope), 1) : null
+    } catch { return null }
+  }
+
   /** What a definition says, its brackets and the words `int` and `float` apart (one number in this lane). */
   const sayOf = (st) => [...(st.header || []).filter((t) => !['(', ')', 'int', 'float'].includes(t.value)).map((t) => `${t.kind} ${t.value}`),
     ...(st.sub || []).map(sayOf)].join('\n')

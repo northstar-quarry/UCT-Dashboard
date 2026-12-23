@@ -2125,18 +2125,22 @@ function withOversizeKeep(answer, { source, id, name, t, no }) {
   const why = documentSizeSentence(bytes)
   const base = { guard: DOCUMENT_SIZE_GUARD, bytes, cap: DOCUMENT_BYTE_BUDGET }
   if (!runtimePaneEnabled()) return { ...answer, oversize: { ...base, refusal: why } }
-  const run = runtimeLaneDefinition({
-    source, id, name, t, no, routed: false, hostReason: why, hostGuard: DOCUMENT_SIZE_GUARD,
+  const { heldFull, ...run } = runtimeLaneDefinition({
+    source, id, name, t, no, routed: false, hostReason: why, hostGuard: DOCUMENT_SIZE_GUARD, keepHeldFull: true,
   }) || {}
+  // ⭐ engine 147 — a host picture that lost drawings, whose run half the size alone kept out, is not shown beside a kept
+  // form that draws them all: the preview IS the kept form (camarilla: 45 plots of 45, its bar colours too). ⛔ Decided
+  // without the held withholds, as `routeByCost` is: the list narrows the kept form or refuses the script by name, and
+  // never hands back the picture that draws the held element.
+  const whole = heldFull || run
+  if (answer.runHalfDeclined && answer.runHalfDeclined.code === 'run-half:size' && whole.ok
+    && whole.definition.compute.kind === 'runtime' && pyJsonBytes(whole.definition) <= RUNTIME_DOCUMENT_BYTE_BUDGET) return run
   const keep = run.ok ? run.definition : null
   if (keep && keep.compute && keep.compute.kind === 'runtime') {
     // the store counts a runtime document as written (`user_definitions._save_runtime`); the id it mints may move
     // this by a few bytes, and a document that then fails is refused by the store in its own member sentence
     const keepBytes = pyJsonBytes(keep)
     if (keepBytes <= RUNTIME_DOCUMENT_BYTE_BUDGET) {
-      // ⭐ engine 147 — a host picture that lost drawings, whose run half the size alone kept out, is not shown beside a
-      // kept form that draws them all: the preview IS the kept form (camarilla: 45 plots of 45, its bar colours too)
-      if (answer.runHalfDeclined && answer.runHalfDeclined.code === 'run-half:size') return run
       return { ...answer, oversize: { ...base, saveAs: {
         definition: keep, notes: run.notes || [], bytes: keepBytes, lead: keepAnotherWaySentence(bytes),
         budget: keepStepBudgetSentence(),

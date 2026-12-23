@@ -6,6 +6,7 @@ import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 import { hexToPacked } from '../colours.js'
+import { runtimeInputSpecsOf } from '../runtimeInputs.js'
 
 const N = 6
 const BARS = Array.from({ length: N }, (_, i) => ({ t: 1700000000 + i * 86400, o: 100, h: 102 + i, l: 98, c: 100 + i, v: 1000 }))
@@ -99,5 +100,45 @@ describe('a `transp =` read from a setting is applied by the run', () => {
     const i = plain.ir.outputs.findIndex((x) => x.call === 'bgcolor')
     expect(plain.ir.outputs[i].transp).toBe(60)
     expect(outs(plain)[i][3]).toBe(LIME(0))
+  })
+})
+
+describe('a built-in\'s value on a line of its own', () => {
+  it('is computed and dropped, wherever it stands', () => {
+    // a published trailing stop writes `x = highest(...), barssince(...)`: the second value is nobody's
+    expect(run('x = ta.highest(close, 2), ta.barssince(close > open)\nplot(x)\n')).toEqual([NaN, 101, 102, 103, 104, 105])
+    expect(run('s = 0.0\nif close > 102\n    ta.sma(close, 2)\n    s := 1\nplot(s)\n')).toEqual([0, 0, 0, 1, 1, 1])
+  })
+
+  it('a name nobody declared keeps its refusal', () => {
+    const b = build('nope(close)\nplot(close)\n')
+    expect(b.ok).toBe(false)
+    expect(b.refusal.guard).toBe('runtime:expression-statement')
+  })
+})
+
+describe('a source setting written as plain `input(close)`', () => {
+  const specs = (version, line) => runtimeInputSpecsOf(`//@version=${version}\n${version >= 5 ? 'indicator' : 'study'}("t")\nsrc = ${line}\nvar float a = 0.0\na := a + src\nplot(a)\n`)
+  it('is a source in the settings, as TradingView lists it, in each spelling', () => {
+    for (const [v, line] of [[5, 'input(close, "Source")'], [5, 'input(title = "Source", defval = close)'], [4, 'input(close, title = "Source")'],
+      [5, 'input.source(close, "Source")'], [4, 'input(close, "Source", input.source)'], [3, 'input(close, title = "Source", type = source)']]) {
+      const s = specs(v, line).specs.find((x) => x.key === 'src')
+      expect(s && [s.type, s.default, s.source, s.label], line).toEqual(['enum', 'close', true, 'Source'])
+    }
+    expect(specs(5, 'input(10, "Source")').specs.find((x) => x.key === 'src').type).toBe('int')
+  })
+
+  it('gives a run the member\'s series', () => {
+    const b = buildRuntimeIr('//@version=5\nindicator("t")\nsrc = input(close, "Source")\nvar float a = 0.0\na := src\nplot(a)\n', { bars: BARS, inputs: {}, inputDefaults: { src: 'high' } })
+    expect(b.ok).toBe(true)
+    const p = lowerIrProgram(b.ir)
+    expect(Array.from(execute(p, { bars: N, series: SERIES, columns: p.columns, confirmed: true, barTimes: BARS.map((x) => x.t) }).outputs[0])).toEqual(BARS.map((x) => x.h))
+  })
+
+  it('is read in the requested bars inside a request', () => {
+    const at = (src) => buildRuntimeIr(`//@version=5\nindicator("t")\nsrc = ${src}\nplot(request.security(syminfo.tickerid, "W", src))\n`, { bars: BARS, inputs: {}, tf: 'D', basePeriod: 'D', pane: true })
+    const plain = at('input(close, "Source")')
+    expect(plain.ok, plain.refusal && plain.refusal.message).toBe(true)
+    expect(at('input.source(close, "Source")').ok).toBe(true)
   })
 })

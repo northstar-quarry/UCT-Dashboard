@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Engine 147: a loop bound over one field of a record, a style transparency read from a setting, the preview of a script too large to store, and the size a document with a run half may take. Each rule broken once must turn its rail red.",
+ "about": "Engine 147: a loop bound over one field of a record, a style transparency read from a setting, a plain source setting, an unused built-in value, the preview of a script too large to store, and the size a document with a run half may take. Each rule broken once must turn its rail red.",
  "mutants": [
   {
    "id": "LB-1",
@@ -60,8 +60,8 @@
    "id": "OS-1",
    "mutant": "an incomplete preview stays beside the kept form",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "      if (answer.runHalfDeclined && answer.runHalfDeclined.code === 'run-half:size') return run\n",
-   "to": "",
+   "from": "  if (answer.runHalfDeclined && answer.runHalfDeclined.code === 'run-half:size' && whole.ok",
+   "to": "  if (false && whole.ok",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/oversizeKeep.test.jsx",
    "expectRed": "the preview is the form Add keeps, and it fits"
   },
@@ -91,6 +91,33 @@
    "to": "    if False:",
    "rail": "python -m pytest -q tests/test_run_half_source_binding.py",
    "expectRed": "test_past_that_cap_it_is_refused_in_the_members_words"
+  },
+  {
+   "id": "UC-1",
+   "mutant": "an unused built-in value stops the script again",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        const unused = unusedCallStmt(toks, scope)\n        if (unused) { out.push(unused); continue }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "is computed and dropped, wherever it stands"
+  },
+  {
+   "id": "SI-1",
+   "mutant": "a plain `input(close)` is no source",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "  return !!def && def.type === 'name' && RUNTIME_SOURCES.has(def.name)\n}\n\nfunction specOf",
+   "to": "  return false\n}\n\nfunction specOf",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
+   "expectRed": "is a source in the settings, as TradingView lists it, in each spelling"
+  },
+  {
+   "id": "HV-1",
+   "mutant": "a hold hands the page's picture back",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  const whole = heldFull || run\n  if (answer.runHalf",
+   "to": "  const whole = run\n  if (answer.runHalf",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/oversizeKeep.test.jsx",
+   "expectRed": "a drawing held on the run is never drawn by going back to the page's picture"
   }
  ]
 }

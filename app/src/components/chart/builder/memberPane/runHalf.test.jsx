@@ -208,9 +208,10 @@ describe('⭐⭐ the door mints a run half for a host-partial script', () => {
   // ⭐ A6 SYNTHETIC — the host-partial subject #4342 took away, restored as a fixture WRITTEN HERE (never vendor
   // source): `HOST_PARTIAL_OVER_CAP` draws hundreds of last-bar labels the host program carries (its `objects`
   // document alone is past the cap) and one label from inside a loop the host cannot follow (`partial`), so the
-  // door mints a run half and declines it naming the HOST document as the cause.
+  // door mints a run half and declines it naming the HOST document as the cause. (engine 147: past the run document's cap
+  // too, by a long comment; where the run document fits, the door shows that one: `oversizeKeep.test.jsx`, K1 SYNTHETIC.)
   it('A6 SYNTHETIC — a host-partial document already past the cap WITHOUT the run half says so, with the run half share', () => {
-    const d = door(HOST_PARTIAL_OVER_CAP)
+    const d = door(`${HOST_PARTIAL_OVER_CAP}${LF}// ${'x'.repeat(130000)}${LF}`)
     expect(d.ok, d.reason).toBe(true)
     expect(assessObjectLoss(d.translation).verdict).toBe('partial')
     expect(d.runHalfDeclined && d.runHalfDeclined.code).toBe('run-half:size')

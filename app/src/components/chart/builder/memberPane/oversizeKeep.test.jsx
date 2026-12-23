@@ -22,6 +22,8 @@ import {
   documentSizeSentence, keepAnotherWaySentence, keepStepBudgetSentence,
 } from './memberPaneDefinition'
 import { storedBytesOf, pyJsonBytes } from './storedBytes'
+import { __setHeldWithholdsForTests, __resetHeldWithholds } from '../../engine/heldWithholds.js'
+import { sha256Hex } from '../../engine/ast/parse.js'
 import { retranslateRow } from './savedScriptUpgrade'
 import * as registry from '../../engine/nativeRegistry'
 import { DOCUMENT_BYTE_BUDGET } from '../../engine/ast/graphDocument'
@@ -261,4 +263,21 @@ describe('⭐⭐ the body the store is handed (its pytest twin: tests/test_overs
     const withoutCopy = (b) => ({ ...b, definition: { ...b.definition, meta: { ...b.definition.meta, disclosures: null } } })
     expect(withoutCopy(shared.body), 'regenerate: OVERSIZE_KEEP_WRITE=1 (see the header)').toEqual(withoutCopy(body))
   }, 240000)
+})
+
+describe('engine 147 — the kept form shown as the preview obeys a held withhold', () => {
+  it('a drawing held on the run is never drawn by going back to the page\'s picture', () => {
+    runtimeOn()
+    const src = ['//@version=5', 'indicator("host partial over cap", overlay = true)', 'm = ta.sma(close, 5)', 'plot(m, "m")',
+      'if barstate.islast',
+      ...Array.from({ length: 450 }, (_, k) => `    label.new(bar_index - ${k % 50}, high + ${k}, "s${k}")`),
+      '    for i = 0 to 4', '        if close[i] > open[i]', '            label.new(bar_index - i, high[i], "up")'].join(LF)
+    __setHeldWithholdsForTests({ scripts: [{ sha256: sha256Hex(src), withholds: [{ door: 'runtime', scope: 'objectFamily', family: 'label', evidence: ['x'] }] }] })
+    try {
+      const d = door(src)
+      if (d.ok) expect(d.definition.compute.kind).toBe('runtime')
+      else expect(d.guard).toBe('pine:held-divergence')
+      expect(d.definition ? d.definition.objects : undefined).toBeUndefined()
+    } finally { __resetHeldWithholds() }
+  })
 })
