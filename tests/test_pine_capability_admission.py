@@ -1354,7 +1354,8 @@ def test_DRAW1_every_newly_admitted_object_script_with_a_DIVERGE_capture_is_kill
 #: kill, MEASURED on the committed snapshots: our own probe only (its capture -spy-1d-2026-11-16 re-grades MATCH runtime-on
 #: at engine 93; production stays DIVERGE, refused by name on the host lane). A community script here is a member-served
 #: change and needs its own ruling.
-DRAW1_HOST_EXEMPT_SLUGS = {"vw-w3-loop-helper-text"}
+#: Engine 135 adds vw-w3-str-repeat-length on the same terms (runtime-on MATCH, production refused by name on the host lane).
+DRAW1_HOST_EXEMPT_SLUGS = {"vw-w3-loop-helper-text", "vw-w3-str-repeat-length"}
 
 
 def test_DRAW1_a_host_listed_source_the_runtime_lane_draws_MATCH_is_not_a_kill():
@@ -1387,7 +1388,9 @@ REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro", "average-day-range-adr-p
                               # engine 92 follow-up (coordinator ruling 2026-11-21, C)
                               "vw-req-w-closure-day",
                               # E105 (2026-11-28): the per-chart minute read lets these through the door; each grades DIVERGE
-                              "advanced-custom-multi-ma-signals-emasmavwmavwap", "vw-request-htf-alignment"}
+                              "advanced-custom-multi-ma-signals-emasmavwmavwap", "vw-request-htf-alignment",
+                              # engine 135: the run draws it; it reads a week and a month still forming
+                              "vw-request-htf-forming"}
 #: ⭐ T4 B2 (engine 95, e95): `vold-market-breadth` left this set, not the kill list. It reads a `USI:` spelling, so the
 #: detector (v4) declares `request-breadth` beside `request-other`, and `request-breadth` is pending: `request-other` alone no
 #: longer admits it, so the scan above cannot name it. Its kill stays (api/data/pine_runtime_killlist.json): the day

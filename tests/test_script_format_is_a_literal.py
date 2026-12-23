@@ -1,4 +1,4 @@
-"""`str.tostring`'s format: what the engine draws, and what rule 13 of the script document still says.
+"""`str.tostring`'s format: what the engine draws, and what rule 13 of the script document says of it.
 
 Found by a live re-check, 2026-11-22. Asked for "a table with yesterday's high and yesterday's low", the assistant
 added a "Decimal places" setting and BUILT the number format from text
@@ -11,10 +11,11 @@ INTERIM sentence, with this file as its tripwire.
 `str.substring` / `str.replace_all` / `str.repeat`, a ternary or `switch` on an input) and NAMES what it still
 withholds. The tripwire fired in that commit, as written: the literal-format sentence came out
 (`pine_authoring.FORMAT_LITERAL_RULE` is gone), every form below that builds a format from literals and inputs moved
-to SERVED, and rule 13 shrank to the one thing still withheld, `format.percent` (coordinator's ruling: shrink it, do
-not drop it). ⛔ THAT SENTENCE IS INTERIM TOO, AND THIS FILE SAYS WHEN IT GOES: the day `format.percent` draws (its
-capture is `tools/visual_conformance/probes/vw-format-percent.pine`), `test_THE_PERCENT_SENTENCE_STAYS_...` goes red
-and names the constant to remove.
+to SERVED, and rule 13 shrank to the one thing still withheld, `format.percent`.
+
+⭐ ENGINE 135 PRINTS `format.percent` (`hist-check-39` / `-40`, docs/pine/evidence/2026-12-22-history-per-run/EVIDENCE.md:
+the number to two places and a percent sign), so "not served yet" came out too, as this file's second
+tripwire demanded, and rule 13 says how a percent and fixed decimals are written.
 
 By value on the built daily bars, through the shipped engine. No paid calls.
 """
@@ -60,21 +61,19 @@ SERVED = {
     "a format joined from text": table_of("str.tostring(high[1], fmt)", "str.tostring(low[1], fmt)", 'fmt = "#." + "##"\n'),
     "a format built with str.replace_all": table_of("str.tostring(high[1], fmt)", "str.tostring(low[1], fmt)", 'fmt = "#." + str.replace_all("00", "0", "#")\n'),
 }
-#: every form here leaves the value cells blank today, and the engine says why
-WITHHELD = {
+#: ⭐ engine 135: the same two prices, printed with a percent sign
+PERCENT = {
     "format.percent": table_of("str.tostring(high[1], format.percent)", "str.tostring(low[1], format.percent)"),
 }
-PERCENT_WHY = "A value in this table is not shown: it is written with format.percent, which UCT does not print yet."
-FORMS = {**SERVED, **WITHHELD}
+FORMS = {**SERVED, **PERCENT}
 
 
 # ── the document ──
 
-def test_rule_13_is_the_percent_sentence_alone():
+def test_rule_13_says_how_a_percent_is_written():
     doc = pa.document()
-    rule = doc.split("\n13. ")[1].split("\n")[0]
-    assert rule == pa.PERCENT_FORMAT_RULE == '`format.percent` is not served yet: write the number and add "%" yourself.'
-    assert doc.count(pa.PERCENT_FORMAT_RULE) == 1 and "{percent_format}" not in doc
+    assert doc.split("\n13. ")[1].split("\n")[0] == pa.PERCENT_FORMAT_RULE
+    assert doc.count(pa.PERCENT_FORMAT_RULE) == 1 and "{percent_format}" not in doc and "is not served yet: write the number" not in doc
     # ⛔ the interim literal-format sentence is gone, as its tripwire demanded
     assert not hasattr(pa, "FORMAT_LITERAL_RULE") and "{format_literal}" not in doc
     assert "never build a format from text or hold one in a variable" not in doc
@@ -120,15 +119,14 @@ def test_a_format_fixed_before_bar_0_draws_yesterdays_high_and_low(ran, name):
     assert "why" not in runs[name]["drawn"], runs[name]["drawn"].get("why")         # nothing withheld, nothing said
 
 
-@pytest.mark.parametrize("name", sorted(WITHHELD))
-def test_format_percent_leaves_the_values_blank_and_SAYS_WHY(ran, name):
+def test_format_percent_prints_the_number_and_a_percent_sign(ran):
     chart, runs = ran
-    assert runs[name]["ok"] and not runs[name]["errors"], runs[name]
-    cells = _cells(ran, name)
-    assert sum(1 for c in cells if c) == 2, cells                                    # the two labels, and no value beside them
-    assert PERCENT_WHY in runs[name]["drawn"]["why"].values()                       # ⭐ e95: named, never silent
-    got = _graded(ran, name)
-    assert got["verdict"] == "wrong" and "NOT FOUND" in " ".join(got["lines"]), (name, got["lines"])
+    run = runs["format.percent"]
+    assert run["ok"] and not run["errors"], run
+    cells = [c for c in _cells(ran, "format.percent") if c]
+    before = chart["bars"][-2]
+    assert cells == ["Yesterday high", f"{before['h']:.2f}%", "Yesterday low", f"{before['l']:.2f}%"]
+    assert "why" not in run["drawn"], run["drawn"].get("why")
 
 
 def test_the_values_by_hand_are_the_bar_before_the_newest(ran):
@@ -145,22 +143,11 @@ def test_the_values_by_hand_are_the_bar_before_the_newest(ran):
     assert script_rules.grade_script("table-format-01", today, run["scripts"]["today"], run["charts"]["daily"])["verdict"] == "wrong"
 
 
-def test_the_lanes_output_only_GAINS_a_key(ran):
+def test_nothing_withheld_adds_no_key(ran):
     """`drawn.why` is additive: a case with nothing withheld has exactly the keys it always had."""
     _chart, runs = ran
-    assert set(runs["a literal format"]["drawn"]) == {"via", "tables", "labels", "lines", "boxes"}
-    assert set(runs["format.percent"]["drawn"]) == {"via", "tables", "labels", "lines", "boxes", "why"}
-
-
-def test_THE_PERCENT_SENTENCE_STAYS_EXACTLY_AS_LONG_AS_THE_ENGINE_WITHHOLDS_FORMAT_PERCENT(ran):
-    """⛔ THE REMOVAL RULE. Rule 13 exists only because the engine draws nothing for `format.percent`. The day its
-    capture is served and `str.tostring(x, format.percent)` draws its number, this fails: REMOVE
-    `pine_authoring.PERCENT_FORMAT_RULE` (and rule 13 from the contract) in that same commit."""
-    cells = _cells(ran, "format.percent")
-    withheld_today = sum(1 for c in cells if c) == 2                                 # the two labels and nothing else
-    assert withheld_today, ("the engine now DRAWS format.percent: rule 13 (pine_authoring.PERCENT_FORMAT_RULE) is "
-                            "no longer needed; remove it in this commit", cells)
-    assert "\n13. " + pa.PERCENT_FORMAT_RULE in pa.document()
+    for name in ("a literal format", "format.percent"):
+        assert set(runs[name]["drawn"]) == {"via", "tables", "labels", "lines", "boxes"}, name
 
 
 def test_the_recorded_answer_is_no_longer_a_case_recorded_WRONG():

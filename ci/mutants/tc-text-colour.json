@@ -77,8 +77,8 @@
    "id": "M9-colour-history-commit",
    "mutant": "a colour history read is not committed on its line",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "        if (!atObjectDoor && holdsColour(node.arg, scope)) {\n          const hoisted = hoistCommittedSeries(node.arg, scope, 'colour history')",
-   "to": "        if (false) {\n          const hoisted = hoistCommittedSeries(node.arg, scope, 'colour history')",
+   "from": "if (!atObjectDoor && (wordHistory || holdsColour(node.arg, scope))) {",
+   "to": "if (!atObjectDoor && wordHistory) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/tcTextColour.test.js",
    "expectRed": "answer bar by bar"
   },
@@ -131,8 +131,8 @@
    "id": "M15-mintick-guessed-tick",
    "mutant": "an unsettled tick is guessed as 0.01",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "              const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''",
-   "to": "              const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : '0.01'",
+   "from": "bindConsts['syminfo.mintick'] : ''\n              return textCall('str.tostring/mintick'",
+   "to": "bindConsts['syminfo.mintick'] : '0.01'\n              return textCall('str.tostring/mintick'",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/tcTextColour.test.js src/components/chart/engine/__tests__/vendorHarness/vendorHarness.cbcLiteralText.test.js",
    "expectRed": "no symbol, no witnessed tick"
   },
@@ -140,8 +140,8 @@
    "id": "M16-patterned-off",
    "mutant": "a written pattern with text is refused again",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "            if (!atObjectDoor && f && f.type === 'string' && tostringPatternOf(String(f.value)) !== null",
-   "to": "            if (false && f && f.type === 'string' && tostringPatternOf(String(f.value)) !== null",
+   "from": "if (!atObjectDoor && written !== null && tostringPatternOf(written) !== null",
+   "to": "if (false && written !== null && tostringPatternOf(written) !== null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/tcTextColour.test.js",
    "expectRed": "RDDT (NYSE, tick 0.01)"
   },
