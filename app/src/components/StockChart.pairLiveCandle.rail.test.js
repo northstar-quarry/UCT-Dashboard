@@ -25,10 +25,16 @@ describe('a pair\'s forming candle is painted from the store', () => {
     expect(paint.length).toBeGreaterThan(1500)
   })
   it('the live gate is liveUpdates OR a round-the-clock symbol', () => {
-    expect(src).toMatch(/const _storeLive = liveUpdates \|\| !!roundTheClock \|\| \(_ratioId && liveUpdatesProp\)\n/)
+    expect(src).toMatch(/const _storeLive = liveUpdates \|\| !!roundTheClockProp \|\| \(_ratioId && liveUpdatesProp\)\n/)
     expect(paint).toMatch(/\} else if \(!_storeLive\) \{\n\s+return/)
     expect(paint).not.toMatch(/!liveUpdates\b/)
     expect(paint).toMatch(/!cs\.heikinAshi && _storeLive\)/)
+  })
+  it('a pair is one by its symbol on every surface, with every hour shown; a frozen chart is not woken by it', () => {
+    expect(src).toMatch(/const _pairId = !studyMode && typeof sym === 'string' && isPairShaped\(sym\)\n/)
+    expect(src).toMatch(/const roundTheClock = roundTheClockProp \|\| _pairId\n/)
+    expect(src).toMatch(/const forceExtendedHours = _pairId \? true : forceExtendedHoursProp\n/)
+    expect(src).not.toMatch(/_storeLive = [^\n]*(_pairId|roundTheClock\b(?!Prop))/)
   })
   it('the session preview (the 4 PM freeze, the ext candle, the Pre/Post tags) never runs for a pair', () => {
     expect(src).toMatch(/const _sessionActive = sessionView != null && _isDWM && !roundTheClock\n/)

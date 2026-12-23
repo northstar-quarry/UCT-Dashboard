@@ -2117,7 +2117,8 @@ import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepL
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
-import { steadyPriceDecimals } from '../lib/priceDecimals'
+import { steadyPriceDecimals, readoutIsUp } from '../lib/priceDecimals'
+import { isPairShaped } from '../lib/cryptoPairs'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
@@ -4254,8 +4255,8 @@ function StockChartBody({
   priceScaleTopMargin: priceScaleTopMarginProp = null, // override the default 0.30 top headroom (0..0.9)
   dailyDefaultBars = null,  // override the Daily default-zoom bar count (Charts workspace: ~126 ≈ 6 months). Daily only; other TFs keep their own defaults.
   visibleBarsOverride = null, // override the default-zoom bar count on ANY timeframe. null = each TF keeps its own default. Used by the headless /r/chart export, where the hourly default (65 bars) spans only ~4 days once pre/post-market candles are included.
-  roundTheClock = false,      // a symbol that trades every hour (a currency pair, ChartPane): no pre/post-market shading, whatever the shading setting says (it has no session to shade)
-  forceExtendedHours = null,  // null = follow the user's extendedHoursShading setting (today's behavior). false = REGULAR HOURS ONLY, true = force extended. The headless export has no saved settings, so it silently took the ?? true default and rendered pre/post shading bands the owner does not publish.
+  roundTheClock: roundTheClockProp = false,      // a symbol that trades every hour (a currency pair is one on every surface, by its symbol: `_pairId`): no pre/post-market shading, whatever the shading setting says (it has no session to shade)
+  forceExtendedHours: forceExtendedHoursProp = null,  // (a currency pair is always true: it has no session) null = follow the user's extendedHoursShading setting (today's behavior). false = REGULAR HOURS ONLY, true = force extended. The headless export has no saved settings, so it silently took the ?? true default and rendered pre/post shading bands the owner does not publish.
   ema9MatchCandle = false,  // Charts workspace: paint the 9-EMA overlay in the candle up-color (MB_UP) so the fast MA matches the candles. Reliable regardless of saved overlay colors; scoped so Model Book is unaffected.
   carryDragPlacement = true, // carry the user's drag-repositioned vertical candle placement across ticker switches. false = each ticker autoscales fresh to the default margins (Charts workspace: prevents the price scale ballooning to a sliver and STICKING when scrolling tickers).
   viewLockKey = null,       // localStorage key. When set (Charts workspace), the user's pan/zoom/price-scale view is PERSISTED here so it survives a page refresh — restored on load, cleared by "Reset view".
@@ -4571,6 +4572,13 @@ function StockChartBody({
   // its forming candle enters through the store's developing-bar paint. No quote, session candle or stock feed of its own.
   // ⛔ never in study mode: its `sym` is an ITEM id, whose hyphens read as a subtraction
   const _ratioId = !studyMode && isRatioSymbol(sym)
+  // ⭐ (2026-12-22, production PEPEUSD GP) A CURRENCY PAIR IS KNOWN BY ITS SYMBOL, NOT ONLY BY ITS HOST. Only two hosts said
+  // `roundTheClock`, and the Terminal's stopped arriving (ChartPanel named two of the pair's four props), so a coin worth a
+  // fraction of a cent read 0.00 on every line. A pair has no session on any surface: every hour is shown.
+  // ⛔ never in study mode: its `sym` is an ITEM id.
+  const _pairId = !studyMode && typeof sym === 'string' && isPairShaped(sym)
+  const roundTheClock = roundTheClockProp || _pairId
+  const forceExtendedHours = _pairId ? true : forceExtendedHoursProp
   // (a ratio trades nothing: its volume bars are its FIRST symbol's, and say whose)
   const volumeName = _ratioId ? `Volume ${parseRatio(sym).legs[0]}` : 'Volume'
   const _hostBars = _econId ? econPrimary.bars : barsOverrideProp
@@ -4583,7 +4591,8 @@ function StockChartBody({
   // (`liveUpdates` false: ChartPane / CurrencyPairPanel), but its server folds the live price into the forming bar and
   // the store's developing channel carries it. Gated on `liveUpdates` alone, that channel was never painted: the pair's
   // 1m candle moved only when a new minute's row landed, and its day candle stood at the price the chart opened with.
-  const _storeLive = liveUpdates || !!roundTheClock || (_ratioId && liveUpdatesProp)
+  // ⛔ the HOST's word, never `_pairId`: a chart its host froze (a trade's page, an export) stays frozen on a coin too.
+  const _storeLive = liveUpdates || !!roundTheClockProp || (_ratioId && liveUpdatesProp)
   const backgroundWarm = backgroundWarmProp && !_econId
   const deepWarm = deepWarmProp && !_econId
   const disablePatterns = disablePatternsProp || _econId || _ratioId
@@ -23565,7 +23574,7 @@ function StockChartBody({
         // (`legendInks` below): the app token where it reads on this canvas, the canvas ink
         // where it would not.
         const legBase = legendColor ? { color: legendColor } : undefined
-        const legUp = parseFloat(crosshairData.change) >= 0
+        const legUp = readoutIsUp(crosshairData)
         // Day-change color: explicit setting wins; else the Sunset pair; else the
         // default green/red. Shared by all three layouts (they all read the same
         // Header setting — fixing one alone used to look like a no-op).
@@ -24186,15 +24195,15 @@ function StockChartBody({
           {/* Same Day-change colors as the header row (Chart Settings -> Header): one
               setting drives both readouts. Unset falls through to the CSS class. */}
           <span
-            className={parseFloat(crosshairData.change) >= 0 ? styles.legendUp : styles.legendDown}
+            className={readoutIsUp(crosshairData) ? styles.legendUp : styles.legendDown}
             style={(() => {
-              const c = parseFloat(crosshairData.change) >= 0
+              const c = readoutIsUp(crosshairData)
                 ? cs.header?.colors?.dayChangeUp
                 : cs.header?.colors?.dayChangeDown
               return c ? { color: c } : undefined
             })()}
           >
-            {parseFloat(crosshairData.change) >= 0 ? '+' : ''}{crosshairData.change}{crosshairData.changePct !== '' ? ` (${crosshairData.changePct}%)` : ''}
+            {readoutIsUp(crosshairData) ? '+' : '-'}{String(crosshairData.change).replace(/^-/, '')}{crosshairData.changePct !== '' ? ` (${crosshairData.changePct}%)` : ''}
           </span>
           {liveLegendOverlays(crosshairData.overlays).map((ov, i) => (
             <LegendRow
