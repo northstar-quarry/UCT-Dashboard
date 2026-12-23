@@ -86,6 +86,8 @@ const FLAGS = ['objectsOnlyPaneGate.js', 'runtimePaneGate.js', 'strategyBrokerGa
 const ARMED_COMMITTED = Object.freeze([
   'buy-monday-exit-tuesday__8f2f69cc99',
   'highlow-channel-swing__e3692e253c',
+  // (2026-12-23, engine 142) every broker rule it uses is pinned; the run reads the whole script since this engine
+  'linear-regression-channel-breakout-strategy__3a1cf28800',
   'macd-shortlong-strategy-for-tradingview-input-optimizer__59bb295a99',
   'scalping-strategy-with-williams-r-macd-and-sma-1-minute-only__e247952471',
   'stop-loss-and-take-profit-in-example__YlblCbts4x',

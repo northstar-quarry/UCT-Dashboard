@@ -1,6 +1,7 @@
 // How a board asks for its screens: together, shared when they are the same screen, never more than the
 // server takes, and one screen's failure is that screen's only.
 import { afterEach, expect, it, vi } from 'vitest'
+import { ASKS_MAX, createAsker } from '../analysis/askAbout'
 import { createScanBatcher } from '../scanBatch'
 
 const spec = n => ({ filters: [{ key: 'price', op: 'gte', min: n }], page: 1 })
@@ -68,4 +69,30 @@ it('answers that do not match what was asked are nobody\'s', async () => {
   const ask = createScanBatcher()
   const got = await Promise.allSettled([ask(spec(1)), ask(spec(2))])
   expect(got.map(g => g.status)).toEqual(['rejected', 'rejected'])
+})
+
+// ── the questions about a list (analysis/askAbout.js) go the same way ──
+it('a question by itself goes as a list of one, to its own address', async () => {
+  const calls = []
+  vi.stubGlobal('fetch', vi.fn(async (url, o) => { const { asks } = JSON.parse(o.body); calls.push([url, asks]); return { ok: true, json: async () => ({ answers: asks.map(a => ({ kind: a.kind })) }) } }))
+  expect(await createAsker()({ kind: 'number' })).toEqual({ kind: 'number' })
+  expect(calls).toEqual([['/api/screener/analyze', [{ kind: 'number' }]]])
+})
+it('more questions than the server takes go as several requests', async () => {
+  const many = vi.fn(async asks => asks)
+  const ask = createAsker({ many })
+  await Promise.all(Array.from({ length: ASKS_MAX + 1 }, (_, i) => ask({ kind: 'number', i })))
+  expect(many.mock.calls.map(c => c[0].length)).toEqual([ASKS_MAX, 1])
+})
+it('a question refused is about that question; one that failed is the server\'s own fault', async () => {
+  const ask = createAsker({ many: async () => [{ error: 'not a field this can be worked out for' }, { error: 'analysis failed' }, { n: 1 }] })
+  const got = await Promise.allSettled([1, 2, 3].map(i => ask({ i })))
+  expect(got.map(g => g.reason?.status ?? g.value)).toEqual([400, 500, { n: 1 }])
+})
+it('answers that do not match the questions are nobody\'s, and a refusal keeps its status', async () => {
+  let reply = { ok: true, json: async () => ({ answers: [] }) }
+  vi.stubGlobal('fetch', vi.fn(async () => reply))
+  await expect(createAsker()({ i: 1 })).rejects.toMatchObject({ status: 500 })
+  reply = { ok: false, status: 402 }
+  await expect(createAsker()({ i: 1 })).rejects.toMatchObject({ status: 402 })
 })

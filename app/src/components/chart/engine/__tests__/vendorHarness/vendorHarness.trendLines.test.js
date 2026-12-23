@@ -1,9 +1,9 @@
 // (2026-12-18, engine 118) trend-lines-supports-and-resistances: ITS DRAWINGS ARE THE RUN'S, AND THEY ARE TRADINGVIEW'S.
 //
 // The host object program carries none of its drawing steps (they sit in loops it cannot read), so the member door mints
-// a RUN HALF, and a run half with nothing of the host's to compare is drawn only on recorded evidence
-// (`run-half:no-comparable-objects`, `runHalfRailSeam.js`). The evidence is these two captures (taken 2026-12-18 with the x
-// table): every line, box and label agrees with TradingView's field by field, each on the exact bar.
+// a RUN HALF, and what the run draws where the host draws nothing is drawn (since 2026-12-23; until then only on recorded
+// evidence, `runHalfRailSeam.js`, which these two captures are: taken 2026-12-18 with the x table, every line, box and
+// label agrees with TradingView's field by field, each on the exact bar).
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -51,11 +51,10 @@ describe('trend-lines-supports-and-resistances: the run half draws what TradingV
       expect(c.lines + c.labels + c.boxes).toBeGreaterThanOrEqual(9)
     }, 240000)
   }
-  it('⛔ CONTROL: without the evidence the run half is refused by name and nothing of the run is drawn', () => {
+  it('without the recorded evidence the same drawings are drawn', () => {
     __permitRuntimePaneForTests(); __allowEveryRuntimeScriptForTests()
     setRunHalfObjectEvidence([])
     const { ours } = graded('rddt')
-    expect(ours.objects.runHalf).toBe('refused')
-    expect(ours.objects.runHalfCode).toBe('run-half:no-comparable-objects')
+    expect(ours.objects.runHalf).toBe('served')
   }, 240000)
 })

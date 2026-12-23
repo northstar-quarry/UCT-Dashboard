@@ -635,6 +635,29 @@ def runtime_only_problems(row, doc, captures, engine):
     return out
 
 
+def construct_problems(row, doc):
+    """⭐⭐ (2026-12-23) Why a row that records what its code is written in breaks the rule of
+    `tools/pine_library/construct_rows.py`, [] when it meets it. A row opened by its constructs MUST record them."""
+    p, uses = row.get("path"), row.get("constructs")
+    if uses is None and row.get("admittedBy") is None:
+        return []
+    if row.get("admittedBy") not in (None, "constructs"):
+        return ["%s is admitted by %r, which is no rule" % (p, row.get("admittedBy"))]
+    if not isinstance(uses, list) or not uses or not all(isinstance(c, str) for c in uses):
+        return ["%s records no constructs" % p]
+    out = ["%s uses `%s`, which is not a capability the detector names" % (p, c)
+           for c in uses if c not in pc.CAPABILITY_IDS]
+    at = (doc.get("constructRows") or {}).get("detectorVersion")
+    if at != pc.DETECTOR_VERSION:
+        out.append("%s: its constructs were read by detector %r and today's is %r: fetch the promoted versions and run "
+                   "tools/pine_library/construct_rows.py --write" % (p, at, pc.DETECTOR_VERSION))
+    if row.get("admittedBy") == "constructs":
+        gone = [c for c in uses if c not in set(rd.admitted_capabilities()["admitted"])]
+        if gone:
+            out.append("%s is opened by its constructs and uses %s, which is not admitted" % (p, gone))
+    return out
+
+
 def promotion_problems(doc, deny_paths, captures=None, engine=None):
     """Why a promotion allowlist breaks its rule, one sentence per problem ([] = it holds)."""
     out = []
@@ -660,7 +683,10 @@ def promotion_problems(doc, deny_paths, captures=None, engine=None):
             out.append("%s does not record what it imports" % p)
         else:
             out.extend("%s imports %s, which is not promoted" % (p, dep) for dep in imports if dep not in promoted)
+        out.extend(construct_problems(row, doc))
         graded = row.get("hostOnly")
+        if row.get("admittedBy") == "constructs":
+            continue                      # opened by its constructs, not by captures of its own
         if isinstance(graded, dict) and graded:
             if any(v != "MATCH" for v in graded.values()):
                 out.append("%s is not MATCH host-only on every capture: %r" % (p, graded))
@@ -722,6 +748,80 @@ RT_GOOD = {"path": "tester/pinlib/1", "sha256": "a" * 64, "licence": "MPL-2.0", 
            "gradedAtEngine": 80,
            "runtimeOn": [_rt_entry("cap-a", "Community script", True), _rt_entry("cap-b", "Our probe", False)]}
 RT_CAPTURES = {"cap-a": {"tester/pinlib/1"}, "cap-b": {"tester/pinlib/1"}, "cap-x": {"tester/other/1"}}
+
+
+def _construct_doc(*rows, **kw):
+    return {"promote": list(rows), "constructRows": {"detectorVersion": pc.DETECTOR_VERSION}, **kw}
+
+
+def _construct_row(path="tester/pinlib/1", constructs=("core",), imports=(), **kw):
+    return {"path": path, "sha256": "a" * 64, "licence": "MPL-2.0", "imports": list(imports),
+            "constructs": list(constructs), "admittedBy": "constructs", **kw}
+
+
+def test_a_library_opened_by_its_constructs_refuses_each_way_a_row_can_be_wrong():
+    """⭐⭐ (2026-12-23) the rule of `tools/pine_library/construct_rows.py`"""
+    good = _construct_row()
+    assert promotion_problems(_construct_doc(good), set()) == []
+    for wrong, says in ((_construct_row(constructs=("core", "varip")), "not admitted"),
+                        (_construct_row(constructs=("core", "no-such-thing")), "not a capability the detector names"),
+                        (_construct_row(constructs=()), "records no constructs"),
+                        (_construct_row(admittedBy="somebody"), "which is no rule"),
+                        (_construct_row(imports=("tester/other/1",)), "which is not promoted"),
+                        (_construct_row(licence="CC-BY-NC-SA"), "no licence the store serves"),
+                        (_construct_row(sha256="abc"), "not pinned by a sha256")):
+        got = promotion_problems(_construct_doc(wrong), set())
+        assert any(says in g for g in got), (says, got)
+    assert any("deny list" in g for g in promotion_problems(_construct_doc(good), {"tester/pinlib/1"}))
+    old = {**_construct_doc(good), "constructRows": {"detectorVersion": pc.DETECTOR_VERSION - 1}}
+    assert any("were read by detector" in g for g in promotion_problems(old, set()))
+
+
+def _admitted_with(monkeypatch, tmp_path, doc, capabilities=("core", "import", "realtime-state"), deny=()):
+    fp = tmp_path / "promotion.json"
+    fp.write_text(json.dumps(doc), encoding="utf-8")
+    monkeypatch.setattr(store, "PROMOTION_FILE", str(fp))
+    monkeypatch.setattr(rd, "_allowlist_doc", lambda: {"capabilities": {c: {"x": c} for c in capabilities}})
+    monkeypatch.setattr(rollout_gate, "pine_capability_admission", lambda name, row: [])
+    monkeypatch.setattr(rollout_gate, "pine_capability_history_only", lambda name, row: name == "realtime-state")
+    monkeypatch.setattr(rd, "capability_deny", lambda: list(deny))
+    return rd.admitted_capabilities()
+
+
+def test_the_member_gate_opens_a_library_while_what_it_uses_is_admitted(monkeypatch, tmp_path):
+    a = _construct_row("Tester/A/1", imports=("Tester/B/1",))
+    b = _construct_row("Tester/B/1", constructs=("core", "realtime-state"))
+    c = _construct_row("Tester/C/1", constructs=("core", "varip"))
+    d = _construct_row("Tester/D/1", imports=("Tester/C/1",))
+    e = {k: v for k, v in _construct_row("Tester/E/1").items() if k not in ("constructs", "admittedBy")}
+    doc = _construct_doc(a, b, c, d, e)
+    got = _admitted_with(monkeypatch, tmp_path, doc)
+    opened = [n for n in got["admitted"] if n.startswith("library:")]
+    # C uses what is not admitted, D imports C, E records nothing; A waits for B, whatever their order
+    assert opened == ["library:Tester/A/1", "library:Tester/B/1"]
+    # closed-bar history only is handed on to the library that imports it
+    assert got["historyOnly"] == ["library:Tester/A/1", "library:Tester/B/1", "realtime-state"]
+    # a construct taken back closes its libraries, and the ones that import them
+    got = _admitted_with(monkeypatch, tmp_path, doc, capabilities=("core", "import"))
+    assert [n for n in got["admitted"] if n.startswith("library:")] == []
+    # one library taken back by name, which the environment spells in small letters
+    got = _admitted_with(monkeypatch, tmp_path, doc, deny=("library:tester/b/1",))
+    assert [n for n in got["admitted"] if n.startswith("library:")] == [] and got["denied"] == ["library:Tester/B/1"]
+    # a denied version, and a list that cannot be read, open nothing
+    monkeypatch.setattr(store, "_deny_doc", lambda: {"deny": [{"path": "Tester/B/1", "reason": "x"}]})
+    assert [n for n in _admitted_with(monkeypatch, tmp_path, doc)["admitted"] if n.startswith("library:")] == []
+    monkeypatch.undo()
+    broken = _construct_doc(b, _construct_row("Tester/B/1"))
+    assert [n for n in _admitted_with(monkeypatch, tmp_path, broken)["admitted"] if n.startswith("library:")] == []
+
+
+def test_the_committed_list_opens_the_libraries_it_records(monkeypatch):
+    monkeypatch.setattr(store, "PROMOTION_FILE", PROMOTION)
+    doc = json.load(open(PROMOTION, encoding="utf-8"))
+    got = {n[len("library:"):] for n in rd.admitted_capabilities()["admitted"] if n.startswith("library:")}
+    assert got == {r["path"] for r in doc["promote"]} and len(got) > 150
+    # what waits is named with what it waits for, and is not served
+    assert not got & set(doc["constructRows"]["waiting"])
 
 
 def test_the_runtime_only_promotion_refuses_each_way_a_row_can_be_wrong():
@@ -788,6 +888,8 @@ def cross_version_problems(doc, promotion):
     rows = doc.get("admit")
     if not isinstance(rows, list):
         return ["the table has no `admit` list"]
+    if doc.get("admitServed") not in (None, True, False):
+        return ["`admitServed` is neither true nor false"]
     promoted = {r.get("path") for r in promotion.get("promote") or []}
     for row in rows:
         p = row.get("path") if isinstance(row, dict) else None
@@ -819,6 +921,8 @@ def test_the_cross_version_rule_refuses_each_way_a_row_can_be_wrong():
     assert cross_version_problems({"admit": [dict(good, v6Importers={"cap-1": "MATCH", "cap-2": "INCONCLUSIVE"})]}, promotion) != []
     assert cross_version_problems({"admit": [dict(good, path="not a path")]}, promotion) != []
     assert cross_version_problems({}, promotion) != []
+    assert cross_version_problems({"admit": [], "admitServed": True}, promotion) == []
+    assert cross_version_problems({"admit": [], "admitServed": "yes"}, promotion) != []
 
 
 # ── the owner's promotion check and install (tools/pine_library/promotion_check.py) ───────────────
@@ -905,8 +1009,8 @@ def test_the_promotion_check_defaults_to_this_servers_store(root, capsys):
 
 HELD_PATH = "PineCoders/ConditionalAverages/2"      # a `heldOut` row of the committed allowlist
 # on no list. It was `TradingView/ta/7` (production held it, served `ok`) until ta/7 was promoted on 2026-11-19;
-# `TradingView/ta/9` is another version production's store holds that no list names.
-UNLISTED_PATH = "TradingView/ta/9"
+# `TradingView/ta/14` is another version production's store holds that no list names.
+UNLISTED_PATH = "TradingView/ta/14"
 STAND_IN = {HELD_PATH: "//@version=5\nlibrary(\"ConditionalAverages\")\nexport f() => 1\n",
             UNLISTED_PATH: "//@version=5\nlibrary(\"ta\")\nexport f() => 1\n"}
 SENTENCE = "this library version is withheld until its drawing is verified against TradingView"

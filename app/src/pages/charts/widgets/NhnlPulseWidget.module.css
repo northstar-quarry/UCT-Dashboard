@@ -6,7 +6,8 @@
 .statStrip {
   display: flex;
   align-items: center;
-  gap: 16px;
+  flex-wrap: wrap;   /* a narrow pane or a phone: the peak takes its own line, never cut off */
+  gap: 2px 16px;
   padding: 6px 12px 4px 12px;
 }
 .stat {

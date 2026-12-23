@@ -138,7 +138,13 @@ def test_the_member_copy_misses_the_allowlist_and_uses_only_admitted_capabilitie
 
 
 def test_the_committed_admitted_set_is_the_evidence_supported_one():
-    assert rt.admitted_capabilities()["admitted"] == sorted([
+    # (engine 143) a promoted library whose every construct is admitted needs no row of its own here: the names below are
+    # this registry's, and anything else admitted is a promoted library (tests/test_pine_library_pinning.py holds each).
+    registry = json.loads((ROOT / "api/data/pine_runtime_allowlist.json").read_text(encoding="utf-8"))["capabilities"]
+    promoted = json.loads((ROOT / "tools/pine_library/promotion_allowlist.json").read_text(encoding="utf-8"))["promote"]
+    admitted = rt.admitted_capabilities()["admitted"]
+    assert {c for c in admitted if c not in registry} <= {"library:" + r["path"] for r in promoted}
+    assert [c for c in admitted if c in registry] == sorted([
         "core", "reassign", "ternary", "if-block", "var", "fn-single", "fn-multi", "for",
         "compound-assign", "history-expr", "tuple-destructure",
         # U1 (2026-11-15): object families on objects v2 runtime-on MATCH with records paired;
@@ -633,7 +639,8 @@ def test_G6_the_admitted_set_names_it_history_only(tmp_path, monkeypatch):
     _with_realtime_row(tmp_path, monkeypatch, scope="closed-bar-history")
     rep = rt.admitted_capabilities()
     # (2026-11-19) request-other is admitted for closed-bar history too (admit:request-other, G6)
-    assert "realtime-state" in rep["admitted"] and rep["historyOnly"] == ["realtime-state", "request-events", "request-financial", "request-other"]
+    # (engine 143) and so is a library whose code uses one of them
+    assert "realtime-state" in rep["admitted"] and [c for c in rep["historyOnly"] if not c.startswith("library:")] == ["realtime-state", "request-events", "request-financial", "request-other"]
 
 
 def test_G6_the_door_answers_history_only_for_a_script_that_reads_bar_state(tmp_path, monkeypatch, store, on):
@@ -1540,9 +1547,9 @@ def test_the_import_rule_is_one_rule_for_the_server_and_the_census():
     assert rt.capability_admitted(src) == (True, [])
     assert ca.admission_row(src, admitted)["admitted"] is True
     # CONTROL: a version with no row of its own leaves `import` (and that version) missing on both
-    other = src.replace("import TradingView/ta/7", "import TradingView/ta/9")
-    assert rt.missing_capabilities(pc.capabilities_of(other), admitted) == ["import", "library:TradingView/ta/9"]
-    assert ca.admission_row(other, admitted)["missing"] == ["import", "library:TradingView/ta/9"]
+    other = src.replace("import TradingView/ta/7", "import TradingView/ta/999")
+    assert rt.missing_capabilities(pc.capabilities_of(other), admitted) == ["import", "library:TradingView/ta/999"]
+    assert ca.admission_row(other, admitted)["missing"] == ["import", "library:TradingView/ta/999"]
 
 
 def test_A8_a_library_rows_evidence_was_graded_with_that_version(monkeypatch):

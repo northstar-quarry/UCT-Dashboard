@@ -855,7 +855,9 @@ describe('the arithmetic, against hand-computed values', () => {
     const avg = w.reduce((s, v) => s + v, 0) / 20
     const pop = Math.sqrt(w.reduce((s, v) => s + (v - avg) ** 2, 0) / 20)
     const sample = Math.sqrt(w.reduce((s, v) => s + (v - avg) ** 2, 0) / 19)
-    expect(c[i]).toBeCloseTo(pop, 12)
+    // (2026-12-23) TradingView's own form, the mean of the squares less the square of the mean, keeps fewer digits
+    // than this one where the spread is small beside the price (`exactDeviation.test.js` holds its last digit)
+    expect(c[i]).toBeCloseTo(pop, 10)
     expect(Math.abs(c[i] - sample)).toBeGreaterThan(1e-9)     // the two really differ here
   })
 
