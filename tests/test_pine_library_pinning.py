@@ -888,6 +888,8 @@ def cross_version_problems(doc, promotion):
     rows = doc.get("admit")
     if not isinstance(rows, list):
         return ["the table has no `admit` list"]
+    if doc.get("admitServed") not in (None, True, False):
+        return ["`admitServed` is neither true nor false"]
     promoted = {r.get("path") for r in promotion.get("promote") or []}
     for row in rows:
         p = row.get("path") if isinstance(row, dict) else None
@@ -919,6 +921,8 @@ def test_the_cross_version_rule_refuses_each_way_a_row_can_be_wrong():
     assert cross_version_problems({"admit": [dict(good, v6Importers={"cap-1": "MATCH", "cap-2": "INCONCLUSIVE"})]}, promotion) != []
     assert cross_version_problems({"admit": [dict(good, path="not a path")]}, promotion) != []
     assert cross_version_problems({}, promotion) != []
+    assert cross_version_problems({"admit": [], "admitServed": True}, promotion) == []
+    assert cross_version_problems({"admit": [], "admitServed": "yes"}, promotion) != []
 
 
 # ── the owner's promotion check and install (tools/pine_library/promotion_check.py) ───────────────
