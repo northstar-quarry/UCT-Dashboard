@@ -114,6 +114,9 @@ const CLASS_CODES = {
     'ERNS', 'CEOS', 'SHINT', 'SHRTS',
     // DP (C8): off-exchange prints from the SIP through Massive, shown as stored (register rows T-30, T-31: R / LA).
     'DP',
+    // METR: the Screener's stored columns over time, vendor values (forward P/E, IV rank, short interest) among UCT's own
+    // (2026-12-23).
+    'METR',
     // DLST: the delisted registry, the market-data provider's reference data (names, dates, sectors) as it came
     // (2026-11-28).
     'DLST',

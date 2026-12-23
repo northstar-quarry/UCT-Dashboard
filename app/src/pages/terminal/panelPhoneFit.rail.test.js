@@ -293,6 +293,9 @@ const NOT_MEASURED = ['CongressLatestPanel.jsx', 'EarningsReactionsPanel.jsx', '
   // FUND (2026-11-21): the period table scrolls sideways in its own box (SidewaysScroll) with the label column
   // pinned, as FA and EE; nothing folds
   'FundMetricsPanel.jsx',
+  // METR (2026-12-23): one five-column table that scrolls sideways in its own box (SidewaysScroll); the first value
+  // folds on a phone through `phoneHide`
+  'MetricHistoryPanel.jsx',
   // GRPS (2026-11-21): every sector or industry, one row each; the table scrolls sideways in its own box
   // (SidewaysScroll) with the name column pinned, as FUND; nothing folds
   'GroupTablePanel.jsx',
