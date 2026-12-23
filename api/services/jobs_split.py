@@ -144,6 +144,13 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.tweet_poller:start_own_pages_in_jobs",
         "our own X accounts' pages, six times a day: it writes only the tweet store (SQLite, WAL), which every reader "
         "reads on every call; what it spends is added to the leader's under one lock (twitterapi_io.SharedBudget)"),
+    # 2026-12-23: a NEW task, born here (help and feedback, Release 1). It was never an APScheduler job: with the jobs
+    # process off, the leader runs the same loop (api/main.py).
+    "support_digest": (
+        "api.services.support_digest:start_in_jobs",
+        "the support inbox's 08:00 ET digest and 16:30 ET overdue alarm: on a weekday, two auth.db reads, one Discord "
+        "post and a push per admin, once per ET day by a row in auth.db (support_digest_runs); no request path reads "
+        "anything this process holds (the admin's own digest is built live from the same tables)"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
@@ -151,7 +158,7 @@ MOVABLE: dict[str, tuple[str, str]] = {
 #: WEB_JOBS_KEEP=name,name keeps any task (listed here or in WEB_JOBS_MOVED) on the leader: the kill switch.
 MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip",
                                       "j2_excursion_catchup", "earnings_live",
-                                      "earnings_pack", "scan_sweep", "tweet_own_pages")
+                                      "earnings_pack", "scan_sweep", "tweet_own_pages", "support_digest")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

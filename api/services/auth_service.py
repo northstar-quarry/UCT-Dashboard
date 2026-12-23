@@ -880,6 +880,25 @@ def mark_feedback_replied(fb_id: str, ticket_id: str) -> None:
         conn.close()
 
 
+def get_unanswered_feedback(days: int = 30, now: datetime | None = None) -> list[dict]:
+    """Feedback from the last `days` days that nobody has answered (still 'new', no conversation opened from it),
+    oldest first. For the support digest, so it carries the member's display name, kind and page: never their
+    email, never their words."""
+    since = ((now or datetime.now(timezone.utc)) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT f.id, f.kind, f.page, f.created_at, u.display_name "
+            "FROM feedback f LEFT JOIN users u ON f.user_id = u.id "
+            "WHERE COALESCE(f.status, 'new') = 'new' AND f.ticket_id IS NULL AND f.created_at >= ? "
+            "ORDER BY f.created_at ASC",
+            (since,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
 def add_user_tag(user_id: str, tag: str) -> dict:
     """Add a tag to a user (ignore duplicate)."""
     tag_id = str(uuid.uuid4())
@@ -1443,10 +1462,16 @@ def get_active_now(minutes: int = 5) -> dict:
 
 # ── Support tickets ───────────────────────────────────────────────────────
 
+# What a conversation can be filed under: the Support form's topics, plus 'general' (the default, and what
+# anything else is stored as).
+TICKET_CATEGORIES = ("general", "question", "bug", "account", "feature", "other")
+
+
 def create_ticket(user_id: str, subject: str, message: str, category: str = "general") -> dict:
-    """Create a new support ticket with initial message."""
+    """Create a new support ticket with initial message. An unknown `category` is stored as 'general'."""
     ticket_id = str(uuid.uuid4())
     msg_id = str(uuid.uuid4())
+    category = category if category in TICKET_CATEGORIES else "general"
     conn = get_connection()
     try:
         conn.execute(
@@ -1599,6 +1624,50 @@ def response_time_summary(days: int = 30, now: datetime | None = None) -> dict:
     return {"median_minutes": round(median, 1), "sample": len(waits)}
 
 
+def answered_within_business_day(days: int = 90, now: datetime | None = None) -> dict | None:
+    """Of the conversations members opened in the last `days` days, the share we first answered within one business
+    day (24 business hours; weekends do not count: support_digest.business_hours_waited).
+
+    The median above counts only what we answered, so a conversation nobody answered reads as "no sample". Here it
+    is a MISS once it has waited more than a business day. Left out: a conversation still inside its first business
+    day; one the member closed themselves inside that day before we replied (nobody was kept waiting); an admin's
+    own conversation; and one our reply to feedback opened (it is born answered, so counting it would flatter the
+    number). None when nothing counts."""
+    from api.services.support_digest import BUSINESS_DAY_HOURS, business_hours_waited   # it imports this module
+    now = now or datetime.now(timezone.utc)
+    since = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT t.created_at, t.updated_at, t.status, t.resolved_by, (SELECT MIN(a.created_at) FROM ticket_messages a"
+            "  WHERE a.ticket_id = t.id AND a.sender_role = 'admin') AS first_reply "
+            "FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id "
+            "WHERE t.created_at >= ? AND COALESCE(u.role, '') != 'admin' "
+            "AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.ticket_id = t.id)",
+            (since,),
+        ).fetchall()
+    finally:
+        conn.close()
+    in_time = total = 0
+    for r in rows:
+        opened = _parse_ts(r["created_at"])
+        if not opened:
+            continue
+        replied = _parse_ts(r["first_reply"])
+        if replied:
+            total += 1
+            if business_hours_waited(opened, replied) <= BUSINESS_DAY_HOURS:
+                in_time += 1
+            continue
+        withdrawn = r["status"] == "resolved" and r["resolved_by"] == "member"
+        waited_until = (_parse_ts(r["updated_at"]) if withdrawn else None) or now
+        if business_hours_waited(opened, waited_until) > BUSINESS_DAY_HOURS:
+            total += 1
+    if not total:
+        return None
+    return {"pct": round(100 * in_time / total), "answered_in_time": in_time, "total": total}
+
+
 def satisfaction_summary(days: int = 90) -> dict:
     """Ratings members gave resolved conversations in the last `days` days: how many, and the share rated Great."""
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
@@ -1749,6 +1818,32 @@ def get_all_tickets(status_filter: str = None, limit: int = 200) -> list[dict]:
         conn.close()
 
 
+def get_waiting_tickets() -> list[dict]:
+    """Admin: every unresolved conversation that is waiting on us, longest wait first. The same test as
+    get_ticket_stats' `waiting` (one SQL fragment), and no LIMIT: the oldest wait is the one that matters, and the
+    admin list's newest 200 would be the first to drop it. Carries the member's display name, never their email."""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM ("
+            "  SELECT t.id, t.subject, t.category, u.display_name, " + _WAITING_SINCE_SQL + " AS waiting_since"
+            "  FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id WHERE t.status != 'resolved'"
+            ") WHERE waiting_since IS NOT NULL ORDER BY waiting_since ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_admin_user_ids() -> list[str]:
+    """Every admin's user id (the support digest pushes to each)."""
+    conn = get_connection()
+    try:
+        return [r[0] for r in conn.execute("SELECT id FROM users WHERE role = 'admin' ORDER BY created_at").fetchall()]
+    finally:
+        conn.close()
+
+
 def get_ticket_stats() -> dict:
     """Admin: ticket overview stats."""
     conn = get_connection()
@@ -1771,7 +1866,8 @@ def get_ticket_stats() -> dict:
         conn.close()
     return {"total": total, "open": open_count, "in_progress": in_progress, "resolved": resolved,
             "waiting": waiting or 0, "oldest_waiting_at": oldest,
-            "first_reply": response_time_summary(), "satisfaction": satisfaction_summary()}
+            "first_reply": response_time_summary(), "on_time": answered_within_business_day(),
+            "satisfaction": satisfaction_summary()}
 
 
 # ── FAQ helpfulness votes ────────────────────────────────────────────────────

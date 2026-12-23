@@ -11900,6 +11900,20 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] indicator support digest job registration failed (non-fatal): {e}")
 
+        # Support: the owner's morning digest (08:00 ET) and the overdue alarm (16:30 ET), weekdays
+        # (api/services/support_digest.py). ⛔ Not an APScheduler job here: new scheduled work does not go
+        # beside member requests (tests/test_web_jobs_census.py). It runs on its own clock in web's jobs
+        # process (jobs_split "support_digest"); this leader runs the same loop only when no jobs process
+        # has it, and after a hand-back (registered below). SUPPORT_DIGEST_POST=off silences both.
+        _boot_mark("support-digest")
+        try:
+            from api.services import jobs_split as _js_sd, support_digest as _support_digest
+            if not _light_skip("support-digest"):        # a developer PC posts no digest
+                if _js_sd.leader_runs(_support_digest.JOB_NAME):
+                    _support_digest.start_loop()
+        except Exception as e:
+            print(f"[startup] support digest start failed (non-fatal): {e}")
+
         # Chart-data monitor dead-man (P0a): the worker-side synthetic monitor POSTs a heartbeat
         # here after every cycle; this job pages ops once when the beats stop (chart_monitor/deadman.py).
         _boot_mark("S10259")
@@ -11937,6 +11951,8 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_mt.JOB_NAME, _js_mt.start_after_handback)
             from api.services import theme_index as _js_ti
             _js.on_handback(_js_ti.JOB_NAME, _js_ti.start_after_handback)
+            from api.services import support_digest as _js_sdg
+            _js.on_handback(_js_sdg.JOB_NAME, _js_sdg.start_loop)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001

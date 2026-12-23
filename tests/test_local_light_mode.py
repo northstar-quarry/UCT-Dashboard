@@ -40,7 +40,7 @@ EXPECTED = {
     "voice-kb-seed", "crypto-preload", "daily-tracker-snapshot", "flow-db-seed",
     "darkpool-db-seed", "prebuilt-watchlists-seed", "cot-seed", "cot-catchup",
     "study-weekly-close-catchup", "study-hard-pool-warm", "apscheduler-jobs",
-    "massive-ws-consumer", "gap-fill-startup-check", "flow-integrity-probe",
+    "massive-ws-consumer", "gap-fill-startup-check", "flow-integrity-probe", "support-digest",
 }
 
 

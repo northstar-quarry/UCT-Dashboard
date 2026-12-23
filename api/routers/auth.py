@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from typing import Literal, Optional
 import uuid
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, Depends, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from api.services import request_body_cap as body_cap
 from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import BaseModel, EmailStr, StrictBool
@@ -37,6 +38,7 @@ from api.services import rollout_gate
 from api.services import workspace_doc_store
 from api.services import board_bound
 from api.services import save_timing
+from api.services import support_digest, support_notices
 from api.services.request_ip import client_ip
 from api.services.auth_service import (
     create_user,
@@ -1851,6 +1853,14 @@ def smoke_login(request: Request, req: SmokeLoginRequest, response: Response):
 
 # ── Feedback endpoints ────────────────────────────────────────────────────────
 
+# What a member may send to support in one go (feedback, a new conversation, a reply). Over the limit is refused
+# with a sentence, never cut: a cut message reads to the member as sent in full.
+SUPPORT_SUBJECT_MAX = 200
+SUPPORT_MESSAGE_MAX = 5000
+_SUBJECT_TOO_LONG = "Subject must be 1-200 characters"
+_MESSAGE_TOO_LONG = "Message must be 1-5000 characters"
+
+
 class FeedbackRequest(BaseModel):
     message: str
     page: str = ""
@@ -1859,11 +1869,23 @@ class FeedbackRequest(BaseModel):
 
 
 @router.post("/feedback")
-def post_feedback(req: FeedbackRequest, user: dict = Depends(get_current_user)):
+@limiter.limit("10/hour")
+def post_feedback(request: Request, req: FeedbackRequest, user: dict = Depends(get_current_user)):
     """Authenticated: submit user feedback."""
-    if not req.message.strip():
+    message = req.message.strip()
+    if not message:
         raise HTTPException(400, "Message is required")
-    result = submit_feedback(user["id"], user["email"], req.page, req.message.strip()[:5000], req.rating, req.kind)
+    if len(message) > SUPPORT_MESSAGE_MAX:
+        raise HTTPException(400, _MESSAGE_TOO_LONG)
+    result = submit_feedback(user["id"], user["email"], (req.page or "")[:300], message, req.rating, req.kind)
+
+    # The team hears about feedback when it arrives, not when someone next opens the inbox.
+    try:
+        from api.services.discord_notify import _send_webhook
+        _send_webhook(support_notices.feedback_embed(user.get("display_name"), req.kind, req.page, DASHBOARD_URL))
+    except Exception:
+        pass
+
     return result
 
 
@@ -2675,22 +2697,35 @@ class CreateTicketRequest(BaseModel):
     category: str = "general"
 
 
-@router.post("/tickets")
-def post_create_ticket(req: CreateTicketRequest, user: dict = Depends(get_current_user)):
-    """Create a new support ticket."""
-    if not req.subject.strip() or not req.message.strip():
-        raise HTTPException(400, "Subject and message are required")
-    result = create_ticket(user["id"], req.subject.strip(), req.message.strip(), req.category)
+# What the Support form adds to what the member typed (Support.jsx): "[URGENT] " in front of a subject marked
+# urgent, and a fenced diagnostics block after a new conversation's message. Neither counts against the member's
+# limit, or the form would be refused by its own server at a length it accepts.
+_URGENT_MARK = "[URGENT] "
+_DIAGNOSTICS_FENCE = "\n\n```diagnostics\n"
+_DIAGNOSTICS_MAX = 2000
 
-    # Discord notification
+
+@router.post("/tickets")
+@limiter.limit("10/hour")
+def post_create_ticket(request: Request, req: CreateTicketRequest, user: dict = Depends(get_current_user)):
+    """Create a new support ticket."""
+    subject, message = req.subject.strip(), req.message.strip()
+    if not subject or not message:
+        raise HTTPException(400, "Subject and message are required")
+    typed_subject = subject[len(_URGENT_MARK):] if subject.startswith(_URGENT_MARK) else subject
+    if len(typed_subject) > SUPPORT_SUBJECT_MAX:
+        raise HTTPException(400, _SUBJECT_TOO_LONG)
+    typed, _, diagnostics = message.partition(_DIAGNOSTICS_FENCE)
+    if len(typed) > SUPPORT_MESSAGE_MAX or len(diagnostics) > _DIAGNOSTICS_MAX:
+        raise HTTPException(400, _MESSAGE_TOO_LONG)
+    result = create_ticket(user["id"], subject, message, req.category)   # an unknown category is stored as 'general'
+
+    # Discord notification: a first name and a link into the console, never the member's email
+    # (support_notices says why).
     try:
         from api.services.discord_notify import _send_webhook
-        _send_webhook({
-            "title": "\U0001F3AB New Support Ticket",
-            "description": f"**{user['email']}** submitted: {req.subject.strip()}",
-            "fields": [{"name": "Category", "value": req.category, "inline": True}],
-            "color": 0xC9A84C,
-        })
+        _send_webhook(support_notices.new_ticket_embed(
+            user.get("display_name"), subject, result["category"], result["id"], DASHBOARD_URL))
     except Exception:
         pass
 
@@ -2771,12 +2806,8 @@ def post_rate_my_ticket(ticket_id: str, req: TicketRatingRequest, user: dict = D
     if req.rating == 1:   # a member unhappy with how we handled it: the team hears at once, not at the next review
         try:
             from api.services.discord_notify import _send_webhook
-            _send_webhook({
-                "title": "Support rated: not good",
-                "description": f"**{user['email']}** on: {thread['ticket']['subject']}"
-                               + (f"\n> {req.comment.strip()[:300]}" if req.comment.strip() else ""),
-                "color": 0xE8665A,
-            })
+            _send_webhook(support_notices.bad_rating_embed(
+                user.get("display_name"), thread["ticket"]["subject"], req.comment, ticket_id, DASHBOARD_URL))
         except Exception:
             pass
     return result
@@ -2786,11 +2817,16 @@ class TicketMessageRequest(BaseModel):
     message: str
 
 
+# ⛔ shared_limit, not limit: the limiter's default bucket is the caller's address AND the URL, so on a route with
+# an id in its path every conversation (and every message, for the screenshots) would get a bucket of its own.
 @router.post("/tickets/{ticket_id}/messages")
-def post_ticket_message(ticket_id: str, req: TicketMessageRequest, user: dict = Depends(get_current_user)):
+@limiter.shared_limit("60/hour", scope="support-messages")
+def post_ticket_message(request: Request, ticket_id: str, req: TicketMessageRequest, user: dict = Depends(get_current_user)):
     """Add a user message to a ticket thread."""
     if not req.message.strip():
         raise HTTPException(400, "Message is required")
+    if len(req.message.strip()) > SUPPORT_MESSAGE_MAX:
+        raise HTTPException(400, _MESSAGE_TOO_LONG)
     # Verify ownership
     thread = get_ticket_thread(ticket_id, user_id=user["id"])
     if not thread:
@@ -2809,12 +2845,9 @@ def post_ticket_message(ticket_id: str, req: TicketMessageRequest, user: dict = 
     # closes the gap for every subsequent reply.
     try:
         from api.services.discord_notify import _send_webhook
-        _send_webhook({
-            "title": "\U0001F501 Ticket Reopened" if reopened else "\U0001F4AC Ticket Reply",
-            "description": f"**{user['email']}** replied to: {thread['ticket']['subject']}",
-            "fields": [{"name": "Category", "value": thread["ticket"].get("category") or "general", "inline": True}],
-            "color": 0xC9A84C,
-        })
+        _send_webhook(support_notices.reply_embed(
+            user.get("display_name"), thread["ticket"]["subject"], thread["ticket"].get("category"), ticket_id,
+            DASHBOARD_URL, reopened=reopened))
     except Exception:
         pass
 
@@ -2875,7 +2908,9 @@ _TICKET_UPLOAD = body_cap.capped_upload("file", _ticket_cap, _ticket_sentence)
 
 
 @router.post("/tickets/{ticket_id}/messages/{message_id}/attachments")
+@limiter.shared_limit("60/hour", scope="support-attachments")
 async def upload_ticket_attachment(
+    request: Request,
     ticket_id: str,
     message_id: str,
     user: dict = Depends(get_current_user),
@@ -2884,9 +2919,12 @@ async def upload_ticket_attachment(
     """Attach an image to a ticket message. Owner-only."""
     from api.services import support_attachments as att
 
+    # ⛔ This handler is async (the capped upload is read with await), so it runs ON the event loop: the
+    # database read and the image decode/encode below go to the threadpool, or one large screenshot holds up
+    # every other request while it is re-encoded.
     # Ownership + membership check: the message must belong to the ticket AND
     # the ticket must belong to the caller.
-    thread = get_ticket_thread(ticket_id, user_id=user["id"])
+    thread = await run_in_threadpool(get_ticket_thread, ticket_id, user_id=user["id"])
     if not thread:
         raise HTTPException(404, "Ticket not found")
     if not any(m["id"] == message_id for m in thread["messages"]):
@@ -2897,7 +2935,7 @@ async def upload_ticket_attachment(
 
     raw = await file.read()
     try:
-        row = att.save_attachment(user["id"], ticket_id, message_id, raw)
+        row = await run_in_threadpool(att.save_attachment, user["id"], ticket_id, message_id, raw)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -2930,10 +2968,11 @@ def serve_ticket_attachment(ticket_id: str, filename: str, user: dict = Depends(
     path = att.get_attachment_path(ticket_id, filename, user_id=None if is_admin else user["id"])
     if not path or not path.exists():
         raise HTTPException(404, "Attachment not found")
+    # no-store: a member's screenshot is not kept by the browser after they sign out on a shared machine.
     return FileResponse(
         str(path),
         media_type="image/webp",
-        headers={"Cache-Control": "private, max-age=86400"},
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
@@ -3360,6 +3399,25 @@ def admin_delete_saved_reply(reply_id: str, user: dict = Depends(get_current_use
     if not delete_saved_reply(reply_id):
         raise HTTPException(404, "Saved reply not found")
     return {"ok": True}
+
+
+# ── What is waiting on us: the morning digest, on demand (api/services/support_digest.py) ──
+
+@router.get("/admin/support/digest")
+def admin_support_digest(user: dict = Depends(get_current_user)):
+    """Admin-only: what is waiting on a reply right now, built live (what the 08:00 ET digest would say)."""
+    _require_admin(user)
+    return support_digest.build_digest()
+
+
+@router.post("/admin/support/digest/send")
+def admin_send_support_digest(user: dict = Depends(get_current_user)):
+    """Admin-only: send the digest now, to Discord and to every admin's phone. A person asked, so it goes out
+    whatever the once-a-day claim and SUPPORT_DIGEST_POST say. `discord` and `pushed` say where it went."""
+    _require_admin(user)
+    result = support_digest.send_digest_now()
+    log_activity(user["id"], "support_digest_sent", details=f"discord={result['discord']}, pushed={result['pushed']}")
+    return result
 
 
 # ── Reply to feedback: a reply opens a conversation in the member's Support page ──

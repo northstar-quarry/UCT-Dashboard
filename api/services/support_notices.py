@@ -1,0 +1,128 @@
+"""What the admin Discord channel is told about support, built here so a test can read the payload.
+
+The four notices `api/routers/auth.py` sends (a new conversation, a member's reply, a "not good"
+rating, new feedback), and the small helpers the daily digest shares (`support_digest.py`).
+
+⛔ NEVER THE MEMBER'S EMAIL. The channel is somebody else's service. A notice names the member by
+first name, says what it is about and links to the conversation in the admin console, where the
+member is one click away behind the admin sign-in. Text a member typed (a subject, a rating
+comment) has any address in it masked too, so nothing built here carries an "@".
+
+⛔ MEMBER TEXT IS NEVER A LINK. Every notice carries a real link into the admin console, so a name
+or subject typed as `[Open](https://elsewhere)` must not draw a second one beside it: what a
+member typed goes into an embed through `md`, which takes the brackets' meaning away.
+
+Pure: no database, no network, no environment read except `dashboard_url`.
+"""
+from __future__ import annotations
+
+import os
+import re
+
+NO_NAME = "A member"
+ADMIN_SUPPORT_PATH = "/admin?section=support"
+GOLD = 0xC9A84C
+RED = 0xE8665A
+
+FEEDBACK_KIND_LABEL = {"idea": "Idea", "bug": "Bug", "praise": "Praise", "other": "Other"}
+
+_EMAIL = re.compile(r"\S+@\S+")
+_MD_LINK_CHARS = re.compile(r"([\\\[\]])")
+
+
+def first_name(display_name) -> str:
+    """The first word of the member's display name, else "A member". A display name that is itself
+    an address (some members type one) reads as no name."""
+    words = str(display_name or "").split()
+    if not words or "@" in words[0]:
+        return NO_NAME
+    return words[0][:40]
+
+
+def plain(text, limit: int = 200) -> str:
+    """Member-typed text for a notice: one line, capped, addresses masked."""
+    s = " ".join(str(text or "").split())
+    return _EMAIL.sub("(email)", s).replace("@", "(at)")[:limit]
+
+
+def md(text) -> str:
+    """`text` for a Discord embed: a backslash before each bracket (and each backslash), so it reads
+    the same and can never form a `[label](url)` link. For embeds only: a push shows it raw."""
+    return _MD_LINK_CHARS.sub(r"\\\1", str(text or ""))
+
+
+def feedback_page(page) -> str:
+    """The page feedback was sent from: its path only (a query string can carry anything)."""
+    return plain(str(page or "").split("?")[0].split("#")[0], 120)
+
+
+def feedback_subject(kind, page) -> str:
+    """What a digest line says about feedback: its kind and page, never the member's words."""
+    label = FEEDBACK_KIND_LABEL.get(kind) or "Feedback"
+    where = feedback_page(page)
+    return f"{label} on {where}" if where else label
+
+
+def support_path(ticket_id=None) -> str:
+    """The admin deep link, site-relative: the inbox, or one conversation in it."""
+    return ADMIN_SUPPORT_PATH + (f"&t={ticket_id}" if ticket_id else "")
+
+
+def dashboard_url() -> str:
+    """The site's address, read per call (same variable and default as the auth router's)."""
+    return (os.environ.get("DASHBOARD_URL") or "http://localhost:5173").rstrip("/")
+
+
+def _open_field(base_url: str, ticket_id=None) -> dict:
+    return {"name": "Open", "value": str(base_url or "").rstrip("/") + support_path(ticket_id), "inline": False}
+
+
+def _category_field(category) -> dict:
+    return {"name": "Category", "value": md(plain(category, 40)) or "general", "inline": True}
+
+
+def _who(display_name) -> str:
+    return f"**{md(first_name(display_name))}**"
+
+
+def new_ticket_embed(display_name, subject, category, ticket_id, base_url: str) -> dict:
+    return {
+        "title": "\U0001F3AB New Support Ticket",
+        "description": f"{_who(display_name)} submitted: {md(plain(subject))}",
+        "fields": [_category_field(category), _open_field(base_url, ticket_id)],
+        "color": GOLD,
+    }
+
+
+def reply_embed(display_name, subject, category, ticket_id, base_url: str, *, reopened: bool = False) -> dict:
+    return {
+        "title": "\U0001F501 Ticket Reopened" if reopened else "\U0001F4AC Ticket Reply",
+        "description": f"{_who(display_name)} replied to: {md(plain(subject))}",
+        "fields": [_category_field(category), _open_field(base_url, ticket_id)],
+        "color": GOLD,
+    }
+
+
+def bad_rating_embed(display_name, subject, comment, ticket_id, base_url: str) -> dict:
+    said = md(plain(comment, 300))
+    return {
+        "title": "Support rated: not good",
+        "description": f"{_who(display_name)} on: {md(plain(subject))}" + (f"\n> {said}" if said else ""),
+        "fields": [_open_field(base_url, ticket_id)],
+        "color": RED,
+    }
+
+
+def feedback_embed(display_name, kind, page, base_url: str) -> dict:
+    """New feedback: who, what kind, from which page, and the inbox. Not the member's words: they
+    are read in the console."""
+    return {
+        "title": "New feedback",
+        "description": f"{_who(display_name)} sent feedback",
+        "fields": [
+            {"name": "Kind", "value": FEEDBACK_KIND_LABEL.get(kind) or "Not said", "inline": True},
+            {"name": "Page", "value": md(feedback_page(page)) or "Not said", "inline": True},
+            _open_field(base_url),
+        ],
+        "color": GOLD,
+    }

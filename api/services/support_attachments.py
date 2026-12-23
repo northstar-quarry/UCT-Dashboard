@@ -24,6 +24,10 @@ MAX_SOURCE_BYTES = 5 * 1024 * 1024  # 5 MB source cap
 # The one sentence for an upload over MAX_SOURCE_BYTES (the router's while-read
 # cap answers 413 with it; the check below keeps it for a direct caller).
 TOO_BIG_SENTENCE = "Image must be under 5 MB"
+# The byte cap does not cover this one: a small file can declare a huge canvas (5 MB of one flat
+# colour decodes to gigabytes). Read from the header and refused BEFORE anything is decoded.
+MAX_PIXELS = 40_000_000              # 40 megapixels
+TOO_MANY_PIXELS_SENTENCE = "Image must be under 40 megapixels"
 MAX_DIM = 2000                       # long-side pixel cap
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 MAX_PER_MESSAGE = 5                  # match journal_screenshots
@@ -57,7 +61,10 @@ def save_attachment(
     """Convert to WebP, save, and insert the metadata row.
 
     Returns the row as a dict. Raises ValueError on validation failures
-    (message > 2 MB, unreadable image, per-message cap exceeded).
+    (message > 2 MB, over 40 megapixels, unreadable image, per-message cap exceeded).
+
+    Decodes and re-encodes the image, so it is slow and blocking: an async caller
+    runs it in the threadpool (the upload route does).
     """
     if not raw_bytes:
         raise ValueError("Empty upload")
@@ -76,7 +83,15 @@ def save_attachment(
 
         from PIL import Image
         try:
-            img = Image.open(io.BytesIO(raw_bytes))
+            img = Image.open(io.BytesIO(raw_bytes))      # the header only: nothing is decoded yet
+        except Image.DecompressionBombError:             # Pillow's own, far higher, refusal
+            raise ValueError(TOO_MANY_PIXELS_SENTENCE)
+        except Exception as e:
+            raise ValueError(f"Could not read image: {e}")
+        # ⛔ BEFORE load(): decoding is what allocates the canvas.
+        if img.width * img.height > MAX_PIXELS:
+            raise ValueError(TOO_MANY_PIXELS_SENTENCE)
+        try:
             img.load()
         except Exception as e:
             raise ValueError(f"Could not read image: {e}")
@@ -91,7 +106,10 @@ def save_attachment(
         out_path = out_dir / filename
 
         buf = io.BytesIO()
-        img.save(buf, format="WEBP", quality=85, method=6)
+        # ⛔ exif / xmp / icc_profile are written EMPTY on purpose: a phone photo says where it was
+        # taken (GPS), when, and on what device, and none of that belongs in a support thread.
+        # method=4 is the encoder's default: 6 costs about twice the CPU for a few percent of size.
+        img.save(buf, format="WEBP", quality=85, method=4, exif=b"", xmp=b"", icc_profile=b"")
         final_bytes = buf.getvalue()
         out_path.write_bytes(final_bytes)
 
