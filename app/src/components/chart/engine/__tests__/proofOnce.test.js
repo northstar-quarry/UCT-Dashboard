@@ -2,8 +2,9 @@
 //
 // ─── THE CHECKS OF A TRANSLATED DOCUMENT, EACH MADE ONCE ──
 //
-// Two checks were much of what a large script still waited for (2026-12-23): two hashes per printed formula, and the
-// document's budget class once per plot. Each answer here is held to the one the slow way gives.
+// Timed 2026-12-23 on large scripts: two hashes per printed formula, the document's budget class once per plot, a digest
+// for every node of a graph (5.3 s of one script's 17), its field names sorted at every node. Each answer here is held to
+// the one the slow way gives.
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -15,7 +16,8 @@ vi.mock('../ast/budget', async (original) => {
   return { ...real, documentBudget: (c) => { budget.documents += 1; return real.documentBudget(c) } }
 })
 
-import { astHash, parseFormula, sameCanonicalTree } from '../ast/parse'
+import { astHash, parseFormula, sameCanonicalTree, carriesExactly, sha256Hex, CANONICAL_KEYS } from '../ast/parse'
+import { buildGraph } from '../ast/graph'
 import { translatePine } from '../ast/pine'
 import { validateUserDefinitions } from '../nativeRegistry'
 import { lintRepaint } from '../ast/lint'
@@ -100,5 +102,45 @@ describe('one question per document', () => {
     expect(got.errors).toEqual([])
     expect(got.defs.length).toBe(1)
     expect(budget.documents).toBe(1)
+  })
+})
+
+describe('buildGraph: equal nodes are digested once', () => {
+  const tagged = (value, id) => Object.defineProperty(num(value), '__uctParamId', { value: id, enumerable: false, configurable: true })
+
+  it('⭐ a tree written out a thousand times over digests each different node once', () => {
+    let t = op('+', close, num(1))
+    for (let i = 0; i < 10; i += 1) t = op('+', clone(t), clone(t))
+    let encoded = 0
+    const encode = TextEncoder.prototype.encode
+    TextEncoder.prototype.encode = function (...a) { encoded += 1; return encode.apply(this, a) }
+    let g
+    try { g = buildGraph({ a: t }) } finally { TextEncoder.prototype.encode = encode }
+    expect(g.nodes.length).toBe(13)
+    expect(encoded, 'one digest per different node').toBe(13)
+    expect(sha256Hex('abc').slice(0, 8), 'control: the digest is the one counted').toBe('ba7816bf')
+  })
+
+  it('⛔ equal numbers under two settings stay two nodes, and an untagged one a third', () => {
+    const g = buildGraph({ a: op('+', op('+', tagged(5, 'one'), tagged(5, 'two')), op('+', num(5), tagged(5, 'one'))) },
+      { params: ['one', 'two'].map((id) => ({ id, sourceName: id, title: id, type: 'int', default: 5 })) })
+    expect(g.nodes.filter((n) => n.type === 'num').length).toBe(3)
+    expect(g.parameters.one.locators.length).toBe(1)
+    expect(g.parameters.two.locators.length).toBe(1)
+    expect(g.parameters.one.locators[0].node).not.toBe(g.parameters.two.locators[0].node)
+  })
+})
+
+describe('carriesExactly: the keys of a node, in any order, and no other', () => {
+  it('⛔ one missing, one more, one swapped: refused, with the words it always had', () => {
+    expect(carriesExactly({ value: 1, type: 'num' }, CANONICAL_KEYS.num)).toBe(true)
+    expect(carriesExactly({ type: 'num' }, CANONICAL_KEYS.num)).toBe(false)
+    expect(carriesExactly({ type: 'num', value: 1, args: [] }, CANONICAL_KEYS.num)).toBe(false)
+    expect(carriesExactly({ type: 'num', name: 'x' }, CANONICAL_KEYS.num)).toBe(false)
+    for (const bad of [{ type: 'num' }, { type: 'num', value: 1, note: 'x' }, { type: 'num', name: 'x' }]) {
+      const keys = Object.keys(bad).sort()
+      expect(() => astHash(bad)).toThrow(`astHash: a num node must carry exactly [${[...CANONICAL_KEYS.num].sort()}] — got [${keys}]`)
+      expect(() => buildGraph({ a: bad })).toThrow(`graph: a num node must carry exactly [${[...CANONICAL_KEYS.num].sort()}] — got [${keys}]`)
+    }
   })
 })

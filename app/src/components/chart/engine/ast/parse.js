@@ -1801,6 +1801,14 @@ export const CANONICAL_KEYS = Object.freeze({
   ltf: ['type', 'value', 'args'],
 })
 
+/** Has `node` these keys and no other? Asked of every node of every tree, so without sorting either list. */
+export function carriesExactly(node, expected) {
+  const keys = Object.keys(node)
+  if (keys.length !== expected.length) return false
+  for (let i = 0; i < keys.length; i += 1) if (!expected.includes(keys[i])) return false
+  return true
+}
+
 /** The tree really is one of the declared shapes, with exactly its own keys.
  *
  *  ⚰️ This said "one of the FOUR shapes" while `CANONICAL_KEYS` above it — the
@@ -1838,9 +1846,9 @@ export function assertCanonical(ast) {
       throw new Error(
         `astHash: node type ${JSON.stringify(node.type)} is not one of ${NODE_TYPES.join(', ')}`)
     }
-    const keys = Object.keys(node).sort()
-    const want = [...expected].sort()
-    if (keys.length !== want.length || keys.some((k, i) => k !== want[i])) {
+    if (!carriesExactly(node, expected)) {
+      const keys = Object.keys(node).sort()
+      const want = [...expected].sort()
       throw new Error(
         `astHash: a ${node.type} node must carry exactly [${want}] — got [${keys}]`)
     }

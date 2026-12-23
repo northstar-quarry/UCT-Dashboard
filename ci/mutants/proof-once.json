@@ -55,6 +55,33 @@
    "to": "now.serves.set(was, known = true)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
    "expectRed": "⭐⛔ every field a Resolver has is in the key"
+  },
+  {
+   "id": "PO-7",
+   "mutant": "every node is digested again",
+   "file": "app/src/components/chart/engine/ast/graph.js",
+   "from": "  if (held !== undefined) return held\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⭐ a tree written out a thousand times"
+  },
+  {
+   "id": "PO-8",
+   "mutant": "a key more or less goes unseen",
+   "file": "app/src/components/chart/engine/ast/parse.js",
+   "from": "  if (keys.length !== expected.length) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⛔ one missing, one more"
+  },
+  {
+   "id": "PO-9",
+   "mutant": "another key goes unseen",
+   "file": "app/src/components/chart/engine/ast/parse.js",
+   "from": "if (!expected.includes(keys[i])) return false",
+   "to": "if (false) return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⛔ one missing, one more"
   }
  ]
 }
