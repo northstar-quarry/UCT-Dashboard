@@ -136,6 +136,69 @@
    "to": "                        \"of its own, with the change in it; the indicator you are editing is unchanged.\")\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_bench_edit_only_a_script_holds.py",
    "expectRed": "THE_LINE_says"
+  },
+  {
+   "id": "BR-16",
+   "mutant": "the Describe box draws the formula and offers the script beside it, under a line saying it takes its place",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "        if (taken) commit(taken)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.benchRewrite.test.jsx",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "BR-17",
+   "mutant": "the Describe box drops the formula from its preview but draws nothing in its place",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "    if (!state.working) return standInEntry ? { ...standInEntry.jsScript.definition, id: CONVERSE_PREVIEW_DEF_ID } : null\n",
+   "to": "    if (!state.working) return null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.benchRewrite.test.jsx",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "BR-18",
+   "mutant": "a follow-up in the Describe box no longer carries the script that took the formula's place",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "      const tookPlace = opensScripts && originalBehind(before, transcript) ? currentScriptOf(transcript) : null\n",
+   "to": "      const tookPlace = null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.benchRewrite.test.jsx",
+   "expectRed": "follow-up carries the script"
+  },
+  {
+   "id": "BR-19",
+   "mutant": "a typed undo in the Describe box goes to the door instead of bringing the formula back",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "    const typedUndo = originalBehind(before, transcript) && isUndoAsk(words)\n",
+   "to": "    const typedUndo = false && isUndoAsk(words)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.benchRewrite.test.jsx",
+   "expectRed": "typed"
+  },
+  {
+   "id": "BR-20",
+   "mutant": "the Describe box's Undo says an ordinary change was undone (not the dock's Undo turn)",
+   "file": "app/src/components/chart/builder/ConverseBox.jsx",
+   "from": "    say(out.entry)\n  }, [commit, say, gateCtx])\n",
+   "to": "    say({ role: 'uct', kind: 'undo', lines: ['Undid the last change.'] })\n  }, [commit, say, gateCtx])\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ConverseBox.benchRewrite.test.jsx",
+   "expectRed": "Keep the original"
+  },
+  {
+   "id": "BR-21",
+   "mutant": "end to end in the dock: the script never takes the formula's place",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "  if (!settled || !settled.definition || !js || js.replacesBench !== true || js.runs !== true) return null\n",
+   "to": "  if (js || !js) return null\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchRewriteEndToEnd.test.jsx",
+   "expectRed": "ONE indicator is drawn"
+  },
+  {
+   "id": "BR-22",
+   "mutant": "end to end in the dock: a follow-up after the replacement does not carry the script (the bench is not read as stepped aside)",
+   "file": "app/src/components/chart/builder/authoring/authoringState.js",
+   "from": "  const history = state && !state.working && Array.isArray(state.history) ? state.history : []\n",
+   "to": "  const history = []\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchRewriteEndToEnd.test.jsx",
+   "expectRed": "a second edit after the replacement"
   }
  ]
 }

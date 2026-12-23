@@ -62,7 +62,7 @@ import SavedVersionsList from './SavedVersionsList'
 import BenchChoice from './BenchChoice'
 import { ASK_NEW, ASK_DISCARD, startedOverNote } from './benchWords'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
-import { attachInPlaceOf, BOTH_STAY_LINE } from './benchReplace'
+import { attachInPlaceOf, BOTH_STAY_LINE, TOOK_PLACE_NOTE } from './benchReplace'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
 import { asVersionOf, editsSavedPine } from '../authoring/workingScript'
@@ -103,8 +103,7 @@ import styles from './IndicatorStudio.module.css'
 
 const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
 
-/** (2026-12-22) under a script the door wrote in the formula's place, once it is the one drawn (`scriptTakesBench`) */
-export const TOOK_PLACE_NOTE = 'It is drawn on your chart now in place of your indicator. Nothing is added until you say so, and Undo brings the original back.'
+export { TOOK_PLACE_NOTE }
 export const STUDIO_HINT = Object.freeze({
   fresh: 'Describe what to mark, or paste a script',
   working: 'Change it, e.g. "only on big volume"',

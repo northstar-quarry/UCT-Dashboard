@@ -17,6 +17,9 @@ import * as engineRegistry from '../../engine/nativeRegistry'
 import { isOnChart, swapInstances } from '../../engine/instanceSwap'
 import { hostsAGuest } from './chartPreview'
 
+/** (2026-12-22) under a script the door wrote in the formula's place, once it is the one drawn (`scriptTakesBench`): the
+ *  dock's card and the builder's own Describe box (`ConverseBox`) say the same. */
+export const TOOK_PLACE_NOTE = 'It is drawn on your chart now in place of your indicator. Nothing is added until you say so, and Undo brings the original back.'
 const called = (name) => (name ? `“${name}”` : null)
 /** Said on the receipt when the saved indicator left this chart for the script. */
 export const tookPlaceLine = (name) => `It took the place of ${called(name) || 'your indicator'} on this chart. ${called(name) || 'That one'} is still in your indicators.`
