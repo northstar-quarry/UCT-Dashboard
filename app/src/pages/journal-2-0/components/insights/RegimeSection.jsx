@@ -43,7 +43,7 @@ const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
 const fmtR = (v) => (v === 0 ? '0R' : `${v > 0 ? '+' : ''}${v.toFixed(2)}R`)
 const fmtDollar = (v) => {
   if (v === 0) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
+  return `${v > 0 ? '+' : '-'}$${/* privacy: formatter; its figures are marked where they render */ Math.abs(v).toFixed(2)}`
 }
 
 export default function RegimeSection({ analytics }) {
@@ -159,7 +159,7 @@ function RegimeRow({ b }) {
         </span>
         <span className={styles.secStat}>Avg R {b.avgR != null ? fmtR(b.avgR) : '—'}</span>
         <span className={styles.secStat}>
-          Expectancy {b.expectancy != null ? fmtDollar(b.expectancy) : '—'}
+          Expectancy <span data-private>{b.expectancy != null ? fmtDollar(b.expectancy) : '—'}</span>
         </span>
       </div>
     </div>

@@ -76,7 +76,7 @@
 
 .muted { color: var(--text-muted); }
 .saved { color: var(--gain); }
-.error { color: var(--loss); }
+.error { color: var(--error); }
 
 .body {
   display: flex;

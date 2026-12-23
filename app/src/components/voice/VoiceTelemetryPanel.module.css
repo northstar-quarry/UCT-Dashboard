@@ -41,7 +41,7 @@
   padding: 8px 12px;
   background: rgba(239, 68, 68, 0.12);
   border: 1px solid rgba(239, 68, 68, 0.4);
-  color: var(--loss);
+  color: var(--error);
   border-radius: var(--radius-sm);
   font-size: 12px;
   margin-bottom: 12px;
@@ -155,7 +155,7 @@
   margin-bottom: 2px;
 }
 .failureError {
-  color: var(--loss);
+  color: var(--error);
 }
 .failureTime {
   color: var(--text-muted);

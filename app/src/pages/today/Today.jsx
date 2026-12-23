@@ -31,6 +31,7 @@ import UIcon from '../../components/ui/UIcon'
 import ErrorState from '../../components/ErrorState'
 import useSessionState from '../dashboard/useSessionState'
 import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
+import NewsWidget, { NEWS_URL } from './NewsWidget'
 import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
 } from './todayLayout'
@@ -281,6 +282,7 @@ const BODIES = {
   uct20: Uct20Widget,
   movers: () => <MoversSidebar />,
   catalysts: () => <CatalystTable />,
+  news: NewsWidget,
 }
 
 function CustomizeSheet({ open, onClose, layout, onChange }) {
@@ -312,10 +314,10 @@ function CustomizeSheet({ open, onClose, layout, onChange }) {
 }
 
 /** What a pull on Today re-reads: the rundown, leaders, breadth, movers, the watchlist card's lists, the alerts card's
- *  watched alerts and the UCT 20 card's book. */
+ *  watched alerts, the UCT 20 card's book and the market news. */
 export const TODAY_REFRESH_KEYS = Object.freeze([
   '/api/rundown', '/api/leadership', '/api/breadth', '/api/movers', USER_LISTS_URL, '/api/watchlist-alerts',
-  '/api/uct20/portfolio',
+  '/api/uct20/portfolio', NEWS_URL,
 ])
 
 export default function Today() {
