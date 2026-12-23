@@ -2448,6 +2448,14 @@ export function beginObjects(program, ctx) {
   // shown (a partly drawn family keeps the translation's "incomplete" note). A
   // family already withheld by name above keeps its own sentence.
   const drawnFams = new Set(ordered.map((o) => o.family))
+  // ⭐⭐ (engine 134) A TABLE WITH NOT ONE CELL IN IT, because whether the script writes them is itself unknown (`if
+  // g.size() > 0` over a list begun before this chart's bars), IS NO TABLE TO THE MEMBER: an empty frame was drawn and
+  // nothing was said. ⛔ Only when no cell of any table is shown, and never beside the sentence that counts its cells.
+  const tables = ordered.filter((o) => o.family === 'table')
+  const cellsUnknown = (o) => { const ct = cellTaint.get(o.id); return ct && ct !== '*' ? [...ct].map((k) => `${o.id}|${k}`) : [] }
+  const tablesEmpty = taintOtherSeen && tables.length > 0 && tables.every((o) => !cellsHeld(o.id).length)
+    && tables.some((o) => cellsUnknown(o).length) && !tables.some((o) => cellsUnknown(o).some((k) => cellWriteWithheld.has(k)))
+  if (tablesEmpty) drawnFams.delete('table')
   // ⭐⭐ OZ r3 (review N-1) — A PER-OBJECT COLLECTOR FAMILY OF WHICH NOTHING IS DRAWN IS SAID
   // WHOLE. C22's per-object sentence ends "The newest ones are drawn.", which is false when
   // none is (measured: five `var line` anchors under `max_lines_count=5` leave 0 lines drawn,
@@ -2467,7 +2475,7 @@ export function beginObjects(program, ctx) {
       // in `withheldFams` and never reaches here.)
       if (collectorNoneDrawn.includes(fam)) continue
       if (lost.has(fam)) notShown[NOT_SHOWN.NOT_CARRIED].push(fam)
-      else if (famUnknownOther.has(fam) || taintFams.has(fam)) notShown[NOT_SHOWN.NOT_COMPUTABLE].push(fam)
+      else if (famUnknownOther.has(fam) || taintFams.has(fam) || (fam === 'table' && tablesEmpty)) notShown[NOT_SHOWN.NOT_COMPUTABLE].push(fam)
     }
   }
   // ⭐⭐ ENGINE 55 — A FAMILY PARTLY DRAWN, SOME OF WHOSE OPS THIS RUN WITHHELD FOR A VALUE

@@ -716,7 +716,16 @@
  *  (`pine:block`) is drawn bar by bar when the picture is the same (`hist-check-9`: 10 of 17 plots, now all). DRAWINGS: a v6 `box.new`
  *  that names no colour is solid `#2962FF` with white text (`hist-check-3`; it was a 20% tint). MEMBERS: maps and matrices. Rails: runtime/__tests__/historyPerRun.test.js, held a second time by
  *  perRunOracle.js; builder/memberPane/drawingOnlyScriptInputs.test.js. */
-export const SCRIPT_ENGINE_VERSION = 133
+/** 134 = (pine/drawings-first-bar-values) A VALUE BEGUN BEFORE THE CHART IS TRADINGVIEW'S NUMBER OR NOTHING, IN A DRAWING AS IN A
+ *  PLOT. The drawing lane never handed the document's `var` declaration to the evaluation: off the listing `var float f =
+ *  close` was the close 250 bars back in a label ("since start 0.90" where TradingView says 1.51), with no word, beside a
+ *  plot that withheld it by name. And in both: a `var` whose last reset lies on the loaded bars is KNOWN however far back
+ *  that is (`interpret.js::heldColumn`); a test over a read that has no value here is unanswered, not false
+ *  (`unansweredMask`); `max(a, the first bar's time)` is `a` from the oldest loaded bar on (`firstBarTimeFloor`); a table
+ *  with no cell in it says why; a check that runs out records its guard and node (`refusals`) where it said nothing. No
+ *  document moves. Rails: engine/__tests__/{drawingsFirstBarValues,drawingsOneStore}.test.js,
+ *  engine/ast/varHeldFromReset.test.js, tests/test_ast_var_held_from_reset.py. */
+export const SCRIPT_ENGINE_VERSION = 134
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

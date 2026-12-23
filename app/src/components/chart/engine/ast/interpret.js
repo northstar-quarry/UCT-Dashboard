@@ -1068,6 +1068,239 @@ function sameColumn(a, b) {
   return true
 }
 
+/** ⭐⭐⭐ (engine 134) IS A `var` HELD FROM ITS LAST RESET HERE? A Pine document off the listing: the value of a `var` whose
+ *  last reset lies on the loaded bars is that reset carried forward, however far back it is. A formula's own
+ *  `accum(…, W)` IS a `W`-bar window by its declared sentence, and from the listing the listing pass carries the seed. */
+const heldFromReset = (opts) => !!opts && opts.varOriginAbsolute === true && opts.historyFromListing !== true
+/** How many bars a smoothed input (`ta.ema`, `ta.atr`, …) is given to forget where it started, in windows of its own: Wilder's
+ *  average keeps `(1 - 1/n) ^ (14 n)` = 8e-7 of its first value then, under `SEED_RESIDUAL_TOLERANCE`; `ema` less. */
+const SMOOTHED_WINDOWS = 14
+/** (engine 134) The first bar an input of a held value is settled on, from its tree: its lookback, and `SMOOTHED_WINDOWS` of every
+ *  smoother under it. ⚰️ MEASURED: `keltner-center-of-gravity-channel` copies `ta.atr(21)` on an event; copied on bar 25 it
+ *  was 1% off TradingView's and would have been held for 200 bars. A multi-state recurrence is never settled here. */
+function settledFrom(node) {
+  let smoothed = 0
+  const stack = [node]
+  const seen = new Set()
+  while (stack.length) {
+    const x = stack.pop()
+    if (!x || typeof x !== 'object' || seen.has(x)) continue
+    seen.add(x)
+    if (x.type === 'call' && own(MULTI_STATES, x.name)) return Infinity
+    if (x.type === 'call' && HOLE_CARRIED_CALLS.has(x.name)) smoothed = Math.max(smoothed, maxLookback(x))
+    if (Array.isArray(x.args)) stack.push(...x.args)
+  }
+  return maxLookback(node) + (SMOOTHED_WINDOWS - 1) * smoothed
+}
+/** The reads of a bar itself: known on every loaded bar, whatever the chart's first one is. */
+const OWN_BAR_READS = new Set(['open', 'high', 'low', 'close', 'volume', 'time', 'hl2', 'hlc3', 'ohlc4', 'hlcc4'])
+/** ⭐⭐⭐ (engine 134) THE BARS WHERE A READ HAS NO ANSWER ON THIS CHART, as a 0/1 column, or null: no value yet (an average before
+ *  its first window, a `var` nothing on these bars has set), or one its own masks withhold. Where a plot of the read
+ *  would show a number, the read is answered. Then operator by operator, as Pine reads them: `false and ?` is false, `true or ?`
+ *  is true, a test with no answer over two equal arms is that arm, and every other operator over `?` is `?`.
+ *  ⚰️ `close < ta.sma(close, 200) * 0.92` answered `false` on the 199 bars before that average exists, and a `var` it should
+ *  have moved was 20% off for 18 bars. `ctx`: `{valueOf(node) → column, atom(node) → 0/1 column or null, memo, warm: false
+ *  where a bar before this chart's first one does not count}`. */
+function unansweredMask(node, n, ctx) {
+  if (!node || node.type === 'num' || (node.type === 'series' && OWN_BAR_READS.has(node.name))) return null
+  if (ctx.memo.has(node)) return ctx.memo.get(node)
+  const col = (x) => toColumn(ctx.valueOf(x), n)
+  const answer = () => {
+    const pointwise = node.type === 'op' || (node.type === 'call' && own(POINTWISE, node.name))
+    if (!Array.isArray(node.args) || !(pointwise || node.type === 'offset')) return ctx.atom(node)
+    const kids = node.args.map((x) => unansweredMask(x, n, ctx))
+    if (node.type === 'offset') {
+      const early = ctx.warm !== false
+      if (kids[0] === null && !early) return null
+      const out = new Float64Array(n)
+      for (let i = 0; i < n; i++) out[i] = i < node.value ? (early ? 1 : 0) : (kids[0] !== null && kids[0][i - node.value]) ? 1 : 0
+      return out
+    }
+    if (kids.every((k) => k === null)) return null
+    const at = (k, i) => kids[k] !== null && kids[k][i] === 1
+    const out = new Float64Array(n)
+    if (node.name === '&&' || node.name === '||') {
+      const [a, b] = node.args.map(col)
+      const settles = node.name === '||'
+      const decided = (v) => (pineBool(v) === 1) === settles
+      for (let i = 0; i < n; i++) {
+        const u = at(0, i)
+        const w = at(1, i)
+        out[i] = (u && w) || (u && !decided(b[i])) || (w && !decided(a[i])) ? 1 : 0
+      }
+    } else if (node.name === '?:' && kids.length === 3) {
+      const [t, a, b] = node.args.map(col)
+      for (let i = 0; i < n; i++) {
+        if (!at(0, i)) out[i] = at(pineBool(t[i]) ? 1 : 2, i) ? 1 : 0
+        else out[i] = at(1, i) || at(2, i) || a[i] !== b[i] ? 1 : 0
+      }
+    } else for (let i = 0; i < n; i++) out[i] = kids.some((k) => k !== null && k[i]) ? 1 : 0
+    return out
+  }
+  const mask = answer()
+  ctx.memo.set(node, mask)
+  return mask
+}
+/** Where the pass keeps `heldColumn`'s answers: one map for a `var` that starts from a number, one for the rest (`restatedReset`
+ *  tells them apart, so one body under both is two answers). */
+const resetsKey = (seed) => (seed && seed.type === 'num' && Number.isFinite(seed.value) ? 'held' : 'held:na')
+/** What `heldColumn` answered for this recurrence on these bars: `{held, lost}`. The pass keeps it once a body, so it is run only
+ *  where no tree of the pass has asked yet. */
+function resetsOf(node, bars, inputs, budget, scalars, opts) {
+  const rec = RECURRENCES[node.name]
+  const body = node.args[rec.body]
+  const kept = opts.switchedKept instanceof Map ? opts.switchedKept : null
+  const known = () => { const m = kept && kept.get(resetsKey(node.args[rec.seed])); const b = m && m.get(bars); return b && b.get(body) }
+  let got = known()
+  if (got === undefined || got === null) {
+    const lost = toColumn(interpretOnce(node, bars, inputs, budget, scalars, { ...opts, crossMemo: undefined, probeBase: undefined, siteOverride: undefined,
+      chartClockSink: undefined, withheldBarsSink: undefined, stepSink: undefined, prefixProbe: undefined, lostOnly: node }), bars.length)
+    got = known() || { held: null, lost: lost.some((v) => v === 1) ? lost : null }
+  }
+  return got
+}
+/** ⭐⭐ (engine 134) THE BARS OF A READ THAT HANG ON A `var` WHOSE LAST RESET IS FOLLOWED BY SOMETHING WITH NO ANSWER (`heldColumn`'s
+ *  `lost`), as a 0/1 column, or null: the `var`'s own such bars, then `unansweredMask`'s walk up the tree, so a flag reaches
+ *  only the bars that read it. (The tree's whole lookback instead blanked 250 bars of a SuperTrend for 9 unknown ones.) */
+function lostMask(tree, bars, inputs, budget, scalars, opts, valueOf) {
+  const n = bars.length
+  const store = opts.switchedKept instanceof Map ? opts.switchedKept : new Map()
+  if (!store.has('lost')) store.set('lost', new Map())
+  const kept = store.get('lost')
+  if (!kept.has(bars)) kept.set(bars, new Map())
+  const ctx = { valueOf, memo: kept.get(bars), atom: (node) => {
+    if (node.type !== 'call' || !Array.isArray(node.args)) return null
+    if (own(RECURRENCES, node.name)) return resetsOf(node, bars, inputs, budget, scalars, opts).lost
+    // a window over it: every bar whose window holds one
+    const out = new Float64Array(n)
+    let any = false
+    for (const x of node.args) {
+      const kid = unansweredMask(x, n, ctx)
+      if (kid === null) continue
+      const reach = Math.max(0, maxLookback(node) - maxLookback(x))
+      let last = -Infinity
+      for (let i = 0; i < n; i++) { if (kid[i]) last = i; if (i - last <= reach) { out[i] = 1; any = true } }
+    }
+    return any ? out : null
+  }, warm: false }
+  return unansweredMask(tree, n, ctx)
+}
+/** ⭐⭐⭐ (engine 134) FOR EACH BAR, THE NEWEST ONE AT OR BEFORE IT WHERE SOMETHING A STEP READS IS NOT SETTLED on these bars (-1:
+ *  none). A reset proves nothing carried from before it reaches the value; it does not prove what the reset wrote, nor
+ *  that an event since was seen. So a value is held from bar `r` only when this answers less than `r`.
+ *  ⛔ WHY IT CANNOT BE LEFT TO THE TREE'S OWN MASKS: each withholds the bars within `maxLookback` of an unknown one, and a
+ *  held value reaches further back than that. `unknown` asks less: the newest bar where a read has no answer here at all
+ *  (`unansweredMask`), so that a test over it is not `false` there. `read`: the subtrees a step reads that hold no running
+ *  value, with their columns. Another `var` read as it is counts as settled wherever it is itself held (`resetsOf`). */
+function lastUnsettled(read, bars, inputs, budget, scalars, opts, valueOf) {
+  const n = bars.length
+  const bad = new Float64Array(n)
+  const unknown = new Float64Array(n)
+  // one memo for every question of this kind the pass asks: they differ in the node alone (without it each small read rebuilt
+  // the clock's columns, half the time of a 1,000-bar script)
+  const store = opts.switchedKept instanceof Map ? opts.switchedKept : new Map()
+  if (!store.has('asked')) store.set('asked', new Map())
+  const memos = store.get('asked')
+  if (!memos.has(bars)) memos.set(bars, new Map())
+  const asked = { ...opts, crossMemo: memos.get(bars), probeBase: undefined, prefixProbe: undefined, siteOverride: undefined,
+    chartClockSink: undefined, withheldBarsSink: undefined, stepSink: undefined, barIndexAbsolute: true }
+  // ⛔ A drawing is not held to a plot's "bar before the chart" rule (`varOriginOnly`), so what its reads ANSWER is not either
+  // (it took a right `✦ OB` label off `artemis-oscillator-pro`'s graded capture); what a reset may HOLD for ever is.
+  const strict = { ...asked, varOriginOnly: undefined }
+  const heldOf = (node) => (node.type === 'call' && own(RECURRENCES, node.name) ? resetsOf(node, bars, inputs, budget, scalars, asked).held : null)
+  // one answer per node and question: the `var`s of a document read the same few inputs
+  const maskOf = (node, column, how) => {
+    const name = how === strict ? 'masks:strict' : 'masks'
+    if (!store.has(name)) store.set(name, new Map())
+    if (!store.get(name).has(bars)) store.get(name).set(bars, new Map())
+    const byNode = store.get(name).get(bars)
+    if (!byNode.has(node)) {
+      byNode.set(node, [withheldReadMask(node, bars, inputs, budget, scalars, how, column),
+        treeReadsSym(node) ? symAlignmentMask(node, bars, asked) : null].filter(Boolean))
+    }
+    const masks = byNode.get(node)
+    return (i) => masks.some((m) => m[i])
+  }
+  if (!store.has('unanswered')) store.set('unanswered', new Map())
+  const kept = store.get('unanswered')
+  if (!kept.has(bars)) kept.set(bars, new Map())
+  const ctx = { valueOf, memo: kept.get(bars), atom: (node) => {
+    const column = toColumn(valueOf(node), n)
+    const held = heldOf(node)
+    const masked = maskOf(node, column, asked)
+    const reach = maxLookback(node)
+    const out = new Float64Array(n)
+    for (let i = 0; i < n; i++) out[i] = !(held !== null && Number.isFinite(held[i])) && (masked(i) || (i < reach && Number.isNaN(column[i]))) ? 1 : 0
+    return out
+  } }
+  for (const [node, column] of read) {
+    if (!node || node.type === 'num') continue
+    const held = heldOf(node)
+    const from = settledFrom(node)
+    const masked = from >= n ? () => true : maskOf(node, column, strict)
+    const lost = unansweredMask(node, n, ctx)
+    for (let i = 0; i < n; i++) {
+      if (lost !== null && lost[i]) unknown[i] = 1
+      if ((i < from || masked(i)) && !(held !== null && Number.isFinite(held[i]))) bad[i] = 1
+    }
+  }
+  for (const col of [bad, unknown]) {
+    let last = -1
+    for (let i = 0; i < n; i++) { if (col[i]) last = i; col[i] = last }
+  }
+  return { unsettled: bad, unknown }
+}
+/** ⭐⭐ (engine 134) `event and price != last ? price : last` IS `event ? price : last`: after the event the value is `price` either
+ *  way, so the event is a reset though its test reads the value. Returns that body, or null for any other. ⛔ Only from a
+ *  seed that is a number: from `na` the comparison is false for ever. Where `price` is `na` the two differ, so the caller
+ *  holds nothing from there to the next event (`heldColumn`: a number or nothing). */
+function restatedReset(body, seed, bind, reads, same) {
+  if (resetsKey(seed) !== 'held') return null
+  const isSelf = (x) => !!x && x.type === 'series' && x.name === bind
+  if (!body || body.type !== 'op' || body.name !== '?:' || !Array.isArray(body.args) || body.args.length !== 3) return null
+  const parts = []
+  const split = (x) => { if (x && x.type === 'op' && x.name === '&&') x.args.forEach(split); else parts.push(x) }
+  let price = body
+  // `if a` around `if b`: both hold, and either one's other arm keeps the value
+  while (price && price.type === 'op' && price.name === '?:' && price.args.length === 3 && isSelf(price.args[2])) {
+    split(price.args[0])
+    price = price.args[1]
+  }
+  if (price === body || reads(price)) return null
+  const moved = (x) => !!x && x.type === 'op' && x.name === '!=' && x.args.length === 2
+    && ((isSelf(x.args[0]) && same(x.args[1], price)) || (isSelf(x.args[1]) && same(x.args[0], price)))
+  const rest = parts.filter((x) => !moved(x))
+  if (!rest.length || rest.length === parts.length || rest.some(reads)) return null
+  const event = rest.reduce((a, b) => ({ type: 'op', name: '&&', args: [a, b] }))
+  return { type: 'op', name: '?:', args: [event, price, { type: 'series', name: bind }] }
+}
+
+/** ⭐⭐ (engine 134, coordinator ruling 2026-12-22) `max(a, <the time of the symbol's first bar>)`, or null: `{a, time}`. The symbol's
+ *  first bar is never later than the oldest bar loaded, so where `a` is at or past THAT bar's time the answer is `a`;
+ *  before it, nothing here can say. ⛔ `min` has no such rule: it answers the first bar's own time, which is unknown.
+ *  The first bar's time is a `var` seeded with the bar's time that nothing but `barstate.isfirst` writes, with that time. */
+export function firstBarTimeFloor(n) {
+  if (!n || n.type !== 'call' || n.name !== 'max' || !Array.isArray(n.args) || n.args.length !== 2) return null
+  const isTime = (x) => !!x && ((x.type === 'series' && x.name === 'time')
+    || (x.type === 'op' && x.name === '*' && Array.isArray(x.args) && x.args.length === 2 && isTime(x.args[0])
+      && x.args[1].type === 'num' && x.args[1].value > 0))
+  const firstTime = (x) => {
+    if (!x || x.type !== 'call' || !own(RECURRENCES, x.name) || !Array.isArray(x.args)) return null
+    const rec = RECURRENCES[x.name]
+    const seed = x.args[rec.seed]
+    const body = x.args[rec.body]
+    const isSelf = (y) => !!y && y.type === 'series' && y.name === rec.binds
+    if (!isTime(seed)) return null
+    if (isSelf(body)) return seed
+    return body && body.type === 'op' && body.name === '?:' && Array.isArray(body.args) && body.args.length === 3
+      && body.args[0] && body.args[0].type === 'series' && body.args[0].name === 'isfirst' && isSelf(body.args[2])
+      && JSON.stringify(body.args[1]) === JSON.stringify(seed) ? seed : null
+  }
+  const right = firstTime(n.args[1])
+  const time = right || firstTime(n.args[0])
+  return time ? { a: right ? n.args[0] : n.args[1], time } : null
+}
+
 /** Which arm of `event ? a : b` starts a running value afresh (1 or 2), or null: the test reads no running value, and exactly
  *  one arm does not either. `reads(node)` says whether a subtree reads it. */
 export function resettingArm(body, reads) {
@@ -6427,7 +6660,7 @@ function interpretMonthsOnDays(ast, bars, inputs, budget, scalars, opts) {
 export function interpret(ast, bars, inputs, budget, scalars, opts) {
   if (!_constantFastPathOff && ast && ast.type === 'num' && typeof ast.value === 'number' && Number.isFinite(ast.value)
     && Array.isArray(bars) && noOwnKeys(inputs)) return toColumn(ast.value, bars.length)
-  if (readsSwitchedState(ast)) opts = withSwitchedKept(opts)
+  if (readsSwitchedState(ast) || heldFromReset(opts)) opts = withSwitchedKept(opts)
   // ⭐⭐ U-DAILY — a tree that reads a daily value is evaluated by the one function that places it (see above)
   if (treeReadsDaily(ast)) return interpretDailyReads(ast, bars, inputs, budget, scalars, opts)
   // (2026-12-22) and a month read on a weekly chart, on the days inside each week
@@ -7081,7 +7314,7 @@ export const RCI_LEFT_EDGE = 'rci:left-edge'
  *  runtime lane declines a column it blanks whole by it. Python twin `ast_interpret.VWAP_BEFORE_FIRST_ANCHOR`. */
 export const VWAP_BEFORE_FIRST_ANCHOR = 'vwap:before-first-anchor'
 /** The bars before a carried `var` is known here, the rest drawn (`varOriginMask`; every bar: `var-origin:window`). */
-const VAR_ORIGIN_BARS = 'var-origin:bars'
+export const VAR_ORIGIN_BARS = 'var-origin:bars'
 /** ⭐⭐ ENGINE 56 — the two per-bar withholding codes this engine adds, ONE spelling each:
  *  the chart-clock channel names them (`CHART_CLOCK_WITHHELD`), the runtime lane refuses by
  *  the same string, and the member door shows it. */
@@ -8360,15 +8593,19 @@ const keepsItself = (body, bind, inputs) => !!body && ((body.type === 'series' &
     && (body.args.length < 2 || seedBarInvariant(body.args[1], inputs))))
 
 export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
-  if (!opts || opts.varOriginAbsolute !== true || opts.historyFromListing === true) return null
+  if (!heldFromReset(opts)) return null
+  opts = withSwitchedKept(opts)
   const n = Array.isArray(bars) ? bars.length : 0
   const found = []
+  let vars = 0
   const stack = [[tree, false]]
   const seen = new Set()
   while (stack.length) {
     const [node, under] = stack.pop()
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
+    const floor = firstBarTimeFloor(node)
+    if (floor) { found.push({ node, under, kind: 'floor' }); stack.push([floor.a, under]); continue }
     if (node.type === 'call' && own(RECURRENCES, node.name) && Array.isArray(node.args)) {
       const rec = RECURRENCES[node.name]
       const seed = node.args[rec.seed]
@@ -8382,11 +8619,12 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
           found.push({ node, under, kind: 'probe', shape })
         }
       }
+      if (!under) vars += 1
     }
     const into = under || node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE || node.type === 'sym' || node.type === LTF
     if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into])
   }
-  if (!found.length) return null
+  if (!found.length && vars === 0) return null
   if (found.some((f) => f.under || f.kind === 'held')) {
     nameChartClock(opts, ['var-origin:window'], opts.tf)
     return new Float64Array(n).fill(1)
@@ -8414,7 +8652,7 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
     let unknown = memoKey && memo.has(memoKey) ? memo.get(memoKey) : null
     if (unknown) {
       // answered by an earlier tree of this pass
-    } else if (kind === 'switched') {
+    } else if (kind === 'switched' || kind === 'floor') {
       const hi = run(node, { prefixProbe: PREFIX_PROBE, crossMemo: probeMemo(opts, PREFIX_PROBE) })
       const lo = run(node, { prefixProbe: -PREFIX_PROBE, crossMemo: probeMemo(opts, -PREFIX_PROBE) })
       unknown = (i) => !(hi[i] === lo[i] || (hi[i] !== hi[i] && lo[i] !== lo[i]))
@@ -8433,6 +8671,8 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
       if (i - last <= reach) { mask[i] = 1; any = true }
     }
   }
+  const lost = vars > 0 ? lostMask(tree, bars, inputs, budget, scalars, opts, (x) => run(x)) : null
+  if (lost !== null) for (let i = 0; i < n; i++) if (lost[i]) { mask[i] = 1; any = true }
   if (!any) return null
   const whole = mask.every((m) => m === 1)
   nameChartClock(opts, [whole ? 'var-origin:window' : VAR_ORIGIN_BARS], opts.tf)
@@ -10163,7 +10403,7 @@ function requestBeforeFirst(node, bars, inputs, budget, scalars, opts, off, memo
  *  on nearly every script. With no column it names whenever it withholds. ⛔ NO `try`: a refusal here must reach the
  *  caller as itself. Python twin: `ast_interpret.history_before_chart_mask`. */
 export function historyBeforeChartMask(tree, bars, inputs, budget, scalars, opts, column = undefined) {
-  if (!opts || opts.varOriginAbsolute !== true) return null
+  if (!opts || opts.varOriginAbsolute !== true || opts.varOriginOnly === true) return null
   // ⭐⭐ (coordinator ruling 2026-11-20, e90) a weekly or monthly chart whose first bar IS the symbol's listing period
   // (`opts.listingStart`, `listingSeed.listingStartOf`, stated where the listing is not served; `barIndexAbsoluteFor`
   // does not read it) counts as FROM the listing here: TradingView's history begins there too and reads `na` before it
@@ -11330,6 +11570,14 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         if (own(RECURRENCES, n.name)) return runRecurrence(n, spec)
         // ⭐ 2026-10-30 — and an `accumK` carries K per-bar UPDATES (`runMultiState`).
         if (own(MULTI_STATES, n.name)) return runMultiState(n, spec)
+        const floor = n.name === 'max' && heldFromReset(opts) ? firstBarTimeFloor(n) : null
+        if (floor !== null) {
+          const a = toColumn(evalNode(floor.a), length)
+          const oldest = toColumn(evalNode(floor.time), length)[0]
+          const out = nan(length)
+          for (let i = 0; i < length; i++) out[i] = a[i] >= oldest ? a[i] : typeof opts.prefixProbe === 'number' ? opts.prefixProbe : NaN
+          return out
+        }
         const args = []
         for (let i = 0; i < n.args.length; i++) {
           args.push(spec.args[i] === 'int'
@@ -11744,7 +11992,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     const walkedBars = () => {
       if (lastFresh === null) return length
       let k = 0
-      for (let i = warmup; i < length; i++) if (!(lastFresh[i] > i - warmup)) k += 1
+      const isHeld = (i) => heldValues !== null && Number.isFinite(heldValues[i])
+      for (let i = warmup; i < length; i++) if (!(lastFresh[i] > i - warmup) && !isHeld(i)) k += 1
       return k
     }
     const priceWindow = () => {
@@ -11796,6 +12045,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // depends on the previous bar is re-evaluated per step — so `sma(volume,20)`
     // inside a body costs one pass, not `bars × warmup` of them.
     const columns = new Map()
+    const inputNodes = []
     const planned = new Set()
     // ⭐ C12r — how many parents reach each node, so a step memoises only the
     // spine nodes that are actually shared (`stepMemo` below).
@@ -11813,7 +12063,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       refs.set(k, (refs.get(k) || 0) + 1)
       if (planned.has(k)) return
       planned.add(k)
-      if (!reads(x)) { columns.set(k, evalNode(x)); return }
+      if (!reads(x)) { columns.set(k, evalNode(x)); inputNodes.push([x, columns.get(k)]); return }
       if (isBind(x)) return
       if (x.type === 'offset') {
         // ⭐⭐ `self[k]` IS THE SECOND-ORDER CASE, AND IT IS THE KEYSTONE. A 2-pole
@@ -11947,6 +12197,54 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     }
 
     const stepBody = compile(body)
+    /** ⭐⭐⭐ (engine 134) FOR EACH BAR, THE VALUE THIS `var`'S LAST RESET CARRIES TO IT, `NaN` where no reset on these bars proves one:
+     *  one forward pass from each reset, kept where everything read since is settled (`lastUnsettled`). ⛔ A NUMBER OR NOTHING:
+     *  an `na` here may be a test this chart could not answer. The same for every seed and every probe, so held once a body. */
+    const heldColumn = () => {
+      if (!heldFromReset(opts) || maxSelfLag !== 0) return null
+      const store = opts.switchedKept instanceof Map ? opts.switchedKept : null
+      const key = resetsKey(node.args[rec.seed])
+      let kept = store ? store.get(key) : null
+      if (store && !kept) { kept = new Map(); store.set(key, kept) }
+      let byBody = kept ? kept.get(bars) : null
+      if (kept && !byBody) { byBody = new Map(); kept.set(bars, byBody) }
+      if (byBody && byBody.has(body)) return byBody.get(body)
+      let lost = null
+      const lose = (i) => { if (lost === null) lost = new Float64Array(length); lost[i] = 1 }
+      const restated = restatedReset(body, node.args[rec.seed], bind, reads, (a, b) => sk(a) === sk(b))
+      if (restated) plan(restated)
+      const from = restated || body
+      const fresh = freshBarsOf([from], { reads, columnOf: columnOfKid, pick: pineTernaryFor(opts) ? PINE_TERNARY : TERNARY, length })
+      let col = null
+      if (fresh !== null) {
+        const { unsettled: since, unknown } = lastUnsettled(inputNodes, bars, inputs, budget, scalars, opts, evalNode)
+        const step = restated ? compile(restated) : stepBody
+        const state = [NaN]
+        for (let i = 0; i < length; i++) {
+          if (fresh[i] < 0) continue
+          stepNo += 1
+          state[0] = step(i, state)
+          if (fresh[i] > i - warmup && unknown[i] >= fresh[i]) lose(i)
+          if (fresh[i] > since[i] && Number.isFinite(state[0])) { if (col === null) col = nan(length); col[i] = state[0] }
+        }
+      }
+      // a window with no reset in it reads what its inputs were on every bar of it
+      let last = -Infinity
+      const nested = inputNodes.map(([x]) => lostMask(x, bars, inputs, budget, scalars, opts, evalNode)).filter(Boolean)
+      if (nested.length) {
+        for (let i = 0; i < length; i++) {
+          if (nested.some((m) => m[i])) last = i
+          if (last > i - warmup && !(fresh !== null && fresh[i] > i - warmup) && !(col !== null && Number.isFinite(col[i]))) lose(i)
+        }
+      }
+      const answer = { held: col, lost }
+      if (byBody) byBody.set(body, answer)
+      return answer
+    }
+    const fromResets = heldColumn()
+    const heldValues = fromResets && fromResets.held
+    const lostBars = fromResets && fromResets.lost
+    if (opts && opts.lostOnly === node) return lostBars || new Float64Array(length)
 
     /** `step`, for the listing pass (C12w): the same arithmetic, plus one
      *  abstract value.
@@ -12504,8 +12802,10 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         byBody.set(body, [hit, ...kept].slice(0, 2))
       }
       const col = Float64Array.from(hit.col)
+      const fromReset = (i) => heldValues !== null && Number.isFinite(heldValues[i])
+      for (let i = 0; i < length; i++) if (hit.unknownAt[i] && fromReset(i)) col[i] = heldValues[i]
       // ⭐ C12 — a probe's value on the bars nothing is known about (`opts.prefixProbe`), else `NaN`
-      if (opts && typeof opts.prefixProbe === 'number') for (let i = 0; i < length; i++) if (hit.unknownAt[i]) col[i] = opts.prefixProbe
+      if (opts && typeof opts.prefixProbe === 'number') for (let i = 0; i < length; i++) if (hit.unknownAt[i] && !fromReset(i)) col[i] = opts.prefixProbe
       if (stepRecord) stepRecord.switched = { ...hit.record }
       return col
     }
@@ -12687,10 +12987,21 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     }
     // ⭐ C12s — a switched column is its own answer on every bar, the prefix
     // included: a bar below `warmup` whose reset lies inside the data is exact.
-    if (switched) return switched
-    for (let i = warmup; i < length; i++) out[i] = windowAt(i)
+    // ⛔ (engine 134) …unless something it read since that reset has no value here: the test it answered `false` may have fired.
+    const withoutLost = (col) => {
+      if (lostBars === null) return col
+      for (let i = 0; i < length; i++) if (lostBars[i]) col[i] = opts && typeof opts.prefixProbe === 'number' ? opts.prefixProbe : NaN
+      return col
+    }
+    if (switched) return lostBars === null ? switched : withoutLost(Float64Array.from(switched))
+    // (engine 134) …and so is a bar before `warmup`, or past the window, whose reset lies on the loaded bars
+    if (heldValues !== null) for (let i = 0; i < Math.min(warmup, length); i++) if (Number.isFinite(heldValues[i])) out[i] = heldValues[i]
+    for (let i = warmup; i < length; i++) {
+      const fromReset = heldValues !== null && Number.isFinite(heldValues[i]) && !(lastFresh !== null && lastFresh[i] > i - warmup)
+      out[i] = fromReset ? heldValues[i] : windowAt(i)
+    }
     if (stepRecord) stepRecord.walked = walked
-    return out
+    return withoutLost(out)
   }
 
   /** ⭐⭐ 2026-10-30 — A DECLARED MULTI-STATE RECURRENCE (`accum2`…`accum4`),
