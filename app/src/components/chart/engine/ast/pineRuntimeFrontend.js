@@ -1188,6 +1188,16 @@ export function scanMutability(stmts, out) {
     if (walrus > 0 && toks[walrus - 1] && toks[walrus - 1].kind === 'ident') {
       acc.mutated.add(toks[walrus - 1].value)
     }
+    // ⭐ ENGINE 144 — and every write after a comma in an inline arm (`"Two" => up := a, dn := b`): `dn`, written nowhere
+    // else, was kept as a fixed name and its write refused as one of a name never declared.
+    let depth = 0
+    if (inlineArmStatement(toks)) {
+      toks.forEach((t, k) => {
+        if (isPunct(t, '(') || isPunct(t, '[')) depth += 1
+        else if (isPunct(t, ')') || isPunct(t, ']')) depth -= 1
+        else if (depth === 0 && k > 1 && isPunct(toks[k - 2], ',') && toks[k - 1].kind === 'ident' && isPunct(t, ':=')) acc.mutated.add(toks[k - 1].value)
+      })
+    }
     if (st.sub && st.sub.length) scanMutability(st.sub, acc)
   }
   return acc
@@ -5730,6 +5740,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // would route `n + 1` to `CONCAT` and refuse a correct script.
     if (node.type === 'call' && (producesText(node.name) || (node.name === 'str.format' && !atObjectDoor))) return true
     if (isSymbolTickerCall(node) || isTextCast(node)) return true
+    if (!atObjectDoor && node.type === 'call' && node.name === 'ticker.standard') return true // (engine 144) as `exprTypeIn` says
     // ⭐ P3 WS-B — `str.tostring` is text in EVERY run, not only one that draws
     // (`text.js::RUN_TEXT_FNS`; see the call arm).
     if ((objectsInRun || !atObjectDoor) && isRunTostring(node)) return true
@@ -7778,6 +7789,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
         }
         const typeArgs = node.tok && Array.isArray(node.tok.typeArgs) ? node.tok.typeArgs : null
+        const made = objectsInRun ? /^(line|label|box|table|linefill)\.(new|copy)$/.exec(name) : null
+        if (made) return makeTy('drawing', { name: made[1] })
         return collectionResultTy(name,
           (node.args || []).map((a) => exprTypeIn(argNode(a), scope, tenv, depth + 1)), typeArgs)
       }
@@ -15996,6 +16009,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (sink.slots.length === 1) {
       tallyPaintLeaf(sink, node, scope)
       const value = inArm(body, () => lowerExpr(node, scope))
+      // ⭐⭐ ENGINE 144 — A DRAWING CALL THAT HANDS NOTHING BACK (`ln.set_x2(b)`, `line.delete(ln)`) leaves no value to store.
+      // ⚰️ Beside an arm that does yield one (`if a` / `ln := line.new(…)` / `else if b` / `ln.set_x2(…)`) it was stored all
+      // the same: the store took a value off an empty stack, and the whole run stopped on the first bar that took that arm.
+      if (value && value.kind === EXPR.OBJECT_OP && value.returns === 'void') {
+        noteValueless(vstate, 'drawing', label, at)
+        body.push(exprStmt(value, 0))
+        return body
+      }
       body.push(assign(sink.slots[0], value))
       return body
     }
@@ -16817,7 +16838,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   // ⭐⭐ the version island (bool na): a block a v5 library writes inside a v6 script is a v5 block (`versionAt` at
   // `tok`, its first token): unmatched, its bool is `na` there, lowered as a v5 script's is
-  const refuseV6UnmatchedBool = (mkArm, valueToksList, at, what, tok = null) => {
+  const refuseV6UnmatchedBool = (mkArm, valueToksList, at, what, tok = null, armScope = null) => {
     const blockVersion = versionAt(tok, pineVersion)
     if (!(mkArm && mkArm.valued) || blockVersion === null || blockVersion < 6) return false
     // ⭐ W34-I6b (item 1) — THE VALUE IS NEVER READ. The block is the tail of a function every
@@ -16829,7 +16850,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (mkArm.declaredType === 'float') return false
     // ⚰️ a separate "declared `bool` refuses" check lived here; in valid Pine a bool
     // target's arms are bools, which are never PROVABLY non-bool, so it could not fire
-    if (valueToksList.every((t) => provablyNonBoolToks(t))) return false
+    // ⭐ ENGINE 144 — or what each arm hands back is a type this lane keeps (`swings.median()`, a record, a drawing). Asked
+    // of one-line arms only (`armScope`): a name a longer arm binds for itself is not in the scope read here.
+    const keptTy = (t) => {
+      const node = armScope && !atObjectDoor && t ? nodeOfToks(t) : null
+      const ty = node ? exprType(node, armScope) : null
+      return ty ? ty.kind : null
+    }
+    const keptNonBool = (t) => keptTy(t) !== null && keptTy(t) !== 'bool'
+    if (valueToksList.every((t) => provablyNonBoolToks(t) || keptNonBool(t))) return false
     // ⭐⭐ engine 135 — Pine gives a block's value ONE type, each element of a tuple its own: what one arm shows is every
     // arm's. A bool nothing matched is `false`, anything else `na` (`hist-check-50` b1, n1, c1, t1, t2). Answers which of
     // the values are bools; one no arm shows the type of keeps the refusal below.
@@ -16837,8 +16866,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const tupleOf = (t) => (t && t.length && isPunct(t[0], '[') && isPunct(t[t.length - 1], ']') ? partsOf(t.slice(1, -1)) : null)
       const which = Array.from({ length: mkArm.arity }, (_, k) => {
         const vals = valueToksList.map((t) => { const p = tupleOf(t); return mkArm.arity === 1 ? (p ? null : t) : p && p.length === mkArm.arity ? p[k] : null })
-        const bool = vals.some((t) => t && provablyBoolToks(t))
-        return bool === vals.some((t) => t && provablyNonBoolToks(t)) ? null : bool
+        const bool = vals.some((t) => t && (provablyBoolToks(t) || keptTy(t) === 'bool'))
+        return bool === vals.some((t) => t && (provablyNonBoolToks(t) || keptNonBool(t))) ? null : bool
       })
       if (which.every((w) => w !== null)) return which.some(Boolean) ? which : false
     }
@@ -16904,7 +16933,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     let falseElse = false
     if (!finalElse) {
       falseElse = refuseV6UnmatchedBool(mkArm, arms.flatMap((a) => armValueCands(a.from.sub)), locate(list[at].header[0]),
-        'an `if` with no `else`', list[at].header[0])
+        'an `if` with no `else`', list[at].header[0], arms.every((a) => (a.from.sub || []).length < 2) ? scope : null)
     }
     sameCulprit()
     let chain = finalElse ? inR4Region(allInv, () => mkArm(finalElse.sub, finalElse.header[0]))
@@ -17141,7 +17170,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // header off the object door (W34-I6a, `wrappedArmOf`); at the door the arm lowering
         // above refuses it first — "ends in a block")
         return rhs.length ? [rhs] : armValueCands(arm.sub)
-      }), locate(atTok), 'a `switch` with no default', atTok)
+      }), locate(atTok), 'a `switch` with no default', atTok, (armLines || []).every((arm) => (arm.sub || []).length < 2) ? scope : null)
       if (falseFor) fallback = mkArm.falseFallback(falseFor)
     }
     let chain = fallback || []
@@ -19171,6 +19200,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           mkArm.declaredType = ty ? (ty.value === 'bool' ? 'bool' : 'float') : declaredTypeOfName(nameTok.value)
         }
 
+        // ⭐ ENGINE 144 — a block whose arms all hand back a record of one type, or a drawing of one family, is that
+        // (`o = switch` / `up => rec.new(close)`, then `o.v`: `hist-check-106` d2). Read before the arms are lowered.
+        const armsTy = atObjectDoor ? null : rhsHead.value === 'if' ? ifChainTyIn(list, i, scope, null) : switchTyIn(st.sub, scope, null)
         let blk
         if (rhsHead.value === 'if') {
           // ⭐ THE CHAIN IS `lowerIfChainInto`'S — collection, source-ordered
@@ -19192,6 +19224,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // W4-T12 - `c = switch ... / if ...` WHOSE EVERY LEAF IS A COLOUR OR `na` IS
         // A COLOUR SLOT, marked at its binding exactly as `c = cond ? a : b` is.
         if (!atObjectDoor && paintIsColour(mkArm.paint)) setSlotTy(slot, makeTy('colour'))
+        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing')) setSlotTy(slot, plainTy(armsTy))
         // ⭐ engine 135 — and one whose every arm is a v6 bool is a bool: its past before bar 0 is `false` (`hist-check-50` b7)
         if (!atObjectDoor && !slotTy(slot) && mkArm.paint.bool > 0 && mkArm.paint.bool === mkArm.paint.other
           && versionAt(first, pineVersion) >= 6) setSlotTy(slot, makeTy('bool'))
@@ -20810,9 +20843,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  ⛔ Only a refusal that named untyped parameters (`typeParams`), only when at least one of them is
    *  typed here, never inside a request's value or at the object door. A copy that refuses again keeps
    *  that refusal (thrown). `null` = the held refusal stands. */
+  const RECORD_READ_GUARDS = new Set(['pine:builtin', 'pine:member', 'runtime:expression-statement', 'runtime:udt-field'])
   const typeSpecialisation = (node, scope, held) => {
-    if (atObjectDoor || inRequestValue || !held || held.guard !== 'runtime:loop') return null
-    if (!Array.isArray(held.typeParams) || !held.typeParams.length) return null
+    if (atObjectDoor || inRequestValue || !held) return null
+    // ⭐ ENGINE 144 — or a body that reads what a RECORD holds through an untyped parameter (`put(arr) =>` / `g = arr.get(0)`
+    // / `g.lvl.set_xy1(…)`): the shared body cannot say whose field it is, the call that hands it the list can. Only where
+    // the call hands a record, or a list of records or drawings; a copy that refuses too leaves the held refusal standing.
+    const reads = held.guard !== 'runtime:loop'
+    if (reads ? !RECORD_READ_GUARDS.has(held.guard) : !Array.isArray(held.typeParams) || !held.typeParams.length) return null
     const def = deferredFnDefs.get(node.name) || fnSourceByName.get(node.name)
     const params = fnParamNamesByName.get(node.name)
     if (!def || !Array.isArray(params)) return null
@@ -20824,9 +20862,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (typed.has(p)) return
       let ty = null
       try { ty = exprType(argNode(given[i]), scope) } catch { ty = null }
-      if (ty && isCollectionTy(ty)) paramTys.set(p, ty)
+      if (ty && (isCollectionTy(ty) || (reads && ty.kind === 'udt'))) paramTys.set(p, ty)
     })
-    if (!held.typeParams.some((p) => paramTys.has(p))) return null
+    if (reads ? ![...paramTys.values()].some((t) => t.kind === 'udt' || (t.elem && (t.elem.kind === 'udt' || t.elem.kind === 'drawing')))
+      : !held.typeParams.some((p) => paramTys.has(p))) return null
     const key = `${node.name}|types:${[...paramTys].map(([p, t]) => `${p}=${tyKey(t)}`).sort().join(',')}${perRunNext ? '|per run' : ''}`
     let rec = specialisations.get(key)
     if (!rec) {
@@ -20859,6 +20898,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         loopDepth = saved.loopDepth
       }
     }
+    if (rec.error && reads) return null
     if (rec.error) throw rec.error
     diagnostics.specialisedCalls = (diagnostics.specialisedCalls || 0) + 1
     return rec.index
