@@ -16139,12 +16139,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const fn = node && node.type === 'call' && fnByName.has(node.name) ? functions[fnByName.get(node.name)] : null
     return fn && fn.valueless ? fn : null
   }
+  /** A call that tells the user something and returns nothing: a log, or `alert` (`tell(c, m) =>` / `if c` / `alert(m)`; the
+   *  reference gives `alert` no value). It ends a body as any call without a value does. */
+  const tellsOnly = (name) => LOG_FNS.has(name) || (name === 'alert' && !atObjectDoor && !definedNames.has('alert'))
   /** Is this one-line function body a single call that returns nothing: a list or map write, a log, a drawing's `delete` /
    *  `set_…`, in either spelling? (`label.new(…)` has a value: `isVoidObjectMethodStmt` asks the call's own table.) */
   const endsWithoutValue = (t, scope) => {
     let node = null
     try { node = parseWholeExpression(t) } catch { return false }
-    if (node && node.type === 'call' && ((ARRAY_FNS[node.name] && isVoid(node.name)) || LOG_FNS.has(node.name))) return true
+    if (node && node.type === 'call' && ((ARRAY_FNS[node.name] && isVoid(node.name)) || tellsOnly(node.name))) return true
     if (valuelessCallee(t, scope)) return true
     if (objectsInRun && node && node.type === 'call' && Object.hasOwn(OBJECT_OPS, node.name) && OBJECT_OPS[node.name].returns === 'void') return true
     return isVoidObjectMethodStmt({ header: t, sub: [] }, scope) || voidReceiverCallOf(t, scope) !== null
@@ -16181,7 +16184,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const valuelessEndOf = (ln) => {
     const w = blockKeywordOf(ln)
     if (w === 'for' || w === 'while') return 'loop'
-    if (!atObjectDoor && w !== null && LOG_FNS.has(w) && isPunct(((ln && ln.header) || [])[1], '(')) return w
+    if (!atObjectDoor && w !== null && tellsOnly(w) && isPunct(((ln && ln.header) || [])[1], '(')) return w
     const h = (ln && ln.header) || []
     if (w !== null && Object.prototype.hasOwnProperty.call(ARRAY_FNS, w) && isVoid(w)
         && isPunct(h[1], '(')) return w
@@ -19141,6 +19144,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         } else if (lowered && lowered.kind === EXPR.CALL) {
           const fnRec = functions[lowered.fn]
           const gives = fnRec && fnRec.returns ? fnRec.returns : 1
+          // ⭐ Fewer names than the function hands back take the first values, in order, and the rest are dropped:
+          // `[retValid, retEvent] = retestEvent(…)` over `[retValid, retEvent, retValue]`, read on every bar of the published
+          // script's own alert columns (`breaks-and-retests-hg-rddt-1d-2026-11-14`). ⛔ More names than values: refused.
+          if (!atObjectDoor && gives > nameToks.length) {
+            for (let k = nameToks.length; k < gives; k += 1) nameToks.push({ ...first, kind: 'ident', value: `value ${k + 1} of line ${first.line}, dropped` })
+          }
           if (gives !== nameToks.length) {
             throw new RuntimeRefusal('runtime:statement',
               `this line unpacks ${nameToks.length} names from a call that returns ${gives}`,
@@ -20445,7 +20454,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // returns nothing, so it cannot be used as a value".
           || (lastWord !== null && ARRAY_FNS[lastWord] && isVoid(lastWord)
             && isPunct((lines[lines.length - 1].header || [])[1], '('))
-          || (!atObjectDoor && lastWord !== null && LOG_FNS.has(lastWord)
+          || (!atObjectDoor && lastWord !== null && tellsOnly(lastWord)
             && isPunct((lines[lines.length - 1].header || [])[1], '('))
           // ⭐ R1 — and a body ending in a drawing the object pass owns.
           || endsInOwnedDrawing(lines, atObjectDoor ? null : fnScope)) {
