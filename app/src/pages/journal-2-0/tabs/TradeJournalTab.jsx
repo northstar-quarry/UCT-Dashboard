@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import useTabHotkey from '../lib/tabHotkey'
+import { invalidateJournal } from '../lib/invalidateJournal'
 import useJ2Trades from '../hooks/useJ2Trades'
 import useJ2OptionStrategies from '../hooks/useJ2OptionStrategies'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
@@ -275,12 +276,13 @@ export default function TradeJournalTab({ settings }) {
     const res = await jsonFetch('/api/j2/trades', 'POST', { ...payload, accountId: acctId })
     await refresh()
     refreshSummary()  // KPI summary reads a separate (unpaged) key — revalidate it too
+    invalidateJournal(mutate)
     const acctName = accounts.find((a) => a.id === acctId)?.name
     showToast(
       `Added ${res.symbol} ${res.side.toLowerCase()} — ${res.result}${acctName ? ` (${acctName})` : ''}`,
       'success',
     )
-  }, [refresh, refreshSummary, showToast, selectedAccountId, accounts])
+  }, [refresh, refreshSummary, mutate, showToast, selectedAccountId, accounts])
 
   // Inline setup tagging from the table (equity trades only — option rows are
   // backed by a strategy id, not a j2_trades row). Optimistic + reconciled.
@@ -299,8 +301,7 @@ export default function TradeJournalTab({ settings }) {
           : cur),
         { revalidate: false },
       )
-      // Setup attribution feeds the Analytics tab — let it recompute.
-      mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
+      invalidateJournal(mutate)   // every number by setup
       showToast(
         setup ? `Tagged ${trade.symbol} → ${setup}` : `Cleared setup on ${trade.symbol}`,
         'success',
@@ -316,9 +317,7 @@ export default function TradeJournalTab({ settings }) {
     const res = await jsonFetch('/api/j2/trades', 'DELETE', { confirm: 'DELETE' })
     await refresh()
     refreshSummary()  // KPI summary reads a separate (unpaged) key — revalidate it too
-    // Also invalidate any positions cache just in case future filter logic
-    // relies on shared data.
-    await mutate('/api/j2/positions')
+    invalidateJournal(mutate)
     showToast(`Deleted ${res.deleted} trade${res.deleted === 1 ? '' : 's'}.`, 'success')
   }, [refresh, refreshSummary, mutate, showToast])
 
@@ -517,6 +516,7 @@ export default function TradeJournalTab({ settings }) {
           onConfirmed={(imported, skipped) => {
             refresh()
             refreshSummary()  // KPI summary reads a separate (unpaged) key
+            invalidateJournal(mutate)
             showToast(
               skipped > 0
                 ? `Imported ${imported} trade${imported === 1 ? '' : 's'} (${skipped} skipped)`

@@ -869,11 +869,14 @@ export default function NotebookTab() {
       raf = requestAnimationFrame(() => {
         const node = wrapRef.current
         if (!node) return
+        // On a Journal board the widget is the frame: its card's height, whatever that is.
+        if (node.closest('[data-jboard-part]')) { node.style.height = '100%'; return }
         if (window.innerWidth <= 640) { node.style.height = ''; return } // phones: page scroll
         const top = node.getBoundingClientRect().top
         // Leave room for the journal layout's bottom padding so the page itself
-        // never gains a scrollbar (44 ≈ .root padding-bottom).
-        node.style.height = `${Math.max(360, window.innerHeight - top - 44)}px`
+        // never gains a scrollbar (44 ≈ .root padding-bottom; the boards' page says its own).
+        const foot = parseFloat(getComputedStyle(node).getPropertyValue('--journal-page-foot')) || 44
+        node.style.height = `${Math.max(360, window.innerHeight - top - foot)}px`
       })
     }
     fit()

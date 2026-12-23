@@ -22,6 +22,7 @@ import { useFlagged } from '../../hooks/useFlagged'
 import useTickerTags from '../../hooks/useTickerTags'
 import useTagColors from '../../hooks/useTagColors'
 import useJ2Settings from './hooks/useJ2Settings'
+import { invalidateJournal } from './lib/invalidateJournal'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import AddPositionModal from './components/AddPositionModal'
 import ChartContextMenu from '../../components/chart/ChartContextMenu'
@@ -200,7 +201,7 @@ export default function GlobalAddPositionProvider() {
   const handleCreate = useCallback(async (payload) => {
     const acctId = payload.accountId || accountId || accounts[0]?.id || null
     const created = await postPosition({ ...payload, accountId: acctId })
-    await mutate('/api/j2/positions')
+    await invalidateJournal(mutate)
     const acctName = accounts.find((a) => a.id === acctId)?.name
     setToast({
       message: `Added ${payload.symbol} ${payload.side.toLowerCase()} to ${acctName || 'account'}`,

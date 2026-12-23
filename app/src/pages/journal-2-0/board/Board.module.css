@@ -5,7 +5,7 @@
 /* The Signature text tones as the app's own text tokens, for everything on a board. The shared Notebook views are
    restyled for a board in THEIR stylesheets, which may name tokens only (a11y/notebookContrast.test.js): this is
    where those tokens get the board's values (docs/uct-signature-style.md: text, bright, dim, faint). */
-.page { --text: #ededed; --text-bright: #f8f7f3; --text-muted: #a9a59b; --text-dim: #93939a; --text-faint: #93939a; }
+.page, .head, .panel { --text: #ededed; --text-bright: #f8f7f3; --text-muted: #a9a59b; --text-dim: #93939a; --text-faint: #93939a; }
 /* What floats over a widget (a chart's readout, the trades behind a number) is a menu: the panel graphite. */
 .wInner { --bg-elevated: #111214; }
 /* The board's own sizes for the shared Notebook views (their board rules are in builtViews.module.css and
@@ -13,12 +13,15 @@
    on a board the same views take the Signature sizes, and those are the board's to define: here, by value
    (fs = font size, r = corner radius, s = spacing, each named for its px). */
 .page { --jb-fs-11_5: 11.5px; --jb-fs-12_5: 12.5px; --jb-fs-16: 16px; --jb-fs-18: 18px; --jb-fs-22: 22px; --jb-fs-26: 26px; --jb-fs-34: 30px; --jb-fs-40: 34px; --jb-r-5: 5px; --jb-r-7: 7px; --jb-r-10: 10px; --jb-s-1: 1px; --jb-s-3: 3px; --jb-s-6: 6px; --jb-s-7: 7px; --jb-s-10: 10px; --jb-s-14: 14px; }
-.top { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; min-width: 0; padding-bottom: 8px; border-bottom: 1px solid #1f2024; }
-.tabs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; max-width: 40%; overflow-x: auto; scrollbar-width: none; }
+/* ── The one bar (WorkspaceBar.jsx): the Charts board's top row, 44px, edge to edge. ── */
+.shell { display: flex; flex-direction: column; min-width: 0; color: #ededed; }
+.head { margin: 0 calc(-1 * var(--page-pad-x, 12px)) 8px; padding: 0 var(--page-pad-x, 12px); border-bottom: 1px solid #1f2024; }
+.top { display: flex; align-items: center; gap: 0 10px; min-width: 0; min-height: 44px; }
+.tabs { display: flex; align-items: center; gap: 2px; min-width: 120px; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
   appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 13px; font-weight: 600;
-  padding: 6px 10px; border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; min-height: 32px;
+  padding: 0 10px; border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; height: 44px; flex: none; box-sizing: border-box;
 }
 .tab:hover { color: #ededed; }
 .tab[aria-selected='true'] { color: #f8f7f3; border-bottom-color: var(--ut-gold); }
@@ -26,7 +29,16 @@
 .tab:focus-visible, .btn:focus-visible, .wBtn:focus-visible, .row:focus-visible, .wBar:focus-visible, .input:focus-visible {
   outline: 2px solid rgba(248, 247, 243, 0.5); outline-offset: 2px;
 }
-.actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.actions { display: flex; align-items: center; gap: 4px; flex: none; padding-left: 10px; border-left: 1px solid #26282c; }
+.actions:empty { display: none; }
+.right { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
+.more { padding: 0 7px; }
+.right :global(button[data-testid='agent-launch']) { margin: 0; padding: 0 10px; min-height: 28px; border: 0; border-radius: 6px; background: rgba(248, 247, 243, 0.06); color: #ededed; font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+/* What the board is narrowed to, a press away from being dropped, and the one thing the board has to say. */
+.status { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-height: 28px; padding: 0 0 6px 10px; }
+.chip { appearance: none; display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: #2c2e33; color: #f8f7f3; font: inherit; font-size: 12px; cursor: pointer; }
+.chip:hover { background: #383b41; }
+.chip svg { opacity: 0.7; }
 .btn {
   appearance: none; border: 0; background: rgba(248, 247, 243, 0.06); color: #ededed; font: inherit;
   display: inline-flex; align-items: center; gap: 6px;
@@ -37,14 +49,8 @@
 .btn:disabled { opacity: 0.3; cursor: default; }
 /* A control that is on (Customize, a narrowed filter) takes the Selected tone, never gold. */
 .btn[aria-pressed='true'] { background: #2c2e33; color: #f8f7f3; }
-.bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; padding-left: 10px; border-left: 1px solid #26282c; }
-/* A filter that opens a list says so with a small chevron, as the range and side menus do. */
-.bar .btn svg { opacity: 0.7; margin-right: -2px; }
-.barLabel { color: #93939a; font-size: 12px; }
-/* The board's one status line takes whatever room is left and gives it up first (it never pushes the actions onto
-   a second row): a long note is cut short, with the whole of it in its tooltip. */
-.barNote { color: #93939a; font-size: 12px; flex: 1 1 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.barNote:empty { visibility: hidden; }
+.barNote { color: #93939a; font-size: 12px; min-width: 0; padding-left: 4px; }
+.barNote:empty { display: none; }
 .input {
   border: 1px solid transparent; background: #0f1012; color: #ededed; font: inherit; font-size: 12.5px;
   padding: 0 10px; border-radius: 6px; min-height: 28px; width: 96px; transition: border-color 0.12s ease;
@@ -207,13 +213,8 @@
   /* On a phone a window is a sheet from the bottom: on the modal rung, over the floating Log button and the
      voice orb (styles/tokens.css: what floats permanently sits BELOW every sheet a person opened). */
   .panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 82vh; border-radius: 14px 14px 0 0; z-index: var(--z-modal, 1000); }
-  .btn, .tab, .input { min-height: 44px; }
-  /* One row on a desktop; on a phone each part has its own: the tabs across, then the filters, then the actions. */
-  .tabs { max-width: none; flex: 1 1 100%; }
-  .bar { flex: 1 1 100%; padding-left: 0; border-left: 0; }
-  .bar button { min-height: 44px; }
-  .barNote { flex: 1 1 100%; order: 3; text-align: left; white-space: normal; }
-  .barNote:empty { display: none; }
+  .status { padding-left: 0; }
+  .head[data-quiet] .log { display: none; }
   .wBtn { width: 44px; height: 44px; opacity: 1; }
   .wHead { height: auto; min-height: 44px; flex-basis: auto; }
   .row, .field { min-height: 48px; }
@@ -377,11 +378,48 @@
 .tabMenuItem:disabled { color: #6b6862; cursor: default; }
 .tabName { height: 28px; width: 160px; align-self: center; }
 
-/* A widget's "more" menu (JournalBoard WidgetMenu): the board tab menu's look, with a glyph before each word. */
+/* A widget's "more" menu (MenuButton.jsx): the board tab menu's look, with a glyph before each word. */
 .wMenu { position: fixed; z-index: 80; min-width: 200px; padding: 4px; display: flex; flex-direction: column; background: #1a1b1f; border: 1px solid #383b41; border-radius: 9px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
 .wMenuItem { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #ededed; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .wMenuItem svg { color: #a9a59b; flex: none; }
 .wMenuItem:hover, .wMenuItem:focus-visible { background: #2c2e33; outline: none; }
 .wMenuItem[data-danger]:hover, .wMenuItem[data-danger]:focus-visible { color: #e8665a; }
 .wMenuItem[data-danger]:hover svg, .wMenuItem[data-danger]:focus-visible svg { color: #e8665a; }
-@media (max-width: 640px) { .wMenuItem { min-height: 44px; } }
+.wMenuItem:disabled { color: #6b6862; cursor: default; }
+.wMenuItem[data-line] { margin-top: 5px; }
+.wMenuItem[data-line]::before { content: ''; position: absolute; left: 10px; right: 10px; margin-top: -40px; border-top: 1px solid #2c2e33; }
+/* A finger, not a pointer: everything in the bar and the menus is big enough to press. */
+@media (max-width: 1024px) {
+  .wMenu { max-height: calc(100vh - 16px); overflow-y: auto; }
+  .wMenuItem, .tabMenuItem { min-height: 44px; }
+  .btn, .input, .chip, .right :global(button[data-testid='agent-launch']) { min-height: 40px; }
+  .more { min-width: 44px; justify-content: center; }
+  .shot button { min-width: 40px; min-height: 40px; }
+  .head button[aria-haspopup='listbox'] { min-height: 40px; }
+}
+/* Below a wide desktop the bar is two rows: the boards, the account and the menu; then what can be done to the open
+   board. The break is an empty full-width item between the two. */
+@media (max-width: 1360px) {
+  .top { flex-wrap: wrap; gap: 0 4px; }
+  .top::before { content: ''; order: 2; flex: 1 0 100%; height: 0; }
+  .tabs { order: 0; flex: 1 1 0; }
+  .right { display: contents; }
+  .acct, .moreAt { order: 1; flex: none; }
+  .actions { order: 3; flex: 0 1 auto; flex-wrap: wrap; padding: 4px 0 6px; border: 0; }
+  .log { order: 4; margin-left: auto; padding: 4px 0 6px; }
+  .shot { order: 5; padding: 4px 0 6px; }
+  .right :global(button[data-testid='agent-launch']) { order: 4; margin-left: auto; }
+  .right :global(button[data-testid='agent-launch']) ~ .log { margin-left: 0; }
+}
+/* ── A page no board stands for, or the Notebook alone on its board. ── */
+.pageHost { min-width: 0; }
+/* ── What comes before the board (BoardLead.jsx). ── */
+.page > [data-board-lead]:empty { display: none; }
+.leadLine { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 12px; box-sizing: border-box; background: #1a1b1f; border-radius: 9px; color: #ededed; font-size: 13px; }
+.leadLine > span { flex: 1; min-width: 0; }
+/* ── What Compass wrote (CoachReads.jsx): the read, and a row above it to reach the older ones. ── */
+.reads { display: flex; flex-direction: column; gap: 6px; }
+.readsBar { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.readsBar:not(:has(button)) { display: none; }
+/* A piece that scrolls inside itself takes the card's height. */
+.part[data-fill] { height: 100%; min-height: 0; }

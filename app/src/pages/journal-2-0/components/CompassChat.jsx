@@ -27,7 +27,10 @@ const SUGGESTED_PROMPTS = [
   'What is the biggest pattern in my recent losses?',
 ]
 
-export default function CompassChat({ accountId }) {
+export const CHAT_OFF = 'Compass is turned off for this account. Turn it on in the account settings.'
+
+// `fill`: on a Journal board, where the widget is the frame: no box or title of its own, the talk takes the height.
+export default function CompassChat({ accountId, fill = false }) {
   const {
     messages, status, isStreaming, streamingTokens, pendingAction,
     error, send, confirm, cancel, forgetAll,
@@ -114,7 +117,7 @@ export default function CompassChat({ accountId }) {
     return out
   }, [messages])
 
-  if (status && status.enabled === false) return null
+  if (status && status.enabled === false) return fill ? <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>{CHAT_OFF}</p> : null
 
   const limitHit = status?.rate_limit_remaining <= 0
   const composerDisabled = isStreaming || limitHit
@@ -136,17 +139,17 @@ export default function CompassChat({ accountId }) {
   const hasContent = messages.length > 0 || isStreaming
 
   return (
-    <section style={{
+    <section aria-label={fill ? 'Compass chat' : undefined} style={fill ? { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } : {
       background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
       border: '1px solid var(--border)', borderRadius: 8,
       margin: '12px 0', padding: '12px 16px',
     }}>
       <header style={{
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)',
+        ...(fill ? { flex: 'none', minHeight: 0 } : { marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)' }),
       }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ut-gold, #c9a84c)' }}>
-          <><UIcon name="compass" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />{isOnboarding ? 'Onboarding interview' : 'Talk to Compass'}</>
+        <div style={{ fontSize: 14, fontWeight: 600, color: fill ? 'var(--text-muted)' : 'var(--ut-gold, #c9a84c)' }}>
+          <><UIcon name="compass" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />{isOnboarding ? 'Onboarding interview' : fill ? 'Your trading coach' : 'Talk to Compass'}</>
         </div>
         <div style={{ position: 'relative' }}>
           <button
@@ -221,7 +224,7 @@ export default function CompassChat({ accountId }) {
       </header>
 
       <div ref={scrollerRef} style={{
-        maxHeight: 480, overflowY: 'auto', padding: '4px 2px', minHeight: 80,
+        ...(fill ? { flex: '1 1 0' } : { maxHeight: 480 }), overflowY: 'auto', padding: '4px 2px', minHeight: 80,
         overscrollBehavior: 'contain',  // keep scroll inside the chat (no page-scroll bleed on touch)
       }}>
         {!hasContent && needsOnboarding && (
@@ -320,7 +323,7 @@ export default function CompassChat({ accountId }) {
         }}>{String(error)}</div>
       )}
 
-      <div style={{ marginTop: 8 }}>
+      <div style={{ marginTop: 8, flex: 'none' }}>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
           <UnlimitedBadge />
         </div>

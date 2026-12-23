@@ -202,9 +202,9 @@ function cleanBoard(b, types, retired, presets) {
   if (!isObj(b) || !idOk(b.id, 'b-')) return null
   const name = text(b.name, MAX_NAME)
   if (!name) return null
-  // A board still as its preset laid it out takes the preset's new layout instead of a patched copy of the old one.
+  // A board the member never changed is its preset, so it takes the preset's layout as it is today.
   const kept = replaceRetired(b.widgets, retired)
-  const preset = kept !== b.widgets && b.changed !== true ? presets.find(p => p.id === b.preset) : null
+  const preset = b.changed !== true ? presets.find(p => p.id === b.preset) : null
   const widgets = preset ? boardFromPreset(preset, b.id, types).widgets : cleanWidgets(kept, types)
   return {
     id: b.id, name,
@@ -216,8 +216,11 @@ function cleanBoard(b, types, retired, presets) {
 }
 
 // A preset as a board: `{ id, name, widgets: [{ type, x, y, w, h, title?, opts? }] }`.
+// `tabOf`: the place in the preset's list of the widget whose slot this one shares, as a tab.
 export function boardFromPreset(preset, id, types) {
-  const widgets = (preset.widgets || []).map((w, i) => ({ ...w, id: `w-${id.slice(2)}-${i + 1}`.slice(0, MAX_ID) }))
+  const list = preset.widgets || []
+  const idAt = i => `w-${id.slice(2)}-${i + 1}`.slice(0, MAX_ID)
+  const widgets = list.map(({ tabOf, ...w }, i) => ({ ...w, id: idAt(i), ...(list[tabOf] ? { opts: { ...(w.opts || {}), dock: idAt(tabOf) } } : {}) }))
   return withSession({ id, name: text(preset.name, MAX_NAME) || 'Board', preset: preset.id, changed: false, widgets: cleanWidgets(widgets, types) }, sessionOf(preset.session))
 }
 
@@ -227,7 +230,19 @@ export function freshState(presets, types) {
   const use = starters.length ? starters : (presets || []).slice(0, 1)
   const boards = use.map(p => boardFromPreset(p, `b-${p.id}`.slice(0, MAX_ID), types))
   if (!boards.length) boards.push({ id: 'b-1', name: 'My board', preset: null, changed: false, widgets: [] })
-  return { boardId: boards[0].id, boards, settings: {} }
+  return { boardId: boards[0].id, boards, settings: { sections: 1 } }
+}
+// The boards that stand for the Journal's old pages (`section: true` presets), given ONCE to a member whose boards are
+// older than them, before their own. `settings.sections` remembers it, so one they delete stays deleted.
+export function withSections(state, presets, types) {
+  if (state.settings.sections === 1) return state
+  const taken = boardIds(state)
+  const made = presets.filter(p => p.section && !state.boards.some(b => b.preset === p.id))
+    .slice(0, Math.max(0, MAX_BOARDS - state.boards.length))
+    .map(p => boardFromPreset(p, newId('b-', p.id, taken), types))
+    .map(b => ({ ...b, name: freeName(state, b.name) }))
+    .map(b => (b.session && state.boards.some(o => o.session === b.session) ? withSession(b, null) : b))
+  return { ...state, boards: [...made, ...state.boards], settings: { ...state.settings, sections: 1 } }
 }
 
 // Whatever was stored (a string from the preferences, an object, garbage), as a state the page can
@@ -359,6 +374,16 @@ export function pickTab(state, hostId, tabId) {
     if ((host.opts?.tab || undefined) === next) return board
     return edited(board, board.widgets.map(w => (w.id === hostId ? withOpts(w, { tab: next }) : w)))
   })
+}
+// The board an address asks for, with the widget it names showing when that sits behind another tab. Opening is not a
+// change to the board, so it is never marked as one.
+export function openAt(state, boardId, widgetId = null) {
+  const next = pickBoard(state, boardId)
+  const w = widgetId ? currentBoard(next).widgets.find(x => x.id === widgetId) : null
+  if (!w) return next
+  const was = currentBoard(next).changed
+  const shown = pickTab(next, isDocked(w) ? w.opts.dock : w.id, w.id)
+  return shown === next ? next : withBoard(shown, boardId, b => ({ ...b, changed: was }))
 }
 // Over the board, at a box in pixels (from the board's top left). What it hosted stays in the slot.
 export function floatWidget(state, id, box, types) {
@@ -555,6 +580,16 @@ export function setSetting(state, key, value) {
 export const GAP = 10
 export const ROW_H = 44
 export const heightOf = widgets => { const n = rowsOf(widgets); return n ? n * ROW_H + (n - 1) * GAP : 0 }
+
+// The row height that makes `rows` rows fill `room` px, when that is a height a widget can still be read at; the
+// ordinary row (and a page that scrolls) when it is not. Fractional on purpose (pages/charts/rowHeight.js).
+export const FIT_MIN = 32
+export const FIT_MAX = 72
+export function fitRowHeight(room, rows, gap = GAP) {
+  if (!(rows > 0) || !(room > 0)) return ROW_H
+  const exact = (room - (rows - 1) * gap) / rows
+  return exact < FIT_MIN ? ROW_H : Math.min(FIT_MAX, exact)
+}
 
 /** Where a scrolling strip (the board tabs) must be scrolled so one item is wholly in view, with `pad` of the strip
  *  showing past it so the neighbour peeks in. Returns the strip's new scrollLeft: unchanged when the item already

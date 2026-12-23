@@ -6,17 +6,17 @@
 //
 // As on a Charts board, one slot can hold several widgets as tabs, a widget can float over the board, and a widget
 // can open in its own window (Charts' PopoutWindow: a portal, so it keeps this page's data and stops with it).
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import GridLayout, { WidthProvider } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
-import { COLS, GAP, ROW_H, inOrder, isFloating, isPlaced, openSlot, openTab, tabsOf } from './boardModel'
+import { COLS, GAP, ROW_H, fitRowHeight, inOrder, isFloating, isPlaced, openSlot, openTab, rowsOf, tabsOf } from './boardModel'
 import { TYPES, widgetDef, widgetIcon, widgetTitle, rangeLabel, RANGE_KEYS } from './widgetRegistry'
 import UIcon from '../../../components/ui/UIcon'
 import EngineWidget from './EngineWidget'
 import { lookOf } from './widgetLook'
 import { frameLook } from './widgetColours'
 import PartWidget from './PartWidget'
+import MenuButton from './MenuButton'
 import PopoutWindow from '../../charts/popout/PopoutWindow'
 import s from './Board.module.css'
 
@@ -130,7 +130,7 @@ function WidgetFrame({ w, card, view, edit, movable = false, api, onSettings, on
           {floating && <button type="button" className={s.wBtn} aria-label={`Put ${title} back on the board`} title="Put it back on the board" onClick={() => api.dropFloat(w.id)}><UIcon name="collapse" size={15} gold={false} /></button>}
           {def && onSettings && <button type="button" className={s.wBtn} aria-label={`Settings for ${title}`} title="Settings" onClick={(e) => onSettings(w.id, e.currentTarget)}><UIcon name="gear" size={15} gold={false} /></button>}
           {/* Everything else a widget can do, in words: a narrow widget never hides an action behind a squeezed glyph. */}
-          {onSettings && <WidgetMenu title={title} items={[
+          {onSettings && <MenuButton label={`More for ${title}`} menuLabel={`${title}: more`} items={[
             !phone && slot && !tabbed && onAddTab && { label: 'Add a tab here', name: `Add a tab to ${title}`, icon: 'plus', run: el => onAddTab(slot.host.id, el) },
             !phone && !floating && { label: 'Float over the board', name: `Float ${title} over the board`, icon: 'pin', run: float },
             grip && { label: 'Move with the arrow keys', name: `Move ${title} with the arrow keys`, icon: 'expand', run: el => el?.closest('section')?.querySelector('header')?.focus() },
@@ -155,53 +155,6 @@ function WidgetFrame({ w, card, view, edit, movable = false, api, onSettings, on
       </div>
       {floating && <span className={s.wFloatSize} aria-hidden="true" onPointerDown={floating.onSize} />}
     </section>
-  )
-}
-
-// A widget's "more" menu: its actions written out, opened from one button. Drawn in the document that holds the
-// button (a widget's own window has its own document), placed under the button's right edge, kept on screen.
-function WidgetMenu({ title, items }) {
-  const [at, setAt] = useState(null)
-  const btn = useRef(null)
-  const menu = useRef(null)
-  useEffect(() => {
-    if (!at) return undefined
-    const doc = btn.current?.ownerDocument || document
-    const away = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setAt(null) }
-    doc.addEventListener('pointerdown', away, true)
-    menu.current?.querySelector('[role="menuitem"]')?.focus()
-    return () => doc.removeEventListener('pointerdown', away, true)
-  }, [at])
-  if (!items.length) return null
-  const close = (refocus) => { setAt(null); if (refocus) btn.current?.focus() }
-  const open = () => {
-    const r = btn.current.getBoundingClientRect()
-    const win = btn.current.ownerDocument.defaultView || window
-    setAt({ top: Math.min(r.bottom + 4, win.innerHeight - 8 - items.length * 34), right: Math.max(8, win.innerWidth - r.right), body: btn.current.ownerDocument.body })
-  }
-  const onKey = (e) => {
-    const all = [...menu.current.querySelectorAll('[role="menuitem"]')]
-    const i = all.indexOf(e.target.ownerDocument.activeElement)
-    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); close(true) }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus()
-    }
-  }
-  return (
-    <>
-      <button ref={btn} type="button" className={s.wBtn} aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={!!at}
-        data-open={at ? '' : undefined} onClick={() => (at ? close(false) : open())}><UIcon name="more" size={15} gold={false} /></button>
-      {at && createPortal(
-        <div ref={menu} role="menu" aria-label={`${title}: more`} className={s.wMenu} data-testid="widget-menu" style={{ top: at.top, right: at.right }} onKeyDown={onKey}>
-          {items.map(it => (
-            <button key={it.label} type="button" role="menuitem" className={s.wMenuItem} aria-label={it.name} data-danger={it.danger ? '' : undefined}
-              onClick={() => { const el = btn.current; close(false); it.run(el) }}>
-              <UIcon name={it.icon} size={14} gold={false} /><span>{it.label}</span>
-            </button>
-          ))}
-        </div>, at.body)}
-    </>
   )
 }
 
@@ -239,16 +192,42 @@ function FloatingFrame({ w, api, children }) {
   )
 }
 
+// How much of the page is above an element, however far the page (or the panel that scrolls it) is scrolled.
+function topOf(el) {
+  let up = el.parentElement
+  while (up && up !== document.body && !(/auto|scroll/.test(getComputedStyle(up).overflowY) && up.scrollHeight > up.clientHeight)) up = up.parentElement
+  return el.getBoundingClientRect().top + (up && up !== document.body ? up.scrollTop : window.scrollY)
+}
+// `fit`: a board short enough for the screen fills it exactly, as a Charts board does (boardModel.fitRowHeight). A
+// longer one keeps the ordinary row and the page scrolls. Measured before paint, and again when the window changes.
+function useRowHeight(ref, fit, rows, gap) {
+  const [height, setHeight] = useState(ROW_H)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!fit || !el) return undefined
+    const measure = () => setHeight(fitRowHeight(window.innerHeight - topOf(el) - gap, rows, gap))
+    measure()
+    window.addEventListener('resize', measure)
+    // What is above the board comes and goes (the line that says what it is filtered to, a first-steps card) and
+    // moves the board with it.
+    const seen = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    if (seen) document.querySelectorAll('[data-journal-bar], [data-board-lead]').forEach(n => seen.observe(n))
+    return () => { window.removeEventListener('resize', measure); seen?.disconnect() }
+  }, [ref, fit, rows, gap])
+  return fit ? height : ROW_H
+}
+
 // `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
 // `ghost`: { w, h } of a widget about to be added, drawn where it will land. `popped`: ids open in their own window.
 export default function JournalBoard({ board, cards, view, edit = false, movable = edit, api, onSettings, phone = false, failure = null, gap = GAP, drill = true,
-  ghost = null, popped = null, onPop = null, onUnpop = null, onBlocked = null, onAddTab = null, focusId = null, pageLook = null }) {
+  ghost = null, fit = false, popped = null, onPop = null, onUnpop = null, onBlocked = null, onAddTab = null, focusId = null, pageLook = null }) {
   const widgets = board.widgets
   const placed = useMemo(() => widgets.filter(isPlaced), [widgets])
   const floats = useMemo(() => widgets.filter(isFloating), [widgets])
   const [said, setSaid] = useState('')
   const [nonce, setNonce] = useState(0)
   const boardRef = useRef(null)
+  const rowHeight = useRowHeight(boardRef, fit, rowsOf(widgets), gap)
   const slot = ghost ? openSlot(placed, Math.min(ghost.w, COLS), ghost.h) : null
   // Where the ghost lands may be below the fold (a wide widget goes under everything). After a short rest on a row,
   // so running the pointer down the picker does not jerk the page, the board scrolls just enough to show it.
@@ -315,7 +294,7 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
   return (
     <div ref={boardRef} className={s.board} data-edit={edit ? '' : undefined} data-testid="journal-board">
       {movable && <div className="sr-only" role="status" aria-live="polite" data-testid="board-said">{said}</div>}
-      <Grid className={s.grid} layout={layout} cols={COLS} rowHeight={ROW_H} margin={[gap, gap]} containerPadding={[0, 0]}
+      <Grid className={s.grid} layout={layout} cols={COLS} rowHeight={rowHeight} margin={[gap, gap]} containerPadding={[0, 0]}
         isDraggable={movable} isResizable={movable} compactType="vertical"
         useCSSTransforms={false} /* as on Charts: a transform blurs a chart's canvas under fractional display scaling */
         draggableHandle={`.${s.wBar}`} draggableCancel="button, input, [role='tab']" resizeHandles={['se', 'sw']}

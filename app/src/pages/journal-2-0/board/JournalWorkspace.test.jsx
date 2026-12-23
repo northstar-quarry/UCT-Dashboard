@@ -9,7 +9,11 @@ const prefs = vi.hoisted(() => ({ value: {}, setPref: null, setPrefMerged: null,
 vi.mock('../../../hooks/usePreferences', () => ({
   default: () => ({ prefs: prefs.value, setPref: prefs.setPref, setPrefMerged: prefs.setPrefMerged, loading: prefs.loading, readFailed: prefs.readFailed }),
 }))
-vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'acc-1' }) }))
+vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'acc-1', account: null, accounts: [], setAccount: () => {} }) }))
+// The bar's own two controls have their own tests; here they are only in their place.
+vi.mock('../components/accounts/AccountSelector', () => ({ default: () => <span data-testid="account" /> }))
+vi.mock('../LogTradeButton', () => ({ default: () => <span data-testid="log-trade" /> }))
+vi.mock('./BoardLead', () => ({ default: () => null }))              // its own test: BoardLead.test.jsx
 vi.mock('../../../hooks/useBreakpoint', () => ({ useIsPhone: () => false, useIsTablet: () => false, useIsTouch: () => false }))
 vi.mock('react-grid-layout', () => {
   const Grid = ({ children, isDraggable, isResizable, useCSSTransforms }) => <div data-testid="grid" data-on={[isDraggable, isResizable, useCSSTransforms].join()}>{children}</div>
@@ -48,7 +52,8 @@ vi.mock('../../charts/popout/PopoutWindow', async () => {
   } }
 })
 import JournalWorkspace, { ASK_OWN, ASK_SAMPLE, EXAMPLE_NOTE } from './JournalWorkspace'
-import { BOARDS_PREF } from './boardModel'
+import { BOARDS_PREF, boardFromPreset } from './boardModel'
+import { TYPES } from './widgetRegistry'
 import { PRESETS } from './presets'
 
 const number = (label, value) => ({ view: 'number', sourceKey: 'closed_trades', measures: [{ key: 'net_pnl', label, format: 'money' }], rows: [{ values: [value], counts: [3] }], scope: {}, ...explain })
@@ -88,30 +93,34 @@ function fakeServer() {
 }
 const draw = () => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-    <MemoryRouter><JournalWorkspace /></MemoryRouter>
+    <MemoryRouter initialEntries={['/journal']}><JournalWorkspace /></MemoryRouter>
   </SWRConfig>,
 )
 const lastCards = () => posts[posts.length - 1].cards
 // Every widget's own menu removes it: a board is always open to change, as on Charts.
+const OVERVIEW = PRESETS.find(p => p.id === 'overview')
+// Most of these look at a board of numbers: a member who is on Overview. `{}` is a member with nothing stored.
+const onOverview = () => ({ [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [boardFromPreset(OVERVIEW, 'b-1', TYPES)] }) })
 const removeFirst = () => {
   fireEvent.click(screen.getAllByRole('button', { name: /^More for / })[0])
   fireEvent.click(screen.getByRole('menuitem', { name: /^Remove .* from the board$/ }))
 }
 
-beforeEach(() => { prefs.value = {}; prefs.setPref = vi.fn(); prefs.setPrefMerged = vi.fn(); prefs.loading = false; prefs.readFailed = false; fakeServer() })
+beforeEach(() => { prefs.value = onOverview(); prefs.setPref = vi.fn(); prefs.setPrefMerged = vi.fn(); prefs.loading = false; prefs.readFailed = false; fakeServer() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('the Journal workspace', () => {
   it('opens a new member on the starter boards, the first one chosen', async () => {
+    prefs.value = {}
     draw()
     const tabs = screen.getAllByRole('tab')
     expect(tabs.map(t => t.textContent)).toEqual(PRESETS.filter(p => p.starter).map(p => p.name))
     expect(tabs[0].getAttribute('aria-selected')).toBe('true')
-    await waitFor(() => expect(posts.length).toBe(1))
     expect(screen.getAllByTestId('board-widget')).toHaveLength(PRESETS[0].widgets.length)
   })
 
   it('moves between boards with the arrow keys, wrapping, and focus follows the chosen tab', async () => {
+    prefs.value = {}
     draw()
     const names = PRESETS.filter(p => p.starter).map(p => p.name)
     screen.getByRole('tab', { name: names[0] }).focus()
@@ -126,7 +135,7 @@ describe('the Journal workspace', () => {
   it('asks for the whole board in ONE request, with the account and the default range', async () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
-    expect(lastCards()).toHaveLength(PRESETS[0].widgets.length)
+    expect(lastCards()).toHaveLength(OVERVIEW.widgets.length)
     const net = lastCards().find(c => c.def.measures?.[0]?.key === 'net_pnl' && c.def.view?.type === 'number')
     expect(net.settings).toEqual({ range: { token: 'last_90d' }, accountId: 'acc-1' })
     await waitFor(() => expect(screen.getAllByTestId('engine-widget').length).toBeGreaterThan(0))
@@ -135,15 +144,21 @@ describe('the Journal workspace', () => {
   it('sends a filter to every widget that follows the board', async () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
-    fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Flag' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Setup' })).getByRole('checkbox', { name: 'Flag' }))
     await waitFor(() => expect(lastCards().some(c => c.settings.scope)).toBe(true))
     for (const c of lastCards()) expect(c.settings.scope).toEqual({ setups: ['Flag'] })
-    expect(screen.getByRole('button', { name: 'Setup · 1' })).toBeTruthy()
+    // said on the bar, one chip for each, and each is a press away from being dropped
+    expect(screen.getByRole('button', { name: 'Filter · 1' })).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('group', { name: 'Mistake' })).getByRole('checkbox', { name: 'VCP' }))
+    const line = within(screen.getByTestId('board-status'))
+    expect(line.getAllByRole('button').map(b => b.getAttribute('aria-label') || b.textContent)).toEqual(['Stop filtering by Setup: Flag', 'Stop filtering by Mistake: VCP', 'Clear filters'])
+    fireEvent.click(line.getByRole('button', { name: 'Stop filtering by Mistake: VCP' }))
+    expect(line.queryByRole('button', { name: 'Clear filters' })).toBeNull()
     // Clearing goes back to a view already loaded (no new request inside a second): the bar says so.
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    expect(screen.getByRole('button', { name: 'Setup' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop filtering by Setup: Flag' }))
+    expect(screen.getByRole('button', { name: 'Filter' })).toBeTruthy()
+    expect(screen.queryByTestId('board-status')).toBeNull()
   })
 
   it('adds a widget from the picker and says so', async () => {
@@ -229,6 +244,7 @@ describe('the Journal workspace', () => {
   })
 
   it('saves the boards after a change, and never before the stored ones were read', async () => {
+    prefs.value = {}
     vi.useFakeTimers({ shouldAdvanceTime: true })
     prefs.loading = true
     const view = draw()
@@ -248,19 +264,20 @@ describe('the Journal workspace', () => {
   })
 
   it('lets stored boards win over a change made before they arrived, and never writes that change', async () => {
+    prefs.value = {}
     vi.useFakeTimers({ shouldAdvanceTime: true })
     prefs.loading = true
     const cache = new Map()
     // A new element each time: handing React the same one back would skip the render.
     const tree = () => (
       <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
-        <MemoryRouter><JournalWorkspace /></MemoryRouter>
+        <MemoryRouter initialEntries={['/journal']}><JournalWorkspace /></MemoryRouter>
       </SWRConfig>
     )
     const view = render(tree())
     removeFirst()
     prefs.loading = false
-    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }], settings: {} }) }
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }], settings: { sections: 1 } }) }
     view.rerender(tree())
     expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Mine'])
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
@@ -270,13 +287,14 @@ describe('the Journal workspace', () => {
   })
 
   it('keeps and saves a new member\'s first change once the server says nothing is stored', async () => {
+    prefs.value = {}
     vi.useFakeTimers({ shouldAdvanceTime: true })
     prefs.loading = true
     const cache = new Map()
     // A new element each time: handing React the same one back would skip the render.
     const tree = () => (
       <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
-        <MemoryRouter><JournalWorkspace /></MemoryRouter>
+        <MemoryRouter initialEntries={['/journal']}><JournalWorkspace /></MemoryRouter>
       </SWRConfig>
     )
     const view = render(tree())
@@ -290,6 +308,7 @@ describe('the Journal workspace', () => {
   })
 
   it('writes nothing when the stored boards could not be read', async () => {
+    prefs.value = {}
     vi.useFakeTimers({ shouldAdvanceTime: true })
     prefs.readFailed = true
     const view = draw()
@@ -303,7 +322,7 @@ describe('the Journal workspace', () => {
     prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-2', boards: [
       { id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
       { id: 'b-2', name: 'Second', widgets: [{ id: 'w-2', type: 'win-rate', x: 0, y: 0, w: 3, h: 3, title: 'My hit rate' }] },
-    ], settings: { range: 'ytd', side: 'Long' } }) }
+    ], settings: { sections: 1, range: 'ytd', side: 'Long' } }) }
     draw()
     expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Mine', 'Second'])
     expect(screen.getByRole('tab', { name: 'Second' }).getAttribute('aria-selected')).toBe('true')
@@ -317,14 +336,14 @@ describe('the Journal workspace', () => {
     draw()
     await waitFor(() => expect(screen.queryAllByText('Loading', { selector: 'p' })).toHaveLength(0))
     const said = screen.getAllByTestId('board-widget').map(w => w.textContent)
-    expect(said.length).toBe(PRESETS[0].widgets.length)
+    expect(said.length).toBe(OVERVIEW.widgets.length)
     for (const t of said) expect(t).toMatch(/Try again|could not/i)
   })
 
   it('draws a piece of the Journal without asking the engine, on the board\'s own filters; one that cannot be narrowed says so', async () => {
     prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [
       { id: 'w-1', type: 'trade-log', x: 0, y: 0, w: 12, h: 12 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 12, w: 3, h: 3 },
-      { id: 'w-3', type: 'open-book', x: 0, y: 15, w: 12, h: 10 }, { id: 'w-4', type: 'week-strip', x: 0, y: 25, w: 12, h: 4 }] }], settings: {} }) }
+      { id: 'w-3', type: 'open-book', x: 0, y: 15, w: 12, h: 10 }, { id: 'w-4', type: 'week-strip', x: 0, y: 25, w: 12, h: 4 }] }], settings: { sections: 1 } }) }
     draw()
     const [log, book] = screen.getAllByTestId('part-widget')
     expect(log.dataset.part).toBe('trade-log')
@@ -333,6 +352,7 @@ describe('the Journal workspace', () => {
     await waitFor(() => expect(posts.length).toBe(1))
     expect(lastCards().map(c => c.key)).toEqual(['w-2'])
     expect(screen.queryByTestId('own-filters')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
     fireEvent.click(screen.getByRole('button', { name: /^Side/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'Long' }))
     expect(JSON.parse(log.dataset.view).scope).toEqual({ sides: ['Long'] })
@@ -343,10 +363,11 @@ describe('the Journal workspace', () => {
 
   it('a market widget reads the market: never "not filtered", and its own choice is saved on the board widget', async () => {
     prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [
-      { id: 'w-1', type: 'market-breadth', x: 0, y: 0, w: 12, h: 4 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 4, w: 3, h: 3 }] }], settings: {} }) }
+      { id: 'w-1', type: 'market-breadth', x: 0, y: 0, w: 12, h: 4 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 4, w: 3, h: 3 }] }], settings: { sections: 1 } }) }
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
     expect(lastCards().map(c => c.key)).toEqual(['w-2'])
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
     fireEvent.click(screen.getByRole('button', { name: /^Side/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'Long' }))
     expect(screen.queryByTestId('own-filters')).toBeNull()
@@ -544,7 +565,7 @@ describe('the Journal workspace', () => {
 
   it('the settings window changes the page it sits on, and Restore puts every choice back', async () => {
     draw()
-    const page = screen.getByTestId('journal-workspace')
+    const page = document.querySelector('[data-jboard]')
     expect([page.dataset.palette, page.dataset.spacing, page.dataset.style]).toEqual(['classic', undefined, undefined])
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     const win = screen.getByTestId('journal-settings')
@@ -558,7 +579,7 @@ describe('the Journal workspace', () => {
     expect(within(win).getByRole('checkbox', { name: /Click a number/ }).getAttribute('aria-checked')).toBe('false')
     await act(async () => { await new Promise(r => setTimeout(r, 600)) })
     const saved = JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).settings
-    expect(saved).toEqual({ lookFrom: 'own', palette: 'blue', noDrill: true })
+    expect(saved).toEqual({ sections: 1, lookFrom: 'own', palette: 'blue', noDrill: true })
     fireEvent.click(within(win).getByRole('button', { name: 'Restore UCT defaults' }))
     expect(page.dataset.palette).toBe('classic')
   })
@@ -567,7 +588,7 @@ describe('the Journal workspace', () => {
     // the member's Charts board is on tight gaps, square corners and no shadows: the Journal follows it
     prefs.value = { charts_density: JSON.stringify({ gap: 'tight', corners: 'square', shadows: 'none', theme: { id: 'midnight-navy', name: 'Midnight navy' } }) }
     draw()
-    const page = screen.getByTestId('journal-workspace')
+    const page = document.querySelector('[data-jboard]')
     expect([page.dataset.dnGap, page.dataset.dnCorners, page.dataset.dnShadows]).toEqual(['tight', 'square', 'none'])
     // its UCT theme colours the cards
     expect(page.hasAttribute('data-themed')).toBe(true)
@@ -587,19 +608,19 @@ describe('the Journal workspace', () => {
 
   it('a Journal with its own look reads and writes its own copy, never the Charts board', async () => {
     prefs.value = {
-      [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { lookFrom: 'own' }, boards: [{ id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }] }),
+      [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1, lookFrom: 'own' }, boards: [{ id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }] }),
       charts_density: JSON.stringify({ corners: 'square' }),
       journal_density: JSON.stringify({ corners: 'soft' }),
     }
     draw()
-    expect(screen.getByTestId('journal-workspace').dataset.dnCorners).toBe('soft')
+    expect(document.querySelector('[data-jboard]').dataset.dnCorners).toBe('soft')
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     fireEvent.click(within(screen.getByTestId('board-looks')).getAllByRole('radio')[1])
     expect(prefs.setPrefMerged.mock.calls.at(-1)[0]).toBe('journal_density')
   })
 
   it('a widget wears its own colours and layout, and its settings window changes and resets them', async () => {
-    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'One',
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [{ id: 'b-1', name: 'One',
       widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3, opts: { 'c.bg': '#203040', 'c.up': '#00aaff', 'dn.header': 'compact' } }] }] }) }
     draw()
     const frame = screen.getAllByTestId('board-widget')[0]
@@ -632,7 +653,7 @@ describe('the Journal workspace', () => {
   })
 
   it('opens on the first board when the member asked for that, whichever board was open last', async () => {
-    const boardsOf = (settings) => JSON.stringify({ v: 1, boardId: 'b-2', settings, boards: [
+    const boardsOf = (settings) => JSON.stringify({ v: 1, boardId: 'b-2', settings: { sections: 1, ...settings }, boards: [
       { id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
       { id: 'b-2', name: 'Two', widgets: [{ id: 'w-2', type: 'win-rate', x: 0, y: 0, w: 3, h: 3 }] }] })
     prefs.value = { [BOARDS_PREF]: boardsOf({}) }
@@ -645,7 +666,7 @@ describe('the Journal workspace', () => {
   })
 
   it('opens on the board for the time of day when the member asked for that and set one', async () => {
-    const boardsOf = (settings, session) => JSON.stringify({ v: 1, boardId: 'b-1', settings, boards: [
+    const boardsOf = (settings, session) => JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1, ...settings }, boards: [
       { id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
       { id: 'b-2', name: 'Two', ...(session ? { session } : {}), widgets: [{ id: 'w-2', type: 'win-rate', x: 0, y: 0, w: 3, h: 3 }] }] })
     session.now = 'market'
@@ -674,14 +695,14 @@ describe('the Journal workspace', () => {
   })
 
   it('says a widget from a newer version needs a reload, and keeps it', async () => {
-    prefs.value = { [BOARDS_PREF]: { v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'from-the-future', x: 0, y: 0, w: 3, h: 3 }] }], settings: {} } }
+    prefs.value = { [BOARDS_PREF]: { v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'from-the-future', x: 0, y: 0, w: 3, h: 3 }] }], settings: { sections: 1 } } }
     draw()
     expect(screen.getByText(/needs a newer version/)).toBeTruthy()
     expect(posts).toHaveLength(0)
   })
 
   describe('tabs in a slot, floating, its own window, and the settings window beside the board', () => {
-    const seed = (widgets) => { prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'One', widgets }] }) } }
+    const seed = (widgets) => { prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [{ id: 'b-1', name: 'One', widgets }] }) } }
     const saved = () => JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards[0].widgets
     const settle = () => act(async () => { await new Promise(r => setTimeout(r, 600)) })
 
@@ -707,7 +728,7 @@ describe('the Journal workspace', () => {
       expect(container.querySelector('[data-beside]')).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Settings for Mine' }))
       const stage = container.querySelector('[data-beside]')
-      expect([...stage.children].map(e => e.dataset.testid)).toEqual(['journal-board', 'widget-settings'])
+      expect([...stage.children].map(e => e.dataset.testid || Object.keys(e.dataset)[0])).toEqual(['jboard', 'widget-settings'])
       expect(ringed()).toEqual(['Mine'])
       fireEvent.click(screen.getByRole('button', { name: 'Settings for Win rate' }))
       const next = screen.getByTestId('widget-settings')
@@ -858,7 +879,7 @@ describe('the Journal workspace', () => {
   })
 
   it('a board tab\'s right-click menu renames, moves and deletes; double-click renames in place', async () => {
-    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [
       { id: 'b-1', name: 'One', widgets: [] }, { id: 'b-2', name: 'Two', widgets: [] }] }) }
     draw()
     const one = screen.getByRole('tab', { name: 'One' })

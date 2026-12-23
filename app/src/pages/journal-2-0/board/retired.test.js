@@ -25,11 +25,17 @@ describe('a widget the board no longer has', () => {
     expect(shape(board([W(1, 'open-pnl', 0, 0, 4, 3), W(2, 'open-book', 0, 3, 12, 10)]))).toEqual([['open-book', 0, 0, 12, 10]])
     expect(shape(board([W(1, 'open-pnl', 0, 0, 4, 3), W(2, 'open-positions', 0, 3, 12, 9)]))).toEqual([['open-book', 0, 0, 12, 9]])
   })
-  it('gives an untouched board its preset as it is laid out now, and leaves every other board alone', () => {
+  // 2026-12-22: any untouched board follows its preset, not only one that held a retired widget. It IS the preset, and
+  // the presets were laid again to fill one screen.
+  it('gives an untouched board its preset as it is laid out now, and leaves a changed one alone', () => {
+    const sorted = list => [...list].sort()
     const today = PRESETS.find(p => p.id === 'today')
     const old = [W(1, 'open-risk', 0, 0, 4, 3), W(2, 'open-book', 0, 3, 12, 10)]
-    expect(shape(board(old, { preset: 'today', changed: false }))).toEqual(today.widgets.map(w => [w.type, w.x, w.y, w.w, w.h]))
+    const now = sorted(today.widgets.map(w => [w.type, w.x, w.y, w.w, w.h]))
     const same = [W(1, 'net-pnl', 0, 0, 3, 3), W(2, 'open-book', 0, 3, 12, 10)]
-    expect(shape(board(same, { preset: 'today', changed: false }))).toEqual([['net-pnl', 0, 0, 3, 3], ['open-book', 0, 3, 12, 10]])
+    expect(sorted(shape(board(old, { preset: 'today', changed: false })))).toEqual(now)
+    expect(sorted(shape(board(same, { preset: 'today', changed: false })))).toEqual(now)
+    expect(shape(board(same, { preset: 'today', changed: true }))).toEqual([['net-pnl', 0, 0, 3, 3], ['open-book', 0, 3, 12, 10]])
+    expect(shape(board(same, { preset: 'one-that-is-gone', changed: false }))).toEqual([['net-pnl', 0, 0, 3, 3], ['open-book', 0, 3, 12, 10]])
   })
 })

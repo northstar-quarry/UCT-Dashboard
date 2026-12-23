@@ -8,7 +8,7 @@ import { PARTS } from './parts'
 import { PRESETS } from './presets'
 
 // Words that keep a capital inside a name: they are written that way everywhere in the app.
-const KEEPS_CAPITAL = new Set(['P&L', 'R'])
+const KEEPS_CAPITAL = new Set(['P&L', 'R', 'Compass'])
 const laterCapitals = name => String(name).split(/[\s,:()/-]+/).slice(1).filter(w => /^[A-Z]/.test(w) && !KEEPS_CAPITAL.has(w))
 
 const css = readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/board/Board.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')

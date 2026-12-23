@@ -14,6 +14,7 @@ import UIcon from '../../../components/ui/UIcon'
 import { useSWRConfig } from 'swr'
 import { useIsDesktop } from '../../../hooks/useBreakpoint'
 import useTabHotkey, { BoardPartContext } from '../lib/tabHotkey'
+import { invalidateJournal } from '../lib/invalidateJournal'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Nudges from '../hooks/useJ2Nudges'
 import NudgesBanner from '../components/NudgesBanner'
@@ -160,6 +161,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       || null
     const created = await jsonFetch('/api/j2/positions', 'POST', { ...payload, accountId: acctId })
     await refreshPositions()
+    invalidateJournal(mutate)   // every other view of the book: tiles, balance, calendar
     const acctName = accounts.find((a) => a.id === acctId)?.name
     showToast(
       `Added ${payload.symbol} ${payload.side.toLowerCase()} to ${acctName || 'account'}`,
@@ -169,13 +171,14 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     // needs the real persisted position id, which only exists after this
     // resolves — see AddPositionModal.jsx's handleSave.
     return created
-  }, [refreshPositions, showToast, selectedAccountId, accounts])
+  }, [refreshPositions, mutate, showToast, selectedAccountId, accounts])
 
   const handleUpdate = useCallback(async (position, patch) => {
     await jsonFetch(`/api/j2/positions/${position.id}`, 'PUT', patch)
     await refreshPositions()
+    invalidateJournal(mutate)   // every other view of the book: tiles, balance, calendar
     showToast(`Updated ${position.symbol}`, 'success')
-  }, [refreshPositions, showToast])
+  }, [refreshPositions, mutate, showToast])
 
   // Delete flow: click → open ConfirmModal → confirm → mutation.
   // ⛔ F7 Part C (F4 review, Important 1): the row's Del button goes with the row, so focus
@@ -196,19 +199,18 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     try {
       await jsonFetch(`/api/j2/positions/${deleteTarget.id}`, 'DELETE')
       await refreshPositions()
+      invalidateJournal(mutate)   // every other view of the book: tiles, balance, calendar
       showToast(`Deleted ${deleteTarget.symbol}`, 'success')
     } catch (e) {
       console.error('[positions] delete failed', e)
       showToast("Couldn't delete that position. Nothing was removed.", 'error')
     }
-  }, [deleteTarget, refreshPositions, showToast])
+  }, [deleteTarget, refreshPositions, mutate, showToast])
 
   const handleClose = useCallback(async (position, payload) => {
     const res = await jsonFetch(`/api/j2/positions/${position.id}/close`, 'POST', payload)
     await refreshPositions()
-    // Also invalidate the trades cache so Phase 5's Trade Journal tab sees the
-    // new row as soon as it opens.
-    await mutate('/api/j2/trades')
+    invalidateJournal(mutate)   // the new closed trade, and every number made from it
     const pnlStr = moneySigned(res.trade.pnlDollar)
     showToast(
       `Closed ${payload.shares} of ${position.symbol} @ ${money(payload.exitPrice)} — ${pnlStr}`,
@@ -395,8 +397,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
                 strategyIds: ids,
               })
               refreshOptions()
-              mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
-              mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/calendar'))
+              invalidateJournal(mutate)
               setToast({ message: `Marked ${ids.length} strategies expired.`, tone: 'success' })
             } catch (e) {
               console.error('[options] mark-expired-batch failed', e)
@@ -481,8 +482,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
             try {
               await jsonFetch(`/api/j2/options/${s.id}`, 'DELETE')
               refreshOptions()
-              mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
-              mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/calendar'))
+              invalidateJournal(mutate)
               setToast({ message: `Deleted ${s.underlying} strategy.`, tone: 'success' })
             } catch (e) {
               // The exception is for the engineer; the member gets what
@@ -503,9 +503,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
             const s = optionsCloseTarget
             await jsonFetch(`/api/j2/options/${s.id}/close`, 'POST', payload)
             refreshOptions()
-            mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
-            mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/calendar'))
-            mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/trades'))
+            invalidateJournal(mutate)
             setOptionsCloseTarget(null)
             setToast({
               message: `Closed ${s.underlying} strategy.`,
@@ -528,8 +526,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
             }
             await jsonFetch('/api/j2/options', 'POST', body)
             refreshOptions()
-            mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
-            mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/calendar'))
+            invalidateJournal(mutate)
             setOptionsAddOpen(false)
             setToast({ message: `Created ${payload.underlying} strategy.`, tone: 'success' })
           }}

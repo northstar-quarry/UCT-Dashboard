@@ -1,0 +1,60 @@
+// What comes before a board, only when there is something to say: a trading lock on any board, and on the Today board
+// the first steps of a member with no trades, what could not be read, and the first edge report.
+import { Suspense, useState } from 'react'
+import { useSWRConfig } from 'swr'
+import usePreferences from '../../../hooks/usePreferences'
+import DisciplineLockStrip from '../components/DisciplineLockStrip'
+import LoadFailed from '../components/LoadFailed'
+import useFirstReport from '../hooks/useFirstReport'
+import useTodayState from '../hooks/useTodayState'
+import { invalidateJournal } from '../lib/invalidateJournal'
+import lazyChunk from '../lib/lazyChunk'
+import { TodayZeroCompact, onboardingDismissed } from '../surfaces/today/TodayZeroData'
+import UIcon from '../../../components/ui/UIcon'
+import s from './Board.module.css'
+
+export const REPORT_READY = 'Your first edge report is ready: what your trades already say about how you trade.'
+const FirstEdgeReport = lazyChunk(() => import('../components/onboarding/FirstEdgeReport'))
+const ImportCsvModal = lazyChunk(() => import('../components/ImportCsvModal'))
+
+function TodayLead({ accountId, onLogTrade }) {
+  const { zeroData, isLoading, failed, failures } = useTodayState()
+  const { show, dismiss } = useFirstReport()
+  const { prefs, setPref } = usePreferences()
+  const { mutate } = useSWRConfig()
+  const [importing, setImporting] = useState(false)
+  const [reading, setReading] = useState(false)
+  if (isLoading) return null
+  if (failed) return <div><LoadFailed failures={failures} /></div>
+  // One line until it is asked for: the report is longer than the screen, and the board is what they came for.
+  if (show && !reading) {
+    return (
+      <div className={s.leadLine} role="region" aria-label="First edge report">
+        <span>{REPORT_READY}</span>
+        <button type="button" className={s.btn} onClick={() => setReading(true)}>Read it</button>
+        <button type="button" className={s.wBtn} style={{ opacity: 1 }} aria-label="Close" onClick={dismiss}><UIcon name="x" size={14} gold={false} /></button>
+      </div>
+    )
+  }
+  if (show) return <div><Suspense fallback={null}><FirstEdgeReport accountId={accountId} onDismiss={dismiss} /></Suspense></div>
+  if (!zeroData || onboardingDismissed(prefs)) return null
+  return (
+    <div>
+      <TodayZeroCompact onImport={() => setImporting(true)} onLogTrade={onLogTrade} onDismiss={() => setPref('journal_onboarding_dismissed', '1')} />
+      {importing && (
+        <Suspense fallback={null}>
+          <ImportCsvModal onClose={() => setImporting(false)} onConfirmed={() => { setImporting(false); invalidateJournal(mutate) }} />
+        </Suspense>
+      )}
+    </div>
+  )
+}
+
+export default function BoardLead({ accountId, today, onLogTrade }) {
+  return (
+    <>
+      <DisciplineLockStrip accountId={accountId} />
+      {today && <TodayLead accountId={accountId} onLogTrade={onLogTrade} />}
+    </>
+  )
+}
