@@ -2,9 +2,9 @@
  "populations": {
   "capture": {
    "scripts": 1238,
-   "admitted": 1007,
-   "runtimeLane": 417,
-   "hostLane": 361,
+   "admitted": 1000,
+   "runtimeLane": 409,
+   "hostLane": 362,
    "refused": 229,
    "coreOnly": 67
   },
@@ -223,28 +223,6 @@
     "if-block",
     "max_bars_back",
     "reassign",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "vw-w4-arm-runs-rddt-1d-2026-11-16",
-   "lane": "runtime",
-   "runtimeOn": "MATCH",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "max_bars_back",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "vw-w4-arm-runs-spy-1d-2026-11-16",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "max_bars_back",
     "ternary"
    ]
   },
@@ -2879,7 +2857,7 @@
   },
   {
    "capture": "hist-check-40-rddt-1d-2026-12-22",
-   "lane": "host",
+   "lane": "runtime",
    "runtimeOn": "MATCH",
    "production": "DIVERGE",
    "caps": [
@@ -12008,6 +11986,32 @@
    ]
   },
   {
+   "capture": "vw-format-percent-rddt-1d-2026-11-23-preopen",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:table",
+    "realtime-state",
+    "var"
+   ]
+  },
+  {
+   "capture": "vw-format-percent-spy-1d-2026-11-23-preopen",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:table",
+    "realtime-state",
+    "var"
+   ]
+  },
+  {
    "capture": "vw-getter-history-2-spy-1d-2026-10-02",
    "lane": null,
    "runtimeOn": "INCONCLUSIVE",
@@ -13051,90 +13055,6 @@
     "realtime-state",
     "request-other",
     "ternary"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-forming-rddt-1d-2026-11-19-insession",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "var"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-forming-rddt-1d-2026-11-19-postclose-fresh",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "var"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-forming-spy-1d-2026-11-19-insession",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "var"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-forming-spy-1d-2026-11-19-postclose-fresh",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "var"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-forming-spy-1w-2026-11-19-insession",
-   "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "var"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-forming-spy-5-2026-11-19-insession",
-   "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "var"
    ]
   },
   {
@@ -14319,6 +14239,20 @@
    ]
   },
   {
+   "capture": "vw-w3-str-repeat-length-spy-1d-2026-11-16",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "core",
+    "for",
+    "if-block",
+    "obj:table",
+    "realtime-state",
+    "var"
+   ]
+  },
+  {
    "capture": "vw-w34-i4-v2-selfref-seed-spy-1d-2026-11-16",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -14428,28 +14362,6 @@
     "if-block",
     "obj:label",
     "reassign"
-   ]
-  },
-  {
-   "capture": "vw-w4-arm-runs-rddt-1d-2026-11-16",
-   "lane": "runtime",
-   "runtimeOn": "MATCH",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "max_bars_back",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "vw-w4-arm-runs-spy-1d-2026-11-16",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "max_bars_back",
-    "ternary"
    ]
   },
   {
@@ -25392,86 +25304,7 @@
    ]
   }
  ],
- "stops": [
-  {
-   "capture": "vw-w4-arm-runs-spy-1d-2026-11-16",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "max_bars_back",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-forming-rddt-1d-2026-11-19-insession",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "var"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-forming-rddt-1d-2026-11-19-postclose-fresh",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "var"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-forming-spy-1d-2026-11-19-insession",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "var"
-   ]
-  },
-  {
-   "capture": "vw-request-htf-forming-spy-1d-2026-11-19-postclose-fresh",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "core",
-    "realtime-state",
-    "request-other",
-    "ternary",
-    "var"
-   ]
-  },
-  {
-   "capture": "vw-w4-arm-runs-spy-1d-2026-11-16",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "max_bars_back",
-    "ternary"
-   ]
-  }
- ],
+ "stops": [],
  "hostDiverge": [
   {
    "capture": "auto-trendline-dojiemoji-rddt-1d-2026-10-02",

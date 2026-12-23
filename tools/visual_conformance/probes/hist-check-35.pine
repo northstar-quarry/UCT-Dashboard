@@ -1,4 +1,3 @@
-// Our own script (2026-12-22): enum values handed around. Chart: NYSE:RDDT 1D from the listing.
 //@version=6
 indicator("Hist Check 35", overlay = false, max_labels_count = 50)
 enum Side

@@ -1,0 +1,159 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-22) older bars on demand: the run says which plot or drawing is missing for lack of older bars, the chart asks once, and the sentence is said only when there is nothing more to ask for. A false reason would read 12,500 bars for every ticker of a page; a stale answer would read the next symbol's.",
+  "mutants": [
+    {
+      "id": "OLD-1",
+      "mutant": "any withheld name counts as a history reason",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "    if (!r || !OLDER_BARS_CODES.has(r.code)) continue\n",
+      "to": "    if (!r) continue\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "no other name is a reason"
+    },
+    {
+      "id": "OLD-2",
+      "mutant": "a plot with a value on the last bar counts as missing",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "      if (!blankLast(cols[key])) continue\n",
+      "to": "\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "every listed reason counts"
+    },
+    {
+      "id": "OLD-3",
+      "mutant": "a reason that withheld only early bars counts for the last one",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "if (at ? at[at.length - 1] === 1 : r.code !== HISTORY_BEFORE_CHART_CODE) return true",
+      "to": "if (at || r.code !== HISTORY_BEFORE_CHART_CODE) return true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "must name the last bar"
+    },
+    {
+      "id": "OLD-4",
+      "mutant": "a plot withheld under another name is read as short",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "    if (named.has(key)) continue\n",
+      "to": "\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "no other name is a reason"
+    },
+    {
+      "id": "OLD-5",
+      "mutant": "blank for another cause: the reach of the formula is not asked",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "try { return maxLookback(tree) >= bars }",
+      "to": "try { return maxLookback(tree) >= 0 }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "blank on every bar"
+    },
+    {
+      "id": "OLD-6",
+      "mutant": "a drawing that is not computable asks for history on its own",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "  return (reader.chartClock || []).some(",
+      "to": "  return true || (reader.chartClock || []).some(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "not computable alone"
+    },
+    {
+      "id": "OLD-7",
+      "mutant": "an answer about other bars is taken for this chart's",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": ".values()) if (v === at) return true; return false }",
+      "to": ".values()) if (v) return true; return false }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/StockChart.olderBars.test.jsx",
+      "expectRed": "an answer about other bars asks nothing"
+    },
+    {
+      "id": "OLD-8",
+      "mutant": "the sentence is said while older rows are on their way",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "if (tf !== 'D' || pending || !(held > 0)) return false",
+      "to": "if (tf !== 'D' || !(held > 0)) return false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "not while it may still ask"
+    },
+    {
+      "id": "OLD-9",
+      "mutant": "the sentence is said by a chart that still has its ask",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "  return !(asks && depth < target && held >= depth)\n",
+      "to": "  return true\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "not while it may still ask"
+    },
+    {
+      "id": "OLD-10",
+      "mutant": "the chart does not listen to the run: nothing is asked",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "carries: _carriesListingRecurrence || _runWantsOlder,",
+      "to": "carries: _carriesListingRecurrence,",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/StockChart.olderBars.test.jsx",
+      "expectRed": "a 1,000-day average in two cells"
+    },
+    {
+      "id": "OLD-11",
+      "mutant": "the binder never says a plot is short",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "plotStripNoticesOf(registry, def, cols), short ? olderBarsAt(ctx.sym, ctx.tf, bars) : null)",
+      "to": "plotStripNoticesOf(registry, def, cols), null)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "a plot, and a drawing alone"
+    },
+    {
+      "id": "OLD-12",
+      "mutant": "the binder never says a drawing is short",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "built.ok && built.value && built.value.short ? olderBarsAt(ctx.sym, ctx.tf, bars) : null)",
+      "to": "null)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "a plot, and a drawing alone"
+    },
+    {
+      "id": "OLD-13",
+      "mutant": "the chart never says its bars are all it will ask for",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "setOlderBarsSpent(_olderSpent ? _olderAt : null, binderNoticeScope)",
+      "to": "setOlderBarsSpent(null, binderNoticeScope)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/StockChart.olderBars.test.jsx",
+      "expectRed": "a 4,500-day average"
+    },
+    {
+      "id": "OLD-14",
+      "mutant": "a chart that left keeps its sentence",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "  if (at == null) spent.delete(scope); else spent.set(scope, at)\n",
+      "to": "  if (at != null) spent.set(scope, at)\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/StockChart.olderBars.test.jsx",
+      "expectRed": "a 4,500-day average"
+    },
+    {
+      "id": "OLD-15",
+      "mutant": "a drawing missing only for the chart's own start is not read as missing",
+      "file": "app/src/components/chart/engine/olderBars.js",
+      "from": "  if (!none && !(by['objects:not-computable'] || []).length) return false\n",
+      "to": "  if (!(by['objects:not-computable'] || []).length) return false\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
+      "expectRed": "a plot, and a drawing alone"
+    },
+    {
+      "id": "OLD-16",
+      "mutant": "a deeper ask that joins an answer already read is lost",
+      "file": "app/src/data/barStore/network.js",
+      "from": "leave(); _raisedLate(r); _gc(r) })",
+      "to": "leave(); _gc(r) })",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/data/barStore/network.historySplit.test.js",
+      "expectRed": "a deeper ask made as the rows land"
+    },
+    {
+      "id": "OLD-17",
+      "mutant": "every ask that joins a request asks for the history",
+      "file": "app/src/data/barStore/network.js",
+      "from": "    if (!held || r.depth <= r.wantSeen || r.depth <= held) return\n",
+      "to": "\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/data/barStore/network.historySplit.test.js",
+      "expectRed": "CONTROL the same ask"
+    }
+  ]
+}
