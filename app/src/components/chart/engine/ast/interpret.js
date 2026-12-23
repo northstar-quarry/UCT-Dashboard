@@ -8261,13 +8261,13 @@ export function barIndexMask(tree, bars, inputs, budget, scalars, opts) {
   if (!verdict.thresholds.length) return null
   const wanted = new Map(verdict.thresholds.map((t) => [t.node, t]))
   const found = []
-  const stack = [[tree, false, false]]
+  const stack = [[tree, false, false, false]]
   const seen = new Set()
   while (stack.length) {
-    const [node, nested, unbounded] = stack.pop()
+    const [node, nested, unbounded, counted] = stack.pop()
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
-    if (wanted.has(node)) found.push({ t: wanted.get(node), nested, unbounded })
+    if (wanted.has(node)) found.push({ t: wanted.get(node), nested, unbounded, counted })
     const into = nested || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE
     const spec = node.type === 'call' && own(TABLE.functions, node.name) ? TABLE.functions[node.name] : null
     // ⭐⭐ e95 (unit 2) — NOT UNDER AN ANCHORED SUM (`ANCHOR_RESET_CALLS`): its memory ends at its next reset. A
@@ -8277,7 +8277,8 @@ export function barIndexMask(tree, bars, inputs, budget, scalars, opts) {
     // from there the sums are exact. Carried forever, the built-in VWAP's own `na(src[1])` restart (`isfirst`) blanked
     // every bar off the listing.
     const open = unbounded || !!(spec && spec.lookback === SERIES_LOOKBACK && !ANCHOR_RESET_CALLS.includes(node.name))
-    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, open])
+    const counts = counted || (node.type === 'call' && node.name === 'valuewhenOccurrence')
+    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, open, counts])
   }
   // a threshold the walk did not meet is not one this mask can vouch for
   if (found.length !== wanted.size) return whole()
@@ -8287,23 +8288,49 @@ export function barIndexMask(tree, bars, inputs, budget, scalars, opts) {
   // ⭐⭐ (A) audit — each code's own bars, for the per-bar channel (`sinkPerBar`)
   const byCode = new Map()
   const rootReach = maxLookback(tree)
-  for (const { t, nested, unbounded } of found) {
-    if (nested || readsRecurrenceBinding(t.node)) return whole()
+  if (found.some(({ t, nested }) => nested || readsRecurrenceBinding(t.node))) return whole()
+  // each test's uncertain bars, worked out once
+  const doubts = new Map()
+  const doubtOf = (t) => {
+    if (!doubts.has(t.node)) {
+      const cmp = t.node.type === 'series' ? FIRST_BAR_TEST : t.node
+      // ⛔ No `try`: a gap this pass cannot compute refuses the tree, by its own
+      // guard — it is the comparison's two sides, which the tree's own run computed.
+      const gap = toColumn(interpretOnce({ type: 'op', name: '-', args: [cmp.args[0], cmp.args[1]] },
+        bars, inputs, budget, scalars,
+        { ...opts, crossMemo: undefined, probeBase: undefined, chartClockSink: undefined }), n)
+      const doubt = new Float64Array(n)
+      for (let i = 0; i < n; i++) doubt[i] = thresholdUnknown(cmp.name, t.sign, gap[i]) ? 1 : 0
+      doubts.set(t.node, doubt)
+    }
+    return doubts.get(t.node)
+  }
+  let walked = null
+  const countedReach = () => {
+    if (walked === null) {
+      walked = witnessMask(tree, bars, inputs, budget, scalars, { ...opts, chartClockSink: undefined, withheldBarsSink: undefined },
+        (x) => wanted.has(x), (x) => doubtOf(wanted.get(x)), 'bar-index:early-bars') || new Float64Array(n)
+    }
+    return walked
+  }
+  for (const { t, unbounded, counted } of found) {
     // ⭐ 2026-11-09 — `isfirst` is the threshold `bar_index < 1` (`FIRST_BAR_TEST`)
     const first = t.node.type === 'series'
-    const cmp = first ? FIRST_BAR_TEST : t.node
-    // ⛔ No `try`: a gap this pass cannot compute refuses the tree, by its own
-    // guard — it is the comparison's two sides, which the tree's own run computed.
-    const gap = toColumn(interpretOnce({ type: 'op', name: '-', args: [cmp.args[0], cmp.args[1]] },
-      bars, inputs, budget, scalars,
-      { ...opts, crossMemo: undefined, probeBase: undefined, chartClockSink: undefined }), n)
     const reach = Math.max(0, rootReach - maxLookback(t.node))
     const code = first ? 'bar-index:first-bar'
       : readsRunningTotal(t.node) ? 'running-total:early-bars' : 'bar-index:early-bars'
+    // ⭐⭐ (engine 140) UNDER A `ta.valuewhen` THE DOUBT ENDS WHERE ITS COUNT DOES. `ta.valuewhen(bar_index > 1, x, 99)` reads the 100th
+    // newest bar where the test holds; once 100 bars that are certain to hold follow the last uncertain one, no bar before
+    // them is read, whatever TradingView's longer history says. Carried forever, the length of a 100-slot list
+    // (`artemis-oscillator-pro`'s "100 bars") was withheld on every bar though the last 998 are certain. The rule is
+    // `witnessMask`'s own, asked with every such test of the tree as an uncertain place; a bar is withheld where BOTH rules withhold it
+    // (each is a bound from above). Rail: `barIndexCounted.test.js`; Python twin: `ast_interpret.bar_index_mask`.
+    const doubt = doubtOf(t)
+    const reached = unbounded && counted ? countedReach() : null
     let last = -Infinity
     for (let i = 0; i < n; i++) {
-      if (thresholdUnknown(cmp.name, t.sign, gap[i])) last = unbounded && last !== -Infinity ? last : i
-      if (last !== -Infinity && (unbounded || i - last <= reach)) {
+      if (doubt[i]) last = unbounded && last !== -Infinity ? last : i
+      if (last !== -Infinity && (unbounded || i - last <= reach) && (reached === null || reached[i])) {
         mask[i] = 1; any = true; codes.add(code)
         if (!byCode.has(code)) byCode.set(code, new Float64Array(n))
         byCode.get(code)[i] = 1

@@ -114,6 +114,14 @@ const PINE = {
   // ⚰️ this was 'inv' with one threshold until 2026-11-09: the total under `ta.cum`
   // misses every earlier bar where the test held, so the TOTAL depends on D too
   'a threshold under ta.cum': [['plot(ta.cum(bar_index > 10 ? 1 : 0))'], 'dep', 0],
+  // ⭐ (engine 140) — the doubt under a `ta.valuewhen` ends where its count does: 100 certain bars after the last
+  // uncertain one, no bar before them is read (a 100-slot list's length, `artemis-oscillator-pro`'s "100 bars")
+  'the 100th bar after a warm-up': [['n = ta.valuewhen(bar_index > 1, 1, 99)', 'plot(na(n) ? 0 : 100)'], 'inv', 1],
+  'the 6th rising bar after a warm-up': [['plot(ta.valuewhen(bar_index > 20 and close > open, high, 5))'], 'inv', 1],
+  'the 3rd bar of a test true only early': [['plot(ta.valuewhen(bar_index < 40, close, 2))'], 'inv', 1],
+  'two warm-ups in one count': [['plot(ta.valuewhen(bar_index > 20 or bar_index > 60, close, 3))'], 'inv', 2],
+  'a source with its own warm-up': [['plot(ta.valuewhen(close > open, bar_index > 80 ? high : low, 2))'], 'inv', 1],
+  'a count beside a plain warm-up': [['plot(ta.valuewhen(bar_index > 20, close, 9) + (bar_index > 60 ? 1 : 0))'], 'inv', 2],
   // ── everything else depends on D in a way no bar can vouch for ────────────────
   'index % 3': [['plot(bar_index % 3)'], 'dep', 0],
   'index == 40': [['plot(bar_index == 40 ? 1 : 0)'], 'dep', 0],
@@ -583,5 +591,38 @@ describe('C45 · the fixture is not vacuous', () => {
     expect(barIndexMask(ast, BARS, {}, undefined, undefined, { tf: 'D', barIndexAbsolute: true, historyFromListing: true })).toBeNull()
     expect(Array.from(barIndexMask(ast, BARS, {}, undefined, undefined, PINE_DOC))).toEqual(new Array(N).fill(1))
     expect(barIndexMask(treeOf('index - index[5]'), BARS, {}, undefined, undefined, PINE_DOC)).toBeNull()
+  })
+})
+
+describe('⭐⭐ engine 140 · under `ta.valuewhen` a warm-up\'s doubt ends where the count does', () => {
+  const COUNTED = {
+    'the 100th bar after a warm-up': 101, 'the 6th rising bar after a warm-up': 32, 'two warm-ups in one count': 64,
+    'a source with its own warm-up': 89, 'a count beside a plain warm-up': 61,
+  }
+  // the same bars with 500 before them, from the listing: what TradingView reads
+  const EARLIER = Array.from({ length: 500 }, (_, i) => {
+    const c = 60 + Math.cos(i / 7) * 11
+    const o = c + Math.sin(i * 1.1) * 2
+    const d = new Date(Date.UTC(2025, 0, 6))
+    d.setUTCDate(d.getUTCDate() - 500 + i)
+    return { t: d.toISOString().slice(0, 10), o, h: Math.max(o, c) + 1, l: Math.min(o, c) - 1, c, v: 500 + i }
+  })
+
+  it('each is served from the first bar whose count is all certain bars, and equals the longer history there', () => {
+    for (const [key, from] of Object.entries(COUNTED)) {
+      const short = col(`${key} · off the listing`)
+      expect(short.findIndex((v) => v !== null), key).toBe(from)
+      expect(short.slice(from).every((v) => v !== null), key).toBe(true)
+      const long = Array.from(interpret(treeOf(key), [...EARLIER, ...BARS], {}, undefined, undefined, { ...PINE_DOC, historyFromListing: true })).slice(500)
+      for (let i = from; i < N; i += 1) expect(short[i], `${key}, bar ${i}`).toBeCloseTo(long[i], 9)
+    }
+  })
+
+  it('⛔ a test true only on early bars never has a certain bar to count: withheld to the end', () => {
+    expect(nulls('the 3rd bar of a test true only early · off the listing')).toBe(N)
+  })
+
+  it('CONTROL — a running total keeps no count, so its doubt never ends', () => {
+    expect(nulls('a threshold under ta.cum · off the listing')).toBe(N)
   })
 })
