@@ -774,7 +774,8 @@ def chart_ticker(sym: Any) -> str:
 
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
-        raw_drawings: bool = False, ticker: Optional[str] = None) -> Dict[str, Any]:
+        raw_drawings: bool = False, ticker: Optional[str] = None, max_bars: Optional[int] = None,
+        time_limit_s: Optional[float] = None) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``"dropped"`` (2026-12-22): ``{kind: how many}``, the drawings missing because newer ones of their kind took their place.
@@ -785,12 +786,16 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     every run under the same limits. A read the reader refuses (or one the script did not declare) stops the run under
     its own guard. ``data_columns`` (2026-12-01): ``{id: [value|None per bar]}``, each declared UCT data read as the formula lane
     computed it on these bars (``bar.data``). ``ticker`` (2026-12-21): the symbol these bars are of, read by the script as
-    ``bar.ticker`` (`chart_ticker`, the chart's own spelling); without one ``bar.ticker`` is ''. Raises ``ScriptRefused``
-    by name."""
+    ``bar.ticker`` (`chart_ticker`, the chart's own spelling); without one ``bar.ticker`` is ''. ``max_bars`` (2026-12-22,
+    `door_chart_depth`): a run as deep as a member's chart loads, past ``MAX_BARS``, given the memory the chart's worker
+    gives a run that long (`scriptLimits.js::limitsFor`); ``time_limit_s``: a shorter clock for it. Without them nothing
+    changes. Raises ``ScriptRefused`` by name."""
     import quickjs
     if not isinstance(source, str) or not source.strip():
         raise ScriptRefused(GUARD_RUN, "the indicator has no source")
-    rows = list(bars or [])[-MAX_BARS:]
+    rows = list(bars or [])[-max(MAX_BARS, int(max_bars or 0)):]
+    memory = MEMORY_BYTES + 8192 * max(0, len(rows) - MAX_BARS)
+    clock = time_limit_s if time_limit_s and 0 < time_limit_s < TIME_LIMIT_S else TIME_LIMIT_S
     supplied = None
     allowed: List[str] = []
     if reads is not None and callable(reads.get("read")):
@@ -825,8 +830,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                 if key not in data:
                     supply(key)
         ctx = quickjs.Context()
-        ctx.set_memory_limit(MEMORY_BYTES)
-        ctx.set_time_limit(TIME_LIMIT_S)
+        ctx.set_memory_limit(memory)
+        ctx.set_time_limit(clock)
         failure = None
         out = None
         try:
