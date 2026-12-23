@@ -274,14 +274,20 @@ def read_pattern_fields(targets, failures=None) -> dict:
         cat_ph = ",".join("?" * len(_SCREENER_EXCLUDED_CATEGORIES))
         internal = _excluded_pattern_ids()
         int_ph = ",".join("?" * len(internal))
+        # ⛔ THE UNARY `+` IS LOAD-BEARING (as in `wisdom/archive/rhymes.py`): it keeps `status`
+        # out of index selection, so SQLite walks idx_pd_detected over the 7-day window. Without
+        # it the planner (no ANALYZE stats) took idx_pd_status, whose active statuses match most
+        # of a table holding months of rows. On 2026-12-22 (29 GB, 4.7M rows) every screener
+        # build sat in this query, one of them for 46 minutes, saved no row, and members screened
+        # on the previous session all day. Same rows either way; about 50 s cold.
         sql = f"""
             SELECT sym, pattern_id, direction, confidence, levels_json, detected_at
             FROM pattern_detections
-            WHERE tf = 'D'
-              AND status IN ({placeholders})
+            WHERE +tf = 'D'
+              AND +status IN ({placeholders})
               AND detected_at >= ?
-              AND (category IS NULL OR category NOT IN ({cat_ph}))
-              AND pattern_id NOT IN ({int_ph})
+              AND (+category IS NULL OR +category NOT IN ({cat_ph}))
+              AND +pattern_id NOT IN ({int_ph})
         """
         with contextlib.closing(pattern_db.get_connection()) as conn:
             rows = conn.execute(
