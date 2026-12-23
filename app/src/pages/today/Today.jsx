@@ -9,7 +9,7 @@
 // mounts (MarketBreadth, MoversSidebar, CatalystTable), so Today adds no server work and no new polling site: the
 // alerts list shares AlertBell's key (AlertBell is in the top bar, so it is already polling it), and the Wire and UCT 20
 // reads are one-shot (no refreshInterval) and revalidate on focus and pull-to-refresh.
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
 import { AuthContext } from '../../context/AuthContext'
@@ -31,12 +31,19 @@ import UIcon from '../../components/ui/UIcon'
 import ErrorState from '../../components/ErrorState'
 import useSessionState from '../dashboard/useSessionState'
 import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
-import NewsWidget, { NEWS_URL } from './NewsWidget'
 import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
-  FLAGGED_CHOICE, setTodayWatchlist,
+  FLAGGED_CHOICE, setTodayWatchlist, NEWS_URL,
 } from './todayLayout'
 import styles from './Today.module.css'
+
+// Lazy: its feed and time helpers stay off the /today route's preload list in the main chunk (the Notebook first-open
+// byte budget counts it). The fallback is the card's own loading skeleton, so nothing moves when it arrives.
+const NewsWidget = lazy(() => import('./NewsWidget'))
+const NEWS_SKELETON = <div className={`${styles.skeleton} ${styles.skeletonNews}`} aria-busy="true" />
+function LazyNews() {
+  return <Suspense fallback={NEWS_SKELETON}><NewsWidget /></Suspense>
+}
 import { wireLead } from './wireLead'
 import { quoteNumber, quotePercent, quotePrice, quoteSpoken, quoteTone } from '../../lib/presentation/quoteFormat'
 import { etHour, etLongDate } from '../../lib/presentation/marketTime'
@@ -330,7 +337,7 @@ const BODIES = {
   uct20: Uct20Widget,
   movers: () => <MoversSidebar />,
   catalysts: () => <CatalystTable />,
-  news: NewsWidget,
+  news: LazyNews,
 }
 
 function CustomizeSheet({ open, onClose, layout, onChange }) {

@@ -17,9 +17,10 @@ import { openExternal } from '../../lib/openExternal'
 import { relativeTime } from '../../lib/presentation/relativeTime'
 import { etDayKey, etTime, etDateTime } from '../../lib/presentation/marketTime'
 import { etWallToIso } from '../terminal/panels/marketRead'
+import { NEWS_URL } from './todayLayout'
 import styles from './Today.module.css'
 
-export const NEWS_URL = '/api/news'
+export { NEWS_URL }
 export const NEWS_ROWS = 5
 
 /** The stories Today shows: real headlines with a link, newest first, at most `n`. Pure. */

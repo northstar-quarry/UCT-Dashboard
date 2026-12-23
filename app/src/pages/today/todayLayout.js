@@ -6,6 +6,8 @@
 // end, instead of being invisible until the member finds a Reset), and never throws on a bad value.
 
 export const TODAY_LAYOUT_KEY = 'today_layout'
+// The market-news card's feed. Here, not in NewsWidget.jsx, so Today can refresh it without loading the lazy card.
+export const NEWS_URL = '/api/news'
 
 /** Every widget Today can show, in the default order. `to` is where the card's "Open" goes. */
 export const TODAY_WIDGETS = Object.freeze([
