@@ -30,9 +30,7 @@ import { SETUPS_BOARD_PATH, setupsBoardEnabled } from '../pages/journal-2-0/lib/
 import { CHARTS_PATH, INDICATOR_DOORS, requestIndicatorDoor } from './indicatorKit/indicatorDoors'
 import { useCreateIndicatorAccess } from './chart/builder/studio/createIndicatorFlag'
 import { listRecents, pushRecent, clearRecents } from '../pages/charts/mobile/mobileRecents'
-// quoteCore, not quoteFormat: these four are all the palette needs, and quoteCore is already in the entry (the ticker
-// hub's), so the palette's always-mounted chunk (docs/test-data/phone-perf-budgets.json) does not carry quoteFormat.
-import { quoteNumber, quotePercent, quotePrice, quoteTone } from '../lib/presentation/quoteCore'
+import { quoteNumber, quotePercent, quotePrice, quoteTone } from '../lib/presentation/quoteFormat'
 import { useFlagged } from '../hooks/useFlagged'
 import styles from './CommandPalette.module.css'
 
