@@ -1339,7 +1339,7 @@
   },
   {
    "name": "ta.highestbars",
-   "call": "ta.highestbars(close)"
+   "call": "ta.highestbars(close, 14)"
   },
   {
    "name": "ta.hma",
@@ -1363,7 +1363,7 @@
   },
   {
    "name": "ta.lowestbars",
-   "call": "ta.lowestbars(close)"
+   "call": "ta.lowestbars(close, 14)"
   },
   {
    "name": "ta.max",
@@ -1395,11 +1395,11 @@
   },
   {
    "name": "ta.pivothigh",
-   "call": "ta.pivothigh(close, 14)"
+   "call": "ta.pivothigh(close, 14, 2)"
   },
   {
    "name": "ta.pivotlow",
-   "call": "ta.pivotlow(close, 14)"
+   "call": "ta.pivotlow(close, 14, 2)"
   },
   {
    "name": "ta.range",
