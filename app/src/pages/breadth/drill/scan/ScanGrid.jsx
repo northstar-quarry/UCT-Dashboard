@@ -336,7 +336,7 @@ function ExpandedChart({ row, tf, settings, head, onTf, onPersist, onSettings, o
     const unwatch = watchHeaderMenuEscape()
     const onKey = (e) => {
       // The settings window and the header's menus own Escape while they are open.
-      if (e.key !== 'Escape' || headerMenuOwnsEscape(e)) return
+      if (e.key !== 'Escape' || headerMenuOwnsEscape()) return
       e.preventDefault()
       onClose()
     }

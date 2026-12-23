@@ -444,7 +444,7 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
       if (e.key !== 'Escape') return
       if (document.querySelector(WIDGET_MENU_SELECTOR)) return
       // A chart header's own menu (timeframes, chart type, date, settings) closes on this key; the window stays.
-      if (headerMenuOwnsEscape(e)) return
+      if (headerMenuOwnsEscape()) return
       // The date box calendar closes itself on Escape; the window stays.
       if (document.querySelector('[role="dialog"][aria-label="Go to date"]')) return
       if (document.querySelector(`[${DRILL_POPOVER_ATTR}]`)) return

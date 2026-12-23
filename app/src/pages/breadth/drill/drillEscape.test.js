@@ -3,11 +3,25 @@ import { headerMenuOwnsEscape, watchHeaderMenuEscape } from './drillEscape'
 
 let stop = () => {}
 afterEach(() => { stop(); document.body.innerHTML = '' })
+
+test('two watchers share one binding; it lasts until the last one stops', () => {
+  const a = watchHeaderMenuEscape()
+  const b = watchHeaderMenuEscape()   // the enlarged chart inside the drill window: a second live binding would throw
+  document.body.innerHTML = '<div role="menu" aria-label="Chart type"></div>'
+  a(); a()
+  press()
+  expect(headerMenuOwnsEscape()).toBe(true)
+  b()
+  expect(headerMenuOwnsEscape()).toBe(false)
+  press()
+  expect(headerMenuOwnsEscape()).toBe(false)
+})
+
 const press = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
 
 test('a header menu that closes itself before the window hears the key still owns that Escape', () => {
   const closeWindow = vi.fn()
-  const onWindow = (e) => { if (!headerMenuOwnsEscape(e)) closeWindow() }
+  const onWindow = (e) => { if (!headerMenuOwnsEscape()) closeWindow() }
   const unwatch = watchHeaderMenuEscape()
   window.addEventListener('keydown', onWindow)
   document.body.innerHTML = '<div role="menu" aria-label="Chart type"></div>'
