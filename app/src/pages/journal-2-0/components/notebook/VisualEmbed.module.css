@@ -92,7 +92,7 @@
 .cot { flex: 1; min-height: 0; columns: 230px; column-gap: var(--space-xl); overflow: auto; }
 .cotSector { width: 100%; margin: 0 0 var(--space-md); border-spacing: 3px 2px; table-layout: fixed; break-inside: avoid; font-size: var(--text-sm); }
 .cotSector th { padding: 0; text-align: left; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cotSector thead th { width: 40px; overflow: visible; text-align: center; color: var(--text-muted); }
+.cotSector thead th { width: 36px; overflow: visible; text-align: center; color: var(--text-muted); }
 .cotSector thead th:first-child { width: auto; text-align: left; font-weight: 700; color: var(--text-bright); }
 .cotSector th i { font-style: normal; color: var(--text-muted); }
 .cotSector td { padding: 0; }
@@ -171,6 +171,7 @@
   .crowdRow { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-xs) var(--space-lg); }
   .crowdTrack { grid-row: 2; }
   .crowdDate, .ends i { display: none; }
+  .cotSector thead th:not(:first-child) { width: 40px; }
   .tiles { grid-template-columns: 1fr 1fr; }
 }
 @container (max-width: 460px) {
