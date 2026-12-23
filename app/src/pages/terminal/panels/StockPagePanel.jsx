@@ -4,7 +4,7 @@
 // ⭐ NO NEW NUMBER AND NO NEW ROUTE: the stock's Screener row, the peer list PEER reads, the week SINCE reads, and the chart GP draws.
 // ⛔ The row is the Screener's (rebuilt each morning, prices refreshed through the day); the big price is the live one. Both are said.
 // ⛔ "What stands out" is fixed sentences over stored numbers (stockPageModel.js), never written by an AI and never advice.
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { PanelCommand, PanelSkeleton, PanelState, WatchMark, panelAsOf, usePanelFreshness } from '../../../components/terminal'
 import useLivePrices from '../../../hooks/useLivePrices'
 import { formatNumber } from '../../../lib/presentation/presentationPrimitives'
@@ -16,6 +16,22 @@ import ChartPanel from './ChartPanel'
 import { PAGE_CODE, PEERS_SHOWN, SECTIONS, marketRows, num, ratingRows, rowUrl, rowsUrl, standsOut, valueRows, whatItIs } from './stockPageModel'
 import { Card, Facts, Pct, Quiet, StockName, cardWait, pct, tone } from './pageKit'
 import styles from './pages.module.css'
+
+/** The chart on this page. The wheel over it moves the PAGE: the chart is most of the first screen, and it would take every turn of
+ *  the wheel to zoom, so a member could not get past it. Ctrl or Cmd with the wheel zooms the chart, a sideways wheel moves it, and
+ *  GP (the card's link) is the chart with the wheel its own. */
+function PageChart({ sym }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return undefined
+    // kept from the chart, never prevented: the browser's own scroll is what moves the page
+    const keep = (e) => { if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) e.stopPropagation() }
+    el.addEventListener('wheel', keep, { capture: true, passive: true })
+    return () => el.removeEventListener('wheel', keep, { capture: true })
+  }, [])
+  return <div className={styles.chart} ref={ref}><ChartPanel sym={sym} /></div>
+}
 
 function Stands({ row }) {
   const facts = standsOut(row)
@@ -127,7 +143,7 @@ function Page({ sym }) {
           {SECTIONS.map(([name, code]) => <li key={code}><PanelCommand cmd={`${sym} ${code}`} label={name} className={styles.section}>{name}</PanelCommand></li>)}
         </ul>
         <div className={styles.grid}>
-          <Card title="Price" size="wide" note="Daily" cmd={`${sym} GP`} more="Open the chart" testId="terminal-page-chart"><div className={styles.chart}><ChartPanel sym={sym} /></div></Card>
+          <Card title="Price" size="wide" note="Daily" cmd={`${sym} GP`} more="Open the chart" testId="terminal-page-chart"><PageChart sym={sym} /></Card>
           <Stands row={row} />
           <Ratings row={row} />
           <Card title="Value and quality" cmd={`${sym} FUND`} more="Over the years" testId="terminal-page-value"><Facts rows={valueRows(row)} /></Card>
