@@ -181,6 +181,7 @@ function ScanHead({ row, name, tf, head, metaItems, isEcon, session, dateNavRef,
     <CellChartHeader
       className={styles.scanHead}
       fitKey="breadth-grid"
+      keepChange
       rootProps={{ onClick, title: meta || undefined, 'data-scan-head': '', 'data-selected-head': active || undefined }}
       sym={row.sym}
       tf={tf}

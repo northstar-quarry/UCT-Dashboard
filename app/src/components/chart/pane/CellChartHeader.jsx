@@ -38,13 +38,14 @@ const lastFits = new Map()
  * @param session     the RTH / EXT switch (useCellSession), or null
  * @param note        a host's own line of text (the breadth list's sector · industry); the first thing to go
  * @param tail        a host's own node after the stats (the Groups badge); `tailSig` says when its width changes
+ * @param keepChange the day change outlasts the session switch (a list ranked by the day's move)
  * @param identity    extra ChartIdentityRow props (symbol search, day gain)
  */
 export default function CellChartHeader({
   sym, tf, headerCs, effectiveCs, canvasTheme = null, companyName = null, metaItems = NO_ITEMS, isEcon = false,
   onTf, onTfIntent = null, persist, session = null, dateNavRef,
   note = null, tail = null, tailSig = '', identity = null, rightSlot = null,
-  className = '', fitKey = null, rootProps = null,
+  className = '', fitKey = null, rootProps = null, keepChange = false,
 }) {
   const hdr = headerCs.header || {}
   const favTfs = Array.isArray(hdr.timeframes) ? hdr.timeframes : NO_TFS
@@ -118,8 +119,8 @@ export default function CellChartHeader({
   const rowHideChartType = rowLevel >= L_META + 1
   // ChartPane's order after the stats: chart type, the date navigator, the day change, the session pill
   const rowHideDateNav = rowLevel >= L_META + 2
-  const rowHideChange = rowLevel >= L_META + 3
-  const rowHideSession = rowLevel >= L_META + 4
+  const rowHideChange = rowLevel >= L_META + (keepChange ? 4 : 3)
+  const rowHideSession = rowLevel >= L_META + (keepChange ? 3 : 4)
   const shownTfs = trimTimeframes(cellTfs, tf, rowCap)
   const infoSig = metaItems.map((i) => `${i.label.length}:${String(i.value ?? '').length}${i.style ? `:${i.style.size || ''}${i.style.box ? 'b' : ''}` : ''}`).join(',')
   const fitName = (w) => `${fitKey}|${w}|${titleMode}|${cellTfs.length}`
