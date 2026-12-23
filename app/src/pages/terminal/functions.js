@@ -676,7 +676,8 @@ export const FUNCTIONS = [
   // pit/catalog + /series/{SYM} (FUNDAMENTALS_PIT_ENABLED, the chart-data gate) and, for a valuation row, the
   // chart's weekly bars. `NVDA FUND AMD AVGO` compares (the tickers are ONE rest argument, so `FUND NVDA AMD`
   // keeps NVDA as the stock); `NVDA FUND PE` draws P/E as a line; `NVDA FUND REV+EPS+ROE` picks the rows.
-  // FUND is not in the site's universe.
+  // A company with no run of quarters there (most that report abroad) is read from its own statements instead
+  // (GET /api/research/financial-history/{SYM}), in its own currency, with no valuation. FUND is not in the site's universe.
   { code: 'FUND', label: 'Company metrics over time (revenue, EPS, margins, cash flow, valuation; point in time from SEC filings)', group: 'Security',
     ticker: { panel: 'FundMetrics', args: [{ kind: 'fundMetric', prop: 'line' }, { kind: 'fundMetrics', prop: 'metrics' },
       { kind: 'fundPeers', prop: 'peers', rest: true }] } },
