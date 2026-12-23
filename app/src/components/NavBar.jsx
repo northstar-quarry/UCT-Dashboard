@@ -13,7 +13,7 @@ import styles from './NavBar.module.css'
 import Mark3D from './brand/Mark3D'
 import useRailOpenTurn from './brand/useRailOpenTurn'
 import useSupportUnread from '../hooks/useSupportUnread'
-import { PurchaseSurface, useBillingMode, NOT_IN_PLAN } from '../lib/billingMode'
+import { PurchaseSurface, useBillingMode } from '../lib/billingMode'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
@@ -97,18 +97,21 @@ export default function NavBar({ onOpenPalette }) {
   const { user, isPaid, plan } = useAuth()
   const isAdmin = user?.role === 'admin'
   const showAll = isPaid  // admin + pro/premium/lifetime (AuthContext single source)
-  // Where the client may not sell (the iPad app's rail) a locked row says so plainly and is not a link (QA pass 2).
+  // Where the client may not sell (the iPad app's rail) a locked row is LEFT OUT: no row, no lock, no plan name (App
+  // Store 3.1.1 / 3.1.3(b); owner decision 2026-12-22, superseding QA pass 2's "Not included" row). The web keeps its locks.
   const sells = useBillingMode() === 'web'
-  const LockedRow = sells ? Link : 'span'
-  const lockProps = (label) => (sells
-    ? { to: '/subscribe', 'aria-label': `${label} — unlock with Pro` }
-    : { role: 'link', 'aria-disabled': 'true', 'aria-label': `${label} — ${NOT_IN_PLAN}`, title: NOT_IN_PLAN })
+  const isLocked = (item) => !showAll && !FREE_PAGES.includes(item.to)
+  const shown = (item) => sells || !isLocked(item)
+  const lockProps = (label) => ({ to: '/subscribe', 'aria-label': `${label} — unlock with Pro` })
   // V19: the UCT Terminal entry honours "keep classic calendar" (TerminalRoutes.jsx).
   const terminalNavPath = useTerminalNavPath()
 
-  // Account-card plan label (mirrors MoreSheet's identity header).
+  // Account-card plan label (mirrors MoreSheet's identity header). In the phone apps no plan is named; an admin still
+  // reads "Admin" (a role, not something sold).
   const planLabel = isAdmin
     ? 'Admin'
+    : !sells
+      ? null
     : isPaid
       ? (plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : 'Pro')
       : 'Free'
@@ -160,10 +163,10 @@ export default function NavBar({ onOpenPalette }) {
     // Show paid tools instead of hiding them — a free user can't want what
     // they can't see. Locked rows are dimmed with a gold lock and route to
     // the upgrade page rather than the tool.
-    const locked = !showAll && !FREE_PAGES.includes(item.to)
-    if (locked) {
+    if (!shown(item)) return null
+    if (isLocked(item)) {
       return (
-        <LockedRow
+        <Link
           key={item.to}
           className={`${styles.item} ${styles.locked}`}
           {...lockProps(item.label)}
@@ -171,7 +174,7 @@ export default function NavBar({ onOpenPalette }) {
           <span className={styles.icon} aria-hidden="true"><UIcon name={item.icon} gold={false} /></span>
           <span className={styles.label}>{item.label}</span>
           <span className={styles.lock} aria-hidden="true"><UIcon name="lock" size={11} gold={false} /></span>
-        </LockedRow>
+        </Link>
       )
     }
     return (
@@ -241,7 +244,7 @@ export default function NavBar({ onOpenPalette }) {
       </button>
 
       <div className={styles.mainItems}>
-        {GROUPED_NAV_ITEMS.map((group) => (
+        {GROUPED_NAV_ITEMS.filter((group) => group.items.some((i) => i.to !== '/support' && shown(i))).map((group) => (
           <div key={group.key} className={styles.navGroup}>
             {group.label && <div className={styles.groupLabel}>{group.label}</div>}
             {/* Support lives in the compact utility cluster at the bottom, not the
@@ -257,8 +260,8 @@ export default function NavBar({ onOpenPalette }) {
         <Link
           to="/settings"
           className={styles.accountCard}
-          title={`${accountName} — ${planLabel}`}
-          aria-label={`Account: ${accountName}, ${planLabel}`}
+          title={planLabel ? `${accountName} — ${planLabel}` : accountName}
+          aria-label={planLabel ? `Account: ${accountName}, ${planLabel}` : `Account: ${accountName}`}
         >
           <span className={styles.accountAvatar}>
             {user?.id && (
@@ -278,7 +281,7 @@ export default function NavBar({ onOpenPalette }) {
           </span>
           <span className={styles.accountText}>
             <span className={styles.accountName}>{accountName}</span>
-            <span className={styles.accountPlan}>{planLabel}</span>
+            {planLabel && <span className={styles.accountPlan}>{planLabel}</span>}
           </span>
         </Link>
         {/* Alerts bell temporarily removed from the sidebar (owner request). To
@@ -309,17 +312,17 @@ export default function NavBar({ onOpenPalette }) {
             <span className={styles.icon} aria-hidden="true"><UIcon name="gear" gold={false} /></span>
             <span className={styles.label}>Settings</span>
           </NavLink>
-        ) : (
-          <LockedRow
+        ) : sells ? (
+          <Link
             className={`${styles.item} ${styles.locked}`}
-            {...(sells ? { title: 'Settings — unlock with Pro' } : {})}
+            title="Settings — unlock with Pro"
             {...lockProps('Settings')}
           >
             <span className={styles.icon} aria-hidden="true"><UIcon name="gear" gold={false} /></span>
             <span className={styles.label}>Settings</span>
             <span className={styles.lock} aria-hidden="true"><UIcon name="lock" size={11} gold={false} /></span>
-          </LockedRow>
-        )}
+          </Link>
+        ) : null}
         {renderItem(NAV_ITEMS.find((i) => i.to === '/support'))}
         {/* Whop (the live trading group, a separate product) is never linked inside the phone app */}
         <PurchaseSurface>
