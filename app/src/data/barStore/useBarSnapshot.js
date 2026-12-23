@@ -118,7 +118,7 @@ export function drawnEqual(shown, next) {
   if (shown.key !== next.key) return false
   if (!sameNonBarFields(shown, next)) return false
   if (shown.bars === next.bars) return true
-  return barsContentEqual(legacyBars(shown), legacyBars(next))
+  return Array.isArray(next.bars) && next.bars.length === shown.bars?.length
 }
 /** drawnEqual that never throws (a throw answers no: the change renders as before) */
 function _drawnEqualSafe(shown, next) {
