@@ -22,7 +22,8 @@ describe('H1 — the pinned lane is fixed for every script param-ids.json lists'
     const want = new Set()
     for (const k of Object.keys(PINNED)) {
       if (!fs.existsSync(path.join(REPO, k)) || PINNED[k].threw) continue
-      want.add(scriptKey(lexPine(read(k)).tokens))
+      const { tokens } = lexPine(read(k))
+      want.add(scriptKey(tokens.written || tokens))
     }
     expect(want.size).toBeGreaterThan(250) // non-vacuity: the artifact was found
     expect([...PINNED_SCRIPT_KEYS].sort()).toEqual([...want].sort())

@@ -273,7 +273,7 @@ describe('C33 (4) — a request timeframe that is a parameter, on the object pas
   })
 
   it('⛔ a parameter whose caller passes a timeframe this engine cannot serve keeps `pine:request`', () => {
-    const t = host(src(6, 'f(string tf) => request.security(syminfo.tickerid, tf, close)', 'plot(f("3D"))'))
+    const t = host(src(6, 'f(string tf) => request.security(syminfo.tickerid, tf, close)', 'plot(f("6D"))'))
     expect(t.outputs[0].refusal && t.outputs[0].refusal.guard).toBe('pine:request')
   })
 })

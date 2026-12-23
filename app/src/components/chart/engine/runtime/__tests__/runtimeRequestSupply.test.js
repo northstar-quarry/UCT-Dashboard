@@ -221,10 +221,10 @@ describe('L5 (d) — requestTargetsUnservable, the door\'s static half of the su
     // look-ahead at any other code keeps its refusal, by name
     expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: 'W', live: true }], 1)).toBe(null)
     expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: 'M', live: true }], 1)).toBe(null)
-    expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: '2D', live: true }], 1)).toMatch(/looks ahead/)
-    expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: '2D', live: false }], 1)).toMatch(/weekly or monthly/)
-    // ⭐ ENGINE 138 — a quarter is a period the run places (`hist-check-61`), per chart, look-ahead on or off
-    for (const live of [true, false]) expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: '3M', live }], 1)).toBe(null)
+    expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: '6D', live: true }], 1)).toMatch(/looks ahead/)
+    expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: '6D', live: false }], 1)).toMatch(/weekly or monthly/)
+    // ⭐ ENGINES 138 and 141 — the long periods `hist-check-61` and `63` show are placed per chart, look-ahead on or off
+    for (const live of [true, false]) for (const code of ['3M', '2D', '3W', '2M']) expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code, live }], 1)).toBe(null)
     expect(requestTargetsUnservable([], 1)).toMatch(/not recorded/)
   })
 })

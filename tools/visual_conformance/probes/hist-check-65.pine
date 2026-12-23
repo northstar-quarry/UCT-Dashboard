@@ -1,0 +1,4 @@
+//@version=6
+indicator("Hist Check 65")
+plot(timestamp("2025-06-31 23:59"), "a1")
+plot(input.time(timestamp("2025-06-31 23:59"), "i1"), "b1")
