@@ -2,17 +2,17 @@
  "populations": {
   "capture": {
    "scripts": 1373,
-   "admitted": 1177,
-   "runtimeLane": 547,
-   "hostLane": 387,
+   "admitted": 1176,
+   "runtimeLane": 548,
+   "hostLane": 385,
    "refused": 243,
    "coreOnly": 74
   },
   "committed": {
    "scripts": 266,
-   "admitted": 228,
+   "admitted": 227,
    "runtimeLane": 85,
-   "hostLane": 68,
+   "hostLane": 67,
    "refused": 75,
    "coreOnly": 4
   },
@@ -7428,76 +7428,6 @@
     "request-other",
     "ternary",
     "var"
-   ]
-  },
-  {
-   "capture": "multicator-table-rddt-1d-2026-10-02",
-   "lane": "host",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "collections:array",
-    "compound-assign",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "obj:polyline",
-    "obj:table",
-    "realtime-state",
-    "reassign",
-    "switch",
-    "ternary",
-    "tuple-destructure",
-    "typed-array",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
-   "capture": "multicator-table-spy-1d-2026-10-02",
-   "lane": "host",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "collections:array",
-    "compound-assign",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "obj:polyline",
-    "obj:table",
-    "realtime-state",
-    "reassign",
-    "switch",
-    "ternary",
-    "tuple-destructure",
-    "typed-array",
-    "udt",
-    "var",
-    "while"
    ]
   },
   {
@@ -15278,6 +15208,18 @@
    "caps": [
     "core",
     "switch"
+   ]
+  },
+  {
+   "capture": "vw-imp-change-before-reassign-rddt-1d-2026-11-16",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "reassign",
+    "ternary",
+    "var"
    ]
   },
   {
@@ -28148,39 +28090,6 @@
    ]
   },
   {
-   "key": "committed:multicator-table__486858895c",
-   "lane": "host",
-   "caps": [
-    "collections:array",
-    "compound-assign",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "obj:polyline",
-    "obj:table",
-    "realtime-state",
-    "reassign",
-    "switch",
-    "ternary",
-    "tuple-destructure",
-    "typed-array",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
    "key": "committed:nadaraya-watson-rational-quadratic-kernel-non-repainting__2d248c3125",
    "lane": "runtime",
    "caps": [
@@ -29957,76 +29866,6 @@
     "method-call",
     "obj:label",
     "realtime-state"
-   ]
-  },
-  {
-   "capture": "multicator-table-rddt-1d-2026-10-02",
-   "lane": "host",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "collections:array",
-    "compound-assign",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "obj:polyline",
-    "obj:table",
-    "realtime-state",
-    "reassign",
-    "switch",
-    "ternary",
-    "tuple-destructure",
-    "typed-array",
-    "udt",
-    "var",
-    "while"
-   ]
-  },
-  {
-   "capture": "multicator-table-spy-1d-2026-10-02",
-   "lane": "host",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "collections:array",
-    "compound-assign",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "generics",
-    "history-expr",
-    "if-block",
-    "method-call",
-    "obj:box",
-    "obj:collection",
-    "obj:delete",
-    "obj:label",
-    "obj:line",
-    "obj:polyline",
-    "obj:table",
-    "realtime-state",
-    "reassign",
-    "switch",
-    "ternary",
-    "tuple-destructure",
-    "typed-array",
-    "udt",
-    "var",
-    "while"
    ]
   }
  ],
