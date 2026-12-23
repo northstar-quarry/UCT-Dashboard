@@ -753,7 +753,8 @@
   padding: 0 4px;
   border: 1px solid currentColor;
   border-radius: var(--radius-sm);
-  color: var(--ut-gold);
+  /* the chart's own header text colour: gold vanished on a light chart */
+  color: var(--widget-text, var(--text-muted));
   font-size: 10px;
   line-height: 16px;
   cursor: default;

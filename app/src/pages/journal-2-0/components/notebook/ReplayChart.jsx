@@ -8,11 +8,15 @@
  */
 import { useMemo } from 'react'
 import ChartPane from '../../../../components/chart/pane/ChartPane'
+import { chartAdjustTime } from '../../../../components/chart/barTime'
 
 const NO_MARKS = []
 
 export default function ReplayChart({ symbol, tf, bars, visibleBars, extended = null, markers = null, priceLines = null }) {
   const tfCodes = useMemo(() => [tf], [tf])
+  // A marker is given at a bar's own `t`; the chart places it in chart time (New York clock on intraday). Without this an
+  // intraday mark lands on the newest bar, hours from its own (seen 2026-12-22 on a 5-minute trade replay).
+  const marks = useMemo(() => markers && markers.map((m) => ({ ...m, time: chartAdjustTime(m.time) })), [markers])
   const stockChartProps = useMemo(() => ({
     height: '100%',
     barsOverride: bars,
@@ -30,9 +34,9 @@ export default function ReplayChart({ symbol, tf, bars, visibleBars, extended = 
     showDrawingTools: false,
     hotkeysActive: false,
     annotations: NO_MARKS,        // never the member's later drawings on this ticker
-    markers,
+    markers: marks,
     priceLines,
-  }), [bars, visibleBars, extended, markers, priceLines])
+  }), [bars, visibleBars, extended, marks, priceLines])
   return (
     <ChartPane sym={symbol} tf={tf} tfCodes={tfCodes} density="full" stored={null} liveFacts={false}
       stockChartProps={stockChartProps} />

@@ -176,7 +176,7 @@ export default function BarReplay({
         <div className={styles.head}>
           <h3 className={styles.title}>
             {title}
-            {tfNote && <span className={styles.tfNote}>{tfNote}</span>}
+            {tfNote && <span className={styles.tfNote}>{tfNote}{outside ? ', after hours included' : ''}</span>}
           </h3>
           <button type="button" className={styles.close} onClick={onClose} aria-label="Close replay">
             <UIcon name="x" size={16} gold={false} />

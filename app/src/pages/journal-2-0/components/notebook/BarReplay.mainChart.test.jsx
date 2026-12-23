@@ -77,11 +77,17 @@ describe('intraday: the steps are the bars the chart draws', () => {
     expect(drawn()).toEqual([times[0], times[1], times[4]])
   })
 
+  it('a marker sits on its own bar: its time is the chart\'s New York clock, not raw UTC', async () => {
+    five({ markersAt: (idx, bars) => [{ time: bars[1].t, text: 'BUY' }] }); await screen.findByTestId('pane')
+    expect(pane.props.stockChartProps.markers).toEqual([{ time: Date.parse('2026-12-16T15:55:00Z') / 1000, text: 'BUY' }])
+  })
+
   it('a trade made after hours shows its after-hours bars whatever the setting', async () => {
     main.ext = false
-    five({ moments: [at('2026-12-16T16:05:00'), at('2026-12-17T09:35:00')] }); await screen.findByTestId('pane')
+    five({ tfNote: '5-minute bars', moments: [at('2026-12-16T16:05:00'), at('2026-12-17T09:35:00')] }); await screen.findByTestId('pane')
     step()
     expect(drawn().at(-1)).toBe(at('2026-12-16T16:00:00'))
     expect(pane.props.stockChartProps.forceExtendedHours).toBe(true)
+    expect(screen.getByText('5-minute bars, after hours included')).toBeInTheDocument()
   })
 })
