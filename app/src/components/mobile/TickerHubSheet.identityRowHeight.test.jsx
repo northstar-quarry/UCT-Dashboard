@@ -72,7 +72,8 @@ describe('Ticker Hub chart identity row (phone): one height in every session', (
     // and the fallback uses the chrome, so the loading box and the loaded box share it
     expect(decl(hub, '.chartWrap .chartLoading', 'height')).toBe('calc(var(--hub-chart-h) + var(--hub-chart-chrome-h))')
     expect(wrapPx(hub, '--hub-id-row-h')).toBe(71)
-    expect(wrapPx(hub, '--hub-chart-chrome-h')).toBe(71 + 45)
+    // (audit #13) the identity row alone: the 45px timeframe bar is gone, the range tabs hold their own 44px under the box
+    expect(wrapPx(hub, '--hub-chart-chrome-h')).toBe(71)
   })
 
   it('the day change is ALWAYS line two, so a regular session and pre/post lay out alike', () => {

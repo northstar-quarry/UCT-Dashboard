@@ -43,7 +43,7 @@
 //     local row only when its basis is PROVEN — by its stamp, or (unstamped) by `basisVerdict`
 //     over the rows the answer also carries — never by a single close compared to a tolerance.
 
-import { bucketStartUnix, computeBarTime, isRthBar, etDateOf, etMinuteOfDay } from '../../components/chart/barTime'
+import { bucketStartUnix, computeBarTime, isRthBar, etDateOf, etMinuteOfDay, rthCloseMinuteOf, RTH_CLOSE_MIN } from '../../components/chart/barTime'
 import { isHolidayISO, TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { foldOffGridBars, offGrid } from '../../components/chart/offGridBars'
@@ -402,6 +402,12 @@ function _wins(inc, held, state) {
   // over the server — S8); otherwise a sealed row is immutable.
   if (inc.src === 'rest' && held.src === 'local') return true
   if (_isSealed(state, held)) return false
+  // ⛔ (2026-12-22, the c-arw A/B: 25 of 114 big 60m changes) BETWEEN A LAKE ROW AND ANOTHER LOCAL COPY'S ROW OF ONE BUCKET,
+  // THE SHAPE DECIDES, whichever landed first (`_partOfLake`): the lake's wins only over a part of its bucket (a frozen
+  // partial hour); otherwise the other copy's row (bars-api's, review of #6072 F1 / F2) is kept. Before this, an UNSTAMPED
+  // copy (a pack record, a device copy: no `rev`) tied with the lake's rows and lost to a lake landing after it, so a
+  // spike-repaired row became the lake's wick and was written back under the next answer (persist.savedFrozenHeal H3).
+  if (inc.src === 'local' && held.src === 'local' && !inc.lk !== !held.lk) return inc.lk ? _partOfLake(held, inc) : !_partOfLake(inc, held)
   // ⭐ (2026-12-11) A FRAME MARKED `rest_post_close` NEVER REPLACES A FINAL WE HOLD. The stream marks an ENDED post-market
   // bucket it built from the vendor's REST minute bars, which carry late closing-price prints for a while (META 60m 16:00:
   // 286,780 on the stream, 119,202 in the store and, by 22:15 ET, in the vendor's own bars). Where the chart already holds
@@ -430,6 +436,37 @@ function _holdsFinal(held, state) {
   if (held.src !== 'rest') return false
   const nf = state.newestForming
   return !(nf && nf.forming === true && nf.t === held.t)
+}
+
+/**
+ * ⛔ (2026-12-22, builders/volume-flip-1222.md) IS THE LOCAL ROW `part` A PART OF THE LAKE ROW `lake`'S BUCKET: THE BUCKET AS
+ * IT STOOD PART-WAY THROUGH? Devices hold closed 60m / 30m rows the intraday pack froze part-way through their hour (UBER
+ * 12-21 09:30 60m: volume 1,734,257, low 60.215, against the full hour's 3,466,871 and 59.83), and nothing re-reads an
+ * interior row of a held copy but the server's answer. Where the lake (the vendor's minute files, resampled) held the full
+ * hour, a saved copy landing after it took the bucket (its rows carry a `rev`, the lake's none: `_wins`), and the chart
+ * repainted an old candle wrong; in the other order the frozen candle stayed over the full one the lake had just brought.
+ * Such a row loses to the lake's, whichever landed first. ONLY THAT SHAPE (review of #6072, F1): the lake is proven equal
+ * to the VENDOR (lake-parity-pr0), not to bars-api, whose rows a saved copy holds. bars-api's spike repairs (a narrower
+ * range, the same volume: spike_repairs.py, GEV 12-14 low 713.82 against the lake's 684.656) and the days the lake is the
+ * thinner copy (e3) are bars-api's right answers, and they never lose. All of:
+ *   open    the same, within LAKE_PRICE_TOL (the 4-decimal grain; half-up against Python's `round`, lake-parity R5)
+ *   volume  SMALLER than the lake's by more than max(LAKE_VOL_FLOOR shares, LAKE_VOL_FRAC) (pack_reconcile's noise floor;
+ *           the 30m / 60m roll-up grain, R6, is a few shares). A bucket's volume only grows as its trades are counted,
+ *           the doctrine the stream-vs-server rule above keeps; an unknown volume (`vu`) proves nothing
+ *   range   inside the lake's (high no higher, low no lower, within LAKE_PRICE_TOL); the close is free
+ * Anything else keeps the other copy's row (`_wins`) until the server's answer judges it. Never on an early-close
+ * day (R2: the files hold no minute from 13:01 to 15:59). (Only a lake load marks a row, and the lake is intraday only,
+ * historyLake/piece SERIES_IDS: R4, a day bar is not its minutes, cannot arise.) Pure.
+ */
+export const LAKE_PRICE_TOL = 1.5e-4
+export const LAKE_VOL_FLOOR = 100
+export const LAKE_VOL_FRAC = 0.001
+function _partOfLake(part, lake) {
+  if (rthCloseMinuteOf(lake.t) !== RTH_CLOSE_MIN) return false
+  if (part.vu || lake.vu) return false
+  if (!(Math.abs(part.o - lake.o) <= LAKE_PRICE_TOL)) return false
+  if (!(lake.v - part.v > Math.max(LAKE_VOL_FLOOR, LAKE_VOL_FRAC * lake.v))) return false
+  return part.h <= lake.h + LAKE_PRICE_TOL && part.l >= lake.l - LAKE_PRICE_TOL
 }
 
 /**
@@ -596,27 +633,30 @@ function _finishRows(rows, state) {
 export const PRE_INGEST_CHUNK = 2000
 const _preIngested = new WeakMap()   // raw rows -> { sig, rows }
 const _ingestSig = (state, extra) =>
-  `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}`
+  `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}|${extra?.lk ? 1 : 0}`
 /**
  * The entry a LOCAL copy's rows are ingested on, and the stamps they carry: ONE place, read by `_applyLocal` (the dispatch)
  * and by `preIngestLocal` (ahead of it), so a payload's series rev, price-basis stamp and grid can never be read two ways.
  */
-function _localIngest(state, p) {
+function _localIngest(state, p, source = null) {
   const rev = numOrNull(p?.series_rev ?? p?.seriesRev)
   const ab = _stampOf(p)
-  return { working: { ...state, grid: p?.grid ?? state.grid }, extra: { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}) } }
+  // (`lk`: the row is the LAKE'S, `_partOfLake`. It goes with the row; a row that replaces it carries none)
+  const lk = source === 'lake' ? { lk: true } : null
+  return { working: { ...state, grid: p?.grid ?? state.grid }, extra: { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}), ...lk } }
 }
 /**
  * Build a LOCAL copy's rows (a lake load, a saved copy, a device copy) ahead of its dispatch. Resolves true when they were
- * built. `payload`: the action payload the rows will ride in (its `series_rev`, `adj_basis`, `grid`: what the dispatch
+ * built. `source`: 'lake' for a lake load (its rows are marked the lake's, `_partOfLake`; the dispatch marks them the
+ * same way, so a build without it is not used). `payload`: the action payload the rows will ride in (its `series_rev`, `adj_basis`, `grid`: what the dispatch
  * ingests them with); none is a lake load's `{ sym, bars }`.
  * ⚡ (2026-12-11) ...and the saved and device copies a PRESS applies (persist.hydrate): the heap profile of 78 typed presses
  * on production put 17.5 MB of every press's allocations in `_toBars` inside a local copy's dispatch (a 30k-row saved
  * history built in the one task that also merges it). Built here, PRE_INGEST_CHUNK rows a task, the dispatch only merges.
  */
-export async function preIngestLocal(raw, state, yieldTask = null, payload = null) {
+export async function preIngestLocal(raw, state, yieldTask = null, payload = null, source = null) {
   if (!Array.isArray(raw) || raw.length === 0 || !state) return false
-  const { working, extra } = _localIngest(state, payload)
+  const { working, extra } = _localIngest(state, payload, source)
   const sig = _ingestSig(working, extra)
   // (2026-12-11, review of #4777) the build in progress, where a dispatch of the same rows can TAKE IT OVER (ingestRows):
   // the rows built so far are kept, only the rest is built there, and this loop stops
@@ -1746,7 +1786,7 @@ function _applyLocal(state, action, ctx, source) {
   // ... and one of the same history but an OLDER series_rev is an older snapshot: it may only
   // add deeper rows (never its seals, never its tail).
   const olderCopy = !state.restSeen && rev != null && state.seriesRev != null && rev < state.seriesRev
-  let { working, extra } = _localIngest(state, p)
+  let { working, extra } = _localIngest(state, p, source)
   _ingestSource = source   // (the counters' source: pack, idb, lake, device, mem)
   let rows
   try { rows = ingestRows(p.bars, working, extra) } finally { _ingestSource = null }
@@ -1761,7 +1801,7 @@ function _applyLocal(state, action, ctx, source) {
     const proven = held.length > 0 && basisVerdict(rows, held) === 'same'
     if (proven || over === 'wm') {
       state = _supersededFrom(state, rows[0].t, rows[rows.length - 1].t, proven, ctx)
-      ;({ working, extra } = _localIngest(state, p))
+      ;({ working, extra } = _localIngest(state, p, source))
       superseded = true
     }
   }
@@ -2625,7 +2665,8 @@ export function reduce(state, action, ctx = {}) {
   // (review of #5884, item 2) `word`: the answer's statement, the server's explicit negative (null) or no word at all
   // (undefined: the field absent, as from every dry server): seriesStart.js `seriesStartWord`
   const rest = action.type === ACTION.REST_FULL || action.type === ACTION.REST_DELTA
-  const word = rest ? seriesStartWord(action.payload) : undefined
+  // (review of #5884, M1) ...and a word from a term older than the page's highest (`ctx.seriesStartTerm`) is no word
+  const word = rest ? seriesStartWord(action.payload, ctx.seriesStartTerm || 0) : undefined
   if (action.type !== ACTION.SERIES_START && !word && !state.seriesStart && !ctx.seriesStart) return _reduce(state, action, ctx)
   return _reduceFromStart(state, action, ctx, rest, word)
 }
@@ -2696,7 +2737,12 @@ function _reduceFromStart(state, action, ctx, rest, word) {
  *  first row) and a hole that began among them. One snapshot. */
 function _startHeld(state, ss, ctx) {
   if (sameSeriesStart(state.seriesStart ?? null, ss)) return state
-  if (!ss) return finalize(state, { seriesStart: null }, ctx)
+  // ⛔ (review of #5949 r2, F4/F5) A START THAT MOVES EARLIER, OR GOES, MAKES THE "WHOLE FROM" CLAIMS WRONG: they named the old
+  // start (the server's `series_from` at `own`, the oldest row it served), so the entry would never ask for the days the
+  // statement now allows and the chart would stay SHORT. They go; the next answer, or the rows held, says them again.
+  const was = state.seriesStart
+  const widened = !!was && (!ss || ss.own < was.own || ss.from < was.from)
+  if (!ss) return finalize(state, { seriesStart: null, ...(widened ? { wholeFrom: null, serverFrom: null } : null) }, ctx)
   const k = _idx(state.bars, ss.own)
   const bars = k > 0 ? (k < state.bars.length ? Object.freeze(state.bars.slice(k)) : EMPTY_BARS) : state.bars
   const developing = state.developing && state.developing.t < ss.own ? null : state.developing
@@ -2707,8 +2753,8 @@ function _startHeld(state, ss, ctx) {
     : state.sealedSpans
   return finalize(state, {
     seriesStart: ss, bars, developing, sealedSpans: spans,
-    restFrom: lift(state.restFrom), serverFrom: lift(state.serverFrom),
-    wholeFrom: finite(state.wholeFrom) && state.wholeFrom < ss.from ? null : state.wholeFrom,
+    restFrom: lift(state.restFrom), serverFrom: widened ? null : lift(state.serverFrom),
+    wholeFrom: widened || (finite(state.wholeFrom) && state.wholeFrom < ss.from) ? null : state.wholeFrom,
     localHoleFrom: finite(state.localHoleFrom) && state.localHoleFrom < ss.own ? null : state.localHoleFrom,
     liveGapFrom: state.liveGapFrom, extGapFrom: state.extGapFrom,
   }, ctx)
@@ -2735,6 +2781,12 @@ function _copyUnder(action, ss) {
   return !!st && ss.from < ss.own && sameSeriesStart(seriesStart(st.own, st.from), ss)
 }
 
+/** (review of #5884, M3) Did the lake door judge these lake rows against THIS statement and find its index made under the
+ *  plan (`lakeFrom`, seriesStart.js `_proven`)? Only then are its rows between `from` and `own` taken: a read the wrapper
+ *  did not judge (the page's table had lost the symbol while the entry kept its statement, a read made before the
+ *  statement was noted) is floored at `own`, like every other source. */
+const _lakeProven = (p, ss) => !!p && p.lakeFrom === ss.from && p.lakeOwn === ss.own
+
 /** The raw rows `raw` without those keyed before `floor` (the SAME array when none is). */
 function _rowsFrom(raw, tf, floor) {
   const before = (r) => r != null && typeof r === 'object' && normT(r.t ?? r.time, tf) < floor
@@ -2752,7 +2804,7 @@ function _admitted(action, tf, ss) {
   const p = action.payload
   let next = action
   if (p && typeof p === 'object') {
-    const floor = _lakeRows(action) || _copyUnder(action, ss) ? ss.from : ss.own
+    const floor = (_lakeRows(action) && _lakeProven(p, ss)) || _copyUnder(action, ss) ? ss.from : ss.own
     const cut = {}
     if (Array.isArray(p.bars)) { const b = _rowsFrom(p.bars, tf, floor); if (b !== p.bars) cut.bars = b }
     if (Array.isArray(p.sealed_spans) && p.sealed_spans.some((sp) => Array.isArray(sp) && Number(sp[0]) < ss.own)) {
@@ -2766,7 +2818,7 @@ function _admitted(action, tf, ss) {
   const d = action.deeper
   const raw = d ? (d.json ? d.json.bars : d.bars) : null
   if (Array.isArray(raw)) {
-    const b = _rowsFrom(raw, tf, d.json ? ss.own : ss.from)
+    const b = _rowsFrom(raw, tf, d.json || !_lakeProven(d, ss) ? ss.own : ss.from)
     if (b !== raw) next = { ...next, deeper: d.json ? { ...d, json: { ...d.json, bars: b } } : { ...d, bars: b } }
   }
   return next

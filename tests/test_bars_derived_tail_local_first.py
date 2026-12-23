@@ -521,3 +521,32 @@ def test_forming_bucket_repair_blocks_exactly_as_master(env, monkeypatch, tf, en
     assert body["bars"][-1]["t"] == rows[-1]["t"]
     assert set(body) == {"ticker", "tf", "bars"}
     assert _provider_calls_after_the_answer(calls, prov) == 1
+
+
+# ── A FROZEN TAIL HOUR IS REWRITTEN BY THE NEXT TAIL HEAL (review of #6052, finding 6) ─────────────────────────────
+# `intradaypack._gate` packs a series' newest stored session once the store holds a LATER session of it, on the claim
+# that the heal which brought the later session re-read the stored tail's whole session (`_delta_intraday` tail_only:
+# from the stored tail's ET date, rows above `tail - MUTABLE_WINDOW_S` rewritten). This pins that claim at the writer.
+
+def test_a_frozen_tail_hour_is_rewritten_by_the_next_sessions_tail_heal(env):
+    sq, calls, clock, prov = env
+    clock.instant = datetime(2026, 11, 11, 9, 52, tzinfo=_ET)       # the prewarm's one visit
+    day = _session_rows(2026, 11, 11, 15)                           # Wednesday whole, 04:00-20:00
+    visit = [dict(b) for b in day if b["t"] <= _ts(2026, 11, 11, 9, 45)]
+    visit[-1]["v"] = visit[-1]["v"] // 2                            # the 09:45 15m as it stood at ~09:52 ET
+    sq.put_bars("SPY", "15", visit)
+    frozen = bars_fetch._resample_derived("60", visit)
+    sq.put_bars("SPY", "60", frozen)                                # the series ends at the hour forming at the visit
+    tail = sq.get_last_ts("SPY", "60")
+    want = {b["t"]: b for b in bars_fetch._resample_derived("60", day)}[tail]
+    held = tuple(sq.get_bars_since("SPY", "60", tail - 1)[0][1:6])
+    assert held[4] < want["v"], "the fixture cannot tell a frozen hour from a whole one"
+    clock.instant = datetime(2026, 11, 12, 10, 40, tzinfo=_ET)      # Thursday: the next session's heal
+    thursday = _session_rows(2026, 11, 12, 15, end=(10, 30), seed=3)
+    prov["answer"] = lambda url: [dict(t=b["t"] * 1000, o=b["o"], h=b["h"], l=b["l"], c=b["c"], v=b["v"])
+                                  for b in day + thursday]
+    bars_fetch._heal_intraday_tail("SPY", "60", tail, tail_only=True)
+    assert any("/range/15/minute/2026-11-11/" in u for u in calls), "the heal re-reads the stored tail's session"
+    got = sq.get_bars_since("SPY", "60", tail - 1)[0]
+    assert (got[0], got[5]) == (tail, want["v"]), "the frozen hour was rewritten whole"
+    assert sq.get_last_ts("SPY", "60") > _ts(2026, 11, 12, 0, 0), "and the next session landed behind it"

@@ -21,6 +21,9 @@ MAX_LENGTH = 120
 _HAS_OP = re.compile(r"[/*+^()÷×−–-]")
 _TICKER = re.compile(r"^[A-Z$][A-Z0-9.:$_&]*$")
 _CLASS = re.compile(r"^(?:[A-Z]|USDT?|WS|WT|UN|RT|P[A-Z]|OLD|(?:19|20)[0-9][0-9])$")
+# the second part a warrant suffix takes: its series letter (`NE-WS-A` is one ticker; the browser's SERIES_AFTER)
+_SERIES_AFTER = re.compile(r"^(?:WS|WT)$")
+_SERIES = re.compile(r"^[A-Z]$")
 _NUMBER = re.compile(r"(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?![A-Z0-9.:])")
 _WORD = re.compile(r"[A-Z0-9$][A-Z0-9.:$_&]*")
 _PREC = {"+": 1, "-": 1, "*": 2, "/": 2, "neg": 3, "^": 4}
@@ -95,6 +98,9 @@ def _tokenize(text: str) -> Optional[list]:
                 x = _WORD.match(s, end + 1)
                 if x and _CLASS.match(x.group()):
                     sym, end = f"{sym}-{x.group()}", x.end()
+                    y = _WORD.match(s, end + 1) if _SERIES_AFTER.match(x.group()) and s[end:end + 1] == "-" else None
+                    if y and _SERIES.match(y.group()):
+                        sym, end = f"{sym}-{y.group()}", y.end()
             if not _TICKER.match(sym.split("-")[0]) and not re.search("[A-Z]", sym):
                 return None
             if sym[-1] in ":.":

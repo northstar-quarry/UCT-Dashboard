@@ -86,12 +86,13 @@ export function useTickerActions() {
     if (lpTimer.current) { clearTimeout(lpTimer.current); lpTimer.current = null }
   }
 
-  function openMenu(e, sym) {
+  // `section: 'list'` opens the menu on its list picker (the stock page's own Add to list button, Lane R1 #3).
+  function openMenu(e, sym, { section = null } = {}) {
     e.preventDefault?.()
     e.stopPropagation?.()
     const x = Math.min(e.clientX ?? 0, window.innerWidth - 220)
     const y = Math.min(e.clientY ?? 0, window.innerHeight - 350)
-    setMenu({ sym: String(sym).toUpperCase(), x, y })
+    setMenu({ sym: String(sym).toUpperCase(), x, y, ...(section ? { section } : {}) })
   }
 
   function closeMenu() { setMenu(null) }
@@ -153,7 +154,9 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
   const [alertRefused, setAlertRefused] = useState(null)
   const [alertPrice, setAlertPrice] = useState('')
   const [alertDir, setAlertDir] = useState('above')
-  const [showAddList, setShowAddList] = useState(false)
+  const [showAddListState, setShowAddList] = useState(false)
+  // Opened on the list picker (`openMenu(e, sym, { section: 'list' })`): it is open from the menu's first frame.
+  const showAddList = showAddListState || menu?.section === 'list'
   const [newListName, setNewListName] = useState('')
   const [creating, setCreating] = useState(false)
   const [showCompare, setShowCompare] = useState(false)

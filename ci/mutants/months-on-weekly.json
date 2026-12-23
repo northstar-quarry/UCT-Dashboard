@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) bar.tf('M', ..) on a weekly chart is the calendar month, from the days inside each week, in both lanes; where the days are not held it says so.",
+ "mutants": [
+  {
+   "id": "MW-1",
+   "mutant": "the chart groups its own weeks again",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "if (onWeeks && tf === 'M' && !inside) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMonthsOnWeekly.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "MW-2",
+   "mutant": "the month's start is still the week-grouped one",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "const days = onWeeks && tf === 'M' ? monthsOnDays('', 'close', back, dated) : null",
+   "to": "const days = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMonthsOnWeekly.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "MW-3",
+   "mutant": "no days held is not said",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "{ note(MONTHS_FROM_WEEKS, monthsFromWeeksSentence(who)); return null }",
+   "to": "{ return null }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMonthsOnWeekly.test.js",
+   "expectRed": "the days not held at all"
+  },
+  {
+   "id": "MW-4",
+   "mutant": "weeks older than the held days are blank unsaid",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "note(MONTHS_FROM_DAY, monthsFromDaySentence(who, isoDay(rows[0].t)))",
+   "to": "void 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMonthsOnWeekly.test.js",
+   "expectRed": "the days held from a later day"
+  },
+  {
+   "id": "MW-5",
+   "mutant": "another symbol's days are not fetched",
+   "file": "app/src/components/chart/engine/dailyReadSupply.js",
+   "from": "return [...new Set([own, ...others])]",
+   "to": "return [own]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMonthsOnWeekly.test.js",
+   "expectRed": "another symbol by month"
+  },
+  {
+   "id": "MW-6",
+   "mutant": "the chart does not wait for the days",
+   "file": "app/src/components/chart/engine/dailyReadSupply.js",
+   "from": "if (needs.some((s) => waits(entryOf(s)))) return { pending: true }",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMonthsOnWeekly.test.js",
+   "expectRed": "waits for them"
+  },
+  {
+   "id": "MW-7",
+   "mutant": "the server gives a week its first day's month",
+   "file": "api/services/script_server_lane.py",
+   "from": "            last[_lane._tf_bucket(iso, \"W\")] = j\n",
+   "to": "            last.setdefault(_lane._tf_bucket(iso, \"W\"), j)\n",
+   "rail": "python -m pytest tests/test_js_months_on_weekly.py -q -p no:cacheprovider",
+   "expectRed": "THE_CASE"
+  },
+  {
+   "id": "MW-8",
+   "mutant": "the alert's diagnostics are silent",
+   "file": "api/services/alert_user_series.py",
+   "from": "                notes.append(said)\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest tests/test_js_months_on_weekly.py -q -p no:cacheprovider",
+   "expectRed": "AN_ALERT_WITHOUT_THE_DAYS"
+  },
+  {
+   "id": "MW-9",
+   "mutant": "the door's check is not handed the days",
+   "file": "api/services/door_self_verify.py",
+   "from": "list(rows), tf, days=days)",
+   "to": "list(rows), tf)",
+   "rail": "python -m pytest tests/test_js_months_on_weekly.py -q -p no:cacheprovider",
+   "expectRed": "THE_DOORS_CHECK"
+  },
+  {
+   "id": "MW-10",
+   "mutant": "a week on a monthly run is blank, not refused",
+   "file": "api/services/alert_user_series.py",
+   "from": "if k_own and k_own[\"tf\"] == \"W\" and str(tf or \"\").strip().upper() == \"M\" and k_own[\"base\"] in read_fns:",
+   "to": "if False:",
+   "rail": "python -m pytest tests/test_js_months_on_weekly.py -q -p no:cacheprovider",
+   "expectRed": "refuses_it_by_name"
+  },
+  {
+   "id": "MW-11",
+   "mutant": "k months back is ignored on the chart",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "Number.isFinite(v[monthOf[j] - back]) ? v[monthOf[j] - back] : null",
+   "to": "Number.isFinite(v[monthOf[j]]) ? v[monthOf[j]] : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMonthsOnWeekly.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "MW-12",
+   "mutant": "k months back is ignored on the server",
+   "file": "api/services/script_server_lane.py",
+   "from": "by_month[month_of[j] - back]",
+   "to": "by_month[month_of[j]]",
+   "rail": "python -m pytest tests/test_js_months_on_weekly.py -q -p no:cacheprovider",
+   "expectRed": "THE_CASE"
+  }
+ ]
+}

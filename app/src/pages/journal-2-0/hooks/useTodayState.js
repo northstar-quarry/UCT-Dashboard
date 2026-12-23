@@ -6,7 +6,7 @@
  * a single cached call). Today IGNORES the global Scope, so this hook never reads
  * useScope — the surface handles the muted note.
  *
- * Returns `{ session, zeroData, allAccounts, isLoading }`:
+ * Returns `{ session, zeroData, allAccounts, isLoading, failed, failures }`:
  *   - session:  'premarket' | 'market' | 'postclose'
  *       premarket = isPremarket · market = isOpen · postclose = the rest
  *       (weeknights, weekends, and the after-hours/extended window all read as
@@ -23,6 +23,11 @@
  *   - allAccounts: the "_all_"/null aggregate selection.
  *   - isLoading: any of the underlying position / option / comparison fetches is
  *       still loading — the surface shows a skeleton until this settles.
+ *   - failed / failures: one of those reads FAILED with nothing to show. Then the
+ *       surface cannot tell a fresh account from an established one, so zeroData is
+ *       false and the surface says what did not load, with Try again (top-tier audit
+ *       round 2, Lane E2: a failed positions read showed the fresh-account onboarding,
+ *       "you have nothing", to a member with positions). `failures` is LoadFailed's list.
  */
 
 import useMarketOpen from '../../../hooks/useMarketOpen'
@@ -41,15 +46,28 @@ export default function useTodayState() {
   const session = isPremarket ? 'premarket' : isOpen ? 'market' : 'postclose'
 
   const { accountId } = useJ2SelectedAccount()
-  const { positions, isLoading: positionsLoading } = useJ2Positions()
-  const { strategies: optionStrategies, isLoading: optionsLoading } =
-    useJ2OptionStrategies({ status: 'open' })
-  const { accounts: comparison, isLoading: comparisonLoading } = useJ2AccountComparison()
+  const {
+    positions, isLoading: positionsLoading, failed: positionsFailed, error: positionsError, refresh: refreshPositions,
+  } = useJ2Positions()
+  const {
+    strategies: optionStrategies, isLoading: optionsLoading, failed: optionsFailed, error: optionsError,
+    refresh: refreshOptions,
+  } = useJ2OptionStrategies({ status: 'open' })
+  const {
+    accounts: comparison, isLoading: comparisonLoading, failed: comparisonFailed, error: comparisonError,
+    refresh: refreshComparison,
+  } = useJ2AccountComparison()
 
   // Not settled until every signal behind zeroData has resolved. On a cold SWR
   // cache all three default to empty, which would otherwise read as zeroData.
   const isLoading = positionsLoading || optionsLoading || comparisonLoading
   const loaded = !isLoading
+  const failures = [
+    { what: 'your open positions', error: positionsFailed ? positionsError : null, retry: refreshPositions },
+    { what: 'your open options', error: optionsFailed ? optionsError : null, retry: refreshOptions },
+    { what: 'your trade history', error: comparisonFailed ? comparisonError : null, retry: refreshComparison },
+  ]
+  const failed = loaded && failures.some((f) => f.error)
 
   const allAccounts = accountId == null || accountId === ALL_ACCOUNTS
 
@@ -62,9 +80,10 @@ export default function useTodayState() {
 
   const zeroData =
     loaded &&
+    !failed &&
     positions.length === 0 &&
     optionStrategies.length === 0 &&
     tradeCount === 0
 
-  return { session, zeroData, allAccounts, isLoading }
+  return { session, zeroData, allAccounts, isLoading, failed, failures }
 }

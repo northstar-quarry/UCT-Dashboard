@@ -37,7 +37,7 @@
 }
 
 .sidePanel {
-  flex: 0 0 clamp(320px, 42vw, 460px);
+  flex: 0 0 var(--sheet-dock-w); /* one width for every docked pane (styles/mobileTokens.css) */
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -173,6 +173,8 @@
 }
 .chgUp { color: var(--success-ink); }
 .chgDown { color: var(--danger-ink); }
+/* A move that rounds to 0.00% (or none): grey, never green (lib/presentation/quoteFormat.quoteTone). */
+.chgFlat { color: var(--text-muted); }
 
 /* The timeframe pill — top-right of the strip (moved up from the bottom
    toolbar 2026-09-11 so that row can carry shortcut tools). The primary
@@ -294,6 +296,11 @@
   flex-direction: column;
   background: var(--bg);
 }
+/* Lane M: a page opened from the chart slides in from the right, like a pushed screen (its content is there from the
+   first frame; only its position moves). Not when a door opened it as the tab's first screen. Reduce Motion: off
+   (tokens.css). */
+.widgetScreenPushed { animation: widgetScreenIn var(--duration-normal) var(--ease-out); }
+@keyframes widgetScreenIn { from { transform: translateX(100%); } to { transform: none; } }
 
 .screenHeader {
   flex: 0 0 auto;

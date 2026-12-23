@@ -142,7 +142,7 @@ def test_THE_SUPPLY_a_script_that_declares_reads_is_given_them_as_the_alert_lane
     asked = {}
     monkeypatch.setattr(aus, "_script_read_fns", lambda d, definition: asked.setdefault("reads", definition) and {"k": 1})
     monkeypatch.setattr(aus, "_script_data_fns", lambda d, definition: {"FRED:DGS10": object()})
-    monkeypatch.setattr(aus, "_script_reads_supply", lambda definition, fns, rows, tf: {"symbols": ["SPY"], "read": len})
+    monkeypatch.setattr(aus, "_script_reads_supply", lambda definition, fns, rows, tf, **_k: {"symbols": ["SPY"], "read": len})
     monkeypatch.setattr(aus, "_script_data_supply", lambda fns, rows, tf, sym: {"FRED:DGS10": [None] * len(rows)})
     kw = dsv.js_supply(JS_READS, "AAPL", "D")(LONG[:300])
     assert asked["reads"]["compute"] == {"symbols": ["SPY"], "timeframes": [], "data": ["FRED:DGS10"]}

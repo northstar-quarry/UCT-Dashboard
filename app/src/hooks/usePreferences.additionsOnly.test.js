@@ -110,6 +110,7 @@ const JSXParser = Parser.extend(jsx())
 const BASELINE_KEYS = {
   alert_sound: 'scalar',
   alert_sound_type: 'scalar',
+  app_onboarding: 'scalar',  // Lane R2 2026-12-22: 'done' once the phone app's first-run cards are finished or skipped
   journal_onboarding_dismissed: 'scalar',  // Lane L3 / D25 2026-12-20: '1' once the Journal getting-started card is closed
   breadth_widget_settings: 'structured',
   calendar_event_types_v2: 'structured',

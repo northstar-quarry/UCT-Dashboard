@@ -7,6 +7,11 @@
  * from the box at the top; each active alert shows when it was created and a live
  * "Price above / below" status vs its level. Recently-triggered alerts list below.
  *
+ * ⭐ Lane R1 (2026-12-22): every alert kind the phone sheet has. The quick-add takes Price or "% move today", Goes off
+ * (once / every time) and Expires, in the phone's words (lib/alertKinds.js); the list reads the full key
+ * (`include_moves=true`) and says each alert's options; an armed alert's pencil opens it in the chart's alert card
+ * (AlertSpotlightCard), which edits level, side, once / every time and expiry.
+ *
  * Appearance (canvas + text color + text size) is a per-widget ⚙ blob persisted
  * like the other widget settings; a widget with NO explicit look follows the app
  * theme (light → white canvas + dark text, OLED → black canvas + light text).
@@ -16,6 +21,12 @@ import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { alertRefusal } from '../../../lib/priceAlert'
 import { createPriceAlert } from '../../../hooks/useWatchlistAlerts'
+import {
+  PCT_MOVE, alertState, expiredOn, followsLine, isMoveAlert, levelOk, moveText, newAlertBody, optionTags, renewBody,
+} from '../../../lib/alertKinds'
+import { deletePriceAlert } from '../../../hooks/priceAlertEdits'
+import { setAlertSpotlight } from '../../../lib/alertSpotlight'
+import AlertOptionSelects from '../AlertOptionSelects'
 import { useWorkspace } from '../WorkspaceContext'
 import { useAuth } from '../../../context/AuthContext'
 import usePreferences from '../../../hooks/usePreferences'
@@ -103,7 +114,7 @@ export default function AlertsWidget({
     return menuThemeVars(canvas) || {}
   }, [settings])
 
-  // ── Alerts data (active + triggered) — ALL of the user's, chart-independent ──
+  // ── Alerts data (active + triggered, % move ones included) — ALL of the user's, chart-independent ──
   const { data, mutate } = useSWR(
     user && !frozenAlerts ? ALERTS_URL : null,
     fetcher,
@@ -114,11 +125,22 @@ export default function AlertsWidget({
     [frozenAlerts, data],
   )
 
-  const active = useMemo(() => allAlerts.filter(a => a.is_active), [allAlerts])
+  // Lane R1 #2: armed, went off, or EXPIRED (its expiry passed before it went off: listed as such, never silently
+  // gone and never "triggered"). A frozen capture is read off its own rows, never today's clock.
+  const stateOf = useCallback(
+    (a) => (frozenAlerts ? (a.is_active ? 'armed' : alertState(a, new Date(8.64e15))) : alertState(a)),
+    [frozenAlerts],
+  )
+  const active = useMemo(() => allAlerts.filter(a => stateOf(a) === 'armed'), [allAlerts, stateOf])
   const triggered = useMemo(
-    () => allAlerts.filter(a => !a.is_active)
+    () => allAlerts.filter(a => stateOf(a) === 'fired')
       .sort((x, y) => String(y.triggered_at || '').localeCompare(String(x.triggered_at || ''))),
-    [allAlerts],
+    [allAlerts, stateOf],
+  )
+  const expired = useMemo(
+    () => allAlerts.filter(a => stateOf(a) === 'expired')
+      .sort((x, y) => String(y.expires_at || '').localeCompare(String(x.expires_at || ''))),
+    [allAlerts, stateOf],
   )
 
   // Live prices for every symbol we're showing, for the price-vs-level status.
@@ -140,22 +162,48 @@ export default function AlertsWidget({
   )
   useWidgetDoor(() => ({ capture: () => (journalDoor && !readOnly && allAlerts.length > 0 ? { kind: 'alerts', capture: doorCapture(), label: `${active.length} alerts` } : null) }))
 
-  // ── Quick-add — any ticker, a level, above/below ──
+  // ── Quick-add — any ticker, a price or a % move today, above/below, once or every time, an expiry ──
   const [ticker, setTicker] = useState('')
   const [dir, setDir] = useState('above')
   const [priceStr, setPriceStr] = useState('')
+  const [kind, setKind] = useState('price')      // 'price' | 'pct_move'
+  const [repeat, setRepeat] = useState(false)
+  const [expiry, setExpiry] = useState('never')
   const [addRefused, setAddRefused] = useState(null)
+  const move = kind === PCT_MOVE
   const cleanTicker = ticker.trim().toUpperCase()
-  const canAdd = !!cleanTicker && Number.isFinite(Number(priceStr)) && Number(priceStr) > 0
+  const canAdd = !!cleanTicker && levelOk(kind, priceStr, dir)
   const addAlert = useCallback(async () => {
     if (!canAdd) return
-    const refused = alertRefusal(await createPriceAlert({ sym: cleanTicker, target_price: Number(priceStr), direction: dir }))
+    // A plain alert (price, once, never expires) is `{sym, target_price, direction}`, as before; only a chosen
+    // option adds its key (the phone sheet's body).
+    const refused = alertRefusal(await createPriceAlert(newAlertBody({
+      sym: cleanTicker, kind, value: priceStr, direction: dir, repeat, expiry,
+    })))
     setAddRefused(refused)
     if (refused) return                     // what was typed stays, to be corrected
     setTicker('')
     setPriceStr('')
     mutate()
-  }, [canAdd, cleanTicker, priceStr, dir, mutate])
+  }, [canAdd, cleanTicker, priceStr, dir, kind, repeat, expiry, mutate])
+
+  // An armed alert's pencil: its own card on the chart (level, side, once / every time, expiry), the same editor a
+  // notification opens. The linked chart follows the symbol.
+  const editAlert = useCallback((a) => {
+    goToSym(a.sym)
+    setAlertSpotlight({ id: a.id, sym: String(a.sym || '').toUpperCase() })
+  }, [goToSym])
+
+  // Renew an expired alert in one tap: the same alert with a fresh expiry; the expired row is cleared once it is set.
+  const [renewing, setRenewing] = useState(null)
+  const renewAlert = useCallback(async (a) => {
+    setRenewing(a.id)
+    const why = alertRefusal(await createPriceAlert(renewBody(a)))
+    setAddRefused(why)                     // a refused renew says why, on the same line as a refused add
+    if (!why) await deletePriceAlert(a.id)
+    setRenewing(null)
+    mutate()
+  }, [mutate])
 
   const removeAlert = useCallback(async (id) => {
     try {
@@ -164,12 +212,14 @@ export default function AlertsWidget({
     } catch { /* non-fatal */ }
   }, [mutate])
 
-  const renderRow = (a, isTriggered) => {
+  const renderRow = (a, isTriggered, isExpired = false) => {
     const dirCls = a.direction === 'above' ? styles.above : styles.below
     const live = isTriggered ? null : (frozenAlerts ? (a.priceAtCapture ?? null) : liveFor(a.sym))
     const level = frozenAlerts ? (a.levelAtCapture ?? Number(a.target_price)) : levelNow(a)
     const priceAbove = live != null ? live >= level : null
     const dirWord = a.direction === 'above' ? 'above ' : 'below '
+    const isMove = isMoveAlert(a)
+    const tags = optionTags(a)
     return (
       <div
         key={a.id}
@@ -186,7 +236,9 @@ export default function AlertsWidget({
           <div className={styles.line1}>
             <span className={styles.rowSym}>{a.sym}</span>
             <span className={styles.cond}>
-              {a.alert_type === 'line'
+              {isMove
+                ? <span className={styles.target}>{moveText(a)}</span>
+                : a.alert_type === 'line'
                 ? <>{dirWord}line <span className={styles.target}>${fmtPrice(a.target_price)}</span></>
                 : a.alert_type === 'trendline'
                   ? <>{dirWord}trendline <span className={styles.target}>${fmtPrice(level)}</span></>
@@ -194,19 +246,32 @@ export default function AlertsWidget({
             </span>
           </div>
           <div className={styles.sub}>
-            {isTriggered
+            {isExpired
+              ? `Expired${expiredOn(a) ? ` ${expiredOn(a)}` : ''} before it went off`
+              : isTriggered
               ? (fmtDate(a.triggered_at) ? `Triggered ${fmtDate(a.triggered_at)}` : 'Triggered')
               : (fmtDate(a.created_at) ? `Set ${fmtDate(a.created_at)}` : '')}
+            {tags && !isExpired && <span data-testid="alert-row-tags">{fmtDate(isTriggered ? a.triggered_at : a.created_at) ? tags : tags.replace(/^ · /, '')}</span>}
           </div>
           {/* the server's own sentence for an alert it can never check (alert_checkability.note) */}
           {!isTriggered && a.check_note && <div className={styles.refused} data-testid="alert-check-note">{a.check_note}</div>}
         </div>
-        {!isTriggered && (
+        {!isTriggered && !isMove && (
           <span className={styles.right}>
             <span className={`${styles.status}${priceAbove == null ? '' : priceAbove ? ' ' + styles.statusAbove : ' ' + styles.statusBelow}`}>
               {priceAbove == null ? '—' : priceAbove ? 'Price above' : 'Price below'}
             </span>
           </span>
+        )}
+        {!readOnly && isExpired && (
+        <button type="button" className={styles.renewBtn} data-testid="alert-row-renew" disabled={renewing === a.id}
+          onClick={(e) => { e.stopPropagation(); renewAlert(a) }} aria-label={`Renew the ${a.sym} alert`}>Renew</button>
+        )}
+        {!readOnly && !isTriggered && !followsLine(a) && (
+        <button type="button" className={styles.delBtn} data-testid="alert-row-edit"
+          onClick={(e) => { e.stopPropagation(); editAlert(a) }} title="Edit alert" aria-label={`Edit the ${a.sym} alert`}>
+          <UIcon name="edit" size={13} strokeWidth={2.2} gold={false} />
+        </button>
         )}
         {!readOnly && (
         <button type="button" className={styles.delBtn} data-guide="alerts.delete" onClick={(e) => { e.stopPropagation(); removeAlert(a.id) }} title="Delete alert" aria-label="Delete alert">
@@ -328,19 +393,19 @@ export default function AlertsWidget({
             type="button"
             className={`${styles.dirBtn} ${styles.dirBtnAbove}${dir === 'above' ? ' ' + styles.dirBtnOn : ''}`}
             onClick={() => setDir('above')}
-          >Above</button>
+          >{move ? 'Up' : 'Above'}</button>
           <button
             type="button"
             className={`${styles.dirBtn} ${styles.dirBtnBelow}${dir === 'below' ? ' ' + styles.dirBtnOn : ''}`}
             onClick={() => setDir('below')}
-          >Below</button>
+          >{move ? 'Down' : 'Below'}</button>
         </span>
-        <Input aria-label="Price"
+        <Input aria-label="Price" {...(move ? { 'aria-label': 'Move in percent' } : {})}
           className={styles.priceInput}
           type="number"
           inputMode="decimal"
           step="0.01"
-          placeholder="Price"
+          placeholder={move ? '%' : 'Price'}
           value={priceStr}
           onChange={e => setPriceStr(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') addAlert() }}
@@ -348,6 +413,8 @@ export default function AlertsWidget({
         <button type="button" className={styles.addBtn} data-guide="alerts.set" onClick={addAlert} disabled={!canAdd}>
           <UIcon name="bell" size={11} gold={false} /> Set
         </button>
+        <AlertOptionSelects className={styles.quickOptions} kind={kind} onKind={setKind}
+          repeat={repeat} onRepeat={setRepeat} expiry={expiry} onExpiry={setExpiry} />
       </div>
       )}
 
@@ -355,7 +422,7 @@ export default function AlertsWidget({
 
       {/* Body */}
       <div className={styles.list}>
-        {active.length === 0 && triggered.length === 0 && (
+        {active.length === 0 && triggered.length === 0 && expired.length === 0 && (
           <div className={styles.empty}>
             <span className={styles.emptyIcon}><UIcon name="bell" size={26} /></span>
             No alerts yet.<br />Add one above — any ticker, a price, above or below.
@@ -373,6 +440,13 @@ export default function AlertsWidget({
           <>
             <div className={styles.sectionLabel}>Recently triggered</div>
             {triggered.slice(0, 12).map(a => renderRow(a, true))}
+          </>
+        )}
+
+        {expired.length > 0 && (
+          <>
+            <div className={styles.sectionLabel}>Expired · {expired.length}</div>
+            {expired.slice(0, 12).map(a => renderRow(a, true, true))}
           </>
         )}
       </div>

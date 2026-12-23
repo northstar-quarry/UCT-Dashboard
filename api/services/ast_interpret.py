@@ -5306,6 +5306,8 @@ def interpret(ast: Any, bars: List[dict],
     # (``interpret.js::interpret``)
     if tree_reads_daily(ast):
         return _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts)
+    if _month_days(opts) and _reads_month_here(ast):
+        return _interpret_months_on_days(ast, bars, inputs, budget, scalars, opts)
     probe = (opts or {}).get("prefixProbe")
     probing = isinstance(probe, (int, float)) and not isinstance(probe, bool)
     # C36 -- a tree whose ``time(<tf>)`` / ``time_close(<tf>)`` cannot be answered
@@ -5546,22 +5548,23 @@ def daily_read_key(node: Any) -> str:
     return _DAILY_LEAF_PREFIX + json.dumps(node, sort_keys=True, separators=(",", ":"))
 
 
-def _with_daily_leaves(tree: Any, reads: List[Tuple[Any, str]], named: Optional[Dict[str, str]] = None) -> Any:
+def _with_daily_leaves(tree: Any, reads: List[Tuple[Any, str]], named: Optional[Dict[str, str]] = None,
+                       is_read: Any = None, holds: Any = None) -> Any:
     """The tree with each top-level daily read replaced by a leaf (path copy); the same read written twice is one leaf
     and one column. Mirrors ``withDailyLeaves``."""
     named = {} if named is None else named
     if not isinstance(tree, dict):
         return tree
-    if is_daily_read(tree):
+    if (is_read or is_daily_read)(tree):
         key = daily_read_key(tree)
         if key not in named:
             named[key] = "%s%d" % (_DAILY_LEAF_PREFIX, len(reads))
             reads.append((tree, named[key]))
         return {"type": "series", "name": named[key]}
     args = tree.get("args")
-    if not isinstance(args, list) or not tree_reads_daily(tree):
+    if not isinstance(args, list) or not (holds or tree_reads_daily)(tree):
         return tree
-    return dict(tree, args=[_with_daily_leaves(a, reads, named) for a in args])
+    return dict(tree, args=[_with_daily_leaves(a, reads, named, is_read, holds) for a in args])
 
 
 def _json_tag(x: Any) -> str:
@@ -5674,6 +5677,84 @@ def today_values(tag: Any, rows: List[dict], today_rows: Sequence[Optional[Mappi
                     _TODAY_MEMO.popitem(last=False)
         out.append(v)
     return out
+
+
+# ⭐⭐⭐ (2026-12-22) A FORMULA'S MONTH ON A WEEKLY CHART IS THE CALENDAR MONTH (``interpret.js::interpretMonthsOnDays``, the twin,
+# states the rule): ``opts["monthDays"] = {"bars", "symbols"}``, the days handed beside the weeks. No days: the weeks are
+# grouped, as before.
+def _is_month_read(node: Any) -> bool:
+    return isinstance(node, Mapping) and node.get("type") == "tf" and str(node.get("value")) == "M"
+
+
+def month_read_symbols(tree: Any) -> List[str]:
+    """Whose months this tree reads: ``""`` its own symbol, else the ticker of the ``sym`` around the read."""
+    out: set = set()
+    stack = [(tree, "")]
+    while stack:
+        node, who = stack.pop()
+        if not isinstance(node, Mapping):
+            continue
+        if _is_month_read(node):
+            out.add(who)
+        under = node["value"].strip().upper() if node.get("type") == "sym" and isinstance(node.get("value"), str) else who
+        args = node.get("args")
+        if isinstance(args, list):
+            stack.extend((a, under) for a in args)
+    return sorted(out)
+
+
+def _reads_month_here(tree: Any) -> bool:
+    """A month of the bars IN HAND, not inside another read (whose own pass places it)."""
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, Mapping):
+            continue
+        if _is_month_read(node):
+            return True
+        args = node.get("args")
+        if node.get("type") not in ("tf", "tf_live", "tf_merge", "sym", "ltf") and isinstance(args, list):
+            stack.extend(args)
+    return False
+
+
+def _month_days(opts: Any) -> Optional[List[Any]]:
+    days = (opts or {}).get("monthDays")
+    rows = days.get("bars") if isinstance(days, Mapping) and str((opts or {}).get("tf")).upper() == "W" else None
+    return rows if isinstance(rows, list) and rows else None
+
+
+def _interpret_months_on_days(ast, bars, inputs, budget, scalars, opts) -> List[MaybeNum]:
+    _assert_sym_placement(ast, evaluating=True, supplied=(opts or {}).get("symbols"))
+    days = _month_days(opts)
+    chart = bars if isinstance(bars, list) else []
+    last_day: Dict[Any, int] = {}
+    for j, d in enumerate(days):
+        iso = _iso_day(d.get("t"))
+        if iso:
+            last_day[_tf_bucket(iso, "W")] = j
+    at = [last_day.get(_tf_bucket(iso, "W"), -1) if iso else -1 for iso in (_iso_day(b.get("t")) for b in chart)]
+    reads: List[Tuple[Any, str]] = []
+    leaf_tree = _with_daily_leaves(ast, reads, None, _is_month_read, _reads_month_here)
+    child_opts = {k: v for k, v in opts.items() if k not in (
+        "monthDays", "symbols", "frames", DAILY_READ_COLUMNS, "historyFromListing", "listingStart", "barIndexAbsolute", "lowerTf",
+        "prefixProbe")}
+    child_opts.update(tf=DAILY_READ, newestBarIsForming=None, chartClockSink={})
+    columns: Dict[str, List[float]] = {}
+    for node, name in reads:
+        col = [NAN if v is None else float(v) for v in interpret(node, days, inputs, budget, scalars, child_opts)]
+        columns[name] = [col[j] if j >= 0 else NAN for j in at]
+    out = interpret(leaf_tree, bars, inputs, budget, scalars, dict(opts, **{DAILY_READ_COLUMNS: {"bars": chart, "columns": columns}}))
+    column = [NAN if v is None else float(v) for v in out]
+    reach = max_lookback(leaf_tree)
+    for c in columns.values():
+        last = -math.inf
+        for i, v in enumerate(c):
+            if math.isnan(v):
+                last = i
+            if i - last <= reach:
+                column[i] = NAN
+    return [None if math.isnan(v) else v for v in column]
 
 
 def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[MaybeNum]:
@@ -9593,7 +9674,10 @@ def _interpret_column(ast: Any, bars: List[dict],
             # its listing here and not in the chart lane.
             child = _to_column(
                 interpret(n["args"][0], series, inputs=inputs, budget=budget,
-                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None)),
+                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None, **(
+                              # the months of THIS symbol are its own days' (``_interpret_months_on_days``)
+                              {"monthDays": {"bars": ((opts["monthDays"].get("symbols") or {}).get(ticker))}}
+                              if (opts or {}).get("monthDays") else {}))),
                 len(series))
 
             # ⭐ ALIGNED ON THE BAR’S OWN `t`, EXACT MATCH, NEVER FORWARD-FILLED.

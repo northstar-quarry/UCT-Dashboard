@@ -68,7 +68,7 @@ def _main_src():
 def _if_block_lines(src):
     """(first line, last line) of the poller's `if` statement, by AST."""
     for node in ast.walk(ast.parse(src)):
-        if isinstance(node, ast.If) and "TWITTERAPI_IO_ENABLED" in ast.unparse(node.test):
+        if isinstance(node, ast.If) and "_tw_io.polling_enabled()" in ast.unparse(node.test):
             return node.lineno, node.end_lineno
     raise AssertionError("the poller's `if` was not found")
 

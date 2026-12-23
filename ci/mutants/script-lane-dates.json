@@ -33,10 +33,19 @@
    "id": "SLD-4",
    "mutant": "the chart's sandbox stops handing the prelude the bar's time (the payload drops barTimeMs)",
    "file": "app/src/components/chart/engine/jsLane/jsRun.js",
-   "from": "      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, barTimeMs(b.t)]),",
+   "from": "      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, b.ms !== undefined ? b.ms : barTimeMs(b.t)]),",
    "to": "      bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, b.t]),",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTimeParity.test.js",
    "expectRed": "daily"
+  },
+  {
+   "id": "SLD-5",
+   "mutant": "the worker's rows have their time read a second time",
+   "file": "app/src/components/chart/engine/jsLane/jsWorkerCore.js",
+   "from": "ms: orNull(p[k + 5])",
+   "to": "t: orNull(p[k + 5])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTimeParity.test.js",
+   "expectRed": "the chart's worker gives"
   }
  ]
 }

@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Scoring run X056: a data read the chart's timeframe does not serve never stops the whole script indicator. The days since a report are placed on a week and a month, counted to the bar's last session (today while it is being made); a read that needs daily bars is blank and named. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "OFFTF-1",
+   "mutant": "the days since a report kept to the catalogue's daily chart",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "|| read.derive === 'daysSince') return FINANCIAL_TIMEFRAMES",
+   "to": ") return FINANCIAL_TIMEFRAMES",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "THE CASE: a weekly chart draws the pane"
+  },
+  {
+   "id": "OFFTF-2",
+   "mutant": "the count taken to the day the bar is stamped with",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "    if (tfCode !== 'D') {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "each week counts to its last session"
+  },
+  {
+   "id": "OFFTF-3",
+   "mutant": "the bar still being made counted to its last session, a day not reached yet",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "today >= open && today < close ? today : close",
+   "to": "close",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "the week still being made counts to today"
+  },
+  {
+   "id": "OFFTF-4",
+   "mutant": "a finished bar counted on to today",
+   "file": "app/src/components/chart/engine/pineFinancial.js",
+   "from": "today >= open && today < close ? today : close",
+   "to": "today",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "each week counts to its last session"
+  },
+  {
+   "id": "OFFTF-5",
+   "mutant": "a read off its timeframe stops the run again",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "NOT_ON_THIS_TIMEFRAME.has(settled.code)\n",
+   "to": "false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "the move across a report on a weekly chart"
+  },
+  {
+   "id": "OFFTF-6",
+   "mutant": "a read off its timeframe said to have no data",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "      if (offTimeframe) unserved[id] = settled.code\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "the move across a report on a weekly chart"
+  },
+  {
+   "id": "OFFTF-7",
+   "mutant": "a report after the week's first count is held to 4 days",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "barDays > 8 ? 31 : barDays > 2 ? 7 : 4",
+   "to": "4",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "a monthly chart, counted to the month"
+  },
+  {
+   "id": "OFFTF-8",
+   "mutant": "a first count of any length marks a report",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "x <= (barDays > 8 ? 31 : barDays > 2 ? 7 : 4)",
+   "to": "true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "a chart that starts mid-quarter marks no report"
+  },
+  {
+   "id": "OFFTF-9",
+   "mutant": "\"a report?\" answered no where the read has no value at all",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "m.blank ? null : ",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "a chart of two weeks"
+  },
+  {
+   "id": "OFFTF-10",
+   "mutant": "the gap left blank and not said",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  if (__parts.gapBlank()) meta.gapBlank = true;",
+   "to": "  ",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "gap` on a weekly chart is blank and named"
+  },
+  {
+   "id": "OFFTF-11",
+   "mutant": "a week's own move handed out as the report's gap",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "get gap() { gapAsked = true; return null; }",
+   "to": "gap: earnMemo.gap[__i]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/scriptReadsOffTheirTimeframe.test.js",
+   "expectRed": "gap` on a weekly chart is blank and named"
+  }
+ ]
+}

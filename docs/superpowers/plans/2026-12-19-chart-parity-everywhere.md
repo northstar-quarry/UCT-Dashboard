@@ -46,3 +46,16 @@ page have different visuals and headers and font sizes ... they need to always b
 - Breadth drill chart: deliberately on the "scan" template (clean price pane; the member's full stack
   left the price pane a fifth of the height). Left as is; follow the main chart instead?
 - IntradayDayPopover: its own VWAP/overlays on a 5m day view; main-chart indicators would double them.
+
+## Part 3 — the Notebook (missed by the audit above, owner-found 2026-12-22)
+
+The audit table was typed by hand and left out `ChartEmbed`: every chart in a note (`/chart`, `/mtf`, `/compare`, `/vs`,
+chart sets), the trade canvas cards and Replay. A note chart drew the settings stamped at insert, with no header.
+
+- A note chart draws the main chart live and writes edits to it. Symbol, timeframe, date window and drawings stay the note's.
+- A chart frozen on an earlier day hides the day change and stats: they are today's facts.
+- Replay (`BarReplay`) takes the main chart's canvas, grid and candles.
+- `components/chart/pane/mainChartParity.rail.test.js` derives every chart mount from the source. It replaces the hand list:
+  a new mount follows the main chart or is named there with a reason.
+
+Next (owner go 2026-12-22): a "use as my main chart" choice, the other note widgets' look, Replay's indicators and volume.

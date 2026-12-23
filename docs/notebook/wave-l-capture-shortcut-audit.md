@@ -14,6 +14,10 @@ Measured, not recalled — `grep` over `app/src` for modifier key handlers:
 | `Cmd/Ctrl+K` | `CommandPalette.jsx:98` | global |
 | `Cmd/Ctrl+Shift+V` | `usePushToTalkHotkey.js:15` | global (push-to-talk) |
 | `Cmd/Ctrl+Shift+T` | `usePushToTalkHotkey.js:18` | global (read aloud) |
+
+> 2026-12-22: that row is Train Me (not read aloud), and Train Me moved to `Cmd/Ctrl+Shift+X`
+> (declaration `voice.trainMe` in `app/src/pages/command/shortcutRegistry.js`), giving
+> `Cmd/Ctrl+Shift+T` back to the browser and the desktop app (reopen closed tab).
 | bare letters `f · j · t · c · x · v · r · h · d` | chart surfaces, editor | scoped |
 
 ⚠️ Noted in passing, **not this wave's to fix**: `Cmd/Ctrl+Shift+T` is the

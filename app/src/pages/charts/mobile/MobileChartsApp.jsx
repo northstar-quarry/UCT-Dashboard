@@ -11,6 +11,7 @@ import usePreferences from '../../../hooks/usePreferences'
 import WidgetHost from '../WidgetHost'
 import { useWorkspace } from '../WorkspaceContext'
 import UIcon from '../../../components/ui/UIcon'
+import useSheetHistory from '../../../components/mobile/useSheetHistory'
 import { labelMap } from '../../../widgets/registry'
 import MobileSymbolStrip from './MobileSymbolStrip'
 import ReviewNavControl, { VARIANTS as NAV_VARIANTS } from '../review/ReviewNavControl'
@@ -39,7 +40,8 @@ import { useVersionHistoryAvailable } from '../VersionHistory'
 import useTracings from '../../../components/chart/useTracings'
 import { tracingLabel } from '../../../components/chart/drawingsStore'
 import { listRecents, pushRecent } from './mobileRecents'
-import { setQuickActionSymbols, haptic } from '../../../lib/nativeBridge'
+import { setQuickActionSymbols, haptic, hasNativeCapability, lockLandscape, unlockOrientation } from '../../../lib/nativeBridge'
+import { registerOfflineChart } from '../../../lib/offlineSnapshot'
 import { watchlistOrder, stepThrough } from '../../../lib/watchlistOrder'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { isInstanceTombstone } from '../../../components/chart/instanceShape'
@@ -214,6 +216,12 @@ export default function MobileChartsApp({
   useChartTouchTuck(chartTouchRef, { enabled: !!chartWidget })
   const otherWidgets = useMemo(() => (widgets || []).filter((w) => w.type !== 'chart'), [widgets])
   const screenWidget = screen ? (widgets || []).find((w) => w.id === screen.id) : null
+  // Lane M (top-tier audit round 2): the phone's widget page is a screen PUSHED over the chart, so it holds one
+  // history entry (the same mechanism that makes Back close a sheet, useSheetHistory.js): Android back, the iOS
+  // edge-swipe and the browser's Back return to the chart instead of leaving the Charts tab. The tablet's docked
+  // panel sits beside the chart and is not a screen, so Back leaves it alone.
+  const closeScreen = useCallback(() => setScreen(null), [])
+  useSheetHistory(!tablet && !!screenWidget && !screen?.landed, closeScreen)
   // only once the member's own layout is in (a default board's widget id would not survive its arrival)
   const landWidget = landType && layoutReady ? (widgets || []).find((w) => w.type === landType) : null
 
@@ -222,7 +230,8 @@ export default function MobileChartsApp({
 
   if (landWidget) {
     setLandType(null)
-    setScreen({ id: landWidget.id, symAtOpen: sym })
+    // `landed`: the door opened this page as the tab's first screen, so there is nothing in the tab to go Back to.
+    setScreen({ id: landWidget.id, symAtOpen: sym, landed: true })
   }
 
   // Every page-open records the chart's symbol at that moment.
@@ -330,7 +339,14 @@ export default function MobileChartsApp({
   // guard every timeframe switch uses), so the new interval's first paint is already the range: never a default frame
   // first and the range after it. The last range picked is remembered on this device.
   const dateNavRef = useRef(null)
-  const onDateNavApi = useCallback((api) => { dateNavRef.current = api }, [])
+  const barsApiRef = useRef(null) // the last chart api, kept past the chart's own unmount for the offline copy below
+  const onDateNavApi = useCallback((api) => { dateNavRef.current = api; if (api) barsApiRef.current = api }, [])
+  // The phone app's offline copy of this chart (lib/offlineSnapshot.js; a no-op without `offline-snapshot`).
+  // Registered once and read through refs: the copy kept on leaving the chart is taken at unmount, never mid-switch
+  // (a symbol switch's commit can still hold the last symbol's candles).
+  const offlineChartRef = useRef(null)
+  offlineChartRef.current = { symbol: sym, tf }
+  useEffect(() => registerOfflineChart(() => ({ ...offlineChartRef.current, bars: barsApiRef.current?.barsTail?.(300) || [] })), [])
   const rangeFrameRef = useRef(null)
   const [rangeKey, setRangeKey] = useState(() => loadRange())
   const shownRange = activeRange(rangeKey, tf)
@@ -366,11 +382,14 @@ export default function MobileChartsApp({
 
   // Full screen: the chart takes the whole screen (CSS, every device). Where the browser can (Android Chrome), the
   // page also goes full screen and asks for landscape; leaving the browser's full screen (back, a swipe) leaves ours.
+  // In the phone app (uct-ios v11 `orientation`) the app turns the screen to landscape itself (a WebView refuses the
+  // Fullscreen API and the orientation lock), and lets go on exit, on leaving the chart and when the app is put away.
   const [fullscreen, setFullscreen] = useState(false)
   const toggleFullscreen = useCallback(() => {
     const d = typeof document !== 'undefined' ? document : null
     if (fullscreen) { setFullscreen(false); return }
     setFullscreen(true)
+    if (hasNativeCapability('orientation')) { lockLandscape(); return }
     try {
       const el = d?.documentElement
       if (d?.fullscreenEnabled && !d.fullscreenElement && typeof el?.requestFullscreen === 'function') {
@@ -385,8 +404,12 @@ export default function MobileChartsApp({
     const d = document
     const onFs = () => { if (!d.fullscreenElement) setFullscreen(false) }
     d.addEventListener('fullscreenchange', onFs)
+    const inApp = hasNativeCapability('orientation')
+    const onHidden = () => { if (d.visibilityState === 'hidden') setFullscreen(false) }
+    if (inApp) d.addEventListener('visibilitychange', onHidden)
     return () => {
       d.removeEventListener('fullscreenchange', onFs)
+      if (inApp) { d.removeEventListener('visibilitychange', onHidden); unlockOrientation() }
       try { window.screen?.orientation?.unlock?.() } catch { /* not locked */ }
       try { if (d.fullscreenElement) Promise.resolve(d.exitFullscreen?.()).catch(() => {}) } catch { /* already out */ }
     }
@@ -715,7 +738,7 @@ export default function MobileChartsApp({
             {/* Phone: the widget page is a full-screen overlay OVER the chart
                 (it never unmounts — returning is instant). */}
             {!tablet && screenWidget && (
-              <div className={styles.widgetScreen}>
+              <div className={`${styles.widgetScreen}${screen.landed ? '' : ` ${styles.widgetScreenPushed}`}`} data-widget-screen="">
                 <div className={styles.screenHeader}>
                   <button type="button" className={styles.screenBack} onClick={() => setScreen(null)}>
                     <UIcon name="chevronRight" size={15} gold={false} style={{ transform: 'rotate(180deg)' }} />

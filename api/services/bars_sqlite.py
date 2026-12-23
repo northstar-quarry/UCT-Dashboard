@@ -64,8 +64,14 @@ class WritePhases:
             return None
 
     def mark(self, name: str) -> None:
+        """The phase `name` ended now. A name marked again (a batch's next group, `put_bars_many`) adds to its phase."""
         now, cpu = self._clock(), self._safe_cpu()
-        self._parts.append((name, now - self._last, cpu - self._clast))
+        for i, (n, d, c) in enumerate(self._parts):
+            if n == name:
+                self._parts[i] = (n, d + now - self._last, c + cpu - self._clast)
+                break
+        else:
+            self._parts.append((name, now - self._last, cpu - self._clast))
         self._last, self._clast = now, cpu
         if name == "lock":                               # the split covers the hold, not the wait for it
             self._u0, self._ut0 = self._safe_usage(), now
@@ -4602,8 +4608,99 @@ def _without_same_many(c, tf: str, rows: list) -> list:
         return rows
 
 
+#: ⭐ A LONG BATCH COMMITS IN SLICES OF WHOLE SERIES (2026-12-22). bars-api 16:46:08-16:46:36Z: the catch-up push after a
+#: restart (`bars_live_store._write_rows` -> put_bars_many, ONE transaction for the whole batch) held the store write
+#: lock 28.6 s; requests waited ~30 s behind it. Now the batch is cut into groups of whole tickers (a group: at least one
+#: ticker, at most about MANY_GROUP_ROWS rows); every group is judged and written exactly as the whole batch was (each
+#: judgement reads per ticker: `_one_writer_yield`, `_without_same_many`, `_history_keys`, `bump_series_revs`), and once
+#: a transaction has held the lock MANY_SLICE_S it COMMITS after its current group and gives the lock to a waiting
+#: writer (`between_write_slices`) before the next group opens the next one. So a series is never split across two
+#: transactions (a reader never sees one half-written), every row lands as the one transaction wrote it, and a batch that
+#: is fast (every live push of a quiet disk) is still ONE transaction: the slice costs nothing until the hold is long.
+#: Kill switch: BARS_WRITE_MANY_SLICE_S=0 (one transaction, as before).
+MANY_SLICE_S = float(os.environ.get("BARS_WRITE_MANY_SLICE_S", "0.25") or 0)
+MANY_GROUP_ROWS = max(1, int(os.environ.get("BARS_WRITE_MANY_GROUP_ROWS", "500")))
+#: The most a writer waits between two slices for a thread already waiting for the lock to take it.
+GIVE_WAY_MAX_S = float(os.environ.get("BARS_WRITE_GIVE_WAY_MAX_S", "0.05"))
+
+
+def between_write_slices() -> float:
+    """Between two slices of a long write (the caller does not hold the store write lock): the market-hours rest
+    (`rth_write_budget.market_rest`), then the lock given to a thread already waiting for it (`LeaderOnlyLock.give_way`;
+    nobody waiting: no wait). Returns the seconds it gave way. Never raises."""
+    try:
+        _rth.market_rest()
+    except Exception:  # noqa: BLE001 - a rest never stops the writer
+        pass
+    return _WRITE_LOCK.give_way(GIVE_WAY_MAX_S)
+
+
+def _ticker_groups(rows: list, snapped_rows: list, size: int) -> list:
+    """`rows` and `snapped_rows` ((ticker, tf, ts, ...) tuples) as [(rows, snapped_rows)] groups of WHOLE tickers, in
+    the batch's own order, each of at least one ticker and closed once it holds `size` rows or more."""
+    order: list = []
+    by_t: dict = {}
+    for r in rows:
+        g = by_t.get(r[0])
+        if g is None:
+            g = by_t[r[0]] = ([], [])
+            order.append(r[0])
+        g[0].append(r)
+    for r in snapped_rows:
+        g = by_t.get(r[0])
+        if g is None:
+            g = by_t[r[0]] = ([], [])
+            order.append(r[0])
+        g[1].append(r)
+    groups: list = []
+    cur_r: list = []
+    cur_s: list = []
+    for t in order:
+        gr, gs = by_t[t]
+        cur_r.extend(gr)
+        cur_s.extend(gs)
+        if len(cur_r) + len(cur_s) >= size:
+            groups.append((cur_r, cur_s))
+            cur_r, cur_s = [], []
+    if cur_r or cur_s:
+        groups.append((cur_r, cur_s))
+    return groups
+
+
+def _many_group(c, tf: str, rows: list, snapped_rows: list, ph) -> tuple:
+    """Judge and write ONE group of `put_bars_many` inside the open transaction on `c`: (rows written, snapped rows
+    written, rows that are the stored row itself). The whole batch's own steps, in its own order."""
+    rows = _one_writer_yield(c, tf, rows)
+    if not rows and not snapped_rows:
+        return [], [], 0                                 # the one writer's rows stand
+    _n = len(rows)
+    rows = _without_same_many(c, tf, rows)
+    _same = _n - len(rows)                               # the stored rows themselves: accepted, never rewritten
+    ph.mark("same")
+    if not rows and not snapped_rows:
+        return [], [], _same                             # every row is already stored
+    _kinds: dict = {}
+    _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
+                       _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
+    ph.mark("hist")
+    c.executemany(
+        "INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
+        rows,
+    )
+    if snapped_rows:
+        c.executemany(
+            "INSERT OR IGNORE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
+            snapped_rows,
+        )
+    ph.mark("insert")
+    bump_series_revs(c, {(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows},
+                     history=_hist, changed_from=_hist, change_kind=_kinds)
+    ph.mark("bump")
+    return rows, snapped_rows, _same
+
+
 def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: set | None = None) -> int:
-    """Upsert many tickers' bars of ONE timeframe in a single transaction.
+    """Upsert many tickers' bars of ONE timeframe, every ticker's rows in ONE transaction.
 
     The universe live feed (`bars_live_store`) lands ~10k tickers' newest bucket a
     minute; one `put_bars` per ticker would be ~10k transactions, each taking the
@@ -4612,7 +4709,8 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
     `rejected_out` (review of #2738): the tickers the validity gate refused a bar of are
     added to it, so the live store's per-ticker proof skips only those.
     A row that is the stored row itself is not written, moves no revision and is handed to no derive hook
-    (`_without_same_many`, 2026-12-19); it is counted as accepted, as `put_bars` counts it."""
+    (`_without_same_many`, 2026-12-19); it is counted as accepted, as `put_bars` counts it.
+    A batch that holds the lock MANY_SLICE_S commits in slices of whole tickers (the block above)."""
     rows = []
     snapped_rows = []
     for ticker, bars in (bars_by_ticker or {}).items():
@@ -4626,7 +4724,6 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
             snapped_rows.append((ticker.upper(), tf, int(b["t"]), *_row_values(b)))
     if not rows and not snapped_rows:
         return 0
-    last_lock_err: sqlite3.OperationalError | None = None
     prime_clock()                                        # the clock's one-time seed read, never under the lock
     # the pages the judgement and the write will touch, read in parallel BEFORE the lock (prefetch_write_pages)
     _newest: dict = {}
@@ -4634,68 +4731,79 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
         if r[2] > _newest.get(r[0], r[2] - 1):
             _newest[r[0]] = r[2]
     _pf_ms = prefetch_write_pages(tf, set(_newest), _newest)
-    for attempt in range(3):
-        c, began = None, False
-        try:
-            _ph = WritePhases(f"put_bars_many tf={tf} rows={len(rows) + len(snapped_rows)}"
-                              + (f" prefetch={_pf_ms:.0f}ms" if _pf_ms is not None else ""))
-            with _WRITE_LOCK:
-                _ph.mark("lock")
-                c = _conn()
-                began = _begin_immediate(c)              # the judgement and the write: one transaction
-                _ph.mark("begin")
-                rows = _one_writer_yield(c, tf, rows)
-                if not rows and not snapped_rows:
-                    if began:
-                        c.rollback()                     # the one writer's rows stand: release the write lock
-                        _rolled_back(c)
+    slice_s = MANY_SLICE_S
+    groups = (_ticker_groups(rows, snapped_rows, MANY_GROUP_ROWS) if slice_s > 0 and len(rows) + len(snapped_rows)
+              > MANY_GROUP_ROWS else [(rows, snapped_rows)])
+    wrote_rows: list = []
+    wrote_snapped: list = []
+    same = 0
+    done = 0                                             # groups committed so far
+    try:
+        while done < len(groups):
+            if done:
+                between_write_slices()                   # a writer waiting for the lock takes it before the next slice
+            last_lock_err: sqlite3.OperationalError | None = None
+            for attempt in range(3):
+                c, began = None, False
+                try:
+                    _rows_n = sum(len(g[0]) + len(g[1]) for g in groups[done:])
+                    _ph = WritePhases(f"put_bars_many tf={tf} rows={_rows_n}"
+                                      + (f" slice={done}/{len(groups)}" if len(groups) > 1 else "")
+                                      + (f" prefetch={_pf_ms:.0f}ms" if _pf_ms is not None and not done else ""))
+                    with _WRITE_LOCK:
+                        _ph.mark("lock")
+                        t_held = time.perf_counter()
+                        c = _conn()
+                        began = _begin_immediate(c)          # the judgement and the write: one transaction
+                        _ph.mark("begin")
+                        k, t_rows, t_snapped, t_same = done, [], [], 0
+                        while k < len(groups):
+                            g_rows, g_snapped, g_same = _many_group(c, tf, groups[k][0], groups[k][1], _ph)
+                            t_rows.extend(g_rows)
+                            t_snapped.extend(g_snapped)
+                            t_same += g_same
+                            k += 1
+                            # a caller's open transaction (`began` False) is never cut: it is the caller's to commit
+                            if began and k < len(groups) and time.perf_counter() - t_held >= slice_s:
+                                break
+                        if not t_rows and not t_snapped:
+                            if began:
+                                c.rollback()                 # nothing to write in this slice: release the write lock
+                                _rolled_back(c)
+                        else:
+                            c.commit()
+                            _committed(c)
+                            _ph.mark("commit")
                     _ph.done()
-                    return 0
-                _n = len(rows)
-                rows = _without_same_many(c, tf, rows)
-                _same = _n - len(rows)                   # the stored rows themselves: accepted, never rewritten
-                _ph.mark("same")
-                if not rows and not snapped_rows:
+                    if t_rows or t_snapped:
+                        _track({(r[0], tf) for r in t_rows} | {(r[0], tf) for r in t_snapped})
+                    wrote_rows.extend(t_rows)
+                    wrote_snapped.extend(t_snapped)
+                    same += t_same
+                    done = k
+                    last_lock_err = None
+                    break
+                except sqlite3.OperationalError as e:
                     if began:
-                        c.rollback()                     # every row is already stored: release the write lock
-                        _rolled_back(c)
-                    _ph.done()
-                    return _same
-                _kinds: dict = {}
-                _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
-                                   _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
-                _ph.mark("hist")
-                c.executemany(
-                    "INSERT OR REPLACE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
-                    rows,
-                )
-                if snapped_rows:
-                    c.executemany(
-                        "INSERT OR IGNORE INTO ohlcv(ticker,tf,ts,o,h,l,c,v) VALUES(?,?,?,?,?,?,?,?)",
-                        snapped_rows,
-                    )
-                _ph.mark("insert")
-                bump_series_revs(c, {(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows},
-                                 history=_hist, changed_from=_hist, change_kind=_kinds)
-                _ph.mark("bump")
-                c.commit()
-                _committed(c)
-                _ph.mark("commit")
-            _ph.done()
-            _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
-            if tf in _DERIVE_BASE_TFS:
-                _rederive_above_many(tf, rows + snapped_rows)   # put_bars' own hook, for the whole batch at once
-            return len(rows) + len(snapped_rows) + _same
-        except sqlite3.OperationalError as e:
-            if began:
-                _rollback_quietly(c)
-            if "locked" not in str(e).lower():
-                raise
-            last_lock_err = e
-            time.sleep(0.05 * (attempt + 1))
-    if last_lock_err is not None:
-        raise last_lock_err
-    return 0
+                        _rollback_quietly(c)
+                    if "locked" not in str(e).lower():
+                        raise
+                    last_lock_err = e
+                    time.sleep(0.05 * (attempt + 1))
+            if last_lock_err is not None:
+                raise last_lock_err
+    except BaseException:
+        # ⛔ (review of #6038, M2) a later slice failed: the slices already COMMITTED still get their derive hook, or
+        # their 15m/30m/60m stay stale (a re-push finds the rows stored and hands them to no hook), then the error
+        if (wrote_rows or wrote_snapped) and tf in _DERIVE_BASE_TFS:
+            try:
+                _rederive_above_many(tf, wrote_rows + wrote_snapped)
+            except Exception as e:  # noqa: BLE001 - the write's own error is the one raised
+                _logger.warning(f"[sqlite] put_bars_many tf={tf}: derive hook after a failed slice: {e}")
+        raise
+    if (wrote_rows or wrote_snapped) and tf in _DERIVE_BASE_TFS:
+        _rederive_above_many(tf, wrote_rows + wrote_snapped)   # put_bars' own hook, for the whole batch at once
+    return len(wrote_rows) + len(wrote_snapped) + same
 
 
 # ── PROVIDER CHECK INSTANT OF A WRITE (bar contract, review #1098 F2) ────────────

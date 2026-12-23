@@ -72,6 +72,24 @@ test('S2 an in-page hash link keeps the scroll', async () => {
 })
 
 // Top-tier audit #3: the place outlives the document (lib/scrollMemo.js).
+// Top-tier audit #11: the iOS status-bar tap (bridge v9) scrolls <main> to its top. Red if Layout stops wiring it.
+test('S-tap a tap on the iOS status bar scrolls <main> to its top', async () => {
+  let tap = null
+  window.uctNative = {
+    platform: 'ios', bridgeVersion: 9, capabilities: ['status-bar-tap'],
+    statusBar: { setStyle: () => {}, onTap: (cb) => { tap = cb; return () => { tap = null } } },
+  }
+  try {
+    const { unmount } = renderAt('/a')
+    expect(typeof tap, 'Layout subscribes to the tap').toBe('function')
+    main().scrollTop = 900
+    act(() => { tap() })
+    expect(main().scrollTop).toBe(0)
+    unmount()
+    expect(tap, 'and unsubscribes when it goes').toBe(null)
+  } finally { delete window.uctNative }
+})
+
 test('S3 a fresh document on a page the member was on within 30 min opens where they were', async () => {
   rememberScroll('some-old-entry', '/a', 1400)
   flushScrollMemo(); __resetScrollMemo()

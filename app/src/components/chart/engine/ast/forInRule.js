@@ -22,6 +22,7 @@
 // The HOST lane refuses it by name (`forInMutationRefusal`): its walk is not graded on G01-G07.
 // ⭐⭐ IMP-1 (2026-11-16) — THE RUNTIME LANE SERVES G01-G07 (`FOR_IN_LIVE_WITNESSED_RUNTIME`, below).
 import { splitMethodName } from './ufcs.js'
+import { MATRIX_WRITES } from '../runtime/matrices.js'
 
 /** `<family>.all` sources a walk takes as a SNAPSHOT (A02-A06 witness `box.all`; the host
  *  lane serves the three families under this one rule). `polyline.all` is not here: no
@@ -443,6 +444,76 @@ const closeOf = (toks, open) => {
   return -1
 }
 
+// ── ⭐⭐ ENGINE 130 — `for [key, value] in <map>` ──────────────────────────────────────────────
+//
+// The Pine User Manual, Maps: "Maps maintain insertion order", and a `for…in` over a map hands the
+// key-value pairs in that order. CAPTURED: `vw-w6-forin-map-rddt-1d-2026-11-16` (K01-K03: a map put in the
+// order b, a, c is walked in three passes, b, a, c, each key beside its own value).
+// ⛔ A MAP CHANGED WHILE IT IS WALKED is in no capture (whether a key put during the walk is reached, whether
+// a removed one still is), so the walk is served only where the body provably leaves the map alone.
+
+/** Every `map.*` member that changes the map (Pine reference). */
+export const MAP_MUTATORS = Object.freeze(new Set(['put', 'put_all', 'remove', 'clear']))
+/** ⭐ ENGINE 132 — every `matrix.*` member that changes the matrix, its shape or its cells. A matrix changed
+ *  while `for row in m` walks it is in no reading, so that walk is served under the map's rule. */
+export const MATRIX_MUTATORS = Object.freeze(new Set(Object.keys(MATRIX_WRITES)
+  .filter((name) => MATRIX_WRITES[name] !== 'none').map((name) => name.slice('matrix.'.length))))
+const CHANGES = Object.freeze({ map: MAP_MUTATORS, matrix: MATRIX_MUTATORS })
+const FAMILIES = new Set(['array', 'map', 'matrix'])
+
+/** The targets of every map-changing (or, for `family` `matrix`, matrix-changing) call in the statements, and in every function of the script they call:
+ *  the changed name, or `null` where this reader cannot name it (a call's result, a change inside a called
+ *  function, whose own names mean nothing here). A method spelling (`x.clear()`) is listed whatever `x` is:
+ *  the lane, which knows its type, drops an array's. */
+export function mapChangeTargets(list, { isPunct, isDefined, fnDefs }, family = 'map') {
+  const out = new Set()
+  const seen = new Set()
+  const scan = (items, inFn) => {
+    for (const s2 of items || []) {
+      const ts = s2.header || []
+      for (let i = 0; i < ts.length; i += 1) {
+        const tk = ts[i]
+        if (!tk || tk.kind !== 'ident' || !isPunct(ts[i + 1], '(')) continue
+        const v = String(tk.value)
+        const dot = v.lastIndexOf('.')
+        const recv = dot >= 0 ? v.slice(0, dot) : ''
+        const member = v.slice(dot + 1)
+        if (dot >= 0 && CHANGES[family].has(member) && (recv === family || !FAMILIES.has(recv)) && !isDefined(member)) {
+          let target = recv || null
+          if (recv === family) {
+            const t = ts[i + 2]
+            target = t && t.kind === 'ident' && (isPunct(ts[i + 3], ',') || isPunct(ts[i + 3], ')')) ? String(t.value) : null
+          }
+          out.add(inFn ? null : target)
+        }
+        const fn = fnDefs.has(v) ? v : (dot > 0 && !FAMILIES.has(recv) && fnDefs.has(member) ? member : null)
+        if (fn && !seen.has(fn)) { seen.add(fn); scan(fnDefs.get(fn).body, true) }
+      }
+      scan(s2.sub, inFn)
+    }
+  }
+  scan(list, false)
+  return out
+}
+
+/** Is `name` bound exactly once in `list` (at any depth), to a map (or matrix) made there and then (`map.new<…>()` or
+ *  `map.copy(…)`), never assigned again, and no parameter of any function? Two different names that both are
+ *  hold two different maps: neither can be the other's second name. */
+export function isOwnNewMap(list, name, { isPunct, fnDefs }, family = 'map') {
+  for (const def of fnDefs.values()) {
+    if (def.overloaded || (def.params || []).some((p) => p.name === name)) return false
+  }
+  const mine = bindingsOf([...(list || []), ...[...fnDefs.values()].flatMap((d) => d.body || [])], isPunct)
+    .filter((b) => b.names.includes(name))
+  if (!mine.length || mine.some((b) => b.op !== '=' || b.names.length !== 1)) return false
+  // a function's body is listed twice (in the script and as its definition): one binding, one token
+  if (new Set(mine.map((b) => b.rhs[0])).size !== 1) return false
+  const { rhs } = mine[0]
+  if (!rhs.length || (rhs[0].value !== `${family}.new` && rhs[0].value !== `${family}.copy`)) return false
+  const open = rhs.findIndex((x) => isPunct(x, '('))
+  return open > 0 && closeOf(rhs, open) === rhs.length - 1
+}
+
 export function bodyMayWriteList(list, name, opts) {
   const { allowed = null, isPunct, isDefined, fnDefs, reassignKeepsWalk = false, followHelpers = false } = opts
   const seenFns = new Set()
@@ -494,7 +565,8 @@ export function bodyMayWriteList(list, name, opts) {
         if (allowed && allowed.has(m.method)) continue
         return true
       }
-      const fn = fnDefs.has(v) ? v : (m && fnDefs.has(m.method) ? m.method : null)
+      // `array.sum(x)` is the built-in, whatever function of the script is called `sum`
+      const fn = fnDefs.has(v) ? v : (m && !FAMILIES.has(m.recv) && fnDefs.has(m.method) ? m.method : null)
       if (!fn || !isPunct(nx, '(')) continue
       const close = closeOf(toks, i + 1)
       const args = close > 0 ? toks.slice(i + 2, close) : toks.slice(i + 2)

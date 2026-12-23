@@ -11,13 +11,20 @@
    inside the body. Late content fills space that is already there. Rail:
    `mobile/TickerHubSheet.stableHeight.test.jsx`. */
 .panel { height: min(92vh, 92dvh, 960px); }
+/* Docked (the iPad two-pane, lane R2): the panel is the full height of the dock, top bar to tab bar; the same rule
+   holds, its height never depends on what loads. */
+.panelDocked { height: 100%; }
 
 .body { display: flex; flex-direction: column; gap: var(--space-md); }
 
 .quote { display: flex; align-items: baseline; gap: var(--space-md); }
-.price { font-family: var(--font-mono); font-size: var(--text-2xl); color: var(--text-heading); }
-.up { color: var(--success-ink); font-weight: 600; }
-.down { color: var(--danger-ink); font-weight: 600; }
+/* tabular-nums: the "mono" token (Instrument Sans) has proportional digits, so the largest live number on the phone
+   shifted sideways on every tick until the digits were fixed-width (top-tier audit round 2 §1). */
+.price { font-family: var(--font-mono); font-size: var(--text-3xl); color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.up { color: var(--success-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.down { color: var(--danger-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Unchanged (it rounds to 0.00%) or unknown: grey, never green. Same metrics as .up/.down. */
+.flat { color: var(--text-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .tfRow { display: flex; gap: 6px; }
 .tfChip {
@@ -98,9 +105,11 @@
   .chartWrap {
     height: auto;
     --hub-chart-h: calc(240px + 80px - 28px);
-    /* The pane's chrome above the chart: identity row (34px, ChartsWorkspace `.chartHeaderTop`)
-       + timeframe bar (44px chips + its 1px rule). Measured in WebKit at 834: 34 + 45. */
-    --hub-chart-chrome-h: calc(34px + 45px);
+    /* The pane's chrome above the chart: the identity row (34px, ChartsWorkspace `.chartHeaderTop`;
+       measured in WebKit at 834). The 45px timeframe bar that sat under it is gone (audit #13): the
+       range tabs under the chart are the interval control, with their own 44px reserve outside this box
+       (`.rangeReserve`), so the fallback still holds the block's final height. */
+    --hub-chart-chrome-h: 34px;
   }
   /* While the ChartPane chunk loads, its fallback holds the pane's final height, so the box
      does not grow ~350px (and push the sheet) when the chart mounts (WebKit, slow chunk). */
@@ -122,7 +131,7 @@
     --hub-id-gap: 4px;
     --hub-id-line2-h: 22px;
     --hub-id-row-h: calc(var(--hub-id-line1-h) + var(--hub-id-gap) + var(--hub-id-line2-h) + 4px + 1px);
-    --hub-chart-chrome-h: calc(var(--hub-id-row-h) + 45px);
+    --hub-chart-chrome-h: var(--hub-id-row-h);
   }
 }
 
@@ -169,4 +178,13 @@
   line-height: 1.4;
   margin: 6px 8px;
   overflow-wrap: anywhere;
+}
+
+/* The stock page's chart block, held while its chunk loads (StockPage.module.css .session / .ranges). */
+.sessionReserve { min-height: 20px; }
+.rangeReserve { min-height: 44px; }
+
+/* A pointer that hovers (an iPad trackpad): the action tile under it lifts its edge (lane R2). */
+@media (hover: hover) {
+  .action:not(:disabled):hover { border-color: var(--border-accent); background: var(--bg-hover, var(--bg-elevated)); }
 }
