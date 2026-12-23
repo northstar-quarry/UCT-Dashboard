@@ -147,6 +147,41 @@ describe('tickerUniverse: the common shares beyond the cap universe', () => {
     await ensureCommonShares({ fetchImpl: none })
     expect(isKnownTicker('KIXTR')).toBe(true)
   })
+  // ⭐ (2026-12-23, typed gap T2) the EXACT text of an `other` symbol is listed, so the device lane reads it at the keystroke
+  // Mutation proof (remote runs): the `_other` clause of rankedCompletions removed -> U-T2a red; `_set.has(p)` replaced
+  // by a Set built from `_other` on each call -> U-T2b red.
+  it('U-T2a an `other` symbol typed EXACTLY is listed first; a prefix of one never; a symbol in neither stays unlisted', async () => {
+    const f = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('common-stocks')
+      ? { ready: true, rows: [['ZZSM', 'NYSE'], ['OZK', 'NASDAQ']], other: ['zzsmw', 'KIXTR', 'OZ'] } : { v: 'c', symbols: ['CRM'], pop: [1] }) }))
+    await ensureTickerUniverse({ fetchImpl: f })
+    expect(rankedCompletions('KIXTR', 3), 'CONTROL: before the other symbols are held').toEqual([])
+    expect(await ensureCommonShares({ fetchImpl: f })).toBe(true)
+    expect(rankedCompletions('KIXTR', 3)).toEqual(['KIXTR'])
+    expect(rankedCompletions('kixtr ', 3)).toEqual(['KIXTR'])
+    expect(rankedCompletions('ZZSMW', 3)).toEqual(['ZZSMW'])
+    expect(rankedCompletions('OZ', 3), 'the exact text first, then the shares it starts').toEqual(['OZ', 'OZK'])
+    expect(rankedCompletions('OZ', 1)).toEqual(['OZ'])
+    expect(rankedCompletions('KIX', 3), 'a prefix of one is never completed to it').toEqual([])
+    expect(rankedCompletions('ZZSM', 3), 'nor is the share it extends').toEqual(['ZZSM'])
+    expect(rankedCompletions('KIXTR', 3, { exclude: 'kixtr' }), 'the chart\'s own symbol never').toEqual([])
+    expect(rankedCompletions('QQZZX', 3), 'a symbol in neither list').toEqual([])
+    expect(rankedCompletions('CRM', 3), 'a share as before').toEqual(['CRM'])
+  })
+  it('U-T2b the exact lookup costs one Set read: 20,000 calls over ~20,000 symbols stay far under a keystroke frame', async () => {
+    const pad = (i) => String(i).padStart(5, '0')
+    const other = Array.from({ length: 8000 }, (_, i) => `OT${pad(i)}W`)
+    const rows = Array.from({ length: 12000 }, (_, i) => [`CS${pad(i)}`, 'NYSE'])
+    const f = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('common-stocks')
+      ? { ready: true, rows, other } : { v: 'c', symbols: ['CRM'], pop: [1] }) }))
+    await ensureTickerUniverse({ fetchImpl: f })
+    await ensureCommonShares({ fetchImpl: f })
+    expect(rankedCompletions('OT04321W', 3), 'NON-VACUITY: the exact text is found').toEqual(['OT04321W'])
+    const t0 = performance.now()
+    for (let i = 0; i < 20000; i++) rankedCompletions(`OT${pad(i % 8000)}W`, 3)
+    const ms = performance.now() - t0
+    // measured ~1-3 us a call; a list or Set built per call (8,000 symbols) is ~0.3 ms+ a call, 6 s+ here
+    expect(ms).toBeLessThan(1000)
+  })
   it('a not-ready answer is never adopted nor kept; it is asked again only after COMMON_RETRY_MS, never on every open', async () => {
     const { COMMON_RETRY_MS } = await import('./tickerUniverse')
     expect(COMMON_RETRY_MS).toBe(60000)
