@@ -70,14 +70,18 @@ export function squarify(items, x, y, w, h) {
   return out
 }
 
+/** How wide a symbol is in the app's type, `px` tall: measured, a W is four times an I. */
+export const wideOf = (symbol, px) => px * [...symbol].reduce((n, c) => n + (c === 'W' ? 1.1 : c === 'M' ? 0.92 : c === 'J' ? 0.47 : c === 'I' || c === '.' ? 0.27 : 0.78), 0)
+
 /** Which dots can have their name beside them without one name over another or over a dot: the first ones asked for get
- *  theirs first. `dots`: [{ x, y, r, text }]; returns [{ i, x, y, end }], the left end of each name and its middle. */
-export function placeNames(dots, { left = 0, width, height, letter = 7.8, line = 13, most = 24 }) {
+ *  theirs first. `dots`: [{ x, y, r, text }], `text`: how tall the names are, in px; returns [{ i, x, y, end }], the left end of each name and its middle. */
+export function placeNames(dots, { left = 0, width, height, text = 11, most = 24 }) {
+  const line = text * 1.2
   const taken = []
   const hits = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
   const names = []
   for (let i = 0; i < dots.length && names.length < most; i++) {
-    const d = dots[i], w = d.text.length * letter
+    const d = dots[i], w = wideOf(d.text, text)
     const spots = [[d.x + d.r + 3, d.y], [d.x - d.r - 3 - w, d.y], [d.x - w / 2, d.y - d.r - line / 2 - 1], [d.x - w / 2, d.y + d.r + line / 2 + 1]]
     const spot = spots.map(([x, y]) => ({ x0: x, x1: x + w, y0: y - line / 2, y1: y + line / 2 }))
       .find(b => b.x0 >= left && b.x1 <= width && b.y0 >= 0 && b.y1 <= height && !taken.some(t => hits(t, b))

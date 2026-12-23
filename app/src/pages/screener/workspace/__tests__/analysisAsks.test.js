@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest'
 import { COMPARE, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
 import { askGroups, askPoints, barPart, barsLit, boxPart, fieldsWanted, groupPart, listAsked, namesPart, optionsFrom, rulesOf, sayWidget, shownBy, yesPart } from '../analysis/asks'
 import { isSigned, midLabel, readFields, sayTick, sayValue, wordOf } from '../analysis/fields'
-import { axisOf, placeNames, squarify, ticksOf } from '../analysis/geometry'
+import { axisOf, placeNames, squarify, ticksOf, wideOf } from '../analysis/geometry'
 
 const F = (key, type, over = {}) => ({ key, column: key, label: key, type, category: 'tech', presets: [], ...over })
 const CANDLES = F('candle_type', 'enum', { column: 'candle_matches', label: 'Candle', presets: [{ label: 'Hammer', op: 'contains', value: ',hammer,' }, { label: 'Doji', op: 'contains', value: ',doji,' }] })
@@ -210,11 +210,14 @@ describe('where things go', () => {
     const names = placeNames(dots, { width: 200, height: 100 })
     expect(names.map(n => n.i)).toEqual([0, 1, 2])
     expect(names[0].x).toBeLessThan(50) // the dot beside it has the place on its right
-    expect(names[2].x + 4 * 7.8).toBeLessThanOrEqual(197 - 3)
+    expect(names[2].x + wideOf('WIDE', 11)).toBeLessThanOrEqual(197 - 3)
+    // By its own letters: four wide ones do not fit where four narrow ones do, and larger text needs more room.
+    const at = (text, px) => placeNames([{ x: 160, y: 50, r: 3, text }], { width: 200, height: 100, text: px })[0].x > 160
+    expect([at('OOMA'), at('LILI'), at('LILI', 22)]).toEqual([false, true, false])
     // Many dots in one place: the names that fit, none over another, and never more than asked for.
     const heap = placeNames(Array.from({ length: 9 }, () => dots[0]), { width: 200, height: 100 })
     expect(heap.length).toBeGreaterThan(0)
-    for (const [i, a] of heap.entries()) for (const b of heap.slice(i + 1)) expect(Math.abs(a.x - b.x) >= 4 * 7.8 || Math.abs(a.y - b.y) >= 13).toBe(true)
+    for (const [i, a] of heap.entries()) for (const b of heap.slice(i + 1)) expect(Math.abs(a.x - b.x) >= wideOf('NVDA', 11) || Math.abs(a.y - b.y) >= 13).toBe(true)
     expect(placeNames(dots, { width: 200, height: 100, most: 1 })).toHaveLength(1)
   })
 })

@@ -369,11 +369,18 @@ describe('when it does not work', () => {
   test('a figure too', async () => {
     refuse = { status: 503 }
     open(beside([NUMBERS, { figures: [{ stat: 'avg', field: 'rs_rank' }] }]))
+    expect(await find('w-1', /^Average RS rank: Not available/)).not.toHaveTextContent('Not available') // Retry stands there
     fireEvent.click(await find('w-1', 'Retry: Average RS rank'))
     await waitFor(() => expect(asked.length).toBeGreaterThan(1))
     refuse = null
     await press('w-1', 'Retry: Average RS rank')
     await find('w-1', /^Average RS rank: 91/)
+    expect(inWidget('w-1').queryByRole('button', { name: /^Retry/ })).toBeNull()
+  })
+  test('a figure that cannot be worked out says so, and offers nothing to press', async () => {
+    refuse = a => (a.field === 'rs_rank' ? { error: 'not a field this can be worked out for' } : null)
+    open(beside([NUMBERS, { figures: [{ stat: 'count', field: null }, { stat: 'avg', field: 'rs_rank' }] }]))
+    await waitFor(() => expect(inWidget('w-1').getByRole('button', { name: /^Average RS rank: Not available/ })).toHaveTextContent('Not available'))
     expect(inWidget('w-1').queryByRole('button', { name: /^Retry/ })).toBeNull()
   })
   test('the field a spread marks is read beside the list, where a field that is not there costs the list nothing', async () => {

@@ -12,7 +12,7 @@ import {
 } from './asks'
 import { isList, isSigned, labelOf, midLabel, sayTick, sayValue, tileColor, wordOf } from './fields'
 import Frame, { Picture, Say } from './Frame'
-import { axisOf, placeNames, squarify, ticksOf } from './geometry'
+import { axisOf, placeNames, squarify, ticksOf, wideOf } from './geometry'
 import PickOne, { PickMeasure } from './PickOne'
 import { useAnswer, useSize } from './useList'
 import css from './Analysis.module.css'
@@ -71,6 +71,7 @@ function Figure({ about, figure, onPick, onRemove }) {
   const failed = here.error && (!here.answer || here.late)
   const shown = failed ? 'Not available' : say(here.answer)
   const refused = failed && (here.error.status === 400 || here.error.status === 422) // the same answer every time
+  const again = failed && !refused // then Retry stands where the number would
   const picture = (
     <PickMeasure className={css.figure} label={`${label}: ${shown || 'loading'}. Change this figure`} measure={figure} fields={about.fields} countNote="How many stocks are on the list." onPick={onPick}
       foot={close => <>
@@ -78,11 +79,11 @@ function Figure({ about, figure, onPick, onRemove }) {
         {onRemove ? <button type="button" className={focus.linkBtn} onClick={() => { close(); onRemove() }}>Remove this figure</button> : <span />}
       </>}>
       <span className={css.figureName}>{label}</span>
-      <span className={css.figureValue} data-late={here.late ? '' : undefined} data-small={failed ? '' : undefined} data-way={figure.stat === 'share' ? undefined : way(field, here.answer?.value)}>{shown}</span>
+      <span className={css.figureValue} data-late={here.late ? '' : undefined} data-small={refused ? '' : undefined} data-way={figure.stat === 'share' ? undefined : way(field, here.answer?.value)}>{again ? '' : shown}</span>
       <span className={css.figureOf}>{all || !market.answer ? '' : figure.stat === 'count' ? `of ${formatNumber(market.answer.value)}` : `Market ${say(market.answer)}`}</span>
     </PickMeasure>
   )
-  return failed && !refused ? <div className={css.missed}>{picture}<button type="button" className={focus.linkBtn} aria-label={`Retry: ${label}`} onClick={about.retry}>Retry</button></div> : picture
+  return again ? <div className={css.missed}>{picture}<button type="button" className={focus.linkBtn} aria-label={`Retry: ${label}`} onClick={about.retry}>Retry</button></div> : picture
 }
 
 // ── groups ──
@@ -241,7 +242,7 @@ function Plot({ about, points, fields: [fx, fy, fs], size }) {
     return points.map(([t, vx, vy, vs]) => ({ t, vx, vy, vs, x: X.at(vx), y: Y.at(vy), r: fs ? (vs > 0 ? 3 + 13 * Math.sqrt(vs / most) : 3) : 4, text: t }))
   }, [points, X, Y, fs])
   const names = useMemo(() => placeNames(dots.map(d => (d.t === about.stock ? { ...d, r: d.r + 3 } : d)), { // the chosen one has a ring
-    left: left + 2, width, height: top + h, most: Math.max(4, Math.min(40, Math.round(w * h / 9000))) }), [dots, about.stock, width, w, h])
+    left: left + 2, width: width - 4, height: top + h, text: 11 * size.text, most: Math.max(4, Math.min(40, Math.round(w * h / 9000))) }), [dots, about.stock, width, w, h, size.text])
   const mark = about.lit?.mark, inBox = d => !mark || (d.vx >= mark[0] && d.vx <= mark[1] && d.vy >= mark[2] && d.vy <= mark[3])
   const mine = dots.find(d => d.t === about.stock)
   const spot = e => { const b = e.currentTarget.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] }
@@ -282,7 +283,7 @@ function Plot({ about, points, fields: [fx, fy, fs], size }) {
         <g className={css.dots}>{[...dots].sort((p, q) => q.r - p.r).map(d => dot(d, { 'data-off': inBox(d) ? undefined : '' }))}</g>
         {names.map(n => <text key={dots[n.i].t} className={css.dotName} x={n.x} y={n.y + 4}>{dots[n.i].t}</text>)}
         {seen && dot(seen, { className: css.seen })}
-        {mine && <>{dot(mine, { className: css.mineDot })}{!names.some(n => dots[n.i] === mine) && <text className={css.dotName} x={Math.min(mine.x + mine.r + 4, width - 40)} y={mine.y + 4}>{mine.t}</text>}</>}
+        {mine && <>{dot(mine, { className: css.mineDot })}{!names.some(n => dots[n.i] === mine) && <text className={css.dotName} x={Math.min(mine.x + mine.r + 4, width - 4 - wideOf(mine.t, 11 * size.text))} y={mine.y + 4}>{mine.t}</text>}</>}
         {rect && <rect className={css.brush} x={Math.min(rect[0], rect[2])} y={Math.min(rect[1], rect[3])} width={Math.abs(rect[2] - rect[0])} height={Math.abs(rect[3] - rect[1])} />}
       </svg>
       {seen && <Tip x={seen.x} y={Math.min(Math.max(0, seen.y - 24), height - 80)} width={width}><b>{seen.t}</b>{say(seen).map(([l, v]) => <span key={l}>{l} <em>{v}</em></span>)}</Tip>}
@@ -354,7 +355,7 @@ function TileMap({ about, points, fields, big, size }) {
                 aria-label={`${p[0]}, ${fields.map((f, i) => `${labelOf(f)} ${f.type === 'enum' ? wordOf(f, g.key) : sayValue(f, p[i + 1])}`).join(', ')}`}
                 title={`${p[0]}\n${fields.map((f, i) => (f.type === 'enum' ? wordOf(f, g.key) : `${labelOf(f)} ${sayValue(f, p[i + 1])}`)).join('\n')}`}
                 style={{ left: x + 1, top: y + 1, width: Math.max(1, w - 2), height: Math.max(1, h - 2), background: color(p[1]) }} onClick={() => about.setStock(p[0])}>
-                {w > 8 + p[0].length * 7.4 && h > 17 && <b>{p[0]}</b>}
+                {w > 4 + wideOf(p[0], 11.5 * size.text) && h > 17 * size.text && <b>{p[0]}</b>}
                 {w > 46 && h > 34 && <span>{sayValue(tint, p[1])}</span>}
               </button>
             ))}

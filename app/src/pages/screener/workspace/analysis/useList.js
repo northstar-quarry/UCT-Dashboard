@@ -75,15 +75,15 @@ export function useAnswer(ask) {
   return { answer: result, asked: answeredSpec, late: !!result && JSON.stringify(answeredSpec) !== JSON.stringify(ask), waiting: isLoading, error }
 }
 
-/** How big the picture may be: { width, height }, null until it is known. */
+/** How big the picture may be, and how large the widget's text is set: { width, height, text }, null until it is known. */
 export function useSize() {
   const [node, setNode] = useState(null)
-  const [size, setSize] = useState(() => (typeof ResizeObserver === 'undefined' ? { width: 420, height: 240 } : null))
+  const [size, setSize] = useState(() => (typeof ResizeObserver === 'undefined' ? { width: 420, height: 240, text: 1 } : null))
   useLayoutEffect(() => {
     if (!node || typeof ResizeObserver === 'undefined') return undefined
     const read = () => {
-      const width = Math.round(node.clientWidth), height = Math.round(node.clientHeight)
-      if (width > 0 && height > 0) setSize(was => (was?.width === width && was.height === height ? was : { width, height })) // a hidden tab keeps its size
+      const width = Math.round(node.clientWidth), height = Math.round(node.clientHeight), text = Number(getComputedStyle(node).getPropertyValue('--scr-size')) || 1
+      if (width > 0 && height > 0) setSize(was => (was?.width === width && was.height === height && was.text === text ? was : { width, height, text })) // a hidden tab keeps its size
     }
     read()
     const watch = new (node.ownerDocument.defaultView.ResizeObserver || ResizeObserver)(read)

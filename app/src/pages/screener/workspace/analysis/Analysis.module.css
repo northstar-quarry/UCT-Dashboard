@@ -23,6 +23,7 @@
 .foot > span { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .first { flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; padding: 16px; font-size: 13px; line-height: 1.5; color: var(--scr-dim); }
 .first p { margin: 0; }
+.first button { max-width: 100%; height: auto; min-height: 30px; padding-block: 5px; line-height: 1.3; white-space: normal; }
 
 /* ── the picker ── */
 .panel:focus { outline: none; }
@@ -46,9 +47,9 @@
 .figureValue[data-way='up'], .rowValue[data-way='up'] { color: var(--success-ink); }
 .figureValue[data-way='down'], .rowValue[data-way='down'] { color: var(--danger-ink); }
 .figureOf { min-height: 1.3em; font-size: calc(11.5px * var(--scr-size, 1)); line-height: 1.3; color: var(--scr-faint); }
-.missed { position: relative; display: flex; min-width: 0; }
-.missed > :first-child { flex: 1; }
-.missed > :last-child { position: absolute; left: 10px; bottom: 7px; }
+.missed { display: grid; min-width: 0; }
+.missed > * { grid-area: 1 / 1; }
+.missed > :last-child { place-self: center start; margin-left: 10px; font-size: calc(13px * var(--scr-size, 1)); }
 .add { position: absolute; right: 4px; top: 50%; width: 26px; height: 26px; margin-top: -13px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: transparent; color: var(--scr-faint); cursor: pointer; }
 .add:hover, .add[aria-expanded='true'] { background: var(--scr-soft-hi); color: var(--scr-bright); }
 
@@ -144,12 +145,11 @@ button.mapHead:hover { background: var(--scr-soft-hi); color: var(--scr-bright);
 /* A short widget gives its height to the picture. */
 @container list-analysis (max-height: 210px) { .foot { display: none; } }
 @container list-analysis (max-height: 170px) { .bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-height: 28px; } }
-@container list-analysis (max-height: 118px) { .figureOf { display: none; } .figure { padding: 4px 10px; } }
+@container list-analysis (max-height: 118px) { .figureOf { display: none; } .figure { padding: 4px 10px; } .missed > :last-child { margin-top: 18px; } }
 @container list-analysis (max-width: 340px) { .rowHead, .row { grid-template-columns: minmax(64px, 42%) minmax(16px, 1fr) auto; } .rowBeside, .rowHead > :last-child { display: none; } }
 
 @media (max-width: 1024px) {
   .row, .option, .overlap h3 { min-height: var(--tap-min); }
-  .source, .choice { min-height: var(--tap-min); }
-  .missed > :last-child { left: auto; right: 8px; bottom: 4px; }
+  .source, .choice, .first button { min-height: var(--tap-min); }
   .names button, .add { min-width: var(--tap-min); min-height: var(--tap-min); }
 }
