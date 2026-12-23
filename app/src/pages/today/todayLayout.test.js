@@ -38,3 +38,10 @@ test("TODAY_LAYOUT_KEY is the literal Today.jsx writes ('today_layout'), the ser
   const { TODAY_LAYOUT_KEY } = await import('./todayLayout')
   expect(TODAY_LAYOUT_KEY).toBe('today_layout')
 })
+
+// Lane AL (top-tier audit round 3, #3): every card has a door; My alerts opens the alert center, Movers the Screener.
+test('every Today card has a header link, and the alerts card opens /alerts', () => {
+  for (const w of TODAY_WIDGETS) expect(w.to, w.id).toMatch(/^\//)
+  expect(TODAY_WIDGETS.find((w) => w.id === 'alerts').to).toBe('/alerts')
+  expect(TODAY_WIDGETS.find((w) => w.id === 'movers').to).toBe('/screener')
+})

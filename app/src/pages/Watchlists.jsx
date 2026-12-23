@@ -197,7 +197,7 @@ import useLongPress, { LONG_PRESS_MS } from '../components/mobile/useLongPress'
 import MoreDoor from '../components/mobile/MoreDoor'
 import useSwipeAction, { mergeHandlers } from '../components/mobile/useSwipeAction'
 import { CHG_MODES, chgDisplay } from './watchlist/chgDisplay'
-import { haptic, reloadNativeWidgets } from '../lib/nativeBridge'
+import { haptic, hasNativeCapability, reloadNativeWidgets } from '../lib/nativeBridge'
 import ReorderList from './watchlist/ReorderList'
 import { publishWatchlistOrder } from '../lib/watchlistOrder'
 import useBreadthSymbols from '../hooks/useBreadthSymbols'
@@ -327,6 +327,8 @@ const PERF_KEYS = new Set(PERF_COLS.map(([k]) => k))
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
 // gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
 const ChartPane = lazy(() => import('../components/chart/pane/ChartPane'))
+// "Show on my widget" (bridge v12 widget-config): the iOS / Android app only, fetched only when that app has it.
+const WidgetListChoice = lazy(() => import('../components/mobile/WidgetListChoice'))
 // Configurable columns (right-click a header to hide/show, drag a gridline to resize).
 // Flag + Sym are fixed (star + identity). Persisted per-user in localStorage.
 // The column CATALOG lives in ./watchlist/watchlistColumns (the Agent reads it too).
@@ -5286,6 +5288,17 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 setImportText('')
                 setCtxMenu(null)
               }}>Import tickers</button>
+            )}
+            {ctxMenu.isOwner && hasNativeCapability('widget-config') && (ctxMenu.id === 'flagged'
+              || (myLists?.find(w => w.id === ctxMenu.id) && !myLists.find(w => w.id === ctxMenu.id).is_prebuilt)) && (
+              <Suspense fallback={null}>
+                <WidgetListChoice
+                  listId={String(ctxMenu.id)}
+                  listName={ctxMenu.id === 'flagged' ? (flaggedName || 'Flagged') : myLists.find(w => w.id === ctxMenu.id).name}
+                  itemClassName={styles.ctxItem}
+                  onDone={() => (ctxMenu.fromTitle ? closeTitleMenu() : setCtxMenu(null))}
+                />
+              </Suspense>
             )}
             {wlHistoryAvailable && ctxMenu.isOwner && ctxMenu.id !== 'flagged'
               && !isLinkedList(myLists?.find(w => w.id === ctxMenu.id))
