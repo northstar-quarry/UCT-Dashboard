@@ -666,10 +666,8 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
     const noArrays = { ...ALLOWLIST.capabilities, 'collections:array': { admitted: false } }
     expect(build({ allowlist: { ...ALLOWLIST, capabilities: noArrays } }).arrays).toEqual([])
     expect(ref.arrays).toEqual(expect.arrayContaining(['array.push', 'array.new_float', 'array.size']))
-    // engine 132: every matrix member, once the allowlist admits the family
-    const matrices = { ...ALLOWLIST.capabilities, 'collections:matrix': { ...ALLOWLIST.capabilities['collections:matrix'], admitted: true } }
-    expect(build({ allowlist: { ...ALLOWLIST, capabilities: matrices } }).arrays)
-      .toEqual(expect.arrayContaining(['array.push', 'matrix.det', 'matrix.eigenvalues', 'matrix.is_square']))
+    // matrices are admitted (2026-12-22) and not offered to the assistant yet (`pine_authoring.NOT_FOR_THE_ASSISTANT`)
+    expect(ALLOWLIST.capabilities['collections:matrix'].admitted).toBe(true)
     expect(ref.arrays.some((x) => x.startsWith('map.') || x.startsWith('matrix.') || x.includes(' '))).toBe(false)
   }, 300_000)
 
@@ -739,7 +737,10 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
     // and the same read with its arguments written is served (the control can say yes)
     expect(valueCallServed('request.earnings(syminfo.tickerid, earnings.actual, barmerge.gaps_off, barmerge.lookahead_on)', doors)).toBe(null)
     // CONTROL: a call the member's install refuses is caught by the paste check
-    expect(valueCallServed('ta.highestbars(close)', doors)).toMatch(/^the paste check does not run it/)
+    expect(valueCallServed('ta.highestbars(0)', doors)).toMatch(/^the paste check does not run it/)
+    // ⭐ ENGINE 135 — a length may be worked out on the bar, so `highestbars(close)` is asked of the run, which stops at the first
+    // length that is not a whole number
+    expect(valueCallServed('ta.highestbars(close)', doors)).toMatch(/^the run refuses it/)
   }, 300_000)
 
   it('an output call is asked of the paste path, and only one that runs is served', () => {

@@ -20,7 +20,7 @@ import PlacesCard from './settings/PlacesCard'
 import DeviceSyncCard from './settings/DeviceSyncCard'
 import FasterChartsCard from './settings/FasterChartsCard'
 import AppLockCard from './settings/AppLockCard'
-import PlanAccess, { planAccessState } from './settings/PlanAccess'
+import PlanAccess, { ProPlan, planAccessState } from './settings/PlanAccess'
 import ColorPicker from '../components/chart/ColorPicker'
 // The plain default values only: the merge and the indicator keeper need the chart engine, so the Charts section
 // loads them when it opens (`settings/chartSettingsKit.js`, Lane E2 2026-12-23: /settings was over its phone budget).
@@ -46,6 +46,7 @@ import ConnectedAppsCard from './journal-2-0/components/connectors/ConnectedApps
 import IndicatorAlertManager from '../components/chart/IndicatorAlertManager'
 import FilingWatchesPanel from '../components/settings/FilingWatchesPanel'
 import PushNotificationsRow from '../components/settings/PushNotificationsRow'
+import NotificationKindsCard from '../components/settings/NotificationKindsCard'
 import BlockedMembersRow from '../components/settings/BlockedMembersRow'
 import StudySettingsCard from '../components/settings/StudySettingsCard'
 import IndicatorMemoryCard from '../components/settings/IndicatorMemoryCard'
@@ -1676,6 +1677,9 @@ const SECTIONS = [
   { id: 'connections',   group: 'connected', label: 'Connections',        icon: 'link',     desc: 'Brokers, note apps, capture' },
 ]
 const SECTION_IDS = SECTIONS.map(s => s.id)
+// Inside the phone apps the plan section holds no referral reward and no billing (lib/billingMode.js), so its line
+// does not offer them.
+const APP_SECTIONS = SECTIONS.map(s => (s.id === 'billing' ? { ...s, desc: 'Your plan and AI allowance' } : s))
 const RAIL_GROUPS = [{ id: 'you', label: 'You' }, { id: 'tools', label: 'Tools' }, { id: 'connected', label: 'Connected' }]
 
 // Cards that are only of use with a keyboard. On the phone tier (the phone apps: a finger, no keys) the card, its search
@@ -1699,6 +1703,7 @@ const SEARCH_INDEX = [
   { card: 'aiMeters',       section: 'billing',     title: 'AI allowances',              keywords: 'ai usage limit allowance meter quota remaining ask search compass voice dictation chat explain daily monthly' },
   { card: 'referral',       section: 'billing',     title: 'Invite a trader',           keywords: 'referral invite share friends rewards link' },
   { card: 'notifications',  section: 'notifications', title: 'Alert sound and this browser', keywords: 'alert sound tone chime bell browser desktop notification push phone mobile device allow' },
+  { card: 'notifyKinds',    section: 'notifications', title: 'Which notifications',        keywords: 'morning wire uct 20 community replies mentions price alerts scan catalysts calendar study kinds categories push switch off on', notInApp: true },
   { card: 'notifyRouting',  section: 'notifications', title: 'Where alerts go',            keywords: 'email push webhook routing suspend pause resume delivery channel' },
   { card: 'notifyLists',    section: 'notifications', title: 'Screener and list alerts',     keywords: 'standing screener spec alerts list 52 week highs confluence accumulation repeat hit' },
   { card: 'aiConsent',      section: 'privacy',     title: 'AI features',                keywords: 'ai artificial intelligence consent anthropic openai perplexity claude providers send content compass voice share data allow' },
@@ -1819,7 +1824,7 @@ export default function Settings() {
   // Settings > Charts' engine-backed kit arrives when that section opens (see settings/chartSettingsKit.js).
   const chartKit = useChartSettingsKit(section === 'charts')
   const sectionReady = section !== 'charts' || !!chartKit.kit
-  const activeSection = SECTIONS.find(s => s.id === section)
+  const activeSection = (sellsHere ? SECTIONS : APP_SECTIONS).find(s => s.id === section)
   const isAdmin = user?.role === 'admin'
   // Compass's internal tools (telemetry, audits, traces) are for admins only (owner ruling 2026-12-06).
   // `capability`: that card exists only inside an app shell that declares it (AppLockCard), so a browser never finds it.
@@ -1827,7 +1832,10 @@ export default function Settings() {
   // "Changed from default" list all ask this one question.
   const isPhone = useIsPhone()
   const hiddenCard = (id) => cardHiddenOnPhone(id, isPhone)
-  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability))
+  // `notInApp`: a card the phone app draws elsewhere (notifyKinds: its own push row carries those switches). Whether
+  // this is the phone app never changes while the page is open, so it is no dependency of the memo.
+  // parity:counterpart the phone app finds those switches in AppPushRow
+  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability)) && !(e.notInApp && isMobileApp())
     && !cardHiddenOnPhone(e.card, isPhone)), [isAdmin, isPhone])
 
   // A SnapTrade portal return (?broker=connected) MUST land on the
@@ -1883,7 +1891,7 @@ export default function Settings() {
   }, [])
   const [pushPermission, setPushPermission] = useState(
     () => (typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : null))
-  const homeInput = { user, plan, trial, subscription, prefs, twoFactor, push: pushPermission }
+  const homeInput = { user, plan, trial, subscription, prefs, twoFactor, push: pushPermission, sells: sellsHere }
 
   // ?card=<id> opens one card: the page scrolls to it and it flashes, so any link (a chart's gear, a Support
   // article, the home's "Needs you" list) can point at the exact setting, not just its page.
@@ -2083,41 +2091,16 @@ export default function Settings() {
         <TileCard icon="dollar" title="Your plan">
           <div className={styles.section}>
             {plan === 'pro' || isComped ? (
-              <>
-                <div className={styles.planHeader}>
-                  <span className={styles.activeDot} />
-                  <span className={styles.planTitle}>{isComped ? 'Pro, complimentary' : 'Pro'}</span>
-                  {!isComped && sellsHere && <span className={styles.planPrice}>$200 a month</span>}
-                  <span className={`${styles.statusPill} ${
-                    isCanceling ? styles.statusCanceling :
-                    isComped ? styles.statusComped :
-                    styles.statusActive
-                  }`} style={{ marginLeft: 'auto' }}>
-                    {isCanceling ? 'Canceling' : isComped ? 'Comped' : 'Active'}
-                  </span>
-                </div>
-
-                {!isComped && (
-                  <div className={styles.subDetails}>
-                    {subscription?.current_period_end && <SetRow label={isCanceling ? 'Access ends' : 'Renews'} hint={isCanceling ? 'You keep everything until then.' : 'Billed monthly.'}>
-                      <span style={{ fontSize: 13.5, color: 'var(--set-bright)' }}>{formatDate(subscription.current_period_end)}</span>
-                      {renewalDays != null && renewalDays >= 0 && (
-                        <span className={styles.daysTag}>{renewalDays === 0 ? 'today' : `in ${renewalDays} day${renewalDays === 1 ? '' : 's'}`}</span>
-                      )}
-                    </SetRow>}
-                    {sellsHere ? (
-                      <SetRow label="Payment and invoices" hint="Change your card, download invoices or cancel, on Stripe.">
-                        <button type="button" className={styles.btn} onClick={handleManageBilling} disabled={billingLoading}>
-                          {billingLoading ? 'Opening…' : 'Manage billing'}
-                          {!billingLoading && <UIcon name="popOut" size={12} gold={false} />}
-                        </button>
-                      </SetRow>
-                    ) : (
-                      <SetRow label="Payment and invoices" hint="Plan changes aren't available in the app." />
-                    )}
-                  </div>
-                )}
-              </>
+              // Inside the phone apps (lib/billingMode.js) the card is account information only: the plan's name, its
+              // status and the renewal or end date. No price, no billing or plan-change control (settings/PlanAccess).
+              <ProPlan
+                isComped={isComped}
+                isCanceling={isCanceling}
+                renewsOn={subscription?.current_period_end ? formatDate(subscription.current_period_end) : null}
+                renewalDays={renewalDays}
+                onManageBilling={handleManageBilling}
+                billingLoading={billingLoading}
+              />
             ) : (
               // X-17: no "Free Plan" here. There is no free tier (D-010, FREE_PAGES = []); the
               // card says which kind of access this account actually has (settings/PlanAccess).
@@ -2247,6 +2230,11 @@ export default function Settings() {
           </div>
         </TileCard>
   )
+
+  // Which kinds of notification to send (Lane E2): the phone app's switches, on the website and the desktop app.
+  // The card draws its own tile, and nothing inside the phone app (its push row has them) or for a member the
+  // server answers 402.
+  const notifyKindsCard = <NotificationKindsCard />
 
   const notifyRoutingCard = (
         <TileCard icon="link" title="Where alerts go">
@@ -2471,6 +2459,7 @@ export default function Settings() {
     ],
     notifications: [
       card('notifications', notificationsCard),
+      card('notifyKinds', notifyKindsCard),
       card('notifyRouting', notifyRoutingCard),
       card('notifyLists', notifyListsCard),
     ],
@@ -2633,7 +2622,7 @@ export default function Settings() {
         <div className={styles.content}>
           {section === 'home' ? (
             <SettingsHome
-              sections={SECTIONS}
+              sections={sellsHere ? SECTIONS : APP_SECTIONS}
               status={homeStat}
               needs={needs}
               user={user}

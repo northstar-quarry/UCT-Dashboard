@@ -221,8 +221,10 @@ describe('L5 (d) — requestTargetsUnservable, the door\'s static half of the su
     // look-ahead at any other code keeps its refusal, by name
     expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: 'W', live: true }], 1)).toBe(null)
     expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: 'M', live: true }], 1)).toBe(null)
-    expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: '3M', live: true }], 1)).toMatch(/looks ahead/)
-    expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: '3M', live: false }], 1)).toMatch(/weekly or monthly/)
+    expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: '2D', live: true }], 1)).toMatch(/looks ahead/)
+    expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: '2D', live: false }], 1)).toMatch(/weekly or monthly/)
+    // ⭐ ENGINE 138 — a quarter is a period the run places (`hist-check-61`), per chart, look-ahead on or off
+    for (const live of [true, false]) expect(requestTargetsUnservable([{ own: true, ticker: null, venue: null, code: '3M', live }], 1)).toBe(null)
     expect(requestTargetsUnservable([], 1)).toMatch(/not recorded/)
   })
 })
@@ -338,8 +340,8 @@ describe('L8 (4b) — the chart\'s own symbol at a timeframe the host does not r
       .toThrow(/other-symbol:witness-timeframe — `SPY` is read at `"D"` below this `W` chart/)
   })
 
-  it('⛔ an own read the host DECLINES for another reason (`gaps_on` on a merge) is never served as the merge', () => {
-    const body = 'plot(request.security(syminfo.tickerid, "W", close, gaps = barmerge.gaps_on))'
+  it('⛔ an own read the host DECLINES for another reason (a currency) is never served as the merge', () => {
+    const body = 'plot(request.security(syminfo.tickerid, "W", close, currency = currency.EUR))'
     const built = buildRuntimeIr(`//@version=5\nindicator("x")\n${body}`,
       { bars: CHART, inputs: {}, tf: 'D', basePeriod: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' } })
     expect(built.ok, built.ok ? '' : built.refusal.message).toBe(true)

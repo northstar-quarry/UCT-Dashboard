@@ -1,0 +1,68 @@
+//@version=6
+indicator("Hist Check 49", max_labels_count=500)
+k = bar_index % 4
+string s = na
+if k == 1
+    s := "One Two"
+if k == 2
+    s := ""
+n = k + 1
+g = close * 2
+f(int j) => g[j]
+float c1 = na
+if close > open
+    c1 := f(2)
+plot(na(s) ? 1 : 0, "p1")
+plot(str.length(s), "p2")
+plot(str.contains(s, "One") ? 1 : 0, "p3")
+plot(str.contains(s, "") ? 1 : 0, "p4")
+plot(str.startswith(s, "One") ? 1 : 0, "p5")
+plot(str.endswith(s, "Two") ? 1 : 0, "p6")
+plot(str.tonumber(s), "p7")
+plot(str.length(str.upper(s)), "p8")
+plot(str.length(str.replace_all(s, "o", "xx")), "p9")
+plot(str.length(str.replace(s, "One", "xxxx")), "p10")
+plot(str.length(str.trim(s)), "p11")
+plot(str.length(str.repeat(s, 2, "-")), "p12")
+plot(array.size(str.split(s, " ")), "p13")
+plot(str.pos(s, "Two"), "p14")
+plot(str.length(str.match(s, "T.*")), "p15")
+plot(str.length("[" + s + "]"), "p16")
+plot(str.length(str.format("<{0}>", s)), "p17")
+plot(str.length(str.tostring(s)), "p18")
+plot(s == "" ? 1 : 0, "p19")
+plot(s != "" ? 1 : 0, "p20")
+plot(s == "One Two" ? 1 : 0, "p21")
+plot(na(str.upper(s)) ? 1 : 0, "p22")
+plot(na(s + "") ? 1 : 0, "p23")
+plot(na(str.tostring(s)) ? 1 : 0, "p24")
+plot(na(str.replace_all(s, "o", "x")) ? 1 : 0, "p25")
+plot(str.contains("One", s) ? 1 : 0, "p26")
+plot(str.length(s[1]), "p27")
+plot(na(s[1]) ? 1 : 0, "p28")
+plot(str.length(na(s) ? "zz" : s), "p29")
+plot(timeframe.change("2D") ? 1 : 0, "p30")
+plot(timeframe.change("3D") ? 1 : 0, "p31")
+plot(timeframe.change("5D") ? 1 : 0, "p32")
+plot(timeframe.change("2W") ? 1 : 0, "p33")
+plot(timeframe.change("3W") ? 1 : 0, "p34")
+plot(timeframe.change("2M") ? 1 : 0, "p35")
+plot(timeframe.change("3M") ? 1 : 0, "p36")
+plot(timeframe.change("6M") ? 1 : 0, "p37")
+plot(timeframe.change("12M") ? 1 : 0, "p38")
+plot(timeframe.change("1D") ? 1 : 0, "p39")
+plot(timeframe.change("1W") ? 1 : 0, "p40")
+plot(timeframe.change("1M") ? 1 : 0, "p41")
+plot(timeframe.change("4M") ? 1 : 0, "p42")
+plot(timeframe.change("24M") ? 1 : 0, "p43")
+plot(c1, "p44")
+plot(ta.highest(n), "p45")
+plot(ta.lowestbars(n), "p46")
+if barstate.islast
+    string e = na
+    label.new(bar_index, 1, e)
+    label.new(bar_index, 2, str.tostring(e))
+    label.new(bar_index, 3, str.upper(e))
+    label.new(bar_index, 4, "a" + e)
+    label.new(bar_index, 5, str.format("<{0}>", e))
+    label.new(bar_index, 6, str.replace_all(e, "a", "b"))

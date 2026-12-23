@@ -1,0 +1,20 @@
+//@version=6
+indicator("Hist Check 62")
+on = barmerge.lookahead_on
+t = syminfo.tickerid
+plot(request.security(t, "W", close), "c0")
+plot(request.security(t, "W", close, calc_bars_count = 20), "c1")
+plot(request.security(t, "W", bar_index, calc_bars_count = 20), "c2")
+plot(request.security(t, "W", ta.sma(close, 5), calc_bars_count = 20), "c3")
+plot(request.security(t, "W", ta.ema(close, 5), calc_bars_count = 20), "c4")
+plot(request.security(t, "W", ta.cum(1), calc_bars_count = 20), "c5")
+plot(request.security(t, "D", ta.cum(1), calc_bars_count = 20), "c6")
+g1 = request.security(t, "W", close, gaps = barmerge.gaps_on)
+g2 = request.security(t, "W", close, gaps = barmerge.gaps_on, lookahead = on)
+g3 = request.security(t, "M", ta.sma(close, 3), gaps = barmerge.gaps_on)
+plot(g1, "g1")
+plot(g2, "g2")
+plot(g3, "g3")
+plot(nz(g1, -1), "g4")
+plot(nz(g1[1], -1), "g5")
+plot(ta.barssince(not na(g1)), "g6")

@@ -42,8 +42,8 @@
       "id": "RD-5",
       "mutant": "a drawing cap is said to be read from the picture",
       "file": "api/services/reply_voice_disclose.py",
-      "from": "                       and not _CAP_SENTENCE.search(s))",
-      "to": "                       )",
+      "from": "            counted = \" \".join(_without_caps(s) for s in mine)",
+      "to": "            counted = \" \".join(mine)",
       "rail": "python -m pytest tests/test_reply_disclose_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reading_already_said\"",
       "expectRed": "test_CONTROL_a_reading_already_said"
     },

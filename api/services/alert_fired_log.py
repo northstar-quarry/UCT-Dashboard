@@ -739,7 +739,7 @@ def latency_samples(limit: int = 500,
     """
     _ensure_init()
     n = max(1, min(int(limit), 5000))
-    sql = ("SELECT tf, bar_time, fired_at FROM indicator_alert_fires "
+    sql = ("SELECT tf, bar_time, fired_at, sym FROM indicator_alert_fires "
            "WHERE bar_time IS NOT NULL")
     args: tuple = ()
     if user_id is not None:
@@ -748,7 +748,7 @@ def latency_samples(limit: int = 500,
     sql += " ORDER BY id DESC LIMIT ?"
     with contextlib.closing(_connect()) as c:
         rows = c.execute(sql, args + (n,)).fetchall()
-    return [{"tf": r[0], "bar_time": r[1], "fired_at": r[2]} for r in rows]
+    return [{"tf": r[0], "bar_time": r[1], "fired_at": r[2], "sym": r[3]} for r in rows]
 
 
 def count_fires(alert_id: Optional[int] = None) -> int:

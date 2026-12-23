@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect, lazy, Suspense } from 'react'
 import './styles.css'
 import { useAuth } from '../context/AuthContext'
 import useDoorParam from '../hooks/useDoorParam'
+import useSheetHistory from '../components/mobile/useSheetHistory'
 import { CATEGORIES } from './data'
 import ReportSheet from '../components/community/LazyReportSheet'
 import {
@@ -138,6 +139,9 @@ export default function Floor2({ embedded = false }) {
 
   const openPost = useCallback((id) => { setActiveId(id); setView('detail'); const m = rootRef.current?.querySelector('.main'); if (m) m.scrollTop = 0 }, [])
   const goFeed = useCallback(() => { setView('feed'); setActiveId(null) }, [])
+  // Lane M: a post opened from the feed holds one history entry (useSheetHistory.js), so Back (Android, the iOS
+  // edge-swipe, the browser) returns to the feed instead of leaving Community.
+  useSheetHistory(view === 'detail', goFeed)
   const handleQuery = useCallback((q) => { setQuery(q); if (q.trim()) { setView('feed'); setActiveId(null) } }, [])
 
   // Opening Notifications clears the unread badge.

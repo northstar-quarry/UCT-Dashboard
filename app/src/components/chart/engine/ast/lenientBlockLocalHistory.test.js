@@ -38,7 +38,7 @@ import { interpret } from './interpret'
 const REPO = path.resolve(process.cwd(), '..')
 const PROBE_D = fs.readFileSync(path.join(REPO, 'tools/visual_conformance/probes/vw-w3n-draw-block-history-d.pine'), 'utf8')
 const CALL_SITE = JSON.parse(fs.readFileSync(path.join(REPO,
-  'tests/fixtures/vendor/harness/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
+  'tests/fixtures/vendor/superseded/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
 // The s10 captures of the probe (committed with session S10, 335a665e94).
 const S10 = (sym) => JSON.parse(fs.readFileSync(path.join(REPO,
   `tests/fixtures/vendor/harness/vw-w3n-draw-block-history-d-${sym}-1d-2026-11-15.json`), 'utf8'))

@@ -181,7 +181,7 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
         // ⭐ (2026-12-08, census `pine:state`) +1 Resolver: the state-scalar probe asks the columnar
         // lane, ONCE per script over the top-level env, whether a top-level `var` a drawing reads is
         // refused `pine:state`; here it is read, so it keeps that reading (outputs unchanged). Pre: [921, 495433, '7e1baffe7253eb79'] / [921, 495441, '8d57525eb9f9798a'].
-        plain: [922, 496881, '36511826894c3312'], manifest: [922, 496889, '7d2d5c0dc6346dbc'] },
+        plain: [922, 512561, '7fb6ac810a50b228'], manifest: [922, 512569, '168d70ebdbb53ff5'] },
       // ⭐ C22 moved htf-liquidity (7fc4c8cc5 — its window reads now resolve
       // where they stand; drawing identical, no refusal moved). Re-pinned from
       // the C22 tree WITHOUT C24 (783ed6a50), which reads 5704 / 83d96de7…
@@ -254,8 +254,9 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
       // Pre-STRAT-COLOR: [104, 1483, '5adeff2487d271ca'] both.
       // syminfo-type (ENGINE NUMBER PENDING): this script reads `syminfo.type` (lines 155-161), which now resolves as a
       // symbol-scoped name instead of refusing, so its Resolver walks further: 1430 -> 1480 steps (both paths alike).
+      // Engine 135: a length that may divide is worked out before the call reads it (`cutLengths`): 1480 -> 1494, same refusals.
       '72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt': {
-        plain: [92, 1480, '5e46caad2455e646'], manifest: [92, 1480, '5e46caad2455e646'] },
+        plain: [92, 1494, '30f78c3fddc03932'], manifest: [92, 1494, '30f78c3fddc03932'] },
     }
     const got = {}
     for (const name of Object.keys(PINNED)) {

@@ -11,6 +11,7 @@
 // lexes as one identifier).
 // ⛔ A type word the capture does not show (`array`, `matrix`, `map`, `polyline`, `linefill`, `chart.point`) keeps
 // refusing by name.
+import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import path from 'node:path'
 
@@ -91,6 +92,18 @@ describe('C45b — hand-unrolled, one word at a time', () => {
   it.each(['float', 'int', 'bool', 'string', 'line', 'label', 'box', 'table'])('`%s = …` binds a variable the door builds', (word) => {
     const r = door(v6(`${word} = close\nplot(${word} == close ? 1 : 0, "same")\n`))
     expect(r.ok, `${word}: ${r.reason || ''}`).toBe(true)
+  })
+
+  it.each([
+    ['color color', 'color color = close > open ? color.red : color.green\nplot(close, color = color)'],
+    ['a written one', 'color color = na\nif close > open\n    color := color.red\nplot(close, color = color)'],
+    ['var', 'var color color = color.red\nif close > open\n    color := color.green\nplot(close, color = color)'],
+    ['float float', 'float float = close * 2\nplot(float)'],
+    ['in a function', 'f(x) =>\n    color color = x ? color.red : color.blue\n    color\nplot(close, color = f(close > open))'],
+  ])('⭐ engine 135: one that follows its type is the name too, in the run as well (%s)', (_n, body) => {
+    expect(door(v6(`${body}\n`)).ok).toBe(true)
+    const r = buildRuntimeIr(v6(`${body}\n`), { pane: true })
+    expect(r.ok, r.ok ? '' : r.refusal.message).toBe(true)
   })
 
   it('W01: `color.r(color)` with `color` bound reads the namespace function of the variable', () => {

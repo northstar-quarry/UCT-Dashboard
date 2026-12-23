@@ -858,7 +858,8 @@ computes needs one (`scriptEngineVersion.js`); an evidence-only unit (admission)
   runner uses; first for the chart's own symbol at a higher timeframe and the v1-v4 bare `security`
   (Q-REQ4).
 - **Evidence:** Q-REQ4 (a bare v1-v4 `security` over state, graded MATCH); a probe of `var` inside a
-  higher-timeframe request. Missing: both (queue rows).
+  higher-timeframe request. Both read and served by engine 135:
+  `docs/pine/evidence/2026-12-22-history-per-run/EVIDENCE.md`.
 - **Risk:** realtime repainting of the requested expression; lookahead. Engine number: yes.
 
 ### U-REQ-HOIST-COLUMN `request-hoisted-column` (part of U-REQ): a history read in a request's hoisted statements is read from the chart's bars

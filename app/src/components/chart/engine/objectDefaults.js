@@ -16,8 +16,10 @@
 //   v5  label.textcolor           `color.black`, `#363A45` (vw-object-gc-a/b/c,
 //                                  vdubus: 245 labels). v6 draws WHITE (4 labels
 //                                  on the 2026-09-30 probes) — the base default.
-//   v5  box.bgcolor               `color.blue`, OPAQUE `#2962FF` (vw-object-gc:
-//                                  241 boxes) — not the base default's 20% fill
+//   v5  box.bgcolor               `color.blue`, OPAQUE `#2962FF` (vw-object-gc: 241 boxes)
+//   v6  box.bgcolor               the same, OPAQUE (hist-check-3, 2026-12-22): the base default. ⚰️ It was a 20% tint
+//                                  until then, unwitnessed, so a v6 box that names no fill was drawn five times too faint
+//   v6  box.text_color            `color.white` (hist-check-3: the box's text index is its labels' white), the base default
 //   v5  box.text_color            `color.black`, `#363A45` (745 boxes)
 //   v5  cell.text_color           `color.black`, `#363A45` (htf-liquidity, vold,
 //                                  keltner-center-of-gravity: 32 cells)
@@ -31,8 +33,8 @@
 //   ⚰️ Witnessed for v5 only until then, v4 and v6 cells fell to the table renderer's fixed
 //   `#D1D4DC` (`objectTableDom.js`), a light grey where TradingView draws near-black.
 //
-// ⛔ ONLY THE (version, slot) PAIRS A CAPTURE SHOWS. A v6 box's unset fill, a v4
-// box's border are unwitnessed: they keep the base default
+// ⛔ ONLY THE (version, slot) PAIRS A CAPTURE SHOWS. A v4 box's unset fill is
+// unwitnessed: it keeps the base default
 // (`objectRenderState.js::OBJECT_DEFAULTS`) until a capture says otherwise.
 // ⛔ The hexes come from the palette authority (`pinePalette.js`) AT THAT
 // VERSION, never typed here — `color.blue` is `#2196F3` in v4 and `#2962FF`
@@ -46,7 +48,7 @@ import { pineColourHex } from './pinePalette.js'
 /** ⭐⭐ LEGACY SEMANTICS (B5, 2026-11-15) — EVERY DEFAULT COLOUR IS A PINE COLOUR NAME, resolved at
  *  the script's version through the one palette (`pinePalette.js`), never a hex typed here or in
  *  `objectRenderState.js::OBJECT_DEFAULTS`. Pine's reference states each default by NAME
- *  (`box.new`'s `border_color = color.blue`, `bgcolor = color.blue` at 80 transparency; `line.new` /
+ *  (`box.new`'s `border_color = color.blue`, `bgcolor = color.blue`; `line.new` /
  *  `label.new`'s `color = color.blue`; `label.new`'s `textcolor = color.white`; `linefill.new`'s
  *  `color = color.blue` at 80), and the hex a name draws is the version's. ⚰️ `OBJECT_DEFAULTS` carried
  *  `#2962FF` (v5/v6 blue) for every version, so a v4 box with no `border_color` drew `#2962FF` where
@@ -56,7 +58,8 @@ import { pineColourHex } from './pinePalette.js'
 export const NAMED_OBJECT_DEFAULTS = Object.freeze({
   line: Object.freeze({ color: Object.freeze(['color.blue', null]) }),
   label: Object.freeze({ color: Object.freeze(['color.blue', null]), textcolor: Object.freeze(['color.white', null]) }),
-  box: Object.freeze({ border_color: Object.freeze(['color.blue', null]), bgcolor: Object.freeze(['color.blue', 0.2]) }),
+  box: Object.freeze({ border_color: Object.freeze(['color.blue', null]), bgcolor: Object.freeze(['color.blue', null]),
+    text_color: Object.freeze(['color.white', null]) }),
   linefill: Object.freeze({ color: Object.freeze(['color.blue', 0.2]) }),
   // ⭐⭐ ENGINE 102 — `polyline.new`'s `line_color = color.blue` (Pine's reference; `fill_color` is `na`)
   polyline: Object.freeze({ line_color: Object.freeze(['color.blue', null]) }),
