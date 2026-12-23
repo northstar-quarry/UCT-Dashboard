@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "What TradingView does that stopped or changed our bar-by-bar run, measured on RDDT 1D (hist-check-89 to 118): memory per path of calls, a value nothing reads, a list at na, ties in matrix.sort, a one-line function with no value, an infinite value read by na and nz, a window longer than the declared look-back, a deviation to the last digit, and the run's own drawings where the fast engine has none. Each rule broken once must turn its rail red.",
+ "about": "What TradingView does that stopped or changed our bar-by-bar run, measured on RDDT 1D (hist-check-89 to 118): memory per path of calls, a value nothing reads, a list at na, ties in matrix.sort, a one-line function with no value, an infinite value read by na and nz, a window longer than the declared look-back, a deviation and every other built-in with a window or a memory to the last digit (119 to 124), and the run's own drawings where the fast engine has none. Each rule broken once must turn its rail red.",
  "mutants": [
   {
    "id": "CP-1",
@@ -244,6 +244,141 @@
    "to": "hostCreateSites(program).length > 0 && !unnamed",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/runHalfObjectRail.test.jsx",
    "expectRed": "what the run draws is drawn"
+  },
+  {
+   "id": "BI-1",
+   "mutant": "the percentile takes the textbook rank",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  const pos = (n * percentage) / 100 - 0.5",
+   "to": "  const pos = ((n - 1) * percentage) / 100",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pinePercentileLinearAccept.test.js",
+   "expectRed": "hand-computable case"
+  },
+  {
+   "id": "BI-2",
+   "mutant": "the run's percentile takes the textbook rank",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "    const at = n * m[1] / 100 - 0.5",
+   "to": "    const at = (n - 1) * m[1] / 100",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "b6"
+  },
+  {
+   "id": "BI-3",
+   "mutant": "the exponential average in its old form",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "smoothStepOf((prev, v, n, k) => prev + k * (v - prev), true)",
+   "to": "smoothStepOf((prev, v, n, k) => prev * (1 - k) + v * k, true)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a7"
+  },
+  {
+   "id": "BI-4",
+   "mutant": "the exponential average starts from the running sum",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "prev + k * (v - prev), true)",
+   "to": "prev + k * (v - prev))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "c8"
+  },
+  {
+   "id": "BI-5",
+   "mutant": "ta.iii divides by the volume",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  iii: () => cOp('*', [",
+   "to": "  iii: () => cOp('/', [",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "d9"
+  },
+  {
+   "id": "BI-6",
+   "mutant": "the weighted average of four adds from the oldest",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "cOp('+', [at(0), twice(1)]), twice(2)]), at(3)]",
+   "to": "cOp('+', [at(3), twice(2)]), twice(1)]), at(0)]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "b5"
+  },
+  {
+   "id": "BI-7",
+   "mutant": "the sample variance over the population's",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "squares / (n - 1) - (total / n) * (total / (n - 1))",
+   "to": "(squares / n - (total / n) * (total / n)) * n / (n - 1)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a6"
+  },
+  {
+   "id": "BI-8",
+   "mutant": "an na stops the list's median",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "sortedAscending(realsOf(a[0], 'array.median'))",
+   "to": "sortedAscending(realsNoNa(a[0], 'array.median'))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a6"
+  },
+  {
+   "id": "BI-9",
+   "mutant": "an even count answers the lower middle",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "return (xs[n / 2 - 1] + xs[n / 2]) / 2",
+   "to": "return xs[n / 2 - 1]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "c1"
+  },
+  {
+   "id": "BI-10",
+   "mutant": "the list's percentile skips an na",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "      if (!n || n < a[0].length) return NaN",
+   "to": "      if (!n) return NaN",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a7"
+  },
+  {
+   "id": "BI-11",
+   "mutant": "percentrank leaves an na out of the count",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "- 1) / (arr.length - 1)",
+   "to": "- 1) / (xs.length - 1)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a9"
+  },
+  {
+   "id": "BI-12",
+   "mutant": "a pair with an na stops the covariance",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": ".filter((p) => !p.some(Number.isNaN))",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
+   "expectRed": "a4"
+  },
+  {
+   "id": "BI-13",
+   "mutant": "the server's percentile takes the textbook rank",
+   "file": "api/services/ast_interpret.py",
+   "from": "    pos = n * percentage / 100 - 0.5",
+   "to": "    pos = (n - 1) * percentage / 100",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k built_ins_are",
+   "expectRed": "test_the_built_ins_are_tradingviews_to_the_last_digit"
+  },
+  {
+   "id": "BI-14",
+   "mutant": "the server's exponential average in its old form",
+   "file": "api/services/ast_interpret.py",
+   "from": "else prev + k * (v - prev)",
+   "to": "else prev * (1 - k) + v * k",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k built_ins_are",
+   "expectRed": "test_the_built_ins_are_tradingviews_to_the_last_digit"
+  },
+  {
+   "id": "BI-15",
+   "mutant": "the server's money flow adds plainly",
+   "file": "api/services/ast_interpret.py",
+   "from": "pmf = _exact_sum(up, i - period + 1, i)",
+   "to": "pmf = sum(up[i - period + 1:i + 1])",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k built_ins_are",
+   "expectRed": "test_the_built_ins_are_tradingviews_to_the_last_digit"
   }
  ]
 }

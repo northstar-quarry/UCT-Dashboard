@@ -2773,34 +2773,37 @@ function windowMedian(series, lo, hi) {
   return (a + b) / 2
 }
 
-/** `ta.percentile_linear_interpolation(source, length, percentage)` — TradingView's
- *  own page: "Calculates percentile using method of linear interpolation between
- *  the two nearest ranks" and "na values in the source series are included in
- *  calculations and will produce an na result" — PROPAGATE, not SKIP, unlike
- *  `sma`/`stdev`/`median` beside it (`ta.correlation`'s own page states the
- *  opposite convention for `sma`/`stdev`, so this is not a copy-paste default).
- *
- *  ⭐⭐ AT `percentage = 50` THIS IS `windowMedian`, BY CONSTRUCTION, NOT BY
- *  COINCIDENCE. The standard rank position is `pos = (n-1) * percentage/100`;
- *  at 50 with even `n`, `pos` lands exactly halfway between the two middle
- *  ranks, so `sorted[lower] + frac*(sorted[upper]-sorted[lower])` is exactly
- *  `(sorted[n/2-1] + sorted[n/2]) / 2` — `windowMedian`'s own even-length
- *  answer, which that function's header cites a real vendor capture for. The
- *  parity test below asserts this rather than assuming it. */
-function windowPercentileLinear(series, lo, hi, percentage) {
+/** The window's values for a percentile, lowest first, or null when one of them is `na`.
+ *  ⛔ TradingView answers over some windows with a hole: `na`s from before the source's first value rank below every number
+ *  and still count (`hist-check-124` h1, h2: numbers from bar 10 on, three `na`s in the window), and a later hole follows no
+ *  rule the reading shows (`hist-check-122` c4). The first needs the listing's own first bar, which a chart that loads part
+ *  of the history cannot know from here, so both stay `na`. */
+function percentileWindow(series, lo, hi) {
   const vals = []
   for (let i = lo; i <= hi; i++) {
-    const v = series[i]
-    if (Number.isNaN(v)) return NaN
-    vals.push(v)
+    if (Number.isNaN(series[i])) return null
+    vals.push(series[i])
   }
-  vals.sort((a, b) => a - b)
+  return vals.sort((a, b) => a - b)
+}
+
+/** `ta.percentile_linear_interpolation(source, length, percentage)`.
+ *
+ *  ⭐⭐⭐ (2026-12-23) THE RANK IS `length * percentage / 100 - 0.5`, held between the lowest and the highest value.
+ *  MEASURED in Pine v4, v5 and v6 (`hist-check-121`, `-122`, `-123`; NYSE:RDDT 1D), every bar, at 0, 1, 30, 37, 50, 99 and 100
+ *  percent over lengths 1, 7, 8, 10 and 20. ⚰️ It was `(length - 1) * percentage / 100`, the textbook's other definition: the
+ *  same number at 50 percent, which is where it had been checked, and up to 3% away everywhere else.
+ *  ⭐ AT 50 IT IS `windowMedian`: with an even length the rank lands halfway between the two middle values. */
+function windowPercentileLinear(series, lo, hi, percentage) {
+  const vals = percentileWindow(series, lo, hi)
+  if (!vals) return NaN
   const n = vals.length
-  const pos = ((n - 1) * percentage) / 100
+  const pos = (n * percentage) / 100 - 0.5
+  if (!(pos > 0)) return Number.isNaN(pos) ? NaN : vals[0]
+  if (pos >= n - 1) return vals[n - 1]
   const lower = Math.floor(pos)
-  const upper = Math.ceil(pos)
-  if (lower === upper) return vals[lower]
-  return vals[lower] + (pos - lower) * (vals[upper] - vals[lower])
+  const part = pos - lower
+  return part === 0 ? vals[lower] : vals[lower] * (1 - part) + vals[lower + 1] * part
 }
 
 /** ⭐ PHASE 1 (2026-10-30) — `ta.percentile_nearest_rank(source, length,
@@ -2809,18 +2812,11 @@ function windowPercentileLinear(series, lo, hi, percentage) {
  *  that the 100th percentile is the largest value. The ordinal rank is
  *  `ceil(percentage / 100 × n)`, clamped into `1..n` (so the 0th percentile is
  *  the smallest — the boundary the linear sibling measured for itself).
- *  ⚠️ `na` PROPAGATES, the convention TradingView publishes for the LINEAR
- *  sibling. UNCONFIRMED UNTIL CAPTURED: this function's own `na` rule is not
- *  published, and a window holding an `na` may be skipped there. Python twin:
+ *  `na`: `percentileWindow`. Python twin:
  *  `ast_interpret._window_percentile_nearest`. */
 function windowPercentileNearest(series, lo, hi, percentage) {
-  const vals = []
-  for (let i = lo; i <= hi; i++) {
-    const v = series[i]
-    if (Number.isNaN(v)) return NaN
-    vals.push(v)
-  }
-  vals.sort((a, b) => a - b)
+  const vals = percentileWindow(series, lo, hi)
+  if (!vals) return NaN
   const n = vals.length
   const rank = Math.min(n, Math.max(1, Math.ceil((percentage / 100) * n)))
   return vals[rank - 1]
@@ -2928,13 +2924,14 @@ function almaCol(series, n, offset, sigma) {
         norm += w
         weights[k] = w
       }
+      // ⭐ (2026-12-23) each weight is made a share of the whole first: `hist-check-121` a6 and `-122` b8, b9, every bar
+      for (let k = 0; k <= n - 1; k++) weights[k] /= norm
       cacheOff = off
       cacheSig = sg
     }
     let sum = 0
     for (let k = 0; k <= n - 1; k++) sum += series[i - (n - 1 - k)] * weights[k]
-    const v = sum / norm
-    if (Number.isFinite(v)) out[i] = v
+    if (Number.isFinite(sum)) out[i] = sum
   }
   return out
 }
@@ -2995,9 +2992,9 @@ function percentrankAt(series, i, length, le = (a, b) => a <= b) {
  *  per symbol; handing this function an object per call would put the collector
  *  in the bar loop, which is the cost Phase 1 measured and rejected.
  */
-const SMOOTH_CELLS = 3            // [prev, count, sum]
+const SMOOTH_CELLS = 4            // [prev, count, sum, what the sum's rounding left out]
 
-function smoothInit(st, o) { st[o] = NaN; st[o + 1] = 0; st[o + 2] = 0 }
+function smoothInit(st, o) { st[o] = NaN; st[o + 1] = 0; st[o + 2] = 0; st[o + 3] = 0 }
 
 /** ⭐⭐ RMA-SEED (engine 92) — THE ONE SEED RULE OF EVERY WILDER SMOOTHER A PINE DOCUMENT IS SERVED:
  *  `ta.rma`'s first value is the EXACTLY ROUNDED sum of its first `n` values, divided by `n` (`exactSum`).
@@ -3016,8 +3013,7 @@ export const rmaSeedMean = (values, lo, n) => exactSum(values, lo, lo + n - 1) /
 const rmaSeedCells = (n) => (Number.isInteger(n) && n > 0 ? n : 0)
 
 /** One bar of a smoother. Returns the value to emit (NaN while warming). `exactSeed` keeps the first `n`
- *  values after the three scalars and seeds with `rmaSeedMean` (RMA-SEED); without it the seed is the
- *  running sum in cell 2 (`ema`, unmeasured, unchanged). */
+ *  values after the four scalars and seeds with `rmaSeedMean` (RMA-SEED); without it the sum carries its own remainder. */
 const smoothStepOf = (recur, exactSeed = false) => function smoothStepWith(st, o, v, n, k) {
   if (!Number.isFinite(v)) {
     // ⭐⭐⭐ HOLD. VENDOR-PINNED 2026-09-08, AND WE USED TO RESET HERE.
@@ -3047,14 +3043,18 @@ const smoothStepOf = (recur, exactSeed = false) => function smoothStepWith(st, o
   }
   if (Number.isNaN(st[o])) {
     const seen = st[o + 1]
-    if (!exactSeed) st[o + 2] += v
-    else if (seen < rmaSeedCells(n)) st[o + SMOOTH_CELLS + seen] = v
+    if (!exactSeed) {
+      const sum = st[o + 2] + v
+      st[o + 3] += Math.abs(st[o + 2]) >= Math.abs(v) ? (st[o + 2] - sum) + v : (v - sum) + st[o + 2]
+      st[o + 2] = sum
+    } else if (seen < rmaSeedCells(n)) st[o + SMOOTH_CELLS + seen] = v
     st[o + 1] = seen + 1
     if (seen + 1 === n) {
-      st[o] = exactSeed ? rmaSeedMean(st, o + SMOOTH_CELLS, n) : st[o + 2] / n
+      st[o] = exactSeed ? rmaSeedMean(st, o + SMOOTH_CELLS, n) : (st[o + 2] + st[o + 3]) / n
       // ⭐ the seed values are spent: cleared, so the state after the seed is the recurrence's alone (two runs
       // whose `prev` agree hold the same state, which the warm-up curtain's early stop reads, `warmupProbe.js`)
       if (exactSeed) st.fill(0, o + SMOOTH_CELLS, o + SMOOTH_CELLS + n)
+      else st[o + 3] = 0
       return st[o]
     }
     return NaN
@@ -3062,9 +3062,12 @@ const smoothStepOf = (recur, exactSeed = false) => function smoothStepWith(st, o
   st[o] = recur(st[o], v, n, k)
   return st[o]
 }
-/** The exponential step (`ema`, alpha `2 / (n + 1)`). ⚠️ Its last bit is NOT measured against
- *  TradingView (tracked: "ta.ema / ta.rsi last-bit agreement: untested"). */
-const smoothStep = smoothStepOf((prev, v, n, k) => prev * (1 - k) + v * k)
+/** The exponential step (`ema`, alpha `2 / (n + 1)`). ⭐⭐ (2026-12-23) TO THE LAST BIT: the last value plus alpha times
+ *  the step away from it. `hist-check-121` (NYSE:RDDT 1D): `ta.ema(close, 20)` on 674 of 674 bars, `ta.macd`, `ta.tsi`,
+ *  `ta.kc` with it, whose seeds (12, 26, 9, 20 bars) are the exactly rounded sum `ta.rma` starts from; here the sum
+ *  and its remainder, so an average holds four numbers whatever its length.
+ *  ⚰️ `prev * (1 - k) + v * k` was TradingView's on 231. */
+const smoothStep = smoothStepOf((prev, v, n, k) => prev + k * (v - prev))
 /** ⭐⭐ LANDING TRAIN 1 — `ta.rma`, IN TRADINGVIEW'S OWN ARITHMETIC: `(prev * (n - 1) + src) / n`.
  *  The same seed, hold and NaN prefix as `smoothStep`; only the recurrence's order of operations.
  *  WITNESSED BIT FOR BIT (float64 patterns, not a tolerance) on 4,063 of 4,063 TradingView values:
@@ -3079,7 +3082,7 @@ const smoothStep = smoothStepOf((prev, v, n, k) => prev * (1 - k) + v * k)
  *  ⭐⭐ RMA-SEED (engine 92): its SEED is `rmaSeedMean` (the exactly rounded sum of the first `n`
  *  values / `n`), not the running sum `smoothStep` keeps, so it holds those `n` values (`RMA_CELLS`). */
 const rmaStep = smoothStepOf((prev, v, n) => (prev * (n - 1) + v) / n, true)
-/** `rmaStep`'s cells: the three scalars, then the seed values. `bars` (the column driver's series length)
+/** `rmaStep`'s cells: the four scalars, then the seed values. `bars` (the column driver's series length)
  *  caps the seed store where the length is longer than the series, which then never seeds anyway; the
  *  runtime VM passes the length alone, as it does for every member whose cells grow with it. */
 const RMA_CELLS = (n, bars = Infinity) => SMOOTH_CELLS + Math.min(rmaSeedCells(n), bars)
@@ -4425,8 +4428,9 @@ function pineMfiPoints(bars, n) {
     prevTp = tp
   }
   for (let i = n - 1; i < len; i++) {
-    let pmf = 0, nmf = 0
-    for (let j = i - n + 1; j <= i; j++) { pmf += up[j]; nmf += down[j] }
+    // both sums exactly rounded, as every `math.sum` there is (`hist-check-121` b2)
+    const pmf = exactSum(up, i - n + 1, i)
+    const nmf = exactSum(down, i - n + 1, i)
     out[i] = { value: nmf === 0 ? 100 : 100 - 100 / (1 + pmf / nmf) }
   }
   return out
@@ -4782,6 +4786,12 @@ export const FN_PINE = Object.freeze({
   adx: (h, l, c, n) => bindShipped(HLC, [h, l, c], c.length, (bars) => computeADX(bars, n, PINE_DMI).adx),
   plusDI: (h, l, c, n) => bindShipped(HLC, [h, l, c], c.length, (bars) => computeADX(bars, n, PINE_DMI).plusDI),
   minusDI: (h, l, c, n) => bindShipped(HLC, [h, l, c], c.length, (bars) => computeADX(bars, n, PINE_DMI).minusDI),
+  // ⭐ (2026-12-23) `ta.macd`'s line is one `ta.ema` less the other, to the last digit, whichever length is the longer
+  // (`hist-check-121` c8, c9, d1: every bar). The chart's own MACD keeps `computeMACD`.
+  macd: (s, fast, slow) => {
+    const [a, b] = [FN.ema(s, fast), FN.ema(s, slow)]
+    return a.map((v, i) => v - b[i])
+  },
 })
 
 /** One line of the Ichimoku family, with `_functions_domain`'s guard in front.

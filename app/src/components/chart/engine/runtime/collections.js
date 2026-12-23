@@ -697,8 +697,7 @@ const MAP_FNS = buildMapFns({ CollectionError })
  *  (`docs/pine/capture-queue-2026-11-06-w6.md`, probe `vw-w6-array-members.pine`):
  *   · an `na` element in a statistic (`variance`, `stdev`, `covariance`, `median`,
  *     `percentile_nearest_rank`), in `abs`, `every` or `some` — skip it, or poison
- *     the result? (`range` is the exception: it is max − min, and `array.min` /
- *     `array.max` skipping `na` is MEASURED, RT7 N01/N02);
+ *     the result? (⭐ settled 2026-12-23 for the statistics, `hist-check-124`: left out);
  *   · `array.sort` over an `na` element (where does it land?) or over text (codepoint
  *     or locale order, and case?);
  *   · `array.join` of numbers (how a float is formatted), and with no separator (the
@@ -707,11 +706,6 @@ const MAP_FNS = buildMapFns({ CollectionError })
  *     different sizes, a percentile outside (0, 100], an `na` `biased`;
  *   · `array.lastindexof` of `na` (only `indexof`'s answer is measured);
  *   · `array.every` / `array.some` of an EMPTY array, and in a script older than v6;
- *   · (review B1) `array.median` over an EVEN count, and `median` / `stdev` / `variance` over
- *     an array the run cannot prove is float (`provablyFloat`).
- *  ⛔ Kept out of the table altogether, so the front end refuses them `runtime:array`
- *  at build: `percentile_linear_interpolation` (which interpolation), `standardize`
- *  (biased or unbiased stdev), `percentrank` (`<` or `<=` in practice).
  *  (The three binary searches were here too until the UDT unit served them from their own
  *  entries: `W19R2B_MEMBERS`.) */
 const W6A1 = 'the Pine v6 reference does not settle it, so the run stops here rather than '
@@ -750,26 +744,19 @@ const divisorOf = (n, biased, what) => {
   return n - 1
 }
 
-/** ⛔ W6-T5 r1 (review B1) — `median`, `stdev` and `variance` each have an `array<int>`
- *  form that returns `series int`, and the reference does not say how the fraction becomes
- *  an int (truncate? round?). A run's numbers carry no int/float tag, so the run serves
- *  these three only over an array it can PROVE is float: one holding a fractional element
- *  (an `array<int>` cannot). An array of whole numbers stops by name (W6-A1), even when it
- *  was declared float — a refusal where a guess would be a silent wrong value. */
-const provablyFloat = (xs, what) => {
-  for (const v of xs) if (!Number.isInteger(v)) return xs
-  throw unpinned(`${what} over an array of whole numbers (an \`array<int>\` returns \`series int\`, and the `
-    + 'reference does not say how the fraction is turned into an int; this run cannot prove the array is float)')
-}
-
+/** ⭐⭐ (2026-12-23) `array.variance` / `array.stdev`, MEASURED: an `na` is left out, whole numbers give their fraction
+ *  (`array.from(1, 2, 4, 9).variance()` is 9.5), one element alone has no sample variance, and to the last digit it is the
+ *  mean of the squares less the square of the mean, each sum added in the list's order (`hist-check-120` a3 to b4, 674 of
+ *  674 bars each; `hist-check-124` a1 to a3, d1 to d3, f1, f2). ⚰️ A list of whole numbers and a list with an `na` stopped
+ *  the run, and the squared distances added up were off in the last digits. */
 const varianceOf = (arr, biased, what) => {
-  const xs = realsNoNa(arr, what)
-  if (!xs.length) return NaN // the entry: `na` for an empty array
-  provablyFloat(xs, what)
-  const m = meanOf(xs)
-  let ss = 0
-  for (const v of xs) ss += (v - m) * (v - m)
-  return ss / divisorOf(xs.length, biased, what)
+  const xs = realsOf(arr, what)
+  const n = xs.length
+  if (!n || (!biased && n < 2)) return NaN
+  const total = xs.reduce((s, v) => s + v, 0)
+  const squares = xs.reduce((s, v) => s + v * v, 0)
+  const spread = biased ? squares / n - (total / n) * (total / n) : squares / (n - 1) - (total / n) * (total / (n - 1))
+  return spread < 0 ? 0 : spread
 }
 
 const sortedAscending = (xs) => xs.slice().sort((x, y) => x - y)
@@ -858,7 +845,7 @@ const W6T5_MEMBERS = {
       budget.peak('ARRAY_ELEMENTS', a[0].length)
       const xs = realsOf(a[0], 'array.standardize')
       const m = xs.length ? meanOf(xs) : NaN
-      const sd = Math.sqrt(xs.reduce((s, v) => s + (v - m) * (v - m), 0) / xs.length)
+      const sd = Math.sqrt(varianceOf(a[0], true, 'array.standardize'))
       return a[0].map((v) => (Number.isNaN(v) ? NaN : sd === 0 ? 1 : (v - m) / sd))
     },
   },
@@ -892,16 +879,20 @@ const W6T5_MEMBERS = {
     args: ['array', 'array', 'number'], returns: 'number', minArgs: 2, maxArgs: 3,
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[0].length + a[1].length)
-      const xs = realsNoNa(a[0], 'array.covariance')
-      const ys = realsNoNa(a[1], 'array.covariance')
-      if (!xs.length && !ys.length) return NaN // the entry: `na` if both arrays are empty
-      if (xs.length !== ys.length) {
+      const [us, ws] = a
+      if (!us.length && !ws.length) return NaN // the entry: `na` if both arrays are empty
+      if (us.length !== ws.length) {
         // ⭐ UDT unit (ac6 readings) — TradingView's own stop: "The sizes of the `id1` and `id2` arrays must be
         // equal." (Runtime error, probe `vw-w6-array-members` row V02, run ac6.)
-        throw new CollectionError(`array.covariance of arrays of ${xs.length} and ${ys.length} elements — TradingView `
+        throw new CollectionError(`array.covariance of arrays of ${us.length} and ${ws.length} elements — TradingView `
           + 'stops the script here too ("The sizes of the `id1` and `id2` arrays must be equal.", run ac6)')
       }
       const biased = biasedArg(a, 2, 'array.covariance')
+      // ⭐ (`hist-check-124` a4, a5) a pair with an `na` on either side is left out
+      const pairs = us.map((u, i) => [u, ws[i]]).filter((p) => !p.some(Number.isNaN))
+      const xs = realsNoNa(pairs.map((p) => p[0]), 'array.covariance')
+      const ys = realsNoNa(pairs.map((p) => p[1]), 'array.covariance')
+      if (!xs.length) return NaN
       const mx = meanOf(xs)
       const my = meanOf(ys)
       let s = 0
@@ -917,14 +908,14 @@ const W6T5_MEMBERS = {
       if (doorKeepsMaster(budget)) return MASTER_AT_DOOR['array.median'].fn(a, budget)
       if (a.length > 1) throw new CollectionError('array.median takes one argument (`array.median(id)`)')
       budget.charge('ARRAY_OPERATIONS', a[0].length)
-      const xs = sortedAscending(realsNoNa(a[0], 'array.median'))
+      const xs = sortedAscending(realsOf(a[0], 'array.median'))
       const n = xs.length
       if (!n) return NaN // the entry: `na` for an empty array
-      // ⛔ W6-T5 r1 (review B1) — the entry gives no even-count rule (the mean of the two
-      // middle values, or one of them?): an even count stops by name (W6-A1).
-      if (n % 2 === 0) throw unpinned(`array.median over an even count (${n}): the reference does not say which middle it takes`)
+      // ⭐⭐ (2026-12-23) an even count is the mean of its two middle values and an `na` is left out: `hist-check-120` c1
+      // (674 of 674 bars), `hist-check-124` a6, f3. ⚰️ Both stopped the run.
+      if (n % 2 === 0) return (xs[n / 2 - 1] + xs[n / 2]) / 2
       // ⭐⭐ B7 (s20, 2026-11-15) — AN ODD COUNT'S MEDIAN IS ONE OF THE ARRAY'S OWN ELEMENTS, so an
-      // `array<int>` gives back that int and no fraction is ever turned into one: `provablyFloat` asks a
+      // `array<int>` gives back that int and no fraction is ever turned into one: the whole-number stop asked a
       // question this answer cannot raise. ⚰️ It stopped the signal-follow-through-ledger run on SPY at
       // its last bar (`array.median(btpArr)` over 161 whole bar counts), where TradingView prints "15".
       return xs[(n - 1) / 2]
@@ -935,13 +926,13 @@ const W6T5_MEMBERS = {
   // (an array of all-different values is the all-tied case: its smallest). ⛔ DOCUMENTED, NOT MEASURED: row M01 of
   // the W6-A1 probe (`vw-w6-array-members.pine`, "M01 mode ties") has no capture yet. Equal means the same number
   // (a built-in is not the operator rule: `indexOfValue`'s note on the binary searches).
-  // ⛔ An `na` element, and an empty array, are the W6-A1 questions the entry does not answer: each stops by name.
+  // ⭐ (2026-12-23) An `na` is left out and an empty array answers `na` (`hist-check-124` b4, e3).
   'array.mode': {
     args: ['array'], returns: 'number',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[0].length)
-      const xs = sortedAscending(realsNoNa(a[0], 'array.mode'))
-      if (!xs.length) throw unpinned('array.mode of an empty array')
+      const xs = sortedAscending(realsOf(a[0], 'array.mode'))
+      if (!xs.length) return NaN
       let best = xs[0]
       let bestRun = 0
       let run = 0
@@ -957,17 +948,49 @@ const W6T5_MEMBERS = {
     args: ['array', 'number'], returns: 'number',
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[0].length)
-      const xs = sortedAscending(realsNoNa(a[0], 'array.percentile_nearest_rank'))
+      const xs = sortedAscending(realsOf(a[0], 'array.percentile_nearest_rank'))
       const n = xs.length
       if (!n) return NaN // the entry: `na` for an empty array
       const p = a[1]
-      if (!Number.isFinite(p) || p <= 0 || p > 100) {
-        throw unpinned(`array.percentile_nearest_rank at ${p} (the nearest-rank method is defined for 0 < p ≤ 100)`)
+      if (!Number.isFinite(p) || p < 0 || p > 100) {
+        throw unpinned(`array.percentile_nearest_rank at ${p} (the nearest-rank method is defined for 0 to 100)`)
       }
       // The nearest rank: the smallest value with at least p% of the values at or below
       // it — the ceil(p·n/100)-th of the sorted values. `p * n / 100`, not `p / 100 * n`,
       // so a whole rank stays whole (7 / 100 * 100 is 7.000000000000001, whose ceil is 8).
-      return xs[Math.ceil((p * n) / 100) - 1]
+      // At 0 it is the lowest value (`hist-check-124` g3).
+      return xs[Math.max(1, Math.ceil((p * n) / 100)) - 1]
+    },
+  },
+  // ⭐⭐ (2026-12-23) MEASURED, `hist-check-120` b8 and b9 (every bar), `hist-check-124` a7 to b1, c3, d5, d6, e6, f5, g1, g2.
+  // The rank is `n * p / 100 - 0.5`, as `ta.percentile_linear_interpolation`'s; one `na` in the list and the answer is `na`.
+  'array.percentile_linear_interpolation': {
+    args: ['array', 'number'], returns: 'number',
+    fn: (a, budget) => {
+      budget.charge('ARRAY_OPERATIONS', a[0].length)
+      const p = a[1]
+      if (!Number.isFinite(p) || p < 0 || p > 100) throw unpinned(`array.percentile_linear_interpolation at ${p} (a percentage is 0 to 100)`)
+      const xs = sortedAscending(realsOf(a[0], 'array.percentile_linear_interpolation'))
+      const n = xs.length
+      if (!n || n < a[0].length) return NaN
+      const at = (n * p) / 100 - 0.5
+      if (at <= 0) return xs[0]
+      if (at >= n - 1) return xs[n - 1]
+      const lo = Math.floor(at)
+      return xs[lo] + (n * (p - (100 * (lo + 0.5)) / n)) / 100 * (xs[lo + 1] - xs[lo])
+    },
+  },
+  // How many of the OTHER elements are at or below the one named, out of all the others (an `na` is never at or below, and
+  // still counts among them); the percentile of an `na`, or of the only element, is `na`.
+  'array.percentrank': {
+    args: ['array', 'number'], returns: 'number',
+    fn: (a, budget) => {
+      budget.charge('ARRAY_OPERATIONS', a[0].length)
+      const [arr, i] = a
+      if (!Number.isInteger(i) || i < 0 || i >= arr.length) throw unpinned(`array.percentrank of element ${i} of ${arr.length}`)
+      if (Number.isNaN(arr[i]) || arr.length < 2) return NaN
+      const xs = realsOf(arr, 'array.percentrank')
+      return 100 * (xs.filter((v) => v <= arr[i]).length - 1) / (arr.length - 1)
     },
   },
   'array.sort': {
@@ -1302,7 +1325,7 @@ const READS_ALL = new Set(['array.indexof', 'array.includes', 'array.sort_indice
   'array.sum', 'array.avg', 'array.median', 'array.stdev',
   // ⭐ W6-T5 — every new member that compares, reduces or formats the elements
   'array.lastindexof', 'array.range', 'array.abs', 'array.standardize', 'array.join', 'array.variance', 'array.covariance',
-  'array.percentile_nearest_rank', 'array.sort', 'array.every', 'array.some', 'array.mode',
+  'array.percentile_nearest_rank', 'array.percentile_linear_interpolation', 'array.percentrank', 'array.sort', 'array.every', 'array.some', 'array.mode',
   // ⭐ UDT unit — the binary searches compare every element
   'array.binary_search', 'array.binary_search_leftmost', 'array.binary_search_rightmost'])
 // ⭐ UIE PHASE 4 (M3) — only the members that READ are wrapped (profiled: wrapping every
@@ -1336,6 +1359,7 @@ const ARRAY_WRITES = Object.freeze({
   'array.fill': 'elements', 'array.insert': 'size', 'array.reverse': 'elements', 'array.sort': 'elements',
   'array.lastindexof': 'none', 'array.range': 'none', 'array.abs': 'none', 'array.standardize': 'none', 'array.join': 'none',
   'array.variance': 'none', 'array.covariance': 'none', 'array.percentile_nearest_rank': 'none',
+  'array.percentile_linear_interpolation': 'none', 'array.percentrank': 'none',
   'array.every': 'none', 'array.some': 'none', 'array.mode': 'none',
   // ⭐ UDT unit
   'array.binary_search': 'none', 'array.binary_search_leftmost': 'none', 'array.binary_search_rightmost': 'none',

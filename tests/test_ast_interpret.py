@@ -1913,3 +1913,29 @@ def test_a_deviation_is_tradingviews_to_the_last_digit():
         assert apart == [], title
     # a flat series has no spread at all: 0, never the root of a rounding error
     assert ast_interpret._window_stdev([0.1] * 20, 0, 19) == 0.0
+
+
+def test_the_built_ins_are_tradingviews_to_the_last_digit():
+    """⭐ hist-check-121 and -122 (NYSE:RDDT 1D): every bar the same double, as in JavaScript (`exactDeviation.test.js`)."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    fn, pine = ast_interpret.FN, ast_interpret.FN_PINE
+    for n, wants in (
+        (121, {"a6": lambda b: fn["alma"](b["c"], 20, [0.85] * len(b["c"]), [6.0] * len(b["c"])),
+               "a7": lambda b: fn["ema"](b["c"], 20),
+               "b2": lambda b: [math.nan if v is None else v for v in ast_interpret._pine_mfi_points(b["bars"], 14)],
+               "b6": lambda b: fn["percentileLinearInterpolation"](b["c"], 20, 37.0),
+               "c8": lambda b: pine["macd"](b["c"], 12, 26)}),
+        (122, {"a4": lambda b: fn["percentileLinearInterpolation"](b["c"], 20, 0.0),
+               "a6": lambda b: fn["percentileLinearInterpolation"](b["c"], 20, 99.0),
+               "a9": lambda b: fn["percentileLinearInterpolation"](b["c"], 8, 50.0)}),
+    ):
+        cap = json.loads((root / f"tests/fixtures/vendor/harness/hist-check-{n}-rddt-1d-2026-12-23.json").read_text(encoding="utf-8"))
+        at, rows = cap["bars"]["fields"].index, cap["bars"]["rows"]
+        bars = [{k[0]: float(r[at(k)]) for k in ("open", "high", "low", "close", "volume")} for r in rows]
+        given = {"c": [b["c"] for b in bars], "bars": bars}
+        by_time = {r[0]: r for r in cap["plotValues"]["rows"]}
+        for title, of in wants.items():
+            col = cap["plotValues"]["fields"].index(next(p["id"] for p in cap["study"]["plots"] if p["title"] == title))
+            theirs = [by_time[r[at("time")]][col] for r in rows]
+            ours = [None if math.isnan(v) else v for v in of(given)]
+            assert [i for i in range(len(rows)) if ours[i] != theirs[i]] == [], (n, title)

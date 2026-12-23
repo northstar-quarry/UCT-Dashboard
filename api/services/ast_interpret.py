@@ -1643,53 +1643,49 @@ def _window_median(series: Sequence[float], lo: int, hi: int) -> float:
     return (a + b) / 2
 
 
+def _percentile_window(series: Sequence[float], lo: int, hi: int) -> Optional[List[float]]:
+    """The window's values for a percentile, lowest first, or None when one of them is ``na`` (what TradingView
+    answers there, and why it is not served: ``interpret.js::percentileWindow``)."""
+    vals = [series[i] for i in range(lo, hi + 1)]
+    if any(_isnan(v) for v in vals):
+        return None
+    return sorted(vals)
+
+
 def _window_percentile_linear(series: Sequence[float], lo: int, hi: int,
                                percentage: float) -> float:
-    """``ta.percentile_linear_interpolation(source, length, percentage)`` --
-    TradingView's own page: "Calculates percentile using method of linear
-    interpolation between the two nearest ranks" and "na values in the source
-    series are included in calculations and will produce an na result" --
-    PROPAGATE, not SKIP, unlike ``sma``/``stdev``/``median`` beside it.
+    """``ta.percentile_linear_interpolation(source, length, percentage)``.
 
-    ⭐⭐ AT ``percentage = 50`` THIS IS ``_window_median``, BY CONSTRUCTION.
-    The standard rank position is ``pos = (n-1) * percentage/100``; at 50 with
-    even ``n``, ``pos`` lands exactly halfway between the two middle ranks, so
-    ``sorted[lower] + frac*(sorted[upper]-sorted[lower])`` is exactly
-    ``(sorted[n/2-1] + sorted[n/2]) / 2`` -- ``_window_median``'s own
-    even-length answer, which that function's own docstring cites a real
-    vendor capture for. The JS twin is ``interpret.js::windowPercentileLinear``.
+    ⭐⭐⭐ (2026-12-23) The rank is ``length * percentage / 100 - 0.5``, held between the lowest and the highest
+    value: measured in Pine v4, v5 and v6 (hist-check-121, -122, -123), every bar. It was the textbook's other
+    definition, ``(length - 1) * percentage / 100``: the same at 50 percent and up to 3% away everywhere else.
+    At 50 it is ``_window_median``. JS twin: ``interpret.js::windowPercentileLinear``.
     """
-    vals = []
-    for i in range(lo, hi + 1):
-        v = series[i]
-        if _isnan(v):
-            return NAN
-        vals.append(v)
-    vals.sort()
+    vals = _percentile_window(series, lo, hi)
+    if vals is None:
+        return NAN
     n = len(vals)
-    pos = (n - 1) * percentage / 100
+    pos = n * percentage / 100 - 0.5
+    if _isnan(pos):
+        return NAN
+    if pos <= 0:
+        return vals[0]
+    if pos >= n - 1:
+        return vals[n - 1]
     lower = math.floor(pos)
-    upper = math.ceil(pos)
-    if lower == upper:
-        return vals[lower]
-    return vals[lower] + (pos - lower) * (vals[upper] - vals[lower])
+    part = pos - lower
+    return vals[lower] if part == 0 else vals[lower] * (1 - part) + vals[lower + 1] * part
 
 
 def _window_percentile_nearest(series: Sequence[float], lo: int, hi: int,
                                percentage: float) -> float:
     """``ta.percentile_nearest_rank(source, length, percentage)`` (Phase 1,
     2026-10-30): the value at ordinal rank ``ceil(percentage / 100 * n)``,
-    clamped into ``1..n``. ``na`` propagates (the linear sibling's published
-    rule). ⚠️ UNCONFIRMED UNTIL CAPTURED: TradingView publishes no ``na`` rule
-    for THIS function -- a window with an ``na`` in it may be skipped there, not
-    propagated. JS twin: ``interpret.js::windowPercentileNearest``."""
-    vals = []
-    for i in range(lo, hi + 1):
-        v = series[i]
-        if _isnan(v):
-            return NAN
-        vals.append(v)
-    vals.sort()
+    clamped into ``1..n``. ``na``: ``_percentile_window``. JS twin:
+    ``interpret.js::windowPercentileNearest``."""
+    vals = _percentile_window(series, lo, hi)
+    if vals is None:
+        return NAN
     n = len(vals)
     rank = min(n, max(1, math.ceil((percentage / 100) * n)))
     return vals[rank - 1]
@@ -1792,13 +1788,14 @@ def _alma_col(series: Sequence[float], n: int, offset: Sequence[float],
                 w = math.exp(-1 * math.pow(k - m, 2) / (2 * math.pow(s, 2)))
                 norm += w
                 weights.append(w)
+            # each weight a share of the whole first, to the last digit (hist-check-121 a6, -122 b8 and b9)
+            weights = [w / norm for w in weights]
             cache_key = (off, sg)
         total = 0.0
         for k in range(n):
             total += series[i - (n - 1 - k)] * weights[k]
-        v = total / norm
-        if math.isfinite(v):
-            out[i] = v
+        if math.isfinite(total):
+            out[i] = total
     return out
 
 
@@ -1935,7 +1932,6 @@ def _smooth_col(series: Sequence[float], n: int, k: float, wilder: bool = False)
     out = _nan_col(len(series))
     prev = NAN
     count = 0
-    total = 0.0
     seed: List[float] = []
     for i in range(len(series)):
         v = series[i]
@@ -1943,20 +1939,16 @@ def _smooth_col(series: Sequence[float], n: int, k: float, wilder: bool = False)
             # HOLD: state untouched, this bar answers `na`.
             continue
         if math.isnan(prev):
-            if wilder:
-                seed.append(v)
-            else:
-                total += v
+            seed.append(v)
             count += 1
             if count == n:
-                # ⭐ RMA-SEED -- Wilder's seed is ``_rma_seed_mean`` (the exactly rounded sum / n), ``ema``'s the
-                # running sum (unmeasured, unchanged)
-                prev = _rma_seed_mean(seed) if wilder else total / n
+                # ⭐ RMA-SEED -- the exactly rounded sum / n, for both (``ema``'s: hist-check-121, four lengths)
+                prev = _rma_seed_mean(seed)
                 out[i] = prev
         else:
             # ⭐⭐ LANDING TRAIN 1 -- ``ta.rma`` in TradingView's own arithmetic (``interpret.js::rmaStep``,
-            # witnessed bit for bit on 4,063 of 4,063 values); ``ema`` keeps the exponential spelling
-            prev = (prev * (n - 1) + v) / n if wilder else prev * (1 - k) + v * k
+            # witnessed bit for bit on 4,063 of 4,063 values); ``ema``'s own (``smoothStep``: hist-check-121, 674 of 674)
+            prev = (prev * (n - 1) + v) / n if wilder else prev + k * (v - prev)
             out[i] = prev
     return out
 
@@ -3126,8 +3118,8 @@ def _pine_mfi_points(bars: List[dict], period: int) -> List[MaybeNum]:
     rule rather than a clamp: ``ta.change(src)`` has no previous bar there, so both
     ``change <= 0`` and ``change >= 0`` are false and the bar's flow counts as
     positive AND negative. Every later bar is classified exactly as
-    ``compute_mfi_raw`` classifies it, summed in the same order with the same
-    zero-``nmf`` rule, so from bar ``period`` on the two are the same numbers."""
+    ``compute_mfi_raw`` classifies it, with the same zero-``nmf`` rule, so from bar
+    ``period`` on the two agree but for the last digits."""
     n = len(bars)
     out: List[MaybeNum] = [None] * n
     if period <= 0 or n < period:
@@ -3143,11 +3135,9 @@ def _pine_mfi_points(bars: List[dict], period: int) -> List[MaybeNum]:
         down[i] = 0.0 if change >= 0 else flow
         prev_tp = tp
     for i in range(period - 1, n):
-        pmf = 0.0
-        nmf = 0.0
-        for j in range(i - period + 1, i + 1):
-            pmf += up[j]
-            nmf += down[j]
+        # both sums exactly rounded, as every ``math.sum`` there is (hist-check-121 b2)
+        pmf = _exact_sum(up, i - period + 1, i)
+        nmf = _exact_sum(down, i - period + 1, i)
         out[i] = 100.0 if nmf == 0 else 100.0 - 100.0 / (1 + pmf / nmf)
     return out
 
@@ -3526,6 +3516,8 @@ FN_PINE: Dict[str, Callable[..., List[float]]] = {
     "adx": _adx_pine(0),
     "plusDI": _adx_pine(1),
     "minusDI": _adx_pine(2),
+    # ``ta.macd``'s line: one ``ta.ema`` less the other, to the last digit (hist-check-121 c8). Twin of ``FN_PINE.macd``.
+    "macd": lambda s, fast, slow: [a - b for a, b in zip(_ema_col(s, fast), _ema_col(s, slow))],
 }
 
 

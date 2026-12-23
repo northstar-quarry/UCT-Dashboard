@@ -118,10 +118,15 @@ function runAlmaStep(st, off, bar, value, n, _third, m) {
   const cur = ringPush(st, off, bar, value, n)
   const centre = m[0] * (n - 1)
   const wide = n / m[1]
-  const weight = (q) => Math.exp(-((n - 1 - q - centre) ** 2) / (2 * wide * wide))
+  // (each weight a share of the whole first: `interpret.js::almaCol`)
+  const share = new Float64Array(n)
   let norm = 0
-  for (let q = 0; q < n; q += 1) norm += weight(q)
-  return sumBarsBack(st, off, cur, bar, n, n, (v, q) => weight(q) * v) / norm
+  for (let k = 0; k < n; k += 1) { share[k] = Math.exp(-1 * Math.pow(k - centre, 2) / (2 * Math.pow(wide, 2))); norm += share[k] }
+  const back = new Float64Array(n)
+  if (Number.isNaN(sumBarsBack(st, off, cur, bar, n, n, (v, q) => { back[q] = v; return v }))) return NaN
+  let sum = 0
+  for (let k = 0; k < n; k += 1) sum += back[n - 1 - k] * (share[k] / norm)
+  return sum
 }
 /** ⭐ `ta.linreg(source, n, offset)` (`m`). TradingView keeps the source in n + 1 cells addressed by the BAR'S NUMBER, and a
  *  bar the call did not run on leaves its cell as it was: an older value, or 0 if nothing was ever written there. So bar
@@ -131,16 +136,25 @@ function linregStep(st, off, bar, value, n, _third, m) {
   const size = n + 1
   st[off + (bar % size)] = value
   if (bar < n - 1) return NaN
+  return fittedLine((q) => st[off + ((bar - q) % size)], n, m)
+}
+/** The least-squares line's value `m` bars back. ⭐ (2026-12-23) To the last digit: the bars numbered 1 to n from the oldest,
+ *  every sum added in that order (`hist-check-121` a2, a3 and `-122` b4 to b7: every bar of six columns). */
+function fittedLine(back, n, m) {
+  if (n === 1) return back(0)
+  let sx = 0
+  let sxx = 0
   let sy = 0
   let sxy = 0
-  for (let q = 0; q < n; q += 1) {
-    const y = st[off + ((bar - q) % size)]
+  for (let k = 1; k <= n; k += 1) {
+    const y = back(n - k)
+    sx += k
+    sxx += k * k
     sy += y
-    sxy += (n - 1 - q) * y
+    sxy += k * y
   }
-  const sx = n * (n - 1) / 2
-  const slope = n === 1 ? 0 : (n * sxy - sx * sy) / (n * (n - 1) * (2 * n - 1) / 6 * n - sx * sx)
-  return (sy - slope * sx) / n + slope * (n - 1 - m)
+  const slope = (n * sxy - sx * sy) / (n * sxx - sx * sx)
+  return sy / n - slope * sx / n + slope + slope * (n - 1 - m)
 }
 /** The last n RUNS in order: `ta.percentile_linear_interpolation`, `ta.percentile_nearest_rank`, `ta.mode`, `ta.range`. */
 const ORDER_CELLS = (n) => n + 2
@@ -156,11 +170,12 @@ function orderStep(st, off, value, _second, n, _third, m) {
   if (m[0] === 'range') return s[n - 1] - s[0]
   if (m[0] === 'nearest') return s[Math.max(0, Math.ceil(m[1] / 100 * n) - 1)]
   if (m[0] === 'linear') {
-    const at = m[1] / 100 * n - 0.5
+    const at = n * m[1] / 100 - 0.5
     if (at <= 0) return s[0]
     if (at >= n - 1) return s[n - 1]
     const lo = Math.floor(at)
-    return s[lo] + (at - lo) * (s[lo + 1] - s[lo])
+    const part = at - lo
+    return part === 0 ? s[lo] : s[lo] * (1 - part) + s[lo + 1] * part
   }
   // the most frequent value, the smallest where several are
   let best = s[0]
@@ -264,13 +279,7 @@ function openStep(st, off, value, second, n, len, m) {
     return dev === 0 ? NaN : (value - mean) / (0.015 * dev)
   }
   if (kind === 'vwma') return sum((q) => v(q) * w(q)) / sum(w)
-  if (kind === 'linreg') {
-    if (len === 1) return value
-    const sx = len * (len - 1) / 2
-    const sy = sum(v)
-    const slope = (len * sum((q) => (len - 1 - q) * v(q)) - sx * sy) / (len * (len * (len - 1) * (2 * len - 1) / 6) - sx * sx)
-    return (sy - slope * sx) / len + slope * (len - 1 - m[1])
-  }
+  if (kind === 'linreg') return fittedLine(v, len, m[1])
   if (kind === 'correlation') {
     const [mv, mw] = [sum(v) / len, sum(w) / len]
     const both = Math.sqrt(sum((q) => (v(q) - mv) ** 2) * sum((q) => (w(q) - mw) ** 2))

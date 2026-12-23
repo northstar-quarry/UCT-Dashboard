@@ -114,8 +114,8 @@
    "id": "LP14",
    "mutant": "a fitted line is read one bar off",
    "file": "app/src/components/chart/engine/runtime/condHistory.js",
-   "from": "slope * (len - 1 - m[1])",
-   "to": "slope * (len - m[1])",
+   "from": "slope * (n - 1 - m)",
+   "to": "slope * (n - m)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
    "expectRed": "a"
   },

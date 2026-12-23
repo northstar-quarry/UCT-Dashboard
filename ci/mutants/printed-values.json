@@ -32,8 +32,8 @@
    "id": "PV4",
    "mutant": "standardize divides by n - 1",
    "file": "app/src/components/chart/engine/runtime/collections.js",
-   "from": "(v - m) * (v - m), 0) / xs.length)\n      return a[0].map((v) => (Number.isNaN(v) ? NaN : sd === 0 ? 1",
-   "to": "(v - m) * (v - m), 0) / (xs.length - 1))\n      return a[0].map((v) => (Number.isNaN(v) ? NaN : sd === 0 ? 1",
+   "from": "Math.sqrt(varianceOf(a[0], true, 'array.standardize'))",
+   "to": "Math.sqrt(varianceOf(a[0], false, 'array.standardize'))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
    "expectRed": "standardize of 1.0, 2.0"
   },
