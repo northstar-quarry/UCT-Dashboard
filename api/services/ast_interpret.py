@@ -9779,8 +9779,8 @@ def _interpret_column(ast: Any, bars: List[dict],
             )
         # ``newest_bar_unconfirmed``: the chart's own closed D / W / M bar before its evening confirmation (the twin of
         # ``newestBarUnconfirmed``). Screens, alerts, scans and backtests do not send it: they evaluate closed bars.
-        clock_cols = compute_clock(bars, _o.get("tf"), forming,
-                                   unconfirmed=_o.get("newest_bar_unconfirmed") is True)
+        evening = {"unconfirmed": True} if _o.get("newest_bar_unconfirmed") is True else {}
+        clock_cols = compute_clock(bars, _o.get("tf"), forming, **evening)
         for name in TABLE.get(CLOCK_SECTION) or {}:
             col = clock_cols.get(name)
             if col is None:
