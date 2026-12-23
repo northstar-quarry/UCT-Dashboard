@@ -37479,7 +37479,7 @@
    "ourNotes": []
   },
   {
-   "file": "tests/fixtures/vendor/harness/grid-check-1-rddt-1d-2026-12-22.json",
+   "file": "tests/fixtures/vendor/harness/grid-1-rddt-1d-2026-12-22.json",
    "format": "harness-v1",
    "id": "grid-1-rddt-1d-2026-12-22",
    "script": "Grid Check 1",
@@ -37493,7 +37493,7 @@
    "ourNotes": []
   },
   {
-   "file": "tests/fixtures/vendor/harness/grid-check-2-rddt-1d-2026-12-22.json",
+   "file": "tests/fixtures/vendor/harness/grid-2-rddt-1d-2026-12-22.json",
    "format": "harness-v1",
    "id": "grid-2-rddt-1d-2026-12-22",
    "script": "Grid Check 2",
@@ -37507,7 +37507,7 @@
    "ourNotes": []
   },
   {
-   "file": "tests/fixtures/vendor/harness/grid-check-3-rddt-1d-2026-12-22.json",
+   "file": "tests/fixtures/vendor/harness/grid-3-rddt-1d-2026-12-22.json",
    "format": "harness-v1",
    "id": "grid-3-rddt-1d-2026-12-22",
    "script": "Grid Check 3",

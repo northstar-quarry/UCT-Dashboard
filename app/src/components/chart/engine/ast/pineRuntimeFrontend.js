@@ -16224,7 +16224,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     lowerWalk(st, first, scope, out, { srcNode, srcTy, idx, elem, get: 'array.get', size: 'array.size' })
   }
   /** ⭐ ENGINE 132 — `for row in m` / `for [i, row] in m`: pass i holds row i as a new array. READ:
-   *  `grid-check-2-rddt-1d-2026-12-22` B39, B40 and `vw-w6-forin-matrix-rddt-1d-2026-11-16`.
+   *  `grid-2-rddt-1d-2026-12-22` B39, B40 and `vw-w6-forin-matrix-rddt-1d-2026-11-16`.
    *  ⛔ No reading changes the matrix while it is walked, or writes to the row it is handed (is that row the
    *  matrix's own?), so a body that may do either is refused by name, under the map walk's rule. */
   const matrixWalkRefusals = (st, first, scope, { src, srcTy, idx, elem, refuse }) => {
