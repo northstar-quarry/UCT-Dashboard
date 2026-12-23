@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react'
 import { useSWRConfig } from 'swr'
 import { colorHex } from '../../lib/accountColors'
+import { showAppToast } from '../../../../lib/appToast'
 import styles from './NewAccountModal.module.css'
 
 export default function DeleteAccountModal({ account, allAccounts, conflict, onClose }) {
@@ -77,7 +78,10 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
       onClose?.()
     } catch (e) {
       console.error('Failed to delete account:', e)
-      setError("Couldn't delete this account. Please try again.")
+      const sentence = "Couldn't delete this account. Nothing was removed. Please try again."
+      setError(sentence)
+      // The app's one toast too (lib/appToast.js), so the failure is said where the member is looking.
+      showAppToast(sentence)
     } finally {
       setBusy(false)
     }
@@ -177,9 +181,17 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
                 </label>
               )}
             </>
-          ) : (
+          ) : conflict ? (
             <p style={{ margin: 0, fontSize: 13 }}>
               This account has no trades or positions. It will be removed permanently.
+            </p>
+          ) : (
+            // Opened before anyone knows what the account holds (AccountsTab's Del, the selector's menu): say only
+            // what is true. The confirm's DELETE answers 409 when trades remain and nothing is deleted then.
+            <p style={{ margin: 0, fontSize: 13 }}>
+              This removes the account "{account.name}" permanently. If it still holds trades or positions, you
+              choose next whether to move them to another account or delete them too. Nothing is deleted until
+              you confirm.
             </p>
           )}
 

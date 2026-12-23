@@ -736,8 +736,12 @@ def _retry_after_secs(resp) -> float | None:
         return None
 
 
+# OpenAI shut gpt-image-1 down on 2026-10-23, and every cover since came back HTTP 400. About 3.4 cents each.
+IMAGE_MODEL = "gpt-image-2.6-flare"
+
+
 def _openai_generate(scene: str) -> bytes | None:
-    """gpt-image-1 → PNG bytes. Bounded; None on any failure (scheduler-thread
+    """IMAGE_MODEL → PNG bytes. Bounded; None on any failure (scheduler-thread
     only — this call never sits on the request path).
 
     Retries 429/5xx/transport errors with backoff — 2026-08-20's session got a
@@ -757,7 +761,7 @@ def _openai_generate(scene: str) -> bytes | None:
             r = requests.post(
                 "https://api.openai.com/v1/images/generations",
                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                json={"model": "gpt-image-1", "prompt": scene, "size": "1536x1024",
+                json={"model": IMAGE_MODEL, "prompt": scene, "size": "1536x1024",
                       "quality": "medium", "n": 1},
                 timeout=timeout)
         except requests.RequestException as e:

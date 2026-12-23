@@ -228,7 +228,7 @@
 .error {
   font-size: 11px;
   /* Wave 8 (8A, A5): the error colour, not the error BORDER tint (1.2:1 as text). */
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 .emptyUnsched {

@@ -46,7 +46,7 @@
 .error {
   font-size: 12px;
   /* Wave 8 (8A, A5): the error colour, not the error BORDER tint (1.2:1 as text). */
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 /* One horizontal scroller of columns. On a phone the columns simply narrow
