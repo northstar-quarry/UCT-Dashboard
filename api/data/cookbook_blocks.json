@@ -737,7 +737,7 @@
      "max": 100
     }
    },
-   "contract": "Never type a year. A half day is read from how LONG the scheduled day is, never from its closing hour (20:00 with extended hours on, 17:00 on a half day): keep both lengths, so EVERY bar of the date is shaded on either chart. A holiday is a weekday with no session between two sessions. The session BEFORE one is known only when the next session opens: say it is shaded then, never live. Intraday charts only; a 1-minute chart gets no box.",
+   "contract": "Never type a year. A half day is read from how LONG the scheduled day is, never its closing hour (20:00 with extended hours, 17:00 on a half day): keep both lengths, so EVERY bar of the date is shaded. A holiday is a weekday with no session between two sessions. The session BEFORE one is known only when the next opens: say so, never shade it live. Intraday only; a 1-minute chart gets no box.",
    "formula": "half day, shaded in regular hours only: mod(dayclosetime / 3600, 24) < 19",
    "formula_why": "the session before a holiday is drawn back over bars already past: a Pine script builds it",
    "pine_recipe": null,
