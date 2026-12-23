@@ -1,4 +1,4 @@
-import { tableModelOf, SMALL_SAMPLE, boardModel } from './builtModel'
+import { tableModelOf, SMALL_SAMPLE, boardModel, boardTable } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
@@ -10,7 +10,7 @@ import { snapshotStyles as s } from '../SnapshotFrame'
  */
 export default function TableAlt({ params, onDrill, look = null, board = false }) {
   const raw = tableModelOf(params || {})
-  const model = board ? boardModel(raw) : raw
+  const model = board ? boardTable(boardModel(raw), params) : raw
   const group = useCellGroup()
   const title = typeof params?.title === 'string' && params.title ? params.title : 'Widget'
   return (

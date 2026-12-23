@@ -28,8 +28,8 @@ vi.mock('../components/notebook/widgetBuilder/openWidgetBuilder.js', () => ({
 }))
 vi.mock('./sessionNow', () => ({ sessionNow: () => session.now }))
 vi.mock('./PartWidget', () => ({
-  default: ({ part, opts, onOptsChange }) => (
-    <div data-testid="part-widget" data-part={part} data-opts={JSON.stringify(opts || null)}>
+  default: ({ part, opts, onOptsChange, filters }) => (
+    <div data-testid="part-widget" data-part={part} data-opts={JSON.stringify(opts || null)} data-view={JSON.stringify(filters?.view || null)}>
       <button type="button" onClick={() => onOptsChange?.({ ...(opts || {}), hiddenMetrics: ['health'] })}>hide health</button>
     </div>
   ),
@@ -309,20 +309,25 @@ describe('the Journal workspace', () => {
     for (const t of said) expect(t).toMatch(/Try again|could not/i)
   })
 
-  it('draws a piece of the Journal without asking the engine, and says it keeps its own filters once the board has one', async () => {
+  it('draws a piece of the Journal without asking the engine, on the board\'s own filters; one that cannot be narrowed says so', async () => {
     prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [
-      { id: 'w-1', type: 'trade-log', x: 0, y: 0, w: 12, h: 12 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 12, w: 3, h: 3 }] }], settings: {} }) }
+      { id: 'w-1', type: 'trade-log', x: 0, y: 0, w: 12, h: 12 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 12, w: 3, h: 3 },
+      { id: 'w-3', type: 'open-book', x: 0, y: 15, w: 12, h: 10 }] }], settings: {} }) }
     draw()
-    expect(screen.getByTestId('part-widget').dataset.part).toBe('trade-log')
+    const [log, book] = screen.getAllByTestId('part-widget')
+    expect(log.dataset.part).toBe('trade-log')
+    expect(JSON.parse(log.dataset.view)).toEqual({ range: 'last_90d', accountId: 'acc-1', scope: null })
+    expect(book.dataset.view).toBe('null')
     await waitFor(() => expect(posts.length).toBe(1))
     expect(lastCards().map(c => c.key)).toEqual(['w-2'])
     expect(screen.queryByTestId('own-filters')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /^Side/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'Long' }))
-    expect(screen.getByTestId('own-filters').textContent).toBe('Uses its own filters')
+    expect(JSON.parse(log.dataset.view).scope).toEqual({ sides: ['Long'] })
+    expect(screen.getAllByTestId('own-filters').map(t => [t.textContent, t.closest('[data-widget]').dataset.widget])).toEqual([['Not filtered', 'open-book']])
   })
 
-  it('a market widget reads the market: never "uses its own filters", and its own choice is saved on the board widget', async () => {
+  it('a market widget reads the market: never "not filtered", and its own choice is saved on the board widget', async () => {
     prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [
       { id: 'w-1', type: 'market-breadth', x: 0, y: 0, w: 12, h: 4 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 4, w: 3, h: 3 }] }], settings: {} }) }
     draw()

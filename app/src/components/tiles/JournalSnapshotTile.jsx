@@ -235,11 +235,10 @@ export default function JournalSnapshotTile({ showEquityCurve = false, period = 
   // and open risk in dollars and R" — the rows below now carry the stop, and
   // this is the aggregate.
   //
-  // ⛔ NOT `agg.risk`, and the reason is load-bearing: `portfolioAggregates`
-  // skips any position with no live price (`if (current == null) continue`).
-  // Risk does not depend on the current price at all, so after hours — or for
-  // any symbol the live feed doesn't carry — that would silently UNDER-REPORT
-  // open risk, which is the one direction a risk number must never fail in.
+  // ⛔ NOT `agg.risk`: this figure also has to say how many positions have no
+  // usable stop, which `portfolioAggregates` does not count. (It used to skip a
+  // position with no live price as well, and so UNDER-REPORT open risk, the one
+  // direction a risk number must never fail in; fixed there 2026-12-22.)
   // The per-position math and the stop predicate are both the shared authority
   // (`positionRiskDollar` + `realStop`); only the summation loop is here.
   //

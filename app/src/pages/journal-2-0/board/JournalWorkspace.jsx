@@ -293,10 +293,13 @@ function useBuildYourOwn({ api, board, uid, navigate, onSaid }) {
 }
 
 // `into`: the widget whose slot the next one goes into as a tab; `onGhost` shows where a widget would land.
-function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, into = null, onGhost = () => {} }) {
-  const api = useMemo(() => (into
-    ? { ...boardApi, addWidget: (type, extra) => boardApi.addWidget(type, { ...(extra || {}), opts: { ...(extra?.opts || {}), dock: into.id } }) }
-    : boardApi), [boardApi, into])
+function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, into = null, onGhost = () => {}, onShow = () => {} }) {
+  // Whatever way a widget is added from here, the board shows it: a tall one used to land with its top out of sight.
+  const api = useMemo(() => ({ ...boardApi, addWidget: (type, extra) => {
+    const id = boardApi.addWidget(type, into ? { ...(extra || {}), opts: { ...(extra?.opts || {}), dock: into.id } } : extra)
+    if (typeof id === 'string') { onGhost(null); onShow(id) }
+    return id
+  } }), [boardApi, into])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onGhost(null), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const ghostOf = def => (into || !def ? {} : {
     onMouseEnter: () => onGhost({ w: def.w, h: def.h }), onFocus: () => onGhost({ w: def.w, h: def.h }),
@@ -532,7 +535,7 @@ function WidgetSettings({ widget, card, api, onClose, opener, board, onPick, onS
             onChange={e => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') saveTitle() }} />
         </div>
       </div>
-      {!def.ownRange && (
+      {!def.ownRange && !def.ownDates && (
         <>
           <p className={s.group}>Range</p>
           <div className={s.card}>
@@ -561,7 +564,7 @@ function WidgetSettings({ widget, card, api, onClose, opener, board, onPick, onS
       <div className={s.card}>
         {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
         {!def.part && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
-        {def.part && <p className={s.wNote} style={{ padding: '8px 12px' }}>This is the Journal's own view. It keeps its own filters and is not changed by the board's.</p>}
+        {def.part && <p className={s.wNote} style={{ padding: '8px 12px' }}>{def.ownDates ? 'It follows the board\'s filters and turns its own months.' : def.follows ? 'It follows the board\'s range and filters.' : def.market ? 'It reads the market, not your trades.' : 'It always shows everything: the board\'s filters do not change it.'}</p>}
       </div>
     </Panel>
   )
@@ -673,7 +676,12 @@ export default function JournalWorkspace() {
   const unpop = (id) => { drop(id); api.setWidget(id, { opts: { pop: undefined } }) }
   const showOnBoard = (id) => {
     setFocusId(id)
-    requestAnimationFrame(() => boardRef.current?.querySelector('[data-focused]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    requestAnimationFrame(() => {
+      const el = boardRef.current?.querySelector('[data-focused]')
+      const r = el?.getBoundingClientRect()
+      // Its top first: a widget taller than the room left is shown from its title down, never from its end.
+      if (r && (r.top < 0 || r.bottom > window.innerHeight)) el.scrollIntoView({ block: r.top < 0 || r.height > window.innerHeight * 0.7 ? 'start' : 'nearest', behavior: 'smooth' })
+    })
     setTimeout(() => setFocusId(f => (f === id ? null : f)), 1600)
   }
   const view = useMemo(() => viewOf(boards.settings, accountId), [boards.settings, accountId])
@@ -692,6 +700,9 @@ export default function JournalWorkspace() {
   // Example numbers stand in until the member has enough trades: said once, on the board's bar, not on every card.
   const sample = Object.values(data.cards || {}).some(c => c?.payload?.sample === true)
   const [symbol, setSymbol] = useState(boards.settings.symbol || '')
+  // The symbol can also be cleared from a widget ("Clear filters" in an empty trade log): the box says what is set.
+  const [symbolSeen, setSymbolSeen] = useState(boards.settings.symbol || '')
+  if ((boards.settings.symbol || '') !== symbolSeen) { setSymbolSeen(boards.settings.symbol || ''); setSymbol(boards.settings.symbol || '') }
   const close = () => setOpen(null)
   const show = (kind, e, id) => setOpen(o => (o && o.kind === kind && o.id === id ? null : { kind, id, opener: e?.currentTarget || null }))
   const edit = boards.edit && !phone
@@ -788,7 +799,7 @@ export default function JournalWorkspace() {
       {tabMenu && <TabMenu menu={tabMenu} boards={boards} api={api} onRename={startRename} onClose={() => setTabMenu(null)} />}
       {open?.kind === 'settings' && <JournalSettings settings={boards.settings} api={api} onClose={close} opener={open.opener} journalLook={jl.look} />}
       {open?.kind === 'picker' && <WidgetPicker key={open.into || 'board'} board={board} api={api} onClose={close} opener={open.opener} onBuild={build}
-        into={open.into ? board.widgets.find(w => w.id === open.into) || null : null} onGhost={setGhost} />}
+        into={open.into ? board.widgets.find(w => w.id === open.into) || null : null} onGhost={setGhost} onShow={showOnBoard} />}
       {open?.kind === 'boards' && <BoardsPanel key={board.id} boards={boards} api={api} onClose={close} opener={open.opener} />}
       {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} card={data.cards[openWidget.id]} api={api} onClose={close} opener={open.opener}
         board={board} phone={phone} onPick={id => setOpen(o => ({ kind: 'widget', id, opener: o?.opener || null }))} onShow={showOnBoard}

@@ -13,6 +13,7 @@ import * as model from './boardModel'
 import { BOARDS_PREF, BOARDS_PREF_TABLET } from './boardModel'
 import { PRESETS } from './presets'
 import { TYPES } from './widgetRegistry'
+import { CLEARED } from './filters'
 
 const SAVE_MS = 500
 export const UNDO_DEPTH = 30
@@ -107,7 +108,12 @@ export default function useJournalBoards(enabled, tier = null) {
 
   const api = useMemo(() => ({
     pickBoard: id => apply(model.pickBoard, [id], false),
-    addWidget: (type, extra) => apply(model.addWidget, [type, seed(), TYPES, extra]),
+    // The new widget's id (so the page can show it), or false when the board is full.
+    addWidget: (type, extra) => {
+      const had = new Set(model.currentBoard(stateRef.current).widgets.map(w => w.id))
+      if (!apply(model.addWidget, [type, seed(), TYPES, extra])) return false
+      return model.currentBoard(stateRef.current).widgets.find(w => !had.has(w.id))?.id || true
+    },
     removeWidget: id => apply(model.removeWidget, [id, TYPES]),
     duplicateWidget: id => apply(model.duplicateWidget, [id, seed(), TYPES]),
     setWidget: (id, patch) => apply(model.setWidget, [id, patch, TYPES]),
@@ -131,6 +137,9 @@ export default function useJournalBoards(enabled, tier = null) {
     resetBoard: id => apply(model.resetBoard, [id, PRESETS, TYPES]),
     clearBoard: id => apply(model.clearBoard, [id]),
     setSetting: (key, value) => apply(model.setSetting, [key, value], false),
+    // The board's filter bar, for a piece of the Journal that offers its own way to it (lib/boardScope.js).
+    setFilter: (key, value) => apply(model.setSetting, [key, value], false),
+    clearFilters: () => Object.entries(CLEARED).forEach(([k, v]) => apply(model.setSetting, [k, v], false)),
     undo,
     setEdit,
   }), [apply, undo])

@@ -230,6 +230,32 @@ describe('found by the all-widgets sweep (2026-12-10)', () => {
     expect(heads(c.container).some(h => h.endsWith('(n)'))).toBe(true); expect(heads(c.container)).not.toContain('From')
   })
 
+  it('a board\'s table drops a "From" column that only repeats the trade count, and keeps one that differs', () => {
+    const heads = c => [...c.querySelectorAll('th')].map(t => t.textContent)
+    const ms = [M('Trades', 'count', 'trades', 'count'), M('Win rate', 'pct', 'decisive', 'rate'), M('Average', 'money', 'trades', 'average')]
+    const row = (label, n, d) => ({ label, label2: null, v1: n, n1: n, s1: '', v2: 0.5, n2: d, s2: '', v3: 10, n3: n, s3: '', n })
+    const T = rows => ({ ...BASE, view: 'table', measures: ms, value: {}, rows })
+    const a = render(<TableView params={T([row('EP', 5, 5), row('VCP', 8, 8)])} board />)
+    expect(heads(a.container)).toEqual(['Group', 'Trades', 'Win rate', 'Average']); expect(a.container.querySelectorAll('tbody tr')[0].children).toHaveLength(4); a.unmount()
+    const b = render(<TableView params={T([row('EP', 5, 4), row('VCP', 8, 8)])} board />)
+    expect(heads(b.container)).toEqual(['Group', 'Trades', 'Win rate', 'From', 'Average']); b.unmount()
+    const c = render(<TableView params={T([row('EP', 5, 5)])} />); expect(c.container.querySelectorAll('th')).toHaveLength(6)
+  })
+
+  it('a board\'s bars never draw a count beside money: the count is said next to the figure, and a lone count is one plain colour', () => {
+    const two = { ...BASE, view: 'bar', value: {}, measures: [M('Net P&L', 'money'), M('Trades', 'count', 'trades', 'count')],
+      rows: [{ label: 'Chased', label2: null, v1: -2655.59, n1: 3, s1: '', v2: 3, n2: 3, s2: '', n: 3 }, { label: 'Late', label2: null, v1: 120, n1: 1, s1: '', v2: 1, n2: 1, s2: '', n: 1 }] }
+    const bars = c => c.container.querySelectorAll('[data-testid="built-bar-view"] rect[class*="bar"], [data-testid="built-bar-view"] path[class*="bar"]')
+    const a = render(<BarView params={two} width={600} board />)
+    expect(a.container.textContent).toContain('3 trades'); expect(a.container.textContent).toContain('1 trade')
+    const onBoard = bars(a).length; a.unmount()
+    const b = render(<BarView params={two} width={600} />); expect(bars(b).length).toBeGreaterThan(onBoard); b.unmount()
+    const count = { ...two, measures: [two.measures[1]], rows: two.rows.map(r => ({ ...r, v1: r.v2, n1: r.n2 })) }
+    const c = render(<BarView params={count} width={600} board />)
+    expect(c.container.querySelectorAll('[class*="barPos"]')).toHaveLength(0)
+    expect(c.container.querySelectorAll('[class*="barPlain"]').length).toBeGreaterThan(0)
+  })
+
   it('a figure that is words ("no data") is quiet on a board, like a hidden one', () => {
     const none = { ...NUM, measures: [M('Trades', 'count'), M('Chance', 'pct')], value: { v1: 28, n1: 28, s1: '', v2: null, n2: 28, s2: '', n: 28 } }
     const a = render(<NumberView params={none} board />)

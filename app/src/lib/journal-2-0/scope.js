@@ -68,7 +68,7 @@ const scalarSet = (v) => v != null && v !== ''
 const arraySet = (v) => Array.isArray(v) && v.length > 0
 
 /** Member-encode + comma-join a multi-value facet (the on-wire member form). */
-const joinMulti = (members) =>
+export const joinMulti = (members) =>
   members.filter((m) => m != null && m !== '').map(encodeURIComponent).join(',')
 
 const safeDecode = (x) => {

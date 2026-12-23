@@ -187,3 +187,18 @@
 :global([data-jboard-part]) .input:focus {
   border-color: #383b41;
 }
+
+.addMine {
+  align-self: flex-start;
+  margin: 8px 0 0;
+  padding: 6px 12px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-bright);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  cursor: pointer;
+}
+.addMine:hover:not(:disabled) { background: var(--bg-hover); }
+.addMine:disabled { opacity: 0.5; cursor: default; }

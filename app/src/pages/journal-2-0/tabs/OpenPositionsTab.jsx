@@ -309,6 +309,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     return m
   }, [positions, prices, preferBrokerMarks])
 
+  const noPrices = positions.length > 0 && optionRows.length === 0 && positions.every((p) => priceMap[p.symbol] == null)
   const aggregates = useMemo(() => {
     const base = portfolioAggregates(positions, priceMap, accountSize)
     if (optionRows.length === 0) return base
@@ -398,10 +399,12 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       <div className={styles.statsBar}>
         <div className={styles.statGroup}>
           <StatPill label="Positions" value={aggregates.count} />
-          <StatPill label="Value" value={money(aggregates.value)} />
+          {/* No price for any holding is "not known", never $0.00; no price for some is said beside the total. */}
+          <StatPill label="Value" value={noPrices ? '—' : <>{money(aggregates.value)}
+            {aggregates.unpriced > 0 && <span className={styles.statSub}>({aggregates.unpriced} without a price)</span>}</>} />
           <StatPill
             label="Invested"
-            value={aggregates.invested == null ? '—' : percent(aggregates.invested, { dp: 1 })}
+            value={noPrices || aggregates.invested == null ? '—' : percent(aggregates.invested, { dp: 1 })}
           />
           <StatPill
             label="Risk"
@@ -416,7 +419,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
           />
           <StatPill
             label="Heat"
-            value={
+            value={noPrices ? '—' :
               <>
                 {money(aggregates.heat)}
                 <span className={styles.statSub}>
@@ -427,7 +430,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
           />
           <StatPill
             label="Unrealized"
-            value={
+            value={noPrices ? '—' :
               <span
                 className={
                   aggregates.unrealized > 0

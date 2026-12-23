@@ -1,4 +1,4 @@
-import { signedValue, tableModelOf, SMALL_SAMPLE, boardModel } from './builtModel'
+import { signedValue, tableModelOf, SMALL_SAMPLE, boardModel, boardTable } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
@@ -11,7 +11,7 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
  */
 export default function TableView({ params, onDrill, label = 'Widget rows, as captured', board = false, look = null }) {
   const raw = tableModelOf(params || {})
-  const model = board ? boardModel(raw) : raw
+  const model = board ? boardTable(boardModel(raw), params) : raw
   const group = useCellGroup()
   if (!model.rows.length) return <p className={s.empty}>{'No rows to show.'}</p>
   return (

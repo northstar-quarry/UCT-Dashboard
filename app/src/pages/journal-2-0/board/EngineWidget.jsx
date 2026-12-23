@@ -19,6 +19,7 @@ import { LOG_TRADE_HREF } from '../components/notebook/widgets/builtViews/builtM
 import { LOOKS } from './DayViews'
 import { FAILED_SENTENCE, LOADING_SENTENCE, NOT_APPLIED, unappliedScope } from './boardWords'
 import { lookOf, shapeRows, kindOf } from './widgetLook'
+import { setUntaggedAside } from './untagged'
 import { progressNoticeOf } from '../components/notebook/widgets/builtViews/builtModel'
 import s from './Board.module.css'
 
@@ -76,7 +77,8 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
   const view = typeof raw.view === 'string' && Object.hasOwn(VIEWS, raw.view) ? raw.view : 'number'
   // The member's own look for this widget (its settings window), and the rows in their order and count.
   const fine = lookOf(kindOf({ table: asTable, view, look }), opts)
-  const p = shapeRows(raw, fine)
+  const aside = setUntaggedAside(raw)
+  const p = shapeRows(aside.payload, fine)
   const empty = typeof p.empty === 'string' && p.empty && !p.tooLarge ? p.empty : null
   const onDrill = drillable && !empty
     ? (cell, what, opener) => {
@@ -98,6 +100,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
       {/* A goal widget says its own notice in place of its bar (ProgressView): never twice. */}
       {typeof p.notice === 'string' && p.notice && !(view === 'progress' && progressNoticeOf(p) !== null) && <p className={s.wSmall}>{p.notice}</p>}
       {skipped.length > 0 && <p className={s.wSmall} data-testid="scope-not-applied">{NOT_APPLIED(skipped)}</p>}
+      {!empty && aside.note && <p className={s.wSmall} data-testid="untagged-note">{aside.note}</p>}
       {Number(p.truncated) > 0 && <p className={s.wSmall}>{`${p.truncated} more not shown.`}</p>}
       {!empty && fine.notes && <Footnotes params={p} />}
       {drill && (

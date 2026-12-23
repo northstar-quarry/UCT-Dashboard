@@ -6,6 +6,7 @@ import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useScope from '../hooks/useScope'
 import lazyChunk from '../lib/lazyChunk'
 import { BoardPartContext } from '../lib/tabHotkey'
+import { BoardFiltersContext } from '../lib/boardScope'
 import { LOADING_SENTENCE } from './boardWords'
 import s from './Board.module.css'
 
@@ -74,7 +75,8 @@ const MARKET_PARTS = new Set(['market-breadth', 'market-context', 'market-indexe
 
 // `opts` / `onOptsChange`: the board widget's own saved options, for a market widget's choices (hidden tiles,
 // tile style). The Journal's own pieces keep theirs where they always did and ignore both.
-export default function PartWidget({ part, opts = null, onOptsChange = null }) {
+// `filters`: the board's one filter bar (lib/boardScope.js), which every piece that reads closed trades follows.
+export default function PartWidget({ part, opts = null, onOptsChange = null, filters = null }) {
   const ctx = useOutletContext()
   const { accountId, account } = useJ2SelectedAccount()
   const navigate = useNavigate()
@@ -84,8 +86,10 @@ export default function PartWidget({ part, opts = null, onOptsChange = null }) {
     <div className={s.part} data-jboard-part="" data-testid="part-widget" data-part={part} data-market={MARKET_PARTS.has(part) ? '' : undefined}>
       <Suspense fallback={<p className={s.wNote} role="status">{LOADING_SENTENCE}</p>}>
         <BoardPartContext.Provider value>
+          <BoardFiltersContext.Provider value={filters}>
           <Draw settings={ctx?.settings} accountId={accountId} account={account} toClosed={() => navigate(CLOSED_TRADES_HREF)}
             opts={opts} onOptsChange={onOptsChange} />
+          </BoardFiltersContext.Provider>
         </BoardPartContext.Provider>
       </Suspense>
     </div>

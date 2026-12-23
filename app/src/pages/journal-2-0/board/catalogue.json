@@ -957,7 +957,7 @@
      "token": "last_90d"
     },
     "split": {
-     "by": "hour_et"
+     "by": "entry_hour_et"
     },
     "view": {
      "type": "bar"
@@ -985,7 +985,7 @@
      "token": "last_90d"
     },
     "split": {
-     "by": "hour_et"
+     "by": "entry_hour_et"
     },
     "view": {
      "type": "bar"
@@ -1013,7 +1013,7 @@
      "token": "last_90d"
     },
     "split": {
-     "by": "hour_et"
+     "by": "entry_hour_et"
     },
     "view": {
      "type": "bar"
@@ -2033,7 +2033,7 @@
    "id": "hour-trades",
    "name": "Trades by time of day",
    "group": "Edge",
-   "blurb": "When you actually trade.",
+   "blurb": "How many trades you open in each hour, Eastern time.",
    "w": 6,
    "h": 6,
    "minW": 4,
@@ -2050,7 +2050,7 @@
      "token": "last_90d"
     },
     "split": {
-     "by": "hour_et"
+     "by": "entry_hour_et"
     },
     "view": {
      "type": "bar"

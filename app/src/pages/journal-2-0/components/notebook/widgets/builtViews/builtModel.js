@@ -411,3 +411,23 @@ export function boardModel(model) {
     }),
   }
 }
+
+/** A board table without the columns that only repeat a count. An average carries its count in a column beside it
+ *  (spec 5.2); when the table already has a Trades (or Days) column and the two agree on every row, that second
+ *  column says nothing. One that differs on any row stays, because there it does. Off a board nothing changes. */
+export function boardTable(model, p) {
+  const ms = measuresOf(p)
+  const keep = model.columns.map(() => true)
+  const at = key => model.columns.findIndex(c => c.key === key)
+  let known = null
+  ms.forEach((m, k) => { if (known === null && m.kind === 'count') known = r => r.values[k]?.value })
+  ms.forEach((m, k) => {
+    const i = at(`n${k + 1}`)
+    if (i < 0) return
+    if (known && model.rows.every(r => r.values[k]?.n === known(r))) keep[i] = false
+    else if (!known) known = r => r.values[k]?.n
+  })
+  if (keep.every(Boolean)) return model
+  const cut = list => list.filter((_, i) => keep[i])
+  return { ...model, columns: cut(model.columns), rows: model.rows.map(r => ({ ...r, cells: cut(r.cells) })) }
+}

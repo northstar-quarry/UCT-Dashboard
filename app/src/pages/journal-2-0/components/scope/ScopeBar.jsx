@@ -24,9 +24,10 @@
  *   - NO emoji — every glyph is a `<UIcon>` (funnel/chevron/×).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import useScope from '../../hooks/useScope'
+import { BoardFiltersContext } from '../../lib/boardScope'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Settings from '../../hooks/useJ2Settings'
 import {
@@ -386,7 +387,21 @@ function ScopeContent({
 
 // ── main component ───────────────────────────────────────────────────────────
 
-export default function ScopeBar({
+/** On a journal board there is one filter bar, the board's: this one is not drawn a second time under it. */
+export default function ScopeBar(props) {
+  return useContext(BoardFiltersContext) ? null : <PageScopeBar {...props} />
+}
+
+/** The export menu alone, for a board widget whose filters are the board's. */
+export function ExportMenu({ apiParams }) {
+  return (
+    <FacetPopover label="Export" count={0} align="end" icon="download">
+      <ExportControls apiParams={apiParams} variant="menu" />
+    </FacetPopover>
+  )
+}
+
+function PageScopeBar({
   surface,
   dateApplies = true,
   resultCount = null,

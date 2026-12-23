@@ -68,6 +68,20 @@
   background: var(--bg-hover);
 }
 
+.rowOpens { cursor: pointer; }
+
+/* A short is said in words and stands out; long is the usual case and stays quiet. */
+.side { color: var(--text-muted); }
+.sideShort { color: var(--text-bright); font-weight: 700; }
+
+.tableNote {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 .td {
   padding: 9px 12px;
   border-bottom: 1px solid var(--border);

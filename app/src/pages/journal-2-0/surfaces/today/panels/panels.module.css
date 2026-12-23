@@ -108,3 +108,19 @@
     min-height: var(--tap-min);
   }
 }
+
+.addRule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.addRule > input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-bright);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+.addRule > p { flex: 1 1 100%; margin: 0; }
+.addRule > p:empty { display: none; }

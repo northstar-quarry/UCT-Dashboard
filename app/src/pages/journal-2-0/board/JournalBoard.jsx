@@ -25,7 +25,8 @@ const MOVED = { left: 'moved left', right: 'moved right', up: 'moved up', down: 
 const SIZED = { left: 'is narrower', right: 'is wider', up: 'is shorter', down: 'is taller' }
 export const UNKNOWN_SENTENCE = 'This widget needs a newer version of the app. Reload to see it.'
 export const EMPTY_BOARD = 'This board is empty.'
-export const OWN_FILTERS = 'Uses its own filters'
+export const OWN_FILTERS = 'Not filtered'
+export const OWN_FILTERS_HINT = 'This widget shows everything: the filters above do not narrow it.'
 // The board engine fills a widget with example numbers until the member has enough closed trades; the card says so.
 export const EXAMPLE_TAG = 'Example numbers'
 export const EXAMPLE_HINT = 'Example numbers. Yours replace them once you have enough closed trades.'
@@ -80,7 +81,11 @@ function TabStrip({ tabs, open, api, edit, onAddTab, hostId }) {
 function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, drill = true, slot = null, onAddTab, onPop, popped = false, onUnpop, floating = null, getBoardEl = () => null, focused = false }) {
   const def = widgetDef(w.type)
   const title = widgetTitle(w)
-  const own = RANGE_KEYS.includes(w.opts?.range) ? w.opts.range : null
+  const own = !def?.ownDates && RANGE_KEYS.includes(w.opts?.range) ? w.opts.range : null
+  // The board's filters for a piece of the Journal that follows them, with this widget's own range when it has one.
+  const { setFilter, clearFilters } = api
+  const partFilters = useMemo(() => (def?.follows ? { view: own ? { ...view, range: own } : view, set: setFilter, clear: clearFilters } : null),
+    [def, own, view, setFilter, clearFilters])
   // The frame's own look (widgetLook.js). While customizing, the title bar is always there: it is the drag handle.
   const frame = lookOf(def?.part ? 'part' : 'number', w.opts)
   const tabbed = slot && slot.tabs.length > 1
@@ -117,9 +122,7 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
           ? <><h3 className="sr-only">{title}</h3><TabStrip tabs={slot.tabs} open={w} api={api} edit={edit && !phone} onAddTab={onAddTab} hostId={slot.host.id} /></>
           : <h3 className={s.wTitle}>{title}</h3>}
         {own && <span className={s.wTag}>{rangeLabel(own)}</span>}
-        {/* A piece of the Journal keeps its own filters: say so while the board's bar is narrowing the rest. A market
-            widget reads the market, not the trades, so the bar has nothing to narrow there. */}
-        {def?.part && !def.market && view.scope && <span className={s.wTag} data-testid="own-filters">{OWN_FILTERS}</span>}
+        {def?.unfiltered && view.scope && <span className={s.wTag} data-testid="own-filters" title={OWN_FILTERS_HINT}>{OWN_FILTERS}</span>}
         <span className={s.wSpace} />
         {/* The window controls: quiet, behind one hairline, the chart widgets' right-hand group. */}
         <span className={s.wCtrl}>
@@ -143,7 +146,7 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
               <span><button type="button" className={s.quiet} onClick={() => onPop(w.id)}>Open it again</button>
                 <button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Keep it here</button></span></div>
           : def?.part
-          ? <PartWidget part={def.part} opts={w.opts || null} onOptsChange={next => api.setWidget(w.id, { opts: next || {} })} />
+          ? <PartWidget part={def.part} filters={partFilters} opts={w.opts || null} onOptsChange={next => api.setWidget(w.id, { opts: next || {} })} />
           : def
           ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} title={title} opts={w.opts} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}
