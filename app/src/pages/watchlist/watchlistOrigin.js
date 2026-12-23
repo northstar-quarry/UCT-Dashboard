@@ -11,11 +11,11 @@
  * never quietly reads like a healthy link, and never quietly becomes a copy.
  */
 
+// "Dec 22, 9:32 AM ET": US form, New York time (lib/presentation/marketTime), whatever the phone's region and zone.
+import { etDateTime } from '../../lib/presentation/marketTime'
+
 function when(iso) {
-  if (!iso) return 'an unknown time'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return 'an unknown time'
-  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return etDateTime(iso, { absent: 'an unknown time' })
 }
 
 export function isLinkedList(wl) {
