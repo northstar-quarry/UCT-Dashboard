@@ -109,12 +109,12 @@
   }
 }
 
-.addRule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.addRule { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin-top: var(--space-sm); }
 .addRule > input {
   flex: 1 1 180px;
   min-width: 0;
   min-height: 34px;
-  padding: 6px 10px;
+  padding: var(--space-xs) var(--space-sm);
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
