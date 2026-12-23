@@ -1,0 +1,79 @@
+// app/src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js
+//
+// ENGINE 139: SESSION CLOCKS (`time` / `time_close` with a window, days, a zone, a length) AND THE PAST OF A RECORD'S FIELD.
+//
+// Every plotted column of nineteen TradingView readings (`hist-check-51` to `-59`, `-70`, `-72`, `-73`, `-76`), one at a time: the
+// script cut down to that plot, pasted at the member door, computed as the chart computes it and compared bar by bar. Twice:
+// as pasted, and with a loop above it, which sends the whole script to the bar-by-bar engine.
+// A column we do not draw is NAMED here with the bars it leaves out; none of them may hold a number that differs.
+// The BTCUSD charts' clock is UTC. Their bars are moved so that New York reads the same wall time, so two things are not asked
+// there: the night New York changes its clocks (2026-11-01, an hour UTC does not have twice) and the column that names a zone (`a8`).
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { paste, openDoor, closeDoor } from './memberDoorRun.js'
+
+const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
+const wall = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+const nyOff = (t) => {
+  const p = Object.fromEntries(wall.formatToParts(new Date(t * 1000)).map((x) => [x.type, +x.value]))
+  return t - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) / 1000
+}
+/** Each reading, its chart, how many columns, and the ones that are not whole: refused by name, or `[bars that differ, bars left blank]`. */
+const FUTURE = { c2: 'refused', c3: 'refused', c4: 'refused' } // `bars_back` below zero: a bar still to come
+const WEEK_IN = { a9: 'refused' } // `time("W", "0930-1600")`
+const READINGS = [
+  ['51-rddt-1d-2026-12-23', 'D', 30, { ...FUTURE, ...WEEK_IN }],
+  // b12: `time_close("W")` below a day; c1: `bars_back = 2` on the first two bars, where TradingView knows the bars before the first loaded one
+  ['51-rddt-15-2026-12-23', '15', 30, { ...FUTURE, ...WEEK_IN, b12: [0, 1272], c1: [2, 0] }],
+  ['57-rddt-15-2026-12-23', '15', 34, { a13: 'refused' }], ['57-rddt-15-ext-2026-12-23', '15', 34, { a13: 'refused' }],
+  ['57-rddt-60-2026-12-23', '60', 34, { a13: 'refused' }],
+  ['52-btcusd-60-2026-12-23', '60', 13, {}], ['53-btcusd-60-2026-12-23', '60', 12, {}], ['54-btcusd-60-2026-12-23', '60', 13, {}],
+  ['55-btcusd-60-2026-12-23', '60', 13, {}], ['58-btcusd-60-2026-12-23', '60', 12, {}], ['59-btcusd-60-2026-12-23', '60', 12, {}],
+  ['56-rddt-1d-2026-12-23', 'D', 6, {}], ['70-rddt-1d-2026-12-22', 'D', 16, {}], ['73-rddt-1d-2026-12-22', 'D', 6, {}],
+  ['76-rddt-1d-2026-12-22', 'D', 18, {}], ['72-rddt-1d-2026-12-22', 'D', 16, {}],
+  // t14, t15: `bars_back = 1` on the first bar, as above; t13: `time("W")` with the extended session on
+  ['72-rddt-15-2026-12-22', '15', 16, { t14: [1, 0], t15: [1, 0] }],
+  ['72-rddt-15-ext-2026-12-22', '15', 16, { t13: [0, 1322], t14: [1, 0], t15: [1, 0] }],
+]
+const LOOP = ['k__ = 0.0', 'for i__ = 0 to 1', '    k__ := k__ + i__']
+const gradeAll = (f, tf, forced) => {
+  const cap = JSON.parse(fs.readFileSync(`${DIR}/hist-check-${f}.json`, 'utf8'))
+  const btc = f.includes('btc')
+  const raw = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
+  const rows = new Map(cap.plotValues.rows.map((r) => [r[0], r]))
+  const bars = btc ? raw.map((b) => ({ ...b, t: b.t + nyOff(b.t) })) : raw
+  const lines = cap.source.text.replace(/\r/g, '').split('\n')
+  let asked = 0
+  const rest = {}
+  cap.study.plots.forEach((p, k) => {
+    if (btc && p.title === 'a8') return
+    asked += 1
+    let src = lines.filter((l) => !/^plot\(/.test(l) || l.includes(`"${p.title}"`))
+    if (forced) {
+      const at = src.findIndex((l) => /^(indicator|study)\(/.test(l))
+      src = [...src.slice(0, at + 1), ...LOOP, ...src.slice(at + 1).map((l) => (/^plot\(/.test(l) ? l.replace(/^plot\((.*), ("[^"]*")\)$/, 'plot(k__ > 0 ? ($1) : 0, $2)') : l))]
+    }
+    const r = paste(src.join('\n'), { bars, tf })
+    if (!r.ok) { rest[p.title] = 'refused'; return }
+    const at = cap.plotValues.fields.indexOf(`plot_${k}`)
+    let differs = 0
+    let blank = 0
+    raw.forEach((b, i) => {
+      if (btc && new Date(b.t * 1000).toISOString().startsWith('2026-11-01')) return
+      const w = (rows.get(b.t) || [])[at] ?? NaN
+      const g = r.plots[0] ? r.plots[0][i] : NaN
+      if (Number.isNaN(w) ? !Number.isFinite(g) : Math.abs(g - w) <= 1e-6 * Math.max(1, Math.abs(w))) return
+      if (Number.isFinite(g)) differs += 1; else blank += 1
+    })
+    if (differs || blank) rest[p.title] = [differs, blank]
+  })
+  return { asked, rest }
+}
+beforeAll(openDoor)
+afterAll(closeDoor)
+describe.each([['as pasted', false], ['bar by bar', true]])('%s', (_n, forced) => {
+  it.each(READINGS)('hist-check-%s', (f, tf, asked, rest) => {
+    expect(gradeAll(f, tf, forced)).toEqual({ asked, rest })
+  }, 120000)
+})

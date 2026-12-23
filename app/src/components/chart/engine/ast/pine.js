@@ -130,7 +130,7 @@ import {
   OBJECT_NAMESPACES, OUT_OF_SCOPE_NAMESPACES, SETTER_PROPS,
 } from './pineObjects.js'
 import {
-  INLINE_SUFFIX, definitionHeader, barInvariantNames, barInvariantParams, guardIsBarInvariant,
+  INLINE_SUFFIX, definitionHeader, barInvariantNames, barInvariantParams, guardIsBarInvariant, SOME_BARS_WHY,
   guardIsLastBarOnly, oneExecutionTokens, taCallIn, historyCallIn, callHistoryFunctions, isHistoryCallName,
   isTaCallName, setLegacyTaCall,
   readFunctionDefs, objectCollections, drawingFunctions, callOwnedSeriesFor, mutableRootGlobalsFor, chartSeriesFor,
@@ -12987,8 +12987,9 @@ export class Resolver {
           // ⭐ C41 — …and a right side that READS BELOW THE CHART is skipped the
           // same way (`deadLowerTfRead`): the left has decided every bar.
           if (deadLowerTfRead(right) && constantTestValue(decidedBy) === annihilator) return cNum(annihilator)
-          return boolNaOperator(mapped, decidedBy, right, opVersion,
-            foldLogicalIdentity(mapped, decidedBy, right, this.table), node.left, node.right)
+          const joined = foldLogicalIdentity(mapped, decidedBy, right, this.table)
+          if (this.refuseCondCalls) this.stampLogicRight(joined, node, decidedBy, mapped)
+          return boolNaOperator(mapped, decidedBy, right, opVersion, joined, node.left, node.right)
         }
         if (probed) {
           const pl = this.resolveProbed(node.left, probed)
@@ -13038,7 +13039,7 @@ export class Resolver {
           const out = cOp('?:', [test, yes, this.resolve(node.no)])
           // ⭐⭐ C45 (H2) — the branch of an `if` expression with no `else` runs only
           // where its condition holds, exactly as one with an `else` does
-          if (!this.objectPass) this.stampTernaryArms(out, node, test)
+          if (!this.objectPass || this.refuseCondCalls) this.stampTernaryArms(out, node, test)
           return out
         }
         // ⛔ A BRANCH A CONSTANT TEST NEVER TAKES IS NOT RESOLVED AT ALL. This is
@@ -13094,7 +13095,10 @@ export class Resolver {
         // (`naGuardIsIdentity`): the guard this lane writes round every `if`
         // condition, dropped where it guards nothing.
         if (naGuardIsIdentity(test, yes, no)) return no
-        return cOp('?:', [test, yes, no])
+        // (a drawing's own arm: refused by name, where a plot's is stamped — engine 139)
+        const chosen = cOp('?:', [test, yes, no])
+        if (this.refuseCondCalls) this.stampTernaryArms(chosen, node, test)
+        return chosen
       }
       case 'offset': {
         // ⭐ A FOLDED OFFSET INDEX. `close[n]` with `n = input.int(10)` arrives
@@ -13461,6 +13465,8 @@ export class Resolver {
       const call = armHistoryCallOf(arm, fns)
       if (call) runs.push({ negate, what, why: armRunsWhy(call, node.tok, null, !!node.ifExpr) })
     }
+    // (a drawing is not gated at the bind: the bar-by-bar engine answers it — engine 139)
+    if (runs.length && this.refuseCondCalls) throw new PineRefusal('pine:block', `${REFUSALS['pine:block']} — ${runs[0].why}`, locate(node.tok))
     if (runs.length) stampArmRuns(out, runs)
   }
 
@@ -13473,7 +13479,9 @@ export class Resolver {
     if (bindTimeConstantTree(left)) return
     const call = armHistoryCallOf(node.right, this.historyFnsOf ? this.historyFnsOf() : null)
     if (!call) return
-    stampArmRuns(out, [{ negate: mapped === '||', what: 'that right side', logicRight: true, why: armRunsWhy(call, node.tok, node.op) }])
+    const why = armRunsWhy(call, node.tok, node.op)
+    if (this.refuseCondCalls) throw new PineRefusal('pine:block', `${REFUSALS['pine:block']} — ${why}`, locate(node.tok))
+    stampArmRuns(out, [{ negate: mapped === '||', what: 'that right side', logicRight: true, why }])
   }
 
   /** ⭐⭐ C48 — RUN A READ THE WAY IT ALWAYS RAN, FOR ITS PARAMETER MINT ALONE.
@@ -13530,6 +13538,9 @@ export class Resolver {
    *  translated `ok` and disagreed with TradingView on 169 of 315 RDDT bars (bar 2:
    *  100.88 vs 92). Rails: `lenientBlockLocalHistory.test.js`. */
   blockLocalHistory(node) {
+    if (node.tok && node.tok.someBars) {
+      throw new PineRefusal('pine:block', `${REFUSALS['pine:block']} — the past of an expression, \`(…)[${node.n}]\`, ${SOME_BARS_WHY}`, locate(node.tok))
+    }
     if (this.mintOnly > 0 || !(node.n >= 1) || !node.arg) return null
     // ⭐⭐ COND-TA (F2, the #1326 review) — AN EXPRESSION'S HISTORY OVER A BLOCK LOCAL is the same
     // read: `(x + 0)[1]` is the expression at the block's previous RUN, which this lane does not
@@ -14103,6 +14114,9 @@ export class Resolver {
     // and that no capture reads on its first run (`pineObjects.js::walk` marks
     // the token). The every-bar value is not Pine's there, and neither lane has
     // the right one.
+    if (node.tok && node.tok.someBars) {
+      throw new PineRefusal('pine:block', `${REFUSALS['pine:block']} — \`${node.name}(…)\` ${SOME_BARS_WHY}`, locate(node.tok))
+    }
     if (node.tok && node.tok.onceUnwitnessed) {
       const err = new PineRefusal('pine:block',
         `${REFUSALS['pine:block']} — \`${node.name}\` is called inside a block that runs once `
@@ -20562,6 +20576,15 @@ function condCallMark(ctx, rhsToks, name) {
         + ' that does not run on every bar, and that call sees only the bars its block runs on',
     }
   }
+  // ⭐⭐ ENGINE 139 — THE PAST OF AN EXPRESSION WRITTEN IN THE BLOCK IS THE BLOCK'S TOO: `p := (high + low)[1]` answers what the expression
+  // was worth the last time the block ran (`hist-check-76` b8, `hist-check-10`, NYSE:RDDT 1D). ⚰️ It read the previous BAR here, on the
+  // chart, with no word, where the bar-by-bar lane already answered the run. A name's past, `high[1]`, stays the bar's.
+  if (!taCall && rhsToks.some((t, i) => isPunct(t, '[') && (isPunct(rhsToks[i - 1], ')') || isPunct(rhsToks[i - 1], ']')))) {
+    return {
+      refuse: `\`${name}\` reads the past of an expression inside a block that does not run on every bar, and that past counts only the `
+        + 'bars its block runs on',
+    }
+  }
   if (!taCall) return null
   const sentence = (call) => `\`${name}\` calls \`${call}\` inside a block`
     + ' that does not run on every bar, and that call sees only the bars its block runs on'
@@ -25024,6 +25047,10 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     // ⛔ C42 — a call the object reader marked in a block that runs once (see
     // `Resolver.resolveCall`): this reader steps into a helper's body itself,
     // so it is refused here too, by the same sentence.
+    if (node.type === 'call' && node.tok && node.tok.someBars) {
+      lastCanonRefusal = new PineRefusal('pine:block', `${REFUSALS['pine:block']} — \`${node.name}(…)\` ${SOME_BARS_WHY}`, locate(node.tok))
+      return null
+    }
     if (node.type === 'call' && node.tok && node.tok.onceUnwitnessed) {
       const err = new PineRefusal('pine:block',
         `${REFUSALS['pine:block']} — \`${node.name}\` is called inside a block that runs once `
@@ -25268,6 +25295,12 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       // ⭐ C33 — which arm a test that is the same on every bar takes, kept
       // beside the node for `fitTextNest` (the node itself is unchanged).
       const decidedNow = condTree ? decidedTest(condTree) : null
+      // (a text's own arm counts its runs, as a number's does: `stampTernaryArms`, engine 139)
+      const armCall = decidedNow === null && Number(makeResolver(scope).pineVersion) >= 4 ? armHistoryCall(node.yes) || armHistoryCall(node.no) : null
+      if (armCall) {
+        lastCanonRefusal = new PineRefusal('pine:block', `${REFUSALS['pine:block']} — ${armRunsWhy({ name: armCall.name, udf: false }, node.tok, null)}`, locate(node.tok))
+        return null
+      }
       if (decidedNow !== null) decidedIfArm.set(ifNode, decidedNow !== 0 ? then : other)
       return ifNode
     }
@@ -33979,6 +34012,7 @@ function translatePineResult(source, opts = {}) {
           // accumulator per object op (42 ms -> 426 ms to translate).
           partialReadCache: objectPartialReadCache,
           objectPass: true,
+          historyFns: historyFnsOf,
           methodDefs: objectMethodDefs,
           windowAmbiguity: objectWindowAmbiguity,
           strict: opts.strict === true, screen: !isHostLane(opts), pineVersion: version, pineScript: true, pineV1,

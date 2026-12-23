@@ -11272,16 +11272,39 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  block reads the block's last run (`hist-check-10`, `a_armexp`, 0 misses; counted over the arm's runs, 7). */
   const sinkRegion = new WeakMap()
   /** ⭐⭐⭐ ENGINE 139 — THE PAST OF A RECORD'S FIELD, `x.o[1]`, `ta.highest(b.h, 3)`, IS THE PAST OF THE EXPRESSION `x.o` WHERE IT IS
-   *  WRITTEN: what it was worth at that same place the last time the place ran (`hist-check-56`, `-70`, NYSE:RDDT 1D, 692 bars).
-   *  `before = q.o[1]`, `q.o := bar_index`, `after = q.o[1]`: `before` answers what the field held BEFORE last bar's write, `after` what
-   *  it held after it, and in an `if` the first run answers `na`. So `x := bar.new(na(x.o[1]) ? … : (x.o[1] + x.c[1]) / 2, …)` reads the
-   *  record of two bars back: TradingView's own average candles are that. It is kept on the line above, like any expression's past
-   *  (`hoistCommittedSeries`), one past per call. ⛔ In a loop: not read yet. */
+   *  WRITTEN, ON THE BARS THE TOP LEVEL RUNS ON: every one (`hist-check-70`, `-76`, NYSE:RDDT 1D, 692 bars). `before = q.o[1]`,
+   *  `q.o := bar_index`, `after = q.o[1]`: `before` answers what the field held BEFORE last bar's write, `after` what it held after it. So
+   *  `x := bar.new(na(x.o[1]) ? … : (x.o[1] + x.c[1]) / 2, …)` reads the record of two bars back: TradingView's own average candles are
+   *  that. In an `if` or a loop, `b.h[2]` is still two BARS back, run or not (`-76` b1 to b3, l1 to l5, a1; an expression written there,
+   *  `(high + 0)[1]`, counts the block's runs, b8). Two places count their own runs: a record born in the block (n1), and a function's
+   *  body, one past per call (b4, b5, b9; `-56`). What a built-in reads there is its own window of runs (`ta.highest(b.h, 3)`, b6, b7).
+   *  It is kept on the line above, like any expression's past (`hoistCommittedSeries`): above the whole top-level statement for a read in a
+   *  block. ⛔ By name: a field the same top-level statement writes, and a function's read in a loop. */
   const isFieldPath = (node, scope) => !!node && node.type === 'name' && node.name.indexOf('.') > 0 && !!fieldPathOf(node, scope)
   const fieldPastSlot = (node, scope, label) => {
     if (!isFieldPath(node, scope) || fieldPathOf(node, scope).type || atObjectDoor || inRequestValue || loopDepth > 0) return null
     const hoisted = hoistCommittedSeries(node, scope, label)
     return hoisted ? hoisted.slot : null
+  }
+  /** The line being lowered at the top level, the list it goes to, and the field pasts already kept above it. */
+  let rootLine = null
+  const rootFieldPast = (node, scope, label) => {
+    const path = owner === null && (condDepth > 0 || loopDepth > 0) && isFieldPath(node, scope) ? fieldPathOf(node, scope) : null
+    if (path === null || path.slot === null || slotDepth[path.slot] > 0) return fieldPastSlot(node, scope, label)
+    if (path.type || atObjectDoor || inRequestValue || rootLine === null) return null
+    if (rootLine.pasts.has(node.name)) return rootLine.pasts.get(node.name)
+    const written = (items) => items.some((st) => written(st.sub || []) || (st.header || []).some((tk, i, ts) => tk && tk.kind === 'ident'
+      && String(tk.value).split('.')[0] === path.head && ts[i + 1] && ts[i + 1].kind === 'punct' && REASSIGN_OPS.has(ts[i + 1].value)))
+    if (!forInFnDefs) forInFnDefs = readFunctionDefs(stmts, { isPunct })
+    if (written([rootLine.line]) || forInHandsOn([rootLine.line], path.head, { isPunct, isDefined: (m) => definedNames.has(m), fnDefs: forInFnDefs })) return null
+    const kept = [condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink]
+    const root = sinkRegion.get(rootLine.out)
+    ;[condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink] = [0, 0, root.r4Cond, root.r4Region, root.r4RegionCulprit, root.lazyArmRegion, rootLine.out]
+    try {
+      const slot = fieldPastSlot(node, scope, `${label} of ${node.name}`)
+      if (slot !== null) rootLine.pasts.set(node.name, slot)
+      return slot
+    } finally { [condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink] = kept }
   }
   const armSink = (list) => {
     stmtHoistSink = list
@@ -12435,7 +12458,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             varSlot = frameGlobalCopy(node.arg.name)
             if (varSlot !== null) frameGlobalBlockGuard(node.arg.name, at)
           }
-          if (varSlot === null) varSlot = fieldPastSlot(node.arg, scope, 'history')
+          if (varSlot === null) varSlot = rootFieldPast(node.arg, scope, 'history')
           if (varSlot === null) throw unaddressedNameRefusal(node.arg.name, `\`${node.arg.name}[…]\``, at)
           let back
           try {
@@ -17502,6 +17525,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (inSlice && !rootHoist && !fnHoist) hoistSink = out
       if (rootHoist || fnHoist || (!atObjectDoor && perRunHere(list[i].header && list[i].header[0]))) armSink(out)
       const st = list[i]
+      if (rootHoist) rootLine = { line: st, out, pasts: new Map() }
       let toks = st.header || []
       if (!toks.length) continue
       diagnostics.statements += 1
