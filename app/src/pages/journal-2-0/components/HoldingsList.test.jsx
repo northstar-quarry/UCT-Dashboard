@@ -38,9 +38,11 @@ describe('HoldingsList', () => {
     expect(screen.getByText('Stocks & ETFs')).toBeInTheDocument()
     expect(screen.getByTestId('logo-AAPL')).toBeInTheDocument()
     expect(screen.getByText('AAPL')).toBeInTheDocument()
-    expect(screen.getByText('10 shares')).toBeInTheDocument()
+    // the count is its own element, so privacy mode can hide it (lib/privacyMode.js)
+    expect(screen.getByText('AAPL').closest('li')).toHaveTextContent('10 shares')
+    expect(screen.getByText('10')).toHaveAttribute('data-private')
     expect(screen.getByText('$110.00')).toBeInTheDocument()
-    expect(screen.getByText('Short 5')).toBeInTheDocument()
+    expect(screen.getByText('5').closest('li')).toHaveTextContent('Short 5')
   })
 
   it('renders the OptionsBoard when strategies exist', () => {
