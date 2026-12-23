@@ -130,7 +130,7 @@ const ARG_SAMPLE = {
   moversLens: 'UP', contribWindow: '1W', themeName: 'SEMICONDUCTORS', alertPrice: '950', watchlistPick: '2', mine: 'MINE',
   etDate: '2026-01-02', scatUniverse: 'NDX', scatY: 'RS_RANK', scatX: 'CHG_1M',
   longRunLens: '60D', analystKind: 'DOWN', hiloSide: 'LOWS', hiloGroup: 'SECTOR', rsScreen: 'NHBP',
-  journalAccount: 'ALL', flowList: 'OPEN',
+  journalAccount: 'ALL', metrMetric: 'PE', metrGroup: 'INDUSTRY', metrPeers: 'AMD', flowList: 'OPEN',
   confluenceLean: 'BEAR', repeatOrder: 'LATEST', periodRange: 'QTD', periodDate: '2026-01-02', periodSide: 'LOSERS', callQuery: 'margins',
   rotationSide: 'OUT', periodUnit: 'SECTORS',
   callThemesList: 'RISING', callThemesMonth: '2026-10',
