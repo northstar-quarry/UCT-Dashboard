@@ -39,7 +39,9 @@ or two bars per plot where fewer than n runs had happened).
 
 The rows of `vw-call-site-history` (2026-10-01) that take `ta.highest` / `ta.lowest` in a block (C01, C02, H04, D01) are the same old rule: they were
 blank here before and read DIVERGE now. Its other 18 items match. `hist-check-1` / `-2` differ on one bar, the newest day, which was not yet
-confirmed when TradingView was read (`CF`); `hist-check-3` on the tint of its boxes only, which that capture did not carry.
+confirmed when TradingView was read (`CF`); `hist-check-3`
+showed a fault of ours instead: a v6 box that names no fill is solid `#2962FF` on TradingView and was a 20% tint here. Mended
+(`objectDefaults.js`), and the capture reads MATCH.
 
 ## Still refused by name
 

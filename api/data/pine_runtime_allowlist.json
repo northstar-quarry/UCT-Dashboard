@@ -587,13 +587,14 @@
       "note": "the array namespace (array.*, array<T>, x[] types, built-ins that return an array), drawn by the run and graded MATCH (WS-I Part 2 review C1). Evidence: the runtime-on harness verdicts of 2026-11-13 at 5885720335 (VENDOR_HARNESS_RUNTIME_ON=1; docs/pine/vendor-harness/runtime-on/verdicts.json is that run), each capture drawn by the runtime lane (capabilityAdmission.measure.test.js CAPADMIT_MODE=lanes)."
     },
     "collections:matrix": {
-      "status": "pending",
-      "admitted": false,
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 133, "rowSha256": "44e471e04fcd356ae18350efd0922c63bb3b7ee54d6affe1497b1230f570ad35"},
       "evidence": [
         {"capture": "one-sided-gaussian-support-resistance-rate-loxx-rddt-1d-2026-11-14", "script": "OSGSRR [Loxx]", "community": true, "verdict": "MATCH", "runtimePane": "on"},
         {"capture": "grid-check-1-rddt-1d-2026-12-22", "script": "Grid Check 1", "community": false, "verdict": "MATCH", "runtimePane": "on"}
       ],
-      "note": "matrix.* and matrix<T>, every operation (engine 132). Evidence: a community script and our probe (its file's name; the id inside it says grid-1), both drawn by the run and MATCH on the runtime-on lane at engine 132 (docs/pine/evidence/2026-12-22-matrix-grids/runs/runtime-on.json). NOT ADMITTED YET for one reason: tools/pine_coverage/stamp_admission.py stamps a row only when the committed runtime-on snapshot was graded at today's engine, and that regrade needs the library store and the licence-held captures (tools/vendor_harness/regenerate_snapshots.py). After it: status conformant, admitted true, stamp."
+      "note": "matrix.new and every `matrix.*` operation, and `for row in m` / `for [i, row] in m`, drawn by the run and graded MATCH on TradingView captures of a community script and of our own check (its file's name; the id inside it says grid-1): docs/pine/evidence/2026-12-22-matrix-grids. What TradingView was not read for still stops by name (runtime/matrices.js, header)."
     },
     "switch": {
       "status": "conformant",
@@ -864,7 +865,7 @@
     "collections:map": {
       "status": "conformant",
       "admitted": true,
-      "admission": {"scriptEngineVersion": 130, "rowSha256": "ce6e5cd883e5a99936e6c769a251a2e2396924a43f644553df4511f50f9f18b0"},
+      "admission": {"scriptEngineVersion": 133, "rowSha256": "ce6e5cd883e5a99936e6c769a251a2e2396924a43f644553df4511f50f9f18b0"},
       "evidence": [
         {"capture": "swiftedge-rddt-1d-2026-12-22", "script": "Swiftedge Auction Volume Profile", "community": true, "verdict": "MATCH", "runtimePane": "on"},
         {"capture": "vw-w6-forin-map-rddt-1d-2026-11-16", "script": "vw-w6-forin-map", "community": false, "verdict": "MATCH", "runtimePane": "on"}

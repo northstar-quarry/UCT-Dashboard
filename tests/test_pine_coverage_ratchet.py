@@ -202,8 +202,8 @@ def test_a_KILL_LISTED_runtime_attach_is_not_a_transfer_and_the_wall_says_why(sm
 def test_the_committed_kill_list_is_read_and_an_unreadable_one_fails_loud(tmp_path):
     killed = CM.runtime_killed_hashes()
     assert len(killed) >= 1 and all(len(h) == 64 for h in killed)        # non-vacuous: it read entries
-    mbz = ROOT / "corpus" / "committed" / "momentum-based-zigzag__38d39d2d6c.pine"
-    assert CM.is_runtime_killed(mbz.read_bytes().decode("utf-8"), killed)  # the measured case, by its text
+    hms = ROOT / "corpus" / "committed" / "heat-map-seasons__53acdf3223.pine"
+    assert CM.is_runtime_killed(hms.read_bytes().decode("utf-8"), killed)  # a killed script, by its text
     with pytest.raises(OSError):
         CM.runtime_killed_hashes(str(tmp_path / "missing.json"))
 
