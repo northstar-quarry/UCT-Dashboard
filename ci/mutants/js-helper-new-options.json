@@ -1,0 +1,159 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) what the indicator writer is told about the helpers' new options (#6016: marketCycle's signalLow / newCount and the two ends of exit: 'rallyLow', eventStats base: 'before', divergence tf) is what the engine does, with two sentences corrected beside them (a week's or month's date read is served and is the period's calendar start; a percent output holds 25 for 25%), and the two triggers widened for them name the asks those options serve and no others. HN-11 to HN-14 and HN-17 break the ENGINE, to show the runs behind the sentences can fail.",
+ "mutants": [
+  {
+   "id": "HN-1",
+   "mutant": "the table no longer names the signal's low or the count under it",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "distDay, signalLow, signalLowBar, newCount}",
+   "to": "distDay}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_the_signals_low_is_given_exactly_while_a_signal_is_on_on_either_exit_and_a_count_runs_under_a_held_one"
+  },
+  {
+   "id": "HN-2",
+   "mutant": "the steer reads 'on' off the state, which is also on before any follow-through day",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "and is on while m.signalLow !== null:",
+   "to": "and is on while m.state === 'uptrend':",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_the_rally_low_exit_has_two_ends_and_re_arms_as_the_table_says"
+  },
+  {
+   "id": "HN-3",
+   "mutant": "the row says the old single end: only the undercut",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": " or when a later correction's own follow-through day takes over on its low, and the next follow-through day turns it on again",
+   "to": ", however far it falls",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_the_rally_low_exit_has_two_ends_and_re_arms_as_the_table_says"
+  },
+  {
+   "id": "HN-4",
+   "mutant": "the row says base 'before' measures from the event's own close",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "base: 'before' measures from the close before the event,",
+   "to": "base: 'before' measures from the event's close,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_base_before_measures_from_the_close_before_the_event_so_its_own_move_is_counted"
+  },
+  {
+   "id": "HN-5",
+   "mutant": "the row counts left and right in chart bars under tf",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "(left, right, minBars, maxBars count them)",
+   "to": "(left, right, minBars, maxBars count chart bars)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_tf_reads_the_swings_off_that_timeframes_finished_periods_with_the_oscillator_set_from_it"
+  },
+  {
+   "id": "HN-6",
+   "mutant": "the steer names the wrong day for a week's start",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "are the start (Monday, or the 1st, in ms)",
+   "to": "are the end (Friday, or the last day, in ms)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_a_week_or_month_time_read_is_the_calendar_start_of_the_finished_period_the_same_read_gives"
+  },
+  {
+   "id": "HN-15",
+   "mutant": "the steer says again that a week's date is not served",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "; 'day' gives that date as text.",
+   "to": "; 'day' stops the script.",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_a_week_or_month_time_read_is_the_calendar_start_of_the_finished_period_the_same_read_gives"
+  },
+  {
+   "id": "HN-16",
+   "mutant": "the contract says a percent output holds the fraction",
+   "file": "api/data/script_lane_contract.md",
+   "from": "A percent output holds 25 for 25%, never 0.25.",
+   "to": "A percent output holds 0.25 for 25%, never 25.",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_the_contract_says_a_percent_output_holds_the_percent_number_and_the_run_hands_it_on_unchanged"
+  },
+  {
+   "id": "HN-17",
+   "mutant": "ENGINE: a week's start is read as the day after it",
+   "file": "api/services/script_server_lane.py",
+   "from": "d = d.replace(day=1) if code == \"M\" else d - _dt.timedelta(days=d.weekday())",
+   "to": "d = d.replace(day=1) if code == \"M\" else d - _dt.timedelta(days=d.weekday() - 1)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_a_week_or_month_time_read_is_the_calendar_start_of_the_finished_period_the_same_read_gives"
+  },
+  {
+   "id": "HN-7",
+   "mutant": "the divergence trigger forgets a timeframe named before the word",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "|\\\\b(daily|weekly|monthly|higher.?time.?frame|htf) (\\\\w+ ){0,2}diverg",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_gate_asks.py",
+   "expectRed": "test_an_ask_that_names_the_helper_in_plain_words_is_offered_it"
+  },
+  {
+   "id": "HN-8",
+   "mutant": "the divergence trigger takes 'on the weekly chart' for a weekly divergence",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "(values?|bars|swings|highs|lows|closes)\\\\b",
+   "to": "(values?|bars|swings|highs|lows|closes|chart)\\\\b",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_gate_asks.py",
+   "expectRed": "test_CONTROL_an_ask_near_it_in_words_that_wants_something_else_is_not"
+  },
+  {
+   "id": "HN-9",
+   "mutant": "the event-stats trigger takes any 'days after earnings' for a study of returns",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "\\\\b(did|does|do|returns?|moves?|moved|perform(s|ed|ance)?|gain(s|ed)?|change[ds]?|happen(s|ed)?)\\\\b.{0,60}\\\\b(days?|bars?|sessions?|weeks?) (after|following)",
+   "to": "\\\\b(days?|bars?|sessions?|weeks?) (after|following)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_gate_asks.py",
+   "expectRed": "test_CONTROL_an_ask_near_it_in_words_that_wants_something_else_is_not"
+  },
+  {
+   "id": "HN-10",
+   "mutant": "the event-stats trigger forgets returns after a report",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "(after|following) (each |every |an? |the |its |their )?(earnings|reports?\\\\b)",
+   "to": "(after|following) (each |every |an? |the |its |their )?(dividends?\\\\b)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_gate_asks.py",
+   "expectRed": "test_an_ask_that_names_the_helper_in_plain_words_is_offered_it"
+  },
+  {
+   "id": "HN-11",
+   "mutant": "ENGINE: the signal's low is given whenever the cycle holds a low, signal or not",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "signalLow: signal ? r.low : null,",
+   "to": "signalLow: r ? r.low : null,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_the_signals_low_is_given_exactly_while_a_signal_is_on_on_either_exit_and_a_count_runs_under_a_held_one"
+  },
+  {
+   "id": "HN-12",
+   "mutant": "ENGINE: a later follow-through day does not take the signal over",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (m.ev.ftd) h.sig = {",
+   "to": "if (m.ev.ftd && !h.sig) h.sig = {",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_the_rally_low_exit_has_two_ends_and_re_arms_as_the_table_says"
+  },
+  {
+   "id": "HN-13",
+   "mutant": "ENGINE: base 'before' is taken and ignored",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "base === \"before\" ? eventBase(e) : e)",
+   "to": "e)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_base_before_measures_from_the_close_before_the_event_so_its_own_move_is_counted"
+  },
+  {
+   "id": "HN-14",
+   "mutant": "ENGINE: tf is read and the swings are still the chart's own bars",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "tf ? onPeriods : onChart);",
+   "to": "onChart);",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_helper_new_options.py",
+   "expectRed": "test_tf_reads_the_swings_off_that_timeframes_finished_periods_with_the_oscillator_set_from_it"
+  }
+ ]
+}

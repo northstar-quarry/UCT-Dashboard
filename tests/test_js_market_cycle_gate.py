@@ -83,10 +83,13 @@ def test_the_members_own_exit_is_an_option_and_the_steer_hands_it_over():
     row = next(r for r in js._helper_doc()["ta"] if r[0].startswith("marketCycle("))
     said = gate["say"]
     assert "exit = 'any'" in row[0]
-    assert "exit: 'rallyLow'" in row[2] and "ends ONLY on a low under rallyLow" in row[2]
+    assert "exit: 'rallyLow'" in row[2] and "ends only on a low under signalLow or when a later correction's own follow-through day takes over" in row[2]
     assert "still corrects on the decline" in row[2]                       # the uptrend with no follow-through day keeps its exit
     assert "'on until the rally low is undercut' -> exit: 'rallyLow'" in said
-    assert "'until the rally low is undercut' passes exit: 'rallyLow', so that nothing else ends it" in said
+    # (2026-12-22, later) the option has two ends and re-arms (#6016): the steer says what is ON, both ends, and the re-arm
+    assert "'until the rally low is undercut' passes exit: 'rallyLow' and is on while m.signalLow !== null" in said
+    assert "nothing else ends it" not in said and "re-arming at the next follow-through day" in said
+    assert "signalLow, signalLowBar, newCount}" in row[1] and "turns it on again" in row[2]
     assert "What the member states wins over a default" in said and "never swapped for the default in silence" in said
     text, _ = js.gated_tools_text("mark the follow-through day and keep it on until the rally low is undercut")
     assert "exit: 'rallyLow'" in text and "exit = 'any'" in text

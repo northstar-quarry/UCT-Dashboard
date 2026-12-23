@@ -1,4 +1,4 @@
-// (2026-12-22) THREE HELPER TRIGGERS, read by the browser's RegExp. The server is what reads helperTable.json
+// (2026-12-22) FIVE HELPER TRIGGERS (three, then eventStats and divergence for the asks their new options serve), read by the browser's RegExp. The server is what reads helperTable.json
 // gated[<row>].when (script_js_conversation.gated_tools: Python's `re` on lower-cased text, the row's `unless` words
 // taken out first), but the file ships in the app bundle: every trigger must compile here, hold no lookbehind (a syntax
 // error for the whole chunk on older iPhones), and give the answers the server gives. The asks are
@@ -17,8 +17,8 @@ const named = (row, ask) => {
 }
 
 describe('a helper is offered in the member\'s own words', () => {
-  it('the three rows, each with enough asks both ways', () => {
-    expect(Object.keys(DOC.rows).sort()).toEqual(['seasonality', 'swings', 'trade.stop'])
+  it('the five rows, each with enough asks both ways', () => {
+    expect(Object.keys(DOC.rows).sort()).toEqual(['divergence', 'eventStats', 'seasonality', 'swings', 'trade.stop'])
     expect(Object.keys(DOC.held).sort()).toEqual(['divergence', 'eventStats', 'linefill', 'rank', 'trade.results', 'volumeProfile'])
     for (const [row, asks] of Object.entries(DOC.rows)) {
       expect(TABLE.gated[row], row).toBeTruthy()
