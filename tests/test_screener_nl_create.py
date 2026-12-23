@@ -199,6 +199,14 @@ def test_it_is_not_there_unless_all_of_it_is_on(client, monkeypatch, flag):
     assert client.post("/api/screener/create", json={"text": "x"}).status_code == 404
 
 
+def test_while_the_boards_are_an_admins_preview_so_is_the_door(client, monkeypatch):
+    monkeypatch.setattr(nc, "create", lambda text, **k: {"kind": "screen"})
+    monkeypatch.setenv("SCREENER_WORKSPACE_ENABLED", "admin")
+    assert client.post("/api/screener/create", json={"text": "x"}).status_code == 404
+    client.user = {"id": "u1", "plan": "pro", "role": "admin"}
+    assert client.post("/api/screener/create", json={"text": "x"}).status_code == 200
+
+
 def test_it_is_for_paid_members(client):
     client.user = {"id": "u1", "plan": "free"}
     assert client.post("/api/screener/create", json={"text": "x"}).status_code == 402

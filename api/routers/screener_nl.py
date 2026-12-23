@@ -96,9 +96,10 @@ class CreateIn(BaseModel):
     widgets: list[OfferedWidget] = Field([], max_length=60)
 
 
-def _boards_armed() -> None:
-    import os
-    if os.environ.get("SCREENER_WORKSPACE_ENABLED", "").strip() != "1":
+def _boards_armed(user: dict = Depends(require_paid)) -> None:
+    # The page's own reading of the flag: while it is `admin`, an admin sees the boards and Create with them.
+    from api.routers import auth
+    if not auth._screener_flags(is_admin=user.get("role") == "admin")["screener_workspace_enabled"]:
         raise HTTPException(status_code=404, detail="Not Found")
 
 
