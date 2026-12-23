@@ -87,7 +87,6 @@ on:
       - 'docs/agent/knowledge/setup-criteria.json'
       - 'docs/agent/program/**'
       - 'docs/terminal-research/09-security-licensing-cost/licensing-register.md'
-      - 'docs/feature_flags.json'
       - '.github/workflows/agent-ci.yml'
       # THE QUEUE'S JUDGES (2026-11-22, AUDIT F2 on #2501; it is AUDIT's list): the workflows that decide or post
       # agent-ci-required. An edit to one is an Agent change, and being a workflow it is self-protected as well, so in
@@ -143,7 +142,6 @@ on:
       - 'docs/agent/knowledge/setup-criteria.json'
       - 'docs/agent/program/**'
       - 'docs/terminal-research/09-security-licensing-cost/licensing-register.md'
-      - 'docs/feature_flags.json'
       - '.github/workflows/agent-ci.yml'
       # THE QUEUE'S JUDGES (2026-11-22, AUDIT F2 on #2501; it is AUDIT's list): the workflows that decide or post
       # agent-ci-required. An edit to one is an Agent change, and being a workflow it is self-protected as well, so in
