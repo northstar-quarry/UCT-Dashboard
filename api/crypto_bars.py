@@ -717,6 +717,39 @@ def _load_disk(pair: str) -> Optional[dict]:
     return _load_disk_key(pair)
 
 
+#: A wick this many times beyond its own body AND both neighbours is a bad print, not a trade anyone can have made.
+LONE_PRINT_X = 10.0
+#: UTC days whose extremes were real, however far: ETH's flash crash on Coinbase (2017-06-21) and the market-wide
+#: crash of 2025-10-10. Nothing on them is trimmed.
+_REAL_CRASH_DAYS = frozenset(("2017-06-21", "2025-10-10"))
+
+
+def _trim_lone_prints(series: List[dict]) -> List[dict]:
+    """The series with a lone impossible wick cut back to its neighbours. The body is never touched, nor the first
+    or the newest bar (a neighbour is missing, and the newest may still be moving).
+
+    ⭐ (2026-12-23) Stocks have this guard (`bars_sanitize._clamp_wicks`); coins had none, and one candle flattened the
+    whole chart: ONEUSD's 2026-11-18 high is 55 times its body, YGGUSD's 2026-02-10 low a 54th.
+    ⛔ NOT the stock guard's 1.4: on coins those wicks are mostly real (INJ 14.75, KNC, IOTX, KAVA, TRB: the same high
+    on Coinbase). Measured over 127 coins' whole history: 10 trims 7 candles, none of them one Coinbase shows."""
+    out = None
+    for i in range(1, len(series) - 1):
+        b = series[i]
+        hi, lo = max(b["o"], b["c"]), min(b["o"], b["c"])
+        if b["h"] < hi * LONE_PRINT_X and b["l"] * LONE_PRINT_X > lo:
+            continue
+        hi, lo = max(hi, series[i - 1]["h"], series[i + 1]["h"]), min(lo, series[i - 1]["l"], series[i + 1]["l"])
+        fix = {}
+        if b["h"] >= hi * LONE_PRINT_X:
+            fix["h"] = hi
+        if b["l"] * LONE_PRINT_X <= lo:
+            fix["l"] = lo
+        if fix and _date_of(b["t"]).isoformat() not in _REAL_CRASH_DAYS:
+            out = out if out is not None else list(series)
+            out[i] = {**b, **fix}
+    return series if out is None else out
+
+
 def _load_disk_key(key: str) -> Optional[dict]:
     pair = key
     try:
@@ -729,6 +762,10 @@ def _load_disk_key(key: str) -> Optional[dict]:
         return None
     if not isinstance(entry, dict) or not isinstance(entry.get("series"), list) or not entry["series"]:
         return None
+    try:
+        entry["series"] = _trim_lone_prints(entry["series"])       # a copy saved before the guard
+    except (KeyError, TypeError):
+        return None                                                # rows that are not bars: no copy
     return entry
 
 
@@ -778,6 +815,7 @@ def _refresh(pair: str) -> bool:
         logger.warning("[crypto_bars] refresh FAILED %s: FMP gave no usable daily series; "
                        "%s", pair, "the stored copy stays" if _entry(pair) else "nothing is stored")
         return False
+    entry["series"] = _trim_lone_prints(entry["series"])
     with _lock:
         _held[pair] = entry
     _save_disk(pair, entry)
@@ -928,6 +966,7 @@ def _ientry(pair: str, tf: str) -> Optional[dict]:
 
 
 def _istore(key: str, entry: dict) -> None:
+    entry["series"] = _trim_lone_prints(entry["series"])
     with _lock:
         _held[key] = entry
         _note_use(key)
@@ -1191,7 +1230,8 @@ def preload_intraday(pair: str, tf: str) -> str:
             _failed_at[key] = now
             return "failed"
         # when the default depth was last read is kept (a top-up is not one): a member's refresh knows when it is due
-        entry = {"saved_at": now, "deep_at": now if frm is None else (held or {}).get("deep_at"), "series": merged}
+        entry = {"saved_at": now, "deep_at": now if frm is None else (held or {}).get("deep_at"),
+                 "series": _trim_lone_prints(merged)}
         _save_disk_key(key, entry)
         with _lock:
             if key in _held:
@@ -1218,6 +1258,7 @@ def preload_daily(pair: str) -> str:
         if not entry:
             _failed_at[pair] = now
             return "failed"
+        entry["series"] = _trim_lone_prints(entry["series"])
         _save_disk(pair, entry)
         with _lock:
             if pair in _held:
