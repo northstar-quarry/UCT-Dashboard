@@ -35,6 +35,7 @@ import {
 } from './todayLayout'
 import styles from './Today.module.css'
 import { wireLead } from './wireLead'
+import { quoteNumber, quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quoteFormat'
 
 const PREF_KEYS = [TODAY_LAYOUT_KEY]
 /** The longest Today keeps its widgets unseen on a device's first launch, waiting for the Pick up answer (PickUpCard.jsx):
@@ -50,13 +51,17 @@ function greeting(now = new Date()) {
 }
 
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
-const fmtPct = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
-const fmtPx = (v) => (v == null ? '—' : v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(2))
+// lib/presentation/quoteFormat, the one quote formatter of every phone screen: "1,234.56" (this card dropped the cents
+// at 1,000 and above: "1,235"), "0.0045" (was "0.00"), "+1.23%" / "0.00%" in grey.
+const fmtPx = (v) => quotePrice(v)
+const QUOTE_TONE = { up: styles.up, down: styles.down, flat: '', none: '' }
 /** What VoiceOver / TalkBack reads for a quote row: "NVDA, 181.20, up 2.30 percent" (", delayed" when stale). */
 export function quoteLabel(sym, px, chg, stale = false) {
   const parts = [sym]
   if (px != null) parts.push(fmtPx(px))
-  if (chg != null) parts.push(chg === 0 ? 'unchanged' : `${chg > 0 ? 'up' : 'down'} ${Math.abs(chg).toFixed(2)} percent`)
+  const tone = quoteTone(chg)
+  if (tone === 'flat') parts.push('unchanged')
+  else if (tone !== 'none') parts.push(`${tone} ${quotePercent(Math.abs(chg), { signed: false }).replace('%', '')} percent`)
   if (stale) parts.push('delayed')
   return parts.join(', ')
 }
@@ -171,9 +176,7 @@ function AlertsWidget() {
 
 /** "Crosses above $150.00" for a stored price alert. */
 export function alertLevelText(x) {
-  const n = Number(x?.target_price)
-  const price = Number.isFinite(n)
-    ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}` : ''
+  const price = quotePrice(quoteNumber(x?.target_price), { dollar: true, absent: '' })
   return `Crosses ${x?.direction === 'above' ? 'above' : 'below'} ${price}`.trim()
 }
 
@@ -195,7 +198,7 @@ function QuoteRows({ syms, empty }) {
               aria-label={quoteLabel(s, num(q?.price), chg, stale)} data-stale={stale ? '' : undefined}>
               <span className={styles.sym}>{s}</span>
               <span className={styles.px}>{fmtPx(num(q?.price))}</span>
-              <span className={`${styles.chg} ${chg == null ? '' : chg >= 0 ? styles.up : styles.down}`}>{fmtPct(chg)}</span>
+              <span className={`${styles.chg} ${QUOTE_TONE[quoteTone(chg)]}`}>{quotePercent(chg)}</span>
             </button>
           </li>
         )

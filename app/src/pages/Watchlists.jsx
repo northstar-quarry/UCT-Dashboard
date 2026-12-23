@@ -188,6 +188,7 @@ import useSWR from 'swr'
 import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
+import { priceInput, quoteChange, quotePercent, quotePrice, quoteTone, textTone } from '../lib/presentation/quoteFormat'
 import { pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
@@ -578,8 +579,14 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
 function alertPriceDefault(q) {
   const p = Number(q?.price)
   if (!Number.isFinite(p) || p <= 0) return ''
-  return p >= 1 ? p.toFixed(2) : String(Number(p.toPrecision(4)))
+  return priceInput(p)
 }
+
+// Lane F (top-tier audit round 2 §1): a signed cell's colour reads the same rounding as its text
+// (lib/presentation/quoteFormat), so a move that rounds to 0.00 is neutral, never green.
+const TONE_CLASS = { up: styles.gain, down: styles.loss }
+const toneClass = (v) => TONE_CLASS[quoteTone(v)] || ''
+const toneClassOfText = (text) => TONE_CLASS[textTone(text)] || ''
 
 const WatchRow = React.memo(function WatchRow({
   sym, name, price, changePct, volume, flagged, selected, orderedKeys, brandMark = false,
@@ -650,8 +657,8 @@ const WatchRow = React.memo(function WatchRow({
   // %-from-open/high/low columns so they read like the % Change column.
   const pctCell = (key, v) => (
     <FlashCell key={key} value={v} tint={tintEnabled} flashEnabled={tintEnabled}
-      className={`${styles.changeCell} ${v != null ? (v >= 0 ? styles.gain : styles.loss) : ''}`}
-      display={v != null ? `${v >= 0 ? '+' : ''}${v.toFixed(2)}%` : '—'} />
+      className={`${styles.changeCell} ${toneClass(v)}`}
+      display={quotePercent(v)} />
   )
   // Flag control on the board (owner 11-13): a star in a fixed slot at the START of the symbol
   // cell — before the logo — so every star lines up, with no star column of its own.
@@ -732,14 +739,14 @@ const WatchRow = React.memo(function WatchRow({
     }
     if (key === 'price') return (
       <FlashCell key="price" value={price} className={styles.priceCell} flashEnabled={tintEnabled}
-        display={price != null ? price.toFixed(pxDigits(sym, price)) : '—'} />
+        display={quotePrice(price, { decimals: pxDigits(sym, price) })} />
     )
     if (key === 'vol') return (
       <FlashCell key="vol" value={volume} className={styles.volCell} flashEnabled={tintEnabled} display={fmtVol(volume)} />
     )
     if (key === 'chg') return (
       <FlashCell key="chg" value={changePct} tint={tintEnabled} flashEnabled={tintEnabled}
-        className={`${styles.changeCell} ${changePct != null ? (changePct >= 0 ? styles.gain : styles.loss) : ''}`}
+        className={`${styles.changeCell} ${toneClass(changePct)}`}
         display={chgDisplay(chgMode, { sym, price, changePct, dchg })}
         onCellPointerDown={onCycleChg ? onChgDown : null} onCellClick={onCycleChg ? onChgClick : null} />
     )
@@ -753,8 +760,8 @@ const WatchRow = React.memo(function WatchRow({
     // Intraday quote-derived columns.
     if (key === 'dchg') return (
       <FlashCell key="dchg" value={dchg} tint={tintEnabled} flashEnabled={tintEnabled}
-        className={`${styles.changeCell} ${dchg != null ? (dchg >= 0 ? styles.gain : styles.loss) : ''}`}
-        display={dchg != null ? `${dchg >= 0 ? '+' : ''}${dchg.toFixed(pxDigits(sym, price))}` : '—'} />
+        className={`${styles.changeCell} ${toneClassOfText(quoteChange(dchg, { price, decimals: pxDigits(sym, price) }))}`}
+        display={quoteChange(dchg, { price, decimals: pxDigits(sym, price) })} />
     )
     if (key === 'fromopen') return pctCell('fromopen', fromOpen)
     if (key === 'fromhigh') return pctCell('fromhigh', fromHigh)
@@ -3314,8 +3321,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       const signed = live ? live.signed : FACT_COLUMNS[key].signed
       return { sym, text: live ? live.fmt(v) : factText(key, v), sign: signed && typeof v === 'number' ? Math.sign(v) : 0 }
     }
-    if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: q.price.toFixed(pxDigits(sym, q.price)) }
-    if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: `${q.change_pct >= 0 ? '+' : ''}${q.change_pct.toFixed(2)}%`, sign: Math.sign(q.change_pct) }
+    if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: quotePrice(q.price, { decimals: pxDigits(sym, q.price) }) }
+    if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: quotePercent(q.change_pct), sign: Math.sign(q.change_pct) }
     if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(q.volume) }
     if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(2)}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }
     return null
@@ -5059,7 +5066,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               <div className={styles.alertList}>
                 {getAlertsForSym(alertPopover.sym).map(a => (
                   <div key={a.id} className={styles.alertItem}>
-                    <span>{a.direction} ${a.target_price.toFixed(2)}</span>
+                    <span>{a.direction} {quotePrice(a.target_price, { dollar: true })}</span>
                     <button className={styles.alertDeleteBtn} data-guide="watchlist.alertDelete" onClick={() => deleteAlert(a.id)}>×</button>
                   </div>
                 ))}
