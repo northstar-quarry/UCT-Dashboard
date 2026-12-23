@@ -840,12 +840,14 @@ const RUN_HALF_WHY = Object.freeze({
   'runtime:member-inputs': "a setting has been changed from the script's default, and the complete drawings "
     + "are only worked out at the script's own settings",
   'runtime:runtime.error': 'the script stops itself with its own error message on this chart',
-  'runtime:history-start': "this chart's bars don't start at the symbol's first trading day, and where the "
+  // ⛔ (2026-12-22) never "the bars don't start at the symbol's first trading day": they may (the date we hold can be late,
+  // or missing). What is true on every chart these are said on is that nothing here proves they do.
+  'runtime:history-start': "this chart isn't known to start where TradingView's history of this symbol starts, and where the "
     + 'drawings land depends on where the chart begins',
   // ⭐⭐ (2026-11-20) the chart DOES start at the listing, on a timeframe not served from it yet (W / M)
   'runtime:listing-unverified': "this chart starts at the symbol's first trading period, and drawings worked out from "
     + 'the listing have only been checked against TradingView on daily charts so far',
-  'runtime:warmup-never-converges': "this chart's bars don't start at the symbol's first trading day, and what "
+  'runtime:warmup-never-converges': "this chart isn't known to start where TradingView's history of this symbol starts, and what "
     + 'the script shows depends on where the chart begins',
   'run-half:column-rail': 'running it bar by bar gives one of its plots a different value from the one drawn '
     + 'here, so its drawings are not taken from that run',
