@@ -145,9 +145,9 @@ export function buildAssistantPineReference({ allowlist, doorNames, examples = [
     .map(([name, v]) => ({ name, call: v.probe }))
     .sort((a, b) => (a.name < b.name ? -1 : 1))
 
-  // the matrix members join the list the day the allowlist admits them (engine 132 runs every one)
-  const arrays = sorted(keysOf(ARRAY_FNS).filter((k) => ((k.startsWith('array.') || k === 'str.split') && has('collections:array'))
-    || (k.startsWith('matrix.') && has('collections:matrix'))))
+  // ⛔ no `matrix.*` / `map.*` here: they are admitted for a member's own script and not offered to the assistant yet
+  // (`pine_authoring.NOT_FOR_THE_ASSISTANT`); their names join this list with their wording
+  const arrays = sorted(keysOf(ARRAY_FNS).filter((k) => (k.startsWith('array.') || k === 'str.split') && has('collections:array')))
   const text = sorted([...keysOf(TEXT_FNS), ...keysOf(RUN_TEXT_FNS).filter((k) => !k.includes('/'))])
 
   const outputs = sorted([...keysOf(outputCalls), 'fill'])

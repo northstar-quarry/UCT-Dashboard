@@ -128,9 +128,9 @@ describe('⭐ C21 — dual-view-htf-candlestick-patterns', () => {
     // called where it does not run every bar, is not served from no capture, so the value the label is placed at
     // (`lowest_point`) is refused and the create with it, by name. The door still draws nothing (the test above), as
     // before: only this create's conversion moved.
-    expect(creates).toEqual(['line', 'line'])
-    expect(od.dropReasons['guard:create']).toBe(1)
-    expect(od.guardRefusals).toContain('create@878: pine:reassign `lowest_point`')
+    // ⭐ (engine 133) and it converts again: TradingView's rule for that function's runs is captured (`hist-check-1` … `-8`)
+    expect(creates).toEqual(['line', 'line', 'label'])
+    expect(od.dropReasons['guard:create']).toBeUndefined()
     expect(od.dropReasons['geometry:lost']).toBe(3)
     const state = od.guardRefusals.filter((e) => /pine:state/.test(e))
     expect(state.length).toBe(29)
@@ -152,7 +152,8 @@ describe('⭐ C21 — dual-view-htf-candlestick-patterns', () => {
     // builds and runs it). ⛔ (engine 113, 66b96cf213 / #5110) the door's object probe now stops on its own functions
     // called where they do not run every bar, by name (`runtime:conditional-history`); the drawing still stops on the
     // host walls above, as before.
-    expect(od.runtimeRefused ?? null).toBe('runtime:conditional-history')
+    // ⭐ (engine 133) and the probe builds it again: those functions' runs are captured (`hist-check-1` … `-8`).
+    expect(od.runtimeRefused ?? null).toBeNull()
   })
 
   it('⭐ the runtime run finds TradingView\'s 43 patterns in its order — and the bar is over the ceiling', () => {

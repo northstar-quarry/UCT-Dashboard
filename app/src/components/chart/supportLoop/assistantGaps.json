@@ -139,7 +139,7 @@
    "headline": "Not yet: Nothing a chart can draw",
    "guard": "runtime:conditional-history",
    "family": "state",
-   "why": "UCT runs this script bar by bar, and what stops it there is this: a series with history bound in another branch inside a block, loop or function branch that does not run on every bar — Pine keeps that history per call site, and this chart serves only the shapes witnessed so far (line 16)"
+   "why": "UCT runs this script bar by bar, and what stops it there is this: `ta.highest` inside a block, loop or function branch that does not run on every bar — Pine keeps that history per call site, and this chart serves only the shapes witnessed so far"
   },
   {
    "id": "zones-extended-right",

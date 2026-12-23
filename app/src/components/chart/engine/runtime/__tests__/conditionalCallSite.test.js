@@ -32,12 +32,13 @@ import path from 'node:path'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 import { runGuardOf } from './condHistoryOutcome.js'
 
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
 const load = (f) => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'))
-const RDDT = load('vw-call-site-history-rddt-1d-2026-10-01.json')
-const SPY = load('vw-call-site-history-spy-1d-2026-10-01.json')
+const RDDT = load('../superseded/vw-call-site-history-rddt-1d-2026-10-01.json')
+const SPY = load('../superseded/vw-call-site-history-spy-1d-2026-10-01.json')
 
 const barsOf = (cap) => cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
 const seriesOf = (bars) => ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars.map((b) => b[k])))
@@ -163,25 +164,45 @@ plot(ta.ema(close, 3))
   })
 })
 
-// ⭐ HIST-S3 — "never the every-bar number" holds in two ways now: the build refuses the shape by
-// name, or the shape is drawn only while its region has run on every bar (where per call site and
-// every bar are the same number) and the run STOPS by the same guard at the first skip. On RDDT the
-// block `close > open` skips, so each case answers R4 either way.
-describe('⭐⭐ R4 — every other conditional shape is never drawn off every bar: refused, or stopped at the first skip', () => {
+// ⭐ HIST-S3 — "never the every-bar number" holds in two ways: the build refuses the shape by name, or it is drawn only
+// while its region has run on every bar and STOPS by the same guard at the first skip.
+// ⭐⭐ (engine 133) and most shapes that were held that way are SERVED: TradingView's rule for code that skips bars is
+// captured (`hist-check-1` … `-8`), and each is held here to that rule written a second time (`perRunOracle.js`).
+describe('⭐⭐ R4 — a conditional shape is never drawn off every bar: it is the call site\'s own runs\', or refused by name', () => {
   const head = '//@version=6\nindicator("t")\nfloat y = na\n'
+  const bars = barsOf(RDDT)
+  const up = bars.map((b) => b.c > b.o)
+  const every = bars.map(() => true)
+  const own = {
+    'a window (`ta.highest`) in a block': ['if close > open\n    y := ta.highest(high, 10)\nplot(y)\n', 'ta.highest(high, 10)'],
+    'a recurrence (`ta.rsi`) in a block': ['if close > open\n    y := ta.rsi(close, 14)\nplot(y)\n', 'ta.rsi(close, 14)'],
+    'a function with column history called conditionally': ['g() => ta.sma(close, 3)\nif close > open\n    y := g()\nplot(y)\n', 'ta.sma(close, 3)'],
+    'a window over a variable that reads the bar ring (`ta.highest(v, n)`)': ['v = close * 2\nv := v + 1\nif close > open\n    y := ta.highest(v, 3)\nplot(y)\n', 'ta.highest(close, 3) * 2 + 1'],
+  }
+  for (const [name, [body, text]] of Object.entries(own)) {
+    it(name, () => {
+      const got = run(head + body, RDDT)[0]
+      expect(offBars(perRun(text, up, bars), got).slice(0, 3)).toEqual([])
+      expect(offBars(perRun(text, every, bars), got, up).length, 'the every-bar number would have been another').toBeGreaterThan(50)
+    })
+  }
+  it('a `ta.*` in a branch of a function body: 0 where the branch is not taken', () => {
+    const want = perRun('ta.sma(close, 3)', up, bars).map((v, i) => (up[i] ? v : 0))
+    expect(offBars(want, run(head + 'f(x) =>\n    r = 0.0\n    if x > 0\n        r := ta.sma(close, 3)\n    r\ny := f(close - open)\nplot(y)\n', RDDT)[0]).slice(0, 3)).toEqual([])
+  })
+  it('a block-bound series\' `[1]`: the bar before, holding the last run\'s value where the block did not run', () => {
+    const m = perRun('ta.sma(close, 3)', up, bars)
+    let last = NaN
+    const want = m.map((v, i) => { const w = up[i] ? last : NaN; if (up[i]) last = v; return w })
+    expect(offBars(want, run(head + 'if close > open\n    m = ta.sma(close, 3)\n    y := m[1]\nplot(y)\n', RDDT)[0]).slice(0, 3)).toEqual([])
+  })
   const cases = {
-    'an unwitnessed window (`ta.highest`) in a block': 'if close > open\n    y := ta.highest(high, 10)\nplot(y)\n',
-    'an unwitnessed recurrence (`ta.rsi`) in a block': 'if close > open\n    y := ta.rsi(close, 14)\nplot(y)\n',
     'a `ta.*` in a loop': 'for i = 0 to 2\n    y := ta.sma(close, 3)\nplot(y)\n',
-    'a `ta.*` in a branch of a function body': 'f(x) =>\n    r = 0.0\n    if x > 0\n        r := ta.sma(close, 3)\n    r\ny := f(close - open)\nplot(y)\n',
-    'a function with column history called conditionally': 'g() => ta.sma(close, 3)\nif close > open\n    y := g()\nplot(y)\n',
-    'a block-bound series\' `[1]`': 'if close > open\n    m = ta.sma(close, 3)\n    y := m[1]\nplot(y)\n',
     'a `ta.*` in an arm of `?:` inside a block': 'if close > open\n    y := volume > 0 ? ta.sma(close, 3) : 0\nplot(y)\n',
-    'a window over a variable that reads the bar ring (`ta.highest(v, n)`)': 'v = close * 2\nv := v + 1\nif close > open\n    y := ta.highest(v, 3)\nplot(y)\n',
   }
   for (const [name, body] of Object.entries(cases)) {
-    it(name, () => {
-      expect(runGuardOf(head + body, { bars: barsOf(RDDT) }), name).toBe('runtime:conditional-history')
+    it(`⛔ ${name}`, () => {
+      expect(runGuardOf(head + body, { bars }), name).toBe('runtime:conditional-history')
     })
   }
 })
@@ -247,9 +268,11 @@ describe('✅ what was always right stays served', () => {
       + 'plot(f())\n'
     expect(refusalOf(src)).toBeNull()
   })
-  it('a binding made in one branch and read in a deeper one is refused, never re-stepped there', () => {
-    const r = refusalOf(head + 'if close > open\n    m = ta.sma(close, 3)\n    if volume > 0\n        y := m\nplot(y)\n')
-    expect(r && r.guard).toBe('runtime:conditional-history')
+  it('a binding made in one branch and read in a deeper one keeps the first branch\'s runs, never re-stepped there (⚰️ refused until engine 133)', () => {
+    const bars = barsOf(RDDT)
+    const up = bars.map((b) => b.c > b.o)
+    const want = perRun('ta.sma(close, 3)', up, bars).map((v, i) => (up[i] && i % 3 ? v : NaN))
+    expect(offBars(want, run(head + 'if close > open\n    m = ta.sma(close, 3)\n    if bar_index % 3 != 0\n        y := m\nplot(y)\n', RDDT)[0]).slice(0, 3)).toEqual([])
   })
   it('a function with only body-local `[k]` called conditionally (held per site, vendor-pinned) still builds', () => {
     expect(refusalOf(head + 'h(s) =>\n    s[1]\nif close > open\n    y := h(close)\nplot(y)\n')).toBeNull()
