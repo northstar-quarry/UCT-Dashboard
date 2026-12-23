@@ -576,7 +576,7 @@ describe('C36 · 3 — `time(timeframe.period)` and `time("60")`: the bar\'s own
     expect(isChartOwnTime(saved)).toBe(true)
     expect(chartOwnTimeTfs(saved)).toEqual(OWN_TIME_WITNESSED_TF)
     // ⭐ C49 — `time("60")` writes its OWN tree: below 60 minutes it is not the bar's time
-    expect(S('plot(time("60"))', { strict: true }).outputs[0].formula).toBe('(dayopentime + 34200 + floor((time - (dayopentime + 34200)) / 3600) * 3600) * 1000')
+    expect(S('plot(time("60"))', { strict: true }).outputs[0].formula).toBe('(dayopentime == dayopentime ? dayopentime + 34200 + floor((time - (dayopentime + 34200)) / 3600) * 3600 : 0 / 0) * 1000')
     const sixty = chartSixtyTimeNode(true)
     expect(isChartSixtyTime(sixty)).toBe(true)
     expect(isChartOwnTime(sixty)).toBe(false)

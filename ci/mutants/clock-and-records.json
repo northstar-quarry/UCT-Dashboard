@@ -41,8 +41,8 @@
    "id": "CR5",
    "mutant": "the bar of a length runs past the close",
    "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "ccCall('min', [ccOp('+', [minuteBarOpenNode(minutes), ccNum(minutes * 60)]), dayCloseNode(false)])",
-   "to": "ccOp('+', [minuteBarOpenNode(minutes), ccNum(minutes * 60)])",
+   "from": "ccCall('min', [ccOp('+', [minuteBarOpen(minutes), ccNum(minutes * 60)]), dayClose()])",
+   "to": "ccOp('+', [minuteBarOpen(minutes), ccNum(minutes * 60)])",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-57-rddt-15-2026\"",
    "expectRed": "hist-check-57"
   },
