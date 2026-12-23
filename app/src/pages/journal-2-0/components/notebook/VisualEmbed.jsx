@@ -99,7 +99,7 @@ function TodayCard({ c, id }) {
           ))}
           <g data-tone={side}><circle cx={g.tip[0]} cy={g.tip[1]} r="3" className={styles.dot} />
             <text x={g.pw + 12} y={g.tip[1]} dy="0.35em" className={styles.now}>{fmtPanel(c.kind, c.pts[c.pts.length - 1][1]).replace('%', '')}</text></g>
-          {AXIS_MARKS.filter((_, i) => w > 260 || i % 2 === 0).map(([m, label], i, all) => (
+          {AXIS_MARKS.filter((_, i) => w > 260 || i % (w > 170 ? 2 : 4) === 0).map(([m, label], i, all) => (
             <text key={m} x={((m - SESSION_OPEN_MIN) / (SESSION_CLOSE_MIN - SESSION_OPEN_MIN)) * g.pw} y={h - 3} className={styles.axis}
               textAnchor={i === 0 ? 'start' : i === all.length - 1 ? 'end' : 'middle'}>{label}</text>
           ))}

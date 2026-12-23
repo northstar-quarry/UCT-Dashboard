@@ -299,7 +299,9 @@ export function validatePanelManifest(id, manifest) {
  *  never mutated and every other field is carried by identity. */
 export function registerPanel(id, given) {
   // What all but one entry answer; an entry says only where it differs (bytes in the Notebook's first open).
-  const manifest = { themeFollow: true, liveCapable: false, ...given }
+  const manifest = { themeFollow: true, liveCapable: false, placement: _NARROW, ...given }
+  // One string: the same name in the header, the menu and the tab.
+  if (typeof given?.labels === 'string') manifest.labels = { header: given.labels, menu: given.labels, tab: given.labels }
   const problems = validatePanelManifest(id, manifest)
   if (problems.length) throw new PanelManifestError(id, problems)
   return { ...manifest, menus: { ...manifest.menus, terminal: manifest.menus.terminal === true } }
@@ -341,12 +343,10 @@ function _snapField(f) {
 const _SNAP_COMMON = 'empty partial:b failed:b tooLarge:b earningsUnknown:b sourceDetail priceBasis mistakesTruncated:n list from to'.split(' ')
 function snapshotManifest(label, payloadSchema, plainText) {
   return {
-    labels: { header: label, menu: label, tab: label },
+    labels: label,
     defaults: { w: 6, h: 8, minW: 3, minH: 4 },
-    placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
-    themeFollow: true,
     paramsSchema: [
       _key('asOf', 'string', true),    // ISO UTC, stamped by the server
       _key('source', 'string'),                   // broker | manual | mixed | market
@@ -355,7 +355,6 @@ function snapshotManifest(label, payloadSchema, plainText) {
     ],
     plainText: (p) => plainText(p, label.toLowerCase()),
     reconstructable: (p) => typeof p?.asOf === 'string',
-    liveCapable: false,
   }
 }
 
@@ -369,17 +368,14 @@ const _dedicated = (label, name, payloadSchema) => snapshotManifest(label, `sett
  *  never live, so resolveEmbedRender's archive and live paths can never pick a block up. */
 function blockManifest(label, paramsSchema, line) {
   return {
-    labels: { header: label, menu: label, tab: label },
+    labels: label,
     defaults: { w: 6, h: 4, minW: 3, minH: 2 },
-    placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
     block: true,
-    themeFollow: true,
     paramsSchema,
     plainText: () => line,
     reconstructable: false,
-    liveCapable: false,
   }
 }
 
@@ -389,7 +385,7 @@ function blockManifest(label, paramsSchema, line) {
 // dev, in the first test that imports it) rather than on a member's screen.
 const PANEL_MANIFESTS = {
   chart: {
-    labels: { header: 'Chart', menu: 'Chart', tab: 'Chart' },
+    labels: 'Chart',
     defaults: { w: 12, h: 12, minW: 6, minH: 6 },
     // Smart-placement metadata (see pages/charts/placement/). `family` groups
     // like-with-like when auto-placing a new widget; `fill` hints wide vs narrow
@@ -409,9 +405,8 @@ const PANEL_MANIFESTS = {
     liveCapable: true,
   },
   watchlist: {
-    labels: { header: 'Watchlist', menu: 'Watchlist', tab: 'Watchlist' },
+    labels: 'Watchlist',
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
-    placement: _NARROW,
     menus: _ON_BOARD_AND_PHONE,
     paramsSchema: [
       _key('watchKey', 'string', true),  // 'flagged' | user:<id> | community:<id> | tag:<color>
@@ -432,7 +427,6 @@ const PANEL_MANIFESTS = {
   themes: {
     labels: { header: 'Themes', menu: 'Theme Tracker', tab: 'Themes' },
     defaults: { w: 6, h: 10, minW: 3, minH: 4 },
-    placement: _NARROW,
     menus: _ON_BOARD_AND_PHONE,
     paramsSchema: [
       { key: 'period', type: 'enum', options: ['1d', '1w', '1m', '3m', '1y', 'ytd'], default: '1d' },
@@ -451,11 +445,10 @@ const PANEL_MANIFESTS = {
     reconstructable: (p) => _hasRows(p?.rows),
   },
   scanner: {
-    labels: { header: 'Scanner', menu: 'Scanner', tab: 'Scanner' },
+    labels: 'Scanner',
     // minW matches the Watchlist widget (2) so the Scanner can be narrowed to a
     // thin rail; the results table scrolls/shrinks rather than forcing a wide cell.
     defaults: { w: 8, h: 10, minW: 2, minH: 4 },
-    placement: _NARROW,
     menus: _ON_BOARD_AND_PHONE,
     paramsSchema: [
       _key('scanKey', 'string', true),   // the WIRE contract (names get re-copywritten)
@@ -473,7 +466,7 @@ const PANEL_MANIFESTS = {
     reconstructable: (p) => _hasRows(p?.rows),                     // scans are strictly as-of-now, no date parameter
   },
   fundamentals: {
-    labels: { header: 'Fundamentals', menu: 'Fundamentals', tab: 'Fundamentals' },
+    labels: 'Fundamentals',
     // h:4 — a short strip: the fundamentals content is a tab bar + one row of
     // quarter cards, so a taller default just adds empty space under the chart.
     defaults: { w: 8, h: 4, minW: 6, minH: 2 },
@@ -497,9 +490,8 @@ const PANEL_MANIFESTS = {
     reconstructable: (p) => !!(p?.data && (p.data.annual?.length || p.data.quarterly?.length)),
   },
   breadth: {
-    labels: { header: 'Breadth', menu: 'Breadth', tab: 'Breadth' },
+    labels: 'Breadth',
     defaults: { w: 8, h: 10, minW: 4, minH: 4 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     paramsSchema: [
       { key: 'hiddenMetrics', type: 'json', default: [] },
@@ -519,9 +511,8 @@ const PANEL_MANIFESTS = {
     reconstructable: (p) => !!(p?.row && typeof p.row === 'object'),
   },
   indexes: {
-    labels: { header: 'Indexes', menu: 'Indexes', tab: 'Indexes' },
+    labels: 'Indexes',
     defaults: { w: 6, h: 6, minW: 3, minH: 3 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     paramsSchema: [
       { key: 'hiddenSymbols', type: 'json', default: [] },
@@ -552,7 +543,6 @@ const PANEL_MANIFESTS = {
   marketcontext: {
     labels: { header: 'Market Context', menu: 'Market Context', tab: 'Context' },
     defaults: { w: 5, h: 8, minW: 3, minH: 4 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     paramsSchema: [
       // The captured market state: {marketPhase, exposureScore, exposureDelta,
@@ -597,9 +587,8 @@ const PANEL_MANIFESTS = {
       || !!(p?.readings && typeof p.readings === 'object' && !Array.isArray(p.readings)),
   },
   aisearch: {
-    labels: { header: 'AI Search', menu: 'AI Search', tab: 'AI Search' },
+    labels: 'AI Search',
     defaults: { w: 7, h: 10, minW: 3, minH: 3 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     paramsSchema: [
       // The widget already supports thread restore first-class (initialThread
@@ -619,7 +608,6 @@ const PANEL_MANIFESTS = {
   news: {
     labels: { header: 'News', menu: 'News & Catalysts', tab: 'News' },
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     paramsSchema: [
       _key('symbol', 'symbol', true),
@@ -635,9 +623,8 @@ const PANEL_MANIFESTS = {
   },
 
   notebook: {
-    labels: { header: 'Notebook', menu: 'Notebook', tab: 'Notebook' },
+    labels: 'Notebook',
     defaults: { w: 5, h: 11, minW: 3, minH: 5 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     // Per-widget nav (selected folder + open note) + appearance; no symbol.
     paramsSchema: [
@@ -650,7 +637,6 @@ const PANEL_MANIFESTS = {
   profile: {
     labels: { header: 'Profile', menu: 'Stock Profile', tab: 'Profile' },
     defaults: { w: 6, h: 12, minW: 3, minH: 5 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     paramsSchema: [
       _key('symbol', 'symbol', true),
@@ -663,9 +649,8 @@ const PANEL_MANIFESTS = {
     reconstructable: (p) => !!p?.stats || !!p?.profile || _hasRows(p?.earnings),   // YTD stats have no as-of parameter
   },
   alerts: {
-    labels: { header: 'Alerts', menu: 'Alerts', tab: 'Alerts' },
+    labels: 'Alerts',
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     paramsSchema: [
       // The payload IS the params: the user's mutable alert list × the live
@@ -682,13 +667,12 @@ const PANEL_MANIFESTS = {
   },
   calendar: {
     // Owner 2026-11-13: the widget is called "Calendar" (the /terminal PAGE keeps "UCT Terminal").
-    labels: { header: 'Calendar', menu: 'Calendar', tab: 'Calendar' },
+    labels: 'Calendar',
     // agentLabels: UCT Agent's routing reads widget NAMES to decide which widget a request
     // means, so it keeps the old names until its routing corpus is re-tuned for "Calendar"
     // (a reviewed Agent change, like PICKER_ONLY_WIDGETS). Members never see these.
     agentLabels: { header: 'UCT Terminal', menu: 'UCT Terminal', tab: 'Terminal' },
     defaults: { w: 6, h: 10, minW: 2, minH: 4 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     paramsSchema: [
       // The widget renders ONE DAY (the week is only the fetch granularity).
@@ -734,9 +718,8 @@ const PANEL_MANIFESTS = {
   },
   periodsort: {
     // ~fits Flag·Symbol·%·Industry with no blank filler
-    labels: { header: 'Period Sort', menu: 'Period Sort', tab: 'Period Sort' },
+    labels: 'Period Sort',
     defaults: { w: 6, h: 12, minW: 3, minH: 5 },
-    placement: _NARROW,
     menus: _NO_MENU,
     paramsSchema: [
       _key('start', 'number', true),      // YYYYMMDD int (the widget's wire format)
@@ -768,7 +751,7 @@ const PANEL_MANIFESTS = {
   nhnlPulse: {
     // "H/L Pulse": the live New-Highs-vs-New-Lows line chart companion to the
     // scanner. Wants width for the time axis; less height than the scanner.
-    labels: { header: 'H/L Pulse', menu: 'H/L Pulse', tab: 'H/L Pulse' },
+    labels: 'H/L Pulse',
     defaults: { w: 6, h: 8, minW: 3, minH: 4 },
     placement: _WIDE,
     menus: _ON_BOARD,
@@ -785,7 +768,6 @@ const PANEL_MANIFESTS = {
     // RVOL), so minW is 2 (like the Watchlist) — it can be dragged very thin.
     labels: { header: 'Volume Surge', menu: 'Volume Surge', tab: 'Volume' },
     defaults: { w: 6, h: 12, minW: 2, minH: 5 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     paramsSchema: [
       { key: 'minRvol', type: 'number', default: 2 },
@@ -827,9 +809,8 @@ const PANEL_MANIFESTS = {
     // the workspace and add-tab menus to every member. ⛔ Never re-add it to
     // captureRelease's UNRELEASED_CAPTURE_WIDGETS -- that list hides a widget from
     // every member's menus. No Notebook capture: `menus.journal` is false.
-    labels: { header: 'News', menu: 'News', tab: 'News' },
+    labels: 'News',
     defaults: { w: 4, h: 10, minW: 2, minH: 4 },
-    placement: _NARROW,
     menus: _ON_BOARD,
     paramsSchema: [
       _SETTINGS,
@@ -852,7 +833,6 @@ const PANEL_MANIFESTS = {
     // Agent's lists and golden manifest are exactly as they were.
     labels: { header: 'UCT News', menu: 'Research Library', tab: 'News' },
     defaults: { w: 4, h: 10, minW: 2, minH: 4 },
-    placement: _NARROW,
     menus: _NO_MENU,
     paramsSchema: [
       _SETTINGS,
@@ -873,9 +853,8 @@ const PANEL_MANIFESTS = {
   // re-render through the Notebook's EMBED_COMPONENTS — which is why every menu
   // flag is false and WidgetHost binds none of them (registry.test.js pins both).
   screener: {
-    labels: { header: 'Screener', menu: 'Screener', tab: 'Screener' },
+    labels: 'Screener',
     defaults: { w: 6, h: 10, minW: 3, minH: 4 },
-    placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
     paramsSchema: [
@@ -907,9 +886,8 @@ const PANEL_MANIFESTS = {
   },
   // A picture card (visualCapture.js): `view` picks the drawing, `data` is its finished figures.
   visual: {
-    labels: { header: 'Picture', menu: 'Picture', tab: 'Picture' },
+    labels: 'Picture',
     defaults: { w: 6, h: 8, minW: 3, minH: 4 },
-    placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
     paramsSchema: [..._keys('string', 'view', 'title', 'day', 'clock'), _key('data', 'json', true)],
@@ -919,7 +897,6 @@ const PANEL_MANIFESTS = {
   cot: {
     labels: { header: 'COT Positioning', menu: 'COT Positioning', tab: 'COT' },
     defaults: { w: 5, h: 8, minW: 3, minH: 4 },
-    placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
     paramsSchema: [
@@ -946,9 +923,8 @@ const PANEL_MANIFESTS = {
       && COT_CAPTURE_GROUPS.every((k) => _isRecord(p.groups[k])),
   },
   modelbook: {
-    labels: { header: 'Model Book', menu: 'Model Book', tab: 'Model Book' },
+    labels: 'Model Book',
     defaults: { w: 6, h: 8, minW: 3, minH: 4 },
-    placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
     paramsSchema: [
@@ -980,7 +956,6 @@ const PANEL_MANIFESTS = {
   tradeExchangeHeadline: {
     labels: { header: 'UCT News headline', menu: 'UCT News headline', tab: 'Headline' },
     defaults: { w: 4, h: 3, minW: 2, minH: 2 },
-    placement: _NARROW,
     menus: _NO_MENU,
     captureOnly: true,
     paramsSchema: [
