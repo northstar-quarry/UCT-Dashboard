@@ -164,7 +164,7 @@ describe('every chart draws the member\'s main chart', () => {
     const files = new Set(found.map((m) => m.file))
     for (const f of ['components/TickerPopup.jsx', 'pages/charts/grid/GridChartCell.jsx', 'pages/research/tabs/TechnicalTab.jsx',
       'pages/journal-2-0/components/notebook/BoardCard.jsx', 'pages/journal-2-0/components/notebook/ChartEmbed.jsx',
-      'pages/journal-2-0/components/notebook/BarReplay.jsx']) expect(files).toContain(f)
+      'pages/journal-2-0/components/notebook/ReplayChart.jsx']) expect(files).toContain(f)
   })
 
   it('CONTROL: the check can fail (the exact shape the Notebook had), and passes the shapes that follow', () => {

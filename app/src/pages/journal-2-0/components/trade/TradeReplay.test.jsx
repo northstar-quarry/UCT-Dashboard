@@ -3,20 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, act, fireEvent, waitFor } from '@testing-library/react'
 import TradeReplay from './TradeReplay'
 
-const setMarkers = vi.fn()
-const setData = vi.fn()
-const update = vi.fn()
-vi.mock('lightweight-charts', () => ({
-  createChart: () => ({
-    addSeries: () => ({ setData, update, createPriceLine: vi.fn() }),
-    timeScale: () => ({ setVisibleRange: vi.fn() }),
-    remove: vi.fn(),
-  }),
-  createSeriesMarkers: () => ({ setMarkers }),
-  CandlestickSeries: {},
-  LineStyle: { Dashed: 2 },
-  ColorType: { Solid: 'solid' },
-}))
+// The chart (the member's main chart, ReplayChart.jsx) as a stand-in that keeps what it is handed.
+const chart = vi.hoisted(() => ({ props: null, all: [] }))
+vi.mock('../notebook/ReplayChart', () => ({ default: (props) => { chart.props = props; chart.all.push(props); return <div data-testid="replay-chart" /> } }))
 
 // Daily bars around a 2-day hold: entry 08-04, exit 08-05.
 const BARS = [
@@ -32,7 +21,7 @@ const TRADE = {
 }
 
 beforeEach(() => {
-  setMarkers.mockClear(); setData.mockClear(); update.mockClear()
+  chart.props = null
   global.fetch = vi.fn(() => Promise.resolve({
     ok: true, json: () => Promise.resolve({ bars: BARS }),
   }))
@@ -50,39 +39,21 @@ describe('TradeReplay', () => {
     render(<TradeReplay trade={TRADE} onClose={() => {}} />)
     const scrub = await screen.findByLabelText('Replay position')
 
-    // ⚰️⚰️ THIS TEST WAS FLAKY UNDER FULL-SUITE LOAD — ~1 run in 5, green 8/8 in
-    // isolation — and the cause was this line running too early, not anything
-    // about markers. DIAGNOSED FROM THE FAILING DOM rather than guessed: it read
-    // `Waiting…` (so idx === 0) AND `❮❮ Pause` (so playing === true). A scrub
-    // sets playing FALSE, so the state on screen could not be the scrub's — it is
-    // the mount sequence's. The chart-creation effect ends with
-    // `setIdx(0); setPlaying(true)`, and `{bars && …}` renders the slider in the
-    // SAME commit that sets `bars`, so `findByLabelText` can resolve BEFORE that
-    // effect has run. Scrubbing then, and the effect landing after, wipes it.
-    //
-    // ⭐ SO THE FIX IS TO WAIT FOR THE COMPONENT TO BE READY, and `setMarkers`
-    // having been called is the proof: `markersRef` is created by that very
-    // effect, so a single call cannot have happened before it ran. Its deps are
-    // stable, so it never runs again — after this line the scrub is the last word.
-    //
-    // ⛔ AND IT IS A TEST FIX, NOT A COMPONENT ONE. The component is right to
-    // start playing on mount; what was wrong was asserting on a state the mount
-    // was still entitled to overwrite. Changing the component to satisfy this
-    // test would have been the wrong repair to a correctly-diagnosed race.
-    await waitFor(() => expect(setMarkers).toHaveBeenCalled())
+    // (the position and the clock start in the render that shows the slider, so a scrub is always the last word)
+    await screen.findByTestId('replay-chart')
 
     // Scrub to just the first (pre-entry) bar → no markers, "Before entry".
     act(() => { fireEvent.change(scrub, { target: { value: '1' } }) })
-    expect(setMarkers).toHaveBeenLastCalledWith([])
+    expect(chart.props.markers).toEqual([])
     expect(screen.getByText('Before entry')).toBeInTheDocument()
     // Past the entry bar → BUY marker + open P&L off that bar's close:
     // (104 − 101) × 10 = +$30
     act(() => { fireEvent.change(scrub, { target: { value: '2' } }) })
-    expect(setMarkers.mock.calls.at(-1)[0]).toHaveLength(1)
+    expect(chart.props.markers).toHaveLength(1)
     expect(screen.getByText(/\+\$30\.00/)).toBeInTheDocument()
     // Past the exit bar → both markers + realized (109 − 101) × 10 = +$80
     act(() => { fireEvent.change(scrub, { target: { value: '3' } }) })
-    expect(setMarkers.mock.calls.at(-1)[0]).toHaveLength(2)
+    expect(chart.props.markers).toHaveLength(2)
     expect(screen.getByText(/\+\$80\.00 realized/)).toBeInTheDocument()
   })
 

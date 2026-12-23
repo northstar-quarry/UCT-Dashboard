@@ -747,6 +747,18 @@
 }
 
 /* Chart settings button — top-right of the header, directly above the market clock. */
+/* The main chart's mark (only on a board with two or more charts). */
+.mainChartMark {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  color: var(--ut-gold);
+  font-size: 10px;
+  line-height: 16px;
+  cursor: default;
+}
+
 .chartSettingsBtn {
   margin-left: auto;
   display: inline-flex;

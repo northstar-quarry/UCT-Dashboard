@@ -226,6 +226,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     ? null
     : (isMainTab || !activeExtra ? chartId : `${chartId}:${activeExtra.id}`)
 
+  // The board's MAIN chart (the one every other chart in the app follows) is marked, and any other can be made it.
+  // `mainChartKey` is null on a board with one chart, and on hosts that are not the /charts board.
+  const isMainChart = !!paneChartId && ws.mainChartKey === paneChartId
+  const canBecomeMain = !!paneChartId && !!ws.mainChartKey && !isMainChart
+
   // The settled request: which symbol the member has landed on. A single switch
   // applies in the same commit; a burst of arrow keys resolves to the last one
   // (useSymbolSettle). This is still a derived view of the colour group, the one
@@ -1452,6 +1457,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
               nav={dateNav} anchored={!!anchorKey} onLatest={clearViewDate} onDraft={onDateDraft} onRest={onDateRest} />,
             tfBarRight: (
               <>
+                {isMainChart && (
+                  <span className={styles.mainChartMark} data-testid="main-chart-mark"
+                    title="Your main chart. Every other chart in the app uses its settings, indicators and header. To change it, right-click another chart and pick Use as my main chart.">
+                    Main
+                  </span>
+                )}
                 {/* TERM-055 split-adjustment label + "As traded" toggle: removed from the chart
                     header (owner 2026-11-13). components/chart/AdjustmentLabel.jsx is kept
                     intact so it can be re-seated here later. */}
@@ -1679,6 +1690,15 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 <button type="button" className={styles.chartCtxItem} data-menu-id="settings" onClick={() => { paneRef.current?.openSettings(); closeCtx() }}>
                   <UIcon name="gear" size={14} className={styles.chartCtxIcon} />Chart settings
                 </button>
+                {canBecomeMain && (
+                  <button type="button" className={styles.chartCtxItem} data-menu-id="main-chart" onClick={() => {
+                    const ok = ws.chooseMainChart?.(paneChartId)
+                    setCtxToast(ok ? 'This is now your main chart. Every other chart follows it.' : 'A chart inside a widget tab cannot be the main chart yet')
+                    closeCtx()
+                  }}>
+                    <UIcon name="pin" size={14} className={styles.chartCtxIcon} />Use as my main chart
+                  </button>
+                )}
                 {widgetLook && (
                   <button type="button" className={styles.chartCtxItem} data-menu-id="settings-widgets" onClick={() => { if (widgetDock) widgetDock.open(null); else paneRef.current?.openSettings('widgets'); closeCtx() }}>
                     <UIcon name="columns" size={14} className={styles.chartCtxIcon} />Widget settings

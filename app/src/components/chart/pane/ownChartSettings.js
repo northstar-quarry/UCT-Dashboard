@@ -31,20 +31,28 @@ function settingsAt(widget, tabIndex) {
   return tabIndex == null ? widget.opts.settings : widget.opts.chartTabs[tabIndex].settings
 }
 
-// `charts_default_chart_widget` is a plain widget-id pref (forward-wiring —
-// no UI sets it yet). setPref only JSON.stringifies non-string values, so a
-// string id written directly comes back unquoted; but preferences can also
-// round-trip through JSON elsewhere, so defensively unwrap a quoted-string
-// shape too. Any other shape (number, object, null) is not a usable id.
-function resolveDefaultWidgetId(raw) {
-  if (typeof raw !== 'string' || !raw) return null
-  try {
-    const parsed = JSON.parse(raw)
-    if (typeof parsed === 'string' && parsed) return parsed
-  } catch {
-    // Not JSON — the raw string itself IS the id.
+// `charts_default_chart_widget`: the chart(s) the member chose as their MAIN chart (the chart menu's "Use as my main
+// chart", owner go 2026-12-22). A list of keys, newest choice first, so every saved layout keeps its own choice (the
+// first key found on the board wins). A key is a chart widget's id, or `<widget id>:<chart tab id>` for a chart tab
+// (ChartWidget's own `paneChartId`). A bare or JSON-quoted id is accepted too; any other shape is no choice.
+const MAX_CHOICES = 20
+function chosenChartKeys(raw) {
+  let v = raw
+  if (typeof raw === 'string') { try { v = JSON.parse(raw) } catch { v = raw } }
+  return (Array.isArray(v) ? v : [v]).filter((k) => typeof k === 'string' && k)
+}
+
+// The slot one key names on this board, or null when it names none. A choice stands even while that chart has no
+// settings of its own (`empty`): it draws the chart_settings seed, and so then does every chart that follows it.
+function slotOfKey(chartWidgets, key) {
+  const named = chartWidgets.find((w) => w?.id === key)
+  if (named) return { widgetId: named.id, tabIndex: null, empty: !isNonEmptySettingsObj(named.opts?.settings) }
+  for (const w of chartWidgets) {
+    const tabs = Array.isArray(w?.opts?.chartTabs) ? w.opts.chartTabs : []
+    const i = tabs.findIndex((t) => t?.id && `${w.id}:${t.id}` === key)
+    if (i >= 0) return { widgetId: w.id, tabIndex: i, empty: !isNonEmptySettingsObj(tabs[i].settings) }
   }
-  return raw
+  return null
 }
 
 function parseWidgets(workspaceLayoutRaw) {
@@ -54,7 +62,7 @@ function parseWidgets(workspaceLayoutRaw) {
 }
 
 // WHERE the member's main chart keeps its settings in the layout pref — the ONE authority for the
-// resolution order (named default widget → first chart widget with settings; a widget's main tab
+// resolution order (the member's chosen chart → first chart widget with settings; a widget's main tab
 // before its first tab with settings). `{ widgetId, tabIndex, empty }`: tabIndex null = the main
 // `opts.settings`. `empty: true` when no chart widget carries settings (the chart_settings seed is
 // what draws): the slot is then the named default chart widget, else the first chart widget — where
@@ -68,20 +76,41 @@ export function locateOwnChartSettings(workspaceLayoutRaw, defaultWidgetIdRaw) {
     const chartWidgets = widgets.filter((w) => w?.type === 'chart')
     if (chartWidgets.length === 0) return null
 
-    const defaultId = resolveDefaultWidgetId(defaultWidgetIdRaw)
-    const namedWidget = defaultId ? chartWidgets.find((w) => w?.id === defaultId) : null
-    if (namedWidget) {
-      const slot = pickWidgetSlot(namedWidget)
-      if (slot !== undefined) return { widgetId: namedWidget.id, tabIndex: slot, empty: false }
+    for (const key of chosenChartKeys(defaultWidgetIdRaw)) {
+      const at = slotOfKey(chartWidgets, key)
+      if (at) return at
     }
     for (const widget of chartWidgets) {
       const slot = pickWidgetSlot(widget)
       if (slot !== undefined) return { widgetId: widget.id, tabIndex: slot, empty: false }
     }
-    return { widgetId: (namedWidget || chartWidgets[0]).id, tabIndex: null, empty: true }
+    return { widgetId: chartWidgets[0].id, tabIndex: null, empty: true }
   } catch {
     return null
   }
+}
+
+// The main chart's key (the shape a choice is stored in), or null when the board has fewer than two charts to choose
+// between: then there is nothing to mark and nothing to pick.
+export function mainChartKeyOf(layout, defaultWidgetIdRaw) {
+  try {
+    const charts = (parseWidgets(layout) || []).filter((w) => w?.type === 'chart')
+    const count = charts.reduce((n, w) => n + 1 + (Array.isArray(w.opts?.chartTabs) ? w.opts.chartTabs.length : 0), 0)
+    if (count < 2) return null
+    const at = locateOwnChartSettings(layout, defaultWidgetIdRaw)
+    if (at?.tabIndex == null) return at?.widgetId ?? null
+    return `${at.widgetId}:${charts.find((w) => w.id === at.widgetId).opts.chartTabs[at.tabIndex].id}`
+  } catch {
+    return null
+  }
+}
+
+// The stored choice after the member picks `key` on this board: it leads, this board's older choice goes, and the
+// choices made on other layouts stay. null when `key` names no chart here (nothing is written).
+export function chooseMainChart(layout, defaultWidgetIdRaw, key) {
+  const charts = (parseWidgets(layout) || []).filter((w) => w?.type === 'chart')
+  if (!slotOfKey(charts, key)) return null
+  return [key, ...chosenChartKeys(defaultWidgetIdRaw).filter((k) => !slotOfKey(charts, k))].slice(0, MAX_CHOICES)
 }
 
 // Deterministic own-chart resolution over the raw layout pref. Returns the RAW, unmerged blob that

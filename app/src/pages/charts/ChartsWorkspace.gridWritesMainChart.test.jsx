@@ -8,7 +8,11 @@ import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 const grid = vi.hoisted(() => ({ props: null }))
-vi.mock('./WidgetHost', () => ({ default: ({ widget }) => <div data-testid={`body-${widget.id}`} /> }))
+const board = vi.hoisted(() => ({ ws: null }))
+vi.mock('./WidgetHost', async () => {
+  const { useWorkspace } = await import('./WorkspaceContext')
+  return { default: function Host({ widget }) { board.ws = useWorkspace(); return <div data-testid={`body-${widget.id}`} /> } }
+})
 vi.mock('./mobile/MobileChartsApp', () => ({ default: () => <div>MOBILE</div> }))
 vi.mock('./grid/MultiChartGrid', () => ({ default: (props) => { grid.props = props; return <div>GRID</div> } }))
 vi.mock('./grid/MultiChartMenu', () => ({ default: () => <div>MC MENU</div> }))
@@ -102,5 +106,35 @@ describe('the grid writes the main chart', () => {
     const seedWrites = setPref.mock.calls.filter(([k]) => k === 'chart_settings').map(([, v]) => (typeof v === 'string' ? JSON.parse(v) : v))
     expect(seedWrites).toEqual([NEXT])
     expect(layoutSaves()).toEqual([])
+  })
+})
+
+describe('"Use as my main chart" (2026-12-22)', () => {
+  function openBoard() {
+    window.history.replaceState({}, '', '/charts')
+    render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+    pass(2000)
+    expect(board.ws, 'no widget rendered: vacuous').toBeTruthy()
+    setPref.mockClear()
+  }
+
+  test('the board names its main chart, saves a choice under its own key, and refuses a chart it does not hold', () => {
+    openBoard()
+    expect(board.ws.mainChartKey).toBe('c1')
+    act(() => { expect(board.ws.chooseMainChart('not-here')).toBe(false) })
+    expect(setPref).not.toHaveBeenCalled()
+    act(() => { expect(board.ws.chooseMainChart('c2')).toBe(true) })
+    expect(setPref.mock.calls.filter(([k]) => k === 'charts_default_chart_widget').map(([, v]) => JSON.parse(v))).toEqual([['c2']])
+    expect(layoutSaves()).toEqual([])          // a choice moves nothing on the board
+  })
+
+  test('a saved choice is the main chart: the mark, and where an edit from another chart lands', () => {
+    mockPrefs = { ...mockPrefs, charts_default_chart_widget: '["c2"]' }
+    openGrid()
+    act(() => grid.props.writeMainChart(NEXT))
+    pass(600)
+    const by = Object.fromEntries(layoutSaves()[0].widgets.map((w) => [w.id, w]))
+    expect(by.c2.opts.settings).toEqual(NEXT)
+    expect(by.c1.opts.settings).toEqual(MAIN)
   })
 })
