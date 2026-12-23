@@ -3738,7 +3738,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       owner,
       ...(index === undefined ? {} : { index }),
     })
-    slotDepth.push(condDepth)
+    // ⭐ (2026-12-23) a name made in the arm of a block that ends a function's body: the depth counts the lists of statements
+    // around it, and there is none, so the arm says it. A skipped bar leaves such a name alone (`hist-check-200`, `-201`:
+    // 174 of 693 bars wrong without)
+    slotDepth.push(condDepth <= 0 && someBarsArm && r4Level() > 0 ? 1 : condDepth)
     slotR4.push(r4Level())
     slotLoop.push(loopDepth)
     return slots.length - 1
@@ -3788,6 +3791,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // move nothing that already attached; the plot lane keeps its own behaviour
   // and its own measurements. Refused by name, never approximated.
   let condDepth = 0
+  /** lowering the arm of a block that gives a value, off the object door (`newSlot`) */
+  let someBarsArm = false
   const slotDepth = []
   /** Each slot's `r4Level` where it was declared: above 0, its name belongs to a block that may skip bars, or to a loop. */
   const slotR4 = []
@@ -15746,12 +15751,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  (`x = if c ... ta.sma(k * 2, 5)` hoists above the `if`), predates T7, and
    *  belongs to T5's conditional-history work - recorded in EVIDENCE.md. */
   const lowerBlockValue = (lines0, scope, sink, label, atTok, vstate) => {
-    if (owner === null) return lowerBlockValueIn(lines0, scope, sink, label, atTok, vstate)
     const prevSink = stmtHoistSink
-    stmtHoistSink = null
+    const prevArm = someBarsArm
+    someBarsArm = !atObjectDoor
+    if (owner !== null) stmtHoistSink = null
     try {
       return lowerBlockValueIn(lines0, scope, sink, label, atTok, vstate)
-    } finally { stmtHoistSink = prevSink }
+    } finally { stmtHoistSink = prevSink; someBarsArm = prevArm }
   }
   /** ⭐⭐ (2026-12-22) — AN ARM THAT RUNS ON EVERY RUN OF ITS FUNCTION HOLDS ITS OWN COMMITTED SERIES. `switch type` /
    *  `if type == "HMA"` over a setting is chosen once for the whole run, so the series `ta.hma`, `ta.vwma` or
@@ -15759,10 +15765,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  refused it (`runtime:history-expression`): every script with such a helper kept its lines and lost its labels,
    *  boxes and tables. ⛔ An arm that runs on some bars only still has no sink (H9). */
   const inArm = (body, lower) => {
+    // (2026-12-23: from Pine 4 on, off the object door, an arm on some bars holds its own past: `hist-check-200` / `-201`)
+    const perRunArm = !atObjectDoor && perRunHere(lastStmtTok)
     // ⭐ an arm the PARAMETER picks (`if type == "HMA"`): a call that passes a setting compiles its own copy, where the
     // arm runs on every call (`simpleSpecialisation`). `r4Guard` says so on the plot lane; the drawing build has no such
     // guard, so the refusal of the series says it here.
-    if (objectsInRun && owner !== null && loopDepth === 0 && typeof r4RegionCulprit === 'string') {
+    if (!perRunArm && objectsInRun && owner !== null && loopDepth === 0 && typeof r4RegionCulprit === 'string') {
       const param = r4RegionCulprit
       try { return lower() } catch (e) {
         if (!(e instanceof RuntimeRefusal) || e.guard !== 'runtime:history-expression') throw e
@@ -15772,7 +15780,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         throw Object.assign(err, { frameName: param, condParam: true, condWhat: 'the history of a computed value' })
       }
     }
-    const perRunArm = !atObjectDoor && perRunHere(lastStmtTok)
     if (!perRunArm && (owner === null || r4Level() > 0 || (objectsInRun && condDepth - rt5EveryBar > 0))) return lower()
     const prev = stmtHoistSink
     armSink(body)
@@ -15795,7 +15802,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (hw === 'if') {
       // ⛔ `na` FIRST: a nested chain with no `else` that matches nothing is `na`.
       body.push(...seedSink(sink))
-      body.push(lowerIfChainInto(lines, h, ht.slice(1), scope, nested).stmt)
+      // ⭐ (2026-12-23) its test may read a past of its own (`if f()[1] and up`), kept on the line above it in this arm
+      body.push(inArm(body, () => lowerIfChainInto(lines, h, ht.slice(1), scope, nested)).stmt)
       return body
     }
     if (hw === 'switch' && h === lines.length - 1) {
@@ -16654,11 +16662,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return eq > 0 ? t.slice(eq + 1) : t
   }
   /** ⭐ W34-I6b (item 2) — EVERY value an arm's lines can yield, as token lists, for the v6
-   *  unmatched-block typing: one expression line is itself; an arm that ENDS IN A COMPLETE
-   *  nested block — an `if … else` chain with a final `else`, or a `switch` with a default `=>`
-   *  — yields its arms' values, by recursion. An arm the rule cannot read (a loop, a nested
-   *  block that can itself match nothing, a write) is `[null]`, which no type proves, so the
-   *  refusal stands for it.
+   *  unmatched-block typing: one expression line is itself; an arm that ENDS IN A nested block —
+   *  an `if` chain or a `switch` — yields its arms' values, by recursion. An arm the rule cannot
+   *  read (a loop, a write) is `[null]`, which no type proves, so the refusal stands for it.
    *  ⛔ OFF THE OBJECT DOOR ONLY: at the door an arm is what master read (one expression),
    *  and the door keeps Q-A3 (`objectDoorRefuses`) for anything else. */
   const armValueCands = (lines, d = 0) => {
@@ -16669,9 +16675,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!last || d > 32 || atObjectDoor) return [null]
     const w = blockKeywordOf(last)
     const out = []
-    if (w === 'else') {
-      // complete only when the chain ends in a bare `else` (no `if` after it)
-      if ((last.header || []).length !== 1) return [null]
+    // ⭐ (2026-12-23) a chain or `switch` that can itself match nothing yields its arms' values too: a block's value has ONE
+    // type (`hist-check-50`), so what its arms show is its type, matched or not. ⚰️ It was one no type proves.
+    if (w === 'else' || w === 'if') {
       let k = flat.length - 1
       while (k >= 0 && blockKeywordOf(flat[k]) === 'else') k -= 1
       if (k < 0 || blockKeywordOf(flat[k]) !== 'if') return [null]
@@ -16682,15 +16688,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return out
     }
     if (w === 'switch') {
-      let hasDefault = false
       for (const arm of last.sub || []) {
         const t = arm.header || []
         const at = findTop(t, (x) => isPunct(x, '=>'))
         if (at < 0) return [null]
-        if (at === 0) hasDefault = true
         out.push(...(at < t.length - 1 ? [t.slice(at + 1)] : armValueCands(arm.sub, d + 1)))
       }
-      return hasDefault && out.length ? out : [null]
+      return out.length ? out : [null]
     }
     return [null]
   }
@@ -19577,6 +19581,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // RT5: a body is judged at its CALL SITE; its own list starts at depth 0.
     const prevCondDepth = condDepth
     condDepth = -1
+    const prevSomeBarsArm = someBarsArm
+    someBarsArm = false
     // L4: and no enclosing constant arm discounts the body's own lists
     const prevEveryBar = rt5EveryBar
     rt5EveryBar = 0
@@ -19995,6 +20001,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       frameChecked = prevFrameChecked
       stmtHoistSink = prevHoistSink
       condDepth = prevCondDepth
+      someBarsArm = prevSomeBarsArm
       rt5EveryBar = prevEveryBar
       r4Cond = prevR4
       r4Region = prevRegion

@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The past of a function's answer in the test of a block inside a block, and the type of such a block when nothing matches (hist-check-200, -201). Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "NB-1",
+   "mutant": "the test of a nested block has no line above it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "inArm(body, () => lowerIfChainInto(lines, h, ht.slice(1), scope, nested)).stmt",
+   "to": "lowerIfChainInto(lines, h, ht.slice(1), scope, nested).stmt",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/nestedBlockPast.test.js",
+   "expectRed": "hist-check"
+  },
+  {
+   "id": "NB-2",
+   "mutant": "a skipped bar empties what an arm kept",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "slotDepth.push(condDepth <= 0 && someBarsArm && r4Level() > 0 ? 1 : condDepth)",
+   "to": "slotDepth.push(condDepth)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/nestedBlockPast.test.js",
+   "expectRed": "hist-check"
+  },
+  {
+   "id": "NB-3",
+   "mutant": "a nested block that can match nothing shows no type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (w === 'else' || w === 'if') {\n      let k = flat.length - 1\n",
+   "to": "    if (w === 'else') {\n      let k = flat.length - 1\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/nestedBlockPast.test.js",
+   "expectRed": "hist-check"
+  },
+  {
+   "id": "NB-4",
+   "mutant": "the build that draws refuses an arm a parameter picks",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!perRunArm && objectsInRun && owner !== null",
+   "to": "if (objectsInRun && owner !== null",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/nestedBlockPast.test.js",
+   "expectRed": "the build that also draws"
+  }
+ ]
+}
