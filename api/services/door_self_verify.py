@@ -3339,7 +3339,9 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
 
     def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
-        reads = aus._script_reads_supply(definition, read_fns, list(rows), tf) if read_fns else None
+        # (2026-12-22) a monthly read on a weekly chart is computed on the days inside each week, as the chart computes it
+        days = lambda s: read_history(s or sym, "D", len(rows) * _DAYS_PER["W"] + 40)   # noqa: E731
+        reads = aus._script_reads_supply(definition, read_fns, list(rows), tf, days=days) if read_fns else None
         if reads:
             out["reads"] = reads
         if data_fns:

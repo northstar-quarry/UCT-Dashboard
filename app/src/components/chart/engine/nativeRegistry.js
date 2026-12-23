@@ -2481,6 +2481,8 @@ export function externalReadNotices(def, columns) {
     if (otherSymbolPending(r)) continue
     out.push({ code: r.code, reason: r.reason })
   }
+  // (2026-12-22) how a read was answered, where that is not the usual way (`scriptColumns.js::monthsOnDays`)
+  out.push(...((other && other.notes) || []))
   out.push(...dataFreshnessNotices(other, withheldBarsReport(columns) || {}))
   const errs = columnErrors(columns)
   if (Object.values(errs).some((e) => e && e.guard === FORMULA_LTF_GUARD)) {
