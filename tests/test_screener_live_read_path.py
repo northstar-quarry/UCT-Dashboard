@@ -94,11 +94,14 @@ def _overlay_row(ticker, *, session_ymd=_LIVE_YMD, asof=None,
 @pytest.fixture
 def served(tmp_path, monkeypatch):
     """A screener.db with the three nightly rows, an armed tier, and overlay
-    rows for two of the three. `_session` is pinned to `regular` so the
-    in-session freshness half of the predicate is the one under test."""
+    rows for two of the three. `_session` is pinned to `regular`, and the
+    calendar beside it to `rth` (it says `post` from 16:00 to 20:00 ET, whatever
+    `_session` says), so the in-session freshness half of the predicate is the
+    one under test at any hour."""
     monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "readpath.db"))
     monkeypatch.setenv("SCREENER_LIVE_TIER_ENABLED", "1")
     monkeypatch.setattr(live_tier, "_session", lambda: "regular")
+    monkeypatch.setattr(live_tier, "_calendar_session", lambda now=None: "rth")
     snapshot_db.init_db()
     snapshot_db.upsert_rows(_nightly_rows())
     snapshot_db.upsert_live_rows([

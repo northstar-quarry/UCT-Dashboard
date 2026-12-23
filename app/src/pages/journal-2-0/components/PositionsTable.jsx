@@ -34,6 +34,7 @@ import { useIsPhone } from '../../../hooks/useBreakpoint'
 import ThesisChip from './notebook/ThesisChip'
 import useThesisChips from '../hooks/useThesisChips'
 import { thesisChipsEnabled } from '../lib/thesisChips'
+import { pickOfPosition, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import styles from './PositionsTable.module.css'
 
 export const POSITIONS_COLUMNS = [
@@ -72,7 +73,7 @@ function sideBadge(label, isLong) {
   const cls = long ? styles.badgeLong : styles.badgeShort
   return (
     <span className={`${styles.sideBadge} ${cls}`}>
-      {label.toUpperCase()}
+      {label}
     </span>
   )
 }
@@ -97,8 +98,11 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
   // its open logic via TickerPopup's separate controlled-mode API.
   const chartTriggerWrapRef = useRef(null)
   const actionsCellRef = useRef(null)
+  const toChart = useBoardPick()       // beside a chart that follows, the row goes to it
+  const onChart = useBoardPickedId()
   const handleRowClick = (e) => {
     if (actionsCellRef.current?.contains(e.target)) return
+    if (toChart?.(pickOfPosition(position))) return
     chartTriggerWrapRef.current?.querySelector('button')?.click()
   }
   const optAcctPct = (position.optMarketValue != null && accountSize)
@@ -298,6 +302,7 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
       className={styles.row}
       /* Joystick hub carrier (§3.4) — the table surface. Bare position/strategy id. */
       data-hub-pos={String(position.id)}
+      data-on-chart={toChart && onChart === String(position.id) ? '' : undefined}
       onClick={handleRowClick}
       // Seam: PositionsTable was a bare `<tr onClick>` -- a keyboard/switch-
       // control member could not open ANY position on this paid core

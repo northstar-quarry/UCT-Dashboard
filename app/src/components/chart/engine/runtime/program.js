@@ -776,7 +776,7 @@ export function validateProgram(p) {
       const fn = ownerOf(pc)
       const entries = fn === null
         ? [p.history[a]]
-        : (p.callSites || []).filter((c) => c.fn === fn).map((c) => p.history[(c.historyBase || 0) + a])
+        : (p.callSites || []).filter((c) => c.fn === fn && !c.idle).map((c) => p.history[(c.historyBase || 0) + a])
       for (const entry of entries) {
         if (!entry) {
           throw new ProgramError(`pc ${pc}: READ_HIST_SLOT ${a} of \`${p.functions[fn].name}\` has no ring at one `
@@ -808,6 +808,15 @@ export function validateProgram(p) {
         throw new ProgramError(
           `pc ${pc}: CALL names function ${a} but site ${site} was allocated for function `
           + `${p.callSites[site].fn} — its persistent state belongs to a different function`)
+      }
+      // ⭐ and so must the entry every OTHER path to this call uses (`callPaths.js`)
+      const inside = ownerOf(pc)
+      for (const c of inside === null ? [] : p.callSites) {
+        const own = c.fn === inside && c.callBase ? p.callSites[c.callBase + site] : null
+        if (own !== null && (!own || own.idle || own.fn !== a)) {
+          throw new ProgramError(`pc ${pc}: CALL site ${site} has no entry of its own on a path through `
+            + `\`${p.functions[inside].name}\``)
+        }
       }
     }
     // ⛔ A JUMP TARGET IS VALIDATED HERE, not discovered by running off the end.

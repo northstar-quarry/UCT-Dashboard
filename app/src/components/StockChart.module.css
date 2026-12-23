@@ -1442,9 +1442,9 @@
    already answers. Scoped to the shell attribute + phone width; every other
    surface (desktop workspace, grid cells, iPad) is untouched. */
 @media (pointer: coarse) and (max-width: 640px) {
-  :global(html[data-mobile-chart-shell]) .volLegend,
-  :global(html[data-mobile-chart-shell]) .paneLegend,
-  :global(html[data-mobile-chart-shell]) .scaleToggle {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .volLegend,
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .paneLegend,
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .scaleToggle {
     display: none;
   }
 }
@@ -1457,11 +1457,11 @@
    rendering through .staleIndicator, untouched. */
 @media (pointer: coarse) and (max-width: 640px),
        (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  :global(html[data-mobile-chart-shell]) .volLegend,
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .volLegend,
   /* Same reasoning as `.volLegend`: on a 393 px canvas these cover candles to
      answer a question the phone legend's own chips already answer. */
-  :global(html[data-mobile-chart-shell]) .paneLegend,
-  :global(html[data-mobile-chart-shell]) .scaleToggle {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .paneLegend,
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .scaleToggle {
     display: none;
   }
 }
@@ -1485,7 +1485,7 @@
    the hierarchy with size/weight/layout keeps that setting authoritative. */
 @media (pointer: coarse) and (max-width: 640px),
        (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  :global(html[data-mobile-chart-shell]) .legend {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend {
     gap: 1px 9px;
     padding: 6px 9px 5px;
     border-radius: 8px;
@@ -1498,7 +1498,7 @@
   }
 
   /* The date is context, not a number — its own line, smallest, spaced. */
-  :global(html[data-mobile-chart-shell]) .legend .legendTime {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend .legendTime {
     flex: 0 0 100%;
     font-size: 9px;
     letter-spacing: 0.07em;
@@ -1509,13 +1509,13 @@
   }
 
   /* O/H/L/C/V: the ticker letter recedes so the price is what you read. */
-  :global(html[data-mobile-chart-shell]) .legend .legendLabel {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend .legendLabel {
     font-size: 9px;
     font-weight: 500;
     opacity: 0.55;
     letter-spacing: 0.03em;
   }
-  :global(html[data-mobile-chart-shell]) .legend .legendVal {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend .legendVal {
     font-size: 11px;
     font-weight: 700;
     opacity: 1;
@@ -1524,8 +1524,8 @@
   }
 
   /* Day change is the one figure a glance is usually looking for. */
-  :global(html[data-mobile-chart-shell]) .legend .legendUp,
-  :global(html[data-mobile-chart-shell]) .legend .legendDown {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend .legendUp,
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .legend .legendDown {
     font-size: 11px;
     font-weight: 700;
     letter-spacing: -0.01em;
@@ -1547,7 +1547,7 @@
 
 @media (pointer: coarse) and (max-width: 640px),
        (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  :global(html[data-mobile-chart-shell]) .volXtra {
+  :global(:is(html[data-mobile-chart-shell], [data-chart-embedded])) .volXtra {
     display: inline;
   }
 }

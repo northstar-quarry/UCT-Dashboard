@@ -72,7 +72,7 @@ export function quoteLabel(sym, px, chg, stale = false) {
 // The Wire's lead (its own module, so the app's offline snapshot reads the same words without loading this page).
 export { wireLead }
 
-function Card({ w, children, onCustomize }) {
+function Card({ w, children, onCustomize, to = w.to, openLabel }) {
   return (
     <section className={styles.card} data-today-widget={w.id} aria-labelledby={`today-${w.id}`}>
       <header className={styles.cardHead}>
@@ -81,7 +81,7 @@ function Card({ w, children, onCustomize }) {
           <span>{w.title}</span>
         </h2>
         {w.to && (
-          <Link to={w.to} className={styles.open}>
+          <Link to={to} className={styles.open} aria-label={openLabel}>
             {w.open}
             <UIcon name="chevronRight" size={14} gold={false} />
           </Link>
@@ -96,8 +96,9 @@ function WireWidget() {
   const { data, error, mutate } = useSWR('/api/rundown', jsonFetcher, { revalidateOnFocus: true })
   const lead = useMemo(() => wireLead(data?.html), [data?.html])
   const picks = useMemo(() => topPickSyms(data?.html).slice(0, 8), [data?.html])
-  // A failed read says so, with Retry (the app's one section-error block; top-tier audit round 2, Lane E2).
-  if (error) return <ErrorState compact testId="today-wire-error" message="The Wire could not be read right now." onRetry={() => mutate()} />
+  // A failed read says so, with Retry (the app's one section-error block; top-tier audit round 2, Lane E2), but only
+  // when there is nothing to show: a failed RE-read (focus, resume, pull) keeps the last good Wire on screen.
+  if (error && !data) return <ErrorState compact testId="today-wire-error" message="The Wire could not be read right now." onRetry={() => mutate()} />
   // (QA pass 4 round 2) the placeholder is the Wire card's own height, not the 64 px every card shared: the first two
   // cards replacing short placeholders moved the page 0.13 on a first launch (phone profile)
   if (!data) return <div className={`${styles.skeleton} ${styles.skeletonWire}`} aria-busy="true" />
@@ -126,7 +127,7 @@ function AlertsWidget() {
   const { data: watching, mutate: mutateWatching } = useSWR(userId ? '/api/watchlist-alerts' : null, jsonFetcher)
   const active = Array.isArray(watching) ? watching.filter((x) => x && x.is_active) : []
   const fired = Array.isArray(data) ? data.slice(0, active.length ? 3 : 4) : []
-  if (error && !active.length) {
+  if (error && !data && !active.length) {
     return <ErrorState compact testId="today-alerts-error" message="Your alerts could not be read right now." onRetry={() => Promise.all([mutate(), mutateWatching()])} />
   }
   if (!data && !watching) return <div className={`${styles.skeleton} ${styles.skeletonAlerts}`} aria-busy="true" />
@@ -254,7 +255,15 @@ export function pickWatchlist(choice, flaggedSyms, lists) {
   return best ? { value: String(best.id), name: best.name, syms: best.syms, id: best.id } : null
 }
 
-function WatchlistWidget({ choice = null, onChoose }) {
+/** Where the watchlist card's "Open" goes: the list it shows, through the Charts workspace's ?openWatchlist= door
+ *  (ChartsWorkspace WATCH_KEY_RE), with ?ensure=watchlist so the phone opens that widget as the page. */
+export function watchlistHref(value) {
+  if (value == null || value === '') return '/charts'
+  const key = value === FLAGGED_CHOICE ? 'flagged' : `user:${encodeURIComponent(String(value))}`
+  return `/charts?openWatchlist=${key}&ensure=watchlist`
+}
+
+function WatchlistWidget({ choice = null, onChoose, onShown }) {
   const auth = useContext(AuthContext)
   const { flagged } = useFlagged()
   const flaggedSyms = useMemo(() => (flagged || []).slice(0, 8), [flagged])
@@ -268,6 +277,10 @@ function WatchlistWidget({ choice = null, onChoose }) {
   const syms = useMemo(() => (shown ? shown.syms.slice(0, 8) : []), [shown])
   // A list the member picked waits for the lists (it cannot be shown before they answer); Flagged shows at once.
   const waitingForChoice = choice != null && choice !== FLAGGED_CHOICE && lists === undefined
+  // The header's "Open" follows the list on screen (its text never changes, so nothing moves when it lands).
+  const shownValue = waitingForChoice ? null : shown?.value ?? null
+  const shownName = waitingForChoice ? null : shown?.name ?? null
+  useEffect(() => { onShown?.(shownValue == null ? null : { value: shownValue, name: shownName }) }, [onShown, shownValue, shownName])
   if (!waitingForChoice && shown?.value === FLAGGED_CHOICE) {
     return <ListBody shown={shown} options={options} onChoose={onChoose} syms={syms} />
   }
@@ -308,7 +321,8 @@ function Uct20Widget() {
   const wireDate = typeof data?.last_updated === 'string' ? data.last_updated.slice(0, 10) : null
   const added = wireDate ? (port?.open_positions ?? []).filter((p) => p.entry_date === wireDate).map((p) => p.symbol) : []
   const dropped = wireDate ? [...new Set((port?.trades ?? []).filter((t) => t.exit_date === wireDate).map((t) => t.symbol))] : []
-  if (error) return <ErrorState compact testId="today-uct20-error" message="The UCT 20 could not be read right now." onRetry={() => mutate()} />
+  // Only with nothing to show: a failed re-read keeps the last good list (as the Wire card does).
+  if (error && !data) return <ErrorState compact testId="today-uct20-error" message="The UCT 20 could not be read right now." onRetry={() => mutate()} />
   if (!data) return <div className={styles.skeleton} aria-busy="true" />
   return (
     <div>
@@ -391,6 +405,7 @@ export default function Today() {
     setLocal(next)
     setPref('today_layout', JSON.stringify(next)) // literal for the S5 CP2 rail: TODAY_LAYOUT_KEY
   }, [setPref])
+  const [wlShown, setWlShown] = useState(null)
   const chooseList = useCallback((value) => change(setTodayWatchlist(layout, value)), [change, layout])
 
   // Pull to refresh: every widget's own read, re-read in place (never a page reload). The alerts card's feed is keyed
@@ -426,8 +441,10 @@ export default function Today() {
           {widgets.map((w) => {
             const Body = BODIES[w.id]
             // The watchlist card's list is part of the layout (today_layout.watchlist), so the choice syncs with it.
-            const extra = w.id === 'watchlist' ? { choice: layout.watchlist ?? null, onChoose: chooseList } : null
-            return <Card key={w.id} w={w}><Body {...extra} /></Card>
+            const extra = w.id === 'watchlist' ? { choice: layout.watchlist ?? null, onChoose: chooseList, onShown: setWlShown } : null
+            const head = w.id === 'watchlist' && wlShown
+              ? { to: watchlistHref(wlShown.value), openLabel: `Open ${wlShown.name}` } : null
+            return <Card key={w.id} w={w} {...head}><Body {...extra} /></Card>
           })}
           {!widgets.length && (
             <p className={styles.muted}>Every widget is hidden. <button type="button" className={styles.linkBtn} onClick={() => setEditing(true)}>Customize</button> to bring some back.</p>

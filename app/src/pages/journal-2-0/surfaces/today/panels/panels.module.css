@@ -108,3 +108,33 @@
     min-height: var(--tap-min);
   }
 }
+
+.addRule { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin-top: var(--space-sm); }
+.addRule > input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 34px;
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-bright);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+.addRule > p { flex: 1 1 100%; margin: 0; }
+.addRule > p:empty { display: none; }
+
+/* On a board: what today's note says so far, then the way into it. */
+.noteLines { display: flex; flex-direction: column; gap: var(--space-xs); margin: 0 0 var(--space-sm); }
+.noteLines p { margin: 0; color: var(--text); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.noteLines p[data-kind='heading'] { margin-top: 4px; color: var(--text-bright); font-weight: 600; }
+.noteLines p[data-kind='heading']:first-child { margin-top: 0; }
+.noteLines p[data-kind='task'] { position: relative; padding-left: var(--space-lg); }
+.noteLines p[data-kind='task']::before { content: ''; position: absolute; left: 1px; top: 4px; width: 10px; height: 10px; border: 1px solid var(--text-muted); border-radius: var(--radius-sm); }
+.noteLines p[data-done] { color: var(--text-muted); }
+.noteLines p[data-done]::before { background: var(--text-muted); }
+.noteBlank { margin: 0 0 var(--space-sm); color: var(--text-muted); font-size: 13px; }
+:global([data-jboard-part]) .noteButton { padding: 0 var(--space-md); min-height: 28px; border-color: transparent; border-radius: var(--radius-md); background: rgba(248, 247, 243, 0.06); font-size: 12px; font-weight: 500; }
+:global([data-jboard-part]) .noteButton:hover { border-color: transparent; background: rgba(248, 247, 243, 0.11); color: var(--text-bright); }
+@media (max-width: 1024px) { :global([data-jboard-part]) .noteButton { min-height: var(--tap-min, 44px); } }

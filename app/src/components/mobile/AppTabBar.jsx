@@ -56,7 +56,7 @@ export function keyMenuFor(tabs) {
   return list
 }
 
-export default function AppTabBar({ onMore, moreOpen = false, onSearch }) {
+export default function AppTabBar({ onMore, onMoreIntent, moreOpen = false, onSearch }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   // Read softly (like AlertBell): a shell rendered without an AuthProvider (tests, the public pages) shows no bar.
@@ -124,6 +124,7 @@ export default function AppTabBar({ onMore, moreOpen = false, onSearch }) {
           className={styles.tab}
           aria-current={active === t.key ? 'page' : undefined}
           data-tab={t.key}
+          data-prefetch-route={t.to}
           onClick={() => go(t)}
         >
           <span className={styles.icon} aria-hidden="true"><UIcon name={t.icon} size={22} gold={false} /></span>
@@ -137,6 +138,7 @@ export default function AppTabBar({ onMore, moreOpen = false, onSearch }) {
         aria-haspopup="dialog"
         aria-expanded={moreOpen}
         data-tab="more"
+        onPointerDown={onMoreIntent /* Layout warms the lazy More sheet on the press, before the click */}
         onClick={() => onMore?.()}
       >
         <span className={styles.icon} aria-hidden="true"><UIcon name="menu" size={22} gold={false} /></span>

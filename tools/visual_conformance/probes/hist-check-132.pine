@@ -1,0 +1,23 @@
+//@version=6
+indicator("Hist Check 132", overlay = true, max_lines_count = 100, max_labels_count = 100)
+// a drawing in one arm of ?: given to a name with := inside a function, on a test that changes from bar to bar
+f(y) =>
+    var line ln = na
+    line.delete(ln)
+    k = y > open
+    ln := k ? line.new(bar_index - 1, y, bar_index, y) : na
+    na(ln) ? 0 : 1
+g(s, y) =>
+    var label lb = na
+    lb := s ? label.new(bar_index, y, "g") : lb
+    na(lb) ? 0 : lb.get_x()
+h(s, y) =>
+    label two = na
+    if s
+        two := y > high[1] ? label.new(bar_index, y, "h up") : label.new(bar_index, y, "h down")
+    na(two) ? 0 : 1
+plot(f(close), "a1 made here", display = display.data_window)
+plot(g(bar_index % 40 == 0, high), "a2 held since", display = display.data_window)
+plot(h(bar_index % 50 == 0, high), "a3 two arms in a block", display = display.data_window)
+plot(line.all.size(), "b1 lines", display = display.data_window)
+plot(label.all.size(), "b2 labels", display = display.data_window)

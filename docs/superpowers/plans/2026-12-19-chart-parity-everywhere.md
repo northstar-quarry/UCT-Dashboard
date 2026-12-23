@@ -89,3 +89,31 @@ Next (owner go 2026-12-22): a "use as my main chart" choice, the other note widg
   this chart") comes first; choosing a main chart clears that link, so the last thing the member picked wins. A board where
   nobody chose keeps its top-left chart as lead.
 - **Rail:** `widgetLook.rail.test.jsx` reads the widget types from `WORKSPACE_WIDGETS` and the note widgets from their folder.
+
+## Part 6 — every widget on Charts can go into a note (2026-12-23)
+
+- **Seven new note widgets:** New Highs / Lows, H/L Pulse, Volume Surge, Options Flow tape, Market Map, Stock Profile, Period
+  Sort. Each has a Send to Journal button on Charts and a `/` insert in a note.
+- **One builder per kind** (`charts/widgets/captures/<kind>Capture.js`): the button and the `/` insert call the same function,
+  so both save the same thing. A `/` insert uses the options of the member's own widget on the board.
+- **Six draw as themselves.** The widget takes a `frozen` prop (what the note saved) and fetches nothing. Period Sort is the
+  full Watchlists table on Charts, so its copy draws as the shared `FrozenList`.
+- **What is saved is bounded:** 100 rows for Volume Surge and Period Sort, 1,000 points for Market Map (the furthest from the
+  middle), 480 points for H/L Pulse (averaged; peaks come from every reading).
+- **Canvas ink.** H/L Pulse and Market Map take their axis text from the widget's canvas (`canvasInk.js`), not the site theme.
+- **Four stay out of the Charts add menu** (the owner hid them 2026-11-13); they are still offered in a note, as News is.
+- **Rail:** `captures/boardCaptures.test.jsx` reads the widget types from `WORKSPACE_WIDGETS`: a widget added to Charts fails
+  there until a note can hold it.
+- **First-load budget.** The new code loads on demand (`boardLists.js`, `boardPlots.js`); only the catalogue rows are in the
+  first open, and the catalogue writes its shared values once to pay for them.
+
+## Part 7 — picture cards in a note (2026-12-23)
+
+- **Four rendered pictures from the `/` menu:** Breadth heat ribbon, Breadth today, Market Tide, The week ahead. The owner turned
+  down more data commands and asked for "the simple and rendered ones": one command, nothing to set up.
+- **One widget kind, `visual`, with four views** (`captures/visualCapture.js` builds, `VisualEmbed.jsx` draws). Another picture is
+  one builder, one view and one menu row. The note saves finished figures, not a live feed.
+- **The card sets its own height.** The note's box has one fixed height for every live card, which cut the tall ones off on a
+  phone; `WidgetEmbedView` leaves the height to `visual`.
+- **A new widget kind has two SERVER lists too:** `public_note_payload.MARKET_DATA_VENDORS` (what a stranger sees on a shared
+  note; `visual` is "mixed", so the neutral line) and `notebook_event_schemas` `block_inserted.kind`.

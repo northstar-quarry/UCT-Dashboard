@@ -25,8 +25,7 @@ import {
 import { money, moneySigned, percent } from '../../../../lib/journal-2-0'
 import styles from './AddOptionStrategyModal.module.css'
 import Input from '../../../../components/ui/Input'
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
+import { todayET } from '../../lib/calendar'
 
 const STATUS_OPTIONS = [
   { value: 'closed', label: 'Closed' },
@@ -46,7 +45,7 @@ export default function CloseOptionStrategyModal({
   const [exitPrices, setExitPrices] = useState(
     () => Object.fromEntries(legs.map((l) => [String(l.legIndex), ''])),
   )
-  const [exitDate, setExitDate] = useState(TODAY_ISO())
+  const [exitDate, setExitDate] = useState(todayET())
   const [exitFees, setExitFees] = useState('')
   const [feesAuto, setFeesAuto] = useState(null) // null | true | false
   const [status, setStatus] = useState('closed')
@@ -182,7 +181,7 @@ export default function CloseOptionStrategyModal({
                 type="date"
                 value={exitDate}
                 onChange={(e) => setExitDate(e.target.value)}
-                max={TODAY_ISO()}
+                max={todayET()}
                 className={styles.textInput}
               />
             </label>

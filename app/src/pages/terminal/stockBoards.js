@@ -33,6 +33,13 @@ export const STOCK_BOARD_WORD = 'STOCK'
  */
 export const STOCK_BOARDS = Object.freeze([
   {
+    id: 'stock-page',
+    word: 'ONEPAGE',
+    name: 'Stock page',
+    about: 'One stock on one page, with its chart, what stands out, its ratings, value, owners and options, what changed this week, and its peers.',
+    codes: ['PAGE'],
+  },
+  {
     id: 'stock-glance',
     word: 'GLANCE',
     name: 'Stock at a glance',

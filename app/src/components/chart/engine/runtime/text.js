@@ -34,6 +34,7 @@ import { timestampMs, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, P
 // exactly that name; a second class here would be retried WITHOUT drawings and draw the
 // plots where TradingView stops the script.
 import { PineRuntimeError } from './collections.js'
+import { timeText } from './dateText.js'
 import { isMatrix } from './matrices.js'
 import { byteTransparency } from './colours.js'
 import { unpackColor } from '../colorInt.js'
@@ -157,62 +158,11 @@ function matchText(s, regex) {
 // ⭐ `str.pos`: 0-based index of the FIRST occurrence, `na` when absent.
 const posOf = (s, sub) => { const i = s.indexOf(sub); return i < 0 ? NaN : i }
 
-/**
- * ⭐ `str.format_time` over the EXCHANGE's zone (America/New_York) with a literal
- * pattern: the SimpleDateFormat letters this lane answers exactly, as tokens.
- * `yyyy yy MM M dd d HH H mm m ss s`, `'quoted text'` (`''` is one quote) and any
- * non-letter separator. Any other letter returns `null` (the front end refuses it
- * by name; the run answers it with a runtime error).
- */
-const FMT_RUNS = { y: ['yyyy', 'yy'], M: ['MM', 'M'], d: ['dd', 'd'], H: ['HH', 'H'], m: ['mm', 'm'], s: ['ss', 's'] }
-export function compileTimeFormat(fmt) {
-  if (typeof fmt !== 'string' || fmt === '') return null
-  const out = []
-  let i = 0
-  while (i < fmt.length) {
-    const ch = fmt[i]
-    if (ch === "'") {
-      let lit = ''
-      let closed = false
-      i += 1
-      while (i < fmt.length) {
-        if (fmt[i] === "'") {
-          if (fmt[i + 1] === "'") { lit += "'"; i += 2; continue }
-          closed = true; i += 1; break
-        }
-        lit += fmt[i]; i += 1
-      }
-      if (!closed) return null
-      out.push({ lit })
-    } else if (/[A-Za-z]/.test(ch)) {
-      let j = i
-      while (fmt[j] === ch) j += 1
-      const run = fmt.slice(i, j)
-      if (!FMT_RUNS[ch] || !FMT_RUNS[ch].includes(run)) return null
-      out.push({ f: run })
-      i = j
-    } else {
-      out.push({ lit: ch }); i += 1
-    }
-  }
-  return out
-}
-
-const FMT_FIELD = { y: 'year', M: 'month', d: 'dayofmonth', H: 'hour', m: 'minute', s: 'second' }
-function formatTimeNy(ms, fmt) {
-  if (!Number.isFinite(ms)) return ''
-  const toks = compileTimeFormat(fmt)
-  if (toks === null) throw new PineRuntimeError(`\`str.format_time\` does not read the pattern "${fmt}"`)
-  let o = ''
-  for (const t of toks) {
-    if (t.lit !== undefined) { o += t.lit; continue }
-    const v = instantField(FMT_FIELD[t.f[0]], ms, 'exchange')
-    if (!Number.isFinite(v)) return ''
-    if (t.f === 'yyyy') o += String(v).padStart(4, '0')
-    else if (t.f === 'yy') o += String(v % 100).padStart(2, '0')
-    else o += t.f.length === 2 ? String(v).padStart(2, '0') : String(v)
-  }
-  return o
+/** `str.format_time` (`dateText.js`): a pattern or a zone TradingView or this engine does not read stops the run by name. */
+function formatTime(ms, fmt, zone) {
+  const r = timeText(ms, fmt, zone)
+  if (r.text === undefined) throw new PineRuntimeError(`\`str.format_time\`: ${r.why}`)
+  return r.text
 }
 
 /**
@@ -296,7 +246,7 @@ export const TEXT_FNS = Object.freeze({
 })
 
 /** The shorter spellings of the optional-argument entries above, and the
- *  exchange-zone `str.format_time` (the front end canonicalises its zone and pattern). */
+ *  `str.format_time` with all three arguments (the front end writes the ones left out). */
 export const WS_TEXT_FNS = Object.freeze({
   'str.substring/from': {
     args: ['string', 'number'], returns: 'string', fn: (s, b) => substringOf(s, b, s.length),
@@ -305,7 +255,7 @@ export const WS_TEXT_FNS = Object.freeze({
     args: ['string', 'string', 'string'], returns: 'string', fn: (s, t, r) => replaceNth(s, t, r, 0),
   },
   'str.repeat/plain': { args: ['string', 'number'], returns: 'string', fn: (s, n) => repeatText(s, n, '') },
-  'str.format_time/ny': { args: ['number', 'string'], returns: 'string', fn: formatTimeNy },
+  'str.format_time/zone': { args: ['number', 'string', 'string'], returns: 'string', fn: formatTime },
   // ⭐⭐ ENGINE 135 — `timeframe.in_seconds(tf)` of a text the run works out; the front end hands the chart's own
   // seconds beside it, which is what `""` answers (`hist-check-24`)
   'timeframe.in_seconds/run': { args: ['string', 'number'], returns: 'number', fn: timeframeTextSeconds },
@@ -473,6 +423,9 @@ function runTickText(v, tick) {
 const num6 = ['number', 'number', 'number', 'number', 'number', 'number']
 export const CLOCK_TEXT_FNS = Object.freeze({
   'timestamp/zone': { args: ['string', ...num6], returns: 'number', fn: (z, y, mo, d, h, mi, s) => timestampMs(z, y, mo, d, h, mi, s) },
+  // (engine 141) a length of 0 stops the script where the call runs, and only there (`Hist Check 68`: in an arm not taken it raises nothing)
+  'length/zero': { args: ['string'], returns: 'number',
+    fn: (name) => { throw new PineRuntimeError(`Invalid value of the 'length' argument (0) in the '${name}' function. It must be > 0. TradingView stops the script here too`) } },
   // (engine 139) the timeframe's text, which clock, what this chart does not answer (`{code: why}` as JSON), then a value per `PICKED_TFS`
   'time/picked': { args: ['string', 'string', 'string', ...PICKED_TFS.map(() => 'number')], returns: 'number',
     fn: (text, name, missing, ...values) => {
@@ -491,6 +444,18 @@ export const CLOCK_TEXT_FNS = Object.freeze({
   ...Object.fromEntries(INSTANT_FIELDS.map((f) => [`${f}/instant`, {
     args: ['number', 'string'], returns: 'number', fn: (t, z) => instantField(f, t, z),
   }])),
+  // ⭐⭐ SMALL BUILT-INS — the week of the year is ISO 8601's: Monday weeks, week 1 the one that holds the year's first Thursday,
+  // on the zone's calendar (`vw-bi-weekofyear-spy-1d-2026-11-19`: 8,511 bars and all five of its columns).
+  'weekofyear/instant': {
+    args: ['number', 'string'], returns: 'number',
+    fn: (t, z) => {
+      const [y, m, d] = ['year', 'month', 'dayofmonth'].map((f) => instantField(f, t, z))
+      if (!Number.isFinite(y)) return NaN
+      const day = Date.UTC(y, m - 1, d) / 86400000
+      const thursday = day - ((day + 3) % 7) + 3 // 1970-01-01, day 0, was a Thursday
+      return Math.floor((thursday - Date.UTC(new Date(thursday * 86400000).getUTCFullYear(), 0, 1) / 86400000) / 7) + 1
+    },
+  },
 })
 
 /** Every text op the VM can execute: the shared table plus the run-only ones. */

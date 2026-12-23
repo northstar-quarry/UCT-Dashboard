@@ -1,0 +1,13 @@
+//@version=6
+indicator("Hist Check 68")
+pick = input.int(0, "pick")
+n = input.int(0, "n")
+plot(n == 0 ? ta.cum(volume) : math.sum(volume, n), "a1")
+float b = na
+if pick == 1
+    b := math.sum(close, n)
+if pick == 2
+    b := ta.atr(n)
+if pick == 3
+    b := ta.sma(close, n)
+plot(b, "a2")

@@ -185,6 +185,12 @@
   transform: translateX(calc(-100% + 14px));
   opacity: 0.7;
 }
+/* At its own corner (never dragged: `tuckDock`) the cluster rests 18 px off the screen edge, so a slide of its own width
+   less 14 px left 32 px showing: 20 px of it over the last column of a board's corner card. With a mouse it slides those
+   18 px further, and the 14 px sliver stands in the page's own margin. Touch keeps the wider target. */
+@media (min-width: 1025px) and (prefers-reduced-motion: no-preference) {
+  .orbCluster.tuckedRight.tuckDock { transform: translateX(calc(100% + 4px)); }
+}
 .orbCluster.dragging { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .orbCluster { transition: opacity 0.001s; }

@@ -718,6 +718,7 @@ export function validateIr(p) {
     if (!Number.isInteger(cs.fn) || cs.fn < 0 || cs.fn >= p.functions.length) {
       throw new IrError(`${at}: function ${cs.fn} outside ${p.functions.length}`)
     }
+    if (cs.idle) return   // (an entry no path uses owns nothing: `callPaths.js`)
     if (!Number.isInteger(cs.persistBase) || cs.persistBase < 0) {
       throw new IrError(`${at}: persistBase must be an index`)
     }
@@ -808,7 +809,7 @@ export function validateIr(p) {
     const seenHist = new Map()
     p.callSites.forEach((cs, i) => {
       const fn = p.functions[cs.fn]
-      if (!fn || !(fn.historyCount > 0)) return
+      if (!fn || cs.idle || !(fn.historyCount > 0)) return
       if (!Number.isInteger(cs.historyBase) || cs.historyBase < 0) {
         throw new IrError(`callSites[${i}]: historyBase must be an index`)
       }

@@ -214,7 +214,7 @@ describe('honest no-ops and refusals: nothing is pressed, no Undo', () => {
     }
   }, 90000)
 
-  it('a chart with no Replay button (a Multi Chart cell, the phone chart): "not available here", nothing pressed', async () => {
+  it('a chart with no Replay button (a Multi Chart cell): "not available here", nothing pressed', async () => {
     const { say, h } = p.mount(...ONE('NVDA'))
     const v = withReplay(h, { can: false })('c')
     p.st.envelopes.push(R({ op: 'enter' }))

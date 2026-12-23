@@ -42,7 +42,6 @@ _KEYS = {
     ],
     "news_and_social": [
         "SOCIALDATA_API_KEY",
-        "TWITTERAPI_IO_API_KEY",
         "REDDIT_CLIENT_ID",
         "REDDIT_CLIENT_SECRET",
         "THEFLY_API_KEY",

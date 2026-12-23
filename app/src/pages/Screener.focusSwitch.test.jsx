@@ -1,14 +1,16 @@
 // app/src/pages/Screener.focusSwitch.test.jsx
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { vi, expect, test, afterEach } from 'vitest'
 import { AuthContext } from '../context/AuthContext'
-import { TerminalPanelContext } from '../components/terminal'
+import { PanelFreshnessContext, TerminalPanelContext } from '../components/terminal'
 import styles from './Screener.module.css'
 
 vi.mock('./screener/shell/ScannerShell', () => ({ default: () => <div data-testid="old-shell" /> }))
 vi.mock('./screener/focus/FocusScreener', () => ({ default: () => <div data-testid="focus" /> }))
 vi.mock('./screener/workspace/ScreenerWorkspace', () => ({ default: ({ tier }) => <div data-testid="boards" data-tier={tier || 'desktop'} /> }))
+vi.mock('./screener/workspace/phone/PhoneWorkspace', () => ({ default: ({ modeTabs }) => <div data-testid="phone-boards">{modeTabs}</div> }))
+vi.mock('./screener/options/OptionsScreener', () => ({ default: () => <div data-testid="options" /> }))
 import Screener from './Screener'
 
 const wrap = (value, props = {}) => render(
@@ -143,7 +145,7 @@ test('flag ON never changes the embedded widget or the terminal panel header', a
   expect((await headerOf(panel.container)).className).toBe(styles.headerFull)
 })
 
-// The boards of widgets (SCREENER_WORKSPACE_ENABLED) take the focus layout's place on a desktop and a tablet.
+// The boards of widgets (SCREENER_WORKSPACE_ENABLED) take the focus layout's place, a phone's on a page of their own.
 const BOARDS = { screenerFocusLayoutEnabled: true, screenerWorkspaceEnabled: true }
 test.each([[1280, 'desktop'], [820, 'tablet']])('the boards at %i px, for a %s', async (px, tier) => {
   setWidth(px)
@@ -151,11 +153,35 @@ test.each([[1280, 'desktop'], [820, 'tablet']])('the boards at %i px, for a %s',
   expect(await screen.findByTestId('boards')).toHaveAttribute('data-tier', tier)
   expect(screen.queryByTestId('focus')).toBeNull()
 })
-test('a phone keeps the phone page', async () => {
+test('a phone has a page of its own for them, with the Stocks and Options switch', async () => {
   setWidth(390)
-  wrap({ ...BOARDS, screenerFocusPhoneEnabled: true })
-  expect(await screen.findByTestId('focus')).toBeInTheDocument()
+  wrap({ ...BOARDS, screenerFocusPhoneEnabled: true, optionsScreenerEnabled: true })
+  expect(await screen.findByTestId('phone-boards')).toContainElement(screen.getByRole('tab', { name: 'Options' }))
   expect(screen.queryByTestId('boards')).toBeNull()
+  expect(screen.queryByTestId('focus')).toBeNull()
+})
+test('a phone without the phone page has no boards either', async () => {
+  setWidth(390)
+  wrap(BOARDS)
+  expect(await screen.findByTestId('old-shell')).toBeInTheDocument()
+  expect(screen.queryByTestId('phone-boards')).toBeNull()
+})
+// The Terminal's color and contrast rules leave the boards out because of this (terminal/__tests__/themeScope.js).
+test.each([1280, 820, 390])('a terminal panel at %i px never draws them, and its header is told the source', async (px) => {
+  setWidth(px)
+  const tell = vi.fn()
+  render(
+    <MemoryRouter><AuthContext.Provider value={{ ...BOARDS, screenerFocusPhoneEnabled: true, optionsScreenerEnabled: true }}>
+      <PanelFreshnessContext.Provider value={tell}>
+        <TerminalPanelContext.Provider value={{ code: 'SCR', density: 'comfortable', inset: true }}><Screener /></TerminalPanelContext.Provider>
+      </PanelFreshnessContext.Provider>
+    </AuthContext.Provider></MemoryRouter>)
+  expect(await screen.findByTestId('old-shell')).toBeInTheDocument()
+  for (const id of ['boards', 'phone-boards', 'focus']) expect(screen.queryByTestId(id)).toBeNull()
+  expect(tell).toHaveBeenLastCalledWith({ source: 'UCT nightly stock data' })
+  fireEvent.click(screen.getByRole('tab', { name: 'Options' }))
+  expect(await screen.findByTestId('options')).toBeInTheDocument()
+  expect(tell).toHaveBeenLastCalledWith({ source: 'UCT, computed from Massive options data' })
 })
 test('off, embedded, or without the focus layout there are no boards', async () => {
   setWidth(1280)

@@ -33,8 +33,18 @@ function isChunkLoadError(err) {
 }
 
 export default function lazyWithRetry(importer, { loaded } = {}) {
+  if (typeof loaded !== 'function') {
+    // ⭐ (lane SP, 2026-12-23) It remembers its module: `Page.load()` is the importer, and once it has landed (a route
+    // warm: a tab press, the idle warm, the boot prefetch), the first render takes the `loaded` path below and never
+    // suspends, so the page draws on its first frame with no empty box and no reveal hold. Loading through React alone
+    // behaves exactly as before.
+    let mod = null
+    const load = (...args) => importer(...args).then((m) => { mod = m; return m })
+    const Page = lazyWithRetry(load, { loaded: () => mod })
+    Page.load = load
+    return Page
+  }
   const retrying = retryingFactory(importer)
-  if (typeof loaded !== 'function') return lazy(retrying)
   // ⭐ `loaded()` (optional): the module when it has ALREADY loaded in this page, else null. Then React
   // is handed a thenable that resolves synchronously, so React.lazy marks itself resolved on the first
   // render and never suspends: no fallback is committed, and no reveal throttle follows it (react-dom

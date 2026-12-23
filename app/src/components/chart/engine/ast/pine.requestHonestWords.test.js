@@ -6,7 +6,7 @@
 // and 15m) found three whose whole reason was "… what stops this one is that its arguments do not fold to
 // those — `request.security`" and nothing after it: a script asking `input.timeframe('360')`, one reading
 // `ticker.heikinashi(syminfo.tickerid)`, and TradingView's own `ticker.modify(t1, session.extended)` at
-// `"2D"`. `securityDeclineReason` answered null whenever its two named cases (a `ticker.new` session, a
+// `"6D"`. `securityDeclineReason` answered null whenever its two named cases (a `ticker.new` session, a
 // timeframe this table spells) did not apply, and a member then had three arguments and no hint which one
 // to change. It also BLAMED A TIMEFRAME THAT FOLDS: `"1D"` on a daily chart is the chart's own series
 // (`requestTargetOf`), yet a request whose SYMBOL did not fold read "`1D` is not one of them".
@@ -29,13 +29,13 @@ const REFUSED = {
   heikinashi: 'ha = ticker.heikinashi(syminfo.tickerid)\nplot(request.security(ha, timeframe.period, close))',
   inputTf360: 'tf = input.timeframe("360", "Higher")\nplot(request.security(syminfo.tickerid, tf, ta.atr(14)))',
   modifyExtended2D: 't1 = ticker.new(syminfo.prefix, syminfo.ticker, session.regular, adjustment.splits)\n'
-    + 't2 = ticker.modify(t1, session.extended)\nplot(request.security(t2, "2D", close))',
+    + 't2 = ticker.modify(t1, session.extended)\nplot(request.security(t2, "6D", close))',
   // the neighbours of each
   renkoInline: 'plot(request.security(ticker.renko(syminfo.tickerid, "ATR", 10), timeframe.period, close))',
   modifyExtendedSameTf: 't2 = ticker.modify(syminfo.tickerid, session.extended)\nplot(request.security(t2, "D", close))',
   modifyAdjustment: 't2 = ticker.modify(syminfo.tickerid, adjustment = adjustment.dividends)\nplot(request.security(t2, "D", close))',
-  tfTwoDay: 'plot(request.security(syminfo.tickerid, "2D", close))',
-  tfThreeWeek: 'plot(request.security(syminfo.tickerid, "3W", close))',
+  tfSixDay: 'plot(request.security(syminfo.tickerid, "6D", close))',
+  tfFourWeek: 'plot(request.security(syminfo.tickerid, "4W", close))',
   tfPerBar: 'tf = close > open ? "W" : "M"\nplot(request.security(syminfo.tickerid, tf, close))',
   symbolPerBar: 's = close > open ? "SPY" : "QQQ"\nplot(request.security(s, "1D", close))',
   lookaheadPerBar: 'la = close > open\nplot(request.security(syminfo.tickerid, "W", close, lookahead = la))',
@@ -102,13 +102,13 @@ describe('e97 U1 — a pine:request refusal ends with a named argument and a rea
     expect(said('inputTf360')).toContain('the timeframe argument `tf` is `360`, below this chart\'s timeframe: lower-tf:not-served')
     expect(said('inputTf360', '5')).toContain('the timeframe argument `tf` is `360`, a timeframe this engine has no bars for')
     expect(said('tuple360')).toContain('— `c`: the timeframe argument `"360"` is below this chart\'s timeframe')
-    expect(said('tfTwoDay')).toContain('the timeframe argument `"2D"` is a timeframe this engine has no bars for')
+    expect(said('tfSixDay')).toContain('the timeframe argument `"6D"` is a timeframe this engine has no bars for')
   })
 
-  it('ticker.modify(…, session.extended) at "2D": BOTH arguments, the session by its own spelling', () => {
+  it('ticker.modify(…, session.extended) at "6D": BOTH arguments, the session by its own spelling', () => {
     const s = said('modifyExtended2D')
     expect(s).toContain('the symbol argument `t2` is `ticker.modify(…)`, which names the session `session.extended`')
-    expect(s).toContain('; and the timeframe argument `"2D"` is a timeframe this engine has no bars for')
+    expect(s).toContain('; and the timeframe argument `"6D"` is a timeframe this engine has no bars for')
     // train e97 (U1 x U4): with U4, a written `adjustment` is read by U4's own decline, which names it and why
     expect(said('modifyAdjustment')).toContain(
       'the `adjustment` argument of `ticker.modify`: `adjustment.dividends` asks for prices adjusted for dividends as well as splits')
