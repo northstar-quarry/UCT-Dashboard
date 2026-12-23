@@ -72,6 +72,25 @@ describe('PlanAccess: the honest state for a non-Pro account', () => {
     expect(planAccessState({})).toBe('none')
   })
 
+  // Owner decision 2026-12-22 (App Store 3.1.1 / 3.1.3(b)): in the phone apps no state pitches Pro or a price.
+  it('in the phone apps the admin and no-access states name no plan and offer nothing', () => {
+    window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+    try {
+      for (const [props, line] of [
+        [{ user: { role: 'admin' }, plan: 'free' }, 'Admins see every page.'],
+        [{ user: { role: 'member' }, plan: 'free', trial: null }, 'This account has no access to UCT Intelligence yet.'],
+      ]) {
+        render(<PlanAccess {...props} />)
+        expect(card()).toHaveTextContent(line)
+        expect(card().textContent).not.toMatch(/\bPro\b|\$|free tier|subscri/i)
+        expect(screen.queryByRole('button')).toBeNull()
+        cleanup()
+      }
+    } finally {
+      delete window.uctNative
+    }
+  })
+
   it('Settings.jsx renders PlanAccess for the non-Pro branch and no longer prints "Free Plan"', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src/pages/Settings.jsx'), 'utf8')
       .replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')

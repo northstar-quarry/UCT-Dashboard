@@ -18,6 +18,7 @@
 // one). A no-op in a browser, the desktop app and a phone app older than v11.
 import { hasNativeCapability, saveOfflinePage } from './nativeBridge'
 import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
+import { quotePrice } from './presentation/quoteFormat'
 import { wireLead } from '../pages/today/wireLead'
 
 /** At most one save per page this often (plus one when the app leaves the screen, if the page changed). */
@@ -42,9 +43,9 @@ export function setOfflineMember(id) {
 }
 
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
+/** The offline copy's price: the same text the live screens write (lib/presentation/quoteFormat), '' when none. */
 export function fmtPrice(v) {
-  if (v == null) return ''
-  return v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(v < 1 ? 4 : 2)
+  return quotePrice(v, { absent: '' })
 }
 
 function quoteRow(sym, prices, name) {

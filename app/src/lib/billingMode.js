@@ -47,9 +47,11 @@ export function billingMode() {
 /** True where the website may sell as it does today (a browser or the desktop app). */
 export const canSellOnWeb = () => billingMode() === 'web'
 
-/** What a locked feature says where the client may not sell (the phone apps): neutral, no link, no call to action
- *  (App Store 3.1.1 / Play payments; owner decision QA pass 2, 2026-12-21). The web keeps its own upgrade copy. */
-export const NOT_IN_PLAN = 'Not included in your current plan'
+// ⛔ Where the client may not sell (the phone apps) a LOCKED feature is not drawn at all: no row, no lock badge, no
+// plan name, no "not included" line, no teaser (App Store 3.1.1 / 3.1.3(b): reviewers enforce 3.1.3(b) when they see
+// locked content; owner decision 2026-12-22, superseding QA pass 2's neutral "not included" row).
+// A route-level teaser sends the account to the upgrade path, which the app draws as its no-access screen. The web and the
+// desktop app keep their locks and upgrade copy. tests/test_billing_mode_surfaces.py keeps the old phrase out.
 
 function subscribe(fn) {
   listeners.add(fn)

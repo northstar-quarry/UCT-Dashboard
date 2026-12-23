@@ -90,3 +90,33 @@ export function levelOk(kind, value, direction) {
   if (kind !== PCT_MOVE) return true
   return direction === 'below' ? n < 100 : n <= 100
 }
+
+/**
+ * Lane R1 #2: the expiry a Renew offers, read off how long the alert ran before (`created_at` to `expires_at`):
+ * about a day = "Ends today", about a week = "Ends in 1 week", longer = "Ends in 1 month". "Ends today" with under an
+ * hour of today left would expire at once, so it is the end of tomorrow then.
+ */
+export function renewExpiry(a, now = new Date()) {
+  const ran = Date.parse(a?.expires_at || '') - Date.parse(a?.created_at || '')
+  const choice = !Number.isFinite(ran) || ran <= 36 * 3600e3 ? 'today' : ran <= 10 * 86400e3 ? 'week' : 'month'
+  let iso = expiryFor(choice, now)
+  if (choice === 'today' && Date.parse(iso) - now.getTime() < 3600e3) {
+    const d = new Date(now.getTime())
+    d.setDate(d.getDate() + 1)
+    iso = expiryFor('today', d)
+  }
+  return { choice, iso }
+}
+
+/** The body that renews an expired alert: the same symbol, kind, level, side and once / every time, a fresh expiry. */
+export function renewBody(a, now = new Date()) {
+  const body = newAlertBody({
+    sym: String(a.sym || '').toUpperCase(), kind: isMoveAlert(a) ? PCT_MOVE : 'price', value: a.target_price,
+    direction: a.direction === 'below' ? 'below' : 'above', repeat: !!a.repeat,
+  }, now)
+  body.expires_at = renewExpiry(a, now).iso
+  return body
+}
+
+/** "Expired Dec 22 before it went off" style date: the day it ended. */
+export const expiredOn = (a) => fmtDay(a?.expires_at)

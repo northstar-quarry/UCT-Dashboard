@@ -653,7 +653,7 @@ export function otherSymbolReport(columns) {
  *  had no data, `scriptColumns.js`): the strip names each refused row (`nativeRegistry.externalReadNotices`). */
 export function withOtherSymbolReport(out, report) {
   if (out && report && !Object.prototype.hasOwnProperty.call(out, OTHER_SYMBOLS)) {
-    Object.defineProperty(out, OTHER_SYMBOLS, { value: Object.freeze({ served: report.served || [], refused: report.refused || [] }),
+    Object.defineProperty(out, OTHER_SYMBOLS, { value: Object.freeze({ served: report.served || [], refused: report.refused || [], ...(report.notes && report.notes.length ? { notes: report.notes } : {}) }),
       enumerable: false })
   }
   return out

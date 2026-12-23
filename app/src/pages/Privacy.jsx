@@ -1,18 +1,22 @@
 import { Link } from 'react-router-dom'
 import styles from './Legal.module.css'
+import { platformCopy } from '../lib/appPlatformCopy'
 
+// Inside a phone app the policy names only that app (App Store 2.3.10; lib/appPlatformCopy.js). The browser and the
+// desktop app read the whole policy, every app named, as before.
 export default function Privacy() {
+  const pc = platformCopy()
   return (
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Privacy Policy</h1>
-      <p className={styles.subheading}>Last updated: December 21, 2026</p>
+      <p className={styles.subheading}>Last updated: December 22, 2026</p>
 
       <div className={styles.prose}>
         <h2>Who we are</h2>
         <p>
           UCT Intelligence ("the Service") is operated by Uncharted Territory LLC, Minnesota, USA ("we", "us",
-          "our"). This policy covers the website, the desktop app and the iPhone, iPad and Android apps. Questions about
+          "our"). This policy covers the website, the desktop app and {pc.apps}. Questions about
           it, or about your data, go to{' '}
           <a href="mailto:patrick@uctintelligence.com">patrick@uctintelligence.com</a>.
         </p>
@@ -53,6 +57,18 @@ export default function Privacy() {
           login session. You can disconnect it in the extension or revoke it in Settings.
         </p>
 
+        <h3>Desktop App Crash Reports</h3>
+        <p>
+          If the desktop app, or a page inside it, crashes, the app sends a crash report to Sentry, the same
+          error-monitoring service our website uses (Section 3). The report is a snapshot taken at the moment of the
+          crash: the crashed process's thread stacks and the list of program files it had loaded, plus the app version
+          and release channel. We add no name, email, account or page address to it, but because it is a snapshot of
+          memory, it can contain fragments of what that process was handling when it crashed. Sentry uses the snapshot
+          to work out where the crash happened, then deletes it and keeps only that result. To stop sending crash
+          reports, turn off Send crash reports in the app's Help menu or its tray menu; crash reports then stay on
+          your computer.
+        </p>
+
         <h3>Brokerage Data</h3>
         <p>
           If you choose to connect a brokerage account, the connection runs through
@@ -74,8 +90,8 @@ export default function Privacy() {
 
         <h3>Payment Information</h3>
         <p>
-          Payments for website plans are processed by our payment provider on the website; the
-          iPhone, iPad and Android apps do not sell plans or take payments. We do not store your
+          Payments for website plans are processed by our payment provider on the website; {pc.apps}{' '}
+          {pc.inApp ? 'does' : 'do'} not sell plans or take payments. We do not store your
           card number, bank account or other payment credentials on our servers; we receive only
           a customer reference and the status of your plan.
         </p>
@@ -93,7 +109,7 @@ export default function Privacy() {
         <p>
           We use the email address on your account only for your account, service notices, the alerts and
           digests you turn on, and support. We do not send marketing email to it, and creating an account
-          (on the website or in the iPhone and iPad app) never signs you up for a mailing list.
+          (on the website or in an app) never signs you up for a mailing list.
         </p>
 
         <h2>3. Service Providers</h2>
@@ -124,9 +140,9 @@ export default function Privacy() {
           </li>
           <li><strong>SnapTrade</strong> — brokerage connections, only if you connect a broker</li>
           <li><strong>Discord</strong> — our private staff channel: a short notice with your email address is posted there when you create an account or your plan changes. If you use our chart command in a Discord server, Discord also sends us your Discord ID and the command</li>
-          <li><strong>Apple</strong> — delivers push notifications to the iPhone and iPad app (Apple Push Notification service), only if you allow notifications</li>
-          <li><strong>Google</strong> — delivers push notifications to the Android app (Firebase Cloud Messaging), only if you allow notifications; it receives a device token and the notification itself</li>
-          <li><strong>Sentry</strong> — error monitoring: crash reports from the iPhone, iPad and Android apps, and error reports from the website with personal details removed first (no account, email, IP address or page content); set not to store IP addresses</li>
+          {pc.platform !== 'android' && <li><strong>Apple</strong> — delivers push notifications to {pc.platform === 'ios' ? 'this app' : 'the iPhone and iPad app'} (Apple Push Notification service), only if you allow notifications</li>}
+          {pc.platform !== 'ios' && <li><strong>Google</strong> — delivers push notifications to {pc.platform === 'android' ? 'this app' : 'the Android app'} (Firebase Cloud Messaging), only if you allow notifications; it receives a device token and the notification itself</li>}
+          <li><strong>Sentry</strong> — error monitoring: crash reports from {pc.apps} and the desktop app, and error reports from the website with personal details removed first (no account, email, IP address or page content); set not to store IP addresses</li>
         </ul>
         <p>
           Under their commercial API terms, Anthropic and OpenAI do not use the content we
@@ -174,23 +190,22 @@ export default function Privacy() {
           </li>
         </ul>
 
-        <h2>5. The iPhone, iPad and Android Apps</h2>
-        <p>The apps show the same Service as the website. In addition:</p>
+        <h2>5. {pc.Apps}</h2>
+        <p>{pc.inApp ? 'The app shows' : 'The apps show'} the same Service as the website. In addition:</p>
         <ul>
           <li>
-            <strong>Push notifications</strong> — if you allow notifications, Apple (iPhone and iPad) or Google
-            (Android) gives the app a device token. We store it with your account so we can send the alerts you
+            <strong>Push notifications</strong> — if you allow notifications, {pc.pushBy} gives the app a device token. We store it with your account so we can send the alerts you
             choose, through that company's push service. Turn notifications off in the app or in your device's
             settings, or sign out, and we stop using it.
           </li>
           <li>
-            <strong>Face ID, fingerprint and passcode</strong> — if you turn on the app lock, your device checks
+            <strong>{pc.lockTitle}</strong> — if you turn on the app lock, your device checks
             your face, finger or passcode. We never receive your face data, fingerprints or passcode; the app only
             learns whether the check passed.
           </li>
           <li>
             <strong>Staying signed in</strong> — the app can keep a device sign-in credential in the device's
-            secure storage (the iOS Keychain or the Android Keystore), so it can sign you back in. It never
+            secure storage ({pc.keystore}), so it can sign you back in. It never
             leaves that device except to sign you in to us, and it is removed when you sign out of the app.
           </li>
           <li>
@@ -210,12 +225,12 @@ export default function Privacy() {
             is handled as described in Section 3 (OpenAI).
           </li>
         </ul>
-        <p>The apps have no advertising and do not track you across other apps or websites.</p>
+        <p>{pc.inApp ? 'The app has no advertising and does not' : 'The apps have no advertising and do not'} track you across other apps or websites.</p>
 
         <h2>6. Cookies and Local Storage</h2>
         <p>
           We use a single httpOnly session cookie (<code>uct_session</code>) to
-          maintain your login state (in the iPhone, iPad and Android apps, the app keeps the same cookie). This cookie
+          maintain your login state (in {pc.apps}, the app keeps the same cookie). This cookie
           is essential for authentication and cannot be used for tracking across other websites.
         </p>
         <p>

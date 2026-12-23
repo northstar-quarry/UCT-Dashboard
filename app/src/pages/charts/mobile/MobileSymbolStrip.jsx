@@ -9,13 +9,16 @@ import useMarketOpen from '../../../hooks/useMarketOpen'
 import { quoteSessionLine } from '../../../lib/quoteSession'
 import { useOpenMoreSheet } from '../../../components/mobile/MoreSheetContext'
 import { tfLabel } from '../../../components/chart/timeframes'
+import { quoteMove, quotePrice } from '../../../lib/presentation/quoteFormat'
 import { scrubQuote } from './scrubReadout'
 import styles from './MobileCharts.module.css'
 
 const NO_SCRUB = { subscribe: () => () => {}, get: () => null }
 
-const fmtChange = (c, pct) => `${c >= 0 ? '+' : ''}${Math.abs(c) >= 1 ? c.toFixed(2) : c.toFixed(3)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`
-const fmtPrice = (p) => (p >= 1000 ? p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : p >= 1 ? p.toFixed(2) : p.toFixed(4))
+// Every number here comes from lib/presentation/quoteFormat, the one formatter every phone screen writes a quote with:
+// "1,234.56" / "0.0045", "+1.23 (+0.45%)", the true minus sign, and grey (never green) for a move that rounds to 0.
+const fmtPrice = (p) => quotePrice(p)
+const CHG_TONE = { up: styles.chgUp, down: styles.chgDown, flat: styles.chgFlat, none: styles.chgFlat }
 
 /* The tappable identity row above the phone chart: logo + ticker + company name
  * on the left, live price + day % on the right. The WHOLE strip is one button —
@@ -100,7 +103,11 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
   const price = Number.isFinite(q?.price) ? q.price : null
   const chg = Number.isFinite(q?.change_pct) ? q.change_pct : null
   const chgAbs = Number.isFinite(q?.change) ? q.change : null
-  const up = (chg ?? 0) >= 0
+  const move = chg != null ? quoteMove({ change: chgAbs, pct: chg, price }) : null
+  const scrubMove = scrub && scrub.changePct != null
+    ? quoteMove({ change: scrub.change, pct: scrub.changePct, price: scrub.price }) : null
+  const sessionMove = session && session.changePct != null
+    ? quoteMove({ change: session.change, pct: session.changePct, price: session.price }) : null
 
   // Tick flash: the price takes the tick's direction color for a beat, then
   // fades back. Pure CSS animation on a per-tick `key` (the keyframes omit the
@@ -161,11 +168,7 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
       {scrub ? (
         <div className={`${styles.quote} ${styles.quoteScrub}`} aria-live="off" data-testid="scrub-quote">
           <span className={styles.price}>{fmtPrice(scrub.price)}</span>
-          {scrub.changePct != null && (
-            <span className={`${styles.chg} ${scrub.change >= 0 ? styles.chgUp : styles.chgDown}`}>
-              {`${scrub.change >= 0 ? '+' : ''}${Math.abs(scrub.change) >= 1 ? scrub.change.toFixed(2) : scrub.change.toFixed(3)} (${scrub.changePct >= 0 ? '+' : ''}${scrub.changePct.toFixed(2)}%)`}
-            </span>
-          )}
+          {scrubMove && <span className={`${styles.chg} ${CHG_TONE[scrubMove.tone]}`}>{scrubMove.text}</span>}
         </div>
       ) : price != null && (
         <div className={`${styles.quote} ${session ? styles.quoteSession : ''}`} aria-live="off">
@@ -173,20 +176,12 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
             key={tick.dir ? tick.seq : 'static'}
             className={`${styles.price} ${tick.dir === 'up' ? styles.priceFlashUp : tick.dir === 'down' ? styles.priceFlashDown : ''}`}
           >{fmtPrice(price)}</span>
-          {chg != null && (
-            <span className={`${styles.chg} ${up ? styles.chgUp : styles.chgDown}`}>
-              {chgAbs != null ? `${up ? '+' : ''}${Math.abs(chgAbs) >= 1 ? chgAbs.toFixed(2) : chgAbs.toFixed(3)} (` : ''}
-              {up ? '+' : ''}{chg.toFixed(2)}%
-              {chgAbs != null ? ')' : ''}
-            </span>
-          )}
+          {move && <span className={`${styles.chg} ${CHG_TONE[move.tone]}`}>{move.text}</span>}
           {session && (
             <span className={styles.sessLine} data-testid="quote-session" data-session={session.key}>
               <span className={styles.sessLabel}>{session.label}</span>
               {session.price != null && <span className={styles.sessPrice}>{fmtPrice(session.price)}</span>}
-              {session.changePct != null && (
-                <span className={session.change >= 0 ? styles.chgUp : styles.chgDown}>{fmtChange(session.change, session.changePct)}</span>
-              )}
+              {sessionMove && <span className={CHG_TONE[sessionMove.tone]}>{sessionMove.text}</span>}
             </span>
           )}
         </div>
