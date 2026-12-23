@@ -38,7 +38,7 @@ const boardDoor = lazyDoor(loadBoard)
 const windows = lazyDoor(() => import('./windows'))
 /** Both in hand, so the page draws them at once (a test, or a page that knows it will need them). */
 export const loadAllOfIt = () => Promise.all([boardDoor.preload(), windows.preload()])
-// The windows are fetched once the page is quiet, so the first press opens one at once.
+// Whatever the page did not need at first is fetched once it is quiet, so the first press opens it at once.
 const soon = (fn) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 1500))
 
 // A window whose code did not arrive says so and can be asked for again; the board under it is untouched.
@@ -165,7 +165,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const [pickStore] = useState(createPickStore)
   const follows = !phone && widgets.some(w => widgetDef(w.type)?.chart === true && w.opts?.pin !== true)
   const chartLink = useMemo(() => ({ store: pickStore, follows }), [pickStore, follows])
-  useEffect(() => { soon(() => { windows.preload().catch(() => {}) }) }, [])
+  useEffect(() => { soon(() => { loadAllOfIt().catch(() => {}) }) }, [])      // the grid too: from the Notebook, the first board opened is there at once
   const data = useBoardData(widgets, view)
   // Example numbers stand in until the member has enough trades: said once, on the board's bar, not on every card.
   const sample = Object.values(data.cards || {}).some(c => c?.payload?.sample === true)
