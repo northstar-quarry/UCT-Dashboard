@@ -32,3 +32,31 @@
   visibility: hidden;
   pointer-events: none;
 }
+
+/* ⚡⚡ (2026-12-23, R3: the compositor-only flip) A PAINTED SLOT: the slot element (doubleBuffer `.slot`) of a double-buffered
+   chart that holds one of the page's PAINTED_SLOTS_MAX painted tokens (boardLayer.js usePaintedSlot). Its hidden layer is
+   kept PAINTED but invisible (opacity 0 on its own composited layer) instead of clipped to nothing, so a flip changes two
+   composited layers' opacity and z-order: no first paint of the incoming chart in the flip's frame. Measured (synthetic
+   2-layer slot, 1,500 labels + 3 canvases a layer, 4x CPU, Chromium trace, median of 12 flips): paint 42.0 -> 0.6 ms,
+   prepaint 13.4 -> 2.1, layerize 4.9 -> 2.4. Rules of the design (railed: boardLayer.painted.test.jsx):
+   - `will-change: opacity` and the z-index are on BOTH layers for as long as the slot is painted, never toggled by a flip:
+     a layer that gains or loses its compositing in the flip repaints anyway (measured: hidden-only will-change paid 39 ms).
+   - the hidden layer is UNDER the front (z-index 0 vs 1), so the front takes every click, hover, crosshair and wheel inside
+     the slot's box; `opacity: 0` alone would leave the later layer in DOM order on top for hit testing.
+   - only non-inherited properties: the flip still restyles two elements, not two subtrees.
+   - ⛔ the stacking context. `will-change: opacity` makes each layer a stacking context, which would cap the z-index of a
+     chart's in-place `position: fixed` overlays (keyboard help, drawing menus, the IPO tag) at the layer's own z-index 1,
+     under a neighbour widget's z-indexed header. So a slot is painted ONLY while it is neither hovered nor holding focus:
+     an overlay opened in a pane is a DOM descendant of the slot, so hovering or focusing it keeps the slot hovered /
+     focus-within, and the slot is then the plain clipped double buffer of before (one repaint when the pointer enters or
+     leaves, never in a flip that the pointer did not cause). Arrow and click flips from the watchlist keep the painted path.
+   - the rest (`.slotLayerHidden[data-layer-rest]`, visibility) still applies: a layer at rest is unpainted again. */
+.paintedSlot:not(:hover):not(:focus-within) > * {
+  will-change: opacity;
+  z-index: 1;
+}
+.paintedSlot:not(:hover):not(:focus-within) > .slotLayerHidden {
+  clip-path: none;
+  opacity: 0;
+  z-index: 0;
+}

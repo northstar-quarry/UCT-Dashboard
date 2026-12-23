@@ -1,0 +1,137 @@
+// (2026-12-23, R3) THE PAINTED SLOT: a double-buffered slot's hidden layer stays painted (opacity 0, its own composited layer,
+// under the front) so a flip is a compositor change, not the first paint of the incoming chart (slow-device profile 12-23 §3:
+// paint 9-17 + layerize 6-8 + prepaint 4-5 ms of every prepared flip's frame were the hidden layer's first paint).
+// jsdom paints nothing: these rails hold the CSS contract and the GPU-memory budget. The paint saving itself is measured in
+// a browser (the PR's synthetic trace; the slow rig's --trace A/B).
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { render, act, cleanup } from '@testing-library/react'
+import fs from 'node:fs'
+import path from 'node:path'
+import {
+  boardLayerProps, swapLayerDom, SLOT_HIDDEN_CLASS, PAINTED_SLOT_CLASS, PAINTED_SLOTS_MAX, PAINTED_SLOT_KEY,
+  PAINTED_SLOT_MIN_DEVICE_GB, paintedSlotAllowed, acquirePaintedSlot, paintedSlotCount, usePaintedSlot,
+  __resetPaintedSlotsForTests,
+} from './boardLayer'
+
+function rules(file) {
+  const css = fs.readFileSync(path.resolve(__dirname, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const out = {}
+  for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    const decl = (out[m[1].trim()] ||= {})
+    for (const d of m[2].split(';')) {
+      const i = d.indexOf(':')
+      if (i > 0) decl[d.slice(0, i).trim()] = d.slice(i + 1).trim()
+    }
+  }
+  return out
+}
+const CSS = rules('./boardLayer.module.css')
+const INHERITED = ['visibility', 'pointer-events', 'color', 'cursor', 'font', 'font-size', 'line-height', 'user-select', 'white-space']
+const GATE = '.paintedSlot:not(:hover):not(:focus-within)'
+const BOTH = `${GATE} > *`
+const HIDDEN = `${GATE} > .slotLayerHidden`
+const fakeStorage = (v) => ({ getItem: (k) => (k === PAINTED_SLOT_KEY ? v : null) })
+
+beforeEach(() => { __resetPaintedSlotsForTests() })
+afterEach(() => { cleanup(); __resetPaintedSlotsForTests() })
+
+describe('the painted slot CSS', () => {
+  it('C1 exactly two rules name the painted slot, both only while the slot is neither hovered nor focus-within', () => {
+    const sels = Object.keys(CSS).filter((s) => s.includes('paintedSlot'))
+    expect(sels.sort()).toEqual([BOTH, HIDDEN].sort())
+  })
+  it('C2 BOTH layers carry the compositing (never toggled by a flip): will-change opacity + z-index, nothing else', () => {
+    expect(CSS[BOTH]).toEqual({ 'will-change': 'opacity', 'z-index': '1' })
+  })
+  it('C3 the hidden layer is painted but invisible and UNDER the front (hit testing goes to the front)', () => {
+    expect(CSS[HIDDEN]).toEqual({ 'clip-path': 'none', opacity: '0', 'z-index': '0' })
+    expect(Number(CSS[HIDDEN]['z-index'])).toBeLessThan(Number(CSS[BOTH]['z-index']))
+  })
+  it('C4 (negative) no painted rule declares an inherited or custom property: a flip still restyles two elements', () => {
+    for (const sel of [BOTH, HIDDEN]) {
+      for (const p of Object.keys(CSS[sel])) {
+        expect(INHERITED, `${sel} ${p}`).not.toContain(p)
+        expect(p.startsWith('--')).toBe(false)
+      }
+    }
+  })
+  it('C5 (negative) a slot that is not painted keeps the clip, and the rest still hides a painted one', () => {
+    expect(CSS['.slotLayerHidden']).toEqual({ 'clip-path': 'inset(50%)' })
+    expect(CSS['.slotLayerHidden[data-layer-rest]']).toEqual({ visibility: 'hidden', 'pointer-events': 'none' })
+  })
+})
+
+describe('the painted class lives on the slot, never on a layer', () => {
+  it('L1 boardLayerProps never renders it, shown or hidden', () => {
+    for (const hidden of [true, false]) {
+      expect(String(boardLayerProps(hidden, 'layer', { keepLayout: true }).className).split(' ')).not.toContain(PAINTED_SLOT_CLASS)
+    }
+  })
+  it('L2 a flip (swapLayerDom) toggles only the hidden class on the layers and leaves the slot\'s class alone', () => {
+    const slot = document.createElement('div')
+    slot.className = `slot ${PAINTED_SLOT_CLASS}`
+    const a = document.createElement('div'); a.className = `layer ${SLOT_HIDDEN_CLASS}`
+    const b = document.createElement('div'); b.className = 'layer'
+    slot.append(a, b); document.body.append(slot)
+    swapLayerDom(b, a)
+    expect(slot.className).toBe(`slot ${PAINTED_SLOT_CLASS}`)
+    expect(a.className).toBe('layer')
+    expect(b.className).toBe(`layer ${SLOT_HIDDEN_CLASS}`)
+    slot.remove()
+  })
+})
+
+describe('the GPU-memory budget', () => {
+  it('B1 at most PAINTED_SLOTS_MAX slots a page; a release frees one; the same owner is counted once', () => {
+    const owners = Array.from({ length: PAINTED_SLOTS_MAX + 1 }, () => ({}))
+    const rel = owners.slice(0, PAINTED_SLOTS_MAX).map((o) => acquirePaintedSlot(o, { nav: {}, storage: null }))
+    expect(rel.every((r) => typeof r === 'function')).toBe(true)
+    expect(acquirePaintedSlot(owners[PAINTED_SLOTS_MAX], { nav: {}, storage: null })).toBe(null)
+    expect(typeof acquirePaintedSlot(owners[0], { nav: {}, storage: null })).toBe('function')
+    expect(paintedSlotCount()).toBe(PAINTED_SLOTS_MAX)
+    rel[0]()
+    expect(paintedSlotCount()).toBe(PAINTED_SLOTS_MAX - 1)
+    expect(typeof acquirePaintedSlot(owners[PAINTED_SLOTS_MAX], { nav: {}, storage: null })).toBe('function')
+  })
+  it('B2 the kill / A-B switch: localStorage uct.paintedSlot = "0" paints none; any other value does not stop it', () => {
+    expect(paintedSlotAllowed({}, fakeStorage('0'))).toBe(false)
+    expect(acquirePaintedSlot({}, { nav: {}, storage: fakeStorage('0') })).toBe(null)
+    expect(paintedSlotAllowed({}, fakeStorage('1'))).toBe(true)
+    expect(paintedSlotAllowed({}, fakeStorage(null))).toBe(true)
+  })
+  it('B3 a device reporting less than PAINTED_SLOT_MIN_DEVICE_GB paints none; at the floor, above it or unreported it does', () => {
+    expect(paintedSlotAllowed({ deviceMemory: PAINTED_SLOT_MIN_DEVICE_GB / 2 }, null)).toBe(false)
+    expect(paintedSlotAllowed({ deviceMemory: PAINTED_SLOT_MIN_DEVICE_GB }, null)).toBe(true)
+    expect(paintedSlotAllowed({ deviceMemory: 8 }, null)).toBe(true)
+    expect(paintedSlotAllowed({}, null)).toBe(true)
+  })
+})
+
+function Slot({ on }) {
+  const cls = usePaintedSlot(on)
+  return <div data-slot="" className={cls || undefined} />
+}
+
+describe('usePaintedSlot', () => {
+  it('H1 a double-buffered slot gets the class and holds a token; unmount releases it', () => {
+    const r = render(<Slot on />)
+    expect(r.container.querySelector('[data-slot]').className).toBe(PAINTED_SLOT_CLASS)
+    expect(paintedSlotCount()).toBe(1)
+    r.unmount()
+    expect(paintedSlotCount()).toBe(0)
+  })
+  it('H2 (negative) a slot with the double buffer off gets no class and takes no token', () => {
+    const r = render(<Slot on={false} />)
+    expect(r.container.querySelector('[data-slot]').className).toBe('')
+    expect(paintedSlotCount()).toBe(0)
+  })
+  it('H3 (negative) past the budget a slot stays clipped (no class); turning the buffer off drops class and token', () => {
+    const r = render(<div>{Array.from({ length: PAINTED_SLOTS_MAX + 1 }, (_, i) => <Slot key={i} on />)}</div>)
+    const cls = [...r.container.querySelectorAll('[data-slot]')].map((e) => e.className)
+    expect(cls.filter((c) => c === PAINTED_SLOT_CLASS).length).toBe(PAINTED_SLOTS_MAX)
+    expect(cls[PAINTED_SLOTS_MAX]).toBe('')
+    act(() => { r.rerender(<div>{Array.from({ length: PAINTED_SLOTS_MAX + 1 }, (_, i) => <Slot key={i} on={false} />)}</div>) })
+    expect([...r.container.querySelectorAll('[data-slot]')].every((e) => e.className === '')).toBe(true)
+    expect(paintedSlotCount()).toBe(0)
+  })
+})

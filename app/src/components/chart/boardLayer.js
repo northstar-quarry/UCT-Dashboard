@@ -1,6 +1,6 @@
 // The keep-alive's LAYER primitive (2026-11-27): what a hidden layer carries, one definition for a kept board's slot
 // (ChartsWorkspace) and a chart slot (the double-buffered row). Spread it on the layer's wrapper element.
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import styles from './boardLayer.module.css'
 import { msSinceBoardInput, noteBoardInput } from './boardVisibility'
 
@@ -256,4 +256,50 @@ export function useLayerRest(front, layerEls) {
     }
   })
   useEffect(() => () => { for (const el of queued.current) _pending.delete(el); queued.current.clear() }, [])
+}
+
+// ── THE PAINTED SLOT (2026-12-23, R3): a double-buffered slot whose hidden layer stays painted ────────────────────────────
+// boardLayer.module.css `.paintedSlot` (on the SLOT element, never on a layer): the hidden layer is opacity 0 on its own
+// composited layer under the front, not clipped to nothing, so a flip is a compositor change (no first paint in its frame).
+// THE PRICE IS GPU MEMORY: each painted slot rasters its hidden layer's DOM (header, legend, labels; the chart canvases
+// have their backing stores either way) into tiles, at most its box x DPR^2 x 4 bytes (a 1200x700 pane at DPR 2: ~13 MB,
+// less in practice: blank tiles are solid-colour and keep no texture). So the page holds at most PAINTED_SLOTS_MAX painted
+// slots, first come first served by mount order (a board of 8 charts paints 4 and clips the other 4 as before), none on a
+// device reporting less than PAINTED_SLOT_MIN_DEVICE_GB, none with localStorage `uct.paintedSlot` = '0' (the A/B switch
+// and the kill). A granted slot keeps its token until it unmounts (never upgraded in place: a slot that gains its
+// compositing later repaints once, outside a flip, and that is all).
+export const PAINTED_SLOTS_MAX = 4
+export const PAINTED_SLOT_MIN_DEVICE_GB = 4
+export const PAINTED_SLOT_KEY = 'uct.paintedSlot'
+export const PAINTED_SLOT_CLASS = styles.paintedSlot
+const _painted = new Set()
+/** May this page paint another slot? (`nav`, `storage`: injectable for the rails.) */
+export function paintedSlotAllowed(nav = globalThis.navigator, storage = globalThis.localStorage) {
+  try { if (storage && storage.getItem(PAINTED_SLOT_KEY) === '0') return false } catch { /* storage refused: the default */ }
+  const gb = typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : null
+  if (gb != null && gb < PAINTED_SLOT_MIN_DEVICE_GB) return false
+  return true
+}
+/** Take a painted token for `owner`; returns its release, or null (none left / not allowed). */
+export function acquirePaintedSlot(owner, opts = {}) {
+  if (_painted.has(owner)) return () => { _painted.delete(owner) }
+  if (!paintedSlotAllowed(opts.nav, opts.storage) || _painted.size >= PAINTED_SLOTS_MAX) return null
+  _painted.add(owner)
+  return () => { _painted.delete(owner) }
+}
+export function paintedSlotCount() { return _painted.size }
+export function __resetPaintedSlotsForTests() { _painted.clear() }
+/** The slot element's extra class: PAINTED_SLOT_CLASS while `on` (the double buffer is on) and a token is held, else ''. */
+export function usePaintedSlot(on) {
+  const [granted, setGranted] = useState(false)
+  const owner = useRef(null)
+  if (owner.current == null) owner.current = {}
+  useEffect(() => {
+    if (!on) return undefined
+    const release = acquirePaintedSlot(owner.current)
+    if (!release) return undefined
+    setGranted(true)
+    return () => { release(); setGranted(false) }
+  }, [on])
+  return on && granted ? PAINTED_SLOT_CLASS : ''
 }

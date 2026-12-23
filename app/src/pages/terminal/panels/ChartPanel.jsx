@@ -28,7 +28,7 @@ import { registerTypedChart } from '../../../components/chart/soloTyped'
 import useSoloSwitch from '../../../components/chart/useSoloSwitch'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
 import { BoardVisibilityContext, boardHiddenNow } from '../../../components/chart/boardVisibility'
-import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
+import { boardLayerProps, useLayerFocusFixup, useLayerRest, usePaintedSlot } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import usePreferences from '../../../hooks/usePreferences'
@@ -114,6 +114,7 @@ function StockBody({ sym, tf, liveUpdates }) {
     scope: TERMINAL_SHADOW_SCOPE, member, parentVis: null, panes, layerEls,
   })
   useLayerFocusFixup(db.on ? db.front : -1, layerEls, db.focusFront)
+  const paintedSlot = usePaintedSlot(db.on)   // (R3) the hidden layer stays painted while a token is held
   useLayerRest(db.on ? db.front : -1, layerEls)
   const viewChangedRef = useRef(db.viewChanged)
   viewChangedRef.current = db.viewChanged
@@ -131,7 +132,7 @@ function StockBody({ sym, tf, liveUpdates }) {
             candle at the right, its own price range) */}
         {db.on ? (
           <div className={styles.layers}>
-            <div className={dbStyles.slot} data-double-buffer="">
+            <div className={paintedSlot ? `${dbStyles.slot} ${paintedSlot}` : dbStyles.slot} data-double-buffer="" data-painted-slot={paintedSlot ? '' : undefined}>
               <LayerFrontFocusContext.Provider value={db.focusFront}>
                 {SLOTS.map((i) => (db.syms[i] || i === db.front ? (
                   <div key={i} ref={elSinks[i]} {...boardLayerProps(i !== db.front, dbStyles.layer, { keepLayout: true })} data-db-layer={i === db.front ? 'front' : 'shadow'}>
