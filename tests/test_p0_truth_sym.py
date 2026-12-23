@@ -140,7 +140,7 @@ def test_alert_sibling_plot_survives_the_refused_sym_plot(monkeypatch):
     monkeypatch.setattr(aus, "_gate_requirements", lambda r, d: None)
     monkeypatch.setattr(aus, "_gate_repaint", lambda r, d: None)
     monkeypatch.setattr(aus, "_gate_budget", lambda d, i: None)
-    monkeypatch.setattr(aus, "_gate_cross_lane", lambda d, i, bars: {"compared": 1, "rel_tol": 1e-9})
+    monkeypatch.setattr(aus, "_gate_cross_lane", lambda d, i, bars, tf=None: {"compared": 1, "rel_tol": 1e-9})
     aus.forget()
     try:
         admitted = aus.admit_user_definition("user-p0", "u_0000000005e1", bars=date_bars(40))
