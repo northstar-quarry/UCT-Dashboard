@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 2552,
+  "passed": 2549,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 613.18,
+  "failed_files": [
+    "tests/test_a8_taxonomy.py",
+    "tests/test_address_space.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 2549 passed, 34 warnings in 613.18s (0:10:13)",
+  "ok": true
+}

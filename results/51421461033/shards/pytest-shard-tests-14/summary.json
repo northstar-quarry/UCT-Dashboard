@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 4691,
+  "passed": 4681,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 9,
+  "wall_s": 744.88,
+  "failed_files": [
+    "tests/test_massive_snapshot_last_trade_time.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 4681 passed, 9 skipped, 31 warnings in 744.88s (0:12:24)",
+  "ok": true
+}

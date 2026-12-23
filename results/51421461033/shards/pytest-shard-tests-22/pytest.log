@@ -1,0 +1,174 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 12%]
+........................................................................ [ 25%]
+........................................................................ [ 37%]
+........................................................................ [ 50%]
+........................................................................ [ 63%]
+............................ss..........................+++++++++++++++++++++++++++++++++++ Timeout ++++++++++++++++++++++++++++++++++++
+~~~~~~~~~~~~~~ Stack of flow-conviction-warmer (140282717062848) ~~~~~~~~~~~~~~~
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/flow_summary.py", line 582, in _warm_loop
+    time.sleep(45)  # under _CACHE_TTL (60s) so the cache never expires cold
++++++++++++++++++++++++++++++++++++ Timeout ++++++++++++++++++++++++++++++++++++
+F
+SCAN CHART PARITY (Pine engine)
+{
+ "pine": {
+  "symbols": 1,
+  "rules": 15,
+  "comparisons": 216,
+  "equal": 216,
+  "chart_signals": 36,
+  "scan_hits": 36,
+  "refused": 0
+ }
+}
+....................................................................... [ 85%]
+........................................................................ [ 98%]
+...........                                                              [100%]
+=================================== FAILURES ===================================
+______________________ test_print_the_scan_parity_report _______________________
+
+sample = {'GAPD': [{'c': 51.96, 'h': 53.51, 'l': 50.8, 'o': 52.74, ...}, {'c': 54.62, 'h': 56.11, 'l': 53.96, 'o': 54.08, ...},...95.36, 'h': 599.7, 'l': 593.6, 'o': 596.27, ...}, {'c': 588.63, 'h': 597.75, 'l': 586.78, 'o': 597.42, ...}, ...], ...}
+defs_db = PosixPath('/tmp/pytest-of-runner/pytest-0/test_print_the_scan_parity_rep0/user_definitions.db')
+capsys = <_pytest.capture.CaptureFixture object at 0x7f960c5403b0>
+
+    def test_print_the_scan_parity_report(sample, defs_db, capsys):
+        reports = {"formula": formula_tally(sample)}
+        from api.services import script_server_lane as ssl
+        if ssl.available():
+            reports["script"] = script_tally(sample, {"source": SCRIPT_SOURCE, "defId": SCRIPT_DEF}, "script")
+            reports["cross"] = script_tally(sample, {"source": CROSS_SOURCE, "defId": CROSS_DEF}, "script:cross+state")
+>           reports["settings"] = script_tally(sample, {"source": SETTINGS_SOURCE, "defId": SETTINGS_DEF,
+                                                        "params": SETTINGS_PARAMS, "inputs": SETTINGS_INPUTS},
+                                               "script+settings")
+
+tests/test_scan_chart_parity.py:401: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_scan_chart_parity.py:268: in script_tally
+    scan_bars(tally, kind, row, {sym: sample[sym]}, cases, params=params)
+tests/test_scan_chart_parity.py:174: in scan_bars
+    got = isc.run(row, output, test, [sym], now=now, reader=reader, params=params, tf=tf,
+api/services/indicator_scan.py:480: in run
+    results[sym] = judge_symbol(row, output, parsed, sym, now=now, reader=reader, params=params, want=want,
+api/services/indicator_scan.py:419: in judge_symbol
+    cols, skipped = columns_on(row, reads, sym, closed, params=params, tf=tf)
+api/services/indicator_scan.py:356: in columns_on
+    got = dr.compute_columns(row, bars, sym, tf, params=params, outputs=list(outputs))
+api/services/definition_recheck.py:235: in compute_columns
+    col = aus.call_series(fn.column, list(bars), dict(params or {}), tf=tf, sym=sym)
+api/services/alert_user_series.py:2621: in call_series
+    return f(bars, params, **own)
+api/services/alert_user_series.py:2338: in column
+    r = ssl.run(source, rows, script_inputs_for(definition, params), supply,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+source = "indicator({ name: 'Settings', pane: 'own', inputs: {\n  len: { type: 'int', default: 14 }, fast: { type: 'bool', defa...ift + tag + (bar.input.rth === '0930-1600' ? 0 : 0.25)\n  return { line: v, hit: v !== null && bar.close > v }\n} })\n"
+bars = [{'c': 51.96, 'h': 53.51, 'l': 50.8, 'o': 52.74, ...}, {'c': 54.62, 'h': 56.11, 'l': 53.96, 'o': 54.08, ...}, {'c': 55.....}, {'c': 57.98, 'h': 58.78, 'l': 57.26, 'o': 57.63, ...}, {'c': 52.86, 'h': 58.51, 'l': 52.56, 'o': 58.24, ...}, ...]
+inputs = {'avg': 'EMA', 'fast': True, 'hue': '#ff0000', 'len': 30, ...}
+reads = None, data_columns = {}, raw_drawings = False, ticker = 'GAPD'
+max_bars = None, time_limit_s = None
+
+    def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
+            reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
+            raw_drawings: bool = False, ticker: Optional[str] = None, max_bars: Optional[int] = None,
+            time_limit_s: Optional[float] = None) -> Dict[str, Any]:
+        """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
+        "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
+        ``"dropped"`` (2026-12-22): ``{kind: how many}``, the drawings missing because newer ones of their kind took their place.
+        ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
+        reads this run supplies and the reader of one (``read_key``). The ``quickjs`` binding cannot call into Python while a
+        time limit is set, so the reads are supplied in ROUNDS: a run records each read it asks for and does not hold yet,
+        those are computed (only those: never the whole declared set unless the rounds run out) and the script runs again,
+        every run under the same limits. A read the reader refuses (or one the script did not declare) stops the run under
+        its own guard. ``data_columns`` (2026-12-01): ``{id: [value|None per bar]}``, each declared UCT data read as the formula lane
+        computed it on these bars (``bar.data``). ``ticker`` (2026-12-21): the symbol these bars are of, read by the script as
+        ``bar.ticker`` (`chart_ticker`, the chart's own spelling); without one ``bar.ticker`` is ''. ``max_bars`` (2026-12-22,
+        `door_chart_depth`): a run as deep as a member's chart loads, past ``MAX_BARS``, given the memory the chart's worker
+        gives a run that long (`scriptLimits.js::limitsFor`); ``time_limit_s``: a shorter clock for it. Without them nothing
+        changes. Raises ``ScriptRefused`` by name."""
+        import quickjs
+        if not isinstance(source, str) or not source.strip():
+            raise ScriptRefused(GUARD_RUN, "the indicator has no source")
+        rows = list(bars or [])[-max(MAX_BARS, int(max_bars or 0)):]
+        memory = MEMORY_BYTES + 8192 * max(0, len(rows) - MAX_BARS)
+        clock = time_limit_s if time_limit_s and 0 < time_limit_s < TIME_LIMIT_S else TIME_LIMIT_S
+        supplied = None
+        allowed: List[str] = []
+        if reads is not None and callable(reads.get("read")):
+            supplied = {"symbols": list(reads.get("symbols") or []), "timeframes": list(reads.get("timeframes") or [])}
+            allowed = [k for k, *_ in read_plan(supplied["symbols"], supplied["timeframes"])]
+        data: Dict[str, Any] = {}
+    
+        def supply(key: str) -> None:
+            # (2026-12-13) a read k closed periods back (``|k``) is allowed where its declared read is
+            parsed = parse_read_key(key)
+            if parsed is None or parsed["base"] not in allowed:
+                raise ScriptRefused(GUARD_READS_UNDECLARED, f"the script asked for a read it does not declare ({key})")
+            try:
+                ans = reads["read"](key)
+            except ScriptRefused:
+                raise
+            except Exception as exc:  # noqa: BLE001 -- a reader's failure is the run's named refusal
+                ans = {"guard": getattr(exc, "guard", None) or GUARD_RUN, "message": str(exc)[:300]}
+            if not isinstance(ans, Mapping) or not isinstance(ans.get("v"), list):
+                raise ScriptRefused(str((ans or {}).get("guard") or GUARD_RUN),
+                                    str((ans or {}).get("message") or f"the read {key} could not be computed")[:300])
+            data[key] = {"v": ans["v"], **({"ends": ans["ends"]} if isinstance(ans.get("ends"), list) else {})}
+    
+        payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
+                   "inputs": dict(inputs or {}), "caps": drawing_caps(),
+                   "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},
+                   **({"reads": supplied} if supplied is not None else {}),
+                   **({"ticker": chart_ticker(ticker)} if chart_ticker(ticker) else {})}
+        for rnd in range(MAX_READ_ROUNDS + 1):
+            if supplied is not None and rnd == MAX_READ_ROUNDS:
+                for key in allowed:                      # the rounds ran out: every declared read, once, for the last run
+                    if key not in data:
+                        supply(key)
+            ctx = quickjs.Context()
+            ctx.set_memory_limit(memory)
+            ctx.set_time_limit(clock)
+            failure = None
+            out = None
+            try:
+                if supplied is not None:
+                    ctx.eval(_ROUND_READER % json.dumps(data))
+>               ctx.eval(prelude())
+E               Failed: Timeout (>120.0s) from pytest-timeout.
+
+api/services/script_server_lane.py:884: Failed
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_s6_cp2_migration.py::test_NON_VACUITY_the_sweep_finds_call_sites_at_all
+tests/test_s6_cp2_migration.py::test_CONTROL_the_sweep_survives_an_import_alias
+tests/test_s6_cp2_migration.py::test_every_call_site_is_in_a_module_this_migration_reasoned_about
+tests/test_sample_never_feeds_real_numbers.py::test_the_scan_sees_readers_at_all
+tests/test_sample_never_feeds_real_numbers.py::test_every_reader_of_a_note_table_is_guarded_or_exempt_with_a_reason
+tests/test_sample_never_feeds_real_numbers.py::test_no_ledger_entry_is_stale
+tests/test_sample_never_feeds_real_numbers.py::test_no_reader_restates_the_marker_as_its_own_literal
+tests/test_sample_never_feeds_real_numbers.py::test_no_reader_restates_the_marker_as_its_own_literal
+tests/test_scan_evaluator_off_request_path.py::test_no_route_handler_can_reach_the_evaluator__DERIVED_FROM_router_routes
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_sample_notebook.py::test_the_routes_are_mounted_on_the_real_app
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [2] tests/test_scalar_population_rail.py:428: set SCALAR_POPULATION_ARTIFACT=<path to a screener.db> to measure a real snapshot (the suite's own DB is a sandbox)
+FAILED tests/test_scan_chart_parity.py::test_print_the_scan_parity_report - Failed: Timeout (>120.0s) from pytest-timeout.
+1 failed, 568 passed, 2 skipped, 11 warnings in 664.32s (0:11:04)

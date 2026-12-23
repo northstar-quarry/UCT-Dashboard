@@ -1,0 +1,295 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+..........................................
+[evst] heavy study: 6662 sessions, 6661 episodes, 4 windows: 0.19s wall, 0.19s CPU (this process)
+.............................. [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+....................F......................................              [100%]
+=================================== FAILURES ===================================
+__________ test_parallel_packs_are_byte_identical_to_the_serial_build __________
+
+store = {'split_day': datetime.date(2026, 6, 30)}
+
+    @needs_posix
+    def test_parallel_packs_are_byte_identical_to_the_serial_build(store):
+        serial = _build(1)
+        parallel = _build(4)
+        assert set(serial["packs"]) == KEYS
+        assert _digest(parallel) == _digest(serial)
+        assert json.dumps(parallel["manifest"]) == json.dumps(serial["manifest"])
+        # every pack came from a child, passed its audit, and more than one child built them
+        assert sorted(par.LAST["in_child"]) == sorted(KEYS) and par.LAST["in_parent"] == []
+        assert par.LAST["audit"] == {} and par.LAST["failed"] == {} and par.LAST["stopped"] is None
+        assert len(par.LAST["pids"]) >= 2 and os.getpid() not in par.LAST["pids"]
+        # each child's real peak RSS on this store (`ffseed_parallel.CHILD_BASE_MB` is this, rounded up)
+        rss = par.LAST["rss_mb"]
+        warnings.warn(f"ffseed pack children peak RSS MB on the test store: max {max(rss.values()):.0f} {rss}")
+>       assert 0 < max(rss.values()) <= par.CHILD_BASE_MB
+E       AssertionError: assert 2139.0 <= 512
+E        +  where 2139.0 = max(dict_values([2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0]))
+E        +    where dict_values([2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0]) = <built-in method values of dict object at 0x7f1060125f00>()
+E        +      where <built-in method values of dict object at 0x7f1060125f00> = {'15': 2139.0, '5': 2139.0, 'D': 2139.0, 'M': 2139.0, ...}.values
+E        +  and   512 = par.CHILD_BASE_MB
+
+tests/test_ffseed_parallel.py:200: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-23 20:30:36,211 INFO api.services.ffseed: [ffseed] tf=5 completeness: 3 of 3 symbols reach the last bucket (100.0%, floor 90%); 0 left out as incomplete
+2026-12-23 20:30:36,211 INFO api.services.ffseed: [ffseed] tf=5 3 symbols 2808 bars 875 bytes in 0.1s {'read': 0.1, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:36,302 INFO api.services.ffseed: [ffseed] tf=5 ext 2 symbols 1872 bars 667 bytes in 0.1s {'read': 0.1, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:36,323 INFO api.services.ffseed: [ffseed] tf=15 completeness: 3 of 3 symbols reach the last bucket (100.0%, floor 90%); 0 left out as incomplete
+2026-12-23 20:30:36,323 INFO api.services.ffseed: [ffseed] tf=15 3 symbols 936 bars 818 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:36,336 INFO api.services.ffseed: [ffseed] tf=15 ext 2 symbols 624 bars 630 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:36,345 INFO api.services.ffseed: [ffseed] tf=D 3 symbols 1200 bars 5959 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:36,350 INFO api.services.ffseed: [ffseed] tf=D ext 2 symbols 800 bars 4191 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:36,358 INFO api.services.ffseed: [ffseed] tf=W 3 symbols 252 bars 2650 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0} (left out as underived: 0 {})
+2026-12-23 20:30:36,363 INFO api.services.ffseed: [ffseed] tf=M 3 symbols 60 bars 1356 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0} (left out as underived: 0 {})
+2026-12-23 20:30:36,363 WARNING api.services.ffseed: [ffseed] no whole reference tonight: no index list, no all-session claim
+2026-12-23 20:30:36,364 INFO api.services.ffseed: [ffseed] parallel packs: 4 children, 8 packs, metadata snapshot of 7 entries
+2026-12-23 20:30:36,595 [api.services.session_calendar] [session-calendar] NYSE calendar v2026-09-29.1 covers 2000-01-01..2028-12-31
+2026-12-23 20:30:36,597 [api.services.session_calendar] [session-calendar] NYSE calendar v2026-09-29.1 covers 2000-01-01..2028-12-31
+2026-12-23 20:30:36,597 [api.services.session_calendar] [session-calendar] NYSE calendar v2026-09-29.1 covers 2000-01-01..2028-12-31
+2026-12-23 20:30:36,598 [api.services.session_calendar] [session-calendar] NYSE calendar v2026-09-29.1 covers 2000-01-01..2028-12-31
+2026-12-23 20:30:37,719 [api.services.bars_sanitize] [split-heal served-only] SPLT tf=D boundaries=[('2026-06-30', 4.0)]: 300 stored rows still on the old basis (the store is repaired by the vendor-proven sweep, not here)
+2026-12-23 20:30:37,971 INFO api.services.ffseed: [ffseed] pack 5 built by child 6134 in 1.5s {'read': 0.2, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+2026-12-23 20:30:38,095 [api.services.session_calendar] [session-calendar] NYSE calendar v2026-09-29.1 covers 2000-01-01..2028-12-31
+2026-12-23 20:30:38,230 INFO api.services.ffseed: [ffseed] tf=5 completeness: 3 of 3 symbols reach the last bucket (100.0%, floor 90%); 0 left out as incomplete
+2026-12-23 20:30:38,230 INFO api.services.ffseed: [ffseed] tf=5 3 symbols 2808 bars 875 bytes in 1.9s {'read': 0.2, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:38,230 INFO api.services.ffseed: [ffseed] pack ext/5 built by child 6132 in 1.5s {'read': 0.1, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+2026-12-23 20:30:38,260 [api.services.session_calendar] [session-calendar] NYSE calendar v2026-09-29.1 covers 2000-01-01..2028-12-31
+2026-12-23 20:30:38,412 INFO api.services.ffseed: [ffseed] tf=5 ext 2 symbols 1872 bars 667 bytes in 0.2s {'read': 0.1, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:38,412 [api.services.session_calendar] [session-calendar] NYSE calendar v2026-09-29.1 covers 2000-01-01..2028-12-31
+2026-12-23 20:30:38,483 [api.services.session_calendar] [session-calendar] NYSE calendar v2026-09-29.1 covers 2000-01-01..2028-12-31
+2026-12-23 20:30:39,507 [api.services.bars_sanitize] [split-heal served-only] SPLT tf=W boundaries=[('2026-07-03', 4.0)]: 63 stored rows still on the old basis (the store is repaired by the vendor-proven sweep, not here)
+2026-12-23 20:30:39,563 [api.services.bars_sanitize] [split-heal served-only] SPLT tf=M boundaries=[('2026-06-01', 4.0)]: 14 stored rows still on the old basis (the store is repaired by the vendor-proven sweep, not here)
+2026-12-23 20:30:39,599 INFO api.services.ffseed: [ffseed] pack 15 built by child 6152 in 1.4s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+2026-12-23 20:30:39,621 INFO api.services.ffseed: [ffseed] tf=15 completeness: 3 of 3 symbols reach the last bucket (100.0%, floor 90%); 0 left out as incomplete
+2026-12-23 20:30:39,621 INFO api.services.ffseed: [ffseed] tf=15 3 symbols 936 bars 818 bytes in 1.2s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:39,621 INFO api.services.ffseed: [ffseed] pack ext/15 built by child 6131 in 1.3s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+2026-12-23 20:30:39,635 INFO api.services.ffseed: [ffseed] tf=15 ext 2 symbols 624 bars 630 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:39,635 INFO api.services.ffseed: [ffseed] pack D built by child 6133 in 1.3s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+2026-12-23 20:30:39,644 INFO api.services.ffseed: [ffseed] tf=D 3 symbols 1200 bars 5959 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:39,644 INFO api.services.ffseed: [ffseed] pack ext/D built by child 6153 in 1.4s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+2026-12-23 20:30:39,649 INFO api.services.ffseed: [ffseed] tf=D ext 2 symbols 800 bars 4191 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+2026-12-23 20:30:39,649 INFO api.services.ffseed: [ffseed] pack W built by child 6160 in 1.3s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+2026-12-23 20:30:39,657 INFO api.services.ffseed: [ffseed] tf=W 3 symbols 252 bars 2650 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0} (left out as underived: 0 {})
+2026-12-23 20:30:39,657 INFO api.services.ffseed: [ffseed] pack M built by child 6161 in 1.3s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+2026-12-23 20:30:39,663 INFO api.services.ffseed: [ffseed] tf=M 3 symbols 60 bars 1356 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0} (left out as underived: 0 {})
+2026-12-23 20:30:39,800 WARNING api.services.ffseed: [ffseed] no whole reference tonight: no index list, no all-session claim
+------------------------------ Captured log call -------------------------------
+INFO     api.services.ffseed:ffseed.py:1819 [ffseed] tf=5 completeness: 3 of 3 symbols reach the last bucket (100.0%, floor 90%); 0 left out as incomplete
+INFO     api.services.ffseed:ffseed.py:1840 [ffseed] tf=5 3 symbols 2808 bars 875 bytes in 0.1s {'read': 0.1, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed.py:1867 [ffseed] tf=5 ext 2 symbols 1872 bars 667 bytes in 0.1s {'read': 0.1, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed.py:1819 [ffseed] tf=15 completeness: 3 of 3 symbols reach the last bucket (100.0%, floor 90%); 0 left out as incomplete
+INFO     api.services.ffseed:ffseed.py:1840 [ffseed] tf=15 3 symbols 936 bars 818 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed.py:1867 [ffseed] tf=15 ext 2 symbols 624 bars 630 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed.py:1840 [ffseed] tf=D 3 symbols 1200 bars 5959 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed.py:1867 [ffseed] tf=D ext 2 symbols 800 bars 4191 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed.py:1804 [ffseed] tf=W 3 symbols 252 bars 2650 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0} (left out as underived: 0 {})
+INFO     api.services.ffseed:ffseed.py:1804 [ffseed] tf=M 3 symbols 60 bars 1356 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0} (left out as underived: 0 {})
+WARNING  api.services.ffseed:ffseed.py:1593 [ffseed] no whole reference tonight: no index list, no all-session claim
+INFO     api.services.ffseed:ffseed_parallel.py:518 [ffseed] parallel packs: 4 children, 8 packs, metadata snapshot of 7 entries
+INFO     api.services.ffseed:ffseed_parallel.py:657 [ffseed] pack 5 built by child 6134 in 1.5s {'read': 0.2, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+INFO     api.services.ffseed:ffseed.py:1819 [ffseed] tf=5 completeness: 3 of 3 symbols reach the last bucket (100.0%, floor 90%); 0 left out as incomplete
+INFO     api.services.ffseed:ffseed.py:1840 [ffseed] tf=5 3 symbols 2808 bars 875 bytes in 1.9s {'read': 0.2, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed_parallel.py:657 [ffseed] pack ext/5 built by child 6132 in 1.5s {'read': 0.1, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+INFO     api.services.ffseed:ffseed.py:1867 [ffseed] tf=5 ext 2 symbols 1872 bars 667 bytes in 0.2s {'read': 0.1, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed_parallel.py:657 [ffseed] pack 15 built by child 6152 in 1.4s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+INFO     api.services.ffseed:ffseed.py:1819 [ffseed] tf=15 completeness: 3 of 3 symbols reach the last bucket (100.0%, floor 90%); 0 left out as incomplete
+INFO     api.services.ffseed:ffseed.py:1840 [ffseed] tf=15 3 symbols 936 bars 818 bytes in 1.2s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed_parallel.py:657 [ffseed] pack ext/15 built by child 6131 in 1.3s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+INFO     api.services.ffseed:ffseed.py:1867 [ffseed] tf=15 ext 2 symbols 624 bars 630 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed_parallel.py:657 [ffseed] pack D built by child 6133 in 1.3s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+INFO     api.services.ffseed:ffseed.py:1840 [ffseed] tf=D 3 symbols 1200 bars 5959 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed_parallel.py:657 [ffseed] pack ext/D built by child 6153 in 1.4s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+INFO     api.services.ffseed:ffseed.py:1867 [ffseed] tf=D ext 2 symbols 800 bars 4191 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}
+INFO     api.services.ffseed:ffseed_parallel.py:657 [ffseed] pack W built by child 6160 in 1.3s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+INFO     api.services.ffseed:ffseed.py:1804 [ffseed] tf=W 3 symbols 252 bars 2650 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0} (left out as underived: 0 {})
+INFO     api.services.ffseed:ffseed_parallel.py:657 [ffseed] pack M built by child 6161 in 1.3s {'read': 0.0, 'encode': 0.0, 'finish': 0.0}, peak RSS 2139 MB
+INFO     api.services.ffseed:ffseed.py:1804 [ffseed] tf=M 3 symbols 60 bars 1356 bytes in 0.0s {'read': 0.0, 'encode': 0.0, 'finish': 0.0} (left out as underived: 0 {})
+WARNING  api.services.ffseed:ffseed.py:1593 [ffseed] no whole reference tonight: no index list, no all-session claim
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_earnings_warm_row_adapter.py::test_run_submits_stale_names_and_reports_what_topn_dropped
+tests/test_earnings_warm_row_adapter.py::test_companions_are_submitted_for_a_name_the_preview_filter_drops
+tests/test_earnings_warm_row_adapter.py::test_companions_off_leaves_the_brief_budget_exactly_as_it_was
+tests/test_earnings_warm_row_adapter.py::test_a_brief_still_rides_its_own_row_not_a_board_row
+tests/test_earnings_warm_row_adapter.py::test_companions_look_further_ahead_than_the_briefs
+tests/test_earnings_warm_row_adapter.py::test_the_census_counts_coverage_from_artifacts_not_from_its_own_queue
+tests/test_earnings_warm_row_adapter.py::test_a_broken_warm_says_so_at_warning
+tests/test_earnings_warm_row_adapter.py::test_a_fully_covered_board_stays_silent
+tests/test_earnings_warm_row_adapter.py::test_coverage_does_not_demand_a_brief_the_pass_never_promised
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread earn-warm-batch-preview
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/earnings_preview_warm.py", line 540, in _close_after
+      wait(futures, timeout=6 * 3600)
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/_base.py", line 289, in wait
+      with _AcquireFutures(fs):
+           ^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/_base.py", line 149, in __enter__
+      future._condition.acquire()
+      ^^^^^^^^^^^^^^^^^
+  AttributeError: 'NoneType' object has no attribute '_condition'
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_econ_search.py: 91 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_entitlements.py::test_NOTHING_under_api_SLICES_A_SERIES_BY_A_TOOLKIT_NUMBER__BY_AST
+tests/test_entitlements.py::test_the_NUMBERS_live_in_exactly_ONE_place
+tests/test_entitlements_manifest.py::test_no_python_product_path_reads_the_manifest
+tests/test_feature_flag_ledger.py::test_every_off_by_default_gate_is_declared
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7271: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7274: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:181: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=7)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+tests/test_exposed_routes_gated.py::test_the_paid_pass_produces_REAL_successes_not_just_absence_of_refusal
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:512: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 7278 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 7278 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 22 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/sector_strength.py:65: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 22 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/sector_strength.py:66: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=calendar_days)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 1 warning
+tests/test_ffseed_absent_npd.py: 10 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:5356: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow()
+
+tests/test_feature_flag_ledger.py::test_every_off_by_default_gate_is_declared
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_ffseed_parallel.py::test_parallel_packs_are_byte_identical_to_the_serial_build
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_ffseed_parallel.py:199: UserWarning: ffseed pack children peak RSS MB on the test store: max 2139 {'5': 2139.0, 'ext/5': 2139.0, '15': 2139.0, 'ext/15': 2139.0, 'D': 2139.0, 'ext/D': 2139.0, 'W': 2139.0, 'M': 2139.0}
+    warnings.warn(f"ffseed pack children peak RSS MB on the test store: max {max(rss.values()):.0f} {rss}")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_ffseed_parallel.py::test_parallel_packs_are_byte_identical_to_the_serial_build - AssertionError: assert 2139.0 <= 512
+ +  where 2139.0 = max(dict_values([2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0]))
+ +    where dict_values([2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0, 2139.0]) = <built-in method values of dict object at 0x7f1060125f00>()
+ +      where <built-in method values of dict object at 0x7f1060125f00> = {'15': 2139.0, '5': 2139.0, 'D': 2139.0, 'M': 2139.0, ...}.values
+ +  and   512 = par.CHILD_BASE_MB
+1 failed, 5458 passed, 14730 warnings in 893.91s (0:14:53)

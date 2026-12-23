@@ -1,0 +1,113 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  4%]
+........................................................................ [  9%]
+........................................................................ [ 13%]
+........................................................................ [ 18%]
+........................................................................ [ 22%]
+........................................................................ [ 27%]
+........................................................................ [ 31%]
+........................................................................ [ 36%]
+........................................................................ [ 40%]
+........................................................................ [ 45%]
+........................................................................ [ 49%]
+........................................................................ [ 54%]
+........................................................................ [ 58%]
+........................................................................ [ 63%]
+........................................................................ [ 67%]
+........................................................................ [ 72%]
+........................................................................ [ 76%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+....F................................................................... [ 90%]
+........................................................................ [ 94%]
+........................................................................ [ 99%]
+..............                                                           [100%]
+=================================== FAILURES ===================================
+___ test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale ____
+
+audited = {'cap-01': {'strict': (0, 1), 'window': 'seen'}, 'cap-02': {'strict': (0, 0), 'window': 'seen'}, 'cap-03': {'strict': (0, 3), 'window': 'seen'}, 'cap-04': {'strict': (0, 3), 'window': 'seen'}, ...}
+
+    def test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale(audited):
+>       _ratchet(audited)
+
+tests/test_value_cases_blind_ratchet.py:115: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+audited = {'cap-01': {'strict': (0, 1), 'window': 'seen'}, 'cap-02': {'strict': (0, 0), 'window': 'seen'}, 'cap-03': {'strict': (0, 3), 'window': 'seen'}, 'cap-04': {'strict': (0, 3), 'window': 'seen'}, ...}
+
+    def _ratchet(audited):
+        window = {cid for cid, r in audited.items() if r["window"] == "unseen"}
+        strict = {cid: r["strict"][0] for cid, r in audited.items() if r["strict"][0]}
+        unaccepted_window = sorted(window - set(ACCEPTED_WINDOW))
+        stale_window = sorted(set(ACCEPTED_WINDOW) - window)
+        accepted_strict = {cid: sum(n for n, _r in parts) for cid, parts in ACCEPTED_STRICT.items()}
+        over = sorted(f"{cid}: {n} unseen, {accepted_strict.get(cid, 0)} accepted" for cid, n in strict.items()
+                      if n > accepted_strict.get(cid, 0))
+        stale = sorted(f"{cid}: {strict.get(cid, 0)} unseen, {n} accepted" for cid, n in accepted_strict.items()
+                       if strict.get(cid, 0) < n)
+        assert unaccepted_window == [], f"a case cannot see a window one bar longer: give it an edge, or a reason: {unaccepted_window}"
+>       assert over == [], f"a case cannot see a strict comparison flipped: give it an edge, or a reason: {over}"
+E       AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+E       assert ['k01: 3 unse..., 0 accepted'] == []
+E         
+E         Left contains 2 more items, first extra item: 'k01: 3 unseen, 0 accepted'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'k01: 3 unseen, 0 accepted',
+E         +     'k04: 2 unseen, 0 accepted',
+E         + ]
+
+tests/test_value_cases_blind_ratchet.py:110: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_uct_agent_v2_cost_measure.py::test_the_flagship_worst_case_is_over_the_cap_and_may_not_grow_while_v2_is_off
+  tests/test_uct_agent_v2_cost_measure.py:97: PytestWarning: record_property is incompatible with junit_family 'xunit2' (use 'legacy' or 'xunit1')
+    def test_the_flagship_worst_case_is_over_the_cap_and_may_not_grow_while_v2_is_off(record_property):
+
+tests/test_uct_agent_v2_cost_measure.py::test_the_flagship_worst_case_is_over_the_cap_and_may_not_grow_while_v2_is_off
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_uct_agent_v2_cost_measure.py:114: UserWarning: planner v2 flagship worst case $0.3662 is over the $0.25 cap: v2 cannot be enabled until an owner decision
+    warnings.warn(f"planner v2 flagship worst case ${r['worst_turn_usd']:.4f} is over the ${v2.DEFAULT_TURN_USD} cap: "
+
+tests/test_ugc_block.py::test_block_list_and_unblock
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_user_definition_edit_forget.py::test_forget_has_a_PRODUCTION_call_site_and_it_is_the_write_path
+tests/test_user_definition_edit_forget.py::test_user_value_functions_docstring_claim_about_forget_is_TRUE_now
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_value_cases_blind_ratchet.py::test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale - AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+assert ['k01: 3 unse..., 0 accepted'] == []
+  
+  Left contains 2 more items, first extra item: 'k01: 3 unseen, 0 accepted'
+  
+  Full diff:
+  - []
+  + [
+  +     'k01: 3 unseen, 0 accepted',
+  +     'k04: 2 unseen, 0 accepted',
+  + ]
+1 failed, 1597 passed, 6 warnings in 630.91s (0:10:30)
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-57' coro=<_sampler() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/request_timing.py:316> wait_for=<Future pending cb=[Task.task_wakeup()]>>"
+Arguments: ()

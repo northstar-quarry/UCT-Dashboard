@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 571,
+  "passed": 568,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 2,
+  "wall_s": 664.32,
+  "failed_files": [
+    "tests/test_scan_chart_parity.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 568 passed, 2 skipped, 11 warnings in 664.32s (0:11:04)",
+  "ok": true
+}

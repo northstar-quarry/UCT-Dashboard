@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 5459,
+  "passed": 5458,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 893.91,
+  "failed_files": [
+    "tests/test_ffseed_parallel.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 5458 passed, 14730 warnings in 893.91s (0:14:53)",
+  "ok": true
+}

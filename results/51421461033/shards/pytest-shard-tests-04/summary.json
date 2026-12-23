@@ -1,0 +1,18 @@
+{
+  "suite": "pytest",
+  "collected": 4692,
+  "passed": 4648,
+  "failed": 7,
+  "errored": 1,
+  "skipped": 36,
+  "wall_s": 708.68,
+  "failed_files": [
+    "tests/test_bars_to_no_intraday_history.py",
+    "tests/test_boot_pace.py",
+    "tests/test_both_declined_says_the_script_reason.py",
+    "tests/test_breadth_history_single_flight.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "7 failed, 4648 passed, 36 skipped, 15421 warnings, 1 error in 708.68s (0:11:48)",
+  "ok": true
+}

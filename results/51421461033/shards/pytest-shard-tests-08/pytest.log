@@ -1,0 +1,201 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+......................................................s................. [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+.........................................s.............................. [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+......................................................................   [100%]
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_definition_record.py:262
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_definition_record.py:262: SyntaxWarning: invalid escape sequence '\d'
+    the one thing in the run that touched it. On a box where `C:\data` exists
+
+tests/test_definition_sharing.py:55
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_definition_sharing.py:55: SyntaxWarning: invalid escape sequence '\d'
+    passed only because the shared `C:\data\auth.db` happened to hold a real
+
+tests/test_d3_realtime_topology_rail.py::test_there_is_no_UNNAMED_vendor_socket_anywhere_under_api
+tests/test_definition_concierge.py::test_NO_python_module_declares_a_SECOND_coverage_gaps
+tests/test_definition_record.py::test_the_record_has_EXACTLY_ONE_PRODUCTION_WRITER_and_it_is_NAMED
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_daily_delta_reach.py: 11503 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_daily_delta_reach.py:15: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return datetime.utcnow() - timedelta(days=back)
+
+tests/test_daily_delta_reach.py: 36 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6524: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    old = (datetime.utcnow() - datetime(int(s[:4]), int(s[4:6]), int(s[6:8]))).days + 1
+
+tests/test_daily_delta_reach.py: 35 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6507: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+tests/test_daily_delta_reach.py: 35 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6508: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_daily_delta_reach.py: 59276 warnings
+tests/test_daily_tail_proof.py: 2 warnings
+tests/test_daily_trading_days_only.py: 7 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6390: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    dt = datetime.utcfromtimestamp(bar["t"] / 1000)
+
+tests/test_daily_delta_reach.py::test_nor_in_a_whole_read
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[1.54-True]
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[1.46-True]
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[15.0-True]
+tests/test_daily_delta_reach.py::test_a_whole_read_that_is_only_yahoos_writes_nothing
+tests/test_daily_delta_reach.py::test_weeks_and_months_too[15.0-True-W-_delta_weekly]
+tests/test_daily_delta_reach.py::test_weeks_and_months_too[15.0-True-M-_delta_monthly]
+tests/test_deep_merge_join.py::test_an_empty_massive_answer_never_rewrites_stored_history_and_only_fills_dates
+tests/test_deep_merge_join.py::test_a_new_ticker_gets_its_unjoined_rows_with_their_provenance
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7271: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_daily_delta_reach.py::test_nor_in_a_whole_read
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[1.54-True]
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[1.46-True]
+tests/test_daily_delta_reach.py::test_a_series_on_another_basis_is_read_again_whole[15.0-True]
+tests/test_daily_delta_reach.py::test_a_whole_read_that_is_only_yahoos_writes_nothing
+tests/test_daily_delta_reach.py::test_weeks_and_months_too[15.0-True-W-_delta_weekly]
+tests/test_daily_delta_reach.py::test_weeks_and_months_too[15.0-True-M-_delta_monthly]
+tests/test_deep_merge_join.py::test_an_empty_massive_answer_never_rewrites_stored_history_and_only_fills_dates
+tests/test_deep_merge_join.py::test_a_new_ticker_gets_its_unjoined_rows_with_their_provenance
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7274: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_darkpool_bigblock.py: 14 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/darkpool_bigblock.py:391: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow().isoformat()
+
+tests/test_darkpool_eod_card.py::test_render_card_accepts_record_and_tier_rows
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/darkpool_eod.py:251: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in _logo.getdata()])
+
+tests/test_darkpool_sector_card.py::test_render_produces_a_png
+tests/test_darkpool_sector_card.py::test_render_survives_empty_sections_and_missing_cells
+tests/test_darkpool_sector_card.py::test_render_handles_a_subsector_row_with_a_parent
+tests/test_darkpool_sector_card.py::test_force_bypasses_the_gate
+tests/test_darkpool_sector_card.py::test_an_empty_window_posts_nothing
+tests/test_darkpool_sector_card.py::test_a_missing_webhook_is_reported_not_raised
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/darkpool_sectors.py:411: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in logo.getdata()])
+
+tests/test_data_sync_bounded_reads.py::test_merge_snapshot_streams_and_still_merges
+tests/test_data_sync_bounded_reads.py::test_apply_delta_streams_and_still_merges
+tests/test_data_sync_delta_skip_unchanged.py::test_apply_delta_skips_the_pairs_an_identical_delta_already_merged
+tests/test_data_sync_delta_skip_unchanged.py::test_apply_delta_skips_the_pairs_an_identical_delta_already_merged
+tests/test_delta_export_index_seek.py::test_a_daily_bar_reaches_the_web_through_a_delta
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/data_sync.py:352: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tar.extractall(dest)
+
+tests/test_deep_backfill_sync.py::test_a_deep_intraday_pan_answers_the_store_at_once_then_serves_the_depth_its_job_fetched
+tests/test_deep_backfill_sync.py::test_a_deep_intraday_pan_answers_the_store_at_once_then_serves_the_depth_its_job_fetched
+tests/test_deep_backfill_sync.py::test_a_deep_intraday_pans_depth_job_marks_the_history_complete
+tests/test_deep_backfill_sync.py::test_shallow_intraday_request_still_uses_swr_path
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6819: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    gap_days = max(0, (datetime.utcnow().date() - _last_et_day).days)
+
+tests/test_deep_backfill_sync.py::test_a_deep_intraday_pan_answers_the_store_at_once_then_serves_the_depth_its_job_fetched
+tests/test_deep_backfill_sync.py::test_a_deep_intraday_pan_answers_the_store_at_once_then_serves_the_depth_its_job_fetched
+tests/test_deep_backfill_sync.py::test_a_deep_intraday_pans_depth_job_marks_the_history_complete
+tests/test_deep_backfill_sync.py::test_shallow_intraday_request_still_uses_swr_path
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6832: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=gap_days)).strftime("%Y-%m-%d")
+
+tests/test_deep_backfill_sync.py::test_a_deep_intraday_pan_answers_the_store_at_once_then_serves_the_depth_its_job_fetched
+tests/test_deep_backfill_sync.py::test_a_deep_intraday_pan_answers_the_store_at_once_then_serves_the_depth_its_job_fetched
+tests/test_deep_backfill_sync.py::test_a_deep_intraday_pans_depth_job_marks_the_history_complete
+tests/test_deep_backfill_sync.py::test_shallow_intraday_request_still_uses_swr_path
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6839: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_definition_record.py::test_the_record_has_EXACTLY_ONE_PRODUCTION_WRITER_and_it_is_NAMED
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_deploy_swap_invisible.py::test_a_read_whose_connection_broke_is_held_and_gets_webs_answer[closed]
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_deploy_swap_invisible.py::test_a_read_whose_connection_broke_is_held_and_gets_webs_answer[closed]
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+tests/test_desk_recap_poster.py::test_overloaded_render_never_spills_past_floor
+tests/test_desk_recap_poster.py::test_overloaded_render_never_spills_past_floor
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_desk_recap_poster.py:92: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    return list(img.crop((0, H - 108, rp._W, H - 82)).getdata())
+
+tests/test_desk_thumbnail.py::test_candle_skyline_draws_both_up_and_down_candles
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_desk_thumbnail.py:337: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    px = list(img.crop((0, 300, t._W, 518)).getdata())
+
+tests/test_desk_thumbnail.py::test_candle_skyline_wicks_rise_above_every_body
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_desk_thumbnail.py:350: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    lit = sum(1 for r, g, b in band.getdata() if max(r, g, b) > 60)
+
+tests/test_desk_thumbnail.py::test_candle_skyline_bodies_are_rooted_at_the_waterline
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_desk_thumbnail.py:358: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    row = list(img.crop((0, 512, t._W, 513)).getdata())      # just above waterline 518
+
+tests/test_desk_thumbnail.py::test_evening_card_carries_green_candles_over_the_sunset
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_desk_thumbnail.py:367: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    (0, 300, t._W, 518)).getdata())
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_deal_status.py:500: no local bars.db
+SKIPPED [1] tests/test_deploy_watch.py:107: a GitHub-hosted runner has no Railway CLI or linked project; this boundary is the operator machine's
+3236 passed, 2 skipped, 70966 warnings in 611.72s (0:10:11)

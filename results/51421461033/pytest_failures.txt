@@ -1,0 +1,41 @@
+tests.test_a8_taxonomy | test_no_new_cashtag_grammar_and_the_baseline_only_shrinks | AssertionError: api/services/catalyst/social_search.py:39 introduces a cashtag grammar '\\$([A-Za-z]{1,6}(?:\\.[A-Za-z])?)\\b' - read a8_taxonomy.CASHTAG_RE
+tests.test_address_space | test_the_real_listers_run_against_real_stores | sqlite3.OperationalError: no such table: ais_threads
+tests.test_address_space | test_an_ai_conversation_is_only_ever_private_on_the_floor | sqlite3.OperationalError: no such table: ais_threads
+tests.test_analytics_exclusion_coverage | test_shared_trades_where_does_not_embed_the_exclusion | AssertionError: The analytics exclusion leaked into trades_where() — that hides flagged trades from the list/export/calendar-detail, violating 'flag, never hide'.
+tests.test_async_routes_do_not_block | test_no_new_async_route_that_never_awaits | AssertionError: converted or removed -- take these off async_route_no_await_baseline.json: ['api/schwab_router.py::contract_history', 'api/schwab_router.py::earnings_test', 'api/schwab_router.py::track_contracts']
+tests.test_bars_to_no_intraday_history | test_deep_daily_and_no_vendor_intraday_settles_to_200_no_data_on_its_first_fill | AssertionError: assert (1 == 1 and not ['towingap_ZZERA_5_2015-03-02_1200', 'towingap_ZZERA2_5_2015-03-02_1200'])
+tests.test_boot_pace | test_f1_in_the_window_the_preload_submits_one_name_at_a_time | assert (0 == 4)
+tests.test_boot_pace | test_f1_f2_a_request_load_runs_unpaced_while_a_paced_item_holds_the_slot | RuntimeError: cannot schedule new futures after shutdown
+tests.test_boot_pace | test_outside_the_window_the_preload_submits_everything_at_once | RuntimeError: cannot schedule new futures after shutdown
+tests.test_boot_pace | test_f1_the_preload_waits_its_turn_behind_another_boot_warmer | AssertionError: assert [] == ['x']
+tests.test_both_declined_says_the_script_reason | test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing | AssertionError: assert ('script:shape' != 'script:unsupported' and None == 'A formula cannot hold that.')
+tests.test_breadth_adv_dec_backfill | test_the_zweig_constants_are_read_back_out_of_the_lens_that_uses_them | failed on setup with "sqlite3.OperationalError: database is locked"
+tests.test_breadth_history_single_flight | test_the_plain_reader_is_wired_too | AssertionError: the plain reader ran 2 times for one window
+tests.test_breadth_path_live | test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit | AssertionError: assert [] == [(1, 'nyse', ...'2026-10-01')]
+tests.test_breadth_path_live | test_the_tap_attributes_paths_by_the_targets_own_membership_rule | AssertionError: assert set() == {'nyse', 'us'}
+tests.test_breadth_path_live | test_runs_that_record_different_paths_are_never_kept | KeyError: ('us', '2026-10-01')
+tests.test_chart_edge_worker_interop | test_the_WORKER_test_suite_passes | AssertionError: TAP version 13
+tests.test_chart_health_severity_vocabulary | test_the_swept_population_is_PINNED_not_floored | AssertionError: 30 literal-severity chart_health_alerts.emit() sites under api/, pinned at 29.
+tests.test_ci_agent_docs_paths | test_every_docs_file_an_agent_suite_reads_is_an_agent_ci_path | AssertionError: docs/ files read by the Agent suites but outside agent-ci.yml's push/pull_request paths (a docs-only change to one never runs Agent CI). Add each to BOTH lists:
+tests.test_ffseed_parallel | test_parallel_packs_are_byte_identical_to_the_serial_build | AssertionError: assert 2139.0 <= 512
+tests.test_fixture_bar_rows_guard | test_no_fixture_holds_a_vendor_bar_dump | AssertionError: tests/fixtures/ast/var_held_from_reset_parity.json: 900 bar rows (> 500). Vendor bars are read from a local path, never committed
+tests.test_flat_top_golden | test_every_existing_drawing_is_byte_for_byte_unchanged | AssertionError: 15 scans moved: ['12:262', '12:268', '12:280', '14:274', '15:268', '17:280', '17:286', '18:286', '19:298', '1:286']
+tests.test_flat_top_golden | test_control_the_comparison_sees_the_stamp_when_it_is_kept | AssertionError: assert 17 <= 3
+tests.test_flow_read_gate_manifest | test_every_read_path_test_file_is_classified | AssertionError: these test files reach a flow read-path module and NOTHING RUNS THEM:
+tests.test_gitattributes_eol | test_every_derived_path_is_declared_text_unset | AssertionError: these blobs are stored with CR and nothing protects them:
+tests.test_gitattributes_eol | test_the_declared_list_is_still_the_derived_list | AssertionError: newly qualifying, undeclared: ['app/src/components/chart/builder/authoring/houseLinesShiftedRange.test.js', 'app/src/components/chart/engine/jsLaneHostTotals.test.js', 'docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json']
+tests.test_massive_snapshot_last_trade_time | test_every_pre_existing_key_is_unchanged | AssertionError: assert {'day_high': ...e': 10.5, ...} == {'day_high': ...e': 10.5, ...}
+tests.test_no_cr_in_tracked_text_blobs | test_no_tracked_text_file_is_staged_with_cr_line_endings | AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+tests.test_notebook_route_security_census | test_every_notebook_route_on_the_real_app_is_classified_and_agrees | AssertionError: the Notebook route census disagrees with the app:
+tests.test_rate_limit_policy | test_vi_every_route_of_the_REAL_app_is_declared_or_exempt | AssertionError: these routes are in NO declared rate-limit family and are not exempt. Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to EXEMPT with a reason:
+tests.test_rate_limit_policy | test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME | AssertionError: unclassified=['/api/me/ticker-context/{sym}', '/api/notifications/kinds', '/api/zz-brand-new-family/{x}'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy | AssertionError: unclassified=['/api/me/ticker-context/{sym}', '/api/notifications/kinds'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt | AssertionError: unclassified=['/api/me/ticker-context/{sym}', '/api/notifications/kinds'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one | assert False is True
+tests.test_scan_chart_parity | test_print_the_scan_parity_report | Failed: Timeout (>120.0s) from pytest-timeout.
+tests.test_synthetic_session_signout | test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally | AssertionError: a tool can leave a live synthetic session behind:
+tests.test_terminal_seen | test_route_answers_and_is_gated | assert (404 == 200)
+tests.test_two_engines_do_not_agree | test_the_shipped_thresholds_have_not_moved | AssertionError: these thresholds changed since the agreement table was measured:
+tests.test_value_cases_blind_ratchet | test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale | AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+tests.test_web_jobs_census | test_every_registered_job_has_a_line_and_every_line_a_job | AssertionError: scheduled job(s) registered with no line in docs/web-scheduled-jobs.txt. Decide where each runs (leader | jobs | other) and say why; `python tools/web_jobs_census.py --write` adds the lines as `leader | UNDECIDED` for you to finish: ['api/main.py::<dynamic@8066>']
+tests.test_web_roles | test_web_workers_is_ignored_until_the_whole_topology_is_in_the_build | AssertionError: assert 'WEB_WORKERS=4 ignored' in ''

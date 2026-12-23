@@ -1,0 +1,2223 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+...................................sssss................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+...............................................x........................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+...................................................
+[txn latency, in-process, n=200] webhook->subscriber p50=1.16ms p95=1.51ms p99=3.11ms max=3.57ms | ack incl. journal fsync p50=1.29ms p95=1.77ms | store commit last=0.35ms
+..................... [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+......                                                                   [100%]
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+<unknown>:964
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_ticker_explain_refusal_names_the_gap.py::test_PART3_the_states_are_DEFINED_ONCE_across_every_I1_door
+tests/test_tool_create_keys.py::test_the_uuid4_key_rule_has_one_home
+tests/test_tool_create_keys.py::test_only_create_keys_assigns_the_replay_window
+tests/test_tool_create_keys.py::test_only_create_keys_holds_the_expiry_sweep
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:186: SyntaxWarning: invalid escape sequence '\['
+
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:968: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:262: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:55: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:3: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:150: SyntaxWarning: invalid escape sequence '\.'
+
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:1347: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_tests_reaching.py::test_the_graph_is_not_vacuous
+tests/test_tests_reaching.py::test_a_widely_imported_module_reaches_many_tests
+tests/test_tests_reaching.py::test_it_finds_the_pin_that_this_tool_exists_for
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_a_leaf_module_reaches_only_the_sweep_rails
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_filesystem_sweep_rails_are_always_included
+tests/test_tests_reaching.py::test_the_sweep_set_is_neither_empty_nor_everything
+  <unknown>:627: SyntaxWarning: invalid escape sequence '\w'
+
+tests/test_ticker_explain.py::TestRoute::test_route_shape_when_authenticated
+tests/test_ticker_explain.py::TestRoute::test_route_degrades_safely_on_an_exception
+tests/test_ticker_search_cache.py::test_an_entitled_answer_is_never_handed_to_another_caller
+tests/test_ticker_search_cache.py::test_an_entitled_answer_is_never_handed_to_another_caller
+tests/test_ticker_search_cache.py::test_an_entitled_answer_is_never_handed_to_another_caller
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_tools_pin_the_root.py::test_every_tools_api_importer_pins_the_census_or_is_named_exempt
+tests/test_tools_pin_the_root.py::test_every_exempt_name_is_real_and_every_reason_is_stated
+tests/test_tools_pin_the_root.py::test_the_walk_sees_the_known_pinned_and_known_exempt_members
+  notebook_wave5_walk.py:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_track_d_risk003_probe.py::TestClassify::test_max_as_of_matches_last_trading_day_is_healthy
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tools/track_d_risk003_probe.py:99: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now_utc = now_utc or datetime.datetime.utcnow()
+
+tests/test_trade_exchange_news_receiver_lifecycle.py::test_startup_is_fast_and_answers_on_both_ip_families
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_trade_exchange_news_receiver_lifecycle.py::test_startup_is_fast_and_answers_on_both_ip_families
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [3] tests/test_tf_switch_probe_refuses_production.py:48: the fixture patches playwright; CI installs no browser stack
+SKIPPED [2] tests/test_tf_switch_probe_refuses_production.py:55: the fixture patches playwright; CI installs no browser stack
+XFAIL tests/test_ticker_explain_refusal_names_the_gap.py::test_PART3_a_MODEL_authored_refusal_sentence_never_reaches_the_member - VIOLATION (I1-SPEC Part 3): 'the name is derived, never model-authored' — explain_recent_activity passes the MODEL's own refusal_reason to _result, whose `refusal_reason or derive_refusal_reason(...)` serves it verbatim as insufficient_evidence_reason. Known partial compliance, recorded in docs/terminal-research/verification/2026-09-14/F-I1-2-refusal-before-after.md ('Full compliance would need the caller to distinguish a server reason from a model reason at _result'). Mitigated, not closed: the sentence is inside _full_answer_text, so a number or verdict in it is still caught. ⚠ Fixing it also changes tests/test_ticker_explain.py::test_model_declaring_refuse_is_passed_through_honestly, which pins the current behaviour. strict=True: the day it is fixed this goes red and the marker must be removed.
+2304 passed, 5 skipped, 1 xfailed, 84 warnings in 584.76s (0:09:44)
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3601' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3604' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3607' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3610' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3613' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3616' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3619' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3622' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3625' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3628' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3631' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3634' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3637' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3640' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3643' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3646' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3649' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3652' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3655' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3658' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3661' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3664' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3667' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3670' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3673' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3676' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3679' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3682' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3685' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3688' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3691' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3694' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3697' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3700' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3703' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3706' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3709' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3712' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3715' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3718' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3721' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3724' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3727' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3730' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3733' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3736' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3739' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3742' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3745' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3748' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3751' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3754' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3757' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3760' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3763' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3766' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3769' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3772' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3775' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3778' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3781' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3784' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3787' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3790' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3793' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3796' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3799' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3802' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3805' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3808' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3811' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3814' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3817' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3820' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3823' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3826' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3829' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3832' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3835' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3838' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3841' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3844' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3847' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3850' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3853' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3856' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3859' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3862' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3865' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3868' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3871' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3874' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3877' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3880' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3883' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3886' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3889' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3892' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3895' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3898' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3901' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3904' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3907' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3910' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3913' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3916' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3919' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3922' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3925' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3928' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3931' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3934' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3937' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3940' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3943' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3946' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3949' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3952' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3955' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3958' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3961' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3964' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3967' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3970' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3973' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3976' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3979' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3982' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3985' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3988' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3991' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3994' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-3997' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4000' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4003' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4006' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4009' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4012' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4015' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4018' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4021' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4024' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4027' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4030' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4033' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4036' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4039' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4042' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4045' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4048' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4159' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4162' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4165' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4168' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4171' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4174' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4177' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4180' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4183' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4421' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4424' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4427' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4430' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4433' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4446' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4457' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4460' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4463' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4466' coro=<create_app.<locals>._rejournal() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/trade_exchange_news_receiver/txn_app.py:132> wait_for=<Future pending cb=[Task.task_wakeup()]> cb=[set.discard()]>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4585' coro=<Reconciler.run_forever() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/trade_exchange_news/reconcile.py:294> wait_for=<Future pending cb=[Task.task_wakeup()]>>"
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/logging/__init__.py", line 1163, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1859, in call_exception_handler
+    self.default_exception_handler(context)
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 1833, in default_exception_handler
+    logger.error('\n'.join(log_lines), exc_info=exc_info)
+Message: "Task was destroyed but it is pending!\ntask: <Task pending name='Task-4627' coro=<Reconciler.run_forever() running at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/trade_exchange_news/reconcile.py:294> wait_for=<Future pending cb=[Task.task_wakeup()]>>"
+Arguments: ()
