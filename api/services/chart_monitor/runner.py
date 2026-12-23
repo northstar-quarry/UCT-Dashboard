@@ -75,9 +75,22 @@ def open_tail_retries(now: int) -> tuple[int, float]:
 #: ⭐ A MINUTE THAT CLOSED FOUR SECONDS AGO HAS NOT BEEN PUBLISHED YET (2026-12-23). Measured in session on 16 liquid
 #: names: a closed minute is served 4.5-7.3 s after it closes. Of 448 asks, 2 were still `unverified` after their one
 #: retry, both asked in the first five seconds of a minute; the 443 asked later all settled. A cycle starts every 300 s,
-#: so one name (IWM) met that instant round after round and held ``tail_status|1`` open. The retries therefore go on
-#: until the newest closed bucket is LANDING_S old. A bucket still missing then FAILS as before, on the same probe.
-LANDING_S = int(os.environ.get("CHART_MONITOR_LANDING_S", "20"))
+#: so one name (IWM) met that instant round after round and held ``tail_status|1`` open.
+#: A NAME THAT DID NOT TRADE IN THE MINUTE TAKES LONGER, BY DESIGN: the server gives the live stream 30 s (1m) or 60 s
+#: (5m, and what is built from it) to deliver before it asks the provider (``bars_fetch._LIVE_PROOF_BOUNDARY_GRACE_*``).
+#: Measured after hours: traded 3-14 s, quiet 32 s, 14 of 15.
+#: So a tail still `unverified` while its newest closed bucket is younger than this is not judged yet: ``run_cycle`` asks
+#: that series ONCE more at the end of the cycle, when the bucket is old enough, and that answer is the verdict.
+#: ⛔ Never wait inside the loop: 20 quiet names one after another would run the cycle into its deadline, and every
+#: series not reached reads as an outage.
+LANDING_S = {"1": 45}
+LANDING_OTHER_S = 75
+
+
+def landing_wait(now: float, tf: str, session: Optional[str]) -> float:
+    """Seconds until the newest closed bucket of this series is old enough to be judged (<= 0: judge it now)."""
+    age = closed_bucket_age(now, tf, session)
+    return LANDING_S.get(tf, LANDING_OTHER_S) - age if age is not None else 0.0
 
 
 def closed_bucket_age(now: float, tf: str, session: Optional[str]) -> Optional[float]:
@@ -194,14 +207,10 @@ def check_series(http: Http, sym: str, label: str, tf: str, session: Optional[st
     n_retries = 0
     if first == "unverified":
         # One Retry-After retry, as the client does; at the open up to OPEN_TAIL_RETRIES within
-        # OPEN_TAIL_RETRY_BUDGET_S of waiting (see `open_tail_retries`), and anywhere until the newest
-        # closed bucket is LANDING_S old.
+        # OPEN_TAIL_RETRY_BUDGET_S of waiting (see `open_tail_retries`).
         max_retries, budget = open_tail_retries(now)
-        age = closed_bucket_age(now, tf, session)
-        landing = LANDING_S - age if age is not None else 0.0
-        budget = max(budget, landing + 10.0)       # the last wait may end after the landing window, never start after it
         waited, last = 0.0, r
-        while n_retries < max_retries or (waited < landing and n_retries < OPEN_TAIL_RETRIES):
+        while n_retries < max_retries:
             try:
                 ra = float(last["headers"].get("retry-after") or body.get("retry_after") or 3)
             except (TypeError, ValueError):
@@ -223,6 +232,7 @@ def check_series(http: Http, sym: str, label: str, tf: str, session: Optional[st
                 break
     if tf != "D":
         ck["tail_status"] = C.check_tail_status(first, retry, n_retries, thin=thin)
+        res["landing"] = ck["tail_status"].status == C.FAIL and landing_wait(now, tf, session) > 0
 
     bars = body.get("bars") or []
     if body.get("no_data") or body.get("error") or not bars:
@@ -270,6 +280,29 @@ class Cycle:
     requests: int = 0
     duration_s: float = 0.0
     aborted: Optional[str] = None
+
+
+def judge_landed(http: Http, results: list[dict], cfg: "Config", mono_deadline: float,
+                 now_fn: Callable[[], float], sleep: Callable[[float], None]) -> None:
+    """Ask every series whose bucket was still landing (`LANDING_S`) once more, now that it can be judged, and put that
+    answer in its place. Shortest wait first: the 1m names of a minute share one wait. No time left in the cycle: that
+    one check is skipped, never failed (the next cycle judges it)."""
+    spec = {lab: (tf, sess) for lab, tf, sess in SERIES}
+    left = [i for i, r in enumerate(results) if r.get("landing")]
+    while left:
+        now = now_fn()
+        i = min(left, key=lambda k: landing_wait(now, *spec[results[k]["label"]]))
+        left.remove(i)
+        r = results[i]
+        tf, sess = spec[r["label"]]
+        wait = max(0.0, landing_wait(now, tf, sess))
+        if time.monotonic() + wait + 10.0 > mono_deadline:
+            r["checks"]["tail_status"] = C.Verdict(C.SKIP, "its newest bucket had not landed and the cycle was over")
+            continue
+        if wait:
+            sleep(wait)
+        results[i] = check_series(http, r["sym"], r["label"], tf, sess, int(now_fn()), r["thin"], cfg.grace_s,
+                                  sleep=sleep, deadline=mono_deadline)
 
 
 def fold_pair_results(results: list[dict]) -> dict:
@@ -400,6 +433,8 @@ def run_cycle(http: Http, cfg: Config, labels: C.LabelWindow, now_fn: Callable[[
                 lat[lab].append(r["ms"])
             if r["status"] == 200 and tf != "D":
                 labels.add(n, r["desc"])
+    if abort is None:
+        judge_landed(http, results, cfg, mono_deadline, now_fn, sleep)
     cyc.aborted = abort
     cyc.pairs = len(results)
     cyc.observations.update(fold_pair_results(results))
