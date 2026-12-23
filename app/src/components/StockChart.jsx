@@ -22164,12 +22164,25 @@ function StockChartBody({
     }
     frameYear(year)
   }
-  const stepBar = (dir) => {
+  // `{ byDate: true }` (the date box's ◀ / ▶, owner 12-23): a press changes the DATE shown. With blank space right of the
+  // newest bar, one slot back still ends on that bar, so the first presses changed nothing the member could read: the
+  // step back then goes to the bar before the newest, at the right edge as "Go to date" puts it (+0.5 bar). And it is the
+  // member moving the view, as goToDateRightEdge's jump is: unlatched, a live commit's drift guard re-pinned a chart
+  // stepped 2-3% of its span back to the present. Without the option (UCT Agent's chartSetup.stepBars, which reads the
+  // window back) the window moves by exactly `dir` bars.
+  const stepBar = (dir, opts) => {
     try {
       const ts = chartRef.current?.timeScale()
       const cur = ts?.getVisibleLogicalRange()
       if (!ts || !cur) return
-      ts.setVisibleLogicalRange({ from: cur.from + dir, to: cur.to + dir })
+      let by = dir
+      const n = filteredBarsRef.current?.length || 0
+      if (opts?.byDate) userViewMovedRef.current = true
+      if (opts?.byDate && dir < 0 && n > 1) {
+        const { to } = candleFrameOf(ts, cur, candleSeriesRef.current, n)
+        if (to >= n) by = n - 1 + dir + 0.5 - to   // n - 1: the newest bar; from n on, only blank slots
+      }
+      ts.setVisibleLogicalRange({ from: cur.from + by, to: cur.to + by })
     } catch { /* noop */ }
   }
   // Load the full history WITHOUT moving the view — so the dropdown's year list can

@@ -1733,7 +1733,7 @@ function ChartPane({
     // Time Navigator (top-bar date box) — delegate to StockChart's published API.
     goToDate: (ms) => dateNavApiRef.current?.goToDate?.(ms),
     goToYear: (y) => dateNavApiRef.current?.goToYear?.(y),
-    stepBar: (dir) => dateNavApiRef.current?.stepBar?.(dir),
+    stepBar: (dir) => dateNavApiRef.current?.stepBar?.(dir, { byDate: true }),   // the ◀ / ▶ buttons; the Agent's step is viewDo's
     ensureFullHistory: () => dateNavApiRef.current?.ensureFullHistory?.(),
     getDateMeta: (opts) => (dateNavApiRef.current?.getDateMeta?.(opts) || null),
     // (2026-12-06) the rest of a hidden pass's split, applied in the caller's task (StockChart finishSplit); true when there was one
