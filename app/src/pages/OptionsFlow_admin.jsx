@@ -3532,6 +3532,8 @@ export default function OptionsFlowDashboard() {
   const [batchSortDir, setBatchSortDir] = useState("desc");
   const [convictionDte, setConvictionDte] = useState("All");
   const [convictionSort, setConvictionSort] = useState("net");
+  // Top Bullish / Top Bearish show 25 rows; "Show all N" expands that side (audit round 3, T-5: the button was a no-op).
+  const [lbShowAll, setLbShowAll] = useState({ bull: false, bear: false });
   const [convictionPct, setConvictionPct] = useState("All");
   const [convictionActivity, setConvictionActivity] = useState("All");
   const [convictionExpanded, setConvictionExpanded] = useState(null);
@@ -7860,9 +7862,9 @@ export default function OptionsFlowDashboard() {
                       
                       
                     </tr></thead>
-                    <tbody>{bulls.slice(0,25).map((tk,i)=>renderRow(tk,i,"bull"))}</tbody>
+                    <tbody>{bulls.slice(0, lbShowAll.bull ? undefined : 25).map((tk,i)=>renderRow(tk,i,"bull"))}</tbody>
                   </table>
-                  {bulls.length>25 && <div style={{ textAlign:"center", marginTop:6 }}><button onClick={()=>{}} style={{ fontSize:9, color:P.dm, background:"transparent", border:"1px solid "+P.bd, borderRadius:4, padding:"3px 12px", cursor:"pointer", fontFamily:"inherit" }}>Show all {bulls.length}</button></div>}
+                  {bulls.length>25 && <div style={{ textAlign:"center", marginTop:6 }}><button type="button" aria-expanded={lbShowAll.bull} onClick={()=>setLbShowAll(s=>({ ...s, bull: !s.bull }))} style={{ fontSize:9, color:P.dm, background:"transparent", border:"1px solid "+P.bd, borderRadius:4, padding:"3px 12px", cursor:"pointer", fontFamily:"inherit" }}>{lbShowAll.bull ? "Show top 25" : "Show all " + bulls.length}</button></div>}
                 </Card>
                 <Card>
                   <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
@@ -7883,9 +7885,9 @@ export default function OptionsFlowDashboard() {
                       
                       
                     </tr></thead>
-                    <tbody>{bears.slice(0,25).map((tk,i)=>renderRow(tk,i,"bear"))}</tbody>
+                    <tbody>{bears.slice(0, lbShowAll.bear ? undefined : 25).map((tk,i)=>renderRow(tk,i,"bear"))}</tbody>
                   </table>
-                  {bears.length>25 && <div style={{ textAlign:"center", marginTop:6 }}><button onClick={()=>{}} style={{ fontSize:9, color:P.dm, background:"transparent", border:"1px solid "+P.bd, borderRadius:4, padding:"3px 12px", cursor:"pointer", fontFamily:"inherit" }}>Show all {bears.length}</button></div>}
+                  {bears.length>25 && <div style={{ textAlign:"center", marginTop:6 }}><button type="button" aria-expanded={lbShowAll.bear} onClick={()=>setLbShowAll(s=>({ ...s, bear: !s.bear }))} style={{ fontSize:9, color:P.dm, background:"transparent", border:"1px solid "+P.bd, borderRadius:4, padding:"3px 12px", cursor:"pointer", fontFamily:"inherit" }}>{lbShowAll.bear ? "Show top 25" : "Show all " + bears.length}</button></div>}
                 </Card>
               </div>
             </div>
