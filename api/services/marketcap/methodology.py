@@ -49,7 +49,11 @@ re-based rows for (or one read by hand before the price root: HCWC/HOST) is appl
 unmoved, because it sold a multiple of its shares right after. (2) a class count equal to the share on both sides of such a
 split is withheld from the split on. (3) a count from before a reverse split, over 180 days old at a later offering, is
 withheld from that offering on. (4) events that only name the record's own symbol are re-listings when its rows begin on
-its list_date (OLOX; replaces M3.3 rule 5).
+its list_date (OLOX; replaces M3.3 rule 5). (5) a count that multiplied while the real price never fell by that factor is
+new shares, not a missing split (EQR/VMRK, ATER, KPLT, NFE, FTFT, GIPR). (6) a listed reverse split the counts deny but the
+rows step by: the days from it to the next count are withheld (OPNW). (7) a symbol taken from another company joins on its
+day (Indivior INDV -> SUPN), and a renamed symbol's rows run to that day. (8) a count its own offering outdated is withheld
+(BMGL). With it, reference_authority dates EVERY ticker's fields, also those that never changed (BIRK).
 """
 from __future__ import annotations
 
@@ -60,12 +64,12 @@ from .extreme_steps import SEMANTICS_VERSION
 
 METHODOLOGY_VERSION = "MCAP_V1-M3.4"
 METHODOLOGY_PREVIOUS = "MCAP_V1-M3.3"
-METHODOLOGY_COMMIT = "b1e470fdcfce9ead26d389b1743b0683f1ed6b0b"            # M3.4 pinned here (M3.3: 386eebee3, M3.2: a05f3fa93, M3.1: dbdf52daf, M3: 4ab717573, M2: 3c0ed9939, M1: ad40add51)
+METHODOLOGY_COMMIT = "ac20b7bd7c6b5602a27c745256471d6a8c869c10"            # M3.4 pinned here (M3.3: 386eebee3, M3.2: a05f3fa93, M3.1: dbdf52daf, M3: 4ab717573, M2: 3c0ed9939, M1: ad40add51)
 EXTREME_STEP_SEMANTICS = SEMANTICS_VERSION
 SAFETY_BOUND_DAYS = 456
 
 METHODOLOGY_FILES = {
-    "build.py": "f7c48b3f2f40a8dd6441ffc898c042c5bba1202131d1f598cc31894d3c46983e",
+    "build.py": "9816b133ae459766cc9ef31d13dd2073e5bd74ec5cfa451c2a7c3616100a8a09",
     "adr.py": "86e2f49155abd4f4ff9120aa33149a592b5751441cb8c2a2b21f2f3573df3bde",
     "classecon.py": "69979a2e7a67737ce6f21e9b48ad1a73eb5812043de5192f0c813fcbc9a09886",
     "cover.py": "35de23bf13fe0311fe65141ef19e5ec37cd65afeed25e54410e51a2edd42b261",
