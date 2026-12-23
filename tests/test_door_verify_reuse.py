@@ -113,9 +113,16 @@ def test_CONTROL_a_run_that_carries_a_recorder_is_another_program_and_is_run(mon
 
 
 def test_CONTROL_a_build_that_never_had_the_second_long_run_is_untouched(monkeypatch):
+    # (2026-12-22) the run at the chart's depth (`door_chart_depth`, asked for with ``max_bars``) is another run with its
+    # own clock, never the reuse's: this store holds 1,500 bars, so it is as long as the long run and is counted apart
+    deep, real = [], ssl.run
+    monkeypatch.setattr(ssl, "run", lambda source, bars, *a, **k: (k.get("max_bars") and deep.append(len(bars)),
+                                                                   real(source, bars, *a, **k))[1])
     off, runs_off, _ = _checked(monkeypatch, PLAIN, "off", "a 10 day average")
+    deep.clear()
     on, runs_on, _ = _checked(monkeypatch, PLAIN, "on", "a 10 day average")
-    assert _said(on) == _said(off) and runs_on == runs_off and len([n for n, _ in runs_on if n == 1500]) <= 1
+    assert _said(on) == _said(off) and runs_on == runs_off and len(deep) <= 1
+    assert len([n for n, _ in runs_on if n == 1500]) - len(deep) <= 1
 
 
 # ------------------------------------------------------------------ the rule itself: the same run, or it is run

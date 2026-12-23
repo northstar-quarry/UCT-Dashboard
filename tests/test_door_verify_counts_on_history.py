@@ -45,7 +45,8 @@ def _stub(monkeypatch):
 def test_THE_FINDING_a_signal_is_counted_on_the_charts_history(monkeypatch):
     asked = _stub(monkeypatch)
     v = dsv.verify_js(NEW_HIGH, "mark new 52-week highs", CHART)
-    assert v.ran and asked == [1500]
+    # (2026-12-22) ...and the store is asked once for the chart's depth (`door_chart_depth`): it holds no more, so no run
+    assert v.ran and asked == [1500, 12500]
     assert v.facts["bars"] == 1500
     hi = next(e for e in v.facts["events"] if e["key"] == "hi")
     short = dsv.verify_js(NEW_HIGH, "mark new 52-week highs", CHART, list(LONG[-260:]))
@@ -58,7 +59,8 @@ def test_CONTROL_a_build_with_no_signal_and_a_short_warm_up_is_not_run_again(mon
     asked = _stub(monkeypatch)
     v = dsv.verify_js(PLAIN, "a 10 day average", CHART)
     # (2026-12-14) the history is read once to catch a late throw (`LONGER_RUN_MAX_S`); the counts stay on 260 bars
-    assert v.ran and asked in ([], [1500]) and v.facts["bars"] == 260
+    # (2026-12-22) ...and asked once for the chart's depth (`door_chart_depth`); 1,500 bars that agree change nothing
+    assert v.ran and asked in ([], [1500], [1500, 12500]) and v.facts["bars"] == 260
 
 
 def test_THE_RULE_a_line_that_warms_up_past_a_quarter_of_the_bars_is_counted_long():
