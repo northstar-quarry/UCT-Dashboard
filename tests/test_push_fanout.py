@@ -75,25 +75,27 @@ class _Sync:
 class TestOff:
     def test_off_is_exactly_web_push_dispatch(self, monkeypatch):
         seen = []
-        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None: seen.append((uid, t, b, url, tag)) or True)
+        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None, category=None:
+                            seen.append((uid, t, b, url, tag, category)) or True)
         monkeypatch.setattr(ap, "_conn", lambda: pytest.fail("flag off reached the app tables"))
         monkeypatch.setattr(ap, "_executor", None)
         assert pf.dispatch("u1", "T", "B", url="/x", tag="t", category="catalysts") is True
-        assert seen == [("u1", "T", "B", "/x", "t")]
+        # the same values, plus the kind: browser push answers to the member's switch for it (Lane E2)
+        assert seen == [("u1", "T", "B", "/x", "t", "catalysts")]
         assert ap._executor is None
 
     def test_off_with_keys_set_still_never_touches_the_app_channel(self, monkeypatch):
         """Keys may be on Railway before the flag flips: the flag alone decides."""
         _arm_app(monkeypatch, enabled=False)
         seen = []
-        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None: seen.append(uid) or True)
+        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None, category=None: seen.append(uid) or True)
         monkeypatch.setattr(ap, "_get_executor", lambda: pytest.fail("flag off queued an app job"))
         assert pf.dispatch("u1", "T", "B") is True and seen == ["u1"]
 
     def test_on_but_apns_unconfigured_is_also_web_push_dispatch(self, monkeypatch):
         monkeypatch.setenv("APP_PUSH_ENABLED", "1")
         seen = []
-        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None: seen.append(uid) or True)
+        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None, category=None: seen.append(uid) or True)
         assert pf.dispatch("u1", "T", "B") is True and seen == ["u1"]
 
     def test_never_raises(self, monkeypatch):
@@ -148,16 +150,19 @@ class TestArmed:
         pf.dispatch("u1", "T", "B", category="catalysts")
         assert web == [APPLE]
 
-    def test_app_category_off_still_silences_apple_web_push(self, sync, wire):
-        """App wins: a member who switched a kind off in the app must not get it on the same
-        iPhone through the home-screen web app instead."""
+    def test_a_kind_switched_off_is_off_on_every_device(self, sync, wire):
+        """One set of switches (Lane E2): a kind switched off, in the app or in Settings on the website, reaches
+        neither the phone nor any browser (it once still reached desktop browsers: the switches were the phone's
+        alone). Another kind still reaches both."""
         apple, web = wire
         ap.register("u1", TOKEN, platform="ios", bundle_id=BUNDLE)
         ap.set_prefs("u1", categories={"catalysts": False})
         _browser_sub("u1", APPLE)
         _browser_sub("u1", FCM)
         pf.dispatch("u1", "T", "B", category="catalysts")
-        assert apple == [] and web == [FCM]
+        assert apple == [] and web == []
+        pf.dispatch("u1", "T", "B", category="calendar")
+        assert len(apple) == 1 and web == [FCM]
 
     def test_app_goes_before_web(self, sync, monkeypatch):
         order = []

@@ -845,6 +845,20 @@ const W6T5_MEMBERS = {
       return realsNoNa(a[0], 'array.abs').map((v) => Math.abs(v))
     },
   },
+  // ⭐⭐ ENGINE 135 — each element's distance from the mean in standard deviations (of the whole list, not a sample). An
+  // `na` element is left out of both and stays `na`; a list whose values are all the same answers 1 for each
+  // (`hist-check-24`: five lists).
+  'array.standardize': {
+    args: ['array'], returns: 'array',
+    fn: (a, budget) => {
+      budget.charge('ARRAY_OPERATIONS', a[0].length)
+      budget.peak('ARRAY_ELEMENTS', a[0].length)
+      const xs = realsOf(a[0], 'array.standardize')
+      const m = xs.length ? meanOf(xs) : NaN
+      const sd = Math.sqrt(xs.reduce((s, v) => s + (v - m) * (v - m), 0) / xs.length)
+      return a[0].map((v) => (Number.isNaN(v) ? NaN : sd === 0 ? 1 : (v - m) / sd))
+    },
+  },
   'array.join': {
     args: ['array', 'string'], returns: 'string', minArgs: 1, maxArgs: 2,
     fn: (a, budget) => {
@@ -1283,7 +1297,7 @@ export { RuntimeLimitError }
 const READS_ALL = new Set(['array.indexof', 'array.includes', 'array.sort_indices', 'array.max', 'array.min',
   'array.sum', 'array.avg', 'array.median', 'array.stdev',
   // ⭐ W6-T5 — every new member that compares, reduces or formats the elements
-  'array.lastindexof', 'array.range', 'array.abs', 'array.join', 'array.variance', 'array.covariance',
+  'array.lastindexof', 'array.range', 'array.abs', 'array.standardize', 'array.join', 'array.variance', 'array.covariance',
   'array.percentile_nearest_rank', 'array.sort', 'array.every', 'array.some', 'array.mode',
   // ⭐ UDT unit — the binary searches compare every element
   'array.binary_search', 'array.binary_search_leftmost', 'array.binary_search_rightmost'])
@@ -1316,7 +1330,7 @@ const ARRAY_WRITES = Object.freeze({
   [ALERT_EMIT]: 'none',
   // ⭐ W19-R2 / W6-T5
   'array.fill': 'elements', 'array.insert': 'size', 'array.reverse': 'elements', 'array.sort': 'elements',
-  'array.lastindexof': 'none', 'array.range': 'none', 'array.abs': 'none', 'array.join': 'none',
+  'array.lastindexof': 'none', 'array.range': 'none', 'array.abs': 'none', 'array.standardize': 'none', 'array.join': 'none',
   'array.variance': 'none', 'array.covariance': 'none', 'array.percentile_nearest_rank': 'none',
   'array.every': 'none', 'array.some': 'none', 'array.mode': 'none',
   // ⭐ UDT unit

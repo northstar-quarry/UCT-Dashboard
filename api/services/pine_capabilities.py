@@ -48,9 +48,14 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 # ⭐⭐ WS-C (2026-10-31) — `conditional-ta`: a `ta.*` CALL WRITTEN INSIDE a block
 # that does not run on every bar (an `if` / `else` / `switch` arm, a `for` /
 # `while` body) or inside a user function's body. Pine keeps such a call's
-# history PER CALL SITE (C48, `vw-call-site-history`), which the runtime lane
-# serves for `ta.sma` / `ta.ema` in a root-level block and refuses by name
-# (`runtime:conditional-history`, R4) everywhere else.
+# history PER CALL SITE (C48, `vw-call-site-history`). Since engine 133 the runtime
+# lane counts every `ta.*` but `ta.vwap(source)` and `ta.sar` over its own runs in an
+# `if`, a `?:` arm, a per-bar `switch` and a function called in any of them
+# (docs/pine/evidence/2026-12-22-history-per-run). Since engine 135 (#6128) it also steps a
+# `ta.*` in a loop, one value a bar, for the calls `pineRuntimeFrontend.js::PER_LOOP` lists
+# (`runtime/__tests__/historyPerRunArms.test.js`), and `ta.vwap(source, anchor)` in a
+# block; any other `ta.*` in a loop, and `ta.sar` in a block that skips bars, are still
+# refused by name (`runtime:conditional-history`).
 #
 # ⛔ BLOCK-AWARE, NOT "the script has an `if` and a `ta.`". The header line's own
 # condition (`if ta.crossover(a, b)`) runs every bar and does NOT count; only a
@@ -343,7 +348,8 @@ OBJ_IDS = tuple("obj:" + f for f in OBJECT_FAMILIES) + ("obj:delete", "obj:gette
 #: Declared by every readable script, so no script is admitted by naming nothing.
 CORE_ID = "core"
 #: C1 (review 2026-11-13): the collection NAMESPACES, each its own capability, so `core` does not
-#: admit a whole namespace no capture exercised (`matrix` and `map` have no runtime-on capture).
+#: admit a whole namespace no capture exercised (`map` has no committed runtime-on capture; `matrix` was
+#: admitted at engine 133 on its own, docs/pine/evidence/2026-12-22-matrix-grids).
 #: Every OTHER built-in (ta.*, str.*, math.*, timeframe.*, plotshape ...) rides `core`: core admits
 #: every built-in the runtime implements; the runtime front end's named refusals (pine:builtin,
 #: runtime:conditional-history ...) and the graph/runtime differential are that net (EVIDENCE).

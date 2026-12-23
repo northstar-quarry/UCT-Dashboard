@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 135: how a number, a date, a volume and a true/false are written as text, read off `hist-check-39` and `hist-check-40` (NYSE:RDDT 1D). Each rule, broken once, must turn its rail red. (Replaces the N01 decimal-tie withholds, which those readings answered, and the `format.volume` set.)",
+ "mutants": [
+  {
+   "id": "TX1",
+   "mutant": "a tie in `str.format` rounds up, as `str.tostring` does",
+   "file": "app/src/components/chart/engine/pineTextFormat.js",
+   "from": "last % 2 === 1))",
+   "to": "true))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/strFormat.vendor.test.js",
+   "expectRed": "B3"
+  },
+  {
+   "id": "TX2",
+   "mutant": "a negative that rounds to nothing loses its minus in `str.format`",
+   "file": "app/src/components/chart/engine/pineTextFormat.js",
+   "from": "decimalText(n, p, evenDigits, true)",
+   "to": "decimalText(n, p, evenDigits, false)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/strFormat.vendor.test.js",
+   "expectRed": "B3"
+  },
+  {
+   "id": "TX3",
+   "mutant": "the minus goes after the words of a pattern",
+   "file": "app/src/components/chart/engine/pineTextFormat.js",
+   "from": "{ prefix: `-${p.prefix}`, suffix: p.suffix }",
+   "to": "{ prefix: `${p.prefix}-`, suffix: p.suffix }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/strFormat.vendor.test.js",
+   "expectRed": "53 rows"
+  },
+  {
+   "id": "TX4",
+   "mutant": "a pattern with no `0` loses its one required digit",
+   "file": "app/src/components/chart/engine/pineTextFormat.js",
+   "from": "if (digits.length) minInt = 1",
+   "to": "if (digits.length) minInt = 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/strFormat.vendor.test.js",
+   "expectRed": "53 rows"
+  },
+  {
+   "id": "TX5",
+   "mutant": "groups are always of three",
+   "file": "app/src/components/chart/engine/pineTextFormat.js",
+   "from": "(\\\\d{${p.group}})",
+   "to": "(\\\\d{3})",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/strTostringFormat.vendor.test.js",
+   "expectRed": "by the size the pattern spells"
+  },
+  {
+   "id": "TX6",
+   "mutant": "a sum handed to `str.format` is joined text again",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "messageNumber && !joinsText(node, scope)",
+   "to": "messageNumber && false && !joinsText(node, scope)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/strFormat.vendor.test.js",
+   "expectRed": "a sum is one number"
+  },
+  {
+   "id": "TX7",
+   "mutant": "a true/false prints as 1 / 0 in the drawing lane",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (ast && (rawTrees ? writtenTest(ast)",
+   "to": "if (false && (rawTrees ? writtenTest(ast)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/strFormat.vendor.test.js",
+   "expectRed": "a true/false is a word"
+  },
+  {
+   "id": "TX8",
+   "mutant": "`K` is dropped from `format.volume`",
+   "file": "app/src/components/chart/engine/pineTextFormat.js",
+   "from": ", [1e3, 'K']]",
+   "to": "]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/strTostringFormat.vendor.test.js",
+   "expectRed": "below a thousand"
+  },
+  {
+   "id": "TX9",
+   "mutant": "a format chosen as the script runs is not read as `format.volume` and its kin",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return str(node.name.slice('format.'.length))",
+   "to": "return str('#')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/rtFormatVolume.test.js",
+   "expectRed": "chosen as the script runs"
+  },
+  {
+   "id": "RTV-2",
+   "mutant": "a volume the formatter withholds is printed (as nothing) instead of stopping the run by name",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "  const s = formatNumber(v, f)\n  if (s !== null) return s\n",
+   "to": "  const s = formatNumber(v, f) ?? ''\n  if (s !== null) return s\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/rtFormatVolume.test.js",
+   "expectRed": "a tie at the third decimal"
+  }
+ ]
+}

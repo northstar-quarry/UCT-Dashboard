@@ -11,6 +11,8 @@
 // reached through AuthGuard today; it still says the paid-only truth rather than "Free Plan".
 import styles from '../Settings.module.css'
 import { useBillingMode } from '../../lib/billingMode'
+import { SetRow } from './SettingsKit'
+import UIcon from '../../components/ui/UIcon'
 
 const PRO_PRICE = '$200/mo'
 
@@ -76,6 +78,59 @@ export default function PlanAccess({ user, plan, trial, onSubscribe }) {
             Subscribe to Pro ({PRO_PRICE})
           </button>
         </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The Settings plan card for a Pro (or complimentary) account.
+ *
+ * ⛔ INSIDE THE PHONE APPS (billingMode() !== 'web') THIS IS ACCOUNT INFORMATION ONLY: the plan's name, its status
+ * and the renewal or end date. No price, no "Manage billing", no change-plan or upgrade control, no link that leads
+ * to a purchase page, and no sentence about paying or plan changes elsewhere (App Store 3.1.1 / 3.1.3; owner
+ * decision 2026-12-22, Lane E2). The website and the desktop app keep the price and the Stripe billing button.
+ * PlanAccess.test.jsx renders both modes.
+ */
+export function ProPlan({ isComped = false, isCanceling = false, renewsOn = null, renewalDays = null, onManageBilling, billingLoading = false }) {
+  const sellsHere = useBillingMode() === 'web'
+  return (
+    <div data-testid="settings-pro-plan">
+      <div className={styles.planHeader}>
+        <span className={styles.activeDot} />
+        <span className={styles.planTitle}>{isComped ? 'Pro, complimentary' : 'Pro'}</span>
+        {!isComped && sellsHere && <span className={styles.planPrice}>$200 a month</span>}
+        <span className={`${styles.statusPill} ${
+          isCanceling ? styles.statusCanceling :
+          isComped ? styles.statusComped :
+          styles.statusActive
+        }`} style={{ marginLeft: 'auto' }}>
+          {isCanceling ? 'Canceling' : isComped ? 'Comped' : 'Active'}
+        </span>
+      </div>
+
+      {!isComped && (
+        <div className={styles.subDetails}>
+          {renewsOn && (
+            <SetRow
+              label={isCanceling ? 'Access ends' : 'Renews'}
+              hint={isCanceling ? 'You keep everything until then.' : sellsHere ? 'Billed monthly.' : undefined}
+            >
+              <span style={{ fontSize: 13.5, color: 'var(--set-bright)' }}>{renewsOn}</span>
+              {renewalDays != null && renewalDays >= 0 && (
+                <span className={styles.daysTag}>{renewalDays === 0 ? 'today' : `in ${renewalDays} day${renewalDays === 1 ? '' : 's'}`}</span>
+              )}
+            </SetRow>
+          )}
+          {sellsHere && (
+            <SetRow label="Payment and invoices" hint="Change your card, download invoices or cancel, on Stripe.">
+              <button type="button" className={styles.btn} onClick={onManageBilling} disabled={billingLoading}>
+                {billingLoading ? 'Opening…' : 'Manage billing'}
+                {!billingLoading && <UIcon name="popOut" size={12} gold={false} />}
+              </button>
+            </SetRow>
+          )}
+        </div>
       )}
     </div>
   )

@@ -136,7 +136,7 @@ export default function TickerCardPopover({ editor }) {
       return true
     }).caretAfterWidgetEmbed().run()
   }
-  const insertChart = () => insert(chartInsertNodes('chart', { symbol, tf: 'D' }, editor?.storage?.uctJournalWidgets?.chartSettings))
+  const insertChart = () => insert(chartInsertNodes('chart', { symbol, tf: 'D' }))
   const insertCard = () => { if (status === 'ok') insert([widgetEmbedNode('tickerCard', payload)]) }
 
   return (

@@ -10,6 +10,8 @@ import { computeFor, columnErrors, externalReadNotices } from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane, timeframeReadSentence } from './scriptColumns'
 import { financialDecision, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
 import { FINANCIAL_KEY, deriveDaysSince, financialChartsOf, financialReadOf } from './pineFinancial'
+import { otherSymbolsDecision } from './evaluability.js'
+import { parseFormula } from './ast/parse.js'
 import './jsLane/install.js'
 
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10)
@@ -101,6 +103,14 @@ describe('(a) the days since a report, on a chart of weeks or months', () => {
       fields: { 'UCT_LATEST_EARNINGS_DAYS_SINCE:D': { ...field, knownFrom: REPORTS[2].knownFrom, points: [REPORTS[2]] } } } }
     const on = (today) => financialDecision('EV-FRL-D0', { ...ctx('W'), ...(today ? { today } : {}), secondary: new Map([[FINANCIAL_KEY, latest]]),
       chartBars: WEEKS }).series.find((r) => r.t === '2025-07-25').c
+    expect([on('2025-07-22'), on(null)]).toEqual([11, 14])
+  })
+
+  it('⭐ and it reaches a formula, which is decided by `otherSymbolsDecision` (it was dropped there)', () => {
+    const def = { id: 'u_days', name: 'days', version: 1, compute: { kind: 'ast', ast: parseFormula("sym('EV-FRD-D0', close)").ast },
+      plots: [{ key: 'value', style: 'line' }], meta: { formulaDataReads: ['EV-FRD-D0'] } }
+    const on = (today) => otherSymbolsDecision(def, { ...ctx('W'), ...(today ? { today } : {}), chartBars: WEEKS })
+      .symbols['EV-FRD-D0'].find((r) => r.t === '2025-07-25').c
     expect([on('2025-07-22'), on(null)]).toEqual([11, 14])
   })
 })

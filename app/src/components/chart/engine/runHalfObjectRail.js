@@ -315,6 +315,9 @@ export function runHalfObjectVerdict({ program, hostRun, sites, payload, bars, t
       const hr = hRows.get(h.o.id)
       const rr = rRows.get(r.o.id)
       if (!hr || !rr) {
+        // ⭐⭐ ENGINE 135 — a text the host holds back (a format chosen as the script runs) is a drawing it LOST, not one it says
+        // is not there: the run's stands, as at a site the host never carried
+        if (rr && !hr && h.o.props && h.o.props.text === null) continue
         if (hr || rr) return refuse(RUN_HALF_OBJECT_RAIL, `${at}: drawn by one lane and not the other`)
         continue
       }

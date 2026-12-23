@@ -181,13 +181,13 @@ describe('⛔ the entry chunk does not statically reach the chart engine', () =>
     expect(engineHits(staticClosure(loader))).toEqual([])
   })
 
-  it('🧪 CONTROL: the lazy settings door in widgetEmbedCore is dynamic, and its target is engine-heavy', () => {
+  it('🧪 CONTROL: the note core has no door to the chart settings at all, and the walk sees a lazy door that exists', () => {
+    // 2026-12-22: a note chart draws the member's main chart, so nothing stamps settings from here any more.
+    const doors = (file) => importsOf(file).dynamics.map((d) => resolve(file, d)).filter(Boolean).map(rel)
     const core = at('pages/journal-2-0/lib/widgetEmbedCore.js')
-    const { statics, dynamics } = importsOf(core)
-    const staticTargets = statics.map((s) => resolve(core, s)).filter(Boolean).map(rel)
-    const dynamicTargets = dynamics.map((s) => resolve(core, s)).filter(Boolean).map(rel)
-    expect(staticTargets).not.toContain('components/chart/pane/ownChartSettings.js')
-    expect(dynamicTargets).toContain('components/chart/pane/ownChartSettings.js')
+    const statics = importsOf(core).statics.map((d) => resolve(core, d)).filter(Boolean).map(rel)
+    expect([...statics, ...doors(core)]).not.toContain('components/chart/pane/ownChartSettings.js')
+    expect(doors(at('pages/journal-2-0/components/notebook/WidgetEmbedView.jsx'))).toContain('pages/journal-2-0/components/notebook/ChartEmbed.jsx')
     expect(engineHits(staticClosure(at('components/chart/pane/ownChartSettings.js'))).length).toBeGreaterThan(0)
   })
 })

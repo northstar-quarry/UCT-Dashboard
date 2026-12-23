@@ -46,11 +46,6 @@ function run(src) {
   const r = execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true })
   return { out: Array.from(r.outputs[0]), ir: built.ir }
 }
-const refusalOf = (src) => {
-  const b = buildRuntimeIr(head + src, { bars: BARS, inputs: {} })
-  expect(b.ok, 'expected a refusal, got a program').toBe(false)
-  return b.refusal
-}
 const same = (got, want, label) => {
   expect(got.length).toBe(want.length)
   let finite = 0
@@ -131,10 +126,9 @@ describe('W4-T7 what STILL refuses by name', () => {
     same(fn.out, root.out, 'global window')
   })
 
-  it('a global bound ONCE still refuses `runtime:function-global-state` (W13 / W14 not read yet)', () => {
-    const r = refusalOf('var x = 0.0\nx := close\ny = x + 1\nf() =>\n    ta.sma(y, 5)\nplot(f())\n')
-    expect(r.guard).toBe('runtime:function-global-state')
-    expect(r.message).toMatch(/bound once/)
+  it('a global bound ONCE is a window of its values at the calls (engine 135, ⚰️ refused until `hist-check-41` c1 to c6 and `-50` e1 to e3 read it)', () => {
+    const fn = run('var x = 0.0\nx := close\ny = x + 1\nf() =>\n    ta.sma(y, 5)\nplot(f())\n')
+    same(fn.out, run('var x = 0.0\nx := close\ny = x + 1\nplot(ta.sma(y, 5))\n').out, 'bound once')
   })
 
   it('the root list still hoists (the frame change moved nothing)', () => {

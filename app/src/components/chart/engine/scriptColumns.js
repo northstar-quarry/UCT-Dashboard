@@ -23,6 +23,8 @@ import { withColumnErrors, columnErrors, otherSymbolReport, withOtherSymbolRepor
 import { notifyColumnsLanded } from './serverCompute.js'
 import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, scriptDocumentAt, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
 import { isBelowADay, DAILY_READ_NO_DAILY_BARS, isoDay, tfBucket } from './ast/interpret'
+import { MONTHS_FROM_WEEKS, MONTHS_FROM_DAY, monthsFromWeeksSentence, monthsFromDaySentence } from './monthsOnWeeks.js'
+export { MONTHS_FROM_WEEKS, MONTHS_FROM_DAY }
 import { barTimeMs, scriptTicker } from './jsLane/packBars.js'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf, storeTickerOf, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
 import { formulaDataReadOf } from './ast/parse.js'
@@ -504,14 +506,6 @@ function pendingPicture(pane, bars) {
   }
   return p.held
 }
-
-/** (2026-12-22) a monthly read on a weekly chart, answered another way than from the days inside each week (`monthsOnDays`) */
-export const MONTHS_FROM_WEEKS = 'script:months-from-weeks'
-export const MONTHS_FROM_DAY = 'script:months-from-day'
-export const monthsFromWeeksSentence = (who) => `UCT holds no daily bars of ${who} here, so on this weekly chart its months are put together `
-  + 'from whole weeks: each can start and end a few days off the calendar month'
-export const monthsFromDaySentence = (who, day) => `Months of ${who} on this weekly chart are the calendar months, from the days inside each week. UCT `
-  + `holds those days here from ${day}: monthly values before that are left blank`
 
 /** `bar.intrabars` on a chart below a day */
 export const SCRIPT_INTRABARS_CHART = 'script:intrabars-chart'

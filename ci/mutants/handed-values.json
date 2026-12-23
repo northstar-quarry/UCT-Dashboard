@@ -1,0 +1,140 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "HV1",
+   "mutant": "a parameter typed as an enum is untyped",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "|| pty.kind === 'udt' || pty.kind === 'enum')) setSlotTy",
+   "to": "|| pty.kind === 'udt')) setSlotTy",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-35"
+  },
+  {
+   "id": "HV2",
+   "mutant": "an untyped parameter compared with an enum is refused",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          if (l === null && r !== null && free(node.left)) l = r\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-35"
+  },
+  {
+   "id": "HV3",
+   "mutant": "an enum is never read as text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (x && enumOf(x, scope) !== null) enumBad.add(x)",
+   "to": "if (x && enumOf(x, scope) !== null) enumOk.add(x)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
+   "expectRed": "never shown"
+  },
+  {
+   "id": "HV4",
+   "mutant": "an enum prints its key",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "v.startsWith('\\u0001enum:') ? v.slice(v.lastIndexOf('\\u0001') + 1) : v)",
+   "to": "v)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
+   "expectRed": "inside a function that takes anything"
+  },
+  {
+   "id": "HV5",
+   "mutant": "a map takes no enum key",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "enumDecls.has(String(k)) ? 'string' : k",
+   "to": "k",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
+   "expectRed": "a map"
+  },
+  {
+   "id": "HV6",
+   "mutant": "a bar back of a text is blank",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": " || consts.some((c) => typeof c === 'string')",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
+   "expectRed": "plain build"
+  },
+  {
+   "id": "HV7",
+   "mutant": "a blank colour has no transparency",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "if (Number.isNaN(c)) return i === 3 ? 100 : 0",
+   "to": "if (Number.isNaN(c)) return 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
+   "expectRed": "blank colour"
+  },
+  {
+   "id": "HV8",
+   "mutant": "the first overload takes every number",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "numWordOf(t) === word)",
+   "to": "word)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
+   "expectRed": "int or float"
+  },
+  {
+   "id": "HV9",
+   "mutant": "half of a whole number is a float",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "join([of(n.left), of(n.right)]) : null",
+   "to": "(n.op === '/' ? 'float' : join([of(n.left), of(n.right)])) : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
+   "expectRed": "int or float"
+  },
+  {
+   "id": "HV10",
+   "mutant": "both arms of a choice run",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return acts || openReads",
+   "to": "return openReads",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
+   "expectRed": "only on the bars"
+  },
+  {
+   "id": "HV11",
+   "mutant": "an empty session is a session",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (wholeDay) args = args.slice(0, 1)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-36"
+  },
+  {
+   "id": "HV12",
+   "mutant": "written text has no method",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "          || prev.kind === 'string' || (prev",
+   "to": "          || (prev",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
+   "expectRed": "written text"
+  },
+  {
+   "id": "HV13",
+   "mutant": "a list of boxes has no type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "tyKey(x) === tyKey(made[0]))) recvTy = made[0]",
+   "to": "tyKey(x) === tyKey(made[0]))) recvTy = recvTy0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-36"
+  },
+  {
+   "id": "HV14",
+   "mutant": "a chain is written out in place whatever its size",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "writtenOutSize(value) > MAX_WRITTEN_OUT)",
+   "to": "writtenOutSize(value) > Infinity)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 --testTimeout=20000 src/components/chart/engine/runtime/__tests__/handedValues.test.js -t \"plain build.*long chain\"",
+   "expectRed": "long chain"
+  },
+  {
+   "id": "HV15",
+   "mutant": "a plotted enum is a number",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (enumOf(arg0, scope) !== null) throw enumRefusal(",
+   "to": "    if (false) throw enumRefusal(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 --testTimeout=20000 src/components/chart/engine/runtime/__tests__/w6Enum.test.js",
+   "expectRed": "an enum value as a number"
+  }
+ ]
+}

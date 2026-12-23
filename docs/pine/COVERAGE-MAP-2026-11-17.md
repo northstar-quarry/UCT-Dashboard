@@ -330,7 +330,7 @@ The other 21 stop on the runtime lane at named walls, each needing its own witne
 - `runtime:conditional-history` (4): per-call-site history beyond `ta.sma`/`ema`/`rma`; C48
   `vw-call-site-history` states the rule, and each kernel needs a capture.
 - `runtime:request-with-state` (3): Q-REQ4, a capture grading a bare v1-v4 `security` over state
-  MATCH.
+  MATCH. (Answered and served by engine 135: `docs/pine/evidence/2026-12-22-history-per-run/EVIDENCE.md`.)
 - `pine:request` (2), `runtime:function-global-state` (2), `runtime:statement` (2) and
   `runtime:history-dynamic-offset` (2).
 - one each of block value, function, colour, lower timeframe, withheld-all and loop.

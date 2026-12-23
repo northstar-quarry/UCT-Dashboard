@@ -191,17 +191,20 @@ describe('⭐ 4. a record\'s own `copy` (shallow)', () => {
 
 describe('⛔ 5. what still refuses, by name', () => {
   it('an overloaded name on a receiver whose type does not settle the choice', () => {
-    const r = refusal(`${TWO_CLR}var f = array.new<float>()\nplot(f.clr())\n`)
+    const r = refusal(`${TWO_CLR}g(x) => x.clr()\nplot(g(array.new<float>()))\n`)
     expect(r.guard).toBe('runtime:udt-method')
-    expect(r.message).toMatch(/does not settle/)
+    // (engine 135) a list held untyped is what it was made of: neither declaration takes numbers, so no such method is found
+    expect(refusal(`${TWO_CLR}var f = array.new<float>()\nplot(f.clr())\n`).guard).toBe('runtime:call-undeclared-builtin-state')
   })
   it('an overloaded name on a receiver this lane cannot type at all', () => {
     const r = refusal(`${DOT_CND}g(x) => x.mk()\nplot(g(Dot.new()))\n`)
     expect(r.guard).toBe('runtime:udt-method')
     expect(r.message).toMatch(/cannot tell here/)
   })
-  it('two overloads this lane cannot tell apart (`int` and `float` are one number type)', () => {
-    const r = refusal('method m(int x) =>\n    x * 0 + 1\nmethod m(float x) =>\n    x * 0 + 2\nplot(close.m())\n')
+  // ⚰️ refused until engine 135 (`hist-check-36` o1 - o3): how the number is written tells `int` from `float`
+  it('an `int` and a `float` overload: a price is a float; two `int` ones stay refused', () => {
+    expect(run('method m(int x) =>\n    x * 0 + 1\nmethod m(float x) =>\n    x * 0 + 2\nplot(close.m())\n')[0].every((x) => x === 2)).toBe(true)
+    const r = refusal('method m(int x) =>\n    x * 0 + 1\nmethod m(int x) =>\n    x * 0 + 2\nplot(bar_index.m())\n')
     expect(r.guard).toBe('runtime:udt-method')
     expect(r.message).toMatch(/cannot tell apart/)
   })

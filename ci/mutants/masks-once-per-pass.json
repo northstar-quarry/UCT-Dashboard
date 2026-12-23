@@ -1,0 +1,141 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "a drawn value's masks are worked out once per pass, and an answer never serves another question.",
+ "mutants": [
+  {
+   "id": "MO-1",
+   "mutant": "the answer is worked out at every ask",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  if (!kept.has(node)) kept.set(node, make())\n  return kept.get(node)",
+   "to": "  return make()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "worked out once, and the second ask"
+  },
+  {
+   "id": "MO-2",
+   "mutant": "a probe run is served the plain answer",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "typeof opts.prefixProbe === 'number' || opts.siteOverride instanceof Map || opts.lostOnly || scalars) return make()",
+   "to": "opts.siteOverride instanceof Map || opts.lostOnly || scalars) return make()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "are other questions"
+  },
+  {
+   "id": "MO-3",
+   "mutant": "an overridden run is served the plain answer",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "typeof opts.prefixProbe === 'number' || opts.siteOverride instanceof Map || opts.lostOnly || scalars) return make()",
+   "to": "typeof opts.prefixProbe === 'number' || opts.lostOnly || scalars) return make()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "are other questions"
+  },
+  {
+   "id": "MO-4",
+   "mutant": "a run that asks for the lost bars is served the plain answer",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "typeof opts.prefixProbe === 'number' || opts.siteOverride instanceof Map || opts.lostOnly || scalars) return make()",
+   "to": "typeof opts.prefixProbe === 'number' || opts.siteOverride instanceof Map || scalars) return make()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "are other questions"
+  },
+  {
+   "id": "MO-5",
+   "mutant": "a run with its own scalars is served the plain answer",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "opts.siteOverride instanceof Map || opts.lostOnly || scalars) return make()",
+   "to": "opts.siteOverride instanceof Map || opts.lostOnly) return make()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "are other questions"
+  },
+  {
+   "id": "MO-6",
+   "mutant": "the answer over one set of bars serves another",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "at(at(at(store, what), bars), [",
+   "to": "at(at(at(store, what), what), [",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "are other questions"
+  },
+  {
+   "id": "MO-7",
+   "mutant": "the timeframe is not part of the question",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "[opts.tf, opts.newestBarIsForming,",
+   "to": "[opts.newestBarIsForming,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "are other questions"
+  },
+  {
+   "id": "MO-8",
+   "mutant": "whether the newest bar is forming is not part of the question",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "[opts.tf, opts.newestBarIsForming,",
+   "to": "[opts.tf,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "are other questions"
+  },
+  {
+   "id": "MO-9",
+   "mutant": "a drawing and a plot share one answer",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    opts.varOriginOnly === true, opts.barIndexAbsolute === true, opts.barIndexUse]",
+   "to": "    opts.barIndexAbsolute === true, opts.barIndexUse]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "are other questions"
+  },
+  {
+   "id": "MO-10",
+   "mutant": "the bar-index rule is not part of the question",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "opts.varOriginOnly === true, opts.barIndexAbsolute === true, opts.barIndexUse]",
+   "to": "opts.varOriginOnly === true, opts.barIndexUse]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "are other questions"
+  },
+  {
+   "id": "MO-11",
+   "mutant": "how a bar index is used is not part of the question",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "opts.barIndexAbsolute === true, opts.barIndexUse].join",
+   "to": "opts.barIndexAbsolute === true].join",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "are other questions"
+  },
+  {
+   "id": "MO-12",
+   "mutant": "the kept mask itself is handed out",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  return got.mask.slice()",
+   "to": "  return got.mask",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "never reaches the next"
+  },
+  {
+   "id": "MO-13",
+   "mutant": "the reason is not said to the caller",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  nameChartClock(opts, [got.code], opts.tf)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "worked out once, and the second ask"
+  },
+  {
+   "id": "MO-14",
+   "mutant": "the bars are not said to the caller",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "  if (got.code === VAR_ORIGIN_BARS) sinkPerBar(opts, VAR_ORIGIN_BARS, got.mask)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "worked out once, and the second ask"
+  },
+  {
+   "id": "MO-15",
+   "mutant": "a window's source is worked out at every ask",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "const colOf = (node) => oncePerPass('hole-sources', node, bars, scalars, opts, () => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n))",
+   "to": "const colOf = (node) => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/maskOnce.test.js",
+   "expectRed": "worked out once, and the second ask"
+  }
+ ]
+}
