@@ -1,5 +1,6 @@
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import useLazyCounts from './useLazyCounts'
+import useFloatMenu from './floatMenus'
 import { capToTopN, withPool } from './counts'
 import { GROUPS, groupOf } from './screenGroups'
 import { emptyReason, presenceKeys, usePresence, REASON_SHORT } from './emptyReason'
@@ -11,6 +12,7 @@ import styles from './FocusScreener.module.css'
 import menuStyles from './FocusMenus.module.css'
 
 const norm = s => String(s || '').toLowerCase()
+const PICKER = { width: 640, height: 620 } // .screenMenu's own size, for when it floats
 // Phones (spec 2026-10-16 s3): the picker opens as a bottom sheet. Decided when it OPENS, from
 // matchMedia read then, never from a hook seeded at mount (stale at first paint on a phone).
 const isPhoneNow = () => typeof window !== 'undefined' && window.matchMedia?.(MQ.phone)?.matches === true
@@ -51,20 +53,26 @@ export default function ScreenMenu({ currentName, currentId, isEdited, count, co
   const openMenu = () => { setAsSheet(isPhoneNow()); setOpen(true) }
   const btn = useRef(null), box = useRef(null)
   const uid = useId()
+  const float = useFloatMenu(open && !asSheet, btn, PICKER)
+  // Floating, the menu is not inside `box`. It is known by its id, never by a ref: its search box takes
+  // focus while the menu is being mounted, before a ref to it is set, and that focus must not close it.
+  const popId = `${uid}-screens`
+  const inside = useCallback(el => !!(box.current?.contains(el) || el?.closest?.('[data-screen-menu]')?.id === popId), [popId])
   useEffect(() => {
     // The bottom sheet is portalled outside `box` and closes on its own backdrop: no outside-tap here.
     if (!open || asSheet) return undefined
     // pointerdown, not mousedown: touch and pen fire pointer events first; no focus is stolen
-    const onDown = e => { if (!box.current?.contains(e.target)) { setOpen(false); setQ('') } }
-    document.addEventListener('pointerdown', onDown)
-    return () => document.removeEventListener('pointerdown', onDown)
-  }, [open, asSheet])
+    const doc = btn.current?.ownerDocument || document
+    const onDown = e => { if (!inside(e.target)) { setOpen(false); setQ('') } }
+    doc.addEventListener('pointerdown', onDown)
+    return () => doc.removeEventListener('pointerdown', onDown)
+  }, [open, asSheet, inside])
   const close = () => { setOpen(false); setQ(''); btn.current?.focus() }
   // Tabbing (or any focus move) out of the menu and its trigger closes it, as the Menu primitive
   // does; focus stays where the member sent it. A null relatedTarget (window blur) keeps it open.
   const onBlur = e => {
     const to = e.relatedTarget
-    if (open && !asSheet && to && !box.current?.contains(to)) { setOpen(false); setQ('') }
+    if (open && !asSheet && to && !inside(to)) { setOpen(false); setQ('') }
   }
   // `apiRef.current.open()` opens the menu (never toggles): the joystick hub's screens door.
   useImperativeHandle(apiRef, () => ({ open: () => { setAsSheet(isPhoneNow()); setOpen(true) } }), [])
@@ -120,8 +128,8 @@ export default function ScreenMenu({ currentName, currentId, isEdited, count, co
         </>}
         <svg className={styles.screenChevron} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
       </button>
-      {open && !asSheet && (
-        <div role="dialog" aria-label="Screens" className={`${styles.menu} ${styles.screenMenu}`} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }}>
+      {open && !asSheet && float.draw(
+        <div {...(float.floats ? { id: popId, 'data-screen-menu': '' } : {})} role="dialog" aria-label="Screens" className={`${styles.menu} ${styles.screenMenu}`} style={float.style || undefined} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }}>
           {content}
         </div>
       )}

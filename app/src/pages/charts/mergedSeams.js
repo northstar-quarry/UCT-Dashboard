@@ -122,3 +122,19 @@ export function applyHorizontalDrag(widgets, r, d, minHFor) {
   })
   return { widgets: next, applied }
 }
+
+/** Which of a widget's four edges no seam moves (`seams` = computeSeams of its board, null when the board is
+ *  not merged). A free edge may be resized on a merged board; a shared one moves only with its seam. */
+export function freeEdges(seams, w) {
+  const free = { n: true, e: true, s: true, w: true }
+  if (!seams) return free
+  for (const v of seams.vertical) {
+    if (v.c === w.x + w.w && v.leftIds.includes(w.id)) free.e = false
+    if (v.c === w.x && v.rightIds.includes(w.id)) free.w = false
+  }
+  for (const h of seams.horizontal) {
+    if (h.r === w.y + w.h && h.topIds.includes(w.id)) free.s = false
+    if (h.r === w.y && h.bottomIds.includes(w.id)) free.n = false
+  }
+  return free
+}
