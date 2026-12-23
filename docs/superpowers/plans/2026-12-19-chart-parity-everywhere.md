@@ -70,3 +70,8 @@ Next (owner go 2026-12-22): a "use as my main chart" choice, the other note widg
   Breadth and Fundamentals from their own preference. The note keeps the data it captured.
 - **Replay** (notes and trades) mounts `ChartPane` on the bars revealed so far (`ReplayChart.jsx`): settings, indicators,
   volume, header. Its own lightweight-charts instance is gone.
+  It steps only through bars the chart draws (`BarReplay.jsx`: the member's hours setting, live; a trade made after hours
+  forces its bars on and hides the RTH / EXT switch; a date-only trade is midnight UTC and does not count). A marker's time
+  goes through `chartAdjustTime`: raw UTC put every 5-minute marker on the newest bar.
+- **First-load budget.** The note core loads no chart settings and stores none in a note. Keep chart modules out of
+  `WidgetEmbedView` and `NoteEditorPage`: a breach of `notebook bytes` on master stops every deploy.
