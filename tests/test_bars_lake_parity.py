@@ -428,16 +428,26 @@ def test_the_cells_budget_stops_at_a_whole_symbol_and_resumes_there(world):
 
 
 def test_the_time_budget_is_checked_before_every_symbol_and_read(world):
+    """The clock passes the deadline during the first symbol's first piece read: the pass stops on `time`, that symbol
+    is not reported half-done, and the resume point is that symbol."""
     tmp, per_day, lake = world
-    rows = [r for r in full_store(per_day) if r[1] != "60"]               # every 60 cell needs a piece read
+    rows = full_store(per_day)
+    for sym in ("AAA", "BBB"):
+        rows.remove(next(r for r in rows if r[:2] == (sym, "60")))         # every symbol needs a piece read
     t = [0.0]
+    lk = LP.dir_lake(lake)
+    real_piece = lk.piece
 
-    def clock():
-        t[0] += 1.0
-        return t[0]
-    rep = run_on(tmp, lake, rows, budget_s=4.0, clock=clock)
-    assert rep["stopped"] == "time" and rep["next"] is not None
-    assert rep["totals"]["cells"] == 0 or rep["symbols_done"] < 2
+    def slow_piece(*a, **kw):
+        t[0] = 100.0                                                     # this read took past the deadline
+        return real_piece(*a, **kw)
+    lk.piece = slow_piece
+    db = make_store(tmp / "tb.db", rows)
+    conn = LP.open_store(db)
+    rep = LP.run(conn, lk, [D1, D2, D3], as_of="2026-12-23", budget_s=10.0, clock=lambda: t[0], log=lambda *_: None)
+    conn.close()
+    assert rep["stopped"] == "time" and rep["next"] == 0 and rep["symbols_done"] == 0
+    assert rep["cells"] == [] and rep["totals"]["cells"] == 0
 
 
 def test_the_reads_budget_stops_the_pass(world):
