@@ -207,8 +207,10 @@ const RAW_WRITE_SHAPES = [
 // moment the file stopped existing. That is the mechanism working: an exemption
 // for a write that no longer exists is what excuses the next one.
 const RAW_WRITE_EXCEPTIONS = [
-  ['app/src/components/chart/chartDefaults.js',
-    'it IS the blob — the fifteen keyed sections and the merge allow-list'],
+  ['app/src/components/chart/chartDefaultValues.js',
+    'it IS the blob — CHART_DEFAULTS, the literal the chartDefaults.js entry here excused (its keyed sections), ' +
+    'moved verbatim out of chartDefaults.js by Lane E2 (2026-12-23) so a screen that needs a default value does ' +
+    'not import the engine; chartDefaults re-exports the same objects, and its merge no longer matches a shape'],
   ['app/src/components/chart/IndicatorLibraryDialog.jsx',
     '`volumeProfile` ONLY — a carved-out canvas overlay with NO definition, for which ' +
     '`setIndicatorEnabled` returns its input by identity and the toggle would silently ' +
