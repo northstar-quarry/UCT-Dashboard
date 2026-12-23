@@ -30,6 +30,7 @@ import { quoteNumber, quotePrice } from '../lib/presentation/quoteFormat'
 import { etDate, etTime } from '../lib/presentation/marketTime'
 import ErrorState from '../components/ErrorState'
 import NewAlertDoor from './NewAlertDoor'
+import IndicatorAlertsSection from './IndicatorAlertsSection'
 import { showAppToast } from '../lib/appToast'
 import styles from './AlertsCenter.module.css'
 
@@ -203,6 +204,8 @@ export default function AlertsCenter() {
           </ul>
         </section>
       )}
+      {/* Lane AL (round 3, #3): the member's indicator alerts, below the price alerts (the phone sheet's model). */}
+      <IndicatorAlertsSection docked={docked} shownSym={shownId ? null : hubSym} onShow={openTicker} />
     </div>
     </PullToRefresh>
   )
