@@ -2372,6 +2372,32 @@ FINAL_UNTIL_MIN = 23 * 60 + 30
 FINAL_RETRY_S = 600.0
 FINAL_MIN_SHARE = 0.8
 _final: dict = {"day": None, "tried_at": None, "written": 0, "differed": 0, "result": None}
+# ⭐ (2026-12-23) THE FINAL MARK: the worker's evening D (ffseed_dfirst) may publish a session's daily to devices only once
+# THIS pass has made the served rows the vendor's grouped daily. A stored fact on R2 (the worker cannot read this process),
+# written by the parent when the child reports a pass whose answer was proven ("ok"), never for an unproven one.
+FINAL_MARK_KEY = "bars-final/daily.json"
+
+
+def final_mark(day: int, at: float, written: int, differed: int, held: int) -> bytes:
+    """The mark's bytes: {kind, day (YYYY-MM-DD), at (unix s of the pass), written, differed, held}."""
+    d = str(int(day))
+    return json.dumps({"kind": "bars-daily-final", "day": f"{d[:4]}-{d[4:6]}-{d[6:]}", "at": float(at),
+                       "written": int(written), "differed": int(differed), "held": int(held)},
+                      sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def _publish_final_mark(info: dict) -> bool:
+    """Parent side: upload the mark of a proven pass. Never raises (no mark: the worker publishes no evening D)."""
+    try:
+        from api.services import data_sync
+        body = final_mark(info["day"], info["at"], info["written"], info["differed"], info["held"])
+        ok = bool(data_sync.put_bytes(FINAL_MARK_KEY, body, "application/json"))
+        if not ok:
+            _log.warning("[bars-live] daily final %s: the mark could not be uploaded", info.get("day"))
+        return ok
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-live] daily final mark failed: %s", e)
+        return False
 
 
 def _daily_final_due(now: datetime) -> bool:
@@ -2432,7 +2458,7 @@ def _daily_final_once(last: Optional[dict] = None, now: Optional[datetime] = Non
     n = _write_daily(rows)
     for r in rows:
         last[r[0]] = r
-    _final.update(day=today, written=n, differed=len(rows), result="ok")
+    _final.update(day=today, written=n, differed=len(rows), result="ok", held=len(stored), at=time.time())
     _log.info("[bars-live] daily final %s: %d of %d held rows differed from the vendor's, %d written",
               today, len(rows), len(stored), n)
     return n
@@ -2503,6 +2529,15 @@ def _report_behind(q, last: dict, told: dict) -> None:
         q.put(("behind", today, names))
 
 
+def _final_step(q, last: dict, now: Optional[datetime] = None) -> int:
+    """The child's post-close pass (`_daily_final_once`) and, ONLY for a proven answer, its report to the parent, which
+    publishes the final mark (FINAL_MARK_KEY). Returns the pass's count (-1: unproven, nothing reported)."""
+    n = _daily_final_once(last) if now is None else _daily_final_once(last, now)
+    if isinstance(n, int) and n >= 0 and _final.get("result") == "ok":
+        q.put(("final", 0, {k: _final[k] for k in ("day", "at", "written", "differed", "held")}))
+    return n
+
+
 def _daily_child(q, poll_s: float) -> None:
     """Long-lived child process: poll, write, and report (time, rows, NEW tickers) to
     the parent. Only new tickers cross the pipe, so a report is a few bytes."""
@@ -2519,7 +2554,7 @@ def _daily_child(q, poll_s: float) -> None:
                     q.put(("ok", n, sorted(fresh)))
                 _report_behind(q, last, told)
             elif enabled() and _daily_final_due(datetime.now(_ET)):
-                _daily_final_once(last)
+                _final_step(q, last)
         except Exception as e:  # noqa: BLE001
             try:
                 q.put(("err", 0, str(e)[:200]))
@@ -2531,6 +2566,9 @@ def _daily_child(q, poll_s: float) -> None:
 def apply_daily_report(msg) -> None:
     """Parent side of the child's report."""
     kind, n, payload = msg
+    if kind == "final":
+        _publish_final_mark(payload)
+        return
     if kind == "behind":
         _start_reach(payload, n)
         return

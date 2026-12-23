@@ -2195,6 +2195,14 @@ def _write_delta_base(asof: date, m: dict) -> None:
                     "the session's own build)", asof)
 
 
+def entry_build(m: dict, tf: str, side: str = "tfs") -> str:
+    """The build of `m`'s pack of `tf`: the entry's own `build` where it names one (an evening D publish,
+    ffseed_dfirst), else the manifest's. The device engine reads it the same way (engine.js `_entryAt`)."""
+    e = (m.get(side) or {}).get(tf)
+    own = e.get("build") if isinstance(e, dict) else None
+    return own if isinstance(own, str) and own else m["build"]
+
+
 def attach_delta(tf: str, data: bytes, entry: dict, base_m: Optional[dict], asof_iso: str,
                  upload: Callable[[str, bytes], bool]) -> Optional[dict]:
     """Build, PROVE (ffseed_delta.verify_delta) and upload the delta base -> this build for one
@@ -2203,7 +2211,9 @@ def attach_delta(tf: str, data: bytes, entry: dict, base_m: Optional[dict], asof
     try:
         if not base_m or tf not in (base_m.get("tfs") or {}):
             return None
-        base_build = base_m["build"]
+        # (2026-12-23, ffseed_dfirst) an entry may name its OWN build: the D of an evening publish sits in a manifest of
+        # the build before (`dfirst`). The delta's base is the build of the pack devices hold for THIS timeframe.
+        base_build = entry_build(base_m, tf)
         base = _base_pack(base_m["tfs"][tf], base_build, tf)
         if base is None:
             log.warning("[ffseed] no verified base pack %s/%s: no delta", base_build, tf)
@@ -2293,6 +2303,10 @@ def build_and_publish(**kw) -> dict:
                 break
             if i + 1 < len(cands):
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
+        # (2026-12-23) THE EVENING D's CHAIN (ffseed_dfirst): devices that took the evening D hold its build and take this
+        # delta from it; a device still on the build before takes the evening entry's own delta first (engine.js `_chainStep`)
+        from api.services import ffseed_dfirst
+        ffseed_dfirst.chain_onto(tf, entry, v2_view(published) if v2 else published, asof.isoformat())
         _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-{tf}" if v2 else tf, data)
 
     def on_ext(tf, data, entry):
@@ -2719,6 +2733,12 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     bars_junk_remove.before_build(asof)    # (BARS_JUNK_REMOVE_WORKER, off) the fallback vendor's bars Massive never printed
     from api.services import bars_derive_backfill
     bars_derive_backfill.before_build(asof)    # (BARS_DERIVE_FROM_BASE, off) each derived bar its stored base's
+    # (2026-12-23, FFSEED_D_FIRST, off by default) THE SESSION'S DAILY FIRST: once bars-api's own daily of the session is
+    # final, the D pack is built and published BEFORE the hours of intraday passes below, so every device's daily copy is
+    # fresh from ~20:30 ET instead of from this build's publish. Never raises; on any doubt it publishes nothing.
+    if not forced:
+        from api.services import ffseed_dfirst
+        ffseed_dfirst.run(asof)
     from api.services import ffseed_intraday as intraday
     from api.services import ffseed_onemin as onemin
     if onemin.backfill_enabled():
@@ -2747,7 +2767,8 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     # above takes minutes; a read made before them would be that much older than bars-api's.
     from api.services import ffseed_daily_final
     ffseed_daily_final.before_build(asof)    # (FFSEED_DAILY_FINAL) one vendor read, proven or nothing written
-    from api.services import ffseed_parallel
+    from api.services import ffseed_parallel, ffseed_dfirst
+    ffseed_dfirst.after_its_minute()    # (never the evening D's build id: its keys are immutable at the edge)
     with ffseed_parallel.nightly_packs():
         m = build_and_publish(asof=asof)
     return _night_done(asof, m, forced)
