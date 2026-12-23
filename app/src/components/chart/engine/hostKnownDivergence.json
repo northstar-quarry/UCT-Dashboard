@@ -165,6 +165,27 @@
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of heat-map-seasons-rddt-1d-2026-09-28, heat-map-seasons-spy-1d-2026-10-03 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
+   "slug": "hist-check-40-rddt",
+   "sha256": "5f1f127ace05ae3ac71fdb5d2d12429741ad9213dfc5a8db5bcbbee20b4cc365",
+   "title": "Hist Check 40",
+   "source": "tests/fixtures/vendor/harness/hist-check-40-rddt-1d-2026-12-22.json",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-40-rddt-1d-2026-12-22) it draws something that differs from TradingView: labels text of label #35: TradingView \"12.3\", ours null",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-40-rddt-1d-2026-12-22",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #35: TradingView \"12.3\", ours null"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-40-rddt-1d-2026-12-22 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
    "slug": "htf-candle-footprint-cartel-console",
    "sha256": "e0db92075b2e1421b0c47c26b26de7ad5fe52fd6313971d6edbf6a28c9d4b538",
    "title": "HTF Candle Footprint [Cartel Console]",
@@ -796,7 +817,7 @@
    "sha256": "aed6aa3bd544d3440c6310587e7c52e56ee691a3d0667fb497d1efa55374760c",
    "title": "UCTPROBE_VW_FMT_TIE_READINGS",
    "source": "tools/visual_conformance/probes/vw-fmt-tie-readings.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture vw-fmt-tie-readings-rddt-1d-2026-11-15) it draws something that differs from TradingView: labels text of label #21: TradingView \"T21 0.12345 percent|0.12%\", ours null",
+   "reason": "on a captured NYSE:RDDT 1D chart (capture vw-fmt-tie-readings-rddt-1d-2026-11-15) it draws something that differs from TradingView: labels text of label #27: TradingView \"T27 false spelling|false\", ours \"T27 false spelling|0\"",
    "evidence": {
     "diverge": [
      {
@@ -804,41 +825,13 @@
       "symbol": "NYSE:RDDT",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "labels text of label #21: TradingView \"T21 0.12345 percent|0.12%\", ours null"
+      "firstDiverging": "labels text of label #27: TradingView \"T27 false spelling|false\", ours \"T27 false spelling|0\""
      }
     ],
     "match": [],
     "inconclusive": []
    },
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-fmt-tie-readings-rddt-1d-2026-11-15 DIVERGE (MATCH, or INCONCLUSIVE by name)"
-  },
-  {
-   "slug": "vw-format-percent",
-   "sha256": "6247706113c9bc98b4007c02b8ba05c4e4a64882160a13eea2c6658ee8d7d106",
-   "title": "UCTPROBE_VW_FORMAT_PERCENT",
-   "source": "tools/visual_conformance/probes/vw-format-percent.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture vw-format-percent-rddt-1d-2026-11-23-preopen) it draws something that differs from TradingView: tableCells text of cell (1,1) of table #1: TradingView \"0.13%\", ours null",
-   "evidence": {
-    "diverge": [
-     {
-      "capture": "vw-format-percent-rddt-1d-2026-11-23-preopen",
-      "symbol": "NYSE:RDDT",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "tableCells text of cell (1,1) of table #1: TradingView \"0.13%\", ours null"
-     },
-     {
-      "capture": "vw-format-percent-spy-1d-2026-11-23-preopen",
-      "symbol": "AMEX:SPY",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "tableCells text of cell (1,1) of table #1: TradingView \"0.13%\", ours null"
-     }
-    ],
-    "match": [],
-    "inconclusive": []
-   },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-format-percent-rddt-1d-2026-11-23-preopen, vw-format-percent-spy-1d-2026-11-23-preopen DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "vw-h5-format-volume",
@@ -1091,7 +1084,7 @@
    "sha256": "b1ec65396c8a7f41521533a7e2b48ced05d280aeedcb444412ed4ecda89ebc06",
    "title": "UCTPROBE_VW_TF_FORMAT_NUMBER_PATTERNS",
    "source": "tools/visual_conformance/probes/vw-tf-format-number-patterns.pine",
-   "reason": "on a captured AMEX:SPY 1D chart (capture vw-tf-format-number-patterns-spy-1d-2026-11-20) it draws something that differs from TradingView: tableCells text of cell (1,0) of table #1: TradingView \"1 | 163.26 | 145.79 | 2.67 | 127.7 | -1\", ours null",
+   "reason": "on a captured AMEX:SPY 1D chart (capture vw-tf-format-number-patterns-spy-1d-2026-11-20) it draws something that differs from TradingView: tableCells text of cell (1,10) of table #1: TradingView \"-0 | 0 | 0\", ours \"-0 | 0 | 0.001\"",
    "evidence": {
     "diverge": [
      {
@@ -1099,7 +1092,7 @@
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "tableCells text of cell (1,0) of table #1: TradingView \"1 | 163.26 | 145.79 | 2.67 | 127.7 | -1\", ours null"
+      "firstDiverging": "tableCells text of cell (1,10) of table #1: TradingView \"-0 | 0 | 0\", ours \"-0 | 0 | 0.001\""
      }
     ],
     "match": [],

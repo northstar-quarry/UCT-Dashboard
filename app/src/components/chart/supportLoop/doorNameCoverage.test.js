@@ -78,8 +78,10 @@ describe('the probe can say yes, and can say no', () => {
   })
   it('⭐⭐ (train e95) a probe the member\'s paste path refuses is not the name\'s call: the next one is', () => {
     expect(probeName('ta.highestbars', translatePine).probe).toBe('ta.highestbars(close)')
-    expect(serves(probeScript('ta.highestbars(close)')).ok).toBe(false)
-    expect(probeName('ta.highestbars', translatePine, serves).probe).toBe('ta.highestbars(close, 14)')
+    // (engine 135 serves that probe: a paste path that refuses it stands in for one)
+    expect(serves(probeScript('ta.highestbars(close)')).ok).toBe(true)
+    const refusing = (source) => (source === probeScript('ta.highestbars(close)') ? { ok: false, guard: 'pine:install' } : serves(source))
+    expect(probeName('ta.highestbars', translatePine, refusing).probe).toBe('ta.highestbars(close, 14)')
     // CONTROL: a paste path that serves nothing leaves the name known to the door and not reachable
     const none = probeName('ta.sma', translatePine, () => ({ ok: false, guard: 'pine:install' }))
     expect([none.status, none.probe]).toEqual(['call-unmapped', null])
