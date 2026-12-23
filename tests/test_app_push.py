@@ -548,8 +548,32 @@ class TestRoutes:
         assert r.status_code == 200, r.text
         got = client.get("/api/app/push/prefs").json()
         assert got["categories"]["community"] is True and got["quiet_hours"]["start"] == "23:00"
-        assert {c["id"] for c in got["available"]} == set(ap.CATEGORIES)
+        assert {c["id"] for c in got["available"]} == set(ap.offered_categories())
         assert client.put("/api/app/push/prefs", json={"categories": {"nope": True}}).status_code == 400
+
+    # Top-tier audit round 2, R-6 (App Store 2.3.1): a switch for a notification nothing sends is not offered. Lane P
+    # (the push senders) flips each category's `has_sender` to True in the PR that wires its send.
+    NO_SENDER_YET = {"morning_wire", "uct20", "community"}
+
+    def test_switches_with_no_sender_are_not_offered(self, client, monkeypatch):
+        _arm(monkeypatch)
+        offered = {c["id"] for c in client.get("/api/app/push/prefs").json()["available"]}
+        assert offered and not offered & self.NO_SENDER_YET
+        assert offered == set(ap.CATEGORIES) - self.NO_SENDER_YET
+        assert not {c["id"] for c in client.get("/api/app/push/config").json()["categories"]} & self.NO_SENDER_YET
+        put = client.put("/api/app/push/prefs", json={"categories": {"catalysts": False}}).json()
+        assert not {c["id"] for c in put["available"]} & self.NO_SENDER_YET
+
+    def test_a_category_whose_sender_lands_is_offered_again(self, client, monkeypatch):
+        _arm(monkeypatch)
+        monkeypatch.setitem(ap.CATEGORIES, "uct20", {**ap.CATEGORIES["uct20"], "has_sender": True})
+        offered = {c["id"] for c in client.get("/api/app/push/prefs").json()["available"]}
+        assert "uct20" in offered and "morning_wire" not in offered
+
+    def test_has_sender_reads_absent_as_true_and_unknown_as_false(self):
+        assert ap.has_sender("price_alerts") is True
+        assert ap.has_sender("morning_wire") is False
+        assert ap.has_sender("nope") is False
 
     def test_test_route_queues(self, client, monkeypatch):
         _arm(monkeypatch)

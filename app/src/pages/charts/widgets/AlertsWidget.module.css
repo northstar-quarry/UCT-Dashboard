@@ -289,3 +289,22 @@
   margin: 6px 8px;
   overflow-wrap: anywhere;
 }
+
+/* Lane R1: kind / goes off / expires under the quick-add's ticker, side and level (wraps to its own line). */
+.quickOptions { flex: 1 1 100%; }
+/* Lane R1 #2: Renew on an expired row. */
+.renewBtn {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--alerts-gold-strong, var(--ut-gold, #c9a84c)) 55%, transparent);
+  border-radius: var(--radius-md, 6px);
+  background: color-mix(in srgb, var(--alerts-gold-strong, var(--ut-gold, #c9a84c)) 12%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 0.78em;
+  font-weight: 600;
+  cursor: pointer;
+}
+.renewBtn:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 1024px) { .renewBtn { min-height: var(--tap-min, 44px); } }

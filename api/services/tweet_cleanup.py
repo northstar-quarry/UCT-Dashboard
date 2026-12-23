@@ -66,6 +66,10 @@ def run_cleanup() -> int:
         tweet_store.delete_shadow_older_than(days=days)
     except Exception:
         logger.exception("[tweet_cleanup] shadow log prune failed")
+    try:
+        tweet_store.delete_found_authors_older_than(days=days)
+    except Exception:
+        logger.exception("[tweet_cleanup] found-author prune failed")
 
     # PACKET-S CP5 (RG-21 §1e): redact stale vendor text out of
     # catalysts.raw_signals using the SAME TWEET_RETENTION_DAYS window, so the

@@ -695,7 +695,15 @@
  *  runtime/__tests__/requestRegionOwner.test.js, __tests__/vendorHarness/vendorHarness.forInMap.test.js,
  *  __tests__/vendorHarness/vendorHarness.correlationRuntime.test.js, builder/memberPane/correlationBoard.test.js,
  *  builder/memberPane/decisiveReason.test.js. */
-export const SCRIPT_ENGINE_VERSION = 130
+/** 132 = (pine/matrices-complete; 131 is held by another open change) RUNTIME LANE: EVERY `matrix.*` OPERATION. (A) Every array, matrix and
+ *  map member has one written result type (`runtime/collectionResults.js`), read for both spellings, a chained call
+ *  (`m.copy().get(0, 0)`), and a user function's result or untyped argument. (B) The operations that were missing: `mult`, `transpose`,
+ *  `det`, `trace`, `rank`, `inv`, `pinv`, `diff`, `pow`, `median`, `mode`, `reverse`, `swap_rows`, `swap_columns`, `reshape`, `sort`,
+ *  `concat`, `eigenvalues`, `eigenvectors`, `kron` and the `is_` questions. (C) `for row in m` / `for [i, row] in m`. (D) `na` cells, empty
+ *  matrices, left-out arguments and defaults as read on TradingView. Three captures of 2026-12-22, `grid-check-1/2/3-rddt-1d`, every plot
+ *  MATCH; what none of them settles still stops by name (`runtime/matrices.js`, header). Rails: runtime/__tests__/matrixOperations.test.js,
+ *  runtime/__tests__/collectionResults.test.js. */
+export const SCRIPT_ENGINE_VERSION = 132
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

@@ -7,8 +7,11 @@
 import { mergeAlertsWidgetSettings, alertsDefaultsForTheme } from '../alertsWidgetSettings'
 import { getJson, isOffline, captureFailure, readPreferences, readLivePrices } from './captureFetch'
 
-/** The one URL both doors read: ALL of the member's alerts, active and triggered. */
-export const ALERTS_URL = '/api/watchlist-alerts?active_only=false'
+/** The one URL both doors read: ALL of the member's alerts, active and triggered, % move ones included (Lane R1:
+ *  the widget lists every kind, so its Send to Journal and this insert freeze the same list). ⛔ Equal to
+ *  hooks/useWatchlistAlerts `ALL_ALERTS_KEY` (AlertsWidget.options.test.jsx holds them together); a literal, so the
+ *  Notebook's insert imports nothing more. */
+export const ALERTS_URL = '/api/watchlist-alerts?active_only=false&include_moves=true'
 
 /** The alert's level right now. A trendline's level is interpolated/extrapolated from its two anchors
  *  (matches the server-side checker); everything else is the fixed target_price. */
