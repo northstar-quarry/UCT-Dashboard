@@ -18,7 +18,7 @@ export default function PrivacyToggle({ className = '' }) {
       aria-label="Hide amounts"
       title={on ? 'Show amounts' : 'Hide amounts'}
       data-testid="privacy-toggle"
-      onClick={() => setPref(PRIVACY_PREF, on ? 'off' : 'on')}
+      onClick={() => setPref('privacy_mode', on ? 'off' : 'on')}
       style={{ background: 'none', border: 0, padding: 0, margin: '-13px -8px', cursor: 'pointer', color: 'var(--text-muted)', minWidth: 'var(--tap-min, 44px)', minHeight: 'var(--tap-min, 44px)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
     >
       <UIcon name={on ? 'eyeOff' : 'eye'} size={18} gold={false} />

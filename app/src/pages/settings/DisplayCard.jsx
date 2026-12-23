@@ -2,7 +2,7 @@
 //
 // Up and down colours: a colour-blind option, saved per account (the `updown_colors` preference): green/red, or
 // blue/orange, applied through the up/down tokens (lib/displayPrefs.js).
-// Privacy mode: hide the member's own money as "••••" (the `privacy_mode` preference, lib/privacyMode.js); the eye
+// Privacy mode: hide the member's own money as "â€¢â€¢â€¢â€¢" (the `privacy_mode` preference, lib/privacyMode.js); the eye
 // beside the account value is the same switch.
 // Both are applied app-wide by components/a11y/DisplayPrefsHost.jsx; this card only reads and writes the preferences.
 // Lazily loaded by DisplayCardLazy.jsx so the Settings chunk does not grow.
@@ -45,7 +45,7 @@ export default function DisplayCard() {
     <TileCard icon="eyeOff" title={PRIVACY_TITLE}>
       <CheckRow
         checked={privacyOn(prefs?.[PRIVACY_PREF])}
-        onChange={(on) => setPref(PRIVACY_PREF, on ? 'on' : 'off')}
+        onChange={(on) => setPref('privacy_mode', on ? 'on' : 'off')}
         label="Hide my amounts"
         hint="Shows your balances, P&L, position sizes and journal dollar amounts as dots, on every device you sign in on. Market prices still show. The eye beside your account value does the same."
         testId="privacy-row"
