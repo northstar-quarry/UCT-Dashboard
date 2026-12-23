@@ -29,6 +29,7 @@ WHAT A NUMBER MEANS, WHERE THE TWO VENDORS DIFFER (said once, here):
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from datetime import datetime
 
@@ -243,6 +244,24 @@ async def massive_option_quote(symbol: str, strike: float, exp_date: str, cp: st
 
 # ── market caps ───────────────────────────────────────────────────────────────
 
+def _flow_db_caps(symbols: list) -> dict:
+    """The newest market cap the flow DB holds for each name. Blocking: `FlowDB()` opens and checks the file, and the
+    connection waits up to 30 s for a writer."""
+    # Import lazily so this module doesn't hard-fail if flow_db isn't available (some deploys may not have it).
+    try:
+        from api.flow_db import FlowDB
+    except ImportError:
+        from flow_db import FlowDB
+    return FlowDB().get_mktcap_batch(symbols)
+
+
+@functools.lru_cache(maxsize=1)
+def _tls():
+    """One TLS setup for this module's Yahoo calls. A client given none builds its own (reads the CA bundle, on the loop)."""
+    import httpx
+    return httpx.create_ssl_context()
+
+
 async def mktcap_batch(symbols: list) -> dict:
     """
     Market cap for a batch of tickers. Tries the local flow DB first (instant, no external calls;
@@ -263,14 +282,9 @@ async def mktcap_batch(symbols: list) -> dict:
     # ── Path 0: flow DB (fastest — no network, no auth, ~100% coverage on
     # any ticker that's appeared in options flow CSV exports) ──
     try:
-        # Import lazily so this module doesn't hard-fail if flow_db isn't
-        # available (some deploys may not have it).
-        try:
-            from api.flow_db import FlowDB
-        except ImportError:
-            from flow_db import FlowDB
-        flow = FlowDB()
-        flow_mc = flow.get_mktcap_batch(symbols)
+        # ⛔ OFF THE EVENT LOOP (2026-12-23, 15:43Z): read here on the loop, this query held every request on web. The
+        # stack taken as a 94 s freeze began was this call.
+        flow_mc = await asyncio.to_thread(_flow_db_caps, symbols)
         if flow_mc:
             results.update(flow_mc)
             logger.info("[mktcap] flow DB resolved %d/%d", len(flow_mc), len(symbols))
@@ -291,7 +305,8 @@ async def mktcap_batch(symbols: list) -> dict:
                 len(still_missing), still_missing[:5])
     ua = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
           "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-    async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+    tls = await asyncio.to_thread(_tls)
+    async with httpx.AsyncClient(timeout=10.0, follow_redirects=True, verify=tls) as client:
         try:
             resp = await client.get(
                 "https://query1.finance.yahoo.com/v7/finance/quote",
@@ -318,7 +333,7 @@ async def mktcap_batch(symbols: list) -> dict:
     if final_missing:
         logger.info("[mktcap] Yahoo v10 per-symbol fallback for %d: %s",
                     len(final_missing), final_missing[:5])
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True, verify=tls) as client:
             for sym in final_missing[:50]:
                 try:
                     resp = await client.get(
