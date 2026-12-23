@@ -51,6 +51,10 @@ function resultBadge(result) {
 
 const dash = <span className={styles.dash}>—</span>
 
+// Privacy mode (lib/privacyMode.js): the member's own size and dollars, masked as "••••" while it is on. Prices,
+// percents and R stay.
+export const PRIVATE_COLUMNS = new Set(['shares', 'pnlDollar', 'pnlDollarNet', 'fees'])
+
 function cellFor(key, trade, opts) {
   switch (key) {
     case 'symbol': {
@@ -225,12 +229,12 @@ function TradeCard({ trade, onRowAction, reviewedIds, planStatuses }) {
           {resultBadge(trade.result)}
         </span>
         <span className={styles.cardFigures}>
-          <span className={`${styles.cardPnl} ${pnlCls}`}>{moneySigned(net)}</span>
+          <span className={`${styles.cardPnl} ${pnlCls}`} data-private>{moneySigned(net)}</span>
           <span className={styles.cardR}>{fmtR(trade.rMultiple)}</span>
         </span>
       </div>
       <div className={styles.cardMeta}>
-        {fmtShares(trade.shares, !Number.isInteger(trade.shares))} @ {money(trade.entryPrice)} → {money(trade.exitPrice)}
+        <span data-private>{fmtShares(trade.shares, !Number.isInteger(trade.shares))}</span> @ {money(trade.entryPrice)} → {money(trade.exitPrice)}
       </div>
       <div className={styles.cardMeta}>
         {dateShort(trade.entryDate)} – {dateShort(trade.exitDate)}
@@ -358,7 +362,9 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
                     },
                   } : {})}
                 >
-                  {cellFor(c.key, t, { reviewedIds, setups, onUpdateSetup, planStatuses })}
+                  {PRIVATE_COLUMNS.has(c.key)
+                    ? <span data-private>{cellFor(c.key, t, { reviewedIds, setups, onUpdateSetup, planStatuses })}</span>
+                    : cellFor(c.key, t, { reviewedIds, setups, onUpdateSetup, planStatuses })}
                 </td>
               ))}
             </tr>

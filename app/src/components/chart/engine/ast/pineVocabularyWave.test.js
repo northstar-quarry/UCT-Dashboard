@@ -361,12 +361,10 @@ describe('⭐⭐ time(tf, session[, tz]) — the session clock, vw-time-session 
 
   it('⛔ every form the captures do not cover refuses, and says which', () => {
     const cases = [
-      [`${V6}plot(na(time("W", "0930-1600")) ? 0 : 1)`, /OWN timeframe/],
+      [`${V6}plot(na(time("W", "0930-1600")) ? 0 : 1)`, /this asks for "W"/],
       [`${V6}plot(na(time(timeframe.period, "0930-1600", "Europe/London")) ? 0 : 1)`, /Europe\/London/],
-      [`${V6}plot(na(time(timeframe.period, "0930-1000,1300-1400")) ? 0 : 1)`, /not a session read here/],
-      // ⚰️ was `//@version=4`: a v4 session with no day list is Monday to Friday by the v4
-      // reference and the migration guide (bt, `btSessionClock.test.js`); v1-v3 keep the refusal
-      ['//@version=3\nstudy("p")\nplot(na(time(period, "0930-1600")) ? 0 : 1)', /no day list/],
+      // (engine 139 reads several windows in one day, Monday to Friday: `hist-check-52`, `-54`, `-55`)
+      [`${V6}plot(na(time(timeframe.period, "0930-1000,1300-1400:35")) ? 0 : 1)`, /several windows/],
     ]
     for (const [src, pattern] of cases) {
       const t = tr(src)

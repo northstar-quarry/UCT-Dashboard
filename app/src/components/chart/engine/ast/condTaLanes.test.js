@@ -277,9 +277,10 @@ describe("COND-TA — 2b. the #1326 review's sibling shapes on the host lane (F1
     const t = strict(pine(6, 'float p = na', 'if close > open', '    x = close * 2', '    p := (x + 0)[1]', 'plot(p, "v")'))
     expect(t.outputs[0].refusal).toBeFalsy()
     expect(t.blockRuns && t.blockRuns.outputs.map((x) => x.index)).toEqual([0])
-    expect(t.blockRuns.outputs[0].gates[0].why).toMatch(/the history of an expression over `x`/)
-    // ⛔ CONTROL: the same expression over the CHART's series is the chart's history, not gated
-    expect(strict(pine(6, 'float p = na', 'if close > open', '    p := (close + 0)[1]', 'plot(p, "v")')).blockRuns).toBeUndefined()
+    expect(t.blockRuns.outputs[0].gates[0].why).toMatch(/reads the past of an expression/)
+    // ⚰️ the control was `(close + 0)[1]`: an expression written in a block counts the block's runs whatever it reads (engine 139,
+    // `hist-check-76` b8). ⛔ CONTROL: the chart's own series by its name is the chart's history, not gated
+    expect(strict(pine(6, 'float p = na', 'if close > open', '    p := close[1]', 'plot(p, "v")')).blockRuns).toBeUndefined()
   })
 })
 

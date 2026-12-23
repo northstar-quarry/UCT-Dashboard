@@ -93,3 +93,16 @@ test("the non-local path: the typed text own row first (its exact ticker moved u
   expect(tickers(typedFirst([{ ticker: 'GLDD' }, { ticker: 'GLD' }, { ticker: 'GLDM' }], 'gld'))).toEqual(['GLD', 'GLDD', 'GLDM'])
   expect(tickers(typedFirst([], 'zzq'))).toEqual(['>ZZQ'])
 })
+
+// (review of #6108, typed T2) the device lane and the candidate pool list a unit / warrant / right / preferred typed exactly
+// (lib/tickerUniverse rankedCompletions `exactOther`); THE VISIBLE LIST DOES NOT: it is exactly as before, "Go to IDACU" and
+// then the server's answer (null here), OZ (a preferred) typed: "Go to OZ" first, the share under it.
+// Mutation proof (remote runs): the `exactOther === true` gate dropped in rankedCompletions -> LS-T2 red.
+test('LS-T2 an `other` symbol typed exactly: the suggestion list unchanged (the caller keeps "Go to", the shares under it)', async () => {
+  const { ensureCommonShares, rankedCompletions } = await import('../../lib/tickerUniverse')
+  await hold(['OZK', 'AAPL'])
+  await ensureCommonShares({ fetchImpl: async () => ({ ok: true, json: async () => ({ ready: true, rows: [['ZZSM', 'NYSE']], other: ['IDACU', 'OZ'] }) }) })
+  expect(rankedCompletions('IDACU', 3, { exactOther: true }), 'NON-VACUITY: the typed lanes list it').toEqual(['IDACU'])
+  expect(localSuggestionRows('idacu'), 'as before: the instant "Go to" row, then the server').toBeNull()
+  expect(tickers(localSuggestionRows('oz'))).toEqual(['>OZ', 'OZK'])
+})

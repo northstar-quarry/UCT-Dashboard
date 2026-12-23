@@ -25,7 +25,7 @@ api/flow_worker_main.py::oi_morning_push | other | registered by flow_worker_mai
 api/flow_worker_main.py::oi_snapshot_daily | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
 api/flow_worker_main.py::weekly_flow_push | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
 api/j2_attachments_backup.py::j2_attachments_backup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
-api/main.py::<dynamic@8084> | leader | registered in web's lifespan (api/main.py): _add_compass_job's own add_job, the Compass automation jobs (off unless COMPASS_AUTOMATION_ENABLED=1); runs beside member requests until it is moved
+api/main.py::<dynamic@8065> | leader | registered in web's lifespan (api/main.py): _add_compass_job's own add_job, the Compass automation jobs (off unless COMPASS_AUTOMATION_ENABLED=1); runs beside member requests until it is moved
 api/main.py::_buzz_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::_run_index_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::_run_list_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -251,8 +251,8 @@ api/main.py::screener_nightly_watchdog | leader | registered in web's lifespan (
 api/main.py::screener_opt_flow_pull | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::screener_premarket_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::screener_scan_hits_prune | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::screener_scan_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::screener_scan_sweep_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_scan_sweep | jobs | web's jobs process under `scan_sweep` (scan_sweep_jobs.start_in_jobs, in a child process of its own); the leader's job skips while it is moved (jobs_split.leader_runs)
+api/main.py::screener_scan_sweep_catchup_boot | jobs | web's jobs process under `scan_sweep` (scan_sweep_jobs.start_in_jobs, in a child process of its own); the leader's job skips while it is moved (jobs_split.leader_runs)
 api/main.py::screener_scan_sweep_live | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::screener_screen_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::screener_side_pulls_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -269,6 +269,7 @@ api/main.py::study_reminders | leader | registered in web's lifespan (api/main.p
 api/main.py::study_weekly_close | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::substack_poll_hourly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::substack_poll_sunday_burst | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::terminal_refresh_night | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::theme_engine_improve | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::theme_engine_orphans | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::theme_index_prewarm | jobs | jobs_split.MOVABLE: the jobs process builds every theme's base and persists it (<DATA_DIR>/theme_index/); the leader's job steps aside (prewarm_all asks produces_here)
@@ -292,11 +293,12 @@ api/services/authdb_backup.py::authdb_backup_6h | leader | registered from a ser
 api/services/authdb_backup.py::authdb_backup_catchup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/authdb_backup.py::authdb_backup_nightly | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/chart_monitor/deadman.py::_job | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
-api/services/fundamentals_pit/schedule.py::<dynamic@55> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
-api/services/fundamentals_pit/schedule.py::<dynamic@57> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
-api/services/fundamentals_pit/schedule.py::<dynamic@59> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/fundamentals_pit/schedule.py::<dynamic@89> | other | the worker's own scheduler (api/worker_main.py -> start_worker_scheduler -> register_v5_jobs); never in web
+api/services/fundamentals_pit/schedule.py::<dynamic@91> | other | the worker's own scheduler (api/worker_main.py -> start_worker_scheduler -> register_v5_jobs); never in web
+api/services/fundamentals_pit/schedule.py::<dynamic@93> | other | the worker's own scheduler (api/worker_main.py -> start_worker_scheduler -> register_v5_jobs); never in web
 api/services/journal_two/attachment_gc.py::j2_attachment_gc | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/books_audit.py::j2_books_audit_weekly | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/broker/pending_revokes.py::broker_pending_revokes | leader | registered by account_deletion's jobs in web's lifespan: runs beside member requests until it is moved
 api/services/journal_two/earnings_followup.py::<dynamic@511> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/earnings_followup.py::notebook_earnings_followup_catch_up | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/entry_context.py::run_after_broker_sync_blocking | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader

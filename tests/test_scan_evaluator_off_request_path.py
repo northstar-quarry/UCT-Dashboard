@@ -617,6 +617,11 @@ _LIVE_SCHEDULER_SITE = "api/main.py::_run_live_scan_sweep"
 #: classified as one, and its one production caller is named here.
 _CATCHUP_SCHEDULER_SITE = "api/main.py::_run_scan_sweep_catchup"
 
+#: The nightly sweep and its catch-up in a process of their own (2026-12-23): the program `scan_sweep_jobs.command`
+#: starts from web's jobs process. ⛔ NOT A REQUEST PATH: nothing calls `run_child` but that module's `__main__`, and it
+#: exists so that the sweep never shares an interpreter with a request again.
+_CHILD_PROCESS_SITE = "api/services/screener/scan_sweep_jobs.py::run_child"
+
 
 def _sweep_call_sites(overlay=None) -> set:
     """Every `api/**` call of an `_ENTRY_POINTS` function, as ``path::function``.
@@ -673,7 +678,7 @@ def _expected_sweep_call_sites() -> set:
     `main.py` would make the expectation equal the measurement and this whole
     census would assert nothing. A named door is the point.
     """
-    out = {_SCHEDULER_SITE, _LIVE_SCHEDULER_SITE, _CATCHUP_SCHEDULER_SITE}
+    out = {_SCHEDULER_SITE, _LIVE_SCHEDULER_SITE, _CATCHUP_SCHEDULER_SITE, _CHILD_PROCESS_SITE}
     for module, func in _BOUNDED_CALLERS:
         path = _MODULES.get(module)
         assert path is not None, f"{module} is not a module under api/"

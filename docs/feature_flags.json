@@ -1677,6 +1677,15 @@
       "owner": "socialdata",
       "note": "Tweets of the followed X accounts evaluated against the same news-match rules (api/services/alert_taxonomy/news_match.py::on_tweet, called by tweet_poller per stored tweet). Needs ALERT_NEWS_MATCH_ENABLED=1 as well. ON: a new tweet (posted under 10 minutes ago, not a retweet, naming at most 3 stocks) fires once per member through receipts.record_fire + delivery.deliver for rules naming the stock it is about, a keyword, or the member's own watchlists; a stock already alerted in the last 30 minutes stays quiet. Rules are admin-only today. OFF: the hook returns at once, no reads, no writes. The owner is asked before any member gets these. Rollback = unset."
     },
+    "X_POPULAR_POSTS_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-23",
+      "where": [
+        "web"
+      ],
+      "owner": "socialdata",
+      "note": "Default ON (unset = on); set 0 to switch off. GET /api/tweets/popular/{sym} (api/services/catalyst/social_search.py::popular): the day's popular posts from all of X about one stock, drawn under the terminal TWT panel's own list. A paid SocialData search shared with the catalyst engine's 90-minute cache and capped at 100 searches a day (about $0.40). OFF: the route answers state off and the panel looks as it did before; nothing is asked of the vendor. Rollback = 0."
+    },
     "TXN_ENABLED": {
       "status": "armed",
       "since": "2026-10-27",
