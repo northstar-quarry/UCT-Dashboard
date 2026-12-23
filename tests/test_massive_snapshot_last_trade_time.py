@@ -43,7 +43,7 @@ def test_last_trade_ns_is_the_provider_int_or_None(monkeypatch):
 def test_every_pre_existing_key_is_unchanged(monkeypatch):
     out = _snap(monkeypatch, _payload())
     a, b = out["AAA"], out["BBB"]
-    new = {"last_trade_ns", "day_close", "min_close", "min_t_ms"}
+    new = {"last_trade_ns", "day_close", "min_close", "min_t_ms", "min_v"}
     assert {k: a[k] for k in a if k not in new} == {
         "last_price": 10.5, "prev_close": 10.0, "today_vol": 500_000,
         "prev_vol": 900_000, "day_open": 10.0, "day_high": 12.0, "day_low": 9.5}

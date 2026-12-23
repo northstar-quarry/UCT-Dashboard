@@ -294,6 +294,8 @@ FAMILIES: dict[str, Family] = {
         "alerts, the hub, the chart workspace (autosave is debounced).",
         ("/api/j2", "/api/watchlists", "/api/watchlist", "/api/watchlist-alerts",
          "/api/watchlist-performance", "/api/ticker-tags", "/api/alerts", "/api/hub",
+         # Which phone notifications the member wants: one read per Settings open, one write per switch.
+         "/api/notifications",
          "/api/upb", "/api/member", "/api/portfolio", "/api/risk-summary",
          "/api/pre-trade-checklist", "/api/psychology-events", "/api/coaching-notes",
          "/api/skill-assessments", "/api/wire-feedback", "/api/charts",

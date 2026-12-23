@@ -279,6 +279,7 @@ api/main.py::transcript_keyword_alerts | leader | registered in web's lifespan (
 api/main.py::tsdr_lessons_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::tweet_cleanup_daily | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::tweet_poll_minute | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::tweet_poll_own_pages | leader | six light page reads a day beside the poller it completes (tweet_poll_minute/slow), so it moves when they do
 api/main.py::tweet_poll_slow | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::voice_audio_cache_purge | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::watchlist_daily_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved

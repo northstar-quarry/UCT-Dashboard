@@ -4177,6 +4177,14 @@
       "tier": "paid"
     },
     {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/notifications/kinds",
+      "rate_limit_family": "member-workspace",
+      "tier": "paid"
+    },
+    {
       "limit": "1200/minute",
       "method": "GET",
       "params": "sym (required), cp (required), strike (required), exp (required), days=30",
@@ -6219,6 +6227,14 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "{sym}",
+      "path": "/api/tweets/popular/{sym}",
+      "rate_limit_family": "research",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "hours=12, limit=15",
       "path": "/api/tweets/tape",
       "rate_limit_family": "research",
@@ -6882,7 +6898,7 @@
     }
   ],
   "excluded_no_rate_family": [
-    "/api/notifications/kinds"
+    "/api/me/ticker-context/{sym}"
   ],
   "personal_token": [
     {
