@@ -3389,6 +3389,9 @@ export const SESSION_EXT_COLOR = '#f5a623'  // pre/post-market price tag (Tradin
 // label instead of stacked above it. Below this the word would cover the newest
 // candles — the phone complaint that produced the stacked layout in the first place.
 export const SESSION_TAG_INLINE_MIN_PLOT_W = 420
+// On a resize the word changes place only this far past the threshold: the plot narrows and widens by a few px as a price
+// label gains or loses a digit in a pan, and a chart sitting on 420 must not swap layouts (and re-render) on each of them.
+const SESSION_TAG_INLINE_SLACK_W = 30
 const SESSION_PREVIEW_COLOR = '#d8d6cf'  // muted (not-bright) white for the pre-market preview daily candle
 const _candleRgba = (up, a) => `rgba(${up ? MB_UP_RGB : MB_DOWN_RGB},${a})`
 // Re-express any hex / rgb / rgba color at the given alpha (for the MA tail fade).
@@ -6767,23 +6770,28 @@ function StockChartBody({
   // Measured off the time-scale (plot) width, re-read whenever the chart resizes —
   // `overlayBounds` is the existing signal for that.
   const [extTagInline, setExtTagInline] = useState(true)
+  const extTagInlineRef = useRef(true)     // the choice in force: a read that changes nothing never reaches React
   useEffect(() => {
     const chart = chartRef.current
     if (!chartReady || !chart) return undefined
-    const read = () => {
+    const read = (slack) => {
       let w = 0
       try { w = chart.timeScale().width() || 0 } catch { w = 0 }
       if (!w) return                       // mid-swap: keep the current choice
-      const next = w >= SESSION_TAG_INLINE_MIN_PLOT_W
-      setExtTagInline((prev) => (prev === next ? prev : next))
+      const was = extTagInlineRef.current
+      const next = w >= SESSION_TAG_INLINE_MIN_PLOT_W + (was ? -slack : slack)
+      if (next === was) return
+      extTagInlineRef.current = next
+      setExtTagInline(next)
     }
-    read()
+    const onResize = () => read(SESSION_TAG_INLINE_SLACK_W)
+    read(0)
     // (2026-12-22) and on the chart's own resize: `overlayBounds` moves only while an index pane is up, so a breadth or
     // Multi Chart card that changed size kept the layout of the size it was born at (the word cut off on wide cards, over
     // the newest candles on narrow ones).
     let ts = null
-    try { ts = chart.timeScale(); ts.subscribeSizeChange(read) } catch { return undefined }
-    return () => { try { ts.unsubscribeSizeChange(read) } catch { /* chart gone */ } }
+    try { ts = chart.timeScale(); ts.subscribeSizeChange(onResize) } catch { return undefined }
+    return () => { try { ts.unsubscribeSizeChange(onResize) } catch { /* chart gone */ } }
   }, [chartReady, overlayBounds])
 
   // ── Today-pack: keep today's whole-market developing bar warm ─────────────

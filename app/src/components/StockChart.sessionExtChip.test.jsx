@@ -151,6 +151,18 @@ describe('the Pre/Post word sits on the price scale, not on the pane', () => {
     expect(h.onSize.size).toBe(0)
   })
 
+  it('a chart sitting on the threshold keeps its layout while a price label flaps its width by a few px', async () => {
+    h.plotW = 424
+    const resize = (w) => act(() => { h.plotW = w; for (const fn of [...h.onSize]) fn() })
+    render(<StockChart sym="AAPL" tf="5" sessionView="regular" />)
+    await vi.waitFor(() => expect(created.some((l) => l.options().title === 'Post')).toBe(true), { timeout: 4000 })
+    for (const w of [410, 424, 410]) { resize(w); expect(screen.queryByTestId('session-ext-chip')).toBeNull() }
+    resize(380)   // a real narrowing still moves it, and the flap back does not
+    expect(await screen.findByTestId('session-ext-chip', {}, { timeout: 4000 })).toBeTruthy()
+    resize(430)
+    expect(screen.queryByTestId('session-ext-chip')).toBeTruthy()
+  })
+
   it('a small card (compactAxes) shows the close alone; the same card made wide shows the ext price too', async () => {
     const ext = () => created.filter((l) => l.options().color === '#f5a623')
     const daily = Array.from({ length: 40 }, (_, i) => ({ t: new Date(Date.UTC(2026, 7, 1 + i)).toISOString().slice(0, 10), o: 100, h: 101, l: 99, c: 100.5, v: 1000 }))
