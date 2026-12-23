@@ -69,6 +69,18 @@ export default function Privacy() {
           your computer.
         </p>
 
+        <h3>Desktop App Health Events</h3>
+        <p>
+          The desktop app also sends us short technical events, such as "app opened", "page failed to load", "app
+          crashed", "app stopped responding", "update installed" or "first sign-in on this computer", so we can tell the
+          app is working. Each event holds only the event's name, an error code from a fixed list where there is one
+          (such as the kind of network error), the app version, your operating system and its version number, the time,
+          and a random install ID created by the app (not an advertising or device identifier). It contains no name,
+          email, account, page address or content. We store the install ID only in scrambled (hashed) form, so we can
+          count how many computers have the same problem, and we delete these events after 90 days. Turning off Send
+          crash reports does not stop these events.
+        </p>
+
         <h3>Brokerage Data</h3>
         <p>
           If you choose to connect a brokerage account, the connection runs through

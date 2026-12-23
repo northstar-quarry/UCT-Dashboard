@@ -155,3 +155,17 @@ test('covers desktop crash reports: what a minidump holds, that Sentry gets it, 
   expect(text).toMatch(/turn off Send crash reports in the app's Help menu or its tray menu/)
   expect(text).toMatch(/Sentry — error monitoring: crash reports from the iPhone, iPad and Android apps and the desktop app/)
 })
+
+test('covers desktop health events: exactly the fields the app sends, the hashed install ID and the 90 days', () => {
+  // uct-desktop src/main/telemetry.ts QueuedEvent = { event, shell_version, os, error_code?, install, ts }, POSTed to
+  // /api/desktop/event with credentials 'omit'; api/services/desktop_events.py stores the install id only as a salted
+  // hash (install_hash) and prunes rows after RETENTION_DAYS = 90. Its only off switch is the server's kill switch:
+  // the member's "Send crash reports" toggle gates crash uploads only (index.ts crashUploads).
+  const { container } = renderWithProviders(<Privacy />)
+  const text = container.textContent.replace(/\s+/g, ' ')
+  expect(screen.getByRole('heading', { name: 'Desktop App Health Events' })).toBeInTheDocument()
+  expect(text).toMatch(/Each event holds only the event's name, an error code from a fixed list where there is one \(such as the kind of network error\), the app version, your operating system and its version number, the time, and a random install ID created by the app/)
+  expect(text).toMatch(/We store the install ID only in scrambled \(hashed\) form/)
+  expect(text).toMatch(/we delete these events after 90 days/)
+  expect(text).toMatch(/Turning off Send crash reports does not stop these events/)
+})
