@@ -155,7 +155,10 @@ describe('a cell whose script is short of history', () => {
     expect(deepAsks('OLDB'), 'no second ask').toHaveLength(1)
     expect(averages()).toBe(0)
     cleanup()
+    // ⛔ the binder takes its own half down, so put that half back: what the CHART said must be gone too
+    M.older.setWantsOlderBars('i1', 'plots', M.older.olderBarsAt('OLDB', 'D', ROWS), 'cell0')
     expect(M.older.shortOfOlderBars(['i1'], 'cell0'), 'a chart that left says nothing').toEqual([])
+    M.older.setWantsOlderBars('i1', 'plots', null, 'cell0')
   }, 40000)
 
   it('⛔ a chart open alone never says it while its older rows are still on the way', async () => {
