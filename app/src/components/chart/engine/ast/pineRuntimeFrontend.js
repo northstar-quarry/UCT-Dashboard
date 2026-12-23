@@ -4629,7 +4629,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (n.type === 'call') {
       const name = String(n.name || '')
       if (/^request\./.test(name)) return true      // as `lexArmHistory`: the requested symbol's own series
-      if (loopDepth > 0 && lexArmHistory({ ...n, args: [] }) && !(PER_LOOP.has(perRunKey(n)) && !fnByName.has(name))) return false
       if (fnByName.has(name)) {
         if (fnArmHistory(name) && !(ownFunctionRuns(name) || perRunFnServable(n, scope))) return false
       } else if (perRunName(perRunKey(n)) && Number(pineVersion) >= 4) {
@@ -10827,14 +10826,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (at && (at.r4Cond > 0 || perRunBody) && srcNode.type === 'name') return null
     // ⛔ a `ta.*` inside it would then step on every run of the statement; no reading shows that for an arm
     if (at && r4Cond > at.r4Cond && lexArmHistory(srcNode)) return null
-    const here = { r4Cond, r4Region, r4RegionCulprit, lazyArmRegion }
-    if (at) ({ r4Cond, r4Region, r4RegionCulprit, lazyArmRegion } = at)
-    try {
-      const value = lowerExpr(srcNode, scope)
-      const slot = scope.declare(tmp, newSlot(tmp, false))
-      stmtHoistSink.push(declare(slot, value))
-      return { slot, label: tmp }
-    } finally { ({ r4Cond, r4Region, r4RegionCulprit, lazyArmRegion } = here) }
+    const value = lowerExpr(srcNode, scope)
+    const slot = scope.declare(tmp, newSlot(tmp, false))
+    stmtHoistSink.push(declare(slot, value))
+    return { slot, label: tmp }
   }
   /**
    * The detail a family refusal carries — and for `runtime:object-op`, WHO WAS

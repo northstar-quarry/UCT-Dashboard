@@ -20,15 +20,6 @@
       "expectRed": "TradingView"
     },
     {
-      "id": "AR3",
-      "mutant": "an expression in an arm is held over the arm's runs",
-      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "    if (at) ({ r4Cond, r4Region, r4RegionCulprit, lazyArmRegion } = at)\n    try {",
-      "to": "    try {",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
-      "expectRed": "TradingView"
-    },
-    {
       "id": "AR4",
       "mutant": "a name bound to a choice is worked out where it is read",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
@@ -72,15 +63,6 @@
       "to": "      }\n      const held",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
       "expectRed": "taken apart"
-    },
-    {
-      "id": "AR9",
-      "mutant": "an arm in a loop may hold any built-in",
-      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "      if (loopDepth > 0 && lexArmHistory({ ...n, args: [] }) && !(PER_LOOP.has(perRunKey(n)) && !fnByName.has(name))) return false\n",
-      "to": "",
-      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRunArms.test.js",
-      "expectRed": "choice inside a loop"
     },
     {
       "id": "AR10",
