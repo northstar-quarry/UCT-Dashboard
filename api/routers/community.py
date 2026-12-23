@@ -803,6 +803,14 @@ def floor_create_post(thread_id: int, body: FloorPostIn,
         target = thread.get("author_id")
     store.add_event(kind, actor_id=user["id"], thread_id=thread_id, post_id=pid,
                     target_user_id=_event_target(target, user["id"]))
+    # Lane P: "Community replies and mentions" (bell + desktop toast + phone push). The sender re-checks self,
+    # blocks, mutes and the member's switch; queued, never blocks the reply.
+    try:
+        from api.services import push_senders
+        push_senders.on_floor_post(kind=kind, actor_id=user["id"], target_id=target, thread_id=thread_id,
+                                   post_id=pid)
+    except Exception:
+        pass
     _broadcast_board(store.FLOOR_SPACE, "floor_post_created", thread_id)
     return {"id": pid}
 
@@ -1296,6 +1304,13 @@ def chat_send(slug: str, payload: ChatMessageIn, user: dict = Depends(require_ch
     if payload.client_msg_id:
         msg["client_msg_id"] = payload.client_msg_id
     chat_hub.get_hub().broadcast(slug, "message", msg)
+    # Lane P: the replied-to member and the mentioned ones, by push (and bell), each once. Queued.
+    try:
+        from api.services import push_senders
+        push_senders.on_chat_message(actor_id=user["id"], channel_slug=slug, message_id=mid,
+                                     mention_ids=valid_mentions)
+    except Exception:
+        pass
     # Pull back mentioned members who aren't currently on the floor.
     if valid_mentions:
         try:

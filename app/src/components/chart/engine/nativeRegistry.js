@@ -2301,7 +2301,7 @@ export function runtimeObjectsWithheld(def, cols) {
   if (curtain) {
     return {
       guard: RUNTIME_OBJECTS_GUARD,
-      message: "This script's drawings are not drawn: this chart's history does not start at the symbol's "
+      message: "This script's drawings are not drawn: this chart's history is not known to start at the symbol's "
         + `first bar, so its plots are drawn only from bar ${curtain.withheldBars + 1} on, where their values `
         + 'stop depending on where the chart begins, and where its drawings land is not proven the same way. '
         + 'Nothing is drawn rather than a guess.',
@@ -2481,6 +2481,8 @@ export function externalReadNotices(def, columns) {
     if (otherSymbolPending(r)) continue
     out.push({ code: r.code, reason: r.reason })
   }
+  // (2026-12-22) how a read was answered, where that is not the usual way (`scriptColumns.js::monthsOnDays`)
+  out.push(...((other && other.notes) || []))
   out.push(...dataFreshnessNotices(other, withheldBarsReport(columns) || {}))
   const errs = columnErrors(columns)
   if (Object.values(errs).some((e) => e && e.guard === FORMULA_LTF_GUARD)) {
@@ -2829,7 +2831,7 @@ function runtimeColoursAtDefaults(def, inputs) {
  *  charts do not start at the listing, so that first sentence is the one usually
  *  read: it says so calmly and that the candles simply keep their own colours. */
 const RUNTIME_COLOUR_WHY = Object.freeze({
-  'runtime:not-from-listing': "this chart's bars don't start at the symbol's first trading day, and the colours "
+  'runtime:not-from-listing': "this chart isn't known to start where TradingView's history of this symbol starts, and the colours "
     + 'are only worked out bar by bar from there, so the candles keep their own colours',
   'runtime:member-inputs': "a setting has been changed from the script's default, and the colours are only "
     + "worked out at the script's own settings, so the candles keep their own colours",

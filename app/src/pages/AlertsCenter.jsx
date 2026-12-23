@@ -26,6 +26,8 @@ import PullToRefresh from '../components/PullToRefresh'
 import { useTickerHub } from '../components/mobile/TickerHubContext'
 import useMediaQuery from '../hooks/useMediaQuery'
 import { MQ } from '../styles/breakpoints'
+import { quoteNumber, quotePrice } from '../lib/presentation/quoteFormat'
+import { etDate, etTime } from '../lib/presentation/marketTime'
 import styles from './AlertsCenter.module.css'
 
 export const ALERTS_LIST_KEY = ALL_ALERTS_KEY
@@ -34,16 +36,10 @@ export const isBellFeedKey = (k) => Array.isArray(k) && typeof k[0] === 'string'
 const fetcher = (url) => fetch(url, { credentials: 'same-origin' })
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
 
-const money = (v) => {
-  const n = Number(v)
-  return Number.isFinite(n)
-    ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}`
-    : '—'
-}
-const day = (iso) => {
-  const d = iso ? new Date(iso) : null
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
-}
+// lib/presentation/quoteFormat: "$1,234.56", "$0.0045", the same text as every other phone screen.
+const money = (v) => quotePrice(quoteNumber(v), { dollar: true })
+// When it went off, in the market's time with its zone: "Dec 22 at 9:32 AM ET" (it said the day only, with no zone).
+const day = (iso) => (etDate(iso) ? `${etDate(iso)} at ${etTime(iso)}` : '')
 
 /** Armed first (newest first), then the ones that went off (most recent first), then the expired ones (the most
  *  recently ended first). Pure but for the clock an expiry is read against. */

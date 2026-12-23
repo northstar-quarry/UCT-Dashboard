@@ -2,9 +2,9 @@
 
 MAGN is Glatfelter renamed: its daily runs back to 1980, its intraday starts at the rename. A `to=` window before the
 rename walked back to empty rounds, the daily said the series traded, so the fill ended "gap", and the route answered
-a warming 503 every ~3 s forever (with a vendor refetch every ~20 s). Now two "gap" ends at least the fail TTL apart,
-plus a one-bar vendor read showing nothing at or before the cutoff, settle the window: a 200 no_data answer, reason
-`no_intraday_history`. A gap where the vendor DOES hold earlier bars stays warming. Backstop: past the cap of
+a warming 503 every ~3 s forever (with a vendor refetch every ~20 s). Now a one-bar vendor read showing nothing at or
+before the cutoff settles the window (a window that holds nothing: on its first gap end; one that holds rows: on a
+second gap end at least the fail TTL after the first): a 200 no_data answer, reason `no_intraday_history`. A gap where the vendor DOES hold earlier bars stays warming. Backstop: past the cap of
 consecutive warming answers for one window, the settled 200. Harness: test_bars_to_window_short.py's.
 """
 import pytest
@@ -42,14 +42,14 @@ def win(store, monkeypatch):
         cache.delete_prefix(p)
 
 
-def test_deep_daily_and_no_vendor_intraday_settles_to_200_no_data_on_the_second_ask(win, monkeypatch):
+def test_deep_daily_and_no_vendor_intraday_settles_to_200_no_data_on_its_first_fill(win, monkeypatch):
+    """(2026-12-22, was "on the second ask") a window that holds NOTHING settles on its first gap end: the probe at the
+    cutoff is the whole proof (tests/test_bars_to_window_settle_once.py)."""
     probes = []
     monkeypatch.setattr(bars_fetch, "_vendor_has_intraday_before", lambda *a: probes.append(a) or False)
-    r1 = bars_fetch._get_bars_to_response("MAGN", "15", ASK, TO)
+    bars_fetch._get_bars_to_response("MAGN", "15", ASK, TO)
     _settled_jobs()
-    assert r1.status_code == 503 and probes == []                 # the first gap alone proves nothing
-    assert _keys("towingap_")                                                    # the first gap is noted
-    assert not any((cache.get(k) or {}).get("none") for k in _keys("towin_"))   # and settles nothing
+    assert len(probes) == 1 and not _keys("towingap_")             # one fill, one probe, no second pass waited for
     r2 = bars_fetch._get_bars_to_response("MAGN", "15", ASK, TO)
     b = _body(r2)
     assert r2.status_code == 200 and b["no_data"] is True and b["reason"] == "no_intraday_history" and b["bars"] == []
