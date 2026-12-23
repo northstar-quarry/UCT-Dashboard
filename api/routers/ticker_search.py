@@ -437,6 +437,14 @@ def ticker_search(
             response.headers["X-Ticker-Universe"] = _universe_version()
         except Exception:  # noqa: BLE001
             pass
+    # (lane SR, 2026-12-23) "$NVDA", "^SPX", "BRK/B", "BRK B" read as the symbol they name, for every family below
+    # (the symbol index normalises again: in-process callers reach it directly). The cache key keeps the raw text.
+    raw_q = q if isinstance(q, str) else ""
+    try:
+        from api.services.ticker_search_index import normalize_query as _norm_q
+        q = _norm_q(raw_q)
+    except Exception:  # noqa: BLE001 -- normalising is an aid, never a failure
+        q = raw_q
     qq = (q or "").strip().upper()
     if not qq:
         return {"results": []}
@@ -446,7 +454,7 @@ def ticker_search(
     # (2026-12-08) who is asking is decided ONCE per request (it was read from auth.db up to three times below)
     entitled = _bars_entitled(uct_session)
     ttl_s = _result_ttl_s() if isinstance(response, Response) else 0.0
-    cache_key = ((q or "").strip(), int(limit), chip, entitled, _econ_enabled())
+    cache_key = (raw_q.strip(), int(limit), chip, entitled, _econ_enabled())
     if ttl_s:
         kept = _result_get(cache_key)
         if kept is not None:

@@ -1725,7 +1725,7 @@ function YearRecapPopover({ year, anchor }) {
         {ready && data.market_tone && <span className={styles.recapTone}>{data.market_tone}</span>}
       </div>
       {!ready && !unavailable && <div className={styles.recapLoading}>Writing the {year} market recap…</div>}
-      {unavailable && <div className={styles.recapLoading}>Recap for {year} isn’t available yet — hover again shortly.</div>}
+      {unavailable && <div className={styles.recapLoading}>Recap for {year} isn’t available yet. Try again shortly.</div>}
       {ready && (
         <>
           {data.headline && <div className={styles.recapHeadline}>{data.headline}</div>}

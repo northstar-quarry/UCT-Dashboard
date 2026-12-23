@@ -108,7 +108,7 @@
 .statusErr {
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
-  color: var(--danger-ink);
+  color: var(--error-ink);
   padding: 8px 10px;
   border-radius: var(--radius-md);
   font-size: 13px;

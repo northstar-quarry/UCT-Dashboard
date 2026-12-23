@@ -79,7 +79,7 @@
 .o_breakeven { color: var(--text); }
 
 .muted { margin: 0; color: var(--text-muted); }
-.error { margin: 0; color: var(--danger-ink); }
+.error { margin: 0; color: var(--error-ink); }
 .linkBtn {
   background: none;
   border: 0;

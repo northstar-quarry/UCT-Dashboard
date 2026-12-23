@@ -16,6 +16,7 @@ import c from './CompareSymbolsPanel.module.css'
 import Input from '../../components/ui/Input'
 import useFocusTrap from '../../components/mobile/useFocusTrap'
 import { COMPARE_OPEN_EVENT, compareChartApi, GROUP_TYPES, fetchGroupList, fetchGroupMembers, withGroupAdded, withoutGroup, withGroupScale } from './compareGroups'
+import { isCoarsePointer, pressVerb } from '../../components/chart/touchWords'
 
 const CompareRotation = lazy(() => import('./CompareRotation'))
 
@@ -365,7 +366,7 @@ export default function CompareSymbolsPanel({ chartApiById, activeChartRef, onCl
               title={hideBase ? 'Show the base chart, volume and moving averages again' : 'Hide the base chart so only the comparison lines show'}
             >
               <span className={c.hideBaseBox}>{hideBase ? '✓' : ''}</span>
-              <span>{hideBase ? 'Group only — base chart hidden (click to bring it back)' : 'Group only — hide the base chart'}</span>
+              <span>{hideBase ? `Group only — base chart hidden (${pressVerb(isCoarsePointer())} to bring it back)` : 'Group only — hide the base chart'}</span>
             </button>
           )}
           <div className={c.hint}>Normalized to 0% at the left edge of the framed range.</div>
