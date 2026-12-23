@@ -112,7 +112,7 @@
   min-width: 0; container-type: inline-size;
 }
 /* A market widget keeps the Charts board's look exactly; only the Journal's own pieces are re-toned below. */
-.part:not([data-market]) {
+:is(.part:not([data-market]), .pageHost[data-tone]) {
   /* A piece of the Journal drawn in a board widget reads the Signature tokens: it sits on the widget's card, so
      its own surfaces are the card's colour (no box inside the box), its lines are hairlines and its corners soft. */
   --bg: #151619; --bg-surface: #1a1b1f; --bg-elevated: #222327; --bg-hover: #222327;
@@ -121,12 +121,12 @@
   --gain: #3fbf9a; --loss: #e8665a; --success-ink: #3fbf9a; --danger-ink: #e8665a;
 }
 /* Plain words, sentence case: no capitals-only or tracked-out labels inside a board widget. */
-.part:not([data-market]) * { text-transform: none !important; letter-spacing: 0 !important; }
-.part:not([data-market]) input[type='checkbox'], .part:not([data-market]) input[type='radio'] { accent-color: #c9c6be; }
-.part:not([data-market]) select, .part:not([data-market]) input[type='text'], .part:not([data-market]) input[type='search'], .part:not([data-market]) input[type='date'], .part:not([data-market]) input[type='number'] {
+:is(.part:not([data-market]), .pageHost[data-tone]) * { text-transform: none !important; letter-spacing: 0 !important; }
+:is(.part:not([data-market]), .pageHost[data-tone]) input[type='checkbox'], :is(.part:not([data-market]), .pageHost[data-tone]) input[type='radio'] { accent-color: #c9c6be; }
+:is(.part:not([data-market]), .pageHost[data-tone]) select, :is(.part:not([data-market]), .pageHost[data-tone]) input[type='text'], :is(.part:not([data-market]), .pageHost[data-tone]) input[type='search'], :is(.part:not([data-market]), .pageHost[data-tone]) input[type='date'], :is(.part:not([data-market]), .pageHost[data-tone]) input[type='number'] {
   background: #0f1012; border-color: transparent; border-radius: 7px;
 }
-.part:not([data-market]) select:hover, .part:not([data-market]) input:hover { border-color: #26282c; }
+:is(.part:not([data-market]), .pageHost[data-tone]) select:hover, :is(.part:not([data-market]), .pageHost[data-tone]) input:hover { border-color: #26282c; }
 .part[data-market] {
   height: 100%; display: flex; flex-direction: column;
   /* The widget paints the card's own colour (no darker box inside the card), with the card's hairlines. */
@@ -138,8 +138,8 @@
 .part[data-market] [data-chrome='subrow']:not(:has(button, [role='tab'], select, input)) { display: none; }
 .part[data-market] > * { flex: 1; min-height: 0; }
 /* The one primary action of a piece ("+ Add trade") is the soft primary button, never a gold fill. */
-.part :global(.btn-primary) { background: rgba(248, 247, 243, 0.08) !important; border-color: transparent !important; color: #f8f7f3 !important; box-shadow: none !important; }
-.part :global(.btn-primary):hover { background: rgba(248, 247, 243, 0.13) !important; }
+:is(.part, .pageHost[data-tone]) :global(.btn-primary) { background: rgba(248, 247, 243, 0.08) !important; border-color: transparent !important; color: #f8f7f3 !important; box-shadow: none !important; }
+:is(.part, .pageHost[data-tone]) :global(.btn-primary):hover { background: rgba(248, 247, 243, 0.13) !important; }
 .part :global(.btn) { border-radius: 7px; }
 /* A piece with nothing to say right now (no nudges, no goals set) says so instead of leaving a blank frame. */
 .part:empty::after { content: 'Nothing to show here right now.'; color: #a9a59b; font-size: 13px; }
@@ -425,6 +425,7 @@
 }
 /* ── A page no board stands for, or the Notebook alone on its board. ── */
 .pageHost { min-width: 0; }
+/* A page shown under the bar (a trade, the accounts) reads in the boards' own tones: see the .part rules above. */
 /* ── What comes before the board (BoardLead.jsx). ── */
 .page > [data-board-lead]:empty { display: none; }
 .leadLine { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 12px; box-sizing: border-box; background: #1a1b1f; border-radius: 9px; color: #ededed; font-size: 13px; }

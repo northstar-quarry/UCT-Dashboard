@@ -22,7 +22,7 @@
  * once").
  */
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useHotkeys } from 'react-hotkeys-hook'
 import UIcon from '../../components/ui/UIcon'
@@ -36,6 +36,7 @@ import {
 import useRovingTabIndex from '../../hooks/useRovingTabIndex'
 import { useIsDesktop } from '../../hooks/useBreakpoint'
 import RouteFocusTarget from './lib/routeFocus'
+import { useOnePage } from '../../lib/routePageKey'
 import { useIsPaid } from '../../context/AuthContext'
 import useJ2Settings from './hooks/useJ2Settings'
 import useBrokerSync from './hooks/useBrokerSync'
@@ -241,6 +242,7 @@ export default function JournalLayout() {
   // onFocus from `itemProps`.
   const primaryNav = PRIMARY_NAV
   const onBoards = useJournalWorkspace()
+  useOnePage('/journal', onBoards)      // the boards are one page: opening another never rebuilds it
   const { containerProps: primaryNavRovingProps, itemProps: primaryNavItemProps } =
     useRovingTabIndex({ orientation: 'horizontal' })
 
@@ -347,10 +349,11 @@ export default function JournalLayout() {
         <TrialBanner />
         <J2PriceProvider>
           <div className={styles.content}>
-            <RouteFocusTarget />
+            {/* a trade's or a day's own page (/journal-2-0/...) brings its own */}
+            {pathname.startsWith('/journal/') || pathname === '/journal' ? <RouteFocusTarget /> : null}
             <Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}>
               <JournalWorkspace settings={settings} menu={boardsMenu} moreRef={helpBtnRef}
-                page={<Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}><Outlet context={{ settings }} /></Suspense>} />
+                page={<Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}><Fragment key={pathname}><Outlet context={{ settings }} /></Fragment></Suspense>} />
             </Suspense>
           </div>
         </J2PriceProvider>

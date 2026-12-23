@@ -326,9 +326,10 @@ export default function CompassChat({ accountId, fill = false }) {
       )}
 
       <div style={{ marginTop: 8, flex: 'none' }}>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+        {/* On a board the day's count is right under it, and the two would contradict each other. */}
+        {!fill && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
           <UnlimitedBadge />
-        </div>
+        </div>}
         <Textarea aria-label="Message Compass"
           rows={2}
           className={styles.composerInput}

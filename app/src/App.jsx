@@ -13,7 +13,7 @@ import lazy from './utils/lazyWithRetry'
 import { COMING_SOON } from './utils/comingSoon'
 import { UPGRADE_PATH } from './constants/freePages'
 import { isDiscordLaunch } from './utils/discordLaunch'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import PublicOnly from './components/auth/PublicOnly'
 import NoSaleInApp from './components/auth/NoSaleInApp'
@@ -33,6 +33,7 @@ import VideoLayerGate from './components/video/VideoLayerGate'
 // react) so window.__uctJ2Shell is wired at app boot and the /journal selector
 // can read the flag without a reload. Mirrors StockChart's uct.barsPush gate.
 import { useJ2Shell } from './pages/journal-2-0/shellFlag'
+import { useJournalWorkspace } from './pages/journal-2-0/board/workspaceFlag'
 // The screener share link's route pattern. ⛔ DERIVED, never retyped: the copy-
 // link button in `ScreensManager` builds its URL from this same module, so the
 // link a member sends and the route that answers it cannot drift apart.
@@ -381,6 +382,12 @@ function JournalShellSelector() {
   const shell = useJ2Shell()
   if (shell === 'v8') return <Journal />   // legacy 8-tab shell (no Outlet — children unreached)
   return <JournalLayout />                  // new nested-route shell (renders <Outlet/>)
+}
+
+/** A trade's, a position's or a day's own page: under the Journal's bar while its boards are on (JournalLayout draws the
+ *  page it is handed), and alone, as it always was, while they are off. */
+function JournalDetailShell() {
+  return useJournalWorkspace() ? <JournalLayout /> : <Outlet />
 }
 
 /** 🔴 THE OLD FLOW-SCOREBOARD DEEP LINK, HONOURED FROM OUTSIDE THE PARTNER FILE.
@@ -829,12 +836,14 @@ export default function App() {
                 </Route>
                 <Route path="/community" element={<Community />} />
                 <Route path="/community/:threadId" element={<Community />} />
-                <Route path="/journal-2-0/calendar/:date" element={<><J2RouteFocus /><J2DayDetailPage /></>} />
+                <Route element={<JournalDetailShell />}>
+                  <Route path="/journal-2-0/calendar/:date" element={<><J2RouteFocus /><J2DayDetailPage /></>} />
+                  <Route path="/journal-2-0/position/:sym" element={<><J2RouteFocus /><J2PositionDetailPage /></>} />
+                  <Route path="/journal-2-0/trade/:id" element={<><J2RouteFocus /><J2TradeDetailPage /></>} />
+                  {/* Wave 13 lane 13B: My Playbook, reached from Insights > Playbook. */}
+                  <Route path="/journal-2-0/playbook" element={<><J2RouteFocus /><J2MyPlaybook /></>} />
+                </Route>
                 <Route path="/journal-2-0/report" element={<><J2RouteFocus /><J2ReportPage /></>} />
-                <Route path="/journal-2-0/position/:sym" element={<><J2RouteFocus /><J2PositionDetailPage /></>} />
-                <Route path="/journal-2-0/trade/:id" element={<><J2RouteFocus /><J2TradeDetailPage /></>} />
-                {/* Wave 13 lane 13B: My Playbook, reached from Insights > Playbook. */}
-                <Route path="/journal-2-0/playbook" element={<><J2RouteFocus /><J2MyPlaybook /></>} />
                 {/* P2 Tier 3 Task 8: Your <year> in trading, reached from the Report page's door. */}
                 <Route path="/journal-2-0/wrapped/:year" element={<><J2RouteFocus /><J2WrappedSurface /></>} />
                 <Route path="/support" element={<Support />} />

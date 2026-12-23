@@ -1,8 +1,8 @@
 // The Journal: a workspace of boards (behind `journal_workspace_enabled`). This is the shell: the one bar
 // (WorkspaceBar.jsx), the open board or page under it, the widget picker and a widget's own settings. boardModel.js
 // holds the rules, useJournalBoards.js the saved state, and useBoardData.js loads a whole board in one request.
-import { Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../../../context/AuthContext'
 import { useIsPhone, useIsTablet } from '../../../hooks/useBreakpoint'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -30,6 +30,7 @@ import { JournalSettingsContext } from './settingsContext'
 import { BoardChartContext, createPickStore } from '../lib/boardChart'
 import useBoardAddress, { useAddress } from './useBoardAddress'
 import { isNotebookBoard } from './sections'
+import { NOTEBOOK_PATH } from '../lib/journalRoutes'
 import useJournalBoards from './useJournalBoards'
 import useBoardData from './useBoardData'
 import JournalBoard, { EXAMPLE_HINT } from './JournalBoard'
@@ -616,6 +617,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   // The Notebook alone on its board is the Notebook's own page, edge to edge (its address is always the Notebook's).
   const alone = !showsPage && isNotebookBoard(board)
   const drawn = !showsPage && !alone
+  const inNotebook = useLocation().pathname.startsWith(NOTEBOOK_PATH)      // it keeps its own look, research and setups too
   const widgets = drawn ? board.widgets : NONE
   // The desktop app may open windows without a click: there, what was saved as open opens again (unless its window
   // could not be opened this visit). A browser needs the member's click, so it shows the offer instead.
@@ -641,6 +643,15 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const place = showsPage ? 'page' : board.id
   const [placed, setPlaced] = useState(place)
   if (placed !== place) { setPlaced(place); if (open && open.kind !== 'boards') setOpen(null) }
+  // The page stays put from board to board (lib/routePageKey.js), so a board opens at its top as a page would.
+  const shellRef = useRef(null)
+  const shownPlace = useRef(place)
+  useLayoutEffect(() => {
+    if (shownPlace.current === place) return
+    shownPlace.current = place
+    let up = shellRef.current
+    while (up) { if (up.scrollTop > 0) up.scrollTop = 0; up = up.parentElement }
+  }, [place])
   // A desktop board is always movable, as a Charts board is. On a tablet the member turns moving on first.
   const edit = tablet && boards.edit
   const movable = !phone && (!tablet || edit)
@@ -659,7 +670,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const note = !drawn ? '' : built || (data.error ? data.error.message : sample ? EXAMPLE_NOTE : '')
 
   return (
-    <div className={s.shell} data-testid="journal-workspace">
+    <div className={s.shell} ref={shellRef} data-testid="journal-workspace">
       <WorkspaceBar boards={boards} openId={showsPage ? null : board.id} api={api} onPick={go} open={open} show={show} view={view}
         filterable={usesFilters(widgets)} dated={usesDates(widgets)} note={note} noteHint={sample ? EXAMPLE_HINT : undefined}
         phone={phone} tablet={tablet} getBoard={() => boardRef.current} menu={menu} moreRef={moreRef} logRef={logRef} />
@@ -677,7 +688,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
                 pageLook={{ attrs: { 'data-palette': look.palette, ...jl.attrs }, style: jl.themeStyle }} />
             </BoardChartContext.Provider></JournalSettingsContext.Provider>
           </div>
-        ) : <div className={s.pageHost} data-testid="journal-page">{showsPage || section === 'notebook' ? page : null}</div>}
+        ) : <div className={s.pageHost} data-testid="journal-page" data-tone={alone || inNotebook ? undefined : ''}>{showsPage || section === 'notebook' ? page : null}</div>}
         {open?.kind === 'settings' && <JournalSettings settings={boards.settings} api={api} onClose={close} opener={open.opener} journalLook={jl.look} />}
         {open?.kind === 'filters' && <FilterWindow settings={boards.settings} api={api} onClose={close} opener={open.opener} />}
         {open?.kind === 'picker' && <WidgetPicker key={open.into || 'board'} board={board} api={api} onClose={close} opener={open.opener} onBuild={build}
