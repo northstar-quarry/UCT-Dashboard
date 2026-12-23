@@ -585,6 +585,30 @@ def bars_days(px, ticker: str) -> tuple[list[date], dict]:
     return [_d(d) for d, _c in rows], {_d(d): c for d, c in rows}
 
 
+def rebased_for(px, ticker: str) -> list[tuple[date, float]]:
+    """[(ex date, price factor)] of the splits the price authority re-based this ticker's stored rows for (M3.3).
+
+    MEASURED 2026-12-23 (run-20261222): JOB's bars ended 2026-10-08 (one row was not confirmed as final) and the
+    authority re-based all of them x30 for the 1-for-30 of 2026-11-10. Splits were taken only up to the last bar, so the
+    share count stayed on the old basis and every day of its history was 30x high; TOVX, KALA, BTOC, SXTP, GP the same."""
+    try:
+        return [(date.fromisoformat(e), f) for e, f in
+                px.execute("SELECT effective, factor FROM basis_applied WHERE ticker=? ORDER BY effective", (ticker,))]
+    except sqlite3.OperationalError:            # a price input without later versions (the root) has re-based nothing
+        return []
+
+
+def stitched_closes(old_days: list, old_closes: dict, old_events: list, new_events: list) -> dict:
+    """The OLD symbol's closes on the NEW symbol's basis (M3.3). The authority re-bases rows by ticker, so a split under
+    the new symbol after the rename left the old symbol's rows behind (VRME -> OPNW 2026-10-06, 1-for-10 on 12-07)."""
+    had = {e for e, _f in old_events}
+    k = 1.0
+    for e, f in new_events:
+        if old_days and e > old_days[-1] and e not in had:
+            k *= f
+    return old_closes if k == 1.0 else {d: c * k for d, c in old_closes.items()}
+
+
 def filing_key_maps(cov, cik: int) -> dict:
     """{accession: {(member, label): class key}} over EVERY cover row of the filing (counts, symbols, titles) so a
     class is keyed identically wherever it appears."""
@@ -917,12 +941,16 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
     # identity: every equity ticker with bars
     listings, bars, decisions = {}, {}, {}
     succ_before: list = []          # M3.1: the successor side -- valued days before these boundaries are withheld
-    basis_end: dict = {}            # M3.1: a succession-cut symbol's price basis = its LAST bar in the price input
+    basis_end: dict = {}            # the day through which splits are in a symbol's prices (M3.1 cuts, M3.3 re-basing)
+    px_events: dict = {}
     for t in tickers:
         ref, sp = D.ref.get(t, (None, []))
         if ref is not None and (ref.type not in EQUITY_TYPES or NOT_COMMON_EQUITY.search(ref.name or "")):
             continue
         days, closes = bars_days(D.px, t.replace(".", "-"))
+        px_events[t] = rebased_for(D.px, t.replace(".", "-"))
+        if days and px_events[t] and px_events[t][-1][0] > days[-1]:
+            basis_end[t] = px_events[t][-1][0]        # re-based for a split after its last row: the shares must be too
         after = 0
         if t in kept:
             last = kept[t]
@@ -932,7 +960,7 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                 sb = succession_boundary(D, cik, int(ref.cik), last)
                 n_all = len(days)
                 if days:                    # the PRICES keep the basis of the symbol's full history (CLBK 2.2 on 07-21)
-                    basis_end[t] = days[-1]
+                    basis_end[t] = max(days[-1], basis_end.get(t, days[-1]))
                 days = [d for d in days if d <= last and d < sb["cut"]]
                 closes = {d: closes[d] for d in days}
                 status = "SUCCESSION_UNCERTAIN" if sb["kind"] == "UNCERTAIN" else "SUCCESSION_BOUNDARY"
@@ -985,7 +1013,8 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
             od, pd_ = bars[O_][0], bars[P_][0]
             if not (od and pd_ and od[-1] <= E_ <= pd_[0] and od[-1] < pd_[0]):
                 continue
-            bars[P_] = (od + pd_, {**bars[O_][1], **bars[P_][1]})
+            bars[P_] = (od + pd_, {**stitched_closes(od, bars[O_][1], px_events.get(O_, []), px_events.get(P_, [])),
+                                   **bars[P_][1]})
             lo_ = listings[O_]
             listings[P_] = Listing(P_, lo_.start, listings[P_].end, lo_.prior_other_issuer)
             decisions[P_] = _dc_replace(decisions[O_], listing=listings[P_])
