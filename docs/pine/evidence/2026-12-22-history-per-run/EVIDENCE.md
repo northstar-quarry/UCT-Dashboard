@@ -1,6 +1,6 @@
 # History and averages in code that skips bars (engine 133, 2026-12-22)
 
-Nine scripts of our own (`tools/visual_conformance/probes/hist-check-*.pine`) on NYSE:RDDT 1D, regular session, from the listing: the same
+Eleven scripts of our own (`tools/visual_conformance/probes/hist-check-*.pine`) on NYSE:RDDT 1D, regular session, from the listing: the same
 expressions on every bar and inside an `if`, an arm of `?:`, a per-bar `switch` and a function called in any of them, in Pine v4, v5
 and v6. Every plotted value of every bar was compared; the rule below leaves 0 differences.
 
@@ -66,6 +66,13 @@ and v6. Every plotted value of every bar was compared; the rule below leaves 0 d
 again on 2026-12-22 (`hist-check-9`) does not (229, 344, 228, 228, 123 and 104 of 692 bars differ) and fits the last n runs, as the 2026-12-12
 reading does. The engine follows the newer ones. A call answers from bar n - 1 of the chart on, with the runs it has by then (seen on the one
 or two bars per plot where fewer than n runs had happened).
+
+`vw-call-site-history` (2026-10-01) holds the same old rule in four rows (C01, C02, H04, D01); its other 18 items match. The same script read again
+on 2026-12-22 is `hist-check-18`, and all 22 items match, so the October pair is in `superseded` too. `hist-check-1` / `-2` were read twice that
+evening: the newest day was not yet confirmed the first time (`CF`), and the second reading, the one kept here, matches in full.
+
+`hist-check-3` showed a fault of ours instead: a v6 box that names no fill is solid `#2962FF` on TradingView and was a 20% tint here. Mended
+(`objectDefaults.js`), and the capture reads MATCH.
 
 ## Still refused by name
 

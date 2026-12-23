@@ -22,12 +22,15 @@ import CompareSymbolSearch from '../CompareSymbolSearchLazy'
 import TickerActionsMenu, { useTickerActions } from '../TickerActions'
 import MoreDoor from './MoreDoor'
 import SendToPhone from '../SendToPhone'
+// quoteCore, not quoteFormat: this sheet is in the entry chunk (Notebook first open); see quoteCore.js.
+import { quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quoteCore'
 
 // The stock page (top-tier audit #13, StockPage.jsx): the session line + the SAME chart the /charts workspace renders
 // (ChartPane) + its range tabs, and below the actions the key stats, About, Earnings and News. ONE lazy chunk, loaded
 // with the chart exactly as the chart alone was, so none of it lands in the eager entry chunk (this sheet is imported
 // by Layout). Both blocks come from the same module, so the second costs no second request.
 const loadStockPage = () => import('./StockPage')
+const HUB_TONE = { up: styles.up, down: styles.down, flat: styles.flat, none: styles.flat }
 const StockChartBlock = lazy(() => loadStockPage().then((m) => ({ default: m.StockChartBlock })))
 const StockSections = lazy(() => loadStockPage().then((m) => ({ default: m.StockSections })))
 const FundamentalSnapshot = lazy(() => import('../FundamentalSnapshot'))
@@ -159,12 +162,11 @@ function TickerHubBody({ sym, onClose }) {
         <div className={styles.quote} data-hub-quote={live?.price != null ? 'live' : 'pending'}>
           {live?.price != null ? (
             <>
-              <span className={styles.price}>${live.price.toFixed(2)}</span>
-              {live.change_pct != null && (
-                <span className={live.change_pct >= 0 ? styles.up : styles.down}>
-                  {live.change_pct >= 0 ? '+' : ''}{live.change_pct.toFixed(2)}%
-                </span>
-              )}
+              {/* lib/presentation/quoteFormat: "$1,234.56" / "$0.0045" and "+1.23%" / "0.00%" (grey), the same text
+                  every phone screen writes for this quote. The change span is always laid out (an unknown change is
+                  blank, never a green "+0.00%"), so the row keeps one shape. */}
+              <span className={styles.price}>{quotePrice(live.price, { dollar: true })}</span>
+              <span className={HUB_TONE[quoteTone(live.change_pct)]}>{quotePercent(live.change_pct, { absent: ' ' })}</span>
             </>
           ) : (
             <>

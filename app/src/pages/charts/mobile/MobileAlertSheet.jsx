@@ -12,6 +12,8 @@ import styles from './MobileCharts.module.css'
 import as from './MobileAlertSheet.module.css'
 import { SHEET_ALERTS_KEY, EXPIRY_CHOICES, expiryFor } from './alertSheetModel'
 import IndicatorAlertRows from './IndicatorAlertRows'
+import { priceInput, quoteNumber, quotePrice } from '../../../lib/presentation/quoteFormat'
+import { etDate } from '../../../lib/presentation/marketTime'
 
 /* Price alert from the chart — the TradingView-mobile staple. A big decimal
  * input seeded from the live price, and two commit buttons that ARE the
@@ -41,11 +43,12 @@ export default function MobileAlertSheet({ open, onClose, sym, className = '' })
 
 const fetchList = (url) => fetch(url).then((r) => (r.ok ? r.json() : [])).catch(() => [])
 
-const fmtPx = (v) => (Number(v) >= 1 ? Number(v).toFixed(2) : Number(v).toFixed(4))
+// lib/presentation/quoteFormat: what the sheet SHOWS is the shared quote text ("1,234.56", "0.0045"); what seeds an
+// editable box is `priceInput` (plain digits, the same precision), so the value a member edits still parses.
+const fmtPx = (v) => quotePrice(quoteNumber(v))
 const fmtPct = (v) => `${Number(v)}%`.replace(/\.0+%$/, '%')
-const fmtDay = (iso) => {
-  try { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) } catch { return '' }
-}
+// The end date in the market's calendar and US form ("Dec 22"), never the phone's region (a German phone read "22.12.").
+const fmtDay = (iso) => etDate(iso)
 const isMove = (a) => a?.alert_type === 'pct_move'
 const followsLine = (a) => !!a?.drawing_id || a?.alert_type === 'trendline'
 
@@ -64,7 +67,7 @@ function AlertBody({ sym, onClose }) {
   const live = prices?.[sym]?.price
   const prevClose = Number(prices?.[sym]?.prev_close)
   const [kind, setKind] = useState('price')        // 'price' | 'pct_move'
-  const [value, setValue] = useState(() => (Number.isFinite(live) ? fmtPx(live) : ''))
+  const [value, setValue] = useState(() => priceInput(live))
   const [pct, setPct] = useState('5')
   const [repeat, setRepeat] = useState(false)
   const [expiry, setExpiry] = useState('never')
@@ -241,7 +244,7 @@ function AlertOptions({ repeat, setRepeat, expiry, setExpiry, keepLabel }) {
 /** One alert's editor, in the sheet: its level (or percent), side, once/every time, expiry. Save = PATCH. */
 function AlertEditor({ alert, onDone }) {
   const move = isMove(alert)
-  const [value, setValue] = useState(() => (move ? String(Number(alert.target_price)) : fmtPx(alert.target_price)))
+  const [value, setValue] = useState(() => (move ? String(Number(alert.target_price)) : priceInput(alert.target_price)))
   const [direction, setDirection] = useState(alert.direction)
   const [repeat, setRepeat] = useState(!!alert.repeat)
   const [expiry, setExpiry] = useState(alert.expires_at ? 'keep' : 'never')

@@ -1,7 +1,7 @@
 {
  "schema": "uct.vendor-capture/v1",
  "id": "hist-check-2-rddt-1d-2026-12-22",
- "capturedAtUTC": "2026-12-22T22:46:18.545Z",
+ "capturedAtUTC": "2026-12-23T02:10:45.478Z",
  "tool": {
   "snippet": "tools/vendor_harness/tv_capture.js",
   "version": 2
@@ -51,7 +51,7 @@
    "Earnings"
   ],
   "indicators": 1,
-  "controlProbeSawSomething": true,
+  "controlSawSomething": true,
   "controlFilterRemovedExactlyTheEvents": true
  },
  "study": {
@@ -6292,7 +6292,7 @@
     116.67,
     110.38,
     114.23,
-    4391213
+    4394496
    ]
   ]
  },
@@ -28471,7 +28471,7 @@
     113.44,
     113.44,
     115.44,
-    null,
+    106.776,
     -2
    ]
   ]
@@ -28516,9 +28516,7 @@
    "times": []
   }
  },
- "warnings": [
-  "the newest D/W/M bar closed less than 5 h before this capture: TradingView confirms such a bar hours after the regular close (measured between 19:22 and 20:55 ET, docs/pine/barstate.md ruling 3.1), so the vendor's own barstate.isconfirmed may still read 0 on it"
- ],
+ "warnings": [],
  "renamed": {
   "why": "neutral names were used in the page; restore.mjs put these back",
   "names": [
@@ -28533,8 +28531,8 @@
   "pageReceipt": {
    "algo": "fnv1a32-utf16",
    "over": "JSON.stringify(capture without its receipt key)",
-   "chars": 191083,
-   "fnv1a": 605244963
+   "chars": 190831,
+   "fnv1a": 1723187204
   }
  },
  "redactions": [
@@ -28545,17 +28543,17 @@
    "originalChars": 3911,
    "originalReceipt": {
     "algo": "fnv1a32-utf16",
-    "chars": 191525,
-    "fnv1a": 502228954
+    "chars": 191261,
+    "fnv1a": 4061779261
    },
    "by": "tools/vendor_harness/redact_capture.mjs",
-   "at": "2026-12-22T22:47:16Z"
+   "at": "2026-12-23T02:10:46Z"
   }
  ],
  "receipt": {
   "algo": "fnv1a32-utf16",
   "over": "JSON.stringify(capture without its receipt key)",
-  "chars": 187953,
-  "fnv1a": 1462104310
+  "chars": 187690,
+  "fnv1a": 599674571
  }
 }

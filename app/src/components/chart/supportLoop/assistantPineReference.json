@@ -3,6 +3,7 @@
  "version": 1,
  "admitted": [
   "collections:array",
+  "collections:matrix",
   "compound-assign",
   "conditional-ta",
   "core",

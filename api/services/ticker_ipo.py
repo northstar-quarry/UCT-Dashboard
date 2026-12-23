@@ -35,10 +35,23 @@ ONLY when ALL of these hold — otherwise it is `list_date`, exactly as before:
       an inception-to-first-trade week, not missing history. QQQ (`list_date`
       1999-03-10, provider history from 2006) fails this, which is correct.
 
+⭐ OR THE EARLIEST BAR IS UP TO 14 DAYS *BEFORE* `list_date` (2026-12-22), with (a) holding: the reference day can be
+late as well as early. Read on TradingView: PYPL trades from 2015-07-06 and ADBE from 1986-08-13, and our daily bars
+start on those very days, before the vendor's `list_date`; exact equality then never held and every value that runs
+from the listing stayed withheld. TradingView's first bar is the tape's, so the tape's first day is the reference.
+More than 14 days before is another company under a reused ticker, or an earlier listing: still `list_date`.
+
 Optional third check (pod only, needs `FMP_API_KEY`): ONE windowed FMP
 `historical-price-eod` read from `list_date` to `list_date + 20d`, bounded by a
 timeout. If FMP returns bars and its earliest DIFFERS from ours, REFUSE (fall back
-to `list_date`). If it returns nothing, fails or times out, it is ignored.
+to `list_date`). If it returns nothing, fails or times out, it is ignored. For a bar before `list_date` the read
+starts before our earliest bar and only an FMP bar EARLIER than ours refuses: it proves ours is not the first, while
+a later one only says FMP starts at the official listing.
+
+⭐ `first_trade_rule`: WHICH RULE DECIDED AN ANSWER. Answers are kept 30 days, so a change of rule must reach the ones
+already kept, without every open chart asking at once (`outdated`): an answer of an older rule is served as it is and
+decided again ONCE, by the same single deduped worker, when somebody views that symbol. An answer that already says
+the history starts on the first trade cannot change and is left alone.
 
 ⛔ WHY THERE IS NO "SECOND SOURCE" CORROBORATION. The bars layer's pre-2003 daily
 history IS yfinance (`bars_fetch.py`: "Massive/Polygon's daily floor is
@@ -83,6 +96,8 @@ _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DEEP_REQUEST_BARS = 12500
 _MAX_GAP_DAYS = 14
 _FMP_WINDOW_DAYS = 20
+# The number of the rule `first_trade_decision` applies: raise it when a kept answer could come out differently.
+FIRST_TRADE_RULE = 2
 _FMP_TIMEOUT_S = 8
 # A resolve that could not reach a decision (the deep read failed) is retried no
 # sooner than this, so a broken provider cannot be hammered by every chart open.
@@ -132,21 +147,19 @@ def _iso_day(v):
 def first_trade_decision(list_date, earliest, served, requested, fmp_earliest=None):
     """THE RULE (see the module docstring), as a pure function.
 
-    Returns the reference date: `earliest` only when every condition holds,
-    otherwise `list_date` unchanged."""
+    Returns the reference date: `earliest` when every condition holds (the first
+    session is up to 14 days after `list_date`, or before it), otherwise `list_date` unchanged."""
     if not list_date or not earliest:
         return list_date
     if not (isinstance(served, int) and isinstance(requested, int) and served < requested):
         return list_date                                   # (a) not exhausted
-    if not (earliest > list_date):
-        return list_date                                   # (b) not after list_date
     try:
         gap = (date.fromisoformat(earliest) - date.fromisoformat(list_date)).days
     except ValueError:
         return list_date
-    if gap > _MAX_GAP_DAYS:
-        return list_date                                   # (c) a history gap, not a first week
-    if fmp_earliest is not None and fmp_earliest != earliest:
+    if abs(gap) > _MAX_GAP_DAYS:
+        return list_date                                   # a history gap or another company, not a first week
+    if fmp_earliest is not None and (fmp_earliest < earliest or (gap > 0 and fmp_earliest != earliest)):
         return list_date                                   # an independent source disagrees
     return earliest
 
@@ -165,8 +178,9 @@ def _deep_daily_earliest(sym: str):
     return min(days), len(bars)
 
 
-def _fmp_earliest(sym: str, list_date: str):
-    """FMP's earliest daily bar in [list_date, list_date + 20d], or None (ignored).
+def _fmp_earliest(sym: str, list_date: str, earliest: str = None):
+    """FMP's earliest daily bar in [list_date, list_date + 20d], or None (ignored). Where our `earliest` bar is before
+    `list_date` the read starts 20 days before THAT bar, so an older one can show.
     Whether FMP is configured is asked of its adapter (`fmp_client.is_configured`),
     never read from the environment here (TERM-022)."""
     try:
@@ -174,8 +188,11 @@ def _fmp_earliest(sym: str, list_date: str):
         if not fmp_client.is_configured():
             return None
         to = (date.fromisoformat(list_date) + timedelta(days=_FMP_WINDOW_DAYS)).isoformat()
+        since = list_date
+        if earliest and earliest < list_date:
+            since = (date.fromisoformat(earliest) - timedelta(days=_FMP_WINDOW_DAYS)).isoformat()
         res = fmp_client.get_historical_price_eod_light(
-            sym, list_date, to, timeout=_FMP_TIMEOUT_S)
+            sym, since, to, timeout=_FMP_TIMEOUT_S)
         rows = getattr(res, "value", None)
         if not isinstance(rows, list):
             return None
@@ -191,11 +208,12 @@ def _resolve_first_trade(sym: str, list_date: str):
     if earliest is None:
         return None
     fmp = None
-    if served is not None and served < _DEEP_REQUEST_BARS and earliest > list_date:
-        fmp = _fmp_earliest(sym, list_date)
+    # asked only where its answer can change ours: the first two conditions hold without it
+    if first_trade_decision(list_date, earliest, served, _DEEP_REQUEST_BARS) != list_date:
+        fmp = _fmp_earliest(sym, list_date, earliest)
     ftd = first_trade_decision(list_date, earliest, served, _DEEP_REQUEST_BARS, fmp)
     return {"symbol": sym, "list_date": list_date,
-            "first_trade_date": ftd, "first_trade_final": True,
+            "first_trade_date": ftd, "first_trade_final": True, "first_trade_rule": FIRST_TRADE_RULE,
             "history_from_first_trade": history_from_first_trade(ftd, earliest, served, _DEEP_REQUEST_BARS)}
 
 
@@ -211,8 +229,23 @@ def history_from_first_trade(first_trade_date, earliest, served, requested) -> b
         and isinstance(served, int) and isinstance(requested, int) and served < requested
 
 
+def outdated(hit) -> bool:
+    """Is this kept FINAL answer one that today's rule could decide differently? It says nothing about whether the history
+    starts on the first trade (cached before 2026-12-02), or it says it does not, under an older rule. The caller serves
+    it as it is, lets nobody downstream keep it, and has it decided once more."""
+    if not (isinstance(hit, dict) and hit.get("first_trade_final") is True and hit.get("list_date")):
+        return False
+    whole = hit.get("history_from_first_trade")
+    return whole is not True and (whole is None or hit.get("first_trade_rule") != FIRST_TRADE_RULE)
+
+
 def _run_resolve(sym: str, list_date: str) -> None:
     try:
+        # another process may have decided it since this one read its own copy: take that, never a second deep read
+        kept = _disk_get(sym)
+        if isinstance(kept, dict) and kept.get("first_trade_final") is True and not outdated(kept):
+            _mem.set(f"ticker_ipo_{sym}", kept, ttl=_TTL)
+            return
         out = _resolve_first_trade(sym, list_date)
         if out is None:
             with _lock:
@@ -282,9 +315,9 @@ def get_ipo_date(ticker: str) -> dict:
         if hit is not None:
             _mem.set(ck, hit, ttl=_TTL)
     if hit is not None and hit.get("first_trade_final") is True:
-        # (2026-12-02) a final answer cached before `history_from_first_trade` existed is served as it is and
-        # resolved once more in the background (deduped, off the request path), so it gains the fact
-        if "history_from_first_trade" not in hit and hit.get("list_date"):
+        # an answer an older rule decided is served as it is and resolved once more in the background (deduped, off
+        # the request path)
+        if outdated(hit):
             _kick_resolve(sym, hit["list_date"])
         return hit
 

@@ -37,8 +37,8 @@ import { runGuardOf } from './condHistoryOutcome.js'
 
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
 const load = (f) => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'))
-const RDDT = load('vw-call-site-history-rddt-1d-2026-10-01.json')
-const SPY = load('vw-call-site-history-spy-1d-2026-10-01.json')
+const RDDT = load('../superseded/vw-call-site-history-rddt-1d-2026-10-01.json')
+const SPY = load('../superseded/vw-call-site-history-spy-1d-2026-10-01.json')
 
 const barsOf = (cap) => cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
 const seriesOf = (bars) => ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars.map((b) => b[k])))

@@ -8,42 +8,37 @@
 //
 // A value that is not known is "—", never a 0: a zero open or volume is a feed that has not answered yet.
 
+import { formatNumber } from '../../lib/presentation/presentationPrimitives'
+import { quoteNumber, quotePrice, quoteVolume } from '../../lib/presentation/quoteFormat'
+import { calendarDate } from '../../lib/presentation/marketTime'
+
 export const FUND_KEY = (sym) => (sym ? `/api/fundamentals/${encodeURIComponent(sym)}` : null)
 export const FULL_KEY = (sym) => (sym ? `/api/fundamentals-full/${encodeURIComponent(sym)}` : null)
 
 const DASH = '—'
 const pos = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null)
 
+/** "1,234.50", "0.0045" (lib/presentation/quoteFormat: the one quote formatter every phone screen writes with). */
 export function fmtPrice(v) {
   const n = pos(v)
-  if (n == null) return DASH
-  return n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 }) : n.toFixed(2)
+  return n == null ? DASH : quotePrice(n)
 }
 
-/** 12,345,678 -> "12.35M"; 950 -> "950". */
+/** 12,345,678 -> "12.3M"; 999,999 -> "1.0M"; 950 -> "950" (quoteFormat.quoteVolume, the terminal ladder). */
 export function fmtVolume(v) {
-  const n = pos(typeof v === 'string' ? Number(v) : v)
-  if (n == null) return DASH
-  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`
-  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`
-  return String(Math.round(n))
+  const n = pos(quoteNumber(v))
+  return n == null ? DASH : quoteVolume(n)
 }
 
 /** A forward P/E: one decimal, and "—" for none or a negative one (no forward earnings to price). */
 export function fmtPe(v) {
   const n = pos(v)
-  return n == null ? DASH : n.toFixed(1)
+  return n == null ? DASH : formatNumber(n, { decimals: 1 })
 }
 
-/** 'YYYY-MM-DD' -> "Feb 25" (this year) / "Feb 25, 2027"; read as a calendar date, never shifted by a time zone. */
+/** 'YYYY-MM-DD' -> "Feb 25" (this ET year) / "Feb 25, 2027"; read as a calendar date, never shifted by a time zone. */
 export function fmtDay(iso, now = new Date()) {
-  const m = typeof iso === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) : null
-  if (!m) return DASH
-  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
-  if (Number.isNaN(d.getTime())) return DASH
-  const sameYear = +m[1] === now.getFullYear()
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC', ...(sameYear ? {} : { year: 'numeric' }) })
+  return calendarDate(iso, { now, absent: DASH })
 }
 
 /** The grid, in reading order: [{ key, label, value }]. Always every cell, so the grid never changes shape. */

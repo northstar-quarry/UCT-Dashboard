@@ -17,7 +17,7 @@ test('Privacy: app-neutral payments, Stripe only in the processor list, Google F
   expect(t).toMatch(/Google — delivers push notifications to the Android app \(Firebase Cloud Messaging\)/)
   expect(t).toMatch(/Apple — delivers push notifications to the iPhone and iPad app/)
   expect(t).not.toMatch(/subscri|free trial/i)
-  expect(t).toMatch(/Last updated: December 21, 2026/)
+  expect(t).toMatch(/Last updated: December 22, 2026/)
 })
 
 test('Terms: no Stripe, subscribe or free-trial wording; the apps do not sell plans', () => {

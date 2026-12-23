@@ -3102,7 +3102,8 @@
       "kind": "internal",
       "label": "Debug only: log layout shifts to the console (off unless set by hand)",
       "files": [
-        "app/src/lib/clsDebug.js"
+        "app/src/lib/clsDebug.js",
+        "app/src/main.jsx"
       ]
     },
     {

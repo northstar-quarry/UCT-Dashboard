@@ -1,4 +1,5 @@
 import PostCard from './PostCard'
+import ErrorState from '../components/ErrorState'
 import { IconFlame, IconSparkle, IconTop, IconComment } from './icons'
 
 const TABS = [
@@ -8,7 +9,7 @@ const TABS = [
   { key: 'active', label: 'Active', Icon: IconComment },
 ]
 
-export default function Feed({ posts, sort, setSort, searching, query, loading, onOpen, dispatch, showSort = true, myId }) {
+export default function Feed({ posts, sort, setSort, searching, query, loading, error = null, onRetry, onOpen, dispatch, showSort = true, myId }) {
   return (
     <>
       {(showSort || searching) && (
@@ -28,7 +29,10 @@ export default function Feed({ posts, sort, setSort, searching, query, loading, 
         </div>
       )}
 
-      {posts.length === 0 ? (
+      {posts.length === 0 && error && !loading ? (
+        // a feed that failed to load is never "Be the first to post here" (top-tier audit round 2)
+        <ErrorState compact message={searching ? "The search didn't load." : "The conversations didn't load."} onRetry={onRetry} />
+      ) : posts.length === 0 ? (
         <div className="empty">
           {loading ? <h3>Loading…</h3> : (
             <>

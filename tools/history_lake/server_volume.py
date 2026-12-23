@@ -34,6 +34,10 @@ ROLLED = ("30", "60", "60e")
 RULE = 1
 CHECK_FROM = "2026-12-17"
 BASE = "15"
+#: the first ET day of the vendor's fractional minute volumes: before it every lake volume is whole shares. The device
+#: reads 15m pieces for a split-adjusted 30 / 60 / 60e volume only where that matters (app/src/data/historyLake/adjust.js
+#: FRACTIONAL_VOLUME_FROM, pinned equal by tests/test_history_lake_rollup_fixture.py)
+FRACTIONAL_FROM = "2026-02-23"
 SCALE = 10 ** 6                     # piece.WORK_SCALE: the builder's volume integers
 
 

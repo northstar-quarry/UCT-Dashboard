@@ -50,7 +50,7 @@ import { BLOCK_RUNS_GUARD } from '../blockRuns'
 import { toProductBars, enterMemberDoor, HARNESS_DEF_ID } from '../__tests__/vendorHarness/ourSide'
 
 const ROOT = path.resolve(process.cwd(), '..')
-const CAP = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/vendor/harness/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
+const CAP = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/vendor/superseded/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
 const BARS = CAP.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
 const SERIES = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))
 

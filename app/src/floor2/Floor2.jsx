@@ -16,6 +16,9 @@ import PostDetail from './PostDetail'
 import RightRail from './RightRail'
 import Notifications from './Notifications'
 import TickerHover from './TickerHover'
+import ErrorState from '../components/ErrorState'
+import { showAppToast } from '../lib/appToast'
+import { failWords } from './failWords'
 
 // The post composer arrives when a member opens it, not with every visit to /community (phone bytes budget,
 // docs/test-data/phone-perf-budgets.json; App Store lane I4).
@@ -206,7 +209,7 @@ export default function Floor2({ embedded = false }) {
         const body = text ? textToDoc(text) : textToDoc(chart ? `$${chart.ticker}` : '')
         createComment(a.postId, { body, parentId: a.parentId, chart })
           .then(() => { tm(); feedHook.mutate(); railQuestions.mutate() })
-          .catch((e) => alert(e.message || 'Failed to reply'))
+          .catch((e) => showAppToast(failWords('reply', e)))
         break
       }
       case 'REPORT':
@@ -215,7 +218,7 @@ export default function Floor2({ embedded = false }) {
       case 'MARK_ANSWER':
         setAnswer(a.postId, a.commentId)
           .then(() => { tm(); feedHook.mutate(); railQuestions.mutate() })
-          .catch((e) => alert(e.message || 'Not allowed'))
+          .catch((e) => showAppToast(failWords('answer', e)))
         break
       default: break
     }
@@ -230,7 +233,7 @@ export default function Floor2({ embedded = false }) {
       })
       setComposerOpen(false); setCategory('all'); setSort('new'); setQuery(''); setView('feed')
       feedHook.mutate(); actHook.mutate(); railQuestions.mutate()
-    } catch (e) { alert(e.message || 'Failed to post') }
+    } catch (e) { showAppToast(failWords('post', e)) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedHook, actHook, railQuestions])
 
@@ -259,7 +262,10 @@ export default function Floor2({ embedded = false }) {
                 canAnswer={activePost.author === myId || isMentor}
               />
             ) : (
-              <div className="empty"><h3>{threadHook.error ? 'Post not found' : 'Loading…'}</h3></div>
+              threadHook.error && threadHook.error.status !== 404
+                // a failed read is not "Post not found": say it did not load, and ask again
+                ? <ErrorState compact message="This post didn't load." onRetry={() => threadHook.mutate()} />
+                : <div className="empty"><h3>{threadHook.error ? 'Post not found' : 'Loading…'}</h3></div>
             )
           ) : isNotifView ? (
             <Notifications
@@ -272,6 +278,7 @@ export default function Floor2({ embedded = false }) {
               posts={listPosts} sort={sort} setSort={setSort}
               searching={searching} query={query} myId={myId}
               loading={searching ? searchHook.isLoading : feedHook.isLoading}
+              error={searching ? searchHook.error : feedHook.error} onRetry={() => listMutate()}
               onOpen={openPost} dispatch={feedDispatch}
               showSort={specialFilter === 'all' && !searching}
             />

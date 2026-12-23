@@ -9,7 +9,7 @@
   ],
   "summary": {
     "named_access_count": 2,
-    "positional_count": 67,
+    "positional_count": 68,
     "named_access": [
       "api/services/canonical/resolver.py",
       "api/services/ticker_returns.py"
@@ -36,6 +36,7 @@
       "api/services/ffseed_basis_reread.py",
       "api/services/ffseed_intraday.py",
       "api/services/ffseed_onemin.py",
+      "api/services/ffseed_onemin_depth.py",
       "api/services/ffseed_preopen.py",
       "api/services/fundamentals_pit/beta_store.py",
       "api/services/indicator_alert_evaluator.py",
@@ -476,6 +477,18 @@
         },
         {
           "function": "get_bars_before"
+        }
+      ],
+      "evidence": {
+        "pattern": "int-subscript",
+        "index": 0
+      }
+    },
+    "api/services/ffseed_onemin_depth.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars"
         }
       ],
       "evidence": {
