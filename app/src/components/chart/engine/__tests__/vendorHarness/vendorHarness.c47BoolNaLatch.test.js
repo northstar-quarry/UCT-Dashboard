@@ -63,7 +63,9 @@ const accums = (tree) => {
 }
 const NA = { type: 'op', name: '/', args: [{ type: 'num', value: 0 }, { type: 'num', value: 0 }] }
 /** `bool(na)` as this door has always folded the cast: `(0 / 0) != 0`. */
-const LEGACY_CAST = { type: 'op', name: '!=', args: [NA, { type: 'num', value: 0 }] }
+// ⭐ ENGINE 135 — a v5 `bool(x)` of an `x` that is `na` is `na`, not the `false` that `x != 0` answers
+const LEGACY_CAST = { type: 'op', name: '?:', args: [{ type: 'call', name: 'na', args: [NA] }, NA,
+  { type: 'op', name: '!=', args: [NA, { type: 'num', value: 0 }] }] }
 const HELD = switchedVarSeed(heldFalseSeed())
 
 describe('⭐ C47 — trend-duration-forecast: the v6 `bool(na)` latch draws TradingView\'s first flip', () => {

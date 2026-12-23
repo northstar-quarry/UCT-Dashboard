@@ -8,9 +8,9 @@ The production lane has the bar-by-bar pane off, so it refuses all of them there
 
 | capture | what it reads | runtime-on |
 |---|---|---|
-| `grid-check-1-rddt-1d-2026-12-22` | the first 19 operations in ordinary use | MATCH, 31 plots |
-| `grid-check-2-rddt-1d-2026-12-22` | the rest, `for row in m`, `for [i, row] in m` | MATCH, 43 plots |
-| `grid-check-3-rddt-1d-2026-12-22` | `na` cells, empty matrices, left-out arguments, defaults | MATCH, 26 plots |
+| `grid-1-rddt-1d-2026-12-22` | the first 19 operations in ordinary use | MATCH, 31 plots |
+| `grid-2-rddt-1d-2026-12-22` | the rest, `for row in m`, `for [i, row] in m` | MATCH, 43 plots |
+| `grid-3-rddt-1d-2026-12-22` | `na` cells, empty matrices, left-out arguments, defaults | MATCH, 26 plots |
 | `vw-w6-forin-matrix-rddt-1d-2026-11-16` | `for row in m` | MATCH, 4 plots (refused before) |
 | `one-sided-gaussian-…-loxx-rddt-1d-2026-11-14` | a community script that uses a matrix | MATCH, as before |
 

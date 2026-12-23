@@ -108,7 +108,7 @@ describe('⛔ what is not one symbol for the whole chart stays refused', () => {
     ['a symbol held in a variable', [F, 'var string s = "SPY"', 'if close > open', '    s := "QQQ"', 'plot(f(s))']],
     ['a symbol chosen on each pass of a loop, though another call is fixed', [F, 'float t = 0', 'for i = 0 to 1',
       '    t += f(i == 0 ? "SPY" : "QQQ")', 'plot(t)', 'plot(f("SPY"))']],
-    ['a chart price handed in as the value', ['f(sym, src) => request.security(sym, timeframe.period, src)', 'plot(f("SPY", close))']],
+    ['a value the function also reads on this chart', ['f(sym, src) => request.security(sym, timeframe.period, src) - src', 'var float x = 0', 'x := x + close', 'plot(f("SPY", x))']],
     ['a function that changes the parameter', ['f(sym) =>', '    s = sym', '    if close > open', '        s := "QQQ"',
       '    request.security(s, timeframe.period, close)', 'plot(f("SPY"))']],
   ])('%s', (_name, lines) => {
@@ -120,10 +120,15 @@ describe('⛔ what is not one symbol for the whole chart stays refused', () => {
     const r = run(pine(F, 'float t = 0', 'for i = 0 to 1', '    t += f(i == 0 ? "SPY" : "QQQ")', 'plot(t)', 'plot(f("SPY"))'))
     expect(r.reason).toContain('`f` uses `sym` in its `request.security`, and the call on line 6 passes a value that is not fixed')
   })
+  it('(engine 135) a chart price handed in as the value is the requested symbol\'s own', () => {
+    const r = run(pine('f(sym, src) => request.security(sym, timeframe.period, src)', 'plot(f("SPY", close))'))
+    expect(r.ok, r.reason).toBe(true)
+    near(r.plots[0], SPY.map((b) => b.c))
+  })
   it('⛔ a whole number handed to a parameter declared float is not written in as an int', () => {
-    // 7 / 2 is 3 for two ints in v5, 3.5 for a float parameter: the parameter keeps its type, so this is refused, never 3
+    // 7 / 2 is 3 for two ints in v5, 3.5 for a float parameter: the parameter keeps its type, never 3
     const r = run(pine('f(sym, float k) => request.security(sym, timeframe.period, close * (k / 2))', 'plot(f("SPY", 7))'))
-    if (r.ok) near(r.plots[0], SPY.map((b) => b.c * 3.5))
-    else expect(r.declined.code).toMatch(/^runtime:request/)
+    expect(r.ok, r.reason).toBe(true)
+    near(r.plots[0], SPY.map((b) => b.c * 3.5))
   })
 })

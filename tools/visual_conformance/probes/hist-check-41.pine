@@ -1,0 +1,92 @@
+//@version=5
+indicator("Hist Check 41", max_bars_back = 500)
+n = bar_index % 5 + 1
+plot(ta.sma(close, n), "a1")
+plot(ta.wma(close, n), "a2")
+plot(ta.highest(high, n), "a3")
+plot(ta.lowest(n), "a4")
+plot(ta.highestbars(high, n), "a5")
+plot(ta.stdev(close, n), "a6")
+plot(ta.linreg(close, n + 1, 0), "a7")
+plot(math.sum(volume, n), "a8")
+plot(ta.dev(close, n), "a9")
+plot(ta.change(close, n), "a10")
+plot(ta.roc(close, n), "a11")
+plot(ta.percentrank(close, n + 2), "a12")
+plot(ta.median(close, n), "a13")
+plot(ta.vwma(close, n), "a14")
+plot(ta.cci(close, n + 2), "a15")
+plot(ta.pivothigh(high, 2, n), "a16")
+plot(ta.pivotlow(low, n, 2), "a17")
+plot(ta.correlation(close, volume, n + 2), "a18")
+grown = math.min(bar_index + 1, 50)
+plot(ta.sma(close, grown), "a19")
+plot(ta.highest(high, math.max(1, ta.barssince(close > open) + 1)), "a20")
+g = close * 2
+var float v = 0.0
+v := v * 0.5 + close
+f1() => g[1]
+f2() => ta.sma(g, 3)
+f3() => v[1]
+f4(i) => g[i]
+f5() => ta.change(v)
+f6() => ta.highest(v, 4)
+plot(f1(), "b1")
+plot(f2(), "b2")
+plot(f3(), "b3")
+plot(f4(2), "b4")
+plot(f5(), "b5")
+plot(f6(), "b6")
+float c1 = na
+float c2 = na
+float c3 = na
+float c5 = na
+float c6 = na
+if close > open
+    c1 := f1()
+    c2 := f2()
+    c3 := f3()
+    c5 := f5()
+    c6 := f6()
+plot(c1, "c1")
+plot(c2, "c2")
+plot(c3, "c3")
+plot(c5, "c5")
+plot(c6, "c6")
+plot(close > open ? f3() : 0, "d1")
+plot(f3() + f3(), "d2")
+float s = 0
+for i = 0 to 2
+    s += f4(i) * (i + 1)
+plot(s, "d3")
+v := v + 1
+plot(f3(), "d4")
+plot(timeframe.change("W") ? 1 : 0, "t1")
+plot(timeframe.change("M") ? 1 : 0, "t2")
+plot(timeframe.change("D") ? 1 : 0, "t3")
+plot(timeframe.change("12M") ? 1 : 0, "t4")
+plot(timeframe.change("3M") ? 1 : 0, "t5")
+plot(timeframe.change("2D") ? 1 : 0, "t6")
+k = bar_index % 4
+s1 = switch k
+    1 => close
+    2 => open
+s2 = switch k
+    1 => true
+    2 => false
+s3 = switch k
+    1 => "one"
+    2 => "two"
+s4 = switch
+    k == 1 => 5
+    k == 3 => 7
+s5 = switch k
+    1 => color.red
+    2 => color.blue
+plot(s1, "s1")
+plot(na(s2) ? -1 : s2 ? 1 : 0, "s2")
+plot(na(s3) ? -1 : str.length(s3), "s3")
+plot(s4, "s4")
+plot(na(s5) ? -1 : color.r(s5), "s5")
+if barstate.islast
+    label.new(bar_index, 1, "[" + (k == 0 ? s3 : na) + "]")

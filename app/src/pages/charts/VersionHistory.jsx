@@ -38,6 +38,7 @@ export const KEY_LABELS = {
   charts_workspace_layout: 'Board layout',
   charts_workspace_groups: 'Linked symbols',
   chart_settings: 'Chart settings',
+  charts_default_chart_widget: 'Main chart',
   charts_theme: 'Charts theme',
   charts_merged: 'Merged widgets',
   charts_density: 'Density',

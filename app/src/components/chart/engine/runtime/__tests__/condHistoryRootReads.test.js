@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun } from './perRunOracle.js'
 
 const N = 160
 const BARS = Array.from({ length: N }, (_, i) => {
@@ -47,8 +48,8 @@ describe('a root average read inside a block that skips bars', () => {
       expectSame(run(6, ['float y = na', 'if close > open', '    y := ta.sma(close, 10)', 'plot(y)'], draws), want)
     }
   })
-  it('a root reach the claims do not name stays refused when the BLOCK makes it', () => {
-    expect(run(6, ['float y = na', 'if close > open', '    y := ta.wma(close, 10)', 'plot(y)'], true)).toBe('runtime:conditional-history')
+  it('⭐ (engine 133, ⚰️ refused) a weighted average made IN the block is its runs\'', () => {
+    expectSame(run(6, ['float y = na', 'if close > open', '    y := ta.wma(close, 10)', 'plot(y)'], true), perRun('ta.wma(close, 10)', UP, BARS))
   })
 })
 

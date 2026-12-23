@@ -23,6 +23,7 @@ const GLYPH = '#0c0c0e' // near-black, matching the default dark canvas
 // `color` (when set) is a FIXED pill color — used for splits/dividends. Earnings
 // leaves it null and colors per-point via beat/miss.
 import { handedMemo } from './optionsCovered'
+import { badgeScale } from './badgeScale'
 export function createEarningsBadgePrimitive(initial) {
   let opts = {
     enabled: false,
@@ -76,19 +77,24 @@ export function createEarningsBadgePrimitive(initial) {
         const ts = chart.timeScale()
         target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
           ctx.save()
-          ctx.font = `700 ${opts.fontPx}px ${FONT_FAMILY}`
+          // sized for the pane it is on (badgeScale.js): a grid card's badges are smaller than the main chart's
+          const k = badgeScale(mediaSize.width, mediaSize.height)
+          const fontPx = opts.fontPx * k
+          ctx.font = `700 ${fontPx}px ${FONT_FAMILY}`
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
           const glyph = opts.glyph || 'E'
           const gw = ctx.measureText(glyph).width
-          const w = gw + PAD_X * 2
-          const h = opts.fontPx + PAD_Y * 2
+          const w = gw + PAD_X * 2 * k
+          const h = fontPx + PAD_Y * 2 * k
           const r = Math.min(4, h / 2)
           // Fixed row near the bottom of the price pane (just above the volume pane),
           // so every badge lines up horizontally regardless of price; only x tracks
           // the reporting day. timeToCoordinate is recomputed each frame → the row
           // glides smoothly as the chart pans/zooms.
-          const rowTop = mediaSize.height - ROW_BOTTOM - h
+          const rowTop = mediaSize.height - ROW_BOTTOM * k - h
+          // a smaller badge keeps the full-size one's click area
+          const slop = { x: (w / k - w) / 2, y: (h / k - h) / 2 }
           const drawn = []
           const hits = []
           let estRect = null
@@ -108,7 +114,7 @@ export function createEarningsBadgePrimitive(initial) {
             if (rect.x < 0 || rect.x + rect.w > mediaSize.width) continue
             if (!p.estimate && intersects(rect, drawn)) continue
             drawn.push(rect)
-            hits.push({ x: rect.x, y: rect.y, w: rect.w, h: rect.h, time: p.time })
+            hits.push({ x: rect.x, y: rect.y, w: rect.w, h: rect.h, time: p.time, slop })
             if (p.estimate) estRect = { x: rect.x, y: rect.y, w: rect.w, h: rect.h }
             // Pill
             ctx.fillStyle = colorFor(p)
@@ -142,11 +148,15 @@ export function createEarningsBadgePrimitive(initial) {
   // chart.subscribeClick's param.point. The whole green box is clickable now.
   function hitTest(px, py, padX = 3, padY = 4) {
     if (!Number.isFinite(px) || !Number.isFinite(py)) return null
+    let best = null
+    let bestD = Infinity
     for (const r of lastHitRects) {
-      if (px >= r.x - padX && px <= r.x + r.w + padX &&
-          py >= r.y - padY && py <= r.y + r.h + padY) return r.time
+      const sx = padX + r.slop.x, sy = padY + r.slop.y
+      if (px < r.x - sx || px > r.x + r.w + sx || py < r.y - sy || py > r.y + r.h + sy) continue
+      const d = Math.abs(px - (r.x + r.w / 2))   // two click areas can overlap: the nearer badge
+      if (d < bestD) { bestD = d; best = r.time }
     }
-    return null
+    return best
   }
 
   // The FIRST drawn badge's pill rect (media coords, same space as param.point),

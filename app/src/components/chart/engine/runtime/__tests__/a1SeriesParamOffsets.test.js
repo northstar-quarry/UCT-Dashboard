@@ -149,22 +149,22 @@ describe('⭐ A1 (dynamic-linear-regression-channels\' top level): a BLOCK local
 describe('⛔ what A1 does not serve keeps a refusal by name, or stops by name', () => {
   it('⛔ a negative offset read on a bar STOPS the run by name (no `na` guessed for it)', () => {
     expect(() => run(`${CYCLE}f(src, n) => src[n]\nplot(f(close, c - 3))\n`))
-      .toThrow(/runtime:history-dynamic-offset.*negative or not a whole number/)
+      .toThrow(/runtime:history-dynamic-offset.*a history offset is negative on this bar/)
   })
 
   it('⛔ ...and so does a negative offset into a chart series inside the copy (the strict column read, read first)', () => {
     expect(() => run(`${CYCLE}g(src, n) => high[n] + src[n]\nplot(g(close, c - 3))\n`))
-      .toThrow(/runtime:history-dynamic-offset — \[-?\d+\]: a history offset read on this bar is negative or not a whole number/)
+      .toThrow(/runtime:history-dynamic-offset — \[-?\d+\]: a history offset is negative on this bar/)
   })
 
   it('⛔ ...and so does a negative offset into the function\'s own series (the strict ring)', () => {
     expect(() => run(`${CYCLE}g(src, n) =>\n    a = ta.cum(src)\n    a[n]\nplot(g(close, c - 3))\n`))
-      .toThrow(/runtime:history-dynamic-offset.*negative or not a whole number/)
+      .toThrow(/runtime:history-dynamic-offset.*a history offset is negative on this bar/)
   })
 
-  it('⛔ a fractional offset read on a bar STOPS the run by name', () => {
-    expect(() => run(`${CYCLE}f(src, n) => src[n]\nplot(f(close, c * 0.5))\n`))
-      .toThrow(/runtime:history-dynamic-offset.*negative or not a whole number/)
+  it('⭐ a fractional offset is cut to a whole number (`hist-check-15` / `-16` / `-17`; it stopped the run before engine 135)', () => {
+    const { outs } = run(`${CYCLE}f(src, n) => src[n]\nplot(f(close, c * 0.5))\n`)
+    same(outs[0], C.map((_, i) => back(C, i, Math.trunc(cAt(i) * 0.5))), 'f(close, c * 0.5)')
   })
 
   it('⛔ past Pine\'s 5,000-bar buffer the run stops by name (5,100 bars, `f(close, bar_index)`)', () => {
@@ -176,17 +176,11 @@ describe('⛔ what A1 does not serve keeps a refusal by name, or stops by name',
     expect(outs[0].every((x) => x === bars[0].c)).toBe(true)
   })
 
-  it('⛔ an argument built with `/` is refused by name at the build (DY1, Q-DYN-1)', () => {
-    const r = refusal(`${CYCLE}f(src, n) => src[n]\nplot(f(close, c / 2))\n`)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
-    expect(r.message).toMatch(/built with `\/`.*DY1, capture queue Q-DYN-1/)
-    // ⭐ CONTROL: a `%` of whole numbers is no division (whole in every version; G04 of the vw-udt-fn-global-history
-    // witness, `bar_index % 3`, equals TradingView on every bar): read per bar
-    const { outs } = run(`f(src, n) => src[n]\nplot(f(close, bar_index % 5))\n`)
-    same(outs[0], C.map((_, i) => back(C, i, i % 5)), 'f(close, bar_index % 5)')
-    // through a name bound to a division (the fibonacci-extention `i_depth / 2` shape)
-    const r2 = refusal(`len = input.int(11) / 2\n${CYCLE}f(src, n) => src[n]\nplot(f(close, len + c))\n`)
-    expect(r2.message).toMatch(/DY1/)
+  it('⭐ an argument built with `/` keeps its fraction and is cut where it is read (`hist-check-11` / `-12`; refused before engine 135)', () => {
+    const { outs } = run(`len = input.int(11) / 2\n${CYCLE}f(src, n) => src[n]\nplot(f(close, c / 2))\nplot(f(close, len + c))\nplot(f(close, bar_index % 5))\n`)
+    same(outs[0], C.map((_, i) => back(C, i, Math.trunc(cAt(i) / 2))), 'f(close, c / 2)')
+    same(outs[1], C.map((_, i) => back(C, i, Math.trunc(5.5 + cAt(i)))), 'f(close, len + c)')
+    same(outs[2], C.map((_, i) => back(C, i, i % 5)), 'f(close, bar_index % 5)')
   })
 
   it('⛔ a parameter declared `simple` keeps Pine\'s own refusal (Pine does not compile a per-bar value there)', () => {
@@ -194,10 +188,11 @@ describe('⛔ what A1 does not serve keeps a refusal by name, or stops by name',
     expect(r.message).toMatch(/declared `simple`.*Pine does not compile that/)
   })
 
-  it('⭐ CONTROL: a dynamic read OUTSIDE a per-bar copy keeps master\'s answer (not strict: `na` for a negative offset)', () => {
-    const { outs, program } = run(`${CYCLE}plot(close[c - 3])\n`)
-    expect(strictOf(program)).toEqual({ columnReads: 0, rings: [] })
-    expect(Number.isNaN(outs[0][0])).toBe(true)   // bar 0: c = 1, offset -2
+  it('⛔ a negative look-back outside a function stops the run too (`hist-check-14`; it read `na` before engine 135)', () => {
+    expect(() => run(`${CYCLE}plot(close[c - 3])\n`)).toThrow(/a history offset is negative on this bar/)
+    // ⭐ CONTROL: in an arm that is not taken it is not read, so it stops nothing
+    const { outs } = run(`${CYCLE}plot(c >= 3 ? close[c - 3] : -1)\n`)
+    same(outs[0], C.map((_, i) => (cAt(i) >= 3 ? back(C, i, cAt(i) - 3) : -1)), 'an arm not taken')
   })
 
   it('⭐ CONTROL: a fixed argument is still C35\'s constant window (no series copy, ring exactly deep enough)', () => {

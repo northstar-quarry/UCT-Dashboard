@@ -133,13 +133,10 @@
    "kind": "drawing",
    "cannot": "A volume profile: volume stacked by price level, drawn sideways",
    "source": "//@version=5\nindicator(\"probe\", overlay=true)\nn = input.int(60, \"Bars\")\nrows = input.int(12, \"Rows\")\nvar box[] bs = array.new_box(0)\nif barstate.islast\n    for b in bs\n        box.delete(b)\n    array.clear(bs)\n    hi = ta.highest(high, n)\n    lo = ta.lowest(low, n)\n    step = (hi - lo) / rows\n    for r = 0 to rows - 1\n        float vol = 0.0\n        for i = 0 to n - 1\n            if close[i] >= lo + r * step and close[i] < lo + (r + 1) * step\n                vol += volume[i]\n        array.push(bs, box.new(bar_index - n, lo + (r + 1) * step, bar_index - n + math.round(vol / ta.highest(volume, n) * 3), lo + r * step, bgcolor=color.new(color.blue, 70)))\n",
-   "runs": false,
-   "lane": "host",
-   "state": "not-yet",
-   "headline": "Not yet: Nothing a chart can draw",
-   "guard": "runtime:conditional-history",
-   "family": "state",
-   "why": "UCT runs this script bar by bar, and what stops it there is this: a series with history bound in another branch inside a block, loop or function branch that does not run on every bar — Pine keeps that history per call site, and this chart serves only the shapes witnessed so far (line 16)"
+   "runs": true,
+   "lane": "runtime",
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart, with 3 notes"
   },
   {
    "id": "zones-extended-right",
@@ -205,7 +202,7 @@
    "headline": "Not yet: Data from another symbol or timeframe",
    "guard": "pine:request",
    "family": "request",
-   "why": "this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `5` is not one of th"
+   "why": "this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly (and `4D`, `5D`, `10D`, `2W`, `3M`, `6M`, `12M`) from "
   },
   {
    "id": "linefill",

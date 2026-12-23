@@ -27,9 +27,11 @@ describe('ChartEmbed phone mode', () => {
     expect(got.pane.stockChartProps).not.toHaveProperty('disablePatterns')
   })
 
-  it('writes nothing: the stored settings reach the pane untouched', () => {
-    render(<ChartEmbed attrs={attrs} phoneMode />)
-    expect(got.pane.stored).toEqual({ showChartIq: true })
+  it('the phone header is the frame\'s own: the pane draws none; a desktop pane draws the main chart\'s full header', () => {
+    const { rerender } = render(<ChartEmbed attrs={attrs} phoneMode />)
+    expect(got.pane).toMatchObject({ density: 'mini', showTfBar: false })
+    rerender(<ChartEmbed attrs={attrs} />)
+    expect(got.pane).toMatchObject({ density: 'full', showTfBar: true })
   })
 
   it('off phone mode the chart props carry neither key (desktop unchanged)', () => {

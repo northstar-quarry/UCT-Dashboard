@@ -80,9 +80,8 @@ describe('TickerCardPopover', () => {
     expect(editor.getText()).toContain('Watching $NVDA up')
   })
 
-  it('Insert chart inserts a daily chart of the symbol with the stamped settings', async () => {
+  it('Insert chart inserts a daily chart of the symbol', async () => {
     stubFetch(async () => ({ ok: true, status: 200, json: async () => PAYLOAD }))
-    editor.storage.uctJournalWidgets = { ...(editor.storage.uctJournalWidgets || {}), chartSettings: { theme: 'x' } }
     render(<TickerCardPopover editor={editor} />)
     open()
     await screen.findByText('Insert chart')
@@ -90,7 +89,7 @@ describe('TickerCardPopover', () => {
     const got = embeds()
     expect(got).toHaveLength(1)
     expect(got[0].attrs.widgetId).toBe('chart')
-    expect(got[0].attrs.params).toMatchObject({ symbol: 'NVDA', tf: 'D', settings: { theme: 'x' } })
+    expect(got[0].attrs.params).toMatchObject({ symbol: 'NVDA', tf: 'D' })
   })
 
   it('a failed load says so with the symbol, and Insert card is not offered', async () => {

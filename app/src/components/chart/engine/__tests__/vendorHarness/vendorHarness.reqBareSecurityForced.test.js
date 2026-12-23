@@ -10,8 +10,7 @@
 //   * forced, the door answers with the runtime lane, and every one of SR-MTF's six plots MATCHES TradingView on
 //     both committed captures (RDDT and SPY 1D, 2026-10-02);
 //   * CONTROL: not forced, the door still draws SR-MTF on the host lane (the seam is what moved it);
-//   * the routing's limits: v1 / v2 (and no version line) stay refused by name; a v3 / v4 value that reads this run's
-//     own mutable state is refused by name (TradingView does not compile it); a v3 weekly read builds;
+//   * a v3 weekly read builds, and so does a v1 / v2 one, reading ahead as its default says (`hist-check-37`);
 //   * no member surface imports the seam.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
@@ -87,7 +86,7 @@ describe('⭐⭐ SR-MTF on the runtime lane, FORCED: every plot MATCHES TradingV
 
 function CAPTURES() { return CAPS }
 
-describe('the routing\'s limits, by name', () => {
+describe('a bare `security` of every version', () => {
   const body = 'r = security(tickerid, "W", valuewhen(high >= highest(high, 34), high, 0))\nplot(r)\n'
   const build = (src) => buildRuntimeIr(src, { bars: [], inputs: {}, tf: 'D' })
 
@@ -97,19 +96,15 @@ describe('the routing\'s limits, by name', () => {
     expect((r.ir.requests || []).length).toBe(1)
   })
 
+  // ⭐ ENGINE 135 — `hist-check-37` read version 2 (692 bars): its look-ahead default is ON, so on a past bar it is the week's
+  // own finished value. Refused by name until then. (v3 / v4 over a value the script builds up: `pine.requestResolution.test.js`.)
   for (const head of ['//@version=2\n', '']) {
-    it(`⛔ ${head ? 'v2' : 'no version line (v1)'}: still refused by name (its look-ahead default is the other one)`, () => {
+    it(`${head ? 'v2' : 'no version line (v1)'}: builds, reading ahead, where v3 does not`, () => {
       const r = build(`${head}study("t")\n${body}`)
-      expect(r.ok).toBe(false)
-      expect(r.refusal.guard).toBe('runtime:request-with-state')
-    })
-  }
-
-  for (const v of [3, 4]) {
-    it(`⛔ v${v}: a value that reads this run's own mutable state is refused by name, even at the chart's own period`, () => {
-      const r = build(`//@version=${v}\nstudy("t")\nx = 0.0\nx := nz(x[1]) + 1\nr = security(tickerid, period, sma(x, 3))\nplot(r)\n`)
-      expect(r.ok).toBe(false)
-      expect(r.refusal.guard).toBe('runtime:request-with-state')
+      expect(r.ok, r.ok ? '' : r.refusal.message).toBe(true)
+      const ahead = (x) => x.ir.requests.map((q) => q.target.live === true)
+      expect(ahead(r)).toEqual([true])
+      expect(ahead(build(`//@version=3\nstudy("t")\n${body}`))).toEqual([false])
     })
   }
 })
