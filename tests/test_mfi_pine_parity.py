@@ -104,7 +104,8 @@ def test_bar_n_minus_1_counts_bar_0_on_both_sides_and_bar_n_is_the_house_mfi():
             down += tp[j] * bars[j]["v"]
     assert _close(pine[18], 100.0 - 100.0 / (1 + up / down), abs_=1e-12)
     for i in range(19, len(bars)):
-        assert pine[i] == house[i], i
+        # engine 142: Pine's two sums are exactly rounded (hist-check-121 b2), the house's are added in order
+        assert _close(pine[i], house[i], abs_=1e-10), i
 
 
 def test_by_hand_three_flat_bars_n_2():

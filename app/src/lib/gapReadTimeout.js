@@ -18,7 +18,9 @@
 // It never retries anything itself: the ride-through (lib/deployRetryFetch.js) owns retries, and honours Retry-After.
 // ⛔ BYTES: import this from ONE chunk's code only (today strategyWindow.js). A second importer in another chunk makes it a
 // shared chunk of its own, and every chunk that opens either one then names that file in its preload list: measured
-// +158 B on Notebook first open with two importers plus deployRetryFetch. And it imports NOTHING from the entry chunk
+// +158 B on Notebook first open with two importers plus deployRetryFetch. ⛔ A DYNAMIC `import()` of it from another chunk
+// splits it out the same way: measured +117 B on Notebook first open (#6248, SecurityHeadline's snapshot read, closed
+// unmerged 2026-12-23). A second caller needs a chunk plan (vite.config) or the logic moved, never a second import. And it imports NOTHING from the entry chunk
 // (lib/serverGap.js is there): such an import makes the entry export the name, +9 B measured.
 
 export const GAP_READ_CEILING_MS = 40_000

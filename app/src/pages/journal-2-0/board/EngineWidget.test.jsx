@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import EngineWidget from './EngineWidget'
-import { FILTERED_OUT } from './boardWords'
+import { FILTERED_OUT, LOADING_SENTENCE, NOTHING_YET } from './boardWords'
+import Waiting from './Waiting'
 
 const EMPTY = 'No closed trades in this range. Widen the range, or log a trade.'
 const card = (over = {}) => ({ payload: { view: 'number', sourceKey: 'closed_trades', empty: EMPTY, measures: [], rows: [], scope: {}, ...over } })
@@ -45,3 +46,51 @@ describe('privacy mode', () => {
   })
 })
 
+const AVG = { ...{ view: 'bar', sourceKey: 'closed_trades', scope: {}, measures: [{ label: 'Expectancy (R)', fmt: 'r', kind: 'avg', unit: 'trades' }] },
+  coverage: [{ have: 58, total: 63, reason: '5 have no stop' }], value: { v1: 0.8, n1: 58, s1: '', n: 63 },
+  rows: [{ label: 'VCP', v1: 1.3, n1: 9, s1: 'small', n: 9 }, { label: 'Flag', v1: null, n1: 3, s1: 'hide', n: 3 }, { label: 'Pullback', v1: 0.5, n1: 40, s1: '', n: 40 }] }
+
+describe('small samples on a board', () => {
+  it('marks the figure with a ring and says what the ring means once, in the line that carries the notes', () => {
+    for (const view of ['bar', 'table']) {
+      const { container, unmount } = render(<EngineWidget card={{ payload: { ...AVG, view } }} />)
+      const keys = screen.getAllByTestId('small-key')
+      expect(keys, view).toHaveLength(1)
+      expect(keys[0].textContent).toBe('Small sample')
+      expect(keys[0].parentElement.contains(screen.getByTestId('built-coverage')), view).toBe(true)
+      if (view === 'bar') expect(container.querySelectorAll('circle[data-ring]')).toHaveLength(1)
+      expect(container.textContent).toContain('Too few (3)')
+      expect(container.textContent).not.toContain('Not enough trades yet')
+      unmount()
+    }
+  })
+  it('CONTROL: says nothing about rings when no figure has one', () => {
+    render(<EngineWidget card={{ payload: { ...AVG, rows: [AVG.rows[2]] } }} />)
+    expect(screen.queryByTestId('small-key')).toBeNull()
+  })
+})
+
+describe('several empty widgets on one board', () => {
+  it('a hushed one says only that there is nothing; the reason is another widget\'s to give', () => {
+    render(<EngineWidget card={card()} hush />)
+    expect(screen.getByText(NOTHING_YET)).toBeInTheDocument()
+    expect(screen.queryByText(/Widen the range/)).toBeNull()
+    expect(screen.queryByText('Log a trade')).toBeNull()
+  })
+})
+
+describe('until the figures arrive', () => {
+  it('draws the shape it is about to be, and says "Loading" once, to a screen reader only', () => {
+    for (const kind of ['number', 'chart', 'bar', 'table', 'list', 'part']) {
+      const { container, unmount } = render(<Waiting kind={kind} />)
+      expect(screen.getByRole('status')).toHaveAttribute('data-kind', kind)
+      expect(container.querySelectorAll('i').length, kind).toBeGreaterThan(0)
+      expect(screen.getByText(LOADING_SENTENCE)).toHaveClass('sr-only')
+      unmount()
+    }
+  })
+  it('a part that may end as one sentence waits as one line', () => {
+    const { container } = render(<Waiting kind="line" />)
+    expect(container.querySelectorAll('i')).toHaveLength(1)
+  })
+})

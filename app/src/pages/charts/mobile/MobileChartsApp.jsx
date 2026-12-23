@@ -112,6 +112,7 @@ export default function MobileChartsApp({
   onLayoutRestored,   // COV-06: ChartsWorkspace's handleDockRestored (version history / undelete)
   onEnterMultiChart,  // P14b: ChartsWorkspace's `() => mc.enterGrid()` — row hidden when absent
   onOpenVersionHistory, // P14b: ChartsWorkspace's openVersionHistory (TERM-051 board versions)
+  embedded = false, // one card on a page that scrolls (a Journal board): the page keeps its header and tab bar
 }) {
   const { groupSyms, setGroupSym, chartsTheme, chartApiById, activeChartRef, chooseMainChart } = useWorkspace()
   // P14b: the Compare Symbols panel, opened from the Tools sheet (see the chart-API
@@ -188,10 +189,15 @@ export default function MobileChartsApp({
   // just above the tab bar — exactly where the chart toolbar now lives. Stamp
   // the root while this shell is mounted so their CSS steps them up over it
   // (FloatingOrb.module.css / FeedbackWidget.module.css read this attribute).
+  // ⛔ The mark also hides the app's own header and tab bar. A chart that is one card on a page never sets it (a phone's
+  // Journal boards lost both, 2026-12-23) except while it is full screen; it wears `data-chart-embedded` for its look.
+  const [fullscreen, setFullscreen] = useState(false)
+  const ownsScreen = !embedded || fullscreen
   useEffect(() => {
+    if (!ownsScreen) return undefined
     document.documentElement.setAttribute('data-mobile-chart-shell', '1')
     return () => document.documentElement.removeAttribute('data-mobile-chart-shell')
-  }, [])
+  }, [ownsScreen])
 
   // The pickers portal to <body>, OUTSIDE the shell's [data-charts-theme]
   // token subtree — on Sunrise that left hard-dark sheets over a light chart.
@@ -413,7 +419,6 @@ export default function MobileChartsApp({
   // page also goes full screen and asks for landscape; leaving the browser's full screen (back, a swipe) leaves ours.
   // In the phone app (uct-ios v11 `orientation`) the app turns the screen to landscape itself (a WebView refuses the
   // Fullscreen API and the orientation lock), and lets go on exit, on leaving the chart and when the app is put away.
-  const [fullscreen, setFullscreen] = useState(false)
   const toggleFullscreen = useCallback(() => {
     const d = typeof document !== 'undefined' ? document : null
     if (fullscreen) { setFullscreen(false); return }
@@ -726,6 +731,7 @@ export default function MobileChartsApp({
       data-testid="mobile-charts-app"
       data-shell-mode={tablet ? 'tablet' : 'phone'}
       data-chart-fullscreen={fullscreen ? '' : undefined}
+      data-chart-embedded={embedded ? '' : undefined}
       data-charts-theme={chartsTheme}
     >
       {chartHub.hubMount}

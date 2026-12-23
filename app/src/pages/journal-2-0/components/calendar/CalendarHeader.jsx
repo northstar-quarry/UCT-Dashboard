@@ -38,6 +38,7 @@ export default function CalendarHeader({
   basis,
   showBasisToggle = false,
   onBasisChange,
+  tools = null,
 }) {
   const periodLabel =
     view === 'year' ? String(year) :
@@ -96,6 +97,7 @@ export default function CalendarHeader({
           <span className={styles.modeLabel}>Color by</span>
           <ChoiceMenu ariaLabel="Color by" value={mode} options={MODES} onChange={onModeChange} />
         </div>
+        {tools}
       </div>
 
       <div className={styles.totalsRow}>

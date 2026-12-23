@@ -54,6 +54,9 @@ import { installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
 import { WORKSPACE_PREF } from '../boardModel'
 import { RESULTS, SCREENS, WHY } from '../widgetTypes'
+import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
+
+preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
 
 const pastTable = { now: null }
 const compared = { now: [] }
@@ -89,8 +92,8 @@ beforeEach(() => {
 // A change waits half a second before it is saved; the page must still be there when it is.
 afterEach(async () => { await settle(550); for (const [k, d] of Object.entries(real)) if (d) Object.defineProperty(Element.prototype, k, d) })
 
-const open = (props = {}) => render(
-  <MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}>
+const open = (props = {}, auth = {}) => render(
+  <MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' }, ...auth }}>
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace {...props} /></SWRConfig>
   </AuthContext.Provider></MemoryRouter>)
 const widget = id => document.querySelector(`[data-widget-id="${id}"]`)
@@ -254,6 +257,22 @@ describe('the board', () => {
     expect((await saved())[0].opts.chartTabs[0].settings.background).toBe(look)
     expect(savedWidgets()[0].opts.settings).toBeUndefined()
   })
+  test('a stock clicked the moment the list is drawn stays the one on the chart', async () => {
+    net.prefs = board(SIDE)
+    // The click lands between the rows being drawn and what the list does after that, as a fast hand's can.
+    const clicked = new Promise(done => {
+      const look = new MutationObserver(() => {
+        const row = document.querySelector('[data-widget-id="w-r"] [data-testid="focus-row-AMD"]')
+        if (row) { look.disconnect(); row.click(); done() }
+      })
+      look.observe(document.body, { childList: true, subtree: true })
+    })
+    open()
+    await clicked
+    await settle(60)
+    expect(sym()).toBe('AMD')
+    expect(inWidget('w-r').getByTestId('focus-row-AMD')).toHaveAttribute('aria-selected', 'true')
+  })
   test('a list drawn again, on another board or in its settings, is there at once, on the stock it stood on', async () => {
     const two = { id: 'b-2', name: 'Other', preset: null, changed: true, widgets: [W('w-c2', 'chart', 0, 0, 14, 20), W('w-r2', RESULTS, 14, 0, 10, 20, 'A', keep(TWO))] }
     const asked = []
@@ -338,6 +357,14 @@ describe('a link', () => {
     await settle(700)
     expect(prefPosts(WORKSPACE_PREF)).toEqual([])
   })
+  test('on a board without a list gets one to open in, once', async () => {
+    link(TWO)
+    net.prefs = board([SIDE[0], W('w-y', WHY, 14, 0, 10, 8)])
+    open()
+    await screen.findByTestId('focus-row-MU')
+    await settle(300)
+    expect(document.querySelectorAll('[data-testid^="results-w"]')).toHaveLength(1)
+  })
   test('a shared screen opens in the first list once it has been read', async () => {
     window.history.replaceState(null, '', '/screener?screen=tok')
     let answer
@@ -357,6 +384,16 @@ describe('a link', () => {
     await rowOf('w-r', 'NVDA')
     expect(screen.getByText(/That shared screen could not be opened/)).toBeInTheDocument()
     expect(window.location.search).toBe('')
+  })
+  test.each([['the server failed', async () => ({ ok: false, status: 503, json: async () => ({}) })], ['the network failed', async () => { throw new TypeError('Failed to fetch') }]])('a shared screen that could not be read is not called removed, and its link stays for a reload: %s', async (_, answer) => {
+    window.history.replaceState(null, '', '/screener?screen=tok')
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => (String(u).includes('tok') ? answer() : plain(u, o)))
+    open()
+    await rowOf('w-r', 'NVDA')
+    expect(screen.getByText('That shared screen could not be opened just now. Reload the page to try again.')).toBeInTheDocument()
+    expect(screen.queryByText(/may have been removed/)).toBeNull()
+    expect(window.location.search).toBe('?screen=tok')
   })
   test('is kept, and leaves the address, once the member changes something in it', async () => {
     link(TWO)
@@ -389,6 +426,26 @@ describe('the settings window', () => {
   })
 })
 
+test('Layouts opens the community\'s boards: using one makes a board of the member\'s, and sharing sends the one on show', async () => {
+  const plain = globalThis.fetch, sent = []
+  const items = [{ id: 'g1', name: 'Swing desk', author: 'Sam', uses: 2, status: 'approved', layout: { v: 2, for: 'wide', widgets: [{ type: RESULTS, x: 0, y: 0, w: 10, h: 20, color: 'A', opts: { nth: 1, rows: 'line' } }, { type: 'chart', x: 10, y: 0, w: 14, h: 20, color: 'A' }] } }]
+  globalThis.fetch = vi.fn(async (u, o) => {
+    if (!String(u).startsWith('/api/screener/layout-gallery')) return plain(u, o)
+    if (o?.method === 'POST') sent.push(JSON.parse(o.body))
+    return { ok: true, json: async () => ({ items, mine: [] }) }
+  })
+  open({}, { screenerLayoutGalleryEnabled: true })
+  await rowOf('w-r', 'NVDA')
+  const from = async (board, name) => { fireEvent.click(screen.getByRole('button', { name: `Layouts, ${board}` })); fireEvent.click(screen.getByRole('button', { name })); return within(await screen.findByRole('dialog', {}, { timeout: 5000 })) }
+  fireEvent.click(await (await from('Mine', /^Community boards…/)).findByRole('button', { name: 'Use this board' }))
+  expect(screen.getByRole('tab', { name: 'Swing desk' })).toHaveAttribute('aria-selected', 'true')
+  await waitFor(() => expect(screen.getByTestId('focus-row-MU')).toBeInTheDocument()) // the second screen this member pinned
+  await waitFor(() => expect(sym()).toBe('MU'))
+  fireEvent.click(screen.getByRole('tab', { name: 'Mine' }))
+  fireEvent.click((await from('Mine', 'Share this board…')).getByRole('button', { name: 'Share' }))
+  await waitFor(() => expect(sent.find(s => s.name)).toEqual({ name: 'Mine', layout: { v: 2, for: 'wide', widgets: [
+    { type: 'chart', color: 'A', x: 0, y: 0, w: 14, h: 20 }, { type: RESULTS, color: 'A', x: 14, y: 0, w: 10, h: 10 }, { type: WHY, color: 'A', x: 14, y: 10, w: 10, h: 10 }] } }))
+})
 test('the scan builder is a door away and comes back to the same board', async () => {
   open()
   await rowOf('w-r', 'NVDA')

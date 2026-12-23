@@ -17,11 +17,11 @@ function importsOf(file) {
     return hit ? [path.relative(SRC, hit).split(path.sep).join('/')] : []
   })
 }
-function closure(root) {
+function closure(root, without = null) { // `without`: a file not to go into
   const seen = new Set(), queue = [root]
   while (queue.length) {
     const f = queue.pop()
-    if (seen.has(f) || !/\.jsx?$/.test(f)) continue
+    if (seen.has(f) || f === without || !/\.jsx?$/.test(f)) continue
     seen.add(f)
     queue.push(...importsOf(f))
   }
@@ -45,4 +45,29 @@ it('the page is its own chunk: Screener.jsx only ever loads it lazily, through t
   expect(importsOf('pages/screener/workspace/door.js')).toEqual([PAGE])
   expect(bare(fs.readFileSync(path.join(SRC, 'pages/screener/workspace/door.js'), 'utf8'))).toMatch(/open = \(\) => import\(/)
   expect(text).not.toMatch(/import [^\n]*from '\.\/screener\/workspace\/(?!workspaceFlag)/)
+})
+// A phone's page draws the same widgets in a frame of its own: the computer's frame would bring every Charts widget along.
+it('a phone loads its own page and none of the computer\'s frame', () => {
+  const PHONE = 'pages/screener/workspace/phone/PhoneWorkspace.jsx', text = bare(fs.readFileSync(path.join(SRC, 'pages/Screener.jsx'), 'utf8'))
+  expect(text).toMatch(/lazy\(\(\) => import\('\.\/screener\/workspace\/phone\/door'\)\.then\(m => m\.open\(\)\)\)/)
+  expect(importsOf('pages/screener/workspace/phone/door.js')).toEqual([PHONE])
+  // The stock's chart is the Charts one, as on a computer. It comes on its own, once the list is there.
+  const STOCK = 'pages/screener/workspace/phone/StockSheet.jsx', all = [...closure(PHONE, STOCK)]
+  expect(bare(fs.readFileSync(path.join(SRC, PHONE), 'utf8'))).not.toMatch(/import [^\n]*StockSheet'/)
+  expect(closure(PHONE)).toContain('pages/charts/WidgetHost.jsx')
+  expect(all).toContain('pages/screener/workspace/ResultsWidget.jsx') // the walk does go in
+  expect(all.filter(f => [PAGE, CHARTS_PAGE, 'pages/charts/WidgetHost.jsx', 'pages/screener/shell/door.js'].includes(f))).toEqual([])
+})
+it('the older page has a door of its own too, for the same reason', () => {
+  const text = bare(fs.readFileSync(path.join(SRC, 'pages/Screener.jsx'), 'utf8')), door = 'pages/screener/shell/door.js'
+  expect(text).toMatch(/lazy\(\(\) => import\('\.\/screener\/shell\/door'\)\.then\(m => m\.open\(\)\)\)/)
+  expect(text).not.toContain('shell/ScannerShell')
+  expect(importsOf(door)).toEqual(['pages/screener/shell/ScannerShell.jsx'])
+  expect(bare(fs.readFileSync(path.join(SRC, door), 'utf8'))).toMatch(/open = \(\) => import\(/)
+})
+it('the Options tab is not in the page\'s first load: every phone would download it to look at stocks', () => {
+  const text = bare(fs.readFileSync(path.join(SRC, 'pages/Screener.jsx'), 'utf8'))
+  expect(text).toMatch(/const loadOptions = \(\) => import\('\.\/screener\/options\/OptionsScreener'\)/)
+  expect(text).toMatch(/lazy\(loadOptions\)/)
+  expect(text).not.toMatch(/import [^\n]*from '\.\/screener\/options\//)
 })

@@ -585,10 +585,11 @@ export const heightOf = widgets => { const n = rowsOf(widgets); return n ? n * R
 // ordinary row (and a page that scrolls) when it is not. Fractional on purpose (pages/charts/rowHeight.js).
 export const FIT_MIN = 32
 export const FIT_MAX = 72
-export function fitRowHeight(room, rows, gap = GAP) {
+/** `least`: the rows never go under it (a tablet's stay at the ordinary row, sized for a finger, and only grow). */
+export function fitRowHeight(room, rows, gap = GAP, least = 0) {
   if (!(rows > 0) || !(room > 0)) return ROW_H
   const exact = (room - (rows - 1) * gap) / rows
-  return exact < FIT_MIN ? ROW_H : Math.min(FIT_MAX, exact)
+  return exact < FIT_MIN ? ROW_H : Math.max(least, Math.min(FIT_MAX, exact))
 }
 
 /** Where a scrolling strip (the board tabs) must be scrolled so one item is wholly in view, with `pad` of the strip

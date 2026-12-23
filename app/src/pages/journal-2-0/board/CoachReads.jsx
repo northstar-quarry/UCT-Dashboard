@@ -40,6 +40,9 @@ function Reads({ list, isLoading, error, none, draw, onWrite, write, when }) {
   }
   if (!list.length && isLoading) return <p className={s.wNote} role="status">{WORDS.loading}</p>
   if (!list.length && error) return <p className={s.wNote} style={{ padding: '8px 4px' }}>{WORDS.failed}</p>
+  const ask = onWrite && <button type="button" className={s.btn} disabled={busy} onClick={run}>{busy ? WORDS.writing : write}</button>
+  // Nothing written yet: the sentence and what to do about it, together in the middle of the card.
+  if (!list.length) return <div className={s.readsNone}><p className={s.wNote}>{none}</p>{ask}{said && <p className={s.wNote} role="status">{said}</p>}</div>
   return (
     <div className={s.reads}>
       <div className={s.readsBar}>
@@ -49,10 +52,10 @@ function Reads({ list, isLoading, error, none, draw, onWrite, write, when }) {
           <span className={s.rowCount}>{`${when(list[i])} · ${i + 1} of ${list.length}`}</span>
         </>}
         <span className={s.wSpace} />
-        {onWrite && <button type="button" className={s.btn} disabled={busy} onClick={run}>{busy ? WORDS.writing : write}</button>}
+        {ask}
       </div>
       {said && <p className={s.wNote} role="status">{said}</p>}
-      {list.length ? draw(list[i]) : <p className={s.wNote} style={{ padding: '4px' }}>{none}</p>}
+      {draw(list[i])}
     </div>
   )
 }

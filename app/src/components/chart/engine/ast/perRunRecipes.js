@@ -48,12 +48,17 @@ const RECIPES = Object.freeze({
     : b('/', b('-', c('ta.sma', b('*', a[0], a[1]), a[2]), b('*', c('ta.sma', a[0], a[2]), c('ta.sma', a[1], a[2]))),
       b('*', c('ta.stdev', a[0], a[2]), c('ta.stdev', a[1], a[2])))),
   'ta.variance': (a, { c, b, n }, fold) => {
-    const spread = sample(a, fold)
-    return spread === null ? null : b('*', b('*', c('ta.stdev', a[0], a[1]), c('ta.stdev', a[0], a[1])), n(spread))
+    // ⭐ (2026-12-23) to the last digit (`hist-check-119` a3, a4, b1, b4, b8: every bar): the mean of the squares less the
+    // square of the mean; over n - 1, each sum divided on its own
+    const less = sample(a, fold)
+    const sq = () => b('*', a[0], a[0])
+    return less === null ? null : less === 0 ? b('-', c('ta.sma', sq(), a[1]), b('*', c('ta.sma', a[0], a[1]), c('ta.sma', a[0], a[1])))
+      : b('-', b('/', c('math.sum', sq(), a[1]), n(less)), b('/', b('*', c('math.sum', a[0], a[1]), c('ta.sma', a[0], a[1])), n(less)))
   },
-  'ta.stdev': (a, { c, b, n }, fold) => {
-    const spread = a.length === 3 ? sample(a, fold) : null
-    return spread === null ? null : b('*', c('ta.stdev', a[0], a[1]), n(Math.sqrt(spread)))
+  'ta.stdev': (a, make, fold) => {
+    const less = a.length === 3 ? sample(a, fold) : null
+    return less === null ? null : less === 0 ? make.c('ta.stdev', a[0], a[1])
+      : make.c('math.sqrt', make.c('math.max', RECIPES['ta.variance'](a, make, fold), make.n(0)))
   },
   'ta.tsi': (a, { c, b }) => {
     if (a.length !== 3) return null
@@ -66,8 +71,13 @@ const RECIPES = Object.freeze({
     const losses = () => c('math.sum', c('math.max', b('-', n(0), c('ta.change', a[0])), n(0)), a[1])
     return b('/', b('*', n(100), b('-', gains(), losses())), b('+', gains(), losses()))
   },
-  'ta.bbw': (a, { c, b, n }) => (a.length !== 3 ? null
-    : b('/', b('*', b('*', n(200), a[2]), c('ta.stdev', a[0], a[1])), c('ta.sma', a[0], a[1]))),
+  // (`hist-check-119` a8: the two bands made first, then their gap over the middle, times 100)
+  'ta.bbw': (a, { c, b, n }) => {
+    if (a.length !== 3) return null
+    const mid = () => c('ta.sma', a[0], a[1])
+    const band = (op) => b(op, mid(), b('*', a[2], c('ta.stdev', a[0], a[1])))
+    return b('*', b('/', b('-', band('+'), band('-')), mid()), n(100))
+  },
   'ta.kcw': (a, { c, b, n, nm }, fold) => {
     if (a.length !== 3 && a.length !== 4) return null
     const flag = a.length === 4 ? fold(a[3]) : 1
@@ -78,13 +88,13 @@ const RECIPES = Object.freeze({
   // (the internal name `PINE_TUPLE_BUILTINS.macd` gives the first value of `ta.macd`)
   macdlineleg: (a, { c, b }) => (a.length !== 3 ? null : b('-', c('ta.ema', a[0], a[1]), c('ta.ema', a[0], a[2]))),
 })
-/** n / (n - 1) for `biased = false`, 1 for `biased = true` (Pine's default), or null. */
+/** n - 1 for `biased = false`, 0 for `biased = true` (Pine's default), or null. */
 const sample = (a, fold) => {
   if (a.length !== 2 && a.length !== 3) return null
   const flag = a.length === 3 ? fold(a[2]) : 1
-  if (flag === 1) return 1
+  if (flag === 1) return 0
   const n = fold(a[1])
-  return flag === 0 && Number.isInteger(n) && n >= 2 ? n / (n - 1) : null
+  return flag === 0 && Number.isInteger(n) && n >= 2 ? n - 1 : null
 }
 export const hasPerRunRecipe = (name) => Object.prototype.hasOwnProperty.call(RECIPES, name)
 export const perRunRecipe = (name, given, tok, fold) => (hasPerRunRecipe(name) ? RECIPES[name](given, maker(tok), fold) : null)

@@ -406,7 +406,7 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     indexes = merge_indexes(per_pack)
     log(f"{len(per_pack)} packs ({len(local)} rebuilt), {len(indexes):,} symbols")
     publish.stamp_indexes(indexes, rows, through)
-    st = identity.apply(indexes, identity.plan(identity.load_records(events), have=indexes.keys()))
+    st = identity.apply(indexes, identity_plans(indexes, events, state, log))
     log(f"identity: {st['cut']} cut, {st['stitched']} stitched")
 
     def put_file(key, path, ctype):
@@ -439,6 +439,22 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     return code
 
 
+def identity_plans(indexes: Dict[str, dict], events: Path, state, log=print) -> Dict[str, dict]:
+    """(review of #6233, F5) The SAME identity plan the PC's publish applies (publish.proven_plans), from the PC's
+    identity reference in lake_state (publish.IDENTITY_REF: its LAKE_IDENTITY_PROVEN mode and liquid ranking) and the
+    repo's holder and keep files. Until this, a cloud publish after a proven PC publish put every HOLDER / DARK-cut
+    piece back. No reference (a PC that never wrote one) is "dry", which is what such a PC publishes; this runner's own
+    environment never chooses (one authority: the PC's). A reference that fails its hash raises (nothing published)."""
+    try:
+        ref = json.loads(state.get_ref(publish.IDENTITY_REF))
+    except lake_state.RefMismatch as e:
+        if "not in the reference manifest" not in str(e):
+            raise
+        ref = {"mode": "dry", "liquid": None}
+    return publish.proven_plans(indexes, identity.load_records(events), ref.get("mode"), say=log,
+                                liquid=ref.get("liquid"))
+
+
 def compare_live(work: Path, bucket: str, prefix: str, *, sample: int = 200, seed: int = 7) -> int:
     """PROOF OF EQUIVALENCE, no writes: build every index the way `run` does, from every pack's TRAILER
     (none rebuilt), the split reference and ticker events in state, as of the ledger's last day, and
@@ -459,7 +475,7 @@ def compare_live(work: Path, bucket: str, prefix: str, *, sample: int = 200, see
     events = Path(work) / "ref" / identity.EVENTS_FILE
     events.parent.mkdir(parents=True, exist_ok=True)
     r2.download_file(bucket, f"{prefix}{STATE}{identity.EVENTS_FILE}", str(events))
-    identity.apply(indexes, identity.plan(identity.load_records(events), have=indexes.keys()))
+    identity.apply(indexes, identity_plans(indexes, events, lake_state.LakeState(r2, bucket, prefix), log))
     syms = sorted(indexes)
     pick = ["SPY", "AAPL"] + random.Random(seed).sample(syms, min(sample, len(syms)))
     same = differ = missing = 0

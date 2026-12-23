@@ -44,6 +44,7 @@ import RapidTagFlow from '../psychology/RapidTagFlow'
 import MakeRuleButton from './MakeRuleButton'
 import MyRulesList from './MyRulesList'
 import styles from './PsychologySection.module.css'
+import { fmtSignedDollar } from '../../lib/calendar'
 
 // Notebook P2b Task 9: "Before / after this rule", its own chunk, only while Journal styles is on.
 // ⛔ `lazyLeaf` behind a boundary that renders nothing (pre-flight I9), never `lazyChunk`: a second
@@ -70,10 +71,7 @@ const TIMED_COVERAGE_MIN = 0.2
 
 // ── formatters (match RegimeSection/PlaybookSection so units read the same) ──
 const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
-const fmtDollar = (v) => {
-  if (!v) return '$0'
-  return `${v > 0 ? '+' : '-'}$${/* privacy: formatter; its figures are marked where they render */ Math.abs(v).toFixed(2)}`
-}
+const fmtDollar = (v) => fmtSignedDollar(v || 0)
 
 // ── localStorage helpers for the dismissed-revenge pairKeys ──────────────────
 function loadDismissed() {
@@ -248,7 +246,7 @@ function EmotionRow({ e, maxAbs }) {
         </div>
 
         <div className={styles.emoStat}>
-          <ConfidenceStat value={winRate} n={n} min={CONF_MIN} format={fmtPct} label="Win Rate" />
+          <ConfidenceStat value={winRate} n={n} min={CONF_MIN} format={fmtPct} label="Win rate" />
         </div>
       </div>
 

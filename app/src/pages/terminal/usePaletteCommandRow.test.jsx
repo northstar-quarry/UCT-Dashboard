@@ -22,4 +22,11 @@ describe('usePaletteCommandRow', () => {
     const hook = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/pages/terminal/usePaletteCommandRow.js'), 'utf8')
     expect(hook).not.toMatch(/^import .*paletteGrammar/m)
   })
+  it('⛔ rail: the hook reaches the parser only through its door (the preload list stays off the palette chunk)', () => {
+    const read = (f) => fs.readFileSync(path.resolve(globalThis.process.cwd(), f), 'utf8').replace(/\/\/[^\n]*/g, '')
+    const hook = read('src/pages/terminal/usePaletteCommandRow.js')
+    expect(hook).toMatch(/import\('\.\/paletteGrammarDoor'\)\.then\(\(d\) => d\.open\(\)\)/)
+    expect(hook).not.toMatch(/import\('\.\/paletteGrammar'\)/)
+    expect(read('src/pages/terminal/paletteGrammarDoor.js')).toMatch(/export const open = \(\) => import\('\.\/paletteGrammar'\)/)
+  })
 })

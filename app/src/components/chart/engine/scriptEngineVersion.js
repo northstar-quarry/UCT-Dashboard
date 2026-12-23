@@ -775,7 +775,41 @@
  *  a length of 0 that stops the script only where it runs, and on a daily chart requests at "2D", "3D", "15D", "3W", "2M" with `time` and
  *  `time_close` of every long period. What no reading settles is refused by name (capture-queue-2026-12-23-small-builtins.md). Rails:
  *  runtime/__tests__/smallBuiltins.test.js, smallBuiltinReadings.test.js, requestPeriodCaptures.test.js. */
-export const SCRIPT_ENGINE_VERSION = 141
+/** 142 = (pine/date-text) THE SAME NUMBER AS TRADINGVIEW, TO THE LAST DIGIT, and one memory per path of calls. (A) VALUES THAT WERE WRONG:
+ *  `ta.percentile_linear_interpolation` away from 50 percent (up to 3%), `ta.iii` divided by the volume it multiplies by, a crossing after a
+ *  missing value was lost (TradingView compares with the last pair it knew; a bar in the gap is false), `str.format_time` in New York time,
+ *  `ta.stdev` and its family in the last digits, `ta.ema`, `ta.macd`, `ta.tsi`, `ta.alma`, `ta.swma`, `ta.mfi`. (B) THE RUN: a function's
+ *  memory is kept per PATH OF CALLS; a value nothing reads is never computed; a list at `na`; ties in `matrix.sort`; an infinite value is
+ *  missing to `na()` and `nz()`; list statistics over missing, whole or evenly many values; `array.percentile_linear_interpolation`,
+ *  `array.percentrank`; `array.join` writes numbers as TradingView does. (C) `str.format_time` in every letter and zone read, `time_tradingday`.
+ *  (D) Where the fast engine cannot follow a script's drawings, the run's are shown. Readings: hist-check-86 to 99, 110 to 129, 996 to 998
+ *  (NYSE:RDDT 1D). Rails: runtime/__tests__/exactDeviation.test.js, crossingMemory.test.js, callPaths.test.js, w6ArrayMembers.test.js,
+ *  tests/test_ast_interpret.py; faults: ci/mutants/library-reach-dec23.json, ci/mutants/date-text.json. */
+/** 143 = (pine/library-promote) LIBRARIES ARE OPEN, and three drawings that were lost. (A) A published library is served when every part of
+ *  Pine its pinned code uses is proven, not after two captures of its own: 167 versions instead of 8, and any of them written in v5 may be
+ *  imported by a v6 script. (B) The past of a function's answer in the test of a block inside a block (`if u` / `if f()[1] and up`): each
+ *  place keeps the last value it gave, a skipped bar leaves it alone; an arm a function's parameter picks holds its own past in the build that
+ *  draws. (C) A v6 block whose own last block can match nothing has the type its arms show: `false` for a bool, `na` for a number. (D) A list
+ *  of empty lines placed on the last bar: where the page's engine lost the calls that place them, the run's lines are shown. Readings:
+ *  hist-check-200, -201 (NYSE:RDDT 1D). Rails: runtime/__tests__/nestedBlockPast.test.js, linesPlacedByTheRun.test.js,
+ *  tests/test_pine_library_pinning.py; faults: ci/mutants/nested-block-past-dec23.json. */
+/** 144 = (pine/small-gaps, with pine/colours) COLOURS, AND THE SMALL GAPS THAT LEFT DRAWINGS OUT. (A) Two wrong pictures: where a colour is `na`,
+ *  `color.new(c, 50)` is half-transparent black on TradingView and is painted (background, bars, lines, fills, boxes); every lane drew
+ *  nothing. And `color.new(c, na)` is `c` at transparency 100, not `na`; `color.rgb` reads a `na` channel as 0; a gradient with an end that
+ *  is `na` blends with nothing. v6 alone keeps a written `na` as `na` (`ast/colourOfNa.js`), and a written `na` handed to a parameter
+ *  without a type is refused by name. (B) The run knows a colour in a field, a map, a bracket list from a function, `switch`, `if` or a
+ *  request, behind `fixnan` or `input`, in a v1-v3 name born `na`, and in a parameter however the function works it out; a name the script
+ *  declares wins over the colour word. (C) `fill(a, b)` that names no colour has its version's own. (D) THREE MORE WRONG ANSWERS: a v4 / v5
+ *  comparison with a missing side is `na` under a name, through a `switch`, a list or a function and in print, where the run said false
+ *  (off the listing it is refused by name); a fixed global read at a loop's counter in a function called on some bars is what the calls
+ *  found, not the chart's bars; and `fill(plot(a), plot(b))` on a line of its own lost both plots and the fill, `fill(plot1 = …)` the fill.
+ *  (E) Served: a pivot with no bars on one side or with named counts, a list in a record's field called as a statement, drawings in nested
+ *  arms of `?:`, records and drawings out of a `switch` or an `if`, records read through a parameter without a type, a global's past in a
+ *  function's loop, writes after a comma. (F) Up to v5 a crossing is `na` on a bar where a side is missing, and from the listing
+ *  `false` on the first bar that knows both. A choice on a line of its own runs only as the last line of an `if` block. Read on TradingView:
+ *  hist-check-80 to 82, 100 to 109, 130, 131, 207, 213 and 214. Rails: runtime/__tests__/{colourReadings,colourKinds,smallGapsReadings}.test.js,
+ *  ast/colourOfNa.test.js; mutants ci/mutants/{colours,small-gaps}.json. */
+export const SCRIPT_ENGINE_VERSION = 144
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

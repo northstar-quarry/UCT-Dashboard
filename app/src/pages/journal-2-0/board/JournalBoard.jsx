@@ -7,7 +7,8 @@
 // As on a Charts board, one slot can hold several widgets as tabs, a widget can float over the board, and a widget
 // can open in its own window (Charts' PopoutWindow: a portal, so it keeps this page's data and stops with it).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import GridLayout, { WidthProvider } from 'react-grid-layout'
+import { flushSync } from 'react-dom'
+import GridLayout from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import { COLS, GAP, ROW_H, fitRowHeight, inOrder, isFloating, isPlaced, openSlot, openTab, rowsOf, tabsOf } from './boardModel'
 import { TYPES, widgetDef, widgetIcon, widgetTitle, rangeLabel, rowNameOf, RANGE_KEYS } from './widgetRegistry'
@@ -17,10 +18,10 @@ import { lookOf } from './widgetLook'
 import { frameLook } from './widgetColours'
 import PartWidget from './PartWidget'
 import MenuButton from './MenuButton'
+import useKeptRoom from './keptRoom'
 import PopoutWindow from '../../charts/popout/PopoutWindow'
 import s from './Board.module.css'
 
-const Grid = WidthProvider(GridLayout)
 const KEY_DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
 const MOVED = { left: 'moved left', right: 'moved right', up: 'moved up', down: 'moved down' }
 const SIZED = { left: 'is narrower', right: 'is wider', up: 'is shorter', down: 'is taller' }
@@ -36,6 +37,7 @@ export const POPPED_NOTE = 'Showing in its own window.'
 export const WAS_POPPED_NOTE = 'This was open in its own window.'
 export const GHOST_ID = '__ghost'
 export const GHOST_REST_MS = 250
+const GLIDE_MS = 260      // a little over the grid's own 200 ms
 
 // The tabs of one slot: open one by click, rename one by double-click (Charts' widget tabs). While customizing, a tab
 // other than the slot's own first one can be taken back out onto the board, and "+" adds a tab.
@@ -79,7 +81,7 @@ function TabStrip({ tabs, open, api, edit, onAddTab, hostId }) {
 }
 
 // `slot`: { host, tabs } when this frame shows a grid slot; `floating`: the floating box's drag and close.
-function WidgetFrame({ w, card, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, onAddTab, onPop, popped = false, onUnpop, floating = null, getBoardEl = () => null, focused = false }) {
+function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, onAddTab, onPop, popped = false, onUnpop, floating = null, getBoardEl = () => null, focused = false }) {
   const def = widgetDef(w.type)
   const title = widgetTitle(w)
   const own = !def?.ownDates && RANGE_KEYS.includes(w.opts?.range) ? w.opts.range : null
@@ -137,7 +139,7 @@ function WidgetFrame({ w, card, view, edit, movable = false, api, onSettings, on
   return (
     <section className={`${s.w} uct-frame`} aria-label={title} data-widget={w.type} data-testid="board-widget"
       data-head={bare ? 'off' : undefined} data-card={frame.card !== 'board' ? frame.card : undefined} data-focused={focused ? '' : undefined}
-      data-chart={isChart ? '' : undefined} data-in-chart={inChart ? '' : undefined}
+      data-chart={isChart ? '' : undefined} data-in-chart={inChart ? '' : undefined} data-holds={holds && !chartUp ? '' : undefined}
       data-floating={floating ? '' : undefined} data-tabbed={tabbed ? '' : undefined}
       style={ownLook.style} data-own-colours={ownLook.style ? '' : undefined} {...ownLook.attrs}>
       {!inChart && <header className={`${s.wHead} ${grip ? s.wBar : ''} ${floating ? s.wFloatBar : ''}`} data-uct-header=""
@@ -164,7 +166,7 @@ function WidgetFrame({ w, card, view, edit, movable = false, api, onSettings, on
           : def?.part
           ? <PartWidget part={def.part} id={w.id} chrome={chartChrome} phone={phone} filters={partFilters} opts={w.opts || null} onOptsChange={next => api.setWidget(w.id, { opts: next || {} })} />
           : def
-          ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} rowName={rowNameOf(def)} symbols={def.plan?.split?.by === 'symbol' || def.plan?.view?.type === 'list'} title={title} opts={w.opts} />
+          ? <EngineWidget card={card} hush={hush} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} rowName={rowNameOf(def)} symbols={def.plan?.split?.by === 'symbol' || def.plan?.view?.type === 'list'} title={title} opts={w.opts} waits={def.look ? 'chart' : def.plan?.view?.type || 'number'} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}
       </div>
       {floating && <span className={s.wFloatSize} aria-hidden="true" onPointerDown={floating.onSize} />}
@@ -214,21 +216,58 @@ function topOf(el) {
 }
 // `fit`: a board short enough for the screen fills it exactly, as a Charts board does (boardModel.fitRowHeight). A
 // longer one keeps the ordinary row and the page scrolls. Measured before paint, and again when the window changes.
-function useRowHeight(ref, fit, rows, gap) {
+// 'tall' (a tablet) only ever grows the rows, so nothing gets too small for a finger, and stops above the app's own bar
+// at the foot. While the keyboard is up the board keeps its size.
+// `boardId`: another board may bring its own line above it (BoardLead.jsx), so the room is read again as it opens.
+function useRowHeight(ref, fit, rows, gap, boardId) {
   const [height, setHeight] = useState(ROW_H)
   useLayoutEffect(() => {
     const el = ref.current
     if (!fit || !el) return undefined
-    const measure = () => setHeight(fitRowHeight(window.innerHeight - topOf(el) - gap, rows, gap))
+    const tall = fit === 'tall'
+    const measure = () => {
+      if (tall && document.documentElement.hasAttribute('data-keyboard-open')) return
+      const bar = tall ? document.querySelector('[data-app-tabbar]')?.offsetHeight || 0 : 0
+      setHeight(fitRowHeight(window.innerHeight - bar - topOf(el) - gap, rows, gap, tall ? ROW_H : 0))
+    }
     measure()
     window.addEventListener('resize', measure)
     // What is above the board comes and goes (the line that says what it is filtered to, a first-steps card) and
-    // moves the board with it.
-    const seen = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    // moves the board with it. Applied inside the observer's own frame, so the board is never painted at the old size.
+    const seen = typeof ResizeObserver === 'function' ? new ResizeObserver(() => flushSync(measure)) : null
     if (seen) document.querySelectorAll('[data-journal-bar], [data-board-lead]').forEach(n => seen.observe(n))
     return () => { window.removeEventListener('resize', measure); seen?.disconnect() }
-  }, [ref, fit, rows, gap])
+  }, [ref, fit, rows, gap, boardId])
   return fit ? height : ROW_H
+}
+
+// The board's width, read before the first paint and again in the same frame as any change of it (a window opening
+// beside the board, the browser resized). The grid's own WidthProvider draws one frame at a guess of 1280 px first.
+const GUESS_W = 1280
+function useBoardWidth(ref, there) {
+  const [width, setWidth] = useState(GUESS_W)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!there || !el) return undefined
+    const measure = () => { if (el.clientWidth) setWidth(el.clientWidth) }
+    measure()
+    if (typeof ResizeObserver !== 'function') return undefined
+    const seen = new ResizeObserver(() => flushSync(measure))
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [ref, there])
+  return width
+}
+
+// On a phone a widget is as tall as what it says; only a drawing needs room given to it. `phoneLeast` (parts.js): the
+// least a page's part ever takes there, with nothing in it, so a first visit does not start from its small wait.
+const DRAWN = new Set(['bar', 'line', 'scatter', 'heat'])
+const phoneRoom = (w, shown = w) => { const d = widgetDef(w.type), least = widgetDef(shown.type)?.phoneLeast; if (least) return least; return d?.look || DRAWN.has(d?.plan?.view?.type) ? Math.min(w.h, 7) * ROW_H : undefined }
+
+// One card of a phone's column. It holds the room it took last time, so the cards under it are where they will stay.
+function StackItem({ id, least, children }) {
+  const [ref, held] = useKeptRoom(id)
+  return <div ref={ref} className={s.stackItem} style={{ minHeight: Math.max(held, least || 0) || undefined }}>{children}</div>
 }
 
 // `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
@@ -241,7 +280,8 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
   const [said, setSaid] = useState('')
   const [nonce, setNonce] = useState(0)
   const boardRef = useRef(null)
-  const rowHeight = useRowHeight(boardRef, fit, rowsOf(widgets), gap)
+  const rowHeight = useRowHeight(boardRef, fit, rowsOf(widgets), gap, board.id)
+  const width = useBoardWidth(boardRef, !phone && widgets.length > 0)
   const slot = ghost ? openSlot(placed, Math.min(ghost.w, COLS), ghost.h) : null
   // Where the ghost lands may be below the fold (a wide widget goes under everything). After a short rest on a row,
   // so running the pointer down the picker does not jerk the page, the board scrolls just enough to show it.
@@ -255,6 +295,18 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     }, GHOST_REST_MS)
     return () => clearTimeout(t)
   }, [ghostKey])
+  // Nine empty widgets do not each explain it: the first in reading order says why, the rest that there is nothing.
+  const hushed = useMemo(() => {
+    const said = new Set()
+    const out = new Set()
+    for (const w of inOrder(placed)) {
+      const why = cards[(openTab(widgets, w.id) || w).id]?.payload?.empty
+      if (typeof why !== 'string' || !why) continue
+      if (said.has(why)) out.add((openTab(widgets, w.id) || w).id)
+      said.add(why)
+    }
+    return out
+  }, [placed, widgets, cards])
   // Drawn fresh each render (the grid compares layouts by value).
   const layout = (() => {
     const out = placed.map(w => {
@@ -264,18 +316,38 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     if (slot) out.push({ i: GHOST_ID, x: slot.x, y: slot.y, w: Math.min(ghost.w, COLS), h: ghost.h, static: true })
     return out
   })()
+  // Widgets glide only when the member moved something (a drag, the arrow keys, one added or removed). A board that is
+  // opening, or refitting to the window, is simply where it is: nothing slides into place.
+  const glide = () => {
+    const el = boardRef.current
+    if (!el) return
+    el.dataset.glide = ''
+    clearTimeout(gliding.current)
+    gliding.current = setTimeout(() => { delete el.dataset.glide }, GLIDE_MS)
+  }
+  const gliding = useRef(0)
+  const arranged = placed.map(w => `${w.id}:${w.x},${w.y},${w.w},${w.h}`).join('|')
+  const last = useRef({ id: board.id, arranged })
+  useLayoutEffect(() => {
+    if (last.current.id === board.id && last.current.arranged !== arranged) glide()
+    last.current = { id: board.id, arranged }
+  }, [board.id, arranged])
+  useEffect(() => () => clearTimeout(gliding.current), [])
   // The grid proposes; the model accepts or the board is left as it was (the nonce hands the grid
   // the stored layout back when nothing changed). The ghost is never part of a proposal.
   const onStop = (next) => {
+    glide()
     if (!api.acceptLayout(next.filter(b => b.i !== GHOST_ID))) setNonce(n => n + 1)
   }
+  // While one is held the others make room for it, however long the hold is.
+  const hold = () => { clearTimeout(gliding.current); if (boardRef.current) boardRef.current.dataset.glide = '' }
   const getBoardEl = () => boardRef.current
   const isPopped = id => Boolean(popped && popped.has(id))
   const frame = (w, extra = {}) => {
     const tabs = extra.floating ? null : tabsOf(widgets, w.id)
     const shown = extra.floating ? w : openTab(widgets, w.id) || w
     return (
-      <WidgetFrame w={shown} card={cards[shown.id] || (failure ? { message: failure } : undefined)} view={view} edit={edit} movable={movable} api={api}
+      <WidgetFrame w={shown} card={cards[shown.id] || (failure ? { message: failure } : undefined)} hush={hushed.has(shown.id)} view={view} edit={edit} movable={movable} api={api}
         onSettings={onSettings} onSaid={setSaid} phone={phone} drill={drill} slot={tabs ? { host: w, tabs } : null} onAddTab={onAddTab}
         onPop={onPop} popped={isPopped(shown.id)} onUnpop={onUnpop} getBoardEl={getBoardEl} focused={focusId === shown.id || focusId === w.id} {...extra} />
     )
@@ -301,21 +373,21 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     // One column in reading order; a floating widget follows the grid.
     return (
       <div className={s.stack} data-testid="journal-board" data-phone="">
-        {[...inOrder(placed), ...floats].map(w => <div key={w.id} className={s.stackItem} style={{ minHeight: w.h * ROW_H }}>{frame(w)}</div>)}
+        {[...inOrder(placed), ...floats].map(w => { const on = openTab(widgets, w.id) || w; return <StackItem key={w.id} id={`card:${on.id}`} least={phoneRoom(w, on)}>{frame(w)}</StackItem> })}
       </div>
     )
   }
   return (
     <div ref={boardRef} className={s.board} data-edit={edit ? '' : undefined} data-testid="journal-board">
       {movable && <div className="sr-only" role="status" aria-live="polite" data-testid="board-said">{said}</div>}
-      <Grid className={s.grid} layout={layout} cols={COLS} rowHeight={rowHeight} margin={[gap, gap]} containerPadding={[0, 0]}
+      <GridLayout className={s.grid} width={width} layout={layout} cols={COLS} rowHeight={rowHeight} margin={[gap, gap]} containerPadding={[0, 0]}
         isDraggable={movable} isResizable={movable} compactType="vertical"
         useCSSTransforms={false} /* as on Charts: a transform blurs a chart's canvas under fractional display scaling */
         draggableHandle={`.${s.wBar}`} draggableCancel="button, input, a, select, [role='tab'], .charts-no-drag" resizeHandles={['se', 'sw']}
-        onDragStop={onStop} onResizeStop={onStop}>
+        onDragStart={hold} onResizeStart={hold} onDragStop={onStop} onResizeStop={onStop}>
         {placed.map(w => <div key={w.id} className={s.cell}>{frame(w)}</div>)}
         {slot && <div key={GHOST_ID} className={s.ghost} data-testid="ghost" aria-hidden="true"><span>It goes here</span></div>}
-      </Grid>
+      </GridLayout>
       {floats.map(w => (
         <FloatingFrame key={w.id} w={w} api={api}>{g => frame(w, { floating: g })}</FloatingFrame>
       ))}

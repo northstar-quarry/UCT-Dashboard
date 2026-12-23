@@ -29,6 +29,7 @@ import {
   BOTH_ROWS, CALL_SEARCH_CODE, CALL_THEMES_CODE, CALL_THEME_LISTS, callThemesCommandArgs, callThemesRead, callThemesUrl,
   monthLabel, normCallThemesList, parseCallThemesMonth, rowCommands, shownRows,
 } from './callThemesModel'
+import { SortedTable } from '../../../components/terminal/PanelTable'
 import styles from './marketPanels.module.css'
 
 export {
@@ -86,6 +87,17 @@ function ChangeCell({ row, name }) {
   )
 }
 
+const themeColumns = (label) => [
+  { key: 'phrase', label: 'Phrase', type: 'text', sort: (r) => r.phrase, required: true, thClass: `${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}`,
+    title: `Click a phrase to open its quotes in the call search (${CALL_SEARCH_CODE}) beside this panel` },
+  { key: 'share', label: 'Share of calls', sort: (r) => r.share, title: `Calls in ${label} that said it, as a share of the month's calls` },
+  { key: 'before', label: 'Before', sort: (r) => r.base, phoneHide: true, title: "The share of the earlier calls that said it, weighted to this month's mix of industries" },
+  { key: 'change', label: 'Change', sort: (r) => (r.share == null || r.base == null ? null : r.share - r.base), thClass: styles.phoneWrap,
+    title: 'The share now less the share before, in percentage points, and how many times the share before it is' },
+  { key: 'companies', label: 'Companies', sort: (r) => r.companies, thClass: `${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}`,
+    title: 'Different companies whose call said it, and the ones whose call said it most. Click a symbol to load it into the linked panels' },
+]
+
 function ThemeTable({ name, list, rows, startAt, view, code, onAll }) {
   const title = LIST_TITLE[name]
   const lead = name === 'new'
@@ -116,21 +128,10 @@ function ThemeTable({ name, list, rows, startAt, view, code, onAll }) {
         </p>
       ) : null}
       <div className={styles.tableBox}>
-        <table className={styles.table} data-testid={`terminal-ceos-${name}-table`}
-          aria-label={`${title} across earnings calls in ${view.label}, ${rows.length} of ${list.qualified} ${plural(list.qualified, 'phrase', 'phrases')}`}>
-          <thead>
-            <tr>
-              <th scope="col" className={`${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}`} title={`Click a phrase to open its quotes in the call search (${CALL_SEARCH_CODE}) beside this panel`}>Phrase</th>
-              <th scope="col" title={`Calls in ${view.label} that said it, as a share of the month's calls`}>Share of calls</th>
-              <th scope="col" className={styles.phoneHide}
-                title="The share of the earlier calls that said it, weighted to this month's mix of industries">Before</th>
-              <th scope="col" className={styles.phoneWrap} title="The share now less the share before, in percentage points, and how many times the share before it is">Change</th>
-              <th scope="col" className={`${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}`}
-                title="Different companies whose call said it, and the ones whose call said it most. Click a symbol to load it into the linked panels">Companies</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
+        <SortedTable className={styles.table} data-testid={`terminal-ceos-${name}-table`}
+          aria-label={`${title} across earnings calls in ${view.label}, ${rows.length} of ${list.qualified} ${plural(list.qualified, 'phrase', 'phrases')}`}
+          columns={themeColumns(view.label)} rows={list.rows} limit={rows.length} slot={name}>
+          {(r, i) => (
               <tr key={r.key} data-testid={`terminal-ceos-row-${r.key.replace(/\s+/g, '-')}`}>
                 <td className={`${styles.wrapCell} ${styles.phoneTight} ${styles.snugTight}`}>
                   <span className={styles.rowNum} aria-hidden="true">{startAt + i + 1}</span>
@@ -157,9 +158,8 @@ function ThemeTable({ name, list, rows, startAt, view, code, onAll }) {
                   ) : null}
                 </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            )}
+        </SortedTable>
       </div>
       {hidden > 0 ? (
         <div className={styles.toolbar}>

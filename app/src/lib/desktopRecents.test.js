@@ -28,7 +28,7 @@ describe('desktopRecents', () => {
     const b = shell()
     for (const s of ['AAPL', 'MSFT', 'TSLA']) { noteDesktopTicker(s); vi.advanceTimersByTime(200) }
     noteDesktopTicker('TSLA') // the same pending symbol again (a title rewrite) does not restart the wait
-    vi.advanceTimersByTime(DWELL_MS - 400)
+    vi.advanceTimersByTime(DWELL_MS - 200) // 200 ms of TSLA's wait were already over
     expect(b.setRecentSymbols).toHaveBeenCalledTimes(1)
     expect(b.setRecentSymbols).toHaveBeenLastCalledWith(['TSLA'])
     for (const s of ['SPY/QQQ', '$IDX:SEMIS', 'ECON:USCPI', '', null, '1ABC']) { noteDesktopTicker(s); vi.advanceTimersByTime(DWELL_MS) }

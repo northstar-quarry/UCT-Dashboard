@@ -1,11 +1,13 @@
 // The top bar's menus, drawn as the Charts page's are: Layouts (every board, and the ready-made ones),
 // Add widget (one click puts it on the board) and Tools.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import { menuGroups } from '../../../widgets/registry'
 import { boardRefusalSentence } from '../../charts/boardBound'
 import styles from '../../charts/ChartsWorkspace.module.css'
-import { MAX_BOARDS, MAX_WIDGETS } from './boardModel'
+import css from './Workspace.module.css'
+import boardItems from './boardItems'
+import { MAX_WIDGETS } from './boardModel'
 import { MENU_TYPES, isScreenerType, typeMeta, typeName } from './widgetTypes'
 
 // A top-bar button and the menu under it. Closes on Escape, a click elsewhere, or when `children`
@@ -45,39 +47,27 @@ export function BarItem({ icon, label, hint, on = false, disabled = false, onCli
   )
 }
 
-// The second press deletes. It forgets the first when the menu closes.
-function DeleteItem({ disabled, onDelete }) {
-  const [sure, setSure] = useState(false)
-  return <BarItem icon="trash" label={sure ? 'Delete this board?' : 'Delete'} disabled={disabled} onClick={sure ? onDelete : () => setSure(true)} />
+// `sure`: the second press does it. It forgets the first when the menu closes.
+function SureItem({ sure, label, onClick, ...rest }) {
+  const [asked, setAsked] = useState(false)
+  return <BarItem {...rest} label={asked ? sure : label} onClick={asked ? onClick : () => setAsked(true)} />
 }
-const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
 
-export function LayoutsMenu({ workspace, api, presets, onPick, onRename, onNew }) {
+export function LayoutsMenu(props) {
+  const { workspace } = props
   const [open, setOpen] = useState(false)
-  const { boards, board, canUndo, deleted } = workspace
-  const full = boards.length >= MAX_BOARDS
   return (
-    <BarMenu open={open} setOpen={setOpen} label={`Layouts, ${board.name}`} triggerClass={styles.tbTabList} guide="screener.layouts"
+    <BarMenu open={open} setOpen={setOpen} label={`Layouts, ${workspace.board.name}`} triggerClass={styles.tbTabList} menuClass={css.layouts} guide="screener.layouts"
       trigger={<UIcon name="chevronDown" size={15} gold={false} />}>
-      {close => {
-        const run = fn => () => { fn(); close() }
-        return <>
-          <div className={styles.addMenuGroupLabel}>Your boards</div>
-          {boards.map(b => <BarItem key={b.id} label={b.name} on={b.id === board.id} onClick={run(() => onPick(b.id))} />)}
-          <div className={styles.addMenuGroupLabel}>Start from</div>
-          {presets.map(p => <BarItem key={p.id} icon="board" label={p.name} hint={p.blurb} disabled={full} onClick={run(() => api.addPresetBoard(p))} />)}
-          <BarItem icon="plus" label="Blank board" disabled={full} onClick={run(onNew)} />
-          <div className={styles.addMenuGroupLabel}>This board</div>
-          <BarItem icon="refresh" label="Undo the last change" disabled={!canUndo} onClick={run(api.undo)} />
-          <BarItem icon="columns" label="Fill the empty space" disabled={!board.widgets.length} onClick={run(api.tidyBoard)} />
-          {board.preset && <BarItem icon="refresh" label="Back to how it started" disabled={!board.changed} onClick={run(() => api.resetBoard(board.id))} />}
-          <BarItem icon="edit" label="Rename" onClick={run(() => onRename(board.id))} />
-          <BarItem icon="copy" label="Duplicate" disabled={full} onClick={run(() => api.duplicateBoard(board.id))} />
-          <DeleteItem disabled={boards.length <= 1} onDelete={run(() => api.deleteBoard(board.id))} />
-          {deleted.length > 0 && <div className={styles.addMenuGroupLabel}>Recently deleted</div>}
-          {deleted.map(d => <BarItem key={d.board.id} icon="clock" label={`Bring back ${d.board.name}`} hint={d.at ? DAY.format(d.at) : undefined} disabled={full} onClick={run(() => api.restoreBoard(d.board.id))} />)}
-        </>
-      }}
+      {close => boardItems(props).map(g => (
+        <Fragment key={g.label}>
+          <div className={styles.addMenuGroupLabel}>{g.label}</div>
+          {g.rows.map(({ key, icon, label, hint, on, off, run, sure }) => {
+            const Item = sure ? SureItem : BarItem
+            return <Item key={key} {...(sure ? { sure } : {})} icon={icon} label={label} hint={hint} on={on} disabled={off} onClick={() => { run(); close() }} />
+          })}
+        </Fragment>
+      ))}
     </BarMenu>
   )
 }

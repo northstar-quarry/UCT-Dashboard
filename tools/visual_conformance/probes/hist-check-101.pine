@@ -1,0 +1,22 @@
+//@version=3
+study("Hist Check 101", overlay=true)
+// a name born na and given colours afterwards
+c1 = na
+if close > open
+    c1 := lime
+else
+    c1 := close > close[1] ? red : na
+c2 = na
+c2 := na(c2[1]) ? white : c2[1]
+if close > open
+    c2 := lime
+plot(c1 == lime ? 1 : 0, title="a1")
+plot(c1 == red ? 1 : 0, title="a2")
+plot(na(c1) ? 1 : 0, title="a3")
+plot(c2 == white ? 1 : 0, title="a4")
+plot(c2 == lime ? 1 : 0, title="a5")
+p1 = plot(high, title="h")
+p2 = plot(low, title="l")
+fill(p1, p2, color=c2, transp=80)
+bgcolor(c1, transp=70)
+barcolor(c2)

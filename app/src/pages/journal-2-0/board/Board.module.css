@@ -61,13 +61,17 @@
 .board { min-width: 0; }
 .grid { min-height: 60px; }
 .cell { min-width: 0; }
+/* Still unless the member is moving something (JournalBoard.jsx): a board opening or refitting never slides about. */
+.board:not([data-glide]) > .grid, .board:not([data-glide]) .cell { transition: none !important; }
 /* The corners a widget is resized by: a light mark, shown on the widget under the pointer (a Charts board's corners). */
 .cell > :global(.react-resizable-handle) { width: 16px; height: 16px; background-image: none; opacity: 0; transition: opacity 0.12s ease; z-index: 3; }
-.cell > :global(.react-resizable-handle)::after { width: 7px; height: 7px; border-color: #a9a59b; }
+/* The Charts page's rule for these corners forces its gold on every grid once its stylesheet has loaded: forced back here. */
+.cell.cell.cell > :global(.react-resizable-handle)::after { width: 7px !important; height: 7px !important; border-color: #a9a59b !important; }
 .cell:hover > :global(.react-resizable-handle), .board[data-edit] .cell > :global(.react-resizable-handle) { opacity: 1; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .stackItem { display: flex; min-width: 0; }
-.stackItem > .w { flex: 1; }
+/* Not `height: 100%`, which means nothing under a height set only as a minimum and left a gap under a short widget. */
+.stackItem > .w { flex: 1; height: auto; }
 /* The grid's place while its code arrives (once a visit). */
 .boardHold { min-height: calc(100vh - 70px); }
 .empty { background: #111214; border: 1px dashed rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 40px 16px; text-align: center; color: #a9a59b; }
@@ -110,6 +114,10 @@
 /* A market widget (the Charts board's own) draws its own padding and rows: the card only frames it. */
 .wBody:has(> [data-market]) { padding: 0 4px 4px; }
 .wInner { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 100%; container-type: inline-size; }
+/* What a widget says about its figures, on one line while it fits. */
+.wFoot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-width: 0; }
+.wFoot:empty { display: none; }
+.wFoot > * { min-width: 0; }
 .part {
   min-width: 0; container-type: inline-size;
 }
@@ -145,7 +153,19 @@
 .part :global(.btn) { border-radius: 7px; }
 /* A piece with nothing to say right now (no nudges, no goals set) says so instead of leaving a blank frame. */
 .part:empty::after { content: 'Nothing to show here right now.'; color: #a9a59b; font-size: 13px; }
+.waiting { display: flex; flex-direction: column; gap: 14px; height: 100%; min-height: 40px; padding: 6px 0; box-sizing: border-box; opacity: 0; animation: jbWait 0.3s ease 0.25s forwards; }
+.waiting[data-kind='line'] { min-height: 0; }
+.waiting i { display: block; flex: none; height: 9px; border-radius: 5px; background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 5%, transparent); }
+.waiting i[data-big] { height: 24px; border-radius: 6px; }
+.waiting i[data-fill] { flex: 1; min-height: 40px; border-radius: 8px; opacity: 0.6; }
+.partBare > .waiting { padding: 46px 12px 12px; }
+@keyframes jbWait { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .waiting { animation: none; opacity: 1; } }
 .wNote { margin: 0; color: var(--jb-muted, #a9a59b); font-size: 13px; line-height: 1.45; padding: 8px 0; }
+.wEmpty { display: grid; place-content: center; flex: 1; min-height: 40px; text-align: center; }
+.wEmpty .wNote { padding: 0; }
+/* The figures of a number tile sit in the middle of the room it has. */
+.wInner[data-view='number'], .wInner[data-view='compare'], .wInner[data-view='progress'] { justify-content: center; }
 .wSmall { margin: 0; color: var(--jb-muted, #93939a); font-size: 11.5px; line-height: 1.5; }
 .wLink { color: var(--jb-ink, #ededed); text-decoration: underline; }
 /* Links inside a widget ("Add stops to see R for more trades") are quiet text links, never gold. */
@@ -155,14 +175,15 @@
 .wInner[data-masked] :is(td, span, b) { color: var(--jb-muted, #a9a59b) !important; }
 /* A widget's table: hairline rows on the card, a faint sentence-case header, no boxes. */
 .wInner table { font-size: 12.5px; color: var(--jb-ink, #ededed); }
-.wInner th { padding: 4px 8px 7px; border-bottom: 1px solid var(--jb-line, #26282c); color: var(--jb-muted, #93939a); font-size: 11.5px; font-weight: 600; }
+/* `.wInner.wInner`: over the shared view's own cell rule whatever order the two stylesheets load in. */
+.wInner.wInner th { padding: 3px 8px 6px; border-bottom: 1px solid var(--jb-line, #26282c); color: var(--jb-muted, #93939a); font-size: 11.5px; font-weight: 600; }
 /* No colour on a cell itself: a signed figure keeps its up or down tone, the rest inherit the table's. */
-.wInner td { padding: 7px 8px; border-bottom: 1px solid var(--jb-line, #26282c); transition: background 0.12s ease; }
-.wInner td:first-child { color: var(--jb-soft, #c9c6be); font-weight: 500; }
-.wInner tbody tr:last-child td { border-bottom: 0; }
+.wInner.wInner td { padding: 5px 8px; border-bottom: 1px solid var(--jb-line, #26282c); transition: background 0.12s ease; }
+.wInner.wInner td:first-child { color: var(--jb-soft, #c9c6be); font-weight: 500; }
+.wInner.wInner tbody tr:last-child td { border-bottom: 0; }
 .wInner tbody tr:hover td { background: rgba(248, 247, 243, 0.04); }
-.wInner th:first-child, .wInner td:first-child { padding-left: 2px; }
-.wInner th:last-child, .wInner td:last-child { padding-right: 2px; }
+.wInner.wInner :is(th, td):first-child { padding-left: 2px; }
+.wInner.wInner :is(th, td):last-child { padding-right: 2px; }
 
 /* The picker and the settings windows: one graphite panel, cards of hairline rows. */
 .panel {
@@ -280,7 +301,7 @@
    The title itself stays the section's name for a screen reader (aria-label), so nothing is lost by hiding it. */
 .w[data-head='off'] { position: relative; }
 .w[data-head='off'] .wHead { position: absolute; z-index: 2; top: 6px; right: 8px; padding: 0; min-height: 0; pointer-events: none; }
-.w[data-head='off'] .wHead { height: auto; flex-basis: auto; }
+.w[data-head='off'] .wHead { height: auto; flex-basis: auto; border: 0; background: none; }
 .w[data-head='off'] .wHead > :not(.wCtrl) { display: none; }
 .w[data-head='off'] .wCtrl { border-left: 0; padding-left: 0; }
 /* With no title bar the controls float over the content: shown on hover or focus (and always on touch, below). */
@@ -296,8 +317,8 @@
 .w[data-card='bare'], .w[data-card='bare']:hover, .w[data-card='bare']:focus-within { background: transparent; border-color: transparent; box-shadow: none; }
 .board[data-edit] .w[data-card='bare'] { border-color: rgba(255, 255, 255, 0.16); }
 /* "Row height: compact" on a table */
-.wInner [data-dense] td { padding-top: 3px; padding-bottom: 3px; }
-.wInner [data-dense] th { padding-bottom: 4px; }
+.wInner.wInner [data-dense] td { padding-top: 3px; padding-bottom: 3px; }
+.wInner.wInner [data-dense] th { padding-bottom: 4px; }
 
 /* The column under the pointer or the keyboard, written between the chart's two end dates. */
 .colsAt { color: #ededed; white-space: nowrap; }
@@ -326,12 +347,12 @@
 /* The board look's row settings (charts/density/boardDensity.css reads [data-chrome-row]; the Journal's shared table
    and list views carry no such hook, so the same settings are applied to their rows here). A widget's own value wins
    over the board's, as on Charts. */
-:is([data-dn-rows='relaxed'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='relaxed']) .wInner td { padding-top: 10px; padding-bottom: 10px; }
-:is([data-dn-rows='compact'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='compact']) .wInner td { padding-top: 4px; padding-bottom: 4px; }
-:is([data-dn-rows='dense'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='dense']) .wInner td { padding-top: 2px; padding-bottom: 2px; }
+:is([data-dn-rows='relaxed'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='relaxed']) .wInner.wInner td { padding-top: 10px; padding-bottom: 10px; }
+:is([data-dn-rows='compact'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='compact']) .wInner.wInner td { padding-top: 4px; padding-bottom: 4px; }
+:is([data-dn-rows='dense'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='dense']) .wInner.wInner td { padding-top: 2px; padding-bottom: 2px; }
 :is([data-dn-rows='relaxed'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='relaxed']) .wInner li { padding-top: 6px; padding-bottom: 6px; }
 :is([data-dn-rows='dense'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='dense']) .wInner li { padding-top: 0; padding-bottom: 0; min-height: 0; }
-:is([data-dn-dividers='none'] :global(.uct-frame):not([data-dn-dividers]), :global(.uct-frame)[data-dn-dividers='none']) .wInner :is(td, th, li) { border-bottom-color: transparent; border-top-color: transparent; }
+:is([data-dn-dividers='none'] :global(.uct-frame):not([data-dn-dividers]), :global(.uct-frame)[data-dn-dividers='none']) .wInner.wInner :is(td, th, li) { border-bottom-color: transparent; border-top-color: transparent; }
 :is([data-dn-stripes='on'] :global(.uct-frame):not([data-dn-stripes]), :global(.uct-frame)[data-dn-stripes='on']) .wInner :is(tbody tr:nth-child(even) td, li:nth-child(even)) { background-color: color-mix(in srgb, var(--jb-ink, #f8f7f3) 3.5%, transparent); }
 
 /* ── Tabs in one slot (Charts' widget tabs): plain labels, the open one bright with the 2px gold line (UCT Signature
@@ -431,19 +452,44 @@
 .pageHost { min-width: 0; }
 /* A page shown under the bar (a trade, the accounts) reads in the boards' own tones: see the .part rules above. */
 /* ── What comes before the board (BoardLead.jsx). ── */
-.page > [data-board-lead]:empty { display: none; }
+.page > [data-board-lead]:empty:not([style*='min-height']) { display: none; }
 .leadLine { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 12px; box-sizing: border-box; background: #1a1b1f; border-radius: 9px; color: #ededed; font-size: 13px; }
-.leadLine > span { flex: 1; min-width: 0; }
+.leadLine > span { flex: 1; min-width: 0; padding: 8px 0; line-height: 1.4; }
+/* It is said once, some time after the board is up. On a pointer screen it lies over the board's foot until it is read or
+   closed, so the board neither moves nor shrinks for it. */
+@media (min-width: 1025px) {
+  .leadLine { position: fixed; z-index: 40; bottom: 18px; left: 50%; transform: translateX(-50%); border: 1px solid #383b41; background: #111214; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); animation: jbWait 0.25s ease; }
+  .page > [data-board-lead]:has(> .leadLine:only-child) { display: contents; }
+}
 /* ── What Compass wrote (CoachReads.jsx): the read, and a row above it to reach the older ones. ── */
 .reads { display: flex; flex-direction: column; gap: 6px; }
 .readsBar { display: flex; align-items: center; gap: 4px; min-height: 28px; }
 .readsBar:not(:has(button)) { display: none; }
+.readsNone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; min-height: 140px; text-align: center; }
+.readsNone .wNote { max-width: 44ch; }
 /* A piece that scrolls inside itself takes the card's height. */
 .part[data-fill] { height: 100%; min-height: 0; }
+.part[data-part='open-summary'] { display: grid; align-content: center; min-height: 100%; }
+.w[data-head='off'] .wBody:has(> [data-part='open-summary']) { padding-top: 12px; }
+/* The chat's first-time tip takes the board's line, not gold (which means chosen). */
+.part :global([data-hint-placement='in-flow']) { border-color: #383b41 !important; }
+@media (max-width: 640px) {
+  /* A table's figure is never cut in two. The names and the headings wrap; if it still does not fit, it scrolls. */
+  .wInner.wInner table { table-layout: auto; }
+  .wInner.wInner td:not(:first-child) { white-space: nowrap; padding-left: 4px; padding-right: 4px; }
+  .wInner.wInner th:not(:first-child) { padding-left: 4px; padding-right: 4px; }
+  .wInner > [data-testid='built-table-view'] { overflow-x: auto; }
+  .part[data-part='coach-chat'] { height: min(68vh, 600px); }
+  /* no room beside the mic for a tip about it */
+  .part :global([data-hint-placement='in-flow']) { display: none !important; }
+}
 
 /* ── The Charts board's chart (JournalChart.jsx): the chart brings its own card and title row. ── */
 .w[data-in-chart] { background: transparent; border-color: transparent; box-shadow: none; }
 .w[data-chart] > .wBody { padding: 0; overflow: hidden; }
+/* Until the chart is up its plain title row lies over the card, where the chart's own row will be: nothing moves. */
+.w[data-holds] { position: relative; }
+.w[data-holds] > .wHead { position: absolute; z-index: 2; inset: 0 0 auto 0; }
 .partBare { height: 100%; min-height: 0; }
 .partBare > .wNote { padding: 12px; }
 .chartHost { display: flex; flex-direction: column; height: 100%; min-height: 0; }

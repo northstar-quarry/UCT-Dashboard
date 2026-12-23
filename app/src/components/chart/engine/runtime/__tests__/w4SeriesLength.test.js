@@ -221,14 +221,16 @@ describe('⭐⭐ what it does NOT serve keeps its refusal by name', () => {
     }
   })
 
-  it('⭐ a declared `max_bars_back` is the ring: a length past it stops the run', () => {
+  it('⭐ a declared `max_bars_back` does not shorten a window: a length past it is read whole (hist-check-118)', () => {
     const src = `//@version=6\nindicator("t", max_bars_back = 10)\n${X}plot(ta.sma(x, bar_index > 20 ? 11 : 3))\n`
     const b = buildRuntimeIr(src, { bars: BARS, inputs: {} })
     expect(b.ok, b.refusal && b.refusal.message).toBe(true)
     const program = lowerIrProgram(b.ir)
-    expect(program.windows[0].span).toBe(10)
-    expect(() => execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true }))
-      .toThrow(/runtime:history-dynamic-offset/)
+    expect(program.windows[0].span).toBe(5000)
+    const r = execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true })
+    const mean = (i) => { const n = i > 20 ? 11 : 3; return i < n - 1 ? NaN : BARS.slice(i - n + 1, i + 1).reduce((a, b) => a + b.c, 0) / n }
+    expect(r.outputs[0].length).toBe(N)
+    r.outputs[0].forEach((v, i) => (Number.isNaN(mean(i)) ? expect(v, i).toBeNaN() : expect(v, i).toBeCloseTo(mean(i), 9)))
   })
 })
 
@@ -309,7 +311,7 @@ describe('⭐⭐ W34-I6c v4: served where the v4 reference declares `series[inte
     for (let k = 0; k <= 6; k += 1) if (BARS[6 - k].h > BARS[6 - best].h) best = k
     expect(outs[0][6]).toBe(-best)
   })
-  it('⭐ the zigzag shape: `highestbars(high, nz(len, 1))`, len from valuewhen, ring = the declared max_bars_back', () => {
+  it('⭐ the zigzag shape: `highestbars(high, nz(len, 1))`, len from valuewhen, beside a declared max_bars_back', () => {
     const body = 'prd = 2\nnewbar = bar_index % 5 == 0\n'
       + 'len = bar_index - valuewhen(newbar, bar_index, prd - 1) + 1\n'
       + 'plot(highestbars(high, nz(len, 1)))\nplot(lowestbars(low, nz(len, 1)))\n'
@@ -317,21 +319,21 @@ describe('⭐⭐ W34-I6c v4: served where the v4 reference declares `series[inte
     const b = buildRuntimeIr(src, { bars: BARS, inputs: {} })
     expect(b.ok, b.refusal && b.refusal.message).toBe(true)
     const program = lowerIrProgram(b.ir)
-    expect(program.windows.map((w) => [w.span, w.dynamic === true])).toEqual([[1000, true], [1000, true]])
+    expect(program.windows.map((w) => [w.span, w.dynamic === true])).toEqual([[5000, true], [5000, true]])
     const r = execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true })
     // the 2nd most recent bar with bar_index % 5 == 0; none yet => na => nz => 1
     const lenOf = (i) => { const prev = Math.floor(i / 5) * 5 - 5; return prev >= 0 ? i - prev + 1 : 1 }
     same(Array.from(r.outputs[0]), reference('highestbars', 'high', lenOf, 4), 'zigzag highestbars')
     same(Array.from(r.outputs[1]), reference('lowestbars', 'low', lenOf, 4), 'zigzag lowestbars')
   })
-  it('⭐ a v4 length past the declared max_bars_back stops the run BY NAME', () => {
+  it('⭐ nor in v4', () => {
     const src = `//@version=4\nstudy("t", max_bars_back = 10)\nplot(highestbars(high, bar_index > 20 ? 11 : 3))\n`
     const b = buildRuntimeIr(src, { bars: BARS, inputs: {} })
     expect(b.ok, b.refusal && b.refusal.message).toBe(true)
     const program = lowerIrProgram(b.ir)
-    expect(program.windows[0].span).toBe(10)
-    expect(() => execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true }))
-      .toThrow(/runtime:history-dynamic-offset/)
+    expect(program.windows[0].span).toBe(5000)
+    const r = execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true })
+    same(Array.from(r.outputs[0]), reference('highestbars', 'high', (i) => (i > 20 ? 11 : 3), 4), 'v4 past the declared history')
   })
   it('⭐ a v4 length that is `na` (no nz guard) stops the run BY NAME', () => {
     expect(() => run(`plot(highestbars(high, bar_index > 3 ? na : 2))\n`, 4)).toThrow(/runtime:history-dynamic-offset/)

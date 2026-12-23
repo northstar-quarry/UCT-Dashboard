@@ -27,6 +27,9 @@ const BADGE_PX = 11
 /** The most of the width the value column may take before its badge and hidden sentences wrap. */
 export const VALUE_MAX = 0.4
 const MIN_PLOT = 40
+const RING_W = 12
+// The least a bar's row closes up to on a board when it is pointed at with a mouse (a finger keeps the full floor).
+const MOUSE_ROW = 24
 
 /** A hidden sentence split in two at the word nearest its middle ("Not enough trades" / "yet (3)"). */
 function split(text) {
@@ -45,7 +48,9 @@ function split(text) {
 
 /** One value's lines: `[{prefix, text, px, badge}]`. One line (value, then the badge beside it) or, `wrap`, two.
  *  `prefix` (the measure's number, "2 ") is drawn dimmed, on the first line only. */
-export function valueLines(c, prefix, wrap) {
+export function valueLines(c, prefix, wrap, board = false) {
+  // On a board a small sample is a ring after the figure (its meaning is said once, under the bars).
+  if (board) return valueLines({ ...c, small: false }, prefix, wrap).map((l, j) => (j === 0 && c.small ? { ...l, ring: true } : l))
   if (!wrap) return [{ prefix, text: c.text, px: VALUE_PX, badge: [c.small && SMALL_SAMPLE, c.aside].filter(Boolean).join(' · ') || null }]
   if (c.hidden) return split(c.text).map((t, j) => ({ prefix: j === 0 ? prefix : '', text: t, px: VALUE_PX, badge: null }))
   return [{ prefix, text: c.text, px: VALUE_PX, badge: null },
@@ -55,7 +60,7 @@ export function valueLines(c, prefix, wrap) {
 /** Slack for proportional glyphs (textW is an average-width estimate; "W" and "%" run wider). */
 export const VALUE_SLACK = 8
 /** The width one line takes: its dimmed prefix (11 px), its text, and its badge (6 px apart). */
-export const lineWidth = (l) => (l.prefix ? textW(l.prefix, BADGE_PX) : 0) + textW(l.text, l.px)
+export const lineWidth = (l) => (l.prefix ? textW(l.prefix, BADGE_PX) : 0) + textW(l.text, l.px) + (l.ring ? RING_W : 0)
   + (l.badge ? 6 + textW(l.badge, BADGE_PX) : 0)
 
 /** The bar's height for each thickness a board widget may choose (`look.thick`). */
@@ -102,13 +107,13 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
   const multi = ms.length > 1
   const prefixOf = (k) => (multi ? `${k + 1} ` : '')
   const widest = (wrap) => Math.ceil(Math.max(0, ...model.rows.flatMap((r) => ms.flatMap((m, k) =>
-    valueLines(r.values[k] || { text: '' }, prefixOf(k), wrap).map(lineWidth)))))
+    valueLines(r.values[k] || { text: '' }, prefixOf(k), wrap, board).map(lineWidth)))))
   let wrap = false
   let valueW = widest(false) + PAD * 2 + VALUE_SLACK
   if (valueW > width * VALUE_MAX) { wrap = true; valueW = widest(true) + PAD * 2 + VALUE_SLACK }
-  const linesPerSlot = wrap ? Math.max(1, ...model.rows.flatMap((r) => ms.map((m, k) => valueLines(r.values[k] || { text: '' }, prefixOf(k), true).length))) : 1
+  const linesPerSlot = wrap ? Math.max(1, ...model.rows.flatMap((r) => ms.map((m, k) => valueLines(r.values[k] || { text: '' }, prefixOf(k), true, board).length))) : 1
   const slotH = Math.max(barH + BAR_GAP, linesPerSlot * LINE_H)
-  const rowH = spreadRow(Math.max(floor, ms.length * slotH + 8, 30), model.rows.length, board ? tall : 0, PAD, Math.max(floor, ms.length * slotH + 2, 22))
+  const rowH = spreadRow(Math.max(floor, ms.length * slotH + 8, 30), model.rows.length, board ? tall : 0, PAD, Math.max(floor > MOUSE_ROW * 1.5 ? floor : MOUSE_ROW, ms.length * slotH + 2))
   const widestLabel = Math.ceil(Math.max(0, ...model.rows.map((r) => textW(r.label2 ? `${r.label} · ${r.label2}` : r.label, 12)))) + PAD * 2
   // On a Journal board the label column is as wide as its longest label needs; elsewhere it keeps its share.
   const labelW = Math.max(board ? 40 : 60, Math.min(board ? widestLabel : Infinity, clamp(Math.round(width * 0.3), 80, 220), width - valueW - MIN_PLOT - PAD * 2))
@@ -121,6 +126,8 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
   const reach = anyNeg ? plotW / 2 : plotW
   const extents = ms.map((_, k) => Math.max(0, ...model.rows.map((r) => Math.abs(r.values[k]?.value ?? 0))) || 1)
   const height = model.rows.length * rowH + PAD * 2
+  // The rings of small samples stand in one column, just past the longest figure.
+  const ringX = valueX + Math.ceil(Math.max(0, ...model.rows.flatMap(r => r.values.map(c => (c?.small ? textW(c.text, VALUE_PX) : 0))))) + 9
   return (
     <div className={styles.chartFit} ref={boxRef}>
       <svg className={styles.chart} viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="group"
@@ -150,7 +157,7 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
                 const by = top + (slotH - barH) / 2
                 const len = typeof v === 'number' ? (Math.abs(v) / extents[k]) * reach : 0
                 const x0 = typeof v === 'number' && v < 0 ? zeroX - len : zeroX
-                const lines = valueLines(c, prefixOf(k), wrap)
+                const lines = valueLines(c, prefixOf(k), wrap, board)
                 const firstY = top + slotH / 2 - ((lines.length - 1) * LINE_H) / 2
                 return (
                   <g key={`m${k}`}>
@@ -158,6 +165,7 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
                       <rect x={x0} y={by} width={Math.max(len, 1)} height={barH} data-measure={k + 1}
                         className={`${plain || (board && v !== 0 && signedValue(c) === null) ? styles.barPlain : v < 0 ? styles.barNeg : styles.barPos} ${styles[`barTone${k + 1}`] || ''}`} />
                     )}
+                    {lines[0]?.ring && <circle cx={ringX} cy={firstY} r={2.5} className={styles.ringMark} data-ring="" />}
                     {lines.map((l, j) => (
                       <text key={`l${j}`} x={valueX} y={firstY + j * LINE_H} dominantBaseline="middle" data-value-line=""
                         data-px={l.px}

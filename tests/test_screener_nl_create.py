@@ -2,6 +2,8 @@
 model says reaches the page unless the engine can run it, and that what it could not see is not lost."""
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -11,7 +13,7 @@ from api.services import daily_counters
 from api.services.screener import grammar, logic, nl_compile, nl_create as nc
 
 EMPTY = {"kind": "screen", "from_open": False, "name": "", "criteria": "", "sort_key": "", "sort_dir": "desc", "rank": [], "top_n": 0,
-         "pool": "default", "tickers": [], "lists": [], "columns": [], "as_table": False, "widget": "", "fields": [], "formula": "", "notes": [], "say": ""}
+         "pool": "default", "tickers": [], "lists": [], "columns": [], "rows": "same", "day": "", "past_days": 0, "changes": False, "widget": "", "fields": [], "measures": [], "screens": [], "formula": "", "notes": [], "say": ""}
 WIDGETS = [{"type": "chart", "name": "Chart", "about": ""}]
 OPEN = {"name": "Leaders", "filters": [{"key": "rs_rank", "op": "gte", "min": 90}, {"key": "scan", "op": "eq", "value": "mine"},
                                        {"key": "universe", "op": "eq", "value": "uct"}],
@@ -65,7 +67,7 @@ def test_two_bad_plans_are_a_sentence():
 
 
 @pytest.mark.parametrize("bad, why", [
-    ({}, "at least one rule"), ({"kind": "widget", "widget": "toaster"}, "not one of the WIDGETS"), ({"kind": "columns"}, "columns is empty"),
+    ({}, "at least one rule"), ({"kind": "widget", "widget": "toaster"}, "not one of the WIDGETS"), ({"kind": "columns"}, "are all empty"),
     ({"kind": "formula"}, "formula is empty"), ({"kind": "poem"}, "kind must be"), ({"criteria": "price > 5%"}, "criteria:"),
     ({"rank": [{"key": "sector", "weight": 1, "lower_is_better": False}]}, "rank:"),
     ({"kind": "widget", "widget": "chart", "fields": ["zzz"]}, "is not a field")])
@@ -94,6 +96,67 @@ def test_grouped_rules_the_language_cannot_say_are_kept_too():
     assert [r["text"] for r in p["rules"]] == ["Your own calculation or scan, as it was", "Any of the following:"]
 
 
+# ── a widget's numbers, and screens by name ──
+
+def widget(**k):
+    return {**EMPTY, "kind": "widget", "widget": "chart", **k}
+
+
+def test_a_widget_says_what_it_works_out():
+    said = [{"stat": "median", "field": "rs_rank"}, {"stat": "share", "field": "above_50sma"}, {"stat": "count", "field": "price"}]
+    p, bad = nc.check(widget(fields=["sector"], measures=said), screen=None, widgets=WIDGETS)
+    assert bad == [] and p["fields"] == ["sector"]
+    assert p["measures"] == [*said[:2], {"stat": "count", "field": None}]              # a count is of nothing
+    assert "spec" not in p                                                              # nothing said about stocks: the list in use
+    assert len(nc.check(widget(measures=said * 4), screen=None, widgets=WIDGETS)[0]["measures"]) == nc.MAX_MEASURES
+
+
+@pytest.mark.parametrize("measure, why", [
+    ({"stat": "avg", "field": "sector"}, "avg of sector: sector is not a number"),
+    ({"stat": "median", "field": "above_50sma"}, "above_50sma is not a number"),
+    ({"stat": "share", "field": "rs_rank"}, "rs_rank is not a yes/no field"),
+    ({"stat": "avg", "field": "rs_rnk"}, "'rs_rank'"),
+    ({"stat": "mode", "field": "rs_rank"}, "'mode' is not a stat")])
+def test_a_number_that_cannot_be_worked_out_is_named(measure, why):
+    assert any(why in p for p in nc.check(widget(measures=[measure]), screen=None, widgets=WIDGETS)[1])
+
+
+def test_the_page_can_draw_every_statistic_the_planner_knows():
+    from api.services.screener import analysis
+    assert set(nc.STATS) - {"count"} <= set(analysis.STATS)
+
+
+SCREENS = ["Gap Movers", "UCT 50", "My \"best\" list"]
+
+
+def test_a_screen_is_named_in_the_page_s_own_spelling_and_only_what_is_added_is_said():
+    c = replies({"screens": ["gap movers"], "from_open": True, "criteria": 'sector in ["Technology"]'})
+    p = nc.create("gap movers but only tech", screen=OPEN, screens=SCREENS, caller=c)
+    asked = c.calls[0][0]["content"]
+    assert "SCREENS (names)\nGap Movers\nUCT 50" in asked and asked.index("SCREENS") < asked.index("REQUEST")
+    assert p["screens"] == ["Gap Movers"]
+    assert [f["key"] for f in p["spec"]["filters"]] == ["sector"]                      # nothing of the open screen comes along
+    assert not p["from_open"] and not p["kept"] and p["spec"]["sort"] is None
+
+
+def test_a_name_alone_is_a_whole_plan_and_a_wrong_one_is_sent_back_with_the_nearest():
+    c = replies({"screens": ["Gap Mover"]}, {"screens": ["Gap Movers"]})
+    p = nc.create("open gap movers", screens=SCREENS, caller=c)
+    assert "'Gap Mover' is not one of the SCREENS" in c.calls[1][-1]["content"][0]["content"] and "'Gap Movers'" in c.calls[1][-1]["content"][0]["content"]
+    assert p["screens"] == ["Gap Movers"] and p["spec"]["filters"] == []
+
+
+def test_two_screens_at_most_and_each_one_once():
+    p, bad = nc.check(widget(screens=["uct 50", "UCT 50", "Gap Movers", 'My "best" list']), screen=None, widgets=WIDGETS, screens=SCREENS)
+    assert bad == [] and p["screens"] == ["UCT 50", "Gap Movers"]
+
+
+def test_a_page_that_sends_no_names_has_none_to_name():
+    c = replies({"criteria": "price > 5"})
+    assert nc.create("x", caller=c)["screens"] == [] and "SCREENS (names)" not in c.calls[0][0]["content"]
+    assert any("not one of the SCREENS" in p for p in nc.check({**EMPTY, "screens": ["Gap Movers"]}, screen=None, widgets=[])[1])
+
+
 def test_a_pattern_is_stored_as_the_engine_stores_it_and_read_as_a_name():
     assert plan({"criteria": 'candle_type in ["hammer"]'})["spec"]["filters"] == [{"key": "candle_type", "op": "in", "values": [",hammer,"]}]
     either = plan({"criteria": 'candle_type in ["hammer"] or price > 5'})["rules"][0]
@@ -110,9 +173,44 @@ def test_the_rules_come_one_by_one_in_the_screen_s_own_order():
 
 
 def test_a_table_only_when_it_was_asked_for_and_there_is_something_to_show():
-    assert plan({"criteria": "price > 5", "columns": ["short_ratio"], "as_table": True})["as_table"] is True
-    assert plan({"criteria": "price > 5", "columns": ["short_ratio"]})["as_table"] is False
-    assert plan({"criteria": "price > 5", "as_table": True})["as_table"] is False
+    assert plan({"criteria": "price > 5", "columns": ["short_ratio"], "rows": "table"})["rows"] == "table"
+    assert plan({"criteria": "price > 5", "columns": ["short_ratio"]})["rows"] is None
+    assert plan({"criteria": "price > 5", "rows": "table"})["rows"] is None
+    assert [plan({"criteria": "price > 5", "rows": r})["rows"] for r in ("charts", "list", "same")] == ["charts", "list", None]
+
+
+@pytest.fixture
+def dec_23(monkeypatch):
+    monkeypatch.setattr(nc, "_today", lambda: date(2026, 12, 23))
+
+
+def test_the_list_as_it_is_can_be_shown_another_way(dec_23):
+    assert plan({"kind": "columns", "rows": "charts"}, screen=OPEN)["rows"] == "charts"
+    assert plan({"kind": "columns", "day": "2026-12-01"}, screen=OPEN) == {"kind": "columns", "name": "", "notes": [], "columns": [], "rows": None, "day": "2026-12-01"}
+    c = replies({"kind": "columns"}, {"kind": "columns", "rows": "charts"})
+    nc.create("x", caller=c, screen=OPEN)
+    assert "all empty" in c.calls[1][-1]["content"][0]["content"]
+
+
+def test_a_day_is_a_past_one_that_can_be_looked_up(dec_23):
+    assert plan({"criteria": "price > 5", "day": "2026-12-01"})["day"] == "2026-12-01"
+    assert plan({"criteria": "price > 5", "day": "2026-12-23"})["day"] is None      # today's list is the plain one
+    for bad, words in (("2026-12-24", "must be a past day"), ("1999-01-04", "must be a past day, from 2006"), ("last Friday", "not a date like")):
+        c = replies({"criteria": "price > 5", "day": bad}, {"criteria": "price > 5"})
+        nc.create("x", caller=c)
+        assert words in c.calls[1][-1]["content"][0]["content"], bad
+
+
+def test_the_model_is_told_what_today_is(dec_23):
+    c = replies({"criteria": "price > 5"})
+    nc.create("what was new last Friday", caller=c)
+    assert "TODAY\nWednesday, 2026-12-23\n" in c.calls[0][0]["content"]
+
+
+def test_a_widget_about_past_days_says_how_far_back(dec_23):
+    p = plan({"kind": "widget", "widget": "chart", "past_days": 126, "changes": True, "day": "2026-12-01"})
+    assert (p["past_days"], p["changes"], p["day"]) == (126, True, None)            # one day is for a list, never for a widget
+    assert plan({"kind": "widget", "widget": "chart", "past_days": -5})["past_days"] == 0
 
 
 def test_a_list_is_the_members_own_or_a_sentence(monkeypatch):
@@ -180,9 +278,9 @@ def used():
 def test_the_route_answers_the_plan_and_spends_one_of_the_day(client, monkeypatch):
     seen = {}
     monkeypatch.setattr(nc, "create", lambda text, **k: seen.update(text=text, **k) or {"kind": "screen"})
-    r = client.post("/api/screener/create", json={"text": "hi", "screen": {"name": "L", "filters": []}, "widgets": WIDGETS})
+    r = client.post("/api/screener/create", json={"text": "hi", "screen": {"name": "L", "filters": []}, "widgets": WIDGETS, "screens": ["UCT 50"]})
     assert r.status_code == 200 and r.json() == {"kind": "screen"} and used() == 1
-    assert seen["user_id"] == "u1" and seen["screen"]["name"] == "L" and seen["widgets"] == WIDGETS
+    assert seen["user_id"] == "u1" and seen["screen"]["name"] == "L" and seen["widgets"] == WIDGETS and seen["screens"] == ["UCT 50"]
 
 
 def test_a_failure_gives_the_day_back(client, monkeypatch):
