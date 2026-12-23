@@ -207,6 +207,13 @@
 .ask { display: flex; gap: 8px; padding: 0 4px 6px; }
 .ask .input { flex: 1; min-width: 0; }
 .askFoot { display: flex; justify-content: flex-end; gap: 8px; padding: 6px 10px 10px; }
+.said:empty { padding: 0; }
+/* The picker's sections: one kind of widget at a time. */
+.sections { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 4px 8px; }
+.section { appearance: none; min-height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #a9a59b; font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.section:hover { color: #ededed; background: #1a1b1f; }
+.section[aria-selected='true'] { color: #f8f7f3; background: #2c2e33; }
+.allOf { margin: 8px 4px 0; }
 .said { color: #a9a59b; font-size: 12.5px; margin: 0; padding: 0 14px 8px; }
 
 @media (max-width: 640px) {
@@ -395,7 +402,12 @@
   .btn, .input, .chip, .right :global(button[data-testid='agent-launch']) { min-height: 40px; }
   .more { min-width: 44px; justify-content: center; }
   .shot button { min-width: 40px; min-height: 40px; }
+  .section { min-height: 40px; }
   .head button[aria-haspopup='listbox'] { min-height: 40px; }
+}
+@media (min-width: 641px) and (max-width: 1024px) {
+  .wHead { height: 40px; min-height: 40px; flex-basis: 40px; }
+  .wBtn { width: 40px; height: 40px; }
 }
 /* Below a wide desktop the bar is two rows: the boards, the account and the menu; then what can be done to the open
    board. The break is an empty full-width item between the two. */
@@ -423,3 +435,15 @@
 .readsBar:not(:has(button)) { display: none; }
 /* A piece that scrolls inside itself takes the card's height. */
 .part[data-fill] { height: 100%; min-height: 0; }
+
+/* ── The Charts board's chart (JournalChart.jsx): the chart brings its own card and title row. ── */
+.w[data-in-chart] { background: transparent; border-color: transparent; box-shadow: none; }
+.w[data-chart] > .wBody { padding: 0; overflow: hidden; }
+.partBare { height: 100%; min-height: 0; }
+.partBare > .wNote { padding: 12px; }
+.chartHost { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.chartHost > * { flex: 1 1 auto; min-height: 0; height: 100%; }
+/* A phone's chart is the Charts phone chart, in a card tall enough to read. */
+.chartHost[data-phone] { height: 440px; }
+.chartHost[data-phone] > [data-testid='mobile-charts-app'] { height: auto !important; max-height: none !important; }
+.chartMover { display: inline-block; width: 2px; height: 20px; border-radius: 2px; flex: none; }

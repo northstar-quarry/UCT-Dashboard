@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import GridLayout, { WidthProvider } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import { COLS, GAP, ROW_H, fitRowHeight, inOrder, isFloating, isPlaced, openSlot, openTab, rowsOf, tabsOf } from './boardModel'
-import { TYPES, widgetDef, widgetIcon, widgetTitle, rangeLabel, RANGE_KEYS } from './widgetRegistry'
+import { TYPES, widgetDef, widgetIcon, widgetTitle, rangeLabel, rowNameOf, RANGE_KEYS } from './widgetRegistry'
 import UIcon from '../../../components/ui/UIcon'
 import EngineWidget from './EngineWidget'
 import { lookOf } from './widgetLook'
@@ -94,6 +94,11 @@ function WidgetFrame({ w, card, view, edit, movable = false, api, onSettings, on
   // Its own colours and layout (widgetColours.js): CSS variables on the card, data-dn-* for the shared look sheet.
   const ownLook = frameLook(w.opts)
   const grip = movable && !phone && !floating
+  const isChart = def?.chart === true
+  // A chart draws the title row itself, with this widget's controls in it, once it is on screen (JournalChart.jsx).
+  const [chartUp, setChartUp] = useState(false)
+  const holds = isChart && !tabbed && !floating && !phone && !popped
+  const inChart = holds && chartUp
   const onBarKey = (e) => {
     const dir = KEY_DIRS[e.key]
     if (!dir || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return
@@ -108,13 +113,35 @@ function WidgetFrame({ w, card, view, edit, movable = false, api, onSettings, on
     const b = getBoardEl()?.getBoundingClientRect()
     api.floatWidget(w.id, me && b ? { fx: me.left - b.left + 24, fy: me.top - b.top + 24, fw: me.width, fh: me.height } : {})
   }
+  const mover = grip ? { tabIndex: edit ? 0 : -1, role: 'group', 'data-mover': '', onKeyDown: onBarKey, 'aria-label': `${title} widget. Arrow keys move it, Shift and an arrow key resize it.` } : {}
+  // The window controls: quiet, behind one hairline, the chart widgets' right-hand group.
+  const controls = (
+    <span className={s.wCtrl}>
+      {floating && <button type="button" className={s.wBtn} aria-label={`Put ${title} back on the board`} title="Put it back on the board" onClick={() => api.dropFloat(w.id)}><UIcon name="collapse" size={15} gold={false} /></button>}
+      {def && onSettings && !isChart && <button type="button" className={s.wBtn} aria-label={`Settings for ${title}`} title="Settings" onClick={(e) => onSettings(w.id, e.currentTarget)}><UIcon name="gear" size={15} gold={false} /></button>}
+      {/* Everything else a widget can do, in words: a narrow widget never hides an action behind a squeezed glyph. */}
+      {onSettings && <MenuButton label={`More for ${title}`} menuLabel={`${title}: more`} items={[
+        isChart && { label: 'Widget settings', name: `Settings for ${title}`, icon: 'gear', run: el => onSettings(w.id, el) },
+        !phone && slot && !tabbed && onAddTab && { label: 'Add a tab here', name: `Add a tab to ${title}`, icon: 'plus', run: el => onAddTab(slot.host.id, el) },
+        !phone && !floating && { label: 'Float over the board', name: `Float ${title} over the board`, icon: 'pin', run: float },
+        grip && { label: 'Move with the arrow keys', name: `Move ${title} with the arrow keys`, icon: 'expand', run: el => el?.closest('section')?.querySelector('[data-mover]')?.focus() },
+        onPop && !phone && !popped && { label: 'Open in its own window', name: `Open ${title} in its own window`, icon: 'popOut', run: () => onPop(w.id) },
+        !edit && { label: 'Remove from the board', name: `Remove ${title} from the board`, icon: 'trash', run: () => api.removeWidget(w.id), danger: true },
+      ].filter(Boolean)} />}
+      {edit && <button type="button" className={s.wBtn} aria-label={`Remove ${title}`} title="Remove" onClick={() => api.removeWidget(w.id)}><UIcon name="x" size={14} gold={false} /></button>}
+    </span>
+  )
+  const chartChrome = !isChart ? null : holds
+    ? { left: <span className={s.chartMover} {...mover}><h3 className="sr-only">{title}</h3></span>, right: controls, dragHandleClass: grip ? s.wBar : 'uct-chart-still', onUp: setChartUp }
+    : { left: null, right: null, dragHandleClass: 'uct-chart-still', onUp: setChartUp }
   return (
     <section className={`${s.w} uct-frame`} aria-label={title} data-widget={w.type} data-testid="board-widget"
       data-head={bare ? 'off' : undefined} data-card={frame.card !== 'board' ? frame.card : undefined} data-focused={focused ? '' : undefined}
+      data-chart={isChart ? '' : undefined} data-in-chart={inChart ? '' : undefined}
       data-floating={floating ? '' : undefined} data-tabbed={tabbed ? '' : undefined}
       style={ownLook.style} data-own-colours={ownLook.style ? '' : undefined} {...ownLook.attrs}>
-      <header className={`${s.wHead} ${grip ? s.wBar : ''} ${floating ? s.wFloatBar : ''}`} data-uct-header=""
-        {...(grip ? { tabIndex: edit ? 0 : -1, role: 'group', onKeyDown: onBarKey, 'aria-label': `${title} widget. Arrow keys move it, Shift and an arrow key resize it.` } : {})}
+      {!inChart && <header className={`${s.wHead} ${grip ? s.wBar : ''} ${floating ? s.wFloatBar : ''}`} data-uct-header=""
+        {...mover}
         {...(floating ? { onPointerDown: floating.onGrab } : {})}>
         {((grip && (edit || bare)) || floating) && <span className={s.wGrip} aria-hidden="true">⋮⋮</span>}
         {/* The widget's glyph before its name, as on every Charts board widget (the name stays the heading). */}
@@ -125,21 +152,8 @@ function WidgetFrame({ w, card, view, edit, movable = false, api, onSettings, on
         {own && <span className={s.wTag}>{rangeLabel(own)}</span>}
         {(def?.unfiltered ? view.scope : def?.openNow && (view.scope?.mistakes?.length || view.scope?.emotions?.length)) && <span className={s.wTag} data-testid="own-filters" title={OWN_FILTERS_HINT}>{OWN_FILTERS}</span>}
         <span className={s.wSpace} />
-        {/* The window controls: quiet, behind one hairline, the chart widgets' right-hand group. */}
-        <span className={s.wCtrl}>
-          {floating && <button type="button" className={s.wBtn} aria-label={`Put ${title} back on the board`} title="Put it back on the board" onClick={() => api.dropFloat(w.id)}><UIcon name="collapse" size={15} gold={false} /></button>}
-          {def && onSettings && <button type="button" className={s.wBtn} aria-label={`Settings for ${title}`} title="Settings" onClick={(e) => onSettings(w.id, e.currentTarget)}><UIcon name="gear" size={15} gold={false} /></button>}
-          {/* Everything else a widget can do, in words: a narrow widget never hides an action behind a squeezed glyph. */}
-          {onSettings && <MenuButton label={`More for ${title}`} menuLabel={`${title}: more`} items={[
-            !phone && slot && !tabbed && onAddTab && { label: 'Add a tab here', name: `Add a tab to ${title}`, icon: 'plus', run: el => onAddTab(slot.host.id, el) },
-            !phone && !floating && { label: 'Float over the board', name: `Float ${title} over the board`, icon: 'pin', run: float },
-            grip && { label: 'Move with the arrow keys', name: `Move ${title} with the arrow keys`, icon: 'expand', run: el => el?.closest('section')?.querySelector('header')?.focus() },
-            onPop && !phone && !popped && { label: 'Open in its own window', name: `Open ${title} in its own window`, icon: 'popOut', run: () => onPop(w.id) },
-            !edit && { label: 'Remove from the board', name: `Remove ${title} from the board`, icon: 'trash', run: () => api.removeWidget(w.id), danger: true },
-          ].filter(Boolean)} />}
-          {edit && <button type="button" className={s.wBtn} aria-label={`Remove ${title}`} title="Remove" onClick={() => api.removeWidget(w.id)}><UIcon name="x" size={14} gold={false} /></button>}
-        </span>
-      </header>
+        {controls}
+      </header>}
       <div className={s.wBody} data-chrome="body">
         {popped
           ? <div className={s.wPopped} data-testid="popped"><p className={s.wNote}>{POPPED_NOTE}</p><button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Bring it back</button></div>
@@ -148,9 +162,9 @@ function WidgetFrame({ w, card, view, edit, movable = false, api, onSettings, on
               <span><button type="button" className={s.quiet} onClick={() => onPop(w.id)}>Open it again</button>
                 <button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Keep it here</button></span></div>
           : def?.part
-          ? <PartWidget part={def.part} filters={partFilters} opts={w.opts || null} onOptsChange={next => api.setWidget(w.id, { opts: next || {} })} />
+          ? <PartWidget part={def.part} id={w.id} chrome={chartChrome} phone={phone} filters={partFilters} opts={w.opts || null} onOptsChange={next => api.setWidget(w.id, { opts: next || {} })} />
           : def
-          ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} title={title} opts={w.opts} />
+          ? <EngineWidget card={card} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} rowName={rowNameOf(def)} symbols={def.plan?.split?.by === 'symbol' || def.plan?.view?.type === 'list'} title={title} opts={w.opts} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}
       </div>
       {floating && <span className={s.wFloatSize} aria-hidden="true" onPointerDown={floating.onSize} />}
@@ -297,7 +311,7 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
       <Grid className={s.grid} layout={layout} cols={COLS} rowHeight={rowHeight} margin={[gap, gap]} containerPadding={[0, 0]}
         isDraggable={movable} isResizable={movable} compactType="vertical"
         useCSSTransforms={false} /* as on Charts: a transform blurs a chart's canvas under fractional display scaling */
-        draggableHandle={`.${s.wBar}`} draggableCancel="button, input, [role='tab']" resizeHandles={['se', 'sw']}
+        draggableHandle={`.${s.wBar}`} draggableCancel="button, input, a, select, [role='tab'], .charts-no-drag" resizeHandles={['se', 'sw']}
         onDragStop={onStop} onResizeStop={onStop}>
         {placed.map(w => <div key={w.id} className={s.cell}>{frame(w)}</div>)}
         {slot && <div key={GHOST_ID} className={s.ghost} data-testid="ghost" aria-hidden="true"><span>It goes here</span></div>}

@@ -10,8 +10,9 @@ import ListView from '../components/notebook/widgets/builtViews/ListView'
 import BarView from '../components/notebook/widgets/builtViews/BarView'
 import LineView, { H_MIN_BOARD } from '../components/notebook/widgets/builtViews/LineView'
 import TableAlt from '../components/notebook/widgets/builtViews/TableAlt'
-import { signedValue, periodText, spansYears, boardModel, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
+import { signedValue, periodText, spansYears, boardModel, sayOnce, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
 import EngineWidget, { lineRoom } from './EngineWidget'
+import { WIDGET_LIST, rowNameOf } from './widgetRegistry'
 
 const M = (label, fmt, unit = 'trades', kind = 'sum') => ({ label, unit, kind, fmt })
 const BASE = { sourceKey: 'closed_trades', title: 'w', share: false, rangeLabel: 'Last 90 days', count: 28 }
@@ -110,8 +111,8 @@ describe('EngineWidget draws its views as a board', () => {
 
 describe('how tall a board draws a line chart', () => {
   it('the frame body less its padding and less what else the widget draws', () => {
-    expect(lineRoom(318, [190], 190)).toBe(300)                    // the chart alone: all of the room
-    expect(lineRoom(318, [214, 40, 18], 190)).toBe(300 - 24 - 40 - 18 - 16)   // a legend in its block, two notes, two gaps
+    expect(lineRoom(318, [190], 190)).toBe(296)                    // the chart alone: all of the room (the body's own 10 and 12 px of padding)
+    expect(lineRoom(318, [214, 40, 18], 190)).toBe(296 - 24 - 40 - 18 - 16)   // a legend in its block, two notes, two gaps
     expect(lineRoom(120, [190, 400], 190)).toBe(0)                 // no room: the chart keeps its standing height
   })
 })
@@ -283,5 +284,31 @@ describe('found by the all-widgets sweep (2026-12-10)', () => {
     const notes = [...container.querySelectorAll('p')].map(p => p.textContent).join(' | ')
     expect(notes).toContain('Oct 2026: Not enough')
     expect(notes).not.toMatch(/2026-\d\d/)
+  })
+})
+
+describe('a table on a board', () => {
+  const cell = (text, more) => ({ text, value: 1, ...more })
+  const columns = [{ key: 'label', label: 'Group' }, { key: 'v1', label: 'Win rate' }, { key: 'n1', label: 'Win rate (n)' }, { key: 'v2', label: 'Average' }]
+  it('says "small sample" once a row, on the count, and "not enough" once a row', () => {
+    const model = { columns, rows: [
+      { cells: [cell('Mon'), cell('36%', { small: true }), cell('11 days'), cell('+$244', { small: true })] },
+      { cells: [cell('Tue'), cell('Not enough days yet (3)', { hidden: true }), cell('3 days'), cell('Not enough days yet (3)', { hidden: true })] },
+      { cells: [cell('Wed'), cell('57%'), cell('70 days'), cell('+$90')] }] }
+    const out = sayOnce(model)
+    expect(out.rows.map(r => r.cells.map(c => Boolean(c.small)))).toEqual([[false, false, true, false], [false, false, false, false], [false, false, false, false]])
+    expect(out.rows[1].cells.map(c => c.text)).toEqual(['Tue', 'Not enough days yet (3)', '3 days', '—'])
+    expect(out.rows[2]).toBe(model.rows[2])
+    expect(model.rows[0].cells[1].small).toBe(true)         // the payload itself is never changed
+  })
+  it('with no count column the tag stays on the first figure it is true of', () => {
+    const out = sayOnce({ columns: [columns[0], columns[1], columns[3]], rows: [{ cells: [cell('A'), cell('1'), cell('2', { small: true })] }] })
+    expect(out.rows[0].cells.map(c => Boolean(c.small))).toEqual([false, false, true])
+  })
+  it('heads its first column with what a row is, for every table in the list', () => {
+    const tables = WIDGET_LIST.filter(w => w.plan?.view?.type === 'table' && w.plan.split)
+    expect(tables.length).toBeGreaterThan(12)
+    expect(tables.filter(w => !rowNameOf(w)).map(w => w.id)).toEqual([])
+    expect(rowNameOf({})).toBeNull()
   })
 })

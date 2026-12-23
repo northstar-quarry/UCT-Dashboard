@@ -137,6 +137,8 @@ export default function CompassChat({ accountId, fill = false }) {
   }
 
   const hasContent = messages.length > 0 || isStreaming
+  // On a board the main button is the board's soft one; gold there marks only what is chosen.
+  const solid = fill ? { background: 'color-mix(in srgb, var(--text) 12%, transparent)', color: 'var(--text-bright)' } : { background: 'var(--ut-gold, #c9a84c)', color: '#000' }
 
   return (
     <section aria-label={fill ? 'Compass chat' : undefined} style={fill ? { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } : {
@@ -242,7 +244,7 @@ export default function CompassChat({ accountId, fill = false }) {
               onClick={() => startOnboarding && startOnboarding()}
               style={{
                 padding: '10px 18px', fontSize: 13, fontWeight: 600,
-                background: 'var(--ut-gold, #c9a84c)', color: '#000',
+                background: solid.background, color: solid.color,
                 border: 'none', borderRadius: 6, cursor: 'pointer',
               }}
             >
@@ -374,7 +376,7 @@ export default function CompassChat({ accountId, fill = false }) {
             disabled={composerDisabled || !input.trim()}
             style={{
               padding: '5px 14px', fontSize: 12, fontWeight: 600,
-              background: 'var(--ut-gold, #c9a84c)', color: '#000',
+              background: solid.background, color: solid.color,
               border: 'none', borderRadius: 4, cursor: composerDisabled ? 'not-allowed' : 'pointer',
               opacity: composerDisabled || !input.trim() ? 0.5 : 1,
             }}

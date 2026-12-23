@@ -53,7 +53,7 @@ vi.mock('../../charts/popout/PopoutWindow', async () => {
 })
 import JournalWorkspace, { ASK_OWN, ASK_SAMPLE, EXAMPLE_NOTE } from './JournalWorkspace'
 import { BOARDS_PREF, boardFromPreset } from './boardModel'
-import { TYPES } from './widgetRegistry'
+import { TYPES, WIDGET_LIST } from './widgetRegistry'
 import { PRESETS } from './presets'
 
 const number = (label, value) => ({ view: 'number', sourceKey: 'closed_trades', measures: [{ key: 'net_pnl', label, format: 'money' }], rows: [{ values: [value], counts: [3] }], scope: {}, ...explain })
@@ -105,6 +105,9 @@ const removeFirst = () => {
   fireEvent.click(screen.getAllByRole('button', { name: /^More for / })[0])
   fireEvent.click(screen.getByRole('menuitem', { name: /^Remove .* from the board$/ }))
 }
+
+// The picker shows one kind of widget at a time.
+const section = name => fireEvent.click(within(screen.getByRole('tablist', { name: 'Kinds of widget' })).getByRole('tab', { name }))
 
 beforeEach(() => { prefs.value = onOverview(); prefs.setPref = vi.fn(); prefs.setPrefMerged = vi.fn(); prefs.loading = false; prefs.readFailed = false; fakeServer() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -176,6 +179,34 @@ describe('the Journal workspace', () => {
     expect(screen.getAllByTestId('board-widget')).toHaveLength(before)
   })
 
+  it('the picker shows one kind at a time, the common ones first, and the search looks through all of them', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const picker = screen.getByTestId('widget-picker')
+    const rows = () => [...picker.querySelectorAll('[data-widget]')].map(e => e.dataset.widget)
+    expect(rows()).toContain('trade-log')
+    expect(rows()).not.toContain('win-rate')
+    section('Edge')
+    const few = rows()
+    expect(few).toContain('setup-net')
+    fireEvent.click(within(picker).getByRole('button', { name: /^Show \d+ more$/ }))
+    expect(rows().length).toBeGreaterThan(few.length)
+    expect(rows().slice().sort()).toEqual(WIDGET_LIST.filter(w => w.group === 'Edge').map(w => w.id).sort())     // none is out of reach
+    fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'kelly' } })
+    expect(rows()).toEqual(['kelly'])
+    expect(within(picker).queryByRole('tablist', { name: 'Kinds of widget' })).toBeNull()
+  })
+
+  it('a preset the member already has is a tab, not an offer', async () => {
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Boards' }))
+    const offered = [...screen.getByTestId('boards-panel').querySelectorAll('[data-preset]')].map(e => e.dataset.preset)
+    expect(offered).not.toContain('overview')
+    expect(offered).toEqual(PRESETS.filter(p => p.id !== 'overview').map(p => p.id))
+    expect(screen.getByText('1 widget')).toBeTruthy()
+  })
+
   it('is always open to change on a desktop: no mode to turn on, and one way to remove a widget', async () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
@@ -223,7 +254,7 @@ describe('the Journal workspace', () => {
     fireEvent.click(within(panel).getByRole('checkbox', { name: /Show the title/ }))
     expect(frame().getAttribute('data-head')).toBe('off')
     expect(frame().getAttribute('aria-label')).toBe('Net P&L')          // still named for a screen reader
-    fireEvent.click(within(panel).getByRole('button', { name: /^Card(?! colour)/ }))
+    fireEvent.click(within(panel).getByRole('button', { name: /^Card(?! color)/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'No card' }))
     expect(frame().getAttribute('data-card')).toBe('bare')
     fireEvent.click(within(panel).getByRole('button', { name: 'Reset' }))
@@ -389,6 +420,7 @@ describe('the Journal workspace', () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
     fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    section('My widgets')
     const mine = await screen.findByTestId('my-widgets')
     const row = await within(mine).findByRole('button', { name: /Friday fades/ })
     expect(within(mine).queryByText(/Old one/)).toBeNull()                 // an archived widget is not offered
@@ -472,6 +504,7 @@ describe('the Journal workspace', () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
     fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    section('My widgets')
     fireEvent.click(await screen.findByTestId('build-your-own'))
     await waitFor(() => expect(builder.opens.length).toBe(1))
     expect(builder.opens[0]).toMatchObject({ editor: null, start: 'examples' })
@@ -504,6 +537,7 @@ describe('the Journal workspace', () => {
     try {
       draw()
       fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+      section('My widgets')
       fireEvent.click(await screen.findByTestId('build-your-own'))
       expect(await screen.findByText('The builder could not be opened. Try again in a moment.')).toBeTruthy()
     } finally { builder.fail = false }
@@ -554,12 +588,14 @@ describe('the Journal workspace', () => {
     myWidgets = []
     const { unmount } = draw()
     fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    section('My widgets')
     expect(await screen.findByText('You have not built a widget yet.')).toBeTruthy()
     expect(screen.getByTestId('build-your-own')).toBeTruthy()
     unmount()
     myWidgets = null
     draw()
     fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    section('My widgets')
     expect(await screen.findByText('Your own widgets could not be read. Try again in a moment.')).toBeTruthy()
   })
 
@@ -572,7 +608,7 @@ describe('the Journal workspace', () => {
     expect(within(win).getByRole('button', { name: 'Restore UCT defaults' }).disabled).toBe(true)
     fireEvent.click(within(win).getByRole('button', { name: /^Look comes from/ }))
     fireEvent.click(await screen.findByRole('option', { name: "This Journal's own" }))
-    fireEvent.click(within(win).getByRole('button', { name: /^Up and down colours/ }))
+    fireEvent.click(within(win).getByRole('button', { name: /^Up and down colors/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'Blue and orange' }))
     fireEvent.click(within(win).getByRole('checkbox', { name: /Click a number to open its trades/ }))
     expect(page.dataset.palette).toBe('blue')
@@ -629,7 +665,7 @@ describe('the Journal workspace', () => {
     expect(frame.dataset.dnHeader).toBe('compact')
     fireEvent.click(within(frame).getByRole('button', { name: /^Settings for/ }))
     const win = screen.getByTestId('widget-settings')
-    fireEvent.click(within(win).getByRole('button', { name: 'Card colour: follow the board' }))
+    fireEvent.click(within(win).getByRole('button', { name: 'Card color: follow the board' }))
     const layout = within(win).getByTestId('widget-layout')
     fireEvent.click(within(layout).getByRole('button', { name: /^Row height/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'Dense' }))
@@ -847,6 +883,7 @@ describe('the Journal workspace', () => {
       try {
         draw()
         fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+        section('Performance')
         const row = within(screen.getByTestId('widget-picker')).getAllByRole('button').find(b => b.dataset.widget === 'win-rate')
         fireEvent.mouseEnter(row)
         expect(scrolled).not.toHaveBeenCalled()
@@ -859,6 +896,7 @@ describe('the Journal workspace', () => {
       seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }])
       draw()
       fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+      section('Performance')
       const picker = screen.getByTestId('widget-picker')
       const row = within(picker).getAllByRole('button').find(b => b.dataset.widget === 'win-rate')
       fireEvent.mouseEnter(row)
@@ -868,6 +906,7 @@ describe('the Journal workspace', () => {
       fireEvent.click(within(picker).getByRole('button', { name: 'Close' }))
       fireEvent.click(screen.getByRole('button', { name: 'More for Net P&L' }))
       fireEvent.click(screen.getByRole('menuitem', { name: 'Add a tab to Net P&L' }))
+      section('Performance')
       const tabPicker = screen.getByTestId('widget-picker')
       expect(tabPicker.getAttribute('aria-label')).toBe('Add a tab to Net P&L')
       fireEvent.click(within(tabPicker).getAllByRole('button').find(b => b.dataset.widget === 'win-rate'))

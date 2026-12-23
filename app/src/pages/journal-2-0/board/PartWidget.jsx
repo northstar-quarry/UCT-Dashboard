@@ -42,6 +42,7 @@ const CommunitySurface = lazyChunk(() => import('../surfaces/CommunitySurface'))
 const BreadthWidget = lazyChunk(() => import('../../charts/widgets/BreadthWidget'))
 const MarketContextWidget = lazyChunk(() => import('../../charts/widgets/MarketContextWidget'))
 const IndexesWidget = lazyChunk(() => import('../../charts/widgets/IndexesWidget'))
+const JournalChart = lazyChunk(() => import('./JournalChart'))
 // Where a trade just written from the open book is shown: the closed trades, as on the Trades page.
 export const CLOSED_TRADES_HREF = '/journal/trades?seg=closed'
 
@@ -87,6 +88,7 @@ const BOUND = {
   'notebook-page': () => <NotebookSurface />,
   'accounts-page': () => <AccountsSurface />,
   'community-page': () => <CommunitySurface />,
+  chart: ({ id, opts, chrome, phone }) => <JournalChart id={id} pinned={opts?.pin === true} chrome={chrome} phone={phone} />,
   'market-breadth': ({ opts, onOptsChange }) => <BreadthWidget opts={opts} onOptsChange={onOptsChange} journalDoor={false} />,
   'market-context': () => <MarketContextWidget journalDoor={false} />,
   'market-indexes': ({ opts, onOptsChange }) => <IndexesWidget opts={opts} onOptsChange={onOptsChange} journalDoor={false} />,
@@ -94,24 +96,27 @@ const BOUND = {
 export const BOUND_PARTS = Object.freeze(Object.keys(BOUND))
 const MARKET_PARTS = new Set(['market-breadth', 'market-context', 'market-indexes'])
 // These scroll inside themselves: they are given the card's height, not left to grow past it.
-const FILL_PARTS = new Set(['coach-chat', 'notebook-page'])
+const FILL_PARTS = new Set(['coach-chat', 'notebook-page', 'chart'])
 
 // `opts` / `onOptsChange`: the board widget's own saved options, for a market widget's choices (hidden tiles,
 // tile style). The Journal's own pieces keep theirs where they always did and ignore both.
 // `filters`: the board's one filter bar (lib/boardScope.js), which every piece that reads closed trades follows.
-export default function PartWidget({ part, opts = null, onOptsChange = null, filters = null }) {
+// `id`: the board widget's own. `chrome`: its controls, for a piece that draws them in its own title row (the chart).
+export default function PartWidget({ part, id = null, opts = null, onOptsChange = null, filters = null, chrome = null, phone = false }) {
   const settings = useContext(JournalSettingsContext)
   const { accountId, account } = useJ2SelectedAccount()
   const navigate = useNavigate()
   const Draw = BOUND[part]
   if (!Draw) return null
+  // The chart is the Charts board's, drawn exactly as there: none of the Journal's own tones or sizes reach into it.
+  const chart = part === 'chart'
   return (
-    <div className={s.part} data-jboard-part="" data-testid="part-widget" data-part={part} data-market={MARKET_PARTS.has(part) ? '' : undefined} data-fill={FILL_PARTS.has(part) ? '' : undefined}>
+    <div className={chart ? s.partBare : s.part} data-jboard-part={chart ? undefined : ''} data-testid="part-widget" data-part={part} data-market={MARKET_PARTS.has(part) ? '' : undefined} data-fill={FILL_PARTS.has(part) ? '' : undefined}>
       <Suspense fallback={<p className={s.wNote} role="status">{LOADING_SENTENCE}</p>}>
         <BoardPartContext.Provider value>
           <BoardFiltersContext.Provider value={filters}>
           <Draw settings={settings || undefined} accountId={accountId} account={account} toClosed={() => navigate(CLOSED_TRADES_HREF)}
-            opts={opts} onOptsChange={onOptsChange} />
+            id={id} opts={opts} onOptsChange={onOptsChange} chrome={chrome} phone={phone} />
           </BoardFiltersContext.Provider>
         </BoardPartContext.Provider>
       </Suspense>

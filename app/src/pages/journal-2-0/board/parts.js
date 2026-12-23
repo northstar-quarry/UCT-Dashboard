@@ -62,6 +62,8 @@ export const PARTS = Object.freeze([
     blurb: 'Your coach: chat, the overview, reviews and recaps with their history, and your trader profile.' },
   { id: 'accounts-page', name: 'Accounts', group: PARTS_GROUP, part: 'accounts-page', ownRange: true, w: 12, h: 12, minW: 6, minH: 6,
     blurb: 'Your accounts, the brokerage connection, goals and the account comparison.' },
+  { id: 'chart', name: 'Chart', group: MARKET_GROUP, part: 'chart', ownRange: true, market: true, chart: true, icon: 'chart', w: 8, h: 10, minW: 4, minH: 6,
+    blurb: 'Your chart from the Charts board, with your indicators, drawings and settings. Click a position or a trade and it shows it, with your entry, exit and stop.' },
   { id: 'market-breadth', name: 'Market breadth', group: MARKET_GROUP, part: 'market-breadth', ownRange: true, market: true, icon: 'breadth', w: 12, h: 6, minW: 4, minH: 4,
     blurb: 'The Breadth monitor\'s heat map for today: health, exposure, highs and lows, moving averages.' },
   { id: 'market-context', name: 'Market context', group: MARKET_GROUP, part: 'market-context', ownRange: true, market: true, icon: 'markets', w: 4, h: 6, minW: 3, minH: 4,

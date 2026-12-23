@@ -412,6 +412,23 @@ export function boardModel(model) {
   }
 }
 
+/** A board table says "small sample" once a row, not in every cell of it: the row's one count is what is small, and the
+ *  tag repeated pushed whole columns off a narrow card. It sits on the count (the "From" column) when the row has one,
+ *  else on the first figure it is true of. "Not enough yet" is said once a row for the same reason. */
+export function sayOnce(model) {
+  const at = model.columns.findIndex(c => /^n\d+$/.test(c.key))
+  return {
+    ...model,
+    rows: model.rows.map((r) => {
+      const small = r.cells.findIndex(c => c.small)
+      const hidden = r.cells.findIndex(c => c.hidden)
+      if (small < 0 && hidden < 0) return r
+      const on = small < 0 ? -1 : at >= 0 ? at : small
+      return { ...r, cells: r.cells.map((c, i) => ({ ...c, small: i === on, ...(c.hidden && i !== hidden ? { text: '—' } : {}) })) }
+    }),
+  }
+}
+
 /** A board table without the columns that only repeat a count. An average carries its count in a column beside it
  *  (spec 5.2); when the table already has a Trades (or Days) column and the two agree on every row, that second
  *  column says nothing. One that differs on any row stays, because there it does. Off a board nothing changes. */

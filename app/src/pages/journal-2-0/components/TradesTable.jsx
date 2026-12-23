@@ -17,6 +17,7 @@ import { useGridSort } from '../../../lib/presentation/dataGrid'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { usePlanStatuses } from '../hooks/usePlanGrade'
 import useGridRoving from '../lib/useGridRoving'
+import { pickOfTrade, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import styles from './TradesTable.module.css'
 
 export function buildTradesColumns() {
@@ -262,9 +263,13 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
   const planStatuses = nonePlanned ? null : statuses
   // A press anywhere on a trade opens it, except on something that has its own use (the setup list), and not
   // when the press was the end of selecting text.
+  // Beside a chart that follows (a Journal board), the row goes to the chart and its symbol opens the trade.
+  const toChart = useBoardPick()
+  const onChart = useBoardPickedId()
   const openRow = (e, trade) => {
     if (e.target.closest('select, button, a, input, label')) return
     if (window.getSelection?.()?.toString()) return
+    if (toChart && !e.target.closest('[data-opens-trade]') && toChart(pickOfTrade(trade))) return
     onRowAction('open', trade)
   }
   // Default sort: entryDate DESC (spec §11.3). Clicking a header re-sorts.
@@ -346,7 +351,8 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
         <tbody tabIndex={-1} data-route-landing="" aria-label="Trades" data-grid-typeahead=""
           ref={tradesGrid.ref} onKeyDown={tradesGrid.onKeyDown} onFocus={tradesGrid.onFocus}>
           {sorted.map((t) => (
-            <tr key={t.id} className={onRowAction ? `${styles.row} ${styles.rowOpens}` : styles.row} data-trade-row=""
+            <tr key={t.id} className={onRowAction ? `${styles.row} ${styles.rowOpens}` : styles.row} data-trade-row="" data-on-chart={toChart && onChart === String(t.id) ? '' : undefined}
+              title={toChart ? 'Show on the chart. The symbol opens the trade.' : undefined}
               onClick={onRowAction ? (e) => openRow(e, t) : undefined}>
               {visibleColumns.map((c) => (
                 <td
@@ -364,6 +370,7 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
                   {...(onRowAction && c.key === 'symbol' ? {
                     tabIndex: 0,
                     'data-grid-cell': '',
+                    'data-opens-trade': '',
                     onKeyDown: (e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault()

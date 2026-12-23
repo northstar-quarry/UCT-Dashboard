@@ -67,6 +67,11 @@
 .row:hover {
   background: var(--bg-hover);
 }
+/* The row the board's chart is showing (lib/boardChart.js). */
+.row[data-on-chart] {
+  background: var(--bg-hover);
+  box-shadow: inset 2px 0 0 var(--ut-gold);
+}
 
 .rowOpens { cursor: pointer; }
 

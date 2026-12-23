@@ -71,3 +71,12 @@ export function cardFor(widget, board) {
   if (board?.scope && Object.keys(board.scope).length) settings.scope = board.scope
   return defId ? { key: widget.id, defId, settings } : { key: widget.id, def: def.plan, settings }
 }
+
+// What one row of a split is, for the head of a table's first column.
+const ROW_NAMES = Object.freeze({
+  setup: 'Setup', symbol: 'Symbol', side: 'Side', month: 'Month', day: 'Day', weekday: 'Weekday', entry_hour_et: 'Time', hold_bucket: 'Held for',
+  size_quartile: 'Size', regime: 'Market', r_bucket: 'Result in R', account: 'Account', had_stop: 'Stop', mistake: 'Mistake', emotion: 'Feeling',
+  plan_linked: 'Plan', result: 'Result', origin: 'Came from', mood: 'Mood', had_day_note: 'Day note', routine: 'Routine', strategy: 'Strategy',
+  underlying: 'Underlying', direction: 'Direction', folder: 'Folder', prior_result: 'After a', day_order: 'Trade', day_load: 'Trades that day',
+})
+export const rowNameOf = def => ROW_NAMES[def?.plan?.split?.by] || null

@@ -27,6 +27,7 @@ import FilterWindow from './FilterWindow'
 import { Choice, Panel, Tick } from './panelKit'
 import WorkspaceBar from './WorkspaceBar'
 import { JournalSettingsContext } from './settingsContext'
+import { BoardChartContext, createPickStore } from '../lib/boardChart'
 import useBoardAddress, { useAddress } from './useBoardAddress'
 import { isNotebookBoard } from './sections'
 import useJournalBoards from './useJournalBoards'
@@ -72,18 +73,18 @@ function OwnLook({ widget, api }) {
   const theme = c.theme ? CHART_THEME_BY_ID[c.theme] : null
   return (
     <>
-      <p className={s.group}>Colours</p>
+      <p className={s.group}>Colors</p>
       <div className={s.card} data-testid="widget-colours">
         <div className={s.row}>
           <span className={s.rowText}><span className={s.rowName}>UCT theme</span>
             <span className={s.rowHint}>{theme ? `This widget wears ${theme.name}.` : 'One of the Charts themes, for this widget alone.'}</span></span>
           <button type="button" className={s.quiet} onClick={() => setGallery(true)}>{theme ? 'Change' : 'Pick a theme'}</button>
         </div>
-        <ColourRow name="Card colour" hint="This widget's own background." value={c.bg} fallback="#1a1b1f" onChange={v => set({ ...colourPatch('bg', v), ...(v ? {} : { 'c.bg2': undefined }) })} />
-        {c.bg && <ColourRow name="Fade to" hint="The card runs from its colour at the top to this one." value={c.bg2} fallback={c.bg} onChange={v => set(colourPatch('bg2', v))} />}
+        <ColourRow name="Card color" hint="This widget's own background." value={c.bg} fallback="#1a1b1f" onChange={v => set({ ...colourPatch('bg', v), ...(v ? {} : { 'c.bg2': undefined }) })} />
+        {c.bg && <ColourRow name="Fade to" hint="The card runs from its color at the top to this one." value={c.bg2} fallback={c.bg} onChange={v => set(colourPatch('bg2', v))} />}
         <ColourRow name="Text" hint="Its name, figures and labels." value={c.ink} fallback="#ededed" onChange={v => set(colourPatch('ink', v))} />
         <ColourRow name="Up" hint="Gains: figures, bars and lines above zero." value={c.up} fallback="#3cb371" onChange={v => set(colourPatch('up', v))} />
-        <ColourRow name="Down" hint="Losses. A loss is also hatched or points down, never colour alone." value={c.down} fallback="#e5534b" onChange={v => set(colourPatch('down', v))} />
+        <ColourRow name="Down" hint="Losses. A loss is also hatched or points down, never color alone." value={c.down} fallback="#e5534b" onChange={v => set(colourPatch('down', v))} />
       </div>
       <p className={s.group}>Layout</p>
       <div className={s.card} data-testid="widget-layout">
@@ -114,7 +115,7 @@ function JournalSettings({ settings, api, onClose, opener, journalLook }) {
       <div className={s.card}>
         <Choice name="Look comes from" hint={look.lookFrom === 'own' ? 'Changes here change the Journal only.' : 'One look for both: a change here changes your Charts board too.'}
           value={look.lookFrom} options={LOOK_FROM_OPTIONS} onChange={v => set('lookFrom', v)} />
-        <Choice name="Up and down colours" hint="Used on charts. A loss is also hatched or points down, never colour alone." value={look.palette} options={PALETTES} onChange={v => set('palette', v)} />
+        <Choice name="Up and down colors" hint="Used on charts. A loss is also hatched or points down, never color alone." value={look.palette} options={PALETTES} onChange={v => set('palette', v)} />
       </div>
       {journalLook && (
         <div className={s.lookPage} data-testid="journal-look-page">
@@ -240,6 +241,13 @@ function useBuildYourOwn({ api, board, uid, navigate, onSaid }) {
 }
 
 // `into`: the widget whose slot the next one goes into as a tab; `onGhost` shows where a widget would land.
+// The widgets the presets are made of: what most members reach for. A section shows these first and keeps the rest
+// behind one press, so the list is a screen long and not twelve; the search always looks through all of them.
+const COMMON = new Set(PRESETS.flatMap(p => p.widgets.map(w => w.type)))
+const SECTIONS_SHOWN = [...GROUPS, SAVED_GROUP]
+// A section this short is shown whole.
+const SHORT = 8
+
 function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, into = null, onGhost = () => {}, onShow = () => {} }) {
   // Whatever way a widget is added from here, the board shows it: a tall one used to land with its top out of sight.
   const api = { ...boardApi, addWidget: (type, extra) => {
@@ -254,6 +262,8 @@ function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, into = n
   })
   const [q, setQ] = useState('')
   const [said, setSaid] = useState('')
+  const [section, setSection] = useState(GROUPS[0])
+  const [whole, setWhole] = useState(false)          // the section's less used ones too
   const found = searchWidgets(q)
   const full = board.widgets.length >= MAX_WIDGETS
   const onBoard = type => board.widgets.filter(w => w.type === type).length
@@ -285,13 +295,29 @@ function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, into = n
         onChange={e => setQ(e.target.value)} />
       <p className={s.said} role="status" aria-live="polite">{said}</p>
       {!words.length && <AskBar board={board} api={api} full={full} onAdded={setSaid} />}
+      {!words.length && (
+        <div className={s.sections} role="tablist" aria-label="Kinds of widget" onKeyDown={(e) => {
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+          e.preventDefault()
+          const all = SECTIONS_SHOWN; const to = all[(all.indexOf(section) + (e.key === 'ArrowRight' ? 1 : -1) + all.length) % all.length]
+          setSection(to); setWhole(false)
+          e.currentTarget.querySelector(`[data-section="${to}"]`)?.focus()
+        }}>
+          {SECTIONS_SHOWN.map(g => (
+            <button key={g} type="button" role="tab" className={s.section} data-section={g} aria-selected={g === section} tabIndex={g === section ? 0 : -1}
+              onClick={() => { setSection(g); setWhole(false) }}>{g}</button>
+          ))}
+        </div>
+      )}
       {!found.length && !mineFound.length && <p className={s.wNote}>No widget matches that.</p>}
       {GROUPS.map((g) => {
-        const rows = found.filter(w => w.group === g)
+        if (!words.length && g !== section) return null
+        const every = found.filter(w => w.group === g)
+        const rows = words.length || whole || every.length <= SHORT ? every : every.filter(w => COMMON.has(w.id))
         if (!rows.length) return null
         return (
           <div key={g}>
-            <p className={s.group}>{g}</p>
+            {words.length > 0 && <p className={s.group}>{g}</p>}
             <div className={s.card}>
               {rows.map((w) => {
                 const n = onBoard(w.id)
@@ -303,12 +329,13 @@ function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, into = n
                 )
               })}
             </div>
+            {rows.length < every.length && <button type="button" className={`${s.quiet} ${s.allOf}`} onClick={() => setWhole(true)}>{`Show ${every.length - rows.length} more`}</button>}
           </div>
         )
       })}
-      {(!words.length || mineFound.length > 0) && (
+      {(words.length ? mineFound.length > 0 : section === SAVED_GROUP) && (
         <div data-testid="my-widgets">
-          <p className={s.group}>{SAVED_GROUP}</p>
+          {words.length > 0 && <p className={s.group}>{SAVED_GROUP}</p>}
           {mine === null && <p className={s.wNote} role="status">Loading</p>}
           {mine === false && <p className={s.wNote}>Your own widgets could not be read. Try again in a moment.</p>}
           {!words.length && (
@@ -461,7 +488,7 @@ function WidgetSettings({ widget, card, api, onClose, opener, board, onShow, onP
           </div>
         </>
       )}
-      {groupsFor(kind).map(([group, options]) => (
+      {!def.chart && groupsFor(kind).map(([group, options]) => (
         <div key={group} data-look-group={group}>
           <p className={s.group}>{group}</p>
           <div className={s.card}>
@@ -471,13 +498,15 @@ function WidgetSettings({ widget, card, api, onClose, opener, board, onShow, onP
           </div>
         </div>
       ))}
-      <OwnLook widget={widget} api={api} />
+      {!def.chart && <OwnLook widget={widget} api={api} />}
       {board && !phone && <Placement widget={widget} board={board} api={api} onPop={onPop} popped={popped} />}
       <p className={s.group}>Behaviour</p>
       <div className={s.card}>
         {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
         {!def.part && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
-        {def.part && <p className={s.wNote} style={{ padding: '8px 12px' }}>{def.ownDates ? 'It follows the board\'s filters and turns its own months.' : def.openNow ? 'It shows what is open now, narrowed by the board\'s side, setup and symbol.' : def.follows ? 'It follows the board\'s range and filters.' : def.market ? 'It reads the market, not your trades.' : 'It always shows everything: the board\'s filters do not change it.'}</p>}
+        {def.chart && <Tick name="Follow the trade you click" hint="Off keeps the symbol it is on." checked={widget.opts?.pin !== true} onChange={on => api.setWidget(widget.id, { opts: { pin: on ? undefined : true } })} />}
+        {def.chart && <p className={s.wNote} style={{ padding: '8px 12px' }}>Its colors, indicators and drawings are your Charts board&apos;s, from the gear on the chart.</p>}
+        {def.part && !def.chart && <p className={s.wNote} style={{ padding: '8px 12px' }}>{def.ownDates ? 'It follows the board\'s filters and turns its own months.' : def.openNow ? 'It shows what is open now, narrowed by the board\'s side, setup and symbol.' : def.follows ? 'It follows the board\'s range and filters.' : def.market ? 'It reads the market, not your trades.' : 'It always shows everything: the board\'s filters do not change it.'}</p>}
       </div>
     </Panel>
   )
@@ -490,6 +519,7 @@ function BoardsPanel({ boards, api, onClose, opener, here = true }) {
   const [fresh, setFresh] = useState('')
   const full = boards.boards.length >= MAX_BOARDS
   const at = boards.boards.findIndex(b => b.id === board.id)
+  const offered = PRESETS.filter(p => !boards.boards.some(b => b.preset === p.id))     // one they have is a tab already
   return (
     <Panel title="Boards" onClose={onClose} opener={opener} testId="boards-panel"
       foot={<><span className={s.rowCount}>{`${boards.boards.length} of ${MAX_BOARDS} boards`}</span><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
@@ -517,15 +547,15 @@ function BoardsPanel({ boards, api, onClose, opener, here = true }) {
           <button type="button" className={s.btn} disabled={full || !fresh.trim()} onClick={() => { if (api.addBoard(fresh)) { setFresh(''); onClose() } }}>Add</button>
         </div>
       </div>
-      <p className={s.group}>Start from a preset</p>
+      {offered.length > 0 && <><p className={s.group}>Start from a preset</p>
       <div className={s.card}>
-        {PRESETS.map(p => (
+        {offered.map(p => (
           <button key={p.id} type="button" className={s.row} disabled={full} data-preset={p.id} onClick={() => { if (api.addPresetBoard(p)) onClose() }}>
             <span className={s.rowText}><span className={s.rowName}>{p.name}</span><span className={s.rowHint}>{p.blurb}</span></span>
-            <span className={s.rowCount}>{`${p.widgets.length} widgets`}</span>
+            <span className={s.rowCount}>{p.widgets.length === 1 ? '1 widget' : `${p.widgets.length} widgets`}</span>
           </button>
         ))}
-      </div>
+      </div></>}
     </Panel>
   )
 }
@@ -597,6 +627,11 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
     for (const w of widgets) if (w.opts?.pop === true && !declined.has(w.id)) n.add(w.id)
     return n
   }, [desktop, popped, declined, widgets])
+  // A row that is clicked goes to the board's chart, when it has one that follows. On a phone the chart is off screen
+  // while the list is on it, so a row keeps opening what it opens.
+  const [pickStore] = useState(createPickStore)
+  const follows = !phone && widgets.some(w => widgetDef(w.type)?.chart === true && w.opts?.pin !== true)
+  const chartLink = useMemo(() => ({ store: pickStore, follows }), [pickStore, follows])
   const data = useBoardData(widgets, view)
   // Example numbers stand in until the member has enough trades: said once, on the board's bar, not on every card.
   const sample = Object.values(data.cards || {}).some(c => c?.payload?.sample === true)
@@ -633,14 +668,14 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
           <div ref={boardRef} className={s.page} data-jboard="" data-palette={look.palette} {...jl.attrs}
             data-themed={jl.themeStyle ? '' : undefined} style={jl.themeStyle || undefined}>
             <div data-board-lead=""><Suspense fallback={null}><BoardLead accountId={accountId} today={board.preset === 'today'} onLogTrade={() => logRef.current?.()} /></Suspense></div>
-            <JournalSettingsContext.Provider value={settings}>
+            <JournalSettingsContext.Provider value={settings}><BoardChartContext.Provider value={chartLink}>
               <JournalBoard board={board} cards={data.cards} view={view} edit={edit} movable={movable} api={api} phone={phone} fit={!phone && !tablet}
                 failure={data.error && !data.refreshing ? data.error.message : null} gap={jl.gap} drill={look.drill}
                 onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))}
                 ghost={open?.kind === 'picker' && !open.into ? ghost : null} popped={openWindows} onPop={phone || tablet ? null : pop} onUnpop={unpop} onBlocked={drop}
                 onAddTab={(hostId, el) => setOpen({ kind: 'picker', into: hostId, opener: el })} focusId={focusId || openWidget?.id}
                 pageLook={{ attrs: { 'data-palette': look.palette, ...jl.attrs }, style: jl.themeStyle }} />
-            </JournalSettingsContext.Provider>
+            </BoardChartContext.Provider></JournalSettingsContext.Provider>
           </div>
         ) : <div className={s.pageHost} data-testid="journal-page">{showsPage || section === 'notebook' ? page : null}</div>}
         {open?.kind === 'settings' && <JournalSettings settings={boards.settings} api={api} onClose={close} opener={open.opener} journalLook={jl.look} />}

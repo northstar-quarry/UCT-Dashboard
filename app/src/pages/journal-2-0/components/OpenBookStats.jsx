@@ -5,7 +5,15 @@ import useOpenBook from '../hooks/useOpenBook'
 import { hiddenBook } from '../lib/openBook'
 import styles from '../tabs/OpenPositionsTab.module.css'
 
-export default function OpenBookStats({ aggregates, noPrices }) {
+// `loading`: nothing has been read yet. "0 positions, $0.00" is a statement about the account, never a way to wait.
+export default function OpenBookStats({ aggregates, noPrices, loading = false }) {
+  if (loading) {
+    return (
+      <div className={styles.statGroup} aria-busy="true">
+        {['Positions', 'Value', 'Invested', 'Risk', 'Heat', 'Unrealized'].map(l => <StatPill key={l} label={l} value="—" />)}
+      </div>
+    )
+  }
   return (
     <div className={styles.statGroup}>
       <StatPill label="Positions" value={aggregates.count} />

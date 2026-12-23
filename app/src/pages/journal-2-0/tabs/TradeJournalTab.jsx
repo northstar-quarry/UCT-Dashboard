@@ -321,6 +321,18 @@ export default function TradeJournalTab({ settings }) {
     showToast(`Deleted ${res.deleted} trade${res.deleted === 1 ? '' : 's'}.`, 'success')
   }, [refresh, refreshSummary, mutate, showToast])
 
+  const deleteAllButton = (
+    <button
+      type="button"
+      className="btn btn-danger"
+      onClick={() => setDeleteAllOpen(true)}
+      disabled={trades.length === 0}
+      title={trades.length === 0 ? 'No trades to delete' : 'Delete all trades'}
+    >
+      <UIcon name="trash" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Delete all{onBoard ? ' trades' : ''}
+    </button>
+  )
+
   if (error) {
     return (
       <div className={styles.errorBanner} role="alert">
@@ -403,18 +415,8 @@ export default function TradeJournalTab({ settings }) {
               onClose={() => setPickerOpen(false)}
             />
           </div>
-          {onBoard && <ExportMenu apiParams={apiParams} />}
-          {showShares && !onBoard && (
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={() => setDeleteAllOpen(true)}
-              disabled={trades.length === 0}
-              title={trades.length === 0 ? 'No trades to delete' : 'Delete all trades'}
-            >
-              <UIcon name="trash" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Delete all
-            </button>
-          )}
+          {onBoard && <ExportMenu apiParams={apiParams} label="More" icon="more">{showShares && deleteAllButton}</ExportMenu>}
+          {showShares && !onBoard && deleteAllButton}
           {showShares && (
             <button
               type="button"

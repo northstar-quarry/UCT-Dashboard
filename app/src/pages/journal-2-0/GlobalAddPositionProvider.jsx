@@ -23,6 +23,7 @@ import useTickerTags from '../../hooks/useTickerTags'
 import useTagColors from '../../hooks/useTagColors'
 import useJ2Settings from './hooks/useJ2Settings'
 import { invalidateJournal } from './lib/invalidateJournal'
+import { todayET } from './lib/calendar'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import AddPositionModal from './components/AddPositionModal'
 import ChartContextMenu from '../../components/chart/ChartContextMenu'
@@ -142,7 +143,7 @@ export default function GlobalAddPositionProvider() {
   const handleSaveToNotebook = useCallback(async () => {
     if (!menu) return
     const ticker = menu.sym
-    const today = new Date().toISOString().slice(0, 10)
+    const today = todayET()     // the trading day: by UTC an evening's note was dated tomorrow
 
     // Capture the chart screenshot up front (synchronous-ish; needs canvas
     // pixels before we navigate away). If anything fails, fall through

@@ -15,10 +15,10 @@ export const PRESETS = Object.freeze([
       W('open-book', 0, 0, 8, 12), W('week-strip', 0, 12, 8, 4),
       W('today-note', 8, 0, 4, 5), W('checklist-today', 8, 5, 4, 5), W('recent-trades', 8, 10, 4, 6),
     ] },
-  { id: 'trades', name: 'Trades', starter: true, section: true, blurb: 'Your open book and every closed trade, in one slot, under the headline numbers.',
+  { id: 'trades', name: 'Trades', starter: true, section: true, blurb: 'Your open book and every closed trade over your own chart. Click one and the chart shows it.',
     widgets: [
-      ...tiles('net-pnl', 'win-rate', 'profit-factor', 'expectancy'),
-      W('open-book', 0, 3, 12, 13), W('trade-log', 0, 0, 12, 13, { tabOf: 4 }),
+      W('open-book', 0, 0, 12, 8), W('trade-log', 0, 0, 12, 8, { tabOf: 0 }),
+      W('chart', 0, 8, 12, 8),
     ] },
   { id: 'calendar', name: 'Calendar', starter: true, section: true, blurb: 'The month day by day, with how each weekday goes.',
     widgets: [
@@ -47,7 +47,7 @@ export const PRESETS = Object.freeze([
   { id: 'risk', name: 'Risk', starter: true, blurb: 'What you risk on each trade, how deep the drawdowns ran and what could come next.',
     widgets: [
       W('open-summary', 0, 0, 12, 3),
-      W('max-drawdown', 0, 3, 3, 3), W('streaks', 3, 3, 4, 3), W('risk-per-trade', 7, 3, 2, 3), W('next-100', 9, 3, 3, 3),
+      W('max-drawdown', 0, 3, 3, 3), W('streaks', 3, 3, 4, 3), W('next-100', 7, 3, 5, 3),
       W('drawdown-months', 0, 6, 4, 5), W('size-net', 4, 6, 4, 5), W('stop-table', 8, 6, 4, 5),
       W('worst-day-table', 0, 11, 4, 5), W('risk-setup', 4, 11, 4, 5), W('stop-use', 8, 11, 4, 5),
     ] },
@@ -83,15 +83,15 @@ export const PRESETS = Object.freeze([
       W('mistake-cost', 0, 4, 4, 6), W('emotion-net', 4, 4, 4, 6), W('after-result', 8, 4, 4, 6),
       W('day-load', 0, 10, 4, 6), W('first-vs-later', 4, 10, 4, 6), W('my-rules', 8, 10, 4, 6),
     ] },
-  { id: 'swing', name: 'Swing trader', blurb: 'Multi-day holds: open risk, hold time, setups and the month.',
+  { id: 'swing', name: 'Swing trader', blurb: 'Multi-day holds: your book over the chart, with hold time, setups and the month.',
     widgets: [
-      W('open-book', 0, 0, 8, 10), W('equity-curve', 0, 10, 8, 6),
+      W('open-book', 0, 0, 8, 7), W('chart', 0, 7, 8, 9),
       W('hold-expectancy', 8, 0, 4, 5), W('setup-expectancy', 8, 5, 4, 5), W('monthly-pnl', 8, 10, 4, 6),
     ] },
-  { id: 'day', name: 'Day trader', blurb: 'Built around the session: time of day, streaks and the day itself.',
+  { id: 'day', name: 'Day trader', blurb: 'Built around the session: time of day, first trades and the day itself.',
     widgets: [
       ...tiles('net-pnl', 'win-rate', 'expectancy-r', 'payoff'),
-      W('trade-log', 0, 3, 8, 8), W('hour-expectancy', 8, 3, 4, 4), W('hour-win-rate', 8, 7, 4, 4),
+      W('trade-log', 0, 3, 8, 8), W('hour-expectancy', 8, 3, 4, 8),
       W('daily-pnl', 0, 11, 4, 5), W('hour-trades', 4, 11, 4, 5), W('first-vs-later', 8, 11, 4, 5),
     ] },
   { id: 'options', name: 'Options trader', blurb: 'Strategy, direction and the names your options money comes from.',
@@ -114,8 +114,8 @@ export const PRESETS = Object.freeze([
     ] },
   { id: 'edge-real', name: 'Is my edge real?', blurb: 'Honest numbers: whether the edge is holding, and what the next hundred trades could look like.',
     widgets: [
-      ...tiles('expectancy-r', 'expectancy-range', 'profit-factor', 'next-100'),
-      W('r-curve', 0, 3, 8, 7), W('expectancy-range-setup', 8, 3, 4, 7),
+      W('expectancy-range', 0, 0, 6, 3), W('next-100', 6, 0, 6, 3),
+      W('r-curve', 0, 3, 6, 7), W('expectancy-range-setup', 6, 3, 6, 7),
       W('rolling-expectancy', 0, 10, 4, 6), W('rolling-win-rate', 4, 10, 4, 6), W('monthly-expectancy', 8, 10, 4, 6),
     ] },
 ])

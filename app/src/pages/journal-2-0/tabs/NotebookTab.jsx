@@ -96,6 +96,7 @@ import { TIPS_PREF, seenTips } from '../lib/notebookTips'
 import TourOfferDoor from '../components/notebook/onboarding/TourOfferDoor'
 import NotebookPlusFab from '../components/notebook/NotebookPlusFab'
 import { holdImageForNote } from '../lib/pendingImageInsert'
+import { todayET } from '../lib/calendar'
 import { GettingStartedSkipLink } from '../components/notebook/onboarding/keyboardDoors'
 import GettingStartedChecklist, { useGettingStartedCardUp } from '../components/notebook/GettingStartedChecklist'
 // Fix round 1 (first-open bytes): what the list needs before a press about the sample notebook is its keys module and
@@ -1515,7 +1516,7 @@ export default function NotebookTab() {
   // Review, Invalidated. Ordinary saved-view rows once created -- fully
   // renameable/deletable like any other.
   const addStarterThesisViews = async () => {
-    const todayIso = new Date().toISOString().slice(0, 10)
+    const todayIso = todayET()     // the trading day, not the day in London
     const starters = [
       { name: 'Active Theses', filter: [{ propertyId: 'builtin:thesis_status', op: 'eq', value: 'active' }] },
       {

@@ -292,7 +292,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       <BrokerReviewNudge onReview={() => onTradeWritten?.()} />
       {/* §7.1 — stats header */}
       <div className={styles.statsBar}>
-        <OpenBookStats aggregates={aggregates} noPrices={noPrices} />
+        <OpenBookStats aggregates={aggregates} noPrices={noPrices} loading={isLoading && !aggregates.count} />
 
         <div className={styles.actionGroup}>
           <DefaultSizeMarker settings={settings} style={{ alignSelf: 'center' }} />

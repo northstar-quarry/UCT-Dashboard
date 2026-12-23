@@ -393,10 +393,12 @@ export default function ScopeBar(props) {
 }
 
 /** The export menu alone, for a board widget whose filters are the board's. */
-export function ExportMenu({ apiParams }) {
+// `children`: what else belongs under it on a board, where the trade log has one menu (deleting every trade).
+export function ExportMenu({ apiParams, label = 'Export', icon = 'download', children = null }) {
   return (
-    <FacetPopover label="Export" count={0} align="end" icon="download">
+    <FacetPopover label={label} count={0} align="end" icon={icon}>
       <ExportControls apiParams={apiParams} variant="menu" />
+      {children}
     </FacetPopover>
   )
 }
