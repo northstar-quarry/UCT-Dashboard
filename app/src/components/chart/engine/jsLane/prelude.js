@@ -1699,9 +1699,12 @@ var __ta = {
   // measured each month from its first close to its last dropped the first session's move. The percent change from the
   // last close of the previous New York week / month / quarter / year to this bar's close (on a period's last bar, the
   // whole period's return); null in the chart's first period. Pure in the history: one forward pass, kept per unit.
-  periodReturn: function (unit) {
+  // ⭐⭐ (2026-12-22, set x X051: "monthly returns heatmap" on a weekly chart: January from Friday 27 December to Friday
+  // 31 January) with k, a period counted back from the one this bar is in, from true closes: see __periodBack
+  periodReturn: function (unit, k) {
     var keyOf = __PERIOD_KEYS[unit];
     if (!keyOf) throw new Error("bar.ta.periodReturn(unit): unit is 'W', 'M', 'Q' or 'Y', not " + JSON.stringify(unit));
+    if (k !== undefined && k !== null) return __periodBack(unit, k);
     var m = __memo["__period|" + unit];
     if (!m) { m = __memo["__period|" + unit] = { i: -1, key: null, ends: [] }; }
     while (m.i < __i) {
@@ -1725,6 +1728,44 @@ var __PERIOD_KEYS = {
   Q: function (day) { return day.slice(0, 4) + "Q" + Math.floor((+day.slice(5, 7) - 1) / 3); },
   Y: function (day) { return day.slice(0, 4); }
 };
+// ⭐⭐ (2026-12-22, set x X051) THE DAYS INSIDE BAR t, oldest first: [[New York day, close], ...]. A week does not end when its month
+// does, so a period is measured on a weekly (or monthly) chart from the bar's days, where the program declares 'D' (the days
+// bar.intrabars('D') reads): [] where they are not held. null on any other chart, or with no 'D': there a bar is one close
+function __daysIn(t) {
+  var r = __dvResolution();
+  if (!(r.isweekly || r.ismonthly) || __readsSupplied === null || __tfs.indexOf("D") < 0) return null;
+  var cs = __readCol("", "D", "close[]", 0)[t] || [], ts = __readCol("", "D", "time[]", 0)[t] || [];
+  return cs.length === ts.length ? cs.map(function (c, j) { return [__isoDay(ts[j]), __num(c)]; }) : [];
+}
+function __ownClose(t) { var s = __sessionAt ? __sessionAt(t) : null; return [s ? s.day : null, __at("close", t)]; }
+// a period as a number that counts up by one, so "k before" is a subtraction
+var __PERIOD_NOS = {
+  W: function (day) { return Math.floor((Date.parse(day + "T00:00:00Z") / 86400000 + 3) / 7); },
+  M: function (day) { return +day.slice(0, 4) * 12 + +day.slice(5, 7) - 1; },
+  Q: function (day) { return +day.slice(0, 4) * 4 + Math.floor((+day.slice(5, 7) - 1) / 3); },
+  Y: function (day) { return +day.slice(0, 4); }
+};
+// bar.ta.periodReturn(unit, k): k 1 is the last FINISHED period, 2 the one before; 0 the one this bar is in, so far. The
+// percent change from the close that ended the period before it to the close that ended it. ⛔ 'D' is declared on every chart,
+// not only on the weekly one that needs it: a program built on a daily chart is opened on a weekly one later. null for a
+// period the chart does not hold whole: its first one, or one with a bar whose days are not held.
+function __periodBack(unit, k) {
+  var who = "bar.ta.periodReturn(" + JSON.stringify(unit) + ", " + JSON.stringify(k) + ")";
+  if (typeof k !== "number" || Math.floor(k) !== k || k < 0) throw new Error(who + ": k counts periods back, a whole number: 1 for the last finished one, 0 for the one this bar is in");
+  __tfOf("D", who);
+  if (__readsSupplied === null) return null;
+  var noOf = __PERIOD_NOS[unit], m = __memo["__periodEnds|" + unit];
+  if (!m) m = __memo["__periodEnds|" + unit] = { i: -1, end: Object.create(null) };
+  for (; m.i < __i; m.i++) {
+    var own = __ownClose(m.i + 1), days = __daysIn(m.i + 1);
+    if (days && !days.length) { if (own[0] !== null) m.end[noOf(own[0])] = null; continue; }
+    (days || [own]).forEach(function (x) { if (x[0] !== null && x[1] !== null) m.end[noOf(x[0])] = x[1]; });
+  }
+  var day = __ownClose(__i)[0];
+  if (day === null) return null;
+  var at = noOf(day) - k, b = m.end[at], a = m.end[at - 1];
+  return typeof a !== "number" || typeof b !== "number" || a === 0 ? null : (b / a - 1) * 100;
+}
 // a helper's own derived series, filled for every bar up to the current one (pure in j)
 function __series(name, f) {
   var a = __S[name];
@@ -3707,8 +3748,11 @@ var __lib = (function () {
       var z = []; for (var k = 0; k < 3 * n; k++) z.push(0);
       return { cur: null, last: null, prev: null, acc: z };
     }, function (st, t) {
-      var key = periodOf(kind.unit, t), c = __at("close", t);
-      if (key !== null && key !== undefined) {
+      // (2026-12-22, set x X051) a weekly bar's days where the program declares 'D': a week does not end when its month does
+      var days = __daysIn(t);
+      (days && days.length ? days : [__ownClose(t)]).forEach(function (x) {
+        if (x[0] === null) return;
+        var key = kind.unit === "D" ? x[0] : __PERIOD_KEYS[kind.unit](x[0]), c = x[1];
         if (st.cur !== null && key !== st.cur) {
           if (st.prev !== null && st.last !== null && st.prev !== 0) {
             var g = kind.at(st.cur), ret = 100 * (st.last - st.prev) / st.prev;
@@ -3718,7 +3762,7 @@ var __lib = (function () {
         }
         st.cur = key;
         if (c !== null) st.last = c;
-      }
+      });
       return { cur: st.cur === null ? null : kind.at(st.cur), acc: st.acc.slice() };
     });
     var rows = [];

@@ -28,6 +28,8 @@ import useMediaQuery from '../hooks/useMediaQuery'
 import { MQ } from '../styles/breakpoints'
 import { quoteNumber, quotePrice } from '../lib/presentation/quoteFormat'
 import { etDate, etTime } from '../lib/presentation/marketTime'
+import ErrorState from '../components/ErrorState'
+import { showAppToast } from '../lib/appToast'
 import styles from './AlertsCenter.module.css'
 
 export const ALERTS_LIST_KEY = ALL_ALERTS_KEY
@@ -136,7 +138,8 @@ export default function AlertsCenter() {
     setNote(null)
     const ok = await deletePriceAlert(id)
     setBusy(null)
-    if (!ok) setNote('Could not delete it. Check your connection and try again.')
+    // a failed action speaks through the app's one toast (top-tier audit round 2, Lane E2)
+    if (!ok) showAppToast('Could not delete it. Check your connection and try again.')
     mutate()
   }
 
@@ -145,7 +148,7 @@ export default function AlertsCenter() {
     setBusy(r.id)
     setNote(null)
     const refused = alertRefusal(await createPriceAlert(renewBody(r)))
-    if (refused) { setBusy(null); setNote(refused); return }
+    if (refused) { setBusy(null); showAppToast(refused); return }
     await deletePriceAlert(r.id)
     setBusy(null)
     setNote(`Renewed: ${String(r.sym).toUpperCase()}.`)
@@ -162,7 +165,8 @@ export default function AlertsCenter() {
       <h1 className={styles.title}>Price alerts</h1>
       <p className={styles.sub}>Open an alert on its chart to change it or set it again.</p>
       {note && <p className={styles.note} role="status">{note}</p>}
-      {error && !data && <p className={styles.note} role="status">Could not load your alerts. Try again in a moment.</p>}
+      {/* a failed read is said, with Retry that asks again in place (never a page reload) */}
+      {error && !data && <ErrorState compact testId="alerts-error" message="Your alerts could not be loaded right now." onRetry={() => mutate()} />}
       {!error && !data && <p className={styles.sub} role="status">Loading…</p>}
       {data && armed.length + fired.length + expired.length === 0 && (
         <p className={styles.empty}>No price alerts yet. Set one from any chart.</p>
