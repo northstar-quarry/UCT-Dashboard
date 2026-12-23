@@ -13751,7 +13751,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // HERE. The VM sees a packed integer and cannot tell one from a price,
           // so `color.new(close, 50)` would otherwise pack a PRICE into a colour
           // and draw it — a plausible shade computed from the wrong thing.
-          if (node.name === 'color.new' && !holdsColour(given[0], scope)) {
+          // ⭐ `color.new(na, 50)` is `na`, whatever the transparency (`hist-check-100` a1-a3)
+          if (node.name === 'color.new' && !holdsColour(given[0], scope) && !(!atObjectDoor && isBuiltinNa(given[0], scope))) {
             throw colourRefusal('`color.new` takes a colour to recolour, and this is not one',
               locate(node.tok), given[0], scope)
           }

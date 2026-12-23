@@ -330,7 +330,9 @@ export const COLOUR_FNS = Object.freeze({
   'color.new': {
     args: ['number', 'number'], returns: 'colour', minArgs: 2, maxArgs: 2,
     fn: (a) => {
-      if (Number.isNaN(Number(a[0])) || Number.isNaN(Number(a[1]))) return NaN
+      if (Number.isNaN(Number(a[0]))) return NaN
+      // ⭐⭐ a transparency that is `na` is 100: still a colour, with its own channels, and nothing of it is seen (`hist-check-100` a6, a7)
+      if (Number.isNaN(Number(a[1])) && themeColourOfPacked(Number(a[0])) === null) return withTransparency(Number(a[0]), TRANSPARENCY_MAX)
       // ⭐⭐ CO-2 — `color.new(chart.fg_color, t)` SETS the reference's transparency (Pine's `color.new` replaces
       // it, never stacks: `objectTheme.themeColourWithTransparency`), at any whole t the bar computes, clamped as
       // every transparency is. ⛔ A t that is not a whole number stops by name: its paint is the exact
