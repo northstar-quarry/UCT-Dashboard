@@ -10080,7 +10080,8 @@ export class Resolver {
         if (!list.length) scopes.set(env, list)
         if (list.length >= KEPT_PER_NAME) list.shift()
         list.push({
-          name, tok, envSize, frames, builds, fields, sinks, touched, deep, tree, error: error ? ownCopyOf(error) : null,
+          name, tok, envSize, frames, builds, fields, sinks, touched, deep, error: error ? ownCopyOf(error) : null,
+          tree: tree && tree.type === 'num' ? ownCopyOf(tree) : tree, // the reader may write a setting's id on the one it got
           steps: this.budgetSteps - steps, callSteps: CALL_STEPS - callSteps, pastReads: this.pastReads - pastReads,
           periodReads: (PERIOD_READ_SINK ? PERIOD_READ_SINK.count : 0) - periodCount,
         })

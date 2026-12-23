@@ -27,7 +27,7 @@
    "from": " || !sameBuilds(hit.builds, this.stateBuilds)",
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
-   "expectRed": "⭐ every committed script keeps its answer"
+   "expectRed": "⭐⛔ every field a Resolver has is in the key"
   },
   {
    "id": "KR-4",
@@ -54,7 +54,7 @@
    "from": "return hit.tree.type === 'num' ? ownCopyOf(hit.tree) : hit.tree",
    "to": "return hit.tree",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
-   "expectRed": "⛔ two settings that fold to one named number"
+   "expectRed": "⛔ a kept number is nobody's own"
   },
   {
    "id": "KR-7",
@@ -63,7 +63,7 @@
    "from": "(hit.error && hit.tok !== tok)\n          ||",
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
-   "expectRed": "⛔ a refused name refuses again"
+   "expectRed": "⛔ a refusal is kept for the place it was read at"
   },
   {
    "id": "KR-8",
@@ -100,6 +100,15 @@
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
    "expectRed": "⭐ a name read twice at each of twelve levels"
+  },
+  {
+   "id": "KR-12",
+   "mutant": "the number the first reader got is the one kept",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "tree: tree && tree.type === 'num' ? ownCopyOf(tree) : tree, //",
+   "to": "tree, //",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⛔ the number the first reader got is not the one that is kept"
   }
  ]
 }

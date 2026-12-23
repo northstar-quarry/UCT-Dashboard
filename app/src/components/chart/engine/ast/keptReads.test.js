@@ -106,13 +106,80 @@ describe('kept reads: what must not be answered from another state', () => {
     }
   })
 
-  it('⛔ a depth limit is met at the same depth', () => {
-    const source = `${head}${doubled(12)}plot(a12)\nplot(a5)\n`
-    for (const maxDepth of [4, 9]) {
-      const { off, on } = both(source, { maxDepth })
-      expect(on.text, `at ${maxDepth} levels`).toBe(off.text)
-      expect(on.text).toMatch(/nested past/)
+  it('⛔ a depth limit is met at the same depth, by a name first read where it still fitted', () => {
+    const nested = `${head}${doubled(4)}plot(a4 + (1 - (2 - (3 - (4 - (5 - (6 - a4)))))))\n`
+    const named = `${head}${doubled(3)}b = 1 - (2 - (3 - (4 - a3)))\nplot(a3 + b)\n`
+    for (const source of [nested, named]) {
+      const met = new Set()
+      for (let maxDepth = 2; maxDepth <= 20; maxDepth += 1) {
+        const { off, on } = both(source, { maxDepth })
+        expect(on.text, `at ${maxDepth} levels`).toBe(off.text)
+        expect(on.counters, `at ${maxDepth} levels`).toEqual(off.counters)
+        met.add(/nested past/.test(on.text))
+      }
+      expect([...met].sort(), 'both sides of the limit were tried').toEqual([false, true])
     }
+  })
+
+  /** A Resolver caught at its read of `name`, and a way to ask it again and see whether a kept read answered. */
+  function caught(source, name) {
+    let seen = null
+    const init = Resolver.prototype.readBinding
+    Resolver.prototype.readBinding = function (bound, tok, n) {
+      if (n === name && !seen) seen = { r: this, bound, tok, env: this.env }
+      return init.call(this, bound, tok, n)
+    }
+    try { translatePine(source, { strict: true, budgetMs: 0 }) } finally { Resolver.prototype.readBinding = init }
+    const { r, bound, tok, env } = seen
+    const ask = (at = tok) => {
+      const replay = Resolver.prototype.replayRead
+      let served = 0
+      Resolver.prototype.replayRead = function (...a) { served += 1; return replay.apply(this, a) }
+      const was = r.env
+      r.env = env
+      let tree = null
+      let error = null
+      try { tree = r.resolveBinding(bound, at, name) } catch (err) { error = err } finally { Resolver.prototype.replayRead = replay; r.env = was }
+      return { served, tree, error }
+    }
+    return { ask, tok, forget: () => { r.keptReads = new WeakMap(); r.keptFields = null } }
+  }
+
+  it('⛔ a kept number is nobody\'s own: an id written on one reader\'s copy reaches no other reader', () => {
+    const { ask } = caught(`${head}base = 14\nplot(close + base)\n`, 'base')
+    const stamp = (n, id) => Object.defineProperty(n, '__uctParamId', { value: id, enumerable: false, configurable: true })
+    ask()
+    const first = ask()
+    expect([first.tree.type, first.tree.value]).toEqual(['num', 14])
+    stamp(first.tree, 'one')
+    const second = ask()
+    expect(second.served, 'control: the second is a kept read').toBe(1)
+    expect(second.tree.__uctParamId).toBe(undefined)
+    stamp(second.tree, 'two')
+    expect(ask().tree.__uctParamId).toBe(undefined)
+  })
+
+  it('⛔ the number the first reader got is not the one that is kept', () => {
+    const { ask, forget } = caught(`${head}base = 14\nplot(close + base)\n`, 'base')
+    forget() // the translation above kept it already
+    const r = ask()
+    expect(r.served, 'control: the first is really read').toBe(0)
+    Object.defineProperty(r.tree, '__uctParamId', { value: 'one', enumerable: false, configurable: true })
+    const next = ask()
+    expect(next.served, 'control: the second is a kept read').toBe(1)
+    expect(next.tree.__uctParamId).toBe(undefined)
+  })
+
+  it('⛔ a refusal is kept for the place it was read at, and each reader gets its own', () => {
+    const { ask, tok } = caught(`${head}bad = ta.nosuch(close, 3)\nplot(bad)\n`, 'bad')
+    ask()
+    const again = ask()
+    expect(again.served, 'control: the same place is answered from the kept refusal').toBe(1)
+    const other = ask({ ...tok, line: tok.line + 1 })
+    expect(other.served).toBe(0)
+    expect(other.error.guard).toBe(again.error.guard)
+    ask()
+    expect(ask().error).not.toBe(again.error)
   })
 
   it('⭐⛔ every field a Resolver has is in the key: move any one and the kept read is not served', () => {
@@ -136,13 +203,17 @@ describe('kept reads: what must not be answered from another state', () => {
       const counters = ['budgetSteps', 'depth', 'peakDepth', 'pastReads', 'cycleReads', 'touchedReads', 'keptReads', 'keptFields']
       const fields = Object.keys(r).filter((k) => !counters.includes(k))
       expect(fields.length).toBeGreaterThan(70)
-      const kept = r.keptReads
       for (const k of fields) {
+        // only a dozen answers are kept per name, so each field starts from a fresh one: without this the thirteenth
+        // field finds the first answer gone and passes whatever the key holds
+        r.keptReads = new WeakMap()
+        r.keptFields = null
+        ask()
+        expect(ask(), `control before \`${k}\`: the kept read is served`).toBe(1)
         const was = r[k]
         // another value of the same kind, so the read itself can still run
         r[k] = was instanceof Map ? new Map(was) : was instanceof Set ? new Set(was) : Array.isArray(was) ? [...was, { seed: 1 }]
           : typeof was === 'number' ? (Number.isFinite(was) ? was + 1 : 1e15) : typeof was === 'boolean' ? !was : typeof was === 'function' ? (...a) => was(...a) : { other: k }
-        r.keptReads = kept
         const got = k === 'frames' ? (r[k] = [[{ kind: 'expr', node: {}, env: r.env }]], ask()) : ask()
         r[k] = was
         r.keptFields = null
