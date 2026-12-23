@@ -18,7 +18,7 @@ function Rates({ title, first, rows, at, testId }) {
     <section aria-label={title}>
       <h3 className={own.head}>{title}</h3>
       <div className={styles.tableBox}>
-        <table className={styles.table} data-testid={testId}>
+        <table className={styles.table} data-testid={testId} aria-label={title}>
           <thead><tr><th scope="col">{first}</th><th scope="col">Joined</th><th scope="col">Rose</th><th scope="col">Average</th><th scope="col">Against the rest</th>
             <th scope="col" className={styles.phoneHide}>Middle one</th></tr></thead>
           <tbody>
@@ -60,7 +60,7 @@ function Answer({ test, builtAt }) {
           <section aria-label="The latest to join">
             <h3 className={own.head}>The latest to join</h3>
             <div className={styles.tableBox}>
-              <table className={styles.table} data-testid="terminal-table-test-recent">
+              <table className={styles.table} data-testid="terminal-table-test-recent" aria-label="The latest to join">
                 <thead><tr><th scope="col">Stock</th><th scope="col">Week of</th>{test.horizons.map((d) => <th key={d} scope="col">{HORIZON_WORDS[d] || d}</th>)}</tr></thead>
                 <tbody>
                   {test.recent.map((r) => (
