@@ -204,7 +204,7 @@ export default function NhnlPulseWidget({ opts, onOptsChange, frozen = null }) {
         )}
         {data?.asof && !frozen && <span className={chrome.asof}>{fmtClock(data.asof)} ET</span>}
         <span className={chrome.spacer} />
-        {frozen && <span className={chrome.asof}>{fmtStamp(frozen.asof)}</span>}
+        {frozen && <span className={chrome.stamp}>{fmtStamp(frozen.asof)}</span>}
         <JournalDoor widgetId="nhnlPulse" what="this H/L Pulse" ready={canSend} build={buildCapture} />
         {!frozen && <UctCtrlPortal><button
           ref={gearRef}

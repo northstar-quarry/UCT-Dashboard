@@ -287,7 +287,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange, frozen = n
           <span className={chrome.live}>Volume Surge</span>
           <span className={chrome.asof}>{frozen.listName}{frozen.total > rows.length ? ` · top ${rows.length} of ${frozen.total}` : ''}</span>
           <span className={chrome.spacer} />
-          <span className={chrome.asof}>{fmtStamp(frozen.asof)}</span>
+          <span className={chrome.stamp}>{fmtStamp(frozen.asof)}</span>
         </div>
       ) : (
       <div className={chrome.toolbar} data-chrome="subrow">

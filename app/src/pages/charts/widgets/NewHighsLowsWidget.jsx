@@ -260,7 +260,7 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange, frozen =
         <div className={styles.toolbar}>
           <span className={styles.live}>{frozen.label || 'New Highs / Lows'}</span>
           <span className={styles.spacer} />
-          <span className={styles.asof}>{fmtStamp(frozen.asof)}</span>
+          <span className={styles.stamp}>{fmtStamp(frozen.asof)}</span>
         </div>
       ) : (
       <div className={styles.toolbar} data-chrome="subrow">

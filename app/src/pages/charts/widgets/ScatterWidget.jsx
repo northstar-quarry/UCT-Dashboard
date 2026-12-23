@@ -506,7 +506,7 @@ export default function ScatterWidget({ color, opts, onOptsChange, frozen = null
           <span className={chrome.live}>{frozen.label || 'Market Map'}</span>
           <span className={chrome.asof}>{frozen.total > plot.length ? `${plot.length} of ${frozen.total} stocks, the furthest from the middle` : `${plot.length} stocks`}</span>
           <span className={chrome.spacer} />
-          <span className={chrome.asof}>{fmtStamp(frozen.asof)}</span>
+          <span className={chrome.stamp}>{fmtStamp(frozen.asof)}</span>
         </div>
       ) : (
       <div className={chrome.toolbar}>

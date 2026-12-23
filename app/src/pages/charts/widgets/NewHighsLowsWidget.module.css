@@ -98,6 +98,9 @@
   white-space: nowrap;
 }
 
+/* A saved copy's own date: never shed when narrow, unlike the live clock. */
+.stamp { font-size: 10px; color: var(--nh-text, var(--wl-text, var(--text-muted))); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 .filter { display: inline-flex; align-items: center; gap: 3px; }
 .filterLbl { font-size: 10px; color: var(--nh-text, var(--wl-text, var(--text-muted))); font-weight: 600; }
 .filterInput {

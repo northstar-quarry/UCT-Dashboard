@@ -201,6 +201,12 @@
     position: static;
     margin: 6px 8px 4px;
   }
+  /* 2026-12-23: every other Charts widget in a note has a title row in that corner too (Indexes, Watchlist, New Highs /
+     Lows ...), and the buttons covered it at 390 and 820. Same row in flow, so a new kind needs no rule of its own. */
+  .frame:not(.annotating) .toolbar {
+    position: static;
+    margin: 6px 8px 4px;
+  }
 }
 /* A chart wears the main chart's header (2026-12-22): the hover toolbar and the LIVE badge sit just under it, never over
    its ticker or its gear. ChartEmbed measures the header; 0 where there is none (a phone's compact header). */
