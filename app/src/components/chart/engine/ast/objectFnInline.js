@@ -1503,6 +1503,21 @@ export const ONE_EXECUTION_TA = Object.freeze({
   'ta.wma': Object.freeze({ helper: true, 2: 'len' }),
 })
 
+/** ⭐ ENGINE 139 — the states of a bar that hold on every bar but the one still forming. */
+export const HOLDS_TO_THE_LAST_BAR = new Set(['barstate.isconfirmed', 'barstate.ishistory'])
+/** …and is a guard one of them, joined by `and` with nothing but tests that never change (`names`)? */
+export function guardHoldsToTheLastBar(toks, names) {
+  const parts = [[]]
+  let depth = 0
+  for (const tk of toks || []) {
+    if (tk.kind === 'punct' && (tk.value === '(' || tk.value === '[')) depth += 1
+    if (tk.kind === 'punct' && (tk.value === ')' || tk.value === ']')) depth -= 1
+    if (depth === 0 && tk.kind === 'ident' && tk.value === 'and') parts.push([])
+    else parts[parts.length - 1].push(tk)
+  }
+  return parts.every((p) => (p.length === 1 && p[0].kind === 'ident' && HOLDS_TO_THE_LAST_BAR.has(p[0].value)) || guardIsBarInvariant(p, names))
+}
+
 /** ⭐ C42 — is this guard `barstate.islast`, alone or as a top-level `and`
  *  conjunct? ⛔ Fails closed: an `or`, a ternary, a `not`, or the word inside
  *  brackets is not proof (`not barstate.islast` runs on every bar but one). */
@@ -1583,6 +1598,29 @@ export function taCallIn(toks) {
   }
   return null
 }
+
+/** ⭐⭐ ENGINE 139 — these tokens with every call and every past that counts RUNS marked `someBars`: a `ta.*` call, a call of a function that
+ *  reads its own history (`names`), and the past of an expression (`(high + low)[1]`), written in a block that does not run on every bar, in a
+ *  loop, or in a condition only read when the ones above it failed.
+ *  TradingView counts the bars the block ran on (`hist-check-3`, `-4`, `-10`, `-76`); the formula engine holds the every-bar number, so the
+ *  value reader refuses the mark by name and the bar-by-bar engine answers it. ⚰️ `label.new(bar_index, high, str.tostring(ta.sma(high,
+ *  2)))` in an `if` printed the average of the last two BARS, with no word. */
+export function someBarsTokens(toks, names) {
+  let changed = false
+  const out = (toks || []).map((tk, i, ts) => {
+    const next = ts[i + 1]
+    const before = ts[i - 1]
+    const call = tk.kind === 'ident' && !tk.member && next && next.kind === 'punct' && next.value === '('
+      && (isTaCallName(tk.value) || historyCallAt(ts, i, names || EMPTY_SET))
+    const past = tk.kind === 'punct' && tk.value === '[' && before && before.kind === 'punct' && (before.value === ')' || before.value === ']')
+    if (!call && !past) return tk
+    changed = true
+    return { ...tk, someBars: true }
+  })
+  return changed ? out : toks
+}
+/** …and the refusal of one, `what` naming the call or the past that is read. */
+export const SOME_BARS_WHY = 'is written where the script does not run exactly once on every bar (a block, a loop, a later condition), and it counts only the times it runs there'
 
 /**
  * ⭐⭐ C42 — these tokens, as they read on the ONE execution of the block or

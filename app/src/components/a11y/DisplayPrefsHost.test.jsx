@@ -65,8 +65,8 @@ describe('DisplayPrefsHost (app root)', () => {
     expect(html().hasAttribute('data-updown')).toBe(false)
   })
 
-  it('reads only its own key (a keyed reader: another preference write does not re-render it)', () => {
-    expect(DISPLAY_PREF_KEYS).toEqual(['updown_colors'])
+  it('reads only its own keys (a keyed reader: another preference write does not re-render it)', () => {
+    expect(DISPLAY_PREF_KEYS).toEqual(['updown_colors', 'privacy_mode'])
   })
 
   it('rides the lazy MemberSync leaf at the app root, so the entry bundle pays nothing for it', () => {

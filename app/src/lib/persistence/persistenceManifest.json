@@ -660,6 +660,19 @@
       "files": []
     },
     {
+      "key": "privacy_mode",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Preferences",
+      "kind": "setting",
+      "label": "Privacy mode (hide my amounts)",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/components/a11y/PrivacyToggle.jsx",
+        "app/src/pages/settings/DisplayCard.jsx"
+      ]
+    },
+    {
       "key": "profile_widget_settings",
       "store": "server-preference",
       "scope": "cross-device",
@@ -4384,6 +4397,17 @@
       "label": "Chart loading rollout switch",
       "files": [
         "app/src/components/chart/engine/plotWindow.js"
+      ]
+    },
+    {
+      "key": "uct.privacyMode.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Preferences",
+      "kind": "cache",
+      "label": "Privacy mode, for hiding amounts before your account loads",
+      "files": [
+        "app/src/lib/privacyMode.js"
       ]
     },
     {

@@ -102,3 +102,60 @@ def test_poll_all_accounts_skips_disabled(store):
     # Only DeItaone (enabled) was polled
     handles = [c.args[0] for c in mock_get.call_args_list]
     assert handles == ["DeItaone"]
+
+
+@pytest.fixture
+def own(store, monkeypatch):
+    """One of our own accounts beside a followed one; the pages and what the vendor was asked for."""
+    store.add_account("1ChartMaster")
+    store.set_account_official("1ChartMaster", True)
+    monkeypatch.setattr(twitterapi_io, "piece_live", lambda p: True)
+    monkeypatch.setattr(twitterapi_io, "_user_ids", {})
+    asked, page = [], []
+
+    class R:
+        status_code, text = 200, ""
+
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    def get(path, params, piece):
+        asked.append((path, dict(params)))
+        return R({"data": {"id": "77"}} if path.endswith("/info") else {"tweets": page})
+    monkeypatch.setattr(twitterapi_io, "vendor_get", get)
+    return store, asked, page
+
+
+def _raw(id_, text, handle="1ChartMaster", **k):
+    return {"id": id_, "text": text, "author": {"userName": handle}, "url": "u",
+            "createdAt": time.strftime("%a %b %d %H:%M:%S +0000 %Y", time.gmtime(time.time() - k.pop("ago", 600))), **k}
+
+
+def test_a_post_of_ours_the_search_never_listed_is_stored_once(own):
+    store, asked, page = own
+    store.upsert_tweet(_tw("1", "$AAPL seen", "1ChartMaster"), ["AAPL"])
+    page[:] = [_raw("1", "$AAPL seen"), _raw("2", "$META clear uptrend"), _raw("3", "@x thanks", isReply=True),
+               _raw("4", "quoted", handle="other"), _raw("5", "$TSLA old", ago=9 * 86400)]
+    assert tweet_poller.backfill_own_posts() == 1
+    assert store.get_tweet("2") and not any(store.get_tweet(i) for i in "345")
+    assert tweet_poller.backfill_own_posts() == 0
+    assert [p for p, _ in asked] == ["/twitter/user/info", "/twitter/user/timeline", "/twitter/user/timeline"]
+    assert {q.get("userName") for _, q in asked} <= {"1ChartMaster", None}          # never the followed account
+
+
+def test_the_own_pages_job_never_moves_the_search_cursor_or_raises(own, monkeypatch):
+    store, _, page = own
+    store.update_poll_state("1ChartMaster", last_seen_tweet_id="999", status="ok")
+    page[:] = [_raw("2", "$META clear uptrend")]
+    tweet_poller.backfill_own_posts()
+    assert store.get_poll_state("1ChartMaster")["last_seen_tweet_id"] == "999"
+    monkeypatch.setattr(twitterapi_io, "vendor_get", lambda *a: 1 / 0)
+    assert tweet_poller.backfill_own_posts() == 0
+
+
+def test_without_socialdata_the_own_pages_job_asks_nothing(own, monkeypatch):
+    monkeypatch.setattr(twitterapi_io, "piece_live", lambda p: False)
+    assert tweet_poller.backfill_own_posts() == 0 and own[1] == []

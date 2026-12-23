@@ -742,7 +742,19 @@
  *  `gaps = barmerge.gaps_on`; `calc_bars_count` of a period above the chart's own. (D) A name declared in a block ends with the block. Still
  *  refused by name: other lengths, `time` of the long periods, gaps and `calc_bars_count` at or below the chart's own period. Rails:
  *  runtime/__tests__/{requestPeriodCaptures,requestSettledNames,requestSettledFunctions,blockNames}.test.js. */
-export const SCRIPT_ENGINE_VERSION = 138
+/** 139 = (pine/clock-and-records) SESSION CLOCKS, THE PAST OF A RECORD'S FIELD, AND WHAT A DRAWING PRINTS FROM A CALL IN A BLOCK, on eighteen
+ *  readings of 2026-12-22/23 (`hist-check-51` ... `-76`, docs/pine/evidence/2026-12-23-clock-and-records/EVIDENCE.md). (A) `time` and
+ *  `time_close` with any number of minutes, a window, several windows, days, a zone that keeps daylight saving, `session.regular` /
+ *  `session.extended`, `bars_back`, and a window only known while the script runs; `timeframe.change` of minutes. (B) `b.h[n]` of a record's
+ *  field counts bars wherever it is written, and a function's or a built-in's own runs; `na(k[1])` of a record is asked of the record; a
+ *  guard's other side is not run. (C) A `ta.*` call, a function with a past, or `(a + b)[1]` written in an `if`, a later condition, an arm,
+ *  a loop counts its own runs in a drawing too: the fast engine hands it to the bar-by-bar one. What the readings leave open is refused by
+ *  name. (D) `timeframe.change(tf)`, `time(tf)` and `time_close(tf)` with a timeframe only known while the script runs (a function's
+ *  parameter, one chosen by an `if`). (E) Bars that hold no time of day (a
+ *  saved indicator's alert or scan on daily rows keyed by a date) withhold `time`, `hour` and a session window by name, in both engines:
+ *  they read a confident "outside the window". Rails: runtime/__tests__/{clockAndRecords,drawingCallsCountRuns}.test.js,
+ *  ast/periodAnchorParity.test.js and its Python twin. (F) A LEVEL THAT IS TAKEN AWAY ONLY WHERE IT IS CROSSED (`if not na(top) and ta.crossover(close, top)` … `top := na`, the structure breaks of Smart Money Concepts) keeps the fast lane: `ast/levelCross.js` proves from the script's own lines that the call reads the same by bars and by runs, and hands every other shape to the run (`levelCross.test.js`; all 650 objects of the SPY capture and all of RDDT's keep TradingView's own ids). (G) WHERE THE CLOCK READINGS ARE SERVED (`interpret.js::dayClockGateNode`, `ast_interpret.py::is_day_clock_gate`): everywhere `time("D")` is, withheld by name on a chart that trades around the clock and on an overnight bar, in both lanes and in the run. */
+export const SCRIPT_ENGINE_VERSION = 139
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

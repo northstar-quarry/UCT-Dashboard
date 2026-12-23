@@ -138,7 +138,9 @@ export default function WatchlistPanel({ list: pick = null, onRun, onRows }) {
 
   const sharedRead = useSWR(LISTS_URL, stamped, { refreshInterval: 60000, keepPreviousData: true })
   const shared = useMemo(() => sharedLists(sharedRead.data), [sharedRead.data])
-  const unsure = !!shared?.unsure
+  // A failed shared read with nothing kept is unsure too: since 2026-12-23 the shell's fetcher REJECTS a refused read
+  // (it answered `[]`), and the panel's own read below settles it the same way.
+  const unsure = !!shared?.unsure || (!sharedRead.data && !!sharedRead.error)
   // No timer of its own: the shared key above is asked again every minute (by this panel and by
   // the shell), and that answer is what ends, or renews, the doubt this read settles.
   const ownRead = useSWR(unsure ? OWN_LISTS_KEY : null, stampedOwn, { keepPreviousData: true })

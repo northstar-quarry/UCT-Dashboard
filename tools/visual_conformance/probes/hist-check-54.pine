@@ -1,0 +1,17 @@
+//@version=5
+indicator("Hist Check 54")
+on(t) => na(t) ? 0 : 1
+plot(on(time(timeframe.period, "0800-1700")), title="a1")
+plot(on(time(timeframe.period, "0800-1700:1234567")), title="a2")
+plot(on(time(timeframe.period, "0800-1700:23456")), title="a3")
+plot(on(time(timeframe.period, "1800-0300")), title="a4")
+plot(on(time(timeframe.period, "1800-0300:1234567")), title="a5")
+plot(on(time(timeframe.period, "1800-0300:23456")), title="a6")
+plot(on(time(timeframe.period, "0000-0000")), title="a7")
+plot(on(time(timeframe.period, "0800-1700", "America/New_York")), title="a8")
+plot(on(time("60", "0800-1700")), title="a9")
+plot(on(time("D", "0800-1700")), title="a10")
+plot(on(time("1", "0800-1700")), title="a11")
+plot(on(time(timeframe.period, "0800-1700,1900-2000")), title="a12")
+plot(hour * 100 + minute, title="z1")
+plot(dayofweek, title="z2")

@@ -1715,6 +1715,7 @@ const SEARCH_INDEX = [
   { card: 'disclaimers',    section: 'privacy',     title: 'Disclaimers and attributions', keywords: 'legal advice disclaimer market data tradingview attribution' },
   { card: 'appearance',     section: 'appearance',  title: 'App theme',                  keywords: 'theme dark oled black light classic custom uct app themes appearance colour color nord navy' },
   { card: 'display',        section: 'appearance',  title: 'Up and down colours',        keywords: 'colour color blind colorblind deuteranopia protanopia red green blue orange up down gain loss accessibility a11y' },
+  { card: 'display',        section: 'appearance',  title: 'Privacy mode',               keywords: 'privacy mode hide amounts balance balances money dollars p&l pnl position size mask dots eye screen share streaming' },
   { card: 'shortcuts',      section: 'charts',      title: 'Keyboard shortcuts',         keywords: 'keyboard shortcuts hotkeys keys chords timeframe drawing tool custom rebind remap' },
   { card: 'chartPreview',   section: 'charts',      title: 'Chart preview',              keywords: 'preview look how my chart looks colours' },
   { card: 'chartDefaults',  section: 'charts',      title: 'Default chart timeframe',    keywords: 'default timeframe interval daily weekly minute opens charts' },
