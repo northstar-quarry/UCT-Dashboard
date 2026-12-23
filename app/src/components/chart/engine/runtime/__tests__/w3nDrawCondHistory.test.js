@@ -25,8 +25,8 @@ import { perRun, offBars } from './perRunOracle.js'
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
 const load = (n) => JSON.parse(fs.readFileSync(path.join(DIR, n), 'utf8'))
 const CAPS = {
-  rddt: load('vw-call-site-history-rddt-1d-2026-10-01.json'),
-  spy: load('vw-call-site-history-spy-1d-2026-10-01.json'),
+  rddt: load('../superseded/vw-call-site-history-rddt-1d-2026-10-01.json'),
+  spy: load('../superseded/vw-call-site-history-spy-1d-2026-10-01.json'),
 }
 const R4 = 'runtime:conditional-history'
 const NL = String.fromCharCode(10)

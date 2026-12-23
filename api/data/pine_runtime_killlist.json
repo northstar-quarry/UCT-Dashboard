@@ -19,7 +19,7 @@
     "Lifted (engine 92 follow-up, coordinator ruling 2026-11-21, both on their own liftWhen, after the engine-92 snapshot regen): vw-v6-bool-history-bar0 (Q-BH0, #2250 in train e92: both captures grade MATCH on both lanes at 92) and vw-bi-str-tonumber (#2182, e90: its evidence lane, runtime-on, grades MATCH at 92; production stays INCONCLUSIVE, the host refuses str.tonumber by name).",
     "engine 92 follow-up (2026-11-21, coordinator pre-approval): the engine-92 snapshot regen's reach rails name 11 probe sources, killed by source hash (REACH stop: vw-bi-asin, vw-bt-toradians, vw-cf-const-fold, vw-lastbar-forming; admit:request-other: vw-req-w-closure-day; DRAW-1: the six vw-tf-* table probes). All 11 are UCT probes; no member-side source (census or production library store) carries their shas. KEPT, on standing evidence (coordinator ruling B1): htf-candle-footprint-cartel-console, whose named captures now read MATCH on the runtime-on lane by the v1 objects grade while the field-by-field grade DIVERGEs (a label 2.66 off); its entry declares evidence.standing = objectsV2 (rail: _kill_standing_holds). rs-rating-fred6724's four named runtime-on differences no longer DIVERGE at engine 92 and are removed from SERVED_BY_OWN_SHA (ruling B2); the rail now holds every runtime-on DIVERGE of the allowlisted sha to be named.",
     "Lifted (2026-12-18, owner ruling in session): volatility-coil-edge-bullbyte. Both RDDT captures grade MATCH runtime-on at engine 115 (all 5 items, the Signal Bar BG paint it was killed for included). Its liftWhen also named the SPY capture, whose run is withheld by name (runtime:history-start) and draws nothing, so it grades INCONCLUSIVE and can never read MATCH; the owner lifted it on the two RDDT captures.",
-    "Lifted (engine 133, 2026-12-22, on its own liftWhen): momentum-based-zigzag. A call in a v5 arm keeps a history of its own runs (docs/pine/evidence/2026-12-22-history-per-run), its 25 labels are drawn, and momentum-based-zigzag-rddt-1d-2026-11-14 re-grades MATCH runtime-on."
+    "Lifted (engine 133, 2026-12-22, on its own liftWhen): momentum-based-zigzag. A call in a v5 arm keeps a history of its own runs (docs/pine/evidence/2026-12-22-history-per-run), its 25 labels are drawn, and momentum-based-zigzag-rddt-1d-2026-11-14 re-grades MATCH runtime-on. vw-fn-global-window-v5 (our probe): a global read inside a function that skips bars is the value at the call, and both its captures re-grade MATCH runtime-on; production stays INCONCLUSIVE, the host lane refusing it by name, so members see the run."
   ],
   "scripts": [
     {
@@ -635,21 +635,6 @@
         "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store); host-listed (host_divergence.py --write)"
       },
       "liftWhen": "the engine serves TradingView's industry, sector and type words for a symbol (or refuses the read by name), then a re-grade leaving none of its captures DIVERGE on either lane",
-      "addedBy": "engine 115 snapshot regen (2026-12-18, admit:method-def): REACH stop (drawn by the runtime lane and graded DIVERGE)"
-    },
-    {
-      "slug": "vw-fn-global-window-v5",
-      "sha256": "7e7ce17a7524f62ba15ffc58d14dbeeaec6540fb4030e6966e7fab2ab4ce7dcb",
-      "source": "tools/visual_conformance/probes/vw-fn-global-window-v5.pine",
-      "reason": "a probe script. A global's history read inside a function that runs on even bars only (V01) is 2 where TradingView reads 1, from bar 2 on (342 of 685 bars)",
-      "evidence": {
-        "capture": "vw-fn-global-window-v5-rddt-1d-2026-12-11",
-        "verdict": "INCONCLUSIVE",
-        "production": "DIVERGE",
-        "lanes": "production (host lane) DIVERGE on vw-fn-global-window-v5-rddt-1d-2026-12-11 and vw-fn-global-window-v5-spy-1d-2026-12-11 (V01, persistent); the member's runtime lane drew the same until the host list named the script, and grades INCONCLUSIVE (refused by name) since",
-        "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store); host-listed (host_divergence.py --write)"
-      },
-      "liftWhen": "an engine fix reads a global's history inside a conditionally run function as TradingView does, then a re-grade to MATCH on vw-fn-global-window-v5-rddt-1d-2026-12-11 and vw-fn-global-window-v5-spy-1d-2026-12-11 on both lanes",
       "addedBy": "engine 115 snapshot regen (2026-12-18, admit:method-def): REACH stop (drawn by the runtime lane and graded DIVERGE)"
     }
   ]

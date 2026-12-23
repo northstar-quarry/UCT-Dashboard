@@ -2,7 +2,7 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 811, host refusals 811) · objects-only pane ARMED · runtime drew 476, declined 335 · strategy lane: broker gate ON, 133 graded on their trades, 111 broker run(s)
+Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 808, host refusals 808) · objects-only pane ARMED · runtime drew 473, declined 335 · strategy lane: broker gate ON, 133 graded on their trades, 111 broker run(s)
 
 Graded at script engine **133**.
 
@@ -874,7 +874,7 @@ high_engagement__23-sweep-reversal-map-plus- NYSE:RDDT 1D     0      MATCH      
     objects                                  MATCH         object counts and texts agree; colours agree on 55 paired slots; coordinates are NOT compared by v1
 high_engagement__23-sweep-reversal-map-plus- AMEX:SPY 1D      0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 400 paired slots; coordinates are NOT compared by v1
-hist-check-1-rddt-1d-2026-12-22              NYSE:RDDT 1D     29     DIVERGE           CF: bar 691 t=1797949800 na vendor=na ours=106.776
+hist-check-1-rddt-1d-2026-12-22              NYSE:RDDT 1D     29     MATCH             all 30 items agree
     E1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     E2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     E3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
@@ -902,10 +902,33 @@ hist-check-1-rddt-1d-2026-12-22              NYSE:RDDT 1D     29     DIVERGE    
     G4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     T5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     K5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    CF                                       DIVERGE           cmp 692 ok 691 warm 0/0 steady 1/692 maxRel 0.00e+0 — 1 steady-state bars disagree; first at bar 691 (na: vendor na vs ours 106.776) — persistent, last at bar 691
+    CF                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     LA                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-hist-check-2-rddt-1d-2026-12-22              NYSE:RDDT 1D     29     DIVERGE           CF: bar 691 t=1797949800 na vendor=na ours=106.776
+hist-check-18-rddt-1d-2026-12-22             NYSE:RDDT 1D     21     MATCH             all 22 items agree
+    C01_highest10_cond                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    C02_lowest10_cond                        MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    C03_sma3_cond                            MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    C04_ema3_cond                            MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    C05_local_x1_cond                        MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    C06_bar_index1_cond                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    H01_param_src1_cond                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    H02_local_x1_cond                        MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    H03_sma3_cond                            MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    H04_highest10_cond                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    H05_bar_index1_cond                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    H06_volume1_cond                         MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    D01_highest3_even                        MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    D02_sma3_even                            MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    D03_local_y1_even                        MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E01_highest10_every_bar                  MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E02_lowest10_every_bar                   MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E03_sma3_every_bar                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E04_ema3_every_bar                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E05_local_every_bar                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E06_highest3_every_bar                   MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    objects                                  MATCH         object counts and texts agree; colours agree on 48 paired slots; coordinates are NOT compared by v1
+hist-check-2-rddt-1d-2026-12-22              NYSE:RDDT 1D     29     MATCH             all 30 items agree
     E1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     E2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     E3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
@@ -933,14 +956,14 @@ hist-check-2-rddt-1d-2026-12-22              NYSE:RDDT 1D     29     DIVERGE    
     G4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     T5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     K5                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    CF                                       DIVERGE           cmp 692 ok 691 warm 0/0 steady 1/692 maxRel 0.00e+0 — 1 steady-state bars disagree; first at bar 691 (na: vendor na vs ours 106.776) — persistent, last at bar 691
+    CF                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     LA                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-hist-check-3-rddt-1d-2026-12-22              NYSE:RDDT 1D     3      DIVERGE           1 of 4 compared items diverge
+hist-check-3-rddt-1d-2026-12-22              NYSE:RDDT 1D     3      MATCH             all 4 items agree
     LINES                                    MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     BOXES                                    MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     LABELS                                   MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
-    objects                                  DIVERGE       object counts and texts agree; 1 object family differs in COLOUR (first: box.bgcolor of box #1460 — vendor #2962ffff, ours #2962ff33, notCarried); coordinates are NOT compared by v1
+    objects                                  MATCH         object counts and texts agree; colours agree on 51 paired slots; coordinates are NOT compared by v1
 hist-check-4-rddt-1d-2026-12-22              NYSE:RDDT 1D     3      MATCH             all 4 items agree
     LINES                                    MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     BOXES                                    MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
@@ -4676,52 +4699,6 @@ vw-bt-toradians-spy-1d-2026-11-16            AMEX:SPY 1D      8      DIVERGE    
     E2_minus_y_over_pi_180                   MATCH             cmp 8508 ok 8508 warm 0/0 steady 0/8508 maxRel 0.00e+0
     E3_minus_y_times_180_pi                  MATCH             cmp 8508 ok 8508 warm 0/0 steady 0/8508 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-vw-call-site-history-rddt-1d-2026-10-01      NYSE:RDDT 1D     21     DIVERGE           C01_highest10_cond: bar 23 t=1713965400 value vendor=51.35 ours=61.9399
-    C01_highest10_cond                       DIVERGE           cmp 635 ok 520 warm 0/0 steady 115/635 maxRel 3.75e-1 — 115 steady-state bars disagree; first at bar 23 (value: vendor 51.35 vs ours 61.9399) — persistent, last at bar 634
-    C02_lowest10_cond                        DIVERGE           cmp 635 ok 438 warm 0/0 steady 197/635 maxRel 8.90e-1 — 197 steady-state bars disagree; first at bar 29 (value: vendor 0 vs ours 37.35) — scattered, last at bar 587
-    C03_sma3_cond                            MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 1.09e-15
-    C04_ema3_cond                            MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    C05_local_x1_cond                        MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    C06_bar_index1_cond                      MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    H01_param_src1_cond                      MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    H02_local_x1_cond                        MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    H03_sma3_cond                            MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 1.09e-15
-    H04_highest10_cond                       DIVERGE           cmp 635 ok 523 warm 0/0 steady 112/635 maxRel 4.31e-1 — 112 steady-state bars disagree; first at bar 23 (value: vendor 50.45 vs ours 59.8) — persistent, last at bar 634
-    H05_bar_index1_cond                      MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    H06_volume1_cond                         MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    D01_highest3_even                        DIVERGE           cmp 635 ok 531 warm 0/0 steady 104/635 maxRel 2.44e-1 — 104 steady-state bars disagree; first at bar 8 (value: vendor 51.2399 vs ours 63.76) — persistent, last at bar 634
-    D02_sma3_even                            MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 1.27e-15
-    D03_local_y1_even                        MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    E01_highest10_every_bar                  MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    E02_lowest10_every_bar                   MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    E03_sma3_every_bar                       MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 1.32e-15
-    E04_ema3_every_bar                       MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    E05_local_every_bar                      MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    E06_highest3_every_bar                   MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    objects                                  MATCH         object counts and texts agree; colours agree on 48 paired slots; coordinates are NOT compared by v1
-vw-call-site-history-spy-1d-2026-10-01       AMEX:SPY 1D      21     DIVERGE           C01_highest10_cond: bar 15 t=1566826200 value vendor=301.17 ours=302.23
-    C01_highest10_cond                       DIVERGE           cmp 1800 ok 1524 warm 0/0 steady 276/1800 maxRel 1.99e-1 — 276 steady-state bars disagree; first at bar 15 (value: vendor 301.17 vs ours 302.23) — scattered, last at bar 1791
-    C02_lowest10_cond                        DIVERGE           cmp 1800 ok 1141 warm 0/0 steady 659/1800 maxRel 2.12e-1 — 659 steady-state bars disagree; first at bar 1 (value: vendor 281.85 vs ours 284.28) — scattered, last at bar 1795
-    C03_sma3_cond                            MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 1.27e-15
-    C04_ema3_cond                            MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    C05_local_x1_cond                        MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    C06_bar_index1_cond                      MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    H01_param_src1_cond                      MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    H02_local_x1_cond                        MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    H03_sma3_cond                            MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 1.27e-15
-    H04_highest10_cond                       DIVERGE           cmp 1800 ok 1536 warm 0/0 steady 264/1800 maxRel 2.04e-1 — 264 steady-state bars disagree; first at bar 15 (value: vendor 300.72 vs ours 302.01) — scattered, last at bar 1795
-    H05_bar_index1_cond                      MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    H06_volume1_cond                         MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    D01_highest3_even                        DIVERGE           cmp 1800 ok 1537 warm 0/0 steady 263/1800 maxRel 8.20e-2 — 263 steady-state bars disagree; first at bar 0 (value: vendor 300.87 vs ours 301.17) — scattered, last at bar 1796
-    D02_sma3_even                            MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 1.38e-15
-    D03_local_y1_even                        MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E01_highest10_every_bar                  MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E02_lowest10_every_bar                   MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E03_sma3_every_bar                       MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 1.40e-15
-    E04_ema3_every_bar                       MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E05_local_every_bar                      MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E06_highest3_every_bar                   MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    objects                                  MATCH         object counts and texts agree; colours agree on 48 paired slots; coordinates are NOT compared by v1
 vw-candle-v4-colours-rddt-1d-2026-12-11      NYSE:RDDT 1D     25     MATCH             all 26 items agree
     A00_bar_index_CONTROL                    MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
     K1_default open                          MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
@@ -9962,44 +9939,6 @@ seed-warmup-spy-12m-2026-09-21               SPY 12M          8      MATCH      
     N13_stdev5_POPULATION_OR_SAMPLE          MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 9.91e-15
     N15_sum5_PRE_WINDOW_na_or_partial        MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 2.03e-16
     N06_change_close_bar0_is_the_reading     MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
-vw-cond-window-extremes-rddt-1d-2026-10-02   NYSE:RDDT 1D     17     DIVERGE           X02_lowest_bi_3_every_3rd: bar 9 t=1712237400 value vendor=0 ours=3
-    X00_bar_index_CONTROL                    MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    X01_highest_bi_3_every_3rd               MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    X02_lowest_bi_3_every_3rd                DIVERGE           cmp 636 ok 427 warm 0/0 steady 209/636 maxRel 1.00e+0 — 209 steady-state bars disagree; first at bar 9 (value: vendor 0 vs ours 3) — scattered, last at bar 633
-    X03_lowest_bi_5_every_2nd                DIVERGE           cmp 636 ok 323 warm 0/0 steady 313/636 maxRel 0.00e+0 — 313 steady-state bars disagree; first at bar 10 (value: vendor 0 vs ours 2) — scattered, last at bar 634
-    X04_lowest_bi_3_up_bars                  DIVERGE           cmp 636 ok 421 warm 0/0 steady 215/636 maxRel 3.46e-1 — 215 steady-state bars disagree; first at bar 10 (value: vendor 0 vs ours 2) — scattered, last at bar 632
-    X05_highest_neg_bi_3_up_bars             DIVERGE           cmp 636 ok 421 warm 0/0 steady 215/636 maxRel 3.46e-1 — 215 steady-state bars disagree; first at bar 10 (value: vendor 0 vs ours -2) — scattered, last at bar 632
-    X06_lowest_3_onearg_every_3rd            DIVERGE           cmp 636 ok 518 warm 0/0 steady 118/636 maxRel 3.97e-1 — 118 steady-state bars disagree; first at bar 3 (value: vendor 0 vs ours 45.05) — scattered, last at bar 627
-    X07_highest_3_onearg_every_3rd           DIVERGE           cmp 636 ok 537 warm 0/0 steady 99/636 maxRel 3.42e-1 — 99 steady-state bars disagree; first at bar 6 (value: vendor 57.8 vs ours 74.9) — scattered, last at bar 630
-    E01_highest_bi_3_every_bar               MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E02_lowest_bi_3_every_bar                MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E03_lowest_bi_5_every_bar                MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E06_lowest_3_every_bar                   MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E07_highest_3_every_bar                  MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E08_low_CONTROL                          MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E09_high_CONTROL                         MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E10_up_bar_CONTROL                       MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    R01_bar_index_prev_run                   MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    objects                                  MATCH         neither side draws an object
-vw-cond-window-extremes-spy-1d-2026-10-02    AMEX:SPY 1D      17     DIVERGE           X02_lowest_bi_3_every_3rd: bar 1 t=1565184600 value vendor=6669 ours=6672
-    X00_bar_index_CONTROL                    MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    X01_highest_bi_3_every_3rd               MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    X02_lowest_bi_3_every_3rd                DIVERGE           cmp 1800 ok 1200 warm 0/0 steady 600/1800 maxRel 4.50e-4 — 600 steady-state bars disagree; first at bar 1 (value: vendor 6669 vs ours 6672) — scattered, last at bar 1798
-    X03_lowest_bi_5_every_2nd                DIVERGE           cmp 1800 ok 900 warm 0/0 steady 900/1800 maxRel 0.00e+0 — 900 steady-state bars disagree; first at bar 1 (value: vendor 0 vs ours 6670) — persistent, last at bar 1799
-    X04_lowest_bi_3_up_bars                  DIVERGE           cmp 1800 ok 1157 warm 0/0 steady 643/1800 maxRel 4.28e-3 — 643 steady-state bars disagree; first at bar 0 (value: vendor 6667 vs ours 6670) — scattered, last at bar 1794
-    X05_highest_neg_bi_3_up_bars             DIVERGE           cmp 1800 ok 1157 warm 0/0 steady 643/1800 maxRel 4.28e-3 — 643 steady-state bars disagree; first at bar 0 (value: vendor -6667 vs ours -6670) — scattered, last at bar 1794
-    X06_lowest_3_onearg_every_3rd            DIVERGE           cmp 1800 ok 1452 warm 0/0 steady 348/1800 maxRel 8.30e-2 — 348 steady-state bars disagree; first at bar 4 (value: vendor 287.02 vs ours 282.04) — scattered, last at bar 1798
-    X07_highest_3_onearg_every_3rd           DIVERGE           cmp 1800 ok 1552 warm 0/0 steady 248/1800 maxRel 9.23e-2 — 248 steady-state bars disagree; first at bar 4 (value: vendor 301.17 vs ours 294.12) — scattered, last at bar 1795
-    E01_highest_bi_3_every_bar               MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E02_lowest_bi_3_every_bar                MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E03_lowest_bi_5_every_bar                MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E06_lowest_3_every_bar                   MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E07_highest_3_every_bar                  MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E08_low_CONTROL                          MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E09_high_CONTROL                         MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E10_up_bar_CONTROL                       MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    R01_bar_index_prev_run                   MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    objects                                  MATCH         neither side draws an object
 vw-ta-sar-v1-rddt-1d-2026-12-12              NYSE:RDDT 1D     0      INCONCLUSIVE      capture failed validation: study is required; plotValues.fields must be ["time", ...study.plots ids in order] = ["time"]; plotValues.rows[0] must have 1 fields (+685 more)
 vw-ta-sar-v1-spy-1d-2026-12-12               AMEX:SPY 1D      0      INCONCLUSIVE      capture failed validation: study is required; plotValues.fields must be ["time", ...study.plots ids in order] = ["time"]; plotValues.rows[0] must have 1 fields (+8526 more)
 vw-ta-sar-v3-rddt-1d-2026-12-12              NYSE:RDDT 1D     0      INCONCLUSIVE      capture failed validation: study is required; plotValues.fields must be ["time", ...study.plots ids in order] = ["time"]; plotValues.rows[0] must have 1 fields (+685 more)
@@ -10127,10 +10066,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 MATCH_SUBSTITUTED 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 MATCH_SUBSTITUTED 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 INCONCLUSIVE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 MATCH_SUBSTITUTED 192 rounding-equal bars (sub-tick 3)
-TOTAL 1211 captures — MATCH 494 · DIVERGE 32 · INCONCLUSIVE 662 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 269 captures) — MATCH 496 · DIVERGE 31 · INCONCLUSIVE 661
-CHANGED BY OBJECT COLOUR (2): hist-check-3-rddt-1d-2026-12-22 MATCH → DIVERGE; w9-d11-late-first-use-rddt-1d-2026-11-16 MATCH → INCONCLUSIVE
-WITHOUT PAINTS (the verdict before B1; paints graded on 88 captures) — MATCH 497 · DIVERGE 32 · INCONCLUSIVE 659
+TOTAL 1208 captures — MATCH 498 · DIVERGE 25 · INCONCLUSIVE 662 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 268 captures) — MATCH 499 · DIVERGE 25 · INCONCLUSIVE 661
+CHANGED BY OBJECT COLOUR (1): w9-d11-late-first-use-rddt-1d-2026-11-16 MATCH → INCONCLUSIVE
+WITHOUT PAINTS (the verdict before B1; paints graded on 88 captures) — MATCH 501 · DIVERGE 25 · INCONCLUSIVE 659
 CHANGED BY PAINTS (3): supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE
 ```
 
