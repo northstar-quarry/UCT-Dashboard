@@ -23,6 +23,7 @@ What is pinned:
   * the build reads the store's spans while SPANS is armed (`ffseed_parallel.take_state`).
 """
 import json
+import time
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -61,6 +62,10 @@ class SpanStore(FakeStore):
     def __init__(self, drop=()):
         super().__init__()
         self.spans, self.notes, self.drop = {}, [], set(drop)
+        self.daily = {}                                  # {sym: [ET days the vendor's daily shows traded]}
+
+    def daily_traded(self, sym, a, b):
+        return [d for d in self.daily.get(sym, DAYS) if a <= d <= b]
 
     def put(self, sym, tf, rows, checked_at=0.0):
         rows = [b for b in rows if (sym, tf, int(b["t"])) not in self.drop]      # a row the store refuses
@@ -90,7 +95,7 @@ class SpanStore(FakeStore):
     def span_kw(self, fetch, floor=FLOOR, split=False, **more):
         return self.kw(fetch, spans=True, span_floor=lambda s: None if floor is None else intraday.day_bounds(floor)[0],
                        held_keys=self.held_keys, first_ts=self.first_ts, proven=self.proven, note_span=self.note,
-                       split_listed=lambda s, a, b: split, **more)
+                       split_listed=lambda s, a, b: split, daily_traded=self.daily_traded, **more)
 
 
 def seed(st: SpanStore, sym: str, days) -> None:
@@ -164,6 +169,7 @@ def test_an_answer_not_read_to_its_end_proves_no_span():
     assert st.notes == []
     assert all(stats["tfs"][tf]["done"] == 1 for tf in ffseed.GATED_TFS)       # the rows are still written and proven
     assert all(stats["tfs"][tf]["span_unproven"] == 1 for tf in ("5", "15"))
+    assert all(stats["tfs"][tf]["span_incomplete"] == 1 for tf in ("5", "15"))      # counted as such: the arming probe
 
 
 def test_a_row_the_store_did_not_take_leaves_that_series_unspanned_and_its_derived_ones_too():
@@ -202,6 +208,73 @@ def test_a_depth_request_reaching_before_the_floor_is_spanned_from_the_floor():
     assert sorted(calls) == [("DEP", "15", start, FRI), ("DEP", "5", start, FRI)]
     assert {(n[2], n[3]) for n in st.notes} == {(_day0(D2), _hi())}
     assert not any(intraday.covered(st.proven("DEP", tf), et(D1, 14, 0), et(D2, 10, 0)) for tf in ffseed.GATED_TFS)
+
+
+def _all_sessions(a: date, b: date) -> list:
+    out, d = [], a
+    while d <= b:
+        if ffseed.is_trading_day(d):
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def test_a_long_gap_the_daily_shows_traded_is_a_vendor_hole_and_the_span_starts_after_it():
+    # the vendor's DAILY has bars on every session of the 48 days the intraday answer has none: a hole in its intraday
+    # aggregates, not a no-trade stretch. The span starts at the first row after the hole; the copy stays cut there.
+    st, calls = SpanStore(), []
+    st.daily["HOL"] = _all_sessions(D1, FRI)
+    seed(st, "HOL", (D1, D2, THU))
+    stats = intraday.complete_session(FRI, ["HOL"], **st.span_kw(thin_provider(calls, {"HOL": DAYS})))
+    assert ("HOL", "5", D1, FRI) in calls                                   # asked, as without the daily
+    assert {(n[2], n[3]) for n in st.notes} == {(et(THU, 10, 0), _hi())}     # never over the hole
+    assert all(stats["tfs"][tf]["span_hole"] == 1 for tf in ffseed.GATED_TFS)
+    assert not any(intraday.covered(st.proven("HOL", tf), et(D2, 14, 0), et(THU, 10, 0)) for tf in ffseed.GATED_TFS)
+
+
+def test_one_traded_day_inside_the_gap_is_enough_and_a_daily_read_that_fails_notes_nothing():
+    st, calls = SpanStore(), []
+    st.daily["HOL"] = list(DAYS) + [date(2026, 10, 28)]
+    seed(st, "HOL", (D1, D2, THU))
+    intraday.complete_session(FRI, ["HOL"], **st.span_kw(thin_provider(calls, {"HOL": DAYS})))
+    assert {(n[2], n[3]) for n in st.notes} == {(et(THU, 10, 0), _hi())}
+    st2, calls = SpanStore(), []
+    seed(st2, "HOL", (D1, D2, THU))
+    kw = st2.span_kw(thin_provider(calls, {"HOL": DAYS}))
+    kw["daily_traded"] = lambda s, a, b: (_ for _ in ()).throw(RuntimeError("daily unreadable"))
+    stats = intraday.complete_session(FRI, ["HOL"], **kw)
+    assert st2.notes == [] and stats["tfs"]["5"]["span_unproven"] == 1
+
+
+@pytest.mark.parametrize("traded, want", [
+    ((), None),                                                    # no daily: nothing to contradict
+    ((D1, D2, THU, FRI), None),                                    # traded only on the rows' own days
+    ((date(2026, 10, 28),), "thu"),                                # a whole traded day inside the long gap
+    ((date(2026, 11, 18),), "thu"),                                # the day before the first row after it
+    ((date(2026, 10, 5), date(2026, 11, 10)), "thu"),              # two in the one gap: the same cut
+    ((FRI + timedelta(days=3),), None),                            # outside the span
+])
+def test_the_hole_check_reads_only_whole_traded_days_inside_a_long_gap(traded, want):
+    lo, hi = _day0(D1), _hi()
+    held = [et(d, h, m) for d in (D1, D2, THU, FRI) for h, m in TIMES]
+    got = intraday.traded_gap_end(lo, hi, held, traded)
+    assert got == ({"thu": et(THU, 10, 0)}[want] if want else None)
+
+
+def test_the_hole_check_ignores_gaps_the_serve_path_never_cuts_at_and_a_hole_at_the_end_leaves_no_span():
+    day = lambda d: [et(d, 10, 0)]                                  # noqa: E731
+    lo, hi = _day0(date(2026, 11, 2)), _hi(date(2026, 11, 20))
+    # a 4-day gap holding a traded day: shorter than the splice gap, never cut at, never asked about
+    assert intraday.traded_gap_end(lo, hi, day(date(2026, 11, 2)) + day(date(2026, 11, 6)) + day(date(2026, 11, 20)),
+                                   [date(2026, 11, 4)]) is None
+    # the stored rows end 12 days before the span does and the daily traded in between: no span at all
+    assert intraday.traded_gap_end(lo, hi, day(date(2026, 11, 2)) + day(date(2026, 11, 6)),
+                                   [date(2026, 11, 12)]) == hi + 1
+    # before the first row: the span's own first day counts, the first row's day does not
+    assert intraday.traded_gap_end(lo, hi, day(date(2026, 11, 13)) + day(date(2026, 11, 20)),
+                                   [date(2026, 11, 2)]) == et(date(2026, 11, 13), 10, 0)
+    assert intraday.traded_gap_end(lo, hi, day(date(2026, 11, 13)) + day(date(2026, 11, 20)),
+                                   [date(2026, 11, 13)]) is None
 
 
 def test_a_listed_split_in_the_range_holds_the_re_ask_back_and_an_unreadable_list_counts_as_one(monkeypatch):
@@ -310,6 +383,64 @@ def test_the_build_reads_the_stores_spans_while_spans_are_armed(monkeypatch):
     assert ffseed_parallel.take_state([])["proofs"]["vspan_ZZ_15"] == [(1, 2)]
 
 
+def _stored_span(sym: str, tf: str, days) -> None:
+    bs.put_bars(sym, tf, thin(days, tf))
+    bars_fetch.note_provider_span(sym, tf, _day0(days[0]), _hi(days[-1]))      # memory AND store, as the pass does
+
+
+def test_while_spans_are_armed_the_build_takes_the_stores_spans_as_the_authority(store, monkeypatch):
+    # R2 of the #6116 review: a row deleted inside a span between the pass and the build voids the store's copy (its
+    # `n`); the memory copy, never voided, must not let the build splice across the hole
+    from api.services import ffseed_onemin_depth, ffseed_parallel
+    monkeypatch.setenv("BARS_PROVEN_SPAN_PERSIST", "1")
+    monkeypatch.setenv("FFSEED_INTRADAY_SPANS", "1")
+    monkeypatch.setattr(ffseed_onemin_depth, "enabled", lambda: False)
+    bars_fetch._proven_cache.clear()
+    try:
+        _stored_span("KEEP", "15", DAYS)
+        _stored_span("LOST", "15", DAYS)
+        bars_fetch._proven_cache.set("vspan_MEMO_15", [(_day0(D1), _hi())], ttl=3600)   # a span the store never took
+        bs._conn().execute("DELETE FROM ohlcv WHERE ticker='LOST' AND tf='15' AND ts=?", (et(D2, 11, 0),))
+        bs._conn().commit()
+        assert bars_fetch._proven_cache.get("vspan_LOST_15")                 # memory still holds it
+        proofs = ffseed_parallel.take_state([])["proofs"]
+        assert proofs.get("vspan_KEEP_15") == [(_day0(D1), _hi())]             # control: a standing span is read
+        assert "vspan_LOST_15" not in proofs and "vspan_MEMO_15" not in proofs
+        # frozen in a build, the deleted row's series is cut at its gap again: no splice
+        from api.services import bars_sanitize
+        tok = bars_sanitize.frozen.set({"meta": {}, "proofs": proofs, "at": time.time()})
+        try:
+            assert bars_fetch.proven_spans("LOST", "15") == []
+            assert bars_fetch.proven_spans("KEEP", "15") == [(_day0(D1), _hi())]
+        finally:
+            bars_sanitize.frozen.reset(tok)
+        # SPANS off (the 1m top-up armed alone): the merge stands exactly as #5984 shipped it
+        monkeypatch.setenv("FFSEED_INTRADAY_SPANS", "0")
+        monkeypatch.setattr(ffseed_onemin_depth, "enabled", lambda: True)
+        assert "vspan_MEMO_15" in ffseed_parallel.take_state([])["proofs"]
+    finally:
+        bars_fetch._proven_cache.clear()
+
+
+def test_the_targeted_rollback_passes_over_the_intraday_spans_and_keeps_the_1m_ones(store, monkeypatch):
+    from api.services import proven_span_store
+    monkeypatch.setenv("BARS_PROVEN_SPAN_PERSIST", "1")
+    bars_fetch._proven_cache.clear()
+    try:
+        for tf in ("1", "5", "60"):
+            proven_span_store.record("RBK", tf, _day0(D1), _hi())
+        monkeypatch.delenv("BARS_PROVEN_SPAN_IGNORE_TFS", raising=False)
+        assert {k for k in proven_span_store.snapshot() if k.startswith("vspan_RBK")} == {
+            "vspan_RBK_1", "vspan_RBK_5", "vspan_RBK_60"}
+        monkeypatch.setenv("BARS_PROVEN_SPAN_IGNORE_TFS", "5,15,30,60")
+        assert {k for k in proven_span_store.snapshot() if k.startswith("vspan_RBK")} == {"vspan_RBK_1"}
+        assert proven_span_store.spans("RBK", "5") == [] and proven_span_store.spans("RBK", "1") == [(_day0(D1), _hi())]
+        n = bs._conn().execute("SELECT COUNT(*) FROM proven_span WHERE ticker='RBK'").fetchone()[0]
+        assert n == 3                                                          # nothing deleted: unset it to read them
+    finally:
+        bars_fetch._proven_cache.clear()
+
+
 # ---- end to end: the real store, the real pass, the real build ------------------------------------------------------
 
 def _daily(days) -> list:
@@ -328,13 +459,14 @@ def _sessions(a: date, b: date) -> list:
 @pytest.fixture
 def real(store, monkeypatch):
     """The real store with persisted spans, a depth record a year back for every series (the earlier depth requests),
-    and three symbols as the earlier passes left them: through Thursday, cut by 48 days without a trade."""
+    and four symbols as the earlier passes left them: through Thursday, cut by 48 days without an intraday bar (for
+    ZZHOLE the vendor's daily traded through them: a hole in its intraday aggregates)."""
     monkeypatch.setenv("BARS_PROVEN_SPAN_PERSIST", "1")
     bars_fetch._proven_cache.clear()
     began = (FRI - timedelta(days=400)).isoformat()
-    intraday.save_depth({tf: {s: began for s in ("ZZON", "ZZOFF", "ZZOLD")} for tf in ffseed.GATED_TFS})
-    for sym, listed in (("ZZON", D1), ("ZZOFF", D1), ("ZZOLD", date(2020, 3, 2))):
-        days = [listed] + _sessions(D1, FRI) if listed != D1 else _sessions(D1, FRI)
+    intraday.save_depth({tf: {s: began for s in ("ZZON", "ZZOFF", "ZZOLD", "ZZHOLE")} for tf in ffseed.GATED_TFS})
+    for sym, days in (("ZZON", DAYS), ("ZZOFF", DAYS), ("ZZOLD", (date(2020, 3, 2),) + DAYS),
+                      ("ZZHOLE", _sessions(D1, FRI))):        # ZZHOLE: the vendor's daily traded through the gap
         bs.put_bars(sym, "D", _daily(days), date_tf=True)
         for tf in ("5", "15"):
             bs.put_bars(sym, tf, thin((D1, D2, THU), tf))
@@ -354,12 +486,16 @@ def _pack(tf: str, syms) -> dict:
 
 def test_end_to_end_a_young_series_is_packed_whole_and_named_while_the_same_series_without_spans_stays_cut(real):
     calls = []
-    fetch = thin_provider(calls, {s: DAYS for s in ("ZZON", "ZZOFF", "ZZOLD")})
+    fetch = thin_provider(calls, {s: DAYS for s in ("ZZON", "ZZOFF", "ZZOLD", "ZZHOLE")})
     intraday.complete_session(FRI, ["ZZOFF"], fetch=fetch, n_workers=1, now=AFTER, depth={}, spans=False)
-    intraday.complete_session(FRI, ["ZZON", "ZZOLD"], fetch=fetch, n_workers=1, now=AFTER, depth={}, spans=True)
+    stats = intraday.complete_session(FRI, ["ZZON", "ZZOLD", "ZZHOLE"], fetch=fetch, n_workers=1, now=AFTER, depth={},
+                                      spans=True)
     assert ("ZZON", "15", D1, FRI) in calls and ("ZZOFF", "15", THU, FRI) in calls
+    assert ("ZZHOLE", "15", D1, FRI) in calls and stats["tfs"]["15"]["span_hole"] == 1
     for tf in ffseed.GATED_TFS:
-        p = _pack(tf, ("ZZON", "ZZOFF", "ZZOLD"))
+        p = _pack(tf, ("ZZON", "ZZOFF", "ZZOLD", "ZZHOLE"))
+        # the same answer over a stretch the vendor's daily shows traded (a hole): cut there and unnamed, as without SPANS
+        assert p["first"]["ZZHOLE"] == THU and "ZZHOLE" not in p["rth_whole"], tf
         # without SPANS: cut at the 48 days without a trade, a copy of Thursday on, no name
         assert p["first"]["ZZOFF"] == THU and "ZZOFF" not in p["rth_whole"], tf
         # with SPANS: every stored row, from the listing, and the depth record's LISTING proof names it whole

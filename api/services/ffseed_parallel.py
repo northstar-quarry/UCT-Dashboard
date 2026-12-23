@@ -321,8 +321,18 @@ def take_state(meta_items: list) -> dict:
     # (2026-12-23) ...OR WHILE THE INTRADAY PASS NOTES SPANS (ffseed_intraday SPANS, FFSEED_INTRADAY_SPANS): its 5m / 15m /
     # 30m / 60m spans, made before the build, survive a restart between the pass and the build only in the store.
     if ffseed_onemin_depth.enabled() or ffseed_intraday.spans_enabled():
-        for k, spans in proven_span_store.snapshot().items():
-            got[k] = _merge_spans(list(got.get(k) or ()) + list(spans))
+        snap = proven_span_store.snapshot()
+        if ffseed_intraday.spans_enabled() and proven_span_store.enabled():
+            # (2026-12-23, review of #6116 R2) THE STORE IS THE AUTHORITY while SPANS is armed: every span this process
+            # noted is in the store too (`note_provider_span` writes both), and only the store's copy is voided when rows
+            # inside it are lost (its `n`). The memory copy (24 h, never voided) would let a build splice across rows
+            # deleted between the pass and the build (a junk clean, a split heal, a wipe). A span the store does not
+            # hold, or holds voided, is no proof here: the copy is cut, as without one.
+            got = {k: v for k, v in got.items() if not k.startswith("vspan_")}
+            got.update({k: _merge_spans(list(v)) for k, v in snap.items()})
+        else:
+            for k, spans in snap.items():
+                got[k] = _merge_spans(list(got.get(k) or ()) + list(spans))
     got.update({k: v for k, v, _e in bars_fetch.cache.items_with_expiry() if k.startswith("wmlisting_")})
     return {"meta": {k: v for k, v, _e in meta_items}, "proofs": got, "at": time.time()}
 
