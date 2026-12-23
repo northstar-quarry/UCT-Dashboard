@@ -1,0 +1,213 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 138: which bars a request reads where the script chooses them before the first bar, the true reason where it does not, and names that end with their block.",
+ "mutants": [
+  {
+   "id": "LA1",
+   "mutant": "a look-ahead request in a function no longer says which parameters a call fixes",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        err.requestParams = [0, 1].flatMap((k) => ownParamsIn(argOf(positional[k]), scope))\n        throw err\n      }\n    }\n",
+   "to": "        throw err\n      }\n    }\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "each call reads the bars it passes"
+  },
+  {
+   "id": "LA2",
+   "mutant": "the refusal blames look-ahead whatever stopped the request",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        const why = hostTarget === null ? unreadWhy(fnWhy) : null",
+   "to": "        const why = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "a timeframe there are no bars for"
+  },
+  {
+   "id": "LA3",
+   "mutant": "a parameter named like a main-program value is not renamed in the copy",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (root.lookup(p) !== null || mut.mutated.has(p)) clash.add(p)",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "a parameter named like a value the main program holds is still its argument"
+  },
+  {
+   "id": "LA4",
+   "mutant": "the word of a named argument is renamed with the parameter",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      return label ? t : {",
+   "to": "      return {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "a parameter named like a value the main program holds is still its argument"
+  },
+  {
+   "id": "LA5",
+   "mutant": "a settled name is not handed on to the function as its text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const settled = needed.includes(p) ? settledTextArg(arg, scope, node) : null",
+   "to": "const settled = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "a name chosen by the script is handed on as its text"
+  },
+  {
+   "id": "LA6",
+   "mutant": "a name written again below the request is read as if it stood there",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (ok && last >= 0 && last >= at) {",
+   "to": "      if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "written again below the request, or in a loop"
+  },
+  {
+   "id": "LA7",
+   "mutant": "a `var` written again is read as if each bar began anew",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return w.declared === 1 && !(w.kept && w.again) ? w : null",
+   "to": "return w.declared === 1 ? w : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "a second name read between two writes"
+  },
+  {
+   "id": "LA8",
+   "mutant": "a settings field another line writes is read as the first one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (n !== name && (n.endsWith(field) || n === field.slice(1)) && other.again) return null",
+   "to": "if (false) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "a field of a settings object, written once"
+  },
+  {
+   "id": "LA9",
+   "mutant": "a block that declares the name again reads the outer text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (aliased) return !!scope && scope.lookup(node.name) !== root.lookup(node.name)",
+   "to": "      if (aliased) return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "in a block that declares the name again"
+  },
+  {
+   "id": "LA10",
+   "mutant": "an `if` chain with no `else` loses the value from before it",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "tail ? tail.arm.at(n) : names.get(n)]))",
+   "to": "tail ? tail.arm.at(n) : naNode(null)]))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "an `if` chain with no `else`"
+  },
+  {
+   "id": "LA11",
+   "mutant": "the arms are asked last to first",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    for (const { test, arm: one, tok } of arms.reverse()) {",
+   "to": "    for (const { test, arm: one, tok } of arms) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "of two tests that both hold"
+  },
+  {
+   "id": "LA12",
+   "mutant": "a name an arm declares for itself reaches the outside",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "at: (n) => (own.has(n) ? names.get(n) : inner.get(n))",
+   "to": "at: (n) => inner.get(n)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "an arm that declares the name for itself"
+  },
+  {
+   "id": "LA13",
+   "mutant": "a loop that writes the name is passed over",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      } else if (isWord(h[0], 'for') || isWord(h[0], 'while')) lost('a loop writes it')",
+   "to": "      } else if (isWord(h[0], 'for') || isWord(h[0], 'while')) value = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "written again below the request, or in a loop"
+  },
+  {
+   "id": "LA14",
+   "mutant": "a number put into a timeframe is printed one too high",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      return Number.isInteger(n) && n > 0 ? String(n) : null",
+   "to": "      return Number.isInteger(n) && n > 0 ? String(n + 1) : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "put together from settled parts"
+  },
+  {
+   "id": "LA15",
+   "mutant": "a name declared in a block keeps its inner meaning below it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    try { return lower() } finally { putBack(held) }",
+   "to": "    return lower()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blockNames.test.js",
+   "expectRed": "an `if`: below it the outer name"
+  },
+  {
+   "id": "LA16",
+   "mutant": "a name declared in a function keeps its inner meaning outside",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      putBack(outerNames)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blockNames.test.js",
+   "expectRed": "a function: below it the outer name"
+  },
+  {
+   "id": "LA17",
+   "mutant": "a name first declared in a block stays bound after it",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    for (const name of [...env.keys()]) if (!held.has(name)) env.delete(name)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blockNames.test.js",
+   "expectRed": "gives the built-in back"
+  },
+  {
+   "id": "LA18",
+   "mutant": "`barstate.isfirst` in a request is the second requested bar",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          return binary('==', regionBarIndex(), num(0))",
+   "to": "          return binary('==', regionBarIndex(), num(1))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "`barstate.isfirst` is the first requested bar"
+  },
+  {
+   "id": "LA19",
+   "mutant": "the values a function hands back are swapped",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "? tuple(res.elements.map((x) => lowerExpr(x, bodyScope))) : lowerExpr(res, bodyScope, opts)",
+   "to": "? tuple(res.elements.map((x) => lowerExpr(x, bodyScope)).reverse()) : lowerExpr(res, bodyScope, opts)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "a function whose lines end in"
+  },
+  {
+   "id": "LA20",
+   "mutant": "a function that reads a rewritten global is read at its last text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const fill = (n) => settledFill(n, own, -1)",
+   "to": "const fill = (n) => settledFill(n, own, Infinity)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "a function that reads a name the script writes again"
+  },
+  {
+   "id": "LA21",
+   "mutant": "a daily read above an intraday chart is told the chart-level sentence",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        r = targetReader ? targetReader.dailyExpressionDeclineOf(node) : null\n        if (targetReader && !(r && r.why))",
+   "to": "        if (targetReader)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/irSymbolFold.test.js",
+   "expectRed": "THE NEXT BLOCKER IS NAMED"
+  },
+  {
+   "id": "LA22",
+   "mutant": "a timeframe made from a number of seconds is made from one more",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return n === null ? null : this.requestSettledFunctions.fromSeconds(n)",
+   "to": "return n === null ? null : this.requestSettledFunctions.fromSeconds(n + 1)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "the timeframe of a number of seconds"
+  },
+  {
+   "id": "LA23",
+   "mutant": "the time of a requested bar is no longer named as unread",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (inRequestValue && (node.name === 'time' || node.name === 'time_close') &&",
+   "to": "if (false &&",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
+   "expectRed": "the time of a requested bar"
+  }
+ ]
+}
