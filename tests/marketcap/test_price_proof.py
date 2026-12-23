@@ -85,3 +85,57 @@ def test_a_count_before_the_split_bridges_real_issuance():
     assert AR.classify_new(c, B)[1:3] == ("PROVEN_CORRECT", "BRIDGED_BY_PRE_SPLIT_COUNT")
     assert AR.classify_new({**c, "split_ratio": 0.5}, B)[1] == "UNRESOLVED_REVIEW"
     assert AR.classify_new(c)[1] == "UNRESOLVED_REVIEW"
+
+
+def _gap(k, lo, hi, direction="FORWARD"):
+    return {"k": k, "direction": direction, "prev_asof": lo, "next_asof": hi, "date": hi}
+
+
+def _closes(*pairs):
+    d = {date.fromisoformat(a): b for a, b in pairs}
+    return sorted(d), d
+
+
+def test_new_shares_are_not_a_split_when_the_real_price_never_fell_by_the_factor():
+    lo, hi = date(2026, 10, 30), date(2026, 11, 9)
+    calm = _closes(("2026-10-29", 10.0), ("2026-11-02", 9.5), ("2026-11-06", 9.8), ("2026-11-10", 9.1))
+    fell = _closes(("2026-10-29", 10.0), ("2026-11-02", 9.5), ("2026-11-06", 4.7), ("2026-11-10", 4.6))
+    assert Bd.price_shows_no_split(_gap(2, lo, hi), 1, *calm)
+    assert not Bd.price_shows_no_split(_gap(2, lo, hi), 1, *fell)                        # a 2-for-1 is still possible
+    assert not Bd.price_shows_no_split(_gap(2, lo, hi, "REVERSE"), 1, *calm)             # a count that fell stays held
+    assert not Bd.price_shows_no_split(_gap(2, date(2026, 9, 1), hi), 1, *calm)          # adjusted rows prove nothing
+    holed = _closes(("2026-10-29", 10.0), ("2026-11-10", 9.1))
+    assert not Bd.price_shows_no_split(_gap(2, lo, hi), 1, *holed)                       # a break could hide it
+    assert not Bd.price_shows_no_split(_gap(2, lo, date(2026, 11, 20)), 1, *calm)        # the rows end too early
+
+
+def test_a_hand_read_window_answers_only_for_its_own_counts():
+    lo, hi = date(2026, 7, 24), date(2026, 10, 30)
+    assert Bd.price_shows_no_split(_gap(2, lo, hi), 906107, [], {})                      # EQR + AVB
+    assert not Bd.price_shows_no_split(_gap(2, lo, date(2026, 10, 31)), 906107, [], {})
+    assert not Bd.price_shows_no_split(_gap(2, lo, hi), 1, [], {})
+    assert all(f < 1.5 and lo_ <= Bd.PRICE_ROOT_LAST < hi_ for (_c, lo_, hi_), f in Bd.RAW_FALLS_READ.items())
+
+
+def test_a_split_the_counts_deny_and_the_price_shows_is_seen():
+    """OPNW 2026-09-29: 0.9766 -> 8.14 on its 1-for-10, counts 13.17M then 13.47M."""
+    days, c = _closes(("2026-09-28", 0.9766), ("2026-09-29", 8.14))
+    assert Bd.price_moved_by(S(date(2026, 9, 29), 0.1), days, c)
+    assert not Bd.price_moved_by(S(date(2026, 9, 29), 1 / 50), days, c)
+    flat, f = _closes(("2026-09-28", 0.98), ("2026-09-29", 1.01))
+    assert not Bd.price_moved_by(S(date(2026, 9, 29), 0.1), flat, f)
+
+
+def test_a_symbol_taken_from_another_company_is_dated():
+    """Indivior (INDV) took the symbol SUPN on 2026-11-03; SUPN had been Supernus Pharmaceuticals since 2012."""
+    from api.services.marketcap.identity import Ref
+    ev = [(date(2012, 5, 2), "ticker_change", "SUPN"), (date(2026, 11, 3), "ticker_change", "SUPN")]
+    supn = Ref("SUPN", cik=1625297, share_class_figi="F", events=ev)
+    indv = Ref("INDV", cik=1625297, share_class_figi="F")
+    o, p = [date(2014, 12, 29), date(2026, 11, 2)], [date(2012, 5, 1), date(2026, 11, 2), date(2026, 11, 3)]
+    assert Bd.symbol_taken_on(supn, indv, 1625297, o, p) == date(2026, 11, 3)
+    assert Bd.symbol_taken_on(supn, Ref("INDV", cik=1625297, share_class_figi="G"), 1625297, o, p) is None   # another class
+    assert Bd.symbol_taken_on(supn, Ref("INDV", cik=1625297), 1625297, o, p) is None                         # not recorded
+    assert Bd.symbol_taken_on(supn, indv, 7, o, p) is None
+    assert Bd.symbol_taken_on(supn, indv, 1625297, o + [date(2026, 11, 5)], p) is None                       # both still trade
+    assert Bd.symbol_taken_on(supn, indv, 1625297, o, [date(2026, 11, 3)]) is None                           # nothing to cut
