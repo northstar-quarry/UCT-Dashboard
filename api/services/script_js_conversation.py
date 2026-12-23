@@ -1071,11 +1071,11 @@ def declared_inputs(source: Any) -> List[Dict[str, Any]]:
 def lost_in_edit(prior_source: Any, source: Any, message: Any) -> List[str]:
     """⭐⭐ (2026-12-13, dev set A on master 57f1e3b0: 4 of 150 "follow-up edit broke something", drawing_set-006 "a follow-up
     asking for labels also removed an existing setting") THE SETTINGS AND OUTPUTS AN EDIT TOOK AWAY THAT THE MEMBER'S WORDS
-    NEVER DID, by name ([] when the words take anything away, `edit_preserve.TAKES_AWAY`). A part kept under a new key
+    NEVER DID, by name ([] when the words take anything away, `edit_preserve.takes_away`). A part kept under a new key
     with its label is kept. The formula lane's rule (`edit_preserve.unasked_removals`), on a program. Never raises ([])."""
     try:
         from api.services import edit_preserve
-        if not isinstance(message, str) or edit_preserve.TAKES_AWAY.search(message):
+        if not isinstance(message, str) or edit_preserve.takes_away(message):
             return []
         out: List[str] = []
         for kind, parse in (("setting", declared_inputs), ("output", declared_outputs)):
