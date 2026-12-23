@@ -292,6 +292,14 @@
       "limit": "600/minute",
       "method": "GET",
       "params": "",
+      "path": "/api/app/live-activity/available",
+      "rate_limit_family": "auth",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
       "path": "/api/app/push/available",
       "rate_limit_family": "auth",
       "tier": "member"
@@ -6635,7 +6643,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "active_only=True",
+      "params": "active_only=True, include_moves=False",
       "path": "/api/watchlist-alerts",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -6873,7 +6881,9 @@
       "tier": "member"
     }
   ],
-  "excluded_no_rate_family": [],
+  "excluded_no_rate_family": [
+    "/api/notifications/kinds"
+  ],
   "personal_token": [
     {
       "method": "POST",
