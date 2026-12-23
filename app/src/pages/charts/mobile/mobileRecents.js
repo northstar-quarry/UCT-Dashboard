@@ -24,3 +24,9 @@ export function pushRecent(sym) {
   try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* private mode */ }
   return next
 }
+
+/** Empties the list (the search's "Clear" in its Recent section). The key stays this account's (memberScope). */
+export function clearRecents() {
+  try { localStorage.setItem(KEY, '[]') } catch { /* private mode */ }
+  return []
+}

@@ -61,11 +61,17 @@ CATEGORIES: dict[str, dict] = {
     "calendar":         {"default": True,  "label": "Earnings and economic calendar", "ts": False, "priority": 10, "ttl": 2 * 3600},
     "morning_wire":     {"default": True,  "label": "Morning Wire published", "ts": False, "priority": 10, "ttl": 6 * 3600},
     "uct20":            {"default": True,  "label": "UCT 20 changes", "ts": False, "priority": 10, "ttl": 6 * 3600},
-    "market_regime":    {"default": True,  "label": "Breadth and exposure shifts", "ts": False, "priority": 10, "ttl": 6 * 3600},
+    # No sender yet: push_fanout maps breadth/regime/exposure here, but no deliver_alert_payload caller uses those sources
+    # and the S7 regime-change trigger is in-app only (`regime_change.CHANNELS_FIXED == ("in_app",)`). Audit round 3, T-4.
+    "market_regime":    {"default": True,  "label": "Breadth and exposure shifts", "ts": False, "priority": 10, "ttl": 6 * 3600,
+                         "has_sender": False},
     "awareness":        {"default": True,  "label": "Compass noticed", "ts": False, "priority": 10, "ttl": 6 * 3600},
     "study_reminders":  {"default": True,  "label": "Study reminders", "ts": False, "priority": 5, "ttl": 24 * 3600},
     "community":        {"default": False, "label": "Community replies and mentions", "ts": False, "priority": 5, "ttl": 24 * 3600},
-    "account_security": {"default": True,  "label": "Account and security", "ts": False, "priority": 10, "ttl": 24 * 3600},
+    # No sender yet: only the member's own "Send a test" push uses it (`api/routers/app_push.py`); with the switch hidden,
+    # `get_prefs` reads it as its default (on), so the test always goes out. The day a new-device sign-in push is built, its PR deletes this flag. Audit round 3, T-4.
+    "account_security": {"default": True,  "label": "Account and security", "ts": False, "priority": 10, "ttl": 24 * 3600,
+                         "has_sender": False},
 }
 DEFAULT_CATEGORY = "scan_alerts"
 
@@ -328,7 +334,11 @@ def get_prefs(user_id) -> dict:
         s = conn.execute("SELECT quiet_enabled, quiet_start, quiet_end, tz, time_sensitive "
                          "FROM app_push_settings WHERE user_id=?", (uid,)).fetchone()
     chosen = {r["category"]: bool(r["enabled"]) for r in rows}
-    cats = {c: chosen.get(c, meta["default"]) for c, meta in CATEGORIES.items()}
+    # A kind flagged `has_sender: False` has no switch on screen, so a choice stored before the switch was hidden must not
+    # hold anything back (the member could never turn it on again): it reads as its default. The row stays, so the
+    # choice comes back the day the sender ships and the flag goes.
+    cats = {c: (meta["default"] if meta.get("has_sender", True) is False else chosen.get(c, meta["default"]))
+            for c, meta in CATEGORIES.items()}
     settings = dict(s) if s else {"quiet_enabled": 0, "quiet_start": "22:00", "quiet_end": "07:00",
                                   "tz": "America/New_York", "time_sensitive": 1}
     return {

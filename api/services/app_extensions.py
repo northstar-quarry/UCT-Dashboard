@@ -391,6 +391,28 @@ def _exposure(user: dict) -> dict[str, Any]:
             "word": word, "as_of": r.get("asOf")}
 
 
+# The member's up/down colours (Settings > Appearance, the `updown_colors` preference, lane A #6111 + A2 #6160): the
+# widgets tint a change the way the site does. The website's palette ids verbatim, never a second spelling; the set is
+# pinned equal to the preference's closed values (api/routers/auth.py _CLOSED_VALUES) by tests/test_app_extensions.py.
+UPDOWN_COLORS = ("green-red", "blue-orange", "red-green")
+UPDOWN_DEFAULT = "green-red"
+
+
+def updown_colors(user_id: str) -> str:
+    """'green-red' (unset, unknown or unreadable: the standard pair) / 'blue-orange' / 'red-green' (red is UP)."""
+    try:
+        conn = auth_db.get_connection()
+        try:
+            row = conn.execute("SELECT pref_value FROM user_preferences WHERE user_id = ? AND pref_key = 'updown_colors'",
+                               (str(user_id),)).fetchone()
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 -- a widget never fails over a colour
+        return UPDOWN_DEFAULT
+    v = row[0] if row else None
+    return v if v in UPDOWN_COLORS else UPDOWN_DEFAULT
+
+
 def summary(user: dict, *, now: Optional[float] = None) -> dict[str, Any]:
     """The compact widget payload (a few hundred bytes). Cached per member for 30 s."""
     from api.services.cache import cache
@@ -416,6 +438,7 @@ def summary(user: dict, *, now: Optional[float] = None) -> dict[str, Any]:
             "indices": [_row(s, quotes.get(s)) for s in INDEX_SYMBOLS],
             "url": "/today",
         },
+        "colors": updown_colors(uid),
     }
     if now is None:
         cache.set(key, out, ttl=SUMMARY_CACHE_SECONDS)
@@ -615,6 +638,7 @@ def widget_quotes(user: dict, list_id: Optional[str] = None, *, now: Optional[fl
         "as_of": as_of,
         "as_of_text": as_of_text(as_of, t),
         "url": "/today",
+        "colors": updown_colors(uid),
     }
     if now is None:
         cache.set(key, out, ttl=QUOTES_CACHE_SECONDS)

@@ -25,7 +25,7 @@
 }
 
 .tone_error {
-  border-left-color: var(--loss);
+  border-left-color: var(--error);
 }
 
 .tone_busy,
