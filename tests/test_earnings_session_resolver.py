@@ -10,6 +10,7 @@ from api.services import earnings_session_resolver as r
 
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
+    monkeypatch.setattr(r, "_nq", {"misses": 0, "until": 0.0})      # (a rest is not carried to the next test)
     r._cache.clear()
     monkeypatch.delenv("CALENDAR_TBD_RESOLVER", raising=False)
     monkeypatch.setattr(r, "_cik_for", lambda sym: {"SNA": "87347", "WHR": "106640",

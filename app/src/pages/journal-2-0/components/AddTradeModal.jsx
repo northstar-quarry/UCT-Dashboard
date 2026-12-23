@@ -421,7 +421,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
 
           {preview && (
             <div className={styles.infoBanner}>
-              <span>Preview P&amp;L: <strong>{moneySigned(preview.pnlD)}</strong></span>
+              <span>Preview P&amp;L: <strong data-private>{moneySigned(preview.pnlD)}</strong></span>
               <span>R-multiple: <strong>{fmtR(preview.r)}</strong></span>
             </div>
           )}

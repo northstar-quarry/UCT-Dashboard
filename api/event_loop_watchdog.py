@@ -390,7 +390,17 @@ def get_status() -> dict:
         "check_sec": s["check_sec"],
         "wedge_sec": s["wedge_sec"],
         "last_checked_at": s["last_checked_at"],
+        "gc": _gc_stats(),
     }
+
+
+def _gc_stats() -> dict | None:
+    """Python's own collections (gc_watch): how many, how long. Numbers only, like the rest of this status."""
+    try:
+        from api.services import gc_watch
+        return gc_watch.stats()
+    except Exception:  # noqa: BLE001 - telemetry never breaks the status
+        return None
 
 
 try:  # keep the core importable even where FastAPI is absent (pure-logic tests)

@@ -9,6 +9,7 @@
 
 /** Source classes, most trusted first. Mirrors the backend registry. */
 import { etDate, etDateTime, etDayLabel } from '../../../lib/presentation/marketTime'
+import { ageDays, relativeTime } from '../../../lib/presentation/relativeTime'
 
 export const SOURCE_CLASS = {
   primary: { label: 'Primary', rank: 0 },
@@ -31,22 +32,14 @@ export function categoryLabel(cat) {
 }
 
 /**
- * Relative age, wire-style. Minutes for the first hour, then hours, then the
- * clock time for today and a date beyond that — a trader reads "12m" far
- * faster than a timestamp, but a three-day-old story wants its date.
+ * Relative age: "just now", "12m ago", "5h ago", "2d ago" (lib/presentation/relativeTime, the one style every phone
+ * and desktop screen writes), then the ET date from a week on: a three-day-old story reads its age, an older one
+ * wants its date.
  */
 export function relTime(iso, now = Date.now()) {
   const t = Date.parse(iso || '')
   if (!Number.isFinite(t)) return ''
-  const secs = Math.max(0, (now - t) / 1000)
-  if (secs < 60) return 'now'
-  const mins = Math.floor(secs / 60)
-  if (mins < 60) return `${mins}m`
-  const hrs = Math.floor(mins / 60)
-  if (hrs < 24) return `${hrs}h`
-  const days = Math.floor(hrs / 24)
-  if (days < 7) return `${days}d`
-  return etDate(t, { now })
+  return ageDays(t, now) < 7 ? relativeTime(t, now) : etDate(t, { now })
 }
 
 /**

@@ -319,19 +319,21 @@ function ClosePreview({ preview, entryFees }) {
   const tone = pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : null
   return (
     <div className={styles.liveCalc}>
-      <Cell label="Gross P&L" value={moneySigned(pnlGross)} tone={pnlGross > 0 ? 'pos' : pnlGross < 0 ? 'neg' : null} />
-      <Cell label="Net P&L" value={moneySigned(pnl)} tone={tone} title={`After entry fees (${money(entryFees || 0)}) + exit fees`} />
+      <Cell isPrivate label="Gross P&L" value={moneySigned(pnlGross)} tone={pnlGross > 0 ? 'pos' : pnlGross < 0 ? 'neg' : null} />
+      <Cell isPrivate label="Net P&L" value={moneySigned(pnl)} tone={tone} title={`After entry fees (${money(entryFees || 0)}) + exit fees`} />
       <Cell label="P&L %" value={percent(pnlPct, { dp: 1, isRatio: true, signed: true })} tone={tone} />
       <Cell label="R-Multiple" value={rMult == null ? '—' : `${rMult >= 0 ? '+' : ''}${rMult.toFixed(2)}R`} tone={tone} />
     </div>
   )
 }
 
-function Cell({ label, value, tone, title }) {
+function Cell({ label, value, tone, title, isPrivate }) {
   return (
-    <div className={styles.calcCell} title={title}>
+    // privacy: a private cell drops its title, which spells the fees out (no CSS reaches a tooltip)
+    <div className={styles.calcCell} title={isPrivate ? undefined : title}>
       <div className={styles.calcLabel}>{label}</div>
       <div
+        data-private={isPrivate || undefined}
         className={[
           styles.calcValue,
           tone === 'pos' ? styles.pos : '',

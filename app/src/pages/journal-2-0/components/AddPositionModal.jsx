@@ -609,7 +609,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
               <CompassAssistButton
                 pageHint={`AddPositionModal · ${symbol || 'new position'}`
                   + (setup ? ` · setup: ${setup}` : '')
-                  + (entryPrice ? ` · entry: $${entryPrice}` : '')}
+                  + (entryPrice ? ` · entry: $${/* privacy: price */ entryPrice}` : '')}
               />
             </div>
             <textarea

@@ -513,15 +513,15 @@ function LiveCalc({ netEntry, creditDebit, maxRisk, dte, fees }) {
   // No sign prefix — the label tells direction. Tone reserved for P&L.
   return (
     <div className={styles.liveCalc}>
-      <Cell
+      <Cell isPrivate
         label={entryLabel}
         value={money(Math.abs(netEntry))}
       />
-      <Cell
+      <Cell isPrivate
         label="Fees"
         value={money(fees || 0)}
       />
-      <Cell
+      <Cell isPrivate
         label="Max Risk"
         value={maxRisk == null ? '—' : money(maxRisk)}
         warn={maxRisk == null}
@@ -536,11 +536,12 @@ function LiveCalc({ netEntry, creditDebit, maxRisk, dte, fees }) {
   )
 }
 
-function Cell({ label, value, tone, warn, warnTitle }) {
+function Cell({ label, value, tone, warn, warnTitle, isPrivate }) {
   return (
     <div className={styles.calcCell} title={warnTitle}>
       <div className={styles.calcLabel}>{label}</div>
       <div
+        data-private={isPrivate || undefined}
         className={[
           styles.calcValue,
           tone === 'pos' ? styles.pos : '',

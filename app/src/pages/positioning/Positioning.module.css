@@ -50,7 +50,7 @@
 }
 
 .loading, .empty { padding: 18px 4px; font-size: 13px; color: var(--text-muted); }
-.error { padding: 18px 4px; font-size: 13px; color: var(--br-down, var(--danger-ink)); }
+.error { padding: 18px 4px; font-size: 13px; color: var(--br-down, var(--error-ink)); }
 
 .cardFoot { margin-top: 10px; }
 .alignEnd { text-align: right; }

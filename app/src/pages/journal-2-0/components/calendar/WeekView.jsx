@@ -69,7 +69,7 @@ export default function WeekView({ year, week, days = [], mode = 'pct', basis = 
             <div
               key={date}
               className={`${styles.dayCard} ${isToday ? styles.today : ''}`}
-              style={{ background: bg !== 'transparent' ? bg : undefined }}
+              style={{ background: bg !== 'transparent' ? bg : undefined }} data-private-tone
             >
               <button
                 type="button"

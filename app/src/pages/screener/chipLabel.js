@@ -1,20 +1,16 @@
 import { optionText } from './shell/optionText'
 
-// Enums whose stored values are CODES, not words: the RS screens' Setup label and its flag
-// (2026-11-14: `at_pivot`, `below_50`, `buyout_pending`). The registry sends each code's
-// member-facing word as that option's label, so a list over one of them is said in those words.
-// ⚰️ Unit U6: the screens' own clauses (`rs_setup` not in extended, below_50; `rs_flag` not in
-// buyout_pending) read "Setup: not extendeds, below_50s" on the chip and "at_pivot" in the why
-// strip, because a list was printed value by value with an "s" (right for Stock, ETF).
-// Named, not generic, on purpose: every other filter's chip reads exactly as it did, and these
-// two keys reach a member only while RS_SCREENS_ENABLED is on.
+// The RS screens' Setup label and its flag: a stock with no value for one of these is the ordinary case (no label, no
+// flag), so a blank passes an exclude list and "Why it's here" may tick it. Every other filter's blank is a gap.
 export const CODE_ENUM_KEYS = new Set(['rs_setup', 'rs_flag'])
-// The word for one stored code of such an enum, or null (not such an enum, or a code the
-// registry does not offer: then the caller prints what it holds).
-export function codeWord(def, value) {
-  if (!def || !CODE_ENUM_KEYS.has(def.key)) return null
-  const hit = (def.presets || []).find(o => o && o.op === 'eq' && o.value === value && typeof o.label === 'string' && o.label && o.label !== 'Any')
-  return hit ? hit.label : null
+
+// One stored value in the registry's own word for it: `at_pivot` is "At pivot", ",hammer," is "Hammer". A value the
+// registry does not offer is said as it is stored.
+// ⚰️ Lists used to be printed value by value with an "s" added, which is right for the Type filter alone (Stocks,
+// ETFs): two sectors read "Technologys, Energys", and a candle ",hammer,s".
+export function valueWord(def, value) {
+  const hit = (def?.presets || []).find(o => o && o.value === value && typeof o.label === 'string' && o.label && o.label !== 'Any')
+  return hit ? hit.label : String(value)
 }
 
 // Human-readable label for an active filter spec, for the removable chips row.
@@ -25,13 +21,10 @@ export function chipLabel(def, spec) {
   if (preset && preset.label && preset.label !== 'Any') {
     return `${def.label}: ${optionText(def.key, preset.label)}`
   }
-  if (CODE_ENUM_KEYS.has(def.key) && Array.isArray(spec.values) && spec.values.length) {
-    const words = spec.values.map(v => codeWord(def, v) ?? String(v)).join(', ')
-    return spec.op === 'not_in' ? `${def.label}: not ${words}` : `${def.label}: ${words}`
-  }
-  // The Type filter (Include/Exclude a set): {op:'in'|'not_in', values:[…]}.
+  // A list of values: {op:'in'|'not_in', values:[…]}. The Type filter counts them (Stocks, ETFs).
   if (Array.isArray(spec.values) && spec.values.length) {
-    const names = spec.values.map(v => (String(v).endsWith('s') ? v : `${v}s`)).join(', ')
+    const many = v => (def.key === 'security_type' && !v.endsWith('s') ? `${v}s` : v)
+    const names = spec.values.map(v => many(valueWord(def, v))).join(', ')
     return spec.op === 'not_in' ? `${def.label}: not ${names}` : `${def.label}: ${names}`
   }
   const isMoney = def.unit === '$'

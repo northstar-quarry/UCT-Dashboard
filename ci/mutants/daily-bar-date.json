@@ -32,8 +32,8 @@
       "id": "L4",
       "mutant": "JS: a midnight stamp is an instant again",
       "file": "app/src/components/chart/engine/barDateKey.js",
-      "from": "  if (typeof t !== 'number' || !Number.isInteger(t) || t % 86400 !== 0) return null\n",
-      "to": "  if (typeof t !== 'string') return null\n",
+      "from": "  if (t % 86400 !== 0) return null\n",
+      "to": "  return null\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/dailyBarDate.test.js",
       "expectRed": "Friday is Friday"
     },
@@ -50,8 +50,8 @@
       "id": "L6",
       "mutant": "Python: a midnight stamp is an instant again",
       "file": "api/services/indicator_compute.py",
-      "from": "or float(t) % 86400 != 0:",
-      "to": "or True:",
+      "from": "    if float(t) % 86400 != 0:",
+      "to": "    if True:",
       "rail": "python -m pytest -q tests/test_daily_bar_date.py",
       "expectRed": "test_friday_is_friday"
     },

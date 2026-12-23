@@ -2590,6 +2590,12 @@ def _make_delta_tarball(now: Optional[int] = None) -> Optional[bytes]:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+#: How `upload_delta` builds: None = `_make_delta_tarball`, in this process. The worker puts its own-process builder here
+#: (`worker_main._start_uploader`: data_sync_delta_child.build). Set from outside, so that bars-api, which runs this
+#: module and never uploads, does not hold that code.
+DELTA_BUILDER = None
+
+
 def _prune_old_deltas(keep_list) -> int:
     """Delete delta objects whose ts is not in keep_list. Best-effort."""
     client = _client()
@@ -2621,7 +2627,7 @@ def upload_delta(now: Optional[int] = None) -> Optional[str]:
     if not (client and bucket):
         return None
     try:
-        data = _make_delta_tarball(now=now)
+        data = (DELTA_BUILDER or _make_delta_tarball)(now=now)
     except SnapshotIntegrityError as e:
         logger.error(f"[data_sync] delta REFUSED by integrity gate — not uploading: {e}")
         return None

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  matchChartOn, leadChartWidget, chartLookTheme, leadChartLook, editsOwnLook,
+  matchChartOn, leadChartWidget, leadChartId, chartLookTheme, leadChartLook, editsOwnLook,
   applyLookToWidgets, globalPrefWrites, followingTypes, placeGlobalPrefWidgets, followsChart,
 } from './matchChartLook'
 import { CHART_THEME_BY_ID, mapThemeToWidgetSettings, resolveGlobalPrefSettings, tagAppTheme, themeWithAppSurface } from '../../components/chart/chartThemes'
@@ -121,5 +121,25 @@ describe('paintedSurface (UCT header colour)', () => {
     document.body.appendChild(body)
     expect(paintedSurface(body)).toBe('rgb(23, 24, 27)')
     body.remove()
+  })
+})
+
+describe('the board follows the main chart the member chose (2026-12-23)', () => {
+  const solid = (id, bg, extra = {}) => ({ id, type: 'chart', x: 0, y: 0, opts: { settings: { bgMode: 'solid', background: bg }, ...extra } })
+  const b = { ...solid('b', '#222222', { chartTabs: [{ id: 't1', settings: { bgMode: 'solid', background: '#333333' } }] }), x: 6 }
+  const news = { id: 'n', type: 'news', x: 0, y: 9, opts: {}, wtabs: [{ id: 'wt', type: 'chart', opts: { settings: { bgMode: 'solid', background: '#444444' } } }] }
+  const layout = { widgets: [solid('a', '#111111'), b, news] }
+  it.each([[null, 'a', '#111111'], ['["b"]', 'b', '#222222'], ['["b:t1"]', 'b', '#333333'], ['["n:wt"]', 'n:wt', '#444444'], ['["gone"]', 'a', '#111111']])('choice %s: %s leads', (raw, id, bg) => {
+    expect(leadChartId(layout, raw)).toBe(id)
+    expect(leadChartLook(layout, {}, raw).bg).toBe(bg)
+  })
+  it('a chart the board was linked to by name comes first, until that chart is gone', () => {
+    expect(leadChartId({ ...layout, matchChart: { on: true, chartId: 'a' } }, '["b"]')).toBe('a')
+    expect(leadChartLook({ ...layout, matchChart: { on: true, chartId: 'a' } }, {}, '["b"]').bg).toBe('#111111')
+    expect(leadChartId({ ...layout, matchChart: { on: true, chartId: 'zz' } }, '["b"]')).toBe('b')
+  })
+  it('a chosen chart with no settings of its own leads with the seed', () => {
+    const l = { widgets: [solid('a', '#111111'), { id: 'c', type: 'chart', x: 6, y: 0, opts: {} }] }
+    expect(leadChartLook(l, { bgMode: 'solid', background: '#555555' }, '["c"]').bg).toBe('#555555')
   })
 })

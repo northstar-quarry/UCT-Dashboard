@@ -12,6 +12,7 @@ import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
 import CompassAssistButton from '../voice/CompassAssistButton'
 import UIcon from '../ui/UIcon'
+import haptics from './haptics'
 import styles from './TickerHubSheet.module.css'
 import Input from '../ui/Input'
 import Select from '../ui/Select'
@@ -23,7 +24,7 @@ import TickerActionsMenu, { useTickerActions } from '../TickerActions'
 import MoreDoor from './MoreDoor'
 import SendToPhone from '../SendToPhone'
 // quoteCore, not quoteFormat: this sheet is in the entry chunk (Notebook first open); see quoteCore.js.
-import { quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quoteCore'
+import { quoteChange, quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quoteCore'
 
 // The stock page (top-tier audit #13, StockPage.jsx): the session line + the SAME chart the /charts workspace renders
 // (ChartPane) + its range tabs, and below the actions the key stats, About, Earnings and News. ONE lazy chunk, loaded
@@ -31,6 +32,12 @@ import { quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quot
 // by Layout). Both blocks come from the same module, so the second costs no second request.
 const loadStockPage = () => import('./StockPage')
 const HUB_TONE = { up: styles.up, down: styles.down, flat: styles.flat, none: styles.flat }
+/** "+$1.23 (+0.45%)", or the percent alone when the row has no dollar change, or a no-break space for neither. */
+function hubMove(row) {
+  const pct = quotePercent(row?.change_pct, { absent: '' })
+  const usd = quoteChange(row?.change, { price: row?.price, dollar: true, absent: '' })
+  return pct ? (usd ? `${usd} (${pct})` : pct) : '\u00a0'
+}
 const StockChartBlock = lazy(() => loadStockPage().then((m) => ({ default: m.StockChartBlock })))
 const StockSections = lazy(() => loadStockPage().then((m) => ({ default: m.StockSections })))
 const FundamentalSnapshot = lazy(() => import('../FundamentalSnapshot'))
@@ -136,6 +143,7 @@ function TickerHubBody({ sym, onClose }) {
     const refused = alertRefusal(await createAlert(sym, p, alertDir))
     setAlertRefused(refused)
     if (refused) return
+    haptics.success()  // Lane AL (round 3, #3): a saved alert is felt, as in the phone alert sheet
     setAlertPrice('')
     setAlertOpen(false)
   }
@@ -162,11 +170,12 @@ function TickerHubBody({ sym, onClose }) {
         <div className={styles.quote} data-hub-quote={live?.price != null ? 'live' : 'pending'}>
           {live?.price != null ? (
             <>
-              {/* lib/presentation/quoteFormat: "$1,234.56" / "$0.0045" and "+1.23%" / "0.00%" (grey), the same text
-                  every phone screen writes for this quote. The change span is always laid out (an unknown change is
-                  blank, never a green "+0.00%"), so the row keeps one shape. */}
+              {/* lib/presentation/quoteFormat: "$1,234.56" / "$0.0045" and the day's move, "+$1.23 (+0.45%)" (the
+                  dollars at the price's own precision, Robinhood's line) / "0.00%" (grey), the same text every phone
+                  screen writes for this quote. The change span is always laid out (an unknown change is blank, never a
+                  green "+0.00%"; no dollar figure = the percent alone), so the row keeps one shape. */}
               <span className={styles.price}>{quotePrice(live.price, { dollar: true })}</span>
-              <span className={HUB_TONE[quoteTone(live.change_pct)]}>{quotePercent(live.change_pct, { absent: ' ' })}</span>
+              <span className={HUB_TONE[quoteTone(live.change_pct)]}>{hubMove(live)}</span>
             </>
           ) : (
             <>

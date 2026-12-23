@@ -1,0 +1,123 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(engine 140) a name whose formula grows too large to write out refuses by name, once, and is drawn bar by bar; under a call with a memory a warm-up's doubt ends where the memory does, in both lanes.",
+ "mutants": [
+  {
+   "id": "WOB-1",
+   "mutant": "the bound is gone",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (writtenOutPast(res, PINE_WRITTEN_OUT_MAX)) throw",
+   "to": "if (false) throw",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/writtenOutBound.test.js",
+   "expectRed": "the bound: 65,535 terms are written out"
+  },
+  {
+   "id": "WOB-2",
+   "mutant": "the bound is half as high",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "PINE_WRITTEN_OUT_MAX = 100000",
+   "to": "PINE_WRITTEN_OUT_MAX = 50000",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/writtenOutBound.test.js",
+   "expectRed": "the bound: 65,535 terms are written out"
+  },
+  {
+   "id": "WOB-3",
+   "mutant": "the refusal does not say where the script can be drawn",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  refusal.route = 'runtime'\n  refusal.writtenOut",
+   "to": "  refusal.writtenOut",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/writtenOutBound.test.js",
+   "expectRed": "refused by name in moments"
+  },
+  {
+   "id": "WOB-4",
+   "mutant": "a name found too large is written out again at every read",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (tooLong) {\n",
+   "to": "    if (false) {\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/writtenOutBound.test.js",
+   "expectRed": "a name found too large is not written out again"
+  },
+  {
+   "id": "WOB-5",
+   "mutant": "each flag that reads it writes it out again",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(!!x.plain && !!y.plain && (!past || x.plain === y.plain))",
+   "to": "(!!x.plain && x.plain === y.plain)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/writtenOutBound.test.js",
+   "expectRed": "a name found too large is not written out again"
+  },
+  {
+   "id": "WOB-6",
+   "mutant": "a name too large in one build is refused in every build",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(!past || x.plain === y.plain)",
+   "to": "true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/writtenOutBound.test.js",
+   "expectRed": "a name too large in one build may fit in another"
+  },
+  {
+   "id": "WOB-7",
+   "mutant": "the read of a past is not noted",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    if (this.env.has(name)) this.pastReads += 1\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/writtenOutBound.test.js",
+   "expectRed": "a name too large in one build may fit in another"
+  },
+  {
+   "id": "WOB-8",
+   "mutant": "a call's argument is remembered for every call",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "resolver.frames.length === 0 ? WRITTEN_OUT_BEFORE.get(bound) : undefined",
+   "to": "true ? WRITTEN_OUT_BEFORE.get(bound) : undefined",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/writtenOutBound.test.js",
+   "expectRed": "a function's argument is its own call's"
+  },
+  {
+   "id": "WOB-9",
+   "mutant": "the doubt under a memory never ends",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "const reached = unbounded ? carried() : null",
+   "to": "const reached = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/barIndexShift.test.js",
+   "expectRed": "each is served from the first bar whose count is all certain bars"
+  },
+  {
+   "id": "WOB-10",
+   "mutant": "only the test asked about is uncertain",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "(x) => wanted.has(x), (x) => doubtOf(wanted.get(x))",
+   "to": "(x) => x === found[0].t.node, (x) => doubtOf(wanted.get(x))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/barIndexShift.test.js",
+   "expectRed": "this lane reproduces the fixture"
+  },
+  {
+   "id": "WOB-11",
+   "mutant": "nothing is uncertain in the walk",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "(x) => wanted.has(x), (x) => doubtOf(wanted.get(x)), 'bar-index:early-bars') ||",
+   "to": "(x) => wanted.has(x), () => null, 'bar-index:early-bars') ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/barIndexShift.test.js",
+   "expectRed": "each is served from the first bar whose count is all certain bars"
+  },
+  {
+   "id": "WOB-12",
+   "mutant": "Python: the doubt under a memory never ends",
+   "file": "api/services/ast_interpret.py",
+   "from": "reached = carried() if unbounded else None",
+   "to": "reached = None",
+   "rail": "python -m pytest -q tests/test_ast_bar_index_shift_parity.py",
+   "expectRed": "test_the_python_lane_reproduces_the_js_lane"
+  },
+  {
+   "id": "WOB-13",
+   "mutant": "Python: every bar under a count is served",
+   "file": "api/services/ast_interpret.py",
+   "from": "dict(o, chartClockSink=None, withheldBarsSink=None),\n                                      lambda x: id(x) in wanted,",
+   "to": "dict(o, chartClockSink=None, withheldBarsSink=None),\n                                      lambda x: False,",
+   "rail": "python -m pytest -q tests/test_ast_bar_index_shift_parity.py",
+   "expectRed": "test_the_python_lane_reproduces_the_js_lane"
+  }
+ ]
+}

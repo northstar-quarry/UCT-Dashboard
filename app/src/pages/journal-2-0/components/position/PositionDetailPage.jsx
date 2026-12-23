@@ -232,12 +232,12 @@ export default function PositionDetailPage() {
         </div>
         <div className={styles.priceBlock}>
           {Number.isFinite(price)
-            ? <div className={styles.price}>{money(price)}</div>
+            ? <div className={styles.price}>{/* privacy: price */ money(price)}</div>
             : <SkeletonLine width="110px" height={28} />}
           {Number.isFinite(changePct) && (
             <div className={`${styles.change} ${up ? styles.pos : styles.neg}`}>
               <span aria-hidden="true">{up ? '▲' : '▼'}</span>
-              {' '}{moneySigned(changeDollar)} ({percent(changePct, { dp: 2, signed: true, isRatio: false })})
+              {' '}{/* privacy: the stock's change per share, market data */ moneySigned(changeDollar)} ({percent(changePct, { dp: 2, signed: true, isRatio: false })})
               <span className={styles.changeLabel}> Today</span>
             </div>
           )}
@@ -378,24 +378,26 @@ export default function PositionDetailPage() {
 function YourPositionGrid({ model }) {
   const sign = (n) => (n > 0 ? styles.pos : n < 0 ? styles.neg : '')
   const cells = [
-    { label: model.side === 'Short' ? 'Shares (short)' : 'Shares', value: String(model.shares ?? '—') },
-    { label: 'Market value', value: model.marketValue == null ? '—' : money(model.marketValue) },
-    { label: 'Average cost', value: model.avgCost == null ? '—' : money(model.avgCost) },
+    { label: model.side === 'Short' ? 'Shares (short)' : 'Shares', value: String(model.shares ?? '—'), isPrivate: true },
+    { label: 'Market value', isPrivate: true, value: model.marketValue == null ? '—' : /* privacy: cell marked private; rendered in a data-private value */ money(model.marketValue) },
+    { label: 'Average cost', value: model.avgCost == null ? '—' : /* privacy: price */ money(model.avgCost) },
     { label: 'Portfolio diversity', value: model.diversityPct == null ? '—' : percent(model.diversityPct, { dp: 2 }) },
     {
       label: "Today's return",
+      isPrivate: true,
       value: model.todayDollar == null ? '—' : (
         <span className={sign(model.todayDollar)}>
-          {moneySigned(model.todayDollar)}
+          {/* privacy: cell marked private; rendered in a data-private value */ moneySigned(model.todayDollar)}
           {model.todayPct != null && <> ({percent(model.todayPct, { dp: 2, signed: true })})</>}
         </span>
       ),
     },
     {
       label: 'Total return',
+      isPrivate: true,
       value: model.totalReturnDollar == null ? '—' : (
         <span className={sign(model.totalReturnDollar)}>
-          {moneySigned(model.totalReturnDollar)}
+          {/* privacy: cell marked private; rendered in a data-private value */ moneySigned(model.totalReturnDollar)}
           {model.totalReturnPct != null && <> ({percent(model.totalReturnPct, { dp: 2, signed: true })})</>}
         </span>
       ),
@@ -406,7 +408,7 @@ function YourPositionGrid({ model }) {
       {cells.map((c) => (
         <div key={c.label} className={styles.posCell}>
           <div className={styles.posLabel}>{c.label}</div>
-          <div className={styles.posValue}>{c.value}</div>
+          <div className={styles.posValue} data-private={c.isPrivate || undefined}>{c.value}</div>
         </div>
       ))}
     </div>

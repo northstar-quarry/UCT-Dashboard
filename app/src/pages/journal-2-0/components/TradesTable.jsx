@@ -116,11 +116,11 @@ function cellFor(key, trade, opts) {
     case 'shares':
       return fmtShares(trade.shares, !Number.isInteger(trade.shares))
     case 'entryPrice':
-      return money(trade.entryPrice)
+      return /* privacy: price */ money(trade.entryPrice)
     case 'entryDate':
       return dateShort(trade.entryDate)
     case 'exitPrice':
-      return money(trade.exitPrice)
+      return /* privacy: price */ money(trade.exitPrice)
     case 'exitDate':
       return dateShort(trade.exitDate)
     case 'pnlDollar':
@@ -130,20 +130,20 @@ function cellFor(key, trade, opts) {
             trade.pnlDollar > 0 ? styles.pos : trade.pnlDollar < 0 ? styles.neg : ''
           }
         >
-          {moneySigned(trade.pnlDollar)}
+          {/* privacy: pnlDollar is in PRIVATE_COLUMNS, rendered in a data-private span */ moneySigned(trade.pnlDollar)}
         </span>
       )
     case 'pnlDollarNet': {
       const net = trade.pnlDollarNet ?? trade.pnlDollar
       return (
         <span className={net > 0 ? styles.pos : net < 0 ? styles.neg : ''}>
-          {moneySigned(net)}
+          {/* privacy: pnlDollarNet is in PRIVATE_COLUMNS, rendered in a data-private span */ moneySigned(net)}
         </span>
       )
     }
     case 'fees':
       return trade.fees && trade.fees > 0
-        ? <span>{moneySigned(-trade.fees)}</span>
+        ? <span>{/* privacy: fees is in PRIVATE_COLUMNS, rendered in a data-private span */ moneySigned(-trade.fees)}</span>
         : dash
     case 'pnlPercent':
       return (
@@ -160,7 +160,7 @@ function cellFor(key, trade, opts) {
     case 'holdDays':
       return holdDaysDisplay(trade.holdDays)
     case 'originalStop':
-      return money(trade.originalStop)
+      return /* privacy: price (the stop level) */ money(trade.originalStop)
     case 'setup': {
       // Inline setup tagging — equity trades only. Option rows are backed by a
       // strategy id (not a j2_trades row), so they stay read-only text.
@@ -244,7 +244,7 @@ function TradeCard({ trade, onRowAction, reviewedIds, planStatuses }) {
         </span>
       </div>
       <div className={styles.cardMeta}>
-        {!trade.isOption && trade.side === 'Short' ? 'Short ' : ''}<span data-private>{fmtShares(trade.shares, !Number.isInteger(trade.shares))}</span> @ {money(trade.entryPrice)} → {money(trade.exitPrice)}
+        {!trade.isOption && trade.side === 'Short' ? 'Short ' : ''}<span data-private>{fmtShares(trade.shares, !Number.isInteger(trade.shares))}</span> @ {/* privacy: price; the share count is marked */ money(trade.entryPrice)} → {money(trade.exitPrice)}
       </div>
       <div className={styles.cardMeta}>
         {dateShort(trade.entryDate)} – {dateShort(trade.exitDate)}

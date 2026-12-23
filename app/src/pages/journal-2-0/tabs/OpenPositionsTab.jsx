@@ -52,6 +52,7 @@ import {
 } from '../../../lib/journal-2-0'
 import styles from './OpenPositionsTab.module.css'
 import DefaultSizeMarker from '../../../components/account/DefaultSizeMarker'
+import { hideIfPrivate } from '../../../lib/privacyMode'
 
 const COLUMN_STORAGE_KEY = 'uct.j2.openPositions.columns'
 const VIEW_STORAGE_KEY = 'uct.j2.openPositions.view'
@@ -211,9 +212,9 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     const res = await jsonFetch(`/api/j2/positions/${position.id}/close`, 'POST', payload)
     await refreshPositions()
     invalidateJournal(mutate)   // the new closed trade, and every number made from it
-    const pnlStr = moneySigned(res.trade.pnlDollar)
+    const pnlStr = /* privacy: toast text */ hideIfPrivate(moneySigned(res.trade.pnlDollar))
     showToast(
-      `Closed ${payload.shares} of ${position.symbol} @ ${money(payload.exitPrice)} — ${pnlStr}`,
+      `Closed ${hideIfPrivate(String(payload.shares))} of ${position.symbol} @ ${/* privacy: price; the P&L part is switched by privacyShowing() */ money(payload.exitPrice)} — ${pnlStr}`,
       'success',
     )
     // Spec §10.5: switch to Trade Journal tab on close. Delegated to parent.
@@ -432,7 +433,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
             <>
               <p>
                 Permanently delete the <strong>{deleteTarget.symbol}</strong> {deleteTarget.side.toLowerCase()} position
-                ({deleteTarget.shares} shares @ {money(deleteTarget.entryPrice)})?
+                ({deleteTarget.shares} shares @ {/* privacy: price */ money(deleteTarget.entryPrice)})?
               </p>
               <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
                 Trades written from this position stay in the Journal — only

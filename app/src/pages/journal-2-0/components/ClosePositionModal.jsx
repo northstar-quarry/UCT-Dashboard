@@ -100,7 +100,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
         <div className={styles.body}>
           <div className={styles.infoBanner}>
             <span>Remaining: <strong>{position.shares}</strong></span>
-            <span>Entry: <strong>{money(position.entryPrice)}</strong></span>
+            <span>Entry: <strong>{/* privacy: price */ money(position.entryPrice)}</strong></span>
             {/* ⛔ `realStop`, NOT `activeStop`. A manual row created without a
                 stop carries `stopPrice = 0.0` (positions.py seeds it; the
                 column is NOT NULL), and this dialog rendered it as
@@ -110,7 +110,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
                 last surface holding the other answer, and it made
                 calculations.js's "the predicate every surface should ask"
                 claim false. */}
-            <span>Stop: <strong>{realStop(position) == null ? '—' : money(realStop(position))}</strong></span>
+            <span>Stop: <strong>{realStop(position) == null ? '—' : /* privacy: price */ money(realStop(position))}</strong></span>
           </div>
 
           <div className={styles.grid2}>
@@ -200,7 +200,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
 
           {preview && (
             <div className={styles.infoBanner}>
-              <span>Preview P&amp;L: <strong>{moneySigned(preview.pnlD)}</strong></span>
+              <span>Preview P&amp;L: <strong data-private>{moneySigned(preview.pnlD)}</strong></span>
               <span>R-multiple: <strong>{rMultiple(preview.r)}</strong></span>
             </div>
           )}

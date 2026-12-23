@@ -206,7 +206,7 @@ mark.uct-hl-blue { background-color: var(--info-border); }
 .ProseMirror [data-type="callout"][data-variant="info"] .uctCalloutPick { color: var(--info); }
 .ProseMirror [data-type="callout"][data-variant="success"] .uctCalloutPick { color: var(--gain); }
 .ProseMirror [data-type="callout"][data-variant="warning"] .uctCalloutPick { color: var(--warn); }
-.ProseMirror [data-type="callout"][data-variant="danger"] .uctCalloutPick { color: var(--loss); }
+.ProseMirror [data-type="callout"][data-variant="danger"] .uctCalloutPick { color: var(--error); }
 .ProseMirror .uctCalloutIcon { position: relative; }
 .ProseMirror .uctCalloutPick {
   display: inline-flex;
@@ -262,7 +262,7 @@ mark.uct-hl-blue { background-color: var(--info-border); }
 .ProseMirror .uctCalloutOption[data-variant="info"] .uctCalloutOptionIcon { color: var(--info); }
 .ProseMirror .uctCalloutOption[data-variant="success"] .uctCalloutOptionIcon { color: var(--gain); }
 .ProseMirror .uctCalloutOption[data-variant="warning"] .uctCalloutOptionIcon { color: var(--warn); }
-.ProseMirror .uctCalloutOption[data-variant="danger"] .uctCalloutOptionIcon { color: var(--loss); }
+.ProseMirror .uctCalloutOption[data-variant="danger"] .uctCalloutOptionIcon { color: var(--error); }
 .ProseMirror .uctCalloutOption[data-variant="note"] .uctCalloutOptionIcon { color: var(--ut-gold); }
 .ProseMirror .uctCalloutOptionIcon { display: inline-flex; }
 
