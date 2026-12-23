@@ -1150,3 +1150,62 @@ body {
   white-space: nowrap;
   border-width: 0;
 }
+
+/* ── UP / DOWN COLOURS: the member's colour-blind option (lib/displayPrefs.js, Settings > Appearance) ──────────────
+   `data-updown` on <html> re-points the up/down tokens; with no attribute (the default, green/red) nothing here applies.
+   Everything that colours a move through a token follows: --gain/--loss and their tints, the text inks
+   --success-ink/--danger-ink, and so --m-up/--m-down/--m-up-ink/--m-down-ink (mobileTokens.css reads these).
+   The candle hues are the "Blue / Orange" chart theme's own (chartThemes.js), so a member who also picks that chart
+   theme sees one pair everywhere. The TEXT inks are lifted a step: every one clears 4.5:1 on --bg, --bg-surface,
+   --bg-elevated, --bg-hover and the Signature card in every dark theme, and on the light family's surfaces
+   (styles/upDownPalettes.test.js). ⛔ --loss is also the error colour (--color-danger), so errors read orange here:
+   still the warning hue, never green (which is why "red up / green down" is not offered). */
+:root[data-updown="blue-orange"] {
+  --gain: #2f9bff;
+  --gain-bg: #2f9bff15;
+  --gain-border: #2f9bff35;
+  --loss: #ff8c1a;
+  --loss-bg: #ff8c1a15;
+  --loss-border: #ff8c1a35;
+  --success-ink: #5aadff;
+  --danger-ink: #ff9d45;
+  --on-gain: #000000;
+  --on-loss: #000000;
+}
+:root[data-updown="blue-orange"][data-theme="light"] {
+  --gain: #1d5fc4;
+  --gain-bg: #1d5fc414;
+  --gain-border: #1d5fc438;
+  --loss: #a35100;
+  --loss-bg: #a3510014;
+  --loss-border: #a3510038;
+  --success-ink: #1a56b0;
+  --danger-ink: #9a4c00;
+  --on-gain: #ffffff;
+  --on-loss: #ffffff;
+}
+
+/* ── PRIVACY MODE: the member's own money hidden on screen (lib/privacyMode.js, Settings > Appearance, the eye) ──────
+   An element marked `data-private` keeps its box (visibility, so nothing reflows) but its number is not drawn and not
+   read aloud; "••••" stands in, in a neutral ink so a gain's green or a loss's red does not give the sign away. The
+   plain `content` line is for an engine without alt text in `content`. Rail: components/a11y/privacyMode.test.jsx. */
+:root[data-privacy="on"] [data-private] {
+  position: relative;
+  visibility: hidden;
+}
+:root[data-privacy="on"] [data-private]::after {
+  content: '\2022\2022\2022\2022';
+  content: '\2022\2022\2022\2022' / 'hidden';
+  visibility: visible;
+  position: absolute;
+  inset: 0;
+  display: block;
+  white-space: nowrap;
+  color: var(--text-muted);
+  letter-spacing: 0.06em;
+}
+/* a chart whose axis is the member's money (an equity curve in dollars): blurred, not removed */
+:root[data-privacy="on"] [data-private-chart] {
+  filter: blur(10px);
+  pointer-events: none;
+}

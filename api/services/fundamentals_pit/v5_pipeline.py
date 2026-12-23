@@ -45,6 +45,10 @@ _LEGACY_UPSTREAM_FAILED = "periodic filing still has no facts in companyfacts af
 # observed rate a business day expects 58/252 = 0.23 new withholdings. A batch spanning d business days is held when
 # its count k has Poisson tail P(X >= k | lambda = 0.23 d) < 0.001 -- i.e. far outside anything history produced.
 # (d = 1 -> hold at 4; d = 5 -> 7; d = 7 -> 8; tested.) Individual events are classified per company (v5_validate).
+# The rail counts what the batch would PUBLISH. A quarantined company keeps its parent version, so its withholding
+# reaches nobody. MEASURED 2026-12-22: counting quarantined ones held EVERY batch from 2026-11-04 on (22 counted, 18 of
+# them quarantined for lost split rows, 4 publishable against a threshold of 19) while 3,559 companies waited. It could
+# not clear itself: quarantined companies are re-derived, and re-counted, in every later batch.
 WITHHOLD_RATE_PER_BUSINESS_DAY = 58 / 252
 WITHHOLD_ANOMALY_P = 0.001
 
@@ -449,9 +453,12 @@ def run_batch(kind: str, *, target, p: dict | None = None, now: float | None = N
         p_lf = ((parent.get("horizon") or {}).get("latest_filing") or {}).get("public_at")
         n_lf = conn.execute("SELECT max(public_at) FROM filing").fetchone()[0]
         span = len(DISC.business_days(dt.datetime.fromtimestamp(p_lf, ET).date(), dt.datetime.fromtimestamp(n_lf, ET).date()))             if p_lf and n_lf else 1
-        newly_withheld = [w for w in flips if w["direction"] == "withheld"]
+        held_back = set(quarantined)
+        all_withheld = [w for w in flips if w["direction"] == "withheld"]
+        newly_withheld = [w for w in all_withheld if w["cik"] not in held_back]
         thr = withholding_anomaly_threshold(span)
         b.rec["withholding_rail"] = {"span_business_days": max(1, span), "threshold": thr, "newly_withheld": len(newly_withheld),
+                                     "withheld_but_quarantined": len(all_withheld) - len(newly_withheld),
                                      "rate_per_business_day": round(WITHHOLD_RATE_PER_BUSINESS_DAY, 4), "p": WITHHOLD_ANOMALY_P}
         if len(newly_withheld) >= thr:
             batch_errors.append(f"withholding anomaly: {len(newly_withheld)} companies newly withheld over {max(1, span)} "
@@ -474,6 +481,7 @@ def run_batch(kind: str, *, target, p: dict | None = None, now: float | None = N
         b.rec["horizon"] = horizon
         if batch_errors:
             b.state("WITHHELD", finished_at=int(time.time()))
+            write_status(conn, target, p, b.rec)            # a held batch must SAY so: status.json read CURRENT for 7 weeks
             return b.rec
         if not changed:
             if unchanged:

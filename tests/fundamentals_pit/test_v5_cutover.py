@@ -337,6 +337,41 @@ def test_a_withholding_cluster_holds_the_batch(env, monkeypatch):
     assert PUB.read_current(env["t"]) == cur0
 
 
+def test_a_held_batch_says_so_in_the_status_file(env, monkeypatch):
+    """MEASURED 2026-12-22: a held batch wrote no status, so status.json still read as it did on 2026-11-04."""
+    monkeypatch.setattr(P, "ticker_index", lambda conn: {})
+    rec = _batch(env, FACTS + [NEWQ], ACCNS + [NEWQ_ACCN], [{"accn": "A-24-2", "cik": CIK, "form": "10-Q"}])
+    assert rec["state"] == "WITHHELD"
+    assert json.load(open(env["p"]["status"]))["state"] == "WITHHELD"
+
+
+def test_quarantined_companies_do_not_count_toward_the_withholding_cluster(env, monkeypatch):
+    """MEASURED 2026-12-22: 18 quarantined companies (their old version is kept) held 3,559 others for seven weeks."""
+    cur0 = PUB.read_current(env["t"])
+    real = VAL.validate_company
+    def fake(conn, cik, **kw):
+        r = real(conn, cik, **kw)
+        r["ok"], r["errors"] = False, {"UNEXPLAINED_WITHHOLDING_CHANGE": 1}
+        r["withholding"] = {"cik": cik, "direction": "withheld", "classification": "UNEXPLAINED", "triggering_filings": [],
+                            "affected_metric_families": [], "previously_served_points_removed": 0}
+        return r
+    monkeypatch.setattr(VAL, "validate_company", fake)
+    monkeypatch.setattr(PL, "withholding_anomaly_threshold", lambda span: 1)
+    rec = _batch(env, FACTS + [NEWQ], ACCNS + [NEWQ_ACCN], [{"accn": "A-24-2", "cik": CIK, "form": "10-Q"}])
+    assert rec["validation"]["batch_errors"] == [] and rec["validation"]["quarantined"] == [CIK]
+    assert rec["withholding_rail"]["newly_withheld"] == 0 and rec["withholding_rail"]["withheld_but_quarantined"] == 1
+    assert PUB.read_current(env["t"]) == cur0                                 # the quarantined company never moved
+
+
+def test_a_held_daily_batch_is_told_to_ops_once_a_day_and_never_by_the_ten_minute_cycle():
+    from api.services.fundamentals_pit import schedule as SCH
+    held = {"state": "WITHHELD", "validation": {"changed": 3559, "batch_errors": ["withholding anomaly: 22"]}}
+    assert SCH.held_alert_text("cycle", held) is None
+    assert SCH.held_alert_text("daily", {"state": "PUBLISHED"}) is None
+    text = SCH.held_alert_text("daily", held)
+    assert "3559 companies are waiting" in text and "withholding anomaly: 22" in text
+
+
 def test_a_ledger_that_loses_split_rows_is_never_an_explanation():
     """MEASURED 2026-09-30: SEC dropped old tickers (PHGE, BTOG, RAY) from three companies' submissions; the ledger
     (keyed by current tickers) lost genuine reverse splits and per-share history re-based / was withheld."""

@@ -203,7 +203,7 @@ function EquityRow({ row, spark, thesisChip }) {
             </span>
           )}
           <span className={styles.shares}>
-            {row.side === 'Short' ? `Short ${row.shares}` : `${row.shares} shares`}
+            {row.side === 'Short' ? 'Short ' : ''}<span data-private>{row.shares}</span>{row.side === 'Short' ? '' : ' shares'}
           </span>
         </div>
         <div className={styles.spark}>

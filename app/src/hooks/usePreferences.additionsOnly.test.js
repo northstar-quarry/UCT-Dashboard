@@ -163,6 +163,12 @@ const BASELINE_KEYS = {
   // ⭐ 2026-12-19 (fix/master-red-mobile-merge): the mobile Today page's widget order and visibility
   // (pages/today/Today.jsx, TODAY_LAYOUT_KEY), literal at the call site as terminal_layout is. A JSON object.
   today_layout: 'structured',
+  // Lane A 2026-12-22: Settings > Appearance "Up and down colours" (pages/settings/DisplayCard.jsx). One of the
+  // closed strings 'green-red' / 'blue-orange' (api/routers/auth.py _CLOSED_VALUES), so a scalar.
+  updown_colors: 'scalar',
+  // Lane A 2026-12-22: privacy mode, 'on' / 'off' (components/a11y/PrivacyToggle.jsx and the Settings row in
+  // pages/settings/DisplayCard.jsx, literal at both call sites). A scalar.
+  privacy_mode: 'scalar',
   theme_tracker_settings: 'structured',
   volume_scan_lists: 'structured',
   watchlist_digest: 'structured',

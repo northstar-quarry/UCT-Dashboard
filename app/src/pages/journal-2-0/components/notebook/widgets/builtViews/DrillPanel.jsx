@@ -3,6 +3,8 @@ import { UNSAFE_NavigationContext } from 'react-router-dom'
 import Sheet from '../../../../../../components/mobile/Sheet'
 import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
 import { money, moneySigned, rMultiple } from '../../../../../../lib/journal-2-0/format'
+import { PRIVACY_MASK } from '../../../../../../lib/privacyMode'
+import usePrivacyOn from '../../../../../../components/a11y/usePrivacyOn'
 import { drillBuilt, failureText } from '../../../../lib/builtWidgets'
 import { tradeHref } from './builtModel'
 import { noteHref, openNoteInPlace } from '../../../../lib/noteHref'
@@ -36,31 +38,33 @@ export const drillNoteHref = noteHref
 const TITLE = (what) => (what ? `Behind ${what}` : 'The rows behind this')
 const PANEL_W = 360
 
-function rowText(sourceKey, r) {
+// `hide`: privacy mode is on, so the member's own dollars are not written.
+function rowText(sourceKey, r, hide = false) {
+  const signed = v => (hide ? PRIVACY_MASK : moneySigned(v))
   if (sourceKey === 'options_strategies') {
     // be drill._option_row: `label` the underlying, `label2` the strategy; an open one has no net, R or result yet.
     return [
       r.label || 'A strategy', r.label2, r.day,
-      typeof r.net === 'number' ? moneySigned(r.net) : null,
+      typeof r.net === 'number' ? signed(r.net) : null,
       typeof r.r === 'number' ? rMultiple(r.r) : null, r.result,
     ]
   }
   if (sourceKey === 'notes') return [r.label || 'Untitled note', r.day]     // be drill._note_row
   if (sourceKey === 'trading_days') {
     const n = Number(r.trades) || 0
-    return [r.day, moneySigned(r.net), `${n} ${n === 1 ? 'trade' : 'trades'}`]
+    return [r.day, signed(r.net), `${n} ${n === 1 ? 'trade' : 'trades'}`]
   }
   if (sourceKey === 'open_positions') {
     return [
       [r.symbol, r.side].filter(Boolean).join(' '), r.setup,
       typeof r.daysOpen === 'number' ? `${r.daysOpen} days open` : null,
-      typeof r.unrealised === 'number' ? moneySigned(r.unrealised) : null,
-      r.hasStop === false ? 'No stop set' : (typeof r.riskDollars === 'number' ? `${money(r.riskDollars)} at risk` : null),
+      typeof r.unrealised === 'number' ? signed(r.unrealised) : null,
+      r.hasStop === false ? 'No stop set' : (typeof r.riskDollars === 'number' ? `${hide ? PRIVACY_MASK : money(r.riskDollars)} at risk` : null),
     ]
   }
   return [
     [r.symbol, r.side].filter(Boolean).join(' '), r.day,
-    typeof r.net === 'number' ? moneySigned(r.net) : 'no data',
+    typeof r.net === 'number' ? signed(r.net) : 'no data',
     typeof r.r === 'number' ? rMultiple(r.r) : null, r.setup,
   ]
 }
@@ -91,6 +95,7 @@ const symbolOf = (sourceKey, r) => (
 const plainClick = (e) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
 function DrillBody({ params, state, onLink }) {
+  const hide = usePrivacyOn()
   const sourceKey = params?.sourceKey
   // The app router's history, when the widget is drawn inside it (null outside any router): a note or a strategy
   // opens through it on a plain click, as the note editor's own links do; a modified click is the browser's.
@@ -125,7 +130,7 @@ function DrillBody({ params, state, onLink }) {
       ) : (
         <ul className={styles.drillList} data-testid="built-drill-rows">
           {rows.map((r, i) => {
-            const parts = rowText(sourceKey, r).filter((x) => typeof x === 'string' && x)
+            const parts = rowText(sourceKey, r, hide).filter((x) => typeof x === 'string' && x)
             const head = parts[0] || 'A row'
             const link = rowLink(sourceKey, r)
             return (

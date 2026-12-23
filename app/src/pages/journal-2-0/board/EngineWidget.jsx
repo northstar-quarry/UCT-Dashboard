@@ -21,7 +21,8 @@ import { LOOKS } from './DayViews'
 import { FAILED_SENTENCE, FILTERED_OUT, LOADING_SENTENCE, NOT_APPLIED, unappliedScope } from './boardWords'
 import { lookOf, shapeRows, kindOf } from './widgetLook'
 import { setUntaggedAside } from './untagged'
-import { progressNoticeOf } from '../components/notebook/widgets/builtViews/builtModel'
+import { progressNoticeOf, withoutMoney } from '../components/notebook/widgets/builtViews/builtModel'
+import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import { useBoardPick } from '../lib/boardChart'
 import s from './Board.module.css'
 
@@ -31,6 +32,8 @@ const VIEWS = {
   // A board widget may draw a bar payload its own way (catalogue `look`): upright columns or a calendar heat map.
   ...Object.fromEntries(Object.entries(LOOKS).map(([k, V]) => [`bar:${k}`, V])),
 }
+// Views that are a picture of the figures: their shape says as much as their words.
+const DRAWN = new Set(['bar', 'line', 'scatter', 'heat'])
 const viewKey = (view, look) => (view === 'bar' && look && Object.hasOwn(VIEWS, `bar:${look}`) ? `bar:${look}` : view)
 /** The frame body's own padding (top and bottom), the gap between a widget's blocks, and the least change in the
  *  room worth a re-layout. */
@@ -45,6 +48,7 @@ export function lineRoom(bodyH, blocks, chartH) {
 }
 export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null, title = null, opts = null, symbols = false, rowName = null }) {
   const toChart = useBoardPick()
+  const hide = usePrivacyOn()
   const [drill, setDrill] = useState(null)
   const seq = useRef(0)
   const wrap = useRef(null)
@@ -76,7 +80,9 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
 
   if (!card) return <p className={s.wNote} role="status">{LOADING_SENTENCE}</p>
   if (!card.payload) return <p className={s.wNote} role="status">{(typeof card.message === 'string' && card.message) || FAILED_SENTENCE}</p>
-  const raw = card.payload
+  // Privacy mode: the member's dollars are out of the words before any view sees them, and a chart of them is blurred.
+  const raw = hide ? withoutMoney(card.payload) : card.payload
+  const masked = raw !== card.payload
   const view = typeof raw.view === 'string' && Object.hasOwn(VIEWS, raw.view) ? raw.view : 'number'
   // The member's own look for this widget (its settings window), and the rows in their order and count.
   const fine = lookOf(kindOf({ table: asTable, view, look }), opts)
@@ -97,7 +103,8 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
   // Nothing left after the board's own filters: a wider range or another trade is not what would bring it back.
   const filteredOut = Boolean(empty && asked && p.sourceKey === 'closed_trades' && Object.keys(asked).length > skipped.length)
   return (
-    <div className={s.wInner} ref={wrap} data-testid="engine-widget" data-view={view}>
+    <div className={s.wInner} ref={wrap} data-testid="engine-widget" data-view={view} data-masked={masked ? '' : undefined}
+      data-private-chart={masked && DRAWN.has(view) ? '' : undefined}>
       {filteredOut
         ? <p className={s.wNote}>{FILTERED_OUT}</p>
         : empty

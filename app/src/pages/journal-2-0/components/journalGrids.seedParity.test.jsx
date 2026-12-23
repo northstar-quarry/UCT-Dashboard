@@ -37,6 +37,11 @@
 // dateShort read it as a moment in New York (format.js, format.test.js). Dates and digests only; the empty states are
 // untouched.
 //
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-22 (privacy mode, top-tier audit round 2 Lane A). The member's own size and
+// dollars are wrapped in `<span data-private="true">` (lib/privacyMode.js masks them as dots while the mode is on):
+// Positions' Shares, P&L $, Risk $, B/E Sell and Heat cells, Trades' Shares, P&L $, Net P&L and Fees cells, read
+// off the snapshot diff tag by tag. Nothing else differs: the digests moved because they hash the whole table.
+//
 // What it pins, per grid, from ONE fixture built to hit every branch the
 // comparator has (null, '', ties that reach the tiebreak, text vs numeric, the
 // option row, the unstopped row, the unpriced row):

@@ -18,7 +18,7 @@ export default function OpenBookStats({ aggregates, noPrices, loading = false })
     <div className={styles.statGroup}>
       <StatPill label="Positions" value={aggregates.count} />
       {/* No price for any holding is "not known", never $0.00; no price for some is said beside the total. */}
-      <StatPill label="Value" value={noPrices ? '—' : <>{money(aggregates.value)}
+      <StatPill label="Value" value={noPrices ? '—' : <><span data-private>{money(aggregates.value)}</span>
         {aggregates.unpriced > 0 && <span className={styles.statSub}>({aggregates.unpriced} without a price)</span>}</>} />
       <StatPill
         label="Invested"
@@ -28,7 +28,7 @@ export default function OpenBookStats({ aggregates, noPrices, loading = false })
         label="Risk"
         value={
           <>
-            {money(aggregates.risk)}
+            <span data-private>{money(aggregates.risk)}</span>
             <span className={styles.statSub}>
               ({aggregates.riskPercent == null ? '—' : percent(aggregates.riskPercent, { dp: 2 })})
             </span>
@@ -39,7 +39,7 @@ export default function OpenBookStats({ aggregates, noPrices, loading = false })
         label="Heat"
         value={noPrices ? '—' :
           <>
-            {money(aggregates.heat)}
+            <span data-private>{money(aggregates.heat)}</span>
             <span className={styles.statSub}>
               ({aggregates.heatPercent == null ? '—' : percent(aggregates.heatPercent, { dp: 2 })})
             </span>
@@ -50,6 +50,7 @@ export default function OpenBookStats({ aggregates, noPrices, loading = false })
         label="Unrealized"
         value={noPrices ? '—' :
           <span
+            data-private
             className={
               aggregates.unrealized > 0
                 ? styles.pos

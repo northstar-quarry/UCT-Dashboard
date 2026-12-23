@@ -4,6 +4,7 @@
 // measure names, and its `measures` list says how each slot reads (`label`, `unit`, `kind`, `fmt`). Rows are
 // grouped with `Map` elsewhere, never plain objects, so a label like "__proto__" is an ordinary string here.
 import { money, moneySigned, percent, rMultiple } from '../../../../../../lib/journal-2-0/format'
+import { PRIVACY_MASK } from '../../../../../../lib/privacyMode'
 
 export const SLOTS = 3
 
@@ -88,12 +89,22 @@ export function cellSpeech(cell, measure) {
   return `${cell?.text ?? NO_DATA}${cell?.small ? `, ${SMALL_SAMPLE}` : ''}${from ? `, ${from}` : ''}`
 }
 
+/** A payload with the member's dollars taken out of its words (privacy mode, lib/privacyMode.js): every money figure
+ *  reads "••••" wherever a view writes it, the spoken labels and tooltips included. The payload is never changed, and
+ *  one with no money in it is returned as it is. Percents, R and counts stay. */
+export function withoutMoney(p) {
+  const ms = Array.isArray(p?.measures) ? p.measures : []
+  const own = x => x?.fmt === 'money' || x?.fmt === 'money_plain'
+  return ms.some(own) ? { ...p, measures: ms.map(x => (own(x) ? { ...x, fmt: 'private' } : x)) } : p
+}
+
 /** One value as text, by the measure's `fmt`. Never throws; a non-finite value is "no data". */
 export function fmtValue(v, fmt) {
   if (!finite(v)) return NO_DATA
   switch (fmt) {
     case 'money': return moneySigned(v)
     case 'money_plain': return money(v)
+    case 'private': return PRIVACY_MASK
     case 'pct': return percent(v, { isRatio: true, dp: 1 })
     case 'ratio': return v.toFixed(2)
     case 'pf': return v >= PF_CAP ? '5+' : v.toFixed(2)
@@ -123,6 +134,7 @@ export function compactValue(v, fmt) {
   }
   const signed = (x) => { const t = short(x); return t === null ? tiny() : `${sign}${t}` }
   switch (fmt) {
+    case 'private': return PRIVACY_MASK
     case 'money': return signed(a)
     case 'money_plain': return short(a) ?? '<0.01'   // unsigned by design
     case 'pct': { const r = Math.round(v * 100); return r === 0 && v !== 0 ? (v < 0 ? '>-1%' : '<1%') : `${r}%` }

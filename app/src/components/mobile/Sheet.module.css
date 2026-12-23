@@ -38,7 +38,11 @@
   max-height: min(92vh, 92dvh);
   padding-bottom: env(safe-area-inset-bottom);
   animation: slideUp var(--duration-normal) var(--ease-out);
+  /* A drag released short of dismissing springs back instead of jumping (the drag itself sets transition: none). */
+  transition: transform var(--duration-fast) var(--ease-out);
 }
+/* The header drags the sheet too (lane M): vertical travel is the sheet's, sideways scroll stays the page's. */
+.panel_bottom-sheet .header { touch-action: pan-x; }
 
 .panel_fullscreen {
   width: 100%;

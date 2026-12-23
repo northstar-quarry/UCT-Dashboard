@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import EngineWidget from './EngineWidget'
 import { FILTERED_OUT } from './boardWords'
 
@@ -21,3 +21,27 @@ describe('a board widget with nothing to show', () => {
     expect(screen.getByText('No notes match.')).toBeInTheDocument()
   })
 })
+
+describe('privacy mode', () => {
+  const P = { view: 'number', sourceKey: 'closed_trades', scope: {}, rows: [], measures: [{ label: 'Net P&L', fmt: 'money', kind: 'sum' }, { label: 'Win rate', fmt: 'pct', kind: 'avg' }],
+    value: { v1: 4812.5, n1: 9, s1: '', v2: 0.5, n2: 9, s2: '', n: 9 } }
+  const B = { ...P, view: 'bar', value: undefined, rows: [{ label: 'Flag', v1: 1500, n1: 9, s1: '', v2: 0.5, n2: 9, s2: '' }, { label: 'VCP', v1: -900, n1: 9, s1: '', v2: 0.4, n2: 9, s2: '' }] }
+  afterEach(() => { delete document.documentElement.dataset.privacy })
+  const words = c => c.innerHTML       // the spoken labels and tooltips too, not only what is drawn
+  it('writes none of the member\'s dollars, in any view, and keeps the percents', () => {
+    document.documentElement.dataset.privacy = 'on'
+    for (const payload of [P, B, { ...B, view: 'table' }, { ...B, view: 'list' }]) {
+      const { container, unmount } = render(<EngineWidget card={{ payload }} />)
+      expect(words(container), payload.view).not.toMatch(/4,?812|1,?500|\$|\b900\b/)
+      expect(words(container), payload.view).toMatch(/50\.0%/)
+      expect(container.querySelector('[data-testid="engine-widget"]').hasAttribute('data-private-chart'), payload.view).toBe(payload.view === 'bar')
+      unmount()
+    }
+  })
+  it('CONTROL: with it off they are written, and nothing is masked', () => {
+    const { container } = render(<EngineWidget card={{ payload: P }} />)
+    expect(words(container)).toMatch(/4,812/)
+    expect(container.querySelector('[data-masked]')).toBeNull()
+  })
+})
+
