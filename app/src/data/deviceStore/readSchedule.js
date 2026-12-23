@@ -88,6 +88,7 @@ export function noteTypedNames(t, owner = null) {
     // (another chart's search began typing: a new session, its names its own)
     const seen = _typed && (owner == null || _typed.owner == null || _typed.owner === owner) ? _typed.seen : new Set()
     if (top) seen.add(top)
+    if (ahead) seen.add(ahead)
     for (const s of others) seen.add(s)
     if (seen.size > 256) seen.delete(seen.values().next().value)
     _typed = { top, others, ahead, seen, owner }

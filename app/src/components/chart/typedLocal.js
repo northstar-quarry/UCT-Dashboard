@@ -36,7 +36,7 @@ import { canonicalTicker } from './symbolSearchModel'
 import { isKnownTicker, rankedCompletions, uniqueCompletion, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { typedGateMs } from './typedPace'
-import { batchDeviceReads, noteTypedNames } from '../../data/deviceStore/readSchedule'
+import { batchDeviceReads, noteTypedNames, answerMayWait } from '../../data/deviceStore/readSchedule'
 
 /** How many completions are read from the device per text. */
 export const TYPED_LOCAL_K = 3
@@ -252,16 +252,23 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
   // in this one slot, and the next text's guess (or none) replaces it there: a fast typist's prefixes never queue reads.
   let aheadBusy = false
   let aheadNext = null    // { s, tfs, opts }: the newest guess not yet read
+  let aheadCur = null     // the guess in the worker now
+  let aheadGen = 0
   const aheadRun = () => {
     const n = aheadNext
     aheadNext = null
+    aheadCur = n?.s ?? null
     if (!n || typeof deviceAhead !== 'function') { aheadBusy = false; return }
     aheadBusy = true
+    const gen = ++aheadGen
     const reads = n.tfs.map((t) => { try { return Promise.resolve(deviceAhead(n.s, t, n.opts)) } catch { return Promise.resolve(false) } })
-    Promise.allSettled(reads).then(aheadRun)
+    Promise.allSettled(reads).then(() => { if (gen === aheadGen) aheadRun() })
   }
   const ahead = (s, tfs, opts) => {
     aheadNext = s && tfs.length ? { s, tfs, opts } : null
+    // ⛔ (2026-12-23, readSchedule) a guess the member has typed past is not waited for: its answers are handed over only at
+    // an idle moment (the device client caches them as they land), so the slot is free for the newest guess now
+    if (aheadBusy && aheadCur && aheadNext) { let past = false; try { past = answerMayWait(aheadCur) } catch { past = false } if (past) aheadBusy = false }
     if (!aheadBusy) aheadRun()
   }
   return {

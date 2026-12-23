@@ -3,6 +3,8 @@
 //   TL1 the typed lane tells what is typed now: a text's top is on the path of the next key, the name typed through and the
 //       text's other completions are not; end() closes the session (nothing waits after it)
 //   TL2 a text's reads run inside one batch (batchOpen while the lane asks them)
+//   TL4 the guess slot (one guess in the worker at a time) is not held by a guess the member typed past (its answer waits for
+//       idle): the newest guess is read at once; (negative) a guess still on the path waits its turn as before
 //   TL3 the host's group reads for a typed name (primeTypedIntent) run inside one batch; (negative) with no board, nothing
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createTypedLocal } from './typedLocal'
@@ -43,6 +45,29 @@ describe('the typed lane tells the device client what is typed now', () => {
     expect(batchOpen(), 'open for the microtask turns of the task').toBe(true)
     for (let i = 0; i < 40; i++) await Promise.resolve()
     expect(batchOpen(), '...then closed').toBe(false)
+  })
+})
+
+describe('the guess slot', () => {
+  const guessLane = (aheads) => createTypedLocal({
+    deviceWarm: () => Promise.resolve(true), devicePaints: () => false, publish: () => true, settleMs: 80,
+    timers: { set: () => 1, clear: () => {} },
+    deviceAhead: (s) => { aheads.push(s); return new Promise(() => {}) },   // never answered (held, or slow)
+  })
+  it('TL4 a guess typed past frees the slot for the newest guess', () => {
+    const aheads = []
+    const t = guessLane(aheads)
+    t.report(['GOO', 'GOOG'], { ...ctx, alsoTfs: [], ahead: 'GOOG' })
+    expect(aheads).toEqual(['GOOG'])
+    t.report(['NVD', 'NVDA'], { ...ctx, alsoTfs: [], ahead: 'NVDA' })
+    expect(aheads, 'GOOG is typed past: NVDA is read now').toEqual(['GOOG', 'NVDA'])
+  })
+  it('TL4 (negative) a guess still on the path keeps the slot', () => {
+    const aheads = []
+    const t = guessLane(aheads)
+    t.report(['GOO', 'GOOG'], { ...ctx, alsoTfs: [], ahead: 'GOOG' })
+    t.report(['GOOG', 'GOOGL'], { ...ctx, alsoTfs: [], ahead: 'GOOGL' })   // GOOG is the top now: on the path
+    expect(aheads).toEqual(['GOOG'])
   })
 })
 
