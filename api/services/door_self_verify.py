@@ -234,6 +234,9 @@ class Verdict:
     advice: List[Finding] = field(default_factory=list)
     #: (2026-12-12, live check LC03) the outputs a table shows that are blank outside regular hours (`off_hours_cells`)
     off_hours: List[str] = field(default_factory=list)
+    #: (2026-12-22) the run's bar.trade book and the number of bars that run read, ``(book, bars)``, for the reply
+    #: (`door_reply_facts.with_trade_book`); None when no JavaScript run is behind this verdict
+    trade_book: Optional[tuple] = None
 
     @property
     def ok(self) -> bool:
@@ -3566,6 +3569,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
         v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None, full.get("alerts")), "results": result_rows(full.get("drawings")),
                    "drawn": drawn_fact(full.get("drawings"), rows)}
+        v.trade_book = (full.get("trades"), len(rows))
         v.facts.update(last_values(meta, cols, rows))   # ⭐⭐ (2026-12-19, dev ask M034) each plot's newest value
         v.record = run_record(meta, cols, full.get("drawings"))
         reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
@@ -3591,6 +3595,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                "lookahead_checked": v.facts.get("lookahead_checked", False),
                                "results": result_rows(full2.get("drawings")),
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
+                    v.trade_book = (full2.get("trades"), len(longer))
                     v.facts.update(last_values(meta2, cols2, longer))
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                     reached = (meta2, cols2)

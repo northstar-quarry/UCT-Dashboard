@@ -290,6 +290,78 @@ def reply_check_on() -> bool:
     return (os.environ.get(REPLY_CHECK_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
 
 
+#: ⭐⭐ (2026-12-22, rig strategy-D004 x5, challenge-X034) A FACT OF THE LANE THE CHECK WAS NEVER TOLD. A backtest that
+#: tests `bar.trade.last` before it enters was said to take only its first trade, beside a table counting dozens: the
+#: writer's contract says what that value is and the checker's text did not. It is added to the list of facts about the
+#: program where that list ends (`check_system`), and the door settles the same sentence from the run's own trade book
+#: (`door_reply_facts.with_trade_book`). Kill switch: DOOR_REPLY_TRADE_BOOK=off gives the text as it was.
+CHECK_TRADE_FACT = ("- `bar.trade.last` is the trade that closed on this bar and is null on every other bar; it does "
+                    "not keep the last closed trade.\n")
+#: where the checker's list of facts about the program ends
+_CHECK_FACTS_END = "A value the code only computes is not visible.\n"
+
+
+def check_system() -> str:
+    """The checker's instructions: `CHECK_SYSTEM`, with the facts added since after its list of facts about the program."""
+    from api.services import door_reply_facts           # noqa: PLC0415 -- read where it is used
+    if not door_reply_facts.on(door_reply_facts.TRADE_BOOK_ENV) or _CHECK_FACTS_END not in CHECK_SYSTEM:
+        return CHECK_SYSTEM
+    return CHECK_SYSTEM.replace(_CHECK_FACTS_END, _CHECK_FACTS_END + CHECK_TRADE_FACT, 1)
+
+
+#: ⭐⭐ (2026-12-22, rig pine_edit-D002 x3) A MEMBER WHO ASKED WHY IS TOLD WHY. "The line is wrong on some bars, why? Fix
+#: it" was answered with what was changed and no cause, three times in five. Where the member's message asks for a reason
+#: and the reply about to ship gives none (`door_reply_facts.asked_why`, `has_reason`: words only), the REPLY is asked
+#: for once more with this note; the build is never touched and nothing is asked a third time. Kill switch:
+#: DOOR_REPLY_WHY=off.
+WHY_NOTE = ("The member asked why. Answer that first, in one or two plain sentences, from what the script does and what "
+            "the run showed; then the rest.")
+WHY_SYSTEM = (
+    "You revise one reply before a trading-platform member reads it. A writer built or changed a chart indicator (the "
+    "code is given) and drafted the reply. You return the reply the member will see. You cannot change the code.\n\n"
+    + WHY_NOTE + "\n\n"
+    "Say only what the code makes certain (and the code before this turn, or the member's own pasted code, when "
+    "given). If the cause cannot be told from them, say what the script does at that point and that the cause cannot "
+    "be told from it. After the answer, keep every sentence of the draft as written and in its order, with its closing "
+    "question last. No code names, no backticks, no developer wording. " + reply_voice.PLAIN_WORDS_RULE + "\n\n"
+    "Output the reply between <reply> and </reply> and nothing else: no working, no notes.")
+#: the name of the call in the trace and in the turn's calls; the trace ends "answered" or "unanswered" once it is made
+WHY_KEY = "reply_why"
+
+
+def why_reply(message: Any, code: Any, draft: Any, lane: str, *, prior_code: Any = None, run_line: Any = None,
+              last_call_s: Any, user_id: Any, market_date: Any, cap_usd: float, calls: List[Dict[str, Any]],
+              trace: Optional[Dict[str, Any]] = None, cap_chars: int = 600) -> Dict[str, Any]:
+    """ONE more reply-only call where the member asked why and ``draft`` (the reply about to ship) gives no reason.
+    Returns ``{"reply", "usd", "input", "output"}``; ``reply`` is "" when no call was due or made (the switch, no such
+    ask, a reason already there, no room, a spend cap) or it said nothing usable: the caller says the draft. The
+    answer is used whether or not it holds a reason word (``trace["reply_why"]``: "answered" or "unanswered"); it is
+    never asked for again. Never raises."""
+    out: Dict[str, Any] = {"reply": "", "usd": 0.0, "input": 0, "output": 0}
+    try:
+        from api.services import door_reply_facts       # noqa: PLC0415 -- read where it is used
+        code, draft = str(code or ""), str(draft or "").strip()
+        if (not door_reply_facts.on(door_reply_facts.WHY_ENV) or not code.strip() or not draft
+                or not door_reply_facts.asked_why(message) or door_reply_facts.has_reason(draft)):
+            return out
+        trace = trace if trace is not None else {}
+        request = _check_request(message, code, draft, prior_code, lane)
+        run_line = run_line() if callable(run_line) else run_line   # read only now that the call is due
+        if isinstance(run_line, str) and run_line.strip():
+            request[0]["content"] += f"\n\nWhat UCT's own run of the code now on the chart showed:\n<run>\n{run_line.strip()}\n</run>"
+        got = _reply_call(WHY_SYSTEM, request, WHY_KEY, last_call_s=last_call_s, user_id=user_id,
+                          market_date=market_date, cap_usd=cap_usd, calls=calls, trace=trace, cap_chars=cap_chars,
+                          tagged=True)
+        if trace.get(WHY_KEY) in ("no_room", "cap"):   # not made: the draft is said, and the trace says which
+            return got
+        usable = len(got["reply"]) >= CHECK_MIN_CHARS and "`" not in got["reply"]
+        got["reply"] = got["reply"] if usable else ""
+        trace[WHY_KEY] = "answered" if got["reply"] and door_reply_facts.has_reason(got["reply"]) else "unanswered"
+        return got
+    except Exception:                              # noqa: BLE001 -- the draft is the answer
+        return out
+
+
 def _check_request(message: Any, code: str, draft: str, prior_code: Any, lane: str) -> List[Dict[str, Any]]:
     what = "Pine Script" if lane == "pine" else "UCT JavaScript indicator program"
     before = str(prior_code or "").strip()
@@ -311,7 +383,7 @@ def checked_reply(message: Any, code: Any, draft: Any, lane: str, *, prior_code:
     code, draft = str(code or ""), str(draft or "").strip()
     if not reply_check_on() or not code.strip() or not draft:
         return out
-    got = _reply_call(CHECK_SYSTEM, _check_request(message, code, draft, prior_code, lane), "reply_check",
+    got = _reply_call(check_system(), _check_request(message, code, draft, prior_code, lane), "reply_check",
                       last_call_s=last_call_s, user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
                       trace=trace, cap_chars=cap_chars, tagged=True)
     if len(got["reply"]) < CHECK_MIN_CHARS or "`" in got["reply"]:

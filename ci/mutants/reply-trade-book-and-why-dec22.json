@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) two reply faults the door settles from what it holds: a reply that says a backtest takes only its first trade over a run whose trade book holds more (the checker is told what the closed-trade value is; the sentence is replaced by the run's fact), and a member who asked why answered with no reason (the reply alone is asked for once more). api/services/door_reply_facts.py, api/services/script_reply.py.",
+ "mutants": [
+  {
+   "id": "TB-1",
+   "mutant": "the checker's text no longer carries what the closed-trade value is",
+   "file": "api/services/script_reply.py",
+   "from": "    return CHECK_SYSTEM.replace(_CHECK_FACTS_END, _CHECK_FACTS_END + CHECK_TRADE_FACT, 1)",
+   "to": "    return CHECK_SYSTEM",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_THE_TEXT_tells_the_checker\"",
+   "expectRed": "test_THE_TEXT_tells_the_checker"
+  },
+  {
+   "id": "TB-2",
+   "mutant": "the reply check is sent its text as it was, without the fact",
+   "file": "api/services/script_reply.py",
+   "from": "    got = _reply_call(check_system(), _check_request(message, code, draft, prior_code, lane), \"reply_check\",",
+   "to": "    got = _reply_call(CHECK_SYSTEM, _check_request(message, code, draft, prior_code, lane), \"reply_check\",",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_THE_TEXT_tells_the_checker\"",
+   "expectRed": "test_THE_TEXT_tells_the_checker"
+  },
+  {
+   "id": "TB-3",
+   "mutant": "a book of one closed trade is taken as proof against 'only the first trade'",
+   "file": "api/services/door_reply_facts.py",
+   "from": "        if n is None or n < 2:",
+   "to": "        if n is None:",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_CONTROL_no_book_or_a_book_of_fewer\"",
+   "expectRed": "test_CONTROL_no_book_or_a_book_of_fewer"
+  },
+  {
+   "id": "TB-4",
+   "mutant": "a limit that is true beside many trades (one at a time, one a day) is read as the false claim",
+   "file": "api/services/door_reply_facts.py",
+   "from": "    return bool(s) and not s.endswith(\"?\") and bool(_ONE_TRADE.search(s)) and not _TRADE_LIMIT.search(s)",
+   "to": "    return bool(s) and not s.endswith(\"?\") and bool(_ONE_TRADE.search(s))",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_CONTROL_a_limit_that_is_true\"",
+   "expectRed": "test_CONTROL_a_limit_that_is_true"
+  },
+  {
+   "id": "TB-5",
+   "mutant": "the run's count is said beside a table that counts a longer history",
+   "file": "api/services/door_reply_facts.py",
+   "from": "                and door_self_verify.read_whole_history(facts[\"tf\"], bars) and all(t == str(n) for t in tabled)):",
+   "to": "                and all(t == str(n) for t in tabled)):",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_the_count_is_said_only_where\"",
+   "expectRed": "test_the_count_is_said_only_where"
+  },
+  {
+   "id": "TB-6",
+   "mutant": "the count is said though the build's own Trades row reads another number",
+   "file": "api/services/door_reply_facts.py",
+   "from": "                and door_self_verify.read_whole_history(facts[\"tf\"], bars) and all(t == str(n) for t in tabled)):",
+   "to": "                and door_self_verify.read_whole_history(facts[\"tf\"], bars)):",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_the_count_is_said_only_where\"",
+   "expectRed": "test_the_count_is_said_only_where"
+  },
+  {
+   "id": "TB-7",
+   "mutant": "the JavaScript lane ships the false sentence over a run that proves otherwise",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                reply = door_reply_facts.with_trade_book(reply, verified(source), trace[\"js\"])",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_IN_THE_TURN_the_reply_ships_with_the_runs_fact\"",
+   "expectRed": "test_IN_THE_TURN_the_reply_ships_with_the_runs_fact"
+  },
+  {
+   "id": "TB-8",
+   "mutant": "the check run no longer keeps the book of the run it made",
+   "file": "api/services/door_self_verify.py",
+   "from": "        v.trade_book = (full.get(\"trades\"), len(rows))",
+   "to": "        v.trade_book = None",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_THE_RUN_a_build_that_tests\"",
+   "expectRed": "test_THE_RUN_a_build_that_tests"
+  },
+  {
+   "id": "TB-9",
+   "mutant": "the kill switch no longer leaves the reply as written",
+   "file": "api/services/door_reply_facts.py",
+   "from": "        if not on(TRADE_BOOK_ENV) or not isinstance(reply, str) or not claims_one_trade(reply):",
+   "to": "        if not isinstance(reply, str) or not claims_one_trade(reply):",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_the_kill_switch_leaves_the_reply\"",
+   "expectRed": "test_the_kill_switch_leaves_the_reply"
+  },
+  {
+   "id": "TB-10",
+   "mutant": "a sentence leaning on the false one is left behind after it is replaced",
+   "file": "api/services/door_reply_facts.py",
+   "from": "            leans = bool(_THAT_ONE_TRADE.search(s)) and not s.strip().endswith(\"?\")",
+   "to": "            leans = False",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_the_fact_is_said_once\"",
+   "expectRed": "test_the_fact_is_said_once"
+  },
+  {
+   "id": "WY-1",
+   "mutant": "a reply that already gives a reason is asked for again",
+   "file": "api/services/script_reply.py",
+   "from": "                or not door_reply_facts.asked_why(message) or door_reply_facts.has_reason(draft)):",
+   "to": "                or not door_reply_facts.asked_why(message)):",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_CONTROL_no_call_for_a_reply\"",
+   "expectRed": "test_CONTROL_no_call_for_a_reply"
+  },
+  {
+   "id": "WY-2",
+   "mutant": "every reply is asked for again, whether or not the member asked why",
+   "file": "api/services/script_reply.py",
+   "from": "                or not door_reply_facts.asked_why(message) or door_reply_facts.has_reason(draft)):",
+   "to": "                or door_reply_facts.has_reason(draft)):",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_CONTROL_no_call_for_a_reply\"",
+   "expectRed": "test_CONTROL_no_call_for_a_reply"
+  },
+  {
+   "id": "WY-3",
+   "mutant": "the Pine lane never asks for the reply again",
+   "file": "api/services/script_conversation.py",
+   "from": "        elif reply and pine and not held:",
+   "to": "        elif False:",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_IN_THE_TURN_a_why_ask_on_the_pine_lane\"",
+   "expectRed": "test_IN_THE_TURN_a_why_ask_on_the_pine_lane"
+  },
+  {
+   "id": "WY-4",
+   "mutant": "the JavaScript lane asks again where its reply check was never made",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                if trace[\"js\"].get(\"reply_check\") not in (None, \"no_room\", \"cap\", \"failed\"):",
+   "to": "                if True:",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_IN_THE_TURN_CONTROL_the_js_lane_never_asks\"",
+   "expectRed": "test_IN_THE_TURN_CONTROL_the_js_lane_never_asks"
+  },
+  {
+   "id": "WY-5",
+   "mutant": "a quoted label and a pasted code line are read as the member asking why",
+   "file": "api/services/door_reply_facts.py",
+   "from": "    return _QUOTED.sub(\" \", \"\\n\".join(kept))",
+   "to": "    return str(message or \"\")",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_CONTROL_a_build_that_holds_the_word\"",
+   "expectRed": "test_CONTROL_a_build_that_holds_the_word"
+  },
+  {
+   "id": "WY-6",
+   "mutant": "the words before 'why' that make it the build's to say are not read",
+   "file": "api/services/door_reply_facts.py",
+   "from": "            if asks.lower().startswith(\"why\") and _BUILD_SAYS.search(words[:m.end() - len(asks)]):",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_CONTROL_a_build_that_holds_the_word\"",
+   "expectRed": "test_CONTROL_a_build_that_holds_the_word"
+  },
+  {
+   "id": "WY-7",
+   "mutant": "the kill switch no longer stops the second reply call",
+   "file": "api/services/script_reply.py",
+   "from": "        if (not door_reply_facts.on(door_reply_facts.WHY_ENV) or not code.strip() or not draft",
+   "to": "        if (not code.strip() or not draft",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_the_kill_switch\"",
+   "expectRed": "test_the_kill_switch"
+  },
+  {
+   "id": "WY-8",
+   "mutant": "a call that was never made (no room, a spend cap) is recorded as an unanswered one",
+   "file": "api/services/script_reply.py",
+   "from": "        if trace.get(WHY_KEY) in (\"no_room\", \"cap\"):   # not made: the draft is said, and the trace says which",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_no_slot_or_a_spend_cap\"",
+   "expectRed": "test_no_slot_or_a_spend_cap"
+  },
+  {
+   "id": "WY-9",
+   "mutant": "a word in the closing offer counts as the reason",
+   "file": "api/services/door_reply_facts.py",
+   "from": "        return any(_REASON.search(s) for s in reply_voice.sentences(str(reply or \"\")) if not s.strip().endswith(\"?\"))",
+   "to": "        return bool(_REASON.search(str(reply or \"\")))",
+   "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_CONTROL_a_reply_that_only_says_what_changed\"",
+   "expectRed": "test_CONTROL_a_reply_that_only_says_what_changed"
+  }
+ ]
+}

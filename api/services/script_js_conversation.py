@@ -2585,6 +2585,23 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 extra_state["tokens"]["input"] += got["input"]
                 extra_state["tokens"]["output"] += got["output"]
                 reply = got["reply"] or reply
+                # (2026-12-22) a member who asked why and whose reply gives no reason: the REPLY is asked for once more
+                # (`script_reply.why_reply`), only where the check above was made. DOOR_REPLY_WHY=off
+                if trace["js"].get("reply_check") not in (None, "no_room", "cap", "failed"):
+                    got = script_reply.why_reply(message, source, reply, "js", prior_code=(prior or {}).get("source"),
+                                                 run_line=lambda: door_self_verify.line_for(verified(source)),
+                                                 last_call_s=extra_state["last_call_s"], user_id=user_id,
+                                                 market_date=market_date, cap_usd=cap_usd, calls=calls,
+                                                 trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
+                    extra_state["cost"] += got["usd"]
+                    extra_state["tokens"]["input"] += got["input"]
+                    extra_state["tokens"]["output"] += got["output"]
+                    if got["reply"]:
+                        reply = got["reply"]
+            # (2026-12-22) "it takes only the first trade" over a run whose trade book holds more: the run's fact is said
+            # in its place (`door_reply_facts.with_trade_book`; the run is the one the line below reads). No book: as written
+            if source and door_reply_facts.claims_one_trade(reply):
+                reply = door_reply_facts.with_trade_book(reply, verified(source), trace["js"])
             reply = reply_voice.plain_words(reply, message)      # (2026-12-09, audit D6) a trader's words
             said = reply or door_reply(source)
             if not prior:                                  # (2026-12-10, drawing_set-018) nothing built before
