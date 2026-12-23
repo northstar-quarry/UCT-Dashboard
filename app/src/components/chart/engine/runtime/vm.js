@@ -583,7 +583,8 @@ export function execute(program, ctx, limits, opts) {
   // so the delete would find `na`, do nothing, and leave a line TradingView
   // removed. Only a drawing program pays for the boxed ring.
   const objectOps = program.objectOps || []
-  const boxedRings = objectOps.length > 0
+  // (engine 135) and so does one that holds text: `now[1]` of an enum or a string read `na` where nothing was drawn (`hist-check-35`)
+  const boxedRings = objectOps.length > 0 || consts.some((c) => typeof c === 'string')
   const hist = boxedRings ? new Array(histTotal).fill(NaN) : new Float64Array(histTotal).fill(NaN)
   // How many bars have been committed, so a ring position is `(committed - k) % depth`.
   let committed = 0

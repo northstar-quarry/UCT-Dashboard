@@ -138,10 +138,10 @@
   },
   {
    "id": "PV16",
-   "mutant": "a past in a choice steps with the choice",
+   "mutant": "a past written in a choice is refused again",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (inArm) ({ r4Cond, r4Region, r4RegionCulprit, lazyArmRegion } = at)",
-   "to": "if (inArm && !at) ({ r4Cond, r4Region, r4RegionCulprit, lazyArmRegion } = at)",
+   "from": "if (inArm && loopDepth > 0 && lexArmHistory(srcNode)) return null",
+   "to": "if (inArm) return null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
    "expectRed": "hist-check-33"
   },

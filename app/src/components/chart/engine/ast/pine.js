@@ -3933,7 +3933,8 @@ export function lexPine(src) {
       const prev = tokens[tokens.length - 1]
       const closes = prev && prev.line === line
         && ((prev.kind === 'punct' && (prev.value === ')' || prev.value === ']'))
-          || (prev.kind === 'ident' && prev.member === true))
+          // (engine 135) `"text".kind()`: written text is a value too (`hist-check-36`)
+          || prev.kind === 'string' || (prev.kind === 'ident' && prev.member === true))
       if (closes) {
         let k = i + 1
         while (text[k] === ' ' || text[k] === '\t') k += 1
@@ -18104,6 +18105,11 @@ export class Resolver {
       // ⭐ ARITY IS THE DISCRIMINATOR and it is already in hand. The entry's own
       // comment records that this arm was split from the bare-NAME arm so each
       // construct gets its own true sentence; it stopped one notch short.
+      // ⭐⭐ ENGINE 135 — an EMPTY session is no session: `time("D", "", tz)` is `time("D")`, `time("W", "")` is `time("W")`
+      // (`hist-check-36`: the daily bar's own time, the week's Monday open)
+      const wholeDay = bare === 'time' && args.length >= 2 && args.every((a) => !a || !a.name)
+        && this.sessionTextOf(args[1].value !== undefined ? args[1].value : args[1]) === ''
+      if (wholeDay) args = args.slice(0, 1)
       const anchorForm = bare === 'time' && args.length === 1
       // ⭐⭐ PHASE 1 (2026-10-30) — PINE'S UNBOUNDED `ta.barssince(cond)` ON A PANE,
       // EXACTLY, AND STILL NOT CAPPED. The refusal below exists because the house

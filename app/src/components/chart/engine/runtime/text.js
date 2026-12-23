@@ -26,7 +26,7 @@
 // nobody reads again.
 
 import { formatNumber, formatNumberWhy } from '../objectRuntime.js'
-import { tickNumberText, tickNumberWhy, volumeNumberText } from '../pineTextFormat.js'
+import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy } from '../pineTextFormat.js'
 import { timestampMs, instantField, INSTANT_FIELDS } from './clockFns.js'
 // ⭐ ONE AUTHORITY for "a Pine runtime error, the script stops here": `collections.js`'s
 // `PineRuntimeError` (name 'runtime.error', guard 'runtime:runtime.error'). The pane
@@ -35,6 +35,12 @@ import { timestampMs, instantField, INSTANT_FIELDS } from './clockFns.js'
 // plots where TradingView stops the script.
 import { PineRuntimeError } from './collections.js'
 import { isMatrix } from './matrices.js'
+import { byteTransparency } from './colours.js'
+import { unpackColor } from '../colorInt.js'
+import { themeColourOfPacked } from '../objectTheme.js'
+
+/** An enum value is a key ending in its title (`pineRuntimeFrontend.js::enumValueKey`): text prints the title. */
+const enumTitleOf = (v) => (v.startsWith('\u0001enum:') ? v.slice(v.lastIndexOf('\u0001') + 1) : v)
 
 // ⭐⭐ W4-T11 INDEX RULES, ONE PLACE. Pine's `str.substring` is 0-BASED with an
 // EXCLUSIVE end (`begin_pos` is the first character kept, `end_pos - 1` the last).
@@ -296,11 +302,33 @@ export const RUN_TEXT_FNS = Object.freeze({
     args: ['any'],
     returns: 'string',
     // (engine 135: a collection printed nothing at all; a list of numbers is its elements, anything else stops by name)
-    fn: (v) => (typeof v === 'string' ? v : typeof v === 'number' ? runNumberText(v) : v ? listText(v, '', 0) : ''),
+    fn: (v) => (typeof v === 'string' ? enumTitleOf(v) : typeof v === 'number' ? runNumberText(v) : v ? listText(v, '', 0) : ''),
   },
   // ⭐⭐ ENGINE 135 — a `bool` (`hist-check-25`, `-26`) and a list of numbers (`hist-check-24`)
   'str.tostring/bool': {
     args: ['number', 'number'], returns: 'string', fn: (v, na) => (na && Number.isNaN(v) ? 'NaN' : v ? 'true' : 'false'),
+  },
+  // one `{N}` of `str.format`
+  'str.format/part': {
+    args: ['any', 'string'], returns: 'string',
+    fn: (v, f) => {
+      if (typeof v === 'string') return enumTitleOf(v)
+      const s = typeof v === 'number' ? formatMessageNumber(v, f || undefined) : null
+      if (s === null) throw new PineRuntimeError(`\`str.format\` of ${typeof v === 'number' ? v : 'this value'}: no reading settles its text (${typeof v === 'number' ? messageNumberWhy(v, f || undefined) : 'format:value'})`)
+      return s
+    },
+  },
+  // `color.r/g/b/t` of a colour the run holds (`hist-check-36`)
+  'color.channel/run': {
+    args: ['number', 'number'], returns: 'number',
+    fn: (c, i) => {
+      if (Number.isNaN(c)) return i === 3 ? 100 : 0
+      if (themeColourOfPacked(c) !== null) {
+        throw new PineRuntimeError('a part of the chart\'s own background or text colour, which the computation does not know')
+      }
+      const u = unpackColor(c >>> 0)
+      return i === 3 ? byteTransparency(u.transparencyByte) : [u.r, u.g, u.b][i]
+    },
   },
   'str.tostring/list': { args: ['any', 'string', 'number'], returns: 'string', fn: listText },
   // `bool(x)` of a number in v5: a blank number is a blank bool (`hist-check-34`)
@@ -327,7 +355,7 @@ export const RUN_TEXT_FNS = Object.freeze({
   'str.tostring/volume': {
     args: ['any'],
     returns: 'string',
-    fn: (v) => (typeof v === 'string' ? v : typeof v === 'number' ? runVolumeText(v) : ''),
+    fn: (v) => (typeof v === 'string' ? enumTitleOf(v) : typeof v === 'number' ? runVolumeText(v) : ''),
   },
 })
 
