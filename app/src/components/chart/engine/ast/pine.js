@@ -158,6 +158,7 @@ import {
 import { TEXT_DROPS_KEPT } from './objectLoss.js'
 import { wholeTransparency, unpackColor } from '../colorInt.js'
 import { hexToPacked, byteTransparency, gradientChannelTree, objectHexToPacked, GRADIENT_ZERO_COLOUR, fromGradient, packedToObjectHex } from '../runtime/colours.js'
+import { writtenNaColours } from './colourOfNa.js'
 import { THEME_NAMES, themeColourWithTransparency, parseThemeColour } from '../objectTheme.js'
 import { POINT_SIZE_ANCHORS } from '../objectPointSizes.js'
 import { VERSIONS_WITH_OBJECT_DEFAULTS } from '../objectDefaults.js'
@@ -2653,6 +2654,10 @@ function pivotAtConfirmation(name, args) {
     return { refusal: `\`${name}\` returns its value \`rightbars\` after the pivot, so this `
       + 'engine has to know that number when it builds the formula — write it '
       + 'as a plain whole number' }
+  }
+  // (no bar on either side: every bar would be a pivot, and no reading says so)
+  if (Number(right.value) === 0 && left && left.type === 'num' && Number(left.value) === 0) {
+    return { refusal: `\`${name}\` with no bar on either side is not one this engine has read on TradingView` }
   }
   const call = cCall(name, [src, left, right])
   if (Number(right.value) === 0) return call
@@ -8132,8 +8137,12 @@ function naInfoUncached(t, v, boolCtx) {
   if (t.type === 'call' && t.name === 'na') return NA_INFO_NEVER
   // ⭐ (re-review #1265, 6) a crossing / monotone test is `na` where this engine's own column is
   // (its warm-up): nothing beyond that is witnessed, so nothing more is claimed
+  // ⭐ ENGINE 144 — and up to v5 a crossing is `na` on every bar where either side is (`hist-check-109` a14, `-131`, `-207`, `-214`)
   if (t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder' || t.name === 'crossAny'
-    || t.name === 'rising' || t.name === 'falling')) return naInfoOf(cCall('na', [t]), NA_NEVER)
+    || t.name === 'rising' || t.name === 'falling')) {
+    const own = cCall('na', [t])
+    return naInfoOf(t.name.startsWith('cross') && !(Number(v) > 5) ? naOr(naOr(naOfNumber(t.args[0], v), naOfNumber(t.args[1], v)), own) : own, NA_NEVER)
+  }
   // `nz(b, S)` of a `bool`: `na` only where `b` is and `S` is too
   if (t.type === 'call' && t.name === 'nz' && Array.isArray(t.args) && t.args.length === 2) {
     const x = naInfo(t.args[0], v, boolCtx)
@@ -8248,7 +8257,7 @@ function boolNaOperator(op, left, right, pineVersion, out = undefined, pineLeft 
 
 /** ⭐ ENGINE 56 (A3) — `tree`, but `na` where `flag` is 1: a v1-v5 `bool` VALUE that is `na`
  *  there. Read as a condition its `na` arm reads false (`naArmsReadFalse`). */
-function boolNaValue(flag, tree) {
+export function boolNaValue(flag, tree) {
   return cOp('?:', [flag, cOp('/', [cNum(0), cNum(0)]), tree])
 }
 
@@ -26254,6 +26263,8 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     }
     return objectPineVersion
   }
+  let writtenNaNames
+  const writtenNaHeld = () => (writtenNaNames = writtenNaNames || writtenNaColours(lexPine(source).tokens))
   const undecidedTest = (n) => {
     let tree = null
     try { tree = canonicalOf(n) } catch { tree = null }
@@ -26323,6 +26334,13 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       // `color(x)` is Pine's cast: the colour `x` is.
       if (node.name === 'color' && plain && args.length === 1) return colorNodeOf(args[0].value, scope, depth + 1)
       if (node.name === 'color.new' && plain && args.length === 2) {
+        // ⭐⭐ v6 — an `na` WRITTEN OUT stays `na`; every other colour that is `na`, and in v5 / v4 a written one too, is black (`NEW_OF_NA`).
+        if (pineVersionOfObjects() >= 6) {
+          const base = args[0].value
+          if (isWrittenNaColour(base)) return writtenNaHeld().typed ? null : { c: 'lit', hex: NA_OBJECT_COLOUR }
+          // ⛔ a name or an untyped parameter that holds one: not told apart here, so the run says it, as it does where a `color c` parameter is handed one (`colourOfNa.js`)
+          if (base.type === 'name' && writtenNaHeld().held.has(base.name)) return null
+        }
         const of = colorNodeOf(args[0].value, scope, depth + 1)
         if (of) {
           const tn = args[1].value
@@ -33624,7 +33642,9 @@ function translatePineResult(source, opts = {}) {
       } = foldDisplacement(resolver, seriesArg, offsetSettings)
       const resolvedBase = resolver.resolve(seriesArg.value)
       // ⭐ ENGINE 56 (A3) — a v1-v5 `bool` PLOTTED is `na` where it is `na` (S1: `close > na_s`)
-      const plottedNa = out.kind === 'plot' && !writtenLogic(seriesArg.value) ? boolNaFlagOf(resolvedBase, resolver.pineVersion) : null
+      // (a crossing drawn by itself keeps its one call from v5 on, where Pine plots no `bool`: no reading, and a formula a member reads)
+      const plainCross = Number(resolver.pineVersion) >= 5 && resolvedBase.type === 'call' && String(resolvedBase.name).startsWith('cross')
+      const plottedNa = out.kind === 'plot' && !plainCross && !writtenLogic(seriesArg.value) ? boolNaFlagOf(resolvedBase, resolver.pineVersion) : null
       const base = plottedNa ? boolNaValue(plottedNa, resolvedBase) : resolvedBase
       // ⭐⭐ e98 E3 — an offset a SETTING decides is never put in the tree: the drawing moves, the series does not
       // (Pine User Manual v4, `plot` annotation: "the shift is only cosmetic; the actual values in the series are not
@@ -35343,6 +35363,16 @@ function settledColourNode(node, env, ctx) {
   return cur
 }
 
+/** ⭐⭐ (2026-12-23) — A COLOUR THAT IS `na`, GIVEN A TRANSPARENCY, IS BLACK AT THAT TRANSPARENCY, AND IS PAINTED. `cut = up ? c : na` and
+ *  `color.new(cut, 50)`: on the bars `cut` is `na`, TradingView's background, bars, lines, fills and boxes are half-transparent black
+ *  (`hist-check-102` v6, `-103` v4), and so they are for a name that is `na` for good or by a setting. ⚰️ Nothing was painted there. */
+const NEW_OF_NA = '#000000'
+/** `na`, `color(na)` or `color.new` of one, written out. */
+const isWrittenNaColour = (n) => isNaColourLeaf(n) || (!!n && n.type === 'call' && (n.name === 'color' || n.name === 'color.new')
+  && isWrittenNaColour(((n.args || [])[0] || {}).value))
+/** Does this colour come to `na` before the first bar, without being the written word? (`color.new(na, 50)` is `na`: `hist-check-100`.) */
+const settlesOnNa = (node, env, ctx) => !!node && !isNaColourLeaf(node) && isNaColourLeaf(settledColourNode(node, env, ctx))
+
 /** ⭐⭐ 2026-09-28 (OWNER RULING 2) — AN `na` SELECTOR TAKES THE ELSE BRANCH.
  *
  *  Pine's rule for a colour conditional: when the condition is `na`, the result
@@ -35762,7 +35792,8 @@ function staticColourOf(node, env, depth = 0, ctx = null) {
     // null here exactly as it does anywhere else — `color.new(c, 30)` where
     // `c = cond ? green : red` stays dynamic, which its control pins.
     const base = ((node.args || [])[0] || {}).value
-    return staticColourOf(base, env, depth + 1, ctx)
+    const own = staticColourOf(base, env, depth + 1, ctx)
+    return own === null && settlesOnNa(base, env, ctx) ? NEW_OF_NA : own
   }
   // ⭐⭐ R35c — A SINGLE-EXPRESSION USER COLOUR HELPER IS SUBSTITUTED AND RE-WALKED.
   // The body is re-entered through THIS function, so every colour form it already
@@ -36450,8 +36481,8 @@ function securityColourRule(node, env, depth, ctx) {
 /** ⭐⭐ ENGINE 58 — `color.new(<a colour rule>, T)` WITH `T` FIXED BEFORE BAR 0 IS
  *  THE RULE, EVERY LEAF AT TRANSPARENCY `T`. Pine's `color.new` SETS a colour's
  *  transparency (it never stacks onto the base's), so each leaf the rule picks is
- *  painted at `1 − T/100`, whatever alpha the leaf carried; an `na` leaf stays the
- *  absent colour. ⚰️ The walker followed a name and a helper to a conditional but
+ *  painted at `1 − T/100`, whatever alpha the leaf carried; an `na` leaf is black at
+ *  that transparency (`NEW_OF_NA`). ⚰️ The walker followed a name and a helper to a conditional but
  *  stopped at `color.new`, so the plot drew in the pane's gold — measured on
  *  `uptrick-volatility-weighted-cloud` (`color.new(barCol, 0)`) and
  *  `volume-weighted-bands` (`color.new(trendCol, 60)`: TradingView `#5cf0d766`).
@@ -36488,7 +36519,7 @@ function colourNewOverRule(node, env, depth, ctx) {
     out.up = plain(inner.up)
     out.down = plain(inner.down)
   }
-  if (Array.isArray(inner.palette)) out.palette = inner.palette.map((e) => (e === TRANSPARENT_PALETTE_ENTRY ? e : plain(e)))
+  if (Array.isArray(inner.palette)) out.palette = inner.palette.map((e) => (e === TRANSPARENT_PALETTE_ENTRY ? NEW_OF_NA : plain(e)))
   return out
 }
 

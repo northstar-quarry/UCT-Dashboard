@@ -531,12 +531,12 @@ export function executeTainted(program, ctx, limits, opts) {
           stack[sp - 1] = x + y
           break
         }
-        case 20 /* OP.LT */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = LT(stack[sp - 1], y); break }
-        case 21 /* OP.GT */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = GT(stack[sp - 1], y); break }
-        case 22 /* OP.LE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = LE(stack[sp - 1], y); break }
-        case 23 /* OP.GE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = GE(stack[sp - 1], y); break }
-        case 24 /* OP.EQ */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = EQ(stack[sp - 1], y); break }
-        case 25 /* OP.NE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = NE(stack[sp - 1], y); break }
+        case 20 /* OP.LT */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LT(x, y); break }
+        case 21 /* OP.GT */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GT(x, y); break }
+        case 22 /* OP.LE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LE(x, y); break }
+        case 23 /* OP.GE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GE(x, y); break }
+        case 24 /* OP.EQ */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : EQ(x, y); break }
+        case 25 /* OP.NE */: ts[sp - 2] = ((ts[sp - 2] === ts[sp - 1] && ts[sp - 2] !== 2 ? 0 : 2)); { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : NE(x, y); break }
         case 30 /* OP.AND */: ts[sp - 2] = (((ts[sp - 2] | ts[sp - 1]) === 0 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = AND(stack[sp - 1], y); break }
         case 31 /* OP.OR */: ts[sp - 2] = (((ts[sp - 2] | ts[sp - 1]) === 0 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = OR(stack[sp - 1], y); break }
         case 32 /* OP.NOT */: ts[sp - 1] = ((ts[sp - 1] === 0 ? 0 : 2)); stack[sp - 1] = NOT(stack[sp - 1]); break

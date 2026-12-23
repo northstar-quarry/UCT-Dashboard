@@ -4186,29 +4186,32 @@ function crossInit(st, off) { st[off] = NaN; st[off + 1] = NaN }
  *  `na` answers false and is not remembered. MEASURED in Pine v4, v5 and v6 (`hist-check-996` to `-998`, NYSE:RDDT 1D: 24 columns
  *  each, every bar, ties and gaps of one to four bars). ⚰️ We kept the pair of the bar before whatever it was, so the crossing
  *  after a gap was lost: up to 48 of 693 bars, and a bar in the gap read `na`, so `== false` was false there. Until the first
- *  pair is known the answer stays `na`: a chart that opens later than the listing holds no pair to say. */
-const crossStep = (fired) => (st, off, a, b) => {
-  if (Number.isNaN(a) || Number.isNaN(b)) return Number.isNaN(st[off]) ? NaN : 0
+ *  pair is known the answer stays `na`: a chart that opens later than the listing holds no pair to say.
+ *  ⭐ (engine 144) `listed` says the run starts at the listing, where the first pair ever known is no crossing (`false`, not `na`), and
+ *  what a bar with a side missing holds: 1 `false` (Pine 6, and every reader that tests it), 2 `na` (v4 / v5: `hist-check-131`,
+ *  `-207`, `-214`: `na()` is true there, `== false` is not, it prints `NaN`). */
+const crossStep = (fired) => (st, off, a, b, listed = 0) => {
+  if (Number.isNaN(a) || Number.isNaN(b)) return listed === 2 || (listed !== 1 && Number.isNaN(st[off])) ? NaN : 0
   const ap = st[off]
   const bp = st[off + 1]
   st[off] = a
   st[off + 1] = b
-  if (Number.isNaN(ap)) return NaN
+  if (Number.isNaN(ap)) return listed ? 0 : NaN
   return fired(a, b, ap, bp) ? 1 : 0
 }
 
 /** `ta.cross`, a bar at a time: the directional pair's state and, third, the side last held (1 above, -1 below, 0 none yet). */
 const CROSS_ANY_CELLS = () => 3
 function crossAnyInit(st, off) { st[off] = NaN; st[off + 1] = NaN; st[off + 2] = 0 }
-function crossAnyStep(st, off, a, b) {
+function crossAnyStep(st, off, a, b, listed = 0) {   // (`listed`: `crossStep`)
   const first = Number.isNaN(st[off])
-  if (Number.isNaN(a) || Number.isNaN(b)) return first ? NaN : 0
+  if (Number.isNaN(a) || Number.isNaN(b)) return listed === 2 || (listed !== 1 && first) ? NaN : 0
   const held = st[off + 2]
   st[off] = a
   st[off + 1] = b
   const side = a > b ? 1 : a < b ? -1 : 0
   if (side !== 0) st[off + 2] = side
-  if (first) return NaN
+  if (first) return listed ? 0 : NaN
   return side !== 0 && held === -side ? 1 : 0
 }
 
@@ -4785,6 +4788,7 @@ const PINE_DMI = Object.freeze({ gt: pineGt })
 /** ⭐ RMA-SEED — Pine's `ta.rsi` seeds its two averages as `ta.rma` does (`rmaSeedMean`); `FN.rsi`, the
  *  formula language's and the native chart's, keeps `computeRSI`'s running-sum seed. */
 const PINE_RSI = Object.freeze({ seedMean: rmaSeedMean })
+const FALSE_AT_LISTING = new Set(['crossOver', 'crossUnder', 'crossAny', 'rising', 'falling'])
 export const FN_PINE = Object.freeze({
   rsi: (s, n) => bindShipped(['c'], [s], s.length, (bars) => computeRSI(bars, n, PINE_RSI)),
   rising: carriedFn('rising', CARRIED_PINE),
@@ -5689,7 +5693,8 @@ function windowLiteral(node, index) {
   // ⚠️ NOT CAPPED AT 100 HERE. Above-100 behaviour is unmeasured, and refusing
   // it would be a guess wearing a guard; the manifest declares no upper bound
   // either, so this stays a floor.
-  const ZERO_IS_IN_DOMAIN = new Set(['occurrence', 'percentage'])
+  // (the two counts of a pivot: no bar on one side leaves nothing to beat there, `hist-check-106`)
+  const ZERO_IS_IN_DOMAIN = new Set(['occurrence', 'percentage', 'leftPeriod', 'rightPeriod'])
   const min = ZERO_IS_IN_DOMAIN.has(role) ? 0 : 1
   if (!arg || arg.type !== 'num' || typeof arg.value !== 'number'
       || !Number.isInteger(arg.value) || arg.value < min) {
@@ -11752,7 +11757,13 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         if (own(FN_BAR_PRICE_NEWEST, n.name) && isBarPriceTree(n.args[0])) return FN_BAR_PRICE_NEWEST[n.name](...args)
         // ⭐⭐ engine 78 (#1858) — a PINE document's built-ins whose inside compares with TradingView's
         // epsilon (`FN_PINE`, Q-FCMP2); every other built-in, and every native document, reads `FN`.
-        return (v2Fn && own(FN_V2, n.name) ? FN_V2 : (pineFn && own(FN_PINE, n.name) ? FN_PINE : FN))[n.name](...args)
+        const column = (v2Fn && own(FN_V2, n.name) ? FN_V2 : (pineFn && own(FN_PINE, n.name) ? FN_PINE : FN))[n.name](...args)
+        // ⭐ ENGINE 144 — from the listing a crossing is `false`, never `na`, on the first bar that knows both sides, and a rise over
+        // too few bars is too (`hist-check-131` c3, c1). (Where a side is missing v4 / v5 read `na`: the tree says so, `pine.js::naInfo`.)
+        if (pineFn && opts && opts.historyFromListing === true && FALSE_AT_LISTING.has(n.name)) {
+          for (let i = 0; i < column.length; i++) if (Number.isNaN(column[i])) column[i] = 0
+        }
+        return column
       }
       case 'str':
       case 'symtext':
