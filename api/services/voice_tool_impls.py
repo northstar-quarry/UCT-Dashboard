@@ -2282,22 +2282,24 @@ def _scan_active_patterns(
         import time as _time, json as _json
         recent_cutoff = int(_time.time()) - 7 * 24 * 60 * 60
 
+        # The unary `+` keeps status/tf/pattern_id/category out of index selection: SQLite then walks
+        # idx_pd_detected over the 7-day window, not every active row ever stored (`pattern_join`).
         sql = """
             SELECT id, sym, tf, pattern_id, category, direction, confidence,
                    status, levels_json, detected_at
               FROM pattern_detections
-             WHERE tf = ?
-               AND status IN ('forming', 'ready', 'triggered')
+             WHERE +tf = ?
+               AND +status IN ('forming', 'ready', 'triggered')
                AND confidence >= ?
                AND detected_at >= ?
         """
         params: list = [tf_norm, conf_min, recent_cutoff]
         if pattern_ids:
             placeholders = ",".join(["?"] * len(pattern_ids))
-            sql += f" AND pattern_id IN ({placeholders})"
+            sql += f" AND +pattern_id IN ({placeholders})"
             params.extend(pattern_ids)
         if cat:
-            sql += " AND category = ?"
+            sql += " AND +category = ?"
             params.append(cat)
         # ⛔ internal/admin-only detectors never reach a voice/Compass caller.
         from api.services.pattern_engine.detectors.registry import INTERNAL_PATTERN_IDS
