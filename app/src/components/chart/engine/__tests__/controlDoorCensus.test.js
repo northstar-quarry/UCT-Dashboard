@@ -106,12 +106,15 @@ const filesMatching = (re) => SHIPPED
 // `PRESETS`, 39d679b4a2), which made master red with two files that never touch
 // chart_settings. So a site is a file that USES one of the two names AND takes it from
 // `chartDefaults` (a named or a namespace import; nothing re-exports the module,
-// measured 2026-11-17). Every BULK_BLOB_SITES entry imports from it, which the `stale`
+// measured 2026-11-17) OR from `chartDefaultValues`, where the two tables themselves
+// live since Lane E2 (2026-12-23: moved verbatim so a screen that needs a default value
+// does not import the engine; `chartDefaults` re-exports both, the same objects).
+// Every BULK_BLOB_SITES entry imports from one of them, which the `stale`
 // check proves on every run; the control below proves both halves can decide.
 const WHOLE_BLOB_USE = /\bPRESETS\s*\[|CHART_DEFAULTS\s*\)\s*\)?/
 const FROM_CHART_DEFAULTS = new RegExp(
-  "import[^;]*\\b(?:PRESETS|CHART_DEFAULTS)\\b[^;]*from\\s*['\"][^'\"]*chartDefaults(?:\\.js)?['\"]"
-  + "|import\\s*\\*\\s*as\\s+\\w+\\s+from\\s*['\"][^'\"]*chartDefaults(?:\\.js)?['\"]")
+  "import[^;]*\\b(?:PRESETS|CHART_DEFAULTS)\\b[^;]*from\\s*['\"][^'\"]*chartDefault(?:s|Values)(?:\\.js)?['\"]"
+  + "|import\\s*\\*\\s*as\\s+\\w+\\s+from\\s*['\"][^'\"]*chartDefault(?:s|Values)(?:\\.js)?['\"]")
 const isWholeBlobSite = (src) => WHOLE_BLOB_USE.test(src) && FROM_CHART_DEFAULTS.test(src)
 
 // ─── WHO CALLS THE WRITER ───────────────────────────────────────────────────
@@ -204,8 +207,10 @@ const RAW_WRITE_SHAPES = [
 // moment the file stopped existing. That is the mechanism working: an exemption
 // for a write that no longer exists is what excuses the next one.
 const RAW_WRITE_EXCEPTIONS = [
-  ['app/src/components/chart/chartDefaults.js',
-    'it IS the blob — the fifteen keyed sections and the merge allow-list'],
+  ['app/src/components/chart/chartDefaultValues.js',
+    'it IS the blob — CHART_DEFAULTS, the literal the chartDefaults.js entry here excused (its keyed sections), ' +
+    'moved verbatim out of chartDefaults.js by Lane E2 (2026-12-23) so a screen that needs a default value does ' +
+    'not import the engine; chartDefaults re-exports the same objects, and its merge no longer matches a shape'],
   ['app/src/components/chart/IndicatorLibraryDialog.jsx',
     '`volumeProfile` ONLY — a carved-out canvas overlay with NO definition, for which ' +
     '`setIndicatorEnabled` returns its input by identity and the toggle would silently ' +
@@ -470,10 +475,11 @@ describe('the control-door census — how many doors, and whether an eighth exis
     const named = "import { PRESETS } from './chartDefaults'\nconst s = { ...PRESETS[id].settings }"
     const multiLine = "import {\n  CHART_DEFAULTS,\n  PRESETS,\n} from '../components/chart/chartDefaults.js'\nconst d = JSON.parse(JSON.stringify(CHART_DEFAULTS))"
     const namespace = "import * as cd from '../chart/chartDefaults'\nconst s = cd.PRESETS[k]"
+    const fromValues = "import { CHART_DEFAULTS, PRESETS } from '../components/chart/chartDefaultValues'\nconst s = PRESETS[k]"
     const ownTable = "export const PRESETS = [{ id: 'a' }]\nexport const DEFAULT_PRESET = PRESETS[0]"
     const ownTableImported = "import { PRESETS } from './boardModel'\nconst first = PRESETS[0].id"
     const importOnly = "import { CHART_DEFAULTS } from './chartDefaults'\nconst tz = CHART_DEFAULTS.timezone"
-    expect([named, multiLine, namespace].map(isWholeBlobSite)).toEqual([true, true, true])
+    expect([named, multiLine, namespace, fromValues].map(isWholeBlobSite)).toEqual([true, true, true, true])
     expect([ownTable, ownTableImported, importOnly].map(isWholeBlobSite)).toEqual([false, false, false])
     // and the real tree still has sites, so the provenance clause did not empty the scan
     expect(SHIPPED.filter(f => isWholeBlobSite(f.src)).length).toBeGreaterThan(3)

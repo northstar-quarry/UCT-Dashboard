@@ -641,7 +641,7 @@ def lane_report(alerts: list, now_epoch: float,
         # "identical 30, would change 1" at 22:00 ET and none of those thirty
         # zeros meant the lanes agree. A comparison taken with no forming bar in
         # the window is a comparison of a thing with itself.
-        judged = (ev.closed_bar_index(bars, tf, now_epoch) if bars else -1)
+        judged = (ev.closed_bar_index(bars, tf, now_epoch, sym) if bars else -1)
         group_state[key] = {
             "bars": len(bars), "judged_index": judged,
             "newest_index": len(bars) - 1,

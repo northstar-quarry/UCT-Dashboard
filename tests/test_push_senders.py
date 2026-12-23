@@ -7,8 +7,10 @@ going missing turns its tests red. Phones are faked at the transport (`apns._pos
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -341,7 +343,7 @@ class TestCommunity:
         _comment(floor, "fay", tid)
         assert len(_to(floor, "pat")[0]) == 1
 
-    def test_the_hourly_cap(self):
+    def test_the_hourly_cap(self, env):
         ps._reset_throttle_for_tests()
         got = [ps._throttle_ok("m", f"t{i}", now=1000.0 + i) for i in range(ps.COMMUNITY_HOURLY_MAX + 3)]
         assert got.count(True) == ps.COMMUNITY_HOURLY_MAX
@@ -429,3 +431,61 @@ def test_the_hooks_never_raise(monkeypatch):
     assert ps.on_wire_push({"date": "x"}) is False
     assert ps.on_floor_post(kind="comment", actor_id="a", target_id="b", thread_id=1, post_id=1) is False
     assert ps.on_chat_message(actor_id="a", channel_slug="trading-floor", message_id=1) is False
+
+
+# ── the Community throttle is ONE count for every process (Lane E2, 2026-12-23) ───────────────────────────────────
+# Web runs four processes (serve_dual: a leader and three followers) and restarts on every deploy. The throttle was
+# two dicts in memory, so each process (and each deploy) had its own window and its own hourly cap. These tests ask
+# a SECOND copy of the module (a fresh process's state) and a real second Python process: with the in-memory version
+# each of them passes a send the first one already used.
+
+def _fresh_module_copy():
+    """push_senders as another process would have it: its own module-level state, the same auth.db."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("push_senders_other_process", ps.__file__)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestCommunityThrottleIsShared:
+    def test_a_second_process_sees_the_conversation_window(self, env):
+        ps._reset_throttle_for_tests()
+        other = _fresh_module_copy()
+        assert ps._throttle_ok("m", "thread:1", now=5000.0) is True
+        assert other._throttle_ok("m", "thread:1", now=5001.0) is False      # same member, same conversation
+        assert other._throttle_ok("m", "thread:2", now=5002.0) is True       # another conversation is its own
+        assert ps._throttle_ok("m", "thread:2", now=5003.0) is False
+        assert ps._throttle_ok("m", "thread:1", now=5000.0 + ps.COMMUNITY_CONVERSATION_SECONDS) is True
+
+    def test_the_hourly_cap_is_one_cap_across_processes_and_a_restart(self, env):
+        ps._reset_throttle_for_tests()
+        half = ps.COMMUNITY_HOURLY_MAX // 2
+        a = [ps._throttle_ok("m", f"a{i}", now=9000.0 + i) for i in range(half)]
+        restarted = _fresh_module_copy()                                        # a deploy: new process, empty memory
+        b = [restarted._throttle_ok("m", f"b{i}", now=9100.0 + i) for i in range(ps.COMMUNITY_HOURLY_MAX)]
+        assert a.count(True) + b.count(True) == ps.COMMUNITY_HOURLY_MAX
+        assert ps._throttle_ok("x", "a0", now=9200.0) is True                  # another member has their own cap
+
+    def test_a_real_second_python_process_is_refused(self, env, tmp_path):
+        import subprocess
+        import sys
+        ps._reset_throttle_for_tests()
+        assert ps._throttle_ok("m", "thread:9", now=7000.0) is True
+        code = ("from api.services import push_senders as ps;"
+                "print(ps._throttle_ok('m', 'thread:9', now=7010.0), ps._throttle_ok('m', 'thread:10', now=7011.0))")
+        out = subprocess.run([sys.executable, "-c", code], cwd=str(Path(__file__).resolve().parents[1]),
+                             env={**os.environ, "AUTH_DB_PATH": auth_db._DB_PATH}, capture_output=True, text=True,
+                             timeout=120)
+        assert out.returncode == 0, out.stderr[-2000:]
+        assert out.stdout.strip().splitlines()[-1] == "False True"
+
+    def test_old_sends_are_pruned_and_the_rows_carry_no_words(self, env):
+        ps._reset_throttle_for_tests()
+        assert ps._throttle_ok("m", "thread:1", now=1000.0) is True
+        assert ps._throttle_ok("m", "thread:2", now=1000.0 + 4000) is True      # prunes the first, an hour gone
+        with auth_db.get_connection() as c:
+            rows = [tuple(r) for r in c.execute("SELECT user_id, conversation FROM push_community_sends")]
+            cols = [r[1] for r in c.execute("PRAGMA table_info(push_community_sends)")]
+        assert rows == [("m", "thread:2")]
+        assert cols == ["user_id", "conversation", "sent_at"]

@@ -235,3 +235,58 @@ describe('⛔ the Notebook and Journal routes do not statically reach the chart 
       .has(at('pages/journal-2-0/lib/widgetEmbedCore.js'))).toBe(true)
   })
 })
+
+// ⛔ THE SETTINGS ROUTE (Lane E2, 2026-12-23). `/settings` went over its phone byte budget
+// (docs/test-data/phone-perf-budgets.json: 891,758 B compressed against a 891,067 line) because
+// Settings statically reached the WHOLE engine through four doors, measured: Settings →
+// chartDefaults (the merge) → nativeRegistry; Settings → indicatorPreservation → agentSeams →
+// sourceRef → ast/*; Settings → ShortcutsCard / changedFromDefault → shortcutOverrides →
+// keyboardShortcuts → indicatorCatalog → nativeRegistry; and DeviceSyncCard → personalization →
+// gridLayouts → chartDefaults. The cut: the plain default VALUES moved verbatim to
+// chartDefaultValues.js (chartDefaults re-exports them), `readOverrides` to a leaf, and what
+// Settings > Charts truly needs from the engine (the merge, the indicator keeper, the
+// shortcuts editor) loads with that section through `pages/settings/chartSettingsKit.js`.
+// The colour picker's three small colour helpers stay, by name: they are not the engine's
+// interpreter, registry or schema, and a new engine module on this closure fails here.
+const SETTINGS_ENGINE_ALLOWED = new Set([
+  'components/chart/engine/objectColour.js',
+  'components/chart/engine/objectTheme.js',
+  'components/chart/engine/oklab.js',
+])
+
+describe('⛔ the Settings route does not statically reach the chart engine', () => {
+  it('pages/Settings.jsx: no engine module on its static closure but the colour helpers', () => {
+    const closure = staticClosure(at('pages/Settings.jsx'))
+    // non-vacuity: the walk covers Settings' own cards and the modules the cut moved to
+    expect(closure.size).toBeGreaterThan(100)
+    for (const m of ['pages/settings/SettingsHome.jsx', 'pages/settings/changedFromDefault.js',
+      'pages/settings/DeviceSyncCard.jsx', 'pages/settings/chartSettingsKit.js',
+      'components/chart/chartDefaultValues.js', 'components/chart/ColorPicker.jsx']) {
+      expect(closure.has(at(m)), `${m} is not on Settings' static closure`).toBe(true)
+    }
+    const hits = engineHits(closure).filter((h) => !SETTINGS_ENGINE_ALLOWED.has(rel(h)))
+    const report = hits.slice(0, 3).map((h) => `  ${rel(h)} via\n    → ${chainTo(closure, h)}`).join('\n')
+    expect(hits.length, `Settings statically reaches the chart engine (${hits.length} modules):\n${report}\n`
+      + 'Load what needs the engine with the Charts section (pages/settings/chartSettingsKit.js), '
+      + 'or take a plain value from a leaf module (components/chart/chartDefaultValues.js).').toBe(0)
+    expect(closure.has(at('components/chart/chartDefaults.js'))).toBe(false)
+  })
+
+  it('🧪 CONTROL: the Charts kit is a dynamic edge, and its target does reach the engine', () => {
+    const kit = at('pages/settings/chartSettingsKit.js')
+    const { statics, dynamics } = importsOf(kit)
+    const rels = (specs) => specs.map((s) => resolve(kit, s)).filter(Boolean).map(rel)
+    expect(rels(statics)).not.toContain('pages/settings/chartSettingsKitImpl.js')
+    expect(rels(dynamics)).toEqual(['pages/settings/chartSettingsKitImpl.js'])
+    const impl = staticClosure(at('pages/settings/chartSettingsKitImpl.js'))
+    expect(impl.has(at('components/chart/engine/nativeRegistry.js'))).toBe(true)
+    expect(impl.has(at('pages/settings/ShortcutsCard.jsx'))).toBe(true)
+  })
+
+  it('the leaf modules the cut created stay leaves', () => {
+    for (const m of ['components/chart/chartDefaultValues.js', 'lib/readShortcutOverrides.js',
+      'pages/settings/changedFromDefault.js', 'pages/charts/grid/gridLayouts.js']) {
+      expect(engineHits(staticClosure(at(m))).map(rel), `${m} reaches the chart engine`).toEqual([])
+    }
+  })
+})
