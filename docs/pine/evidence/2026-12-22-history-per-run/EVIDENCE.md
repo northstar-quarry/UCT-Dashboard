@@ -48,6 +48,16 @@ and v6. Every plotted value of every bar was compared; the rule below leaves 0 d
     counts down through 0), v5 (`-13`) and v6 (`-14`), for a price and for the script's own value (`-23`). The engine stops there too and says why. TradingView's
     upper limit is 10,000 bars for a price and 5,000 for a value; ours is 5,000 for both, and past it the script stops by name.
 
+## Texts and lists (`hist-check-24`, `-30`)
+
+- `timeframe.from_seconds(s)`: up to 30 seconds the next of 1, 5, 10, 15, 30 (`S`); up to a day whole minutes, rounded up; from 365 days `12M`; an
+  exact count of weeks `nW`; an exact count of 2,628,003 seconds `nM`; else days, rounded up. 99 readings, all matched.
+- `timeframe.in_seconds(text)`: 31 spellings; `""` is the chart's own.
+- `array.standardize`: distance from the mean in standard deviations of the whole list; `na` is left out and stays `na`; an all-equal list is all 1.
+- `str.tostring` of a list of numbers is `[a, b, c]`, ten decimals. Of a bool: `true`, `false`, and `NaN` where a v5 bool is `na`. The engine printed
+  `1` / `0` for a bool held in a name.
+- A session ending `2400` ends at midnight.
+
 `runtime/__tests__/perRunOracle.js` is this list written a second time, apart from the engine; `historyPerRun.test.js` holds both to the readings.
 
 ## One rule TradingView has changed

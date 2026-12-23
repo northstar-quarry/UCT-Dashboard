@@ -136,7 +136,7 @@ export const RUNTIME_ISLAND_FAMILIES = Object.freeze([
   ISLAND_FAMILY.FOR_BOUND,
   ISLAND_FAMILY.LAZY_AND_OR,
   // ⭐⭐ island PR 2: a v5 bool can be `na`, and a number read as a condition is cast (both judged per token, the run's
-  // rules and the columnar resolver's); a v5 `na` bool never leaves the island unrefused (`islandNaBoolResult`, LV6)
+  // rules and the columnar resolver's); what a v5 bool is once v6 code holds it was read (LV6, `hist-check-25`, `-26`)
   ISLAND_FAMILY.BOOL_NA,
   ISLAND_FAMILY.IMPLICIT_CAST,
   // ⭐⭐ island PR 3: a v5 library's object call carries v5's default colours (`pineRuntimeFrontend.js` lowerObjectCall)
@@ -159,9 +159,9 @@ const PURE_CALLS = new Set(['na', 'nz', 'int', 'float', 'bool', 'color.new', 'co
 const PURE_PREFIXES = ['math.', 'str.']
 const PURE_MEMBERS = new Set(['size', 'get', 'first', 'last', 'includes', 'indexof', 'min', 'max', 'sum', 'avg'])
 /** Calls that answer a bool (a condition built on one is a bool). */
-const BOOL_CALLS = new Set(['na', 'ta.crossover', 'ta.crossunder', 'ta.cross', 'ta.rising', 'ta.falling',
+export const BOOL_CALLS = new Set(['na', 'ta.crossover', 'ta.crossunder', 'ta.cross', 'ta.rising', 'ta.falling',
   'str.contains', 'str.startswith', 'str.endswith', 'array.includes', 'timeframe.change', 'bool'])
-const BOOL_PREFIXES = ['barstate.', 'session.is', 'timeframe.is']
+export const BOOL_PREFIXES = ['barstate.', 'session.is', 'timeframe.is']
 /** Built-in series that are numbers. */
 const NUMERIC_SERIES = new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'hlcc4', 'time',
   'time_close', 'bar_index', 'last_bar_index', 'syminfo.mintick', 'syminfo.pointvalue', 'timenow'])

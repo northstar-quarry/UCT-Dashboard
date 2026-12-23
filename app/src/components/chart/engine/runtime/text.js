@@ -34,6 +34,7 @@ import { timestampMs, instantField, INSTANT_FIELDS } from './clockFns.js'
 // exactly that name; a second class here would be retried WITHOUT drawings and draw the
 // plots where TradingView stops the script.
 import { PineRuntimeError } from './collections.js'
+import { isMatrix } from './matrices.js'
 
 // ⭐⭐ W4-T11 INDEX RULES, ONE PLACE. Pine's `str.substring` is 0-BASED with an
 // EXCLUSIVE end (`begin_pos` is the first character kept, `end_pos - 1` the last).
@@ -50,6 +51,40 @@ function substringOf(s, begin, end) {
       `\`str.substring\` positions ${begin}..${end} are outside a text of length ${s.length}; Pine stops the script here`)
   }
   return s.slice(begin, end)
+}
+
+/** ⭐⭐ ENGINE 135 — `timeframe.from_seconds(s)`, read on TradingView for 84 numbers of seconds (`hist-check-24`,
+ *  `hist-check-30`, `hist-check-32`, NYSE:RDDT 1D). Up to 30 seconds: the next of 1, 5, 10, 15, 30 (zero and below: `1S`).
+ *  Up to a day: whole minutes, rounded up (3601 is `61`). From a day: `12M` from 365 days on; else weeks when the
+ *  number is an exact count of weeks (604800 is `1W`, 604799 is `7D`); else months when it is an exact count of
+ *  2,628,003 seconds; else days, rounded up. ⛔ `na` answers some two-letter text TradingView was not asked to spell. */
+const SECOND_FRAMES = [1, 5, 10, 15, 30]
+const DAY_SECONDS = 86400
+const WEEK_SECONDS = 604800
+const MONTH_SECONDS = 2628003
+export function timeframeText(s) {
+  if (!Number.isFinite(s)) {
+    throw new PineRuntimeError('`timeframe.from_seconds` of `na`: the text TradingView answers there has not been read')
+  }
+  if (s <= 30) return `${SECOND_FRAMES.find((n) => s <= n)}S`
+  if (s < DAY_SECONDS) return String(Math.ceil(s / 60))
+  if (s >= 365 * DAY_SECONDS) return '12M'
+  if (s % WEEK_SECONDS === 0) return `${s / WEEK_SECONDS}W`
+  if (s % MONTH_SECONDS === 0) return `${s / MONTH_SECONDS}M`
+  return `${Math.ceil(s / DAY_SECONDS)}D`
+}
+/** ⭐⭐ ENGINE 135 — the seconds in one bar of the timeframe `text` names (`hist-check-24`: 31 spellings; a month is
+ *  2,628,003). `""` is the chart's own. ⛔ A text that names no timeframe stops the run, as TradingView does. */
+const FRAME_UNIT = { S: 1, '': 60, D: DAY_SECONDS, W: WEEK_SECONDS, M: MONTH_SECONDS }
+const FRAME_MOST = { S: 45, '': 1440, D: 365, W: 52, M: 12 }
+export function timeframeTextSeconds(text, own) {
+  if (text === '') return own
+  const m = /^(\d*)([SDWM]?)$/.exec(text)
+  const n = m ? (m[1] === '' ? 1 : Number(m[1])) : 0
+  if (!m || n < 1 || n > FRAME_MOST[m[2]]) {
+    throw new PineRuntimeError(`\`timeframe.in_seconds\`: "${text}" names no timeframe`)
+  }
+  return n * FRAME_UNIT[m[2]]
 }
 
 // ⭐ `str.replace` replaces the Nth occurrence (0-BASED, left to right) of a
@@ -224,6 +259,8 @@ export const TEXT_FNS = Object.freeze({
   },
   'str.tonumber': { args: ['string'], returns: 'number', fn: toNumber, afterDoor: true },
   'str.pos': { args: ['string', 'string'], returns: 'number', fn: posOf, afterDoor: true },
+  // ⭐⭐ ENGINE 135 — a number of seconds as a timeframe's text (`timeframeText`)
+  'timeframe.from_seconds': { args: ['number'], returns: 'string', fn: timeframeText, afterDoor: true },
 })
 
 /** The shorter spellings of the optional-argument entries above, and the
@@ -236,6 +273,9 @@ export const WS_TEXT_FNS = Object.freeze({
     args: ['string', 'string', 'string'], returns: 'string', fn: (s, t, r) => replaceNth(s, t, r, 0),
   },
   'str.format_time/ny': { args: ['number', 'string'], returns: 'string', fn: formatTimeNy },
+  // ⭐⭐ ENGINE 135 — `timeframe.in_seconds(tf)` of a text the run works out; the front end hands the chart's own
+  // seconds beside it, which is what `""` answers (`hist-check-24`)
+  'timeframe.in_seconds/run': { args: ['string', 'number'], returns: 'number', fn: timeframeTextSeconds },
 })
 
 /**
@@ -255,8 +295,16 @@ export const RUN_TEXT_FNS = Object.freeze({
   'str.tostring': {
     args: ['any'],
     returns: 'string',
-    fn: (v) => (typeof v === 'string' ? v : typeof v === 'number' ? runNumberText(v) : ''),
+    // (engine 135: a collection printed nothing at all; a list of numbers is its elements, anything else stops by name)
+    fn: (v) => (typeof v === 'string' ? v : typeof v === 'number' ? runNumberText(v) : v ? listText(v, '', 0) : ''),
   },
+  // ⭐⭐ ENGINE 135 — a `bool` (`hist-check-25`, `-26`) and a list of numbers (`hist-check-24`)
+  'str.tostring/bool': {
+    args: ['number', 'number'], returns: 'string', fn: (v, na) => (na && Number.isNaN(v) ? 'NaN' : v ? 'true' : 'false'),
+  },
+  'str.tostring/list': { args: ['any', 'string', 'number'], returns: 'string', fn: listText },
+  // `bool(x)` of a number in v5: a blank number is a blank bool (`hist-check-34`)
+  'bool/v5': { args: ['number'], returns: 'number', fn: (v) => (Number.isNaN(v) ? NaN : v !== 0 ? 1 : 0) },
   'str.tostring/fmt': {
     args: ['any', 'string'],
     returns: 'string',
@@ -306,6 +354,22 @@ function runNumberText(v, f) {
   const err = new Error(`\`str.tostring\` of ${v}${f ? ` through "${f}"` : ''} has no text a capture settles (${why}), so it is not printed rather than printed differently`)
   err.guard = why
   throw err
+}
+
+/** ⭐⭐ ENGINE 135 — `[a, b]`; a matrix is one such row to a line (`hist-check-24`, `-33`, `-34`: numbers, texts without quotes,
+ *  `true` / `false`, `NaN` for a blank number, `[]` for an empty list, the number pattern in each place). */
+function listText(v, f, bools) {
+  const cell = (x) => (typeof x === 'string' ? x : bools ? (Number.isNaN(x) ? 'NaN' : x ? 'true' : 'false')
+    : typeof x === 'number' ? runNumberText(x, f || undefined) : null)
+  const row = (xs) => {
+    const out = Array.from(xs, cell)
+    if (!out.includes(null)) return `[${out.join(', ')}]`
+    const err = new Error('`str.tostring` of a list of drawings, colours or records is not printed here')
+    err.guard = 'format:withheld'
+    throw err
+  }
+  if (!isMatrix(v)) return row(v)
+  return v.cells.map(row).join('\n')
 }
 
 /** ⭐ TC — a number at the symbol's tick, or a NAMED stop (`runNumberText`'s rule). */

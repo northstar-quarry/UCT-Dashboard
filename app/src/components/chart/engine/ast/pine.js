@@ -14237,7 +14237,13 @@ export class Resolver {
     // which is more use to a member than a bespoke one about `bool`.
     if (name === 'bool' && node.args.length === 1 && !node.args[0].name
         && !this.shadowedByDefinition(name)) {
-      return cOp('!=', [this.resolve(node.args[0].value), cNum(0)])
+      const x = this.resolve(node.args[0].value)
+      const known = cOp('!=', [x, cNum(0)])
+      // ⭐ ENGINE 135 — before v6 a blank number is a blank bool, not `false` (`hist-check-34`, v5: `na()` of it is true and
+      // `== false` is not)
+      const v = versionAt(node.tok, this.pineVersion)
+      if (v >= 6 || isBarPriceSource(x, this.table) || neverNaTree(x)) return known
+      return cOp('?:', [cCall('na', [x]), cOp('/', [cNum(0), cNum(0)]), known])
     }
     // ⭐⭐ `float(x)` IS THE IDENTITY, and it is the SAFEST of the three casts
     // rather than the boldest. This paragraph's neighbour above spells out why
@@ -15280,7 +15286,10 @@ export class Resolver {
       throw no(`\`"${spec}"\` is not a session read here — one window \`HHMM-HHMM\`, `
         + 'optionally followed by `:` and the days `1`–`7`')
     }
-    const [sh, sm, eh, em] = m.slice(1, 5).map(Number)
+    const [sh, sm, eh0, em] = m.slice(1, 5).map(Number)
+    // ⭐ ENGINE 135 — an end of `2400` is midnight: `0000-2400` answers what `0000-0000` answers on all 692 bars of
+    // `hist-check-30`
+    const eh = eh0 === 24 && em === 0 ? 0 : eh0
     if (sh > 23 || eh > 23 || sm > 59 || em > 59) throw no(`\`"${spec}"\` names a time that does not exist`)
     const start = sh * 60 + sm
     let end = eh * 60 + em
