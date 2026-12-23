@@ -135,6 +135,8 @@ import { dailyReadSupplyFor, scriptIntrabarSupplyFor } from './dailyReadSupply'
 import { otherSymbolsSignature } from './otherSymbols'
 import { lowerTfSignature } from './lowerTf'
 import { setChartClockNotes } from './chartClockNotice'
+import { setWantsOlderBars, plotsWantOlderBars, drawingsWantOlderBars, olderBarsAt } from './olderBars'
+import { withheldBarsReport } from './astColumns'
 import { serverDeclares, scalarsFor, landedEnvelopeFor, noteServerHit, adoptFillStates } from './serverCompute'
 import { computeLaneOf, COMPUTE_LANE } from './computeLane'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20) — columns and points computed AHEAD, in idle time, for the bars of the
@@ -1832,7 +1834,16 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    *  `time(<timeframe>)` withholding for (`chartClockNotice.js`), so an instance
    *  that leaves the chart takes its sentence with it. */
   const clockPublished = { plots: new Set(), objects: new Set() }
-  const publishClock = (instanceId, lane, list) => {
+  // ⭐ (`olderBars.js`) and whether that lane is short of history on these bars: said in the same breath, so the two cannot
+  // disagree, and taken down wherever the sentence is.
+  const olderPublished = { plots: new Set(), objects: new Set() }
+  const publishOlder = (instanceId, lane, at) => {
+    if (at === null && !olderPublished[lane].has(instanceId)) return
+    attempt(() => setWantsOlderBars(instanceId, lane, at, noticeScope))
+    if (at !== null) olderPublished[lane].add(instanceId); else olderPublished[lane].delete(instanceId)
+  }
+  const publishClock = (instanceId, lane, list, olderAt = null) => {
+    publishOlder(instanceId, lane, olderAt)
     const has = Array.isArray(list) && list.length > 0
     if (!has && !clockPublished[lane].has(instanceId)) return
     attempt(() => setChartClockNotes(instanceId, lane, has ? list : [], noticeScope))
@@ -1840,7 +1851,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     else clockPublished[lane].delete(instanceId)
   }
   const pruneClock = (lane, keep) => {
-    for (const id of [...clockPublished[lane]]) if (!keep || !keep.has(id)) publishClock(id, lane, [])
+    for (const id of new Set([...clockPublished[lane], ...olderPublished[lane]])) if (!keep || !keep.has(id)) publishClock(id, lane, [])
   }
 
   /** ⭐⭐ P2b — the instances THIS binder has published render drops for
@@ -2173,9 +2184,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           // ⭐ C36 — why every drawing that reads `time(<timeframe>)` is withheld
           // on this chart, in the reader's own words.
           chartClock: reader.chartClock || [],
+          short: drawingsWantOlderBars(host),
         }
       })
-      publishClock(inst.instanceId, 'objects', built.ok && built.value ? built.value.chartClock : [])
+      publishClock(inst.instanceId, 'objects', built.ok && built.value ? built.value.chartClock : [],
+        built.ok && built.value && built.value.short ? olderBarsAt(ctx.sym, ctx.tf, bars) : null)
       if (!built.ok || !built.value) { markersCleared(); publishDrops(inst.instanceId, null); attempt(() => layer.set(null, '')); continue }
       // ⭐ THE SIGNATURE IS THE BARS PLUS THE PROGRAM. Same script over the same
       // series is the same picture, so a poll that changed nothing repaints
@@ -3112,7 +3125,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // so on the member's disclosure strip (`chartClockNotice.js`). Read off the
         // columns the decision was made for; a registry without the report (a test
         // double) publishes nothing.
-        publishClock(inst.instanceId, 'plots', plotStripNoticesOf(registry, def, cols))
+        // (a plot on its own timeframe's frame is not short of THIS chart's bars)
+        const short = !frame && attempt(() => plotsWantOlderBars(def, cols, (typeof registry.chartClockReport === 'function'
+          ? registry.chartClockReport(cols) || {} : {}).withheld, withheldBarsReport(cols))).value === true
+        publishClock(inst.instanceId, 'plots', plotStripNoticesOf(registry, def, cols), short ? olderBarsAt(ctx.sym, ctx.tf, bars) : null)
       }
       // ── THE CANDLE PAYLOAD, IF THIS OUTPUT ASKED FOR ONE AND MAY HAVE IT ───
       //

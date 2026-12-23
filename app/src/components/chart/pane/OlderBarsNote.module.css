@@ -1,0 +1,13 @@
+.note {
+  position: absolute;
+  left: 6px;
+  right: 72px;          /* clear of the price axis */
+  bottom: 30px;         /* clear of the date axis */
+  z-index: 3;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.note b { font-weight: 600; color: var(--text); }

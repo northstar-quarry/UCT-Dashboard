@@ -99,6 +99,7 @@ import { servedFromListingOf, listingReferenceDate, listingStartOf, listingOutOf
 import { tvRunStartFor } from './chart/engine/tvRunStartStamp'
 import { tvStartPermitted } from '../lib/runtimePanePermission'
 import { definitionWithholdsOffListing, wantsListingDeepen, listingDeepenGate } from './chart/engine/listingDeepen'
+import { olderBarsAt, olderBarsWanted, onOlderBarsChange, olderBarsAreSpent, setOlderBarsSpent } from './chart/engine/olderBars'
 import useWatermarkDrag from '../hooks/useWatermarkDrag'
 import { panelFor, toolbarFor, commandBarFor, parseColor, luminance, menuThemeVars } from '../utils/dividerColor'
 import { legendInkVars, readLegendContextCached, legibleInk, legendValueBandVars } from './chart/legendInk'
@@ -21274,8 +21275,14 @@ function StockChartBody({
   _listingFetchDepthRef.current = fetchDepth
   const _listingBarsLenRef = useRef(0)
   _listingBarsLenRef.current = bars?.length || 0
+  // ⭐⭐ (2026-12-22, `engine/olderBars.js`) ...OR WHEN THE RUN ITSELF SAYS A PLOT OR A DRAWING IS MISSING FOR LACK OF OLDER
+  // BARS. One lever, one gate, one ask: the depth only grows until the symbol or the timeframe changes, so a script that is
+  // still short on the whole history asks for nothing more (`_listingFetchDepthRef`, below). ⛔ An answer about other bars
+  // (the last symbol's, or the 600 held before) is not this chart's: `olderBarsAt` names the bars it is about.
+  const _olderAt = olderBarsAt(sym, resolvedTf, __heavy.filteredBars)
+  const _runWantsOlder = useSyncExternalStore(onOlderBarsChange, () => olderBarsWanted(binderNoticeScope, _olderAt))
   const _wantsListingDeepen = wantsListingDeepen({
-    backgroundWarm, deepWarm, tf: resolvedTf, carries: _carriesListingRecurrence,
+    backgroundWarm, deepWarm, tf: resolvedTf, carries: _carriesListingRecurrence || _runWantsOlder,
     pinned: !!(_overlayActive || entryDate || exactDateRange || _hasOverride || replayCutoff),
   })
   useEffect(() => {
@@ -21297,6 +21304,14 @@ function StockChartBody({
     _listingDeepenReleaseRef.current = null
     release()
   }, [loading, bars])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
+  // ⭐ (`olderBars.js`) the bars are all this chart will ask for: the sentence under it may say so. Never while older rows are
+  // on their way, and never on a chart that still has its one ask: a cell's (above), or a single chart's own warm (900 ms).
+  const _warmsByItself = (backgroundWarm || deepWarm) && !(_overlayActive || entryDate || exactDateRange || _hasOverride || replayCutoff)
+  const _olderSpent = _runWantsOlder && olderBarsAreSpent({ tf: resolvedTf, asks: _wantsListingDeepen || _warmsByItself, depth: barCount,
+    target: _fullTarget, held: __heavy.filteredBars?.length || 0,
+    pending: !!loading || _listingDeepenReleaseRef.current !== null || (BARSTORE && storeDeepPending(sym, resolvedTf)) })
+  useEffect(() => { setOlderBarsSpent(_olderSpent ? _olderAt : null, binderNoticeScope) }, [_olderSpent, _olderAt, binderNoticeScope])
+  useEffect(() => () => setOlderBarsSpent(null, binderNoticeScope), [binderNoticeScope])
 
   // ── A host stylesheet may RESERVE room under the date labels ──
   // The TickerPopup's touch tier grows the A/L/% chips to `--tap-min`, taller than the
