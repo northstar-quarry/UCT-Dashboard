@@ -7386,39 +7386,48 @@ function foldWindow(node) {
 /** ⭐⭐ (2026-12-12) A LENGTH THAT IS AN INEXACT DIVISION, AS TRADINGVIEW TAKES IT: `ta.wma(close, len / 3)` with
  *  `len = 40` is `ta.wma(close, 13)`. The fraction is kept through the arithmetic (`len / 3` plots 13.33, and v3's
  *  `t / 3 - 1` plots 7.33) and the RESULT is cut to a whole number where it is used as a length or an offset.
- *  ⭐ FROM CAPTURES ONLY, by Pine version and function: `vw-hist-frac-length` (v3 to v6) and `vw-w4-int-div-window`
- *  (v4 to v6), NYSE:RDDT from its first bar and AMEX:SPY, 1D, every bar equal to the truncated length and to no other.
- *  ⛔ Any function or version not in this list refuses, as before: none was asked. */
-const FRACTION_LENGTH_PROVEN = Object.freeze({
-  3: new Set(['sma']),
-  4: new Set(['wma', 'ema', 'sma', 'offset']),
-  5: new Set(['wma', 'ema', 'sma', 'rma', 'highest', 'offset']),
-  6: new Set(['wma', 'ema', 'sma', 'rma', 'highest', 'offset']),
+ *  ⭐ FROM CAPTURES ONLY: `vw-hist-frac-length` and `vw-w4-int-div-window` first, then `hist-check-42` (v4), `-43` (no version
+ *  line), `-44` (v3), `-45` (v2), `-46` (v5) and `-47` (v6), NYSE:RDDT from its first bar, 1D: every function below, asked
+ *  for `9 / 2` bars, is its own 4-bar reading on all 692 bars and no other.
+ *  ⛔ Any function not in this list refuses, as before. `ta.range` and `ta.mode` were asked and are left out: they are the
+ *  4-bar reading from bar 4 on, but answer `na` on bar 3, where the others already have their four bars. */
+const FRACTION_LENGTH_ARGS = Object.freeze({
+  ...Object.fromEntries(['wma', 'sma', 'ema', 'rma', 'stdev', 'dev', 'variance', 'vwma', 'cci', 'mom', 'rsi', 'change', 'roc',
+    'percentrank', 'cog', 'median', 'highest', 'lowest', 'highestbars', 'lowestbars', 'sum', 'alma', 'rising',
+    'falling', 'mfi', 'percentile_nearest_rank', 'percentile_linear_interpolation', 'percentilenearestrank',
+    'percentilelinearinterpolation'].map((f) => [f, [1]])),
+  atr: [0], wpr: [0], linreg: [1, 2], stoch: [3], correlation: [2], pivothigh: [1, 2], pivotlow: [1, 2],
 })
+/** `highest(len)` and `pivothigh(left, right)`: the source is left out and every length moves one place down. */
+const FRACTION_LENGTH_SHORT = Object.freeze({ highest: 1, lowest: 1, highestbars: 1, lowestbars: 1, pivothigh: 2, pivotlow: 2 })
+const FRACTION_LENGTH_NAMES = new Set(['length', 'leftbars', 'rightbars', 'offset'])
+const FRACTION_LENGTH_CUT = new Set([...Object.keys(FRACTION_LENGTH_ARGS), 'offset'])
+
+/** Could this expression, as written, be a division of whole numbers? (Its names are looked up by the caller.) */
+const divisionShaped = (n, depth = 0) => {
+  if (!n || depth > 12) return false
+  if (n.type === 'number' || n.type === 'name') return true
+  if (n.type === 'binary') return ['+', '-', '*', '/'].includes(n.op) && divisionShaped(n.left, depth + 1) && divisionShaped(n.right, depth + 1)
+  return n.type === 'call' && /^(math\.)?(max|min)$/.test(n.name) && n.args.every((a) => divisionShaped(a.value, depth + 1))
+}
 
 /** The whole number such a length is cut to, as a literal node, or null where nothing here proves it.
- *  ⛔ THE FORMS CAPTURED: `a / b`, and that plus or minus `k`, each of `a`, `b` and `k` a whole number fixed before the
- *  first bar and holding no division of its own. `len * 0.5` and a written `27.5` are floats, which Pine does not take
- *  as a length. ⛔ At least 1 bar for a length (`floor` of it), and never negative: `1 / 2` was not captured. */
+ *  ⛔ THE FORMS CAPTURED: `+ - * /` and `max` / `min` over whole numbers fixed before the first bar, with a division among
+ *  them. The fraction lives to the end: `p = len / 2`, `p * 2` is 9 bars of 9, and not 8. `len * 0.5` and a written `27.5`
+ *  are floats, which Pine does not take as a length. ⛔ At least 1 bar for a length: `1 / 2` was not captured. */
 export function truncatedDivision(node, version, use, atLeast = 1) {
-  const proven = FRACTION_LENGTH_PROVEN[version]
-  if (!proven || !proven.has(use) || !node || node.type !== 'op') return null
-  const whole = (n) => {
-    const stack = [n]
-    while (stack.length) {
-      const x = stack.pop()
-      if (!x || x.type === 'call' || (x.type === 'op' && x.name === '/')) return false
+  if (!(version >= 1 && version <= 6) || !FRACTION_LENGTH_CUT.has(use) || !node || (node.type !== 'op' && node.type !== 'call')) return null
+  let divided = false
+  const stack = [node]
+  while (stack.length) {
+    const x = stack.pop()
+    if (!x) return null
+    if (x.type === 'op' ? ['+', '-', '*', '/'].includes(x.name) : x.type === 'call' && (x.name === 'max' || x.name === 'min')) {
+      if (x.name === '/') divided = true
       for (const a of x.args || []) stack.push(a)
-    }
-    return Number.isInteger(constantValueOf(n))
+    } else if (!Number.isInteger(constantValueOf(x))) return null
   }
-  const division = (n) => !!n && n.type === 'op' && n.name === '/' && n.args.length === 2 && n.args.every(whole)
-  const a = node.args || []
-  const shape = division(node)
-    || ((node.name === '+' || node.name === '-') && a.length === 2 && division(a[0]) && whole(a[1]))
-    || (node.name === '+' && a.length === 2 && whole(a[0]) && division(a[1]))
-  if (!shape) return null
-  const v = constantValueOf(node)
+  const v = divided ? constantValueOf(node) : null
   return v !== null && Math.trunc(v) >= atLeast ? cNum(Math.trunc(v)) : null
 }
 
@@ -13062,7 +13071,7 @@ export class Resolver {
           if (folded.type !== 'num') {
             for (const n of declaredInputNames(folded)) this.windowBoundInputs.add(n)
             folded = foldWindow(folded)
-            folded = truncatedDivision(folded, this.pineVersion, 'offset', 0) || folded
+            folded = truncatedDivision(folded, this.pineV1 ? 1 : this.pineVersion, 'offset', 0) || folded
           }
           if (folded.type !== 'num' || !Number.isInteger(folded.value)) {
             // ⭐⭐ C38 — A PER-BAR INDEX IS A READ, NOT A WINDOW (`historyReadOf`).
@@ -14983,12 +14992,22 @@ export class Resolver {
     const lit = this.timeframeLiteralOf(raw)
     const code = lit === null ? null : (PINE_TF_SPELLING[String(lit).trim().toUpperCase()] || null)
     if (isChange) {
+      // ⭐⭐ ENGINE 135 — 2, 3, 4, 6 and 12 months: the month that begins the next block of the CALENDAR YEAR (`hist-check-48` /
+      // `-49` p35-p38, p42 and `hist-check-41` t4, t5: every bar of 692). ⛔ "24M" is measured to turn every January, weeks by
+      // twos restart with the year and days by twos count from no bar on the chart: refused by name.
+      const months = lit === null ? null : /^(2|3|4|6|12)M$/i.exec(String(lit).trim())
+      if (months && this.strict) {
+        const block = (m) => cCall('floor', [cOp('/', [cOp('-', [m, cNum(1)]), cNum(Number(months[1]))])])
+        const past = (leaf) => ({ type: 'offset', value: 1, args: [clockLeaf(leaf)] })
+        const turned = cOp('||', [cOp('!=', [clockLeaf('year'), past('year')]), cOp('!=', [block(clockLeaf('month')), block(past('month'))])])
+        return cOp('?:', [clockLeaf('isfirst'), cNum(0), cOp('?:', [clockLeaf('monthfirst'), turned, clockLeaf('monthfirst')])])
+      }
       const col = code === 'D' ? 'sessionfirst' : code === 'W' ? 'weekfirst'
         : code === 'M' ? 'monthfirst' : null
       if (col === null) {
         throw no(lit === null
           ? 'its timeframe does not fold to a literal this translation can read'
-          : `the period ${JSON.stringify(lit)} is not one of the three measured`)
+          : `the period ${JSON.stringify(lit)} is not one of those measured (a day, a week, and 1, 2, 3, 4, 6 or 12 months)`)
       }
       if (!this.strict) throw no('this is a screen, not a chart pane')
       // ⭐ FALSE ON THE OLDEST BAR, THE COLUMN EVERYWHERE ELSE — the vendor's
@@ -17586,6 +17605,49 @@ export class Resolver {
     return cCall(dev ? 'vwapAnchorDev' : 'vwapAnchor', [src, anchor, cSeries('volume')])
   }
 
+  /** ⭐⭐⭐ ENGINE 135 — the lengths of a call that are inexact divisions, each cut to the whole number TradingView takes
+   *  (`truncatedDivision`), before any function reads its own length in its own way. Every other argument is left as written. */
+  /** Could this length be a division of whole numbers known before the first bar? 2 where there is one, 1 where every part is
+   *  such a number and none divides, 0 where some part is not. Asked, through the names it reads, before it is worked out, so
+   *  a length that cannot be cut costs nothing more than it did. */
+  mayDivide(node, depth = 0, env = this.env, frame = this.frames.length - 1) {
+    if (!node || depth > 12) return 0
+    if (node.type === 'number') return 1
+    const all = (parts, least) => {
+      let most = least
+      for (const p of parts) { const got = this.mayDivide(p, depth + 1, env, frame); if (!got) return 0; most = Math.max(most, got) }
+      return most
+    }
+    if (node.type === 'binary') return ['+', '-', '*', '/'].includes(node.op) ? all([node.left, node.right], node.op === '/' ? 2 : 1) : 0
+    if (node.type === 'call') {
+      if (/^(math\.)?(max|min)$/.test(node.name)) return all((node.args || []).map((a) => a.value), 1)
+      return /^input(\.int|\.float)?$/.test(node.name) ? 1 : 0
+    }
+    if (node.type !== 'name') return 0
+    const bound = env.get(node.name)
+    if (bound && bound.kind === 'param') { // what the call wrote, in the caller's names
+      const arg = frame >= 0 ? this.frames[frame][bound.index] : null
+      return arg && arg.kind === 'expr' ? this.mayDivide(arg.node, depth + 1, arg.env || env, frame - 1) : 0
+    }
+    return bound && bound.kind === 'expr' ? this.mayDivide(bound.node, depth + 1, bound.env || env, frame) : 0
+  }
+
+  cutLengths(bare, args, tok) {
+    if (!own(FRACTION_LENGTH_ARGS, bare) || !Array.isArray(args)) return args
+    const version = this.pineV1 ? 1 : versionAt(tok, this.pineVersion)
+    const down = args.length === FRACTION_LENGTH_SHORT[bare] ? 1 : 0
+    return args.map((a, i) => {
+      if (!a || !a.value || !(a.name ? FRACTION_LENGTH_NAMES.has(a.name) : FRACTION_LENGTH_ARGS[bare].includes(i + down))) return a
+      if (a.value.type === 'number' || !divisionShaped(a.value) || this.mayDivide(a.value) < 2) return a
+      let read
+      try { read = this.resolve(a.value) } catch { return a }
+      const cut = truncatedDivision(foldWindow(read), version, bare, bare === 'linreg' && (a.name === 'offset' || i === 2) ? 0 : 1)
+      if (!cut) return a
+      for (const n of declaredInputNames(read)) this.windowBoundInputs.add(n)
+      return { ...a, value: { type: 'number', value: cut.value, tok: a.value.tok || tok } }
+    })
+  }
+
   resolveTableCall(pineName, base, args, tok) {
     // ⛔⛔ e95 unit 2b — `refusedArm` is the leaf this translator writes for a knob arm it refused
     // (`Resolver.refusedArmLeaf`), never a call a script may spell: written by a script it is refused, by name
@@ -17618,6 +17680,7 @@ export class Resolver {
     }
     const bare = normaliseName(base)
     this.refuseBareModernSpelling(pineName, base, tok)
+    args = this.cutLengths(bare, args, tok)
     // ⭐ W1 (2026-11-02) — A v1–v4 SCRIPT'S BARE ONE-ARGUMENT `barssince(cond)` IS
     // PINE'S OWN, UNBOUNDED `barssince` — the function v5 renamed `ta.barssince`
     // (v4 reference: `barssince(condition) → series[integer]`, one parameter). The
@@ -18513,7 +18576,7 @@ export class Resolver {
         // move half the formula. The caller refuses the whole input by name.
         for (const n of declaredInputNames(resolved)) this.windowBoundInputs.add(n)
         resolved = foldWindow(resolved)
-        resolved = truncatedDivision(resolved, this.pineVersion, key) || resolved
+        resolved = truncatedDivision(resolved, this.pineV1 ? 1 : this.pineVersion, key) || resolved
         // ⛔ A WINDOW MUST BE A LITERAL, AND THAT IS THE REPAINT LINTER'S RULE
         // RATHER THAN THIS MODULE'S TASTE. `lint.js::resolveDeclaration` returns
         // UNKNOWN for an `argK` that is not a `num` node, so a computed length

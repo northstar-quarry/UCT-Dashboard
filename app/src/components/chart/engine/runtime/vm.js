@@ -1250,8 +1250,11 @@ export function execute(program, ctx, limits, opts) {
         case 13 /* OP.DIV */: { const y = stack[--sp]; stack[sp - 1] = DIV(stack[sp - 1], y); break }
         case 14 /* OP.NEG */: stack[sp - 1] = NEG(stack[sp - 1]); break
         case 75 /* OP.CONCAT */: {
-          const y = stack[--sp]
-          const x = stack[sp - 1]
+          let y = stack[--sp]
+          let x = stack[sp - 1]
+          // a missing text is the empty one (`text.js::'text/held'`)
+          if (x !== x) x = ''
+          if (y !== y) y = ''
           // ⛔ BOTH SIDES MUST ALREADY BE STRINGS. Pine's `+` across a string
           // and a number is a TYPE ERROR, not an implicit conversion, so
           // coercing here would accept a script TradingView rejects and then
@@ -1473,8 +1476,9 @@ export function execute(program, ctx, limits, opts) {
           sp -= b
           for (let i = 0; i < b; i += 1) {
             const kind = spec.args[i]
-            const v = stack[sp + i]
+            let v = stack[sp + i]
             if (kind === 'any') continue
+            if (kind === 'string' && v !== v) v = stack[sp + i] = '' // a missing text is the empty one
             // ⛔ ONE KIND VOCABULARY ACROSS BOTH TABLES. `typeof []` is
             // "object", so a member who handed `str.length` the result of
             // `str.split` was told "got object" — a JavaScript word for a Pine
@@ -1515,6 +1519,7 @@ export function execute(program, ctx, limits, opts) {
                 `\`${op.fn}\`: the ${want} is \`na\` (no ${want} was assigned to it before this call); `
                 + 'Pine stops the script here with a runtime error')
             }
+            if (want === 'string' && stack[sp + i] !== stack[sp + i]) stack[sp + i] = '' // a missing text is the empty one
             if (want !== 'any' && kindOf(stack[sp + i]) !== want) {
               throw new VmError(
                 `pc ${pc - 1}: \`${op.fn}\` argument ${i + 1} takes ${want === 'array' ? 'an' : 'a'} `

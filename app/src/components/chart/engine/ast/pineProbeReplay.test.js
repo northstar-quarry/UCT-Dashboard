@@ -181,7 +181,7 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
         // ⭐ (2026-12-08, census `pine:state`) +1 Resolver: the state-scalar probe asks the columnar
         // lane, ONCE per script over the top-level env, whether a top-level `var` a drawing reads is
         // refused `pine:state`; here it is read, so it keeps that reading (outputs unchanged). Pre: [921, 495433, '7e1baffe7253eb79'] / [921, 495441, '8d57525eb9f9798a'].
-        plain: [922, 496881, '36511826894c3312'], manifest: [922, 496889, '7d2d5c0dc6346dbc'] },
+        plain: [922, 512561, '7fb6ac810a50b228'], manifest: [922, 512569, '168d70ebdbb53ff5'] },
       // ⭐ C22 moved htf-liquidity (7fc4c8cc5 — its window reads now resolve
       // where they stand; drawing identical, no refusal moved). Re-pinned from
       // the C22 tree WITHOUT C24 (783ed6a50), which reads 5704 / 83d96de7…

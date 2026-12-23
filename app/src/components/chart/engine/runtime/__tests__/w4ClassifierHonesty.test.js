@@ -39,9 +39,9 @@ const refusalOf = (src) => {
 
 describe('A — the v1–v4 spelling of a request is the request wall', () => {
   const CASES = [
-    ['v4 `security` over state', `${V4}${STATE}plot(security(syminfo.tickerid, "D", sma(x, 3)))\n`],
-    ['no version line (v1) `security`', `${NOVER}${STATE}plot(security(tickerid, "D", sma(x, 3)))\n`],
-    ['v4 `security` bound to a name', `${V4}${STATE}y = security(syminfo.tickerid, "D", sma(x, 3))\nplot(y)\n`],
+    // ⚰️ `security(…)` itself over a carried value is served now (`requestBuiltUp.test.js`, `hist-check-38`); a request inside
+    // a request over one is not
+    ['v4 `security` over a `security` over state', `${V4}${STATE}plot(security(syminfo.tickerid, "W", security(syminfo.tickerid, "M", sma(x, 3))))\n`],
     ['`security_lower_tf` over state', `${V4}${STATE}plot(security_lower_tf(syminfo.tickerid, "1", sma(x, 3)))\n`],
     ['`financial` over state', `${V4}${STATE}plot(financial(syminfo.tickerid, "X", "FQ", sma(x, 3)))\n`],
   ]

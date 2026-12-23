@@ -179,14 +179,14 @@ describe('request.security', () => {
     // ⚠️ Found unproven here by a mutation run: the rule was railed in
     // `pointwise.test.js` and nothing in THIS file could see it, so the file
     // that owns requests could not show its own guard firing.
-    // (engine 135: state the script builds from bars IS built there, `requestBuiltUp.test.js`; a list it fills is not)
+    // (engine 135: state the script builds from bars IS built there, a list too, `requestBuiltUp.test.js`; a drawing it reads is not)
     const r = refusalOf(
-      'var a = array.new<float>()\n'
-      + 'array.push(a, close)\n'
-      + 'x = array.sum(a)\n'
+      'var l = line.new(0, 0, 1, 1)\n'
+      + 'line.set_y1(l, close)\n'
+      + 'x = line.get_y1(l)\n'
       + 'y = request.security("OTHER", "D", x)\n'
       + 'plot(y)\n')
-    expect(r.guard).toBe('runtime:request-with-state')
+    expect(r.guard).toBe('runtime:object-op')
   })
 
   it("⭐⭐ a request whose value CALLS a function is now SERVED, per requested symbol", () => {

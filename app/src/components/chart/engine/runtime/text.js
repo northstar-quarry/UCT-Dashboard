@@ -243,6 +243,9 @@ export const TEXT_FNS = Object.freeze({
   // space — a `.replace(/\s+/g, '')` would pass a naive fixture and mangle
   // every multi-word string a member has.
   'str.trim': { args: ['string'], returns: 'string', fn: (s) => s.trim() },
+  // ⭐⭐ ENGINE 135 — A MISSING TEXT IS THE EMPTY TEXT (`hist-check-48` v5, `-49` v6: `na("")` is true, `s == ""` is true of an
+  // `na` `s`, its length is 0, it prints nothing). The run holds an unset text slot as a number's `na`; this is that value read.
+  'text/held': { args: ['any'], returns: 'string', fn: (v) => (typeof v === 'string' ? v : '') },
   'str.upper': { args: ['string'], returns: 'string', fn: (s) => s.toUpperCase() },
   'str.lower': { args: ['string'], returns: 'string', fn: (s) => s.toLowerCase() },
 

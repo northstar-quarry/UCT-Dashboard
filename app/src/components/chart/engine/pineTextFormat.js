@@ -102,6 +102,8 @@ function decimalText(n, p, round, signedZero) {
   while (frac.length > p.minFrac && frac.endsWith('0')) frac = frac.slice(0, -1)
   let int = d.int.replace(/^0+/, '').padStart(p.minInt, '0')
   if (int === '' && frac === '') int = '0'
+  // threes are read (S10 T20); a separator by any other count, where one would show, was never asked: withheld by name
+  if (p.group > 0 && p.group !== 3 && int.length > p.group) return null
   if (p.group > 0) int = int.replace(new RegExp(`\\B(?=(\\d{${p.group}})+(?!\\d))`, 'g'), ',')
   const negative = (v < 0 || Object.is(v, -0)) && (signedZero || /[1-9]/.test(int + frac))
   const w = negative ? p.negative : p

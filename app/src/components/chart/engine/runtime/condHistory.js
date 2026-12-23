@@ -219,7 +219,75 @@ function superStep(st, off, first, second, n, third, m) {
   return m === 0 ? line : direction
 }
 
+// ─── A LENGTH THAT CHANGES FROM BAR TO BAR ───
+//
+// ⭐⭐⭐ ENGINE 135, `hist-check-41` (v5, NYSE:RDDT 1D from its first bar, `n = bar_index % 5 + 1`), 692 of 692 bars each: every
+// function that reads its source's past by bars answers the plain window of THIS bar's length, whatever the bars before
+// asked, and `na` until the chart holds that many. ⛔ For code that runs on every bar only: what a skipped bar does to such
+// a call is not captured. ⛔ A length that is `na`, below 1, not whole or past the ring stops the run by name, as a window's
+// does (`vm.js`, OP.WINDOW). Inputs (value, second value, length); `m` = [kind, …].
+/** two rings of n (the value, the second value): [cursor, count, …] */
+const OPEN_CELLS = (n) => 2 + 2 * n
+function openInit(st, off, n) { st.fill(NaN, off, off + OPEN_CELLS(n)); st[off] = 0; st[off + 1] = 0 }
+/** bars back a kind reads for a length of `len`, this bar included */
+const OPEN_SPAN = { back: 1, rank: 1 }
+function openStep(st, off, value, second, n, len, m) {
+  const [kind] = m
+  const cur = st[off]
+  st[off + 2 + cur] = value
+  st[off + 2 + n + cur] = second
+  st[off] = (cur + 1) % n
+  const count = Math.min(n, st[off + 1] + 1)
+  st[off + 1] = count
+  const v = (q) => st[off + 2 + ((cur - q + n) % n)]
+  const w = (q) => st[off + 2 + n + ((cur - q + n) % n)]
+  const span = kind === 'pivot' ? second + len + 1 : len + (OPEN_SPAN[kind] || 0)
+  if (!Number.isInteger(len) || len < 1 || !Number.isInteger(span) || span < 1 || span > n) {
+    throw new RangeError('runtime:history-dynamic-offset — the length of a built-in was '
+      + `${Number.isNaN(len) ? 'na' : len} on this bar, and it must be a whole number from 1 to ${n - 1} (Pine's history buffer)`)
+  }
+  if (count < span) return NaN
+  if (kind === 'back') return v(len)
+  const sum = (take, k = len) => { let t = 0; for (let q = 0; q < k; q += 1) t += take(q); return t }
+  if (kind === 'wma') return sum((q) => (len - q) * v(q)) / (len * (len + 1) / 2)
+  if (kind === 'rank') {
+    let hits = 0
+    for (let q = 0; q <= len; q += 1) { if (Number.isNaN(v(q))) return NaN; if (q > 0 && v(q) <= value) hits += 1 }
+    return 100 * hits / len
+  }
+  if (kind === 'dev' || kind === 'cci') {
+    const mean = sum(v) / len
+    const dev = sum((q) => Math.abs(v(q) - mean)) / len
+    return kind === 'dev' ? dev : dev === 0 ? NaN : (value - mean) / (0.015 * dev)
+  }
+  if (kind === 'vwma') return sum((q) => v(q) * w(q)) / sum(w)
+  if (kind === 'linreg') {
+    if (len === 1) return value
+    const sx = len * (len - 1) / 2
+    const sy = sum(v)
+    const slope = (len * sum((q) => (len - 1 - q) * v(q)) - sx * sy) / (len * (len * (len - 1) * (2 * len - 1) / 6) - sx * sx)
+    return (sy - slope * sx) / len + slope * (len - 1 - m[1])
+  }
+  if (kind === 'correlation') {
+    const [mv, mw] = [sum(v) / len, sum(w) / len]
+    const both = Math.sqrt(sum((q) => (v(q) - mv) ** 2) * sum((q) => (w(q) - mw) ** 2))
+    return both === 0 ? NaN : sum((q) => (v(q) - mv) * (w(q) - mw)) / both
+  }
+  // 'pivot': `second` bars on the older side, `len` on the newer; ties as `runPivotStep`
+  const c = v(len)
+  if (Number.isNaN(c)) return NaN
+  for (let q = 0; q < span; q += 1) {
+    if (q === len) continue
+    const x = v(q)
+    if (Number.isNaN(x)) { if (q > len) continue; return NaN }
+    if (m[1] > 0 ? x > c : x < c) return NaN
+    if (x === c && q < len) return NaN
+  }
+  return c
+}
+
 export const COND_KERNELS = Object.freeze({
+  openWindow: Object.freeze({ inputs: 3, cells: OPEN_CELLS, init: openInit, step: openStep }),
   carryBack: Object.freeze({ cells: CARRY_CELLS, init: carryInit, step: carryStep }),
   runWma: Object.freeze({ cells: RING_CELLS, init: ringInit, step: runWmaStep }),
   runSwma: Object.freeze({ cells: RING_CELLS, init: ringInit, step: runSwmaStep }),

@@ -14,6 +14,10 @@ import { interpret } from '../../ast/interpret.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 
+// `offset()` as a call is not read by this engine; `ta.range` and `ta.mode` answer `na` one bar longer than a written 4 (left
+// refused: `FRACTION_LENGTH_ARGS`), and the ordinary lane has no `ta.variance`
+const V5 = ['b7 ordinary', 'b17 bar by bar', 'b17 ordinary', 'b18 bar by bar', 'b18 ordinary']
+const KNOWN = { 42: ['f2 bar by bar', 'f2 ordinary'], 46: V5, 47: V5 }
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/frac-length')
 const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).sort()
 const T = 240000
@@ -58,6 +62,47 @@ describe('an inexact division as a length equals TradingView on every bar', () =
   }, T)
 })
 
+// ⭐⭐⭐ ENGINE 135 — every length function, every version: `hist-check-42` (v4), `-43` (no version line), `-44` (v3), `-45` (v2),
+// `-46` (v5), `-47` (v6), NYSE:RDDT 1D from its first bar. One plot at a time, each lane by itself.
+describe('⭐⭐⭐ every length function of versions 1 to 6 takes the division cut to a whole number', () => {
+  const HARNESS = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
+  it.each([42, 43, 44, 45, 46, 47])('hist-check-%s', (n) => {
+    const cap = JSON.parse(fs.readFileSync(path.join(HARNESS, `hist-check-${n}-rddt-1d-2026-12-22.json`), 'utf8'))
+    const bars = barsOf(cap)
+    const lines = cap.source.text.split('\n').filter((l) => l.trim())
+    const head = lines.filter((l) => !/^plot\(/.test(l) && !/^(up|dn) = /.test(l))
+    const col = new Map(cap.study.plots.map((p, i) => [p.title, cap.plotValues.fields.indexOf(`plot_${i}`) > 0 ? cap.plotValues.fields.indexOf(`plot_${i}`) : cap.plotValues.fields.indexOf(p.title)]))
+    const at = new Map(cap.plotValues.rows.map((r) => [r[0], r]))
+    const off = []
+    let same = 0
+    for (const l of lines.filter((x) => /^plot\(/.test(x) && !/security|rsi\(up/.test(x))) {
+      const title = /title ?= ?"(\w+)"/.exec(l)[1]
+      const want = bars.map((b) => (at.get(b.t) || [])[col.get(title)] ?? null)
+      for (const [lane, fn] of [['bar by bar', runLane], ['ordinary', hostLane]]) {
+        let why
+        try { const m = misses(fn([...head, l].join('\n'), bars)[0], want); why = m ? `${m} bars differ` : null } catch (err) { why = String(err.guard || err.message).slice(0, 90) }
+        if (why) off.push(`${title} ${lane}: ${why}`); else same += 1
+      }
+    }
+    expect(off.map((x) => x.replace(/: .*/, ''))).toEqual(KNOWN[n] || [])
+    expect(same).toBe({ 42: 56, 43: 8, 44: 90, 45: 88, 46: 103, 47: 103 }[n])
+  }, T)
+})
+
+describe('⭐⭐ the same cut where the source is a value the script carries from bar to bar', () => {
+  const bars = Array.from({ length: 60 }, (_, i) => { const c = 100 + 9 * Math.sin(i / 3) + i / 7; return { t: 1700000000 + i * 86400, o: c - 1, h: c + 2, l: c - 2, c, v: 1000 + 37 * (i % 11) } })
+  const CALLS = ['ta.wma(x, @)', 'ta.sma(x, @)', 'ta.ema(x, @)', 'ta.rma(x, @)', 'ta.stdev(x, @)', 'ta.dev(x, @)', 'ta.vwma(x, @)', 'ta.cci(x, @)', 'ta.mom(x, @)', 'ta.rsi(x, @)',
+    'ta.change(x, @)', 'ta.roc(x, @)', 'ta.percentrank(x, @)', 'ta.highest(x, @)', 'ta.lowest(x, @)', 'ta.highestbars(x, @)', 'ta.lowestbars(x, @)', 'ta.linreg(x, @, 0)', 'ta.linreg(x, 9, @)',
+    'math.sum(x, @)', 'ta.pivothigh(x, @, @)', 'ta.pivotlow(x, @, @)', 'ta.alma(x, @, 0.85, 6)', 'ta.median(x, @)', 'x[@]', '(x > 3 ? ta.sma(close, @) : 0.0)', '(x > 3 ? ta.wma(close, length = @) : 0.0)']
+  it.each(CALLS)('%s', (call) => {
+    const run = (n) => runLane(`//@version=6\nindicator("t")\nlen = input.int(9)\np = len / 2\nvar float x = 0.0\nx := nz(x[1]) * 0.5 + close\nplot(${call.replaceAll('@', n)})\n`, bars)[0]
+    const want = run('4')
+    expect(want.filter(Number.isFinite).length).toBeGreaterThan(2)
+    // (a written 4 may be read off the bars where a computed one is stepped: the last decimal may differ)
+    for (const n of ['len / 2', 'p']) expect(misses(run(n), want), n).toBe(0)
+  })
+})
+
 describe('⛔ what no capture proves still refuses', () => {
   const guard = (version, call) => {
     const t = translatePine(`//@version=${version}\n${version > 4 ? 'indicator' : 'study'}("t")\nlen = input(9)\nplot(${call})\n`, { strict: true })
@@ -66,10 +111,9 @@ describe('⛔ what no capture proves still refuses', () => {
     return [host !== null || !(t.outputs || []).length, !b.ok]
   }
   it.each([
-    [6, 'ta.stdev(close, len / 2)'], [6, 'ta.lowest(close, len / 2)'], [4, 'rma(close, len / 2)'], [6, 'ta.sma(close, len * 0.5)'],
-    [6, 'ta.sma(close, 4.5)'], [6, 'ta.sma(close, len / 2 * 3)'], [6, 'ta.sma(close, (len + 1) / 2 / 2)'], [6, 'ta.sma(close, 1 / len)'],
+    [6, 'ta.sma(close, len * 0.5)'], [6, 'ta.sma(close, 4.5)'], [6, 'ta.sma(close, 1 / len)'], [6, 'ta.wma(close, math.sqrt(len + 1) / 1)'],
   ])('Pine v%s: %s', (version, call) => { expect(guard(version, call)).toEqual([true, true]) })
-  it.each([[6, 'ta.sma(close, len / 2)'], [3, 'sma(close, len / 2)'], [4, 'close[len / 2 + 1]']])('CONTROL: Pine v%s: %s is served', (version, call) => {
+  it.each([[6, 'ta.sma(close, len / 2)'], [6, 'ta.stdev(close, len / 2)'], [6, 'ta.sma(close, len / 2 * 3)'], [4, 'rma(close, len / 2)'], [2, 'lowest(close, len / 2)'], [3, 'sma(close, len / 2)'], [4, 'close[len / 2 + 1]']])('CONTROL: Pine v%s: %s is served', (version, call) => {
     expect(guard(version, call)).toEqual([false, false])
   })
   // ⚰️ refused at build; a look-back below the current bar stops the run, as TradingView's RE10008 does (`hist-check-14`)

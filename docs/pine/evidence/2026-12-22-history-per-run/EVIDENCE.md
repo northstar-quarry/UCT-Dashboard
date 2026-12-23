@@ -58,6 +58,25 @@ and v6. Every plotted value of every bar was compared; the rule below leaves 0 d
   `1` / `0` for a bool held in a name.
 - A session ending `2400` ends at midnight.
 
+## Lengths, a function's view of a global, missing texts, periods (`hist-check-41` to `-49`)
+
+All NYSE:RDDT 1D, 692 bars from the listing, our own scripts, every plot held on every bar by `runtime/__tests__/fracLength.test.js` and
+`missingTextAndPasts.test.js`.
+
+- **A length that divides unevenly** (`-42` v4, `-43` v1, `-44` v3, `-45` v2, `-46` v5, `-47` v6): `p = len / 2; p * 2` with `len = 9` is 9, and the value is cut
+  to a whole number only where it is used as a length or a look-back. Every built-in asked answers as its own 4-bar form. `ta.range` and `ta.mode`
+  answer `na` one bar longer, so they are refused. `9 / 2` of two written numbers is 4 up to v5 and 4.5 in v6.
+- **A length that changes from bar to bar** (`-41` a1 to a20): the plain window of that bar's length, blank until there are enough bars.
+- **A global read at an offset inside a function** (`-41` b, c, d): its value at that function's call before, whether the global is `var`, reassigned or bound
+  once. On a function called on up bars only, the engine drew the bar before for a global bound once: 174 of 692 bars wrong, with nothing said.
+  A chart series (`close[1]`) keeps the bar before.
+- **A missing text is the empty text** (`-48` v5, `-49` v6, the same on every row): `na("")` is true, `s == ""` is true of an `na` `s`, its length is 0,
+  `str.contains(s, "")` is true, `str.split` gives one piece, and it prints nothing in `+`, `str.format`, `str.tostring` and a label.
+- **`switch` that matches nothing** is `na` for a number, a v5 bool, a text and a colour (`-41` s1 to s5).
+- **`timeframe.change`**: false on the first bar. 2, 3, 4, 6 and 12 months turn at the blocks of the calendar year. ⛔ Refused by name: days by twos,
+  threes and fives (they count from no bar the chart shows), weeks by twos and threes (they start again with the year, at a week these readings do not
+  settle), and `24M`, which turned in January 2025 and again in January 2026.
+
 `runtime/__tests__/perRunOracle.js` is this list written a second time, apart from the engine; `historyPerRun.test.js` holds both to the readings.
 
 ## One rule TradingView has changed
