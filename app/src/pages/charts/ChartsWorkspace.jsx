@@ -62,7 +62,7 @@ import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/divider
 import { widgetOwnChrome, chartTypeCanvasEntry } from './widgetChrome'
 import { matchChartOn, leadChartLook, leadChartWidget, applyLookToWidgets, globalPrefWrites, pickLook, placeGlobalPrefWidgets, followsChart } from './matchChartLook'
 import MergedSeamOverlay from './MergedSeamOverlay'
-import { computeSeams } from './mergedSeams'
+import { computeSeams, freeEdges } from './mergedSeams'
 import WidgetHost from './WidgetHost'
 import useStaggeredMount from './grid/useStaggeredMount'
 import { createBoardSwitchMark } from './boardSwitchMark'
@@ -5043,19 +5043,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // of a widget's four edges are free; a handle renders only if EVERY edge it moves
     // is free. A fully-free widget (all four) is also draggable (isStandalone).
     const seamData = merged ? computeSeams(widgets, GRID_COLS, FIXED_ROWS) : null
-    const freeEdgesFor = (w) => {
-      const free = { n: true, e: true, s: true, w: true }
-      if (!seamData) return free
-      for (const v of seamData.vertical) {
-        if (v.c === w.x + w.w && v.leftIds.includes(w.id)) free.e = false
-        if (v.c === w.x && v.rightIds.includes(w.id)) free.w = false
-      }
-      for (const hh of seamData.horizontal) {
-        if (hh.r === w.y + w.h && hh.topIds.includes(w.id)) free.s = false
-        if (hh.r === w.y && hh.bottomIds.includes(w.id)) free.n = false
-      }
-      return free
-    }
+    const freeEdgesFor = (w) => freeEdges(seamData, w)
     const isStandalone = (w) => merged && (() => { const f = freeEdgesFor(w); return f.n && f.e && f.s && f.w })()
     return (
     <BoardChartsContext.Provider value={boardChartCount(widgets)}>
