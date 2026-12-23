@@ -52,7 +52,7 @@ function Ribbon({ data }) {
           <span className={styles.cells} style={{ gridTemplateColumns: `repeat(${dates.length}, minmax(0, 1fr))` }}>
             {r.tiers.map((t, i) => <i key={dates[i]} data-tier={t} title={`${dayText(dates[i])} · ${r.label} ${r.values[i]}`} />)}
           </span>
-          <span className={styles.bandNow}>{r.values[r.values.length - 1]}</span>
+          <span className={styles.bandNow} data-held={r.held ? '' : undefined} title={r.held ? 'Last reading; today\'s is not out yet' : undefined}>{r.held || r.values[r.values.length - 1]}</span>
         </div>
       ))}
       <div className={styles.months} aria-hidden="true">
