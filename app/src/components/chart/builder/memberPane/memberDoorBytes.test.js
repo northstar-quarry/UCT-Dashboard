@@ -30,7 +30,10 @@ const REPO = path.resolve(__dirname, '../../../../../..')
 /** Bytes per kind of message to the page, for every committed script here. */
 const PAGE_BYTES_BUDGET = Object.freeze({
   report: 640 * 1024,   // PasteBox's report (heaviest committed: twin-range-filter, 553 KB, its read-backs and placements)
-  door: 896 * 1024,     // the chart door's answer (twin-range-filter, 761 KB: the definition and rows the pane draws)
+  // the chart door's answer (artemis-oscillator-pro, 451 KB: the definition and rows the pane draws). 896 KB until kept
+  // reads (`Resolver.resolveBinding`): formulas share their equal parts since, and a clone sends a shared part once, so
+  // twin-range-filter went from 761 to 434 KB and the full answer it replaced (600 KB at most) no longer passed 896 KB.
+  door: 512 * 1024,
   status: 64 * 1024,    // the editor status panel's status (chart-champions, 31 KB)
   use: 512 * 1024,      // a Use's object program (artemis-oscillator-pro, 395 KB)
 })
