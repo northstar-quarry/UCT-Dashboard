@@ -41,6 +41,13 @@ and v6. Every plotted value of every bar was compared; the rule below leaves 0 d
    not remembered. `ta.vwap(source)` on daily bars and above is the bar's own source, whatever ran.
 10. **The right side of v6 `and` / `or`** keeps the history of the bars it runs on, through a script's own function too.
 
+11. **A look-back only known while the script runs** (`hist-check-11`, `-12`, `-15`, `-16`, `-17`) reads the real past of a price or of the script's own value, at the
+   root, in functions, loops and blocks. Before the first bar it is blank; a blank look-back is the current bar; a fraction is cut (`x[k / 2]`). Division of
+   two written whole numbers is whole in v5 (`5 / 2` is 2) and keeps its fraction in v6. A block-born name counts bars, a skipped one holding the last value.
+12. **A negative look-back stops the script** with RE10008 ("... a value between 0 and ..."): v3 (`hist-check-22`), v4 (`-19`, and `-20`, where `for i = 1 to -3`
+    counts down through 0), v5 (`-13`) and v6 (`-14`), for a price and for the script's own value (`-23`). The engine stops there too and says why. TradingView's
+    upper limit is 10,000 bars for a price and 5,000 for a value; ours is 5,000 for both, and past it the script stops by name.
+
 `runtime/__tests__/perRunOracle.js` is this list written a second time, apart from the engine; `historyPerRun.test.js` holds both to the readings.
 
 ## One rule TradingView has changed
