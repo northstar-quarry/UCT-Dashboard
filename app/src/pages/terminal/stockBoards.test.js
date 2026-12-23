@@ -50,7 +50,7 @@ function fullBoard(sym) {
 describe('the shipped list: every stock board is checked against the registry', () => {
   it('CONTROL: there is a list to check, and its first entry is the default', () => {
     expect(STOCK_BOARDS.length).toBeGreaterThanOrEqual(2)
-    expect(STOCK_BOARDS.length).toBeLessThanOrEqual(3)
+    expect(STOCK_BOARDS.length).toBeLessThanOrEqual(4)
     expect(defaultStockBoard()).toBe(STOCK_BOARDS[0])
     expect(STOCK_BOARDS.flatMap((b) => b.codes).length).toBeGreaterThan(STOCK_BOARDS.length)
   })
@@ -85,8 +85,9 @@ describe('the shipped list: every stock board is checked against the registry', 
     }
   })
 
-  it('the default board is the one that was offered: chart, earnings, options flow and key levels', () => {
-    expect(defaultStockBoard().codes).toEqual(['GP', 'EXMV', 'FLOW', 'LVL'])
+  it('the default board is the stock page (2026-12-23); the four-panel glance is one word away', () => {
+    expect(defaultStockBoard().codes).toEqual(['PAGE'])
+    expect(stockBoardByWord('GLANCE').codes).toEqual(['GP', 'EXMV', 'FLOW', 'LVL'])
   })
 
   it('names, ids and words are unique, beside each other and beside the market boards; ONE plain sentence each', () => {
