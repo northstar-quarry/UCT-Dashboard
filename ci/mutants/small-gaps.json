@@ -325,6 +325,51 @@
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
    "expectRed": "108"
+  },
+  {
+   "id": "SG37",
+   "mutant": "a candle missing a price is graded as painted in no colour",
+   "file": "app/src/components/chart/engine/__tests__/vendorHarness/ourSide.js",
+   "from": "if (!p || !Number.isFinite(p.close)) return undefined",
+   "to": "if (!p || !Number.isFinite(p.close)) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.candleBody.test.js",
+   "expectRed": "a candle missing one of its prices"
+  },
+  {
+   "id": "SG38",
+   "mutant": "an arm that opens a block of its own has no type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "sub: arm.sub || [] }] : arm.sub || [], scope, new Map(tenv || [])))",
+   "to": "sub: [] }] : arm.sub || [], scope, new Map(tenv || [])))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "a `switch` and an `if` inside an arm"
+  },
+  {
+   "id": "SG39",
+   "mutant": "the look at an arm's type refuses the script",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    try { return read() } catch (e) {\n      if (!(e instanceof PineRefusal || e instanceof RuntimeRefusal) || e.guard === 'pine:timeout') throw e\n",
+   "to": "    try { return read() } catch (e) {\n      throw e\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallGapsReadings.test.js",
+   "expectRed": "an arm the look at its type cannot read"
+  },
+  {
+   "id": "SG40",
+   "mutant": "a drawing in an arm given with `:=` in a function is made on a per-bar test, unread",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (owner === null) markDrawArmRoot(value, scope)",
+   "to": "markDrawArmRoot(value, scope)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/a6ArmDrawFixedParam.test.js",
+   "expectRed": "keeps the original refusal"
+  },
+  {
+   "id": "SG41",
+   "mutant": "a plot beside an hline is written out as a fill",
+   "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+   "from": "if (edges.length < 2 || mixed || ",
+   "to": "if (edges.length < 2 || ",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/fillInlineSides.test.js",
+   "expectRed": "an inline plot beside an inline hline"
   }
  ]
 }

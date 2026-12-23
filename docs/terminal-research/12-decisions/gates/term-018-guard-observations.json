@@ -1474,6 +1474,40 @@
         ],
         "note": "web: perf_beacon's housekeeping thread (startup -> _housekeeping) calls step every HOUSEKEEP_EVERY_S; step does nothing unless CHART_FIELD_DIGEST_ENABLED=1. No flag state is asserted here."
       }
+    },
+    {
+      "guard": "api/services/data_watch.py::morning::<computed>::critical",
+      "in_population": true,
+      "audit_rows": [],
+      "what_the_guard_decides": "Whether the 06:00 ET look at every stored source behind the Terminal's panels pages the operator at `critical`: once when a source has newly stopped moving, again on Mondays while it stays late, and never on a day when nothing is late.",
+      "predicate": {
+        "file": "api/services/data_watch.py",
+        "scope": "morning",
+        "pinned": "f\"terminal_data_watch:{day}\", \"critical\", said",
+        "mutation": "f\"terminal_data_watch:{day}\", \"warning\", said"
+      },
+      "observed_by": [
+        "tests/test_data_watch.py::test_it_runs_once_in_its_hour_and_speaks_only_when_something_is_newly_late"
+      ],
+      "proof": {
+        "commit": "fe9d98623",
+        "quote": "data watch page demoted to warning (1 red: test_it_runs_once_in_its_hour_and_speaks_only_when_something_is_newly_late; 23 passed)"
+      },
+      "wire": {
+        "kind": "chain",
+        "hops": [
+          {
+            "file": "api/services/terminal_refresh.py",
+            "call": "data_watch.morning"
+          },
+          {
+            "file": "api/main.py",
+            "call": "add_job",
+            "job_id": "terminal_refresh_night"
+          }
+        ],
+        "note": "web, inside the existing overnight refresh job; the state file holds the day already looked at. No flag state is asserted here."
+      }
     }
   ],
   "declared_unobserved": []

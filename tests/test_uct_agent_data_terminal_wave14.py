@@ -208,7 +208,7 @@ def _study():
     groups = [{"phase": p, "words": f"made-up {p}", "signals": 40,
                "horizons": {"5": hz(40), "20": hz(40), "60": hz(12, True)}} for p in ("correction", "after_low", "uptrend", "all")]
     return {"status": "ok", "built_for": "2031-W22", "built_at": "2031-06-01T02:00:00+00:00", "session": "2031-05-29",
-            "data_through": "2031-05-29", "library": SH.library_version(),
+            "data_through": "2031-05-29", "library": SH.library_version(8),
             "window": {"from": "2023-05-29", "to": "2031-05-29", "first_day": "2023-05-30", "years": 8},
             "source": SH.SOURCE, "universe": {"name": SH.UNIVERSE_NAME, "symbols_read": 3},
             "method": {"phase": SH.HINDSIGHT}, "phases": {"index": "S&P 500", "episodes": 2}, "min_signals": 30,

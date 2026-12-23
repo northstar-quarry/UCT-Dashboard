@@ -102,7 +102,9 @@ const s8Section = (row) => {
   if (g === 'basics') return 'basics'
   if (['Dictate', 'Writing help', 'Voice note'].includes(t)) return 'ai'
   return ['UCT Terminal day', 'News and catalysts', 'Fundamentals', 'Breadth heatmap', 'My price alerts',
-    'Watchlist snapshot', 'Theme rankings', 'COT positioning', 'Model Book', 'Index levels', 'Scan results'].includes(t) ? 'live' : 'basics'
+    'Watchlist snapshot', 'Theme rankings', 'COT positioning', 'Model Book', 'Index levels', 'Scan results',
+    'New highs and lows', 'H/L Pulse', 'Volume surge', 'Options flow tape', 'Market map', 'Stock profile',
+    'Period sort', 'Breadth heat ribbon', 'Breadth today', 'Market Tide', 'The week ahead'].includes(t) ? 'live' : 'basics'
 }
 const inSections = (rows) => S8_SECTIONS.flatMap((s) => rows.filter((r) => s8Section(r) === s))
 
@@ -133,6 +135,11 @@ const BARE_ALL_BUT_8 = [
   'more|My price alerts', 'more|Watchlist snapshot', 'more|Theme rankings',
   // Tier 4 (S13.6 remainder): the COT and Model Book captures, reachable from a note.
   'more|COT positioning', 'more|Model Book',
+  // 2026-12-23: the seven Charts widgets a note could not hold before.
+  'more|New highs and lows', 'more|H/L Pulse', 'more|Volume surge', 'more|Options flow tape', 'more|Market map',
+  'more|Stock profile', 'more|Period sort',
+  // The picture cards.
+  'more|Breadth heat ribbon', 'more|Breadth today', 'more|Market Tide', 'more|The week ahead',
   'more|Heading 4', 'more|Heading 5', 'more|Heading 6', 'more|Code block', 'more|2 columns', 'more|3 columns',
   'more|Table of contents', 'more|Inline math', 'more|Math block', 'more|Emoji',
 ]

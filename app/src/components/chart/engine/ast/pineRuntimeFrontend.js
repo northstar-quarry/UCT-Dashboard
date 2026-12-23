@@ -8091,6 +8091,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (head && head.kind === 'ident' && head.value === 'switch') return switchTyIn(lines[k].sub, scope, tenv)
     return exprTypeIn(parseWholeExpression(t.slice(from)), scope, tenv)
   }
+  /** A type asked for AHEAD of the lowering: a line that does not read as an expression is a type not known (`null`), and what
+   *  refuses it, or serves it, is the lowering alone. */
+  const tyOrUnknown = (read) => {
+    try { return read() } catch (e) {
+      if (!(e instanceof PineRefusal || e instanceof RuntimeRefusal) || e.guard === 'pine:timeout') throw e
+      return null
+    }
+  }
   /** An `if` / `else if` / `else` chain opened on line `at`: its arms' common
    *  type. ⭐ With no final `else` an unmatched chain is `na` (v6 `bool`: `false`),
    *  which takes the other arms' type, so a missing `else` adds no arm here. */
@@ -8112,8 +8120,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const ah = arm.header || []
       const at = findTop(ah, (x) => isPunct(x, '=>'))
       if (at < 0) return null
-      arms.push(ah.length > at + 1 ? exprTypeIn(parseWholeExpression(ah.slice(at + 1)), scope, tenv)
-        : listTyIn(arm.sub || [], scope, new Map(tenv || [])))
+      // (what stands behind `=>` is a one-line list, as `lowerSwitchInto` reads it: `0 => switch k` and `0 => if c` open their own)
+      arms.push(listTyIn(ah.length > at + 1 ? [{ header: ah.slice(at + 1), sub: arm.sub || [] }] : arm.sub || [], scope, new Map(tenv || [])))
     }
     return joinTys(arms)
   }
@@ -19404,7 +19412,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (slot === null) refuseUnboundReassign(nameTok, toks)
         // ⭐ W6-T10 — `x := E.field` only into a variable of that enum (`admitEnumAssign`).
         admitEnumAssign(slot, value, scope, nameTok)
-        markDrawArmRoot(value, scope)
+        // (in a function body only a declaration is read, E03 / E04; a `:=` there is not: `hist-check-132` asks, so A6 keeps it)
+        if (owner === null) markDrawArmRoot(value, scope)
         out.push(assign(slot, lowerExpr(value, scope)))
         continue
       }
@@ -19601,7 +19610,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
 
         // ⭐ ENGINE 144 — a block whose arms all hand back a record of one type, or a drawing of one family, is that
         // (`o = switch` / `up => rec.new(close)`, then `o.v`: `hist-check-106` d2). Read before the arms are lowered.
-        const armsTy = atObjectDoor ? null : rhsHead.value === 'if' ? ifChainTyIn(list, i, scope, null) : switchTyIn(st.sub, scope, null)
+        const armsTy = atObjectDoor ? null : tyOrUnknown(() => (rhsHead.value === 'if' ? ifChainTyIn(list, i, scope, null) : switchTyIn(st.sub, scope, null)))
         let blk
         if (rhsHead.value === 'if') {
           // ⭐ THE CHAIN IS `lowerIfChainInto`'S — collection, source-ordered

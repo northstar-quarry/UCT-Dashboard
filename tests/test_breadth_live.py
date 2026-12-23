@@ -1502,7 +1502,7 @@ _LIVE = _STORED[21:] + [f"N{i}" for i in range(163)]        # 2,770: the real 12
 
 
 def _degraded(monkeypatch, basis):
-    return not (bl._ratio_coverage_ok(basis["coverage"]) and abs(basis["list_drift"]) <= bl.MAX_LIST_DRIFT)
+    return bl._basis_degraded(basis)
 
 
 def test_a_night_that_adds_142_names_does_not_hide_live_breadth(monkeypatch, tmp_path):
@@ -1539,11 +1539,21 @@ def test_a_row_whose_list_does_not_account_for_its_count_is_compared_as_before(m
     assert b["coverage"] > 10 and _degraded(monkeypatch, b)
 
 
-def test_the_payload_reads_both_checks():
-    """The rail for the sentence the page obeys: `degraded` names coverage AND the list."""
-    import inspect
-    src = inspect.getsource(bl.compute_live)
-    assert '_ratio_coverage_ok(basis.get("coverage"))' in src and "MAX_LIST_DRIFT" in src
+def test_the_payload_publishes_that_one_answer(monkeypatch):
+    """The real payload: `degraded` obeys both checks, and the list change is published beside it."""
+    cdf, vdf = _frame(seed=84, n_tickers=40, n_dates=300)
+    levels, prices, vols = _split(cdf, vdf)
+    monkeypatch.setattr(bl, "reference_levels", lambda *a, **k: {**levels, "as_of_ts": 20261222})
+    monkeypatch.setattr(bl, "engine_price", lambda d: d["px"])
+    snap = {t: {"px": p, "today_vol": vols.get(t)} for t, p in prices.items()}
+    for basis, hidden in (({"coverage": 1.0, "list_drift": 0.054}, False),
+                          ({"coverage": 1.0, "list_drift": 0.39}, True),
+                          ({"coverage": 0.9, "list_drift": 0.0}, True), (None, None)):
+        monkeypatch.setattr(bl, "anchor_basis", lambda *a, **k: basis)
+        out = bl._compute_fresh(0.0, snap=snap)
+        assert out["degraded"] is hidden
+        assert out["list_drift"] == (basis or {}).get("list_drift")
+    bl._live_cache.clear()
 
 
 def test_live_breadth_hidden_for_ten_minutes_alerts_once_and_resolves(monkeypatch, tmp_path):

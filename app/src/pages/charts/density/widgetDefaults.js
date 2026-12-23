@@ -36,6 +36,12 @@ const DEFAULTS_FOR = {
   screenResults: nhnlDefaultsForTheme,   // the Screener boards' own (screener/workspace/widgetLook.js)
   screenWhy: nhnlDefaultsForTheme,
   screenList: nhnlDefaultsForTheme,
+  screenNumber: nhnlDefaultsForTheme,
+  screenGroups: nhnlDefaultsForTheme,
+  screenSpread: nhnlDefaultsForTheme,
+  screenPlot: nhnlDefaultsForTheme,
+  screenHeat: nhnlDefaultsForTheme,
+  screenCompare: nhnlDefaultsForTheme,
   notebook: notebookDefaultsForTheme,
   optionsflow: optionsFlowDefaultsForTheme,
   profile: profileDefaultsForTheme,

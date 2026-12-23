@@ -153,6 +153,8 @@ function linesBeforeFill(tokens) {
   const defines = (word) => tokens.some((t, k) => isI(t, word) && isP(tokens[k + 1], '(') && isP(tokens[(argsOf(tokens, k + 1) || {}).close + 1], '=>'))
   if (defines('fill')) return tokens
   const words = new Set([...EDGES].filter((w) => !defines(w)))
+  const boundTo = new Map()     // `h = hline(30)`: which of the two a name holds
+  for (const word of words) tokens.forEach((t, k) => { if (isI(t, word) && isP(tokens[k + 1], '(') && isP(tokens[k - 1], '=') && tokens[k - 2]) boundTo.set(tokens[k - 2].value, word) })
   let depth = 0
   let made = 0
   let any = false
@@ -167,7 +169,11 @@ function linesBeforeFill(tokens) {
     const named = edges.length === 2 && edges.some((a) => nameOf(a) !== null)
     const isLine = ([a, to]) => tokens[a].kind === 'ident' && words.has(tokens[a].value) && isP(tokens[a + 1], '(') && (argsOf(tokens, a + 1) || {}).close === to - 1
     const values = edges.map((a) => (nameOf(a) === null ? a : [a[0] + 2, a[1]]))
-    if (edges.length < 2 || (named && edges.some((a, i) => EDGE_NAMES[nameOf(a)] !== i)) || (!named && !values.some(isLine))) {
+    // a plot beside an hline does not compile on TradingView (the Manual, *Fills*): the call stays as it came, and is refused
+    const kindOf = ([a, to]) => (isLine([a, to]) ? tokens[a].value : to - a === 1 ? boundTo.get(tokens[a].value) : undefined)
+    const kinds = values.map(kindOf)
+    const mixed = values.some(isLine) && kinds[0] !== undefined && kinds[1] !== undefined && kinds[0] !== kinds[1]
+    if (edges.length < 2 || mixed || (named && edges.some((a, i) => EDGE_NAMES[nameOf(a)] !== i)) || (!named && !values.some(isLine))) {
       if (t.kind === 'punct') depth += OPEN.has(t.value) ? 1 : CLOSE.has(t.value) ? -1 : 0
       out.push(t)
       continue

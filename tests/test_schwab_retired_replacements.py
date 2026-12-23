@@ -593,6 +593,36 @@ def test_mktcap_every_source_failing_is_an_empty_answer_not_an_exception(monkeyp
     assert asyncio.run(fmd.mktcap_batch([])) == {}
 
 
+def test_mktcap_a_slow_flow_db_holds_no_other_request(monkeypatch):
+    """`GET /api/schwab/mktcap-batch` runs on web's event loop: read there, a flow DB that waits stops every request."""
+    import threading
+
+    import api.flow_db as flow_db
+    ran_on = []
+
+    class _DB:
+        def __init__(self):
+            ran_on.append(threading.get_ident())
+
+        def get_mktcap_batch(self, symbols):
+            ran_on.append(threading.get_ident())
+            return {"AAPL": 1}
+    monkeypatch.setattr(flow_db, "FlowDB", _DB)
+    _fake_http(monkeypatch)
+    loops = []
+
+    async def main():
+        loops.append(threading.get_ident())
+        return await fmd.mktcap_batch(["AAPL"])
+    assert asyncio.run(main()) == {"AAPL": 1}
+    assert len(ran_on) == 2 and loops[0] not in ran_on
+
+
+def test_the_file_and_vendor_reads_with_no_await_are_not_coroutines():
+    for fn in (schwab_router.track_contracts, schwab_router.contract_history, schwab_router.earnings_test):
+        assert not asyncio.iscoroutinefunction(fn), fn.__name__
+
+
 def test_the_dark_pool_card_reads_the_same_function():
     src = (REPO / "api" / "darkpool_eod.py").read_text(encoding="utf-8")
     assert "from api.services.flow_market_data import mktcap_batch" in src

@@ -1785,6 +1785,15 @@ def _anchor_population(stored: Optional[dict], tickers: list[str]) -> list[str]:
     return names if len(names) > 100 and _coverage_ok(len(names) / count) else tickers
 
 
+def _basis_degraded(basis: Optional[dict]) -> Optional[bool]:
+    """Must live breadth be hidden: our bars do not see what the stored row saw, or the live list
+    is another population. None when there is no stored session to compare with."""
+    if not basis:
+        return None
+    return not (_ratio_coverage_ok(basis.get("coverage"))
+                and abs(basis.get("list_drift") or 0.0) <= MAX_LIST_DRIFT)
+
+
 def anchor_basis(as_of_ts: int, tickers: list[str],
                  force: bool = False) -> Optional[dict]:
     """`live − stored` at the last completed close, per metric.
@@ -2318,9 +2327,7 @@ def _compute_fresh(now: float, snap: Optional[dict] = None, data_at: Optional[fl
         # A live read built on materially less than the universe the daily row
         # measures is a different market, not a fresher view of the same one.
         "list_drift": (basis or {}).get("list_drift"),
-        "degraded": not (_ratio_coverage_ok(basis.get("coverage"))
-                         and abs(basis.get("list_drift") or 0.0) <= MAX_LIST_DRIFT)
-                    if basis else None,
+        "degraded": _basis_degraded(basis),
         "accuracy": {k: accuracy_of(k) for k in metrics if not k.startswith("_")},
         "partial_session": list(PARTIAL_SESSION),
         "not_live": list(NOT_LIVE),

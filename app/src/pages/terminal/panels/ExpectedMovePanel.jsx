@@ -31,6 +31,7 @@ import {
   EXPECTED_MOVE_CODE, earningsIntelUrl, earningsRead, expectedMoveUrl, expiryIsReportDay, moveRead, pairedRecord, recordVsToday,
   reportRows,
 } from './expectedMoveModel'
+import { SortedTable } from '../../../components/terminal/PanelTable'
 import styles from './marketPanels.module.css'
 
 export {
@@ -87,6 +88,16 @@ export function pairedSentence(sym, paired, since) {
 
 const ACTUAL_WORDS = { upcoming: 'Not reported yet', 'too-recent': 'Too recent to measure', 'no-actual': 'Not on file' }
 const VERDICT_WORDS = { beyond: 'Moved more than priced', within: 'Stayed within the priced move' }
+
+const REPORT_COLUMNS = [
+  { key: 'day', label: 'Report', type: 'text', firstDir: 'desc', sort: (r) => r.day, required: true },
+  { key: 'implied', label: 'Priced before', sort: (r) => r.impliedPct, thClass: styles.wrapCell,
+    title: 'What the at-the-money straddle priced before the report, as recorded by the nightly job, and the day it was recorded' },
+  { key: 'actual', label: 'Actual move', sort: (r) => r.actualPct, thClass: `${styles.wrapCell} ${styles.phoneTight}`,
+    title: 'The close-to-close move of the session that first traded the result' },
+  { key: 'against', label: 'Against the priced move', phoneHide: true, thClass: styles.wrapCell, title: 'The size of the actual move against the move that was priced before the report',
+    sort: (r) => (r.verdict && r.impliedPct ? Math.abs(r.actualPct) / Math.abs(r.impliedPct) : null) },
+]
 
 function Report({ sym: s, code, today, earn, earnState, earnQ, moveUrl }) {
   const inPanel = useInTerminalPanel()
@@ -206,18 +217,10 @@ function Report({ sym: s, code, today, earn, earnState, earnQ, moveUrl }) {
       {rows.length ? (
         <>
           <div className={styles.tableBox} data-fold="550">
-            <table className={styles.table} data-testid="terminal-exmv-table"
-              aria-label={`${s} earnings reports, newest first: the move options priced before each and the move the stock made`}>
-              <thead>
-                <tr>
-                  <th scope="col">Report</th>
-                  <th scope="col" className={styles.wrapCell} title="What the at-the-money straddle priced before the report, as recorded by the nightly job, and the day it was recorded">Priced before</th>
-                  <th scope="col" className={`${styles.wrapCell} ${styles.phoneTight}`} title="The close-to-close move of the session that first traded the result">Actual move</th>
-                  <th scope="col" className={`${styles.phoneHide} ${styles.wrapCell}`} title="The size of the actual move against the move that was priced before the report">Against the priced move</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
+            <SortedTable className={styles.table} data-testid="terminal-exmv-table"
+              aria-label={`${s} earnings reports: the move options priced before each and the move the stock made`}
+              columns={REPORT_COLUMNS} rows={rows}>
+              {(r) => (
                   <tr key={r.key} data-testid={`terminal-exmv-row-${r.day}`} data-state={r.state} data-verdict={r.verdict || undefined}>
                     <td>
                       {unbroken(r.day)}
@@ -239,9 +242,8 @@ function Report({ sym: s, code, today, earn, earnState, earnQ, moveUrl }) {
                     </td>
                     <td className={`${styles.phoneHide} ${styles.wrapCell}`}>{r.verdict ? VERDICT_WORDS[r.verdict] : 'Not compared'}</td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                )}
+            </SortedTable>
           </div>
           {hasPast ? <p className={styles.lede} data-testid="terminal-exmv-paired">{pairedSentence(s, paired, move.since)}</p> : null}
         </>
