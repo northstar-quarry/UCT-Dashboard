@@ -704,7 +704,7 @@
  *  MATCH; what none of them settles still stops by name (`runtime/matrices.js`, header). Rails: runtime/__tests__/matrixOperations.test.js,
  *  runtime/__tests__/collectionResults.test.js. */
 /** 133 = (pine/drawings-keep-with-ma-picker) RUNTIME LANE: HISTORY READ IN CODE THAT RUNS ON SOME BARS ONLY, in the plot build
- *  and the drawing build, Pine v4 to v6. TradingView's rule, captured on eight readings (`hist-check-1` ... `-8`, NYSE:RDDT 1D):
+ *  and the drawing build, Pine v4 to v6. TradingView's rule, captured on nine readings (`hist-check-1` ... `-9`, NYSE:RDDT 1D):
  *  a name's past is counted in BARS and a bar its code skipped carries the last value; averages, sums and extremes take the last
  *  n RUNS; `ta.linreg` keeps n + 1 cells addressed by bar number; names of a function's body belong to the call, block-born
  *  names to the block. Every `ta.*` but `ta.vwap(source)` and `ta.sar` follows it in an `if`, an arm of `?:`, a per-bar `switch`
@@ -712,7 +712,8 @@
  *  `ta.max` / `ta.min` and `ta.stdev(x, n, false)`; a drawing script that picks its average in a helper keeps its drawings; a
  *  function called for its effect drops its own count of values; `math.round_to_mintick` of a run value in a script with no
  *  drawing. HOST LANE: a drawing's settings are read as numbers, so a condition naming many no longer goes over the series cap
- *  (all-chart-patterns lost 6 of 100 lines). Rails: runtime/__tests__/historyPerRun.test.js, held a second time by
+ *  (all-chart-patterns lost 6 of 100 lines). MEMBER DOOR: a script the formula lane blanks part of because a block skips bars
+ *  (`pine:block`) is drawn bar by bar when the picture is the same (`hist-check-9`: 10 of 17 plots, now all). Rails: runtime/__tests__/historyPerRun.test.js, held a second time by
  *  perRunOracle.js; builder/memberPane/drawingOnlyScriptInputs.test.js. */
 export const SCRIPT_ENGINE_VERSION = 133
 

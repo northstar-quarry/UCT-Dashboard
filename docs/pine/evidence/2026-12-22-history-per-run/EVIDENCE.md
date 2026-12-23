@@ -37,6 +37,10 @@ again on 2026-12-22 (`hist-check-9`) does not (229, 344, 228, 228, 123 and 104 o
 reading does. The engine follows the newer ones. A call answers from bar n - 1 of the chart on, with the runs it has by then (seen on the one
 or two bars per plot where fewer than n runs had happened).
 
+The rows of `vw-call-site-history` (2026-10-01) that take `ta.highest` / `ta.lowest` in a block (C01, C02, H04, D01) are the same old rule: they were
+blank here before and read DIVERGE now. Its other 18 items match. `hist-check-1` / `-2` differ on one bar, the newest day, which was not yet
+confirmed when TradingView was read (`CF`); `hist-check-3` on the tint of its boxes only, which that capture did not carry.
+
 ## Still refused by name
 
 `ta.vwap(source)`, `ta.sar`, `ta.*` in a loop, the history of an expression in a block (`(close + open)[1]`), a `?:` arm holding history inside a
