@@ -15,7 +15,7 @@
 // exactly ONE clause of `_partOfLake`; every one keeps the saved row (its rev), in both orders:
 //   N1 a spike-repaired saved row (GEV 12-14 shape: the lake has the wick, the same volume)       volume clause
 //   N2 a thinner lake (the lake's volume SMALLER than the saved row's)                             volume clause
-//   N3 a price differs, the volume equal                                                           volume clause
+//   N3 a price differs (the close, which the shape leaves free), the volume equal                  volume clause
 //   N4 the saved row's volume is unknown (`vu`)                                                    vu clause
 //   N5a / N6a / N7a open / high / low 2e-4 outside the lake's (the rest a frozen partial)          open / high / low
 //   N5b / N6b / N7b ...1e-4 outside, within the grain: the lake's row wins (the tolerance's floor)
@@ -140,7 +140,7 @@ const lakeWon = (lakeOver, savedOver) => { for (const b of both(lakeOver, savedO
 describe('only the frozen-partial shape loses to the lake: every other contradiction keeps the saved row', () => {
   it('N1 a spike-repaired saved row (the lake holds the wick, the same volume)', () => kept({ ...FULL, l: 57.0 }, FULL))
   it('N2 a thinner lake (its volume smaller than the saved row\'s)', () => kept({ ...FULL, v: 1_734_257 }, FULL))
-  it('N3 a price differs, the volume equal', () => kept(FULL, { ...FULL, c: 60.40, h: 60.95 }))
+  it('N3 a price differs (the close), the volume equal', () => kept(FULL, { ...FULL, c: 60.40 }))
   it('N4 the saved row\'s volume is unknown', () => kept(FULL, { ...FROZEN, v: null }))
   it('N5a the open 2e-4 away', () => kept(FULL, { ...FROZEN, o: 60.2802 }))
   it('N6a the high 2e-4 above the lake\'s', () => kept(FULL, { ...FROZEN, h: 60.8702 }))
