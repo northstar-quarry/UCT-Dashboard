@@ -184,7 +184,7 @@
 }
 
 .loading, .error { font-size: 13px; padding: 12px; }
-.error { color: var(--danger-ink); }
+.error { color: var(--error-ink); }
 
 /* ⛔ THE ONLY CONTROL IN THE PANEL IS THIS SUMMARY, and at 12px on one line it
    was a ~19px tap target — under half of `--tap-min` (44px) on the phone sheet

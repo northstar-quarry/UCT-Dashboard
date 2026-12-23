@@ -7656,23 +7656,47 @@ def bar_index_mask(tree: Any, bars: List[dict],
     root_reach = max_lookback(tree)
     inner = dict(o, chartClockSink=None)
     codes = set()
-    for (node, sign), nested, unbounded in found:
-        if nested or _reads_recurrence_binding(node):
-            return whole()
-        # ``isfirst`` is the threshold ``bar_index < 1`` (``barIndexShift.js::FIRST_BAR_TEST``)
+    if any(nested or _reads_recurrence_binding(node) for (node, _sign), nested, _open in found):
+        return whole()
+    # each test's uncertain bars, worked out once; and the walk over all of them (``interpret.js::barIndexMask``)
+    doubts: Dict[int, List[int]] = {}
+
+    def doubt_of(site: Any, sgn: Any) -> List[int]:
+        if id(site) not in doubts:
+            # ``isfirst`` is the threshold ``bar_index < 1`` (``barIndexShift.js::FIRST_BAR_TEST``)
+            is_first = site.get("type") == "series" and site.get("name") in FIRST_BAR_LEAVES
+            cmp = ({"type": "op", "name": "<", "args": [{"type": "series", "name": "barindex"},
+                                                        {"type": "num", "value": 1}]} if is_first else site)
+            gap = _interpret_column({"type": "op", "name": "-", "args": [cmp["args"][0], cmp["args"][1]]},
+                                    bars, inputs, budget, scalars, inner)
+            doubts[id(site)] = [1 if threshold_unknown(cmp["name"], sgn, gap[i]) else 0 for i in range(n)]
+        return doubts[id(site)]
+
+    walked: List[Optional[List[int]]] = [None]
+
+    def carried() -> List[int]:
+        if walked[0] is None:
+            walked[0] = _witness_mask(tree, bars, inputs if inputs is not None else {}, budget, scalars,
+                                      dict(o, chartClockSink=None, withheldBarsSink=None),
+                                      lambda x: id(x) in wanted,
+                                      lambda x: doubt_of(x, wanted[id(x)][1])) or [0] * n
+        return walked[0]
+
+    for (node, sign), _nested, unbounded in found:
         first = node.get("type") == "series" and node.get("name") in FIRST_BAR_LEAVES
-        cmp = ({"type": "op", "name": "<", "args": [{"type": "series", "name": "barindex"},
-                                                    {"type": "num", "value": 1}]} if first else node)
-        gap = _interpret_column({"type": "op", "name": "-", "args": [cmp["args"][0], cmp["args"][1]]},
-                                bars, inputs, budget, scalars, inner)
         reach = max(0, root_reach - max_lookback(node))
         code = ("bar-index:first-bar" if first else
                 "running-total:early-bars" if reads_running_total(node) else "bar-index:early-bars")
+        doubt = doubt_of(node, sign)
+        # (engine 140) under a call with a memory the doubt ends where the memory does (``interpret.js::barIndexMask``):
+        # ``ta.valuewhen`` once enough certain bars follow the last uncertain one, ``ta.barssince`` at a certain true. A bar is withheld where BOTH rules
+        # withhold it.
+        reached = carried() if unbounded else None
         last = -math.inf
         for i in range(n):
-            if threshold_unknown(cmp["name"], sign, gap[i]):
+            if doubt[i]:
                 last = last if (unbounded and last != -math.inf) else i
-            if last != -math.inf and (unbounded or i - last <= reach):
+            if last != -math.inf and (unbounded or i - last <= reach) and (reached is None or reached[i]):
                 mask[i] = 1
                 held = True
                 codes.add(code)

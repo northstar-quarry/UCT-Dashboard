@@ -1059,7 +1059,7 @@
 
 .error {
   padding: 32px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
   text-align: center;
 }
 

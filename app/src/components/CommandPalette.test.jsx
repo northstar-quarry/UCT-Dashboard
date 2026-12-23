@@ -47,6 +47,8 @@ let searchResults = []
 
 beforeEach(() => {
   searchResults = []
+  // Lane SR: a pick is remembered as a recent, and a recent leads the next search's local rows. Each test starts with none.
+  localStorage.removeItem('uct.charts.mobileRecents')
   global.fetch = vi.fn((url) => {
     if (String(url).startsWith('/api/ticker-search')) {
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: searchResults }) })
@@ -671,7 +673,9 @@ describe('CommandPalette — quick switcher over ALL notes (Notebook 10/10 wave 
     const input = await screen.findByRole('combobox')
     fireEvent.change(input, { target: { value: 'nvda' } })
     await screen.findByRole('option', { name: /Note: NVDA/ })
-    expect(screen.getAllByRole('option')[0].textContent).toContain('Go to NVDA')
+    // Lane SR: the top row is NVDA itself: the typed "Go to NVDA" row, or (since the search box matches the member's
+    // recents, lists and Popular on the keystroke) NVDA's own row. Both open /research/NVDA; the note never leads.
+    expect(screen.getAllByRole('option')[0].getAttribute('aria-label') || screen.getAllByRole('option')[0].textContent).toMatch(/^(Go to )?NVDA/)
     fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() => expect(screen.getByTestId('route-spy')).toHaveTextContent('/research/NVDA'))
   })
@@ -1023,6 +1027,7 @@ describe('CommandPalette — R1-N2: where Enter lands never depends on WHEN it i
     const notesGate = order === 'tickers-first' ? gate() : null
     const tickersGate = order === 'notes-first' ? gate() : null
     routeFetch({ ...fixture, notesGate: notesGate?.promise, tickersGate: tickersGate?.promise })
+    localStorage.removeItem('uct.charts.mobileRecents')   // Lane SR: no recent from the previous landing
     const { unmount } = renderPalette()
     act(() => pressCtrlK())
     const input = await screen.findByRole('combobox')
@@ -1063,9 +1068,10 @@ describe('CommandPalette — R1-N2: where Enter lands never depends on WHEN it i
     // never highlighted. The landing must still be TSLL.
     const reorders = { ...TSL, notes: [noteRow({ id: 'x1', title: 'TSL', exact: true })] }
     expect(await landingIn('tickers-first', 'tsl', reorders, { arrowDuringWait: 1 })).toBe('/research/TSLL')
-    // The other order: notes first ([Go to TSL, the note]), ArrowDown picks the
-    // NOTE, then the tickers answer and push it to index 3.
-    expect(await landingIn('notes-first', 'tsl', TSL, { arrowDuringWait: 1 })).toBe('/journal/notebook?note=t1')
+    // The other order: notes first. Since lane SR the Popular TSLA matches on the
+    // keystroke, so the rows are [TSLA, Go to TSL, the note]: two ArrowDowns pick
+    // the NOTE, then the tickers answer and push it to index 3.
+    expect(await landingIn('notes-first', 'tsl', TSL, { arrowDuringWait: 2 })).toBe('/journal/notebook?note=t1')
   })
 
   it('R4-N2: a ticker search that FAILS never lands on the previous prefix\'s symbol — Enter opens the typed one', async () => {

@@ -9,7 +9,7 @@
   padding: 10px 14px;
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
-  color: var(--loss);
+  color: var(--error);
   border-radius: var(--radius-lg);
   font-size: 13px;
 }

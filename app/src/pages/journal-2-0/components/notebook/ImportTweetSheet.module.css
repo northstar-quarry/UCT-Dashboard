@@ -79,7 +79,7 @@
 .linkError {
   margin: 8px 0 0;
   font-size: 12px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .filters {
   display: flex;
@@ -283,7 +283,7 @@
 .error {
   margin: 0;
   font-size: 13px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .result {
   display: flex;

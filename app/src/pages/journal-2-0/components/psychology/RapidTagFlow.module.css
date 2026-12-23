@@ -107,7 +107,7 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--loss, #e74c3c);
+  color: var(--error, #e74c3c);
 }
 
 /* ── non-stepping states (loading / empty / error) ───────────────────────── */
