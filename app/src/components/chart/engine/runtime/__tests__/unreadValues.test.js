@@ -56,6 +56,12 @@ describe('a value nothing reads is never computed', () => {
     expect(kept('a = close[1]\nb = a + 1\nc = b * 2\nplot(close)')).toEqual(['plot ( close )'])
     expect(kept('a = close[1]\nb = a + 1\nc = b * 2\nplot(b)')).toEqual(['a = close [ 1 ]', 'b = a + 1', 'plot ( b )'])
   })
+  it('a line that does not compile there stays, and is refused by name', () => {
+    expect(kept('x = nz(x[1]) + 1\nplot(close)')).toHaveLength(2)
+    expect(kept('x := close\nplot(close)')).toHaveLength(2)
+    expect(kept('x += 1\nplot(close)')).toHaveLength(2)
+    expect(build('x := close\nplot(close)', 6).refusal.guard).toBe('runtime:unbound')
+  })
   it('a value that only reads itself is not read', () => {
     expect(kept('var float s = 0.0\ns := s + close\ns += 1\nplot(close)')).toEqual(['plot ( close )'])
   })

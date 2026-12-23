@@ -912,13 +912,14 @@ describe('⭐⭐ the version island at run time: a v5 library\'s collection op i
     expect(pasted.cols[0].slice(7)).toEqual(BARS.slice(7).map((b) => b.c))
   })
 
-  it('an `na` index stops as the v5 script stops; pasted into the v6 script it reads `na`', () => {
-    const use = 'plot(ir.naindex(close))\n'
-    expectSameStop(runStop(`${V6}${imp}${use}`), runStop(`${V5}${imp}${use}`), /array\.get: index NaN is outside an array of 2/)
-    const pasted = runStop(`${V6}${pastedLib}plot(naindex(close))\n`)
-    expect(pasted.stop, pasted.why || (pasted.stop && pasted.stop.message)).toBe(null)
-    expect(pasted.cols[0].slice(0, 7).every((x) => x === 10)).toBe(true)
-    expect(pasted.cols[0].slice(7).every((x) => Number.isNaN(x))).toBe(true)
+  // ⚰️ (2026-12-23) the v5 script was held to stop there; TradingView reads `na` in v5 as in v6 (`hist-check-90`, `-110`)
+  it('an `na` index reads `na` in the island, in the v5 script and pasted into the v6 script', () => {
+    for (const src of [`${V6}${imp}plot(ir.naindex(close))\n`, `${V5}${imp}plot(ir.naindex(close))\n`, `${V6}${pastedLib}plot(naindex(close))\n`]) {
+      const got = runStop(src)
+      expect(got.stop, got.why || (got.stop && got.stop.message)).toBe(null)
+      expect(got.cols[0].slice(0, 7).every((x) => x === 10)).toBe(true)
+      expect(got.cols[0].slice(7).every((x) => Number.isNaN(x))).toBe(true)
+    }
   })
 
   it('`array.some`, a v6 member, stops in v5 library code as in a v5 script; pasted into the v6 script it answers', () => {
