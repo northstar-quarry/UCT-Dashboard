@@ -316,7 +316,7 @@ DENY_PATH = "Fontiramisu/fontilab/11"
 def test_the_deny_list_names_exactly_the_ruled_versions_with_reasons():
     doc = json.load(open(store.DENY_FILE, encoding="utf-8"))
     paths = [d["path"] for d in doc["deny"]]
-    assert sorted(paths) == ["Fontiramisu/fontilab/11", "TradingView/ValueAtTime/2", "loxx/loxxexpandedsourcetypes/4"]
+    assert sorted(paths) == ["Fontiramisu/fontilab/11", "TradingView/ValueAtTime/2"]
     assert all(d.get("reason") and d.get("evidence") for d in doc["deny"])
     # ruled OUT of the list: ta/11 (three scripts MATCH; Aroon's red is the engine's tie bug)
     # and VisibleChart/3 (INCONCLUSIVE is not wrong)
