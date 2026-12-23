@@ -2325,6 +2325,7 @@ MEMBER_FACTS: Dict[str, Any] = {
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
+        "shading-most-bars",                           # (2026-12-23) `door_crowded_marks`: an unasked shade on most bars
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE,
         LEVEL_EVERY_BAR)},
@@ -3624,6 +3625,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         if reach:
             v.facts = {**v.facts, "unseen": reach["unseen"], "seen_states": reach["seen"]}
         v.facts = with_alert_said(v.facts, source, message)   # (2026-12-21) the program's alert: counted, and said
+        from api.services import door_crowded_marks   # (2026-12-23) a shade or bar colour nobody asked for, on most bars
+        v.findings += door_crowded_marks.findings(reached[0], reached[1], message, earlier)
         v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
         # ⭐⭐ (2026-12-21) a mark on every bar that is the member's own level holding on every bar: advice, not a repair
         v.findings, held_level = held_member_level(v.findings, source, meta, cols, rows,

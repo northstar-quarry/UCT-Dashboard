@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-23) An unasked shade or bar colour on most bars is a finding (`door_crowded_marks`): the types judged, the measured share, the member's words, the first build only, the bars needed, the repair's words, the kill switch, the run and the turn's tags. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "CM-1",
+   "mutant": "the share bar is raised past the measured threshold",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "            if share <= SHARE:",
+   "to": "            if share <= 0.9:",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"test_the_share_is_measured\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-2",
+   "mutant": "a shade the member asked for is judged",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "        if not on() or earlier or asked(message) or not isinstance(meta, Mapping)",
+   "to": "        if not on() or earlier or not isinstance(meta, Mapping)",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"CONTROL_a_shade_or_colour_the_member_asked\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-3",
+   "mutant": "a follow-up is judged",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "        if not on() or earlier or asked(message) or not isinstance(meta, Mapping)",
+   "to": "        if not on() or asked(message) or not isinstance(meta, Mapping)",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"CONTROL_a_follow_up_is_never_judged\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-4",
+   "mutant": "a bar colour is never judged",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "PAINT_TYPES = (\"background\", \"barcolor\")",
+   "to": "PAINT_TYPES = (\"background\",)",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"test_a_bar_colour_on_most_bars\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-5",
+   "mutant": "a hidden shade is judged",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "            if spec.get(\"type\") not in PAINT_TYPES or spec.get(\"hidden\"):",
+   "to": "            if spec.get(\"type\") not in PAINT_TYPES:",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"CONTROL_a_marker_a_hidden_shade\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-6",
+   "mutant": "a short run is judged",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "            if len(col) < MIN_BARS:",
+   "to": "            if len(col) < 1:",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"CONTROL_a_marker_a_hidden_shade\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-7",
+   "mutant": "the repair is not told the fix",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "                                   detail=REPAIR.format(key=key, pct=pct)))",
+   "to": "                                   detail=\"\"))",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"test_the_member_reads_the_fact_and_the_repair\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-8",
+   "mutant": "the kill switch cannot turn it off",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"test_the_kill_switch\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-9",
+   "mutant": "the check is never run on the chart's bars",
+   "file": "api/services/door_self_verify.py",
+   "from": "        v.findings += door_crowded_marks.findings(reached[0], reached[1], message, earlier)",
+   "to": "        _unused = door_crowded_marks.findings(reached[0], reached[1], message, earlier)",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"ON_A_RUN\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-10",
+   "mutant": "a build shipped with the finding is not tagged",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "            trace[\"crowded_marks_said\"] = True",
+   "to": "            trace[\"crowded_marks_said_\"] = True",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"a_repair_that_keeps_it\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-11",
+   "mutant": "a repaired build is not tagged",
+   "file": "api/services/door_crowded_marks.py",
+   "from": "        elif CODE in (trace.get(\"verify_repaired\") or []):",
+   "to": "        elif False:",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"the_shade_gets_the_one_repair\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "CM-12",
+   "mutant": "the turn never tags",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            door_crowded_marks.tag(trace[\"js\"], verdict)",
+   "to": "            door_crowded_marks.tag({}, verdict)",
+   "rail": "python -m pytest tests/test_door_crowded_marks.py -q -p no:cacheprovider -k \"IN_THE_TURN\"",
+   "expectRed": "failed"
+  }
+ ]
+}

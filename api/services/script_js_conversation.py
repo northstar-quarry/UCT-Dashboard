@@ -2679,6 +2679,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["said_once"] = True
                 said = once
             trace["js"]["chars"] = len(source)
+            from api.services import door_crowded_marks   # noqa: PLC0415 -- (2026-12-23) shading on most bars: repaired or said
+            door_crowded_marks.tag(trace["js"], verdict)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
             return output_budget.next_parts(
