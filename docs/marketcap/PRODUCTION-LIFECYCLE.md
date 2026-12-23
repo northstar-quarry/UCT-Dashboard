@@ -710,3 +710,27 @@ Measured on run-20261222T111500Z's inputs, valued days before -> after:
 - OPNW 36 -> 2,346 and AXNX 0 -> 138: `handover_date` reads the rename from the two records' list_dates.
 - EFTY has a coverage row again, held as SUCCESSOR_ISSUER_RELATIONSHIP_UNRESOLVED (8-K12B, 2026-10-19).
 The other pairs in that run (MF, DTSS, CLBK, UROY, GORO, CBAT, XRPN, DRK, HOST) did not move.
+
+## 21. The real price decides between a split and new shares (2026-12-23) -- methodology MCAP_V1-M3.4
+A full trial on run-20261223T111500Z's inputs with the first M3.4 commit still removed 154,856 accepted days, nearly all from
+about 57 issuers, and passed every gate except B and R. Causes and rules, each measured on the 129 issuers that lost or moved:
+- 46 issuers (BIRK, IONQ, TWST, APH ...): section 19 dates a reference's share fields only where they CHANGED later. A field
+  that never changed had no date and was judged by the newest count. `current_history` now lists every ticker.
+- EQR/VMRK, ATER, KPLT, NFE, FTFT, GIPR: the next count is a multiple of the last because shares were issued. From the session
+  after the price root (2026-09-29) rows are official closes, so a session that fell by the factor would show.
+  `price_shows_no_split` lifts the hold when none fell by even its square root. Windows that begin before the root were read
+  by hand from the unadjusted closes (`RAW_FALLS_READ`). A count that FELL is never lifted.
+- VMAR (2026-06-17, 08-26) and SUGP (08-06): splits proven by unadjusted closes (`PRICE_PROVEN_SPLITS`).
+- SUPN: Indivior (INDV) took the symbol SUPN on 2026-11-03. One CIK and one share-class FIGI on both records: SUPN's rows before
+  that day are cut (they are Supernus Pharmaceuticals'), then the rename stitch joins.
+- OPNW: the 1-for-10 of 2026-09-29 moved the price (0.99 -> 8.14), the counts read 13.17M and 13.47M (a merger two days later).
+  Days from the split to the next count are withheld. Its accepted history before the split is 10 times too LOW: the root's
+  rows are not adjusted for that split, the accepted shares were.
+- BMGL: its 424B4 (0001493152-26-046355) states 1,582,111 shares before and 7,582,111 after: `ISSUANCE_READ`.
+- AMRO: gate B adjudication, V1 is right and the reference figure is the Australian count from before the listing.
+Result against the accepted build MCAP_V1-20261006T204044Z for those 129: 983 days removed (INHD 562, ZCMD 250, FTFT 103,
+ATER 35, SUGP 33), 3,541 moved. The moves are OPNW (2,290 days, x10) and 26 issuers whose July 2026 10-Q the accepted build had
+missed (CTO +11%, MNRO +4%, the rest under 5%).
+STILL FOR A PERSON: gate HISTORY needs an approved historical correction for these, gate R an attestation for OLOX (its covers
+said SGBX until 2025-11-14) and AXNX (its 2026 annual report states a second class with no established ratio), and a new
+methodology is never advanced automatically.

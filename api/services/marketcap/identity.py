@@ -85,6 +85,10 @@ def foreign_ticker_end(ticker: str, days: list[date], events: list, listed: date
     ev = sorted((d, norm(x)) for d, typ, x in events if d and typ == "ticker_change" and x)
     if not ev:
         return None
+    # every event names THIS symbol and the record's own list_date is the first stored row: the events are re-listings of
+    # one security (EFTY 2026-10-19, OLOX on its 2026-05-08 split), not a change from another symbol
+    if listed and abs((days[0] - listed).days) <= 10 and all(x == T for _d, x in ev):
+        return None
     spans = []
     d0, x0 = ev[0]
     if x0 != T or d0 > MASSIVE_EVENTS_START:
@@ -105,10 +109,6 @@ def foreign_ticker_end(ticker: str, days: list[date], events: list, listed: date
         if not any(s <= b < e for b in days):
             continue
         seg = next((g for g in segs if g[1] >= e), None)
-        # the stored rows can stop shortly before the event (EFTY: rows to 2026-10-05, a change to its OWN symbol dated
-        # 2026-10-19). Rows that begin on this record's own list_date and run up to the event are this security's.
-        if seg is None and listed and abs((segs[-1][0] - listed).days) <= 10 and (e - segs[-1][1]).days <= GAP_DAYS:
-            continue
         if seg is None or seg[0] >= e - timedelta(days=10):
             out = max(out, seg[0] if seg else e) if out else (seg[0] if seg else e)
     return out
