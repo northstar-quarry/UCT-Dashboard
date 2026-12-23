@@ -681,6 +681,12 @@ export const ARG_KINDS = {
     parse: (tok) => UNVOL_MIN_WORDS[String(tok ?? '').trim().toUpperCase()] ?? null,
     describe: (v) => `${v}× its usual volume or more`,
   },
+  /** TABLE's saved table by number (panels/buildTableModel.js parseTableId; pinned by args.buildTable.test.js). */
+  savedTable: {
+    takes: 'the number of a saved table (TABLE 12)',
+    parse: (tok) => { const m = /^#?(\d{1,9})$/.exec(String(tok ?? '').trim()); return m && Number(m[1]) > 0 ? Number(m[1]) : null },
+    describe: (v) => `saved table ${v}`,
+  },
   // ── short interest (2026-11-18) ──
   /** SHRTS's rank (panels/shortListModel.js SHORT_RANK_ARG_WORDS; pinned by args.shortInterest.test.js). */
   shortRank: {
