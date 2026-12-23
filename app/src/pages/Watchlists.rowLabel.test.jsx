@@ -1,5 +1,5 @@
-// Top-tier audit #14: a watchlist row is read by VoiceOver / TalkBack as one element, "NVDA, NVIDIA, 181.20, up 2.3
-// percent" (watchlist/rowSpokenLabel.js). (Mock set copied from Watchlists.touchDelete.test.jsx.)
+// Top-tier audit #14: a watchlist row is read by VoiceOver / TalkBack as one element, "NVDA, 181.20, up 2.30
+// percent", the words a Today row uses (watchlist/rowSpokenLabel.js). (Mock set copied from Watchlists.touchDelete.test.jsx.)
 import { render, screen, fireEvent } from '@testing-library/react'
 import { vi, beforeEach, afterEach, test, expect } from 'vitest'
 vi.mock('../components/StockChart', () => ({ default: () => null }))
@@ -94,7 +94,7 @@ test('the row is read as one element: symbol, price and the day change in words'
   mockPrices = { AAPL: { price: 181.2, change_pct: 2.3 } }
   show()
   expect(row()).not.toBeNull()
-  expect(row().getAttribute('aria-label')).toMatch(/^AAPL, .*181\.20, up 2\.3 percent/)
+  expect(row().getAttribute('aria-label')).toMatch(/^AAPL, 181\.20, up 2\.30 percent/)
 })
 
 test('before a quote lands the row says just its symbol, never a 0', () => {
@@ -108,7 +108,7 @@ test('a stale symbol: the row is marked stale (its price and change dim) and its
   mockStale = new Set(['AAPL'])
   show()
   expect(row().hasAttribute('data-stale')).toBe(true)
-  expect(row().getAttribute('aria-label')).toMatch(/price delayed/)
+  expect(row().getAttribute('aria-label')).toMatch(/delayed/)
 })
 
 test('CONTROL: a live symbol is not marked', () => {

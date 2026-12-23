@@ -183,8 +183,19 @@ def worst_usd(request: Dict[str, Any]) -> float:
     body = priced({k: request.get(k) for k in ("system", "messages", "tools", "tool_choice", "output_config")})
     size = len(json.dumps(body, ensure_ascii=False, default=str).encode("utf-8"))
     tokens_in = math.ceil(size / BYTES_PER_TOKEN_WORST) + pictures[0] * vision.IMAGE_TOKENS_WORST + budget.FRAMING_TOKENS
+    # ⭐⭐ (2026-12-22) a breakpoint marked for the 1-hour lifetime writes what is before it at 2x input, not 1.25x:
+    # that part of THIS request (`door_cache.hour_part`: the tools and the marked system prefix) is counted at 2x
+    from api.services import door_cache
+    hour_part = door_cache.hour_part(request)
+    if hour_part is None:
+        tokens_hour = 0
+    else:
+        seen = pictures[0]
+        hour_size = len(json.dumps(priced(hour_part), ensure_ascii=False, default=str).encode("utf-8"))
+        tokens_hour = min(tokens_in, math.ceil(hour_size / BYTES_PER_TOKEN_WORST)
+                          + (pictures[0] - seen) * vision.IMAGE_TOKENS_WORST + budget.FRAMING_TOKENS)
     return cost_guard.estimate_cost(fast_name(request.get("model")), 0, int(request.get("max_tokens") or 0),
-                                    cache_creation_tokens=tokens_in)
+                                    cache_creation_tokens=tokens_in, cache_creation_1h_tokens=tokens_hour)
 
 
 def fits(room: Optional[Room], request: Dict[str, Any]) -> bool:

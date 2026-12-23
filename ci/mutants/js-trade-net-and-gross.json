@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, set x X034) bar.trade: net and gross from one trade book. stats().gross is the same measures of the same trades before the costs, and a closed trade has grossPct beside pct.",
+ "mutants": [
+  {
+   "id": "NG-1",
+   "mutant": "the gross side is measured on the net returns",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "measured(\"grossPct\", n)",
+   "to": "measured(\"pct\", n)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTrade.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "NG-2",
+   "mutant": "a trade's gross return has the costs taken off too",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "t.grossPct = t.banked + t.left * pctOf(t, px);",
+   "to": "t.grossPct = t.banked + t.left * pctOf(t, px) - st.cost * t.size;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTrade.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "NG-3",
+   "mutant": "an exit at the open takes a stop back from the net curve only",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "st.eq = late.eq; st.grossEq = late.grossEq;",
+   "to": "st.eq = late.eq;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTrade.test.js",
+   "expectRed": "takes it back from both"
+  },
+  {
+   "id": "NG-4",
+   "mutant": "the gross curve is the net one",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "ge = marked(st.grossEq)",
+   "to": "ge = marked(st.eq)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTrade.test.js",
+   "expectRed": "an open trade is marked"
+  },
+  {
+   "id": "NG-5",
+   "mutant": "stats() kept from an earlier bar counts later trades",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "measured(\"grossPct\", n)",
+   "to": "measured(\"grossPct\", st.closed.length)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTrade.test.js",
+   "expectRed": "kept from an earlier bar"
+  },
+  {
+   "id": "NG-6",
+   "mutant": "the writer is not told where the gross numbers are",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "stats().gross holds the same keys",
+   "to": "it holds the same keys",
+   "rail": "python -m pytest tests/test_js_trade_gate_asks.py -q -x -p no:cacheprovider -k net_and_gross",
+   "expectRed": "stats().gross"
+  }
+ ]
+}

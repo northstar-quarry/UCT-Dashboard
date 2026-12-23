@@ -39,7 +39,8 @@ import { useVersionHistoryAvailable } from '../VersionHistory'
 import useTracings from '../../../components/chart/useTracings'
 import { tracingLabel } from '../../../components/chart/drawingsStore'
 import { listRecents, pushRecent } from './mobileRecents'
-import { setQuickActionSymbols, haptic } from '../../../lib/nativeBridge'
+import { setQuickActionSymbols, haptic, hasNativeCapability, lockLandscape, unlockOrientation } from '../../../lib/nativeBridge'
+import { registerOfflineChart } from '../../../lib/offlineSnapshot'
 import { watchlistOrder, stepThrough } from '../../../lib/watchlistOrder'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { isInstanceTombstone } from '../../../components/chart/instanceShape'
@@ -47,6 +48,9 @@ import { CARVED_OUT_ROWS } from '../../../components/chart/indicatorCatalog'
 import { liveOverlayList } from '../../../components/chart/chartDefaults'
 import { MA_DEF_ID } from '../../../components/chart/maAdoption'
 import useChartTouchTuck from '../../../hooks/useChartTouchTuck'
+import MobileRangeTabs from './MobileRangeTabs'
+import { activeRange, loadRange, planRange, saveRange } from '../../../components/chart/rangeTabs'
+import { createScrubStore } from './scrubReadout'
 import wsStyles from '../ChartsWorkspace.module.css'
 import styles from './MobileCharts.module.css'
 
@@ -320,6 +324,89 @@ export default function MobileChartsApp({
     onOptsChange(chartWidget.id, { ...(chartWidget.opts || {}), tf: code })
   }, [chartWidget, tf, onOptsChange])
 
+  // ── Range tabs (top-tier audit #7): 1D 1W 1M 3M YTD 1Y 5Y All ─────────────
+  // A range is an interval plus a window (components/chart/rangeTabs.js). On the interval already drawn the loaded
+  // rows are reframed at once (StockChart's date-nav `frameRange`: no fetch, one paint); otherwise the interval
+  // switches and the chart frames the range's window on the switch itself (`rangeFrameRef`, read by the same settling
+  // guard every timeframe switch uses), so the new interval's first paint is already the range: never a default frame
+  // first and the range after it. The last range picked is remembered on this device.
+  const dateNavRef = useRef(null)
+  const barsApiRef = useRef(null) // the last chart api, kept past the chart's own unmount for the offline copy below
+  const onDateNavApi = useCallback((api) => { dateNavRef.current = api; if (api) barsApiRef.current = api }, [])
+  // The phone app's offline copy of this chart (lib/offlineSnapshot.js; a no-op without `offline-snapshot`).
+  // Registered once and read through refs: the copy kept on leaving the chart is taken at unmount, never mid-switch
+  // (a symbol switch's commit can still hold the last symbol's candles).
+  const offlineChartRef = useRef(null)
+  offlineChartRef.current = { symbol: sym, tf }
+  useEffect(() => registerOfflineChart(() => ({ ...offlineChartRef.current, bars: barsApiRef.current?.barsTail?.(300) || [] })), [])
+  const rangeFrameRef = useRef(null)
+  const [rangeKey, setRangeKey] = useState(() => loadRange())
+  const shownRange = activeRange(rangeKey, tf)
+  const shownRangeRef = useRef(shownRange)
+  useEffect(() => { shownRangeRef.current = shownRange }, [shownRange])
+  const pickRange = useCallback((key) => {
+    const plan = planRange(key, tf)
+    if (!plan) return
+    saveRange(plan.key)
+    setRangeKey(plan.key)
+    if (!plan.switchTf) {
+      dateNavRef.current?.frameRange?.(plan.key)
+      return
+    }
+    rangeFrameRef.current = { key: plan.key, tf: plan.tf, at: performance.now() }
+    handleTf(plan.tf)
+  }, [tf, handleTf])
+
+  // ── Touch scrub + double-tap fit (top-tier audit #6) ─────────────────────
+  // The bar under a scrubbing finger rides a store only the symbol strip reads (scrubReadout.js), so a scrub never
+  // re-renders this shell. A double-tap on the plot fits the view: the range's window when a range is shown, else the
+  // timeframe's default (Reset view).
+  const [scrubStore] = useState(createScrubStore)
+  const onTouchScrub = useCallback((bar) => { scrubStore.set(bar) }, [scrubStore])
+  useEffect(() => { scrubStore.set(null) }, [sym, tf, scrubStore])
+  const onPlotDoubleTap = useCallback(() => {
+    const api = dateNavRef.current
+    if (!api) return
+    api.resetView?.()
+    if (shownRangeRef.current) api.frameRange?.(shownRangeRef.current)
+    haptic('light')
+  }, [])
+
+  // Full screen: the chart takes the whole screen (CSS, every device). Where the browser can (Android Chrome), the
+  // page also goes full screen and asks for landscape; leaving the browser's full screen (back, a swipe) leaves ours.
+  // In the phone app (uct-ios v11 `orientation`) the app turns the screen to landscape itself (a WebView refuses the
+  // Fullscreen API and the orientation lock), and lets go on exit, on leaving the chart and when the app is put away.
+  const [fullscreen, setFullscreen] = useState(false)
+  const toggleFullscreen = useCallback(() => {
+    const d = typeof document !== 'undefined' ? document : null
+    if (fullscreen) { setFullscreen(false); return }
+    setFullscreen(true)
+    if (hasNativeCapability('orientation')) { lockLandscape(); return }
+    try {
+      const el = d?.documentElement
+      if (d?.fullscreenEnabled && !d.fullscreenElement && typeof el?.requestFullscreen === 'function') {
+        Promise.resolve(el.requestFullscreen({ navigationUI: 'hide' }))
+          .then(() => { try { return window.screen?.orientation?.lock?.('landscape')?.catch?.(() => {}) } catch { return null } })
+          .catch(() => { /* refused: the CSS full screen stands alone */ })
+      }
+    } catch { /* no Fullscreen API (iOS): the CSS full screen stands alone */ }
+  }, [fullscreen])
+  useEffect(() => {
+    if (!fullscreen) return undefined
+    const d = document
+    const onFs = () => { if (!d.fullscreenElement) setFullscreen(false) }
+    d.addEventListener('fullscreenchange', onFs)
+    const inApp = hasNativeCapability('orientation')
+    const onHidden = () => { if (d.visibilityState === 'hidden') setFullscreen(false) }
+    if (inApp) d.addEventListener('visibilitychange', onHidden)
+    return () => {
+      d.removeEventListener('fullscreenchange', onFs)
+      if (inApp) { d.removeEventListener('visibilitychange', onHidden); unlockOrientation() }
+      try { window.screen?.orientation?.unlock?.() } catch { /* not locked */ }
+      try { if (d.fullscreenElement) Promise.resolve(d.exitFullscreen?.()).catch(() => {}) } catch { /* already out */ }
+    }
+  }, [fullscreen])
+
   // ── The joystick hub's Chart controller (§3.5) ───────────────────────────
   // Mounted HERE, right after `handleTf`, because that is the setter it drives: the hub's tap,
   // double-tap and timeframe scrub all resolve through the page's own writer rather than a second
@@ -555,7 +642,13 @@ export default function MobileChartsApp({
     // Wave 10: tap a study's legend chip → its mobile editor (TradingView's
     // tap-the-legend-name). Stable callback, so the memo key stays the widget.
     onLegendStudyTap: legendStudyTap,
-  }), [chartWidget?.id, legendStudyTap, hostPriceLines])
+    // Top-tier audit #6 / #7: a hold scrubs (the menu is the chart's ⋯ door), a double-tap fits, range tabs frame.
+    touchScrub: true,
+    onTouchScrub,
+    onPlotDoubleTap,
+    rangeFrameRef,
+    onDateNavApi,
+  }), [chartWidget?.id, legendStudyTap, hostPriceLines, onTouchScrub, onPlotDoubleTap, onDateNavApi])
 
   // The widget page's shared pieces (used by BOTH presentations):
   // phone = full-screen overlay with a back button; tablet = docked panel with
@@ -587,16 +680,17 @@ export default function MobileChartsApp({
 
   return (
     <div
-      className={`${wsStyles.mobileWorkspace} ${styles.shell} ${tablet ? styles.tabletShell : ''}`}
+      className={`${wsStyles.mobileWorkspace} ${styles.shell} ${tablet ? styles.tabletShell : ''} ${fullscreen ? styles.fullscreen : ''}`}
       data-testid="mobile-charts-app"
       data-shell-mode={tablet ? 'tablet' : 'phone'}
+      data-chart-fullscreen={fullscreen ? '' : undefined}
       data-charts-theme={chartsTheme}
     >
       {chartHub.hubMount}
       {chartWidget ? (
         <>
           <div className={styles.chartCol}>
-          <MobileSymbolStrip sym={sym} onOpenSearch={() => setSheet('symbol')} tf={tf} onOpenTf={() => setSheet('tf')} onSwipe={onStripSwipe} />
+          <MobileSymbolStrip sym={sym} onOpenSearch={() => setSheet('symbol')} tf={tf} onOpenTf={() => setSheet('tf')} onSwipe={onStripSwipe} scrubStore={scrubStore} />
           <div className={styles.chartArea}>
             {(review.position.total > 0 || navProbe) && (
               <ReviewNavControl
@@ -649,6 +743,7 @@ export default function MobileChartsApp({
               </div>
             )}
           </div>
+          <MobileRangeTabs active={shownRange} onPick={pickRange} />
           <MobileChartToolbar
             onOpenType={() => setSheet('type')}
             onOpenIndicators={(e) => openSheetFrom('indicators', e)}
@@ -656,6 +751,8 @@ export default function MobileChartsApp({
             onOpenMore={(e) => openSheetFrom('more', e)}
             indicatorCount={indicatorCount}
             onCreateIndicator={createIndicatorAllowed ? createIndicator : null}
+            fullscreen={fullscreen}
+            onToggleFullscreen={toggleFullscreen}
           />
           </div>
 

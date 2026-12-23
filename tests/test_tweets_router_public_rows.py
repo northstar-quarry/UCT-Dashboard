@@ -68,7 +68,7 @@ def _main_src():
 def _if_block_lines(src):
     """(first line, last line) of the poller's `if` statement, by AST."""
     for node in ast.walk(ast.parse(src)):
-        if isinstance(node, ast.If) and "TWITTERAPI_IO_ENABLED" in ast.unparse(node.test):
+        if isinstance(node, ast.If) and "_tw_io.polling_enabled()" in ast.unparse(node.test):
             return node.lineno, node.end_lineno
     raise AssertionError("the poller's `if` was not found")
 
@@ -86,5 +86,5 @@ def test_the_poll_jobs_are_still_registered_only_with_the_poller():
     src = _main_src()
     first, last = _if_block_lines(src)
     polls = [i for i, line in enumerate(src.splitlines(), 1) if 'id="tweet_poll_' in line]
-    assert len(polls) >= 4
+    assert len(polls) == 2          # the one-minute tape job and the hourly one (2026-12-22)
     assert all(first <= i <= last for i in polls)

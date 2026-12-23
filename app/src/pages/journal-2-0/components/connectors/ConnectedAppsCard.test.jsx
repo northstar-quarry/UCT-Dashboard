@@ -66,6 +66,17 @@ describe('ConnectedAppsCard — upsell', () => {
     vi.restoreAllMocks()
   })
 
+  // Owner decision 2026-12-22 (App Store 3.1.1 / 3.1.3(b)): in the phone apps a locked feature is not drawn at all.
+  it('in the phone apps an account without access sees no card at all (no "premium feature", no upgrade)', () => {
+    mockIsPaid = false
+    global.fetch = vi.fn()
+    window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+    try {
+      const { container } = render(<ConnectedAppsCard />)
+      expect(container.textContent).toBe('')
+    } finally { delete window.uctNative }
+  })
+
   it('shows an upsell instead of the provider matrix when !isPaid', async () => {
     mockIsPaid = false
     global.fetch = vi.fn()

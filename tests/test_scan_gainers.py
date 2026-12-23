@@ -1,4 +1,6 @@
 """Tests for the Top-Gainers scans (api/services/scan_gainers.py)."""
+import time
+
 from api.services import scan_gainers as sg
 from api.services.cache import cache
 
@@ -73,7 +75,7 @@ def test_ranks_by_change_and_keeps_top_5pct(monkeypatch):
     _reset()
     ref = {f"S{i:02d}": 100.0 for i in range(40)}
     with sg._ref_lock:
-        sg._state("30d").update(date=sg._session_date(), map=ref, building=False, universe=40)
+        sg._state("30d").update(date=sg._session_date(), map=ref, building=False, built_at=time.time(), universe=40)
     snap = {sym: _row(100.0 * (1 + (i + 1) / 100.0), 100.0) for i, sym in enumerate(ref)}
 
     class _Client:
@@ -96,7 +98,7 @@ def test_maps_class_share_symbology(monkeypatch):
     _reset()
     with sg._ref_lock:
         sg._state("60d").update(date=sg._session_date(), map={"BRK-B": 100.0},
-                                building=False, universe=1)
+                                building=False, built_at=time.time(), universe=1)
     snap = {"BRK.B": _row(150.0, 148.0)}
 
     class _Client:

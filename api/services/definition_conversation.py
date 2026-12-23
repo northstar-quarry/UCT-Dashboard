@@ -88,6 +88,7 @@ from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
+from api.services import door_refused_formula                    # ⭐⭐ (2026-12-22) a formula the chart refuses twice
 from api.services import door_check, door_spec                   # ⭐⭐ (2026-12-10) the intent spec, behind DOOR_SPEC
 from api.services import capability_registry                     # ⭐⭐ (2026-12-10) what each lane draws and UCT serves
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
@@ -2748,7 +2749,8 @@ def system_blocks() -> List[Dict[str, Any]]:
     breakpoint on the last message would be written anew every turn and never read.
     Priced by ``cost_guard.record`` (``cache_read_tokens`` / ``cache_creation_tokens``),
     the same as AI Search and the UCT Agent. ⛔ Still a constant: no request data."""
-    return [{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}]
+    from api.services import door_cache              # (2026-12-22) the lifetime asked for: an hour (DOOR_CACHE_TTL)
+    return [{"type": "text", "text": system_prompt(), "cache_control": door_cache.mark()}]
 
 
 #: ⭐ P2X: ONE escaping rule for both AI text doors -- the concierge's
@@ -6766,7 +6768,10 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
-                       door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                       # (2026-12-22 rework, set m M009) the series cap's repair is told what is counted and what passed
+                       door_refused_formula.series_repair_note(
+                           door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                           verdict.findings, door_self_verify.BUDGET_REPAIR_HINT),
                        soft={"note": door_self_verify.off_line(verdict.facts, verdict.findings)})
     if _soft_refusal(refused):
         return
@@ -15823,10 +15828,11 @@ def _account_call(msg: Any, in_tokens: int, out_tokens: int, user_id: Any, marke
     if not (in_tokens or out_tokens or cache_read or cache_write):    # no usage: a real reply is never zero tokens
         spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, _request_for(messages))
     else:
-        from api.services import door_call_shape
+        from api.services import door_cache, door_call_shape
         spent = cost_guard.record(market_date, f"concierge:{user_id}", door_call_shape.answered_by(msg, dc.MODEL),
                                   in_tokens, out_tokens,
-                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+                                  cache_read_tokens=cache_read, cache_creation_tokens=cache_write,
+                                  **door_cache.hour_priced(usage))
         dc._record_spend(user_id, market_date, spent)
     calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens,
                   "cache_read_tokens": cache_read, "cache_creation_tokens": cache_write,
@@ -16564,6 +16570,24 @@ JS_STEP_FLAGS = (
 )
 
 
+#: the self-check tags `routes_of` writes (closed; one per lane whose check did not finish, so it can repeat in a turn)
+ROUTE_CHECKS = ("check:unfinished",)
+
+#: ⭐⭐ (2026-12-22) every kind of turn a door answer names in its ``turn`` field: what a turn's telemetry row stores as its
+#: ``outcome`` (`_record_turn`). Closed: "js" and "script" were answered for weeks and never stored, because the store
+#: knew only three of these. `tests/test_door_turn_telemetry_stored.py` reads every ``"turn": "<kind>"`` in the code.
+TURN_KINDS = ("patch", "question", "noop", "js", "script", "offer", "saved_value")
+
+
+def route_names() -> frozenset:
+    """Every name `routes_of` may write, from the same tuples it reads: what the telemetry store accepts as ``routes``
+    (`indicator_telemetry._route_ids`). A tag added to one of the tuples is storable the same day."""
+    from api.services import capability_registry
+    return frozenset({*ROUTE_FLAGS, *ROUTE_CHECKS, "need:words",
+                      *(f"need:{n['id']}" for n in capability_registry.needs()),
+                      *(f"js:{k}" for k in JS_STEP_FLAGS)})
+
+
 def routes_of(trace: Any) -> Optional[str]:
     """The routes this turn took, as closed names ("bench_to_js,handed_off,need:event_table"), or None. Never raises."""
     try:
@@ -16913,6 +16937,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         # the corrector (`tests/test_door_a_publishers_number_uct_has_no_name_for.py`, red on master since 12-01)
         if calls:
             result = with_held_data_said(result)                       # ⭐⭐ never "UCT has no <data it holds>"
+            from api.services import door_reply_facts                  # noqa: PLC0415 -- (2026-12-22) nor a false reason
+            result = door_reply_facts.with_reason_true(result, chart)  # beside UCT's own "UCT holds it" line
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
         result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where
@@ -17158,7 +17184,7 @@ def _record_turn(user_id: Any, conversation_id: Any, result: Mapping[str, Any], 
             input_wrapper=usage.get("input_wrapper"),
             examples=usage.get("examples"),
             mended=usage.get("mended"),
-            routes=usage.get("routes"),
+            routes=indicator_telemetry.route_tags(usage.get("routes")),   # (2026-12-22) each name once, bounded
             usd=usage.get("usd"),
             house_usd=usage.get("house_usd"),
             input_tokens=usage.get("input_tokens"),
@@ -18429,8 +18455,9 @@ def rewrite_of_bench(writer: Any, words: str, view: Any) -> Dict[str, Any]:
     lines = _bench_lines(view)
     if not lines:
         return {"ok": False}
+    # (2026-12-22 rework) with each setting's value and each line's look as they are now (`door_refused_formula.bench_as_drawn`)
     ask = (f"{words}\n\nThe indicator this is about draws: " + "; ".join(lines)
-           + ". Write that whole indicator with this change in it.")
+           + ". Write that whole indicator with this change in it." + door_refused_formula.bench_as_drawn(view))
     return js_with_words(writer, ask)
 
 
@@ -19124,6 +19151,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             if in_pine is not None:
                 return in_pine
         on_bench_result = formula_turn()
+        if (door_refused_formula.chart_refuses(on_bench_result) and js_open and not named_pine
+                and second_indicator_ask(on_bench_result) is None and not (cancelled is not None and cancelled.is_set())):
+            # ⭐⭐ (2026-12-22, set m M009) A CHANGE THE CHART REFUSES AFTER ITS REPAIR IS NEVER SHIPPED: the JavaScript lane
+            # writes the bench again with the change while a call fits, else the bench stays and the reply says so
+            return door_refused_formula.settle(
+                on_bench_result, lambda: js_rewrite_of_bench(js, words, bounded_view), fits=another_call_fits(),
+                bench=True, revision=revision, contract=PATCH_CONTRACT, trace=trace, refused=script_refused,
+                built=lambda w: (_bench_rewrite_answer(w) if isinstance(w.get("script"), Mapping)
+                                 and not says_formula_only(w) else None))
         if (second_indicator_ask(on_bench_result) is None and js_open and not named_pine
                 and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
@@ -19541,6 +19577,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if result.get("ok") and STOP_VARIANT_GATE in (result.get("softened") or []) and js_open and another_call_fits():
         written = js()                             # (review of #3838, 3) never past the ceiling: the formula build stands
         return written if written.get("ok") else result
+    if (door_refused_formula.chart_refuses(result) and js_open and not asks_for_pine(words)
+            and not asks_for_formula(words)):
+        # ⭐⭐ (2026-12-22, set m M009) the same for a NEW indicator: the script lane writes the request, the refused
+        # formula is never shipped (after a browser refusal the script keeps what that patch measured, as below)
+        keep_refused = kept if kept and trace.get("repair_gate") == BROWSER_REFUSAL_GATE else None
+        return door_refused_formula.settle(
+            result, lambda: js(keep=keep_refused), fits=another_call_fits(), bench=False, revision=revision,
+            contract=PATCH_CONTRACT, trace=trace, refused=script_refused,
+            built=lambda w: None if says_formula_only(w) else dict(w))
     # ⭐⭐ (2026-12-06 diag fc76b4b class D) THE FORMULA LANE NEVER ASSERTS A DRAWING LIMIT ANOTHER LANE DOES NOT HAVE.
     # It wrote "this chart can't draw a true vertical line", "a date can't be written as text on each bar" and "hover
     # tooltips aren't something an indicator here can attach": the script lanes draw each. Such a reply (built or not)

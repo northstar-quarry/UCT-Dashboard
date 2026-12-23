@@ -23,6 +23,7 @@ import { loadJournalCapture, peekJournalCapture } from './journalCaptureLoader'
 import { captureEnabled } from '../widgets/captureRelease'
 import styles from './TickerActions.module.css'
 import { writeListIntoCaches, addItemInCaches } from '../lib/watchlistCache'
+import { notePositiveMoment } from '../lib/reviewMoments'
 
 // ─── Wave R (R-2e): "Send chart to note" ─────────────────────────────────────
 //
@@ -85,12 +86,13 @@ export function useTickerActions() {
     if (lpTimer.current) { clearTimeout(lpTimer.current); lpTimer.current = null }
   }
 
-  function openMenu(e, sym) {
+  // `section: 'list'` opens the menu on its list picker (the stock page's own Add to list button, Lane R1 #3).
+  function openMenu(e, sym, { section = null } = {}) {
     e.preventDefault?.()
     e.stopPropagation?.()
     const x = Math.min(e.clientX ?? 0, window.innerWidth - 220)
     const y = Math.min(e.clientY ?? 0, window.innerHeight - 350)
-    setMenu({ sym: String(sym).toUpperCase(), x, y })
+    setMenu({ sym: String(sym).toUpperCase(), x, y, ...(section ? { section } : {}) })
   }
 
   function closeMenu() { setMenu(null) }
@@ -152,7 +154,9 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
   const [alertRefused, setAlertRefused] = useState(null)
   const [alertPrice, setAlertPrice] = useState('')
   const [alertDir, setAlertDir] = useState('above')
-  const [showAddList, setShowAddList] = useState(false)
+  const [showAddListState, setShowAddList] = useState(false)
+  // Opened on the list picker (`openMenu(e, sym, { section: 'list' })`): it is open from the menu's first frame.
+  const showAddList = showAddListState || menu?.section === 'list'
   const [newListName, setNewListName] = useState('')
   const [creating, setCreating] = useState(false)
   const [showCompare, setShowCompare] = useState(false)
@@ -230,6 +234,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
     })
     // (2026-11-28) the added row in every cached read at once, from the server's answer (lib/watchlistCache)
     try { if (r && r.ok) { const item = await r.clone().json(); if (item && item.id) addItemInCaches(listId, item) } } catch { /* the revalidation reads it */ }
+    if (r && r.ok) notePositiveMoment('watchlist_add') // the phone app may ask for a store rating (lib/reviewPrompt.js)
     if (effMutate) effMutate()
     setShowAddList(false)
     onClose()

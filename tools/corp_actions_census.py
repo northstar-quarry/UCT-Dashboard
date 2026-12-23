@@ -235,6 +235,13 @@ REGISTER: dict[tuple, tuple] = {
         "scored closes decides whether to leave it unrated for a session. It never "
         "rescales a price; the bars_sanitize and bars_split_repair rows remain the "
         "only rescale sites."),
+    # (2026-12-22, #6049) the refill's DRY RUN says what the chart would show, so it runs the serve path's own step on a
+    # copy in memory. The row is OUTSIDE because nothing it rescales is stored or served.
+    ("api/services/bars_regraft.py", ADJUSTMENT_APPLIED): (
+        OUTSIDE,
+        "the refill's dry-run report: unadjusted_splits() + _apply_split_adjust() over an in-memory copy of a ticker's "
+        "rows, only to report the chart's first day and largest step as the serve path would draw them. The rescaled "
+        "copy is discarded: the write stores the fetched rows, and the bars_sanitize row stays the serve-path rescale."),
     # (2026-12-13, #5199) the device-pack builder asks the same one detector READ-ONLY as its split guard: an
     # intraday window whose rows are not all on one declared split basis is left out of the pack (the server answers).
     ("api/services/ffseed.py", ADJUSTMENT_APPLIED): (
@@ -328,6 +335,13 @@ REGISTER: dict[tuple, tuple] = {
                      "daily bars of the as-of session differ, then WRITES the vendor's adjusted daily bar of that session "
                      "through the daily-hole repair's read (get_agg_bars), the store's one basis; the rows carry it "
                      "unlabelled, the same label debt as bars_fetch. CP7's label."),
+    ("api/services/ffseed_onemin_depth.py", VENDOR_ADJUSTED): (
+        OUTSTANDING, "the worker's 1m depth top-up (2026-12-22, FFSEED_1M_DEPTH, dark unless armed) reads the vendor's "
+                     "ADJUSTED 1m (adjusted=true, newest page first) older than a symbol's first stored minute and WRITES "
+                     "it into the store through the 1m pass's own write, only behind a seam that agrees with the held "
+                     "row within 2% and with no listed split in the window (one basis, the same as "
+                     "_fetch_intraday_range); the rows then carry that basis unlabelled, the same label debt as "
+                     "bars_fetch. CP7's label."),
     ("api/services/reseal_cleanup.py", VENDOR_ADJUSTED): (
         OUTSIDE, "a one-off cleanup that reads the vendor's adjusted 5m and "
                  "writes only aligned adjusted vendor bars, the same basis as "

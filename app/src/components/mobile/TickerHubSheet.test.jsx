@@ -11,6 +11,9 @@ vi.mock('../../hooks/useWatchlistAlerts', () => ({
   default: () => ({ createAlert: vi.fn(), hasAlert: () => false }),
 }))
 vi.mock('../../hooks/useTickerTweets', () => ({ default: () => ({ data: [] }) }))
+// The ticker menu (TickerActionsMenu) opens for real from Add to list; its tag hooks need no AuthProvider here.
+vi.mock('../../hooks/useTickerTags', () => ({ default: () => ({ getTag: () => null, setTag: vi.fn(), removeTag: vi.fn() }) }))
+vi.mock('../../hooks/useTagColors', () => ({ default: () => ({ tagColors: [] }) }))
 // S7 filing-watch — stubbed for the pre-existing navigation/action tests below
 // (they don't exercise it); a dedicated block further down drives the real
 // hook shape to prove the Filings action itself.
@@ -112,6 +115,18 @@ test('Alert action reveals an inline alert form', () => {
   fireEvent.click(screen.getByText('Alert'))
   expect(screen.getByPlaceholderText('$ price')).toBeInTheDocument()
   expect(screen.getByText('Set')).toBeInTheDocument()
+})
+
+// Lane R1 #3 (2026-12-22): Add to list has its own visible button beside Alert, opening the ticker menu on its picker.
+test('Add to list is its own button beside Alert, and opens the ticker menu already on its list picker', async () => {
+  render(<Harness />)
+  fireEvent.click(screen.getByText('open AAPL'))
+  const add = screen.getByTestId('hub-add-to-list')
+  expect(add.textContent).toBe('Add to list')
+  expect(add.previousElementSibling.textContent).toBe('Alert')
+  expect(screen.queryByRole('textbox', { name: 'New list name' })).toBeNull()
+  fireEvent.click(add)
+  expect(await screen.findByRole('textbox', { name: 'New list name' })).toBeInTheDocument()
 })
 
 test('Research action navigates to the canonical /research/:sym route', () => {

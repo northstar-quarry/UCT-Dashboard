@@ -10,6 +10,8 @@ an alert or a scan reads is what the chart draws and both are the reference's.
 from __future__ import annotations
 
 import json
+import math
+import os
 import sys
 from pathlib import Path
 
@@ -40,8 +42,17 @@ const refs = await at('__tests__/helperReferences.js')
 const Q = await loadSandbox()
 const F = { open: 'o', high: 'h', low: 'l', close: 'c', volume: 'v' }
 const cases = P.cases || refs[P.group]
-const series = P.series || Object.fromEntries(Object.entries(kit.SERIES).map(([k, make]) => [k, make()]))
 const out = {}
+if (P.group === 'HIGHER') {
+  // a higher timeframe's reads: every column the chart's run asked for is handed over as it was answered
+  for (const name of Object.keys(kit.HIGHER_SERIES)) {
+    const h = kit.higherOf(name), source = kit.higherProgramOf(refs.HIGHER, h.tf), held = {}
+    const reads = { ...h.reads, read: (key) => (held[key] ??= h.reads.read(key)) }
+    const r = runScript(Q, source, { bars: h.bars, reads }, { deadlineMs: 120000, ticks: 1e7, memoryBytes: 512 * 1024 * 1024 })
+    out[name] = { source, bars: h.bars, spy: null, tf: h.tf, held, alerts: r.alerts }
+  }
+}
+const series = P.group === 'HIGHER' ? {} : P.series || Object.fromEntries(Object.entries(kit.SERIES).map(([k, make]) => [k, make()]))
 for (const [name, bars] of Object.entries(series)) {
   const dv = P.group === 'DEEPVUE', spy = dv ? kit.spyBeside(bars) : null
   const source = dv ? kit.deepvueProgramOf(cases) : kit.programOf(cases)
@@ -61,7 +72,17 @@ def _server(case: dict) -> dict:
     spy = case["spy"]
     reads = None if spy is None else {"symbols": ["SPY"], "timeframes": [],
                                       "read": lambda key: {"v": [b[FIELDS[key.split("|")[2]]] for b in spy]}}
+    if case.get("held"):
+        reads = {"symbols": [], "timeframes": [case["tf"]], "read": lambda key: case["held"][key]}
     return lane.run(case["source"], case["bars"], reads=reads)["alerts"]
+
+
+def _same(a, b) -> bool:
+    """Equal numbers and equal nones. The two sandboxes are two builds of one engine: they may spell the same number with
+    another last decimal, and on Windows their exp() may differ in its last bit (alma: 5e-16 of the value). CI is exact."""
+    if a == b:
+        return True
+    return os.name == "nt" and all(type(v) in (int, float) for v in (a, b)) and math.isclose(a, b, rel_tol=2e-15, abs_tol=0)
 
 
 @pytest.fixture(autouse=True)
@@ -71,10 +92,10 @@ def _time_for_hundreds_of_helpers_a_bar(monkeypatch):
     monkeypatch.setattr(lane, "MEMORY_BYTES", 512 * 1024 * 1024)
 
 
-@pytest.mark.parametrize("group", ["WINDOWS", "RECURSIVE", "EVENTS", "STRUCTURES", "DEEPVUE"])
+@pytest.mark.parametrize("group", ["WINDOWS", "RECURSIVE", "EVENTS", "STRUCTURES", "DEEPVUE", "HIGHER"])
 def test_the_server_answers_what_the_chart_does(group):
     chart = _chart(group=group)
-    assert len(chart) >= 18
+    assert len(chart) >= (5 if group == "HIGHER" else 18)
     said = 0
     for name, case in chart.items():
         server = _server(case)
@@ -82,8 +103,10 @@ def test_the_server_answers_what_the_chart_does(group):
         for i, parts in case["alerts"].items():
             if server[int(i)] != parts:
                 a, b = json.loads("".join(parts)), json.loads("".join(server[int(i)]))
-                bad = [(k, f, a[k][f], b[k][f]) for k in a for f in a[k] if a[k][f] != b[k][f]]
-                pytest.fail(f"{group} on {name}, bar {i}: [helper, arguments, chart, server] {bad[:3]}")
+                assert {k: list(a[k]) for k in a} == {k: list(b[k]) for k in b}, f"{group} on {name}, bar {i}"
+                bad = [(k, f, a[k][f], b[k][f]) for k in a for f in a[k] if not _same(a[k][f], b[k][f])]
+                if bad:
+                    pytest.fail(f"{group} on {name}, bar {i}: [helper, arguments, chart, server] {bad[:3]}")
             said += len(parts)
     assert said > 1000
 

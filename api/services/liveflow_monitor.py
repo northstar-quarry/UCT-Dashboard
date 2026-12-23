@@ -587,11 +587,13 @@ def _loop():
                 # would false-trigger this). Independent tracker + own cap budget.
                 cur = payload.get("curated") if (http_ok and isinstance(payload, dict)) else None
                 cur_wedged = (cls == HEALTHY) and _curated_is_wedged(cur)
+                # read BEFORE the decision: a recovery clears it, so its message always said "~0 min"
+                wedged_since = curated_state.get("wedged_since")
                 curated_state, cevent = _curated_wedge_decision(
                     curated_state, cur_wedged, time.time())
                 if cevent and msgs_today < DAILY_MSG_CAP:
                     ctxt = _curated_alert_text(
-                        cevent, cur, curated_state.get("wedged_since"), time.time())
+                        cevent, cur, wedged_since or curated_state.get("wedged_since"), time.time())
                     if _post_discord(ctxt):
                         msgs_today += 1
                     log.warning("[liveflow-monitor] %s: %s", cevent, ctxt[:160])

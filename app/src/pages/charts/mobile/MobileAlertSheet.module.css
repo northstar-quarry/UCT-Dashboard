@@ -1,0 +1,99 @@
+/* Phone alert sheet: the kind switch, once / every time and expiry, and the in-sheet editor (top-tier audit #10). */
+.kinds {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+.kind {
+  flex: 1 1 0;
+  min-height: 38px;
+  border: none;
+  border-radius: calc(var(--radius-lg) - 3px);
+  background: none;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.kindOn {
+  color: var(--text-bright);
+  background: var(--bg-card, rgba(255, 255, 255, 0.06));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ut-gold) 45%, transparent);
+}
+
+.pctWrap { position: relative; display: flex; flex: 1 1 auto; }
+.pctWrap > input { flex: 1 1 auto; min-width: 0; padding-right: 36px; }
+.pctSign {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-dim);
+  font-size: 18px;
+  pointer-events: none;
+}
+
+.options { display: flex; gap: 10px; }
+.option { flex: 1 1 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.optionLabel { font-size: 11.5px; color: var(--text-dim); }
+.select {
+  min-height: var(--tap-min);
+  padding: 0 10px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-bright);
+  /* ≥16px or iOS zooms on focus */
+  font-size: 16px;
+}
+
+.btnSub { display: block; font-size: 11px; font-weight: 500; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.rowTags { color: var(--text-dim); }
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 4px 12px;
+  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.05));
+}
+.editorRow { display: flex; gap: 10px; align-items: center; }
+.editorRow > .kinds { flex: 0 0 auto; }
+.editorRow .kind { min-width: 64px; }
+.editInput { min-height: 44px; font-size: 18px; }
+.cancel { color: var(--text-dim); border-color: var(--border); }
+.save {
+  color: var(--text-bright);
+  border-color: color-mix(in srgb, var(--ut-gold) 55%, transparent);
+  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
+}
+
+/* Lane R1 #4: the symbol's indicator alerts (IndicatorAlertRows.jsx). */
+.indRow { align-items: center; }
+.indMain { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.indHead { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.indFault { font-size: 12px; color: var(--danger-ink); }
+.indToggle {
+  flex: 0 0 auto;
+  min-width: 52px;
+  min-height: var(--tap-min, 44px);
+  padding: 0 12px;
+  border: 1px solid var(--border, #2a3340);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.indOn {
+  border-color: color-mix(in srgb, var(--ut-gold, #c9a84c) 55%, transparent);
+  background: color-mix(in srgb, var(--ut-gold, #c9a84c) 12%, transparent);
+  color: var(--text-bright, #ededed);
+}
+.indHint { margin-top: 6px; font-size: 12px; color: var(--text-dim); }

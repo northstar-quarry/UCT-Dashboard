@@ -16,7 +16,7 @@ import { readResearchNotices } from '../pages/research/notices/researchNoticeFla
 import { readMemberInterestSurfaces } from '../lib/memberInterest'
 import { readCalendarDepth } from '../pages/calendar/depth/calendarDepthFlags'
 import { fetchRiding503, failureDetail } from '../lib/retryAfter503'
-import { forgetAppMember, sessionRecover, sessionSignOut } from '../lib/nativeBridge'
+import { clearOfflinePages, forgetAppMember, sessionRecover, sessionSignOut } from '../lib/nativeBridge'
 import { ownerIs, adoptMemberStorage, sealMemberStorageLazy, notePageMember, reloadForNewMember } from '../lib/persistence/memberOwner'
 import { unregisterThisDevice } from '../lib/appPush'
 import { BillingUnavailableError, billingMode, setBillingModes } from '../lib/billingMode'
@@ -76,6 +76,9 @@ export function AuthProvider({ children }) {
   const [optionsVolSurfaceEnabled, setOptionsVolSurfaceEnabled] = useState(false)
   const [optionsBacktestEnabled, setOptionsBacktestEnabled] = useState(false)
   const [seasonalityEnabled, setSeasonalityEnabled] = useState(false)
+  // Lane R2: /me's `onboarding` -- a NEW member's account that has not seen the phone app's first-run cards
+  // (api/routers/auth.py _onboarding_due; components/mobile/AppOnboarding.jsx). False until the server says true.
+  const [onboardingDue, setOnboardingDue] = useState(false)
   const [filingBlacklineEnabled, setFilingBlacklineEnabled] = useState(false)
   // COV-02/03: the Screener's Options view. Present in the payload ONLY when on.
   const [optionsScreenerEnabled, setOptionsScreenerEnabled] = useState(false)
@@ -195,6 +198,7 @@ export function AuthProvider({ children }) {
     ['options_vol_surface_enabled', (d) => d.options_vol_surface_enabled === true, setOptionsVolSurfaceEnabled],
     ['options_backtest_enabled', (d) => d.options_backtest_enabled === true, setOptionsBacktestEnabled],
     ['seasonality_enabled', (d) => d.seasonality_enabled === true, setSeasonalityEnabled],
+    ['onboarding', (d) => d.onboarding === true, setOnboardingDue],
     // COV-04: the key rides the payload ONLY when on; absent reads as false.
     ['filing_blackline_enabled', (d) => d.filing_blackline_enabled === true, setFilingBlacklineEnabled],
     // COV-02/03: same form -- the key rides the payload ONLY when on; absent reads as false.
@@ -586,9 +590,13 @@ export function AuthProvider({ children }) {
     // (owner decision D4) ...and the app icon forgets them too: no unread count, no symbols in the long-press menu.
     // Fire-and-forget no-ops outside a shell with the capability.
     forgetAppMember()
+    // (uct-ios v11, lane R3) ...and its offline copy of their pages (Today, lists, last chart) goes. Again after the
+    // logout request below, so a save that raced this one cannot outlive the sign-out. A no-op without the capability.
+    clearOfflinePages()
     // (iOS PR-9) ...and this iPhone stops receiving the member's alerts (a shared phone). Same bound, same no-op rules.
     await Promise.race([unregisterThisDevice(), new Promise((r) => setTimeout(r, 2000))])
     await fetchRiding503('/api/auth/logout', { method: 'POST' })
+    clearOfflinePages()
     // (review of #3733) ...and AGAIN here: while the request was out the member was still the list's owner
     // (useUserDefinitions `_defsCacheOwner`), so a list read answering in that window (a mount, the 15 s poll, a mutate)
     // wrote the kept list back. From setUser(null) on nobody owns it and nothing writes it
@@ -633,7 +641,7 @@ export function AuthProvider({ children }) {
     || !!(trial && trial.active)
 
   return (
-    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, deskArchiveTab, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, journalWorkspaceEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
+    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, deskArchiveTab, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, onboardingDue, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, journalWorkspaceEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
       {children}
     </AuthContext.Provider>
   )
