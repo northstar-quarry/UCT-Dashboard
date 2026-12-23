@@ -104,8 +104,26 @@ def test_control_past_the_rounding_the_stored_bar_stays_whole(sq):
     assert changes["60"] == [] and counts["60"]["base_short"] == 1, counts["60"]
 
 
-@pytest.mark.parametrize("tf,floored", [("15", True), ("30", False), ("60", False)])
-def test_control_the_floor_stays_for_the_15m_only(tf, floored):
+@pytest.mark.parametrize("whole", [True, False])
+@pytest.mark.parametrize("tf,exact", [("15", False), ("30", True), ("60", True)])
+def test_control_the_floor_stays_for_the_15m_and_for_an_incomplete_group(tf, exact, whole):
     made, r = {"t": 0, "o": 1, "h": 1, "l": 1, "c": 1, "v": 100}, (0, 1, 1, 1, 1, 102)
-    out, short = bars_fetch._derive_volume(tf, made, r)
-    assert not short and out["v"] == (102 if floored else 100)
+    out, short = bars_fetch._derive_volume(tf, made, r, whole)
+    assert not short and out["v"] == (100 if exact and whole else 102)
+
+
+def test_control_a_missing_15m_part_inside_the_tolerance_never_lowers(sq):
+    """Review of #6297: the hour's last 15m (a 40-share slice, inside the 60-share band) is absent from the store, so
+    the three present sum fewer prints than the stored 60m holds. The floor stays: the 60m is not written, nor the 30m
+    whose part is missing. The complete 30m (both parts stored) is still written to its exact shares."""
+    f15 = [bar(H0 + 900 * i, PX[i], WHOLE_15[i]) for i in range(3)]
+    bs.put_bars("VOX", "15", f15)
+    v60 = sum(WHOLE_15[:3]) + 40                          # the missing slice's 40 shares, inside 1 share a minute
+    b60 = [b for b in bars_fetch._resample_derived("60", f15) if b["t"] == H0][0]
+    bs.put_bars("VOX", "60", [{**b60, "v": v60}])
+    b30 = [b for b in bars_fetch._resample_derived("30", f15) if b["t"] >= H0]
+    bs.put_bars("VOX", "30", [{**b30[0], "v": 6_883}, {**b30[1], "v": WHOLE_15[2] + 40}])
+    changes, counts = bars_fetch.plan_rederive("VOX", fifteen=[H0 + 900 * i for i in range(3)], now=H0 + 86_400 * 30)
+    assert changes["60"] == [] and counts["60"]["vol_floor"] == 1 and counts["60"]["base_short"] == 0, counts["60"]
+    assert [(t, n["v"]) for t, _o, n in changes["30"]] == [(H0, 6_882)], (changes["30"], counts["30"])
+    assert stored(sq, "VOX", "60")[H0][4] == v60

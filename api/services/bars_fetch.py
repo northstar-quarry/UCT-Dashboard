@@ -2023,13 +2023,17 @@ DERIVE_VOL_TOL_PER_MIN = 1
 # (the lake's 15m is the exact sum of its minutes: a stored native 15m, truncated, is that already, and the 5m's sum of
 # truncated parts is under it) and is gone for DERIVE_VOL_EXACT_TFS. Past the rounding it is `base_short` as before.
 # Pinned equal to the lake's rolled series by tests/test_bars_derive_rolled_volume.py (bars-api never imports tools/).
+# ⛔ ONLY A WHOLE GROUP (review of #6297): the exact volume is written only when the stored 15m hold EVERY 15m slot of the
+# bucket (`whole`: 4 for a 60m, 2 for a 30m and for the 60m grid's 30-minute 09:00 stub / 15:30 half bar). A bucket
+# missing a 15m part would sum fewer prints than the stored bar holds: it keeps the floor, as before.
 DERIVE_VOL_EXACT_TFS = ("30", "60")
 
 
-def _derive_volume(tf: str, made: dict, r) -> tuple:
+def _derive_volume(tf: str, made: dict, r, whole: bool = False) -> tuple:
     """(the rebuilt bar `made` as the rule may write it over the stored row `r` (ts, o, h, l, c, v), short). `short`:
     it would LOSE shares (prints) the stored row holds past the rounding (`base_short`: the stored row stays whole);
-    otherwise its volume is never under the stored one (blocks above). `r` None (a bucket the store lacks): `made`."""
+    otherwise its volume is never under the stored one (blocks above), except a 30m / 60m whose group is `whole`
+    (DERIVE_VOL_EXACT_TFS: the 15m's exact whole shares). `r` None (a bucket the store lacks): `made`."""
     if r is None:
         return made, False
     try:
@@ -2038,7 +2042,7 @@ def _derive_volume(tf: str, made: dict, r) -> tuple:
         return made, True                        # a value that cannot be compared: the stored row stays
     if new_v < old_v - DERIVE_VOL_TOL_PER_MIN * int(tf):
         return made, True
-    if new_v < old_v and tf not in DERIVE_VOL_EXACT_TFS:
+    if new_v < old_v and not (whole and tf in DERIVE_VOL_EXACT_TFS):
         return {**made, "v": old_v}, False
     return made, False
 
@@ -2378,7 +2382,8 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
                 k["invalid"] += 1
                 continue
             r = held.get(b0)
-            bar, short = _derive_volume(tf, made[0], r)
+            whole = {int(b["t"]) for b in groups[b0]} == set(range(b0, end, 900))   # every 15m slot of the bucket
+            bar, short = _derive_volume(tf, made[0], r, whole)
             if bar is not made[0]:
                 k["vol_floor"] += 1
             if not _judge(sym, tf, b0, bar, r, span, k, insert=insert):
