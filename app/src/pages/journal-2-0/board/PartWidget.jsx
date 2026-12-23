@@ -23,6 +23,7 @@ const TodayNotePanel = lazyChunk(() => import('../surfaces/today/panels/TodayNot
 const NoticesPanel = lazyChunk(() => import('../surfaces/today/panels/NoticesPanel'))
 const WeekReview = lazyChunk(() => import('./CoachReads').then(m => ({ default: m.WeekReview })))
 const DayRecap = lazyChunk(() => import('./CoachReads').then(m => ({ default: m.DayRecap })))
+const OpenBookSummary = lazyChunk(() => import('../components/OpenBookStats').then(m => ({ default: m.OpenBookSummary })))
 const MetricsDashboard = lazyChunk(() => import('../components/metrics/MetricsDashboard'))
 // The four whole pages below are the SAME surfaces their own Journal routes draw (the paid gate, the new
 // account window and all), so a board can hold everything the old tabs did and nothing is built twice.
@@ -49,6 +50,7 @@ function MyMetrics() {
 const BOUND = {
   'trade-log': ({ settings }) => <TradeJournalTab settings={settings} />,
   'open-book': ({ settings, toClosed }) => <OpenPositionsTab settings={settings} onTradeWritten={toClosed} />,
+  'open-summary': ({ settings }) => <OpenBookSummary settings={settings} />,
   'month-calendar': () => <CalendarTab />,
   'coach-strip': ({ accountId }) => <CoachStrip accountId={accountId} />,
   'week-strip': () => <TodayWeekStrip />,

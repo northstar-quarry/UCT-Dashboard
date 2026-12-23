@@ -4,6 +4,8 @@
 // `follows`: it reads closed trades, so the board's one filter bar is its filter (lib/boardScope.js); it draws none
 // of its own. `ownDates`: it follows everything but the range (the calendar turns its own months).
 // `unfiltered`: it lists trades or positions the bar cannot narrow, and says so while the bar is narrowing the rest.
+// `openNow`: what is open now. The bar's side, setup and symbol narrow it; a mistake or a feeling belongs to a closed
+// trade, so while one is chosen it says it is not filtered. `RETIRED`: a type the board no longer has -> what it became.
 // The components are bound in PartWidget.jsx; parts.test.js holds the two lists together.
 export const PARTS_GROUP = 'Journal'
 // The market beside the trading: the SAME widgets the Charts board and the Breadth page draw (breadth heat map,
@@ -20,8 +22,10 @@ export const BUILD_HREF = '/journal/notebook'
 export const PARTS = Object.freeze([
   { id: 'trade-log', name: 'Trade log', group: PARTS_GROUP, part: 'trade-log', follows: true, w: 12, h: 12, minW: 6, minH: 6,
     blurb: 'Every closed trade, sortable, with its setup, tags and review.' },
-  { id: 'open-book', name: 'Open book', group: PARTS_GROUP, part: 'open-book', ownRange: true, unfiltered: true, w: 12, h: 10, minW: 6, minH: 6,
+  { id: 'open-book', name: 'Open book', group: PARTS_GROUP, part: 'open-book', ownRange: true, follows: true, openNow: true, w: 12, h: 10, minW: 6, minH: 6,
     blurb: 'Your open positions with live prices, stops, risk and the account.' },
+  { id: 'open-summary', name: 'Open book summary', group: PARTS_GROUP, part: 'open-summary', ownRange: true, follows: true, openNow: true, w: 12, h: 3, minW: 4, minH: 2,
+    blurb: 'What is open now in one strip: positions, value, risk to your stops, heat and open P&L.' },
   { id: 'month-calendar', name: 'Calendar', group: PARTS_GROUP, part: 'month-calendar', follows: true, ownDates: true, w: 12, h: 13, minW: 6, minH: 8,
     blurb: 'The month day by day: results, trade counts and your notes.' },
   { id: 'coach-strip', name: 'What stands out', group: PARTS_GROUP, part: 'coach-strip', ownRange: true, w: 12, h: 3, minW: 4, minH: 2,
@@ -61,3 +65,5 @@ export const PARTS = Object.freeze([
   { id: 'community-page', name: 'Community', group: PARTS_GROUP, part: 'community-page', ownRange: true, w: 12, h: 12, minW: 6, minH: 6,
     blurb: 'Traders who share their record, and what they hold.' },
 ].map(Object.freeze))
+// Three widgets worked out the open book a second time and could disagree with it.
+export const RETIRED = Object.freeze({ 'open-risk': 'open-summary', 'open-pnl': 'open-summary', 'open-positions': 'open-book' })

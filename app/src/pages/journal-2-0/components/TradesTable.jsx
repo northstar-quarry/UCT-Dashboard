@@ -346,7 +346,7 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
         <tbody tabIndex={-1} data-route-landing="" aria-label="Trades" data-grid-typeahead=""
           ref={tradesGrid.ref} onKeyDown={tradesGrid.onKeyDown} onFocus={tradesGrid.onFocus}>
           {sorted.map((t) => (
-            <tr key={t.id} className={`${styles.row} ${onRowAction ? styles.rowOpens : ''}`} data-trade-row=""
+            <tr key={t.id} className={onRowAction ? `${styles.row} ${styles.rowOpens}` : styles.row} data-trade-row=""
               onClick={onRowAction ? (e) => openRow(e, t) : undefined}>
               {visibleColumns.map((c) => (
                 <td

@@ -1,0 +1,77 @@
+// The open book added up: how many positions, their value, what the stops risk and the open P&L. One strip, drawn
+// above the holdings on the Open positions page and on its own as a board widget (OpenBookSummary).
+import { money, moneySigned, percent } from '../../../lib/journal-2-0'
+import useOpenBook from '../hooks/useOpenBook'
+import { hiddenBook } from '../lib/openBook'
+import styles from '../tabs/OpenPositionsTab.module.css'
+
+export default function OpenBookStats({ aggregates, noPrices }) {
+  return (
+    <div className={styles.statGroup}>
+      <StatPill label="Positions" value={aggregates.count} />
+      {/* No price for any holding is "not known", never $0.00; no price for some is said beside the total. */}
+      <StatPill label="Value" value={noPrices ? '—' : <>{money(aggregates.value)}
+        {aggregates.unpriced > 0 && <span className={styles.statSub}>({aggregates.unpriced} without a price)</span>}</>} />
+      <StatPill
+        label="Invested"
+        value={noPrices || aggregates.invested == null ? '—' : percent(aggregates.invested, { dp: 1 })}
+      />
+      <StatPill
+        label="Risk"
+        value={
+          <>
+            {money(aggregates.risk)}
+            <span className={styles.statSub}>
+              ({aggregates.riskPercent == null ? '—' : percent(aggregates.riskPercent, { dp: 2 })})
+            </span>
+          </>
+        }
+      />
+      <StatPill
+        label="Heat"
+        value={noPrices ? '—' :
+          <>
+            {money(aggregates.heat)}
+            <span className={styles.statSub}>
+              ({aggregates.heatPercent == null ? '—' : percent(aggregates.heatPercent, { dp: 2 })})
+            </span>
+          </>
+        }
+      />
+      <StatPill
+        label="Unrealized"
+        value={noPrices ? '—' :
+          <span
+            className={
+              aggregates.unrealized > 0
+                ? styles.pos
+                : aggregates.unrealized < 0
+                  ? styles.neg
+                  : ''
+            }
+          >
+            {moneySigned(aggregates.unrealized)}
+          </span>
+        }
+      />
+    </div>
+  )
+}
+
+/** The board widget: the same strip, from the same hook the holdings read. */
+export function OpenBookSummary({ settings }) {
+  const book = useOpenBook(settings)
+  const { aggregates, noPrices, isLoading, error } = book
+  if (error) return <p role="alert">Your open positions could not be loaded.</p>
+  if (isLoading) return <p role="status">Loading your open positions…</p>
+  return aggregates.count ? <OpenBookStats aggregates={aggregates} noPrices={noPrices} /> : <p>{hiddenBook(book) || 'No open positions.'}</p>
+}
+
+function StatPill({ label, value }) {
+  return (
+    <div className={styles.stat}>
+      <span className={styles.statLabel}>{label}</span>
+      <span className={styles.statValue}>{value}</span>
+    </div>
+  )
+}

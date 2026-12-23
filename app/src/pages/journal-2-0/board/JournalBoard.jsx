@@ -122,7 +122,7 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
           ? <><h3 className="sr-only">{title}</h3><TabStrip tabs={slot.tabs} open={w} api={api} edit={edit && !phone} onAddTab={onAddTab} hostId={slot.host.id} /></>
           : <h3 className={s.wTitle}>{title}</h3>}
         {own && <span className={s.wTag}>{rangeLabel(own)}</span>}
-        {def?.unfiltered && view.scope && <span className={s.wTag} data-testid="own-filters" title={OWN_FILTERS_HINT}>{OWN_FILTERS}</span>}
+        {(def?.unfiltered ? view.scope : def?.openNow && (view.scope?.mistakes?.length || view.scope?.emotions?.length)) && <span className={s.wTag} data-testid="own-filters" title={OWN_FILTERS_HINT}>{OWN_FILTERS}</span>}
         <span className={s.wSpace} />
         {/* The window controls: quiet, behind one hairline, the chart widgets' right-hand group. */}
         <span className={s.wCtrl}>

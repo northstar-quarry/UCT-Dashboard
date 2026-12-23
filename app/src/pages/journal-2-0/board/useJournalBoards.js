@@ -12,12 +12,12 @@ import * as model from './boardModel'
 // (tests/test_preference_key_validation.py).
 import { BOARDS_PREF, BOARDS_PREF_TABLET } from './boardModel'
 import { PRESETS } from './presets'
-import { TYPES } from './widgetRegistry'
+import { TYPES, RETIRED } from './widgetRegistry'
 import { CLEARED } from './filters'
 
 const SAVE_MS = 500
 export const UNDO_DEPTH = 30
-const CTX = { presets: PRESETS, types: TYPES }
+const CTX = { presets: PRESETS, types: TYPES, retired: RETIRED }
 const seed = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
 
 // Where the Journal opens (Journal settings), applied once, to the boards as they are first read: the first board,

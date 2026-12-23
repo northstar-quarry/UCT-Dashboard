@@ -391,7 +391,7 @@ export default function TradeJournalTab({ settings }) {
               aria-haspopup="dialog"
               aria-expanded={pickerOpen}
             >
-              ▦ Columns
+              <UIcon name="columns" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 6 }} />Columns
             </button>
             <ColumnsPicker
               open={pickerOpen}
@@ -431,7 +431,7 @@ export default function TradeJournalTab({ settings }) {
               className="btn btn-primary"
               onClick={() => setAddOpen(true)}
             >
-              + Add trade
+              <UIcon name="plus" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Add trade
             </button>
           )}
         </div>

@@ -295,11 +295,11 @@ function useBuildYourOwn({ api, board, uid, navigate, onSaid }) {
 // `into`: the widget whose slot the next one goes into as a tab; `onGhost` shows where a widget would land.
 function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, into = null, onGhost = () => {}, onShow = () => {} }) {
   // Whatever way a widget is added from here, the board shows it: a tall one used to land with its top out of sight.
-  const api = useMemo(() => ({ ...boardApi, addWidget: (type, extra) => {
+  const api = { ...boardApi, addWidget: (type, extra) => {
     const id = boardApi.addWidget(type, into ? { ...(extra || {}), opts: { ...(extra?.opts || {}), dock: into.id } } : extra)
     if (typeof id === 'string') { onGhost(null); onShow(id) }
     return id
-  } }), [boardApi, into])   // eslint-disable-line react-hooks/exhaustive-deps
+  } }
   useEffect(() => () => onGhost(null), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const ghostOf = def => (into || !def ? {} : {
     onMouseEnter: () => onGhost({ w: def.w, h: def.h }), onFocus: () => onGhost({ w: def.w, h: def.h }),
@@ -564,7 +564,7 @@ function WidgetSettings({ widget, card, api, onClose, opener, board, onPick, onS
       <div className={s.card}>
         {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
         {!def.part && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
-        {def.part && <p className={s.wNote} style={{ padding: '8px 12px' }}>{def.ownDates ? 'It follows the board\'s filters and turns its own months.' : def.follows ? 'It follows the board\'s range and filters.' : def.market ? 'It reads the market, not your trades.' : 'It always shows everything: the board\'s filters do not change it.'}</p>}
+        {def.part && <p className={s.wNote} style={{ padding: '8px 12px' }}>{def.ownDates ? 'It follows the board\'s filters and turns its own months.' : def.openNow ? 'It shows what is open now, narrowed by the board\'s side, setup and symbol.' : def.follows ? 'It follows the board\'s range and filters.' : def.market ? 'It reads the market, not your trades.' : 'It always shows everything: the board\'s filters do not change it.'}</p>}
       </div>
     </Panel>
   )

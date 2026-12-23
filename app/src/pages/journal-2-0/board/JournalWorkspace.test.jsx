@@ -312,19 +312,21 @@ describe('the Journal workspace', () => {
   it('draws a piece of the Journal without asking the engine, on the board\'s own filters; one that cannot be narrowed says so', async () => {
     prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [
       { id: 'w-1', type: 'trade-log', x: 0, y: 0, w: 12, h: 12 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 12, w: 3, h: 3 },
-      { id: 'w-3', type: 'open-book', x: 0, y: 15, w: 12, h: 10 }] }], settings: {} }) }
+      { id: 'w-3', type: 'open-book', x: 0, y: 15, w: 12, h: 10 }, { id: 'w-4', type: 'week-strip', x: 0, y: 25, w: 12, h: 4 }] }], settings: {} }) }
     draw()
     const [log, book] = screen.getAllByTestId('part-widget')
     expect(log.dataset.part).toBe('trade-log')
     expect(JSON.parse(log.dataset.view)).toEqual({ range: 'last_90d', accountId: 'acc-1', scope: null })
-    expect(book.dataset.view).toBe('null')
+    expect(JSON.parse(book.dataset.view)).toEqual({ range: 'last_90d', accountId: 'acc-1', scope: null })
     await waitFor(() => expect(posts.length).toBe(1))
     expect(lastCards().map(c => c.key)).toEqual(['w-2'])
     expect(screen.queryByTestId('own-filters')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /^Side/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'Long' }))
     expect(JSON.parse(log.dataset.view).scope).toEqual({ sides: ['Long'] })
-    expect(screen.getAllByTestId('own-filters').map(t => [t.textContent, t.closest('[data-widget]').dataset.widget])).toEqual([['Not filtered', 'open-book']])
+    // what is open now is narrowed by the same side; the week strip shows the whole week and says so
+    expect(JSON.parse(book.dataset.view).scope).toEqual({ sides: ['Long'] })
+    expect(screen.getAllByTestId('own-filters').map(t => [t.textContent, t.closest('[data-widget]').dataset.widget])).toEqual([['Not filtered', 'week-strip']])
   })
 
   it('a market widget reads the market: never "not filtered", and its own choice is saved on the board widget', async () => {

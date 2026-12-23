@@ -164,6 +164,21 @@ export function cleanWidgets(list, types) {
   return settle(repairOffGrid(out))
 }
 
+// A widget the board no longer has becomes what replaced it, in the same place. Its new self is not put on a board that
+// already shows it (the open book holds its own summary strip), and one replacement stands for several old tiles.
+function replaceRetired(list, retired) {
+  if (!Array.isArray(list) || !list.some(w => isObj(w) && Object.hasOwn(retired, w.type))) return list
+  const has = new Set(list.filter(isObj).map(w => (Object.hasOwn(retired, w.type) ? null : w.type)))
+  if (has.has('open-book') || list.some(w => isObj(w) && retired[w.type] === 'open-book')) has.add('open-summary')
+  return list.flatMap((w) => {
+    if (!isObj(w) || !Object.hasOwn(retired, w.type)) return [w]
+    const type = retired[w.type]
+    if (has.has(type)) return []
+    has.add(type)
+    return [{ ...w, type }]
+  })
+}
+
 export const rowsOf = widgets => widgets.filter(isPlaced).reduce((n, w) => Math.max(n, w.y + w.h), 0)
 export const copyWidgets = ws => ws.map(w => ({ ...w, ...(w.opts ? { opts: { ...w.opts } } : {}) }))
 
@@ -183,15 +198,19 @@ const sessionOf = v => (SESSIONS.includes(v) ? v : null)
 const withSession = (board, session) => { const { session: _was, ...rest } = board; return session ? { ...rest, session } : rest }
 
 // ── boards ──
-function cleanBoard(b, types) {
+function cleanBoard(b, types, retired, presets) {
   if (!isObj(b) || !idOk(b.id, 'b-')) return null
   const name = text(b.name, MAX_NAME)
   if (!name) return null
+  // A board still as its preset laid it out takes the preset's new layout instead of a patched copy of the old one.
+  const kept = replaceRetired(b.widgets, retired)
+  const preset = kept !== b.widgets && b.changed !== true ? presets.find(p => p.id === b.preset) : null
+  const widgets = preset ? boardFromPreset(preset, b.id, types).widgets : cleanWidgets(kept, types)
   return {
     id: b.id, name,
     preset: typeOk(b.preset) ? b.preset : null,
     changed: b.changed === true,
-    widgets: cleanWidgets(b.widgets, types),
+    widgets,
     ...(sessionOf(b.session) ? { session: b.session } : {}),
   }
 }
@@ -213,14 +232,14 @@ export function freshState(presets, types) {
 
 // Whatever was stored (a string from the preferences, an object, garbage), as a state the page can
 // draw. Never throws. Anything unreadable is the fresh state.
-export function sanitize(raw, { presets = [], types = {} } = {}) {
+export function sanitize(raw, { presets = [], types = {}, retired = {} } = {}) {
   let v = raw
   if (typeof v === 'string') { try { v = JSON.parse(v) } catch { v = null } }
   if (!isObj(v) || !Array.isArray(v.boards)) return freshState(presets, types)
   const boards = []
   for (const b of v.boards) {
     if (boards.length >= MAX_BOARDS) break
-    const c = cleanBoard(b, types)
+    const c = cleanBoard(b, types, retired, presets)
     // the first board stored for a part of the day keeps it
     if (c && !boards.some(o => o.id === c.id)) boards.push(c.session && boards.some(o => o.session === c.session) ? withSession(c, null) : c)
   }
