@@ -596,6 +596,8 @@ export const RUNTIME_CROSS_CARRIED = Object.freeze({
   cross: 'crossAny',
 })
 
+const CROSSING_FNS = new Set(Object.values(RUNTIME_CROSS_CARRIED))
+
 /** ⭐⭐ THE PINE NAMES THIS LANE OWNS AS TWINS — name -> the arity it owns, or
  *  `null` for "every arity".
  *
@@ -3153,6 +3155,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       switch (e.kind) {
         case EXPR.BINARY: return CMP.has(e.op) || e.op === '&&' || e.op === '||'
         case EXPR.UNARY: return e.op === '!'
+        case EXPR.CARRIED2: return crossings.has(e)
         case EXPR.COLUMN: return !!columnTrees[e.index] && columnTrees[e.index].type !== 'num' && isBoolishTree(columnTrees[e.index])
         case EXPR.HIST: return boolish(e.of, d + 1)
         case EXPR.TERNARY: return boolish(e.then, d + 1) && boolish(e.else, d + 1)
@@ -3462,6 +3465,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** Two-input carried instances — `ta.valuewhen`. Main program only; see the
    *  refusal in its lowering for why there is no per-call-site block. */
   const carried2Main = []
+  /** the run's own crossings (`ta.crossover`, `ta.crossunder`, `ta.cross`), by node: a `bool` (`boolNaFaithfulness`) */
+  const crossings = new WeakSet()
   /** ⭐⭐ RT7 — a two-input carried instance, frame-relative inside a user function
    *  exactly as `carriedLocals` are: materialised per call site (`carried2Base`). */
   const pushCarried2 = (entry) => {
@@ -5151,7 +5156,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const win = (fn, n, src) => windowCall(local('windowLocals', windowsMain, { fn, historySlot: 0, span: n,
       ...(FINITE_WINDOW[fn].reduceNewest ? { newest: true } : {}) }), src)
     const step = (fn, n, src) => carriedCall(local('carriedLocals', carriedMain, { fn, n }), src)
-    const two = (fn, n, a, b) => carried2Call(pushCarried2({ fn, n, name: site, ...inLoop }), a, b)
+    const two = (fn, n, a, b) => {
+      const e = carried2Call(pushCarried2({ fn, n, name: site, ...inLoop }), a, b)
+      if (CROSSING_FNS.has(fn)) crossings.add(e)
+      return e
+    }
     const back = (fn, n, src, m) => carried2Call(pushCarried2({ fn, n, name: site, ...inLoop, ...(m === undefined ? {} : { m }) }), chart('bar_index'), src)
     if (Object.prototype.hasOwnProperty.call(PER_RUN_WINDOWS, name)) {
       const fn = PER_RUN_WINDOWS[name]
@@ -14674,7 +14683,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // this order; `crossFamily.test.js` asserts swapping them changes the
           // answer rather than merely the types.
           conditionalHistoryGuard('a stateful built-in', null)
-          return carried2Call(idx, lowerExpr(given[0], scope), lowerExpr(given[1], scope))
+          const crossing = carried2Call(idx, lowerExpr(given[0], scope), lowerExpr(given[1], scope))
+          crossings.add(crossing)
+          return crossing
         }
         // ⭐⭐ PINE'S `ta.valuewhen` — THE Nth MOST RECENT FIRING.
         //
@@ -21863,6 +21874,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   retireUncalledRequests(statements)
   const boolNaLate = boolNaFaithfulness(statements)
   if (boolNaLate) return fail(boolNaLate, diagnostics)
+  // ⭐ ENGINE 144 — a run from the listing: a crossing's first pair is no crossing, and a missing side is `na` where that is kept
+  if (columnInterpretOpts.historyFromListing === true) for (const c of carried2Main) if (CROSSING_FNS.has(c.fn)) c.n = keepBoolNa ? 2 : 1
 
   // ⭐⭐ HTF-NEWEST-NARROW (2026-11-19) — per request site, the outputs a run must withhold on its newest bar when that
   // site cannot know it (`runtimeColumns.js` reads it; `refused` keeps the whole-bar rule)

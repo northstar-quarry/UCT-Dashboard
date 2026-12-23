@@ -41,6 +41,13 @@ describe.each([996, 997, 998, 126, 127])('hist-check-%s', (n) => {
   it.each(titles)('%s: every bar after the first known pair, and that one is open', (title) => {
     const ours = run(src.filter((l) => !l.startsWith('plot(') || l.includes(`"${title}"`)).join('\n'), bars)
     const want = theirs(title)
+    if (title === 'b1' && n === 126) {
+      // ⛔ the one reading that says `crossing == false` is true over a gap in Pine 5 (repeated as hist-check-213). hist-check-207
+      // and -214 ask the same and print 0, so a gap is `na` (`smallGapsReadings.test.js`), and b1's gaps are known by name.
+      expect(want.every((v) => v === 1)).toBe(true)
+      expect(ours.map((v, i) => (v === 1 ? -1 : i)).filter((i) => i > 3)).toEqual(ours.map((_, i) => i).filter((i) => i > 3 && i % 7 < 3))
+      return
+    }
     let from = 0
     // the opening bars, before any pair is known: `na` here, false there (a chart may open later than the listing)
     if (title === 'b1' && n < 900) while (ours[from] === 0) from += 1
@@ -58,6 +65,19 @@ describe('the rule itself', () => {
     expect(Array.from(FN_PINE.crossOver(a, b))).toEqual([N, 0, 0, 0, 1, 0, 0, 0, 1])
     expect(Array.from(FN_PINE.crossUnder(a, b))).toEqual([N, 0, 0, 0, 0, 1, 0, 0, 0])
     expect(Array.from(FN_PINE.crossOver([N, N, 1, N, 3], [2, 2, 2, 2, 2]))).toEqual([N, N, N, 0, 1])
+  })
+  it('from the listing the first pair is no crossing, and a missing side is `false` or `na` as asked', () => {
+    const a = [N, 1, N, 3, 3, N, 1]
+    const b = [2, 2, 2, 2, N, 2, 2]
+    for (const [name, want] of [['crossOver', [0, 0, 0, 1, 0, 0, 0]], ['crossUnder', [0, 0, 0, 0, 0, 0, 1]], ['crossAny', [0, 0, 0, 1, 0, 0, 1]]]) {
+      const { cells, init, step } = CARRIED2[name]
+      for (const listed of [1, 2]) {
+        const st = new Float64Array(cells())
+        init(st, 0)
+        const gap = (i) => Number.isNaN(a[i]) || Number.isNaN(b[i])
+        expect(a.map((v, i) => step(st, 0, v, b[i], listed)), name).toEqual(want.map((v, i) => (listed === 2 && gap(i) ? N : v)))
+      }
+    }
   })
   it('the step and the column are one rule', () => {
     const a = [N, 1, N, 3, 3, N, 1, 2, 2, N, 1]

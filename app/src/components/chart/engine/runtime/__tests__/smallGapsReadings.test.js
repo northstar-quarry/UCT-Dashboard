@@ -94,7 +94,32 @@ describe('what TradingView printed', () => {
     expect(drawn(r, bars).map((o) => o.props.text)).toEqual(reading(108).cap.objects.records.labels.map((l) => l.t))
   })
   it('109: a comparison with a missing side is `na` under every name it is given, and false where it is tested', () => {
-    expect(check(109, { leave: /^a14/ }).asked).toBe(20)
+    expect(check(109).asked).toBe(21)
+  })
+  it.each([[131, 21], [207, 14], [214, 9]])('%i: a crossing with a missing side is `na`, and `false` on the first bar that knows both', (n, plots) => {
+    expect(check(n).asked).toBe(plots)
+  })
+  it('213: the one reading of `crossing == false` over a gap that says otherwise is known by name', () => {
+    // 214 asks the same of the same gap and prints 0 there. What in the script decides is not found, so 214's rule stands and b1 is ours to miss.
+    expect(check(213, { leave: /^b1$/ }).asked).toBe(9)
+    const { bars, lines, source } = reading(213)
+    const b1 = lines.find((p) => p.title === 'b1')
+    expect(b1.values.every((v) => v === 1)).toBe(true)
+    const r = run(source, bars)
+    const mine = r.cols[r.def.plots.find((p) => p.label === 'b1').key]
+    expect(wrongBars(mine, b1.values).map(([i]) => i)).toEqual(bars.map((_, i) => i).filter((i) => i % 7 < 3))
+  })
+  it.each([['ta.crossover', 4], ['ta.crossunder', 5], ['ta.cross', 5]])('%s of a value the run holds is the same', (fn, v) => {
+    const head = 'g = bar_index % 4 == 1 ? na : close\n'
+    const name = v === 4 ? fn.slice(3) : fn
+    const V = v === 4 ? V4 : V5
+    const ask = (x) => `u = ${name}(${x}, open)\nplot(na(u) ? -1 : u ? 1 : 0)\nplot(u == false ? 1 : 0)\nplot(${name}(open, ${x}) != true ? 1 : 0)\nplot(not u ? 1 : 0)`
+    const r = same(V(`${head}var held = array.new_float(1, 0.0)\narray.set(held, 0, g)\ns = array.get(held, 0)\n${ask('s')}`), V(head + ask('g')))
+    expect(r.def.compute.kind).toBe('runtime')
+    same(V5(`${head}var held = array.new_float(1, 0.0)\nf(x) =>\n    array.set(held, 0, x)\n    u = ta.crossover(array.get(held, 0), open)\n    na(u) ? -1 : u ? 1 : 0\nplot(f(g))\nplot(f(open))`), V5(`${head}h(u) => na(u) ? -1 : u ? 1 : 0\nplot(h(ta.crossover(g, open)))\nplot(h(ta.crossover(open, open)))`))
+  })
+  it('Pine 6 has no `na` for it: `false`', () => {
+    for (const x of ['g', 's']) same(V6(`g = bar_index % 4 == 1 ? na : close\nvar held = array.new_float(1, 0.0)\narray.set(held, 0, g)\ns = array.get(held, 0)\nplot(ta.crossover(${x}, open) == false ? 1 : 0)`), V6('g = bar_index % 4 == 1 ? na : close\nplot(ta.crossover(g, open) ? 0 : 1)'))
   })
   it("130: a global's past in a function's loop, on every bar and on some", () => {
     expect(check(130).asked).toBe(11)

@@ -8112,8 +8112,12 @@ function naInfoUncached(t, v, boolCtx) {
   if (t.type === 'call' && t.name === 'na') return NA_INFO_NEVER
   // ⭐ (re-review #1265, 6) a crossing / monotone test is `na` where this engine's own column is
   // (its warm-up): nothing beyond that is witnessed, so nothing more is claimed
+  // ⭐ ENGINE 144 — and up to v5 a crossing is `na` on every bar where either side is (`hist-check-109` a14, `-131`, `-207`, `-214`)
   if (t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder' || t.name === 'crossAny'
-    || t.name === 'rising' || t.name === 'falling')) return naInfoOf(cCall('na', [t]), NA_NEVER)
+    || t.name === 'rising' || t.name === 'falling')) {
+    const own = cCall('na', [t])
+    return naInfoOf(t.name.startsWith('cross') && !(Number(v) > 5) ? naOr(naOr(naOfNumber(t.args[0], v), naOfNumber(t.args[1], v)), own) : own, NA_NEVER)
+  }
   // `nz(b, S)` of a `bool`: `na` only where `b` is and `S` is too
   if (t.type === 'call' && t.name === 'nz' && Array.isArray(t.args) && t.args.length === 2) {
     const x = naInfo(t.args[0], v, boolCtx)
