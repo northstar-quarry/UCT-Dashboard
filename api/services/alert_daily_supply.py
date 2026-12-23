@@ -390,8 +390,8 @@ def days_inside(ticker: str, bars: Sequence[Mapping[str, Any]], tf: str) -> Tupl
         d = _dt.date.fromisoformat(iso)
         return ((d.replace(day=1) + _dt.timedelta(days=32)).replace(day=1) if tf == "M"
                 else d + _dt.timedelta(days=7 - d.weekday())).isoformat()
-    over = next((after(d) for d in reversed(dated) if after(d) <= today), None)
-    last = last_session(over) if over else None
+    # a week is over once its last session is (Saturday, or a holiday Friday), not only when the next one starts
+    last = next((s for s in (last_session(after(d)) for d in reversed(dated)) if s < today), None)
     if last and day_of(rows[-1]["t"]) < last and (asked_on(key) or "") <= last:
         return [], (NOT_FINISHED, "UCT has not yet confirmed %s's daily bars through %s" % (key, last))
     return rows, None

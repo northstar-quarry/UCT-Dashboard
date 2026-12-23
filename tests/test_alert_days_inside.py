@@ -75,15 +75,16 @@ def test_a_day_inside_a_daily_bar_is_the_bar(store):
     assert set(aus.call_series(armed("D", source=SRC)["n"].column, DAILY, {}, tf="D", sym="XOM")) == {1}
 
 
-def test_A_FINISHED_WEEK_NOT_CONFIRMED_WHOLE_is_unknown_by_name(store, monkeypatch):
+@pytest.mark.parametrize("today", ["2026-12-12", "2026-12-14"])             # the Saturday after its last session, and the Monday
+def test_A_FINISHED_WEEK_NOT_CONFIRMED_WHOLE_is_unknown_by_name(store, monkeypatch, today):
     fns, rows = armed("W"), bars_of("W")
-    monkeypatch.setattr(ads, "_today", lambda: "2026-12-14")               # the week of Dec 11 is over; Dec 10 and 11 are not held
+    monkeypatch.setattr(ads, "_today", lambda: today)                      # the week of Dec 11 is over; Dec 10 and 11 are not held
     store["asked"] = "2026-12-11"
     assert "2026-12-11" in fns["n"].withheld(rows, {}, "W", "XOM")
     with pytest.raises(ssl.ScriptRefused) as exc:
         aus.call_series(fns["n"].column, rows, {}, tf="W", sym="XOM")
     assert "not yet confirmed XOM's daily bars through 2026-12-11" in str(exc.value)
-    store["asked"] = "2026-12-14"                                          # asked after it and none came: a halt, three days
+    store["asked"] = today                                                 # asked after it and none came: a halt, three days
     assert aus.call_series(fns["n"].column, rows, {}, tf="W", sym="XOM")[-1] == 3
 
 

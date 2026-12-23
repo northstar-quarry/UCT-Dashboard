@@ -73,6 +73,15 @@
    "to": "            pass\n",
    "rail": "python -m pytest tests/test_alert_days_inside.py -q -p no:cacheprovider",
    "expectRed": "test_the_freshness_job"
+  },
+  {
+   "id": "ADI-9",
+   "mutant": "a week is over only when the next one starts, so Saturday reads it short",
+   "file": "api/services/alert_daily_supply.py",
+   "from": "(last_session(after(d)) for d in reversed(dated)) if s < today), None)",
+   "to": "(last_session(after(d)) for d in reversed(dated) if after(d) <= today)), None)",
+   "rail": "python -m pytest -q tests/test_alert_days_inside.py",
+   "expectRed": "test_A_FINISHED_WEEK_NOT_CONFIRMED_WHOLE"
   }
  ]
 }
