@@ -133,6 +133,8 @@ NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
     "collections:matrix": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered "
                            "matrices with the first recorded value case"),
     # (engine 145) the same rule: offered with the first script the assistant wrote with it on the live site
+    "calc-bars": ("admitted for a member's own pasted script on the runtime lane; the assistant has no reason to leave "
+                  "bars of a member's chart out"),
     "collections:map": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered maps with "
                         "the first recorded value case"),
     "enum": ("admitted for a member's own pasted script on the runtime lane; the assistant writes a text setting with "

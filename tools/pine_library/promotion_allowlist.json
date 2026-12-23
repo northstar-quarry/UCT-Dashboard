@@ -2806,6 +2806,37 @@
    "admittedBy": "constructs"
   },
   {
+   "path": "TradingView/ta/14",
+   "sha256": "7cb212583594abd0a5c884c82b1017204c00f3b7345618a8ef86c5c9acd64008",
+   "licence": "MPL-2.0",
+   "licenceBasis": "header",
+   "imports": [
+    "TradingView/RelativeValue/3"
+   ],
+   "constructs": [
+    "calc-bars",
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "request-other",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ],
+   "admittedBy": "constructs"
+  },
+  {
    "path": "TradingView/ta/2",
    "sha256": "4f5b914815a753dc402895b6911d6b9f37eb1c5d00aaefa21bc7b8ab11772554",
    "licence": "MPL-2.0",
@@ -5340,9 +5371,6 @@
    ],
    "QuantraSystems/DynamicFunctions/1": [
     "library:QuantraAI/QuantraMAs/2"
-   ],
-   "TradingView/ta/14": [
-    "calc-bars"
    ]
   }
  }

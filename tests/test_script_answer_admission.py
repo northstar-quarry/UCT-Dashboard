@@ -84,7 +84,7 @@ def test_the_answers_admission_is_the_verdict_doors(conv, clean_env, model, lane
     assert got["sha256"] == rt.source_hash(pine)
     assert got["admitted"] is admitted and ("historyOnly" in got) is history
     if not admitted:
-        assert "collections:map" in got["missing"]
+        assert "request-breadth" in got["missing"]
     # the verdict door, asked fresh (its own detector run, no LRU), answers exactly the same
     rt._reset_capability_cache()
     assert rt.runtime_admission(pine, member=None) == got

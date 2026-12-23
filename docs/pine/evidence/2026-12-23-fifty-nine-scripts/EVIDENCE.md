@@ -1,4 +1,4 @@
-# Polylines, maps, enums and varip, on published scripts (engine 145, 2026-12-23)
+# Polylines, maps, enums, varip and calc_bars_count, on published scripts (engine 145, 2026-12-23)
 
 Fifty-nine published scripts that use one of these four were read on TradingView (NYSE:RDDT 1D, 692 bars from the listing) and graded in the
 run by the vendor harness at its own tolerance. **25 match in full**, 11 before this engine. The others stop by name on something else (a
@@ -21,11 +21,17 @@ carry an open licence are committed.
 | absorbing-system-d4786a | MPL-2.0 | varip | 19 lines |
 | inside-barscandles-codecraftedtrading-4ff943 | MPL-2.0 | varip | bar colours, 2 lines, 2 labels, a box |
 | tick-renko-4o1dzo | MPL-2.0 | varip | 5 lines |
+| breakout-boxes-chartprime-b27d58 (AMEX:SPY) | MPL-2.0 | calc_bars_count = 5000 | 117 boxes, 24 labels |
+| inversion-fair-value-gaps-ifvg-chartprime-2c2e3b (AMEX:SPY) | MPL-2.0 | calc_bars_count = 2000 | 3 columns, 63 boxes |
+| rsi-divergence-157956 (AMEX:SPY) | MPL-2.0 | calc_bars_count = 5000 | 2 columns, 196 lines, 50 labels |
 
 `varip` is admitted for finished bars only (`scope: closed-bar-history`): no capture grades a forming bar, so while the newest bar is forming
 such a script is refused by name.
 
-With these rows, 49 more published library versions meet the rule of `tools/pine_library/construct_rows.py`: 216 are open, 167 before.
+`calc-bars` was held since 2026-11-15 because only one script ran on more bars than its window. The three SPY charts hold 8,534 bars from the
+listing and were read after the close.
+
+With these rows, 50 more published library versions meet the rule of `tools/pine_library/construct_rows.py`: 217 are open, 167 before.
 
 ## Which changes to a list are made
 

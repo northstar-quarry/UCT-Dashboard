@@ -50,16 +50,15 @@ USER = "u-capadmit"
 #: ⭐ THE CASE THIS SLICE EXISTS FOR: the graded ADX script with one comment line added, as a
 #: member's own copy would be. Same capabilities, a different sha256, so the allowlist misses it.
 MEMBER_COPY = ADX["compute"]["source"] + "\n// my own copy\n"
-#: A script using a capability the committed registry does NOT admit (`obj:polyline`: no
-#: runtime-drawn MATCH capture). It was `switch` until U3 admitted switch, then `udt` until U3b did, then
-#: `collections:matrix` until its readings came (2026-12-22).
-UNADMITTED_CAP = "obj:polyline"
-UNADMITTED_SCRIPT = ("//@version=5\nindicator('u')\nvar polyline p = na\n"
-                     "p := polyline.new(array.from(chart.point.from_index(0, low), chart.point.from_index(1, high)))\n"
-                     "plot(close)\n")
+#: A script using a capability the committed registry does NOT admit (`request-breadth`: UCT's own counts under
+#: TradingView's `USI:` names, which no capture can grade). It was `switch` until U3 admitted switch, then `udt` until
+#: U3b did, `collections:matrix` until its readings came (2026-12-22), `obj:polyline` until engine 145.
+UNADMITTED_CAP = "request-breadth"
+BREADTH_SNIPPET = "adv = request.security('USI:ADVN.NY', 'D', close)\n"
+UNADMITTED_SCRIPT = "//@version=5\nindicator('u')\n" + BREADTH_SNIPPET + "plot(adv)\n"
 
 
-#: An object family the committed registry does NOT admit (no runtime-drawn capture): `polyline.*`.
+#: polyline.*, admitted by engine 145.
 POLYLINE_SNIPPET = ("var polyline p = na\n"
                     "p := polyline.new(array.from(chart.point.from_index(0, low), chart.point.from_index(1, high)))\n")
 #: linefill.*, admitted by PARITY UNIT LF.
@@ -332,15 +331,16 @@ def test_C3_an_id_outside_the_vocabulary_counts_missing(tmp_path, monkeypatch, o
         rt._reset_capability_cache(persisted=True)
 
 
-def test_C1_a_matrix_script_is_admitted_and_a_map_script_is_withheld_by_name(on, monkeypatch):
-    """The collection namespaces are admitted on their own evidence. Matrix since 2026-12-22; map has no COMMITTED community
-    capture yet (swiftedge MATCHes and is held by its licence), so a script with a map is withheld by name."""
+def test_C1_a_matrix_and_a_map_script_are_admitted(on, monkeypatch):
+    """The collection namespaces are admitted on their own evidence: matrix since 2026-12-22, map since engine 145."""
     # fresh detector runs back to back: this rail is admission POLICY, not the duty cycle (the GATE
     # rails test the cool-down). Without this the 2nd run can land inside the 1st one's cool-down
     # (2 x its run time, no floor) and answer pending: red on every Linux runner, green on Windows.
     monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)
     assert rt.capability_admitted(MEMBER_COPY + "m = matrix.new<float>(2, 2)\n") == (True, [])
-    assert rt.capability_admitted(MEMBER_COPY + "var mp = map.new<string, float>()\n") == (False, ["collections:map"])
+    assert rt.capability_admitted(MEMBER_COPY + "var mp = map.new<string, float>()\n") == (True, [])
+    # CONTROL: what is not admitted is named
+    assert rt.capability_admitted(MEMBER_COPY + BREADTH_SNIPPET) == (False, [UNADMITTED_CAP])
     gauss = (ROOT / "corpus" / "committed").glob("one-sided-gaussian-support-resistance-rate-loxx__*.pine")
     assert rt.capability_admitted(next(gauss).read_text(encoding="utf-8")) == (True, [])
 
@@ -488,14 +488,14 @@ U3_OBJECT_FAMILIES = ["obj:getter"]   # obj:linefill withdrawn in U3b; back in L
 DRAW1_OBJECT_FAMILIES = ["obj:table", "obj:box"]
 #: PARITY UNIT LF step 3 (2026-11-18): linefill.* met the rule on two community scripts drawn by their runs.
 LF_OBJECT_FAMILIES = ["obj:linefill"]
+#: Engine 145 (2026-12-23): five published scripts, 65 polylines, every one compared.
+E145_OBJECT_FAMILIES = ["obj:polyline"]
 
 
 def test_A7_the_committed_object_families_are_U1s_four_and_U3s_two():
     rep = rt.admitted_capabilities()
     assert sorted(c for c in rep["admitted"] if c.startswith("obj:")) == sorted(
-        U1_OBJECT_FAMILIES + U3_OBJECT_FAMILIES + DRAW1_OBJECT_FAMILIES + LF_OBJECT_FAMILIES)
-    # polyline has no runtime-drawn evidence at all
-    assert "obj:polyline" not in rep["admitted"]
+        U1_OBJECT_FAMILIES + U3_OBJECT_FAMILIES + DRAW1_OBJECT_FAMILIES + LF_OBJECT_FAMILIES + E145_OBJECT_FAMILIES)
 
 
 #: ⭐ DRAW-1 (coordinator ruling 2026-11-16): obj:box was withheld on inside-bar-boxes' COUNT (vendor 52,
@@ -572,40 +572,40 @@ def test_LF3_obj_linefill_is_admitted_on_run_drawn_captures():
     assert "LINEFILL_COUNT_AT_CAP_REASON" in store
 
 
-#: U3b: calc-bars is HELD. Its evidence passes the count, but a window the chart never exceeds
-#: witnesses nothing: the picture is the same whether calc_bars_count is honoured or ignored.
-CALC_BARS_BINDING_ONLY = "wyckoff-accumulation-distribution-spy-1d-2026-10-02"
-
-
-def test_U3b_calc_bars_is_held_while_one_script_runs_past_its_window():
+def test_U3b_every_calc_bars_capture_runs_past_its_window():
+    """A window the chart never exceeds witnesses nothing: the picture is the same whether calc_bars_count is
+    honoured or ignored. (HELD from 2026-11-15 to engine 145, while one script only ran past its window.)"""
     import re
     doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
-    assert "calc-bars" not in doc["capabilities"]
-    readme = " ".join(doc["_readme"])
-    assert "calc-bars is HELD" in readme and CALC_BARS_BINDING_ONLY in readme
-    # the measurement the hold rests on: Sweep Reversal Map's window is wider than both charts
-    for cid in ("high_engagement__23-sweep-reversal-map-plus-herman-rddt-1d-2026-11-15",
-                "high_engagement__23-sweep-reversal-map-plus-herman-spy-1d-2026-11-15",
-                CALC_BARS_BINDING_ONLY):
+
+    def binds(cid):
         cap = json.loads((ROOT / _verdicts()[cid]["file"]).read_text(encoding="utf-8"))
-        window = int(re.search(r"calc_bars_count\s*=\s*(\d+)", cap["source"]["text"]).group(1))
-        binding = window < len(cap["bars"]["rows"])
-        assert binding is (cid == CALC_BARS_BINDING_ONLY), (cid, window, len(cap["bars"]["rows"]))
+        return int(re.search(r"calc_bars_count\s*=\s*(\d+)", cap["source"]["text"]).group(1)) < len(cap["bars"]["rows"])
+
+    evidence = [e["capture"] for e in doc["capabilities"]["calc-bars"]["evidence"]]
+    assert len(evidence) >= 3 and all(binds(cid) for cid in evidence)
+    # CONTROL: Sweep Reversal Map's window is wider than both of its charts, so neither is evidence
+    for cid in ("high_engagement__23-sweep-reversal-map-plus-herman-rddt-1d-2026-11-15",
+                "high_engagement__23-sweep-reversal-map-plus-herman-spy-1d-2026-11-15"):
+        assert not binds(cid) and cid not in evidence
 
 
-def test_A7_a_box_drawing_member_script_is_withheld(on):
-    # (DRAW-1: obj:box is admitted; the unadmitted object family here was linefill until PARITY UNIT LF, now polyline)
+def test_A7_a_drawing_member_script_is_withheld_while_its_family_is(on, monkeypatch, tmp_path):
+    """Every family is admitted since engine 145, so the row is taken out here to see the door name it."""
+    monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)
     src = MEMBER_COPY + POLYLINE_SNIPPET
-    ok, missing = rt.capability_admitted(src)
-    assert not ok and missing == ["obj:polyline"], missing
+    assert rt.capability_admitted(src) == (True, [])
+
+    def drop(doc):
+        doc["capabilities"].pop("obj:polyline")
+        return doc
+    _registry_file(tmp_path, monkeypatch, drop)
+    assert rt.capability_admitted(src) == (False, ["obj:polyline"])
 
 
-def test_A7_an_object_drawing_member_script_is_withheld_while_its_family_is(on, monkeypatch):
-    monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)   # two fresh runs; a policy rail, not the cool-down
-    src = MEMBER_COPY + POLYLINE_SNIPPET
-    ok, missing = rt.capability_admitted(src)
-    assert not ok and "obj:polyline" in missing
-    # CONTROL: a line drawing alone now admits (U1), a table (DRAW-1), and a linefill (PARITY UNIT LF)
+def test_A7_an_object_drawing_member_script_is_admitted(on, monkeypatch):
+    monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)   # fresh runs; a policy rail, not the cool-down
+    # a line (U1), a table (DRAW-1), and a linefill (PARITY UNIT LF)
     assert rt.capability_admitted(MEMBER_COPY + LINEFILL_SNIPPET) == (True, [])
     line = MEMBER_COPY + "var line l = na\nl := line.new(bar_index, low, bar_index, high)\n"
     assert rt.capability_admitted(line) == (True, [])
@@ -677,7 +677,7 @@ def test_G6_without_the_scope_the_door_withholds_it(tmp_path, monkeypatch, store
 # ═══ G6-VARIP — varip admits for CLOSED-BAR HISTORY only (coordinator ruling 2026-11-18) ══
 # On a closed historical bar a `varip` is a `var`; it differs only within a FORMING bar, and no
 # capture grades that. So any `varip` row needs `scope: closed-bar-history`, exactly as
-# realtime-state does. No varip row is in the registry yet (it needs Q-VARIP-1 / Q-VARIP-2).
+# realtime-state does. The committed row has it (engine 145).
 
 VARIP_SCRIPT = MEMBER_COPY + "varip int vipCount = 0" + chr(10) + "vipCount += 1" + chr(10)
 
@@ -699,9 +699,9 @@ def test_G6_varip_without_the_closed_bar_scope_is_not_admitted():
     assert rg.pine_capability_history_only("varip", dict(ROW, scope="closed-bar-history"))
 
 
-def test_G6_varip_the_committed_registry_holds_no_varip_row():
-    doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
-    assert "varip" not in doc["capabilities"]
+def test_G6_varip_the_committed_row_is_for_finished_bars_only():
+    rep = rt.admitted_capabilities()
+    assert "varip" in rep["admitted"] and "varip" in rep["historyOnly"]
 
 
 def test_G6_varip_the_door_answers_history_only_with_the_scope(tmp_path, monkeypatch, store, on):
@@ -1868,7 +1868,7 @@ def test_A9_the_server_lane_and_the_pane_agree_on_every_source(tmp_path, monkeyp
     # asked a moment later, the real answer (they then disagree by timing alone)
     monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)
     sources = [MEMBER_COPY, UNADMITTED_SCRIPT, RT_SCRIPT, ADX["compute"]["source"],
-               MEMBER_COPY + POLYLINE_SNIPPET]
+               MEMBER_COPY + BREADTH_SNIPPET]
     for src in sources:
         sentence = rt.not_graded(src)
         # every source was really judged: "pending" everywhere would agree about nothing
@@ -2696,8 +2696,8 @@ def test_F1_a_save_of_an_unadmitted_script_is_refused_not_stored(store, monkeypa
     monkeypatch.setenv(rt.STAGE_ENV, "admins")
     monkeypatch.setenv(rt.CAPABILITY_ADMISSION_ENV, "on")
     # (a table was the unadmitted example until DRAW-1 admitted obj:table and obj:box, then a linefill until PARITY
-    # UNIT LF admitted obj:linefill; a polyline is not admitted)
-    doc = member_doc(MEMBER_COPY + POLYLINE_SNIPPET)
+    # UNIT LF admitted obj:linefill, and a polyline until engine 145; `request-breadth` is not admitted)
+    doc = member_doc(MEMBER_COPY + BREADTH_SNIPPET)
     with pytest.raises(ValueError, match="not yet been graded"):
         svc.save(USER, ADX["id"], doc, role="admin")
     assert svc.get(USER, ADX["id"]) is None

@@ -90,7 +90,8 @@
     "INCONCLUSIVE). calc-bars is HELD (not a row): its 2 / 2 evidence passes the count, but only",
     "wyckoff-accumulation-distribution-spy-1d-2026-10-02 runs on more bars than its calc_bars_count; Sweep",
     "Reversal Map declares calc_bars_count = 10000 on charts of 666 and 8507 bars, so ignoring the argument",
-    "draws the same picture and the capture witnesses nothing about it.",
+    "draws the same picture and the capture witnesses nothing about it. ADMITTED 2026-12-23 (engine 145): three more",
+    "community scripts, each on a chart longer than its window, MATCH.",
     "",
     "S28 (2026-11-15): every obj:* row is re-derived with the S28 x re-captures. A script with ANY capture whose x",
     "DIVERGES, or on the committed kill list (pine_runtime_killlist.json), is evidence for no object family:",
@@ -595,6 +596,41 @@
         {"capture": "grid-1-rddt-1d-2026-12-22", "script": "Grid Check 1", "community": false, "verdict": "MATCH", "runtimePane": "on"}
       ],
       "note": "matrix.new and every `matrix.*` operation, and `for row in m` / `for [i, row] in m`, drawn by the run and graded MATCH on TradingView captures of a community script and of our own check (its file's name; the id inside it says grid-1): docs/pine/evidence/2026-12-22-matrix-grids. What TradingView was not read for still stops by name (runtime/matrices.js, header)."
+    },
+    "calc-bars": {
+      "status": "conformant",
+      "admitted": true,
+      "evidence": [
+        {
+          "capture": "breakout-boxes-chartprime-b27d58-spy-1d-2026-12-23",
+          "script": "Breakout Boxes [ChartPrime]",
+          "community": true,
+          "verdict": "MATCH",
+          "runtimePane": "on"
+        },
+        {
+          "capture": "inversion-fair-value-gaps-ifvg-chartprime-2c2e3b-spy-1d-2026-12-23",
+          "script": "Inversion FVG [ChartPrime]",
+          "community": true,
+          "verdict": "MATCH",
+          "runtimePane": "on"
+        },
+        {
+          "capture": "rsi-divergence-157956-spy-1d-2026-12-23",
+          "script": "RSI Divergence",
+          "community": true,
+          "verdict": "MATCH",
+          "runtimePane": "on"
+        },
+        {
+          "capture": "wyckoff-accumulation-distribution-spy-1d-2026-10-02",
+          "script": "Wyckoff Accumulation Distribution",
+          "community": true,
+          "verdict": "MATCH",
+          "runtimePane": "on"
+        }
+      ],
+      "note": "indicator(calc_bars_count = N) (engine 145): the script runs on the newest N bars only. Every capture's chart holds more bars than its script asks for, so leaving the argument out would draw another picture. docs/pine/evidence/2026-12-23-fifty-nine-scripts."
     },
     "collections:map": {
       "status": "conformant",
