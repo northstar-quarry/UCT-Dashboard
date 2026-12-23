@@ -1478,3 +1478,90 @@ def test_a_levels_snapshot_missing_a_field_this_code_builds_is_rejected(tmp_path
         _pickle.dump({"as_of_ts": 20261204, "levels": {**old, "as_of_ts": 20261204},
                       "sma_windows": list(bl._SMA_WINDOWS)}, f)
     assert bl._load_persisted_levels(20261204) is None
+
+
+# ── the stock list moves every night; the bars check must not grade that (2026-12-23) ──
+
+def _list_basis(monkeypatch, tmp_path, stored_names, live_names, priced=lambda t: True, count=None):
+    """anchor_basis through the real code: the stored row carries `stored_names`, bars price what `priced` allows."""
+    from api.services import breadth_monitor as bm
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(bl, "_LEVELS_PERSIST", True)
+    monkeypatch.setattr(bl, "_THIN_RETRY_SECONDS", 0)
+    monkeypatch.setattr(bl, "_bars_conn", lambda: None)
+    monkeypatch.setattr(bm, "get_history", lambda days=30: [
+        {"date": "2026-12-22", "universe_count": len(stored_names) if count is None else count}])
+    monkeypatch.setattr(bm, "get_drill_list", lambda d, k: [{"t": t} for t in stored_names])
+    monkeypatch.setattr(bl, "_metrics_at_close",
+                        lambda conn, tickers, ts: {"universe_count": sum(1 for t in tickers if priced(t))})
+    return bl.anchor_basis(20261222, live_names)
+
+
+_STORED = [f"T{i}" for i in range(2628)]
+_LIVE = _STORED[21:] + [f"N{i}" for i in range(163)]        # 2,770: the real 12-22 turnover
+
+
+def _degraded(monkeypatch, basis):
+    return not (bl._ratio_coverage_ok(basis["coverage"]) and abs(basis["list_drift"]) <= bl.MAX_LIST_DRIFT)
+
+
+def test_a_night_that_adds_142_names_does_not_hide_live_breadth(monkeypatch, tmp_path):
+    bl._anchor_cache.clear()
+    b = _list_basis(monkeypatch, tmp_path, _STORED, _LIVE)
+    assert b["coverage"] == 1.0 and b["list_drift"] == 0.054
+    assert not _degraded(monkeypatch, b)
+
+
+def test_missing_bars_still_hide_it_whatever_the_list_did(monkeypatch, tmp_path):
+    bl._anchor_cache.clear()
+    b = _list_basis(monkeypatch, tmp_path, _STORED, _LIVE, priced=lambda t: not t.endswith("7"))
+    assert b["coverage"] < 0.95 and _degraded(monkeypatch, b)
+
+
+def test_a_list_from_another_population_still_hides_it(monkeypatch, tmp_path):
+    bl._anchor_cache.clear()
+    b = _list_basis(monkeypatch, tmp_path, _STORED, _STORED + [f"X{i}" for i in range(1015)])
+    assert b["coverage"] == 1.0 and b["list_drift"] > 0.3 and _degraded(monkeypatch, b)
+
+
+def test_a_snapshot_measured_over_another_list_is_not_reloaded(monkeypatch, tmp_path):
+    """The file on /data at the 12-23 deploy held the 2,770-name re-pricing."""
+    import json
+    bl._anchor_cache.clear()
+    (tmp_path / "breadth_live_anchor.json").write_text(json.dumps(
+        {"as_of_ts": 20261222, "live_prev": {"universe_count": 2770}, "dividend_basis": "applied"}))
+    assert _list_basis(monkeypatch, tmp_path, _STORED, _LIVE)["coverage"] == 1.0
+
+
+def test_a_row_whose_list_does_not_account_for_its_count_is_compared_as_before(monkeypatch, tmp_path):
+    bl._anchor_cache.clear()
+    b = _list_basis(monkeypatch, tmp_path, _STORED, _LIVE, count=156)
+    assert b["coverage"] > 10 and _degraded(monkeypatch, b)
+
+
+def test_the_payload_reads_both_checks():
+    """The rail for the sentence the page obeys: `degraded` names coverage AND the list."""
+    import inspect
+    src = inspect.getsource(bl.compute_live)
+    assert '_ratio_coverage_ok(basis.get("coverage"))' in src and "MAX_LIST_DRIFT" in src
+
+
+def test_live_breadth_hidden_for_ten_minutes_alerts_once_and_resolves(monkeypatch, tmp_path):
+    from api.services import breadth_alerts as ba
+    monkeypatch.setenv("BREADTH_ALERTS_STATE", str(tmp_path / "s.json"))
+    monkeypatch.setenv(ba.WEBHOOK_ENV, "https://example.invalid/hook")
+    monkeypatch.setattr(ba, "_live_hidden_since", None)
+    posts = []
+
+    def post(url, json=None, timeout=None):
+        posts.append(json["content"])
+        return type("R", (), {"status_code": 204})()
+
+    bad = {"market_open": True, "session_live": True, "anchored": True, "degraded": True, "superseded": False,
+           "session_date": "2026-12-23", "anchored_to": "2026-12-22", "bars_coverage": 1.054, "list_drift": 0.054}
+    assert ba.check_live(bad, post, now=1e9)["reason"] == "waiting"
+    assert ba.check_live(bad, post, now=1e9 + 601)["sent"] is True
+    assert ba.check_live(bad, post, now=1e9 + 700)["reason"] == "cooldown"
+    assert ba.check_live({**bad, "degraded": False}, post, now=1e9 + 800)["sent"] is True
+    assert len(posts) == 2 and "showing again" in posts[1]
+    assert ba.check_live({**bad, "market_open": False}, post, now=1e9 + 9000)["reason"] == "no live session"

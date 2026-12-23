@@ -71,6 +71,7 @@ STORAGE
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -288,6 +289,18 @@ _THIN_RETRY_SECONDS = int(os.environ.get("BREADTH_THIN_RETRY_SECONDS", "300"))
 # Below this the live read itself is measuring a different market. Published as
 # `degraded` rather than silently served.
 MIN_LIVE_COVERAGE = 0.95
+
+
+# 🔴 (2026-12-23) COVERAGE IS A QUESTION ABOUT THE BARS, NOT ABOUT THE LIST. The stored row for
+# session D is measured over the list from the session BEFORE it (server mode's accepted one-day
+# lag), while the live read uses the list pushed ON D. Re-pricing the live list and dividing by the
+# stored count therefore graded one night's list turnover: 2,770 / 2,628 = 1.054, `degraded`, and
+# no live breadth all morning with every bar present. The anchor now re-prices the stored row's
+# OWN names (`_anchor_population`), and the list itself is judged here, against its own bound.
+# The volume filter moves the list by up to ~5.5% on an ordinary night; the failures it must catch
+# are far larger (the unfiltered-cache fallback is +39%). A push that SHRINKS by more than
+# `breadth_eod_source.COLLAPSE_GUARD` (8%) is already refused before it can become the list.
+MAX_LIST_DRIFT = 0.15
 
 
 def _coverage_ok(coverage: Optional[float]) -> bool:
@@ -1548,6 +1561,11 @@ def _persisted_levels_as_of() -> Optional[int]:
         return None
 
 
+def _population_id(tickers) -> str:
+    """Names one exact stock list, so a re-pricing of another list is never reused for it."""
+    return hashlib.sha256("\n".join(sorted(tickers or ())).encode()).hexdigest()[:16]
+
+
 def _persist_anchor(as_of_ts: int, live_prev: dict, tickers=()) -> None:
     if not _LEVELS_PERSIST or not _anchor_build_is_good(live_prev, tickers):
         return
@@ -1556,13 +1574,15 @@ def _persist_anchor(as_of_ts: int, live_prev: dict, tickers=()) -> None:
         tmp = f"{path}.tmp"
         with open(tmp, "w") as f:
             json.dump({"as_of_ts": as_of_ts, "live_prev": live_prev,
+                       "population": _population_id(tickers),
                        "dividend_basis": _session_div.get(_session_ts())}, f)
         os.replace(tmp, path)
     except Exception as e:
         print(f"[breadth-live] persist anchor failed (non-fatal): {e}")
 
 
-def _load_persisted_anchor(as_of_ts: int) -> Optional[dict]:
+def _load_persisted_anchor(as_of_ts: int, tickers=None) -> Optional[dict]:
+    """The snapshot for this session, or None. With `tickers`, only one measured over that list."""
     if not _LEVELS_PERSIST:
         return None
     try:
@@ -1572,6 +1592,8 @@ def _load_persisted_anchor(as_of_ts: int) -> Optional[dict]:
         with open(path) as f:
             blob = json.load(f)
         if blob.get("as_of_ts") != as_of_ts:
+            return None
+        if tickers is not None and blob.get("population") != _population_id(tickers):
             return None
         if not _adopt_basis(blob.get("dividend_basis")):
             return None
@@ -1751,6 +1773,18 @@ _anchor_build_lock = threading.Lock()      # same herd guard as the levels build
 _anchor_cache: dict = {}
 
 
+def _anchor_population(stored: Optional[dict], tickers: list[str]) -> list[str]:
+    """The names the STORED row counted (its `universe_list`), or `tickers` when the row does not
+    carry a list that accounts for its count. Coverage compares like with like only over these."""
+    count = (stored or {}).get("universe_count") or 0
+    if not count:
+        return tickers
+    from api.services import breadth_monitor as bm
+    names = sorted({str(i.get("t")).upper() for i in (bm.get_drill_list(stored["date"], "universe_list") or [])
+                    if isinstance(i, dict) and i.get("t")})
+    return names if len(names) > 100 and _coverage_ok(len(names) / count) else tickers
+
+
 def anchor_basis(as_of_ts: int, tickers: list[str],
                  force: bool = False) -> Optional[dict]:
     """`live − stored` at the last completed close, per metric.
@@ -1764,8 +1798,20 @@ def anchor_basis(as_of_ts: int, tickers: list[str],
     (universe_count 156) leaves coverage ≈ 16.7 all day, which reads as `degraded`
     and hides the live row even after the row is re-healed to the full ~2,600.
     Re-reading `stored` (itself a cached `get_history`) is cheap and self-correcting.
+
+    The re-pricing covers the STORED row's own names, never the live list (`_anchor_population`):
+    `coverage` answers "do our bars see what that row saw", and `list_drift` says separately how
+    far the live list has moved from it.
     """
-    key = (as_of_ts, len(tickers))
+    from api.services import breadth_monitor as bm
+    iso = _iso(as_of_ts)
+    stored = next((r for r in bm.get_history(30) if r.get("date") == iso), None)
+    if stored is None:
+        return None
+    live_size = len(tickers)
+    tickers = _anchor_population(stored, tickers)
+
+    key = (as_of_ts, _population_id(tickers))
     entered = time.monotonic()
     with _anchor_lock:
         cached = _anchor_cache["value"] if _anchor_cache.get("key") == key else None
@@ -1795,7 +1841,7 @@ def anchor_basis(as_of_ts: int, tickers: list[str],
                 # makes recovery fast instead of a pile-up of slow builds (mirror of
                 # reference_levels). Only when there's no GOOD snapshot do we build,
                 # and persist a good one for the next restart.
-                disk = _load_persisted_anchor(as_of_ts)
+                disk = _load_persisted_anchor(as_of_ts, tickers)
                 if disk is not None and _anchor_build_is_good(disk, tickers):
                     live_prev = disk
                 else:
@@ -1822,12 +1868,6 @@ def anchor_basis(as_of_ts: int, tickers: list[str],
                     _anchor_cache["gen"] = _anchor_cache.get("gen", 0) + 1
                     _anchor_cache["thin_at"] = 0.0 if good else time.monotonic()
 
-    from api.services import breadth_monitor as bm
-    iso = _iso(as_of_ts)
-    stored = next((r for r in bm.get_history(30) if r.get("date") == iso), None)
-    if stored is None:
-        return None
-
     seen, expected = live_prev.get("universe_count"), stored.get("universe_count")
     coverage = (seen / expected) if seen and expected else None
     counts_ok = _coverage_ok(coverage)
@@ -1848,6 +1888,7 @@ def anchor_basis(as_of_ts: int, tickers: list[str],
 
     return {"date": iso, "stored": stored, "live_prev": live_prev, "shift": shift,
             "coverage": round(coverage, 4) if coverage is not None else None,
+            "list_drift": round(live_size / len(tickers) - 1.0, 4) if tickers else None,
             "counts_anchored": counts_ok, "ratios_anchored": ratios_ok,
             "withheld": sorted(withheld)}
 
@@ -2276,7 +2317,9 @@ def _compute_fresh(now: float, snap: Optional[dict] = None, data_at: Optional[fl
         "anchor_withheld": (basis or {}).get("withheld") or [],
         # A live read built on materially less than the universe the daily row
         # measures is a different market, not a fresher view of the same one.
-        "degraded": not _ratio_coverage_ok((basis or {}).get("coverage"))
+        "list_drift": (basis or {}).get("list_drift"),
+        "degraded": not (_ratio_coverage_ok(basis.get("coverage"))
+                         and abs(basis.get("list_drift") or 0.0) <= MAX_LIST_DRIFT)
                     if basis else None,
         "accuracy": {k: accuracy_of(k) for k in metrics if not k.startswith("_")},
         "partial_session": list(PARTIAL_SESSION),
