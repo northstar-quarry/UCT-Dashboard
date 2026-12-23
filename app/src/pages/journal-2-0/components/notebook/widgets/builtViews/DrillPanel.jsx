@@ -5,10 +5,11 @@ import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
 import { money, moneySigned, rMultiple } from '../../../../../../lib/journal-2-0/format'
 import usePrivacyOn from '../../../../../../components/a11y/usePrivacyOn'
 import { drillBuilt, failureText } from '../../../../lib/builtWidgets'
-import { tradeHref } from './builtModel'
+import { tradeHref, periodText } from './builtModel'
+import UIcon from '../../../../../../components/ui/UIcon'
 import { noteHref, openNoteInPlace } from '../../../../lib/noteHref'
 import styles from './builtViews.module.css'
-import { snapshotStyles as s } from '../SnapshotFrame'
+import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 import { hideIfPrivate } from '../../../../../../lib/privacyMode'
 
 /**
@@ -35,6 +36,7 @@ export const DRILL_MORE = (n) => `and ${n} more`
 export const optionHref = (id) => `/journal?j2tab=journal&openTrade=${encodeURIComponent(String(id))}`
 /** A drilled note opens in the note editor's own navigation (`lib/noteHref.js`, the one owner of the note link). */
 export const drillNoteHref = noteHref
+const NOT_TRADES = new Set(['options_strategies', 'notes', 'trading_days', 'routine_history', 'tracker_history', 'open_positions'])
 const TITLE = (what) => (what ? `Behind ${what}` : 'The rows behind this')
 const PANEL_W = 360
 
@@ -92,7 +94,23 @@ const symbolOf = (sourceKey, r) => (
 
 const plainClick = (e) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
-function DrillBody({ params, state, onLink }) {
+// A closed trade on a board: symbol and side, the day as every board writes it, the result in its colour, the R. The
+// setup is said only when the rows differ in it (behind "Breakout" every row would repeat it).
+function TradeLine({ r, link, onOpen, chart, showSetup }) {
+  const name = <><b>{r.symbol}</b>{r.side && <span className={styles.drillPart}>{r.side}</span>}</>
+  return (
+    <li className={styles.drillTrade}>
+      {link ? <a className={styles.drillName} href={link.href} onClick={onOpen}>{name}</a> : <span className={styles.drillName}>{name}</span>}
+      <span className={styles.drillPart}>{periodText(r.day)}</span>
+      <span className={styles.drillWhy}>{r.flagged === true ? 'Flagged' : showSetup ? r.setup : ''}</span>
+      <span className={`${styles.drillNet} ${hideIfPrivate('x') === 'x' && typeof r.net === 'number' ? toneOf(r.net) : ''}`}>{typeof r.net === 'number' ? hideIfPrivate(moneySigned(r.net)) : 'no data'}</span>
+      <span className={styles.drillR}>{typeof r.r === 'number' ? rMultiple(r.r) : ''}</span>
+      {chart || <span />}
+    </li>
+  )
+}
+
+function DrillBody({ params, state, onLink, board = false }) {
   usePrivacyOn()      // its rows are written as text (hideIfPrivate), so they are written again when the mode changes
   const sourceKey = params?.sourceKey
   // The app router's history, when the widget is drawn inside it (null outside any router): a note or a strategy
@@ -116,6 +134,8 @@ function DrillBody({ params, state, onLink }) {
   const syms = [...new Set(rows.map(r => symbolOf(sourceKey, r)).filter(Boolean))]
   const onlySym = syms.length === 1 && rows.every(r => symbolOf(sourceKey, r) === syms[0]) ? syms[0] : null
   const toChart = sym => (e) => { if (routerNav && plainClick(e)) { e.preventDefault(); routerNav.push(chartHref(sym)) } onLink() }
+  const lines = board && !NOT_TRADES.has(sourceKey)
+  const showSetup = lines && new Set(rows.map(r => r.setup || '')).size > 1
   return (
     <div className={styles.drillBody}>
       {onlySym && (
@@ -131,6 +151,10 @@ function DrillBody({ params, state, onLink }) {
             const parts = rowText(sourceKey, r).filter((x) => typeof x === 'string' && x)
             const head = parts[0] || 'A row'
             const link = rowLink(sourceKey, r)
+            if (lines) {
+              return <TradeLine key={`d${i}`} r={r} link={link} onOpen={e => follow(e, link)} showSetup={showSetup}
+                chart={!onlySym && symbolOf(sourceKey, r) ? <a className={styles.drillIcon} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`} title="Open on Charts" onClick={toChart(r.symbol)}><UIcon name="equity" size={13} gold={false} /></a> : null} />
+            }
             return (
               <li key={`d${i}`} className={styles.drillRowItem}>
                 {link ? (
@@ -185,7 +209,7 @@ export function anchorPosition(box, mark, panelW, frame = null) {
   return { left, top, width: Math.round(pw), maxHeight: Math.max(0, Math.min(PANEL_MAX_H, Math.max(below, floor))) }
 }
 
-export default function DrillPanel({ params, cell, what, opener, onClose, detached = false, container = null }) {
+export default function DrillPanel({ params, cell, what, opener, onClose, detached = false, container = null, board = false }) {
   const isTouch = useIsTouch()
   const [state, setState] = useState({ status: 'loading' })
   const [pos, setPos] = useState(null)
@@ -247,7 +271,7 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
   }, [sheet, opener, container])
 
   const title = TITLE(what)
-  const body = <DrillBody params={params} state={state} onLink={() => closeCb.current?.(false)} />
+  const body = <DrillBody params={params} state={state} board={board} onLink={() => closeCb.current?.(false)} />
   if (sheet) {
     return (
       <Sheet open onClose={() => closeCb.current?.(true)} title={title} variant={isTouch ? 'bottom-sheet' : 'modal'}
@@ -270,7 +294,9 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
     >
       <div className={styles.drillTop}>
         <span className={styles.drillTitle}>{title}</span>
-        <button ref={closeRef} type="button" className={s.btn} onClick={() => closeCb.current?.(true)}>Close</button>
+        {board
+          ? <button ref={closeRef} type="button" className={styles.drillX} aria-label="Close" onClick={() => closeCb.current?.(true)}><UIcon name="x" size={14} gold={false} /></button>
+          : <button ref={closeRef} type="button" className={s.btn} onClick={() => closeCb.current?.(true)}>Close</button>}
       </div>
       {body}
     </div>

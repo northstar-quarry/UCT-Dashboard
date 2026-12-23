@@ -110,7 +110,7 @@
   .day { font-size: 11px; }
   .tradeCount { display: none; }
   .notesBadge { font-size: 9px; }
-  .pnlBig { font-size: 11px; }
+  .pnlBig { font-size: 11px; white-space: nowrap; }
   .pnlSmall { font-size: 8px; gap: 3px; }
   .pnlSmall .rSum { display: none; }
 }

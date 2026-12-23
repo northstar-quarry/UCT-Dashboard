@@ -417,12 +417,22 @@ export function boardModel(model) {
     rows: model.rows.map((r) => {
       const label = short(r.label)
       const label2 = short(r.label2)
-      if (label === r.label && label2 === r.label2) return r
+      if (label === r.label && label2 === r.label2 && ![...r.cells, ...(r.values || [])].some(c => tooFew(c) !== c)) return r
       // tableModelOf gives every row its cells; the first one is the row's own name
-      return { ...r, label, label2, cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : c)) }
+      return { ...r, label, label2, values: r.values?.map(tooFew), cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : tooFew(c))) }
     }),
   }
 }
+
+/** On a board "Not enough trades yet (3)" is "Too few (3)": the whole sentence in a cell pushed the columns after it
+ *  off the card. `full` keeps the sentence for the cell's tooltip. */
+const NOT_ENOUGH = /^Not enough .+ yet \((\d+)\)$/
+export function tooFew(c) {
+  const n = c?.hidden ? NOT_ENOUGH.exec(c.text) : null
+  return n ? { ...c, text: `Too few (${n[1]})`, full: c.text } : c
+}
+/** Whether anything a board view draws rests on a small sample (it then says what the mark means, once). */
+export const anySmall = model => model.rows.some(r => r.cells.some(c => c.small) || r.values?.some(c => c?.small))
 
 /** A board table says "small sample" once a row, not in every cell of it: the row's one count is what is small, and the
  *  tag repeated pushed whole columns off a narrow card. It sits on the count (the "From" column) when the row has one,

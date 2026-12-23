@@ -705,6 +705,28 @@
 :global([data-jboard]) .listRow:last-child {
   border-bottom: 0;
 }
+/* A trade's name and day are never broken up a letter at a time: a narrow card gives up the little bar first, then the
+   day goes under the name. */
+:global([data-jboard]) .listLabel {
+  overflow-wrap: normal;
+}
+:global([data-jboard]) .listSub {
+  white-space: nowrap;
+}
+@container (max-width: 300px) {
+  :global([data-jboard]) .listBar {
+    display: none;
+  }
+}
+@container (max-width: 240px) {
+  :global([data-jboard]) .listSub {
+    display: block;
+    margin-left: 0;
+  }
+  :global([data-jboard]) .listValue {
+    min-width: 0;
+  }
+}
 :global([data-jboard]) .listSub {
   color: var(--text-dim);
 }
@@ -733,6 +755,121 @@
 }
 :global([data-jboard]) .compareThen {
   color: var(--text);
+}
+/* a small sample: a ring after the figure, its meaning said once below. Out of the flow, so a column's figures stay in line. */
+.ring {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1em;
+  vertical-align: middle;
+}
+.ring::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 5px;
+  height: 5px;
+  margin-top: -4px;
+  box-sizing: border-box;
+  border: 1px solid var(--text-dim);
+  border-radius: var(--radius-pill);
+}
+.ringMark {
+  fill: none;
+  stroke: var(--text-dim);
+}
+.ringKey {
+  margin: 0;
+}
+.ringKey .ring {
+  width: 12px;
+}
+.ringKey .ring::after {
+  left: 0;
+}
+[data-marked] th:last-child,
+[data-marked] td:last-child {
+  padding-right: 12px !important;
+}
+/* the trades behind a number, a line each: name, day, setup, result, R, its chart */
+.drillTrade {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 28px;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.drillList:has(> .drillTrade) {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
+  gap: 0 10px;
+}
+.drillTrade:last-child {
+  border-bottom: 0;
+}
+.drillName {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  text-decoration: none !important;
+  white-space: nowrap;
+}
+.drillName:hover b {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.drillWhy {
+  overflow: hidden;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drillNet,
+.drillR {
+  text-align: right;
+  font-weight: 600;
+}
+.drillR {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+.drillIcon,
+.drillX {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.drillIcon:hover,
+.drillX:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+@media (max-width: 1024px) {
+  .drillTrade {
+    min-height: var(--tap-min, 44px);
+  }
+  .drillIcon {
+    width: var(--tap-min, 44px);
+    height: var(--tap-min, 44px);
+  }
+}
+:global([data-jboard]) .drillPanel {
+  font-size: 12px;
+}
+:global([data-jboard]) .drillTitle {
+  font-size: 13px;
 }
 /* the trades behind a number: a floating menu */
 :global([data-jboard]) .drillPanel {

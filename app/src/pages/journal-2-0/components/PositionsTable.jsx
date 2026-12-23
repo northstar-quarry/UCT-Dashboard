@@ -73,7 +73,7 @@ function sideBadge(label, isLong) {
   const cls = long ? styles.badgeLong : styles.badgeShort
   return (
     <span className={`${styles.sideBadge} ${cls}`}>
-      {label.toUpperCase()}
+      {label}
     </span>
   )
 }

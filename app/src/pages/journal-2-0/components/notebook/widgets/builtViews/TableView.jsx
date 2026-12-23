@@ -1,4 +1,5 @@
-import { signedValue, tableModelOf, SMALL_SAMPLE, boardModel, boardTable, sayOnce } from './builtModel'
+import { signedValue, tableModelOf, boardModel, boardTable, sayOnce, anySmall } from './builtModel'
+import { Small } from './Counts'
 import { useCellGroup, drillFor } from './cellGroup'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
@@ -14,8 +15,9 @@ export default function TableView({ params, onDrill, label = 'Widget rows, as ca
   const model = board ? sayOnce(boardTable(boardModel(raw), params)) : raw
   const group = useCellGroup()
   if (!model.rows.length) return <p className={s.empty}>{'No rows to show.'}</p>
+  const marked = board && anySmall(model)
   return (
-    <div className={s.tableWrap} data-testid="built-table-view" data-dense={look?.dense === 'compact' ? '' : undefined}>
+    <div className={s.tableWrap} data-testid="built-table-view" data-dense={look?.dense === 'compact' ? '' : undefined} data-marked={marked ? '' : undefined}>
       <table className={s.table} aria-label={label}>
         <thead>
           <tr>{model.columns.map((c) => <th key={c.key} scope="col">{board && /^n\d+$/.test(c.key) ? 'From' : board && rowName && c.key === 'label' ? rowName : c.label}</th>)}</tr>
@@ -28,10 +30,10 @@ export default function TableView({ params, onDrill, label = 'Widget rows, as ca
             return (
               <tr key={r.key} {...mark} className={drill ? styles.drillRow : undefined}>
                 {r.cells.map((c, i) => (
-                  <td key={model.columns[i]?.key || i} className={c.hidden ? '' : toneOf(i > 0 ? (board ? signedValue(c) : c.value) : null)}>
+                  <td key={model.columns[i]?.key || i} title={c.full} className={c.hidden ? '' : toneOf(i > 0 ? (board ? signedValue(c) : c.value) : null)}>
                     {c.text}
                     {i === 0 && r.flagged && <span className={styles.flagged}>Flagged</span>}
-                    {c.small && <span className={styles.badge}>{SMALL_SAMPLE}</span>}
+                    {c.small && <Small board={board} />}
                   </td>
                 ))}
               </tr>

@@ -205,6 +205,16 @@ describe('bars share the room a tall frame leaves (a board)', () => {
     expect(spreadRow(30, 9, 274, 10)).toBe(30)
   })
 
+  it('closes its rows up to fit a card a little too short, down to 24 px a row and no further', () => {
+    const h = c => Number(c.querySelector('[data-testid="built-bar-view"]').getAttribute('height'))
+    const at = (height) => { const r = render(<BarView params={BAR} width={400} board height={height} />); const x = h(r.container); r.unmount(); return x }
+    const n = BAR.rows.length
+    const pad = at(1) - 30 * n                       // far too short: the natural rows, and the card scrolls
+    expect(at(26 * n + pad)).toBe(26 * n + pad)
+    expect(at(24 * n + pad)).toBe(24 * n + pad)
+    expect(at(23 * n + pad)).toBe(30 * n + pad)
+  })
+
   it('a board\'s bar chart grows into its room; a note\'s embed never does', () => {
     const h = c => Number(c.querySelector('[data-testid="built-bar-view"]').getAttribute('height'))
     const a = render(<BarView params={BAR} width={400} board />)
