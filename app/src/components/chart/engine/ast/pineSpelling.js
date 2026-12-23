@@ -7,6 +7,7 @@
 //
 //   to v4: `color(c, transp)` is `color.new`; `interval` is `timeframe.multiplier`
 //   to v5: `offset(x, n)` is `x[n]`; `max` / `min` / `round(x, n)` / `round_to_mintick` / `tonumber` are `math.` / `str.` ones
+//   any  : `fill(a, b)` with no colour is painted in the version's own default (`hist-check-80` / `81` / `82`)
 //   any  : `second` and `weekofyear` are the fields of the bar's own `time`; `math.round(number = …, precision = …)`
 //
 // ⛔ BOUNDED BY THE VERSION the script states: a v5 script writing `offset(…)` is not writing Pine.
@@ -26,9 +27,15 @@ const PARAMS = {
 }
 const V4_CALLS = { max: 'math.max', min: 'math.min', round: 'math.round', round_to_mintick: 'math.round_to_mintick', tonumber: 'str.tonumber' }
 const LEAST = { max: 3, min: 3, round: 2 } // the arity below which the bare name was read already
+/** ⭐⭐ THE COLOUR OF A FILL THAT NAMES NONE, by version (`study.filledAreaDefaults`: `hist-check-80` v6, `81` v4, `82` v2; v5, v3
+ *  and v1 read on the page). Its transparency is the one a fill with an opaque colour has in that version already: none from
+ *  v5, 90 before it, and `transp =` replaces the 90. */
+const FILL_COLOUR = { 1: '#3BB3E4', 2: '#3BB3E4', 3: '#3BB3E4', 4: '#2196F3', 5: '#2962ff', 6: '#2962ff' }
+/** Arguments after which a fill is no plain one: a colour is there, or it is a gradient. */
+const FILL_PAINTS = new Set(['color', 'top_value', 'bottom_value', 'top_color', 'bottom_color'])
 const FIELDS = new Set(['second', 'weekofyear'])
 const DAYS = new Set(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'])
-const WORDS = new Set([...Object.keys(V4_CALLS), ...Object.keys(PARAMS), ...FIELDS, ...DAYS, 'offset', 'color', 'interval'])
+const WORDS = new Set([...Object.keys(V4_CALLS), ...Object.keys(PARAMS), ...FIELDS, ...DAYS, 'offset', 'color', 'interval', 'fill'])
 
 /** The arguments of the call whose `(` is at `at`: `{close, args: [[from, to), …]}`, or null when it does not close. */
 function argsOf(toks, at) {
@@ -117,7 +124,7 @@ function respelled(written, version, v1Declared) {
   const tokens = overloadsByCount(written)
   // (v1-v3 read the days by a bare name: `sunday` is `dayofweek.sunday` from v4, the migration guide)
   const v = version === null || version === undefined ? (v1Declared ? 1 : null) : Number(version)
-  if (v === null || !tokens.some((t) => t.kind === 'ident' && WORDS.has(t.value))) return tokens
+  if (!tokens.some((t) => t.kind === 'ident' && WORDS.has(t.value))) return tokens
   const own = declaredWords(tokens)
   const drop = new Set()
   const put = new Map()
@@ -136,6 +143,7 @@ function respelled(written, version, v1Declared) {
     if (t.kind !== 'ident' || !WORDS.has(t.value) || own.has(t.value) || isP(tokens[k - 1], '.') || drop.has(k)) return
     const next = tokens[k + 1]
     if (!isP(next, '(')) {
+      if (v === null) return
       if (isP(next, '=')) return // a named argument
       if (FIELDS.has(t.value) && !own.has('time')) put.set(k, [t, as(t, '('), as(t, 'time', 'ident'), ...pastAt(k + 1), as(t, ')')])
       else if (DAYS.has(t.value) && v <= 3) put.set(k, [as(t, `dayofweek.${t.value}`, 'ident')])
@@ -146,6 +154,18 @@ function respelled(written, version, v1Declared) {
     }
     const call = argsOf(tokens, k + 1)
     if (!call) return
+    const named = ([a]) => tokens[a].kind === 'ident' && isP(tokens[a + 1], '=')
+    if (t.value === 'fill') {
+      // (a script with no version line is v1)
+      const colour = FILL_COLOUR[v === null ? 1 : v]
+      if (!colour || isP(tokens[call.close + 1], '=>') || call.args.filter((a) => !named(a)).length > 2) return
+      if (call.args.some((a) => named(a) && FILL_PAINTS.has(tokens[a[0]].value))) return
+      const end = tokens[call.close]
+      put.set(call.close, [as(end, ','), as(end, 'color', 'ident'), as(end, '='), as(end, colour, 'colour'), end])
+      any = true
+      return
+    }
+    if (v === null) return
     if (FIELDS.has(t.value) && call.args.length && isP(tokens[call.close + 1], '[')) {
       const [from, to] = call.args[0]
       const past = pastAt(call.close + 1)
@@ -154,7 +174,6 @@ function respelled(written, version, v1Declared) {
       any = true
       return
     }
-    const named = ([a]) => tokens[a].kind === 'ident' && isP(tokens[a + 1], '=')
     let name = t.value
     if (v === 4 && Object.hasOwn(V4_CALLS, name) && call.args.length >= (LEAST[name] || 1)) {
       name = V4_CALLS[name]

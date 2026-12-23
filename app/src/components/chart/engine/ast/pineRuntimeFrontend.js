@@ -5883,11 +5883,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return themeInScript
   }
-  const holdsColour = (node, scope) => {
+  /** ⭐⭐ A VALUE THE READER OF TYPES KNOWS TO BE A COLOUR: a field of a record (`st.barCol`), an element of a map or of an array held
+   *  in one, what a script's own function hands back (`exprType`, the one reader of types). ⛔ Not at the object door. */
+  let typingColour = false
+  const typedColour = (node, scope) => {
+    if (atObjectDoor || typingColour || !scope || !(node.type === 'call' || node.type === 'member' || node.type === 'method'
+      || (node.type === 'name' && node.name.includes('.')))) return false
+    typingColour = true
+    try { return isColourTy(exprType(node, scope)) } catch { return false } finally { typingColour = false }
+  }
+  const holdsColour = (node, scope) => (!!node && typeof node === 'object') && (holdsColourBy(node, scope) || typedColour(node, scope))
+  const holdsColourBy = (node, scope) => {
     if (!node || typeof node !== 'object') return false
     if (node.type === 'name') {
       // ⭐⭐ the version island: a colour name is read at the version of the code that writes it
-      if (colourHexByName(node.name, versionAt(node.tok, pineVersion)) !== null) return true
+      // ⭐ (the colours unit) — and a name the script gave a value of its own is what it was given: `red = label == 0`
+      const given = lookupReadable(node.name, scope) !== null || env.has(node.name)
+      if ((atObjectDoor || !given) && colourHexByName(node.name, versionAt(node.tok, pineVersion)) !== null) return true
       // ⭐ CO-2 — the chart's two theme colours are colours (a script's own binding of the name wins)
       if (THEME_NAMES.includes(node.name) && lookupReadable(node.name, scope) === null && !env.has(node.name)) return true
       const slot = lookupReadable(node.name, scope)
@@ -7570,6 +7582,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       beingTyped.add(b)
       try { return exprTypeIn(b.node, tenv ? root : scope, null, depth + 1) } finally { beingTyped.delete(b) }
     }
+    if (!atObjectDoor && !b && (colourHexByName(name, pineVersion) !== null || THEME_NAMES.includes(name))) return makeTy('colour')
     return null
   }
 
@@ -7600,6 +7613,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       [recvTy, ...(args || []).map((a) => exprTypeIn(argNode(a), scope, tenv, depth + 1))], null)
   }
 
+  /** The built-ins that hand back a colour when they are given one, by the place of what they are given. */
+  const COLOUR_CARRIERS = Object.freeze({ fixnan: 0, input: 0, 'request.security': 2, security: 2 })
   const BOOL_OPS = new Set(['==', '!=', '<', '>', '<=', '>=', 'and', 'or'])
   /** the symbol a `ticker.standard(…)` names: its one argument, or the chart's own */
   const standardTickerArg = (node) => {
@@ -7659,6 +7674,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (isUserFn(name)) {
           const tys = userArgTys(name, node.args, scope, tenv, depth)
           return tys ? userCallTy(name, tys) : null
+        }
+        // ⭐ (the colours unit) — a built-in that makes a colour, and one that hands back the type of what it is given
+        if (!atObjectDoor && !definedNames.has(name)) {
+          if (producesColour(name) || name === 'input.color') return makeTy('colour')
+          if (name === 'color' && (node.args || []).length === 1) return makeTy('colour')
+          const of = COLOUR_CARRIERS[name]
+          if (of !== undefined) {
+            const ty = exprTypeIn(sourceArgOf(node.args, of), scope, tenv, depth + 1)
+            return ty && ty.kind === 'colour' ? ty : null
+          }
         }
         const typeArgs = node.tok && Array.isArray(node.tok.typeArgs) ? node.tok.typeArgs : null
         return collectionResultTy(name,
@@ -15677,8 +15702,29 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     vstate.valueless = true
     if (!vstate.end) vstate.end = end
   }
+  const tallyOther = (sink) => {
+    if (sink.paints) for (const t of sink.paints) t.other += 1
+    else if (sink.paint) sink.paint.other += 1
+  }
+  /** What one value of a tuple is, as a paint: a colour, `na`, or anything else. */
+  const paintOf = (node, scope) => (isBuiltinNa(node, scope) ? 'na' : holdsColour(node, scope) ? 'colour' : 'other')
+  /** The paint of each value a call to a script's own function hands back (`record.paints`, stamped by `defineFunction`). */
+  const tuplePaintsOf = (node) => {
+    const rec = !atObjectDoor && node && node.type === 'call' && fnByName.has(node.name) ? functions[fnByName.get(node.name)] : null
+    return rec && rec.name === node.name && Array.isArray(rec.paints) ? rec.paints : null
+  }
+  /** The same for a function's last line: a bracket list, or a call that hands several on. */
+  const paintsHandedOn = (node, scope) => (atObjectDoor || !node ? null
+    : node.type === 'collection' && Array.isArray(node.elements) ? node.elements.map((x) => paintOf(x, scope)) : tuplePaintsOf(node))
   /** W4-T12 - record what one leaf of a value block yields (see `armAssignerFor`). */
   const tallyPaintLeaf = (sink, node, scope) => {
+    // ⭐ a block that yields several values keeps one tally per value (`[up, dn] = switch scheme`)
+    if (sink.paints) {
+      const each = node && node.type === 'collection' && Array.isArray(node.elements) ? node.elements : null
+      const given = each ? each.map((x) => paintOf(x, scope)) : tuplePaintsOf(node)
+      sink.paints.forEach((t, k) => { t[(given && given[k]) || 'other'] += 1 })
+      return
+    }
     const t = sink.paint
     if (!t) return
     if (isBuiltinNa(node, scope)) t.na += 1
@@ -15775,13 +15821,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       ? (valuelessEndOf(head) || (!atObjectDoor && !isBindingHeader(ht) ? voidReceiverCallOf(ht, scope) : null))
       : null
     if (end) {
-      if (sink.paint) sink.paint.other += 1
+      tallyOther(sink)
       noteValueless(vstate, end, label, at)
       for (const s of lowerStmts(lines.slice(h), scope)) body.push(s)
       return body
     }
     if (isBindingHeader(ht)) {
-      if (sink.paint) sink.paint.other += 1
+      tallyOther(sink)
       for (const s of lowerStmts(lines.slice(h), scope)) body.push(s)
       const vals = boundValuesOf(ht, scope)
       // ⭐ SMALL BUILT-INS — an arm that ends by writing a field (`z.state := s`) yields nothing this lane carries: the helper is
@@ -15836,7 +15882,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       body.push(assign(sink.slots[0], value))
       return body
     }
-    if (sink.paint) sink.paint.other += 1
+    if (sink.paints) tallyPaintLeaf(sink, node, scope)
+    else tallyOther(sink)
     const lowered = inArm(body, () => (node && node.type === 'collection' ? lowerResult(node, scope)
       : lowerExpr(node, scope, { multi: true })))
     const gives = arityOfLowered(lowered)
@@ -15937,6 +15984,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // per sink, shared by every nested arm, read by the binding / function that
     // owns the sink to decide whether the block's value is a colour.
     if (!sink.paint) sink.paint = { colour: 0, na: 0, other: 0 }
+    if (!sink.paints && !atObjectDoor && sink.slots.length > 1) sink.paints = sink.slots.map(() => ({ colour: 0, na: 0, other: 0 }))
     const mk = (sub, atTok) => {
       const lines = sub || []
       if (!lines.length) {
@@ -15956,6 +16004,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐ W34-I6b: the function-body state this block's value flows into (`discarded`: never read)
     mk.vstate = vstate
     mk.paint = sink.paint
+    mk.paints = sink.paints
     // ⭐ W4-T14: the value an UNMATCHED v6 `bool` block yields (`false`); one slot only
     // (engine 135: or the elements of a tuple `which` marks as bools)
     mk.falseFallback = (which) => sink.slots.filter((s, k) => which[k]).map((s) => assign(s, num(0)))
@@ -18500,6 +18549,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             for (const s of lowerSwitchInto(st.sub, toks.slice(eqAt + 2), scope, mkArm,
               `[${nameToks.map((nt) => nt.value).join(', ')}] =`, tupBlk)) out.push(s)
           }
+          if (mkArm.paints) mkArm.paints.forEach((t, k) => { if (paintIsColour(t)) setSlotTy(tslots[k], makeTy('colour')) })
           continue
         }
         const rhs = parseWholeExpression(toks.slice(eqAt + 1))
@@ -18545,6 +18595,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               const ty = el && el.kind === EXPR.READ ? slotTy(el.slot) : null
               if (ty && isCollectionTy(ty)) setSlotTy(slotsOut[k], plainTy(ty))
             })
+          }
+          // ⭐⭐ THE COLOURS UNIT — and a value the function hands back as a colour is one under its new name
+          const paints = functions[lowered.fn] ? functions[lowered.fn].paints : null
+          if (paints && paints.length === slotsOut.length) {
+            paints.forEach((p, k) => { if (p === 'colour' && !slotTy(slotsOut[k])) setSlotTy(slotsOut[k], makeTy('colour')) })
           }
         }
         out.push(destructure(slotsOut, lowered))
@@ -19710,6 +19765,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       let result = null
       // W4-T12 - whether the RESULT is provably a colour (`holdsColour`'s call arm)
       let resultColour = false
+      let resultPaints = null
       // W4-T15: A ONE-LINE BODY THAT IS A BINDING OR COMMA STATEMENTS
       // (`f(x) => a = x * 2`, `ma(x) => a = 0., a := x + 1, a * 2`) is read as the
       // same statement list an indented body is, by this reader only.
@@ -19809,6 +19865,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const label = chainAt >= 0 ? `${nameTok.value}(…) => if …` : `${nameTok.value}(…) =>`
           body = lowerBlockValue(lines, fnScope, fnSink, label, nameTok, vstate)
           resultColour = n === 1 && paintIsColour(fnSink.paint)
+          if (fnSink.paints) resultPaints = fnSink.paints.map((t) => (paintIsColour(t) ? 'colour' : t.other ? 'other' : 'na'))
           if (vstate.valueless) {
             record.valueless = true
             record.valuelessEnd = vstate.end === 'loop' ? null : vstate.end
@@ -19878,6 +19935,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               const lastNode = parseWholeExpression(lt)
               result = lowerFrameResult(lastNode, fnScope, (h) => { body = body.concat(h) })
               resultColour = holdsColour(lastNode, fnScope)
+              resultPaints = paintsHandedOn(lastNode, fnScope)
             } catch (err) {
               // ⭐ C47 — THE SHARED FRAME CANNOT CHOOSE THE ARM (the subject is a
               // slot there), so the refusal it always gave is HELD for the call
@@ -19895,6 +19953,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const inlineNode = parseWholeExpression(toks.slice(arrow + 1))
         result = lowerFrameResult(inlineNode, fnScope, (h) => { body = body.concat(h) })
         resultColour = holdsColour(inlineNode, fnScope)
+        resultPaints = paintsHandedOn(inlineNode, fnScope)
       }
       if (endedValueless !== null) {
         record.valueless = true
@@ -19906,6 +19965,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       record.body = record.prologue && record.prologue.length ? [...record.prologue, ...body] : body
       record.result = result
       record.colour = resultColour
+      if (resultPaints && record.returns !== 0) record.paints = resultPaints
       // ⭐ HOW MANY VALUES THIS FUNCTION HANDS BACK. A destructuring compares
       // its own name count against this, so a mismatch is named at the call
       // rather than discovered as a stack that does not balance.
@@ -20514,13 +20574,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  copy is shared by every call site of the same key while each site keeps its own call site
    *  (so its own persistent locals).
    *
-   *  ⛔ Only a definition the shared frame refused at `runtime:colour` naming untyped parameters
-   *  (`colourRefusal`), only where EVERY parameter that refusal named receives a colour here, and
+   *  ⭐⭐ THE COLOURS UNIT (2026-12-23) — whichever way the refusal was reached: the parameter itself, a name worked out from it
+   *  (`c = up ? base : base2`), its past, or another helper it is handed to. Every untyped parameter that receives a colour here is
+   *  one in the copy, which is Pine's own rule; a copy that still meets something that is no colour says so.
+   *  ⛔ Only a definition the shared frame refused at `runtime:colour`, only where an untyped parameter receives a colour here, and
    *  never inside a request's value or at the object door. A copy that refuses again keeps that
    *  refusal (thrown). `null` = the held refusal stands. */
   const colourSpecialisation = (node, scope, held) => {
     if (atObjectDoor || inRequestValue || !held || held.guard !== 'runtime:colour') return null
-    if (!Array.isArray(held.colourParams) || !held.colourParams.length) return null
     const def = deferredFnDefs.get(node.name)
     const params = fnParamNamesByName.get(node.name)
     if (!def || !Array.isArray(params)) return null
@@ -20529,7 +20590,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const typed = paramTypeHeads(def.toks, def.arrow)
     const colourParams = new Set()
     params.forEach((p, i) => { if (!typed.has(p) && holdsColour(argNode(given[i]), scope)) colourParams.add(p) })
-    if (!held.colourParams.every((p) => colourParams.has(p))) return null
+    if (!colourParams.size) return null
     const key = `${node.name}|colour:${[...colourParams].sort().join(',')}${perRunNext ? '|per run' : ''}`
     let rec = specialisations.get(key)
     if (!rec) {
@@ -20654,7 +20715,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // `tone(20)` compiles a copy whose result is a colour (`record.colour`, the same verdict a shared frame's
     // record carries), and the plot it colours was withheld "not an expression this lane reads as a colour"
     // because only a `runtime:colour` hold was asked. The call arm's own order: the window copy first.
-    const heldColour = held.guard === 'runtime:colour' && Array.isArray(held.colourParams)
+    const heldColour = held.guard === 'runtime:colour'
     const heldWindow = held.guard === 'runtime:history-dynamic-offset'
     if (!heldColour && !heldWindow) return false
     try {
