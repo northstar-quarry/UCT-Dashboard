@@ -143,7 +143,7 @@ export default function CellChartHeader({
   })
 
   return (
-    <div ref={headRef} className={`${wsStyles.widgetIntegrated} ${className}`} style={headStyle} {...rootProps}>
+    <div ref={headRef} className={`${wsStyles.widgetIntegrated} ${wsStyles.cellHead} ${className}`} style={headStyle} {...rootProps}>
       <ChartIdentityRow
         rootRef={identityRef}
         sym={sym || ''}
