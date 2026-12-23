@@ -153,8 +153,10 @@ def test_the_committed_admitted_set_is_the_evidence_supported_one():
         "method-def",
         # coordinator rulings 2026-11-13: the one evidence rule, no exceptions in either direction;
         # distinct script families, at least one community script (generics: probes only, out);
-        # the array namespace on its own evidence (matrix and map have none)
+        # the array namespace on its own evidence (matrix has none)
         "while", "typed-array", "method-call", "collections:array",
+        # maps (2026-12-22): swiftedge (community, held by licence) and our vw-w6-forin-map, both MATCH at engine 130
+        "collections:map",
         # COND-TA (U2, engine 58, 2026-11-15): conditional ta.* is exact-or-refused-by-name on the
         # runtime lane; 7 captures / 4 community scripts (`ast/condTaLanes.test.js` for the machinery)
         "conditional-ta",
@@ -322,16 +324,15 @@ def test_C3_an_id_outside_the_vocabulary_counts_missing(tmp_path, monkeypatch, o
         rt._reset_capability_cache(persisted=True)
 
 
-def test_C1_a_matrix_or_map_script_is_withheld(on, monkeypatch):
-    """The collection namespaces are admitted on their own evidence: matrix and map have none."""
+def test_C1_a_matrix_script_is_withheld_and_a_map_script_is_not(on, monkeypatch):
+    """The collection namespaces are admitted on their own evidence: map has it (2026-12-22), matrix has none."""
     # fresh detector runs back to back: this rail is admission POLICY, not the duty cycle (the GATE
     # rails test the cool-down). Without this the 2nd run can land inside the 1st one's cool-down
     # (2 x its run time, no floor) and answer pending: red on every Linux runner, green on Windows.
     monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)
-    for body, cap in (("m = matrix.new<float>(2, 2)\n", "collections:matrix"),
-                      ("var mp = map.new<string, float>()\n", "collections:map")):
-        ok, missing = rt.capability_admitted(MEMBER_COPY + body)
-        assert not ok and cap in missing, (cap, missing)
+    ok, missing = rt.capability_admitted(MEMBER_COPY + "m = matrix.new<float>(2, 2)\n")
+    assert not ok and "collections:matrix" in missing, missing
+    assert rt.capability_admitted(MEMBER_COPY + "var mp = map.new<string, float>()\n") == (True, [])
     gauss = (ROOT / "corpus" / "committed").glob("one-sided-gaussian-support-resistance-rate-loxx__*.pine")
     src = next(gauss).read_text(encoding="utf-8")
     ok, missing = rt.capability_admitted(src)
