@@ -77,6 +77,8 @@ AUTH_SWEEP = (
     ("app_push_devices", "DELETE FROM app_push_devices WHERE user_id = ?"),
     ("app_push_prefs", "DELETE FROM app_push_prefs WHERE user_id = ?"),
     ("app_push_settings", "DELETE FROM app_push_settings WHERE user_id = ?"),
+    # A Community notification sent to the member while their purge ran (the throttle's row, push_senders.py).
+    ("push_community_sends", "DELETE FROM push_community_sends WHERE user_id = ?"),
     # A lock-screen watch registered on a stale session after the purge (uct-ios lane L): its push token
     # must not keep receiving a deleted member's symbol and alert level.
     ("app_live_activities", "DELETE FROM app_live_activities WHERE user_id = ?"),

@@ -284,12 +284,18 @@ export function latchRuntimeAdmission(hash, verdict) {
   const h = typeof hash === 'string' ? hash.toLowerCase() : ''
   if (!/^[0-9a-f]{64}$/.test(h) || !verdict || typeof verdict.admitted !== 'boolean') return
   const had = _verdicts.get(h)
-  if (!had || had.admitted !== verdict.admitted || had.historyOnly !== (verdict.historyOnly === true)) bumpState()
+  // ⭐ ENGINE 130 — which parts of Pine the script uses that no comparison admits yet (the server's `missing` ids), so
+  // the member can be told what the script waits for (`decisiveReason.js`). Words only: nothing is admitted by them.
+  const missing = !verdict.admitted && Array.isArray(verdict.missing)
+    ? verdict.missing.filter((id) => typeof id === 'string' && id) : []
+  if (!had || had.admitted !== verdict.admitted || had.historyOnly !== (verdict.historyOnly === true)
+    || (had.missing || []).join() !== missing.join()) bumpState()
   _verdicts.delete(h)
   _pendingReasons.delete(h)      // a verdict is not pending: whatever the last pending answer said no longer holds
   const historyOnlyIds = Array.isArray(verdict.historyOnlyIds)
     ? verdict.historyOnlyIds.filter((id) => typeof id === 'string' && id) : []
-  _verdicts.set(h, { admitted: verdict.admitted, historyOnly: verdict.historyOnly === true, historyOnlyIds, at: Date.now() })
+  _verdicts.set(h, { admitted: verdict.admitted, historyOnly: verdict.historyOnly === true, historyOnlyIds,
+    ...(missing.length ? { missing } : {}), at: Date.now() })
   while (_verdicts.size > RUNTIME_ADMISSION_MAX) _verdicts.delete(_verdicts.keys().next().value)
   notifyRuntimeLists()          // ⭐ a verdict that lands later changes the answer too
 }
@@ -356,7 +362,7 @@ export function requestRuntimeAdmission(source, _attempt = 0) {
         const historyOnly = d.historyOnly !== undefined
           && !(Array.isArray(d.historyOnly) && d.historyOnly.length === 0)
         const historyOnlyIds = Array.isArray(d.historyOnly) ? d.historyOnly.filter((id) => typeof id === 'string') : []
-        latchRuntimeAdmission(h, { admitted: d.admitted === true, historyOnly, historyOnlyIds })
+        latchRuntimeAdmission(h, { admitted: d.admitted === true, historyOnly, historyOnlyIds, missing: d.missing })
         return _verdicts.get(h) || null
       })
       .catch(noAdmissionVerdict)

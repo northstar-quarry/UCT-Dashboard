@@ -1,0 +1,255 @@
+//@version=4
+study("Hist Check 7", overlay = false)
+up = close > open
+x = high - close - 0.5
+d = close - open
+var float G = 0.0
+G := G + 1
+f1(x) =>
+    float r = na
+    if x > 0
+        r := x[1]
+    r
+f2(x) =>
+    y = x * 2
+    float r = na
+    if x > 0
+        r := y[1]
+    r
+f6(x) =>
+    y = x * 2
+    y[2]
+f8() => bar_index[1]
+f9() => G[1]
+f_sma(t, s) =>
+    float r = na
+    if t > 0
+        r := sma(s, 5)
+    r
+f_ema(t, s) =>
+    float r = na
+    if t > 0
+        r := ema(s, 5)
+    r
+f_rma(t, s) =>
+    float r = na
+    if t > 0
+        r := rma(s, 5)
+    r
+f_stdev(t, s) =>
+    float r = na
+    if t > 0
+        r := stdev(s, 5)
+    r
+f_median(t, s) =>
+    float r = na
+    if t > 0
+        r := median(s, 5)
+    r
+f_sum(t, s) =>
+    float r = na
+    if t > 0
+        r := sum(s, 5)
+    r
+f_vwma(t, s) =>
+    float r = na
+    if t > 0
+        r := vwma(s, 5)
+    r
+f_atr(t, s) =>
+    float r = na
+    if t > 0
+        r := atr(5)
+    r
+f_cum(t, s) =>
+    float r = na
+    if t > 0
+        r := cum(s)
+    r
+f_roc(t, s) =>
+    float r = na
+    if t > 0
+        r := roc(s, 2)
+    r
+f_xo(t, s) =>
+    float r = na
+    if t > 0
+        r := crossover(s, open) ? 1 : 0
+    r
+f_xu(t, s) =>
+    float r = na
+    if t > 0
+        r := crossunder(s, open) ? 1 : 0
+    r
+f_since(t, s) =>
+    float r = na
+    if t > 0
+        r := barssince(s > high[1])
+    r
+f_when(t, s) =>
+    float r = na
+    if t > 0
+        r := valuewhen(s > high[1], s, 1)
+    r
+f_chg(t, s) =>
+    float r = na
+    if t > 0
+        r := change(s)
+    r
+f_mom(t, s) =>
+    float r = na
+    if t > 0
+        r := mom(s, 2)
+    r
+f_hi(t, s) =>
+    float r = na
+    if t > 0
+        r := highest(s, 5)
+    r
+f_lob(t, s) =>
+    float r = na
+    if t > 0
+        r := lowestbars(s, 5)
+    r
+f_ris(t, s) =>
+    float r = na
+    if t > 0
+        r := rising(s, 2) ? 1 : 0
+    r
+f_fal(t, s) =>
+    float r = na
+    if t > 0
+        r := falling(s, 2) ? 1 : 0
+    r
+f_hma(t, s) =>
+    float r = na
+    if t > 0
+        r := hma(s, 9)
+    r
+f_rsi(t, s) =>
+    float r = na
+    if t > 0
+        r := rsi(s, 5)
+    r
+f_wma(t, s) =>
+    float r = na
+    if t > 0
+        r := wma(s, 5)
+    r
+f_swma(t, s) =>
+    float r = na
+    if t > 0
+        r := swma(s)
+    r
+f_prank(t, s) =>
+    float r = na
+    if t > 0
+        r := percentrank(s, 5)
+    r
+f_cci(t, s) =>
+    float r = na
+    if t > 0
+        r := cci(s, 5)
+    r
+f_mfi(t, s) =>
+    float r = na
+    if t > 0
+        r := mfi(s, 5)
+    r
+e_sma = f_sma(d, close)
+e_ema = f_ema(d, close)
+e_rma = f_rma(d, close)
+e_stdev = f_stdev(d, close)
+e_median = f_median(d, close)
+e_sum = f_sum(d, close)
+e_vwma = f_vwma(d, close)
+e_atr = f_atr(d, close)
+e_cum = f_cum(d, close)
+e_roc = f_roc(d, close)
+e_xo = f_xo(d, close)
+e_xu = f_xu(d, close)
+e_since = f_since(d, close)
+e_when = f_when(d, close)
+e_chg = f_chg(d, close)
+e_mom = f_mom(d, close)
+e_hi = f_hi(d, close)
+e_lob = f_lob(d, close)
+e_ris = f_ris(d, close)
+e_fal = f_fal(d, close)
+e_hma = f_hma(d, close)
+e_rsi = f_rsi(d, close)
+e_wma = f_wma(d, close)
+e_swma = f_swma(d, close)
+e_prank = f_prank(d, close)
+e_cci = f_cci(d, close)
+e_mfi = f_mfi(d, close)
+float c1 = na
+float c2 = na
+float c6 = na
+float c8 = na
+float c9 = na
+if up
+    c1 := f1(x)
+    c2 := f2(x)
+    c6 := f6(close)
+    c8 := f8()
+    c9 := f9()
+plot(e_sma, "E_sma")
+plot(e_ema, "E_ema")
+plot(e_rma, "E_rma")
+plot(e_stdev, "E_stdev")
+plot(e_median, "E_median")
+plot(e_sum, "E_sum")
+plot(e_vwma, "E_vwma")
+plot(e_atr, "E_atr")
+plot(e_cum, "E_cum")
+plot(e_roc, "E_roc")
+plot(e_xo, "E_xo")
+plot(e_xu, "E_xu")
+plot(e_since, "E_since")
+plot(e_when, "E_when")
+plot(e_chg, "E_chg")
+plot(e_mom, "E_mom")
+plot(e_hi, "E_hi")
+plot(e_lob, "E_lob")
+plot(e_ris, "E_ris")
+plot(e_fal, "E_fal")
+plot(e_hma, "E_hma")
+plot(e_rsi, "E_rsi")
+plot(e_wma, "E_wma")
+plot(e_swma, "E_swma")
+plot(e_prank, "E_prank")
+plot(e_cci, "E_cci")
+plot(e_mfi, "E_mfi")
+plot(up ? sma(close, 5) : na, "A_sma")
+plot(up ? ema(close, 5) : na, "A_ema")
+plot(up ? rma(close, 5) : na, "A_rma")
+plot(up ? stdev(close, 5) : na, "A_stdev")
+plot(up ? median(close, 5) : na, "A_median")
+plot(up ? sum(close, 5) : na, "A_sum")
+plot(up ? vwma(close, 5) : na, "A_vwma")
+plot(up ? atr(5) : na, "A_atr")
+plot(up ? cum(close) : na, "A_cum")
+plot(up ? roc(close, 2) : na, "A_roc")
+plot(up ? crossover(close, open) ? 1 : 0 : na, "A_xo")
+plot(up ? crossunder(close, open) ? 1 : 0 : na, "A_xu")
+plot(up ? barssince(close > high[1]) : na, "A_since")
+plot(up ? valuewhen(close > high[1], close, 1) : na, "A_when")
+plot(up ? change(close) : na, "A_chg")
+plot(up ? mom(close, 2) : na, "A_mom")
+plot(up ? highest(close, 5) : na, "A_hi")
+plot(up ? lowestbars(close, 5) : na, "A_lob")
+plot(up ? rising(close, 2) ? 1 : 0 : na, "A_ris")
+plot(up ? falling(close, 2) ? 1 : 0 : na, "A_fal")
+plot(up ? hma(close, 9) : na, "A_hma")
+plot(up ? rsi(close, 5) : na, "A_rsi")
+plot(up ? wma(close, 5) : na, "A_wma")
+plot(up ? swma(close) : na, "A_swma")
+plot(up ? percentrank(close, 5) : na, "A_prank")
+plot(up ? cci(close, 5) : na, "A_cci")
+plot(up ? mfi(close, 5) : na, "A_mfi")
+plot(c1, "C1")
+plot(c2, "C2")
+plot(c6, "C6")
+plot(c8, "C8")
+plot(c9, "C9")

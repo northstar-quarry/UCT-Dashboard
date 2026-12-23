@@ -132,6 +132,7 @@ import { attachDragStartFollow } from './chart/dragStartFollow'
 import EarningsMarkerPopover from './chart/EarningsMarkerPopover'
 import IpoFirstTradeTag from './chart/IpoFirstTradeTag'
 import { createEarningsBadgePrimitive } from './chart/earningsBadgePrimitive'
+import { badgeScale } from './chart/badgeScale'
 import { ThinVolumeSeries } from './chart/thinVolumeSeries'
 import PatternOverlay from './chart/PatternOverlay'
 import ChartIqOverlay from './chart/chartIq/ChartIqOverlay'
@@ -3388,6 +3389,9 @@ export const SESSION_EXT_COLOR = '#f5a623'  // pre/post-market price tag (Tradin
 // label instead of stacked above it. Below this the word would cover the newest
 // candles — the phone complaint that produced the stacked layout in the first place.
 export const SESSION_TAG_INLINE_MIN_PLOT_W = 420
+// On a resize the word changes place only this far past the threshold: the plot narrows and widens by a few px as a price
+// label gains or loses a digit in a pan, and a chart sitting on 420 must not swap layouts (and re-render) on each of them.
+const SESSION_TAG_INLINE_SLACK_W = 30
 const SESSION_PREVIEW_COLOR = '#d8d6cf'  // muted (not-bright) white for the pre-market preview daily candle
 const _candleRgba = (up, a) => `rgba(${up ? MB_UP_RGB : MB_DOWN_RGB},${a})`
 // Re-express any hex / rgb / rgba color at the given alpha (for the MA tail fade).
@@ -6766,14 +6770,28 @@ function StockChartBody({
   // Measured off the time-scale (plot) width, re-read whenever the chart resizes —
   // `overlayBounds` is the existing signal for that.
   const [extTagInline, setExtTagInline] = useState(true)
+  const extTagInlineRef = useRef(true)     // the choice in force: a read that changes nothing never reaches React
   useEffect(() => {
     const chart = chartRef.current
-    if (!chartReady || !chart) return
-    let w = 0
-    try { w = chart.timeScale().width() || 0 } catch { w = 0 }
-    if (!w) return                       // mid-swap: keep the current choice
-    const next = w >= SESSION_TAG_INLINE_MIN_PLOT_W
-    setExtTagInline((prev) => (prev === next ? prev : next))
+    if (!chartReady || !chart) return undefined
+    const read = (slack) => {
+      let w = 0
+      try { w = chart.timeScale().width() || 0 } catch { w = 0 }
+      if (!w) return                       // mid-swap: keep the current choice
+      const was = extTagInlineRef.current
+      const next = w >= SESSION_TAG_INLINE_MIN_PLOT_W + (was ? -slack : slack)
+      if (next === was) return
+      extTagInlineRef.current = next
+      setExtTagInline(next)
+    }
+    const onResize = () => read(SESSION_TAG_INLINE_SLACK_W)
+    read(0)
+    // (2026-12-22) and on the chart's own resize: `overlayBounds` moves only while an index pane is up, so a breadth or
+    // Multi Chart card that changed size kept the layout of the size it was born at (the word cut off on wide cards, over
+    // the newest candles on narrow ones).
+    let ts = null
+    try { ts = chart.timeScale(); ts.subscribeSizeChange(onResize) } catch { return undefined }
+    return () => { try { ts.unsubscribeSizeChange(onResize) } catch { /* chart gone */ } }
   }, [chartReady, overlayBounds])
 
   // ── Today-pack: keep today's whole-market developing bar warm ─────────────
@@ -8746,10 +8764,11 @@ function StockChartBody({
         // badge WOULD occupy — pinned to the right edge, bottom row of the price pane
         // (mirrors earningsBadgePrimitive: x = plotW - w/2 - 4, rowTop = paneH - 6 - h)
         // — so the button sits identically whether or not a symbol has earnings.
-        const PILL_W = 20, PILL_H = 17, ROW_BOTTOM = 6
         let paneH = contH
         try { const panes = chart.panes?.(); if (panes && panes[0]?.getHeight) paneH = panes[0].getHeight() } catch { /* */ }
         const plotW = contW - axisW
+        const k = badgeScale(plotW, paneH)
+        const PILL_W = 20 * k, PILL_H = 17 * k, ROW_BOTTOM = 6 * k
         left = (plotW - PILL_W / 2 - 4) - BTN / 2
         top = (paneH - ROW_BOTTOM - PILL_H) - BTN - GAP
       }
@@ -11712,13 +11731,15 @@ function StockChartBody({
     if (!sessionTagsActive || !__heavy.filteredBars?.length) return null
     const effUp = boldCandles ? mbUp : modelBookLook ? BOLD_UP : cs.candles.upColor
     const effDown = boldCandles ? mbDown : modelBookLook ? BOLD_DOWN : cs.candles.downColor
-    return computeSessionTagLines({
+    const lines = computeSessionTagLines({
       rthBars: __heavy.filteredBars, extTitle: _extTagWord, extPrice,
       upColor: effUp, downColor: effDown, extColor: SESSION_EXT_COLOR,
     })
+    // A sheet's small card (compactAxes) has no room for the ext price and its word beside the close: the close alone.
+    return compactAxes && !extTagInline ? lines.filter((l) => l._sessionTag !== 'ext') : lines
   }
   const sessionTagLines = useMemo(() => _sessionTagLinesFor(sessionExtPrice),
-    [sessionTagsActive, filteredBars, _extTagWord, sessionExtPrice, boldCandles, modelBookLook, cs.candles.upColor, cs.candles.downColor])  // eslint-disable-line react-hooks/exhaustive-deps
+    [sessionTagsActive, filteredBars, _extTagWord, sessionExtPrice, compactAxes, extTagInline, boldCandles, modelBookLook, cs.candles.upColor, cs.candles.downColor])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Intraday (1m..1h) version of the Pre/Post tag. ONE tag only, by owner request:
   // during pre/post the price scale carries just the orange Pre/Post price — no
@@ -22302,7 +22323,7 @@ function StockChartBody({
   }
   useEffect(() => {
     if (typeof onDateNavApi !== 'function') return undefined
-    onDateNavApi({ goToDate, goToYear, stepBar, ensureFullHistory, getDateMeta, applyRange, restoreView, finishSplit, resetView: () => resetViewRef.current?.(), frameRange: (key) => frameRangeRef.current?.(key) === true, setIndicatorsHidden, autoScale: () => autoScaleRef.current?.(), zoom: (z) => zoomTimeAxis(chartRef.current, !!z?.out, z?.steps), positionCalc, replay: replayDo })
+    onDateNavApi({ goToDate, goToYear, stepBar, ensureFullHistory, getDateMeta, applyRange, restoreView, finishSplit, resetView: () => resetViewRef.current?.(), frameRange: (key) => frameRangeRef.current?.(key) === true, setIndicatorsHidden, autoScale: () => autoScaleRef.current?.(), zoom: (z) => zoomTimeAxis(chartRef.current, !!z?.out, z?.steps), positionCalc, replay: replayDo, barsTail: (n) => (Array.isArray(filteredBarsRef.current) ? filteredBarsRef.current.slice(-Math.max(0, n | 0)) : []) })
     return () => onDateNavApi(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onDateNavApi, barCount, isValidating, fetchDepth, originLoading])
@@ -23221,7 +23242,8 @@ function StockChartBody({
             userSelect: 'none',
           }}
         >
-          {_extTagWord}
+          {/* the box is as wide as the price label under it: "Overnight" does not fit in it */}
+          {_extTagWord === 'Overnight' ? 'Night' : _extTagWord}
         </div>
       )}
       {/* ── Dark Pool volume profile bars — uses series.priceToCoordinate() to

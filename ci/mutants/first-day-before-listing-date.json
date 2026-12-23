@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The day a symbol's history starts (2026-12-22): a first bar up to 14 days before the vendor's listing date is the first trade where the deep read is exhausted and no older bar is known; an answer an older rule decided reaches the new one once, on the server, over the wire and in the browser; and no sentence says the bars start after the first bar, which nothing here can know. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "FDB-1",
+   "mutant": "a first bar any number of days before the listing date is accepted",
+   "file": "api/services/ticker_ipo.py",
+   "from": "    if abs(gap) > _MAX_GAP_DAYS:",
+   "to": "    if gap > _MAX_GAP_DAYS:",
+   "rail": "python -m pytest tests/test_ticker_ipo.py tests/test_reference_cache.py -q -p no:cacheprovider",
+   "expectRed": "test_first_trade_decision"
+  },
+  {
+   "id": "FDB-2",
+   "mutant": "an older FMP bar no longer refuses ours",
+   "file": "api/services/ticker_ipo.py",
+   "from": "(fmp_earliest < earliest or (gap > 0 and fmp_earliest != earliest))",
+   "to": "(gap > 0 and fmp_earliest != earliest)",
+   "rail": "python -m pytest tests/test_ticker_ipo.py tests/test_reference_cache.py -q -p no:cacheprovider",
+   "expectRed": "test_first_trade_decision"
+  },
+  {
+   "id": "FDB-3",
+   "mutant": "FMP starting at the official listing refuses an earlier tape",
+   "file": "api/services/ticker_ipo.py",
+   "from": "(gap > 0 and fmp_earliest != earliest)",
+   "to": "(fmp_earliest != earliest)",
+   "rail": "python -m pytest tests/test_ticker_ipo.py tests/test_reference_cache.py -q -p no:cacheprovider",
+   "expectRed": "test_first_trade_decision"
+  },
+  {
+   "id": "FDB-4",
+   "mutant": "an answer the old rule decided is never decided again",
+   "file": "api/services/ticker_ipo.py",
+   "from": " or hit.get(\"first_trade_rule\") != FIRST_TRADE_RULE)",
+   "to": ")",
+   "rail": "python -m pytest tests/test_ticker_ipo.py tests/test_reference_cache.py -q -p no:cacheprovider",
+   "expectRed": "decided_once_more"
+  },
+  {
+   "id": "FDB-5",
+   "mutant": "an answer that cannot change is asked again",
+   "file": "api/services/ticker_ipo.py",
+   "from": "    return whole is not True and (whole is None",
+   "to": "    return (whole is None",
+   "rail": "python -m pytest tests/test_ticker_ipo.py tests/test_reference_cache.py -q -p no:cacheprovider",
+   "expectRed": "cannot_change"
+  },
+  {
+   "id": "FDB-6",
+   "mutant": "a second process reads the deep history again",
+   "file": "api/services/ticker_ipo.py",
+   "from": "        if isinstance(kept, dict) and kept.get(\"first_trade_final\") is True and not outdated(kept):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_ticker_ipo.py tests/test_reference_cache.py -q -p no:cacheprovider",
+   "expectRed": "already_decided"
+  },
+  {
+   "id": "FDB-7",
+   "mutant": "FMP is read from the listing date only",
+   "file": "api/services/ticker_ipo.py",
+   "from": "        if earliest and earliest < list_date:",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_ticker_ipo.py tests/test_reference_cache.py -q -p no:cacheprovider",
+   "expectRed": "before_our_first_bar"
+  },
+  {
+   "id": "FDB-8",
+   "mutant": "a browser may keep an older rule's answer for a day",
+   "file": "api/routers/ticker_meta.py",
+   "from": "out.get(\"first_trade_final\") is True and not _ticker_ipo.outdated(out):",
+   "to": "out.get(\"first_trade_final\") is True:",
+   "rail": "python -m pytest tests/test_ticker_ipo.py tests/test_reference_cache.py -q -p no:cacheprovider",
+   "expectRed": "not_kept_and_is_the_leaders"
+  },
+  {
+   "id": "FDB-9",
+   "mutant": "this browser keeps the older rule's answer for its 30 days",
+   "file": "app/src/hooks/useTickerIpo.js",
+   "from": "    && d.first_trade_rule !== FIRST_TRADE_RULE\n",
+   "to": "    && false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/hooks/useTickerIpo.test.jsx",
+   "expectRed": "an answer an older rule decided is shown"
+  },
+  {
+   "id": "FDB-10",
+   "mutant": "a drawing note claims the bars do not start at the first trading day",
+   "file": "app/src/components/chart/engine/ast/objectLoss.js",
+   "from": "'runtime:history-start': \"this chart isn't known to start where TradingView's history of this symbol starts, and",
+   "to": "'runtime:history-start': \"this chart's bars don't start at the symbol's first trading day, and",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/listingStatement.test.js",
+   "expectRed": "no sentence claims"
+  },
+  {
+   "id": "FDB-11",
+   "mutant": "a value note claims the loaded bars start later",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "This chart\\'s loaded bars are not known to start there, so a `var` that '",
+   "to": "This chart\\'s loaded bars start later, so a `var` that '",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/listingStatement.test.js",
+   "expectRed": "no sentence claims"
+  },
+  {
+   "id": "FDB-12",
+   "mutant": "the plain note claims the first bar is not loaded",
+   "file": "app/src/components/chart/pane/plainChartNotes.js",
+   "from": "'Values that count from the symbol\\'s first bar are left out: we can\\'t confirm this chart starts there.'",
+   "to": "'Values that count from the symbol\\'s first bar are left out: that bar isn\\'t loaded.'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/listingStatement.test.js",
+   "expectRed": "no sentence claims"
+  }
+ ]
+}

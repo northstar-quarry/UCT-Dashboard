@@ -1,0 +1,39 @@
+//@version=6
+indicator("Hist Check 3", overlay = true, max_labels_count = 500, max_lines_count = 500, max_boxes_count = 500)
+up = close > open
+d = close - open
+q1(float x) =>
+    if x > 0
+        a = line.new(bar_index, low, bar_index + 1, low)
+        line.delete(a[1])
+    0
+q2(float x) =>
+    b = box.new(bar_index, x + 1, bar_index + 1, x)
+    box.delete(b[1])
+    0
+q3(string t, float p) =>
+    var label m = na
+    if p != p[1]
+        label.delete(m)
+        m := label.new(bar_index, p, t + str.tostring(p[1], "#.##"))
+    if p == p[1]
+        label.set_x(m, bar_index)
+    0
+q4(float p) =>
+    float old = na
+    if p > p[1]
+        old := p[1]
+        label.new(bar_index, p, "d" + str.tostring(old, "#.##"))
+    0
+q1(d)
+q3("e", math.round(close / 10) * 10)
+if up
+    q2(close)
+    q3("c", math.round(close / 10) * 10)
+    lb = label.new(bar_index, high, "g" + str.tostring(bar_index))
+    label.delete(lb[1])
+if bar_index > last_bar_index - 40
+    q4(close)
+plot(array.size(line.all), "LINES")
+plot(array.size(box.all), "BOXES")
+plot(array.size(label.all), "LABELS")

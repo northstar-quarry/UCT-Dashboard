@@ -380,7 +380,9 @@ describe('⛔ what 2F-2A does NOT do — every wall named', () => {
     // `ta.rsi` (`CARRIED.rsiPine`) over runtime state, so the specimens moved to
     // the nearest still-refused calls of the same two kinds: `ta.bbw` (a window
     // COMPOSITE) and `ta.cci` (a SHIPPED-IMPL builtin).
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.bbw(x, 5, 2))\n`).guard)
+    // ⭐ (engine 133) every one of those is executed now, held to TradingView (`historyPerRun.test.js`). `ta.dmiplusleg` is
+    // the windowed call with no reading over a script's own value.
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.dmiplusleg(x, 5))\n`).guard)
       .toBe('runtime:call-windowed-state')
   })
 })

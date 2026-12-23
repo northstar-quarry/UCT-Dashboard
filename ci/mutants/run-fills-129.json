@@ -1,0 +1,149 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "RF1",
+   "mutant": "a v4 band with no transp and a per-bar colour is drawn opaque",
+   "file": "app/src/components/chart/builder/memberPane/runFills.js",
+   "from": "const t = written !== null ? written : legacy ? V4_FILL_DEFAULT_TRANSP : 0",
+   "to": "const t = written !== null ? written : 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.runFills.test.js",
+   "expectRed": "transparency 90, on every bar"
+  },
+  {
+   "id": "RF2",
+   "mutant": "a v4 constant band with no transp is opaque",
+   "file": "app/src/components/chart/builder/memberPane/runFills.js",
+   "from": "legacy ? styleTransparencyOpacity(V4_FILL_DEFAULT_TRANSP) : 1",
+   "to": "1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "one written colour is the static band"
+  },
+  {
+   "id": "RF3",
+   "mutant": "a transparency over a colour with its own alpha is drawn on a guess",
+   "file": "app/src/components/chart/builder/memberPane/runFills.js",
+   "from": "if (t > 0 && ro.colourOpaque !== true) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "named, not guessed"
+  },
+  {
+   "id": "RF4",
+   "mutant": "edges drawn at different displacements are joined",
+   "file": "app/src/components/chart/builder/memberPane/runFills.js",
+   "from": "if (a.shift !== b.shift || (a.by || null) !== (b.by || null)) {",
+   "to": "if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "what moves the band is named"
+  },
+  {
+   "id": "RF5",
+   "mutant": "a band display set to none by a setting is ignored",
+   "file": "app/src/components/chart/builder/memberPane/runFills.js",
+   "from": "if (said[0].when) hiddenWhen = said[0].when",
+   "to": "if (false) hiddenWhen = said[0].when",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "a setting decides"
+  },
+  {
+   "id": "RF6",
+   "mutant": "the second run band of a shared plot replaces the first",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "const host = edges.find((k) => !bandOf.has(k)) || mint(f.upper)",
+   "to": "const host = edges[0]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "bands that share a plot are all drawn"
+  },
+  {
+   "id": "RF7",
+   "mutant": "the second formula-lane band of a shared plot is dropped again",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "if (!byKey.get(kb).fill) { carryBand(f, byKey.get(kb), ka); continue }",
+   "to": "if (!byKey.get(kb).fill) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "every band is drawn, each between its own two plots"
+  },
+  {
+   "id": "RF8",
+   "mutant": "a bar colour switched off by a setting is skipped as hidden",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "        if (p.hidden) return\n        const heldPaint",
+   "to": "        if (p.hidden || p.na) return\n        const heldPaint",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "is carried: nothing while the switch is off"
+  },
+  {
+   "id": "RF9",
+   "mutant": "a shape whose colour changes per bar is withheld",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  const c = ro && ro.colour\n  if (!c ||",
+   "to": "  if (o.kind !== 'plot') return why('x')\n  const c = ro && ro.colour\n  if (!c ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.runFills.test.js",
+   "expectRed": "every glyph TradingView draws, in its colour"
+  },
+  {
+   "id": "RF11",
+   "mutant": "show_last on a fill is ignored",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (unread) desc.unreadArg = unread.name",
+   "to": "if (false) desc.unreadArg = unread.name",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
+   "expectRed": "what moves the band is named"
+  },
+  {
+   "id": "RF12",
+   "mutant": "a cost move may take a band colour setting away",
+   "file": "app/src/components/chart/builder/memberPane/costRoute.js",
+   "from": "const gone = h.fillInputs.filter((k) => !r.inputs.includes(k))",
+   "to": "const gone = []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/costRoute.test.js",
+   "expectRed": "takes a band's colour setting away"
+  },
+  {
+   "id": "RF13",
+   "mutant": "a plot that carries a band is left out of the cost comparison",
+   "file": "app/src/components/chart/builder/memberPane/costRoute.js",
+   "from": "if (!isObj(p) || p.hidden || p.style === 'hlines') continue",
+   "to": "if (!isObj(p) || p.hidden || p.fill || p.style === 'hlines') continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/costRoute.test.js",
+   "expectRed": "compared as a plot"
+  },
+  {
+   "id": "RF14",
+   "mutant": "the editor repeats the formula lane's \"not drawn\" for a band the run draws",
+   "file": "app/src/components/chart/builder/editorStatus.js",
+   "from": "pane.fillLinesAnswered.includes(line)) continue",
+   "to": "false) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/editorStatus.test.js",
+   "expectRed": "a fill of a runtime document withheld by name is ONE withheld value, on its line"
+  },
+  {
+   "id": "RF15",
+   "mutant": "a v1-v4 band coloured per bar keeps drawing solid",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (isLegacyPineVersion(ctx && ctx.version) && !Number.isFinite(pres.opacity) && !pres.colorGradient",
+   "to": "if (false && !Number.isFinite(pres.opacity) && !pres.colorGradient",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/perBarBandDefaultTransparency.test.js",
+   "expectRed": "v4 and older take 90"
+  },
+  {
+   "id": "RF16",
+   "mutant": "a v5 / v6 band coloured per bar takes the old default",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (isLegacyPineVersion(ctx && ctx.version) && !Number.isFinite(pres.opacity) && !pres.colorGradient",
+   "to": "if (!Number.isFinite(pres.opacity) && !pres.colorGradient",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/perBarBandDefaultTransparency.test.js",
+   "expectRed": "v5 and v6 stay solid, and what the script writes wins"
+  },
+  {
+   "id": "RF17",
+   "mutant": "what the script writes is overruled by the default",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (isLegacyPineVersion(ctx && ctx.version) && !Number.isFinite(pres.opacity) && !pres.colorGradient",
+   "to": "if (isLegacyPineVersion(ctx && ctx.version) && !pres.colorGradient",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/perBarBandDefaultTransparency.test.js",
+   "expectRed": "v5 and v6 stay solid, and what the script writes wins"
+  }
+ ]
+}

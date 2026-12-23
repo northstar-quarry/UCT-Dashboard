@@ -45,7 +45,7 @@ function renewLine(sub) {
 }
 
 /** { [sectionId]: string[] } — two short lines per tile. */
-export function homeStatus({ user, plan, trial, subscription, prefs = {}, twoFactor, push }) {
+export function homeStatus({ user, plan, trial, subscription, prefs = {}, twoFactor, push, sells = true }) {
   const sound = prefs.alert_sound === 'off'
     ? 'Sound off'
     : `Sound: ${ALERT_SOUNDS.find((s) => s.key === prefs.alert_sound_type)?.label || 'Chime'}`
@@ -56,7 +56,8 @@ export function homeStatus({ user, plan, trial, subscription, prefs = {}, twoFac
       twoFactor === true ? 'Two-factor on' : twoFactor === false ? 'Two-factor off' : 'Profile, password, sign-in',
       user?.email_verified === false ? 'Email not verified' : 'Signed-in devices',
     ],
-    billing: [planLine({ user, plan, trial }), renewLine(subscription) || 'Invoices and referrals'],
+    // inside the phone apps there are no invoices or referral rewards to point at (lib/billingMode.js)
+    billing: [planLine({ user, plan, trial }), renewLine(subscription) || (sells ? 'Invoices and referrals' : 'AI allowance')],
     notifications: [sound, pushLine],
     privacy: ['Download your data', 'Backup and restore'],
     appearance: [themeName(prefs.theme_choice || prefs.theme || 'oled'), `${APP_THEMES.length + 3} themes`],

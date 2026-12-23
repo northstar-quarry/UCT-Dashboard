@@ -366,7 +366,8 @@ class TestFanOut:
 
     def test_off_is_still_exactly_web_push_dispatch(self, monkeypatch):
         got = []
-        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None: got.append((uid, t, b, url, tag)) or True)
+        monkeypatch.setattr(wp, "dispatch", lambda uid, t, b, url=None, tag=None, category=None:
+                            got.append((uid, t, b, url, tag)) or True)
         assert pf.dispatch("u1", "T", "B", url="/x", tag="t", category="scan_alerts", actions=INDICATOR) is True
         assert got == [("u1", "T", "B", "/x", "t")]
 

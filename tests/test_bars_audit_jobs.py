@@ -90,7 +90,7 @@ def test_a_daily_request_is_not_recorded(volume):
 def test_in_the_jobs_process_the_freshness_alert_watches_the_leaders_set(volume, monkeypatch):
     """⭐ THE ALERT-POPULATION RAIL: moved, the alert must see the same tickers, not an empty set."""
     from api.services import bars_sqlite, chart_health_alerts
-    for t in ("AAA", "BBB"):
+    for t in ("AAA", "BBB", "CCC", "DDD", "EEE"):          # MIN_VIEWED_TICKERS: fewer is logged, not paged
         bars_fetch._record_intraday_request(t, "5")
     bars_fetch.persist_hot_intraday(force=True)
     with bars_fetch._recent_intraday_lock:
@@ -107,7 +107,7 @@ def test_in_the_jobs_process_the_freshness_alert_watches_the_leaders_set(volume,
     bca._run_5min_check()
     hot = [e for e in emitted if e[0] == "intraday_hotset_stale"]
     assert hot, "the moved alert watched an empty set"
-    assert hot[0][2]["checked"] == 2
+    assert hot[0][2]["checked"] == 5
 
 
 # ── the move itself ─────────────────────────────────────────────────────────

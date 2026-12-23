@@ -128,6 +128,10 @@ NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
     "strategy-decl": "the assistant writes indicators; a strategy is a different document with its own gates",
     "obj:linefill": ("admitted for a member's own pasted script on the runtime lane (PARITY UNIT LF); the assistant's "
                      "drawing vocabulary does not teach line fills yet, so it never writes one"),
+    # (2026-12-22) matrices: a wording ships with one value case, a script the assistant wrote with it on the live
+    # site and held by value (`tests/test_value_cases_capabilities.py`), and that can only be recorded once this is live
+    "collections:matrix": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered "
+                           "matrices with the first recorded value case"),
     # admit:request-other (2026-11-19): admitted for CLOSED-BAR HISTORY only (G6), so a script that reads another
     # timeframe or symbol is refused by name on every chart whose newest bar is forming, all session long
     "request-other": ("admitted for closed-bar history only: a script that requests another timeframe or symbol is "

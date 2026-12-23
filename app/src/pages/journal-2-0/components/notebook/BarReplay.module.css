@@ -44,7 +44,10 @@
 .close:hover { color: var(--accent); }
 
 .chart {
+  display: flex;
+  flex-direction: column;
   width: 100%;
+  height: min(460px, 56vh);
   min-height: 320px;
   border: 1px solid var(--border, #1e1e22);
   border-radius: 10px;

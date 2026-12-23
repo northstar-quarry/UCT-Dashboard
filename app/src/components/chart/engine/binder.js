@@ -2932,7 +2932,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         { secondary, symbol: ctx.symbol || null, exchangeOf: ctx.exchangeOf })
       if (daily && daily.pending) continue
       // ⭐⭐ (2026-12-13) a JavaScript indicator's days inside each weekly or monthly bar (`bar.intrabars('D')`): waits for them
-      const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf)
+      const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})
       if (intra && intra.pending) continue
       const dailySig = (daily && daily.frame ? `|day:${daily.sig}` : '') + (intra ? `|ib:${intra.sig}` : '')
       // ⭐ U2b — what the compute reads BEYOND bars and inputs that can change under
@@ -3063,7 +3063,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             lowerTf,
             // ⭐⭐ U-DAILY (e96) — the daily bars its daily reads are computed on (absent for every other document)
             ...(daily && daily.frame ? { dailyFrame: daily.frame } : {}),
-            ...(intra ? { intrabarDays: intra.bars } : {}),
+            ...(intra ? { intrabarDays: intra.bars, intrabarSymbols: intra.symbols } : {}),
             // ⭐⭐ HOST WORKER — THE PANE ASKING: this chart's binder and this instance. A costly
             // host document is computed off the main thread for a chart's request only, and a
             // newer request of the same pane supersedes an older one (`hostLaneAsync.js`).

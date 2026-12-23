@@ -147,35 +147,46 @@ test('every desktop rail destination is in the menu', async () => {
   expect(screen.getByText('Portfolio Risk')).toBeInTheDocument()
 })
 
-// QA pass 2 (2026-12-21), owner decision 3: in the phone apps (billing mode 'none') a locked row says
-// "Not included in your current plan" and goes nowhere: no upgrade link, no call to action. The web keeps its copy.
+// Owner decision 2026-12-22 (App Store 3.1.1 / 3.1.3(b); top-tier audit round 2, R-1), superseding QA pass 2: in the
+// phone apps (billing mode 'none') a locked row is LEFT OUT, with no lock, no plan name and no link to buy. The web
+// keeps its locked rows and their upgrade route.
 describe('locked rows where the client may not sell', () => {
   afterEach(() => { delete window.uctNative })
   const inApp = () => { window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' } }
 
-  test('the phone app: neutral copy, aria-disabled, and a tap does not navigate', () => {
+  test('the phone app: no locked row, no empty section, no lock and no plan name', () => {
     inApp()
     mockPlan = 'free'
-    const onClose = vi.fn()
-    renderSheet({ onClose })
-    const wire = screen.getByRole('button', { name: 'Morning Wire — Not included in your current plan' })
-    expect(wire).toHaveAttribute('aria-disabled', 'true')
-    fireEvent.click(wire)
-    expect(onClose).not.toHaveBeenCalled()
-    const settings = screen.getByRole('button', { name: 'Settings — Not included in your current plan' })
-    fireEvent.click(settings)
-    expect(onClose).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: /unlock with pro/i })).toBeNull()
+    const { container } = renderSheet()
+    expect(screen.queryByRole('button', { name: /morning wire/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^settings/i })).toBeNull()
+    expect(screen.queryByText('Markets')).toBeNull()                     // a section left with no rows is not drawn
+    expect(container.textContent).not.toMatch(/unlock with pro|not included|· free|· pro/i)
+    expect(container.querySelector('[aria-disabled="true"]')).toBeNull()
+    // what is still offered: help and sign out
+    expect(screen.getByText('Help & feedback')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
   })
 
-  test('the website keeps "unlock with Pro" and the upgrade route', () => {
+  test('the phone app, paid: every tool, and the header names no plan', () => {
+    inApp()
+    renderSheet()
+    expect(screen.getByRole('button', { name: /morning wire/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^settings/i })).toBeInTheDocument()
+    expect(screen.getByText('UCT Intelligence')).toBeInTheDocument()
+    expect(screen.queryByText(/UCT Intelligence · Pro/)).toBeNull()
+  })
+
+  test('the website keeps "unlock with Pro", the upgrade route and the plan name', () => {
     mockPlan = 'free'
     const onClose = vi.fn()
     renderSheet({ onClose })
+    expect(screen.getByText(/UCT Intelligence · Free/)).toBeInTheDocument()
     const wire = screen.getByRole('button', { name: 'Morning Wire — unlock with Pro' })
     expect(wire).not.toHaveAttribute('aria-disabled')
     fireEvent.click(wire)
     expect(onClose).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Settings — unlock with Pro' })).toBeInTheDocument()
   })
 })
 

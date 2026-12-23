@@ -73,7 +73,7 @@ export function groupBySymbol(alerts) {
  *  that fires come from the same field; the raw address is the fallback for a
  *  row served before that shipped. ⛔ No second parameter table here — that twin
  *  is what `list_for_user` was written to retire. */
-function headline(a) {
+export function headline(a) {
   const label = a.instance_label || a.indicator
   const thr = a.threshold !== null && a.threshold !== undefined ? ` @ ${a.threshold}` : ''
   return `${label} ${a.condition}${thr} · ${a.tf}`

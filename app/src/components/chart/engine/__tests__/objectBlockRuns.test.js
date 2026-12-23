@@ -80,8 +80,8 @@ describe('C48 object lane — a var written from a ta.* call in a block that ski
     vi.stubEnv('VITE_PINE_MEMBER_PANE_ENABLED', '1')
     vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '')
   })
-  const RDDT = load('vw-call-site-history-rddt-1d-2026-10-01.json')
-  const SPY = load('vw-call-site-history-spy-1d-2026-10-01.json')
+  const RDDT = load('../superseded/vw-call-site-history-rddt-1d-2026-10-01.json')
+  const SPY = load('../superseded/vw-call-site-history-spy-1d-2026-10-01.json')
   const SYM = { RDDT: [RDDT, { ticker: 'RDDT', exchange: 'NYSE' }, true], SPY: [SPY, { ticker: 'SPY', exchange: 'NYSE Arca' }, false] }
 
   // [name, guard, call, the vendor row that holds the truth, the every-bar row]

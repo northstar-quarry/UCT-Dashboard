@@ -206,6 +206,19 @@ export const SHORTCUTS = Object.freeze([
     target: 'window', capture: true, inEditable: false, repeat: false,
     why: 'Ctrl/Cmd+Y: same rule as indicators.redo.',
   }),
+  // ── the touch tab bar (components/mobile/AppTabBar.jsx): an iPad / phone hardware keyboard (lane R2) ──
+  decl({
+    id: 'app.search',
+    chord: { keys: ['/'], ctrl: false, meta: false, alt: false, shift: false },
+    target: 'window', capture: false, inEditable: false, repeat: false,
+    why: '/ opens search, unless the page used the key.',
+  }),
+  decl({
+    id: 'app.tab',
+    chord: { keys: ['1', '2', '3', '4', '5'], mod: 'either', shift: false, alt: false },
+    target: 'window', capture: true, inEditable: true, repeat: false,
+    why: 'Cmd/Ctrl+1-5: the tab bar tabs, touch tier only.',
+  }),
   // ── the command palette (components/CommandPalette.jsx) ──────────────────
   decl({
     id: 'palette.toggle',
@@ -352,9 +365,12 @@ export const SHORTCUTS = Object.freeze([
   }),
   decl({
     id: 'voice.trainMe',
-    chord: { code: 'KeyT', mod: 'platform', shift: true },
+    // Was Ctrl/Cmd+Shift+T until 2026-12-22: that is "reopen closed tab" in every browser and in the desktop app
+    // (since 0.1.15), so Train Me never fired there. X is free in UCT, the desktop app and Chrome/Edge/Safari; Firefox
+    // uses Ctrl+Shift+X only to flip a text field's direction (right-to-left scripts).
+    chord: { code: 'KeyX', mod: 'platform', shift: true },
     target: 'window', capture: false, inEditable: true, repeat: true,
-    why: 'Cmd+Shift+T (Mac) / Ctrl+Shift+T starts or ends a Train Me session.',
+    why: 'Cmd+Shift+X (Mac) / Ctrl+Shift+X starts or ends a Train Me session.',
   }),
 
   // ── the global video player (components/video/GlobalVideoLayer.jsx) ──────
@@ -609,6 +625,7 @@ export const SHORTCUTS = Object.freeze([
   // The Agent guide's Escape asks the same question: which layers were open before any of them reacted.
   observer('agent.guideEscapeGate', 'Agent guide: note which layers and menus are open before any closes.'),
   observer('tickerPopup.escapeGate', 'Ticker popup: note which layers are open before any closes.'),
+  observer('breadth.drillEscapeGate', 'Breadth drill: note an open chart header menu before it closes.'),
   // ── the board keep-alive (components/chart/boardVisibility.js, review of #3052) ──
   // An OBSERVER: every key on the page restarts the kept boards' quiet clock, so no hidden board's catch-up runs
   // within KEPT_QUIET_MS of a press. Window capture, before any handler can stop the key.

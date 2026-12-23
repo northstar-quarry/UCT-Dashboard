@@ -49,8 +49,10 @@ from this PC: their strays stay, and the chart's ingest drops them (`extendedSes
 the night run makes the lake current before premarket, the 10:30 run refolds a day the vendor completed
 or rewrote after the early copy.
 
-**Read it.** `D:\uct-history\daily-status.json` (`ok`, `step`, `days`, `reason`, `exit`) and
-`D:\uct-history\daily.log`. Exit 0 = published or current; 1 = a step failed; 3 = the lake is more than
+**Read it.** `D:\uct-history\daily-status.json` (`ok`, `step`, `days`, `reason`, `exit`, and `alert`: the
+series-start check's line after a night run, see `tools/history_lake/series_coverage.py`) and
+`D:\uct-history\daily.log`, whose last `[lake-daily] exit N: {...}` line is the run's summary (it carries
+`alert` too; no Discord webhook is set: `SERIES_COVERAGE_WEBHOOK` would post it). Exit 0 = published or current; 1 = a step failed; 3 = the lake is more than
 one trading day behind and nothing new could be folded (the vendor has not published, or the download failed).
 
 **Recover.** Each run backs up the packs it rewrites to `D:\uct-history\backup-<stamp>\` (kept 7 days)

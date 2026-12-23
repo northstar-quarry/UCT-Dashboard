@@ -264,6 +264,7 @@
         "api/routers/notebook_winners_checklist.py",
         "api/routers/notebook_wrapped.py",
         "api/routers/notebook_writing_help.py",
+        "api/routers/notification_kinds.py",
         "api/routers/options_analytics.py",
         "api/routers/options_chain.py",
         "api/routers/options_screener.py",
@@ -327,6 +328,7 @@
         "api/services/journal_two/earnings_followup.py",
         "api/services/journal_two/inbound_email.py",
         "api/services/list_alerts.py",
+        "api/services/push_senders.py",
         "api/services/watchlist_digest.py"
       ],
       "requires_voice_access": [
@@ -422,6 +424,7 @@
         "api/routers/notebook_winners_checklist.py",
         "api/routers/notebook_wrapped.py",
         "api/routers/notebook_writing_help.py",
+        "api/routers/notification_kinds.py",
         "api/routers/options_analytics.py",
         "api/routers/options_chain.py",
         "api/routers/options_screener.py",

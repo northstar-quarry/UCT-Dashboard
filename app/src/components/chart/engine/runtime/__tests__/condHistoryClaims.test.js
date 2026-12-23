@@ -141,19 +141,42 @@ describe('condHistoryClaims.json — every served call and offset is shown by th
       }
     }
   })
-  it('a length no claim lists is never drawn at a site that skips bars: refused by name', () => {
+  // ⭐ ENGINE 133: the captures show the RULE (k bars back, a skipped bar holding the last run's value) at every length they
+  // hold, so any length is served by it; a built-in no capture shows is still refused by name.
+  const barsBack = (cap, k, of) => {
+    const rows = cap.bars.rows
+    const runs = rows.map((r) => r[4] > r[1])
+    return rows.map((r, i) => {
+      if (!runs[i]) return null
+      let j = i - k
+      while (j >= 0 && !runs[j]) j -= 1
+      return j < 0 ? null : of(r[4], rows[j][4])
+    })
+  }
+  const equal = (got, want) => {
+    const off = want.map((w, i) => [i, w, got[i]]).filter(([, w, g]) => (w === null ? Number.isFinite(g) : !(Math.abs(g - w) <= 1e-9 * Math.max(1, Math.abs(w)))))
+    expect(off.slice(0, 3)).toEqual([])
+    expect(want.filter((w) => w !== null).length).toBeGreaterThan(300)
+  }
+  it('a length no claim lists follows the captured rule, and a built-in no capture shows is refused by name', () => {
     const cap = capture('vw-block-local-deep', 'rddt')
     const src = (call) => ['//@version=6', 'indicator("t", overlay = true)', 'float p = na', 'if close > open', `    p := ${call}`, 'plot(p)'].join('\n')
-    for (const call of ['ta.change(close, 11)', 'ta.mom(close, 3)', 'ta.roc(close, 3)']) {
-      expect(runColumns(src(call), cap, true).refused, call).toContain('runtime:conditional-history')
+    for (const [call, k, of] of [['ta.change(close, 11)', 11, (a, b) => a - b], ['ta.mom(close, 3)', 3, (a, b) => a - b],
+      ['ta.roc(close, 3)', 3, (a, b) => 100 * (a - b) / b]]) {
+      const r = runColumns(src(call), cap, true)
+      expect(r.refused, call).toBeUndefined()
+      equal(r.out[0], barsBack(cap, k, of))
     }
+    expect(() => runColumns(src('ta.vwap(close)'), cap, true)).toThrow('does not have to run on every bar')
     expect(runColumns(src('ta.change(close, 12)'), cap, true).refused).toBeUndefined()
   })
-  it('an offset no capture shows is refused: x[11] is not a claim, x[12] is', () => {
+  it('an offset between two captured ones follows the same rule: x[11] beside x[12]', () => {
     const cap = capture('vw-block-local-deep', 'rddt')
     const src = (k) => ['//@version=6', 'indicator("t", overlay = true)', 'float p = na', 'if close > open', '    x = close * 2',
       `    p := x[${k}]`, 'plot(p)'].join('\n')
-    expect(runColumns(src(11), cap, true).refused).toContain('runtime:conditional-history')
+    const r = runColumns(src(11), cap, true)
+    expect(r.refused).toBeUndefined()
+    equal(r.out[0], barsBack(cap, 11, (_a, b) => 2 * b))
     expect(runColumns(src(12), cap, true).refused).toBeUndefined()
   })
 })

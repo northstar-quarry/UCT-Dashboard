@@ -1,5 +1,7 @@
-import { useState, lazy, Suspense } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import useMediaQuery from '../../hooks/useMediaQuery'
+import { MQ } from '../../styles/breakpoints'
 import Sheet from './Sheet'
 import { useTickerHub } from './TickerHubContext'
 import { useFlagged } from '../../hooks/useFlagged'
@@ -20,12 +22,15 @@ import CompareSymbolSearch from '../CompareSymbolSearchLazy'
 import TickerActionsMenu, { useTickerActions } from '../TickerActions'
 import MoreDoor from './MoreDoor'
 import SendToPhone from '../SendToPhone'
+// quoteCore, not quoteFormat: this sheet is in the entry chunk (Notebook first open); see quoteCore.js.
+import { quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quoteCore'
 
 // The stock page (top-tier audit #13, StockPage.jsx): the session line + the SAME chart the /charts workspace renders
 // (ChartPane) + its range tabs, and below the actions the key stats, About, Earnings and News. ONE lazy chunk, loaded
 // with the chart exactly as the chart alone was, so none of it lands in the eager entry chunk (this sheet is imported
 // by Layout). Both blocks come from the same module, so the second costs no second request.
 const loadStockPage = () => import('./StockPage')
+const HUB_TONE = { up: styles.up, down: styles.down, flat: styles.flat, none: styles.flat }
 const StockChartBlock = lazy(() => loadStockPage().then((m) => ({ default: m.StockChartBlock })))
 const StockSections = lazy(() => loadStockPage().then((m) => ({ default: m.StockSections })))
 const FundamentalSnapshot = lazy(() => import('../FundamentalSnapshot'))
@@ -56,6 +61,18 @@ export default function TickerHubSheet() {
 
 function TickerHubBody({ sym, onClose }) {
   const navigate = useNavigate()
+  // The iPad two-pane (lane R2): in a landscape tablet window the stock page docks on the right, beside the page that
+  // opened it (Alerts, a list), instead of covering it; another row opens another stock in the same panel. Read in JS
+  // because it decides modal vs modeless, and it follows the window: rotate, or resize a Split View, and the same
+  // open page moves between the panel and the sheet with nothing reloaded.
+  const docked = useMediaQuery(MQ.dockPane)
+  // Docked, the page beside it stays live, so the member can leave it: a different page closes the panel (a sheet
+  // covers the page, so it never sees this).
+  const { pathname } = useLocation()
+  const openedOn = useRef(pathname)
+  useEffect(() => {
+    if (docked && pathname !== openedOn.current) onClose()
+  }, [docked, pathname, onClose])
   const { isFlagged, toggle } = useFlagged()
   const { prices } = useLivePrices([sym])
   const { createAlert, hasAlert } = useWatchlistAlerts()
@@ -92,6 +109,14 @@ function TickerHubBody({ sym, onClose }) {
   // A hold on any ticker opens its ticker-actions menu; a tap on a ticker opens this sheet, so this sheet carries that
   // menu's visible door (the SAME menu: TickerActionsMenu, opened through its own openMenu).
   const tickerActions = useTickerActions()
+  // Docked, a second row swaps the stock under an open panel: what was open for the last one (its alert form, the
+  // fundamentals, the compare picker) closes, as it would on a fresh open. Set during render, the React way to reset
+  // state on a prop change, so nothing from the last stock paints for a frame.
+  const [shownSym, setShownSym] = useState(sym)
+  if (shownSym !== sym) {
+    setShownSym(sym)
+    setAlertOpen(false); setAlertRefused(null); setAlertPrice(''); setShowFund(false); setShowCompare(false)
+  }
 
   const live = prices[sym] || prices[String(sym).toUpperCase()]
   const flagged = isFlagged(sym)
@@ -123,7 +148,8 @@ function TickerHubBody({ sym, onClose }) {
     // `className`: the panel opens at its FULL height (TickerHubSheet.module.css `.panel`), so
     // content that lands late -- the "Why it's moving" tweets, or nothing at all -- fills or leaves
     // space inside it and never moves the sheet. Rail: `mobile/TickerHubSheet.stableHeight.test.jsx`.
-    <Sheet open onClose={onClose} variant="bottom-sheet" title={sym} labelledByTitle className={styles.panel}>
+    <Sheet open onClose={onClose} variant={docked ? 'docked' : 'bottom-sheet'} title={sym} labelledByTitle
+      className={docked ? styles.panelDocked : styles.panel}>
       <div className={styles.body}>
         {/* The quote row is ALWAYS laid out. It used to mount only once the live price
             arrived, and that poll lands after the sheet is up (often after the chart), so
@@ -136,12 +162,11 @@ function TickerHubBody({ sym, onClose }) {
         <div className={styles.quote} data-hub-quote={live?.price != null ? 'live' : 'pending'}>
           {live?.price != null ? (
             <>
-              <span className={styles.price}>${live.price.toFixed(2)}</span>
-              {live.change_pct != null && (
-                <span className={live.change_pct >= 0 ? styles.up : styles.down}>
-                  {live.change_pct >= 0 ? '+' : ''}{live.change_pct.toFixed(2)}%
-                </span>
-              )}
+              {/* lib/presentation/quoteFormat: "$1,234.56" / "$0.0045" and "+1.23%" / "0.00%" (grey), the same text
+                  every phone screen writes for this quote. The change span is always laid out (an unknown change is
+                  blank, never a green "+0.00%"), so the row keeps one shape. */}
+              <span className={styles.price}>{quotePrice(live.price, { dollar: true })}</span>
+              <span className={HUB_TONE[quoteTone(live.change_pct)]}>{quotePercent(live.change_pct, { absent: ' ' })}</span>
             </>
           ) : (
             <>
@@ -182,6 +207,12 @@ function TickerHubBody({ sym, onClose }) {
             aria-label={hasAlert(sym) ? 'Alert, alert set' : undefined}
           >
             <span className={styles.aicon} aria-hidden="true"><UIcon name="bell" size={14} /></span>Alert
+          </button>
+          {/* Lane R1 #3: Add to list has its own button (it was only inside the ⋯ menu). It opens the SAME menu
+              (TickerActionsMenu) already on its list picker, so the lists, New list and the cache writes are one. */}
+          <button type="button" className={styles.action} data-testid="hub-add-to-list"
+            onClick={(e) => tickerActions.openMenu(e, sym, { section: 'list' })}>
+            <span className={styles.aicon} aria-hidden="true"><UIcon name="plus" size={14} /></span>Add to list
           </button>
           {/* Dark until S7_FILING_WATCH_ENABLED; gate owned by useFilingWatch. */}
           {filingWatch.enabled && (

@@ -82,6 +82,22 @@ export function blockRunsFor(def, key) {
   return hit && Array.isArray(hit.gates) && hit.gates.length ? hit.gates : null
 }
 
+/** Does a plot of this document wait on a guard that reads the bars themselves (a price, a volume, a count, another
+ *  calculation of them)? A guard over settings and the chart's timeframe alone is one answer for the whole chart, so
+ *  its block never skips a bar and runs again. The member door asks it, to offer such a script to the per-bar lane. */
+export function blockRunsGateReadsBars(def) {
+  const br = stampOf(def)
+  if (!br) return false
+  // (a setting is a series leaf named by its key: one value for the whole chart)
+  const settings = new Set((Array.isArray(def.inputs) ? def.inputs : []).map((x) => x && x.key))
+  const reads = (n) => {
+    if (Array.isArray(n)) return n.some(reads)
+    if (!n || typeof n !== 'object') return false
+    return n.type === 'series' ? !settings.has(n.name) : Object.values(n).some(reads)
+  }
+  return br.keys.some((k) => ((k && k.gates) || []).some((g) => reads(g && g.guard)))
+}
+
 const isRun = (v) => v === true || (typeof v === 'number' && Number.isFinite(v) && v !== 0)
 const isSkip = (v) => v === false || v === 0
 

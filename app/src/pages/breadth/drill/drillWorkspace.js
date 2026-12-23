@@ -99,6 +99,9 @@ function inertWorkspaceMembers() {
     // door is absent (null ⇒ no "Match the chart" controls offered).
     matchChart: null,
     setMatchChart: null,
+    // "Use as my main chart" is a /charts board choice; this board only follows it (null: no mark, no menu row).
+    mainChartKey: null,
+    chooseMainChart: null,
   }
 }
 

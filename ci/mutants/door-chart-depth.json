@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) what the check says of the newest bars is true at the chart's depth: door_chart_depth (one run of a clean JavaScript build on the store's history at the chart's depth, its facts where it disagrees, the sentence for a signal a long-ago state silences, a full deepest page as a chart that does not start at the listing), its three call sites in door_self_verify, and script_server_lane.run's max_bars.",
+ "mutants": [
+  {
+   "id": "D1",
+   "mutant": "the check never runs a clean build at the chart's depth",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if longer_affordable and not v.findings and not supplied and not empty:\n",
+   "to": "        if False and not v.findings and not supplied and not empty:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_THE_FINDING_a_running_extreme_is_located_on_the_charts_history"
+  },
+  {
+   "id": "D2",
+   "mutant": "a deep run that reads the newest bars differently is taken to agree",
+   "file": "api/services/door_chart_depth.py",
+   "from": "        what = differs(located(facts, columns, window), located(deep_facts, cols, window))\n",
+   "to": "        what = []\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_THE_FINDING_a_running_extreme_is_located_on_the_charts_history"
+  },
+  {
+   "id": "D3",
+   "mutant": "an agreeing deep run replaces the facts anyway",
+   "file": "api/services/door_chart_depth.py",
+   "from": "        if not what:\n            return None\n",
+   "to": "        if False:\n            return None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_CONTROL_a_build_that_reads_a_few_bars_back_keeps_every_fact_and_its_line"
+  },
+  {
+   "id": "D4",
+   "mutant": "a signal that still fires inside the window is said to be silenced",
+   "file": "api/services/door_chart_depth.py",
+   "from": "isinstance(d.get(\"back\"), int) and d[\"back\"] >= window and d.get(\"last\"):\n",
+   "to": "isinstance(d.get(\"back\"), int) and d[\"back\"] >= 0 and d.get(\"last\"):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_THE_RULE_a_build_that_places_by_the_charts_length_remembers_nothing"
+  },
+  {
+   "id": "D5",
+   "mutant": "a build that places by the chart's length is said to remember",
+   "file": "api/services/door_chart_depth.py",
+   "from": "    if not isinstance(source, str) or _POSITIONAL.search(source):\n",
+   "to": "    if not isinstance(source, str):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_THE_RULE_a_build_that_places_by_the_charts_length_remembers_nothing"
+  },
+  {
+   "id": "D6",
+   "mutant": "any daily store is read as a full deepest page",
+   "file": "api/services/door_chart_depth.py",
+   "from": "        return len(rows) >= listing_history.CHART_DAILY_DEPTH - FULL_PAGE_SLACK\n",
+   "to": "        return len(rows) >= 0\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_CONTROL_one_request_and_the_pass_stands"
+  },
+  {
+   "id": "D7",
+   "mutant": "the full page is never asked where the first-trade answer is not held",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if lookup.ask(False, door_chart_depth.page_is_full, sym):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_THE_FINDING_a_full_deepest_page_is_a_chart_that_does_not_start_at_the_listing"
+  },
+  {
+   "id": "D8",
+   "mutant": "a run asked to go as deep as the chart is cut at the alert lane's bars",
+   "file": "api/services/script_server_lane.py",
+   "from": "    rows = list(bars or [])[-max(MAX_BARS, int(max_bars or 0)):]\n",
+   "to": "    rows = list(bars or [])[-MAX_BARS:]\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_THE_RULE_a_run_is_as_deep_as_asked_and_no_deeper_unasked"
+  },
+  {
+   "id": "D9",
+   "mutant": "the sentence for a silenced signal never reaches the line",
+   "file": "api/services/door_self_verify.py",
+   "from": "    found = \" \".join(x for x in (found, door_chart_depth.depth_line(verdict.facts)) if x) or None\n",
+   "to": "    found = \" \".join(x for x in (found, None) if x) or None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_THE_FINDING_a_level_never_broken_silences_the_signal_and_it_is_said"
+  },
+  {
+   "id": "D10",
+   "mutant": "a build that stops with an error only on the chart's older bars passes",
+   "file": "api/services/door_chart_depth.py",
+   "from": "                return {\"threw\": f\"on the chart's {len(deep)} bars: {refused.sentence}\", \"bars\": len(deep)}\n",
+   "to": "                return None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_THE_FINDING_a_mistake_only_old_bars_reach_is_found_and_goes_to_the_repair"
+  },
+  {
+   "id": "D11",
+   "mutant": "the depth switch is ignored",
+   "file": "api/services/door_chart_depth.py",
+   "from": "        if not depth_on() or cap is None or spent > SPENT_MAX_S:\n",
+   "to": "        if cap is None or spent > SPENT_MAX_S:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_CONTROL_switched_off_the_short_run_stands"
+  }
+ ]
+}

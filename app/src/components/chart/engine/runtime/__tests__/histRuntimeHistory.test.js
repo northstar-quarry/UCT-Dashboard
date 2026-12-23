@@ -22,6 +22,7 @@ import path from 'node:path'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 import { probeRuntimeProgram } from '../runtimeColumns.js'
 import { callSiteRuns, CallSiteRunsStop, CALL_SITE_RUNS_GUARD } from '../collections.js'
 
@@ -117,14 +118,13 @@ describe('S1 — before Pine v4 a `?:` runs both arms; `iff` evaluates both argu
     expect(mismatches(got.out[0], sma3.map((v, i) => (i + 1 > 3 ? v : 0)))).toBe(0)
   })
 
-  it('a v4 `?:` stays LAZY: the witnessed arm (vw-cs2-v4-ternary-lazy T00) is never drawn as the every-bar call', () => {
+  it('a v4 `?:` stays LAZY: every row of vw-cs2-v4-ternary-lazy is TradingView\'s (⚰️ stopped by name until engine 133)', () => {
     const cap = load('vw-cs2-v4-ternary-lazy-rddt-1d-2026-11-15')
     expect(cap.source.sha256).toBe('0c10e17b72d59e376126c76ff586a90fbcf73c0eb3e55288dfc88a4597e5a363')
     const bars = barsOf(cap)
     const r = run(cap.source.text, bars)
-    // S3 draws it while the arm has run on every bar and stops by name at the first skip
-    expect(r.stop && r.stop.guard).toBe(R4)
-    expect(r.stop.message).toMatch(/one arm of `\?:`/)
+    expect(r.stop).toBeUndefined()
+    r.out.forEach((o, k) => expect(offBars(rowById(cap, `plot_${k}`), o).slice(0, 3), `plot_${k}`).toEqual([]))
     // and the every-bar reading really is wrong there: T00 vs E00 differ on many bars
     const t00 = rowById(cap, 'plot_2')
     const e00 = rowById(cap, 'plot_6')
@@ -150,10 +150,11 @@ describe('S2 — a window that keeps its own ring, over an expression in a block
     expect(r.out[0].filter((v) => !Number.isNaN(v)).length).toBeGreaterThan(600)
   })
 
-  it('`ta.dev` (its window reads the committed bar ring) keeps `runtime:history-expression`', () => {
+  it('`ta.dev` over an expression in a block too (⚰️ `runtime:history-expression` until engine 133)', () => {
     const r = run(v6('var float x = 0.0', 'x := close - open', 'float a = na',
-      'if bar_index >= 0', '    a := ta.dev(x * 2, 5)', 'plot(a)'))
-    expect(r.refusal && r.refusal.guard).toBe('runtime:history-expression')
+      'if bar_index >= 0', '    a := ta.dev(x * 2, 5)', 'y = x * 2', 'plot(a)', 'plot(ta.dev(y, 5))'))
+    expect(mismatches(r.out[0], r.out[1])).toBe(0)
+    expect(r.out[0].filter((v) => !Number.isNaN(v)).length).toBeGreaterThan(600)
   })
 
   it('inside a loop it keeps its refusal (several steps a bar: H8)', () => {
@@ -182,35 +183,41 @@ describe('S3 — a region holding history is drawn while it has run on every bar
     expect(mismatches(r.out[1], r.out[3])).toBe(0)
   })
 
+  // ⭐ (engine 133) the specimen was `ta.highest`, served per run now; `ta.vwap(source)` has no captured rule for skipped bars
   it('an `if` that skips: the run stops BY NAME at the first run after a skip, naming the call, its line and both bars', () => {
-    const r = run(v6('float a = na', 'if close > open', '    a := ta.highest(high, 5)', 'plot(a)'))
+    const r = run(v6('float a = na', 'if close > open', '    a := ta.vwap(hlc3)', 'plot(a)'))
     expect(r.refusal).toBeUndefined()
     expect(r.stop).toBeInstanceOf(CallSiteRunsStop)
     expect(r.stop.guard).toBe(CALL_SITE_RUNS_GUARD)
     const hit = firstSkip(UP)
     expect(r.stop.skippedBar).toBe(hit.skipped)
     expect(r.stop.bar).toBe(hit.bar)
-    expect(r.stop.message).toContain('`ta.highest` (line 5)')
+    expect(r.stop.message).toContain('`ta.vwap` (line 5)')
     expect(r.stop.message).toContain(`skips bar ${hit.skipped} and runs again on bar ${hit.bar}`)
     // the member door's build accepts it: the stop is the run's, on the chart that skips
-    expect(probeRuntimeProgram(v6('float a = na', 'if close > open', '    a := ta.highest(high, 5)', 'plot(a)')).ok).toBe(true)
+    expect(probeRuntimeProgram(v6('float a = na', 'if close > open', '    a := ta.vwap(hlc3)', 'plot(a)')).ok).toBe(true)
   })
 
   it('a region whose first run is not the first bar stops too (its history would miss the bars before it)', () => {
-    const r = run(v6('float a = na', 'if bar_index >= 3', '    a := ta.highest(high, 5)', 'plot(a)'))
+    const r = run(v6('float a = na', 'if bar_index >= 3', '    a := ta.vwap(hlc3)', 'plot(a)'))
     expect(r.stop && r.stop.skippedBar).toBe(0)
     expect(r.stop.bar).toBe(3)
   })
 
-  it('witnessed: vw-cond-window-extremes (no rule fits `ta.lowest` per call site) is stopped, never drawn every-bar', () => {
-    const cap = load('vw-cond-window-extremes-rddt-1d-2026-10-02')
-    const bars = barsOf(cap)
-    const r = run(cap.source.text, bars)
-    expect(r.stop && r.stop.guard).toBe(R4)
-    // the every-bar reading would be wrong: X02 (in the block) vs E02 (every bar) differ
-    const x02 = rowById(cap, 'plot_2')
-    const e02 = rowById(cap, 'plot_9')
-    expect(x02.filter((x, i) => !Number.isNaN(x) && !same(x, e02[i])).length).toBeGreaterThan(100)
+  // ⭐⭐ TRADINGVIEW CHANGED THIS BUILT-IN. On 2026-10-02 `ta.lowest(x, n)` in a block that skips bars read a ring of n + 1
+  // cells addressed by bar number (`vw-cond-window-extremes`, 0 misses: a stale or unwritten cell counted). On 2026-12-12 it
+  // reads the last n RUNS (`vw-wsc-h5-block-extremes-n`, `vw-cond-builtins-v5` / `-v6`, RDDT and SPY, n = 2 to 6, 0 misses;
+  // `hist-check-5` … `-8` of 2026-12-22 too). The engine answers what TradingView answers now.
+  it('witnessed: `ta.lowest` / `ta.highest` in a block that runs every third bar, n = 2 to 6 (vw-wsc-h5-block-extremes-n)', () => {
+    const cap = JSON.parse(fs.readFileSync(path.join(DIR, '..', 'cond-history', 'vw-wsc-h5-block-extremes-n-rddt-1d-2026-12-12.json'), 'utf8'))
+    const r = run(cap.source.text, barsOf(cap))
+    expect(r.stop).toBeUndefined()
+    const at = new Map(cap.plotValues.rows.map((x) => [x[0], x]))
+    r.out.forEach((o, k) => {
+      const want = cap.bars.rows.map((b) => (at.has(b[0]) && at.get(b[0])[k + 1] != null ? at.get(b[0])[k + 1] : NaN))
+      expect(offBars(want, o).slice(0, 3), cap.plotValues.fields[k + 1]).toEqual([])
+    })
+    expect(r.out.length).toBe(11)
   })
 
   it('the per-call-site set is unchanged: `ta.sma` in an `if` that skips still runs, per call site (vw-arm-history I02)', () => {
@@ -225,27 +232,29 @@ describe('S3 — a region holding history is drawn while it has run on every bar
       const ok = run(mk('a = bar_index >= 0 ? ta.highest(high, 5) : na', 'plot(a)', 'plot(ta.highest(high, 5))'))
       expect(ok.stop).toBeUndefined()
       expect(mismatches(ok.out[0], ok.out[1])).toBe(0)
-      const stop = run(mk('a = close > open ? ta.highest(high, 5) : na', 'plot(a)'))
+      const stop = run(mk('a = close > open ? ta.vwap(hlc3) : na', 'plot(a)'))
       expect(stop.stop && stop.stop.guard).toBe(R4)
       expect(stop.stop.message).toMatch(/one arm of `\?:`/)
-      expect(stop.stop.message).toContain('`ta.highest` (line 3)')   // the stop names the call
+      expect(stop.stop.message).toContain('`ta.vwap` (line 3)')   // the stop names the call
     }
     // ⭐ 2026-12-12: the v5 arm is captured too (`vw-cond-builtins-v5`), so `ta.sma` is per call site in both
     expect(run(v5('a = close > open ? ta.sma(close, 5) : close', 'plot(a)')).stop).toBeUndefined()
     expect(run(v6('a = close > open ? ta.sma(close, 5) : close', 'plot(a)')).stop).toBeUndefined()
   })
 
-  it('a branch on a body LOCAL in a helper is checked at its call site (it is no parameter a call site could fix)', () => {
+  it('a branch on a body LOCAL in a helper keeps its own runs (⚰️ checked, and stopped at bar 0, until engine 133)', () => {
     const src = v6('f(src) =>', '    m = src - src[1]', '    float r = na', '    if m >= -1e300', '        r := ta.highest(src, 3)', '    r',
       'plot(f(close))', 'plot(ta.highest(close, 3))')
     const r = run(src)
     expect(r.refusal, r.refusal && r.refusal.message).toBeUndefined()
-    expect(r.stop && r.stop.guard).toBe(R4)   // `m` is na on bar 0: the branch skips it
+    // `m` is na on bar 0: the branch first runs on bar 1
+    expect(offBars(perRun('ta.highest(close, 3)', BARS.map((_, i) => i > 0), BARS), r.out[0]).slice(0, 3)).toEqual([])
   })
 
-  it('⛔ a binding made in ANOTHER branch keeps the build refusal (that branch\'s runs are not this one\'s)', () => {
-    const r = run(v6('float a = na', 'if close > open', '    y = ta.highest(high, 5)', '    if bar_index > 2', '        a := y', 'plot(a)'))
-    expect(r.refusal && r.refusal.guard).toBe(R4)
+  it('a binding made in ANOTHER branch keeps that branch\'s runs, not this one\'s (⚰️ refused until engine 133)', () => {
+    const r = run(v6('float a = na', 'if close > open', '    y = ta.highest(high, 5)', '    if bar_index % 3 > 0', '        a := y', 'plot(a)'))
+    const w = perRun('ta.highest(high, 5)', UP, BARS)
+    expect(offBars(w.map((v, i) => (UP[i] && i % 3 > 0 ? v : NaN)), r.out[0]).slice(0, 3)).toEqual([])
   })
 
   it('⛔ a root binding holding a CHECKED arm is refused where it would be read in a region of its own', () => {
@@ -255,25 +264,20 @@ describe('S3 — a region holding history is drawn while it has run on every bar
     expect(r.refusal && r.refusal.guard).toBe(R4)
   })
 
-  it('⛔ of the `skip` windows only `ta.sma` is served per call site; `ta.stdev` in a parameter branch is refused (H1)', () => {
+  it('`ta.sma` and `ta.stdev` in a parameter branch are the branch\'s runs\' (⚰️ `ta.stdev` was refused, H1, until engine 133)', () => {
     const body = (fn) => v6('f(v) =>', '    r = 0.0', '    if v > 0', `        r := ${fn}(v, 5)`, '    r', 'plot(f(close - open))')
-    // `ta.sma` per call site is witnessed (C48 C03 / H03): served for any run pattern
-    expect(run(body('ta.sma')).out).toBeTruthy()
-    // `ta.stdev` shares its run ring and was served per call site on that ground alone: now refused
-    // ⭐ A4 (feat/a4-param-branch-checked) — at BUILD until A4; now the per-bar `v` compiles a copy whose branch is
-    // CHECKED, so it is never drawn off every call: the run stops by name at the first call the branch skips
-    const r = run(body('ta.stdev'))
-    expect((r.refusal && r.refusal.guard) || (r.stop && r.stop.guard)).toBe(R4)
-    expect(r.out).toBeUndefined()
+    for (const fn of ['ta.sma', 'ta.stdev']) {
+      const w = perRun(`${fn}(close - open, 5)`, UP, BARS)
+      expect(offBars(BARS.map((_, i) => (UP[i] ? w[i] : 0)), run(body(fn)).out[0], undefined, 1e-7).slice(0, 3), fn).toEqual([])
+    }
   })
 
-  it('⛔ not in a loop, not in the drawing build', () => {
+  it('⛔ not in a loop; the drawing build serves what the plot build does (engine 133)', () => {
     const loop = run(v6('float a = na', 'for i = 0 to 1', '    if close > open', '        a := ta.highest(high, 5)', 'plot(a)'))
     expect(loop.refusal && loop.refusal.guard).toBe(R4)
     const drawn = probeRuntimeProgram(v6('var label l = na', 'if close > open',
       '    l := label.new(bar_index, high, str.tostring(ta.highest(high, 5)))'), { objectsInRun: true })
-    expect(drawn.ok).toBe(false)
-    expect(drawn.refusal.guard).toBe(R4)
+    expect(drawn.ok, drawn.refusal && drawn.refusal.message).toBe(true)
   })
 })
 
