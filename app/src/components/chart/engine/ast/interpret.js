@@ -74,6 +74,7 @@ import { barIndexVerdict, thresholdUnknown, readsBarIndex, readsRunningTotal, FI
 // `false` for every `clock` entry the moment tableVersion 2 declared five of
 // them `bool`. `sentence.js` imports only `parse.js`, so this adds no cycle.
 import { yieldsOf, SENTENCE_RULES } from './sentence.js'
+import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 
 // ⭐⭐ THE INDICATORS ARE NOT WRITTEN HERE. `indicators.js` is the maths the
 // CHART draws, and `api/services/indicator_compute.py` is the same maths on the
@@ -6445,10 +6446,13 @@ export function interpret(ast, bars, inputs, budget, scalars, opts) {
   return withLowerTfWithheld(ast, bars, withReadsWithheld(ast, bars, out, inputs, budget, scalars, opts), opts)
 }
 
-/** The supply for one lower-timeframe code, or null when the caller gave none:
- *  `{bars: intraday bars, groups(chartBars, reach) → (number[]|null)[]}`. */
-function lowerSupplyOf(opts, code) {
+/** The supply for one lower-timeframe read, or null when the caller gave none:
+ *  `{bars: intraday bars, groups(chartBars, reach) → (number[]|null)[]}`.
+ *  ⭐ "closes only": null too for a child that reads anything but `close` (`lowerTfProven.js`). */
+function lowerSupplyOf(opts, node) {
   const all = opts && opts.lowerTf
+  const code = String(node.value)
+  if (all && lowerTfSeriesUnproven(node.args[0])) return null
   const sup = all && typeof all === 'object' && Object.prototype.hasOwnProperty.call(all, code) ? all[code] : null
   return sup && Array.isArray(sup.bars) && sup.bars.length && typeof sup.groups === 'function' ? sup : null
 }
@@ -6502,7 +6506,7 @@ export function lowerTfMask(tree, bars, opts) {
   // ⛔ NO `try` (`budget.test.js`): a refusal here must reach the caller as itself.
   const rootReach = maxLookback(tree)
   for (const a of nodes) {
-    const sup = lowerSupplyOf(opts, String(a.value))
+    const sup = lowerSupplyOf(opts, a)
     if (!sup) { mask.fill(1); return mask }
     let reach = Math.max(0, rootReach - maxLookback(a))
     if (!Number.isFinite(reach)) reach = n
@@ -11294,7 +11298,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // `lowerTfMask` — never read as Pine's `na`.
         const code = String(n.value)
         assertLowerCode(code, refuse)
-        const sup = lowerSupplyOf(opts, code)
+        const sup = lowerSupplyOf(opts, n)
         if (!sup) return nan(length)
         const child = toColumn(
           interpret(n.args[0], sup.bars, inputs, budget, scalars,
