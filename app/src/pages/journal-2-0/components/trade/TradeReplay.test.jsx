@@ -64,4 +64,20 @@ describe('TradeReplay', () => {
     render(<TradeReplay trade={TRADE} onClose={() => {}} />)
     expect(await screen.findByText(/No bar history covers/)).toBeInTheDocument()
   })
+
+  it('a 5-minute replay forces after-hours bars only for a trade really made then; a date-only trade (midnight UTC) does not', async () => {
+    const day = new Date(Date.now() - 3 * 86400e3).toISOString().slice(0, 10)
+    const five = Array.from({ length: 200 }, (_, i) => ({ t: Date.parse(`${day}T14:30:00Z`) / 1000 + i * 300, o: 1, h: 1, l: 1, c: 1 }))
+    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ bars: five }) }))
+    const replay = async (entryDate, exitDate) => {
+      const { unmount } = render(<TradeReplay trade={{ ...TRADE, holdDays: 0, entryDate, exitDate }} onClose={() => {}} />)
+      await screen.findByTestId('replay-chart')
+      const { extended } = chart.props
+      unmount()
+      return extended
+    }
+    expect(await replay(`${day}T15:00:00Z`, `${day}T18:00:00Z`)).toBeNull()        // regular hours: the member's own setting
+    expect(await replay(`${day}T15:00:00Z`, `${day}T23:00:00Z`)).toBe(true)        // sold after the close
+    expect(await replay(`${day}T00:00:00+00:00`, null)).toBeNull()                 // logged with a date and no time
+  })
 })

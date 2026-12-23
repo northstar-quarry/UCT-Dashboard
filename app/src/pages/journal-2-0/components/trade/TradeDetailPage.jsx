@@ -77,9 +77,9 @@ const ChartPane = lazyChunk(() => import('../../../../components/chart/pane/Char
 // Wave 13 lane 13A: the plan-grade card is loaded only while its gate is latched on, so the
 // trade page's own graph is unchanged with the feature dark.
 const PlanGradeCard = lazyChunk(() => import('./PlanGradeCard'))
-// Wave 13 lane 13I-2: before and after (dark behind notebook_visual_playbook_enabled).
 // Loaded when Replay is pressed: it carries the main chart's settings reader.
 const TradeReplay = lazyChunk(() => import('./TradeReplay'))
+// Wave 13 lane 13I-2: before and after (dark behind notebook_visual_playbook_enabled).
 const TradeBeforeAfter = lazyChunk(() => import('./TradeBeforeAfter'))
 
 // Exit-efficiency honest-state copy. EFFICIENCY_TITLE = the pending default

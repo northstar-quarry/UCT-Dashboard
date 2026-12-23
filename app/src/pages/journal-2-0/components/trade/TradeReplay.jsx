@@ -106,7 +106,9 @@ export default function TradeReplay({ trade, onClose }) {
     return { label, value: `${moneySigned(pnl)}${done ? ' realized' : ''}`, tone: pnl >= 0 ? 'pos' : 'neg' }
   }, [indexAt, entryTs, exitTs, trade.side, trade.exitPrice, trade.entryPrice, trade.shares])
 
-  const moments = useMemo(() => [entryTs, exitTs], [entryTs, exitTs])
+  // A trade logged with a date and no time is stored as exactly midnight UTC (positions.py): 7pm in New York, which is no
+  // moment it was made at, so it must not count as an after-hours trade.
+  const moments = useMemo(() => [entryTs, exitTs].filter((ts) => ts != null && ts % 86400 !== 0), [entryTs, exitTs])
   const priceLines = [{ price: trade.entryPrice, color: '#c9a84c', title: 'entry' }]
   if (trade.exitPrice != null) priceLines.push({ price: trade.exitPrice, color: '#8a8a8a', title: 'exit' })
 
