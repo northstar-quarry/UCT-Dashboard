@@ -788,6 +788,20 @@ export function execute(program, ctx, limits, opts) {
       : FINITE_WINDOW[w.fn].na === 'ffill' ? new Float64Array(w.span).fill(NaN) : null))
   const winArg = winPlan.map((w) => FINITE_WINDOW[w.fn].arg === true)
   const winObsN = new Int32Array(winPlan.length)
+  // ⭐⭐⭐ ENGINE 135 — A SITE IN A LOOP KEEPS ONE VALUE A BAR (`hist-check-9` / `-10`): the first pass of a bar saves the
+  // site's state, every later pass starts from it again, so what the next bar sees is the last pass's. `loopBar` is the bar
+  // the save belongs to; a run put back to an earlier bar forgets it (`forgetLoops`).
+  const loopSites = (plan, size) => plan.map((e, i) => (e.loop === true ? { bar: -1, cells: new Float64Array(size(i)), n: 0 } : null))
+  const winLoop = loopSites(winPlan, (i) => (winObs[i] ? winObs[i].length : 0))
+  const carLoop = loopSites(carPlan, carCellsOf)
+  const car2Loop = loopSites(car2Plan, (i) => car2Spec[i].cells(car2Plan[i].n))
+  const forgetLoops = () => { for (const set of [winLoop, carLoop, car2Loop]) for (const s of set) if (s) s.bar = -1 }
+  const passFrom = (save, state, off, bar) => {
+    const { cells } = save
+    if (save.bar === bar) { state.set(cells, off); return }
+    save.bar = bar
+    for (let k = 0; k < cells.length; k += 1) cells[k] = state[off + k]
+  }
   const winReduce = winPlan.map((w) => {
     const spec = FINITE_WINDOW[w.fn]
     if (!spec) throw new VmError(`no finite-window reducer for \`${w.fn}\``)
@@ -1019,6 +1033,7 @@ export function execute(program, ctx, limits, opts) {
     for (let k = 0; k < nOut; k += 1) outputs[k][sn.bar] = sn.out[k]
     if (store && sn.store) store.restore(sn.store)
     committed = sn.committed
+    forgetLoops()
   }
   // ⭐⭐ (item 3) — RESUMED OVER A NEW SUPPLY: every sub-run the checkpointed run had made by bar cp is made again,
   // over THIS run's supply, in the order it first reached them, before bar cp + 1 — the cache, the MEMORY account
@@ -1582,6 +1597,12 @@ export function execute(program, ctx, limits, opts) {
           }
           const live = stack[--sp]
           const policy = winNa[wi]
+          if (winLoop[wi] !== null && winObs[wi]) {
+            const save = winLoop[wi]
+            if (save.bar === committed) winObsN[wi] = save.n
+            else save.n = winObsN[wi]
+            passFrom(save, winObs[wi], 0, committed)
+          }
 
           if (policy === 'skip' && w.dynamic === true) {
             // ⭐ THE SAME MEASURED RULE (the last `span` FINITE observations, answering even ON the
@@ -1690,6 +1711,7 @@ export function execute(program, ctx, limits, opts) {
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
           // ⭐ W4 T10 — `m` is the plan entry's SECOND number where a member needs
           // one (`ta.pivothigh`'s `rightbars`); every other member ignores it.
+          if (carLoop[ci] !== null) passFrom(carLoop[ci], carState, carOffset[ci], committed)
           stack[sp++] = carSpec[ci].step(carState, carOffset[ci], v, carPlan[ci].n, carAlpha[ci], carPlan[ci].m)
           break
         }
@@ -1707,6 +1729,7 @@ export function execute(program, ctx, limits, opts) {
           const v2src = stack[--sp]
           const v2cond = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
+          if (car2Loop[c2] !== null) passFrom(car2Loop[c2], car2State, car2Offset[c2], committed)
           stack[sp++] = car2Spec[c2].step(
             car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third, car2Plan[c2].m)
           break

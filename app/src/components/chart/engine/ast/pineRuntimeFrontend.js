@@ -4997,6 +4997,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const v = versionAt(tok, pineVersion)
     return v !== null && v >= 4
   }
+  /** ⭐⭐⭐ ENGINE 135 — A BUILT-IN WRITTEN IN A LOOP KEEPS ONE VALUE A BAR: every pass works from the pass's own input and the
+   *  bars before, and the bar's LAST pass is what later bars see (`hist-check-9` / `-10` `l_*`, `m_*`, `n_*`; the VM's `loop`
+   *  sites put the state back to the start of the bar before each further pass). ⛔ Only the calls those columns show, and
+   *  calls made of the same steps. `ta.valuewhen` is measured to do something else, so it stays refused. */
+  const PER_LOOP = new Set([...Object.keys(PER_RUN_WINDOWS), ...Object.keys(PER_RUN_STEPS), 'ta.cum', 'ta.barssince', 'ta.crossover',
+    'ta.crossunder', 'ta.cross', 'ta.vwma', 'ta.atr', 'ta.change', 'ta.mom', 'ta.roc', 'ta.tr', 'ta.wma', 'ta.hma'])
+  const perLoopHere = (node) => loopDepth > 0 && !atObjectDoor && !inRequestValue && PER_LOOP.has(perRunKey(node))
+    && versionAt(node.tok, pineVersion) >= 4
   /** ⭐ Built-ins this lane steps nowhere else, so over a value the run computes they were refused (`ta.mom(s, 2)` in a
    *  helper, even one called on every bar): there a run IS a bar, and the state is the same one. */
   const PER_RUN_ONLY = new Set(['ta.mom', 'ta.roc', 'ta.swma', 'ta.percentrank', 'ta.cci', 'ta.mfi', 'ta.cog', 'ta.tsi', 'ta.cmo', 'ta.bbw',
@@ -5015,8 +5023,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     && (perRunAlone(node) || (PER_RUN_ONLY.has(perRunKey(node)) && versionAt(node.tok, pineVersion) >= 4 && needsRuntime(node, scope)))
   const perRunCall = (node, scope) => {
     if (!node || node.type !== 'call' || !perRunName(perRunKey(node)) || fnByName.has(node.name) || deferredFnRefusals.has(node.name)
-      || !(perRunHere(node.tok) || perRunOnly(node, scope))) return null
+      || !(perRunHere(node.tok) || perRunOnly(node, scope) || perLoopHere(node))) return null
     const name = perRunKey(node)
+    const inLoop = loopDepth > 0 ? { loop: true } : {}
     const given = []
     for (const [i, a] of (node.args || []).entries()) {
       const at2 = a && a.name ? (PER_RUN_PARAMS[name] || []).indexOf(String(a.name)) : i
@@ -5028,7 +5037,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const site = `${name}(…) per call site`
     const local = (field, main, entry) => {
       const list = owner !== null ? (functions[owner][field] || (functions[owner][field] = [])) : main
-      list.push({ ...entry, name: site })
+      list.push({ ...entry, name: site, ...inLoop })
       return list.length - 1
     }
     /** a length fixed before bar 0, or null (⭐ one a CALL SITE can fix is thrown, so the call compiles its own copy) */
@@ -5058,8 +5067,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const win = (fn, n, src) => windowCall(local('windowLocals', windowsMain, { fn, historySlot: 0, span: n,
       ...(FINITE_WINDOW[fn].reduceNewest ? { newest: true } : {}) }), src)
     const step = (fn, n, src) => carriedCall(local('carriedLocals', carriedMain, { fn, n }), src)
-    const two = (fn, n, a, b) => carried2Call(pushCarried2({ fn, n, name: site }), a, b)
-    const back = (fn, n, src, m) => carried2Call(pushCarried2({ fn, n, name: site, ...(m === undefined ? {} : { m }) }), chart('bar_index'), src)
+    const two = (fn, n, a, b) => carried2Call(pushCarried2({ fn, n, name: site, ...inLoop }), a, b)
+    const back = (fn, n, src, m) => carried2Call(pushCarried2({ fn, n, name: site, ...inLoop, ...(m === undefined ? {} : { m }) }), chart('bar_index'), src)
     if (Object.prototype.hasOwnProperty.call(PER_RUN_WINDOWS, name)) {
       const fn = PER_RUN_WINDOWS[name]
       const extreme = /est/.test(fn)
@@ -5128,7 +5137,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const p = ranked && n !== null ? fixed(given[2]) : 0
         if (n === null || p === null) return null
         const kind = ranked ? (name.endsWith('rank') ? 'nearest' : 'linear') : name.slice(3)
-        return carried2Call(pushCarried2({ fn: 'runOrder', n, name: site, m: [kind, p] }), val(given[0]), num(0))
+        return carried2Call(pushCarried2({ fn: 'runOrder', n, name: site, ...inLoop, m: [kind, p] }), val(given[0]), num(0))
       }
       case 'ta.max': case 'ta.min':
         return args === 1 ? two(name === 'ta.max' ? 'runMax' : 'runMin', 1, val(given[0]), num(0)) : null
@@ -5143,7 +5152,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         const n = args === 2 ? whole(given[1]) : null
         if (n === null) return null
         const here = (type, rest) => ({ type, tok: node.tok, ...rest })
-        const idx = pushCarried2({ fn: 'runSupertrend', n, name: site, m: name === 'supertrendvalue' ? 0 : 1 })
+        const idx = pushCarried2({ fn: 'runSupertrend', n, name: site, ...inLoop, m: name === 'supertrendvalue' ? 0 : 1 })
         const band = binary('*', val(given[0]), step('rma', n, val(trueRangeAst())))
         return binary('+', carried2Call(idx, chart('hl2'), band, chart('close')),
           carried2Call(idx, chart('bar_index'), val(here('offset', { arg: here('name', { name: 'close' }), n: 1 })), num(0)))
@@ -10876,7 +10885,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       throw new RuntimeRefusal('runtime:statement', 'an expression this front end cannot read')
     }
     // ⭐⭐⭐ ENGINE 133 — where the code runs on some bars, a built-in is stepped by its call (`perRunCall`)
-    if (perRunHere(node.tok) || perRunOnly(node, scope)) {
+    if (perRunHere(node.tok) || perRunOnly(node, scope) || (node.type === 'call' && perLoopHere(node))) {
       const own = perRunCall(node, scope) || perRunBarIndex(node, scope) || perRunPast(node, scope)
       if (own !== null) return own
     }
