@@ -1,6 +1,6 @@
 {
  "generatedBy": "app/src/components/chart/engine/__tests__/vendorHarness/vendorHarness.corpus.test.js",
- "scriptEngineVersion": 118,
+ "scriptEngineVersion": 130,
  "dirs": [
   "tests/fixtures/vendor"
  ],
@@ -12,16 +12,16 @@
   "declined": 0,
   "gated": 0,
   "runtimeDrawn": 0,
-  "hostRefused": 569,
+  "hostRefused": 576,
   "reachedRuntime": 0,
   "declines": {},
   "strategy": {
    "brokerGate": false,
-   "graded": 117,
+   "graded": 124,
    "brokerRuns": 0,
    "verdicts": {
     "INCONCLUSIVE": 25,
-    "EXPECTED-REFUSAL": 81,
+    "EXPECTED-REFUSAL": 88,
     "UNGRADABLE": 11
    }
   }
@@ -3121,21 +3121,27 @@
     "absReason": "1e-6 of the tick (pricescale 100)"
    },
    "objects": {
-    "verdict": "MATCH",
-    "verdictWithoutColour": "MATCH",
-    "reason": "object counts and texts agree; colours agree on 157 paired slots; 43 slots on objects neither side draws not graded; coordinates are NOT compared by v1",
+    "verdict": "INCONCLUSIVE",
+    "withheld": "objects:partial-unpositioned",
+    "reason": "our drawing is a disclosed partial (lines 94 of 100, labels 46 of 56 drawn): each one drawn pairs with a record of TradingView's and agrees on every field this capture can compare, but where it sits on the chart (x) is not in this capture (it predates the x table), so its place is not witnessed; the rest are withheld by name (objects:partial-unpositioned); every other object family's counts and texts agree",
     "counts": [
      {
       "family": "lines",
       "vendor": 100,
-      "ours": 100,
-      "agree": true
+      "ours": 94,
+      "agree": null,
+      "withheld": true,
+      "partial": true,
+      "unpositioned": true
      },
      {
       "family": "labels",
       "vendor": 56,
-      "ours": 56,
-      "agree": true
+      "ours": 46,
+      "agree": null,
+      "withheld": true,
+      "partial": true,
+      "unpositioned": true
      },
      {
       "family": "boxes",
@@ -3174,12 +3180,12 @@
      {
       "family": "lines colour",
       "agree": true,
-      "slots": 100,
+      "slots": 94,
       "agreeing": 79,
       "themeRelative": 0,
       "differing": 0,
       "undecodable": 0,
-      "undrawn": 21,
+      "undrawn": 15,
       "undrawnDiffering": 0,
       "first": null,
       "firstUndrawn": null
@@ -3187,12 +3193,12 @@
      {
       "family": "labels colour",
       "agree": true,
-      "slots": 100,
+      "slots": 88,
       "agreeing": 78,
       "themeRelative": 0,
       "differing": 0,
       "undecodable": 0,
-      "undrawn": 22,
+      "undrawn": 10,
       "undrawnDiffering": 0,
       "first": null,
       "firstUndrawn": null
@@ -3200,34 +3206,33 @@
     ],
     "colourUnpaired": {
      "ours": 0,
-     "vendor": 0
+     "vendor": 16
     }
    },
-   "verdict": "MATCH",
-   "reason": "all 1 items agree",
-   "verdictWithoutColour": "MATCH",
+   "verdict": "INCONCLUSIVE",
+   "reason": "1 of 1 items could not be compared",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
-    "21 of 100 held lines cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them",
-    "17 of 56 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
+    "15 of 94 held lines cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them",
+    "7 of 46 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
    ],
    "ourDoor": "host",
    "objectsV2": {
     "verdict": "INCONCLUSIVE",
-    "verdictWithoutX": "MATCH",
-    "v1": "MATCH",
+    "verdictWithoutX": "INCONCLUSIVE",
+    "v1": "INCONCLUSIVE",
     "pairedNothing": false,
     "differsOnlyByCreationOrder": false,
-    "reason": "every paired record agrees on 884 graded fields; x: 0 graded (0 differ), 256 not resolvable to a bar (the capture records no x table (taken before U13)), so x is not witnessed and this is not a MATCH (G1); v1: object counts and texts agree; colours agree on 157 paired slots; 43 slots on objects neither side draws not graded; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "reason": "every paired record agrees on 862 graded fields; x: 0 graded (0 differ), 234 not resolvable to a bar (the capture records no x table (taken before U13)); v1: our drawing is a disclosed partial (lines 94 of 100, labels 46 of 56 drawn): each one drawn pairs with a record of TradingView's and agrees on every field this capture can compare, but where it sits on the chart (x) is not in this capture (it predates the x table), so its place is not witnessed; the rest are withheld by name (objects:partial-unpositioned); every other object family's counts and texts agree; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
     "first": null,
     "firstWithoutX": null,
     "x": {
      "graded": 0,
      "agreeing": 0,
      "differing": 0,
-     "missing": 256,
+     "missing": 234,
      "missingWhy": {
-      "the capture records no x table (taken before U13)": 256
+      "the capture records no x table (taken before U13)": 234
      },
      "incompleteFamilies": [
       "lines",
@@ -3237,54 +3242,54 @@
     "families": [
      {
       "family": "lines",
-      "paired": 100,
-      "unpairedVendor": 0,
+      "paired": 94,
+      "unpairedVendor": 6,
       "unpairedOurs": 0,
-      "graded": 516,
-      "agreeing": 516,
+      "graded": 504,
+      "agreeing": 504,
       "differing": 0,
-      "notGraded": 84,
+      "notGraded": 60,
       "undecoded": {},
       "byField": {
        "x1": {
         "agree": 0,
         "differ": 0,
-        "notGraded": 100
+        "notGraded": 94
        },
        "y1": {
-        "agree": 100,
+        "agree": 94,
         "differ": 0,
         "notGraded": 0
        },
        "x2": {
         "agree": 0,
         "differ": 0,
-        "notGraded": 100
+        "notGraded": 94
        },
        "y2": {
-        "agree": 100,
+        "agree": 94,
         "differ": 0,
         "notGraded": 0
        },
        "extend": {
         "agree": 79,
         "differ": 0,
-        "notGraded": 21
+        "notGraded": 15
        },
        "style": {
         "agree": 79,
         "differ": 0,
-        "notGraded": 21
+        "notGraded": 15
        },
        "width": {
         "agree": 79,
         "differ": 0,
-        "notGraded": 21
+        "notGraded": 15
        },
        "color": {
         "agree": 79,
         "differ": 0,
-        "notGraded": 21
+        "notGraded": 15
        }
       },
       "first": null,
@@ -3295,75 +3300,77 @@
        "graded": 0,
        "agreeing": 0,
        "differing": 0,
-       "missing": 200,
+       "missing": 188,
        "missingWhy": {
-        "the capture records no x table (taken before U13)": 200
+        "the capture records no x table (taken before U13)": 188
        },
        "first": null
       },
       "xIncomplete": true,
+      "withheldUnpaired": 6,
+      "pairedByValue": true,
       "differsOnlyByCreationOrder": false
      },
      {
       "family": "labels",
-      "paired": 56,
-      "unpairedVendor": 0,
+      "paired": 46,
+      "unpairedVendor": 10,
       "unpairedOurs": 0,
-      "graded": 368,
-      "agreeing": 368,
+      "graded": 358,
+      "agreeing": 358,
       "differing": 0,
-      "notGraded": 136,
+      "notGraded": 56,
       "undecoded": {},
       "byField": {
        "x": {
         "agree": 0,
         "differ": 0,
-        "notGraded": 56
+        "notGraded": 46
        },
        "y": {
-        "agree": 56,
+        "agree": 46,
         "differ": 0,
         "notGraded": 0
        },
        "yloc": {
         "agree": 39,
         "differ": 0,
-        "notGraded": 17
+        "notGraded": 7
        },
        "text": {
         "agree": 39,
         "differ": 0,
-        "notGraded": 17
+        "notGraded": 7
        },
        "style": {
         "agree": 39,
         "differ": 0,
-        "notGraded": 17
+        "notGraded": 7
        },
        "size": {
         "agree": 39,
         "differ": 0,
-        "notGraded": 17
+        "notGraded": 7
        },
        "textalign": {
         "agree": 39,
         "differ": 0,
-        "notGraded": 17
+        "notGraded": 7
        },
        "tooltip": {
         "agree": 39,
         "differ": 0,
-        "notGraded": 17
+        "notGraded": 7
        },
        "color": {
         "agree": 39,
         "differ": 0,
-        "notGraded": 17
+        "notGraded": 7
        },
        "textcolor": {
         "agree": 39,
         "differ": 0,
-        "notGraded": 17
+        "notGraded": 7
        }
       },
       "first": null,
@@ -3374,13 +3381,15 @@
        "graded": 0,
        "agreeing": 0,
        "differing": 0,
-       "missing": 56,
+       "missing": 46,
        "missingWhy": {
-        "the capture records no x table (taken before U13)": 56
+        "the capture records no x table (taken before U13)": 46
        },
        "first": null
       },
       "xIncomplete": true,
+      "withheldUnpaired": 10,
+      "pairedByValue": true,
       "differsOnlyByCreationOrder": false
      },
      {
@@ -3573,21 +3582,27 @@
     "absReason": "1e-6 of the tick (pricescale 100)"
    },
    "objects": {
-    "verdict": "MATCH",
-    "verdictWithoutColour": "MATCH",
-    "reason": "object counts and texts agree; colours agree on 170 paired slots; 34 slots on objects neither side draws not graded; coordinates are NOT compared by v1",
+    "verdict": "INCONCLUSIVE",
+    "withheld": "objects:partial-unpositioned",
+    "reason": "our drawing is a disclosed partial (lines 94 of 100, labels 46 of 56 drawn): each one drawn pairs with a record of TradingView's and agrees on every field this capture can compare, but where it sits on the chart (x) is not in this capture (it predates the x table), so its place is not witnessed; the rest are withheld by name (objects:partial-unpositioned); every other object family's counts and texts agree",
     "counts": [
      {
       "family": "lines",
       "vendor": 100,
-      "ours": 100,
-      "agree": true
+      "ours": 94,
+      "agree": null,
+      "withheld": true,
+      "partial": true,
+      "unpositioned": true
      },
      {
       "family": "labels",
       "vendor": 56,
-      "ours": 56,
-      "agree": true
+      "ours": 46,
+      "agree": null,
+      "withheld": true,
+      "partial": true,
+      "unpositioned": true
      },
      {
       "family": "boxes",
@@ -3612,7 +3627,12 @@
      {
       "family": "labels text",
       "agree": true,
-      "onlyVendor": [],
+      "onlyVendor": [
+       "B (657.06)",
+       "BULL FLAG\nE (28.23)",
+       "C (27.23)",
+       "D (99.69)"
+      ],
       "onlyOurs": []
      },
      {
@@ -3626,12 +3646,12 @@
      {
       "family": "lines colour",
       "agree": true,
-      "slots": 100,
-      "agreeing": 82,
+      "slots": 94,
+      "agreeing": 79,
       "themeRelative": 0,
       "differing": 0,
       "undecodable": 0,
-      "undrawn": 18,
+      "undrawn": 15,
       "undrawnDiffering": 0,
       "first": null,
       "firstUndrawn": null
@@ -3639,12 +3659,12 @@
      {
       "family": "labels colour",
       "agree": true,
-      "slots": 104,
-      "agreeing": 88,
+      "slots": 88,
+      "agreeing": 78,
       "themeRelative": 0,
       "differing": 0,
       "undecodable": 0,
-      "undrawn": 16,
+      "undrawn": 10,
       "undrawnDiffering": 0,
       "first": null,
       "firstUndrawn": null
@@ -3652,34 +3672,33 @@
     ],
     "colourUnpaired": {
      "ours": 0,
-     "vendor": 0
+     "vendor": 16
     }
    },
-   "verdict": "MATCH",
-   "reason": "all 1 items agree",
-   "verdictWithoutColour": "MATCH",
+   "verdict": "INCONCLUSIVE",
+   "reason": "1 of 1 items could not be compared",
    "ourNotes": [
     "plots/objects: replayed: 6677 bars of prehistory from vw-object-gc-b-spy-1d-2026-09-28.json (which starts at the listing: historyFromListing on), every overlapping window bar equal on time/open/high/low/close/volume; graded as the STANDALONE daily chart computes it (8477 of at most 12500 bars; a grid cell first-paints shallow, and W / M stay cold)",
-    "18 of 100 held lines cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them",
-    "12 of 56 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
+    "15 of 94 held lines cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them",
+    "7 of 46 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
    ],
    "ourDoor": "host",
    "objectsV2": {
     "verdict": "INCONCLUSIVE",
-    "verdictWithoutX": "MATCH",
-    "v1": "MATCH",
+    "verdictWithoutX": "INCONCLUSIVE",
+    "v1": "INCONCLUSIVE",
     "pairedNothing": false,
     "differsOnlyByCreationOrder": false,
-    "reason": "every paired record agrees on 936 graded fields; x: 0 graded (0 differ), 256 not resolvable to a bar (the capture records no x table (taken before U13)), so x is not witnessed and this is not a MATCH (G1); v1: object counts and texts agree; colours agree on 170 paired slots; 34 slots on objects neither side draws not graded; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "reason": "every paired record agrees on 862 graded fields; x: 0 graded (0 differ), 234 not resolvable to a bar (the capture records no x table (taken before U13)); v1: our drawing is a disclosed partial (lines 94 of 100, labels 46 of 56 drawn): each one drawn pairs with a record of TradingView's and agrees on every field this capture can compare, but where it sits on the chart (x) is not in this capture (it predates the x table), so its place is not witnessed; the rest are withheld by name (objects:partial-unpositioned); every other object family's counts and texts agree; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
     "first": null,
     "firstWithoutX": null,
     "x": {
      "graded": 0,
      "agreeing": 0,
      "differing": 0,
-     "missing": 256,
+     "missing": 234,
      "missingWhy": {
-      "the capture records no x table (taken before U13)": 256
+      "the capture records no x table (taken before U13)": 234
      },
      "incompleteFamilies": [
       "lines",
@@ -3689,54 +3708,54 @@
     "families": [
      {
       "family": "lines",
-      "paired": 100,
-      "unpairedVendor": 0,
+      "paired": 94,
+      "unpairedVendor": 6,
       "unpairedOurs": 0,
-      "graded": 528,
-      "agreeing": 528,
+      "graded": 504,
+      "agreeing": 504,
       "differing": 0,
-      "notGraded": 72,
+      "notGraded": 60,
       "undecoded": {},
       "byField": {
        "x1": {
         "agree": 0,
         "differ": 0,
-        "notGraded": 100
+        "notGraded": 94
        },
        "y1": {
-        "agree": 100,
+        "agree": 94,
         "differ": 0,
         "notGraded": 0
        },
        "x2": {
         "agree": 0,
         "differ": 0,
-        "notGraded": 100
+        "notGraded": 94
        },
        "y2": {
-        "agree": 100,
+        "agree": 94,
         "differ": 0,
         "notGraded": 0
        },
        "extend": {
-        "agree": 82,
+        "agree": 79,
         "differ": 0,
-        "notGraded": 18
+        "notGraded": 15
        },
        "style": {
-        "agree": 82,
+        "agree": 79,
         "differ": 0,
-        "notGraded": 18
+        "notGraded": 15
        },
        "width": {
-        "agree": 82,
+        "agree": 79,
         "differ": 0,
-        "notGraded": 18
+        "notGraded": 15
        },
        "color": {
-        "agree": 82,
+        "agree": 79,
         "differ": 0,
-        "notGraded": 18
+        "notGraded": 15
        }
       },
       "first": null,
@@ -3747,75 +3766,77 @@
        "graded": 0,
        "agreeing": 0,
        "differing": 0,
-       "missing": 200,
+       "missing": 188,
        "missingWhy": {
-        "the capture records no x table (taken before U13)": 200
+        "the capture records no x table (taken before U13)": 188
        },
        "first": null
       },
       "xIncomplete": true,
+      "withheldUnpaired": 6,
+      "pairedByValue": true,
       "differsOnlyByCreationOrder": false
      },
      {
       "family": "labels",
-      "paired": 56,
-      "unpairedVendor": 0,
+      "paired": 46,
+      "unpairedVendor": 10,
       "unpairedOurs": 0,
-      "graded": 408,
-      "agreeing": 408,
+      "graded": 358,
+      "agreeing": 358,
       "differing": 0,
-      "notGraded": 96,
+      "notGraded": 56,
       "undecoded": {},
       "byField": {
        "x": {
         "agree": 0,
         "differ": 0,
-        "notGraded": 56
+        "notGraded": 46
        },
        "y": {
-        "agree": 56,
+        "agree": 46,
         "differ": 0,
         "notGraded": 0
        },
        "yloc": {
-        "agree": 44,
+        "agree": 39,
         "differ": 0,
-        "notGraded": 12
+        "notGraded": 7
        },
        "text": {
-        "agree": 44,
+        "agree": 39,
         "differ": 0,
-        "notGraded": 12
+        "notGraded": 7
        },
        "style": {
-        "agree": 44,
+        "agree": 39,
         "differ": 0,
-        "notGraded": 12
+        "notGraded": 7
        },
        "size": {
-        "agree": 44,
+        "agree": 39,
         "differ": 0,
-        "notGraded": 12
+        "notGraded": 7
        },
        "textalign": {
-        "agree": 44,
+        "agree": 39,
         "differ": 0,
-        "notGraded": 12
+        "notGraded": 7
        },
        "tooltip": {
-        "agree": 44,
+        "agree": 39,
         "differ": 0,
-        "notGraded": 12
+        "notGraded": 7
        },
        "color": {
-        "agree": 44,
+        "agree": 39,
         "differ": 0,
-        "notGraded": 12
+        "notGraded": 7
        },
        "textcolor": {
-        "agree": 44,
+        "agree": 39,
         "differ": 0,
-        "notGraded": 12
+        "notGraded": 7
        }
       },
       "first": null,
@@ -3826,13 +3847,15 @@
        "graded": 0,
        "agreeing": 0,
        "differing": 0,
-       "missing": 56,
+       "missing": 46,
        "missingWhy": {
-        "the capture records no x table (taken before U13)": 56
+        "the capture records no x table (taken before U13)": 46
        },
        "first": null
       },
       "xIncomplete": true,
+      "withheldUnpaired": 10,
+      "pairedByValue": true,
       "differsOnlyByCreationOrder": false
      },
      {
@@ -37308,7 +37331,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:statement): this Pine line is not a shape the translator reads (reached through `l_0236`)",
+   "reason": "refused on our side: member door refused (pine:statement): this Pine line is not a shape the translator reads — this Pine line is not a shape the translator reads (reached through `f_ret`)",
    "ourNotes": []
   },
   {
@@ -52237,7 +52260,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 632,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 632,
       "valued": 632,
@@ -52285,7 +52308,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 632,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 632,
       "valued": 632,
@@ -52333,7 +52356,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 632,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 632,
       "valued": 632,
@@ -52381,7 +52404,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 632,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 632,
       "valued": 632,
@@ -52429,7 +52452,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 632,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 632,
       "valued": 632,
@@ -52477,7 +52500,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 632,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 632,
       "valued": 632,
@@ -52525,7 +52548,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 632,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 632,
       "valued": 632,
@@ -52573,7 +52596,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 632,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 632,
       "valued": 632,
@@ -52621,7 +52644,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 632,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 632,
       "valued": 632,
@@ -52669,7 +52692,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 632,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 632,
       "valued": 632,
@@ -53151,7 +53174,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1800,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 1800,
       "valued": 1800,
@@ -53199,7 +53222,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1800,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 1800,
       "valued": 1800,
@@ -53247,7 +53270,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1800,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 1800,
       "valued": 1800,
@@ -53295,7 +53318,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1800,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 1800,
       "valued": 1800,
@@ -53343,7 +53366,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1800,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 1800,
       "valued": 1800,
@@ -53391,7 +53414,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1800,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 1800,
       "valued": 1800,
@@ -53439,7 +53462,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1800,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 1800,
       "valued": 1800,
@@ -53487,7 +53510,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1800,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 1800,
       "valued": 1800,
@@ -53535,7 +53558,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1800,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 1800,
       "valued": 1800,
@@ -53583,7 +53606,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1800,
+      "colorCompared": 1,
       "colorWithheld": 0,
       "colorComparable": 1800,
       "valued": 1800,
@@ -61930,7 +61953,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:statement): this Pine line is not a shape the translator reads",
+   "reason": "refused on our side: member door refused (pine:tuple): this Pine call answers with several values at once and a column carries one — `trend` — `market_structure` is a function this script defines and this engine could not read, so none of its values can be handed out — this Pine line is not a shape the translator reads — this Pine line is not a shape the translator reads (reached through `market_structure`)",
    "ourNotes": []
   },
   {
@@ -80776,7 +80799,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 612,
+      "colorCompared": 20,
       "colorWithheld": 0,
       "colorComparable": 612,
       "valued": 612,
@@ -80826,7 +80849,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 612,
+      "colorCompared": 20,
       "colorWithheld": 0,
       "colorComparable": 612,
       "valued": 612,
@@ -80876,7 +80899,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 612,
+      "colorCompared": 20,
       "colorWithheld": 0,
       "colorComparable": 612,
       "valued": 612,
@@ -81313,7 +81336,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1780,
+      "colorCompared": 20,
       "colorWithheld": 0,
       "colorComparable": 1780,
       "valued": 1780,
@@ -81363,7 +81386,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1780,
+      "colorCompared": 20,
       "colorWithheld": 0,
       "colorComparable": 1780,
       "valued": 1780,
@@ -81413,7 +81436,7 @@
       "naMismatches": 0,
       "valueMismatches": 0,
       "colorMismatches": 0,
-      "colorCompared": 1780,
+      "colorCompared": 20,
       "colorWithheld": 0,
       "colorComparable": 1780,
       "valued": 1780,
@@ -124506,6 +124529,209 @@
      ]
     }
    }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/size-check-1-rddt-1d-2026-12-22.json",
+   "format": "harness-v1",
+   "id": "size-check-1-rddt-1d-2026-12-22",
+   "script": "Size Check 1",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door",
+   "verdictWithoutStrategy": "INCONCLUSIVE",
+   "strategy": {
+    "broker": false,
+    "newestBarNotRun": 1797949800,
+    "verdict": "EXPECTED-REFUSAL",
+    "step": 1,
+    "reason": "refused by door",
+    "graded": null,
+    "first": null,
+    "referenceTrades": 69,
+    "rulesExercised": [],
+    "ungradedSlots": [],
+    "refusedBy": "door",
+    "refusal": "the member door refused the script, so nothing was run"
+   },
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/size-check-2-rddt-1d-2026-12-22.json",
+   "format": "harness-v1",
+   "id": "size-check-2-rddt-1d-2026-12-22",
+   "script": "Size Check 2",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `array.get`; strategy EXPECTED-REFUSAL at step 1: refused by door",
+   "verdictWithoutStrategy": "INCONCLUSIVE",
+   "strategy": {
+    "broker": false,
+    "newestBarNotRun": 1797949800,
+    "verdict": "EXPECTED-REFUSAL",
+    "step": 1,
+    "reason": "refused by door",
+    "graded": null,
+    "first": null,
+    "referenceTrades": 110,
+    "rulesExercised": [],
+    "ungradedSlots": [],
+    "refusedBy": "door",
+    "refusal": "the member door refused the script, so nothing was run"
+   },
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/size-check-3-rddt-1d-2026-12-22.json",
+   "format": "harness-v1",
+   "id": "size-check-3-rddt-1d-2026-12-22",
+   "script": "Size Check 3",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door",
+   "verdictWithoutStrategy": "INCONCLUSIVE",
+   "strategy": {
+    "broker": false,
+    "newestBarNotRun": 1797949800,
+    "verdict": "EXPECTED-REFUSAL",
+    "step": 1,
+    "reason": "refused by door",
+    "graded": null,
+    "first": null,
+    "referenceTrades": 116,
+    "rulesExercised": [],
+    "ungradedSlots": [],
+    "refusedBy": "door",
+    "refusal": "the member door refused the script, so nothing was run"
+   },
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/size-check-4-rddt-1d-2026-12-22.json",
+   "format": "harness-v1",
+   "id": "size-check-4-rddt-1d-2026-12-22",
+   "script": "Size Check 4",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door",
+   "verdictWithoutStrategy": "INCONCLUSIVE",
+   "strategy": {
+    "broker": false,
+    "newestBarNotRun": 1797949800,
+    "verdict": "EXPECTED-REFUSAL",
+    "step": 1,
+    "reason": "refused by door",
+    "graded": null,
+    "first": null,
+    "referenceTrades": 116,
+    "rulesExercised": [],
+    "ungradedSlots": [],
+    "refusedBy": "door",
+    "refusal": "the member door refused the script, so nothing was run"
+   },
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/size-check-5-rddt-1d-2026-12-22.json",
+   "format": "harness-v1",
+   "id": "size-check-5-rddt-1d-2026-12-22",
+   "script": "Size Check 5",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door",
+   "verdictWithoutStrategy": "INCONCLUSIVE",
+   "strategy": {
+    "broker": false,
+    "newestBarNotRun": 1797949800,
+    "verdict": "EXPECTED-REFUSAL",
+    "step": 1,
+    "reason": "refused by door",
+    "graded": null,
+    "first": null,
+    "referenceTrades": 116,
+    "rulesExercised": [],
+    "ungradedSlots": [],
+    "refusedBy": "door",
+    "refusal": "the member door refused the script, so nothing was run"
+   },
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/size-check-6-rddt-1d-2026-12-22.json",
+   "format": "harness-v1",
+   "id": "size-check-6-rddt-1d-2026-12-22",
+   "script": "Size Check 6",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door",
+   "verdictWithoutStrategy": "INCONCLUSIVE",
+   "strategy": {
+    "broker": false,
+    "newestBarNotRun": 1797949800,
+    "verdict": "EXPECTED-REFUSAL",
+    "step": 1,
+    "reason": "refused by door",
+    "graded": null,
+    "first": null,
+    "referenceTrades": 69,
+    "rulesExercised": [],
+    "ungradedSlots": [],
+    "refusedBy": "door",
+    "refusal": "the member door refused the script, so nothing was run"
+   },
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/size-check-8-rddt-1d-2026-12-22.json",
+   "format": "harness-v1",
+   "id": "size-check-8-rddt-1d-2026-12-22",
+   "script": "Size Check 8",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door",
+   "verdictWithoutStrategy": "INCONCLUSIVE",
+   "strategy": {
+    "broker": false,
+    "newestBarNotRun": 1797949800,
+    "verdict": "EXPECTED-REFUSAL",
+    "step": 1,
+    "reason": "refused by door",
+    "graded": null,
+    "first": null,
+    "referenceTrades": 167,
+    "rulesExercised": [],
+    "ungradedSlots": [],
+    "refusedBy": "door",
+    "refusal": "the member door refused the script, so nothing was run"
+   },
+   "ourNotes": []
   },
   {
    "file": "tests/fixtures/vendor/harness/smart-money-breakout-channels-algoalpha-rddt-1d-2026-11-15.json",
@@ -320129,6 +320355,20 @@
      ]
     }
    }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/swiftedge-auction-volume-profile-rddt-1d-2026-12-22.json",
+   "format": "harness-v1",
+   "id": "swiftedge-rddt-1d-2026-12-22",
+   "script": "Swiftedge Auction Volume Profile",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `swingHi` — and the fold stopped before it, at line 158: a Pine block spans several statements and this engine stores a single expression — `while`",
+   "ourNotes": []
   }
  ],
  "inventory": [
