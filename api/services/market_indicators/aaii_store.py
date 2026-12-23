@@ -92,13 +92,13 @@ def _from_snapshots(key: str) -> dict:
     revision is.
     """
     try:
-        from api.services import breadth_monitor as bm, breadth_snapshot_values
+        from api.services import breadth_monitor as bm
     except Exception:
         return {}
     out = {}
     try:
         with bm._conn() as c:
-            rows = list(breadth_snapshot_values.by_day(c, key, _SURVEY_DATE_KEY))
+            rows = list(bm.metric_by_day(c, key, _SURVEY_DATE_KEY))
     except Exception as e:
         _log.warning("aaii: snapshot read failed (%s) — archive only", e)
         return {}

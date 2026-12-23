@@ -160,9 +160,9 @@ def _snapshot_series(key: str) -> dict:
     """{snapshot date: value} for one DAILY metric from the collector's rows. Daily
     series only — a weekly survey must be dated by its survey date (aaii_store)."""
     try:
-        from api.services import breadth_monitor as bm, breadth_snapshot_values
+        from api.services import breadth_monitor as bm
         with bm._conn() as c:
-            rows = list(breadth_snapshot_values.by_day(c, key))
+            rows = list(bm.metric_by_day(c, key))
     except Exception as exc:
         _log.info("positioning: snapshot read failed (%s)", type(exc).__name__)
         return {}

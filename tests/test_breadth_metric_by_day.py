@@ -1,4 +1,4 @@
-"""breadth_snapshot_values.by_day: the number a day holds, as json.loads would give it, without decoding the day."""
+"""breadth_monitor.metric_by_day: the number a day holds, as json.loads would give it, without decoding the day."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from api.services import breadth_snapshot_values as bsv
+from api.services import breadth_monitor as bm
 
 ROWS = [("2026-12-01", json.dumps({"cnn_fear_greed": 41, "aaii_bulls": 38.5, "aaii_survey_date": "2026-11-25", "deep": {"x": 1}})),
         ("2026-12-02", json.dumps({"cnn_fear_greed": "47.5", "big": [1] * 50})),
@@ -43,17 +43,17 @@ def _by_json(key):
 def test_every_day_answers_what_decoding_it_would_have(db):
     with sqlite3.connect(db) as c:
         for key in ("cnn_fear_greed", "aaii_bulls", "aaii_survey_date", "absent"):
-            assert list(bsv.by_day(c, key)) == _by_json(key), key
-        two = list(bsv.by_day(c, "aaii_bulls", "aaii_survey_date"))
+            assert list(bm.metric_by_day(c, key)) == _by_json(key), key
+        two = list(bm.metric_by_day(c, "aaii_bulls", "aaii_survey_date"))
     assert two[0] == ("2026-12-01", 38.5, "2026-11-25") and [r[0] for r in two] == [d for d, _ in ROWS]
 
 
 def test_a_record_sqlite_can_read_is_never_decoded_in_python(db, monkeypatch):
     seen = []
     real = json.loads
-    monkeypatch.setattr(bsv.json, "loads", lambda raw: seen.append(raw) or real(raw))
+    monkeypatch.setattr(bm.json, "loads", lambda raw: seen.append(raw) or real(raw))
     with sqlite3.connect(db) as c:
-        list(bsv.by_day(c, "cnn_fear_greed"))
+        list(bm.metric_by_day(c, "cnn_fear_greed"))
     assert sorted(seen) == sorted(['{"cnn_fear_greed": 12, "other": NaN}', '{"cnn_fear_greed": Infinity}', "{broken"])
 
 
@@ -61,7 +61,7 @@ def test_a_metric_name_cannot_leave_its_quotes(db):
     with sqlite3.connect(db) as c:
         for bad in ((), ('a"."b',)):
             with pytest.raises(ValueError):
-                list(bsv.by_day(c, *bad))
+                list(bm.metric_by_day(c, *bad))
 
 
 def test_the_two_readers_of_the_positioning_tab(db, monkeypatch):
