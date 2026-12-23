@@ -91,7 +91,7 @@ import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import {
   computeRSI, computeMACD, computeATR, computeADX, computeStochastic,
   computeCCI, computeWilliamsR, computeMFI, computeDonchian, computeIchimoku,
-  computeClock, computeVWAP, computeAVWAP, computeOBV, computePVT, AVWAP_MIN_INSTANT,
+  computeClock, barOpenInstants, computeVWAP, computeAVWAP, computeOBV, computePVT, AVWAP_MIN_INSTANT,
   CLOCK_PERIOD_SECONDS, computePeriodCalendar,
   computeSessionRegular, openingRangeRefusal, OPENING_RANGE_BARS_LONGER, OPENING_RANGE_BARS_DO_NOT_DIVIDE,
 } from '../../indicators.js'
@@ -7915,9 +7915,8 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   const ranged = scan.ranges.length > 0 && typeof tf === 'string' && tf !== ''
   // ⭐ ENGINE 139 — bars that hold no time of day (a date number; a date and no timeframe stated, as a saved pane's alert
   // reads them) leave `time` and `hour` blank, and `na(time(timeframe.period, "0930-1600"))` read a confident "outside" on
-  // every bar: said by name. One bar settles it: the unit gate reads the key's kind, the same on every bar.
-  const noClock = scan.ofDay && Array.isArray(bars) && bars.length > 0
-    && Number.isNaN(clockColumn(ccLeaf('hour'), bars.slice(0, 1), inputs, budget, scalars, opts)[0])
+  // every bar: said by name. One bar settles it (`barOpenInstants`, the clock's own rule: the key's kind is the same on every bar).
+  const noClock = scan.ofDay && Array.isArray(bars) && bars.length > 0 && barOpenInstants(bars.slice(0, 1), tf) === null
   if (!clocked && !scan.folds.length && !dayLeaves && !ranged && !noClock) return null
   const why = []
   const add = (code) => { if (!why.includes(code)) why.push(code) }

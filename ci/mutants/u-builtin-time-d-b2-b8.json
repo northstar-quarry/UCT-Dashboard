@@ -26,8 +26,8 @@
    "file": "app/src/components/chart/engine/ast/interpret.js",
    "from": "  if (kind === 'regular' || kind === 'period') return w.start * 60 === SESSION_OPEN_SECONDS",
    "to": "  if (kind === 'regular' || kind === 'period') return false",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineBuiltinsUnit.test.js",
-   "expectRed": "R2_secs_D_rth"
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js",
+   "expectRed": "D rth"
   },
   {
    "id": "T4",

@@ -54,7 +54,7 @@
    "from": "  return DAY_SERVED_KINDS.includes(kind) && (kind !== 'extended' || pineCompareOn(opts))",
    "to": "  return DAY_SERVED_KINDS.includes(kind)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/periodAnchorParity.test.js",
-   "expectRed": "time-day:off-session"
+   "expectRed": "extended 60m"
   },
   {
    "id": "X7",
