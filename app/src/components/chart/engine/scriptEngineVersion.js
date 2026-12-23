@@ -818,7 +818,13 @@
  *  and session, `"""text over lines"""`, a settled choice inside a length, a write after a comma. (C) Polylines, maps, enums and `varip` (on
  *  finished bars) are open to members on openly licensed scripts that match in full. Readings: hist-check-202 to 206, 216 to 237 (NYSE:RDDT
  *  1D). Rails: runtime/__tests__/engine145.test.js; faults: ci/mutants/lists-and-handed-values-dec23.json. */
-export const SCRIPT_ENGINE_VERSION = 145
+/** 146 = (pine/more-shapes) SHAPES THE RUN STILL REFUSED, as read on TradingView. A drawing in one arm of `?:` given with `:=` in a function,
+ *  on a test that moves from bar to bar (`hist-check-132`, 1 line and 32 labels), and one made on a pass of a loop (240 a17); a list of
+ *  drawings changed as a method (238 a7); a function that ends in a price read off a drawing (244 f, h) or in a walk (246 m); a walk's or
+ *  a loop's own value taken by a name (244 z17); a list out of an `if` or a `switch` used by its methods; a sized matrix of an enum starts missing (237 m1).
+ *  IN THE FAST LANE a `var` given a new value on every bar has it on the first bar too, where it was blank. Rails:
+ *  runtime/__tests__/{engine146,engine145,a6ArmDrawFixedParam}.test.js; faults: ci/mutants/more-shapes.json. */
+export const SCRIPT_ENGINE_VERSION = 146
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

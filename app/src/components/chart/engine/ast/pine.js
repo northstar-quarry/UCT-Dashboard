@@ -10504,6 +10504,9 @@ export class Resolver {
             bound.at || locate(tok))
         }
         staleLastWord()
+        // ⭐⭐ ENGINE 146 — AN UPDATE THAT NEVER READS THE NAME IS THE VALUE ON EVERY BAR, THE FIRST ONE INCLUDED (`var k = 0.0`, then
+        // `k := close` on every bar): no running value is kept, so nothing is left blank where one would start.
+        if (!containsFreeSelfSeries(update, this.table)) return update
         const args = []
         // ⭐⭐ C47 — A v6 `var x = bool(na)` LATCH: seeded `false`, and a test that
         // is `na` is not taken (`v6BoolNaLatch`). Null for every other shape.
