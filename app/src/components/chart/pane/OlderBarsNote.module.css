@@ -1,13 +1,36 @@
-.note {
+/* The note's own box over the cell, so the note can follow the CELL's width (a container query), not the window's. */
+.host {
   position: absolute;
-  left: 6px;
-  right: 72px;          /* clear of the price axis */
-  bottom: 30px;         /* clear of the date axis */
-  z-index: 3;
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--text-muted);
+  inset: 0;
+  z-index: 46;          /* over a touch chart's ⋯ button (StockChart .chartMoreDoor, 45): its 44px box is solid, and its
+                           dots sit below this line. Taps go through to it. */
+  container-type: inline-size;
   pointer-events: none;
 }
-.note b { font-weight: 600; color: var(--text); }
+/* One line in the empty strip above the legend (it starts 34px down): nothing is drawn there. A long name gives way
+   first, the sentence never does. */
+.note {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  box-sizing: border-box;
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-muted);
+}
+.name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.said { flex: 0 0 auto; white-space: nowrap; }
+/* A cell too narrow for the sentence on one line (four across on a small window): it wraps, under the cell's menu button and
+   clear of the price axis. */
+@container (max-width: 320px) {
+  .note { top: 36px; display: block; max-width: calc(100% - 78px); }
+  .name { display: block; }
+  .said { white-space: normal; }
+}

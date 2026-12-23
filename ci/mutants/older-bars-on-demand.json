@@ -136,6 +136,24 @@
       "to": "  if (!(by['objects:not-computable'] || []).length) return false\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/olderBars.test.js",
       "expectRed": "a plot, and a drawing alone"
+    },
+    {
+      "id": "OLD-16",
+      "mutant": "a deeper ask that joins an answer already read is lost",
+      "file": "app/src/data/barStore/network.js",
+      "from": "leave(); _raisedLate(r); _gc(r) })",
+      "to": "leave(); _gc(r) })",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/data/barStore/network.historySplit.test.js",
+      "expectRed": "a deeper ask made as the rows land"
+    },
+    {
+      "id": "OLD-17",
+      "mutant": "every ask that joins a request asks for the history",
+      "file": "app/src/data/barStore/network.js",
+      "from": "    if (!held || r.depth <= r.wantSeen || r.depth <= held) return\n",
+      "to": "\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/data/barStore/network.historySplit.test.js",
+      "expectRed": "CONTROL the same ask"
     }
   ]
 }

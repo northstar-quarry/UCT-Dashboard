@@ -918,6 +918,7 @@ export function createNetwork({
       // depth (the daily handoff joining the typed warm's tail) raised `r.depth` after the request
       // left; read at the start only, its history was never asked.
       const wantNow = Math.max(wanted, barsCountFor(r.key, { depth: Math.max(r.depth, s.depthFloor || 0), session, cover: r.cover }))
+      if (split) r.wantSeen = wantNow   // (`_raisedLate`: an ask that joins this request from here on is read by nobody)
       // ⭐ ONCE PER PAGE WHILE HELD (2026-11-27): `wantNow` is the full 12,500 for D, deeper than almost any name's
       // history, so after a join the depth stays under it and only `histAsked` (this record's) stopped a repeat; the
       // record goes when the last chart leaves the key, and every return re-asked the history to join nothing older.
@@ -1556,6 +1557,20 @@ export function createNetwork({
     const job = _queueHistory(r)
     const settle = job.resolve
     job.resolve = (res) => { settle(res); Promise.resolve().then(() => _gc(r)) }   // (a record nothing holds goes, as fetchOnce's)
+    _drain(r)
+  }
+
+  /**
+   * ⛔⛔ (2026-12-22, a multi-chart cell whose script needs older bars) A DEEPER ASK THAT JOINS AN ANSWER ALREADY READ IS NOT
+   * LOST. The rows land, the chart draws them, its script says it is short and the chart asks the full depth: all before the
+   * request that brought the rows has settled. The ask joined that request, whose own look at the depth wanted (`wantNow`)
+   * was over, so no history was asked until the key's next poll, minutes later. Asked here, once, as the answer would have.
+   */
+  function _raisedLate(r) {
+    if (keys.get(r.key) !== r || r.histAsked || r.splitOff || r.wantSeen == null || !api.deepPending(r.key)) return
+    const held = registry.peek(r.key)?.bars?.length || 0
+    if (!held || r.depth <= r.wantSeen || r.depth <= held) return
+    _queueHistory(r)
     _drain(r)
   }
 
@@ -3325,7 +3340,7 @@ export function createNetwork({
         if (r.inflight?.kind === 'tail' && r.inflight.promise === running) { r.inflight.ac?.abort(); r.inflight = null }
       }
       signal?.addEventListener?.('abort', onAbort, { once: true })
-      out.finally(() => { signal?.removeEventListener?.('abort', onAbort); leave(); _gc(r) })
+      out.finally(() => { signal?.removeEventListener?.('abort', onAbort); leave(); _raisedLate(r); _gc(r) })
       return out
     },
     /** Prepend one older window. Serialized behind the key's tail request. */

@@ -20,5 +20,11 @@ export default function OlderBarsNote({ settings = null, noticeScope = '', regis
   }
   const names = useSyncExternalStore(onOlderBarsChange, read)
   if (!names) return null
-  return <p className={styles.note} data-testid="older-bars-note"><b>{names}: </b>{OLDER_BARS_SENTENCE}</p>
+  return (
+    <div className={styles.host}>
+      <p className={styles.note} data-testid="older-bars-note">
+        <b className={styles.name}>{names}: </b><span className={styles.said}>{OLDER_BARS_SENTENCE}</span>
+      </p>
+    </div>
+  )
 }
