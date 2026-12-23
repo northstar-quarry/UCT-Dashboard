@@ -5,6 +5,7 @@ import { trapTabKey } from './useFocusTrap'
 import { acquireFullscreenSheet } from './fullscreenSheetAttr'
 import { inertBackground, openerLayer, MODAL_Z } from './backgroundInert'
 import useSheetHistory from './useSheetHistory'
+import { loadMotion, motion } from './motionLoader'
 import styles from './Sheet.module.css'
 
 /* Sheet — responsive modal / drawer primitive.
@@ -101,6 +102,25 @@ export default function Sheet({
   // The live drag offset, beside the state that paints it: pointerup decides
   // the dismissal from THIS, never inside a state updater (see below).
   const dragYRef = useRef(0)
+  // Lane M (top-tier audit round 2): the drag's speed (px/ms, from the last two moves) and the last move [y, t].
+  // A flick dismisses on speed, not only on distance, and the exit carries that speed (motion.js).
+  const velRef = useRef(0)
+  const lastMoveRef = useRef(null)
+  // ⛔ THE EXIT ANIMATES A COPY, NEVER THE SHEET. The backdrop's ref cleanup runs as React detaches it, while it is
+  // still in the document (and whether the sheet closed through `open` or its caller unmounted it): motion.js draws
+  // a copy in its place and slides it away. So a close still releases everything in one commit (focus goes back,
+  // the page leaves `inert`, the scroll lock and the history entry go) and no caller waits 200 ms for the dialog to
+  // leave. Before motion.js has loaded, and under Reduce Motion, the close is instant, exactly as before.
+  // The 50 ms floor skips StrictMode's development-only detach right after the first attach.
+  const backdropRef = useCallback((el) => {
+    if (!el) return undefined
+    const born = Date.now()
+    motion()?.sheetEnter(el, panelRef)
+    return () => {
+      if (Date.now() - born > 50) motion()?.sheetExit(el, panelRef, velRef.current)
+      velRef.current = 0
+    }
+  }, [])
 
   // ⛔⛔ THE LATEST onClose LIVES IN A REF, AND NOTHING THAT MOVES FOCUS DEPENDS
   // ON ITS IDENTITY. Callers pass `onClose` inline, so it is a new function on
@@ -289,22 +309,31 @@ export default function Sheet({
     return acquireFullscreenSheet()
   }, [open, resolved])
 
-  // Reset drag offset whenever opened
-  useEffect(() => { if (open) { dragYRef.current = 0; setDragY(0) } }, [open])
+  // Reset drag offset whenever opened (and fetch the exit's motion module, once, in the background)
+  useEffect(() => { if (open) { loadMotion(); dragYRef.current = 0; setDragY(0) } }, [open])
 
   // Drag-to-dismiss for bottom sheet (dampened, reuses PullToRefresh math)
+  // The grip and (lane M) the header both start a drag. The pointer is captured only once it has moved, so a tap
+  // on the header's × is still a click on the ×.
   const onHandlePointerDown = useCallback((e) => {
-    if (!isBottomSheet) return
+    if (!isBottomSheet || e.target.closest?.('input,textarea,select,[contenteditable]')) return
     draggingRef.current = true
     startY.current = e.clientY
     dragYRef.current = 0
-    e.currentTarget.setPointerCapture?.(e.pointerId)
+    velRef.current = 0
+    lastMoveRef.current = null
+    // A sheet still sliding in is caught by the finger: its open animation ends now instead of fighting the drag.
+    panelRef.current?.getAnimations?.().forEach((a) => a.finish())
   }, [isBottomSheet])
 
   const onHandlePointerMove = useCallback((e) => {
     if (!draggingRef.current) return
     const diff = e.clientY - startY.current
+    if (Math.abs(diff) > 4 && !e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.setPointerCapture?.(e.pointerId)
     const next = diff > 0 ? diff : diff * 0.25 // resist upward
+    const last = lastMoveRef.current
+    if (last && e.timeStamp > last[1]) velRef.current = (e.clientY - last[0]) / (e.timeStamp - last[1])
+    lastMoveRef.current = [e.clientY, e.timeStamp]
     dragYRef.current = next
     setDragY(next)
   }, [])
@@ -315,10 +344,16 @@ export default function Sheet({
   // RENDER, twice (update rebasing), so the caller's onClose ran twice inside
   // a render with a "Cannot update a component while rendering a different
   // component" warning (G-064 close-out re-review; railed in Sheet.test.jsx).
-  const onHandlePointerUp = useCallback(() => {
+  const onHandlePointerUp = useCallback((e) => {
     if (!draggingRef.current) return
     draggingRef.current = false
-    const dismiss = dragYRef.current > 110
+    const d = dragYRef.current
+    // A finger that stopped before letting go has no speed left.
+    if (!(e?.timeStamp - lastMoveRef.current?.[1] < 100)) velRef.current = 0
+    const v = velRef.current
+    // Far enough (unless flung back up), or a downward flick: iOS sheets close on either.
+    const dismiss = (d > 110 && v > -0.3) || (d > 20 && v > 0.5)
+    if (!dismiss) velRef.current = 0
     dragYRef.current = 0
     setDragY(0)
     if (dismiss) onCloseRef.current?.()
@@ -340,12 +375,21 @@ export default function Sheet({
       ? undefined
       : { maxWidth: typeof maxWidth === 'number' ? `${maxWidth}px` : maxWidth }
 
+  const drag = isBottomSheet ? {
+    onPointerDown: onHandlePointerDown,
+    onPointerMove: onHandlePointerMove,
+    onPointerUp: onHandlePointerUp,
+    onPointerCancel: onHandlePointerUp,
+  } : null
+
   return (<>
     {/* W11-R80: where this sheet is rendered, for `openerLayer` (hidden, no box, no name). */}
     <span ref={anchorRef} hidden style={ANCHOR_STYLE} data-sheet-anchor="" />
     {createPortal(
     <div
+      ref={backdropRef}
       className={`${styles.backdrop} ${styles[resolved]}`}
+      data-sheet-variant={resolved}
       style={backdropZ != null ? { zIndex: backdropZ } : undefined}
       onMouseDown={(e) => {
         if (dismissOnBackdrop && !isDocked && e.target === e.currentTarget) onCloseRef.current?.()
@@ -366,18 +410,12 @@ export default function Sheet({
         style={panelStyle}
       >
         {isBottomSheet && (
-          <div
-            className={styles.grip}
-            onPointerDown={onHandlePointerDown}
-            onPointerMove={onHandlePointerMove}
-            onPointerUp={onHandlePointerUp}
-            onPointerCancel={onHandlePointerUp}
-          >
+          <div className={styles.grip} {...drag}>
             <span className={styles.gripBar} />
           </div>
         )}
         {title != null && (
-          <div className={styles.header}>
+          <div className={styles.header} {...drag}>
             <div className={styles.title} id={nameFromTitle ? titleId : undefined}>{title}</div>
             <button className={styles.close} onClick={onClose} aria-label="Close">×</button>
           </div>
