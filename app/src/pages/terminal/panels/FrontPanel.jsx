@@ -16,7 +16,7 @@ import { THEMES_URL, themesOf } from './imovModel'
 import { THEME_PERIODS, themeBoard } from './ThemeBoardPanel'
 import { SECTOR_PERIODS, sectorRows, sectorsUrl } from './SectorsPanel'
 import { MKTS_SNAPSHOT_URL, snapshotRead } from './marketsBoardModel'
-import { CATALYSTS_URL, MOVERS_URL, SESSION_COPY, VOLUME_URL, buildRows, defaultSort, filterRows, liveSymbols, sessionOf, sortRows } from './moversModel'
+import { CATALYSTS_URL, MOVERS_URL, VOLUME_URL, buildRows, defaultSort, filterRows, liveSymbols, sessionOf, sortRows } from './moversModel'
 import { candidateDays, etClock, hasCounts, nhnlRead, nhnlUrl } from './nhnlModel'
 import { tideHistoryRead, tideHistoryUrl } from './tideHistoryModel'
 import { SESSION_HEADINGS, earningsSeasonRead, earningsSeasonUrl } from './earningsSeasonModel'
@@ -115,6 +115,9 @@ function Mine() {
   )
 }
 
+/** Which day's moves the card shows: after the close they are still the regular day's (SESSION_COPY's basis). */
+const MOVES_OF = Object.freeze({ regular: 'Today so far', pre: 'Before the open', post: "Today's regular session", closed: 'The last trading day' })
+
 function Movers() {
   const session = sessionOf(useMarketOpen())
   const [lens, setLens] = useState('up')
@@ -128,7 +131,7 @@ function Movers() {
   const main = lens === 'volume' ? vol : movers
   return (
     <Card title="Movers" size="seven" cmd={{ up: 'MOST UP', down: 'MOST DOWN', volume: 'MOST VOLUME' }[lens]} more="All movers" testId="terminal-front-movers"
-      note={`${SESSION_COPY[session].title}, stocks at $5 or more`} picks={<Picks label="Movers" options={MOVER_PICKS} value={lens} onPick={setLens} />}>
+      note={`${MOVES_OF[session]}, stocks at $5 or more`} picks={<Picks label="Movers" options={MOVER_PICKS} value={lens} onPick={setLens} />}>
       {cardWait(main, 'Movers') || (rows.length ? (
         <div className={styles.tableBox}>
           <table className={styles.table} aria-label="Movers">

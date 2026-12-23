@@ -450,7 +450,7 @@ def _source_key_sets(monkeypatch, tmp_path) -> dict:
     monkeypatch.setattr(ticker_meta, "get_ticker_meta",
                         lambda t: {"name": "N", "sector": "S", "industry": "I",
                                    "theme": "AI"})
-    monkeypatch.setattr(massive, "get_market_cap", lambda t, price=None: 1.0e9)
+    monkeypatch.setattr(massive, "get_ticker_details", lambda t: {"market_cap": 1.0e9})
 
     # ⛔ ALL FOUR lists present — read_index_flags now emits PER-COLUMN GUARDED
     # rows (a column's key is absent when its source list didn't resolve), so
