@@ -7,6 +7,8 @@
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getBarStore } from './index'
+import { legacyBars } from './adapter'
+import { barsContentEqual } from '../../components/chart/doubleBuffer'
 import { awayNow, boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard, HIDDEN_CATCHUP_STARVE_MS, noteHiddenCatchUp, noteTransitionStarved, transitionsStarve, whenInputQuiet } from '../../components/chart/boardVisibility'
 
 /** (#3753) the snapshot fields a chart renders from besides its bars (useBarSnapshotBars `data` / `error`: the strategy
@@ -94,8 +96,34 @@ export function redrawsNothing(shown, next) {
  */
 /** (diagnostics and rails) how many shown-chart changes rendered as an older-rows transition (`transitions`), and how
  *  many as a transition because they redraw nothing (`quiet`: redrawsNothing) */
-const _olderStats = { transitions: 0, quiet: 0 }
+const _olderStats = { transitions: 0, quiet: 0, skipped: 0 }
 export function olderRowsStats() { return { ..._olderStats } }
+
+/**
+ * ⚡⚡ (2026-12-23, R1 one render per chart per switch: the slow device re-rendered a shown chart ~4.6 times synchronously
+ * per switch, ~30 ms each there) DOES THE CHART THAT RENDERED `shown` DRAW `next` EXACTLY AS IT DRAWS `shown`? The same
+ * key; every field the chart renders from equal (sameNonBarFields: the compared marks, the newest row's forming flag, the
+ * developing bar BY VALUE); and the bars the chart is handed (adapter legacyBars, the developing row included) equal bar
+ * for bar by value (doubleBuffer barsContentEqual, memoised per pair of frozen arrays). Every other snapshot field is the
+ * store's bookkeeping, classified one by one with the reason it cannot change a drawn pixel
+ * (useBarSnapshot.snapshotFields.test.js IGNORED). The ONE authority for "draws the same": useBarSnapshotBars
+ * drawsSameBase (the developing channel's flush rule and the flip's deferred catch-up) is this.
+ * Such a change RENDERS NOTHING: the hook keeps returning `shown` (useSyncExternalStore then bails out) until a change
+ * that draws differently comes. A value comparison, never a heuristic: above BARS_EQUAL_MAX rows it answers no and the
+ * change renders as before.
+ */
+export function drawnEqual(shown, next) {
+  if (!shown || !next) return false
+  if (shown === next) return true
+  if (shown.key !== next.key) return false
+  if (!sameNonBarFields(shown, next)) return false
+  if (shown.bars === next.bars) return true
+  return barsContentEqual(legacyBars(shown), legacyBars(next))
+}
+/** drawnEqual that never throws (a throw answers no: the change renders as before) */
+function _drawnEqualSafe(shown, next) {
+  try { return drawnEqual(shown, next) } catch { return false }
+}
 
 /** (boardVisibility.forwardWhileCurrent `smallFromShown`) The most newest rows a SMALL catch-up adds. */
 export const SMALL_CATCHUP_ROWS = 8
@@ -191,6 +219,9 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
       if (sh && sh.key === key && !(layer && boardHiddenNow(layer))) {
         try {
           const next = base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
+          // ⚡⚡ (R1) a change that draws nothing renders nothing: not a transition, no state bump; `get` keeps returning
+          // the shown snapshot for it (the same predicate, so React's own re-read agrees)
+          if (next !== sh.snap && _drawnEqualSafe(sh.snap, next)) { _olderStats.skipped += 1; return }
           older = olderRowsOnly(sh.snap, next)
           quiet = !older && base && redrawsNothing(sh.snap, next)
         } catch { older = false; quiet = false }
@@ -268,7 +299,12 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
     // key). The deferred catch-up, or any store change, ends it (forwardWhileCurrent clears `deferring` first).
     const sh = shownRef.current
     if (sh && sh.key === key && fwdRef.current?.deferring?.()) return sh.snap
-    return base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
+    const now = base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
+    // ⚡⚡ (R1) THE SHOWN CHART KEEPS ITS SNAPSHOT WHILE THE STORE'S DRAWS THE SAME (drawnEqual): a new identity of the same
+    // drawing is never a render. Only a SHOWN chart of the SAME key (a key change, a hidden layer and its show read the
+    // store as before); the first change that draws differently is returned, and renders, as ever.
+    if (sh && sh.key === key && now !== sh.snap && !(layer && boardHiddenNow(layer)) && _drawnEqualSafe(sh.snap, now)) return sh.snap
+    return now
   }, [s, key, base, layer])
   const snap = useSyncExternalStore(sub, get, get)
   useLayoutEffect(() => { shownRef.current = { key, snap } })

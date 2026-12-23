@@ -128,14 +128,17 @@ describe('the reducer: a stream final restating a local copy (Q2)', () => {
 })
 
 describe('the shown chart through the hook (Q3, Q4, Q5)', () => {
-  const first = () => snapOf(rows(10_000, 50, { src: 'local' }))
+  // (2026-12-23, R1) a developing bar that TICKS between the two snapshots: equal in every drawn value they would render
+  // nothing at all (useBarSnapshot drawnEqual: useBarSnapshot.oneRender.test.jsx); a tick is the channel's to paint
+  const TQ = 10_000 + 300 * 50
+  const first = () => snapOf(rows(10_000, 50, { src: 'local' }), { developing: dev(TQ, 100) })
   it('Q3 a change that redraws nothing renders as a transition; the hook then returns the snapshot of now', async () => {
     const a = first()
     const st = fakeStore(a)
     const { result } = renderHook(() => useBarSnapshot('K', { store: st, wake: 'base' }))
     expect(result.current).toBe(a)
     const q0 = olderRowsStats().quiet
-    const b = snapOf(resourced(a.bars), { baseRev: 2 })
+    const b = snapOf(resourced(a.bars), { baseRev: 2, developing: dev(TQ, 101) })
     await act(async () => { st.set(b) })
     expect(olderRowsStats().quiet - q0, 'scheduled as a transition').toBe(1)
     expect(result.current, 'and rendered: the store’s snapshot of now').toBe(b)
@@ -145,7 +148,7 @@ describe('the shown chart through the hook (Q3, Q4, Q5)', () => {
     const st = fakeStore(a)
     const { result } = renderHook(() => useBarSnapshot('K', { store: st, wake: 'base' }))
     const q0 = olderRowsStats().quiet
-    const b = snapOf(a.bars.map((x, i) => (i === 48 ? { ...x, v: 11 } : x)))
+    const b = snapOf(a.bars.map((x, i) => (i === 48 ? { ...x, v: 11 } : x)), { developing: a.developing })
     act(() => { st.set(b) })
     expect(olderRowsStats().quiet - q0, 'a drawn change is never deferred').toBe(0)
     expect(result.current).toBe(b)
@@ -155,7 +158,7 @@ describe('the shown chart through the hook (Q3, Q4, Q5)', () => {
     const st = fakeStore(a)
     const { result } = renderHook(() => useBarSnapshot('K', { store: st }))
     const q0 = olderRowsStats().quiet
-    const b = snapOf(resourced(a.bars), { baseRev: 2 })
+    const b = snapOf(resourced(a.bars), { baseRev: 2, developing: dev(TQ, 101) })
     act(() => { st.set(b) })
     expect(olderRowsStats().quiet - q0).toBe(0)
     expect(result.current).toBe(b)
@@ -180,10 +183,10 @@ describe('the shown chart through the hook (Q3, Q4, Q5)', () => {
       unmount()
       return out
     }
-    const quiet = await burst((s, i) => snapOf(resourced(s.bars, 40 + i), { baseRev: 2 + i }))
+    const quiet = await burst((s, i) => snapOf(resourced(s.bars, 40 + i), { baseRev: 2 + i, developing: dev(TQ, 101 + i) }))
     expect(quiet.at, 'the burst is rendered: the newest snapshot').toBe(quiet.last)
     expect(quiet.renders, 'one render for the whole burst').toBe(1)
-    const drawn = await burst((s, i) => snapOf(s.bars.map((x, j) => (j === 40 + i ? { ...x, v: 99 } : x))))
+    const drawn = await burst((s, i) => snapOf(s.bars.map((x, j) => (j === 40 + i ? { ...x, v: 99 } : x)), { developing: s.developing }))
     expect(drawn.at).toBe(drawn.last)
     expect(drawn.renders, 'control: a drawn change renders in its own task').toBe(4)
   })
@@ -196,7 +199,7 @@ describe('the shown chart through the hook (Q3, Q4, Q5)', () => {
     const wrapper = ({ children }) => createElement(BoardVisibilityContext.Provider, { value: slot }, children)
     renderHook(() => useBarSnapshot('K', { store: st, wake: 'base' }), { wrapper })
     const q0 = olderRowsStats().quiet
-    await act(async () => { st.set(snapOf(resourced(a.bars), { baseRev: 2 })) })
+    await act(async () => { st.set(snapOf(resourced(a.bars), { baseRev: 2, developing: dev(TQ, 101) })) })
     expect(olderRowsStats().quiet - q0).toBe(0)
   })
 })

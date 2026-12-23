@@ -25,8 +25,7 @@
 // The full legacy-selector → rule map (and what is intentionally dropped) is in the P3-S1 PR
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
-import { useBarSnapshot, sameNonBarFields, redrawsNothing, olderRowsOnly } from '../../data/barStore/useBarSnapshot'
-import { barsContentEqual } from './doubleBuffer'
+import { useBarSnapshot, redrawsNothing, olderRowsOnly, drawnEqual } from '../../data/barStore/useBarSnapshot'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { windowHeldPastEnd } from '../../data/barStore/historyFeed'
@@ -226,7 +225,9 @@ export function drawsSameBase(base, nb) {
   if (base.key !== nb.key) return false
   const m = _drawnBaseMemo.get(base)
   if (m && m.nb === nb) return m.same
-  const same = sameNonBarFields(base, nb) && barsContentEqual(legacyBars(base), legacyBars(nb))
+  // (2026-12-23, R1) the proof is useBarSnapshot drawnEqual: ONE authority for "draws the same" (the hook's render skip,
+  // this channel rule and the flip's deferred catch-up)
+  const same = drawnEqual(base, nb)
   _drawnBaseMemo.set(base, { nb, same })
   return same
 }
