@@ -1914,6 +1914,37 @@ export function sha256Hex(text) {
   return Array.from(H, (x) => x.toString(16).padStart(8, '0')).join('')
 }
 
+/** ⭐ Are these two canonical trees the same tree, i.e. would `astHash` give one hash? Walked side by side, with no text and
+ *  no digest made: a formula read back is compared with the tree it was printed from on every translation, and the two
+ *  hashes were a third of a large script's time (measured 2026-12-23).
+ *  Only `a` is checked for its shape: a tree equal to a canonical one, key for key, is canonical.
+ *  `null` when this walk cannot say (`-0`, a number with no JSON form, a value that is not canonical): the caller then
+ *  hashes both, which answers or refuses in its own words. So `true` is the only answer to act on without a hash. */
+export function sameCanonicalTree(a, b) {
+  assertCanonical(a)
+  const stack = [a, b]
+  while (stack.length) {
+    doorTick()
+    const y = stack.pop()
+    const x = stack.pop()
+    if (x === y && (typeof x === 'string' || (typeof x === 'number' && x !== 0))) continue
+    if (typeof x === 'number' && typeof y === 'number') {
+      if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0 && !Object.is(x, y))) return null
+      if (x !== y) return false
+      continue
+    }
+    if (!x || !y || typeof x !== 'object' || typeof y !== 'object') return typeof x === 'string' && typeof y === 'string' ? false : null
+    if (Array.isArray(x) !== Array.isArray(y)) return null
+    const names = Object.keys(x)
+    if (names.length !== Object.keys(y).length) return false
+    for (const k of names) {
+      if (!Object.prototype.hasOwnProperty.call(y, k)) return false
+      stack.push(x[k], y[k])
+    }
+  }
+  return true
+}
+
 /** `'sha256:<64 hex>'` over the canonical JSON of a canonical tree.
  *
  *  ⭐ THIS HASH DECIDES WHETHER AN EDIT BUMPS `compute.rev`, and a rev bump

@@ -77,7 +77,7 @@
 
 import { CALL_EXPANSIONS } from './callExpansions.js'
 import { roundToMintickTree } from './tickRound.js'
-import { TABLE, NODE_TYPES, parseFormula, astHash, isPointwise, TICKER_SHAPE, BAR_READERS, barReadersOf, RECURRENCES , hostAdmissible } from './parse.js'
+import { TABLE, NODE_TYPES, parseFormula, astHash, sameCanonicalTree, isPointwise, TICKER_SHAPE, BAR_READERS, barReadersOf, RECURRENCES , hostAdmissible } from './parse.js'
 // ⭐ THE ONE `yields` RESOLVER IN THIS LANE. See `treeYieldsBool` — this module
 // used to carry a second copy, and closed table v2 made the two disagree in a
 // single commit. ⚠️ NOT A CYCLE: `sentence.js` imports `parse.js` and never
@@ -9280,7 +9280,7 @@ function keptFieldsOf(r) {
   if (r.keptFields && sameKeptFields(r, r.keptFields, true)) return r.keptFields
   const names = Object.keys(r).filter((k) => !KEPT_COUNTERS.has(k))
   const values = names.map((k) => r[k])
-  r.keptFields = { names, values, sizes: values.map((v) => (v !== null && typeof v === 'object' ? heldSize(v) : -1)), keys: Object.keys(r).length }
+  r.keptFields = { names, values, sizes: values.map((v) => (v !== null && typeof v === 'object' ? heldSize(v) : -1)), keys: Object.keys(r).length, serves: new WeakMap() }
   return r.keptFields
 }
 
@@ -9295,6 +9295,15 @@ function sameKeptFields(r, was, exactly) {
     if (size !== sizes[i] && (exactly || size < sizes[i] || !KEPT_RECORDS.has(names[i]))) return false
   }
   return Object.keys(r).length === was.keys
+}
+
+/** Would a read kept under the fields `was` be answered the same under `now`, this Resolver's fields as they stand? Both
+ *  are snapshots that never change, so each pair is compared once (`now.serves`). */
+function servesFields(r, now, was) {
+  if (now === was) return true
+  let known = now.serves.get(was)
+  if (known === undefined) now.serves.set(was, known = sameKeptFields(r, was, false))
+  return known
 }
 
 /** The module's own records a read writes to, and the counts it moves: equal before and after, the read left nothing. */
@@ -10044,7 +10053,7 @@ export class Resolver {
         const hit = kept[i]
         if (hit.name !== name || hit.envSize !== envSize || (hit.error && hit.tok !== tok)
           || !sameFrames(hit.frames, this.frames) || !sameBuilds(hit.builds, this.stateBuilds)
-          || !sameItems(hit.sinks, sinks) || (hit.fields !== fields && !sameKeptFields(this, hit.fields, false))) continue
+          || !sameItems(hit.sinks, sinks) || !servesFields(this, fields, hit.fields)) continue
         // a limit it would pass, or a name being resolved right now that it goes through: resolved for real
         if ((this.maxDepth > 0 && this.depth + hit.deep >= this.maxDepth)
           || (this.maxSteps > 0 && this.budgetSteps + hit.steps > this.maxSteps)
@@ -39581,6 +39590,7 @@ function verifyRoundTrip(formula, ast) {
   let a
   let b
   try {
+    if (sameCanonicalTree(reparsed.ast, ast) === true) return
     a = astHash(reparsed.ast)
     b = astHash(ast)
   } catch (err) {
