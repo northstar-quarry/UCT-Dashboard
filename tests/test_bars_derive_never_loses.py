@@ -118,20 +118,20 @@ def test_every_write_path_keeps_the_stored_bar_whole(sq, monkeypatch, make, how)
     assert counts["15"]["base_short"] == 1
 
 
-def test_volume_rounding_under_one_share_a_minute_is_never_written_down(sq, monkeypatch):
+def test_volume_rounding_under_one_share_a_minute_is_written_to_the_15m_on_a_60m(sq, monkeypatch):
     """ANT 60m: 7 shares under a 60-minute bucket is the store's rounding (every stored volume truncated to whole
-    shares, the live tier's 5m a sum of such minutes), and the same bar otherwise. (2026-12-17, the second ruling) a
-    derive never lowers a stored volume: the rebuild carries the stored shares, so it is the stored row and is not
-    written (`same`, counted `vol_floor`)."""
+    shares, the live tier's 5m a sum of such minutes), and the same bar otherwise. (2026-12-23, the third ruling,
+    bars_fetch.DERIVE_VOL_EXACT_TFS) a 30m / 60m's volume IS its 15m's whole shares, as the lake builds it: the
+    rebuild lowers it to them (not `base_short`, no `vol_floor`). The 15m keeps the floor (GOOGL cases below)."""
     h0, five = ant()
     changes, counts = bars_fetch.plan_rederive("ANT", fifteen=[five[0]["t"]], now=h0 + 86_400 * 30)
-    assert counts["60"]["base_short"] == 0 and counts["60"]["vol_floor"] == 1 and counts["60"]["same"] == 1, counts
-    assert changes["60"] == []
+    assert counts["60"]["base_short"] == 0 and counts["60"]["vol_floor"] == 0, counts
+    assert [(t, n["v"]) for t, _o, n in changes["60"]] == [(h0, 131_605_364)]
     monkeypatch.setenv(ENV, "1")
     rev = sq.series_meta("ANT", "60")["rev"]
     bs.put_bars("ANT", "5", [{**five[0], "v": five[0]["v"]}])
-    assert stored(sq, "ANT", "60")[h0] == (100.845, 101.58, 92.72, 96.835, 131_605_371)
-    assert sq.series_meta("ANT", "60")["rev"] == rev, "nothing written"
+    assert stored(sq, "ANT", "60")[h0] == (100.845, 101.58, 92.72, 96.835, 131_605_364)
+    assert sq.series_meta("ANT", "60")["rev"] != rev, "written"
 
 
 @pytest.mark.parametrize("extra,short", [(9, False), (15, False), (16, True)])

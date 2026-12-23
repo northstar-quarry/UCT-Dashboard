@@ -2012,6 +2012,20 @@ DERIVE_VOL_TOL_PER_MIN = 1
 # fix keeps the stored shares; past the rounding the stored row stays whole (`base_short`, above). ONE AUTHORITY over a
 # derived bar's volume, `_derive_volume` (it absorbed #5311's `_base_short`), on every path of the rule (`_plan_from`:
 # the hook, `rederive_span`, the backfill). Counted per timeframe as `vol_floor`: a rebuild the stored shares raised.
+# ⛔ EXCEPT 30m / 60m (2026-12-23, the third ruling; supersedes the second for these two): their volume IS the sum of
+# the stored 15m's whole shares, exactly, inside the rounding too. WHY: the history lake and every device pack build a
+# 30m / 60m that way (`tools/history_lake/server_volume.py`, rule 1: the 15m bars' whole shares), so a stored 30m / 60m
+# the floor held up by a share or two of an older writer's rounding (the full-history fetch's trunc of the exact sum)
+# made the chart's lake / pack candle disagree with /api/bars on volume alone, prices identical: CLEAN1222's "volume
+# grain" wrong-candle switches (VOX 60m 2026-07-14 13:30 CT: stored 11,647, its own four 15m 4,813 + 2,069 + 2,355 +
+# 2,408 = 11,645 = the lake's). A public-REST sample of 2026-12-23 (15 tickers, 2026-05..07): 1,690 of 11,338 30m and
+# 395 of 6,272 60m buckets stored 1-2 shares over their own 15m, each equal to the lake. So the floor stays for the 15m
+# (the lake's 15m is the exact sum of its minutes: a stored native 15m, truncated, is that already, and the 5m's sum of
+# truncated parts is under it) and is gone for DERIVE_VOL_EXACT_TFS. Past the rounding it is `base_short` as before.
+# Pinned equal to the lake's rolled series by tests/test_bars_derive_rolled_volume.py (bars-api never imports tools/).
+DERIVE_VOL_EXACT_TFS = ("30", "60")
+
+
 def _derive_volume(tf: str, made: dict, r) -> tuple:
     """(the rebuilt bar `made` as the rule may write it over the stored row `r` (ts, o, h, l, c, v), short). `short`:
     it would LOSE shares (prints) the stored row holds past the rounding (`base_short`: the stored row stays whole);
@@ -2024,7 +2038,7 @@ def _derive_volume(tf: str, made: dict, r) -> tuple:
         return made, True                        # a value that cannot be compared: the stored row stays
     if new_v < old_v - DERIVE_VOL_TOL_PER_MIN * int(tf):
         return made, True
-    if new_v < old_v:
+    if new_v < old_v and tf not in DERIVE_VOL_EXACT_TFS:
         return {**made, "v": old_v}, False
     return made, False
 
