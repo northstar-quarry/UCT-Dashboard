@@ -74,6 +74,9 @@ const EMBED_COMPONENTS = {
   screener: lazyLeaf(() => import('./ScreenerEmbed')),
   cot: lazyLeaf(() => import('./CotEmbed')),
   modelbook: lazyLeaf(() => import('./ModelBookEmbed')),
+  // The rest of the Charts page (2026-12-23): two lazy modules, so only a drawn chart loads the chart library.
+  ...Object.fromEntries(['nhnl', 'volumescan', 'profile', 'optionsflow', 'periodsort'].map((k) => [k, lazyLeaf(() => import('./boardLists'), undefined, k)])),
+  ...Object.fromEntries(['nhnlPulse', 'scatter'].map((k) => [k, lazyLeaf(() => import('./boardPlots'), undefined, k)])),
   // UCT News V2: a Trade Exchange headline sent from UCT News (capture-only, frozen).
   tradeExchangeHeadline: lazyLeaf(() => import('./NewsHeadlineEmbed')),
   // Notebook widgets (Task 7): the snapshot kinds, each rendered from its frozen params. ONE lazy

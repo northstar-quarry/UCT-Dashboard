@@ -106,6 +106,13 @@ export const CAPTURE_KINDS = Object.freeze([
     keywords: ['cot', 'futures', 'positioning', 'commitments'] },
   { id: 'modelbook', title: 'Model Book', cmd: 'modelbook', description: "A stock's Model Book entry, its latest year",
     keywords: ['model book', 'modelbook', 'best stocks'] },
+  { id: 'nhnl', title: 'New highs and lows', description: 'As on Charts, frozen', keywords: ['nhnl'] },
+  { id: 'nhnlPulse', title: 'H/L Pulse', description: 'New highs against new lows today', keywords: ['pulse'] },
+  { id: 'volumescan', title: 'Volume surge', description: 'As on Charts, frozen', keywords: ['volumescan', 'rvol'] },
+  { id: 'optionsflow', title: 'Options flow tape', description: 'The market tape as on Charts, frozen', keywords: ['optionsflow'] },
+  { id: 'scatter', title: 'Market map', description: 'Your axes from Charts, frozen', keywords: ['scatter'] },
+  { id: 'profile', title: 'Stock profile', cmd: 'profile', description: 'What it does, its year and its last earnings' },
+  { id: 'periodsort', title: 'Period sort', day: 1, description: 'The strongest stocks over your dates', keywords: ['periodsort'] },
 ].map((k) => ({ wave: 4, group: 'more', ...k,
   // Review m-2: a capture that fails says it failed; only the module not loading rejects (the menu's lost chunk).
   capture: (p) => slashCaptures().then((m) => m[k.id](p).catch(() => ({ ok: false, reason: 'failed' }))) })))

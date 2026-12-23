@@ -210,6 +210,10 @@ export const SURFACES = Object.freeze({
   'components/notebook/ThemesEmbed.jsx': { recipe: 'embed-themes' },
   'components/notebook/WatchlistEmbed.jsx': { recipe: 'embed-watchlist' },
   'components/notebook/FrozenList.jsx': { recipe: 'frozen-list' },
+  // 2026-12-23: the rest of the Charts page. One host draws six kinds (boardLists.js, boardPlots.js); each has its own recipe
+  // (embed-nhnl, embed-nhnl-pulse, embed-volume-surge, embed-options-flow, embed-market-map, embed-profile).
+  'components/notebook/FrozenBoardWidget.jsx': { recipe: 'embed-nhnl' },
+  'components/notebook/PeriodSortEmbed.jsx': { recipe: 'embed-period-sort' },
   // G-040 (wave 10, lane CX): the three capture-only kinds.
   'components/notebook/ScreenerEmbed.jsx': { recipe: 'embed-screener' },
   'components/notebook/CotEmbed.jsx': { recipe: 'embed-cot' },

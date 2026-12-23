@@ -409,7 +409,9 @@ describe('a script that refuses refuses for a DECLARED reason', () => {
     // test that reads the stop, which the RANGE window decides — so its fill edge
     // sits beside real columns and ruling 1.2 has nothing to refuse. Constructed
     // cases in `pine.hiddenOnly.test.js` still rail the guard.
-    expect(fired.size).toBe(9)
+    // 9 → 10 (engine 141): `pine:window` JOINS. v3's `interval` is read (it is `timeframe.multiplier`), so
+    // `14-bollinger-bands-fixed-timeframe` gets as far as its lengths, which the chart's own timeframe decides.
+    expect(fired.size).toBe(10)
   })
 
   it('⛔ and NOTHING in the corpus is blocked on the bar offset any more', () => {

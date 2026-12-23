@@ -611,7 +611,7 @@ export function createPersist({
       // history_rev, 0.7-5.5 days old there, against the build's time). The device's rows are the server's as of the build:
       // they REPLACE the bars the two share and the deeper saved rows stay (reducer `_deviceOverSaved` 'built', only where
       // the shared rows prove one basis). In hand within the hydrate's own wait: no request before the paint.
-      return last === tail && deviceBuiltSince(got.builtAt, before) ? null : 'stamped'
+      return last === tail && (deviceBuiltSince(got.builtAt, before) || _builtAfterSave(before.key, got, p.tf)) ? null : 'stamped'
     }
     if (!(last >= tail)) return 'held-newer'
     return null
@@ -776,6 +776,34 @@ export function createPersist({
     devThrough.set(key, Number.isFinite(through) ? through : null)
     if (devThrough.size > 1000) devThrough.delete(devThrough.keys().next().value)
   }
+  /** (2026-12-23) key → when the pack of the device copy the entry holds was BUILT (epoch ms, deviceStore/source.js
+   *  `builtAt`), or null: what `_savedBeforeBuild` holds a saved W / M copy to. Written once a whole copy is the entry's
+   *  (`_deviceHit`: every W / M copy says `wholeFrom`), and read only while the entry still holds the device's rows. */
+  const devBuilt = new Map()
+  const _noteBuilt = (key, at) => {
+    devBuilt.delete(key)
+    devBuilt.set(key, Number.isFinite(at) ? at : null)
+    if (devBuilt.size > 1000) devBuilt.delete(devBuilt.keys().next().value)
+  }
+  /**
+   * ⛔⛔ (2026-12-23, CLEAN1222 "stale saved W / M copy": QPUX W painted the device's week of 12-11, 2,197,407 shares, the
+   * server's; 1.2 s later a copy saved in this browser landed and the week read 2,113,753, as the server had it before a
+   * correction the build had already read) A SAVED W / M COPY WRITTEN BEFORE THE DEVICE COPY'S PACK WAS BUILT IS AN OLDER
+   * LOOK AT THE SERVER. The device's W / M is the server's own rows as of its build (ffseed_wm_exceptions proves daily +
+   * exceptions against bars-api that night) carried through the minutes since; the saved copy is the server's answer at
+   * its `savedAt`. Its rows carry the answer's `rev` and the device's none, so wherever the two share a bucket the saved
+   * row won (reducer `_wins`), and a saved history_rev read as newer (an epoch-summed number) replaced the device's whole
+   * series: a closed week the server had corrected since the save came back on screen. The TIME the copy was written is
+   * the fact (never its history_rev): saved before the build, it never lands on an entry holding the device's W / M rows
+   * and no server answer; saved after it (a correction since the build), it lands as before. A save time or a build
+   * time that is unknown: as before (only a proven-older copy is held back). Pure over the maps. `tf` the key's.
+   */
+  const _savedBeforeBuild = (key, held, at, tf) => (tf === 'W' || tf === 'M') && !!held && held.deviceRows === true
+    && !held.restSeen && Number.isFinite(at) && at < devBuilt.get(key)
+  /** ...and the other order (2026-12-23): a device W / M copy whose pack was built after the saved copy the entry holds was
+   *  written (`savedAt` of the key: the saved copy's, read before the device copy's stamps are noted) supersedes it like
+   *  one built after the saved copy's history (reducer `_deviceOverSaved` 'built', told by the payload's `built_after_save`). */
+  const _builtAfterSave = (key, got, tf) => (tf === 'W' || tf === 'M') && Number.isFinite(savedAt.get(key)) && got.builtAt > savedAt.get(key)
   // key -> the entry (frozen state) and the device copy the reducer last answered with that same entry. Both held WEAKLY
   // (a memo never keeps the store's rows or the device's columns alive, persist.reuse R5); bounded like `devThrough`.
   const _sameAnswer = new Map()
@@ -853,6 +881,8 @@ export function createPersist({
     const same = before && got.of ? _sameAnswer.get(key) : null
     if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev && same.gen === gen) { _note(key, 'same', got, before, vouched); return false }
     const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), rth: rthFirst.get(key) }
+    // (read before the device copy's own saved time is noted below: the saved copy's, `_builtAfterSave`)
+    const afterSave = _builtAfterSave(key, got, p.tf)
     _noteDev(key, got.through ?? null)
     _noteSaved(key, got.savedAt ?? null)
     // ⛔ ...AND THE RTH_WHOLE NAME (typed-gap, 2026-12-09). The waiter woken inside the dispatch asks the short-copy rule
@@ -872,7 +902,8 @@ export function createPersist({
     const eth = got.eth === true ? { eth: true } : null   // (2026-12-10) both sessions' rows (reducer `deviceExt`)
     // `built_at` (2026-12-13): when the copy's pack was built (epoch ms, deviceStore/source.js `builtAt`): the reducer's
     // `_deviceOverSaved` 'built' rule (a saved copy of an older history gives the device its shared bars)
-    const builtAt = Number.isFinite(got.builtAt) ? { built_at: got.builtAt } : null
+    // (2026-12-23) ...and `built_after_save`: a W / M pack built after the saved copy the entry holds was WRITTEN (`_builtAfterSave`)
+    const builtAt = Number.isFinite(got.builtAt) ? { built_at: got.builtAt, ...(afterSave ? { built_after_save: true } : null) } : null
     registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...builtAt,
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
@@ -890,6 +921,7 @@ export function createPersist({
       if (was.saved) _noteSaved(key, was.savedAt); else savedAt.delete(key)
       _noteRth(key, was.rth)
     } else if (Number.isFinite(got.wholeFrom)) {
+      _noteBuilt(key, got.builtAt)
       wholeFirst.delete(key)
       wholeFirst.set(key, got.wholeFrom)
       if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
@@ -1144,6 +1176,7 @@ export function createPersist({
     const gen = registry.getSnapshot(key).gen
     // (`read`: the record `_hydrateMemAhead` read in this same task: the record is read once a hydrate, persist.warmQuiet R5)
     const m = read !== undefined ? read : IO.memPeekEntry(p.sym, p.cacheTf)
+    let olderThanDevice = false
     if (m?.bars?.length) {
       // ⭐ (2026-11-25, next-row key task) A COPY THAT PROVABLY CHANGES NOTHING IS NOT DECODED. A chart's switch onto a
       // row the list warmed (the entry holds the server's answer) re-reads this record in the switch's own task
@@ -1159,17 +1192,22 @@ export function createPersist({
         // (review of #4777) a background build whose record a chart's own hydrate applied meanwhile (it took the build over,
         // reducer ingestRows): applied once, not again
         if (!(ahead?.m === m && _memAppliedOf(key, m) > (ahead.applied0 || 0))) {
-          const decoded = ahead?.m === m && ahead.payload ? ahead.payload : decodeEntry(key, m)
-          const was = trail ? registry.peek(key) : null
-          registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
-          _noteReplaced(key, was, 'mem')
-          const n = _memAppliedOf(key, m) + 1
-          _memApplied.delete(key)
-          _memApplied.set(key, { tok: _memTok(m), n })
-          if (_memApplied.size > 1000) _memApplied.delete(_memApplied.keys().next().value)
+          // ⛔⛔ (2026-12-23) a saved W / M copy written before the device copy's pack was built never lands on its rows
+          // (`_savedBeforeBuild`: the mem door had no guard at all), nor gives the key its saved time
+          if (_savedBeforeBuild(key, registry.peek(key), m.savedAt, p.tf)) olderThanDevice = true
+          else {
+            const decoded = ahead?.m === m && ahead.payload ? ahead.payload : decodeEntry(key, m)
+            const was = trail ? registry.peek(key) : null
+            registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
+            _noteReplaced(key, was, 'mem')
+            const n = _memAppliedOf(key, m) + 1
+            _memApplied.delete(key)
+            _memApplied.set(key, { tok: _memTok(m), n })
+            if (_memApplied.size > 1000) _memApplied.delete(_memApplied.keys().next().value)
+          }
         }
       }
-      _noteSaved(key, m.savedAt)
+      if (!olderThanDevice) _noteSaved(key, m.savedAt)
     }
     // (after a mem record too: one that makes no claim, the pack's rows promoted from IndexedDB, is joined)
     if (_devKey(p) && _deviceMay(registry.peek(key))) {
@@ -1299,8 +1337,10 @@ export function createPersist({
         // ⛔ (2026-12-13) ...AND ONE OF A "NEWER" HISTORY THAT ENDS BEFORE THE DEVICE COPY DOES IS NOT ONE EITHER: a history_rev
         // is an epoch-summed number (bar_contract), so a copy saved in November read newer than December's build, replaced
         // the device's whole series and painted until the device copy took the key back (reducer `_deviceOverSaved` 'wm').
-        const overWm = deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
-          && (!(tail.history_rev > held0.historyRev) || _wmEndsBefore(tail, held0, p.tf))
+        // ⛔⛔ (2026-12-23) ...AND ONE WRITTEN BEFORE THE DEVICE COPY'S PACK WAS BUILT NEVER LANDS ON ITS ROWS (`_savedBeforeBuild`)
+        const overWm = (deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
+          && (!(tail.history_rev > held0.historyRev) || _wmEndsBefore(tail, held0, p.tf)))
+          || _savedBeforeBuild(key, held0, e.savedAt, p.tf)
         if (!overWm) {
           registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
           _noteReplaced(key, held0, 'idb')

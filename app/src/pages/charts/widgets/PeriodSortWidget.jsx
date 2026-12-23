@@ -35,7 +35,11 @@ export default function PeriodSortWidget({ color, opts = {}, onOptsChange }) {
   const persistSettings = (next) => onOptsChange?.({ ...opts, settings: next })
   // the Agent's door (pages/charts/widgetDoors.js): the footer's own Refresh, done once it resolves (C3-208)
   const refreshRef = useRef(null)
-  useWidgetDoor(() => ({ act: (key) => (key === 'refresh' && refreshRef.current ? refreshRef.current() : null) }))
+  const captureRef = useRef(null)
+  useWidgetDoor(() => ({
+    act: (key) => (key === 'refresh' && refreshRef.current ? refreshRef.current() : null),
+    capture: () => { const b = captureRef.current?.(); return b ? { kind: 'periodsort', ...b } : null },
+  }))
 
   return (
     <PeriodSortResults
@@ -46,6 +50,7 @@ export default function PeriodSortWidget({ color, opts = {}, onOptsChange }) {
       settingsOverride={settingsOverride}
       onSettingsPersist={persistSettings}
       refreshRef={refreshRef}
+      captureRef={captureRef}
     />
   )
 }
