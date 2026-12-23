@@ -205,3 +205,114 @@ describe('universeSample / cachedUniverseSample', () => {
     } finally { vi.unstubAllGlobals(); localStorage.removeItem('uct.tickerUniverse') }
   })
 })
+
+// ⚡ (2026-12-22, the indexed lookup) rankedCompletions reads a static order built once per list and only the member's scored
+// names (typedHistory historyScore.nonZero), never a score per ticker of the run. Same answers as the scan it replaced:
+//   IX1 (oracle) every prefix of a seeded synthetic universe, k 1/2/3/40, no / some / the prefix's own exclude, no scorer and
+//       historyScore (ties: equal weights noted at one instant), equal to the old scan written out below; a scorer without
+//       `nonZero` (negative scores too) keeps the scan, equal to the oracle as well
+//   IX2 (counted) the history scorer is never asked per name of the run; CONTROL: a scorer without `nonZero` is, once a name
+//   IX3 a new list (the common shares adopted beside the cap list) is ranked on its own order, never the old list's
+describe('rankedCompletions: the indexed lookup', () => {
+  /** the old scan, verbatim in substance: the oracle */
+  function oracle(list, pop, prefix, k, { score = null, exclude = null } = {}) {
+    const p = String(prefix || '').trim().toUpperCase()
+    if (!p || !(k > 0)) return []
+    const ex = exclude ? String(exclude).toUpperCase() : null
+    const rows = []
+    for (const s of list) {
+      if (!s.startsWith(p) || s === ex) continue
+      let sc = 0
+      if (typeof score === 'function') { try { sc = Number(score(s)) || 0 } catch { sc = 0 } }
+      rows.push({ s, exact: s === p, sc, pop: pop.get(s) || Infinity })
+    }
+    rows.sort((a, b) => (b.exact - a.exact) || (b.sc - a.sc) || (a.pop - b.pop) || (a.s.length - b.s.length) || (a.s < b.s ? -1 : a.s > b.s ? 1 : 0))
+    return rows.slice(0, k).map((r) => r.s)
+  }
+  let seed = 11
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+  function universe(n) {
+    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+    const set = new Set()
+    while (set.size < n) {
+      const len = 1 + Math.floor(rnd() * 5)
+      let s = ''
+      for (let i = 0; i < len; i++) s += A[Math.floor(rnd() * (i === 0 ? 6 : 26))]   // six first letters: dense runs
+      if (rnd() < 0.03) s += '.' + A[Math.floor(rnd() * 3)]
+      set.add(s)
+    }
+    const symbols = [...set]
+    // 60% ranked (ties included: the rank is drawn from fewer values than names), the rest none
+    const pop = symbols.map(() => (rnd() < 0.6 ? 1 + Math.floor(rnd() * n * 0.4) : 0))
+    return { symbols, pop }
+  }
+  async function loadSynthetic(n = 3000) {
+    const u = universe(n)
+    await ensureTickerUniverse({ fetchImpl: vi.fn(async () => ({ ok: true, json: async () => ({ v: 'syn', symbols: u.symbols, pop: u.pop }) })) })
+    const list = [...u.symbols].sort()
+    const pop = new Map(u.symbols.map((s, i) => [s, u.pop[i]]).filter(([, r]) => r > 0))
+    return { ...u, list, pop }
+  }
+
+  it('IX1 equal to the scan on every prefix, k, exclude and scorer', async () => {
+    // (one instant: the scan asks a score per name, each decayed to its own `Date.now()`, so a drifting clock would break the
+    // member's equal scores by the order names are asked in, never by popularity as the order says)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 11, 22, 15))
+    try {
+    const th = await import('./typedHistory')
+    th.__resetTypedHistoryForTests()
+    const u = await loadSynthetic()
+    const t0 = Date.now()
+    for (let i = 0; i < 250; i++) th.noteOpened(u.symbols[Math.floor(rnd() * u.symbols.length)], { weight: rnd() < 0.5 ? 1 : 0.25, nowMs: t0 })
+    const generic = (s) => (s.charCodeAt(s.length - 1) % 3) - 1   // -1, 0, 1: no nonZero, negative scores too
+    let checked = 0, scoredHits = 0
+    for (const sym of u.symbols.slice(0, 400)) {
+      for (let n = 1; n <= sym.length; n++) {
+        const p = sym.slice(0, n)
+        for (const k of [1, 2, 3, 40]) {
+          for (const exclude of [null, sym, p]) {
+            for (const score of [null, th.historyScore, generic]) {
+              const got = rankedCompletions(p, k, { score, exclude })
+              const want = oracle(u.list, u.pop, p, k, { score, exclude })
+              expect(got, `${p} k${k} ex ${exclude} ${score ? (score === generic ? 'generic' : 'history') : 'none'}`).toEqual(want)
+              if (score === th.historyScore && got.some((s) => th.historyScore(s) > 0)) scoredHits++
+              checked++
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(10000)
+    expect(scoredHits, 'NON-VACUITY: the member\'s scores lifted names in many answers').toBeGreaterThan(500)
+    th.__resetTypedHistoryForTests()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('IX2 the history scorer is not asked per name; CONTROL: a scorer without nonZero is', async () => {
+    const th = await import('./typedHistory')
+    th.__resetTypedHistoryForTests()
+    const u = await loadSynthetic()
+    th.noteOpened(u.list.find((s) => s.startsWith('A') && s.length > 2))
+    let asked = 0
+    const counted = Object.assign((s) => { asked++; return th.historyScore(s) }, { nonZero: th.historyScore.nonZero })
+    const run = u.list.filter((s) => s.startsWith('A')).length
+    expect(run, 'NON-VACUITY: a long run').toBeGreaterThan(300)
+    const a = rankedCompletions('A', 40, { score: counted })
+    expect(asked, 'never per name').toBe(0)
+    const plain = (s) => { asked++; return th.historyScore(s) }
+    const b = rankedCompletions('A', 40, { score: plain })
+    expect(asked, 'the scan asks every name of the run').toBe(run)
+    expect(a).toEqual(b)
+    th.__resetTypedHistoryForTests()
+  })
+
+  it('IX3 a new list is ranked on its own order', async () => {
+    await ensureTickerUniverse({ fetchImpl: vi.fn(async () => ({ ok: true, json: async () => ({ v: 'a', symbols: ['CRM', 'CRWD'], pop: [2, 1] }) })) })
+    expect(rankedCompletions('CR', 3)).toEqual(['CRWD', 'CRM'])
+    // the common shares adopted beside it: a new, longer list (unranked names after the ranked, shorter first, then A-Z)
+    await ensureCommonShares({ fetchImpl: vi.fn(async () => ({ ok: true, json: async () => ({ ready: true, rows: [['CRAA'], ['CRB'], ['CRZ']] }) })) })
+    expect(rankedCompletions('CR', 5)).toEqual(['CRWD', 'CRM', 'CRB', 'CRZ', 'CRAA'])
+    expect(rankedCompletions('CRA', 5)).toEqual(['CRAA'])
+  })
+})

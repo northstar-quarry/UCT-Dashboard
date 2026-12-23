@@ -303,11 +303,34 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     return () => { alive = false }
   }, [open, breadthPayload])
 
+  // ⚡ (2026-12-22, the typed-switch rig at 3x CPU: each key rendered and committed the search TWICE, the text first with the
+  // old rows under it, then the rows the effect below set from the universe) A KEY TYPED IN THE FIELD SHOWS ITS ROWS IN ITS OWN
+  // RENDER: the same rows the effect below would set (localSuggestionRows, or the "Go to" row), computed here for the text
+  // the key makes, and the effect, finding them (`keyRowsRef`: this text, chip and type), sets nothing. Only the effect's
+  // plain path (no ratio being typed, no ratio / index / breadth chip, some text): every other text is the effect's alone.
+  const keyRowsRef = useRef(null)
+  const onFieldChange = (e) => {
+    const next = e.target.value.toUpperCase()
+    keyRowsRef.current = null
+    setQuery(next)
+    const q = next.trim()
+    if (!open || next === query || !q || buildingRatio(next) || chip === 'ratio' || chip === 'index' || chip === 'breadth') return
+    const typeParam = chips.find(c => c.key === chip)?.type || ''
+    if (warmsTyped) { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() }
+    const local = localSuggestionRows(q, { typeParam, score: historyScore })
+    keyRowsRef.current = { query: next, chip, typeParam, warmsTyped, local }
+    showResults(local || [{ ticker: q.toUpperCase(), name: null, _typed: true }])
+    setActiveIdx(0)
+  }
+
   // Results. Indices + Breadth are OUR OWN closed universes → served entirely
   // client-side (empty-state preload + search both filter the curated/fetched list),
   // so their filter is exact regardless of the backend. Stocks/ETFs/All go to the
   // server; the chip type-filters the response (once the server labels a type).
   useEffect(() => {
+    // (keyRowsRef) what the keystroke's own render showed, read once: any other run of this effect computes as before
+    const pre = keyRowsRef.current
+    keyRowsRef.current = null
     if (!open) return undefined
     navByKbdRef.current = false   // a fresh query/chip resets keyboard selection
     // ⭐ A RATIO BEING TYPED (`QQQ/SP`): everything below searches its LAST symbol and lists whole formulas (./ratioSearch)
@@ -352,10 +375,15 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // (localSuggestions.js): the list is right at the keystroke; the answer below only enriches it, never re-orders
     // what is under the cursor.
     // (this browser's copy is adopted synchronously here: the open's own effect below runs after this one)
-    if (warmsTyped) { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() }
-    const local = localSuggestionRows(q, { typeParam, score: historyScore })
-    setResults(local || [{ ticker: q.toUpperCase(), name: null, _typed: true }])
-    setActiveIdx(0)
+    // ⚡ (2026-12-22, keyRowsRef) a keystroke in the field already put these rows on screen in ITS render: they are not set
+    // again here (a second render and commit of the search per key, its first one drawing the old rows under the new text)
+    const same = !!pre && pre.query === query && pre.chip === chip && pre.typeParam === typeParam && pre.warmsTyped === warmsTyped
+    if (!same && warmsTyped) { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() }
+    const local = same ? pre.local : localSuggestionRows(q, { typeParam, score: historyScore })
+    if (!same) {
+      setResults(local || [{ ticker: q.toUpperCase(), name: null, _typed: true }])
+      setActiveIdx(0)
+    }
     if (abortRef.current) abortRef.current.abort()
     const ctl = new AbortController()
     abortRef.current = ctl
@@ -773,7 +801,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
                 ref={inputRef}
                 className={styles.searchInput}
                 value={query}
-                onChange={e => setQuery(e.target.value.toUpperCase())}
+                onChange={onFieldChange}
                 onKeyDown={handleInputKey}
                 placeholder="Search symbol or company…"
                 aria-label="Search symbol or company"

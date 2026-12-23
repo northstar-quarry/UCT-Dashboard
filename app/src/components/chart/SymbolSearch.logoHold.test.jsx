@@ -40,7 +40,10 @@ afterEach(() => { vi.restoreAllMocks() })
 
 describe('SymbolSearch result logos wait for the text to hold', () => {
   test('L1 + L2 + L3', async () => {
-    render(<SymbolSearch sym="AAPL" onSymbolChange={() => {}} />)
+    // (2026-12-22) the chart's search, as on the live site: it holds the universe (onTypedIntent), so each key lists the universe's
+    // rows. Without it the keys listed only "Go to" rows, and the logos seen mid-typing were the OLD list drawn under the new
+    // text, a render a key no longer makes (SymbolSearch.keyCommit.test.jsx)
+    render(<SymbolSearch sym="AAPL" onSymbolChange={() => {}} onTypedIntent={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: /AAPL — click to search/i }))
     const input = within(screen.getByRole('dialog')).getByPlaceholderText(/Search symbol/)
     await wait(10)                                       // the universe is held

@@ -26,6 +26,8 @@
 //   W4 a subscriber of the key (a chart; prefetch.watch, the handoff's waiter)   W5 a DISPLAY pin (prepareForDisplay)
 //   W6 wakeRead (a synchronous look: prefetch peekBars / holdsBars)              W7 flush
 //   W8 CONTROL: a plain pin of the key, or a subscriber of ANOTHER key, wakes nothing (the hold is real)
+//   W9 (2026-12-22, prefetch.deviceWarm `hold`) refreshDevice with `wake: false` (the device read beside a typed prefix's held
+//      hydrate) wakes nothing; the next look without it (the text decided, the layer, Enter) does
 //   the save
 //   S1 CONTROL: the page is quiet: the IndexedDB write follows the mem write at once
 //   S2 (red first) a press just before: the whole save waits for quiet, its encode and mem half too (2026-12-17; was: mem at once)
@@ -340,6 +342,18 @@ describe('a held warm read goes at once when something starts waiting on its key
     expect(r.isDone()).toBe(false)
     await vi.advanceTimersByTimeAsync(INPUT_QUIET_MS)
     expect(r.readsOf('AAA')).toBe(1)
+  })
+
+  it('W9 refreshDevice with wake: false wakes nothing; CONTROL: the same read without it does', async () => {
+    const r = await held()
+    r.persist.refreshDevice(K, { urgent: true, wake: false })
+    await settle()
+    expect(r.io.idbGet, 'the held read of AAA is still held').not.toHaveBeenCalled()
+    expect(r.isDone()).toBe(false)
+    r.persist.refreshDevice(K, { urgent: true })
+    await settle()
+    expect(r.io.idbGet, 'the look without `wake: false` made it at once').toHaveBeenCalledTimes(1)
+    expect(r.isDone()).toBe(true)
   })
 })
 

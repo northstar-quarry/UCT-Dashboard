@@ -251,8 +251,88 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null 
   const p = String(prefix || '').trim().toUpperCase()
   if (!p) return []
   const ex = exclude ? String(exclude).toUpperCase() : null
+  // ⚡ (2026-12-22, the indexed lookup) no scorer, or one that lists its non-zero scores (lib/typedHistory historyScore.nonZero):
+  // the static order is read off `_ranks()` and only the scored names are sorted. Any other scorer: the scan below, as before.
+  if (score == null || typeof score.nonZero === 'function') return _rankedIndexed(p, k, score, ex)
+  return _rankedScan(p, k, score, ex)
+}
+
+/** The first index of `_list` not below `s`. */
+function _lower(s) {
   let lo = 0, hi = _list.length
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (_list[mid] < p) lo = mid + 1; else hi = mid }
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (_list[mid] < s) lo = mid + 1; else hi = mid }
+  return lo
+}
+
+// ⚡ (2026-12-22) THE STATIC ORDER OF THE UNIVERSE, ONCE PER LIST: `_rank[i]` is the place of `_list[i]` by popularity (1 =
+// busiest; none last), then shorter, then A-Z: rankedCompletions' order for every name the member's score does not lift.
+// Built on the first ranked read of a new list (a list's adoption builds a new `_list`, and `_pop` changes only with one).
+let _rank = null
+let _rankOf = null
+function _ranks() {
+  if (_rank && _rankOf === _list) return _rank
+  const n = _list.length
+  const pop = new Float64Array(n)
+  for (let i = 0; i < n; i++) pop[i] = _pop.get(_list[i]) || Infinity
+  const order = Array.from({ length: n }, (_, i) => i)
+  // (`_list` is sorted A-Z, so its index is the A-Z tie-break; Infinity - Infinity is NaN, read as a tie like the scan's)
+  order.sort((a, b) => (pop[a] - pop[b]) || (_list[a].length - _list[b].length) || (a - b))
+  const rank = new Int32Array(n)
+  for (let r = 0; r < n; r++) rank[order[r]] = r
+  _rank = rank
+  _rankOf = _list
+  return rank
+}
+
+/**
+ * rankedCompletions over the index: the tickers starting with `p` are one run of the sorted list (two binary searches); the
+ * exact text leads, then the names `score.nonZero()` lists with a score above 0 that are in the run (by score, then the
+ * static order), then the run's best static ranks (one pass keeping the `need` best). Same answer as `_rankedScan` for a
+ * scorer whose every non-zero score is listed and none negative (typedHistory's), with no call of the scorer per name.
+ */
+function _rankedIndexed(p, k, score, ex) {
+  const lo = _lower(p)
+  const hi = _lower(p + '\uffff')
+  if (lo >= hi) return []
+  const rank = _ranks()
+  const out = []
+  const exactAt = _list[lo] === p ? lo : -1
+  if (exactAt >= 0 && p !== ex) out.push(p)
+  const lifted = new Set()
+  if (score) {
+    const sc = []
+    let nz = null
+    try { nz = score.nonZero(p) } catch { nz = null }
+    for (const [s0, v] of nz || []) {
+      if (!(v > 0)) continue
+      const s = String(s0)
+      if (s === p || s === ex || !s.startsWith(p)) continue
+      const i = _lower(s)
+      if (i < lo || i >= hi || _list[i] !== s) continue
+      lifted.add(i)
+      sc.push({ i, v })
+    }
+    sc.sort((a, b) => (b.v - a.v) || (rank[a.i] - rank[b.i]))
+    for (const x of sc) { if (out.length >= k) break; out.push(_list[x.i]) }
+  }
+  const need = k - out.length
+  if (need <= 0) return out.slice(0, k)
+  const best = []   // indices, ascending rank, at most `need`
+  for (let i = lo; i < hi; i++) {
+    if (i === exactAt || lifted.has(i) || _list[i] === ex) continue
+    const r = rank[i]
+    if (best.length === need && r >= rank[best[need - 1]]) continue
+    let j = best.length < need ? best.length : need - 1
+    while (j > 0 && rank[best[j - 1]] > r) { best[j] = best[j - 1]; j-- }
+    best[j] = i
+  }
+  for (const i of best) out.push(_list[i])
+  return out
+}
+
+/** rankedCompletions by scoring every name of the run (any other scorer: the order the comment above names). */
+function _rankedScan(p, k, score, ex) {
+  const lo = _lower(p)
   const rows = []
   for (let i = lo; i < _list.length && _list[i].startsWith(p); i++) {
     const s = _list[i]

@@ -13,6 +13,9 @@
 //   L5 behaviour: a synchronous look (peekBars, holdsBars) at a key whose entry exists tells the store (wakeRead)
 //   L6 (review of #3721, F2) a warm hydrate pins its key only when the store says the read is being made (`onRead`):
 //      registry refs stay 0 through the hold. Every other hydrate is pinned for its whole read, as before
+//   L7 (2026-12-22) behaviour: deviceWarm `hold` (a typed text's undecided top) asks the store's hydrate urgent AND warm, and
+//      its device read with `wake: false`; CONTROL: without `hold` the key press's hydrate is urgent and not warm, and its
+//      device read wakes as before; `background` ignores `hold`
 //   C1 CONTROL: the scanner ignores comments and finds calls in code (it can miss nothing by being blind)
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -60,6 +63,9 @@ const TABLE = [
   // this table against the single URGENT call; after both merged the one call read `_hydrate(key, lane)` and L1 saw
   // 'plain'. No urgency was lost: the key press still hydrates URGENT; the call is now two literal calls, one per lane.
   ['deviceWarm', 'plain'],                // background: the typed text's later completions (ChartPane deviceWarmBackground)
+  // (2026-12-22) `hold`: a typed text's UNDECIDED top (typedLocal): its device read urgent, its IndexedDB reads held for input
+  // quiet or for a waiter (L7). Nothing paints before something waits on the key, and that wakes it.
+  ['deviceWarm', 'warm'],
   ['deviceWarm', 'urgent'],               // the key press's own device read
   // (2026-12-14) the switch's tail asked ahead: a copy not held yet is read to judge it behind the clock; nothing paints on
   // this read (the switch's own prepare reads the key itself), and it is never held for input quiet
@@ -82,14 +88,16 @@ describe('which hydrates may wait for input quiet', () => {
     expect(got, 'a new, moved or re-laned call site: classify it in TABLE (does a paint wait on it?)').toEqual(TABLE)
   })
 
-  it('L2 the warm sites are exactly the three warms no display waits on', () => {
+  it('L2 the warm sites are exactly the three warms no display waits on, and a typed prefix\'s held top', () => {
     const warm = hydrateCalls(SOURCE).filter((c) => c.lane === 'warm')
-    expect(warm.map((c) => c.fn)).toEqual(['_warmOne', '_warmFromEdge', 'warmMemFromIDB'])
+    expect(warm.map((c) => c.fn)).toEqual(['_warmOne', 'deviceWarm', '_warmFromEdge', 'warmMemFromIDB'])
     // the list warm's lane is conditional on its priority, and names no other condition
     expect(warm[0].args.replace(/\s+/g, ' ')).toBe("key, priority === 'background' ? WARM : undefined")
+    // (2026-12-22) the typed prefix's top: urgent AND held (its device read keeps the urgent lane)
+    expect(warm[1].args.replace(/\s+/g, ' ')).toBe('key, { ...URGENT, ...WARM }')
     // the edge warm's lane is conditional on `own`, and names no other condition
-    expect(warm[1].args.replace(/\s+/g, ' ')).toBe('k, own ? undefined : WARM')
-    expect(warm[2].args.replace(/\s+/g, ' ')).toBe('k, WARM')
+    expect(warm[2].args.replace(/\s+/g, ' ')).toBe('k, own ? undefined : WARM')
+    expect(warm[3].args.replace(/\s+/g, ' ')).toBe('k, WARM')
     expect(SOURCE.includes("const WARM = Object.freeze({ warm: true })")).toBe(true)
   })
 
@@ -124,6 +132,22 @@ describe('which hydrates may wait for input quiet', () => {
       await settle()
       expect(s.lanes.length, `${priority}: the warm hydrated its key`).toBeGreaterThanOrEqual(1)
       expect(s.lanes[0], `${priority} ${JSON.stringify(opts)}`).toEqual({ key, warm: wantWarm, urgent: false })
+    }
+  })
+
+  it('L7 deviceWarm hold: urgent and warm, its device read wakes nothing; CONTROL: without hold, as before', async () => {
+    for (const [opts, want, look] of [
+      [{ hold: true }, { warm: true, urgent: true }, { urgent: true, wake: false }],
+      [{}, { warm: false, urgent: true }, { urgent: true }],
+      [{ hold: true, background: true }, { warm: false, urgent: false }, undefined],
+    ]) {
+      const s = stub()
+      const reads = []
+      s.store.persist.refreshDevice = (key, lane) => { reads.push(lane); return Promise.resolve(false) }
+      s.pf.deviceWarm('AAA', '5', opts)
+      await settle()
+      expect(s.lanes, JSON.stringify(opts)).toEqual([{ key: s.pf.keyFor('AAA', '5'), ...want }])
+      expect(reads, JSON.stringify(opts)).toEqual([look])
     }
   })
 

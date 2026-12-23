@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS, TYPED_HYDRATE_HOLD_KEY, __resetTypedHydrateHoldForTests } from './typedLocal'
 import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
@@ -173,7 +173,8 @@ describe('TL2 reads at the keystroke, names only when the text held', () => {
   it('F4 at the keystroke ONE urgent read (the top one); the others wait for the text to hold, on the background lane', async () => {
     const r = rig()
     expect(r.tl.report(['crm', 'CRWD', 'CRBG', 'CRBN'], CTX({ showExtended: true }))).toEqual(['CRM', 'CRWD', 'CRBG'])
-    expect(r.urgent).toEqual([['CRM', 'D', { showExtended: true }]])
+    // (2026-12-22) an undecided top: its hydrate's IndexedDB reads are held (`hold`, prefetch.deviceWarm)
+    expect(r.urgent).toEqual([['CRM', 'D', { showExtended: true, hold: true }]])
     expect(r.background).toEqual([])
     expect(r.timers.map((t) => t.ms)).toEqual([TYPED_LOCAL_SETTLE_MS])
     await r.settle()
@@ -737,5 +738,39 @@ describe('TLK the linked charts of a typed name', () => {
     publishTypedLocal('AAPL', 'GLD', { publish, topOf, decidedOf: () => false })
     publishTypedLocal('AAPL', 'GLD', { publish, topOf, decided: true })
     expect(publish, 'CONTROL').not.toHaveBeenCalled()
+  })
+})
+
+// TH (2026-12-22, typed switches on the slow-device rig at 3x CPU: the tops of prefixes typed through were hydrated whole at
+//     their keys, IndexedDB reads included) THE UNDECIDED TOP'S HYDRATE HOLDS ITS INDEXEDDB READS (deviceWarm `hold`)
+//   TH1 an undecided top is read with `hold`; a decided top without it (its hydrate is whole at once)
+//   TH2 the name still waits for that same read and is named when it lands and the text held (nothing else changes)
+//   TH3 CONTROL / kill: localStorage['uct.typedHydrateHold'] = '0' reads the undecided top without `hold`
+describe('TH the undecided top holds its IndexedDB reads', () => {
+  afterEach(() => { try { localStorage.removeItem(TYPED_HYDRATE_HOLD_KEY) } catch { /* */ } __resetTypedHydrateHoldForTests() })
+  it('TH1 undecided: hold; decided: none', async () => {
+    __resetTypedHydrateHoldForTests()
+    const r = rig()
+    r.tl.report(['NVDA', 'NVO'], CTX())
+    expect(r.urgent).toEqual([['NVDA', 'D', { showExtended: false, hold: true }]])
+    const d = rig()
+    d.tl.report(['NVDA'], CTX({ decided: true }))
+    expect(d.urgent).toEqual([['NVDA', 'D', { showExtended: false }]])
+  })
+  it('TH2 the held read is the one the name waits for: named once it landed and the text held', async () => {
+    __resetTypedHydrateHoldForTests()
+    const r = rig()
+    r.tl.report(['NVDA', 'NVO'], CTX())
+    await r.settle()
+    expect(r.publish, 'not before its read landed').not.toHaveBeenCalled()
+    await r.land('NVDA')
+    expect(r.publish).toHaveBeenCalledWith('AAPL', 'NVDA')
+  })
+  it('TH3 kill switch: the undecided top is read whole at once, as before', async () => {
+    localStorage.setItem(TYPED_HYDRATE_HOLD_KEY, '0')
+    __resetTypedHydrateHoldForTests()
+    const r = rig()
+    r.tl.report(['NVDA', 'NVO'], CTX())
+    expect(r.urgent).toEqual([['NVDA', 'D', { showExtended: false }]])
   })
 })

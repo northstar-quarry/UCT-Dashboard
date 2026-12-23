@@ -47,6 +47,19 @@ export const TYPED_LOCAL_SETTLE_MS = 80
  *  `linkedRead`) before it is told without them. */
 export const TYPED_LINKED_WAIT_MS = 100
 const _TICKER_RE = /^[A-Z0-9][A-Z0-9.^-]{0,11}$/i
+/** (2026-12-22) the kill switch of the undecided top's held hydrate (createTypedLocal): '0' turns it off. Read once a page. */
+export const TYPED_HYDRATE_HOLD_KEY = 'uct.typedHydrateHold'
+let _holdOn = null
+export function typedHydrateHoldOn() {
+  if (_holdOn == null) {
+    let v = null
+    try { v = globalThis.localStorage?.getItem(TYPED_HYDRATE_HOLD_KEY) ?? null } catch { v = null }
+    _holdOn = v !== '0'
+  }
+  return _holdOn
+}
+/** Tests: read the switch again. */
+export function __resetTypedHydrateHoldForTests() { _holdOn = null }
 
 /** The completions told for `query` (same rules as the candidate pool: nothing for a one-letter prefix unless the
  *  letter IS a ticker; the chart's own symbol never among them). */
@@ -344,8 +357,15 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
             try { Promise.resolve(deviceAhead(top, t, aheadOpts)).catch(() => {}) } catch { /* a warm only */ }
           }
         }
+        // ⚡ (2026-12-22, the slow-device rig at 3x CPU: ~27 ms a typed ticker went to hydrating the tops of prefixes typed through,
+        // AA and AAP on the way to AAPL, their saved copies and deep histories read from IndexedDB and built between the keys)
+        // AN UNDECIDED TOP'S HYDRATE HOLDS ITS INDEXEDDB READS FOR INPUT QUIET (prefetch.deviceWarm `hold`): its device read
+        // still leaves now, urgent, and lands in the store as before (what `landed` and `covers` below read), so the name the
+        // member stops on is judged and drawn exactly when it was; the saved copy and the deep history go once anything waits
+        // on the key (the layer the name re-targets, the decided key's read, Enter's) or the page is quiet. A decided top's
+        // hydrate is whole at once, as before. Kill: localStorage['uct.typedHydrateHold'] = '0' (read once a page).
         let read
-        try { read = Promise.resolve(deviceWarm(top, tf, opts)) } catch { read = Promise.resolve(false) }
+        try { read = Promise.resolve(deviceWarm(top, tf, !decided && typedHydrateHoldOn() ? { ...opts, hold: true } : opts)) } catch { read = Promise.resolve(false) }
         // ⭐ (2026-12-17) A DECIDED NAME WAITS FOR ITS LINKED CHARTS' READS (`linkedRead`, the host's: every chart's copy of it),
         // TYPED_LINKED_WAIT_MS at most once its own landed: told before them, it re-targeted every layer in the task of its own
         // read, and a linked layer whose copy came a task later drew it only after Enter (the group then took the normal switch:

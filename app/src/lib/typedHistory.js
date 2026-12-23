@@ -66,6 +66,19 @@ export function noteOpened(sym, { weight = 1, nowMs = Date.now() } = {}) {
 export function historyScore(sym, nowMs = Date.now()) {
   return _decayed(_load().get(String(sym || '').trim().toUpperCase()), nowMs)
 }
+/** (2026-12-22, lib/tickerUniverse's indexed rankedCompletions) every symbol starting with `prefix` (upper case; '' every one)
+ *  that has a score now, as [SYM, score]: at most MAX_ENTRIES, so a ranking reads these instead of asking `historyScore` of
+ *  every ticker a prefix starts. */
+historyScore.nonZero = function nonZero(prefix = '', nowMs = Date.now()) {
+  const p = String(prefix || '')
+  const out = []
+  for (const [k, e] of _load()) {
+    if (p && !k.startsWith(p)) continue
+    const v = _decayed(e, nowMs)
+    if (v > 0) out.push([k, v])
+  }
+  return out
+}
 
 /** Tests: forget everything (and, with `cache`, this browser's copy). */
 export function __resetTypedHistoryForTests({ cache = true } = {}) {
