@@ -144,11 +144,12 @@ describe('editing in the sheet', () => {
 
 describe('expiryFor', () => {
   it('maps each choice to an instant; never is null', () => {
-    const now = new Date('2026-12-22T15:00:00')
+    const now = new Date('2026-12-22T15:00:00Z')
     expect(expiryFor('never', now)).toBeNull()
-    expect(new Date(expiryFor('today', now)).getHours()).toBe(23)
-    expect(new Date(expiryFor('week', now)).getDate()).toBe(29)
-    expect(new Date(expiryFor('month', now)).getMonth()).toBe(0)
+    // "Ends today" = 11:59:59 PM ET on the ET day, whatever the device's zone (marketTime.etEndOfDay.test.js)
+    expect(expiryFor('today', now)).toBe('2026-12-23T04:59:59.000Z')
+    expect(expiryFor('week', now)).toBe('2026-12-29T15:00:00.000Z')
+    expect(expiryFor('month', now)).toBe('2027-01-22T15:00:00.000Z')
   })
 })
 
