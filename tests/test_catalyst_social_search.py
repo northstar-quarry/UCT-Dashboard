@@ -128,3 +128,50 @@ def test_a_search_records_its_useful_authors_and_a_store_fault_does_not_cost_the
     ss._cache.clear()
     monkeypatch.setattr(store, "record_found_authors", lambda *a: 1 / 0)
     assert len(ss.posts_about("HTZ")) == n == 1
+
+
+@pytest.fixture
+def popular(asked, store, monkeypatch):
+    monkeypatch.setattr(ss, "_member_asks", ["", 0])
+    monkeypatch.delenv("X_POPULAR_POSTS_ENABLED", raising=False)
+    return asked
+
+
+def test_a_member_sees_only_posts_with_an_audience_and_agreement(popular):
+    popular[1]["why"] = [_t(1, "$HTZ squeeze"), _t(2, "$HTZ is my best idea", followers=4999), _t(3, "$HTZ meh post here", likes=14),
+                         _t(4, "5-hour limited-time share!!! $HTZ", likes=900)]
+    got = ss.popular("htz")
+    assert got["state"] == "ok" and [p["id"] for p in got["posts"]] == ["1"]
+    assert set(got["posts"][0]) <= {"id", "author_handle", "author_name", "author_followers", "text", "url", "created_at",
+                                    "like_count", "retweet_count"}
+
+
+def test_the_engine_and_every_member_share_one_paid_search(popular):
+    ss.posts_about("HTZ")
+    ss.popular("HTZ"); ss.popular("HTZ")
+    assert len(popular[0]) == 1 and ss._member_asks[1] == 0
+
+
+def test_the_daily_limit_stops_new_stocks_not_ones_already_read(popular, monkeypatch):
+    monkeypatch.setattr(ss, "MEMBER_ASKS_A_DAY", 1)
+    assert [ss.popular(s)["state"] for s in ("HTZ", "NVDA", "HTZ")] == ["ok", "limit", "ok"]
+    monkeypatch.setattr(ss.time, "time", lambda t=ss.time.time(): t + 86400)
+    assert ss.popular("NVDA")["state"] == "ok"
+
+
+def test_a_failure_or_a_switch_is_never_no_posts(popular, monkeypatch):
+    monkeypatch.setattr(tio, "search_tweets", lambda **k: (_ for _ in ()).throw(tio.TwitterApiTransientError("x")))
+    assert ss.popular("HTZ") == {"state": "failed", "posts": []}
+    monkeypatch.setenv("X_POPULAR_POSTS_ENABLED", "0")
+    assert ss.popular("HTZ") == {"state": "off", "posts": []}
+
+
+def test_a_dual_class_stock_is_asked_the_way_x_writes_it(popular):
+    ss.popular("BRK-B")
+    assert popular[0][0][0].startswith("$BRK.B ")
+
+
+def test_small_accounts_are_not_suggested(store):
+    for i, sym in enumerate(["AAA", "BBB", "CCC"]):
+        store.record_found_authors([_found(i, "Tiny", followers=900)], sym)
+    assert store.suggested_accounts() == []
