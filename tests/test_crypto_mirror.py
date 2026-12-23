@@ -322,6 +322,7 @@ def test_the_route_answers_a_coin_or_hands_it_over(monkeypatch, clock):
     assert not handed(h) and json.loads(h.body)["sealed"] is True
     assert not handed(cr.quote(PAIR, access=member)) and handed(cr.pairs(access=member, symbol=""))
     assert json.loads(cr.pairs(access=member, symbol=PAIR).body)["pairs"][0]["symbol"] == PAIR
+    assert handed(cr.pairs(access=member, symbol="NOPEUSD"))
     clock.now += 60
     assert handed(get(PAIR)) and handed(cr.quote(PAIR, access=member))
     assert handed(asyncio.run(br._bars_history_on_follower(PAIR, None, member, "D", 60000, "", "")))

@@ -133,8 +133,8 @@ def pairs(access: dict = Depends(require_bars_access), symbol: str = Query(defau
     if not crypto_bars.allowed(access):
         raise HTTPException(status_code=404, detail="Not found")
     one = symbol.strip() if isinstance(symbol, str) and symbol.strip() else None
-    if one is None and _on_follower():
-        return _to_leader()                       # the whole list is ranked by a market read the leader holds
+    if _on_follower() and (one is None or not crypto_bars.is_pair(crypto_bars.normalize(one))):
+        return _to_leader()                       # the whole list is ranked by the leader's market read; and a No is its
     return _no_store(JSONResponse(content={"pairs": crypto_bars.pairs_public(one),
                                            "source": crypto_bars.SOURCE}))
 
