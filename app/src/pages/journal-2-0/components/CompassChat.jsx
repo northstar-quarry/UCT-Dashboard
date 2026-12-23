@@ -19,6 +19,7 @@ import styles from './CompassChat.module.css'
 import Textarea from '../../../components/ui/Textarea'
 import { useHasNoHover } from '../../../hooks/useBreakpoint'
 import useHardwareKeyboard from '../../../hooks/useHardwareKeyboard'
+import { modKeyLabel } from '../lib/platform'
 
 const SUGGESTED_PROMPTS = [
   'How am I doing this week?',
@@ -51,7 +52,7 @@ export default function CompassChat({ accountId, fill = false }) {
   const noHover = useHasNoHover()
   // …unless that touch screen has a hardware keyboard (an iPad with a keyboard attached: Lane Y5 / X9).
   const hwKeyboard = useHardwareKeyboard()
-  const composerHint = noHover && !hwKeyboard ? 'Type to Compass…' : 'Type to Compass… (Cmd+Enter to send)'
+  const composerHint = noHover && !hwKeyboard ? 'Type to Compass…' : `Type to Compass… (${modKeyLabel()}+Enter to send)`
   const scrollerRef = useRef(null)
   const [showMenu, setShowMenu] = useState(false)
   const [ttsEnabled, setTtsEnabled] = useState(() => {
