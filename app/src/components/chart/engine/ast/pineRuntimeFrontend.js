@@ -4636,7 +4636,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return !(n.args || []).some((a) => lexArmHistory(a && a.value !== undefined ? a.value : a))
       } else if (name.startsWith('ta.') || name === 'fixnan' || callHeadStateful(n)) return false
     }
-    if (n.type === 'offset' && n.arg && n.arg.type !== 'name') return false
+    // (its own statement holds the expression: `perRunPast`)
+    if (n.type === 'offset' && n.arg && n.arg.type !== 'name' && (!stmtHoistSink || lexArmHistory(n.arg))) return false
     for (const k of Object.keys(n)) {
       if (k === 'tok') continue
       const v = n[k]
@@ -4648,7 +4649,32 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  (`lowerExpr`'s operator cases re-ask the route per operand)? */
   const armEdgeTransparent = (node, k) => (node.type === 'binary' && (k === 'left' || k === 'right'))
     || (node.type === 'unary' && k === 'arg')
-    || (node.type === 'ternary' && k === 'test')
+    || (node.type === 'ternary' && (k === 'test' || lazyArmNodes.has(node)))
+    // ⭐ ENGINE 135 — a pointwise call (`nz`, `math.max`) reads each argument once, where the call stands
+    || (node.type === 'call' && k === 'args' && pointwiseHere(node))
+    // (and `(…)[k]` is declared on a line of its own: `case 'offset'`)
+    || (node.type === 'offset' && k === 'arg' && node.arg.type !== 'name' && !!stmtHoistSink)
+  /** ⭐⭐⭐ ENGINE 135 — does this value hold a `?:` (or a v6 `and` / `or`) whose test changes from bar to bar and whose arm keeps
+   *  history? A name bound to one is worked out where it is written, once each run: expanded at a read inside a block or a
+   *  window (`hist-check-10` `r_blk`, `r_win`), its arm would step on the READER's bars. */
+  const armSeries = (value, scope) => {
+    if (LEGACY_EAGER_ARMS || atObjectDoor || loopDepth > 0 || inRequestValue) return false
+    const seen = r4CulpritSeen
+    const changes = (test) => { try { return !invariantTest(test, scope) } catch { return true } }
+    const walk = (n, d = 0) => {
+      if (!n || typeof n !== 'object' || d > 64) return false
+      if (Array.isArray(n)) return n.some((x) => walk(x, d + 1))
+      if (n.type === 'ternary' && n.eagerIff !== true && (lexArmHistory(n.yes) || lexArmHistory(n.no)) && changes(n.test)) return true
+      if (n.type === 'binary' && SHORT_CIRCUIT.has(n.op) && versionAt(n.tok, pineVersion) >= 6 && lexArmHistory(n.right) && changes(n.left)) return true
+      return Object.keys(n).some((k) => k !== 'tok' && n[k] && typeof n[k] === 'object' && walk(n[k], d + 1))
+    }
+    try { return walk(value) } finally { r4CulpritSeen = seen }
+  }
+  const pointwiseHere = (node) => {
+    if (fnByName.has(node.name) || deferredFnRefusals.has(node.name)) return false
+    const spec = TABLE.functions[String(node.name).replace(/^math\./, '')]
+    return !!spec && isPointwise(spec)
+  }
   const refuseLazyArm = (node, why) => {
     note('runtime:conditional-history')
     throw new RuntimeRefusal('runtime:conditional-history',
@@ -5154,6 +5180,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     try { k = foldOffset(node.n, at, scope) } catch (err) { if (err && typeof err.frameName === 'string') throw err; return null }
     const copy = frameBarIndexCopy(node.arg.tok || node.tok)
     return k === 0 ? read(copy) : histSlot(copy, fnHistorySlotFor(owner, copy, k, at), k)
+  }
+  /** ⭐⭐⭐ ENGINE 135 — `(expression)[k]` where the code runs on some bars: what the expression held k BARS back, a bar its
+   *  statement skipped carrying the last run's value (`hist-check-10` `a_exp`, `a_armexp`; `vw-wsc-h9-expr-history-block`). In an
+   *  arm at the root the statement runs on every bar, so it is the bar before (`r_exp`). */
+  const perRunPast = (node, scope) => {
+    if (!node || node.type !== 'offset' || !node.arg || node.arg.type === 'name' || !perRunHere(node.tok)) return null
+    if (holdsColour(node.arg, scope) || readsOtherSeriesRequest(node.arg)) return null
+    const at = locate(node.tok)
+    let k
+    try { k = foldOffset(node.n, at, scope) } catch (err) { if (err && typeof err.frameName === 'string') throw err; return null }
+    if (k === 0) return lowerExpr(node.arg, scope)
+    const hoisted = hoistCommittedSeries(node.arg, scope, 'history')
+    if (!hoisted) return null
+    slotHistoryGuard(hoisted.slot, at)
+    return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, k, at), k), k)
   }
   /** The calls a capture shows at a site that runs on some bars (`condHistoryClaims.json::calls`), each lowered as the
    *  state that capture matches. Null: not served (the caller refuses by name). */
@@ -10706,6 +10747,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  inner binding precedes the outer one, which is the order they must run in.
    */
   let frameHoistSeq = 0
+  /** ⭐⭐⭐ ENGINE 135 — the region each sink's lines run in. An expression inside an arm of `?:` is declared in front of the
+   *  STATEMENT, so it runs whenever the statement does, not only when the arm is taken: `big ? (close + open)[1] : 0` in a
+   *  block reads the block's last run (`hist-check-10`, `a_armexp`, 0 misses; counted over the arm's runs, 7). */
+  const sinkRegion = new WeakMap()
+  const armSink = (list) => {
+    stmtHoistSink = list
+    sinkRegion.set(list, { r4Cond, r4Region, r4RegionCulprit, lazyArmRegion })
+  }
   /** ⭐ U-REQ-HOIST-COLUMN — the names a request region's own committed series take (`history src r<n>`),
    *  unique across every region of the script, so two sinks never declare one name twice. */
   let regionHoistSeq = 0
@@ -10739,10 +10788,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const tmp = owner !== null
       ? `${label} src f${owner}.${frameHoistSeq++}`
       : `${label} src ${stmtHoistSink.length}`
-    const value = lowerExpr(srcNode, scope)
-    const slot = scope.declare(tmp, newSlot(tmp, false))
-    stmtHoistSink.push(declare(slot, value))
-    return { slot, label: tmp }
+    const at = sinkRegion.get(stmtHoistSink)
+    // ⛔ a `ta.*` inside it would then step on every run of the statement; no reading shows that for an arm
+    if (at && r4Cond > at.r4Cond && lexArmHistory(srcNode)) return null
+    const here = { r4Cond, r4Region, r4RegionCulprit, lazyArmRegion }
+    if (at) ({ r4Cond, r4Region, r4RegionCulprit, lazyArmRegion } = at)
+    try {
+      const value = lowerExpr(srcNode, scope)
+      const slot = scope.declare(tmp, newSlot(tmp, false))
+      stmtHoistSink.push(declare(slot, value))
+      return { slot, label: tmp }
+    } finally { ({ r4Cond, r4Region, r4RegionCulprit, lazyArmRegion } = here) }
   }
   /**
    * The detail a family refusal carries — and for `runtime:object-op`, WHO WAS
@@ -10828,7 +10884,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     // ⭐⭐⭐ ENGINE 133 — where the code runs on some bars, a built-in is stepped by its call (`perRunCall`)
     if (perRunHere(node.tok) || perRunOnly(node, scope)) {
-      const own = perRunCall(node, scope) || perRunBarIndex(node, scope)
+      const own = perRunCall(node, scope) || perRunBarIndex(node, scope) || perRunPast(node, scope)
       if (own !== null) return own
     }
     // ⭐⭐ (census wave 3, 2026-12-10) A SYMBOL'S TEXT IS A STRING CONSTANT IN THIS LANE TOO, read BEFORE the pure-subtree
@@ -11045,7 +11101,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
         const served = servedCondCall(node, scope) || blockLocalRunsBack(node, scope)
         if (served) return served
-        if (!condTransparent(node)) {
+        if (!condTransparent(node) && !splitForArms) {
           r4Guard(node.type === 'call' ? `\`${node.name}\`` : 'a series with history', locate(node.tok))
           // ⭐ HIST-S3 — `r4Guard` came back: the region is CHECKED to run on every bar, so
           // this pure subtree is the every-bar column it would be at the root
@@ -11691,6 +11747,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           return readsMatrix(node.yes, scope) || readsMatrix(node.no, scope) ? { ...chosen, lazy: true } : chosen
         }
       case 'offset': {
+        // ⭐⭐⭐ ENGINE 135 — `(up ? ta.sma(close, 5) : close)[1]`: the choice is a series of its own (`hist-check-10` `r_back`)
+        if (node.arg && node.arg.type !== 'name' && armSeries(node.arg, scope)) {
+          const hoisted = hoistCommittedSeries(node.arg, scope, 'history')
+          if (hoisted) {
+            const at = locate(node.tok)
+            const k = foldOffset(node.n, at, scope)
+            if (k === 0) return read(hoisted.slot)
+            slotHistoryGuard(hoisted.slot, at)
+            return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, k, at), k), k)
+          }
+        }
         // RT5: a parameter's or a body local's `[k]` is the CALL SITE's history.
         if (readsFrameName(node.arg)) conditionalHistoryGuard('the history of a parameter or a body local', locate(node.tok))
         // ⭐ INSIDE A REQUEST, `close[1]` IS THE REQUESTED SYMBOL'S PREVIOUS
@@ -14634,9 +14701,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         throw Object.assign(err, { frameName: param, condParam: true, condWhat: 'the history of a computed value' })
       }
     }
-    if (owner === null || r4Level() > 0 || (objectsInRun && condDepth - rt5EveryBar > 0)) return lower()
+    const perRunArm = !atObjectDoor && perRunHere(lastStmtTok)
+    if (!perRunArm && (owner === null || r4Level() > 0 || (objectsInRun && condDepth - rt5EveryBar > 0))) return lower()
     const prev = stmtHoistSink
-    stmtHoistSink = body
+    armSink(body)
     try { return lower() } finally { stmtHoistSink = prev }
   }
   const lowerBlockValueIn = (lines0, scope, sink, label, atTok, vstate) => {
@@ -16525,7 +16593,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // mid-statement, and it always points at THIS list's `out` — which holds
       // every statement lowered so far, i.e. exactly the position immediately
       // before the statement being lowered now.
-      if (rootHoist || fnHoist) stmtHoistSink = out
+      // ⭐⭐⭐ ENGINE 135 — and a block that runs on some bars holds its own (`perRunHere`): the line is declared in the block, runs
+      // when the block runs, and its past is counted in bars like any name born there (`slotHistoryGuard`)
+      if (rootHoist || fnHoist || (!atObjectDoor && perRunHere(list[i].header && list[i].header[0]))) armSink(out)
       const st = list[i]
       let toks = st.header || []
       if (!toks.length) continue
@@ -17744,7 +17814,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         }
         // ⭐⭐⭐ ENGINE 133 — in code that runs on some bars, a name whose past is read, or whose value is a stepped built-in,
         // is worked out where it is written, once each run: expanded at each read it would step on the READER's runs
-        const ownSeries = perRunHere(nameTok) && !mutable && (pastReadNames.has(nameTok.value) || lexCondHistory(value))
+        const ownSeries = !mutable && ((perRunHere(nameTok) && (pastReadNames.has(nameTok.value) || lexCondHistory(value)))
+          || armSeries(value, scope))
         if (!ownSeries && !mutable && !isCollection && !holdsRunObject(value, 0, scope) && !topLevelHistory(value)
           && ((!readsSlot(value, scope) && !holdsPineTwin(value)) || drawnByHost())) {
           // ⭐ W6-E1 — `E m = na` binds a macro of `na`: the WRITTEN enum type rides on it, so `m == E.a`, a `switch`
