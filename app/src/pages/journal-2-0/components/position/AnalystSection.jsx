@@ -34,7 +34,7 @@ export default function AnalystSection({ model, priceTarget, composite }) {
       )}
       <div className={styles.ratingFoot}>
         {Number.isFinite(target) && (
-          <span className={styles.ratingTarget}>Avg price target {money(target)}</span>
+          <span className={styles.ratingTarget}>Avg price target {/* privacy: price */ money(target)}</span>
         )}
         {composite != null && (
           <span className={styles.uctChip}>UCT Rating {composite}</span>

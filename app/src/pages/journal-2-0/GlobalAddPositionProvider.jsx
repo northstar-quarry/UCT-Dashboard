@@ -228,13 +228,13 @@ export default function GlobalAddPositionProvider() {
     const direction = menu.currentPrice != null && p < menu.currentPrice ? 'below' : 'above'
     const alertItem = {
       id: 'set-alert',
-      label: `🔔 Alert when ${direction} $${fmt}`,
+      label: `🔔 Alert when ${direction} $${/* privacy: alert price level */ fmt}`,
       onSelect: () => {
         const sym = menu.sym
         Promise.resolve(createAlert(sym, p, direction)).then((r) => {
           const refused = alertRefusal(r)
           setToast(refused ? { message: refused, tone: 'error' }
-            : { message: `Alert set: ${sym} ${direction} $${fmt}`, tone: 'success' })
+            : { message: `Alert set: ${sym} ${direction} $${/* privacy: alert price level */ fmt}`, tone: 'success' })
         })
       },
     }
@@ -242,7 +242,7 @@ export default function GlobalAddPositionProvider() {
     if (idx >= 0) {
       regionSections = regionSections.map((s, i) => i === idx ? { ...s, items: [...s.items, alertItem] } : s)
     } else {
-      regionSections = [{ id: 'priceactions', title: `At $${fmt}`, items: [alertItem] }, ...regionSections]
+      regionSections = [{ id: 'priceactions', title: `At $${/* privacy: alert price level */ fmt}`, items: [alertItem] }, ...regionSections]
     }
   }
 
