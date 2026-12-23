@@ -64,6 +64,8 @@ describe('the header: the main chart\'s, with doors only where the note can chan
     got.pane.onSymbolChange('AMD'); got.pane.onTfChange('W')
     expect(onSymbolChange).toHaveBeenCalledWith('AMD')
     expect(onTfChange).toHaveBeenCalledWith('W')
+    got.pane.onTfChange('65')                                  // a custom favourite: a note cannot keep it
+    expect(onTfChange).toHaveBeenLastCalledWith(null)
   })
 
   it('today\'s facts (day change, stats) show only while the chart reaches today', () => {

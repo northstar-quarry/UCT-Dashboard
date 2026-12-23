@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef } from 'react'
+import { isNativeTf } from '../../../../components/chart/timeframes'
 import ChartPane from '../../../../components/chart/pane/ChartPane'
 import useChartSurfaceSettings from '../../../../components/chart/pane/useChartSurfaceSettings'
 import { embedAutoCaption, etTodayIso } from '../../lib/widgetEmbedCore'
@@ -78,7 +79,8 @@ function ChartEmbed({
   doors.current = { onLookEdited, onSymbolChange, onTfChange }
   const storeLook = useCallback((next) => { write(next); doors.current.onLookEdited?.() }, [write])
   const changeSymbol = useCallback((sym) => doors.current.onSymbolChange?.(sym), [])
-  const changeTf = useCallback((tf) => doors.current.onTfChange?.(tf), [])
+  // a note keeps the native timeframes only; a custom favourite is told to the host as null, which says so
+  const changeTf = useCallback((tf) => doors.current.onTfChange?.(isNativeTf(String(tf)) ? tf : null), [])
   const anchorDay = tsToAnchorDay(params.to)
   const live = attrs?.mode === 'live'
   const tf = params.tf || 'D'
