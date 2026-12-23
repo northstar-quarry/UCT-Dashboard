@@ -91,6 +91,22 @@ describe('the evening of the session: a D / W / M copy holding the day row is fr
     expect(deviceCopyFresh(CLOSE_SEC, '5', EVE)).toBe(true)
     expect(deviceCopyFresh(CLOSE_SEC - 60, '5', EVE)).toBe(false)
   })
+  // (review of #6220, F5) SUMMER: EDT (UTC-4), the close at 20:00 UTC, 00:00 UTC = 20:00 ET: the evening rule runs to the
+  // end of the frames, the whole-day rule takes over at that same moment, no gap and no overlap
+  it('in summer (EDT) the window is 16:05 to 20:00 ET, with the same 90 s and settle bounds', () => {
+    const S_DAY = '2026-07-14'                                  // Tue, a regular session
+    const edt = (hh, mm, ss = 0) => Date.UTC(2026, 6, 14, hh + 4, mm, ss)
+    const at = (hh, mm, age) => deviceCopyFresh(edt(hh, mm) / 1000 - age, 'D', edt(hh, mm))
+    expect(at(17, 30, 30)).toBe(true)
+    expect(at(19, 58, 30)).toBe(true)                           // still the evening rule: before 00:00 UTC
+    expect(at(17, 30, 95)).toBe(false)                          // the newest frame late
+    expect(deviceCopyFresh(edt(16, 4) / 1000, 'D', edt(16, 4, 30))).toBe(false)   // before the close settles
+    expect(deviceCopyFresh(edt(16, 5, 30) / 1000, 'W', edt(16, 6))).toBe(true)
+    expect(deviceCopyFresh(edt(20, 0) / 1000, 'D', edt(22, 0))).toBe(true)        // the frames' end = 00:00 UTC: whole day
+    expect(deviceCopyFresh(edt(19, 59) / 1000, 'D', edt(22, 0))).toBe(false)
+    expect(deviceCopyFresh(Date.UTC(2026, 6, 14) / 1000, 'D', edt(17, 30))).toBe(false)   // the seed alone (as of 07-13)
+    expect(dailyCachePaintVerdict(S_DAY, (edt(17, 30) / 1000 - 30) * 1000, {}, edt(17, 30))).toBe('ok')
+  })
   it('from 00:00 UTC the whole-day rule stands as before (a copy complete through 20:00 ET is fresh all night)', () => {
     const night = etMs(EVE_DAY, 22, 0)
     expect(deviceCopyFresh(etMs(EVE_DAY, 20, 0) / 1000, 'D', night)).toBe(true)

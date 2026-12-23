@@ -119,9 +119,16 @@ export function deviceCopyFresh(through, tf, nowMs, { extended = false } = {}) {
  * clock rule as it does mid-session and is refused by the store's status rule (status.js: its tail is behind
  * expectedDailyTailForPaintET, today once the session closed: PROVISIONAL), as before. A stalled feed (no frame for 90 s)
  * or a page whose overlay is another day's fails here: the server's answer is waited for, as before. (Only today's
- * evening can pass it: a copy as recent as the bound on a later day is past the whole-day stamp already.) The row still moves
- * until the server's last poll (20:00 ET): it is the FORMING bar, and a later change reaches the chart through the answer
- * and the live path, as any forming bar's.
+ * evening can pass it: a copy as recent as the bound on a later day is past the whole-day stamp already.) ⛔ IT IS NOT A
+ * FINAL ROW, AND MUST NOT BE MADE ONE. It is the very row bars-api serves at that moment: the snapshot `day` row, which bars-api
+ * REWRITES on every poll from the open to 20:00 ET (after-hours prints move it, its volume above all: #6190 measured KO's
+ * volume 12% off the final and 94% of 200 tickers changed after the close), delivered in every frame's DAILY section and
+ * marked `forming: 'D'` until the 20:00 end of the D bucket (live.js). So the store files it as the DEVELOPING bar, exactly
+ * the mid-session contract: it may trail /api/bars by one poll plus one frame, and a later change reaches the chart through
+ * the answer and the live path, as any forming bar's (a live move, never a staged paint). The FINAL row is the vendor's
+ * grouped daily from ~20:10 ET, which only the nightly pack (or #6190's evening D) carries, under the whole-day rule above.
+ * (Half day: the frames stop at the 17:00 extended close, so this passes 13:05 to ~17:01 only; from then until 00:00 UTC
+ * the copy is refused again and the server answers, as before.)
  */
 function dailyEveningFresh(through, closeUnix, nowMs) {
   if (through * 1000 < closeUnix * 1000 + DAILY_CLOSE_SETTLE_MS) return false
