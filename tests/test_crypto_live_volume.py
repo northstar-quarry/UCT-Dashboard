@@ -76,24 +76,32 @@ def test_a_volume_that_did_not_move_adds_no_sample_and_reads_zero():
     assert fl.volume_in("BTCUSD", 180) == 0.0              # watched the whole span, nothing traded
 
 
-def test_a_pause_longer_than_the_gap_starts_the_count_again():
+def test_what_traded_in_a_pause_longer_than_the_gap_is_nobodys_and_the_rest_is_kept():
     vol("BTCUSD", 1000.0, 100)
     vol("BTCUSD", 1010.0, 100 + fl.VOLUME_GAP_S)           # exactly the gap: still one run
     assert fl.volume_in("BTCUSD", 0) == 10.0
     back = 100 + 2 * fl.VOLUME_GAP_S + 1                   # nobody viewed the pair for a while
     vol("BTCUSD", 5000.0, back)
-    assert fl.volume_in("BTCUSD", 0) == 0.0                # the 3,990 traded unwatched is not this candle's
+    assert fl.volume_in("BTCUSD", back - 5) == 0.0         # the 3,990 traded unwatched is not this candle's
     vol("BTCUSD", 5030.0, back + 4)
-    assert fl.volume_in("BTCUSD", 0) == 30.0
+    assert fl.volume_in("BTCUSD", back - 5) == 30.0
+    assert fl.volume_in("BTCUSD", 95, 140) == 10.0         # the candle from before the pause keeps its own
+    assert fl.volume_in("BTCUSD", 0) == 40.0
 
 
-def test_the_day_rolling_over_starts_the_count_again():
+def test_the_day_rolling_over_adds_nothing_and_takes_nothing():
     vol("BTCUSD", 9_000_000.0, 100)
     vol("BTCUSD", 9_000_500.0, 104)
     vol("BTCUSD", 1_200.0, 108)                            # 00:00 UTC: the quote's day volume began again
-    assert fl.volume_in("BTCUSD", 0) == 0.0
+    assert fl.volume_in("BTCUSD", 106) == 0.0
     vol("BTCUSD", 1_500.0, 112)
-    assert fl.volume_in("BTCUSD", 0) == 300.0
+    assert fl.volume_in("BTCUSD", 106) == 300.0
+    assert fl.volume_in("BTCUSD", 0, 106) == 500.0
+
+
+def test_two_reads_that_crossed_are_not_counted_twice():
+    watched("BTCUSD", [(100, 1000.0), (104, 1100.0), (105, 1060.0), (109, 1130.0)])
+    assert fl.volume_in("BTCUSD", 0) == 130.0
 
 
 @pytest.mark.parametrize("bad", [None, "", "x", -1.0, float("nan"), float("inf")])

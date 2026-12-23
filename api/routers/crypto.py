@@ -52,6 +52,17 @@ def _no_store(resp: JSONResponse) -> JSONResponse:
     return resp
 
 
+def _on_follower() -> bool:
+    from api.services import web_roles
+    return web_roles.is_follower()
+
+
+def _to_leader():
+    """A web follower's "not mine" (`web_follower_proxy` hands the same request to the leader)."""
+    from api.services import web_follower_proxy
+    return web_follower_proxy.hand_off_response()
+
+
 def serves(ticker, access) -> bool:
     """Should the bars routes hand this request to this module? Only an exact pair, for a
     caller the switch admits. With the switch off this is False for everything."""
@@ -122,6 +133,8 @@ def pairs(access: dict = Depends(require_bars_access), symbol: str = Query(defau
     if not crypto_bars.allowed(access):
         raise HTTPException(status_code=404, detail="Not found")
     one = symbol.strip() if isinstance(symbol, str) and symbol.strip() else None
+    if one is None and _on_follower():
+        return _to_leader()                       # the whole list is ranked by a market read the leader holds
     return _no_store(JSONResponse(content={"pairs": crypto_bars.pairs_public(one),
                                            "source": crypto_bars.SOURCE}))
 
@@ -140,4 +153,8 @@ def markets(access: dict = Depends(require_bars_access)):
 def quote(symbol: str, access: dict = Depends(require_bars_access)):
     if not crypto_bars.allowed(access) or not crypto_bars.is_pair(symbol):
         raise HTTPException(status_code=404, detail="Not found")
+    if _on_follower():
+        from api.services import crypto_mirror
+        if not crypto_mirror.quote_ok(symbol):
+            return _to_leader()
     return _no_store(JSONResponse(content=crypto_bars.quote(symbol)))

@@ -789,7 +789,11 @@ trades (`imported:true` flag + `coach_prompts.py` rule).
   to the leader. The RATE_LIMIT_POLICY family counters, which the allowlisted GETs spend, live in ONE container-wide
   table every process maps (`api/services/shared_rate_store.py`, an mmap'd file under /dev/shm with an flock), so a
   member's budget is the same with N processes. A new item on this list is safe by default; a new FOLLOWER_ROUTES
-  entry must prove its handler touches none of them. `web_roles.MULTIPROCESS_READY` is the code gate: it is True only
+  entry must prove its handler touches none of them. ⭐ **A coin's bars and quote are answered by followers too
+  (2026-12-23, `api/services/crypto_mirror.py`):** the leader alone reads the vendor and refreshes; it writes each live
+  read to RAM (`/dev/shm/uct-crypto-live`), a follower reads those lines into the same stores before it answers, and names
+  what its viewers want in `want-<pid>.json`. ⛔ Anything new in `crypto_bars` / `crypto_fmp_live` that starts a vendor
+  read, a job or a thread must do nothing on a follower, and any doubt hands the request to the leader. `web_roles.MULTIPROCESS_READY` is the code gate: it is True only
   while all three parts are in the tree (`tests/test_web_roles.py` holds it to that).
 
 ## Journal 2.0 — Table & Analytics polish (2026-06-24)

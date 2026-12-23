@@ -211,8 +211,36 @@ def test_the_journal_keeps_two_hours_of_files(monkeypatch, clock):
 
 def test_prices_seen_before_the_replay_stay_after_the_recorded_ones(clock):
     fl.record(PAIR, 200.0, NOW, received=NOW)
-    fl.seed_ticks(PAIR, [(NOW - 10, 100.0, 5.0), (NOW - 5, 101.0, 6.0), (NOW + 1, 999.0, 7.0)])
+    fl.record_volume(PAIR, 50.0, NOW, NOW)
+    fl.seed_ticks(PAIR, [(NOW - 10, 100.0, 5.0, NOW - 10), (NOW - 5, 101.0, 6.0, NOW - 5), (NOW + 1, 999.0, 7.0, NOW + 1)])
     assert fl.ticks(PAIR, 0) == [(NOW - 10, 100.0), (NOW - 5, 101.0), (NOW, 200.0)]
+    assert fl.volume_in(PAIR, NOW - 9, NOW) == 1.0 and fl.volume_in(PAIR, NOW - 1) == 0.0
+
+
+def test_the_minutes_before_a_restart_keep_their_volume(monkeypatch, clock):
+    """The site restarts many times a day: 40 seconds without a read, then the candles from before it must still
+    say what traded in them, and the first one after it must not be given what traded in between."""
+    day = [1000.0]
+
+    def answer(pairs, **k):
+        day[0] += 10
+        return type("R", (), {"value": [{"symbol": PAIR, "price": 100.0 + day[0] / 1e5, "volume": day[0]}]})()
+    from api.services import fmp_client
+    monkeypatch.setattr(fmp_client, "get_crypto_quotes", answer)
+    for _ in range(30):
+        rec.read_once([PAIR])
+        clock.now += 4
+    want = fl.volume_in(PAIR, NOW + 8, NOW + 68)
+    fl._reset_for_tests()
+    rec._reset_for_tests()
+    clock.now += 40
+    back, day[0] = clock.now, 9000.0
+    rec.replay()
+    rec.read_once([PAIR])
+    clock.now += 4
+    rec.read_once([PAIR])
+    assert want == 150.0 and fl.volume_in(PAIR, NOW + 8, NOW + 68) == want
+    assert fl.volume_in(PAIR, back - 10) == 10.0
 
 
 # ── the first answer ────────────────────────────────────────────────────────────────────────────────────────

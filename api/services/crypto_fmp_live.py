@@ -71,8 +71,8 @@ STALE_TRADE_S = 15 * 60
 #: A worker that only just started (the first view, or the first after a quiet spell) is healthy this long with
 #: no answer yet: FMP answers in under a second, and its read times out at `FMP_TIMEOUT_S`.
 START_GRACE_S = 8
-#: A pause between two volume samples longer than this starts the volume run again (`record_volume`): the
-#: volume that traded while nobody watched is not counted into the candle that is forming when they return.
+#: What traded in a pause between two volume samples longer than this is not counted (`record_volume`): nobody
+#: watched, so nobody knows which candle it belongs to.
 VOLUME_GAP_S = 30
 #: Ticks kept per pair: enough to rebuild the forming hour bar.
 TICK_KEEP_S = 2.5 * 3600
@@ -103,9 +103,10 @@ _flags: Dict[str, bool] = {"list_due": False, "full_due": False}
 _t: Dict[str, array] = {}                     # pair -> tick times (FMP's own), oldest first
 _p: Dict[str, array] = {}                     # pair -> tick prices, same order
 _latest: Dict[str, dict] = {}                 # pair -> {price, as_of, received_at, change_pct, source}
-_vt: Dict[str, array] = {}                    # pair -> volume sample times (FMP's own), oldest first, ONE unbroken run
-_vv: Dict[str, array] = {}                    # pair -> the UTC day's volume so far at that time, same order
-_vrun: Dict[str, float] = {}                  # pair -> when the newest volume sample of the run was RECEIVED
+_vt: Dict[str, array] = {}                    # pair -> volume sample times (FMP's own), oldest first
+_vv: Dict[str, array] = {}                    # pair -> the volume watched so far at that time (`record_volume`), same order
+_vraw: Dict[str, float] = {}                  # pair -> the newest day's volume as FMP sent it
+_vrun: Dict[str, float] = {}                  # pair -> when that was RECEIVED
 _worker: Dict[str, object] = {"thread": None, "started_at": None}
 _status: Dict[str, object] = {"polls": 0, "failures": 0, "last_ok_at": None, "last_error": None,
                                "last_pairs": 0, "interval_s": TICK_S}
@@ -372,8 +373,8 @@ def accept_row(row, received: float, full: bool = True) -> Optional[tuple]:
     ts = row.get("timestamp")
     if not full:
         with _lock:
-            last, vols = _latest.get(pair), _vv.get(pair)
-            still = last is not None and last["price"] == _num(price) and (not vols or vols[-1] == _num(vol))
+            last, day = _latest.get(pair), _vraw.get(pair)
+            still = last is not None and last["price"] == _num(price) and (day is None or day == _num(vol))
         ts = last["as_of"] if still else received - SHORT_LAG_S
     if not record(pair, price, ts, _change_pct(row), received):
         return None
@@ -383,41 +384,56 @@ def accept_row(row, received: float, full: bool = True) -> Optional[tuple]:
     return pair, round(float(at), 3), float(price), _num(vol)
 
 
+def _traded(raw: Optional[float], seen: Optional[float], v: float, received: float) -> Tuple[float, float]:
+    """(what traded between two reads of the day's volume, the number the next read is measured from). Two reads that
+    crossed can come a little lower than the last: that is no new day, and measuring from it would count twice."""
+    if raw is None or seen is None or received - seen > VOLUME_GAP_S:
+        return 0.0, v
+    if v >= raw:
+        return v - raw, v
+    return 0.0, v if v < raw / 2 else raw
+
+
 def seed_ticks(pair: str, rows: List[tuple]) -> None:
-    """Put a recorded past, [(time, price, volume or None)] oldest first, in FRONT of what is held for `pair`
+    """Put a recorded past, [(time, price, volume or None, received)] oldest first, in FRONT of what is held for `pair`
     (`crypto_recorder.replay`, after a restart). It says nothing about now: `latest` still waits for a live read.
-    The volume samples are kept only while none is held: a run is unbroken or it is not one."""
+    Its volume is counted as `record_volume` counts it, and joins what is held without counting the pause between."""
     times, prices, vt, vv = array("d"), array("d"), array("d"), array("d")
+    raw = seen = None
     with _lock:
         held = _t.get(pair)
         end = held[0] if held else float("inf")
-        for t, p, v in rows:
+        for t, p, v, rcv in rows:
             if p > 0 and t < end:
                 t = max(t, times[-1]) if times else t
                 if not prices or p != prices[-1] or t > times[-1]:
                     times.append(t)
                     prices.append(p)
                 if v is not None and v >= 0:
-                    if vv and v < vv[-1]:
-                        del vt[:]
-                        del vv[:]
-                    if not vv or v != vv[-1]:
+                    more, raw = _traded(raw, seen, v, rcv)
+                    total = vv[-1] + more if vv else v
+                    if not vv or total != vv[-1]:
                         vt.append(t)
-                        vv.append(v)
+                        vv.append(total)
+                    seen = rcv
         if times:
             _t[pair] = times + held if held else times
             _p[pair] = prices + _p[pair] if held else prices
-        if vt and not _vt.get(pair):
+        if vt and _vt.get(pair):
+            shift = _vv[pair][0] - vv[-1]
+            _vt[pair], _vv[pair] = vt + _vt[pair], array("d", [x + shift for x in vv]) + _vv[pair]
+        elif vt:
             _vt[pair], _vv[pair] = vt, vv
-            _vrun[pair] = vt[-1]
+            _vrun[pair], _vraw[pair] = seen, raw
 
 
 def record_volume(pair: str, volume, ts=None, received: Optional[float] = None) -> bool:
     """Keep the quote's `volume` for `pair`: the UTC day's traded volume SO FAR (measured 2026-12-08: it equals
     the sum of the day's 5-minute bars since 00:00 UTC within 2% on ETH, XRP, PEPE and DOGE, it never fell in 60
-    reads, and its change over a minute matched that minute's own bar: 4.93M against 4.87M on BTC). The samples
-    of ONE unbroken run are kept: a pause longer than `VOLUME_GAP_S`, or a number lower than the last (the day
-    rolled), starts the run again, so a difference of two samples is always volume this feed watched trade."""
+    reads, and its change over a minute matched that minute's own bar: 4.93M against 4.87M on BTC). What is
+    kept is a running total of the volume this feed WATCHED trade: across a pause longer than `VOLUME_GAP_S` (a
+    restart), or a number lower than the last (the day rolled), nothing is added, so a difference of two samples is
+    never more than traded, and the candles from before the pause keep theirs."""
     v = _num(volume)
     if not pair or v is None or v < 0:
         return False
@@ -428,14 +444,12 @@ def record_volume(pair: str, volume, ts=None, received: Optional[float] = None) 
     with _lock:
         times = _vt.setdefault(pair, array("d"))
         vols = _vv.setdefault(pair, array("d"))
-        last_rcv = _vrun.get(pair)
-        if last_rcv is None or rcv - last_rcv > VOLUME_GAP_S or (vols and v < vols[-1]):
-            del times[:]
-            del vols[:]
+        more, _vraw[pair] = _traded(_vraw.get(pair), _vrun.get(pair), v, rcv)
+        total = vols[-1] + more if vols else v
         _vrun[pair] = rcv
-        if not vols or v != vols[-1]:
+        if not vols or total != vols[-1]:
             times.append(max(t, times[-1]) if times else t)
-            vols.append(v)
+            vols.append(total)
             if len(times) > TICK_KEEP_MAX:
                 drop = len(times) - TICK_KEEP_MAX + 256
                 del times[:drop]
@@ -558,16 +572,20 @@ def _poll(pairs: List[str], now: float, short: bool = False) -> bool:
     rcv = _now()
     _charge(CALL_BYTES + (SHORT_ROW_BYTES if short else ROW_BYTES) * len(rows), rcv)
     got = 0
+    taken = []
     for r in rows:
         kept = accept_row(r, rcv, full=not short)
         if kept:
             got += 1
+            taken.append(kept)
             if short:
                 continue
             try:
                 crypto_bars.accept_quote(kept[0], r, rcv)
             except Exception as e:                # noqa: BLE001 - the tick is kept either way
                 logger.warning("[crypto_fmp_live] quote hand-off failed: %s", type(e).__name__)
+    from api.services import crypto_mirror
+    crypto_mirror.publish(rcv, taken, None if short else [k[0] for k in taken])
     with _lock:
         _tried.update(dict.fromkeys(pairs, rcv))
         _status["polls"] = int(_status["polls"]) + 1
@@ -664,6 +682,7 @@ def _reset_for_tests() -> None:
         _latest.clear()
         _vt.clear()
         _vv.clear()
+        _vraw.clear()
         _vrun.clear()
         _worker.update({"thread": None, "started_at": None})
         _status.update({"polls": 0, "failures": 0, "last_ok_at": None, "last_error": None,

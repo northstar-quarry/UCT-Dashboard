@@ -6260,6 +6260,8 @@ async def lifespan(app: FastAPI):
     try:
         from api.services import crypto_recorder as _crypto_recorder
         if not _light_skip("crypto-recorder"):
+            from api.services import crypto_mirror as _crypto_mirror
+            _crypto_mirror.start()          # first: it empties the files the followers read (nothing with one process)
             _crypto_recorder.start()
     except Exception:
         logging.getLogger(__name__).exception("[startup] failed to start the crypto recorder")

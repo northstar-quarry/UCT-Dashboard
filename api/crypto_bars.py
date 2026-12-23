@@ -341,7 +341,7 @@ def _parse_list(raw) -> Dict[str, dict]:
     return out
 
 
-def _load_list_disk() -> None:
+def _load_list_disk(again: bool = False) -> None:
     try:
         with open(_list_path(), "r", encoding="utf-8") as fh:
             entry = json.load(fh)
@@ -352,7 +352,7 @@ def _load_list_disk() -> None:
         return
     if isinstance(entry, dict) and isinstance(entry.get("pairs"), dict) and entry["pairs"]:
         with _lock:
-            if not _listed:
+            if again or not _listed:
                 _listed.update(entry["pairs"])
                 _list_state["saved_at"] = entry.get("saved_at")
 
@@ -401,6 +401,11 @@ def _ensure_list() -> None:
         return
     failed = st["failed_at"]
     if failed is not None and now - failed < LIST_RETRY_S:
+        return
+    from api.services import crypto_mirror
+    if crypto_mirror.on_follower():
+        st["failed_at"] = now                     # the leader reads FMP's list; its file is looked at again in a while
+        _load_list_disk(again=True)
         return
     with _lock:
         if st["inflight"]:
@@ -897,8 +902,31 @@ def _refresh(pair: str) -> bool:
     return True
 
 
+def _asks_the_leader(key: str) -> bool:
+    """On a web follower the refresh of `key` is the leader's to make (`crypto_mirror`): named to it, never started here."""
+    from api.services import crypto_mirror
+    if not crypto_mirror.on_follower():
+        return False
+    crypto_mirror.want(key)
+    return True
+
+
+def refresh_if_due(key: str) -> bool:
+    """Start the refresh of `key` (`BTCUSD`, `BTCUSD@5`) when its copy is due, as an answer from it would. True if
+    started. (`crypto_mirror`: a follower answered from the copy.)"""
+    pair, _, tf = key.partition("@")
+    if not is_pair(pair) or (tf and tf not in INTRADAY):
+        return False
+    entry = _newest_entry(pair, tf, 1) if tf else _entry(pair)
+    if not _refresh_due(key, (entry or {}).get("saved_at"), _now(), INTRADAY_TTL_S if tf else TTL_S):
+        return False
+    return _kick_job(key, lambda: _refresh_intraday(pair, tf)) if tf else _kick(pair)
+
+
 def _kick(pair: str) -> bool:
     """Start the ONE background refresh for `pair` unless one is running. True if started."""
+    if _asks_the_leader(pair):
+        return False
     with _lock:
         if pair in _inflight:
             return False
@@ -1144,6 +1172,8 @@ def _deep_intraday(pair: str, tf: str, before_t: int) -> bool:
 
 def _kick_job(key: str, fn) -> bool:
     """Start the ONE background job for `key` unless one is running. True if started."""
+    if _asks_the_leader(key):
+        return False
     with _lock:
         if key in _inflight:
             return False
@@ -1407,6 +1437,11 @@ def health() -> dict:
         out["preload"] = crypto_preload.status()
     except Exception as e:                        # noqa: BLE001
         out["preload"] = {"error": type(e).__name__}
+    try:
+        from api.services import crypto_mirror
+        out["mirror"] = crypto_mirror.status()
+    except Exception as e:                        # noqa: BLE001
+        out["mirror"] = {"error": type(e).__name__}
     try:
         from api.services import crypto_recorder
         out["recorder"] = {**crypto_recorder.status(), "packed_series": len(_packed)}
@@ -1687,9 +1722,13 @@ def _live_watch(pair: str) -> Optional[str]:
     """Mark `pair` as viewed by the live feeds; a truthy name when one will price it, else None (no key, switch
     off, no coin). Never raises: a feed problem leaves the answer exactly as it was.
     ⭐ (2026-12-07) FMP's own quote first (`crypto_fmp_live`: 1-2 s old, every pair, no day allowance). CoinGecko's
-    stream is asked only while FMP's feed is not healthy, so its day allowance is kept for the day it is needed."""
+    stream is asked only while FMP's feed is not healthy, so its day allowance is kept for the day it is needed.
+    On a web follower the leader's feed is told, and its prices are here already (`crypto_mirror`)."""
     try:
-        from api.services import crypto_fmp_live, crypto_live
+        from api.services import crypto_fmp_live, crypto_live, crypto_mirror
+        if crypto_mirror.on_follower():
+            crypto_mirror.view(pair)
+            return crypto_fmp_live.SOURCE if crypto_fmp_live.latest(pair) else None
         armed = crypto_fmp_live.watch(pair)
         if armed and crypto_fmp_live.healthy():
             return crypto_fmp_live.SOURCE
@@ -1953,6 +1992,11 @@ def _spawn(job) -> None:
 
 def _kick_quote(pair: str) -> threading.Event:
     """Start the one background quote read for `pair` unless one runs; the event it sets."""
+    from api.services import crypto_mirror
+    if crypto_mirror.on_follower():
+        none = threading.Event()                  # the quotes here are the leader's (`crypto_mirror.sync`)
+        none.set()
+        return none
     with _lock:
         ev = _quote_inflight.get(pair)
         if ev is not None:

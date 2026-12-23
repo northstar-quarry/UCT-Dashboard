@@ -159,6 +159,9 @@ def read_once(pairs: List[str], full: bool = False) -> bool:
         if full:
             _state["full_at"] = rcv
     _journal_append(rcv, kept)
+    if full:
+        from api.services import crypto_mirror
+        crypto_mirror.publish(rcv, kept, [k[0] for k in kept], record=True)
     return True
 
 
@@ -222,7 +225,7 @@ def replay(now: Optional[float] = None) -> int:
             except (ValueError, TypeError):
                 continue                          # a line cut short by the restart
             for p, at, px, v in rows:
-                by_pair.setdefault(p, []).append((at, px, v))
+                by_pair.setdefault(p, []).append((at, px, v, rcv))
             _note([r[0] for r in rows], rcv)
             reads += 1
     for p, rows in by_pair.items():
