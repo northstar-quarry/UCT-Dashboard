@@ -22,10 +22,11 @@ beforeEach(() => { store.prefs = {}; auth.loading = false; auth.user = { id: 'u1
 afterEach(() => { cleanup(); delete html().dataset.updown })
 
 describe('lib/displayPrefs', () => {
-  it('offers green/red (the default) and blue/orange, and reads anything unknown as the default', () => {
-    expect(UPDOWN_PALETTES.map((p) => p.id)).toEqual(['green-red', 'blue-orange'])
+  it('offers green/red (the default), blue/orange and red/green, and reads anything unknown as the default', () => {
+    expect(UPDOWN_PALETTES.map((p) => p.id)).toEqual(['green-red', 'blue-orange', 'red-green'])
     expect(UPDOWN_DEFAULT).toBe('green-red')
     expect(upDownPalette('blue-orange')).toBe('blue-orange')
+    expect(upDownPalette('red-green')).toBe('red-green')
     for (const v of [undefined, null, '', 'purple', 42, {}]) expect(upDownPalette(v)).toBe('green-red')
   })
 
