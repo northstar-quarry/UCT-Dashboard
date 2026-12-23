@@ -72,6 +72,12 @@ _CACHE_READ_MULT = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
 # billed as normal input tokens and already flow through estimate_cost().
 _WEB_SEARCH_USD_EACH = 0.01
 
+#: Cache writes bill at 1.25x input for the default 5-minute lifetime and at 2x input for the 1-hour lifetime (the
+#: prompt-caching price table, read 2026-12-22: Opus 5.5 $5 and $8 per 1M against $4 input). An answer's
+#: ``usage.cache_creation`` says how many written tokens were which (`door_cache.written_1h`).
+_CACHE_WRITE_MULT = 1.25
+_CACHE_WRITE_1H_MULT = 2.0
+
 
 def is_priced(model: str) -> bool:
     """Has this model its own row here (a dated alias counts)? An unknown one prices at the dearest."""
@@ -80,9 +86,14 @@ def is_priced(model: str) -> bool:
 
 def estimate_cost(model: str, input_tokens: int, output_tokens: int,
                   cache_read_tokens: int = 0,
-                  cache_creation_tokens: int = 0) -> float:
+                  cache_creation_tokens: int = 0,
+                  cache_creation_1h_tokens: int = 0) -> float:
     """USD cost for one call. An UNKNOWN model is priced at the priciest KNOWN
     rate and logged — never $0, which would make every cap unenforceable.
+
+    ``cache_creation_1h_tokens`` (2026-12-22): how many of ``cache_creation_tokens`` were
+    written at the 1-hour lifetime (a PART of that count, never added to it); they cost
+    2x input, the rest 1.25x. 0, the default, prices every write as before.
 
     Cache-aware (2026-08-28): a prompt-cached call (hunter.py) reports its
     prefix under cache_read_input_tokens (0.1x input) /
@@ -100,10 +111,14 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int,
                        "known rate ($%.0f/$%.0f) so caps stay enforced",
                        model, rates["input"], rates["output"])
     read = _CACHE_READ_MULT.get(model, _CACHE_READ_MULT.get(base, 0.1))
+    hour = min(max(0, int(cache_creation_1h_tokens or 0)), max(0, int(cache_creation_tokens or 0)))
     return (input_tokens * rates["input"] / 1_000_000.0
             + (cache_read_tokens or 0) * rates["input"] * read / 1_000_000.0
-            + (cache_creation_tokens or 0) * rates["input"] * 1.25 / 1_000_000.0
-            + output_tokens * rates["output"] / 1_000_000.0)
+            + (cache_creation_tokens or 0) * rates["input"] * _CACHE_WRITE_MULT / 1_000_000.0
+            + output_tokens * rates["output"] / 1_000_000.0
+            # the 1-hour writes' premium over the 5-minute price they were given on the line above (last, so a call
+            # with none adds 0.0 to the sum it always had)
+            + hour * rates["input"] * (_CACHE_WRITE_1H_MULT - _CACHE_WRITE_MULT) / 1_000_000.0)
 
 
 #: ─── ⭐ BUDGET ISOLATION (owner decision, 2026-10-07) ──────────────────────────
@@ -392,7 +407,8 @@ def charge_unreported_call(market_date: str, ticker: str, model: str, request: d
 def record(market_date: str, ticker: str, model: str,
            input_tokens: int, output_tokens: int,
            was_cached: bool = False, search_requests: int = 0,
-           cache_read_tokens: int = 0, cache_creation_tokens: int = 0) -> float:
+           cache_read_tokens: int = 0, cache_creation_tokens: int = 0,
+           cache_creation_1h_tokens: int = 0) -> float:
     """Record a synthesis/hunter call. Returns the cost in USD.
 
     search_requests: server-side web_search invocations made during the call,
@@ -402,7 +418,8 @@ def record(market_date: str, ticker: str, model: str,
     cost = 0.0 if was_cached else estimate_cost(
         model, input_tokens, output_tokens,
         cache_read_tokens=cache_read_tokens,
-        cache_creation_tokens=cache_creation_tokens)
+        cache_creation_tokens=cache_creation_tokens,
+        cache_creation_1h_tokens=cache_creation_1h_tokens)
     cost += max(0, int(search_requests or 0)) * _WEB_SEARCH_USD_EACH
     try:
         store.log_cost(market_date=market_date, ticker=ticker, model=model,

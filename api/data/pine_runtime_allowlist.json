@@ -586,6 +586,15 @@
       ],
       "note": "the array namespace (array.*, array<T>, x[] types, built-ins that return an array), drawn by the run and graded MATCH (WS-I Part 2 review C1). Evidence: the runtime-on harness verdicts of 2026-11-13 at 5885720335 (VENDOR_HARNESS_RUNTIME_ON=1; docs/pine/vendor-harness/runtime-on/verdicts.json is that run), each capture drawn by the runtime lane (capabilityAdmission.measure.test.js CAPADMIT_MODE=lanes)."
     },
+    "collections:matrix": {
+      "status": "pending",
+      "admitted": false,
+      "evidence": [
+        {"capture": "one-sided-gaussian-support-resistance-rate-loxx-rddt-1d-2026-11-14", "script": "OSGSRR [Loxx]", "community": true, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "grid-check-1-rddt-1d-2026-12-22", "script": "Grid Check 1", "community": false, "verdict": "MATCH", "runtimePane": "on"}
+      ],
+      "note": "matrix.* and matrix<T>, every operation (engine 132). Evidence: a community script and our probe (its file's name; the id inside it says grid-1), both drawn by the run and MATCH on the runtime-on lane at engine 132 (docs/pine/evidence/2026-12-22-matrix-grids/runs/runtime-on.json). NOT ADMITTED YET for one reason: tools/pine_coverage/stamp_admission.py stamps a row only when the committed runtime-on snapshot was graded at today's engine, and that regrade needs the library store and the licence-held captures (tools/vendor_harness/regenerate_snapshots.py). After it: status conformant, admitted true, stamp."
+    },
     "switch": {
       "status": "conformant",
       "admitted": true,

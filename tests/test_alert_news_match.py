@@ -224,3 +224,102 @@ def test_the_durable_reconstruction_takes_over_when_the_ephemeral_copy_is_gone(m
             if str(a.get("id", "")).startswith(alerts_svc._S7_FIRE_PREFIX)]
     assert len(feed) == 1
     assert feed[0]["title"] == "News: NVDA" and feed[0]["data"]["source"] == "news_match"
+
+
+# ── my watchlists, and tweets ────────────────────────────────────────────────
+
+@pytest.fixture
+def follows(monkeypatch):
+    from api.services import member_interest
+    lists = {"u1": {"NVDA", "BRK.B"}, "u2": {"AMD"}}
+    monkeypatch.setattr(member_interest, "own_list_symbols_by_user",
+                        lambda ids: {u: lists[u] for u in ids if u in lists})
+    monkeypatch.setenv(nm.TWEETS_FLAG, "1")
+    nm._SEEN.clear()
+    return lists
+
+
+def T(text="SYNTHETIC tweet", tid="1", age_s=5, **kw):
+    return {"id": tid, "author_handle": "acct", "text": text, "created_at": int(time.time()) - age_s,
+            "url": f"https://x.com/acct/status/{tid}", "is_retweet": 0, **kw}
+
+
+def _tweet(store, *a, tickers=("NVDA",), primary=None, **kw):
+    nm.on_tweet(T(*a, **kw), tickers, primary)
+    nm._POOL.submit(lambda: None).result(timeout=10)
+    return [s["user_id"] for s in store["sent"]]
+
+
+def test_an_older_rule_keeps_its_identity():
+    plain = nm.clean_params(["NVDA"], None)
+    assert "watchlists" not in plain
+    assert nm.rule_id(plain) != nm.rule_id(nm.clean_params(["NVDA"], None, watchlists=True))
+
+
+def test_a_watchlist_rule_fires_for_the_members_own_stocks_only(store, follows):
+    for u in ("u1", "u2"):
+        nm.register_predicate_for_user(u, watchlists=True)
+    assert nm.evaluate_headline(H("SYNTHETIC x", ["NVDA"]))["fired"] == 1
+    assert [s["user_id"] for s in store["sent"]] == ["u1"]
+    follows["u2"].add("NVDA")                                 # added after the rule: counts at once
+    assert nm.evaluate_headline(H("SYNTHETIC y", ["NVDA"], eid="b"))["fired"] == 2
+
+
+def test_unreadable_watchlists_silence_only_the_rules_that_need_them(store, follows, monkeypatch):
+    from api.services import member_interest
+    nm.register_predicate_for_user("u1", watchlists=True)
+    nm.register_predicate_for_user("u2", tickers=["NVDA"])
+    monkeypatch.setattr(member_interest, "own_list_symbols_by_user", lambda ids: 1 / 0)
+    assert nm.evaluate_headline(H("SYNTHETIC x", ["NVDA"]))["fired"] == 1
+    assert [s["user_id"] for s in store["sent"]] == ["u2"]
+
+
+def test_a_followed_stocks_tweet_alerts_once_and_names_its_author(store, follows):
+    nm.register_predicate_for_user("u1", watchlists=True)
+    assert _tweet(store, "SYNTHETIC deal") == ["u1"]
+    assert _tweet(store, "SYNTHETIC deal") == ["u1"]           # the poller reads it again
+    nm._SEEN.clear()
+    assert _tweet(store, "SYNTHETIC deal") == ["u1"]           # and after a restart
+    shape = nm.alert_shape_for_fire(receipts.list_fires("u1")[0])
+    assert shape["title"] == "Tweet: NVDA" and shape["message"] == "@acct: SYNTHETIC deal"
+    assert shape["data"]["tweet_url"] == "https://x.com/acct/status/1"
+
+
+def test_class_shares_match_however_they_are_written(store, follows):
+    nm.register_predicate_for_user("u1", watchlists=True)
+    assert _tweet(store, tickers=("BRK.B",), primary={"BRK.B": True}) == ["u1"]
+
+
+@pytest.mark.parametrize("kw", [
+    dict(is_retweet=1), dict(age_s=nm.MAX_ALERT_DELAY_MS // 1000 + 60), dict(created_at=None),
+    dict(tickers=("NVDA", "AMD", "TSLA", "META")), dict(primary={"NVDA": False, "AMD": True}, tickers=("NVDA", "AMD")),
+])
+def test_tweets_that_never_alert(store, follows, kw):
+    nm.register_predicate_for_user("u1", watchlists=True)
+    assert _tweet(store, **kw) == []
+
+
+def test_one_story_is_one_alert_but_a_second_stock_still_alerts(store, follows):
+    follows["u1"].add("AMD")
+    nm.register_predicate_for_user("u1", watchlists=True)
+    nm.evaluate_headline(H("SYNTHETIC deal", ["NVDA"]))
+    assert _tweet(store, "SYNTHETIC same deal") == ["u1"]                              # the headline's alert only
+    assert _tweet(store, "SYNTHETIC other", tid="2", tickers=("AMD",)) == ["u1", "u1"]
+
+
+@pytest.mark.parametrize("flag", [nm.FLAG, nm.TWEETS_FLAG])
+def test_tweets_need_both_switches(store, follows, monkeypatch, flag):
+    nm.register_predicate_for_user("u1", watchlists=True)
+    monkeypatch.delenv(flag)
+    assert _tweet(store) == [] and not nm._SEEN
+
+
+def test_the_poller_hands_over_each_stored_tweet_and_a_fault_never_costs_it(monkeypatch):
+    from api.services import tweet_poller as tp
+    seen, kept = [], []
+    monkeypatch.setattr(tp.tweet_store, "upsert_tweet", lambda t, *a: kept.append(t["id"]))
+    monkeypatch.setattr(nm, "on_tweet", lambda t, tick, prim: seen.append((t["id"], set(tick), prim)))
+    tp._store_tweets("acct", [T("$NVDA SYNTHETIC")], None)
+    assert seen == [("1", {"NVDA"}, {"NVDA": True})]
+    monkeypatch.setattr(nm, "on_tweet", lambda *a: 1 / 0)
+    assert tp._store_tweets("acct", [T("$NVDA SYNTHETIC", tid="2")], None)[0] == 1 and kept == ["1", "2"]

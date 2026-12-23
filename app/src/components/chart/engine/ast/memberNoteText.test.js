@@ -41,6 +41,6 @@ describe('a note under the chart says the note, not its evidence', () => {
 describe('the chart prints every note through it', () => {
   it('⭐ the disclosure list under the chart wraps each note (after withoutGuardIds)', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../pane/AttachedPineDisclosures.jsx'), 'utf8')
-    expect(src).toContain('{memberNote(withoutGuardIds(n.note))}')
+    expect(src).toContain('memberNote(withoutGuardIds(n.note))')
   })
 })

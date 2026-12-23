@@ -151,7 +151,7 @@ The **old** client at 500 (1,591 req/s at 57 per process) needs 28 processes, an
 
 Web was not replayed: members' `/api/bars` goes edge → bars-api, and web gets it only on a hedge or breaker. Two facts:
 1. **Web memory is at its ceiling with ~0 members.** p95 26.4 GB, hourly peaks 35-44 GB against the 32 GB limit (11-22, 11-23, 11-25). Web cannot take replicas (volume) and cannot grow (plan maximum). This is the largest unsized risk for 500 members. It needs its own investigation before launch: what holds 26 GB?
-2. **The edge's safety net lands on web.** A bars-api ask slower than 1.2 s (history) or 2.5 s (bars) is also sent to web. A failure opens a 20 s breaker that sends **every** read to web (`edge/bars-edge-router/worker.js`). An overloaded bars-api therefore moves its whole load onto the single web process, which also runs auth, the notebook and the live stream for non-canary members. Size bars-api so this never fires, and alarm on it (section 5).
+2. **The edge's safety net lands on web.** A bars-api ask slower than 1.2 s (history) or 2.5 s (bars) is also sent to web. A failure opens a 5 s breaker (20 s until 2026-12-22) that sends **every** read to web (`edge/bars-edge-router/worker.js`). An overloaded bars-api therefore moves its whole load onto the single web process, which also runs auth, the notebook and the live stream for non-canary members. Size bars-api so this never fires, and alarm on it (section 5).
 
 ### 3.4 stream-ingest and stream-edge (full live data: A.* + T.* for front, hidden and candidate panes)
 
@@ -310,7 +310,7 @@ Sources: `railway status --json` and `railway metrics` (12-08 session, 14:30-21:
 
 | read | first stop | origin (Railway service) | copies running |
 |---|---|---|---|
-| `/api/bars`, `/api/bars-history`, `/api/hist`, `/api/seed` | Worker `bars-edge-router` (R2 lake, seed pieces, edge tail) | `bars-api`; hedge to `web` after 1.2 s, breaker 20 s | 1 replica x **14 processes** (`/api/health` `workers: 14`; cgroup 32 vCPU) |
+| `/api/bars`, `/api/bars-history`, `/api/hist`, `/api/seed` | Worker `bars-edge-router` (R2 lake, seed pieces, edge tail) | `bars-api`; hedge to `web` after 1.2 s, breaker 5 s | 1 replica x **14 processes** (`/api/health` `workers: 14`; cgroup 32 vCPU) |
 | `/api/stream/bars`, `/api/stream/quotes` (price push) | Worker (`STREAM_EDGE_ALL=1`) | `stream-edge` | **1** instance live (`numReplicas: 4` is set, the live deployment 7f821adb carries 1); caps per process: bars 300 (`STREAM_MAX_SUBSCRIBERS`), quotes 200 |
 | ticker-meta, ticker-ipo, chart/markers, research/snapshot, delisted, single-stock-etfs | Worker cache (entitled members) | `web-front` -> `web` follower | web-front 2 replicas; web 1 replica x 4 processes (leader + 3 followers) |
 | `/api/live-prices` (15 s with the push healthy, else 2 s) | none | `web-front` -> `web` follower from the shared quote store; a stale row is the leader's | as above |

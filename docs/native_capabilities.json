@@ -256,6 +256,72 @@
       },
       "web_fallback": "No control is drawn: a browser cannot put a live price on a phone's Lock Screen. The member watches the chart or the watchlist, and the price alert itself still arrives (Web Push, the bell).",
       "added": "2026-12-21 (ios + android bridge v7: liveActivity.isAvailable / start / update / end / getState / onChange; uct-ios lane L, roadmap X14: 'Watch a ticker' on the Lock Screen. iPhone: a Live Activity (Lock Screen + Dynamic Island, iOS 16.2+; the app answers 'os' below it and the site draws no control). Android: one silent ongoing notification on its own channel, no foreground service. The page starts it from the phone chart's Tools sheet and feeds it the prices it already shows (app/src/lib/lockScreenWatch.js); the server keeps it current with the app closed once push is armed (api/services/app_live_activity.py, APP_LIVE_ACTIVITY_ENABLED, dark). iPad: the app has the capability, but the control lives on the phone chart only in version 1.)"
+    },
+    "store-review": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "The desktop app is distributed outside any app store (a direct download), so there is no store rating sheet to ask for. Feedback on the desktop goes through Help & feedback like everywhere else."
+      },
+      "web_fallback": "Nothing is asked: a browser has no store rating sheet. The page never shows its own 'rate us' prompt either.",
+      "added": "2026-12-22 (ios + android bridge v8: review.request; uct-ios lane A1, 'native feel'. The site picks the moment (app/src/lib/reviewPrompt.js): a success (an alert created, a symbol added to a watchlist) for a member with 4+ active days over a week, no error in the page or a crash screen in 3 days, at most once per 120 days, and only when /api/auth/me says store_review_ok (never the App Review demo account or a synthetic one). The shell is the cap: one ask per 120 days, 3 a year, never in the background or over the lock / update screens. iOS: AppStore.requestReview(in:); Android: Play In-App Review.)"
+    },
+    "text-size": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "A desktop member already scales the whole page with Ctrl +/- (page zoom), which grows text and layout together and is remembered per window; Windows' text-size setting does not reach a Chromium page as a single number, and following it on top of page zoom would scale text twice."
+      },
+      "web_fallback": "The browser's own zoom and font-size settings, as on any website. No attribute is set, so the type tokens keep their base sizes.",
+      "added": "2026-12-22 (ios + android bridge v8: textSize.get / textSize.onChange; uct-ios lane A1. The phone's text size as one scale (iOS Dynamic Type category, Android fontScale; Android pins the WebView's own textZoom to 100 so it applies once). The page clamps it to 0.9-1.25 and scales the type tokens only (app/src/lib/systemTextSize.js, the 'System text size' block of styles/tokens.css): dense tables keep their literal px and canvas charts never change.)"
+    },
+    "status-bar-tap": {
+      "platforms": [
+        "ios"
+      ],
+      "not_applicable": {
+        "android": "Android has no tap-the-status-bar gesture: a tap there belongs to the system and opens the notification shade (uct-ios contract `unsupported`). The tab bar's tap-the-active-tab already scrolls to the top.",
+        "desktop": "No status bar: a desktop window has a title bar, and Home / Ctrl+Home and the scrollbar go to the top."
+      },
+      "web_fallback": "None needed: in mobile Safari the page scrolls the document only where the document scrolls; the site's tab bar (tap the active tab) is the in-page way to the top.",
+      "added": "2026-12-22 (ios bridge v9: statusBar.onTap; uct-ios lane S, audit #11 shell part). Capacitor SystemBars 'statusTap' (Capacitor's own UIStatusBarManager hook) reaches the page; the page scrolls its top-most scroller (an open sheet's `[data-sheet-body]`, else .main) to the top, smooth unless reduced motion, and a pending scroll restore stops (app/src/lib/statusBarTap.js, wired in Layout.jsx). Same bridge version: statusBar.setStyle also sets the iOS keyboard's appearance, so the keyboard follows the site's Light / Dark theme."
+    },
+    "key-commands": {
+      "platforms": [
+        "ios"
+      ],
+      "not_applicable": {
+        "android": "Android has no hold-Command overlay a page can add to: its Meta+/ helper lists only an activity's own menu shortcuts (uct-ios contract `unsupported`). The page's own keys (Ctrl+K, Ctrl+1..5, /) reach the WebView from a hardware keyboard as ordinary keydowns.",
+        "desktop": "The desktop app has its own window menu and the page's Ctrl/Cmd+K and / work there as keys; Cmd/Ctrl+1..5 belong to the browser and the desktop shell (tab and window switching), so the tab-bar keys are a touch-tier binding only."
+      },
+      "web_fallback": "The page answers the same keys itself in every browser and app (shortcut registry: `palette.toggle` Ctrl/Cmd+K, `app.search` /, `app.tab` Cmd/Ctrl+1..5 on the touch tier); only the hold-Command list is missing.",
+      "added": "2026-12-22 (ios bridge v10: keyCommands.set, keyCommands.onCommand; uct-ios lane R2, top-tier audit 'iPad keyboard-shortcut menu'). The tab bar (components/mobile/AppTabBar.jsx) sends Search plus its visible tabs; UCTBridgeViewController returns them as UIKeyCommands (UIKit matches them before the web view sees the key, so a press is answered once) and hands the id back."
+    },
+    "orientation": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "A desktop window has no orientation: the chart's full screen is the window's own full screen."
+      },
+      "web_fallback": "The chart's CSS full screen; in a browser that can (Android Chrome) the Fullscreen API with screen.orientation.lock('landscape'). Rotating the phone gives the CSS landscape layout.",
+      "added": "2026-12-22 (ios + android bridge v11: orientation.lockLandscape / orientation.unlock; uct-ios lane R3, docs/offline-and-orientation.md). The phone chart's full-screen door (MobileChartsApp.jsx) asks the app to turn the phone sideways: iPhone via Capacitor's supportedOrientations + requestGeometryUpdate (iPad never locks: multitasking), Android via the activity with the system bars hidden. Inside the apps it replaces the Fullscreen API (WKWebView has none on iPhone; Android's Capacitor chrome client closes its view at once). Unlocked when the full screen ends, the chart unmounts or the page goes hidden; native also lets go on background and on every new document."
+    },
+    "offline-snapshot": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "The desktop app keeps its own offline path (DesktopStaleBanner and the bars lake on disk); an offline cold start of the desktop app is the desktop lane's own call, not this snapshot."
+      },
+      "web_fallback": "None: a browser offline shows its own error page. The site has no caching service worker by charter (a cache-first worker serves a stale bundle through a revert), so there is no offline open on the web.",
+      "added": "2026-12-22 (ios + android bridge v11: offline.save / offline.clear; uct-ios lane R3, docs/offline-and-orientation.md). While online the page hands the app small display-only pages (Today, the member's lists, the last chart: app/src/lib/offlineSnapshot.js via components/mobile/OfflineSnapshotWriter.jsx); a cold start without a network shows them read-only in the bundled shell, 'Offline. Showing data from 9:41 AM.', until the live site loads. One account at a time; cleared at sign-out and account deletion (the page and native), refused by native without a live session cookie, never in a backup."
     }
   }
 }

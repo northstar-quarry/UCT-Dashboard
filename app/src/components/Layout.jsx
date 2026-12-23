@@ -37,8 +37,10 @@ import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
 import { syncStatusBar, syncThemeColor } from '../lib/statusBar'
-import { hasNativeCapability } from '../lib/nativeBridge'
+import { hasNativeCapability, isMobileApp } from '../lib/nativeBridge'
+import AppOnboardingGate from './mobile/AppOnboardingGate'
 import { rememberScroll, flushScrollMemo, savedScroll, restoreScroll } from '../lib/scrollMemo'
+import { wireStatusBarTap } from '../lib/statusBarTap'
 // X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
 // carries neither (ContinuityHost.jsx)
 const ContinuityHost = lazy(() => import('./ContinuityHost'))
@@ -58,6 +60,10 @@ const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() 
 // The phone app's lock-screen watch (uct-ios lane L): keeps a running watch fed while the app is open. Fetched only
 // in a shell with the `live-activity` capability; off first load.
 const LockScreenWatchHost = lazy(() => import('./mobile/LockScreenWatchHost').catch(() => ({ default: () => null })))
+// The phone app's store-rating bookkeeping (uct-ios lane A1, lib/reviewPrompt.js): only in a shell with `store-review`.
+const ReviewPromptHost = lazy(() => import('./mobile/ReviewPromptHost').catch(() => ({ default: () => null })))
+// The phone app's offline pages (uct-ios bridge v11, lib/offlineSnapshot.js): only in a shell with `offline-snapshot`.
+const OfflineSnapshotWriter = lazy(() => import('./mobile/OfflineSnapshotWriter').catch(() => ({ default: () => null })))
 // Offline / reconnecting on phones and tablets (top-tier audit #5): drawn rarely, so off first load.
 const ConnectionBanner = lazy(() => import('./mobile/ConnectionBanner').catch(() => ({ default: () => null })))
 
@@ -229,6 +235,9 @@ export default function Layout({ children }) {
     window.addEventListener('pagehide', flushScrollMemo)
     return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flushScrollMemo) }
   }, [])
+  // Top-tier audit #11: a tap on the iOS status bar scrolls the top-most scroller (an open sheet's body, else <main>) to
+  // its top, and stops a restore still retrying (lib/statusBarTap.js). A no-op outside the iOS app (bridge v9+).
+  useEffect(() => wireStatusBarTap(() => mainRef.current), [])
   // The page this document opened on (a reload, or the shell reopening the last page): its saved place, given up to
   // ~4 s for the content to arrive, and dropped the moment the member touches or scrolls.
   useLayoutEffect(() => {
@@ -374,7 +383,7 @@ export default function Layout({ children }) {
           </HubProvider>
           {/* The touch tab bar: an IN-FLOW last row of the column shell (AppTabBar.module.css), so <main> ends where it
               begins. Display none at >= 1025 px and on the full-screen phone chart. */}
-          <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} />
+          <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} onSearch={openPalette} />
           <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
           <TickerHubSheet />
           {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}
@@ -382,6 +391,11 @@ export default function Layout({ children }) {
           <CommandPaletteGate ref={paletteRef} />
           {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {hasNativeCapability('live-activity') && <Suspense fallback={null}><LockScreenWatchHost /></Suspense>}
+          {hasNativeCapability('store-review') && <Suspense fallback={null}><ReviewPromptHost /></Suspense>}
+          {hasNativeCapability('offline-snapshot') && <Suspense fallback={null}><OfflineSnapshotWriter /></Suspense>}
+          {/* parity:exempt the phone apps' first-run cards (notifications, Face ID, a phone's first open); the browser and
+              the desktop app start from the site's own sign-up and Getting started (lane R2) */}
+          {isMobileApp() && <AppOnboardingGate />}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />

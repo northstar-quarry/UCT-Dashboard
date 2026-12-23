@@ -707,7 +707,11 @@ def test_G6_varip_without_the_scope_the_door_withholds_it(tmp_path, monkeypatch,
 # ═══ A8 — every evidence id is a real capture graded MATCH, drawn by the run ═══
 
 def _verdicts():
-    return {r["id"]: r for r in json.loads(VERDICTS_RT.read_text(encoding="utf-8"))["results"]}
+    """Rows by capture id, and by the fixture's file name where the two differ (`grid-check-1-...` holds id `grid-1-...`):
+    evidence names the file, which test_pine_runtime_switch_on.py opens."""
+    rows = json.loads(VERDICTS_RT.read_text(encoding="utf-8"))["results"]
+    by_id = {r["id"]: r for r in rows}
+    return {**by_id, **{stem: r for r in rows if (stem := Path(r["file"]).stem) not in by_id}}
 
 
 def _phantoms(registry: dict) -> list:

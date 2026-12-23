@@ -17,13 +17,10 @@
    "kind": "output",
    "cannot": "A shaded area between two plots that have no title",
    "source": "//@version=5\nindicator(\"probe\", overlay=true)\na = plot(high)\nb = plot(low)\nfill(a, b, color=color.new(color.blue, 90))\n",
-   "runs": false,
+   "runs": true,
    "lane": "runtime",
-   "state": "runs-withheld",
-   "headline": "Runs on the chart, 1 value withheld (not guessed)",
-   "guard": "runtime:presentation",
-   "family": "presentation",
-   "why": "This script also writes a fill between two plots, which a script drawn bar by bar does not draw here yet. Its lines are drawn; those are not."
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart, with 1 note"
   },
   {
    "id": "plotarrow-colours",
@@ -140,9 +137,9 @@
    "lane": "host",
    "state": "not-yet",
    "headline": "Not yet: Nothing a chart can draw",
-   "guard": "pine:no-output",
-   "family": "shape",
-   "why": "the pasted script offers no plot and no alert condition to filter on"
+   "guard": "runtime:conditional-history",
+   "family": "state",
+   "why": "UCT runs this script bar by bar, and what stops it there is this: a series with history bound in another branch inside a block, loop or function branch that does not run on every bar — Pine keeps that history per call site, and this chart serves only the shapes witnessed so far (line 16)"
   },
   {
    "id": "zones-extended-right",

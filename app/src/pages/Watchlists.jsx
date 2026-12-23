@@ -200,7 +200,7 @@ import { haptic, reloadNativeWidgets } from '../lib/nativeBridge'
 import ReorderList from './watchlist/ReorderList'
 import { publishWatchlistOrder } from '../lib/watchlistOrder'
 import useBreadthSymbols from '../hooks/useBreadthSymbols'
-import { useFlagged } from '../hooks/useFlagged'
+import { useFlagged, reorderFlagged } from '../hooks/useFlagged'
 import { useAuth } from '../context/AuthContext'
 import SaveListDialog, { ListOrigin } from './watchlist/SaveListDialog'
 import { isLinkedList } from './watchlist/watchlistOrigin'
@@ -877,8 +877,8 @@ const WatchRow = React.memo(function WatchRow({
       // trafficked surfaces in the app.
       role="button"
       tabIndex={0}
-      // Audit #14: the row is read as ONE element, "NVDA, NVIDIA, 181.20, up 2.3 percent" (watchlist/rowSpokenLabel.js)
-      aria-label={rowSpokenLabel({ sym, name: coName || name, price, changePct, flagged, isGroup, expanded, stale })}
+      // Audit #14: the row is read as ONE element, "NVDA, 181.20, up 2.30 percent", the words a Today row uses (watchlist/rowSpokenLabel.js)
+      aria-label={rowSpokenLabel({ sym, price, changePct, flagged, isGroup, expanded, stale })}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
@@ -1729,6 +1729,14 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (colSort) saveColCfg({ ...colCfg, sort: null })
     reloadNativeWidgets()   // a Home Screen widget showing this list redraws in the new order
     return true
+  }
+
+  // Lane R1 #5: Flagged's own order. The same Edit order mode, written through the flagged door (an order, never a
+  // set: PUT /api/watchlists/flagged/reorder); its ids are the symbols, since Flagged's rows are the flag set itself.
+  async function commitFlaggedReorder(syms) {
+    const ok = await reorderFlagged(syms)
+    if (ok && colSort) saveColCfg({ ...colCfg, sort: null })
+    return ok
   }
 
   function saveNote(wlId, itemId, text) {
@@ -4406,7 +4414,18 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 )}
               </div>)
             )}
-            {flagged.length === 0 ? (uctCtrlSlot
+            {reorderingId === 'flagged' && flagged.length > 0 ? (
+              // Lane R1 #5: Edit order on Flagged (the rows in the list's own order, with handles).
+              <ReorderList
+                items={flagged.map(sym => ({ id: sym, sym, name: metaData[sym]?.name || null }))}
+                quoteFor={(sym) => sessionQuote(prices[sym])}
+                onCommit={commitFlaggedReorder}
+                onRemove={(sym) => onRowSwipeRemove(sym, 'flagged')}
+                onDone={() => setReorderingId(null)}
+                sortNote={colSort ? `Sorted by ${COL_LABELS[colSort.key]?.[0] || 'a column'}. Moving a row switches this list to your own order.` : null}
+                listName={flaggedName || 'Flagged'}
+              />
+            ) : flagged.length === 0 ? (uctCtrlSlot
               ? emptyListCard({ name: flaggedName || 'Flagged', listId: 'flagged', flaggedHint: true })
               : <div className={styles.wlEmpty}>No flagged tickers. Press <strong>Shift+F</strong> on any chart.</div>
             ) : applyColSort(flagged).map(sym => renderTickerRow({ sym, isOwner: true, wlId: 'flagged' }))}
@@ -5164,6 +5183,14 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 setRenamingId(ctxMenu.id)
                 setCtxMenu(null)
               }}>Rename</button>
+            )}
+            {ctxMenu.isOwner && ctxMenu.id === 'flagged' && flagged.length >= 2 && (
+              <button className={styles.ctxItem} data-menu-id="edit-order" data-testid="watchlist-edit-order" onClick={() => {
+                setExpandedLists(prev => new Set(prev).add('flagged'))
+                setAddingToList(null)
+                setReorderingId('flagged')
+                setCtxMenu(null)
+              }}>Edit order</button>
             )}
             {ctxMenu.isOwner && ctxMenu.id !== 'flagged' && (() => {
               const wl = myLists?.find(w => w.id === ctxMenu.id)

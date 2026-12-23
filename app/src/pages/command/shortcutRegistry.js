@@ -206,6 +206,19 @@ export const SHORTCUTS = Object.freeze([
     target: 'window', capture: true, inEditable: false, repeat: false,
     why: 'Ctrl/Cmd+Y: same rule as indicators.redo.',
   }),
+  // ── the touch tab bar (components/mobile/AppTabBar.jsx): an iPad / phone hardware keyboard (lane R2) ──
+  decl({
+    id: 'app.search',
+    chord: { keys: ['/'], ctrl: false, meta: false, alt: false, shift: false },
+    target: 'window', capture: false, inEditable: false, repeat: false,
+    why: '/ opens search, unless the page used the key.',
+  }),
+  decl({
+    id: 'app.tab',
+    chord: { keys: ['1', '2', '3', '4', '5'], mod: 'either', shift: false, alt: false },
+    target: 'window', capture: true, inEditable: true, repeat: false,
+    why: 'Cmd/Ctrl+1-5: the tab bar tabs, touch tier only.',
+  }),
   // ── the command palette (components/CommandPalette.jsx) ──────────────────
   decl({
     id: 'palette.toggle',

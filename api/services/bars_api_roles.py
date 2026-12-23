@@ -103,7 +103,8 @@ ESCALATE_MAX = int(os.environ.get("BARS_API_ESCALATE_MAX", "96") or 96)
 _escalate_sem = threading.BoundedSemaphore(max(1, ESCALATE_MAX))
 #: ⛔ A hand-off shed must be one the EDGE reads as deliberate (edge/bars-edge-router/tail.js isDeliberateTierShed: 503
 #: + Retry-After + X-Bars-Shed in {warming, warm-shed}). Any other tag is a tier FAILURE there: the read goes to web
-#: (another store) and opens the 20 s breaker that sends every read to web. The reason travels in its own header.
+#: (another store) and opens the breaker (BARS_BREAKER_MS, 5 s since 2026-12-22) that sends every read to web. The
+#: reason travels in its own header.
 SHED_HEADERS = [("Content-Type", "application/json"), ("Retry-After", "2"), ("X-Bars-Shed", "warm-shed")]
 #: Background replays a follower asks for (`defer_to_leader`): their own small cap, never the hand-off slots.
 DEFER_MAX = 8
@@ -916,6 +917,10 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             from api.services import reseal_backfill
             return self._reply(200, {"plan": reseal_backfill.plan(), "status": reseal_backfill.status(),
                                      "reconcile_plan": reseal_backfill.last_reconcile_plan()})
+        if path == "/internal/regraft":
+            # bars_api_main's route in a FOLLOWER forwards here: the job and its status are the leader's
+            from api.services import bars_regraft
+            return self._reply(200, bars_regraft.status())
         if path == "/internal/split-repair":
             from api.services import split_repair_sweep
             return self._reply(200, split_repair_sweep.status())
@@ -963,6 +968,9 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 - best effort
                 _log.info("[bars-api] kick %s failed: %s", payload.get("kind"), e)
             return self._reply(200, {"ok": True})
+        if path == "/internal/regraft":
+            from api.services import bars_regraft
+            return self._reply(*bars_regraft.start(payload, poll="/internal/regraft"))
         if path == "/internal/reseal-backfill/trim-changes":
             from urllib.parse import parse_qs, urlsplit
             from api.services import reseal_backfill

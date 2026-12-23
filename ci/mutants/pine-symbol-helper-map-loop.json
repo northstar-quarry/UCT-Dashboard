@@ -1,0 +1,195 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "pine/symbol-helper-and-map-loop (engine 130): a request whose symbol is a function's parameter, a loop over a map's key and value, correlation over a per-bar value, array.mode, and which lane's reason a member reads. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "A1",
+   "mutant": "a request's parameters are never fixed at the call (master)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (atObjectDoor || inRequestValue || !Array.isArray(needed) || !needed.length) return null\n    const src",
+   "to": "    if (true) return null\n    const src",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestThroughParameter.test.js",
+   "expectRed": "the script as reported"
+  },
+  {
+   "id": "A2",
+   "mutant": "an argument that is not fixed for the whole run is taken as fixed",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (is === null) return\n      fixed.set(p, arg)",
+   "to": "      fixed.set(p, arg)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestThroughParameter.test.js",
+   "expectRed": "a chart price handed in as the value"
+  },
+  {
+   "id": "A3",
+   "mutant": "every call of one function shares one copy",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      keys.push(`${p}=${is}|${namesIn(arg).join(',') || (arg.tok ? `${arg.tok.line}:${arg.tok.column}` : '')}`)",
+   "to": "      keys.push('x')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestThroughParameter.test.js",
+   "expectRed": "two calls are two symbols"
+  },
+  {
+   "id": "A4",
+   "mutant": "a whole number handed to a float parameter is written in as an int",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "!(Number.isInteger(c.value) && (typed.get(p) || {}).word === 'float')",
+   "to": "true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestThroughParameter.test.js",
+   "expectRed": "a whole number handed to a parameter declared float"
+  },
+  {
+   "id": "A5",
+   "mutant": "the uncalled shared request is still asked for",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (!functions.some((f) => f && f.requestParams)) return\n",
+   "to": "    return\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestThroughParameter.test.js",
+   "expectRed": "the script as reported"
+  },
+  {
+   "id": "A6",
+   "mutant": "the symbols only the run reads are not listed for the chart",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  if (!added) return rows\n",
+   "to": "  if (rows) return rows\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/correlationBoard.test.js",
+   "expectRed": "with a plain close line"
+  },
+  {
+   "id": "A7",
+   "mutant": "a request inside a function plans its windows as the function's (master)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    const prevRegionOwner = owner\n    owner = null\n",
+   "to": "    const prevRegionOwner = owner\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestRegionOwner.test.js",
+   "expectRed": "each function draws its own average"
+  },
+  {
+   "id": "B1",
+   "mutant": "a map walk is refused (master)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (srcTy.kind === 'map') return lowerForInMap(",
+   "to": "    if (srcTy.kind === 'map') refuse('x')\n    if (srcTy.kind === 'map') return lowerForInMap(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.forInMap.test.js",
+   "expectRed": "TradingView's own reading"
+  },
+  {
+   "id": "B2",
+   "mutant": "a map changed in the body is walked anyway",
+   "file": "app/src/components/chart/engine/ast/forInRule.js",
+   "from": "          out.add(inFn ? null : target)",
+   "to": "          void target",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.forInMap.test.js",
+   "expectRed": "the walked map gets a key"
+  },
+  {
+   "id": "B3",
+   "mutant": "a change through a second name is not seen",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      if (t !== null && own(t) && own(src)) continue",
+   "to": "      if (t !== null) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.forInMap.test.js",
+   "expectRed": "through a second name"
+  },
+  {
+   "id": "B4",
+   "mutant": "the key and the value change places",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "[[key, keysB], [val, valsB]]",
+   "to": "[[key, valsB], [val, keysB]]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.forInMap.test.js",
+   "expectRed": "TradingView's own reading"
+  },
+  {
+   "id": "C1",
+   "mutant": "the zero-variance answer is the bare quotient",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "      return bin('*', bin('/', quotient.left, bin('+', quotient.right, bin('-', lit(1), varies()))), varies())",
+   "to": "      return quotient",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.correlationRuntime.test.js",
+   "expectRed": "every bar"
+  },
+  {
+   "id": "C2",
+   "mutant": "a run-computed correlation is refused (master)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (bare === 'correlation' && given.length === 3 && !atObjectDoor) {",
+   "to": "    if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/correlationBoard.test.js",
+   "expectRed": "asks the chart for the four symbols"
+  },
+  {
+   "id": "C3",
+   "mutant": "syminfo.ticker(symbol) keeps the exchange",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "/^\\s*(?:[A-Za-z0-9_]+:)?([A-Za-z0-9]",
+   "to": "/^\\s*((?:[A-Za-z0-9_]+:)?[A-Za-z0-9]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/correlationBoard.test.js",
+   "expectRed": "with and without a prefix"
+  },
+  {
+   "id": "D1",
+   "mutant": "a tie is the largest value",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "if (run > bestRun)",
+   "to": "if (run >= bestRun)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w6ArrayMembers.test.js",
+   "expectRed": "a tie is the smallest"
+  },
+  {
+   "id": "D2",
+   "mutant": "the mode is the smallest value of all",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "if (run > bestRun)",
+   "to": "if (bestRun === 0)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w6ArrayMembers.test.js",
+   "expectRed": "the most frequent one"
+  },
+  {
+   "id": "E1",
+   "mutant": "the formula lane's sentence always stands (master)",
+   "file": "app/src/components/chart/builder/memberPane/decisiveReason.js",
+   "from": "  if (!hostReason || !hostGuard ||",
+   "to": "  if (true || !hostReason || !hostGuard ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js",
+   "expectRed": "the correlation board's own case"
+  },
+  {
+   "id": "E2",
+   "mutant": "two lanes stopped at the same thing are read as different",
+   "file": "app/src/components/chart/builder/memberPane/decisiveReason.js",
+   "from": "    if (suffixOf(code) === suffixOf(hostGuard)) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js",
+   "expectRed": "the same code after the lane's name"
+  },
+  {
+   "id": "E3",
+   "mutant": "a reason either lane needs is dropped",
+   "file": "app/src/components/chart/builder/memberPane/decisiveReason.js",
+   "from": "  const replaces = throughParam || FORMULA_LIMITS.has(hostGuard)",
+   "to": "  const replaces = true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js",
+   "expectRed": "a reason either lane needs is kept"
+  },
+  {
+   "id": "E4",
+   "mutant": "a decline that is not in the script is told to the member",
+   "file": "app/src/components/chart/builder/memberPane/decisiveReason.js",
+   "from": " || NOT_THE_SCRIPT.has(code)) return null",
+   "to": ") return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js",
+   "expectRed": "a decline that is not in the script"
+  },
+  {
+   "id": "E5",
+   "mutant": "a script held by the admission gate reads the formula lane's wall",
+   "file": "app/src/components/chart/engine/runtimeKill.js",
+   "from": "    ...(missing.length ? { missing } : {}), at: Date.now() })",
+   "to": "    at: Date.now() })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js",
+   "expectRed": "the member reads which part of Pine waits for a comparison"
+  }
+ ]
+}

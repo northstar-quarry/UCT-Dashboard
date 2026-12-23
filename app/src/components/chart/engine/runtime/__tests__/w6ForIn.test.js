@@ -15,7 +15,7 @@
 //   · REFUSED BY NAME (`runtime:loop`) — reverse / sort / fill / concat of the walked list (no
 //     capture row), a change that MAY reach it through another name by those, a write to the loop
 //     variable or directly through it, a list the element holds changed, a loop whose value is
-//     read, `polyline.all`, a matrix, a map, a value that is not an array.
+//     read, `polyline.all`, a matrix, a map walked by one name, a value that is not an array.
 //   · THE ONE TABLE — the host lane and this lane read `forInRule.js`; its sentence is the
 //     host's sentence.
 //   · THE DOORS — the C18 object door refuses BY NAME (`runtime:object-door`); the host
@@ -345,13 +345,13 @@ describe('⛔ REFUSED BY NAME — no capture settles these', () => {
     expect(lastValues('var b = array.new_float()\nbumpf(array<float> a) =>\n    array.push(a, 1.0)\na = array.from(1.0, 2.0)\n'
       + 'for x in a\n    bumpf(b)\nplot(array.size(b))\n')).toEqual([2 * N])
   })
-  it('a loop whose value is read; `polyline.all`; a matrix; a map; a non-array', () => {
+  it('a loop whose value is read; `polyline.all`; a map by one name; a non-array', () => {
     // ⚰️ IMP-1: "inside a function body" was the first case here; it is served now (above)
     expect(refusal('if barstate.islast\n    for p in polyline.all\n        polyline.delete(p)\nplot(close)\n').message).toMatch(/`polyline.all` is not yet captured \(W6-F1\)/)
     expect(refusal('a = array.from(1.0, 2.0)\nr = if close > 0\n    for x in a\n        x\nplot(r)\n').message).toMatch(/value of a `for … in` loop/)
-    // a matrix / map is refused by name (here at its creation, `runtime:array`, before the walk)
-    expect(refusal('m = matrix.new<float>(2, 2, 0)\nfor r in m\n    log.info("x")\nplot(close)\n').guard).toMatch(/^runtime:(loop|array)$/)
-    expect(refusal('m = map.new<string, float>()\nfor [k, v] in m\n    log.info(k)\nplot(close)\n').guard).toMatch(/^runtime:(loop|array)$/)
+    // engine 132: a matrix is walked row by row (`matrixOperations.test.js`)
+    // engine 130: `for [k, v] in` a map is served (`vendorHarness.forInMap.test.js`); one name over a map is not
+    expect(refusal('m = map.new<string, float>()\nfor v in m\n    log.info("x")\nplot(close)\n').guard).toBe('runtime:loop')
     expect(refusal('n = close\nfor x in n\n    log.info("x")\nplot(close)\n').guard).toBe('runtime:loop')
   })
 })
