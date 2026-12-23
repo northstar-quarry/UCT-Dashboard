@@ -296,6 +296,11 @@
   flex-direction: column;
   background: var(--bg);
 }
+/* Lane M: a page opened from the chart slides in from the right, like a pushed screen (its content is there from the
+   first frame; only its position moves). Not when a door opened it as the tab's first screen. Reduce Motion: off
+   (tokens.css). */
+.widgetScreenPushed { animation: widgetScreenIn var(--duration-normal) var(--ease-out); }
+@keyframes widgetScreenIn { from { transform: translateX(100%); } to { transform: none; } }
 
 .screenHeader {
   flex: 0 0 auto;
