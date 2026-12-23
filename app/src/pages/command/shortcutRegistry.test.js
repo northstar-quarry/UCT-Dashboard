@@ -300,7 +300,7 @@ describe('TERM-063 — an observer hears every key and can answer none', () => {
   const observers = SHORTCUTS.filter((d) => d.observe === true)
 
   it('NON-VACUITY: the registry declares an observer, and every observer is exactly { any: true }', () => {
-    expect(observers.map((d) => d.id)).toEqual(['notebook.inputKind', 'agent.guideEscapeGate', 'tickerPopup.escapeGate', 'board.keptQuietClock', 'board.premountQuietClock', 'device.hardwareKeyboard'])
+    expect(observers.map((d) => d.id)).toEqual(['notebook.inputKind', 'agent.guideEscapeGate', 'tickerPopup.escapeGate', 'breadth.drillEscapeGate', 'board.keptQuietClock', 'board.premountQuietClock', 'device.hardwareKeyboard'])
     for (const d of observers) expect(d.chord).toEqual({ any: true })
   })
 
@@ -538,5 +538,32 @@ describe('video shortcuts never steal a modified chord', () => {
   it('Alt+Left is browser Back, never a seek', () => {
     expect(fires('video.seekBack', key('ArrowLeft', { altKey: true }))).toBe(false)
     expect(fires('video.seekForward', key('ArrowRight', { altKey: true }))).toBe(false)
+  })
+})
+
+describe('Train Me never takes "reopen closed tab" (Ctrl/Cmd+Shift+T)', () => {
+  // Ctrl+Shift+T reopens a closed tab in Chrome, Edge, Firefox and Safari (Cmd), and in the desktop app since 0.1.15,
+  // which takes the key before the page: Train Me never fired there. It moved to Ctrl/Cmd+Shift+X on 2026-12-22.
+  const key = (k, code, mods = {}) => ({ type: 'keydown', key: k, code, repeat: false, ...mods })
+  const on = (isMac) => ({ document: { activeElement: null }, isMac })
+
+  it('Train Me answers Ctrl+Shift+X off a Mac and Cmd+Shift+X on one', () => {
+    const d = shortcutById('voice.trainMe')
+    expect(bindingMatches(d, key('X', 'KeyX', { ctrlKey: true, shiftKey: true }), on(false))).toBe(true)
+    expect(bindingMatches(d, key('X', 'KeyX', { metaKey: true, shiftKey: true }), on(true))).toBe(true)
+    // Not the bare or Shift-less key: Ctrl+X is cut.
+    expect(bindingMatches(d, key('x', 'KeyX', { ctrlKey: true }), on(false))).toBe(false)
+  })
+
+  it('no declaration answers Ctrl+Shift+T or Cmd+Shift+T, under any extra modifier', () => {
+    const takers = []
+    for (const d of SHORTCUTS.filter((x) => !x.observe)) {
+      for (const [mods, isMac] of [[{ ctrlKey: true }, false], [{ metaKey: true }, true]]) {
+        for (const extra of [{}, { altKey: true }]) {
+          if (chordMatches(d.chord, key('T', 'KeyT', { shiftKey: true, ...mods, ...extra }), { isMac })) takers.push(d.id)
+        }
+      }
+    }
+    expect([...new Set(takers)]).toEqual([])
   })
 })

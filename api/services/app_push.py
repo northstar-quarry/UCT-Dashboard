@@ -52,7 +52,8 @@ ENABLED_ENV = "APP_PUSH_ENABLED"
 MAX_DEVICES_PER_USER = 10
 PLATFORMS = ("ios", "android")
 
-#: category -> (default on, label shown in Settings, time sensitive, APNs priority, expiry seconds)
+#: category -> (default on, label shown in Settings, time sensitive, APNs priority, expiry seconds[, has_sender])
+#: `has_sender: False` = nothing sends it yet, so Settings does not offer its switch (`has_sender()` below).
 CATEGORIES: dict[str, dict] = {
     "price_alerts":     {"default": True,  "label": "Price alerts", "ts": True, "priority": 10, "ttl": 15 * 60},
     "scan_alerts":      {"default": True,  "label": "Setup, indicator and S7 alerts", "ts": True, "priority": 10, "ttl": 15 * 60},
@@ -67,6 +68,35 @@ CATEGORIES: dict[str, dict] = {
     "account_security": {"default": True,  "label": "Account and security", "ts": False, "priority": 10, "ttl": 24 * 3600},
 }
 DEFAULT_CATEGORY = "scan_alerts"
+
+
+def has_sender(category: str) -> bool:
+    """Does anything send this category yet? A category whose `has_sender` is False is left out of every list a member
+    sees (Settings > Notifications reads `/api/app/push/prefs` and `/config` `available`), so the app never offers a
+    switch that cannot fire (App Store 2.3.1; top-tier audit round 2, R-6). Absent means True. The sender's own PR
+    flips its category's flag to True (or deletes the key) in the same change that wires the send."""
+    meta = CATEGORIES.get(category)
+    if not meta or meta.get("has_sender", True) is False:
+        return False
+    # Lane P: Morning Wire, UCT 20 and Community are sent by `push_senders`. Its kill switch turning one off also takes
+    # the switch out of Settings, so the sender and the switch answer to ONE authority.
+    from api.services import push_senders
+    if category in push_senders.CATEGORIES:
+        return push_senders.has_sender(category)
+    return True
+
+
+def offered_categories() -> dict[str, dict]:
+    """The categories a member is shown a switch for, in CATEGORIES order."""
+    return {c: m for c, m in CATEGORIES.items() if has_sender(c)}
+
+
+def category_on(user_id, category) -> bool:
+    """The member's switch for one kind of notification (their choice, else the kind's default). ONE answer for every
+    leg that asks: the phones (`send_to_user`), browser push (`web_push.send_to_user`) and the bell rows `push_senders`
+    writes. The switches are set in Settings > Notifications on the website and the desktop app
+    (`/api/notifications/kinds`) and in the phone app (`/api/app/push/prefs`): the same rows."""
+    return bool(get_prefs(user_id)["categories"].get(category_of(category), False))
 #: Never held back by quiet hours: a new-device sign-in is something to know at once.
 QUIET_EXEMPT = frozenset({"account_security"})
 

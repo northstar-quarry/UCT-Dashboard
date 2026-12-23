@@ -14,7 +14,6 @@ This file holds capabilities only: no member's request, no answer and no count f
 
 | a member cannot get | what the engine says | refused as | probe |
 |---|---|---|---|
-| A shaded area between two plots that have no title | This script also writes a fill between two plots, which a script drawn bar by bar does not draw here yet. Its lines are drawn; those are not. | `runtime:presentation` | `untitled-fill-anchor` |
 | Up and down arrows in their own colours (plotarrow) | this script is not drawn: TradingView draws a `plotarrow` as up and down arrows at its positive and negative values, which this chart does not draw yet, so it is not drawn as a line of its value | `pine:plotarrow-not-drawn` | `plotarrow-colours` |
 | Candles drawn from computed values (Heikin Ashi, plotcandle) | this script is not drawn: `Heikin Ashi` is not drawn: it does not write `wickcolor =`, and TradingView's default for it is not captured. Nothing is drawn for it rather than a guess. | `pine:candle-not-drawn` | `plotcandle` |
 
@@ -22,7 +21,6 @@ This file holds capabilities only: no member's request, no answer and no count f
 
 | a member cannot get | what the engine says | refused as | probe |
 |---|---|---|---|
-| A volume profile: volume stacked by price level, drawn sideways | the pasted script offers no plot and no alert condition to filter on | `pine:no-output` | `volume-profile-boxes` |
 | A table of the average return of each weekday | 1 of 4 drawing elements in this script aren't supported yet, so what it draws is incomplete. (The 4 are every drawing step this chart tried to carry: each line, label, box or table created, changed or written to, each change to a list of them, each loop, and each call to a drawing function of the script's own that could not be followed.) A table cell whose text is written at line 13 is not drawn b | `drawings:lost` | `weekday-table` |
 | A label whose text is a function (such as `math.abs`, `math.round`, `math.max`) of a value read back from a drawing | 1 of 4 drawing elements in this script aren't supported yet, so what it draws is incomplete. (The 4 are every drawing step this chart tried to carry: each line, label, box or table created, changed or written to, each change to a list of them, each loop, and each call to a drawing function of the script's own that could not be followed.) A label whose text is written at line 9 is not drawn because | `drawings:lost` | `getter-function-in-text` |
 | A label whose text reads a local that mixes a value read back from a drawing with a price series | 1 of 4 drawing elements in this script aren't supported yet, so what it draws is incomplete. (The 4 are every drawing step this chart tried to carry: each line, label, box or table created, changed or written to, each change to a list of them, each loop, and each call to a drawing function of the script's own that could not be followed.) A label whose text is written at line 10 is not drawn becaus | `drawings:lost` | `getter-local-with-series` |
@@ -36,20 +34,19 @@ This file holds capabilities only: no member's request, no answer and no count f
 | Earnings dates or earnings numbers on the chart | the engine reads it, and the data is not available on a member's chart yet | `other-symbol:event-not-available` | `earnings-data` |
 | A fundamental number on the chart (sales, margins) | the engine reads it, and the data is not available on a member's chart yet | `other-symbol:financial-not-available` | `financial-data` |
 | Dividends on the chart | the engine reads it, and the data is not available on a member's chart yet | `other-symbol:event-not-available` | `dividends-data` |
-| A value read from a lower timeframe than the chart's | this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly from the daily bars it holds, and `5` is not one of th | `pine:request` | `lower-timeframe` |
+| A value read from a lower timeframe than the chart's | this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly (and `4D`, `5D`, `10D`, `2W`, `3M`, `6M`, `12M`) from | `pine:request` | `lower-timeframe` |
 
 ## Language
 
 | a member cannot get | what the engine says | refused as | probe |
 |---|---|---|---|
 | A free shape drawn through many points (polyline) | the engine runs it bar by bar, and that lane does not admit this for members yet: obj:polyline | `runtime:not-yet-graded` | `polyline` |
-| A calculation that needs a matrix | the engine runs it bar by bar, and that lane does not admit this for members yet: collections:matrix | `runtime:not-yet-graded` | `matrix` |
 | A calculation that needs a key-value map | the engine runs it bar by bar, and that lane does not admit this for members yet: collections:map | `runtime:not-yet-graded` | `map` |
 | A value that updates inside the forming bar (varip) | the engine runs it bar by bar, and that lane does not admit this for members yet: varip | `runtime:not-yet-graded` | `varip` |
 
 ## Probes the engine serves today
 
-Asked the same way, and not a gap: `hline` (a horizontal level drawn with hline), `plotbar` (bars in the chart's own prices, coloured by a rule (plotbar)), `plotbar-computed` (bars drawn from computed values (plotbar)), `vwap-deviation-bands` (vWAP with its own standard deviation bands), `regression-channel-deviation` (a regression channel whose bands are the deviation around the line), `schaff-trend-cycle` (the Schaff Trend Cycle in its published two-stage form), `rsi-divergence-pivots` (a divergence between price and an oscillator, read pivot to pivot), `regression-channel-residual` (a regression channel whose bands are the deviation of price around the line), `zigzag-lines` (a zigzag that joins swing highs and lows with lines), `zones-extended-right` (zones as boxes that start at a past bar and extend to the right), `linefill` (a shaded area between two drawn lines (linefill)), `method-definition` (a user-defined method), `input-text-area` (a multi-line text setting (input.text_area)).
+Asked the same way, and not a gap: `hline` (a horizontal level drawn with hline), `untitled-fill-anchor` (a shaded area between two plots that have no title), `plotbar` (bars in the chart's own prices, coloured by a rule (plotbar)), `plotbar-computed` (bars drawn from computed values (plotbar)), `vwap-deviation-bands` (vWAP with its own standard deviation bands), `regression-channel-deviation` (a regression channel whose bands are the deviation around the line), `schaff-trend-cycle` (the Schaff Trend Cycle in its published two-stage form), `rsi-divergence-pivots` (a divergence between price and an oscillator, read pivot to pivot), `regression-channel-residual` (a regression channel whose bands are the deviation of price around the line), `zigzag-lines` (a zigzag that joins swing highs and lows with lines), `volume-profile-boxes` (a volume profile: volume stacked by price level, drawn sideways), `zones-extended-right` (zones as boxes that start at a past bar and extend to the right), `linefill` (a shaded area between two drawn lines (linefill)), `matrix` (a calculation that needs a matrix), `method-definition` (a user-defined method), `input-text-area` (a multi-line text setting (input.text_area)).
 
 ## The probes
 

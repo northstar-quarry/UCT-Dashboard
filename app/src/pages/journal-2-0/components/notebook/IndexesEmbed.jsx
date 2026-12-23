@@ -3,6 +3,7 @@ import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import IndexesWidget from '../../../charts/widgets/IndexesWidget'
 import { frozenWorkspaceValue } from './frozenWorkspace'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+import useBoardWidgetLook from './useBoardWidgetLook'
 
 /**
  * The indexes journal renderer: the REAL IndexesWidget under the frozen
@@ -16,6 +17,8 @@ import { embedAutoCaption } from '../../lib/widgetEmbedCore'
 export default function IndexesEmbed({ attrs, height = 320 }) {
   const params = attrs?.params || {}
   const value = useMemo(() => frozenWorkspaceValue(), [])
+  const look = useBoardWidgetLook('indexes')
+  const opts = useMemo(() => ({ settings: look }), [look])
   const frozen = useMemo(() => ({
     rows: Array.isArray(params.rows) ? params.rows : [],
     updated: params.updated || null,
@@ -26,7 +29,7 @@ export default function IndexesEmbed({ attrs, height = 320 }) {
     <div style={{ height, overflow: 'hidden' }} role="figure" aria-label={embedAutoCaption(attrs)}>
       <WorkspaceContext.Provider value={value}>
         <IndexesWidget
-          opts={null}
+          opts={opts}
           onOptsChange={null}
           frozen={frozen}
           readOnly

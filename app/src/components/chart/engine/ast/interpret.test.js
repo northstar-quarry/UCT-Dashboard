@@ -1206,9 +1206,27 @@ describe('the interpreter is PURE', () => {
     // ⭐⭐ Q-CLOSURE (2026-11-21) — `lib/marketClock/sessionCalendar.js` (the NYSE's full closures and the dataset's
     // horizon, read by `sessionKeying`'s S2) is an EIGHTH edge that widens nothing either: it is `tradingViewSession.js`'s
     // one edge, scanned below with its own allowlist and its own imports pinned.
+    // ⭐ "closes only" (2026-12-22) — `../lowerTfProven.js` (which series a read below the chart may be made of) is a
+    // NINTH edge, admitted the way the others were: scanned below with the same allowlist, importing the table's parser.
+    // ⭐ engine 138 — `../requestPeriods.js` (the long periods a request may name and a requested bar's own times) is a TENTH
+    // edge, admitted the way the others were: scanned below, importing the two session files already in this closure.
     expect(got.imports.sort())
       .toEqual(['../../../../lib/marketClock/sessionCalendar.js', '../../../../lib/marketClock/tradingViewSession.js',
-        '../../indicators.js', '../pineCompare.js', './barIndexShift.js', './budget.js', './parse.js', './sentence.js'])
+        '../../indicators.js', '../lowerTfProven.js', '../pineCompare.js', '../requestPeriods.js', './barIndexShift.js', './budget.js', './parse.js', './sentence.js'])
+    const provenSrc = fs.readFileSync(path.join(path.dirname(SELF), '..', 'lowerTfProven.js'), 'utf8')
+    expect(provenSrc.length).toBeGreaterThan(2000)
+    const provenScan = scan(acorn.parse(provenSrc, { ecmaVersion: 2023, sourceType: 'module' }))
+    expect(provenScan.findings, 'lowerTfProven.js reached something outside pure arithmetic').toEqual([])
+    expect(provenScan.imports).toEqual(['./ast/parse.js'])
+    const periodsSrc = fs.readFileSync(path.join(path.dirname(SELF), '..', 'requestPeriods.js'), 'utf8')
+    expect(periodsSrc.length).toBeGreaterThan(2000)
+    // `Date` only as calendar arithmetic on a day it is given: without the extension it is the one finding
+    const periodsTree = acorn.parse(periodsSrc, { ecmaVersion: 2023, sourceType: 'module' })
+    expect(scan(periodsTree).findings).toEqual(['free identifier: Date'])
+    const periodsScan = scan(periodsTree, ['Date'])
+    expect(periodsScan.findings, 'requestPeriods.js reached something outside pure arithmetic').toEqual([])
+    expect(periodsSrc).not.toMatch(/new Date\(\s*\)/)
+    expect(periodsScan.imports.sort()).toEqual(['../../../lib/marketClock/tradingViewSession.js', '../indicators.js'])
     const cmpSrc = fs.readFileSync(path.join(path.dirname(SELF), '..', 'pineCompare.js'), 'utf8')
     expect(cmpSrc.length).toBeGreaterThan(2000)
     const cmpScan = scan(acorn.parse(cmpSrc, { ecmaVersion: 2023, sourceType: 'module' }))

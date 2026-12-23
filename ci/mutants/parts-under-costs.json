@@ -1,0 +1,321 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 128: a percent size and a percentage part of a trade under a percent commission, a slippage or both, a part that is not a whole number of units, two exit commands on one level, an entry placed before the close it makes needless, and a percentage close of one long trade. Each refusal lifted has a mutant that breaks what replaced it, and each neighbour nobody measured has one that lifts it too.",
+ "mutants": [
+  {
+   "id": "PARTCOST-1",
+   "mutant": "the slippage added to a short's sizing price as to a long's",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "rule('B-QTY-COST'); px = roundToTick(px + dir * slipTicks * mintick)",
+   "to": "rule('B-QTY-COST'); px = roundToTick(px + slipTicks * mintick)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "38 entries at 50% of equity"
+  },
+  {
+   "id": "PARTCOST-2",
+   "mutant": "the fee left out of a size taken under both costs",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "(px * (pctFee || pctBoth ?",
+   "to": "(px * (pctFee ?",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "a long buys at the close plus the slippage"
+  },
+  {
+   "id": "PARTCOST-3",
+   "mutant": "a second entry beside an open trade sized under both costs",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": " && type === 'market' && !open.length\n",
+   "to": " && type === 'market'\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a short beside an open trade under slippage alone, a cash size"
+  },
+  {
+   "id": "PARTCOST-4",
+   "mutant": "a limit entry sized under both costs at its level",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "qtyType === 'percent_of_equity' && type === 'market' && !open.length",
+   "to": "qtyType === 'percent_of_equity' && !open.length",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a short beside an open trade under slippage alone, a cash size"
+  },
+  {
+   "id": "PARTCOST-5",
+   "mutant": "the size under both costs served without its pin",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "if (pctBoth) { rule('B-QTY-COST'); px",
+   "to": "if (pctBoth) { px",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "without its pin each run stops by that rule's name"
+  },
+  {
+   "id": "PARTCOST-6",
+   "mutant": "a part rounded to the nearest unit",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "return Math.max(1, Math.floor(want))",
+   "to": "return Math.max(1, Math.round(want))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "32 turns of ten sizes"
+  },
+  {
+   "id": "PARTCOST-7",
+   "mutant": "a part under one unit left at none",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "return Math.max(1, Math.floor(want))",
+   "to": "return Math.floor(want)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "is rounded down, never under one unit"
+  },
+  {
+   "id": "PARTCOST-8",
+   "mutant": "a short's part rounded as a long's",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "if (!t || t.dir < 0 || minContract !== 1",
+   "to": "if (!t || minContract !== 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a short, a symbol that trades in parts"
+  },
+  {
+   "id": "PARTCOST-9",
+   "mutant": "a part rounded to whole units on a symbol that trades in parts of one",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "t.dir < 0 || minContract !== 1 || (entrySize",
+   "to": "t.dir < 0 || (entrySize",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a short, a symbol that trades in parts"
+  },
+  {
+   "id": "PARTCOST-10",
+   "mutant": "a second part of a partly closed trade rounded",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "|| (entrySize.has(t) && entrySize.get(t) !== t.qty)) return null",
+   "to": ") return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a short, a symbol that trades in parts"
+  },
+  {
+   "id": "PARTCOST-11",
+   "mutant": "a rounded part served without its pin",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "    rule('B-QTY-PART')\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "without its pin each run stops by that rule's name"
+  },
+  {
+   "id": "PARTCOST-12",
+   "mutant": "a part under a per-order or per-contract fee served as under a percent one",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "const partCost = part && costsSeen && (",
+   "to": "const partCost = part && (",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a stated quantity, a short, a trailing stop, a per-contract fee"
+  },
+  {
+   "id": "PARTCOST-13",
+   "mutant": "a stated exit quantity served under both costs",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "t7DefaultTimingOnly('a partial `strategy.exit`', qtySpec.pct !== undefined)",
+   "to": "t7DefaultTimingOnly('a partial `strategy.exit`', true)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a stated quantity, a short, a trailing stop, a per-contract fee"
+  },
+  {
+   "id": "PARTCOST-14",
+   "mutant": "a stated close quantity served under both costs",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "t7DefaultTimingOnly('a partial `strategy.close`', spec.pct !== undefined)",
+   "to": "t7DefaultTimingOnly('a partial `strategy.close`', true)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a stated quantity, a short, a trailing stop, a per-contract fee"
+  },
+  {
+   "id": "PARTCOST-15",
+   "mutant": "a short's part closed under one cost",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "if ((costOn || slipTicks) && t.dir < 0) {",
+   "to": "if (costOn && slipTicks && t.dir < 0) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a stated quantity, a short, a trailing stop, a per-contract fee"
+  },
+  {
+   "id": "PARTCOST-16",
+   "mutant": "a part under a per-contract fee served as under a percent one",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "const bothCosts = costOn && comm.type === 'percent' && slipTicks > 0",
+   "to": "const bothCosts = costOn && slipTicks > 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a stated quantity, a short, a trailing stop, a per-contract fee"
+  },
+  {
+   "id": "PARTCOST-17",
+   "mutant": "the first part carrying the whole entry fee",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "const share = t.fee * units / t.qty",
+   "to": "const share = t.fee",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "a limit part does not slip"
+  },
+  {
+   "id": "PARTCOST-18",
+   "mutant": "the entry fee split in halves, not by units",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "const share = t.fee * units / t.qty",
+   "to": "const share = t.fee / 2",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "an uneven part takes its units"
+  },
+  {
+   "id": "PARTCOST-19",
+   "mutant": "the entry fee left whole on what stays open",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "    t.fee -= share\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "a limit part does not slip"
+  },
+  {
+   "id": "PARTCOST-20",
+   "mutant": "a part closed without its own exit fee",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "commission: share + feeOf(units, price)",
+   "to": "commission: share",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "a limit part does not slip"
+  },
+  {
+   "id": "PARTCOST-21",
+   "mutant": "a part under costs served without its pin",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "    if (partCost) rule('B-PART-COST')\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "without its pin each run stops by that rule's name"
+  },
+  {
+   "id": "PARTCOST-22",
+   "mutant": "a stop and a take-profit at one price filled as one kind",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": " && g.leg === list[0].leg",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a stop beside a limit entry at one price"
+  },
+  {
+   "id": "PARTCOST-23",
+   "mutant": "two commands on one level refused on a short",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "&& !g.maybe && g.t === list[0].t",
+   "to": "&& !g.maybe && g.t.dir > 0 && g.t === list[0].t",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "with no costs, long and short, stops and limits"
+  },
+  {
+   "id": "PARTCOST-24",
+   "mutant": "the last-placed of two commands on one stop filled first",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "exits.indexOf(a.x) - exits.indexOf(b.x))\n  }",
+   "to": "exits.indexOf(b.x) - exits.indexOf(a.x))\n  }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "one level closes both"
+  },
+  {
+   "id": "PARTCOST-25",
+   "mutant": "an open past a shared stop still refused",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "cls.length === 0 ? sameStop(gaps) : null",
+   "to": "cls.length === 0 ? null : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "one level closes both"
+  },
+  {
+   "id": "PARTCOST-26",
+   "mutant": "a shared stop served without its pin",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "    rule('B-SAME-STOP')\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "without its pin each run stops by that rule's name"
+  },
+  {
+   "id": "PARTCOST-27",
+   "mutant": "two take-profits on one level refused",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "(g.leg === 'sl' || g.leg === 'tp')",
+   "to": "g.leg === 'sl'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "with no costs, long and short, stops and limits"
+  },
+  {
+   "id": "PARTCOST-28",
+   "mutant": "an entry before a close served under costs",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "open.length === 1 && !costOn && !slipTicks",
+   "to": "open.length === 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a partial close, a second open trade, and either cost"
+  },
+  {
+   "id": "PARTCOST-29",
+   "mutant": "an entry before a PARTIAL close served",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "&& !cls[0].spec && open.length === 1",
+   "to": "&& open.length === 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a partial close, a second open trade, and either cost"
+  },
+  {
+   "id": "PARTCOST-30",
+   "mutant": "an entry before a close served with two trades open",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "!cls[0].spec && open.length === 1",
+   "to": "!cls[0].spec && open.length > 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a partial close, a second open trade, and either cost"
+  },
+  {
+   "id": "PARTCOST-31",
+   "mutant": "an entry before a close served without its pin",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "rule('B-ENTER-CLOSE'); ",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "without its pin each run stops"
+  },
+  {
+   "id": "PARTCOST-32",
+   "mutant": "a short's percent close resting on the long's capture",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "targets.length === 1 && targets[0].dir > 0 ?",
+   "to": "targets.length === 1 ?",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "rests on its own pin"
+  },
+  {
+   "id": "PARTCOST-33",
+   "mutant": "a percent close of two trades resting on the capture of one",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "spec.pct !== undefined && targets.length === 1 && targets[0].dir > 0 ?",
+   "to": "spec.pct !== undefined && targets[0].dir > 0 ?",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "rests on its own pin"
+  },
+  {
+   "id": "PARTCOST-34",
+   "mutant": "the slippage added to a short's size as to a long's, slippage alone",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "rule('B-QTY-SLIP'); px = roundToTick(px + dir * slipTicks",
+   "to": "rule('B-QTY-SLIP'); px = roundToTick(px + slipTicks",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "slippage alone: a long at the close plus it"
+  },
+  {
+   "id": "PARTCOST-35",
+   "mutant": "a short beside an open trade sized under slippage alone",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "from": "type === 'market' && (dir > 0 || !open.length)",
+   "to": "type === 'market'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/partsUnderCosts.test.js",
+   "expectRed": "refused still: a short beside an open trade"
+  }
+ ]
+}

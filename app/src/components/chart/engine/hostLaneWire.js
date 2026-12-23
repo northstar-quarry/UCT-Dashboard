@@ -94,13 +94,16 @@ export function unpackRows(pack) {
  *  `withChartNewestDay` from the same rows: likewise carried, never needed (a chart's context never holds it). */
 // ⭐⭐ (2026-11-20) `listingStart`: the listing FACT on a weekly / monthly chart where it is not served (`listingSeed.
 // listingStartOf`), read by the host lane's notes (`astColumns.listingOptsFor`, `interpret.chartClockSentence`)
+// `today`: the New York day a caller fixed for reads that end today (`otherSymbols.js`); absent, each thread reads its clock
 export const HOST_CTX_FIELDS = Object.freeze(['tf', 'newestBarIsForming', 'historyFromListing', 'barIndexFromFirstBar', 'framed',
-  'requestCode', 'below', 'chartNewestDay', 'chartBars', 'listingStart'])
+  'requestCode', 'below', 'chartNewestDay', 'chartBars', 'listingStart', 'today'])
 /** The context fields that cross by their own rule (not plain). `workSink` is the headless export's
  *  counter and never on a chart's context. ⭐⭐ U-DAILY (e96) — `dailyFrame` (the daily bars a daily read is computed
  *  on, with the chart's projection as `place`, a function) never crosses: a document handed one is computed on the
- *  main thread (`hostLaneAsync.hostLaneColumns` answers null before anything is posted). */
-export const HOST_CTX_CARRIED = Object.freeze(['symbol', 'secondary', 'exchangeOf', 'lowerTf', 'workSink', 'dailyFrame'])
+ *  main thread (`hostLaneAsync.hostLaneColumns` answers null before anything is posted). (2026-12-22) So is one handed the
+ *  days its month reads on a weekly chart are computed on (`intrabarDays`, `intrabarSymbols`). */
+export const HOST_CTX_CARRIED = Object.freeze(['symbol', 'secondary', 'exchangeOf', 'lowerTf', 'workSink', 'dailyFrame',
+  'intrabarDays', 'intrabarSymbols'])
 
 /** A value as plain data: primitives, and plain objects and arrays of them; a function is left out. */
 function plainOf(v, depth = 0) {

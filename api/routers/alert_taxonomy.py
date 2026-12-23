@@ -173,6 +173,7 @@ class NewsMatchCreate(BaseModel):
     tickers: list[str] | None = None
     keywords: list[str] | None = None
     mode: str = "any"
+    watchlists: bool = False          # any stock on my own watchlists
 
 
 @router.post("/api/alerts/taxonomy/news-match", dependencies=[Depends(_news_match_armed)])
@@ -183,7 +184,8 @@ def create_news_match_alert(body: NewsMatchCreate, user: dict = Depends(require_
     _nm.register()
     try:
         pid = _nm.register_predicate_for_user(user["id"], tickers=body.tickers,
-                                              keywords=body.keywords, mode=body.mode)
+                                              keywords=body.keywords, mode=body.mode,
+                                              watchlists=body.watchlists)
     except PredicateRegistrationError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"predicate_id": pid}

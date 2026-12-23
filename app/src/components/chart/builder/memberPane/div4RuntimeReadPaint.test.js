@@ -250,7 +250,12 @@ const ST_CTX = { tf: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' }, historyF
 const stDoor = () => {
   vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
   vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
-  return memberPaneDefinition({ source: ST, id: 'u_00000000d4b1', name: 'st' })
+  const answer = memberPaneDefinition({ source: ST, id: 'u_00000000d4b1', name: 'st' })
+  // Engine 129 draws the run's bands, so the cost route now moves this script to the run (its barcolor is a run column
+  // there: `vendorHarness.runFills.test.js`). Its formula document is still what a chart that does not start at the
+  // listing draws (`costRoute.ordinary`), and it is the one that reads this colour from the run, so it is graded here.
+  const moved = answer.costRoute && answer.costRoute.moved
+  return moved ? { ...answer, definition: answer.costRoute.ordinary } : answer
 }
 
 describe('⭐⭐ DIV-4 r1 — SuperTrend STRATEGY (RDDT 1D from the listing)', () => {
@@ -348,8 +353,8 @@ describe('⭐⭐ DIV-4 r1 — SuperTrend STRATEGY (RDDT 1D from the listing)', (
       })
       sync(false)
       const said = runtimeErrorNotices('div4r1').map(([, s]) => s).join(' | ')
-      expect(said).toBe("The colours from `barcolor` (line 56) aren't shown on this chart: this chart's bars don't start "
-        + "at the symbol's first trading day, and the colours are only worked out bar by bar from there, so the candles "
+      expect(said).toBe("The colours from `barcolor` (line 56) aren't shown on this chart: this chart isn't known to start "
+        + "where TradingView's history of this symbol starts, and the colours are only worked out bar by bar from there, so the candles "
         + 'keep their own colours.')
       sync(true)
       expect(runtimeErrorNotices('div4r1')).toEqual([])
@@ -417,7 +422,7 @@ describe('⭐⭐ DIV-4 r2 — the strip names the cause in plain words, never a 
   }
   const CAUSES = [
     // [what is refused, how it is caused, the plain cause the member must read]
-    ['not from the listing', { ctx: { ...ST_CTX, historyFromListing: false } }, /first trading day/],
+    ['not from the listing', { ctx: { ...ST_CTX, historyFromListing: false } }, /isn't known to start where TradingView's history/],
     ['a moved setting', { inputs: 'moved' }, /changed from the script's default/],
     ['the build flag off', { build: false }, /isn't part of this version of the app/],
     ['the permission off', { permit: false }, /switched off for your account/],
@@ -442,7 +447,7 @@ describe('⭐⭐ DIV-4 r2 — the strip names the cause in plain words, never a 
     ['runtime:request', /another symbol or timeframe/],
     ['runtime:clock-zone', /time zone isn't known/],
     ['runtime:runtime.error', /stops itself with its own error/],
-    ['runtime:not-from-listing', /first trading day/],
+    ['runtime:not-from-listing', /isn't known to start where TradingView's history/],
     ['runtime:member-inputs', /changed from the script's default/],
   ]
   const run = (how) => {

@@ -266,14 +266,34 @@ describe('⛔ `array.slice` stays a copy linked to its source: the new writers r
   })
 })
 
+// ENGINE 130. MAN / REF `array.mode`: "If there are several values with the same frequency, it returns the smallest value."
+describe('⭐ array.mode: the most frequent value, the smallest of a tie', () => {
+  const both = (a) => runPine(`a = ${a}\nplot(array.mode(a))\nplot(a.mode())`)
+  it('the most frequent one, as a call and as a method', () => {
+    const [f, m] = both('array.from(high, close, open, close)')
+    expect(f).toEqual(per((b) => b.c))
+    expect(m).toEqual(f)
+  })
+  it('a tie is the smallest, wherever it stands in the array', () => {
+    const [f] = both('array.from(high, close, high, close, low)')
+    expect(f).toEqual(per((b) => Math.min(b.h, b.c)))
+    expect(both('array.from(close, high, low, open)')[0]).toEqual(per((b) => b.l)) // every value once
+  })
+  it('it reads: the array keeps its order', () => {
+    expect(runPine(`${OHLC}x = array.mode(a)\nplot(a.get(3))`)[0]).toEqual(per((b) => b.c))
+  })
+  it('⛔ an empty array and an `na` element, which the entry does not pin, stop by name', () => {
+    expect(() => runPine('a = array.new_float(0)\nplot(array.mode(a))')).toThrow(/array\.mode/)
+    expect(() => runPine('a = array.from(close, float(na))\nplot(array.mode(a))')).toThrow(/array\.mode/)
+  })
+})
+
 // (The three binary searches left this list in the UDT unit: served from their reference entries,
 // `udtBinarySearch.test.js`.)
 describe('⛔ KEPT REFUSED BY NAME at build, until a capture settles them (W6-A1)', () => {
   it.each([
     ['array.percentile_linear_interpolation', 'array.percentile_linear_interpolation(a, 50)'],
-    ['array.standardize', 'array.sum(array.standardize(a))'],
     ['array.percentrank', 'array.percentrank(a, 0)'],
-    ['array.mode', 'array.mode(a)'],
   ])('%s', (name, expr) => {
     const built = build(`${OHLC}plot(${expr})`)
     expect(built.ok).toBe(false)

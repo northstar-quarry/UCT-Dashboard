@@ -13,7 +13,7 @@
 import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
-import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, CLOCK_FIELDS } from './program.js'
+import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 import { isMap } from './maps.js'
@@ -99,7 +99,7 @@ export function executeTainted(program, ctx, limits, opts) {
   budget.peak('HISTORY_SLOTS', nHist)
   budget.peak('HISTORY_VALUES', histTotal)
   const objectOps = program.objectOps || []
-  const boxedRings = objectOps.length > 0
+  const boxedRings = objectOps.length > 0 || consts.some((c) => typeof c === 'string')
   const hist = boxedRings ? new Array(histTotal).fill(NaN) : new Float64Array(histTotal).fill(NaN)
   let committed = 0
   const scopeRings = scope ? scope.rings : null
@@ -166,6 +166,17 @@ export function executeTainted(program, ctx, limits, opts) {
       : FINITE_WINDOW[w.fn].na === 'ffill' ? new Float64Array(w.span).fill(NaN) : null))
   const winArg = winPlan.map((w) => FINITE_WINDOW[w.fn].arg === true)
   const winObsN = new Int32Array(winPlan.length)
+  const loopSites = (plan, size) => plan.map((e, i) => (e.loop === true ? { bar: -1, cells: new Float64Array(size(i)), n: 0 } : null))
+  const winLoop = loopSites(winPlan, (i) => (winObs[i] ? winObs[i].length : 0))
+  const carLoop = loopSites(carPlan, carCellsOf)
+  const car2Loop = loopSites(car2Plan, (i) => car2Spec[i].cells(car2Plan[i].n))
+  const forgetLoops = () => { for (const set of [winLoop, carLoop, car2Loop]) for (const s of set) if (s) s.bar = -1 }
+  const passFrom = (save, state, off, bar) => {
+    const { cells } = save
+    if (save.bar === bar) { state.set(cells, off); return }
+    save.bar = bar
+    for (let k = 0; k < cells.length; k += 1) cells[k] = state[off + k]
+  }
   const winReduce = winPlan.map((w) => {
     const spec = FINITE_WINDOW[w.fn]
     if (!spec) throw new VmError(`no finite-window reducer for \`${w.fn}\``)
@@ -319,6 +330,7 @@ export function executeTainted(program, ctx, limits, opts) {
     for (let k = 0; k < nOut; k += 1) outputs[k][sn.bar] = sn.out[k]
     if (store && sn.store) store.restore(sn.store)
     committed = sn.committed
+    forgetLoops()
   }
   if (resume) {
     for (const e of resume.requests || []) {
@@ -441,10 +453,10 @@ export function executeTainted(program, ctx, limits, opts) {
         }
         case 56 /* OP.READ_HIST_DYN */: { const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; ts[sp - 1] = ts[sp - 1] !== 0 ? 2 : !(Number.isInteger(_n) && _n >= 0) ? 0 : bar - _n >= 0 ? colTag[a] : 2 } {
           const raw = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
-          if (b < 0 && (!Number.isInteger(n) || n < 0)) {
-            throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — [${n}]: a history offset read on this bar `
-              + 'is negative or not a whole number, and what Pine answers for one is not captured')
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)
+          if (b < 0 && raw < 0) {
+            throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — [${raw}]: a history offset is negative on this bar. `
+              + 'TradingView stops the script there too: a script can only look back')
           }
           if (Number.isInteger(n) && n > (b > 0 ? b : 5000)) {
             throw new VmError(`pc ${pc - 1}: a history offset of ${n} reaches past Pine's history buffer `
@@ -458,12 +470,11 @@ export function executeTainted(program, ctx, limits, opts) {
         case 55 /* OP.READ_HIST_SLOT_DYN */: { const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; let _g; if (!Number.isInteger(_n) || _n < 0) _g = 0; else if (_n === 0) _g = ts[sp - 2]; else if (_n > committed) _g = 2; else { const _hi = historyBase + a; const _d = histPlan[_hi].depth; _g = _n > _d ? 2 : th[histOffset[_hi] + ((committed - _n) % _d)] } ts[sp - 2] = ts[sp - 1] !== 0 ? 2 : _g } {
           const raw = stack[--sp]
           const live = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
-          if (!Number.isInteger(n) || n < 0) {
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)   // (a fraction is cut: see READ_HIST_DYN)
+          if (raw < 0) {
             if (histPlan[historyBase + a].strict === true) {
-              throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — \`${histPlan[historyBase + a].name}\`[${n}]: `
-                + 'a history offset read on this bar is negative or not a whole number, and what Pine '
-                + 'answers for one is not captured')
+              throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — \`${histPlan[historyBase + a].name}\`[${raw}]: `
+                + 'a history offset is negative on this bar. TradingView stops the script there too: a script can only look back')
             }
             stack[sp++] = NaN
             break
@@ -486,7 +497,7 @@ export function executeTainted(program, ctx, limits, opts) {
         }
         case 57 /* OP.READ_SERIES_HIST_DYN */: { const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; ts[sp - 1] = ts[sp - 1] !== 0 ? 2 : !(Number.isInteger(_n) && _n >= 0) ? 0 : bar - _n >= 0 ? 0 : 2 } {
           const raw = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)
           if (Number.isInteger(n) && n > (b > 0 ? b : 5000)) {
             throw new VmError(`pc ${pc - 1}: a history offset of ${n} reaches past Pine's history buffer `
               + `of ${b > 0 ? b : 5000} bars (max_bars_back) — TradingView stops the script on this read`)
@@ -502,8 +513,10 @@ export function executeTainted(program, ctx, limits, opts) {
         case 13 /* OP.DIV */: ts[sp - 2] = (((ts[sp - 2] | ts[sp - 1]) === 0 ? 0 : 2)); { const y = stack[--sp]; stack[sp - 1] = DIV(stack[sp - 1], y); break }
         case 14 /* OP.NEG */: ts[sp - 1] = ((ts[sp - 1] === 0 ? 0 : 2)); stack[sp - 1] = NEG(stack[sp - 1]); break
         case 75 /* OP.CONCAT */: ts[sp - 2] = (((ts[sp - 2] | ts[sp - 1]) === 0 ? 0 : 2)); {
-          const y = stack[--sp]
-          const x = stack[sp - 1]
+          let y = stack[--sp]
+          let x = stack[sp - 1]
+          if (x !== x) x = ''
+          if (y !== y) y = ''
           if (typeof x !== 'string' || typeof y !== 'string') {
             throw new VmError(
               `pc ${pc - 1}: concat needs two strings, got ${typeof x} and ${typeof y} — `
@@ -653,8 +666,9 @@ export function executeTainted(program, ctx, limits, opts) {
           sp -= b
           for (let i = 0; i < b; i += 1) {
             const kind = spec.args[i]
-            const v = stack[sp + i]
+            let v = stack[sp + i]
             if (kind === 'any') continue
+            if (kind === 'string' && v !== v) v = stack[sp + i] = '' // a missing text is the empty one
             if (kindOf(v) !== kind) {
               throw new VmError(
                 `pc ${pc - 1}: \`${name}\` argument ${i + 1} takes a ${kind}, got ${kindOf(v)}`)
@@ -679,6 +693,7 @@ export function executeTainted(program, ctx, limits, opts) {
                 `\`${op.fn}\`: the ${want} is \`na\` (no ${want} was assigned to it before this call); `
                 + 'Pine stops the script here with a runtime error')
             }
+            if (want === 'string' && stack[sp + i] !== stack[sp + i]) stack[sp + i] = '' // a missing text is the empty one
             if (want !== 'any' && kindOf(stack[sp + i]) !== want) {
               throw new VmError(
                 `pc ${pc - 1}: \`${op.fn}\` argument ${i + 1} takes ${want === 'array' ? 'an' : 'a'} `
@@ -726,6 +741,12 @@ export function executeTainted(program, ctx, limits, opts) {
           }
           const live = stack[--sp]
           const policy = winNa[wi]
+          if (winLoop[wi] !== null && winObs[wi]) {
+            const save = winLoop[wi]
+            if (save.bar === committed) winObsN[wi] = save.n
+            else save.n = winObsN[wi]
+            passFrom(save, winObs[wi], 0, committed)
+          }
 
           if (policy === 'skip' && w.dynamic === true) {
             const obs = winObs[wi]
@@ -799,6 +820,7 @@ export function executeTainted(program, ctx, limits, opts) {
           const ci = carriedBase + a
           const v = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
+          if (carLoop[ci] !== null) passFrom(carLoop[ci], carState, carOffset[ci], committed)
           stack[sp++] = carSpec[ci].step(carState, carOffset[ci], v, carPlan[ci].n, carAlpha[ci], carPlan[ci].m)
           break
         }
@@ -808,8 +830,9 @@ export function executeTainted(program, ctx, limits, opts) {
           const v2src = stack[--sp]
           const v2cond = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
+          if (car2Loop[c2] !== null) passFrom(car2Loop[c2], car2State, car2Offset[c2], committed)
           stack[sp++] = car2Spec[c2].step(
-            car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third)
+            car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third, car2Plan[c2].m)
           break
         }
                 case 71 /* OP.RET */: { while (rTop > 0 && rDepth[rTop - 1] >= depth) { for (let _k = rSp[rTop - 1]; _k < sp; _k += 1) ts[_k] = 2; rTop -= 1 } rJT = rTop > 0 ? rJoin[rTop - 1] : -3; const _rf = program.functions[frFn[depth - 1]]; for (let _k = 0; _k < _rf.historyCount; _k += 1) theld[historyBase + _k] = rTop > 0 ? 2 : (_rf.historyPersist[_k] ? tp[persistBase + _rf.historySlots[_k]] : tl[localsBase + _rf.historySlots[_k]]) } {

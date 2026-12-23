@@ -2566,6 +2566,8 @@ def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     from api.services import door_selfcheck_slots   # (2026-12-21) a build that waits on what the member types
     from api.services import door_selfcheck_followup as _fu   # (2026-12-21) the parts a follow-up added or altered
     found, look = (verified_line(verdict.facts), advice_line(verdict))
+    from api.services import door_chart_depth       # (2026-12-22) a signal a long-ago state silences on the chart's history
+    found = " ".join(x for x in (found, door_chart_depth.depth_line(verdict.facts)) if x) or None
     # (2026-12-22) more drawings of a kind than the chart keeps, counted on the longer run (never a finding)
     found = " ".join(x for x in (found, door_dropped_drawings.said_line(verdict.facts)) if x) or None
     return " ".join(x for x in (found, _fu.changed_line(verdict.facts), door_selfcheck_slots.waits_line(verdict.facts), look)
@@ -2645,6 +2647,10 @@ def chart_off_listing(answer: Any, sym: str, tf: str, lookup: Any) -> bool:
         return False
     known = lookup.ask(None, listing_history.chart_from_listing, sym)
     if known is None:
+        from api.services import door_chart_depth   # (2026-12-22) a full deepest page starts where the page ends
+        if lookup.ask(False, door_chart_depth.page_is_full, sym):
+            return True
+    if known is None:
         # (2026-12-21, rig drive P5800: the store held no first-trade answer, and nothing in the trace said this check
         # had passed the script on a start it could not vouch for) said once per check, for whoever reads the log
         logger.info("[self-verify] %s %s: the run started at the symbol's listing, and where the member's chart starts "
@@ -2653,17 +2659,19 @@ def chart_off_listing(answer: Any, sym: str, tf: str, lookup: Any) -> bool:
     return known is False
 
 
-def daily_supply(lookup: Any, sym: str, keys: Sequence[Any], rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+def daily_supply(lookup: Any, sym: str, keys: Sequence[Any], rows: Sequence[Mapping[str, Any]], tf: str = "") -> Dict[str, Any]:
     """⭐⭐ (2026-12-12) The DAILY bars a build reads on an intraday chart (``keys``: the chart's symbol first, then any other),
     as the chart fetches them beside its own, and whether the newest of them is a finished day: it is when the chart's
-    newest bar is of a later New York day. A symbol not held is left out: the caller then checks nothing, by name."""
+    newest bar is of a later New York day. A symbol not held is left out: the caller then checks nothing, by name.
+    (2026-12-22) On a weekly chart, the days inside every week the longest check reads (a formula's months)."""
     from api.services import door_verify_engine as dve
     bars: Dict[str, Any] = {}
     newest = None
+    deep = 5 * confirm_cap("W") + 60 if tf == "W" else confirm_cap("D")
     for key in keys:
         if not isinstance(key, str):
             continue
-        got = read_history(key, "D", confirm_cap("D")) if key == sym else lookup.ask([], read_other, key, "D", confirm_cap("D"))
+        got = read_history(key, "D", deep) if key == sym else lookup.ask([], read_other, key, "D", deep)
         if len(got) >= 30:
             bars[key] = dve.chart_bars(got)
             newest = newest or bar_date(got[-1].get("t"))
@@ -3342,7 +3350,9 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
 
     def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
-        reads = aus._script_reads_supply(definition, read_fns, list(rows), tf) if read_fns else None
+        # (2026-12-22) a monthly read on a weekly chart is computed on the days inside each week, as the chart computes it
+        days = lambda s: read_history(s or sym, "D", len(rows) * _DAYS_PER["W"] + 40)   # noqa: E731
+        reads = aus._script_reads_supply(definition, read_fns, list(rows), tf, days=days) if read_fns else None
         if reads:
             out["reads"] = reads
         if data_fns:
@@ -3505,6 +3515,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         first_s = time.monotonic() - started
         work: Optional[Finding] = None
         kept_newest = None                             # (2026-12-22) `door_dropped_drawings.fact`, of the longer run
+        from api.services import door_verify_reuse     # (2026-12-22) the longer run is made once, not twice
+        long_made = None                               # that run, once made: the program, its bars, its reads, its result
         alive = int(((full.get("drawings") or {}).get("count")) or 0)
         may_pass_cap = bars is None and drawings_may_pass_cap(alive, len(rows), tf)
         # ⭐⭐ (2026-12-14, set d event_memory-D001 / picture-D003) A PROGRAM THAT THROWS ONLY FURTHER BACK THROWS ON THE CHART:
@@ -3531,6 +3543,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     long_started = time.perf_counter()
                     long_full = ssl.run(source, longer, **given_longer)
                     long_s = time.perf_counter() - long_started
+                    long_made = door_verify_reuse.made(source, longer, given_longer, long_full)
                     kept_newest = door_dropped_drawings.fact(long_full, len(longer))
                     work = work_finding(timed, len(rows), run_s, longer, long_s) if work_estimate_on() else None
                 except der.NotSupplied:
@@ -3577,8 +3590,11 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             if len(longer) > len(rows):
                 try:
                     given2 = supply(longer)
-                    full2, carried2 = door_run_probe.run_carrying(source, message,
-                                                                  lambda src: ssl.run(src, longer, **given2))
+                    # (2026-12-22) the same program on the same bars with the same reads is the run already made
+                    # (`door_verify_reuse.same`: a copy of its result, or None and it is run)
+                    full2, carried2 = door_run_probe.run_carrying(
+                        source, message, lambda src: (door_verify_reuse.same(long_made, src, longer, given2)
+                                                      or ssl.run(src, longer, **given2)))
                     meta2, cols2 = full2.get("meta") or {}, full2.get("columns") or {}
                     again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"),
                                       full2.get("trades"))
@@ -3599,6 +3615,18 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = with_long_rearms(v.findings, again)
             v.findings = with_long_hand_kept(v.findings, again)
             quiet_signals(v)
+        if longer_affordable and not v.findings and not supplied and not empty:
+            # ⭐⭐ (2026-12-22, rig sets x / d / m) the member's chart runs every bar it loads: where a run that deep reads
+            # the newest bars differently, the facts are that run's (`door_chart_depth`); an agreeing run changes nothing
+            from api.services import door_chart_depth
+            deep = door_chart_depth.at_depth(source=source, sym=sym, tf=tf, rows=probed[0], columns=reached[1],
+                                             facts=v.facts, supply=supply, spent=time.monotonic() - started,
+                                             history=history)
+            if deep and deep.get("threw"):
+                return _threw(v, deep["threw"], started)
+            if deep:
+                v.facts, v.record = door_chart_depth.adopted(v.facts, deep["facts"]), deep["record"]
+                reached, probed = (deep["meta"], deep["columns"]), (deep["rows"], deep["given"], None)
         # ⭐⭐ (2026-12-19, dev asks M035, M036) a state that never showed on the run the line names (`unseen_states`)
         reach = unseen_states(reached[0], reached[1], message)
         if reach:
@@ -3728,7 +3756,7 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 got = lookup.ask([], read_other, key, tf, len(rows) + SUPPLY_LEAD) if isinstance(key, str) else []
                 if len(got) >= 30:
                     other[key] = dve.chart_bars(got)
-            daily = daily_supply(lookup, sym, days, rows) if days else {}
+            daily = daily_supply(lookup, sym, days, rows, tf) if days else {}
             if len(other) == len(needs) and len(daily.get("dailyBars") or {}) == len(days):
                 supplied_keys = list(other)
                 exchanges = lookup.ask({}, exchanges_of, lane, supplied_keys)

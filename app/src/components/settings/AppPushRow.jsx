@@ -51,6 +51,42 @@ async function waitForToken(ms = TOKEN_WAIT_MS) {
   })
 }
 
+/**
+ * May this app turn notifications on from here? Push is live on the server (`/available`, then `/config`) and the
+ * system has not been asked yet (`prompt`). The first-run cards ask this before they offer the button (lane R2,
+ * components/mobile/AppOnboarding.jsx), so the system prompt only ever follows the card that explains it.
+ */
+export async function appPushOffer() {
+  const avail = await getJson('/api/app/push/available')
+  if (!avail || !avail.available) return { offer: false }
+  const cfg = await getJson('/api/app/push/config')
+  if (!cfg || !cfg.configured) return { offer: false }
+  const permission = await getPushPermission()
+  return { offer: permission?.receive === 'prompt', permission: permission?.receive ?? null }
+}
+
+/**
+ * The ONE "turn notifications on" flow (this row's toggle and the first-run card): the system prompt, then
+ * registration, then the device saved on the server. Resolves { state: 'on' | 'denied' | 'dismissed' | 'failed',
+ * text, tok } -- `text` is what to tell the member when it did not turn on.
+ */
+export async function enableAppPush(words = nativeDeviceWords()) {
+  const asked = await requestPushPermission()
+  const state = asked?.receive ?? null
+  if (state !== 'granted') {
+    return state === 'denied'
+      ? { state: 'denied', text: words.notificationsOff }
+      : { state: 'dismissed', text: 'Notifications stay off until you allow them.' }
+  }
+  await registerPush()
+  const tok = await waitForToken()
+  if (!tok) return { state: 'failed', text: `This ${words.device} did not get a notification address from ${words.pushSource}. Try again in a minute.` }
+  const ok = await send('/api/app/push/register', 'POST', tok)
+  if (!ok) return { state: 'failed', text: `Could not save this ${words.device}. Try again.` }
+  haptic('success')
+  return { state: 'on', text: '', tok }
+}
+
 export default function AppPushRow() {
   const [config, setConfig] = useState(undefined)   // undefined = loading, null = unavailable
   const [prefs, setPrefs] = useState(null)
@@ -96,22 +132,14 @@ export default function AppPushRow() {
   const words = nativeDeviceWords()
 
   const turnOn = async () => {
-    const asked = await requestPushPermission()
-    const state = asked?.receive ?? null
-    setPerm(state)
-    if (state !== 'granted') {
-      // a refusal is shown once, in the row's hint (perm === 'denied'); a dismissed prompt says so here
-      if (state !== 'denied') setMsg({ tone: 'neutral', text: 'Notifications stay off until you allow them.' })
-      return
-    }
-    await registerPush()
-    const tok = await waitForToken()
-    if (!tok) { setMsg({ tone: 'bad', text: `This ${words.device} did not get a notification address from ${words.pushSource}. Try again in a minute.` }); return }
-    const ok = await send('/api/app/push/register', 'POST', tok)
-    if (!ok) { setMsg({ tone: 'bad', text: `Could not save this ${words.device}. Try again.` }); return }
-    tokenRef.current = tok
+    const res = await enableAppPush(words)
+    setPerm(res.state === 'on' ? 'granted' : res.state === 'denied' ? 'denied' : res.state === 'dismissed' ? 'prompt' : 'granted')
+    // a refusal is shown once, in the row's hint (perm === 'denied'); a dismissed prompt or a failure says so here
+    if (res.state === 'dismissed') { setMsg({ tone: 'neutral', text: res.text }); return }
+    if (res.state === 'failed') { setMsg({ tone: 'bad', text: res.text }); return }
+    if (res.state !== 'on') return
+    tokenRef.current = res.tok
     setOn(true)
-    haptic('success')
   }
 
   const turnOff = async () => {

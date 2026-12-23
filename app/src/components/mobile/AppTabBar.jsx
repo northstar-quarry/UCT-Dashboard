@@ -11,12 +11,15 @@
 // No haptic on a tab switch (design language §2.7: never on tab switches). Layout is CSS only: `useMediaQuery` is stale at first paint (CLAUDE.md "Mobile layout gotcha").
 import { useLocation, useNavigate } from 'react-router-dom'
 import useMobileSWR from '../../hooks/useMobileSWR'
-import { useContext } from 'react'
+import { useContext, useEffect, useRef } from 'react'
 import { AuthContext } from '../../context/AuthContext'
 import { FREE_PAGES } from '../../constants/freePages'
 import UIcon from '../ui/UIcon'
 import styles from './AppTabBar.module.css'
 import { canSellOnWeb } from '../../lib/billingMode'
+import { registerShortcuts } from '../../pages/command/shortcutRegistry'
+import { onNativeKeyCommand, setNativeKeyCommands } from '../../lib/nativeBridge'
+import { MQ } from '../../styles/breakpoints'
 
 const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
 
@@ -38,7 +41,21 @@ export function activeTabFor(pathname) {
   return tab ? tab.key : 'more'
 }
 
-export default function AppTabBar({ onMore, moreOpen = false }) {
+/** A modal layer is up (a sheet, the palette): a tab key or / waits for it to close. */
+const modalUp = () => !!document.querySelector('[aria-modal="true"]')
+const touchTier = () => { try { return window.matchMedia(MQ.touchDown).matches } catch { return false } }
+
+/** The hardware-keyboard menu (lane R2): Search, then Cmd+1.. for each visible tab, More last. The ids are what the
+ *  iPad app hands back (bridge v10 `key-commands`); the page answers the same keys itself (shortcut registry). */
+export function keyMenuFor(tabs) {
+  const list = [{ id: 'search', title: 'Search', input: 'k', modifiers: ['command'] }]
+  ;[...tabs.map((t) => t.label), 'More'].slice(0, 5).forEach((title, i) => {
+    list.push({ id: `tab.${i + 1}`, title, input: String(i + 1), modifiers: ['command'] })
+  })
+  return list
+}
+
+export default function AppTabBar({ onMore, moreOpen = false, onSearch }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   // Read softly (like AlertBell): a shell rendered without an AuthProvider (tests, the public pages) shows no bar.
@@ -48,9 +65,6 @@ export default function AppTabBar({ onMore, moreOpen = false }) {
   // touch halving (120 s -> 240 s) is the whole point, and the wrapper stops the tick outright while the app is hidden
   // (a backgrounded WKWebView). The answer is a dark-launch gate that flips once, not a live number.
   const { data: communityStatus } = useMobileSWR(user ? '/api/community/status' : null, fetcher, { refreshInterval: 120_000 })
-  if (!user) return null
-
-  const active = moreOpen ? 'more' : activeTabFor(pathname)
   const tabs = APP_TABS.filter((t) => t.key !== 'community' || communityStatus?.enabled)
 
   const go = (tab) => {
@@ -63,6 +77,38 @@ export default function AppTabBar({ onMore, moreOpen = false }) {
     // Inside the phone app nothing sells (lib/billingMode.js): a locked tab opens its page, whose own guard decides.
     navigate(locked && canSellOnWeb() ? '/subscribe' : tab.to)
   }
+
+  // ⌨️ Hardware keyboards (lane R2: iPad, also an iPhone or Android with one): Cmd/Ctrl+1..5 = the Nth tab (More last),
+  // / = search where the page did not use the key, and, in the iPad app, the same list in the hold-Command overlay
+  // (bridge v10). One handler for the key and for the app's menu, read through a ref so nothing re-registers.
+  const keyRef = useRef(null)
+  keyRef.current = { pick: (i) => { const t = tabs[i]; if (t) go(t); else if (i === tabs.length) onMore?.() }, onSearch }
+  const signedIn = !!user
+  useEffect(() => {
+    if (!signedIn) return undefined
+    const offKeys = registerShortcuts({
+      'app.tab': (e) => {
+        if (!touchTier() || modalUp()) return
+        e.preventDefault()
+        keyRef.current.pick(Number(e.key) - 1)
+      },
+      // After every other listener has had the key: a page that uses / (the screener, Settings) prevents it.
+      'app.search': (e) => { setTimeout(() => { if (!e.defaultPrevented && !modalUp()) keyRef.current.onSearch?.() }, 0) },
+    })
+    const offNative = onNativeKeyCommand(({ id } = {}) => {
+      if (id === 'search') keyRef.current.onSearch?.()
+      else if (/^tab\.[1-5]$/.test(id) && !modalUp()) keyRef.current.pick(Number(id.slice(4)) - 1)
+    })
+    return () => { offKeys(); offNative() }
+  }, [signedIn])
+  const menuKey = signedIn ? tabs.map((t) => t.label).join('|') : ''
+  useEffect(() => {
+    setNativeKeyCommands(menuKey ? keyMenuFor(menuKey.split('|').map((label) => ({ label }))) : [])
+  }, [menuKey])
+
+  if (!user) return null
+
+  const active = moreOpen ? 'more' : activeTabFor(pathname)
 
   return (
     <nav className={styles.bar} aria-label="Main" data-app-tabbar="">

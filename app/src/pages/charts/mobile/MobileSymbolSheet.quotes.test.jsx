@@ -87,8 +87,22 @@ describe('price and day change on each row', () => {
     open()
     const tsla = [...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('TSLA'))
     const chg = tsla.querySelector('[data-row-quote]').lastChild
-    expect(chg.textContent).toBe('-1.50%')
+    expect(chg.textContent).toBe('\u22121.50%') // quoteFormat: the true minus sign
     expect(chg.className).toMatch(/down/)
+  })
+
+  it('a quote with no change figure leaves the slot blank (it read a green "+0.00%"); $5.12 reads "5.12"; a penny is never "0.00"', () => {
+    localStorage.setItem('uct.charts.mobileRecents', JSON.stringify(['AAA', 'BBB', 'CCC']))
+    quotes.AAA = { price: 5.12, change_pct: null }
+    quotes.BBB = { price: 0.0045, change_pct: 0 }
+    quotes.CCC = { price: 12, change_pct: 0.001 }
+    open()
+    const row = (s) => [...document.querySelectorAll('button')].find((b) => b.textContent.startsWith(s)).querySelector('[data-row-quote]')
+    expect(row('AAA').textContent).toBe('5.12')
+    expect(row('AAA').lastChild.className).not.toMatch(/up|down/)
+    expect(row('BBB').textContent).toBe('0.00450.00%')
+    expect(row('BBB').lastChild.className).not.toMatch(/up|down/) // unchanged is grey, never green
+    expect(row('CCC').lastChild.className).not.toMatch(/up|down/)
   })
 
   it('registers only the rows on screen with the quote store, after the typing settles', async () => {

@@ -144,9 +144,9 @@ def test_AT_THE_DOOR_a_built_formula_answer_says_it_and_its_turn_was_told(conv, 
 def test_the_js_contract_says_a_period_return_starts_at_the_prior_periods_last_close():
     c = sjs.contract()
     rule = next(line for line in c.splitlines() if line.startswith("14. "))
-    for piece in ("PRIOR period's LAST close", "THIS period's LAST close", "first close", "periodReturn('M')"):
+    for piece in ("PRIOR period's LAST close", "THIS period's LAST close", "first close", "periodReturn('M', k)", "timeframes: ['D']"):
         assert piece in rule, piece
-    assert "`periodReturn(unit)`" in c
+    assert "`periodReturn(unit, k)`" in c
 
 
 def test_every_helper_the_contract_names_is_the_preludes_and_no_other():

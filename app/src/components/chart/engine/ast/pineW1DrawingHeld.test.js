@@ -124,7 +124,7 @@ describe('⛔ W1 review 1 — ta.obv / ta.pvt / ta.wad are refused BY NAME to a 
 // pass hands it to the runtime lane's object door, `rtAdmits`).
 const REPO = path.resolve(process.cwd(), '..')
 const CAP = JSON.parse(fs.readFileSync(
-  path.join(REPO, 'tests/fixtures/vendor/harness/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
+  path.join(REPO, 'tests/fixtures/vendor/superseded/vw-call-site-history-rddt-1d-2026-10-01.json'), 'utf8'))
 const BARS = CAP.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
 const SYMBOL = { ticker: 'RDDT', exchange: 'NYSE' }
 const STATE = ['k = 0', 'for i = 0 to 1', '    k += 1']

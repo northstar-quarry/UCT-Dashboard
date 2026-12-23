@@ -24,21 +24,25 @@
 import { describe, it, expect } from 'vitest'
 
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
-import { runGuardOf } from './condHistoryOutcome.js'
+import { runtimeClockOpts } from '../../ast/pineRuntimeClock.js'
+import { lowerIrProgram } from '../lowerIr.js'
+import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 
 const NL = String.fromCharCode(10)
-const R4 = 'runtime:conditional-history'
 const v4 = (...lines) => ['//@version=4', 'study("t")', ...lines].join(NL)
 const v6 = (...lines) => ['//@version=6', 'indicator("t")', ...lines].join(NL)
 const guardOf = (src) => {
   const b = buildRuntimeIr(src, { bars: [], inputs: {}, pane: true })
   return b.ok ? null : b.refusal.guard
 }
-// ⭐ HIST-S3 — an arm this lane does not step per call site is drawn only while it has run on every
-// bar and STOPS by name at the first skip; the test `s > 3` first holds on bar 3, so the run stops
-// there (its history would miss bars 0-2). The build's refusal, else the run's stop, over 20 bars.
 const BARS = Array.from({ length: 20 }, (_, i) => ({ t: 1600000000 + i * 86400, o: 100 + (i % 3), h: 104 + (i % 5), l: 96, c: 100 + ((i * 7) % 5), v: 1000 }))
-const notDrawnOf = (src) => runGuardOf(src, { bars: BARS, extra: { pane: true } })
+const outOf = (src) => {
+  const b = buildRuntimeIr(src, { bars: BARS, inputs: {}, pane: true, ...runtimeClockOpts(false) })
+  if (!b.ok) throw new Error(`refused ${b.refusal.guard}: ${b.refusal.message}`)
+  const p = lowerIrProgram(b.ir, { historyFromListing: true })
+  return Array.from(execute(p, { bars: BARS.length, series: ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((x) => x[k]))), columns: p.columns, confirmed: true }).outputs[0])
+}
 // a test that reads a slot (a `var` the script steps), so this lane lowers the `?:`
 const STATE = ['var float s = 0.0', 's := s + 1']
 // [v4 bare spelling, v6 namespaced spelling]
@@ -49,11 +53,14 @@ const CALLS = [
 ]
 
 describe('W1 review 3 — v4 bare barssince / cmo / cog in one arm of `?:` are history, as their ta.* spellings', () => {
-  it.each(CALLS)('%s in an arm is never drawn per run (refused, or stopped by name), exactly as %s is', (bare, ns) => {
-    expect(notDrawnOf(v4(...STATE, `y = s > 3 ? ${bare} : 0.0`, 'plot(y)'))).toBe(R4)
-    // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) v6 `ta.barssince(c)` in an arm counts that arm's runs, captured (`condHistoryClaims.json`,
-    // `ta.barssince`, v5 / v6, arm T03): served there now. The v4 bare spelling has no capture and keeps the refusal.
-    expect(notDrawnOf(v6(...STATE, `y = s > 3 ? ${ns} : 0.0`, 'plot(y)'))).toBe(ns.startsWith('ta.barssince') ? null : R4)
+  // ⭐ (engine 133) ⚰️ all but v6 `ta.barssince` were refused, or stopped by name, there: `hist-check-7` (v4) and `-8` (v6) hold them
+  it.each(CALLS)('%s in an arm is the arm\'s own runs\', exactly as %s is', (bare, ns) => {
+    const ran = BARS.map((_, i) => i > 2)
+    const w = perRun(ns, ran, BARS)
+    const want = BARS.map((_, i) => (ran[i] ? w[i] : 0))
+    expect(offBars(want, outOf(v4(...STATE, `y = s > 3 ? ${bare} : 0.0`, 'plot(y)'))).slice(0, 3)).toEqual([])
+    expect(offBars(want, outOf(v6(...STATE, `y = s > 3 ? ${ns} : 0.0`, 'plot(y)'))).slice(0, 3)).toEqual([])
+    expect(want.filter(Number.isFinite).length).toBeGreaterThan(10)
   })
 
   it.each(CALLS)('CONTROL: %s on every bar is served, as %s is', (bare, ns) => {

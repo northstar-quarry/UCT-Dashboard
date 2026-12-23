@@ -32,6 +32,7 @@ import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { runtimeClockOpts } from '../../ast/pineRuntimeClock.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 import { probeRuntimeProgram } from '../runtimeColumns.js'
 import { runGuardOf, runRefusalOf } from './condHistoryOutcome.js'
 
@@ -152,9 +153,10 @@ describe('R3 — a `?:` arm keeps the call site\'s history (W4-A1, vw-arm-histor
 
 describe('R4 — a block that does not run on every bar', () => {
   const blockHead = `${head}${slotX}float y = na\n`
-  it('the two-argument form: drawn only while the block runs on every bar, stopped by name at the first skip', () => {
-    expect(runGuardOf(`${blockHead}if close > open\n    y := ta.change(x, 2)\nplot(y)\n`, { bars: barsOf(RDDT) }))
-      .toBe('runtime:conditional-history')
+  it('⭐ (engine 133, ⚰️ stopped by name) the two-argument form: k BARS back, a skipped bar holding the last run\'s value', () => {
+    const bars = barsOf(RDDT)
+    const [got] = run(`${blockHead}if close > open\n    y := ta.change(x, 2)\nplot(y)\n`)
+    expect(offBars(perRun('ta.change(close, 2)', bars.map((b) => b.c > b.o), bars), got).slice(0, 3)).toEqual([])
   }, T)
   // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) the one-argument form in a v6 block is the previous RUN's value, captured (`condHistoryClaims.json`,
   // `ta.change`, one argument, block): served in both builds now (the drawing build serves what the plot build does)
@@ -166,9 +168,11 @@ describe('R4 — a block that does not run on every bar', () => {
       { bars: barsOf(RDDT), inputs: {}, objectsInRun: true, ...runtimeClockOpts(false) })
     expect(b.ok).toBe(true)
   })
-  it('in a loop: refused by name (several steps a bar)', () => {
-    expect(runGuardOf(`${blockHead}for i = 0 to 2\n    y := ta.change(x, 2)\nplot(y)\n`, { bars: barsOf(RDDT) }))
-      .toBe('runtime:conditional-history')
+  // ⚰️ refused by name until engine 135: one value a bar (`hist-check-10`), so three passes read what one does
+  it('in a loop: the change over the bars, whatever the number of passes', () => {
+    const [y] = run(`${blockHead}for i = 0 to 2\n    y := ta.change(x, 2)\nplot(y)\n`)
+    const [hand] = run(`${head}${slotX}plot(x - x[2])\n`)
+    expect(differ(RDDT, y, hand)).toEqual([])
   }, T)
   it('a block on an INPUT runs on every bar or on none: served, x - x[3] (backquant\'s shape)', () => {
     const [y] = run(`${blockHead}mode = input.string("on", "mode", ["on", "off"])\nif mode == "on"\n    y := ta.change(x, 3)\nplot(y)\n`)
@@ -190,9 +194,17 @@ describe('R5 — a bool source is not a difference: refused by name, in the host
   })
 })
 
+describe('⭐ engine 135 — a length worked out on the bar is `x - x[length]` with the bar\'s own length', () => {
+  it('a series length', () => {
+    const [y] = run(`${head}${slotX}plot(ta.change(x, bar_index % 3 + 1))\n`)
+    const [hand] = run(`${head}${slotX}m = bar_index % 3\nplot(x - (m == 0 ? x[1] : m == 1 ? x[2] : x[3]))\n`)
+    expect(hand.some((v) => Number.isFinite(v) && v !== 0)).toBe(true)
+    expect(differ(RDDT, y, hand)).toEqual([])
+  }, T)
+})
+
 describe('R6 — a length that is not a whole number of bars fixed before bar 0, or a wrong shape: refused by name', () => {
   const cases = {
-    'a series length': ['ta.change(x, bar_index % 3 + 1)', /whole number of bars/],
     'zero': ['ta.change(x, 0)', /whole number of bars, 1 or more/],
     'a fraction': ['ta.change(x, 1.5)', /whole number of bars/],
     'three arguments': ['ta.change(x, 2, 3)', /3 arguments/],

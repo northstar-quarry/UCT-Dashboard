@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) a formula's tf(x, 'M') on a weekly chart is the calendar month, from the days inside each week: the chart, the server's engine, a weekly alert and the build check.",
+ "mutants": [
+  {
+   "id": "FM-1",
+   "mutant": "the chart groups its own weeks again",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "if (monthDaysOf(opts) && readsMonthHere(ast)) return",
+   "to": "if (false) return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/formulaMonthsOnWeekly.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "FM-2",
+   "mutant": "a week shows its first held day's month, not its last",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "if (iso) lastDay.set(tfBucket(iso, 'W'), j) })",
+   "to": "const k = iso && tfBucket(iso, 'W'); if (iso && !lastDay.has(k)) lastDay.set(k, j) })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/formulaMonthsOnWeekly.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "FM-3",
+   "mutant": "a comparison with an unknown month answers no",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "      if (!Number.isFinite(c[i])) last = i\n      if (i - last <= reach) col[i] = NaN\n",
+   "to": "      if (!Number.isFinite(c[i])) last = i\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/formulaMonthsOnWeekly.test.js",
+   "expectRed": "never a confident no"
+  },
+  {
+   "id": "FM-4",
+   "mutant": "another symbol's month is read off the chart's own days",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "{ monthDays: { bars: (opts.monthDays.symbols || {})[ticker] } }",
+   "to": "{ monthDays: { bars: opts.monthDays.bars } }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/formulaMonthsOnWeekly.test.js",
+   "expectRed": "another symbol by month"
+  },
+  {
+   "id": "FM-5",
+   "mutant": "nothing is said where the months are not the calendar's",
+   "file": "app/src/components/chart/engine/astColumns.js",
+   "from": "if (!whos.size) return []",
+   "to": "return []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/formulaMonthsOnWeekly.test.js",
+   "expectRed": "the days not held at all"
+  },
+  {
+   "id": "FM-6",
+   "mutant": "a formula's days are never fetched",
+   "file": "app/src/components/chart/engine/dailyReadSupply.js",
+   "from": "return whos.length ? [...new Set([own,",
+   "to": "return false ? [...new Set([own,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/formulaMonthsOnWeekly.test.js",
+   "expectRed": "the chart fetches the days"
+  },
+  {
+   "id": "FM-7",
+   "mutant": "the pane sends it to the worker, without the days",
+   "file": "app/src/components/chart/engine/hostLaneAsync.js",
+   "from": "if (ctx.dailyFrame || ctx.intrabarDays) return null",
+   "to": "if (ctx.dailyFrame) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/formulaMonthsOnWeekly.test.js",
+   "expectRed": "a pane that hands the days"
+  },
+  {
+   "id": "FM-8",
+   "mutant": "the build check never asks for the days",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "  if (months) return months.ok",
+   "to": "  if (false) return months.ok",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/formulaMonthsOnWeekly.test.js",
+   "expectRed": "the build check asks for the days"
+  },
+  {
+   "id": "FM-9",
+   "mutant": "the server groups its own weeks again",
+   "file": "api/services/ast_interpret.py",
+   "from": "    if _month_days(opts) and _reads_month_here(ast):\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest -q tests/test_formula_months_on_weekly.py",
+   "expectRed": "test_THE_CASE_every_field"
+  },
+  {
+   "id": "FM-10",
+   "mutant": "the server reads another symbol's month off the alert's own days",
+   "file": "api/services/ast_interpret.py",
+   "from": "{\"monthDays\": {\"bars\": ((opts[\"monthDays\"].get(\"symbols\") or {}).get(ticker))}}",
+   "to": "{\"monthDays\": {\"bars\": opts[\"monthDays\"].get(\"bars\")}}",
+   "rail": "python -m pytest -q tests/test_formula_months_on_weekly.py",
+   "expectRed": "test_another_symbols_month"
+  },
+  {
+   "id": "FM-11",
+   "mutant": "a server comparison with an unknown month answers no",
+   "file": "api/services/ast_interpret.py",
+   "from": "            if i - last <= reach:\n                column[i] = NAN\n",
+   "to": "            if False:\n                column[i] = NAN\n",
+   "rail": "python -m pytest -q tests/test_formula_months_on_weekly.py",
+   "expectRed": "test_NO_DAYS_groups_the_weeks"
+  },
+  {
+   "id": "FM-12",
+   "mutant": "a weekly alert is not handed the days",
+   "file": "api/services/alert_user_series.py",
+   "from": "        if not month_syms or not sym or str(tf or \"\").strip().upper() != \"W\":\n",
+   "to": "        if True:\n",
+   "rail": "python -m pytest -q tests/test_formula_months_on_weekly.py",
+   "expectRed": "test_A_WEEKLY_ALERT_READS"
+  },
+  {
+   "id": "FM-13",
+   "mutant": "an alert on an unconfirmed week does not say so",
+   "file": "api/services/alert_user_series.py",
+   "from": " else month_days(bars, tf, sym)[1]\n",
+   "to": " else None\n",
+   "rail": "python -m pytest -q tests/test_formula_months_on_weekly.py",
+   "expectRed": "test_AN_UNCONFIRMED_WEEK"
+  },
+  {
+   "id": "FM-14",
+   "mutant": "the build check reads fewer days than the weeks it checks",
+   "file": "api/services/door_self_verify.py",
+   "from": "deep = 5 * confirm_cap(\"W\") + 60 if tf == \"W\" else confirm_cap(\"D\")",
+   "to": "deep = confirm_cap(\"D\")",
+   "rail": "python -m pytest -q tests/test_formula_months_on_weekly.py",
+   "expectRed": "test_THE_BUILD_CHECK_reads"
+  }
+ ]
+}

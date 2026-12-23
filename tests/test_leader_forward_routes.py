@@ -136,3 +136,46 @@ def test_the_follower_route_forwards_all():
     i = src.index('@app.post("/internal/reseal-cleanup/plan")')
     body = src[i:src.index("@app.post", i + 10)]
     assert "&all={int(all)}" in body and "all_series=bool(all)" in body
+
+
+def test_the_refill_runs_in_the_leader_whichever_process_is_asked(monkeypatch):
+    """bars-api `POST /internal/regraft` (2026-12-22): a follower hands the whole body to the leader, which starts the
+    job; a poll of any process reads the leader's status. Without the service bearer it is a 401."""
+    import json
+    import threading
+    from http.server import ThreadingHTTPServer
+    from fastapi.testclient import TestClient
+    from api.services import bars_regraft as R
+    ran = []
+    monkeypatch.setenv("PUSH_SECRET", "s3cret")
+    monkeypatch.setattr(R, "run", lambda *a: ran.append(a))
+    monkeypatch.setattr(R, "STATE", {"running": False})
+    monkeypatch.setattr(bars_api_roles, "leader_token", lambda: "tok")
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), bars_api_roles._LeaderHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(bars_api_roles, "LEADER_PORT", srv.server_address[1])
+    asked = []
+    real = bars_api_roles.forward_to_leader
+    monkeypatch.setattr(bars_api_roles, "forward_to_leader", lambda *a: asked.append(a[:2]) or real(*a))
+    c = TestClient(bars_api_main._build_app())                 # no `with`: nothing of the pod's startup runs
+    auth = {"Authorization": "Bearer s3cret"}
+    try:
+        assert c.post("/internal/regraft", json={"tickers": ["MS"]}).status_code == 401
+        assert c.get("/internal/regraft").status_code == 401
+        for role in ("follower", "leader"):
+            monkeypatch.setattr(bars_api_roles, "_role", role)
+            R.STATE.update(running=False)
+            r = c.post("/internal/regraft", json={"tickers": ["ms", "wm"], "tfs": ["D"]}, headers=auth)
+            assert r.status_code == 200 and r.json()["dry_run"] is True and r.json()["poll"] == "/internal/regraft"
+            assert c.post("/internal/regraft", json={"tickers": ["ms"]}, headers=auth).status_code == 409
+            assert c.get("/internal/regraft", headers=auth).json()["total"] == 2
+            assert c.post("/internal/regraft", json={"tickers": []}, headers=auth).status_code == 400
+        for t in threading.enumerate():
+            if t.name == "bars-regraft":
+                t.join(5)
+        assert ran == [(["MS", "WM"], ["D"], True, 5.0)] * 2
+        assert asked == [("POST", "/internal/regraft"), ("POST", "/internal/regraft"), ("GET", "/internal/regraft"),
+                         ("POST", "/internal/regraft")]
+        assert json.dumps(R.status())
+    finally:
+        srv.shutdown()

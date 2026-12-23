@@ -60,6 +60,7 @@ import PageLayoutEditorSlot from '../components/layout/PageLayoutEditorSlot'
 // P4b: the shared layouts library, opened from Customize. The door holds the gallery's lazy import.
 import LayoutLibraryDoor from '../components/layout/LayoutLibraryDoor'
 import { SkeletonLine, SkeletonBlock } from '../../../components/Skeleton'
+import LoadFailed from '../components/LoadFailed'
 import styles from './TodaySurface.module.css'
 
 // The toast chip is absolutely positioned for a widget header; here it floats at the corner of the viewport.
@@ -85,7 +86,7 @@ async function jsonFetch(url, method, body) {
 
 export default function TodaySurface() {
   const { settings } = useOutletContext() || {}
-  const { session, zeroData, allAccounts, isLoading } = useTodayState()
+  const { session, zeroData, allAccounts, isLoading, failed, failures } = useTodayState()
   const { show: showFirstReport, dismiss: dismissFirstReport } = useFirstReport()
   const { accountId, account, accounts } = useJ2SelectedAccount()
   const { overview } = useCompassOverview(accountId)
@@ -167,6 +168,21 @@ export default function TodaySurface() {
             <SkeletonBlock width="100%" height={60} />
             <SkeletonBlock width="100%" height={36} />
           </div>
+        </section>
+      </div>
+    )
+  }
+
+  // ── failed read gate (top-tier audit round 2, Lane E2) ──────────────────────
+  // A position / option / trade-count read that FAILED leaves the same empty lists a fresh account has, so it
+  // routed to the onboarding checklist: "you have nothing" said to a member whose read simply failed. Say what did
+  // not load, with Try again (the Journal's one inline failure block), and route to nothing else until it loads.
+  if (failed) {
+    return (
+      <div className={styles.today} data-testid="today-surface">
+        {scopeNote}
+        <section className={styles.card} data-testid="today-load-failed">
+          <LoadFailed failures={failures} />
         </section>
       </div>
     )

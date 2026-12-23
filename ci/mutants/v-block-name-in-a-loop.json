@@ -6,7 +6,7 @@
       "id": "BN-1",
       "mutant": "a block's name fed by a mutable is answered again",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "            if (err instanceof RuntimeRefusal && err.guard === 'runtime:history-dynamic-offset') blockNameAtCounterGuard(node.arg, at, scope)\n",
+      "from": "              if (slotLoop[varSlot] > 0 || atObjectDoor || inRequestValue) blockNameAtCounterGuard(node.arg, at, scope)\n",
       "to": "",
       "expectRed": "fed by a mutable",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blockNameInALoop.test.js"

@@ -29,6 +29,7 @@
   "canonicalise:timeframe",
   "chart:first-page",
   "chart:scalar-current-only",
+  "chart:tv-first-bar",
   "door:not-installed",
   "engine:error",
   "engine:withheld",
@@ -63,6 +64,7 @@
   "lower-tf:other-symbol",
   "lower-tf:runtime-lane",
   "lower-tf:screen",
+  "lower-tf:series-unproven",
   "lower-tf:session",
   "lower-tf:store-unmeasured",
   "lower-tf:unsupplied",
@@ -259,13 +261,19 @@
   "request:data-unservable",
   "request:declaration-tf",
   "request:declined",
+  "request:first-period",
+  "request:first-period-ahead",
+  "request:forming",
   "request:formula-unsupported",
+  "request:holidays",
   "request:htf-first-period-partial",
   "request:htf-intraday-session",
   "request:htf-lookahead-first-period-partial",
   "request:htf-lookahead-forming-unmeasured",
   "request:htf-newest-unconfirmed",
   "request:htf-venue-calendar",
+  "request:intraday-hours",
+  "request:newest",
   "request:none",
   "request:other-timeframe",
   "request:period-in-context",
@@ -275,6 +283,7 @@
   "request:tf-computed",
   "request:tf-daily-on-period",
   "request:tf-unservable",
+  "request:timeframe",
   "resolve:arity",
   "resolve:condition",
   "resolve:domain",
@@ -438,6 +447,8 @@
   "script:forming-drawings",
   "script:intrabars-chart",
   "script:memory",
+  "script:months-from-day",
+  "script:months-from-weeks",
   "script:newest-bars",
   "script:no-intraday",
   "script:object",
@@ -474,6 +485,7 @@
   "setting:timeframe-moved",
   "strategy:clear",
   "strategy:delete",
+  "strategy:no-backtest",
   "strategy:no-broker-run",
   "strategy:no-record",
   "thinkscript:account",
@@ -513,12 +525,36 @@
   "thinkscript:window"
  ],
  "retired": {
+  "request:first-period": {
+   "since": "2026-12-22"
+  },
+  "request:first-period-ahead": {
+   "since": "2026-12-22"
+  },
+  "request:forming": {
+   "since": "2026-12-22"
+  },
+  "request:holidays": {
+   "since": "2026-12-22"
+  },
+  "request:intraday-hours": {
+   "since": "2026-12-22"
+  },
+  "request:newest": {
+   "since": "2026-12-22"
+  },
+  "request:timeframe": {
+   "since": "2026-12-22"
+  },
   "runtime:calc-bars-bar-index": {
    "since": "2026-11-16",
    "stopped": "34e2663587 (2026-11-15, CBC-FMT, engine 59) removed the literal from the client source"
   },
   "script:read-needed": {
    "since": "2026-12-13"
+  },
+  "strategy:no-backtest": {
+   "since": "2026-12-22"
   }
  }
 }

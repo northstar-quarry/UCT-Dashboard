@@ -87,8 +87,9 @@
    "roots": [
     "src/pages/Settings.jsx"
    ],
-   "baseline_gz": 848636,
-   "max_gz": 891067
+   "baseline_gz": 129610,
+   "max_gz": 136090,
+   "baseline_from": "lane-e2/settings-states (#6093) merged with master 07da4b6798 (2026-12-23), mobile webkit audit run 51229662016: the chart engine left Settings' first paint (it loads with Settings > Charts, pages/settings/chartSettingsKit.js); it was 891,970 B over a 891,067 line. LOWERED on purpose so the engine cannot come back unnoticed; max = floor(baseline x 1.05)"
   }
  },
  "switch": {

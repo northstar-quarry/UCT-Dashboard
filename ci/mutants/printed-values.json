@@ -1,0 +1,176 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "PV1",
+   "mutant": "365 days is not yet a year",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "if (s >= 365 * DAY_SECONDS) return '12M'",
+   "to": "if (s > 365 * DAY_SECONDS) return '12M'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "timeframe.from_seconds"
+  },
+  {
+   "id": "PV2",
+   "mutant": "minutes rounded down",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "if (s < DAY_SECONDS) return String(Math.ceil(s / 60))",
+   "to": "if (s < DAY_SECONDS) return String(Math.floor(s / 60))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "timeframe.from_seconds"
+  },
+  {
+   "id": "PV3",
+   "mutant": "an empty timeframe is one minute",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "if (text === '') return own",
+   "to": "if (text === '') return 60",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "timeframe.in_seconds"
+  },
+  {
+   "id": "PV4",
+   "mutant": "standardize divides by n - 1",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "(v - m) * (v - m), 0) / xs.length)\n      return a[0].map((v) => (Number.isNaN(v) ? NaN : sd === 0 ? 1",
+   "to": "(v - m) * (v - m), 0) / (xs.length - 1))\n      return a[0].map((v) => (Number.isNaN(v) ? NaN : sd === 0 ? 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "standardize of 1.0, 2.0"
+  },
+  {
+   "id": "PV5",
+   "mutant": "an equal list standardizes to 0",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "sd === 0 ? 1 : (v - m) / sd",
+   "to": "sd === 0 ? 0 : (v - m) / sd",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "standardize of 5.0"
+  },
+  {
+   "id": "PV6",
+   "mutant": "2400 is read as no hour",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "const eh = eh0 === 24 && em === 0 ? 0 : eh0",
+   "to": "const eh = eh0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-24"
+  },
+  {
+   "id": "PV7",
+   "mutant": "a parameter is never asked of its callers",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return d.sc !== '' && valuesGiven(d.sc, nm).some(([toks, at]) => ask(nodeOfToks(toks), at))",
+   "to": "return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "a parameter"
+  },
+  {
+   "id": "PV8",
+   "mutant": "the first result of a tuple answers for all",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "? partsOf(toks.slice(1, -1))[i] : null)",
+   "to": "? partsOf(toks.slice(1, -1))[0] : null)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "one of a function's two results"
+  },
+  {
+   "id": "PV9",
+   "mutant": "a loop over a list has no type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (loopLists().has(nm)) return loopLists().get(nm)",
+   "to": "if (loopLists().has(' ')) return loopLists().get(nm)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "a loop over a list"
+  },
+  {
+   "id": "PV10",
+   "mutant": "a blank bool prints false in v5",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "num((pineVersion < 6 || islandFnVersion.size > 0) && shown.kind",
+   "to": "num((islandFnVersion.size > 0) && shown.kind",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "a blank one in v5"
+  },
+  {
+   "id": "PV11",
+   "mutant": "a library blank prints false in v6",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "num((pineVersion < 6 || islandFnVersion.size > 0) && shown.kind",
+   "to": "num((pineVersion < 6) && shown.kind",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
+   "expectRed": "stays `na`"
+  },
+  {
+   "id": "PV12",
+   "mutant": "an error text that cannot be printed stops the build",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!err || !err.guard) throw err // an engine fault, not a refusal",
+   "to": "if (err) throw err",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "an error message this lane cannot print"
+  },
+  {
+   "id": "PV13",
+   "mutant": "a parameter hides the library function it is named after",
+   "file": "app/src/components/chart/engine/ast/pineLibraries.js",
+   "from": "(called || !isLocalRef(locals, head, i))",
+   "to": "(!isLocalRef(locals, head, i))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "a name used as a call"
+  },
+  {
+   "id": "PV14",
+   "mutant": "a list of bools is printed as numbers",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const bools = listOfBool(v0, scope)",
+   "to": "const bools = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-33"
+  },
+  {
+   "id": "PV15",
+   "mutant": "bool of a blank number is true",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return lowerExpr({ type: 'binary', op: '!=', left: argNode(node.args[0])",
+   "to": "return lowerExpr({ type: 'binary', op: '==', left: argNode(node.args[0])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
+   "expectRed": "bool(x)"
+  },
+  {
+   "id": "PV16",
+   "mutant": "a past written in a choice is refused again",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (inArm && loopDepth > 0 && lexArmHistory(srcNode)) return null",
+   "to": "if (inArm) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-33"
+  },
+  {
+   "id": "PV17",
+   "mutant": "a blank number through bool() is false in v5",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (v >= 6 || isBarPriceSource(x, this.table)",
+   "to": "if (v >= 5 || isBarPriceSource(x, this.table)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-34"
+  },
+  {
+   "id": "PV18",
+   "mutant": "a colour not set yet is black",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const first = holdsColour(given[0], scope) ? firstColourOf(given[0]) : null",
+   "to": "const first = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-34"
+  },
+  {
+   "id": "PV19",
+   "mutant": "a matrix is one row",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "return v.cells.map(row).join('\\n')",
+   "to": "return v.cells.map(row).join(', ')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-33"
+  }
+ ]
+}

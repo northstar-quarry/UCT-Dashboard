@@ -37,7 +37,7 @@
 }
 
 .sidePanel {
-  flex: 0 0 clamp(320px, 42vw, 460px);
+  flex: 0 0 var(--sheet-dock-w); /* one width for every docked pane (styles/mobileTokens.css) */
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -173,6 +173,8 @@
 }
 .chgUp { color: var(--success-ink); }
 .chgDown { color: var(--danger-ink); }
+/* A move that rounds to 0.00% (or none): grey, never green (lib/presentation/quoteFormat.quoteTone). */
+.chgFlat { color: var(--text-muted); }
 
 /* The timeframe pill — top-right of the strip (moved up from the bottom
    toolbar 2026-09-11 so that row can carry shortcut tools). The primary
@@ -294,6 +296,11 @@
   flex-direction: column;
   background: var(--bg);
 }
+/* Lane M: a page opened from the chart slides in from the right, like a pushed screen (its content is there from the
+   first frame; only its position moves). Not when a door opened it as the tab's first screen. Reduce Motion: off
+   (tokens.css). */
+.widgetScreenPushed { animation: widgetScreenIn var(--duration-normal) var(--ease-out); }
+@keyframes widgetScreenIn { from { transform: translateX(100%); } to { transform: none; } }
 
 .screenHeader {
   flex: 0 0 auto;
@@ -1463,3 +1470,24 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* -- Session line (Lane C, top-tier audit #8) -------------------------------
+   Outside the regular session the strip's quote names the session (Pre-market,
+   After hours, Overnight, Market closed) and, when that session has its own
+   prints, its price and change: a third, quieter line, Robinhood's header.
+   Calm on purpose: dim label, small type, no pill, no motion. It is not the
+   chart's LIVE/STALE pill (hidden 2026-11-11). The quote's lines tighten so the
+   strip grows as little as the third line allows. */
+.quoteSession { gap: 0; line-height: 1.12; }
+.sessLine {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.sessLabel { font-family: var(--font-sans, inherit); letter-spacing: 0.01em; }
+.sessPrice { color: var(--text); }

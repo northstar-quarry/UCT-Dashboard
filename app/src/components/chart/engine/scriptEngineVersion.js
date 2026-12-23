@@ -662,7 +662,87 @@
  *  on v5 / v6, twelfth on v1-v4); a window that does not fold to a whole number is still listed, and still withheld on the
  *  per-bar lane. Moves four committed scripts' documents. Rails: engine/__tests__/showLastDrawn.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.showLast.test.js, tests/test_plot_show_last_schema.py. */
-export const SCRIPT_ENGINE_VERSION = 125
+/** 128 = (pine/parts-under-costs; 126 and 127 are held for two other branches, so this number may land before them) SIZES AND PARTS OF A
+ *  TRADE UNDER A PERCENT COMMISSION, A SLIPPAGE OR BOTH, A PART THAT IS NOT A WHOLE NUMBER OF UNITS, TWO EXITS ON ONE LEVEL, AN ENTRY
+ *  PLACED BEFORE THE CLOSE IT MAKES NEEDLESS, AND A PERCENTAGE `strategy.close` OF ONE LONG TRADE: stops of the strategy run lifted, each
+ *  pinned by a full TradingView capture that grades MATCH (`runtime/broker.js` [B-QTY-COST], [B-QTY-SLIP], [B-QTY-PART], [B-PART-COST],
+ *  [B-SAME-STOP], [B-ENTER-CLOSE], [B-CLOSE-PCT]; docs/pine/evidence/2026-12-22-size-checks). The neighbours nobody measured stay refused
+ *  by name. The translator writes no document differently. Rails: engine/runtime/__tests__/partsUnderCosts.test.js. */
+/** 129 = (pine/biggest-causes-129; 126 and 127 are held by other open work) WHAT THE BAR-BY-BAR RUN COMPUTES IS DRAWN, AND
+ *  NO BAND IS LOST FOR SHARING A PLOT. (1) A runtime document draws the script's solid `fill()`s (`builder/memberPane/runFills.js`):
+ *  each a band between two of the run's own columns, in its one written colour (the host lane's static rule) or in the colour the
+ *  run computed on that bar; a v1-v4 band with no `transp` is 90, per bar too (`supertrend-strategy-deep-*`). What no capture
+ *  settles is named, not drawn. (2) A `barcolor` / `bgcolor` that is `na` only because a setting is off is carried, so switching
+ *  it on paints. (3) A `plotshape` / `plotchar` whose colour changes per bar is drawn with the run's colour. (4) BOTH LANES: two
+ *  bands that share a plot are both drawn (the formula lane kept the first and said nothing), and a formula-lane band whose colour
+ *  is not read says so (one that shared its plot is named, not added in the plot's colour; every column these mint comes last, so no
+ *  saved key moves). (5) The cost route moves three committed scripts whose bands the run now draws (`costRoute.js`).
+ *  (6) A FORMULA-LANE BAND of a v1-v4 script whose colour changes per bar takes the same 90 (`pmax-explorer`,
+ *  `supertrend-explorer`, `cumulative-volume-delta` drew solid over the candles). Rail: perBarBandDefaultTransparency.test.js.
+ *  Rails: builder/memberPane/runFills.test.js, builder/memberPane/costRoute.test.js,
+ *  engine/__tests__/vendorHarness/vendorHarness.runFills.test.js. */
+/** 130 = (pine/symbol-helper-and-map-loop) RUNTIME LANE: AN ORDINARY SCRIPT THAT COMPARES SEVERAL SYMBOLS AND SHOWS A TABLE.
+ *  (A) a request whose symbol or timeframe is a function's PARAMETER (`chg(sym) => request.security(sym, …)`) is read at each
+ *  call: the call compiles its own copy with the parameter fixed to its argument (`pineRuntimeFrontend.js::
+ *  requestSpecialisation`), so every rule about the request is the one a request written there has; a symbol that changes from
+ *  bar to bar stays refused. ⚰️ And a request's region is planned in the MAIN program whatever function it is written in: a
+ *  window or a carried built-in inside one read plan entry 0, so `g() => request.security("SPY", …, ta.sma(close, 9))` drew
+ *  another function's 5-bar average. (B) `for [key, value] in <map>` walks the pairs in insertion order (captured), refused by
+ *  name where the body may change the map. (C) `ta.correlation` over a value the run computes (captured), and
+ *  `syminfo.ticker(symbol)`. (D) `array.mode`, the smallest of tied values (documented). (E) where the per-bar lane stopped at
+ *  something else than the formula lane, the member reads that (`builder/memberPane/decisiveReason.js`). Moves one committed
+ *  script: camarilla-screener, its labels drawn. Rails: runtime/__tests__/requestThroughParameter.test.js,
+ *  runtime/__tests__/requestRegionOwner.test.js, __tests__/vendorHarness/vendorHarness.forInMap.test.js,
+ *  __tests__/vendorHarness/vendorHarness.correlationRuntime.test.js, builder/memberPane/correlationBoard.test.js,
+ *  builder/memberPane/decisiveReason.test.js. */
+/** 132 = (pine/matrices-complete; 131 is held by another open change) RUNTIME LANE: EVERY `matrix.*` OPERATION. (A) Every array, matrix and
+ *  map member has one written result type (`runtime/collectionResults.js`), read for both spellings, a chained call
+ *  (`m.copy().get(0, 0)`), and a user function's result or untyped argument. (B) The operations that were missing: `mult`, `transpose`,
+ *  `det`, `trace`, `rank`, `inv`, `pinv`, `diff`, `pow`, `median`, `mode`, `reverse`, `swap_rows`, `swap_columns`, `reshape`, `sort`,
+ *  `concat`, `eigenvalues`, `eigenvectors`, `kron` and the `is_` questions. (C) `for row in m` / `for [i, row] in m`. (D) `na` cells, empty
+ *  matrices, left-out arguments and defaults as read on TradingView. Three captures of 2026-12-22, `grid-1/2/3-rddt-1d`, every plot
+ *  MATCH; what none of them settles still stops by name (`runtime/matrices.js`, header). Rails: runtime/__tests__/matrixOperations.test.js,
+ *  runtime/__tests__/collectionResults.test.js. */
+/** 133 = (pine/drawings-keep-with-ma-picker) RUNTIME LANE: HISTORY READ IN CODE THAT RUNS ON SOME BARS ONLY, in the plot build
+ *  and the drawing build, Pine v4 to v6. TradingView's rule, captured on nine readings (`hist-check-1` ... `-9`, NYSE:RDDT 1D):
+ *  a name's past is counted in BARS and a bar its code skipped carries the last value; averages, sums and extremes take the last
+ *  n RUNS; `ta.linreg` keeps n + 1 cells addressed by bar number; names of a function's body belong to the call, block-born
+ *  names to the block. Every `ta.*` but `ta.vwap(source)` and `ta.sar` follows it in an `if`, an arm of `?:`, a per-bar `switch`
+ *  and a function called in any of them, where the run used to stop by name. Also: `ta.variance`, `ta.mode`, one-argument
+ *  `ta.max` / `ta.min` and `ta.stdev(x, n, false)`; a drawing script that picks its average in a helper keeps its drawings; a
+ *  function called for its effect drops its own count of values; `math.round_to_mintick` of a run value in a script with no
+ *  drawing. HOST LANE: a drawing's settings are read as numbers, so a condition naming many no longer goes over the series cap
+ *  (all-chart-patterns lost 6 of 100 lines). MEMBER DOOR: a script the formula lane blanks part of because a block skips bars
+ *  (`pine:block`) is drawn bar by bar when the picture is the same (`hist-check-9`: 10 of 17 plots, now all). DRAWINGS: a v6 `box.new`
+ *  that names no colour is solid `#2962FF` with white text (`hist-check-3`; it was a 20% tint). MEMBERS: matrices (maps wait for more readings). Rails: runtime/__tests__/historyPerRun.test.js, held a second time by
+ *  perRunOracle.js; builder/memberPane/drawingOnlyScriptInputs.test.js. */
+/** 134 = (pine/drawings-first-bar-values) A VALUE BEGUN BEFORE THE CHART IS TRADINGVIEW'S NUMBER OR NOTHING, IN A DRAWING AS IN A
+ *  PLOT. The drawing lane never handed the document's `var` declaration to the evaluation: off the listing `var float f =
+ *  close` was the close 250 bars back in a label ("since start 0.90" where TradingView says 1.51), with no word, beside a
+ *  plot that withheld it by name. And in both: a `var` whose last reset lies on the loaded bars is KNOWN however far back
+ *  that is (`interpret.js::heldColumn`); a test over a read that has no value here is unanswered, not false
+ *  (`unansweredMask`); `max(a, the first bar's time)` is `a` from the oldest loaded bar on (`firstBarTimeFloor`); a table
+ *  with no cell in it says why; a check that runs out records its guard and node (`refusals`) where it said nothing. No
+ *  document moves. Rails: engine/__tests__/{drawingsFirstBarValues,drawingsOneStore}.test.js,
+ *  engine/ast/varHeldFromReset.test.js, tests/test_ast_var_held_from_reset.py. */
+/** 135 = (pine/arms-and-loops) RUNTIME LANE: CHOICES, LOOPS, LENGTHS AND REQUESTS AS TRADINGVIEW RUNS THEM, on fifty readings of 2026-12-22
+ *  (`hist-check-10` ... `-50`, docs/pine/evidence/2026-12-22-history-per-run/EVIDENCE.md). (A) An arm of `?:`, `and` / `or`, a `switch` and
+ *  a loop pass run only when chosen, and a built-in in one keeps the runs it had; an own function in an arm acts only on the bars it is
+ *  chosen; VWAP, `valuewhen` and `fixnan` there too. (B) A look-back or length worked out on the bar: read where Pine reads it, stopped
+ *  with TradingView's reason where TradingView stops. (C) `request.security` of a value the script builds up (a `var`, a loop, lists, maps,
+ *  records) runs the lines that build it on the requested bars; look-ahead is on by default in v1 and v2. (D) A v6 `bool` block that
+ *  matches nothing is `false`, a v5 `bool(na)` is `na`; an input's text, a list, a number, a date and a volume print as TradingView prints
+ *  them; a function sees a global as of its last call. (E) `timeframe.change` of 2 to 12 months. What the readings leave open is refused by
+ *  name. Rails: runtime/__tests__/{historyPerRunArms,openHistoryOffset,requestBuiltUp,settledLengths,fracLength,missingTextAndPasts}.test.js. */
+/** 138 = (pine/requests-look-ahead) RUNTIME LANE: WHICH BARS A REQUEST READS, on six readings of 2026-12-22 (`hist-check-60`, `-61` on
+ *  RDDT and SPY, `-62`, `-74`, `-75`). (A) The timeframe may be any text settled before the first bar: a parameter each call fixes, lines
+ *  that choose it (`if` / `switch`), a field of a settings object, joined text, `timeframe.from_seconds`; look-ahead with it. What is not
+ *  one text is refused by its own reason. (B) On a daily chart "3M", "6M", "12M" and "4D", "5D", "10D", "2W" are read (`requestPeriods.js`:
+ *  calendar periods; sessions, and weeks from the first Monday, counted from each January). (C) `time` and `time_close` of a requested bar;
+ *  `gaps = barmerge.gaps_on`; `calc_bars_count` of a period above the chart's own. (D) A name declared in a block ends with the block. Still
+ *  refused by name: other lengths, `time` of the long periods, gaps and `calc_bars_count` at or below the chart's own period. Rails:
+ *  runtime/__tests__/{requestPeriodCaptures,requestSettledNames,requestSettledFunctions,blockNames}.test.js. */
+export const SCRIPT_ENGINE_VERSION = 138
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

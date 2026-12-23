@@ -366,6 +366,8 @@ def add_usage(into: Any, extra: Any) -> None:
             setattr(u, k, int(getattr(u, k, 0) or 0) + int(getattr(x, k, 0) or 0))
         except Exception:                               # noqa: BLE001
             pass
+    from api.services import door_cache                 # (2026-12-22) ...and its 1-hour write count with them
+    door_cache.fold(u, x)
 
 
 # ------------------------------------------------------------------------------------------------ the fallback
