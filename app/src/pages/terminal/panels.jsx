@@ -114,6 +114,9 @@ export const PANEL_IMPORTERS = {
   // data wave 3 (2026-11-17)
   Performance: () => import('./panels/PerformancePanel'),
   WhatIf: () => import('./panels/WhatIfPanel'),
+  Front: () => import('./panels/FrontPanel'),
+  StockPage: () => import('./panels/StockPagePanel'),
+  Tools: () => import('./panels/ToolsPanel'),
   Since: () => import('./panels/SincePanel'),
   FlowLists: () => import('./panels/FlowListsPanel'),
   // data wave 4 (2026-11-17)

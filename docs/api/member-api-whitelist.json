@@ -3987,6 +3987,14 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "{sym}",
+      "path": "/api/me/ticker-context/{sym}",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "",
       "path": "/api/member-series",
       "rate_limit_family": "member-workspace",
@@ -4174,6 +4182,14 @@
       "params": "",
       "path": "/api/nhnl/status",
       "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/notifications/kinds",
+      "rate_limit_family": "member-workspace",
       "tier": "paid"
     },
     {
@@ -6929,10 +6945,7 @@
       "tier": "member"
     }
   ],
-  "excluded_no_rate_family": [
-    "/api/me/ticker-context/{sym}",
-    "/api/notifications/kinds"
-  ],
+  "excluded_no_rate_family": [],
   "personal_token": [
     {
       "method": "POST",
