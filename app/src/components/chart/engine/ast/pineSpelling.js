@@ -142,6 +142,52 @@ function pivotsInOrder(tokens, version) {
   return out
 }
 
+const EDGES = new Set(['plot', 'hline'])
+const EDGE_NAMES = { plot1: 0, hline1: 0, plot2: 1, hline2: 1 }
+/** ⭐ `fill(plot(a, "Up"), plot(b, "Dn"), color = c)` on a line of its own, with the lines it fills between written in front of it
+ *  (`up = plot(a, "Up"), dn = plot(b, "Dn"), fill(up, dn, color = c)`), and `fill(plot1 = up, plot2 = dn, …)` with the two in
+ *  their places: the statement the two lanes read. ⚰️ Inside the call the two plots and the fill were left out, and under a
+ *  name the fill was, and nothing said so. */
+function linesBeforeFill(tokens) {
+  if (!tokens.some((t, k) => isI(t, 'fill') && isP(tokens[k + 1], '('))) return tokens
+  const defines = (word) => tokens.some((t, k) => isI(t, word) && isP(tokens[k + 1], '(') && isP(tokens[(argsOf(tokens, k + 1) || {}).close + 1], '=>'))
+  if (defines('fill')) return tokens
+  const words = new Set([...EDGES].filter((w) => !defines(w)))
+  let depth = 0
+  let made = 0
+  let any = false
+  const out = []
+  for (let k = 0; k < tokens.length; k += 1) {
+    const t = tokens[k]
+    const starts = depth === 0 && isI(t, 'fill') && isP(tokens[k + 1], '(')
+      && (k === 0 || tokens[k - 1].line < t.line || isP(tokens[k - 1], ','))
+    const call = starts ? argsOf(tokens, k + 1) : null
+    const nameOf = ([a]) => (tokens[a].kind === 'ident' && isP(tokens[a + 1], '=') ? tokens[a].value : null)
+    const edges = call ? call.args.slice(0, 2) : []
+    const named = edges.length === 2 && edges.some((a) => nameOf(a) !== null)
+    const isLine = ([a, to]) => tokens[a].kind === 'ident' && words.has(tokens[a].value) && isP(tokens[a + 1], '(') && (argsOf(tokens, a + 1) || {}).close === to - 1
+    const values = edges.map((a) => (nameOf(a) === null ? a : [a[0] + 2, a[1]]))
+    if (edges.length < 2 || (named && edges.some((a, i) => EDGE_NAMES[nameOf(a)] !== i)) || (!named && !values.some(isLine))) {
+      if (t.kind === 'punct') depth += OPEN.has(t.value) ? 1 : CLOSE.has(t.value) ? -1 : 0
+      out.push(t)
+      continue
+    }
+    any = true
+    const at = (kind, value) => ({ ...t, kind, value })
+    // (a line wrapped inside the call is one line once its plots stand in front of it)
+    const line = (a, b) => tokens.slice(a, b).map((x) => (x.line === t.line ? x : { ...x, line: t.line }))
+    const rest = values.map((a) => {
+      if (!isLine(a)) return line(a[0], a[1])
+      const name = at('ident', `edge${made += 1} of fill`)
+      out.push(name, at('punct', '='), ...line(a[0], a[1]), at('punct', ','))
+      return [name]
+    })
+    out.push(t, tokens[k + 1], ...rest[0], at('punct', ','), ...rest[1], ...line(edges[1][1], call.close + 1))
+    k = call.close
+  }
+  return any ? out : tokens
+}
+
 /** `tokens` with the spellings above in the form the lanes read; the same array when there is none. A new array keeps the one it
  *  was read from as `written`: the script's identity (`scriptKey`, where a member's saved settings are) is what was typed. */
 export function pineSpellingTokens(written, version, v1Declared = false) {
@@ -151,7 +197,7 @@ export function pineSpellingTokens(written, version, v1Declared = false) {
 }
 
 function respelled(written, version, v1Declared) {
-  const tokens = pivotsInOrder(overloadsByCount(written), version === null || version === undefined ? (v1Declared ? 1 : NaN) : Number(version))
+  const tokens = pivotsInOrder(linesBeforeFill(overloadsByCount(written)), version === null || version === undefined ? (v1Declared ? 1 : NaN) : Number(version))
   // (v1-v3 read the days by a bare name: `sunday` is `dayofweek.sunday` from v4, the migration guide)
   const v = version === null || version === undefined ? (v1Declared ? 1 : null) : Number(version)
   if (!tokens.some((t) => t.kind === 'ident' && WORDS.has(t.value))) return tokens
