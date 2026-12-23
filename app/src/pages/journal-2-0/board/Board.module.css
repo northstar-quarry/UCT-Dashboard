@@ -154,6 +154,7 @@
 /* A piece with nothing to say right now (no nudges, no goals set) says so instead of leaving a blank frame. */
 .part:empty::after { content: 'Nothing to show here right now.'; color: #a9a59b; font-size: 13px; }
 .waiting { display: flex; flex-direction: column; gap: 14px; height: 100%; min-height: 40px; padding: 6px 0; box-sizing: border-box; opacity: 0; animation: jbWait 0.3s ease 0.25s forwards; }
+.waiting[data-kind='line'] { min-height: 0; }
 .waiting i { display: block; flex: none; height: 9px; border-radius: 5px; background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 5%, transparent); }
 .waiting i[data-big] { height: 24px; border-radius: 6px; }
 .waiting i[data-fill] { flex: 1; min-height: 40px; border-radius: 8px; opacity: 0.6; }
