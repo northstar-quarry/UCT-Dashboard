@@ -122,6 +122,14 @@ describe('the picture cards', () => {
     expect(p.data.trail.flat().every((v) => v > 0 && v < 1)).toBe(true)
   })
 
+  it('the tide axis says the round time, not the minute of the nearest point', () => {
+    const minutes = [...Array(200)].map((_, i) => 571 + i * 2).filter((m) => m <= 960).map((m) => ({ t: `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, cum_net_call_premium: m * 1e4, cum_net_put_premium: -m * 1e4 }))
+    const { container } = render(<VisualEmbed attrs={{ params: buildTide({ ...TIDE, minutes }) }} height={420} />)
+    const labels = [...container.querySelectorAll('text')].map((e) => e.textContent).filter((x) => /^\d+:\d\d/.test(x))
+    expect(labels.length).toBeGreaterThan(1)
+    expect(labels.every((x) => /:(00|30)$/.test(x)), labels.join()).toBe(true)
+  })
+
   it('similar days carry only the days with a return, and are not called today when they are not', () => {
     const p = buildSimilar(SIMILAR)
     expect(p.data.head).toBe('1 of the 2 closest days were higher 20 sessions later')

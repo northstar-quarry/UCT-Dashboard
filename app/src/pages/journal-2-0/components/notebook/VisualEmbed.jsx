@@ -101,6 +101,11 @@ export function clockMarks(times, max) {
   }
   return [0, ms.length - 1]
 }
+/** A mark's label: the round time it stands for, not the minute of the nearest point kept (11:00, never 10:59). */
+const markText = (t) => {
+  const [h, m] = String(t).split(':').map(Number), near = Math.round((h * 60 + m) / 5) * 5
+  return clock12(Math.abs(near - h * 60 - m) > 1 ? t : `${Math.floor(near / 60)}:${String(near % 60).padStart(2, '0')}`)
+}
 function Tide({ data }) {
   const [ref, { w, h }] = useSize()
   const pts = data.pts || []
@@ -131,7 +136,7 @@ function Tide({ data }) {
           <g data-tone="gain"><path d={g.call} className={styles.line} />{last && <circle cx={g.x(pts.length - 1)} cy={g.y(last[1])} r="3" className={styles.dot} />}</g>
           <g data-tone="loss"><path d={g.put} className={styles.line} />{last && <circle cx={g.x(pts.length - 1)} cy={g.y(last[2])} r="3" className={styles.dot} />}</g>
           {g.marks.map((i) => (
-            <text key={i} x={g.x(i)} y={h - 4} className={styles.axis} textAnchor={g.x(i) < 24 ? 'start' : g.x(i) > g.pw - 24 ? 'end' : 'middle'}>{w > 420 ? clock12(pts[i][0]) : clock12(pts[i][0]).slice(0, -3)}</text>
+            <text key={i} x={g.x(i)} y={h - 4} className={styles.axis} textAnchor={g.x(i) < 24 ? 'start' : g.x(i) > g.pw - 24 ? 'end' : 'middle'}>{w > 420 ? markText(pts[i][0]) : markText(pts[i][0]).slice(0, -3)}</text>
           ))}
         </svg>
       </div>
