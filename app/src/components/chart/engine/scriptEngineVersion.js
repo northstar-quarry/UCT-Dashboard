@@ -695,7 +695,16 @@
  *  runtime/__tests__/requestRegionOwner.test.js, __tests__/vendorHarness/vendorHarness.forInMap.test.js,
  *  __tests__/vendorHarness/vendorHarness.correlationRuntime.test.js, builder/memberPane/correlationBoard.test.js,
  *  builder/memberPane/decisiveReason.test.js. */
-export const SCRIPT_ENGINE_VERSION = 130
+/** 133 = (pine/drawings-keep-with-ma-picker) RUNTIME LANE: HISTORY READ IN CODE THAT RUNS ON SOME BARS ONLY, in the plot build
+ *  and the drawing build, Pine v4 to v6. TradingView's rule, captured on eight readings (`hist-check-1` ... `-8`, NYSE:RDDT 1D):
+ *  a name's past is counted in BARS and a bar its code skipped carries the last value; averages, sums and extremes take the last
+ *  n RUNS; `ta.linreg` keeps n + 1 cells addressed by bar number; names of a function's body belong to the call, block-born
+ *  names to the block. Every `ta.*` but `ta.vwap(source)` and `ta.sar` follows it in an `if`, an arm of `?:`, a per-bar `switch`
+ *  and a function called in any of them, where the run used to stop by name. Also: `ta.variance`, `ta.mode`, one-argument
+ *  `ta.max` / `ta.min` and `ta.stdev(x, n, false)`; a drawing script that picks its average in a helper keeps its drawings; a
+ *  function called for its effect drops its own count of values; `math.round_to_mintick` of a run value in a script with no
+ *  drawing. Rails: runtime/__tests__/historyPerRun.test.js, held a second time by perRunOracle.js. */
+export const SCRIPT_ENGINE_VERSION = 133
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
