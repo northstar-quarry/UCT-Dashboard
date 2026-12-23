@@ -85,7 +85,8 @@ function staleLake(all = ALL, identity = null) {
 function net({ request, lake }) {
   const store = new Map()
   const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, v) }, removeItem: (k) => { store.delete(k) } }
-  const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }), frame: (fn) => fn(), seriesStarts: createSeriesStarts({ storage }) })
+  const table = createSeriesStarts({ storage })
+  const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }), frame: (fn) => fn(), seriesStarts: table })
   const history = withSeriesFloor(lake, (sym) => registry.seriesStart(sym))      // (index.js builds the store's feed so)
   const timers = []
   const network = createNetwork({
@@ -97,7 +98,7 @@ function net({ request, lake }) {
   const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((res) => setTimeout(res, 0)) }
   const run = async () => { const t = timers.shift(); t?.fn(); await flush() }
   const settle = async (key) => { for (let i = 0; i < 8 && !network.answered(key); i++) await run() }
-  return { registry, network, run, timers, flush, settle }
+  return { registry, network, run, timers, flush, settle, table }
 }
 const ARMED = { own: OWN, from: OWN }
 /** The page has seen the symbol's armed answer on its plain key (the member is on the chart before a date is typed). */
@@ -322,5 +323,49 @@ describe('N5: the window\'s own answer is enough', () => {
     expect(registry.peek(KW).bars[0].t).toBe(MID[0].t)
     expect(registry.seriesStart(SYM)).toEqual(ARMED)
     expect(registry.peek(K5).bars.some((b) => b.t < OWN)).toBe(false)
+  })
+})
+
+describe('N7: the lake\'s rows between `from` and `own` need the lake door\'s proof (review of #5884, M3)', () => {
+  const STITCHED = { own: OWN, from: FROM }
+  const STITCH = rows(['2012-05-18', '2012-05-21', '2012-05-22'], 80)
+  const PROVEN = { since: '2021-06-30', stitched: [{ sym: 'PRE' }] }
+
+  it('a date before `from`, the statement not yet noted: the first rows are judged against the answer\'s own statement', async () => {
+    // (no plain-key answer first: the settled empty answer is the page's first word on the symbol, so the lake door's
+    // wrapper has no statement yet and hands the feed's rows through unjudged)
+    for (const [identity, landed] of [[null, false], [{ since: '2019-01-02' }, false], [PROVEN, true]]) {
+      const origin = server(STITCHED)
+      const lake = staleLake([...STITCH, ...MID, ...NEW], identity)
+      const { registry, network, settle, table } = net({ request: origin.request, lake })
+      expect(table.get(SYM)).toBe(null)
+      const KB = winKey('2010-03-02')
+      network.start(KB)
+      await settle(KB)
+      const w = registry.peek(KB)
+      if (landed) {
+        expect(w.bars[0].t, 'an index made under the plan: the series\' first row, at `from`').toBe(STITCH[0].t)
+        expect(table.get(SYM)).toEqual(STITCHED)
+      } else {
+        expect(w.bars.length, `${JSON.stringify(identity)}: never a stale index's rows as the series' first`).toBe(0)
+        expect(w.error).toBe('no_data')
+      }
+    }
+  })
+
+  it('scroll-back after the table lost the symbol: an unjudged lake read lands no row before `own`', async () => {
+    const lake = staleLake([...STITCH, ...MID, ...NEW], null)
+    const origin = server(STITCHED)
+    const { registry, network, flush, table } = net({ request: origin.request, lake })
+    seen(registry, STITCHED)
+    expect(registry.peek(K).seriesStart).toEqual(STITCHED)
+    // a rollback's first word (a higher term, another symbol) voids the table's statement; the entry keeps its own
+    table.note('OTH', null, 3)
+    expect(table.get(SYM)).toBe(null)
+    expect(registry.peek(K).seriesStart).toEqual(STITCHED)
+    await network.scrollBack(K, { priority: 'urgent' })
+    await flush()
+    expect(lake.olderBars, 'NON-VACUITY: the lake was read and held the rows').toHaveBeenCalled()
+    expect(registry.peek(K).bars.some((b) => b.t < OWN), 'the reducer floors an unproven lake read at `own`').toBe(false)
   })
 })

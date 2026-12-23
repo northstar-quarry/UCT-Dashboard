@@ -115,6 +115,15 @@
   }
 }
 
+/* The two-pane list + detail layout (lane R2): while a docked panel is open (Sheet variant="docked", which sets
+   html[data-sheet-docked]), <main> gives up exactly the panel's width on the right, so the list beside it is never
+   covered. Same query as MQ.dockPane (styles/breakpoints.js); outside it no panel docks and nothing moves. */
+@media (min-width: 641px) and (max-width: 1024px) and (orientation: landscape) and (min-height: 501px) {
+  :global(html[data-sheet-docked]) .main {
+    margin-right: var(--sheet-dock-w);
+  }
+}
+
 /* Landscape immersive charting: the top bar hides itself while the phone
    chart shell is mounted (html[data-mobile-chart-shell] — MobileNav.module.css),
    so its reservation goes too; the chart toolbar pads the safe areas itself. */

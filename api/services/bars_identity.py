@@ -30,6 +30,9 @@ from pathlib import Path
 from typing import Callable, Optional
 
 TABLE = Path(__file__).resolve().parents[1] / "data" / "bars_identity.json"
+#: The first day the FIRST SOURCE's rows are the ticker's own company (`first_source_own`), a write rule; and where the
+#: earlier holder's rows are older than the company itself, the company's first day, before which nothing is served.
+OWN_FROM = Path(__file__).resolve().parents[1] / "data" / "bars_own_from.json"
 #: Added to a corrected series' served history_rev, once per table version.
 EPOCH_STEP = 1_000_000
 #: A source agrees with the served series when their closes on a shared date outside the window are
@@ -130,6 +133,9 @@ def apply(ticker: str, bars: list, tf: str, read_source: Callable[[str, str], li
     """`bars` (served D/W/M bars of `ticker`, ascending) with every identity window corrected."""
     tf = str(tf).upper()
     ws = windows_for(ticker)
+    born = _own_from().get(str(ticker or "").upper(), (None, None))[1]
+    if born:
+        ws = [*ws, {"from": None, "until": born, "source": None}]
     if not ws or tf not in DATE_TFS or not bars:
         return bars
     try:
@@ -152,3 +158,30 @@ def apply(ticker: str, bars: list, tf: str, read_source: Callable[[str, str], li
         return out
     except Exception:  # noqa: BLE001 - never blank a chart
         return bars
+
+
+@functools.lru_cache(maxsize=1)
+def _own_from() -> dict:
+    try:
+        doc = json.loads(OWN_FROM.read_text(encoding="utf-8"))
+        day = _dt.date.fromisoformat
+        return {str(k).upper(): (day(v["from"]), day(v["company_from"]) if v.get("company_from") else None)
+                for k, v in (doc.get("symbols") or {}).items()}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def first_source_own(ticker: Optional[str], daily: list) -> list:
+    """The first source's daily rows of `ticker` without the days another company held it: the windows of
+    `bars_identity.json`, and every day before `bars_own_from.json`'s `from`.
+
+    ⛔ WHERE ITS ANSWER BECOMES ROWS (`bars_fetch._massive_raw_to_iso`), so no fetch can store them: not one without the
+    second source, not one while Yahoo refuses. The second source follows the company and is not filtered: with these
+    days gone, the deep merge (`_merge_daily_bars`, `_fill_vendor_holes`) joins the company's own years there."""
+    sym = str(ticker or "").upper()
+    spans = [(w["from"], w["until"]) for w in windows_for(sym)]
+    if sym in _own_from():
+        spans.append((None, _own_from()[sym][0]))
+    if not spans or not daily:
+        return daily
+    return [b for b in daily if not any(_in(b.get("t"), "D", lo, hi) for lo, hi in spans)]

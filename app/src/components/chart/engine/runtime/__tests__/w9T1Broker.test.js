@@ -44,9 +44,11 @@ describe('W9-T1 pinned(): the committed ledger holds the rules the captures witn
       'B-RISK-ALLOW', 'B-RISK-DDOWN', 'B-ROUND', 'B-ROUND-ENTRY', 'B-ROUND-LEVEL', 'B-ROUND-LIMIT', 'B-ROUND-LONG', 'B-ROUND-MARK', 'B-ROUND-QTY',
       'B-ROUND-TRAIL', 'B-SIG', 'B-SLIP-PRICE', 'B-SLIPPAGE', 'B-START-DEEP', 'B-TICK-HIST', 'B-TICK-PRICES', 'B-TRAIL', 'B-TRAIL-PLACED',
       'B-TXT-CLOSE-ALL-ID', 'B-TXT-CLOSE-ID', 'B-TXT-ENTRY-CLOSE-ID', 'B-TXT-NO-COMMENT', 'B-V3', 'B-V4-MARGIN0', 'B-VAL', 'B-WHEN',
+      // engine 128 (docs/pine/evidence/2026-12-22-size-checks)
+      'B-CLOSE-PCT', 'B-ENTER-CLOSE', 'B-PART-COST', 'B-QTY-COST', 'B-QTY-PART', 'B-SAME-STOP',
       // ⭐ MK-LOOK (engine 105): the presentation rule, pinned by w9-mk1-markers-rddt-1d-2026-12-10 (41 markers equal)
       'MK-LOOK',
-    ])
+    ].sort())
   })
   it('with the real ledger a run that exercises only pinned rules completes; an unpinned rule stops it by name', () => {
     // SCRIPT exercises B-VAL, B-FILL, B-MARKET, B-CLOSE, B-DEFAULTS, B-DIR, B-FIFO, B-MARGIN, B-QTY, B-SIG, all pinned

@@ -897,6 +897,10 @@ def _access_payload(user: dict, plan: str) -> dict:
         },
         "paid_equiv": bool(is_paid_plan or trial_active),
         "billing": {"annual_available": annual_available(), "app_modes": _billing_app_modes()},
+        # Should the phone app show this account its first-run cards (lane R2, components/mobile/AppOnboarding.jsx)?
+        # Only a NEW member's account, once: never a returning member, the App Review demo account or a synthetic one.
+        # Here, so login, the second factor and signup carry it as /me does (AuthContext applies all four alike).
+        "onboarding": _onboarding_due(user),
         # ── S12 rollout cohorts (TERM-068 / RM-N11 rung zero) ───────────────
         # ⭐ THE ONE THING THE CLIENT COULD NOT KNOW. The cohort store has
         # shipped since 2026-09-12 and every gate over it was server-side, so a
@@ -1071,6 +1075,8 @@ def _access_payload(user: dict, plan: str) -> dict:
         # (`rollout_gate.pine_runtime_cohort_enabled_for`, which reads nothing
         # unless the stage IS `cohort`).
         **_pine_runtime_pane_flag(user.get("role"), user.get("id")),
+        # PINE_TV_START (off / admins / all): a script run from TradingView's first bar on an intraday chart
+        **_pine_tv_start_flag(user.get("role")),
         **_lane_r_client_flags(),
         # ── Auto Structures (AUTO_STRUCTURES_ENABLED, dark) ─────────────────
         # `auto_structures_enabled` ONLY for an admin while on. A PAID member gets
@@ -1127,6 +1133,16 @@ def _pine_runtime_pane_flag(role, user_id=None) -> dict:
         return {"pine_runtime_pane_enabled": bool(runtime_definitions.pane_permitted(role, user_id))}
     except Exception:  # noqa: BLE001 -- a feature flag must never become a login outage
         return {"pine_runtime_pane_enabled": False}
+
+
+def _pine_tv_start_flag(role) -> dict:
+    """`PINE_TV_START` for THIS member, the runtime pane's own delivery: always a boolean, read per request, latched by
+    the tab (`app/src/lib/runtimePanePermission.js`). NEVER RAISES: an unreadable switch is an OFF switch."""
+    try:
+        from api.services import runtime_definitions
+        return {"pine_tv_start_enabled": bool(runtime_definitions.tv_start_permitted(role))}
+    except Exception:  # noqa: BLE001 -- a feature flag must never become a login outage
+        return {"pine_tv_start_enabled": False}
 
 
 # Lane R client-only surfaces: no route reads these flags, so the auth payload IS the
@@ -1375,6 +1391,40 @@ def me(response: Response, user: dict = Depends(get_current_user)):
         # Apple's or Google's review, and automation never "rates" the app.
         "store_review_ok": _store_review_ok(user),
     }
+
+
+#: The phone app's first-run cards are offered to accounts created on or after this UTC day (the day they shipped), so
+#: a member who was already here is never stopped by them. ⛔ Moving it earlier offers them to existing members.
+ONBOARDING_SINCE = "2026-12-22"
+#: The member's own record that the cards were finished or skipped (written by the app through POST /preferences).
+ONBOARDING_PREF = "app_onboarding"
+
+
+def _onboarding_due(user: dict) -> bool:
+    """True only for a NEW member's account (created on or after ONBOARDING_SINCE) that has not finished or skipped the
+    cards, and never for the accounts session_guard exempts (the App Review demo account, `@uctintelligence.internal`).
+    False on any doubt: a failed read means no cards, never a member stopped at the door. One indexed read, and only
+    for a non-exempt account (/me is on the hot path)."""
+    if not _store_review_ok(user):   # the same exemption, decided in one place (it is False on any doubt too)
+        return False
+    try:
+        from api.services.auth_db import get_connection
+        conn = get_connection()
+        try:
+            row = conn.execute(
+                "SELECT u.created_at AS created_at, "
+                "(SELECT pref_value FROM user_preferences p WHERE p.user_id = u.id AND p.pref_key = ?) AS done "
+                "FROM users u WHERE u.id = ?",
+                (ONBOARDING_PREF, (user or {}).get("id")),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row or row["done"] or not row["created_at"]:
+            return False
+        # SQLite CURRENT_TIMESTAMP is 'YYYY-MM-DD HH:MM:SS' (UTC); an ISO value compares the same on its date part.
+        return str(row["created_at"])[:10] >= ONBOARDING_SINCE
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _store_review_ok(user: dict) -> bool:
@@ -3530,6 +3580,9 @@ _PREFERENCE_KEYS = {
     # same commit as its writer, because an unlisted key answers 400 and the list would
     # reopen on every visit (the wave-8 `notebook_tour` defect recorded just below).
     "notebook_getting_started": _PREF_OPAQUE,
+    # Lane R2: the phone app's first-run cards, finished or skipped ("done"; components/mobile/AppOnboarding.jsx).
+    # /me's `onboarding` reads it (ONBOARDING_PREF above), so a write here ends the offer on every device.
+    "app_onboarding": _PREF_OPAQUE,
     # S13 (audit 2026-11-05): the one-time Notebook tips a member has seen, {v, seen: [ids]} (lib/notebookTips.js).
     # Tier 2 fix round 1 (review minors 5 and 7): a real schema (known ids only, bounded), MERGED on write.
     "notebook_tips": "notebook_tips",

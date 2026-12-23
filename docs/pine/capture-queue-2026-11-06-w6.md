@@ -35,7 +35,8 @@ What W6-T8 serves (`runtime/maps.js`, in `collections.js`'s one table): `new` (k
 a present key keeps its place (the reference: "the order does not change"); a key removed and then put again is a new
 key, at the end (the reference calls it new; the manual names removal as "the only exception"). A map holds at most
 50,000 pairs (the manual); the 50,001st stops by name. Runtime pane only: the C18 object door refuses the whole family
-as master did. `for [k, v] in` a map stays refused (W6-F1, T6).
+as master did. `for [k, v] in` a map is served since engine 130 and graded by `vw-w6-forin-map-rddt-1d-2026-11-16`;
+a map changed while it is walked stays refused (Q-SHM-3, `capture-queue-2026-12-22-symbol-helper-map-loop.md`).
 
 | id | probe | chart | question | engine today |
 |---|---|---|---|---|
@@ -65,7 +66,8 @@ float (no fractional element), now stop by name until H01-H02 / I01-I03 are capt
 does not change it; I04 measures it for the coordinator.
 
 Note for the reviewer: `array.mode`'s reference entry does state a tie rule ("it returns the smallest value"); the
-breakdown keeps it refused until W6-A1 (review B3), so M01 confirms the sentence before it is served.
+breakdown kept it refused until W6-A1 (review B3). ⭐ Engine 130 serves it on that sentence, by the owner's order; M01
+is still uncaptured, so it is documented and not measured (Q-SHM-1).
 `array.sort_indices` on text, and its `na` ordering, are served on master (a pre-W6 choice: JavaScript string order,
 `na` sinks); T01-T08 and S03-S04 measure them, and W6-T5 does not change them (it would move the live C18 door).
 
@@ -83,7 +85,7 @@ stay refused at build (`runtime:array`). Runtime pane only: the C18 object door 
 
 | id | probe | chart | question | engine today |
 |---|---|---|---|---|
-| W6-M1 | `tools/visual_conformance/probes/vw-w6-matrix-members.pine` rows V01-V04, S01-S02, A01-A04, R01-R04, B01, D01-D04, then E01-E08 one at a time | AMEX:SPY 1D | `min` / `max` / `avg` over an `na` cell; `avg` of `matrix<int>` (1, 2) (the `series int` form); `matrix<int>` 2 + 0.5; `na` + 1 in `sum`; `add_row` of 5 into a 0x3 matrix (is it "empty"?); the default `add_row` on 0x0; rows / columns after removing the last row or column; `matrix.new<bool>(1, 1)`'s fill; (review N1) the degenerate shapes: the default `add_row` on a 2x0 matrix, the default `add_col` on a 0x3 one, `submatrix` with an empty row range and with an empty column range (shape after, or an error); and the error text (or value) for `matrix.new` with `na` rows, `get` at `rows` and at -1, `add_row` of the wrong length, `remove_row` with no index (its stated default is `matrix.rows()`), `min` of an empty matrix, `sum` of two sizes, `fill` with an `na` end | each stops the run by name (`… (W6-M1)`, guard `runtime:CollectionError`). Unblocks `candlestick-patterns-on-backtest` (`matrix.new<float>(na, n, na)`) |
+| W6-M1 (ANSWERED in part 2026-12-22 by `grid-check-3-rddt-1d-2026-12-22`, served at engine 132; what is left is in `capture-queue-2026-12-22-matrix.md`) | `tools/visual_conformance/probes/vw-w6-matrix-members.pine` rows V01-V04, S01-S02, A01-A04, R01-R04, B01, D01-D04, then E01-E08 one at a time | AMEX:SPY 1D | `min` / `max` / `avg` over an `na` cell; `avg` of `matrix<int>` (1, 2) (the `series int` form); `matrix<int>` 2 + 0.5; `na` + 1 in `sum`; `add_row` of 5 into a 0x3 matrix (is it "empty"?); the default `add_row` on 0x0; rows / columns after removing the last row or column; `matrix.new<bool>(1, 1)`'s fill; (review N1) the degenerate shapes: the default `add_row` on a 2x0 matrix, the default `add_col` on a 0x3 one, `submatrix` with an empty row range and with an empty column range (shape after, or an error); and the error text (or value) for `matrix.new` with `na` rows, `get` at `rows` and at -1, `add_row` of the wrong length, `remove_row` with no index (its stated default is `matrix.rows()`), `min` of an empty matrix, `sum` of two sizes, `fill` with an `na` end | each stops the run by name (`… (W6-M1)`, guard `runtime:CollectionError`). Unblocks `candlestick-patterns-on-backtest` (`matrix.new<float>(na, n, na)`) |
 
 ## W6-U1: receiver types (W6-T9)
 

@@ -21,7 +21,7 @@ worst case after a redeploy is one repeat digest). Read-only over auth.db.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -75,6 +75,10 @@ def _suppressed_user_ids() -> frozenset[str]:
 # the evening). Deploys are frequent; alert fatigue is the failure mode that
 # makes a real digest invisible.
 _DIGEST_ID = "fleet_digest"
+_CANARY_DIGEST_ID = "canary_no_connection"
+#: How often an UNCHANGED finding set that is not a fault is said again (2026-12-22: the same three members who started
+#: a broker connection in the summer and never finished it, and a canary user with no connection, posted every day).
+_STANDING_DAYS = 7
 
 
 def _reset_dedup_for_tests() -> None:
@@ -89,8 +93,10 @@ def _reset_dedup_for_tests() -> None:
         pass
 
 
-def _digest_already_sent(fingerprint: str, et_day: str) -> bool:
-    """True if this exact finding-set was already pinged today. Records the
+def _digest_already_sent(fingerprint: str, et_day: str, *, every_days: int = 1,
+                         digest_id: str = _DIGEST_ID) -> bool:
+    """True if this exact finding-set was already pinged today (or in the last
+    `every_days` days; a set that CHANGED always pings). Records the
     (fingerprint, day) as a side effect when it is new, so the caller pings
     at most once per distinct problem per ET day. Fails OPEN (returns False)
     if the store is unavailable — a missed alert is worse than a repeat."""
@@ -99,15 +105,16 @@ def _digest_already_sent(fingerprint: str, et_day: str) -> bool:
         try:
             row = conn.execute(
                 "SELECT fingerprint, et_day FROM j2_broker_digest_dedup WHERE id = ?",
-                (_DIGEST_ID,),
+                (digest_id,),
             ).fetchone()
-            if row and row["fingerprint"] == fingerprint and row["et_day"] == et_day:
+            if row and row["fingerprint"] == fingerprint and (
+                    date.fromisoformat(et_day) - date.fromisoformat(row["et_day"])).days < every_days:
                 return True
             conn.execute(
                 "INSERT INTO j2_broker_digest_dedup (id, fingerprint, et_day) "
                 "VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
                 "fingerprint = excluded.fingerprint, et_day = excluded.et_day",
-                (_DIGEST_ID, fingerprint, et_day),
+                (digest_id, fingerprint, et_day),
             )
             conn.commit()
             return False
@@ -290,7 +297,8 @@ async def run_fleet_check() -> dict[str, Any]:
     pinged = False
     if findings:
         key = "|".join(sorted(f"{f['kind']}:{f.get('userId')}" for f in findings))
-        if not _digest_already_sent(key, _et_today()):
+        standing = all(f["kind"] == "stranded_connect" for f in findings)
+        if not _digest_already_sent(key, _et_today(), every_days=_STANDING_DAYS if standing else 1):
             lines = [f"• [{f['kind']}] user {f.get('userId') or '—'} — {f['detail']}"
                      for f in findings[:15]]
             if len(findings) > 15:
@@ -377,7 +385,16 @@ def run_canary_sync_blocking() -> None:
         from api.services.journal_two.broker.sync import sync_all_for_user
         results = asyncio.run(sync_all_for_user(canary, full=True))
         problems = canary_failures(results)
-        if problems:
+        if not results:
+            # Nothing was tested, so nothing FAILED: a setup gap, said once a week. (A broken or disabled connection
+            # still has its account row, comes back as `skipped`, and pages below every day.)
+            if not _digest_already_sent(canary, _et_today(), every_days=_STANDING_DAYS, digest_id=_CANARY_DIGEST_ID):
+                _post_discord(
+                    "Broker canary is not testing anything",
+                    f"user {canary} has no connected brokerage account, so the nightly end-to-end sync test has nothing "
+                    "to sync. Connect one, or point BROKER_CANARY_USER_ID at a user who has one.",
+                )
+        elif problems:
             _post_discord(
                 "Broker canary FAILED",
                 f"user {canary} — the end-to-end pipeline did NOT complete "

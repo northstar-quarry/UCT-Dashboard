@@ -170,6 +170,7 @@ src/components/chart/engine/jsLaneBarcolorChar.test.js
 src/components/chart/engine/jsLaneBases.test.js
 src/components/chart/engine/jsLaneChartPatterns.test.js
 src/components/chart/engine/jsLaneCssColours.test.js
+src/components/chart/engine/jsLaneDailyWalkForming.test.js
 src/components/chart/engine/jsLaneDeepvueBreadth.test.js
 src/components/chart/engine/jsLaneDeepvueDailyInside.test.js
 src/components/chart/engine/jsLaneDrawings.test.js

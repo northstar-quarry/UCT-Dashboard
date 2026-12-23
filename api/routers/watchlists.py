@@ -140,6 +140,21 @@ def share_flagged(body: FlaggedShare, user: dict = Depends(get_current_user)):
     return watchlist_service.toggle_flagged_sharing(user["id"], body.is_public)
 
 
+class FlaggedReorder(BaseModel):
+    symbols: list[str]
+
+
+@router.put("/api/watchlists/flagged/reorder")
+def reorder_flagged(body: FlaggedReorder, user: dict = Depends(get_current_user)):
+    """Lane R1 #5: the Flagged list's own order ("Edit order"). An order only: it never adds or removes a flag."""
+    if len(body.symbols) > 5000:
+        raise HTTPException(status_code=400, detail="Too many symbols.")
+    result = watchlist_service.reorder_flagged(user["id"], body.symbols)
+    if not result:
+        raise HTTPException(status_code=404, detail="Flagged list not found")
+    return result
+
+
 @router.put("/api/watchlists/flagged/rename")
 def rename_flagged(body: FlaggedRename, user: dict = Depends(get_current_user)):
     result = watchlist_service.rename_flagged_list(user["id"], body.name.strip())

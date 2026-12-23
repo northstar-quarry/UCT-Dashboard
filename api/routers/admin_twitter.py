@@ -143,6 +143,19 @@ def twitter_poll_shadow(hours: int = 24, user=Depends(require_admin)):
     }
 
 
+@router.get("/twitter-scorecard")
+def twitter_scorecard(days: int = 7, user=Depends(require_admin)):
+    """Per account: first on a story, ahead of Trade Exchange, or posting what nobody else carries. Read-only."""
+    from api.services import tweet_scorecard
+    return tweet_scorecard.scorecard(days)
+
+
+@router.get("/twitter-suggested")
+def twitter_suggested(user=Depends(require_admin)):
+    """Accounts we do not follow whose posts explained moves in several stocks. Read-only, from searches already paid for."""
+    return {"accounts": tweet_store.suggested_accounts()}
+
+
 @router.get("/twitter-stats")
 def twitter_stats(user=Depends(require_admin)):
     _maybe_auto_refresh_if_stale()

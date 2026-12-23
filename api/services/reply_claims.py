@@ -229,7 +229,11 @@ def _style_whys(sentence: str, drawn: str) -> List[str]:
 
 
 def _rule_whys(sentence: str, code: str, drawn: Optional[str] = None) -> List[str]:
-    return (_boundary_whys(sentence, _code_boundaries(code)) + _count_whys(sentence, _most_conditions(code))
+    # (2026-12-22) a comparison against a setting counts at its default (`door_reply_facts`): "at least 1%" over
+    # `>= <the gap setting, default 1>` was cut for another quantity's `> 1`
+    from api.services import door_reply_facts           # noqa: PLC0415 -- read where it is used
+    built = door_reply_facts.boundaries_with_settings(_code_boundaries(code), code)
+    return (_boundary_whys(sentence, built) + _count_whys(sentence, _most_conditions(code))
             + _style_whys(sentence, code if drawn is None else drawn))
 
 

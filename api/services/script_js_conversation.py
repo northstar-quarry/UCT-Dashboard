@@ -33,6 +33,7 @@ from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
 from api.services import door_followup_kept                  # (2026-12-22) an add-or-show follow-up keeps the rest's results
+from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
 from api.services import output_budget
@@ -282,7 +283,8 @@ def system_blocks(named: Optional[str] = None) -> List[Dict[str, Any]]:
             + "\n\n" + (door_build_rules.js_core_text() if gate else door_build_rules.text("js"))
             + "\n\n" + capability_registry.prompt_text("js")     # ⭐⭐ (2026-12-10) what each lane draws, generated
             + "\n\n" + CLARIFY_RULE)                             # ⭐⭐ (2026-12-13) a vague new ask gets ONE question
-    blocks = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+    from api.services import door_cache              # (2026-12-22) the lifetime asked for: an hour (DOOR_CACHE_TTL)
+    blocks = [{"type": "text", "text": text, "cache_control": door_cache.mark()}]
     # (2026-12-16) the tools this ask names ride beside the request itself (`_messages`); here, the rules they replace
     extra = door_build_rules.js_gated_text(named, without=gated_tools_text(named)[1]) if gate else ""
     if extra:
@@ -1377,7 +1379,7 @@ def drawn_line(source: Any) -> str:
                              ("boxes", r"\bbar\s*\.\s*box\s*\("), ("a table", r"\bbar\s*\.\s*table\s*\("))
              if re.search(rx, src)]
     if calls:
-        parts.append("drawn " + (", ".join(calls[:-1]) + " and " + calls[-1] if len(calls) > 1 else calls[0]))
+        parts.append(door_reply_facts.drawing_words(calls, bool(parts)))   # (2026-12-22) "a table", never "drawn a table"
     where = {"price": " over the candles", "own": " in its own pane"}.get(declared_pane(src) or "", "")
     return f"What it draws{where}: " + ", ".join(parts) + "." if parts else ""
 
@@ -2623,6 +2625,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # (2026-12-21, set d multi_timeframe-D001) a no-repaint ask: how the higher-timeframe values are read, from the code
             from api.services import closed_bar_note   # noqa: PLC0415
             said = closed_bar_note.with_note(said, message, "js", source)
+            said = door_reply_facts.with_closed_day_truth(said, source, chart)   # (2026-12-22) never "today is included"
             said = with_drawing_cap_note(said, source)   # (2026-12-07 exam) a cap that cuts history is said
             said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
             said = without_false_drawing_limit(said, source)   # ⭐⭐ (2026-12-06 exam class D)
@@ -2632,6 +2635,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if bench and bench not in said:
                 said = f"{said} {bench}".strip()
             said = dconv.with_daily_only_note(said, declared_data(source), chart)   # (X) once a day, every lane
+            said = door_reply_facts.daily_notes_true(said, source, chart)   # (2026-12-22) only for a read it reads
             said = _sc.with_kept_line(said, prior, source, trace["js"], REPLY_MAX_CHARS)
             steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
             if steps and steps not in said:
@@ -2643,6 +2647,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # (2026-12-21) a data-series build whose check could not hold its read is told so (`door_selfcheck_data`)
             from api.services import door_selfcheck_data   # noqa: PLC0415 -- read where it is used
             checked = door_self_verify.line_for(verdict) or door_selfcheck_data.unchecked_line(verdict, source)
+            checked = door_reply_facts.symbol_none_line(checked, source, chart)   # (2026-12-22) a fund has no earnings
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
@@ -2724,10 +2729,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if not (in_tokens or out_tokens or cache_read or cache_write):
                 spent = dc.charge_unreported(None, user_id, market_date, dc.MODEL, dc.MAX_TOKENS, request)
             else:
-                from api.services import door_call_shape
+                from api.services import door_cache, door_call_shape
                 spent = cost_guard.record(market_date, f"concierge:{user_id}",
                                       door_call_shape.answered_by(msg, dc.MODEL), in_tokens, out_tokens,
-                                          cache_read_tokens=cache_read, cache_creation_tokens=cache_write)
+                                          cache_read_tokens=cache_read, cache_creation_tokens=cache_write,
+                                          **door_cache.hour_priced(usage))
                 dc._record_spend(user_id, market_date, spent)
             extra_state["cost"] += spent
             calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens, "cache_read_tokens": cache_read,
@@ -3128,7 +3134,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (2026-12-13, picture-008 / picture-019) an answer cut at the output cap is a build too big for one answer,
             # said so with what to do next, never "try rephrasing"
             return _refused(SHAPE_GATE, TOO_BIG_REPLY, **extra())
-        return _refused(SHAPE_GATE, "the assistant did not return a program the sandbox can run", **extra())
+        # (2026-12-22) a build left unwritten because the chart is a fund's says that, never "did not return a program"
+        return _refused(SHAPE_GATE, door_reply_facts.fund_refusal(trace["js"].get("shape"), chart)
+                        or "the assistant did not return a program the sandbox can run", **extra())
     except Exception:                                   # noqa: BLE001 -- NEVER raises out
         logger.exception("[converse:js] turn failed: %s", dc.crash_site())
         return _refused("internal:error", **extra())

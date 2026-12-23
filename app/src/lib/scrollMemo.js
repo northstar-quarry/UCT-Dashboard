@@ -71,11 +71,14 @@ export function __resetScrollMemo() { cache = null; dirty = false }
 // No key listener here: raw key listeners go through the shortcut registry (keyListenerCensus.test.js). A key that
 // scrolls during a retry is at worst held back until the retry ends (`frames` frames, only while the page is still
 // too short to reach `y`); pointer, touch and wheel, the ways a member scrolls, stop it at once.
-const STOP_EVENTS = ['touchstart', 'wheel', 'pointerdown']
+// SCROLL_TOP_EVENT is the iOS status-bar tap (lib/statusBarTap.js): no finger reaches the page, so the tap tells the
+// scroller itself, and a restore still retrying gives the page up to the member's tap.
+export const SCROLL_TOP_EVENT = 'uct:scrolltop'
+const STOP_EVENTS = ['touchstart', 'wheel', 'pointerdown', SCROLL_TOP_EVENT]
 
 /**
  * Put `el` back at `y`, retrying each frame while the page is still growing tall enough to hold it (a list still
- * loading), for at most `frames` frames. Stops at once when the member touches or scrolls (never fights them),
+ * loading), for at most `frames` frames. Stops at once when the member touches, scrolls or taps the status bar (never fights them),
  * or when `alive()` turns false (a new page). Returns a stop function.
  */
 export function restoreScroll(el, y, { frames = 60, alive = () => true } = {}) {
