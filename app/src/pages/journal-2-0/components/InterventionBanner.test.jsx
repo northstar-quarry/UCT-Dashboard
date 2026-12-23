@@ -14,7 +14,10 @@ describe('InterventionBanner', () => {
       id: 'i1', rule: 'daily_loss_approach', severity: 'danger',
       message: 'You\'re down $2500 today — past 75% of your 3% limit.',
     }]} />)
-    expect(screen.getByText(/down \$2500/i)).toBeInTheDocument()
+    // the dollar figure is its own privacy-masked span (privacy mode), so the sentence is read whole
+    expect(screen.getAllByText((_, el) => el?.tagName === 'DIV' && /down \$2500 today/i.test(el.textContent)).length)
+      .toBeGreaterThan(0)
+    expect(screen.getByText('$2500')).toHaveAttribute('data-private')
   })
 
   it('renders multiple interventions stacked', () => {

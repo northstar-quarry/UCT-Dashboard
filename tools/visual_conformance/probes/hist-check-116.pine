@@ -1,0 +1,5 @@
+//@version=5
+indicator("Hist Check 116")
+// how long a window may be asked for, past the bars there are
+plot(ta.highest(close, bar_index > 5 ? 5000 : 3), "a1")
+plot(bar_index, "a2")

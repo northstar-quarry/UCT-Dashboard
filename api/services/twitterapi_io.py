@@ -44,9 +44,39 @@ _FOREGROUND = frozenset({"tape", "capture"})     # served up to the whole daily 
 _CAPTURE_TIMEOUT_S = 20.0                        # a member is waiting on this one
 WEB_DAILY_USD = 1.0                              # this service's share of the $3 a day the owner approved
 
+
+
+class SharedBudget(socialdata.Budget):
+    """One day's spend counted by several processes: web's leader and its jobs process both buy tweets (2026-12-23).
+    The base class reads its file once a day, so each would keep its own total and write it over the other's. Here
+    every look reads the file again, and an addition holds an OS lock across the read and the write."""
+
+    def _roll(self, now: float) -> None:
+        day, usd = self._day, self._usd
+        self._day = ""                                       # never answer from memory alone
+        super()._roll(now)
+        if self._day == day:
+            self._usd = max(self._usd, usd)                  # an unreadable file never lowers the day
+
+    def note(self, items: int, now: float | None = None) -> float:
+        if not self.path:
+            return super().note(items, now)
+        try:
+            lock = open(f"{self.path}.lock", "a+")
+        except OSError:
+            return super().note(items, now)
+        with lock:                                           # closing it releases the lock
+            try:
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            except (ImportError, OSError):                   # a Windows dev box: the threading lock alone
+                pass
+            return super().note(items, now)
+
+
 _data_dir = os.environ.get("DATA_DIR", "/data")
-socialdata.configure(WEB_DAILY_USD, os.path.join(_data_dir, "socialdata_spend.json")
-                     if os.path.isdir(_data_dir) else None)
+socialdata.BUDGET = SharedBudget(float(os.environ.get("SOCIALDATA_DAILY_USD") or WEB_DAILY_USD),
+                                 os.path.join(_data_dir, "socialdata_spend.json") if os.path.isdir(_data_dir) else None)
 
 
 def piece_live(piece: str) -> bool:

@@ -106,6 +106,18 @@ export const CAPTURE_KINDS = Object.freeze([
     keywords: ['cot', 'futures', 'positioning', 'commitments'] },
   { id: 'modelbook', title: 'Model Book', cmd: 'modelbook', description: "A stock's Model Book entry, its latest year",
     keywords: ['model book', 'modelbook', 'best stocks'] },
+  { id: 'nhnl', title: 'New highs and lows', description: 'As on Charts, frozen', keywords: ['nhnl'] },
+  { id: 'nhnlPulse', title: 'H/L Pulse', description: 'New highs against new lows today', keywords: ['pulse'] },
+  { id: 'volumescan', title: 'Volume surge', description: 'As on Charts, frozen', keywords: ['volumescan', 'rvol'] },
+  { id: 'optionsflow', title: 'Options flow tape', description: 'The market tape as on Charts, frozen', keywords: ['optionsflow'] },
+  { id: 'scatter', title: 'Market map', description: 'Your axes from Charts, frozen', keywords: ['scatter'] },
+  { id: 'profile', title: 'Stock profile', cmd: 'profile', description: 'What it does, its year and its last earnings' },
+  { id: 'periodsort', title: 'Period sort', day: 1, description: 'The strongest stocks over your dates', keywords: ['periodsort'] },
+  // The picture cards: `as` is the widget kind each inserts.
+  { id: 'breadthRibbon', as: 'visual', title: 'Breadth heat ribbon', description: 'Three months of breadth in color', keywords: ['ribbon'] },
+  { id: 'breadthToday', as: 'visual', title: 'Breadth today', description: 'Six charts of the session' },
+  { id: 'marketTide', as: 'visual', title: 'Market Tide', description: 'Call against put money through the day', keywords: ['tide'] },
+  { id: 'weekAhead', as: 'visual', title: 'The week ahead', description: "The week's earnings and events", keywords: ['week'] },
 ].map((k) => ({ wave: 4, group: 'more', ...k,
   // Review m-2: a capture that fails says it failed; only the module not loading rejects (the menu's lost chunk).
   capture: (p) => slashCaptures().then((m) => m[k.id](p).catch(() => ({ ok: false, reason: 'failed' }))) })))
@@ -115,7 +127,7 @@ const BY_ID = new Map(WIDGET_KINDS.map((k) => [k.id, k]))
 /** The kind's entry, or null for an id that is not a Notebook widget. */
 export const widgetKind = (id) => BY_ID.get(id) || null
 /** Is this widget id one of the snapshot kinds (the embed host hands it the refresh doors)? */
-export const isSnapshotKind = (id) => BY_ID.has(id)
+export const isSnapshotKind = (id) => BY_ID.has(id) || id === 'visual'
 /** W10-R56: a ready-made dedicated kind (its row's `dedicated`). Private whatever `share` says: no share switch,
  *  always the "Only you" chip, never archived to an image. The ONE predicate every one of those reads. */
 export const isDedicatedKind = (id) => BY_ID.get(id)?.dedicated === 1

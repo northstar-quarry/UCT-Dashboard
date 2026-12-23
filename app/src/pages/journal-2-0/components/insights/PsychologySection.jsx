@@ -72,7 +72,7 @@ const TIMED_COVERAGE_MIN = 0.2
 const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
 const fmtDollar = (v) => {
   if (!v) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
+  return `${v > 0 ? '+' : '-'}$${/* privacy: formatter; its figures are marked where they render */ Math.abs(v).toFixed(2)}`
 }
 
 // ── localStorage helpers for the dismissed-revenge pairKeys ──────────────────
@@ -256,7 +256,7 @@ function EmotionRow({ e, maxAbs }) {
         <span
           className={`${styles.emoAvg} ${avg === null ? '' : pos ? styles.emoAvgPos : styles.emoAvgNeg}`}
         >
-          Avg P&amp;L {avg !== null ? fmtDollar(avg) : '—'}
+          Avg P&amp;L <span data-private>{avg !== null ? fmtDollar(avg) : '—'}</span>
         </span>
         <span>
           {n} trade{n === 1 ? '' : 's'}
@@ -285,7 +285,7 @@ function CostPanel({ cost, accountId }) {
       ) : (
         <>
           <div className={styles.costHead}>
-            <span className={`${styles.costBig} ${bled ? styles.costBigNeg : styles.costBigPos}`}>
+            <span data-private className={`${styles.costBig} ${bled ? styles.costBigNeg : styles.costBigPos}`}>
               {fmtDollar(total)}
             </span>
             <span className={styles.costCaption}>
@@ -296,7 +296,7 @@ function CostPanel({ cost, accountId }) {
             {byMistake.map((m) => (
               <div key={m.mistake} className={styles.mistakeRow}>
                 <span className={styles.mistakeName}>{m.mistake}</span>
-                <span
+                <span data-private
                   className={`${styles.mistakeTotal} ${
                     (m.total || 0) >= 0 ? styles.mistakeTotalPos : ''
                   }`}

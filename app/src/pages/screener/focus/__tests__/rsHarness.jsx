@@ -42,7 +42,7 @@ export const net = {
 }
 export function resetNet() {
   Object.assign(net, { starters: STARTERS_ON, saved: [], prefs: {}, rows: RS_ROWS, scan: null, savedDelay: 0, prefsDelay: 0,
-    diff: null, methodology: { methods: [] }, themes: {}, prefsFail: false, meta: null, market: undefined, pending: undefined, row: null, count: null,
+    diff: null, methodology: { methods: [] }, themes: {}, prefsFail: false, saveFails: false, meta: null, market: undefined, pending: undefined, row: null, count: null,
     alerts: undefined, alertSet: null, rowsBatch: null })
 }
 const later = (body, ms) => (ms ? new Promise(r => setTimeout(() => r(body), ms)) : body)
@@ -55,7 +55,7 @@ export function installFetch() {
       const body = JSON.parse(o.body)
       const out = net.scan ? net.scan(body) : net.rows
       const rows = Array.isArray(out) ? out : out.rows
-      return { ok: true, json: async () => ({ rows, total: Array.isArray(out) ? rows.length : out.total, page: body.page || 1, ...(out.coverage ? { coverage: out.coverage } : {}) }) }
+      return { ok: true, json: async () => ({ rows, total: Array.isArray(out) ? rows.length : out.total, page: body.page || 1, ...(out.coverage ? { coverage: out.coverage } : {}), ...(out.whole != null ? { whole: out.whole } : {}) }) }
     }
     if (url === '/api/screener/count') {
       const n = net.count ? net.count(JSON.parse(o.body)) : net.rows.length
@@ -89,6 +89,7 @@ export function installFetch() {
     if (url.startsWith('/api/auth/preferences')) {
       if (o?.method === 'POST') {
         const { key, value } = JSON.parse(o.body)
+        if (net.saveFails) return { ok: false, status: 502, json: async () => ({}) }
         net.prefs = { ...net.prefs, [key]: value }
         return { ok: true, json: async () => ({ ok: true }) }
       }

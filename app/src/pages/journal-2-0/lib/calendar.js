@@ -134,7 +134,8 @@ export function fmtSignedDollar(value) {
   if (value == null) return ''
   if (value === 0) return '$0'
   const sign = value > 0 ? '+' : '-'
-  const abs = Math.abs(value).toFixed(2)
+  // Grouped like every other amount in the app: +$8,454.10, never +$8454.10.
+  const abs = Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return `${sign}$${abs}`
 }
 

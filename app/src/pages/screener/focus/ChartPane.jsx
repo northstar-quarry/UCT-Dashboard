@@ -1,15 +1,12 @@
-import { memo, useMemo } from 'react'
+import { memo } from 'react'
 import WhyStrip from './WhyStrip'
-import { setupLine, pivotLine } from './setupLine'
+import { setupLine } from './setupLine'
+import usePivotLines from './usePivotLines'
 import { plainFact, volumeFact, rsLineFact, rsRatingFact } from './plainWords'
 import { livePriceOf } from './livePrice'
 import { earningsText } from './dates'
-import { useThemeInk } from '../../../lib/theme'
 import ScreenerChartWidget from './ScreenerChartWidget'
 import styles from './FocusScreener.module.css'
-
-// The chart draws on canvas, where CSS variables do not reach: the pivot line reads --ut-gold through the theme.
-const PIVOT_INK = { pivot: ['--ut-gold', '#dcbb5e'] }
 
 const BUSY_TITLE = 'Waiting for the new screen to load'
 
@@ -43,14 +40,7 @@ const isEditable = t => /^(input|textarea|select)$/i.test(t?.tagName || '') || !
 // widget's own header names the stock), 'bare' keeps the chart alone (the board's "Why it's here"
 // widget carries the rest). `newsMode` / `newsTarget`: where the News widget goes (ScreenerChartWidget).
 function ChartPane({ row, livePx, liveChg, why, now, onOpenFilters, onFlag, isFlagged, onWatch, onNavKey, structures, theme = null, busy = false, phone = false, chrome = 'full', newsMode = 'under', newsTarget = null }) {
-  const ink = useThemeInk(PIVOT_INK)
-  // The head structure's pivot, titled for it ("Flat base pivot"), and hidden once the row's bars
-  // are stale (setupLine.pivotLine). Primitives into the memo, so a tick never rebuilds the lines.
-  const line = row ? pivotLine(row, structures, now ?? Date.now()) : null
-  const linePx = line?.price
-  const lineTitle = line?.title
-  const priceLines = useMemo(() => (Number.isFinite(linePx)
-    ? [{ price: linePx, color: ink.pivot, title: lineTitle }] : []), [linePx, lineTitle, ink.pivot])
+  const priceLines = usePivotLines(row, structures, now)
   const onKeyDown = e => {
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !isEditable(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) onNavKey?.(e)
   }

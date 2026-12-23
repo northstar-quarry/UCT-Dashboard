@@ -2710,6 +2710,10 @@
 .uctCtrlSlot { display: inline-flex; align-items: center; }
 .uctCtrlSlot:empty { display: none; }
 .uctCtrlSlot > button {
+  /* A widget that floats its gear over its own title row (Options Flow, Profile) would float it over the body from here. */
+  position: relative !important;
+  inset: auto !important;
+  transform: none !important;
   display: inline-flex !important;
   align-items: center;
   justify-content: center;

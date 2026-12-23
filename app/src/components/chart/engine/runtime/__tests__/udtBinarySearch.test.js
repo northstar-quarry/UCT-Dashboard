@@ -128,7 +128,7 @@ describe('⛔ what the three entries do not settle stops the run BY NAME (Q-W19R
   })
 })
 
-describe('⭐ array.get at an `na` index reads `na` and does not stop — v4 and v6 (witnessed), never at the object door', () => {
+describe('⭐ array.get at an `na` index reads `na` and does not stop — v4, v5 and v6 (witnessed), never at the object door', () => {
   const GET = 'a = array.from(10.0, 20.0)\nfloat nothing = na\nplot(array.get(a, math.round(nothing)))\nplot(bar_index)'
   it('v6: `na`, every bar, and the run goes on (bollinger-band-width-percentile\'s first bars)', () => {
     const [g, n] = runPine(GET)
@@ -143,8 +143,8 @@ describe('⭐ array.get at an `na` index reads `na` and does not stop — v4 and
     const { outputs } = execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true })
     expect(Array.from(outputs[0]).every(Number.isNaN)).toBe(true)
   })
-  it('⛔ v5 (not witnessed), a fractional index and an index past the end keep the stop', () => {
-    expect(() => runPine(GET, 5)).toThrow(/array\.get: index NaN is outside an array of 2/)
+  it('v5: `na` too (hist-check-90-rddt-1d-2026-12-23)', () => expect(runPine(GET, 5)[0].every(Number.isNaN)).toBe(true))
+  it('⛔ a fractional index and an index past the end keep the stop', () => {
     expect(() => runPine('a = array.from(10.0, 20.0)\nplot(array.get(a, 0.5))')).toThrow(/array\.get: index 0\.5/)
     expect(() => runPine('a = array.from(10.0, 20.0)\nplot(array.get(a, 2))')).toThrow(/array\.get: index 2 is outside/)
   })

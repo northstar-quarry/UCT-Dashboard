@@ -350,3 +350,25 @@ def test_press_fetch_goes_through_the_shared_fmp_client(monkeypatch):
     monkeypatch.setattr(fmp_client, "get_news_press_releases", raises(fmp_client.FMPTransient("down", vendor="fmp")))
     with pytest.raises(fmp_client.FMPTransient):
         r._press_fetch("WABC")
+
+
+def test_a_company_two_sources_both_carry_is_one_row():                # PAYX, KBH 2026-12-22
+    days = {"2026-12-22": {
+        "bmo": [{"sym": "PAYX", "eps_est": 1.28, "mc_b": 39.05},
+                {"sym": "PAYX", "eps_est": 1.27, "mc_b": None, "session_src": "edgar_filing", "date_confirmed": True}],
+        "amc": [{"sym": "KBH", "mc_b": 2.3, "date_est": True}, {"sym": "DRUG", "mc_b": 0.3}],
+        "tbd": [{"sym": "KBH", "mc_b": None, "date_confirmed": True}]}}
+    assert r._one_row_per_company(days) == 2
+    day = days["2026-12-22"]
+    assert [e["sym"] for e in day["bmo"]] == ["PAYX"]
+    assert day["bmo"][0]["mc_b"] == 39.05 and day["bmo"][0]["date_confirmed"] is True
+    assert [e["sym"] for e in day["amc"]] == ["KBH", "DRUG"] and day["tbd"] == []
+    assert day["amc"][0]["date_confirmed"] is True and "date_est" not in day["amc"][0]
+
+
+def test_the_pass_itself_leaves_one_row_per_company(monkeypatch):
+    monkeypatch.setattr(r, "_resolve", lambda *a: r.Counter())
+    monkeypatch.setattr(r, "is_enabled", lambda: True)
+    days = {"2026-12-22": {"bmo": [{"sym": "PAYX", "mc_b": 39.0}, {"sym": "PAYX", "date_confirmed": True}], "amc": [], "tbd": []}}
+    assert r.resolve_tbd_sessions(days, "2026-12-23")["dup_removed"] == 1
+    assert len(days["2026-12-22"]["bmo"]) == 1

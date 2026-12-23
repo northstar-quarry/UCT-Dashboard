@@ -1,0 +1,281 @@
+"""One sentence -> a plan for a Screener board (`nl_create`). Recorded replies only: what is tested is that nothing the
+model says reaches the page unless the engine can run it, and that what it could not see is not lost."""
+from __future__ import annotations
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from api.routers import screener_nl as rx
+from api.services import daily_counters
+from api.services.screener import grammar, logic, nl_compile, nl_create as nc
+
+EMPTY = {"kind": "screen", "from_open": False, "name": "", "criteria": "", "sort_key": "", "sort_dir": "desc", "rank": [], "top_n": 0,
+         "pool": "default", "tickers": [], "lists": [], "columns": [], "as_table": False, "widget": "", "fields": [], "measures": [], "screens": [], "formula": "", "notes": [], "say": ""}
+WIDGETS = [{"type": "chart", "name": "Chart", "about": ""}]
+OPEN = {"name": "Leaders", "filters": [{"key": "rs_rank", "op": "gte", "min": 90}, {"key": "scan", "op": "eq", "value": "mine"},
+                                       {"key": "universe", "op": "eq", "value": "uct"}],
+        "logic": None, "rank": None, "sort": {"key": "rs_rank", "dir": "desc"}, "columns": None}
+
+
+@pytest.fixture(autouse=True)
+def words(monkeypatch):
+    monkeypatch.setattr(nc, "vocabulary", lambda: {
+        "sector": {"Technology": "Technology", "Energy": "Energy"},
+        "candle_type": {"Morning Star": ",morning-star,", "Hammer": ",hammer,"}})
+
+
+def replies(*outs):
+    def caller(messages):
+        caller.calls.append(messages)
+        return {"id": f"t{len(caller.calls)}", "input": {**EMPTY, **outs[len(caller.calls) - 1]}}
+    caller.calls = []
+    return caller
+
+
+def plan(out, **k):
+    return nc.create("x", caller=replies(out), widgets=WIDGETS, **k)
+
+
+def test_a_screen_comes_back_whole_and_runnable():
+    p = plan({"name": "Top tech", "criteria": 'sector in ["technology"] and rs_rank >= 80', "sort_key": "rs_rank", "pool": "uct",
+              "rank": [{"key": "rs_rank", "weight": 2, "lower_is_better": False}], "top_n": 20, "columns": ["ticker", "short_ratio", "base_structure"]})
+    assert p["spec"] == {
+        "filters": [{"key": "sector", "op": "in", "values": ["Technology"]}, {"key": "rs_rank", "op": "gte", "min": 80},
+                    {"key": "universe", "op": "eq", "value": "uct"}],
+        "logic": None, "sort": {"key": "rs_rank", "dir": "desc"},
+        "rank": {"criteria": [{"key": "rs_rank", "weight": 2, "ascending": False}], "top_n": 20}}
+    assert p["columns"] == ["short_ratio", "base_render"]          # the symbol is always there; a list field shows in words
+
+
+def test_a_plan_the_engine_would_refuse_gets_one_repair_that_names_every_problem():
+    c = replies({"criteria": 'sector in ["Tecnology"]', "columns": ["short_intrest"], "sort_key": "nope"}, {"criteria": 'sector in ["Technology"]'})
+    nc.create("tech", caller=c)
+    said = c.calls[1][-1]["content"][0]
+    assert said["is_error"] and said["tool_use_id"] == "t1"
+    for word in ("'Tecnology' is not a value of sector", "'Technology'", "'short_intrest' is not a column", "'nope' cannot be sorted by"):
+        assert word in said["content"]
+
+
+def test_two_bad_plans_are_a_sentence():
+    c = replies({"criteria": 'sector in ["Tech"]'}, {"criteria": 'sector in ["Tech"]'})
+    with pytest.raises(nc.CompileError, match="could not be turned into"):
+        nc.create("tech", caller=c)
+    assert len(c.calls) == 2
+
+
+@pytest.mark.parametrize("bad, why", [
+    ({}, "at least one rule"), ({"kind": "widget", "widget": "toaster"}, "not one of the WIDGETS"), ({"kind": "columns"}, "columns is empty"),
+    ({"kind": "formula"}, "formula is empty"), ({"kind": "poem"}, "kind must be"), ({"criteria": "price > 5%"}, "criteria:"),
+    ({"rank": [{"key": "sector", "weight": 1, "lower_is_better": False}]}, "rank:"),
+    ({"kind": "widget", "widget": "chart", "fields": ["zzz"]}, "is not a field")])
+def test_every_part_is_checked(bad, why):
+    assert any(why in p for p in nc.check({**EMPTY, **bad}, screen=None, widgets=WIDGETS)[1])
+
+
+def test_changing_the_open_screen_keeps_what_the_model_could_not_see():
+    c = replies({"from_open": True, "criteria": 'rs_rank >= 90 and sector in ["Technology"]'})
+    p = nc.create("only tech", screen=OPEN, caller=c)
+    asked = c.calls[0][0]["content"]
+    assert '"criteria": "rs_rank >= 90"' in asked and "parts you cannot see" in asked and "mine" not in asked
+    assert [f["key"] for f in p["spec"]["filters"]] == ["rs_rank", "sector", "universe", "scan"]
+    assert p["spec"]["sort"] == OPEN["sort"] and p["kept"] and p["from_open"]
+
+
+def test_a_fresh_screen_takes_nothing_from_the_open_one():
+    p = nc.create("energy", screen=OPEN, caller=replies({"criteria": 'sector in ["Energy"]'}))
+    assert [f["key"] for f in p["spec"]["filters"]] == ["sector"] and p["spec"]["sort"] is None and not p["kept"]
+
+
+def test_grouped_rules_the_language_cannot_say_are_kept_too():
+    sums = {"any": [{"key": "arith", "op": "gt", "lhs": {"f": "price"}, "rhs": {"n": 1}}, {"key": "rs_rank", "op": "gte", "min": 1}]}
+    p = nc.create("x", screen={**OPEN, "logic": sums}, caller=replies({"from_open": True, "criteria": "price > 5 or price < 1"}))
+    assert p["spec"]["logic"] == {"all": [sums, grammar.parse("price > 5 or price < 1")]}
+    assert [r["text"] for r in p["rules"]] == ["Your own calculation or scan, as it was", "Any of the following:"]
+
+
+# ── a widget's numbers, and screens by name ──
+
+def widget(**k):
+    return {**EMPTY, "kind": "widget", "widget": "chart", **k}
+
+
+def test_a_widget_says_what_it_works_out():
+    said = [{"stat": "median", "field": "rs_rank"}, {"stat": "share", "field": "above_50sma"}, {"stat": "count", "field": "price"}]
+    p, bad = nc.check(widget(fields=["sector"], measures=said), screen=None, widgets=WIDGETS)
+    assert bad == [] and p["fields"] == ["sector"]
+    assert p["measures"] == [*said[:2], {"stat": "count", "field": None}]              # a count is of nothing
+    assert "spec" not in p                                                              # nothing said about stocks: the list in use
+    assert len(nc.check(widget(measures=said * 4), screen=None, widgets=WIDGETS)[0]["measures"]) == nc.MAX_MEASURES
+
+
+@pytest.mark.parametrize("measure, why", [
+    ({"stat": "avg", "field": "sector"}, "avg of sector: sector is not a number"),
+    ({"stat": "median", "field": "above_50sma"}, "above_50sma is not a number"),
+    ({"stat": "share", "field": "rs_rank"}, "rs_rank is not a yes/no field"),
+    ({"stat": "avg", "field": "rs_rnk"}, "'rs_rank'"),
+    ({"stat": "mode", "field": "rs_rank"}, "'mode' is not a stat")])
+def test_a_number_that_cannot_be_worked_out_is_named(measure, why):
+    assert any(why in p for p in nc.check(widget(measures=[measure]), screen=None, widgets=WIDGETS)[1])
+
+
+def test_the_page_can_draw_every_statistic_the_planner_knows():
+    from api.services.screener import analysis
+    assert set(nc.STATS) - {"count"} <= set(analysis.STATS)
+
+
+SCREENS = ["Gap Movers", "UCT 50", "My \"best\" list"]
+
+
+def test_a_screen_is_named_in_the_page_s_own_spelling_and_only_what_is_added_is_said():
+    c = replies({"screens": ["gap movers"], "from_open": True, "criteria": 'sector in ["Technology"]'})
+    p = nc.create("gap movers but only tech", screen=OPEN, screens=SCREENS, caller=c)
+    asked = c.calls[0][0]["content"]
+    assert "SCREENS (names)\nGap Movers\nUCT 50" in asked and asked.index("SCREENS") < asked.index("REQUEST")
+    assert p["screens"] == ["Gap Movers"]
+    assert [f["key"] for f in p["spec"]["filters"]] == ["sector"]                      # nothing of the open screen comes along
+    assert not p["from_open"] and not p["kept"] and p["spec"]["sort"] is None
+
+
+def test_a_name_alone_is_a_whole_plan_and_a_wrong_one_is_sent_back_with_the_nearest():
+    c = replies({"screens": ["Gap Mover"]}, {"screens": ["Gap Movers"]})
+    p = nc.create("open gap movers", screens=SCREENS, caller=c)
+    assert "'Gap Mover' is not one of the SCREENS" in c.calls[1][-1]["content"][0]["content"] and "'Gap Movers'" in c.calls[1][-1]["content"][0]["content"]
+    assert p["screens"] == ["Gap Movers"] and p["spec"]["filters"] == []
+
+
+def test_two_screens_at_most_and_each_one_once():
+    p, bad = nc.check(widget(screens=["uct 50", "UCT 50", "Gap Movers", 'My "best" list']), screen=None, widgets=WIDGETS, screens=SCREENS)
+    assert bad == [] and p["screens"] == ["UCT 50", "Gap Movers"]
+
+
+def test_a_page_that_sends_no_names_has_none_to_name():
+    c = replies({"criteria": "price > 5"})
+    assert nc.create("x", caller=c)["screens"] == [] and "SCREENS (names)" not in c.calls[0][0]["content"]
+    assert any("not one of the SCREENS" in p for p in nc.check({**EMPTY, "screens": ["Gap Movers"]}, screen=None, widgets=[])[1])
+
+
+def test_a_pattern_is_stored_as_the_engine_stores_it_and_read_as_a_name():
+    assert plan({"criteria": 'candle_type in ["hammer"]'})["spec"]["filters"] == [{"key": "candle_type", "op": "in", "values": [",hammer,"]}]
+    either = plan({"criteria": 'candle_type in ["hammer"] or price > 5'})["rules"][0]
+    assert "hammer" in either["sub"][0] and ",hammer," not in either["sub"][0]
+
+
+def test_the_rules_come_one_by_one_in_the_screen_s_own_order():
+    p = plan({"criteria": 'price > 5 and (rs_rank >= 90 or (rs_rank >= 80 and sector in ["Energy"])) and not (price > 900)'})
+    kinds = [next(iter(n)) for n in p["spec"]["logic"]["all"]]
+    assert kinds == ["key", "any", "not"]                           # what the page takes out by its place in this list
+    assert [r["text"].split(":")[0] for r in p["rules"]] == ["Price is above 5" if "Price is above 5" in p["rules"][0]["text"] else p["rules"][0]["text"], "Any of the following", "NOT"]
+    assert len(p["rules"][1]["sub"]) == 4 and p["rules"][1]["sub"][2].startswith("\u2003")
+    assert plan({"criteria": "price > 5"})["rules"] == []           # plain filters: the page has its own words for those
+
+
+def test_a_table_only_when_it_was_asked_for_and_there_is_something_to_show():
+    assert plan({"criteria": "price > 5", "columns": ["short_ratio"], "as_table": True})["as_table"] is True
+    assert plan({"criteria": "price > 5", "columns": ["short_ratio"]})["as_table"] is False
+    assert plan({"criteria": "price > 5", "as_table": True})["as_table"] is False
+
+
+def test_a_list_is_the_members_own_or_a_sentence(monkeypatch):
+    from api.services.screener import list_universe
+    monkeypatch.setattr(list_universe, "available", lambda uid: [{"value": "wl:7", "label": "Swing Ideas (12)"}] if uid == "me" else [])
+    assert plan({"lists": ["Swing Ideas"]}, user_id="me")["spec"]["filters"] == [{"key": "list", "op": "in", "value": "wl:7"}]
+    with pytest.raises(nc.CompileError, match='no single list called "Swing Ideas"'):
+        plan({"lists": ["Swing Ideas"]}, user_id="someone else")
+    assert plan({"lists": ["Swing Ideas"]}, user_id="me")["lists"] == ["Swing Ideas"]
+
+
+@pytest.mark.parametrize("text", [
+    "price > 10", "price between 5 and 20", 'sector not in ["Energy"]', "gross_margin > op_margin", 'candle_type in ["Hammer"]',
+    'sector in ["Energy"] and (price > 5 or rs_rank >= 90)', "not (price > 5)", "rs_rank < 0.5"])
+def test_a_screen_written_out_reads_back_as_the_same_screen(text):
+    tree = nc.settle_values(grammar.parse(text), [])
+    assert nc.settle_values(grammar.parse(nc.write(tree)), []) == tree
+
+
+def test_the_prompt_holds_every_field_and_the_data_s_values():
+    from api.services.screener import filters
+    said = nc._system()[0]["text"]
+    for f in filters.field_catalog():
+        assert f.get("agent_omit") or f"\n{f['key']} | " in said
+    assert "sector: Technology; Energy" in said
+
+
+def test_every_field_has_a_column_and_the_page_shows_it_the_same_way():
+    import re
+    from pathlib import Path
+    from api.services.screener import filters
+    assert [k for k in filters.FILTERS if nc._column(k) is None and k not in filters.RETIRED] == []
+    page = (Path(__file__).resolve().parents[1] / "app/src/pages/screener/focus/tableColumns.js").read_text(encoding="utf-8")
+    line = re.search(r"const SHOWN_AS = \{(.*)\}", page).group(1)
+    assert dict(re.findall(r"(\w+): '(\w+)'", line)) == nc.SHOWN_AS
+
+
+def test_the_tool_is_sent_strict():
+    from api.services import door_call_shape
+    assert door_call_shape.strict_schema(nc._TOOL["input_schema"])
+
+
+# ── the route ─────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def client(monkeypatch):
+    from api.middleware.auth_middleware import get_current_user_with_plan
+    daily_counters.clear()
+    monkeypatch.setattr(nl_compile, "_et_day", lambda: "2026-12-22")
+    monkeypatch.setattr(rx, "is_paid_user", lambda u: u["plan"] == "pro")
+    for flag in (nl_compile.FLAG, logic.FLAG, "SCREENER_WORKSPACE_ENABLED"):
+        monkeypatch.setenv(flag, "1")
+    app = FastAPI()
+    app.include_router(rx.router)
+    web = TestClient(app)
+    web.user = {"id": "u1", "plan": "pro"}
+    app.dependency_overrides[get_current_user_with_plan] = lambda: web.user
+    return web
+
+
+def used():
+    return int(daily_counters.value("2026-12-22", nl_compile.SCOPE, "u1"))
+
+
+def test_the_route_answers_the_plan_and_spends_one_of_the_day(client, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(nc, "create", lambda text, **k: seen.update(text=text, **k) or {"kind": "screen"})
+    r = client.post("/api/screener/create", json={"text": "hi", "screen": {"name": "L", "filters": []}, "widgets": WIDGETS, "screens": ["UCT 50"]})
+    assert r.status_code == 200 and r.json() == {"kind": "screen"} and used() == 1
+    assert seen["user_id"] == "u1" and seen["screen"]["name"] == "L" and seen["widgets"] == WIDGETS and seen["screens"] == ["UCT 50"]
+
+
+def test_a_failure_gives_the_day_back(client, monkeypatch):
+    def fail(*a, **k):
+        raise nc.CompileError("Say what you want to see.")
+    monkeypatch.setattr(nc, "create", fail)
+    r = client.post("/api/screener/create", json={"text": ""})
+    assert (r.status_code, r.json()["detail"], used()) == (400, "Say what you want to see.", 0)
+
+
+@pytest.mark.parametrize("flag", [nl_compile.FLAG, logic.FLAG, "SCREENER_WORKSPACE_ENABLED"])
+def test_it_is_not_there_unless_all_of_it_is_on(client, monkeypatch, flag):
+    monkeypatch.delenv(flag)
+    assert client.post("/api/screener/create", json={"text": "x"}).status_code == 404
+
+
+def test_while_the_boards_are_an_admins_preview_so_is_the_door(client, monkeypatch):
+    monkeypatch.setattr(nc, "create", lambda text, **k: {"kind": "screen"})
+    monkeypatch.setenv("SCREENER_WORKSPACE_ENABLED", "admin")
+    assert client.post("/api/screener/create", json={"text": "x"}).status_code == 404
+    client.user = {"id": "u1", "plan": "pro", "role": "admin"}
+    assert client.post("/api/screener/create", json={"text": "x"}).status_code == 200
+
+
+def test_it_is_for_paid_members(client):
+    client.user = {"id": "u1", "plan": "free"}
+    assert client.post("/api/screener/create", json={"text": "x"}).status_code == 402
+
+
+def test_the_model_follows_the_call_shape_s_kill_switch(monkeypatch):
+    from api.services import door_call_shape, forced_tool_choice
+    monkeypatch.delenv("SCREENER_CREATE_MODEL", raising=False)
+    for shape in (door_call_shape.SHAPE_AUTO, door_call_shape.SHAPE_FORCED):
+        monkeypatch.setenv(door_call_shape.SHAPE_ENV, shape)
+        assert forced_tool_choice.rejects(nc.model()) == (shape == door_call_shape.SHAPE_AUTO)

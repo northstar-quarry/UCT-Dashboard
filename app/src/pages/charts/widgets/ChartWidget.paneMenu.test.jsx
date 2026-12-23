@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { test, expect, vi, beforeEach } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
+import { HostWidgetsContext } from '../hostWidgets'
 
 // ─── B9 (2026-11-07) — right-click inside an indicator pane ─────────────────
 //
@@ -42,7 +43,7 @@ vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false
 // Imported AFTER the mocks are registered.
 import ChartWidget from './ChartWidget'
 
-function Wrap() {
+function Wrap({ host = null, ...door }) {
   const [groupSyms, setGroupSyms] = useState({ A: 'SPY', B: null, C: null, D: null })
   const value = {
     groupSyms,
@@ -51,11 +52,12 @@ function Wrap() {
     crosshairBus: { emit: () => {}, subscribe: () => () => {} },
     aiSearchBus: { subscribe: () => () => {}, request: () => false },
     activeChartRef: { current: null },
+    ...door,
   }
   return (
     <MemoryRouter>
       <WorkspaceContext.Provider value={value}>
-        <ChartWidget color="A" opts={{}} />
+        <HostWidgetsContext.Provider value={host}><ChartWidget color="A" opts={{}} /></HostWidgetsContext.Provider>
       </WorkspaceContext.Provider>
     </MemoryRouter>
   )
@@ -100,6 +102,19 @@ const ids = (menu) => [...menu.querySelectorAll(':scope > [data-menu-id], :scope
   .map(b => b.getAttribute('data-menu-id'))
 
 beforeEach(() => { captured.onBarContextMenu = null })
+
+test('"Add widget" offers the page\'s own widgets, and is not there on a page that cannot add one', () => {
+  const add = vi.fn()
+  const { unmount } = render(<Wrap floatNewWidget={add} host={{ types: { screenX: { label: 'My list', icon: 'screener' } }, tabTypes: ['screenX', 'chart'] }} />)
+  const menu = open()
+  fireEvent.click(menu.querySelector('[data-menu-id="add-widget"]'))
+  expect([...menu.querySelectorAll('button')].map(b => b.textContent)).toEqual(['‹ Back', 'My list', 'Chart'])
+  fireEvent.click(screen.getByRole('button', { name: 'My list' }))
+  expect(add).toHaveBeenCalledWith('screenX', { x: 200, y: 150 })
+  unmount()
+  render(<Wrap floatNewWidget={null} />)
+  expect(ids(open())).not.toContain('add-widget')
+})
 
 test('an indicator pane leads the menu with its rows, then a rule, then the chart menu', () => {
   render(<Wrap />)

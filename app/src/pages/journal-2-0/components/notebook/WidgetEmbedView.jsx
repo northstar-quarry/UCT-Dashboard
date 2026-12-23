@@ -73,7 +73,11 @@ const EMBED_COMPONENTS = {
   // host — no /charts widget exists behind them (registry `captureOnly`).
   screener: lazyLeaf(() => import('./ScreenerEmbed')),
   cot: lazyLeaf(() => import('./CotEmbed')),
+  visual: lazyLeaf(() => import('./VisualEmbed')),
   modelbook: lazyLeaf(() => import('./ModelBookEmbed')),
+  // The rest of the Charts page (2026-12-23): two lazy modules, so only a drawn chart loads the chart library.
+  ...Object.fromEntries(['nhnl', 'volumescan', 'profile', 'optionsflow', 'periodsort'].map((k) => [k, lazyLeaf(() => import('./boardLists'), undefined, k)])),
+  ...Object.fromEntries(['nhnlPulse', 'scatter'].map((k) => [k, lazyLeaf(() => import('./boardPlots'), undefined, k)])),
   // UCT News V2: a Trade Exchange headline sent from UCT News (capture-only, frozen).
   tradeExchangeHeadline: lazyLeaf(() => import('./NewsHeadlineEmbed')),
   // Notebook widgets (Task 7): the snapshot kinds, each rendered from its frozen params. ONE lazy
@@ -1179,7 +1183,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
           </button>
         </div>
       )}
-      <div ref={bodyRef} data-widget-embed-body={annotate ? 'draw' : ''} className={styles.body} style={decision.kind === 'live' && !shareView ? { height } : undefined}>
+      <div ref={bodyRef} data-widget-embed-body={annotate ? 'draw' : ''} className={styles.body} style={decision.kind === 'live' && !shareView && attrs.widgetId !== 'visual' ? { height } : undefined}>
         {body}
         {/* S12: tap the chart to open it full screen in the phone /charts app, on this ticker and timeframe
             (lib/chartDeepLink.js, the same link as More > Open in Charts). The width is read again at the tap. */}

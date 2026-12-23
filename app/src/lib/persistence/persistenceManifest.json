@@ -448,6 +448,18 @@
       ]
     },
     {
+      "key": "journal_chart_widgets",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Journal",
+      "kind": "setting",
+      "label": "Charts on Journal boards",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/board/JournalChart.jsx"
+      ]
+    },
+    {
       "key": "journal_density",
       "store": "server-preference",
       "scope": "cross-device",
@@ -776,6 +788,30 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/pages/screener/focus/board/useScanBoard.js"
+      ]
+    },
+    {
+      "key": "screener_workspace",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Screener",
+      "kind": "work",
+      "label": "Screener boards",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/screener/workspace/useScreenerWorkspace.js"
+      ]
+    },
+    {
+      "key": "screener_workspace_tablet",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Screener",
+      "kind": "work",
+      "label": "Screener boards on a tablet",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/screener/workspace/useScreenerWorkspace.js"
       ]
     },
     {

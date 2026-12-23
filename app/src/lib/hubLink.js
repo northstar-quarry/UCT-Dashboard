@@ -48,6 +48,11 @@ export function hubLinkHere(path, here, { touch = isTouchTier() } = {}) {
   return `${here.pathname}?${p.toString()}${here.hash || ''}`
 }
 
+// Lane SH: the price alert a phone shortcut asked for, from the hub door to the hub sheet. The hub door (lazy) installs
+// the reader (lib/hubAlert.js hubAlertReader): only these two lines are paid on first open.
+export let takeHubAlert = () => null
+export const setHubAlertReader = (f) => { takeHubAlert = f }
+
 const RESEARCH_PATH_RE = /^\/research\/([^/?#]+)\/?$/
 
 /** True on the touch tier (styles/breakpoints.js MQ.tabletDown: phone and tablet, the phone apps always). */

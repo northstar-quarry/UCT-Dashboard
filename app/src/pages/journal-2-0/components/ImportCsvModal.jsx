@@ -362,8 +362,8 @@ export default function ImportCsvModal({ onConfirmed, onClose }) {
                           <td>{t.symbol}</td>
                           <td>{t.side}</td>
                           <td>{t.shares}</td>
-                          <td>{money(t.entryPrice)}</td>
-                          <td>{money(t.exitPrice)}</td>
+                          <td>{/* privacy: price */ money(t.entryPrice)}</td>
+                          <td>{/* privacy: price */ money(t.exitPrice)}</td>
                           <td>{dateShort(t.entryDate)}</td>
                           <td>{dateShort(t.exitDate)}</td>
                         </tr>

@@ -41,8 +41,7 @@ import SecuritySymbolInput from './SecuritySymbolInput'
 import useLogTradeChecklist from '../hooks/useLogTradeChecklist'
 import LogTradeChecklistSlot from './LogTradeChecklistSlot'
 import DefaultSizeMarker from '../../../components/account/DefaultSizeMarker'
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
+import { todayET } from '../lib/calendar'
 
 // Pre-trade thesis flow (Wave 3, Thesis-Trade Link): the position has no
 // persisted id until AFTER it's created, so the thesis note is created/
@@ -70,7 +69,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
   // stop-source badge based on settings.defaultStop.
   const [symbol, setSymbol] = useState(prefill?.symbol || '')
   const [side, setSide] = useState('Long')
-  const [entryDate, setEntryDate] = useState(prefill?.entryDate || TODAY_ISO())
+  const [entryDate, setEntryDate] = useState(prefill?.entryDate || todayET())
   const [shares, setShares] = useState('')
   const [sharesUserEdited, setSharesUserEdited] = useState(false)
   const [entryPrice, setEntryPrice] = useState(
@@ -546,7 +545,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
               value={entryDate}
               onChange={(e) => setEntryDate(e.target.value)}
               className={styles.textInput}
-              max={TODAY_ISO()}
+              max={todayET()}
             />
           </label>
 
@@ -610,7 +609,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
               <CompassAssistButton
                 pageHint={`AddPositionModal · ${symbol || 'new position'}`
                   + (setup ? ` · setup: ${setup}` : '')
-                  + (entryPrice ? ` · entry: $${entryPrice}` : '')}
+                  + (entryPrice ? ` · entry: $${/* privacy: price */ entryPrice}` : '')}
               />
             </div>
             <textarea

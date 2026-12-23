@@ -49,6 +49,7 @@ from pydantic import BaseModel, Field
 from api.services.engine import get_screener, get_candidates
 from api.services import breadth_monitor as bm_svc
 from api.services.screener import (
+    analysis as scr_analysis,
     query as scr_query,
     filters as scr_filters,
     snapshot_db as scr_db,
@@ -120,6 +121,8 @@ class ScanSpec(BaseModel):
     sort: dict | None = None
     view: str = "overview"
     columns: list[str] | None = None
+    # More columns for the widgets beside the list. One that cannot be read is left out, never a refusal.
+    also: list[str] | None = None
     # A ranked scan (weighted composite + optional top_n cap, e.g. UCT 50).
     # query.py already parses/validates this via ranking.parse and bounds the
     # page by top_n; it just never reached the query because the model dropped
@@ -129,6 +132,8 @@ class ScanSpec(BaseModel):
     # (see services/screener/logic.py). Refused with a sentence while
     # SCREENER_LOGIC_ENABLED is off -- never silently dropped.
     logic: dict | None = None
+    # Only these of the list's own stocks: more conditions, applied after its ranking and top N (query.build_scan_sql).
+    only: list[dict] | None = None
     page: int = 1
     page_size: int = 50
 
@@ -352,6 +357,117 @@ def screener_count_batch(body: CountBatch, user=Depends(require_paid)):
     return {"counts": out}
 
 
+def _finish_scan(out, body, uid, user):
+    """What every scan answer gets on its way out, one screen or a board of them.
+
+    A row stored before snapshot_db._coerce refused non-finite floats can still carry an inf
+    until the next build rewrites it; scrubbed here it is a blank cell, never a 500 for the
+    whole page (json_finite).
+
+    TERM-047 (dark, COVERAGE_RECEIPTS_SCANS_ENABLED): the screen's own four-count receipt.
+    Computed only when armed (two COUNTs); a receipt failure never costs the member their scan."""
+    from api.services.json_finite import scrub
+    out = scrub(out)
+    coverage = _coverage(body, uid, user)
+    if coverage is not None:
+        out["coverage"] = coverage
+    return out
+
+
+def _coverage(body, uid, user):
+    """One screen's four-count receipt, or None while receipts are off or this one could not be made."""
+    from api.services import coverage_receipt as _cov
+    if not _cov.is_enabled():
+        return None
+    try:
+        return scr_query.coverage_for(body, user_id=uid, user=user)
+    except Exception as e:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning("[screener] coverage receipt failed: %s", e)
+        return None
+
+
+class ScanBatch(BaseModel):
+    specs: list[ScanSpec] = Field(..., min_length=1, max_length=scr_query.SCAN_BATCH_MAX)
+
+
+@router.post("/api/screener/scan/batch")
+def screener_scan_batch(body: ScanBatch, user=Depends(require_paid)):
+    """Several screens in one request: a Screener board of Results widgets (2026-12-22).
+
+    ⛔ Same gate and same `user_id` source as `/scan`: each spec goes through the identical
+    `run_scan`, with the id read off the dependency and never the body. `run_scan_batch` runs
+    them over ONE connection and ONE overlay decision. One bad screen answers `{"error": ...}`
+    in its own slot and never empties its neighbours: a screen `/scan` would refuse with a 400
+    reports that same message, and anything unexpected is generic to the member and logged in
+    full (with its slot) for us.
+    """
+    uid = (user or {}).get("id")
+    specs = [s.model_dump() for s in body.specs]
+    out = []
+    for slot, (spec, res) in enumerate(zip(specs, scr_query.run_scan_batch(specs, user_id=uid, user=user))):
+        if isinstance(res, ValueError):
+            out.append({"error": str(res)})
+        elif isinstance(res, scr_query.ScanBatchUnavailable):
+            out.append({"error": "scan failed"})  # logged once by the batch
+        elif isinstance(res, BaseException):
+            log.exception("[screener] scan batch slot %d failed", slot, exc_info=res)
+            out.append({"error": "scan failed"})
+        else:
+            out.append(_finish_scan(res, spec, uid, user))
+    return {"scans": out}
+
+
+class Ask(BaseModel):
+    """One analysis widget's question about one list (services/screener/analysis.py)."""
+    kind: str
+    spec: ScanSpec = Field(default_factory=ScanSpec)
+    field: str | None = None
+    stat: str | None = None
+    by: str | None = None
+    fields: list[str] | None = None
+    other: ScanSpec | None = None
+    order: str | None = None
+    limit: int | None = None
+    bins: int | None = None
+    of_all: bool = False
+    largest: str | None = None
+
+
+class Asks(BaseModel):
+    asks: list[Ask] = Field(..., min_length=1, max_length=scr_analysis.MAX_ASKS)
+
+
+@router.post("/api/screener/analyze")
+def screener_analyze(body: Asks, user=Depends(require_paid)):
+    """A board's analysis widgets in one request: a number over a list, its groups, a field's spread, fields
+    side by side, two lists compared (2026-12-23).
+
+    ⛔ Same gate and same `user_id` source as `/scan`, and the same slots as `/scan/batch`: a question that
+    cannot be answered says why in its own slot and never empties its neighbours. Each answer carries its
+    list's own `snapshot` and `coverage`, the two things a list on the same board shows."""
+    from api.services.json_finite import scrub
+    uid = (user or {}).get("id")
+    asks = [a.model_dump() for a in body.asks]
+    out, receipts = [], {}
+    for slot, (ask, res) in enumerate(zip(asks, scr_analysis.run_batch(asks, user_id=uid, user=user))):
+        if isinstance(res, ValueError):
+            out.append({"error": str(res)})
+        elif isinstance(res, scr_analysis.AnalysisUnavailable):
+            out.append({"error": "analysis failed"})  # logged once by the batch
+        elif isinstance(res, BaseException):
+            log.exception("[screener] analysis slot %d failed", slot, exc_info=res)
+            out.append({"error": "analysis failed"})
+        else:
+            res, key = scrub(res), scr_analysis.list_key(ask["spec"])
+            if key not in receipts:
+                receipts[key] = _coverage(ask["spec"], uid, user)
+            if receipts[key] is not None:
+                res["coverage"] = receipts[key]
+            out.append(res)
+    return {"answers": out}
+
+
 @router.post("/api/screener/scan")
 def screener_scan(spec: ScanSpec, user=Depends(require_paid)):
     # TEMPORARY (2026-09-05) -- natural-load contention attribution. See
@@ -365,22 +481,7 @@ def screener_scan(spec: ScanSpec, user=Depends(require_paid)):
         # member's lists.
         body = spec.model_dump()
         uid = (user or {}).get("id")
-        # A row stored before snapshot_db._coerce refused non-finite floats can
-        # still carry an inf until the next build rewrites it; scrubbed here it
-        # is a blank cell, never a 500 for the whole page (json_finite).
-        from api.services.json_finite import scrub
-        out = scrub(scr_query.run_scan(body, user_id=uid, user=user))
-        # TERM-047 (dark, COVERAGE_RECEIPTS_SCANS_ENABLED): the screen's own
-        # four-count receipt. Computed only when armed (two COUNTs); a receipt
-        # failure never costs the member their scan.
-        from api.services import coverage_receipt as _cov
-        if _cov.is_enabled():
-            try:
-                out["coverage"] = scr_query.coverage_for(body, user_id=uid, user=user)
-            except Exception as e:  # noqa: BLE001
-                import logging
-                logging.getLogger(__name__).warning("[screener] coverage receipt failed: %s", e)
-        return out
+        return _finish_scan(scr_query.run_scan(body, user_id=uid, user=user), body, uid, user)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     finally:
@@ -1234,6 +1335,27 @@ def screener_saved_delete(sid: int, user=Depends(require_paid)):
 class AsOfIn(BaseModel):
     spec: dict
     date: str
+
+
+@router.get("/api/screener/history")
+def screener_history_catalog(_user=Depends(require_paid)):
+    """The Screener metrics that can be charted over time, and the day each one's history begins."""
+    from api.services import metric_history
+    return metric_history.catalog()
+
+
+@router.get("/api/screener/history/{column}")
+def screener_history_series(column: str, symbols: str, span: str = "5Y", group: str = "",
+                            _user=Depends(require_paid)):
+    """One metric over time for up to five stocks, with the median of the first one's industry or sector."""
+    from api.services import metric_history
+    try:
+        return metric_history.history(column, symbols.split(","), span, group or None)
+    except metric_history.HistoryRefused as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        log.warning("[metric-history] %s for %s failed (%s)", column, symbols[:80], type(e).__name__)
+        raise HTTPException(status_code=503, detail="This history could not be read just now.")
 
 
 @router.get("/api/screener/asof/info")

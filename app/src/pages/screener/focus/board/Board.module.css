@@ -35,6 +35,7 @@
 .addBlurb { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--scr-faint); white-space: normal; }
 
 /* ── a widget card ── */
+.plain { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .widget { display: flex; flex-direction: column; min-height: 0; background: var(--scr-card); border: 1px solid var(--scr-line); border-radius: 10px; overflow: hidden; }
 .hidden { display: none; }
 
@@ -46,33 +47,44 @@
 .wFoot { display: flex; align-items: center; gap: 12px; flex: none; min-height: 34px; box-sizing: border-box; padding: 2px 14px; border-top: 1px solid var(--scr-line); font-size: 12px; color: var(--scr-faint); font-variant-numeric: tabular-nums; }
 .wFoot > :global(div) { border: 0 !important; padding: 0 !important; }
 .wHints { display: flex; gap: 10px; margin-left: auto; font-size: 11px; min-width: 0; overflow: hidden; }
-.wHints > :global(span) { white-space: nowrap; }
+.wHints > :global(span), .wFoot > :global(span:first-child) { white-space: nowrap; }
 .wHints b { color: var(--scr-rest); font-weight: 600; }
-.groupHead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 6px 14px 5px; background: var(--scr-raised); font-size: 11.5px; font-weight: 600; color: var(--scr-rest); border-bottom: 1px solid var(--scr-line); }
+.groupHead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 6px 14px 5px; background: var(--scr-raised); font-size: calc(11.5px * var(--scr-size, 1)); font-weight: 600; color: var(--scr-rest); border-bottom: 1px solid var(--scr-line); }
 .groupN { color: var(--scr-faint); font-weight: 500; }
 
 /* rows and their column header share the cell classes */
-.cols { display: flex; align-items: center; gap: 8px; flex: none; padding: 5px 14px 6px 8px; border-bottom: 1px solid var(--scr-line); font-size: 11.5px; font-weight: 600; color: var(--scr-faint); }
-.row { display: flex; align-items: center; gap: 8px; min-height: 33px; box-sizing: border-box; padding: 0 14px 0 8px; border-bottom: 1px solid var(--scr-raised); cursor: pointer; font-size: 12.5px; color: var(--scr-text); }
-[data-roomy] .row { min-height: 42px; }
+.cols { display: flex; align-items: center; gap: 8px; flex: none; padding: 5px 14px 6px 8px; border-bottom: 1px solid var(--scr-line); font-size: calc(11.5px * var(--scr-size, 1)); font-weight: 600; color: var(--scr-faint); }
+.row { display: flex; align-items: center; gap: 8px; min-height: calc(33px * var(--scr-size, 1)); box-sizing: border-box; padding: 0 14px 0 8px; border-bottom: 1px solid var(--scr-raised); cursor: pointer; font-size: calc(12.5px * var(--scr-size, 1)); color: var(--scr-text); }
+[data-roomy] .row { min-height: calc(42px * var(--scr-size, 1)); }
 .row:hover, .cardRow:hover, .chip:hover { background: var(--scr-raised); }
 .rowSel, .rowSel:hover { background: var(--scr-selected) !important; box-shadow: inset 2px 0 0 var(--ut-gold); }
 .row[data-seen], .cardRow[data-seen], .chip[data-seen] { opacity: 0.5; }
 .cRadar { flex: none; width: 6px; }
-.cPlace { flex: none; width: 20px; text-align: right; font-size: 11.5px; font-weight: 600; color: var(--scr-faint); font-variant-numeric: tabular-nums; }
+.cPlace { flex: none; width: calc(20px * var(--scr-size, 1)); text-align: right; font-size: calc(11.5px * var(--scr-size, 1)); font-weight: 600; color: var(--scr-faint); font-variant-numeric: tabular-nums; }
 .cLogo { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
-.cTicker { flex: none; width: 60px; font-weight: 700; color: var(--scr-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cTicker { flex: none; width: calc(60px * var(--scr-size, 1)); font-weight: 700; color: var(--scr-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cols .cTicker, .cols .cTickerGrow { font-weight: 600; color: var(--scr-faint); }
 .cTickerGrow { flex: 1 1 auto; min-width: 0; font-weight: 700; color: var(--scr-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cSetup { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--scr-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cSetupText { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cols .cSetup { color: var(--scr-faint); }
 .cSpark { flex: none; width: 50px; display: inline-flex; align-items: center; justify-content: flex-end; }
-.cRs { flex: none; width: 28px; text-align: right; font-weight: 600; color: var(--scr-dim); font-variant-numeric: tabular-nums; }
+.cRs { flex: none; width: calc(28px * var(--scr-size, 1)); text-align: right; font-weight: 600; color: var(--scr-dim); font-variant-numeric: tabular-nums; }
 .rsTop { color: var(--scr-bright); font-weight: 700; }
-.cChg { flex: none; width: 54px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px !important; }
-.cPrice { flex: none; width: 60px; text-align: right; font-variant-numeric: tabular-nums; color: var(--scr-text); }
-.cols .cRs, .cols .cChg, .cols .cPrice { font-weight: 600; color: var(--scr-faint); font-size: 11.5px !important; }
-.softTag { flex: none; padding: 0 6px; border-radius: 5px; background: var(--scr-soft-hi); font-size: 10.5px; font-weight: 600; line-height: 16px; color: var(--scr-text); white-space: nowrap; }
+.cChg { flex: none; width: calc(54px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; font-size: calc(12.5px * var(--scr-size, 1)) !important; }
+.cPrice { flex: none; width: calc(60px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; color: var(--scr-text); }
+.cols .cRs, .cols .cChg, .cols .cPrice { font-weight: 600; color: var(--scr-faint); font-size: calc(11.5px * var(--scr-size, 1)) !important; }
+.softTag { flex: none; padding: 0 6px; border-radius: 5px; background: var(--scr-soft-hi); font-size: calc(10.5px * var(--scr-size, 1)); font-weight: 600; line-height: 16px; color: var(--scr-text); white-space: nowrap; }
+/* In a narrow Results widget (workspace/Widgets.module.css names the container) the setup's words go
+   first, then the place and the RS column, then the price: the symbol and its change always fit whole. */
+@container screener-results (max-width: 400px) {
+  .rLine .cSetup { display: none; }
+  .rLine .cTicker { flex: 1 1 auto; }
+  .wFoot { gap: 8px; padding: 2px 10px; white-space: nowrap; }
+}
+@container screener-results (max-width: 340px) { .wFoot > :global(span:first-child) { display: none; } }
+@container screener-results (max-width: 270px) { .rLine .cRs, .rLine .cPlace { display: none; } .wFoot { flex-wrap: wrap; column-gap: 8px; row-gap: 0; } }
+@container screener-results (max-width: 225px) { .rLine .cPrice, .rCompact .cPrice { display: none; } }
 /* cards */
 .cardRow { display: flex; flex-direction: column; gap: 7px; margin: 8px 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--scr-raised); cursor: pointer; }
 .cardRow:hover { background: var(--scr-selected); }
@@ -80,12 +92,12 @@
 .cardTop { display: flex; align-items: center; gap: 10px; }
 .cardTop .cLogo { width: 26px; height: 26px; }
 .cardName { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.cardTicker { font-size: 14px; font-weight: 700; color: var(--scr-bright); }
-.cardCompany { font-size: 11.5px; color: var(--scr-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardTicker { font-size: calc(14px * var(--scr-size, 1)); font-weight: 700; color: var(--scr-bright); }
+.cardCompany { font-size: calc(11.5px * var(--scr-size, 1)); color: var(--scr-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cardTop .cSpark { width: 76px; }
 .cardNums { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-variant-numeric: tabular-nums; }
-.cardPrice { font-size: 13.5px; font-weight: 600; color: var(--scr-bright); }
-.cardBottom { display: flex; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
+.cardPrice { font-size: calc(13.5px * var(--scr-size, 1)); font-weight: 600; color: var(--scr-bright); }
+.cardBottom { display: flex; align-items: center; gap: 8px; font-size: calc(12px * var(--scr-size, 1)); min-width: 0; }
 .cardSetup { font-weight: 600; color: var(--scr-text); white-space: nowrap; }
 .cardGroup { min-width: 0; color: var(--scr-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cardSpacer { flex: 1; }
@@ -93,8 +105,8 @@
 .chipsList { display: flex !important; align-items: stretch; gap: 6px; padding: 8px 10px; overflow-x: auto !important; overflow-y: hidden !important; scrollbar-width: thin; flex: none !important; }
 .chip { flex: none; display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 74px; height: 46px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; background: var(--scr-raised); cursor: pointer; }
 .chip.rowSel { box-shadow: inset 0 -2px 0 var(--ut-gold); }
-.chipTicker { font-size: 13px; font-weight: 700; color: var(--scr-bright); }
-.chipChg { font-size: 11.5px !important; }
+.chipTicker { font-size: calc(13px * var(--scr-size, 1)); font-weight: 700; color: var(--scr-bright); }
+.chipChg { font-size: calc(11.5px * var(--scr-size, 1)) !important; }
 
 /* ── screens as tabs (in the top bar) ── */
 .tabs { display: flex; align-items: stretch; gap: 2px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
@@ -103,33 +115,33 @@
 .tabOn { color: var(--scr-bright); background: var(--scr-card); cursor: default; flex: none; }
 .tabOn::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 3px; height: 2px; border-radius: 1px; background: var(--ut-gold); }
 .tabName { overflow: hidden; text-overflow: ellipsis; }
-.tabCount { font-size: 11.5px; color: var(--scr-faint); font-variant-numeric: tabular-nums; }
+.tabCount { font-size: calc(11.5px * var(--scr-size, 1)); color: var(--scr-faint); font-variant-numeric: tabular-nums; }
 .tab:focus-visible, .tabOn:focus-visible, .sideItem:focus-visible, .sideItemOn:focus-visible, .dTab:focus-visible, .dTabOn:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 1px; }
 
 /* ── screens as a sidebar ── */
 .side { flex: 0 0 212px; display: flex; flex-direction: column; min-height: 0; background: var(--scr-card); border: 1px solid var(--scr-line); border-radius: 10px; overflow: hidden; }
-.sideTitle { flex: none; padding: 11px 14px 6px; font-size: 14px; font-weight: 700; color: var(--scr-bright); }
+.sideTitle { flex: none; padding: 11px 14px 6px; font-size: calc(14px * var(--scr-size, 1)); font-weight: 700; color: var(--scr-bright); }
 .sideScroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 6px 10px; }
 .sideSec { margin-top: 8px; }
-.sideHead { margin: 0; padding: 4px 8px; font-size: 11.5px; font-weight: 600; color: var(--scr-faint); }
-.sideItem, .sideItemOn { display: block; width: 100%; box-sizing: border-box; min-height: 30px; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--scr-rest); font: 500 12.5px/1.3 var(--font-sans); text-align: left; cursor: pointer; }
+.sideHead { margin: 0; padding: 4px 8px; font-size: calc(11.5px * var(--scr-size, 1)); font-weight: 600; color: var(--scr-faint); }
+.sideItem, .sideItemOn { display: block; width: 100%; box-sizing: border-box; min-height: calc(30px * var(--scr-size, 1)); padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--scr-rest); font: 500 calc(12.5px * var(--scr-size, 1))/1.3 var(--font-sans); text-align: left; cursor: pointer; }
 .sideItem:hover { background: var(--scr-soft); color: var(--scr-bright); }
 .sideItemOn { background: var(--scr-selected); color: var(--scr-bright); font-weight: 600; box-shadow: inset 2px 0 0 var(--ut-gold); cursor: default; }
 
 /* ── the details card ── */
-.details { font-size: 12.5px; color: var(--scr-text); }
+.details { font-size: calc(12.5px * var(--scr-size, 1)); color: var(--scr-text); }
 .dTabs { display: flex; gap: 18px; flex: none; padding: 9px 14px 0; border-bottom: 1px solid var(--scr-line); }
-.dTab, .dTabOn { position: relative; padding: 0 0 8px; border: 0; background: none; color: var(--scr-rest); font: 600 12.5px/1 var(--font-sans); cursor: pointer; }
+.dTab, .dTabOn { position: relative; padding: 0 0 8px; border: 0; background: none; color: var(--scr-rest); font: 600 calc(12.5px * var(--scr-size, 1))/1 var(--font-sans); cursor: pointer; }
 .dTab:hover { color: var(--scr-bright); }
 .dTabOn { color: var(--scr-bright); }
 .dTabOn::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 1px; background: var(--ut-gold); }
 .dBody { display: flex; flex-direction: column; gap: 9px; padding: 12px 14px 14px; overflow-y: auto; min-height: 0; scrollbar-width: thin; }
 .dEmpty { margin: 0; padding: 16px 14px; color: var(--scr-faint); }
 .dHead { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.dTicker { font-size: 16px; font-weight: 700; color: var(--scr-bright); }
+.dTicker { font-size: calc(16px * var(--scr-size, 1)); font-weight: 700; color: var(--scr-bright); }
 .dSub { min-width: 0; color: var(--scr-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dTags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.dFacts { margin: 0; color: var(--scr-dim); font-size: 12px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.dFacts { margin: 0; color: var(--scr-dim); font-size: calc(12px * var(--scr-size, 1)); line-height: 1.45; font-variant-numeric: tabular-nums; }
 .dWhy { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .dWhyItem { display: flex; align-items: baseline; gap: 8px; }
 .dWhyText { flex: 1 1 auto; min-width: 0; color: var(--scr-rest); }

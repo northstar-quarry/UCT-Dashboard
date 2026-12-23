@@ -26,6 +26,7 @@
 //     you chose yourself will happily exercise code no user can reach — that
 //     mistake already cost one design rework (2026-07-31).
 //
+import { light as hapticLight } from '../components/mobile/haptics'
 import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -197,7 +198,7 @@ import useLongPress, { LONG_PRESS_MS } from '../components/mobile/useLongPress'
 import MoreDoor from '../components/mobile/MoreDoor'
 import useSwipeAction, { mergeHandlers } from '../components/mobile/useSwipeAction'
 import { CHG_MODES, chgDisplay } from './watchlist/chgDisplay'
-import { haptic, hasNativeCapability, reloadNativeWidgets } from '../lib/nativeBridge'
+import { hasNativeCapability, reloadNativeWidgets } from '../lib/nativeBridge'
 import ReorderList from './watchlist/ReorderList'
 import { publishWatchlistOrder } from '../lib/watchlistOrder'
 import useBreadthSymbols from '../hooks/useBreadthSymbols'
@@ -296,6 +297,7 @@ import { showAppToast } from '../lib/appToast'
 import { readSuccessBody } from '../lib/responseBody'
 import { nextSort } from '../lib/presentation/dataGrid'
 import { saveFileOrSay } from '../lib/saveFile'
+import { factDay, factSource } from '../lib/attentionWords'
 // (review of #3024) the warmers this list's urgent rows go through, as THIS list (listUrgentWarm: an owner per list)
 const URGENT_WARM = { prefetchBars, abortUrgentFamily }
 
@@ -1248,8 +1250,7 @@ function AttentionFacts({ facts }) {
         <div key={`${f.kind}-${i}`} className={styles.attnFact}>
           <div className={styles.attnFactLabel}>{f.label}</div>
           <div className={styles.attnFactMeta}>
-            {f.as_of ? `As of ${f.as_of}` : 'Date unavailable'} · {f.source || 'unknown source'}
-            {f.freshness && f.freshness !== 'unknown' ? ` · ${f.freshness}` : ''}
+            {f.as_of ? `As of ${factDay(f.as_of) || f.as_of}` : 'Date unavailable'} · {factSource(f)}
           </div>
         </div>
       ))}
@@ -1827,8 +1828,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         clear()
         lpTimer.current = setTimeout(() => {
           lpTimer.current = null
-          try { navigator.vibrate?.(10) } catch { /* noop */ }
-          haptic('light')   // the iOS/Android app's haptic engine (bridge); a no-op elsewhere
+          hapticLight()   // ONE cue: the app's haptic engine, else navigator.vibrate (mobile/haptics.js); both buzzed twice on Android
           lpFiredAt.current = performance.now()
           setCtxMenu(build({ clientX: e.clientX, clientY: e.clientY }))
         }, LONG_PRESS_MS)

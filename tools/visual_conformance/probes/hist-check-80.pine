@@ -1,0 +1,9 @@
+//@version=6
+indicator("Hist Check 80", overlay = true)
+p1 = plot(high, "h")
+p2 = plot(low, "l")
+h1 = hline(150, "a")
+h2 = hline(100, "b")
+fill(p1, p2)
+fill(h1, h2)
+fill(p1, p2, title = "named")

@@ -209,3 +209,50 @@ def test_the_live_payload_never_carries_drill_lists(router, monkeypatch):
     assert not [k for k in row if k.endswith("_list")]
     assert not [k for k in out if k.endswith("_list")]
     assert "members" not in out
+
+
+# ── the exposure rating: today's once this morning's wire is out ─────────────
+
+@pytest.fixture
+def exposure(router, monkeypatch):
+    """The live endpoint with 90 stored for the last session, and a wire the test sets."""
+    rt, _bi = router
+    from api.services import breadth_live as live, breadth_monitor as svc, engine
+    monkeypatch.setattr(live, "NOT_LIVE", ("naaim", "uct_exposure"))
+    monkeypatch.setattr(svc, "get_history", lambda days=90: [
+        {"date": PREV, "universe_count": 2720, "naaim": 79.7, "uct_exposure": 90.0}])
+    monkeypatch.setattr(live, "compute_live", lambda force=False: _payload())
+
+    def read(wire):
+        monkeypatch.setattr(engine, "_load_wire_data", wire if callable(wire) else lambda: wire)
+        return rt._live_payload(force=False, persist=False)
+    return read
+
+
+def test_this_mornings_wire_is_todays_exposure_and_is_not_carried(exposure):
+    out = exposure({"date": SESSION, "exposure": {"score": 5}})
+    assert out["row"]["uct_exposure"] == 5.0
+    assert "uct_exposure" not in out["carried"]
+    assert out["carried"] == {"naaim": 79.7}               # the rest is still carried, and says from when
+    assert out["carried_from"] == PREV
+
+
+def test_a_zero_exposure_is_a_rating_and_not_a_gap(exposure):
+    out = exposure({"date": SESSION, "exposure": {"score": 0}})
+    assert out["row"]["uct_exposure"] == 0.0 and "uct_exposure" not in out["carried"]
+
+
+def _broken():
+    raise OSError("unreadable")
+
+
+@pytest.mark.parametrize("wire", [
+    {"date": PREV, "exposure": {"score": 5}},              # yesterday's wire is never stamped on today
+    {"date": SESSION, "exposure": {}},
+    None,
+    _broken,
+])
+def test_without_todays_wire_the_last_rating_stays_carried(exposure, wire):
+    out = exposure(wire)
+    assert out["row"]["uct_exposure"] == 90.0
+    assert out["carried"]["uct_exposure"] == 90.0

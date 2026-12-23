@@ -150,30 +150,6 @@
       "addedBy": "feat/pine-host-known-divergence (2026-11-17, verdicts regenerated on the engine-68 tree): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
     },
     {
-      "slug": "vw-w4-series-length",
-      "sha256": "c13692c61d64127a1284bc5556706a92075c4bc17554dd70205c53801b7d1096",
-      "source": "tools/visual_conformance/probes/vw-w4-series-length.pine",
-      "reason": "a probe script: its `ta.stdev` of a flat window prints 0 where TradingView prints 9.5e-7 on one bar (SPY daily)",
-      "evidence": {
-        "capture": "vw-w4-series-length-spy-1d-2026-11-16",
-        "verdict": "DIVERGE"
-      },
-      "liftWhen": "an engine fix to the flat-window stdev residue, then a runtime-on re-grade to MATCH on vw-w4-series-length-spy-1d-2026-11-16",
-      "addedBy": "feat/pine-host-known-divergence (2026-11-17, verdicts regenerated on the engine-68 tree): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
-    },
-    {
-      "slug": "vw-w4-series-length-v4",
-      "sha256": "58f85957087db5d8a4388a6b99b13363fd461ada02ec67ccc5385ecde904102b",
-      "source": "tools/visual_conformance/probes/vw-w4-series-length-v4.pine",
-      "reason": "a probe script (v4): its `stdev` of a flat window prints 0 where TradingView prints 9.5e-7 on one bar (SPY daily)",
-      "evidence": {
-        "capture": "vw-w4-series-length-v4-spy-1d-2026-11-16",
-        "verdict": "DIVERGE"
-      },
-      "liftWhen": "an engine fix to the flat-window stdev residue, then a runtime-on re-grade to MATCH on vw-w4-series-length-v4-spy-1d-2026-11-16",
-      "addedBy": "feat/pine-host-known-divergence (2026-11-17, verdicts regenerated on the engine-68 tree): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
-    },
-    {
       "slug": "machine-learning-moving-average-backquant",
       "sha256": "f4de349fe90823ee24e5d964680dc256436dc70d824da5dbd12a660cec4e56a3",
       "source": "corpus/committed/machine-learning-moving-average-backquant__4d7ff59e68.pine",
@@ -659,9 +635,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-52-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
@@ -673,9 +649,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-53-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
@@ -687,9 +663,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-54-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
@@ -701,9 +677,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-55-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
@@ -715,9 +691,9 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-58-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
@@ -729,12 +705,48 @@
       "reason": "a check script of our own: windows of times on BITSTAMP:BTCUSD 60, which trades around the clock. TradingView reads them in the exchange's zone (UTC) and this engine in New York's; no chart here shows that symbol by the hour",
       "evidence": {
         "capture": "hist-check-59-btcusd-60-2026-12-23",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "both lanes DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js)"
+        "lanes": "host lane DIVERGE by the zone alone; with the bars moved to New York's hours every window agrees (clockAndRecords.test.js). Listed on the host lane's known-divergence list, the script runs on the runtime lane, which withholds these captures by name (runtime:history-start), regraded at engine 141"
       },
       "liftWhen": "a chart that trades around the clock reads its clock in the exchange's own zone, then a runtime-on re-grade to MATCH",
       "addedBy": "engine 139 (2026-12-23): the REACH stop rule, drawn by the runtime lane under admission"
+    },
+    {
+      "slug": "hist-check-86",
+      "sha256": "bdc6eea1df360def4ed9d2bd7874add7bfe9fa30562f764a96e3c5dd34927510",
+      "source": "tools/visual_conformance/probes/hist-check-86.pine",
+      "reason": "a probe script: one of its 25 labels prints the opening time of the leftmost bar on screen (`chart.left_visible_bar_time`), which this chart does not hold, so none of its labels is drawn where TradingView draws all 25",
+      "evidence": {
+        "capture": "hist-check-86-rddt-1d-2026-12-22",
+        "verdict": "DIVERGE"
+      },
+      "liftWhen": "the run holds the visible range, or keeps the labels that do not read it, then a runtime-on re-grade to MATCH on hist-check-86-rddt-1d-2026-12-22",
+      "addedBy": "engine 142 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
+    },
+    {
+      "slug": "hist-check-113",
+      "sha256": "5f1a69b3afd3f8c6b6d764fb184e31d9a41b80157c9b3959132f03b98d2f3947",
+      "source": "tools/visual_conformance/probes/hist-check-113.pine",
+      "reason": "a probe script of an infinite value: five of its 30 reads (`math.min`, `==`, `math.sign`, a list's sum and largest value) differ, because this chart's columns hold no infinity where TradingView's do",
+      "evidence": {
+        "capture": "hist-check-113-rddt-1d-2026-12-23",
+        "verdict": "DIVERGE"
+      },
+      "liftWhen": "the engine keeps an infinite value through these five reads, then a runtime-on re-grade to MATCH on hist-check-113-rddt-1d-2026-12-23",
+      "addedBy": "engine 142 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
+    },
+    {
+      "slug": "hist-check-114",
+      "sha256": "3ab644c52d84dd01a5dbca052ac7d48b327ed052df62294774e5e9a10150ea82",
+      "source": "tools/visual_conformance/probes/hist-check-114.pine",
+      "reason": "a probe script of an infinite value: five of its 30 reads (`math.min`, `==`, `math.sign`, a list's sum and largest value) differ, because this chart's columns hold no infinity where TradingView's do",
+      "evidence": {
+        "capture": "hist-check-114-rddt-1d-2026-12-23",
+        "verdict": "DIVERGE"
+      },
+      "liftWhen": "the engine keeps an infinite value through these five reads, then a runtime-on re-grade to MATCH on hist-check-114-rddt-1d-2026-12-23",
+      "addedBy": "engine 142 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
     }
   ]
 }

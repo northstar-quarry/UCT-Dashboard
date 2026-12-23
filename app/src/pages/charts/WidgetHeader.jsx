@@ -1,10 +1,11 @@
-import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useContext } from 'react'
 import { useLongPressBinder } from '../../components/mobile/useLongPress'
 import MoreDoor from '../../components/mobile/MoreDoor'
 import { createPortal } from 'react-dom'
 import UIcon from '../../components/ui/UIcon'
 import { WIDGET_TAB_PICKER_TYPES, WIDGET_TAB_MENU_LABEL } from './widgetTabs'
 import { catalogMeta } from '../../widgets/registry'
+import { HostWidgetsContext } from './hostWidgets'
 import styles from './ChartsWorkspace.module.css'
 import Input from '../../components/ui/Input'
 import { nextGroup, isSuspendedGroup } from './colorGroups'
@@ -49,6 +50,7 @@ export default function WidgetHeader({
   onHeaderDragStart,    // (floating) pointerdown on the grip → the panel begins dragging
 }) {
   const extraGroupsOn = useExtraGroupsEnabled()
+  const host = useContext(HostWidgetsContext)   // the page's own widget types, offered as tabs too (hostWidgets.js)
   // A stored E-H while the flag is off: kept, shown grey, and SAID — never a silent
   // fifth group (colorGroups.effectiveGroup).
   const suspended = isSuspendedGroup(color, extraGroupsOn)
@@ -371,15 +373,15 @@ export default function WidgetHeader({
           style={{ top: addPos.top, left: addPos.left }}
         >
           <div className={styles.addMenuGroupLabel}>Add a tab</div>
-          {WIDGET_TAB_PICKER_TYPES.map(t => (
+          {(host?.tabTypes || WIDGET_TAB_PICKER_TYPES).map(t => (
             <button
               key={t}
               type="button"
               className={styles.addMenuItem}
               onClick={() => { onAddTab(t); setAddOpen(false) }}
             >
-              <span className={styles.tbGlyph} aria-hidden="true"><UIcon name={catalogMeta(t).icon} size={15} /></span>
-              <span className={styles.tbLbl}>{WIDGET_TAB_MENU_LABEL[t] || t}</span>
+              <span className={styles.tbGlyph} aria-hidden="true"><UIcon name={(WIDGET_TAB_MENU_LABEL[t] ? null : host?.types[t]?.icon) || catalogMeta(t).icon} size={15} /></span>
+              <span className={styles.tbLbl}>{WIDGET_TAB_MENU_LABEL[t] || host?.types[t]?.label || t}</span>
             </button>
           ))}
         </div>,

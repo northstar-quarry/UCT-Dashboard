@@ -139,7 +139,7 @@ export default function AccountsTab({ onNewAccount }) {
                     <span className={styles.broker}>{a.broker}</span>
                   )}
                 </div>
-                <span className={styles.balance}>
+                <span data-private className={styles.balance}>
                   {/* Presence, not null: a synced-but-pending broker account
                       (INV-1 null balance) renders "—", not the $1 seed. */}
                   {money(a.id in balanceByAccount ? balanceByAccount[a.id] : a.startingBalance)}

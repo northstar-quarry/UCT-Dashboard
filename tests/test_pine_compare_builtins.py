@@ -74,7 +74,8 @@ def test_fn_pine_serves_a_pine_document_and_fn_a_native_one():
     assert _close(A.FN_PINE["plusDI"](h, l, c, 14)[5333], TV[5333][0])
     assert not _close(A.FN["plusDI"](h, l, c, 14)[5333], TV[5333][0])
     # RMA-SEED (engine 92): ``rsi`` joins FN_PINE for its SEED (``_rma_seed_mean``), not for a compare
-    assert sorted(A.FN_PINE) == ["adx", "falling", "minusDI", "percentrank", "plusDI", "rising", "rsi"]
+    # engine 142: a crossing remembers the last pair it knew (hist-check-996..998), and `ta.macd` is one `ta.ema` less the other
+    assert sorted(A.FN_PINE) == ["adx", "crossOver", "crossUnder", "falling", "macd", "minusDI", "percentrank", "plusDI", "rising", "rsi"]
 
 
 def test_rising_falling_percentrank_within_the_epsilon():

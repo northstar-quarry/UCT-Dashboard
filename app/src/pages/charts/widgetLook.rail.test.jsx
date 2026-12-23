@@ -49,10 +49,12 @@ describe('every note widget that has a twin on the board follows it', () => {
   const twins = fs.readdirSync(dir).filter((f) => /Embed\.jsx$/.test(f))
     .map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')])
     .filter(([, s]) => /charts\/widgets\/\w+Widget'|\.\/FrozenList'/.test(s))
+    // the one host of the kinds in boardLists.js / boardPlots.js
+    .concat([['FrozenBoardWidget.jsx', fs.readFileSync(path.join(dir, 'FrozenBoardWidget.jsx'), 'utf8')]])
   it('CONTROL: the folder was read', () => { expect(twins.map(([f]) => f)).toEqual(expect.arrayContaining(['IndexesEmbed.jsx', 'WatchlistEmbed.jsx'])) })
   it.each(twins)('%s', (f, s) => {
     if (OWN_PREF[f]) { expect(WIDGET_GLOBAL_PREF_KEYS[OWN_PREF[f]]).toBeTruthy(); return }
-    expect(s).toMatch(/const look = use(BoardWidgetLook\('\w+'\)|ThemesLook\(\))/)
+    expect(s).toMatch(/const look = use(BoardWidgetLook\((?:'\w+'|type)\)|ThemesLook\(\))/)
     expect(s).toMatch(/look=\{look\}|settings: look/)
   })
 })
