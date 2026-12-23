@@ -17260,7 +17260,10 @@ export class Resolver {
    *  out of `requestTargetOf`, never copied, so `securityDeclineReason` names a
    *  lower-timeframe look-ahead from the same reading. */
   requestLookaheadOf(args, placed) {
-    let live = false
+    // ⭐⭐⭐ ENGINE 135 — IN PINE v1 AND v2 LOOK-AHEAD IS ON UNLESS A SCRIPT SAYS OTHERWISE (`hist-check-37`, NYSE:RDDT 1D, a
+    // v2 script: `security(tickerid, "W", close)` is the week's last close from the week's first bar, 692 of 692 bars, `"M"`
+    // likewise; TradingView's v3 migration guide names the same default). ⚰️ Read as off, the plot was the week before's.
+    let live = this.pineVersion === 1 || this.pineVersion === 2 || this.pineV1
     let sawLookahead = false
     for (const a of args) {
       if (!a) continue
@@ -17271,7 +17274,7 @@ export class Resolver {
       if (!isLookahead) continue
       sawLookahead = true
       if (spelled === 'barmerge.lookahead_on') { live = true; continue }
-      if (spelled === 'barmerge.lookahead_off') continue
+      if (spelled === 'barmerge.lookahead_off') { live = false; continue }
 
       // ⭐⭐ PINE'S OWN BOOLEAN SPELLING. v1–v3 wrote `lookahead=true`, and v4
       // still compiles it — the migration RENAMED the constant, it did not
@@ -17291,7 +17294,7 @@ export class Resolver {
       // drift apart, and a numeric literal stays refused.
       const keyword = v && v.tok ? v.tok.value : null
       if (keyword === 'true') { live = true; continue }
-      if (keyword === 'false') continue
+      if (keyword === 'false') { live = false; continue }
 
       // ⭐⭐ REQ (coverage unit, 2026-11-16) — THE CONSTANT WRITTEN THROUGH A PLAIN BINDING.
       // `ilookahead = barmerge.lookahead_on` then `lookahead = ilookahead` is the same request as
@@ -17305,7 +17308,7 @@ export class Resolver {
       // stays refused; Q-REQ2 (`capture-queue-2026-11-16-request-security.md`) is the probe that parts them.
       const through = a.name === 'lookahead' ? this.builtinNameThrough(v) : null
       if (through === 'barmerge.lookahead_on') { live = true; continue }
-      if (through === 'barmerge.lookahead_off') continue
+      if (through === 'barmerge.lookahead_off') { live = false; continue }
 
       // ⛔ ANYTHING ELSE STILL DECLINES THE WHOLE CALL. This admits the two
       // declared constants and the two keywords Pine spells them with — never

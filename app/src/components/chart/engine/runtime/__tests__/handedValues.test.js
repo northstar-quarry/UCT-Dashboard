@@ -63,6 +63,12 @@ plot(str.tostring(Side.down) == "down" ? 1 : 0)
 plot(str.length(str.tostring(none)))`, opts)
       expect([a[5], b[5], c[5]]).toEqual([1, 1, 0])
     })
+    it('prints its title inside a function that takes anything', () => {
+      const [u, d] = run(`${SIDE}say(x) => str.tostring(x)
+plot(say(Side.up) == "Up bar" ? 1 : 0)
+plot(say(now) == "down" or say(now) == "Up bar" ? 1 : 0)`, opts)
+      expect([u[5], d[5]]).toEqual([1, 1])
+    })
     it('⛔ is no text and no number: the engine\'s own key is never shown', () => {
       for (const use of ['plot(str.length(now))', 'plot(str.contains(now, "x") ? 1 : 0)', 'plot(now > Side.up ? 1 : 0)', ...(name === 'drawing' ? ['label.new(bar_index, 1, now)\nplot(close)'] : [])]) {
         const r = build(SIDE + use, opts)

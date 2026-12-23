@@ -16,8 +16,8 @@
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
    "from": "          if (l === null && r !== null && free(node.left)) l = r\n",
    "to": "",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
-   "expectRed": "through a function"
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.printedValues.test.js",
+   "expectRed": "hist-check-35"
   },
   {
    "id": "HV3",
@@ -35,7 +35,7 @@
    "from": "v.startsWith('\\u0001enum:') ? v.slice(v.lastIndexOf('\\u0001') + 1) : v)",
    "to": "v)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
-   "expectRed": "prints its title"
+   "expectRed": "inside a function that takes anything"
   },
   {
    "id": "HV5",

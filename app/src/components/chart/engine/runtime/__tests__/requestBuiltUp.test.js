@@ -69,6 +69,12 @@ describe('the lines that build a requested value run on the requested bars', () 
     for (const e of ['ta.wma(a, 5) + ta.mom(a, 3)', 'ta.percentrank(a, 10)', 'ta.cci(a, 8)', 'ta.vwma(a, 6)', 'ta.linreg(a, 7, 1)', 'ta.stoch(a, high, low, 9)', 'ta.rsi(a, 5)',
       'ta.bbw(a, 9, 2)', 'ta.tsi(a, 4, 9)', 'ta.stdev(a, 6)', 'ta.barssince(a > a[1])', 'ta.valuewhen(a > a[1], close, 2)', 'ta.hma(a, 9)', 'ta.alma(a, 9, 0.85, 6)', 'ta.crossover(a, close) ? 1 : 0', 'ta.atr(5) + a']) check(base, e)
   })
+  for (const [name, body] of [['a window', 'e := ta.sma(close, 3)'], ['an average', 'e := ta.ema(close, 3) + ta.rsi(high, 4)'], ['a change', 'e := ta.change(close) + ta.mom(low, 2)'],
+    ['a price some bars back', 'e := close[2] - high[1]'], ['its own past', 'e := nz(e[1]) * 0.5 + close'], ['an expression some bars back', 'e := (high - low)[2] * 3'],
+    ['a true range average', 'e := ta.atr(4)'], ['a function that keeps a value', 'e := f(close)'], ['a count since', 'e := ta.barssince(close > high[1])'],
+    ['an extreme', 'e := ta.highest(5) - ta.lowest(low, 4)'], ['a volume average', 'e := ta.vwma(close, 3)'], ['a linear fit', 'e := ta.linreg(close, 4, 0)']]) {
+    it(`${name} inside a block that runs on some bars`, () => check(['f(x) =>', '    var float acc = 0.0', '    acc := acc * 0.5 + x', '    acc', 'var float e = 0.0', 'if close > open', `    ${body}`], 'e'))
+  }
   it('v4', () => check(['a = 0.0', 'a := nz(a[1]) * 0.9 + close * 0.1', 'fast = ema(a, 3)', 'macd = fast - sma(a, 7)'], 'macd', 4))
   it('v6', () => check(['var int run = 0', 'if close > close[1]', '    run += 1', 'else', '    run := 0'], 'run + ta.sma(run, 2)', 6))
   it('through a function whose value is a parameter, and one that passes it on', () => {
@@ -92,7 +98,7 @@ describe('⛔ refused by name', () => {
     expect(JSON.stringify([r.reason, r.declined])).toMatch(re)
   }
   it('a built-in that looks back inside a block, a list, a request inside it, a name of the block', () => {
-    refused(/looks back inside a block/, 'float e = 0.0', 'if close > open', '    e := ta.sma(close, 3)', 'plot(request.security("SPY", timeframe.period, e))')
+    refused(/looks back inside a loop/, 'float e = 0.0', 'for i = 0 to 2', '    e := e + ta.sma(close, 3)', 'plot(request.security("SPY", timeframe.period, e))')
     refused(/holds a array/, 'var a = array.new<float>()', 'a.push(close)', 'plot(request.security("SPY", timeframe.period, array.sum(a)))')
     refused(/asks for other bars/, 'float e = 0.0', 'e := request.security("QQQ", timeframe.period, close)', 'plot(request.security("SPY", timeframe.period, e))')
   })

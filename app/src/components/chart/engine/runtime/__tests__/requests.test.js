@@ -170,7 +170,7 @@ describe('request.security', () => {
       + 'plot(s)\n', {}, { limits: { REQUEST_COUNT: 2 } })).toThrow(/REQUEST_COUNT/)
   })
 
-  it("⛔ a request over THIS script's own state is refused BY NAME", () => {
+  it("⛔ a request over THIS script's own state is never this chart's value: what cannot be built there is refused BY NAME", () => {
     // ⛔⛔ The expression runs in ANOTHER symbol's context, where a `var`
     // belonging to this chart's run has no meaning. Carrying its value across
     // would answer with one symbol's state under another symbol's heading —
@@ -179,9 +179,11 @@ describe('request.security', () => {
     // ⚠️ Found unproven here by a mutation run: the rule was railed in
     // `pointwise.test.js` and nothing in THIS file could see it, so the file
     // that owns requests could not show its own guard firing.
+    // (engine 135: state the script builds from bars IS built there, `requestBuiltUp.test.js`; a list it fills is not)
     const r = refusalOf(
-      'var float x = 0.0\n'
-      + 'x := close\n'
+      'var a = array.new<float>()\n'
+      + 'array.push(a, close)\n'
+      + 'x = array.sum(a)\n'
       + 'y = request.security("OTHER", "D", x)\n'
       + 'plot(y)\n')
     expect(r.guard).toBe('runtime:request-with-state')
