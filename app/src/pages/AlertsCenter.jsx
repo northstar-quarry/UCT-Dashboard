@@ -27,6 +27,7 @@ import { useTickerHub } from '../components/mobile/TickerHubContext'
 import useMediaQuery from '../hooks/useMediaQuery'
 import { MQ } from '../styles/breakpoints'
 import { quoteNumber, quotePrice } from '../lib/presentation/quoteFormat'
+import { etDate, etTime } from '../lib/presentation/marketTime'
 import styles from './AlertsCenter.module.css'
 
 export const ALERTS_LIST_KEY = ALL_ALERTS_KEY
@@ -37,10 +38,8 @@ const fetcher = (url) => fetch(url, { credentials: 'same-origin' })
 
 // lib/presentation/quoteFormat: "$1,234.56", "$0.0045", the same text as every other phone screen.
 const money = (v) => quotePrice(quoteNumber(v), { dollar: true })
-const day = (iso) => {
-  const d = iso ? new Date(iso) : null
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
-}
+// When it went off, in the market's time with its zone: "Dec 22 at 9:32 AM ET" (it said the day only, with no zone).
+const day = (iso) => (etDate(iso) ? `${etDate(iso)} at ${etTime(iso)}` : '')
 
 /** Armed first (newest first), then the ones that went off (most recent first), then the expired ones (the most
  *  recently ended first). Pure but for the clock an expiry is read against. */
