@@ -394,3 +394,45 @@ def test_the_header_shows_the_newest_price_between_two_full_quotes(monkeypatch, 
     assert q["price"] == 142.0 == fl.latest(PAIR)["price"] and q["state"] == "fresh" and q["live_poll_ms"] == 1000
     assert q["change_pct"] == pytest.approx(100 * 47.0 / 95.0) and q["change"] == 47.0
     assert q["day_high"] == 142.0 and q["day_low"] == 90.0 and q["source"] == "FMP" and "attribution" not in q
+
+
+# ── the refresh stays cheap ─────────────────────────────────────────────────────────────────────────────────
+
+def _slow_trim(series):
+    """The guard as it was written first: every bar judged in full."""
+    out = [dict(b) for b in series]
+    for i in range(1, len(series) - 1):
+        b, near = series[i], (series[i - 1], series[i + 1])
+        hi = max(b["o"], b["c"], *(n["h"] for n in near))
+        lo = min(b["o"], b["c"], *(n["l"] for n in near))
+        if b["h"] >= hi * cb.LONE_PRINT_X:
+            out[i]["h"] = hi
+        if b["l"] * cb.LONE_PRINT_X <= lo:
+            out[i]["l"] = lo
+    return out
+
+
+def test_the_quick_lone_print_check_trims_what_the_full_one_does():
+    import random
+    rnd = random.Random(7)
+    trimmed = 0
+    for _ in range(60):
+        rows = []
+        for i in range(40):
+            o, c = rnd.uniform(1, 3), rnd.uniform(1, 3)
+            up = rnd.choice((1.0, 1.0, 1.2, 9.0, 12.0, 60.0))
+            down = rnd.choice((1.0, 1.0, 1.2, 9.0, 12.0, 60.0))
+            rows.append({"t": 1000 + 60 * i, "o": o, "h": max(o, c) * up, "l": min(o, c) / down, "c": c, "v": 1.0})
+        got = cb._trim_lone_prints(rows)
+        assert got == _slow_trim(rows)
+        trimmed += got != rows
+    assert trimmed > 20                                     # the corpus really holds such wicks
+
+
+def test_the_oldest_packed_bar_is_judged_against_its_neighbour():
+    rows = minutes(cb.PACKED_ROWS + 5, NOW)
+    rows[5] = {**rows[5], "h": rows[5]["c"] * 50}           # the oldest of the rows memory keeps
+    cb._pack("BTCUSD@1", {"saved_at": NOW, "series": rows})
+    got = cb._unpack("BTCUSD@1", cb.PACKED_ROWS)["series"]
+    assert len(got) == cb.PACKED_ROWS and got[0]["t"] == rows[5]["t"]
+    assert got[0]["h"] == max(rows[4]["h"], rows[6]["h"], rows[5]["o"], rows[5]["c"])

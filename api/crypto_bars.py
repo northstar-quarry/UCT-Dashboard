@@ -744,7 +744,10 @@ def _trim_lone_prints(series: List[dict]) -> List[dict]:
     ⛔ NOT the stock guard's 1.4: on coins those wicks are mostly real (INJ 14.75, KNC, IOTX, KAVA, TRB: the same high
     on Coinbase). Measured over 127 coins' whole history: 10 trims 7 candles, none of them one Coinbase shows."""
     out = None
-    for i in range(1, len(series) - 1):
+    # (a bar whose high is under LONE_PRINT_X times its low cannot have such a wick: one comparison a bar, 3.4 ms -> 0.3)
+    for i in [i for i, b in enumerate(series) if b["h"] >= b["l"] * LONE_PRINT_X]:
+        if not 0 < i < len(series) - 1:
+            continue
         b = series[i]
         hi, lo = max(b["o"], b["c"]), min(b["o"], b["c"])
         if b["h"] < hi * LONE_PRINT_X and b["l"] * LONE_PRINT_X > lo:
@@ -769,8 +772,9 @@ def _pack(key: str, entry: dict) -> None:
     """Keep the newest rows of `entry` packed. A row that does not fit six numbers: nothing is kept (the file serves)."""
     keep = PACKED_ROWS if "@" in key else PACKED_DAILY_ROWS
     try:
-        series = _trim_lone_prints(entry.get("series") or [])
-        rows = series[-keep:]
+        series = entry.get("series") or []
+        # (one row more than is kept: the oldest packed bar is judged against its neighbour, as in the whole series)
+        rows = _trim_lone_prints(series[-keep - 1:])[-keep:]
         flat = array("d", [b[f] for b in rows for f in _FIELDS])
     except (KeyError, TypeError):
         with _lock:
