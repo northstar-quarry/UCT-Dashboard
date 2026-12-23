@@ -199,14 +199,26 @@ def test_the_builders_are_the_fixtures_own_trees():
 # --------------------------------------------------------------------------- #
 
 #: (bars key, opts) exactly as each consumer calls ``interpret``:
-#:   alert_user_series.py      ``interpret(tree, bars, inputs)``            -- no opts
-#:   scan_evaluator.py         ``opts={"tf": tf_code, ...}`` over bars_sqlite ints
-#:   screener/backtest.py      ISO dates from ``_fmt_sqlite_bars``, no opts
+#: ⚰️ until 2026-12-23: the alert and the screen backtest said no timeframe, and a bars_sqlite int was no date. They say it
+#: now (``timeframe_opts_for``) and it is one (``bar_date_key``): ``test_every_server_consumer_answers_what_the_chart_does``.
+#: What is still withheld is a lane that says no timeframe, and bars that hold no time.
 CONSUMER_CONTEXTS = {
-    "a user-series alert": ("dateInts", None),
-    "the scan sweep": ("dateInts", {"tf": "D"}),
-    "the screen backtest": ("weekdays", None),
+    "store dates, no timeframe": ("dateInts", None),
+    "bars that hold no time": ("noTime", {"tf": "D"}),
+    "text dates, no timeframe": ("weekdays", None),
 }
+
+
+@pytest.mark.parametrize("reader", ["na(W)", "change(W)", "na(closeW)", "D", "hour of day"])
+def test_every_server_consumer_answers_what_the_chart_does(reader):
+    doc = _doc()
+    tree = ({"type": "series", "name": "hour"} if reader == "hour of day"
+            else next(c["ast"] for c in doc["cases"] if c["pine"] == reader))
+    opts = ai.timeframe_opts_for(tree, "D")
+    assert opts == {"tf": "D"} and ai.timeframe_opts_for({"type": "series", "name": "close"}, "D") == {}
+    ints = ai.interpret(tree, doc["bars"]["dateInts"], {}, opts=opts)
+    assert ints == ai.interpret(tree, doc["bars"]["dateText"], {}, opts={"tf": "D"})
+    assert sum(v is not None for v in ints) >= len(ints) - 1
 
 
 @pytest.mark.parametrize("consumer", sorted(CONSUMER_CONTEXTS))
@@ -285,19 +297,12 @@ def test_one_weekend_bar_is_enough(weekend_day):
 
 
 def test_bars_with_no_readable_clock_are_withheld_whole_and_named():
-    """A date NUMBER carries no clock, so whether the symbol trades weekends cannot
-    be told -- and ``tf_live`` resamples such bars by their date all the same.
-    Without the rule the sweep read ``time_close("W")`` on its newest bar."""
+    """A number that is no time carries no clock, so whether the symbol trades weekends cannot be told."""
     doc = _doc()
-    bars = doc["bars"]["dateInts"]
+    bars = doc["bars"]["noTime"]
     for reader in ("na(W)", "na(closeW)"):
         tree = next(c["ast"] for c in doc["cases"] if c["pine"] == reader)
         sink: dict = {}
         got = ai.interpret(tree, bars, {}, opts={"tf": "D", "chartClockSink": sink})
         assert all(v is None for v in got), reader
         assert sorted(sink) == ["time-clock:unreadable"], reader
-    # CONTROL -- the unmasked period close IS computable on those bars (the resample
-    # reads their dates), which is exactly why it has to be withheld by rule
-    close = next(c["ast"] for c in doc["cases"] if c["pine"] == "closeW")
-    raw = ai._interpret_column(close, bars, {}, None, None, {"tf": "D"})
-    assert any(not math.isnan(v) for v in raw)
