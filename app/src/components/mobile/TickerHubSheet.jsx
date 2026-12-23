@@ -131,9 +131,12 @@ function TickerHubBody({ sym, onClose }) {
 
   // Lane SH: Siri / the Shortcuts app's "Set a price alert" opened this hub (lib/hubAlert.js): the form opens filled in,
   // and the member presses Set. An `auto` side waits for the live price (lib/hubLink.js takeHubAlert picks it).
+  // `open` is also how a request reaches a hub already showing this ticker, or an `auto` one whose price never came.
   useEffect(() => {
-    const a = takeHubAlert(sym, live?.price)
-    if (a) { setAlertPrice(a.price); setAlertDir(a.side); setAlertOpen(true) }
+    const open = (a) => { setAlertPrice(a.price); setAlertDir(a.side); setAlertOpen(true) }
+    const a = takeHubAlert(sym, live?.price, open)
+    if (a) open(a)
+    return () => takeHubAlert()
   }, [sym, live?.price])
 
   const go = (to) => { onClose(); navigate(to) }
@@ -307,6 +310,7 @@ function TickerHubBody({ sym, onClose }) {
         {alertOpen && (
           <div className={styles.alertForm}>
             <Select aria-label="Alert direction" className={styles.alertSel} value={alertDir} onChange={(e) => setAlertDir(e.target.value)}>
+              {!alertDir && <option value="">Above or below?</option>}
               <option value="above">Above</option>
               <option value="below">Below</option>
             </Select>
@@ -322,7 +326,7 @@ function TickerHubBody({ sym, onClose }) {
             <button
               type="button"
               className={styles.alertSet}
-              disabled={!alertPrice || parseFloat(alertPrice) <= 0}
+              disabled={!alertDir || !alertPrice || parseFloat(alertPrice) <= 0}
               onClick={submitAlert}
             >Set</button>
           </div>

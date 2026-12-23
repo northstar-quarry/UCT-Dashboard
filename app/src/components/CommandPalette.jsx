@@ -213,7 +213,7 @@ export function rowAriaLabel(r) {
   // QA pass 2 (2026-12-21): a touch screen (no hover: the phone and iPad apps, a phone browser) has no Ctrl or Cmd
   // key, so the row says only what a tap does. Read at render: the palette re-renders its rows on every keystroke.
   const touch = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches
-  return `${r.ticker}${r.name ? ` — ${r.name}` : ''}. ${touch ? 'Opens Research.' : 'Enter for Research, Ctrl or Cmd Enter for Ask the UCT Agent.'}`
+  return `${r.ticker}${r.name ? ` — ${r.name}` : ''}. ${touch ? 'Opens Research.' : 'Enter for Research, Ctrl or Cmd Enter for Ask the UCT Agent, Right arrow to flag or set an alert.'}`
 }
 
 /**
@@ -405,10 +405,11 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
         // Single-field palette — keep focus pinned to the input rather than
         // leaking Tab through to the page underneath.
         e.preventDefault()
-        inputRef.current?.focus()
+        // Tab also walks the highlighted row's ☆ / 🔔 and its open alert form (the kit, paletteRowKeys.js)
+        if (!kit?.paletteTab(e)) inputRef.current?.focus()
       },
     })
-  }, [open])
+  }, [open, kit])
 
   // ── Debounced search against the existing /api/ticker-search — no new
   //    backend, no chip filter (defaults to all types). ──────────────────
@@ -779,6 +780,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   }
 
   const onInputKeyDown = (e) => {
+    if (kit?.inputToRowActions(e)) return // → at the end of the text: the highlighted row's ☆ / 🔔
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       moveHighlight(Math.min(displayRows.length - 1, activeIdx + 1))
@@ -892,6 +894,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
                 <li><kbd>↑</kbd><kbd>↓</kbd> navigate results</li>
                 <li><kbd>↵</kbd> open the selected note, or the selected or typed symbol&apos;s research page</li>
                 <li><kbd>Ctrl</kbd>/<kbd>⌘</kbd><kbd>↵</kbd> ask the UCT Agent about the selected or typed symbol</li>
+                <li><kbd>→</kbd> or <kbd>Tab</kbd> flag the selected symbol or set an alert</li>
                 <li><kbd>Esc</kbd> close</li>
                 <li><kbd>Ctrl</kbd>/<kbd>⌘</kbd><kbd>K</kbd> reopen this from anywhere in the Terminal</li>
                 {terminalOpen && <li>Terminal commands work here too: <kbd>NVDA GP</kbd>, <kbd>@B AAPL</kbd>, <kbd>ASK why is SMH down</kbd>. <kbd>`</kbd> jumps to the Terminal command line.</li>}
