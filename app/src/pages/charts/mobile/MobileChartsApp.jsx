@@ -41,7 +41,7 @@ import { useVersionHistoryAvailable } from '../VersionHistory'
 import useTracings from '../../../components/chart/useTracings'
 import { tracingLabel } from '../../../components/chart/drawingsStore'
 import { listRecents, pushRecent } from './mobileRecents'
-import { setQuickActionSymbols, haptic, hasNativeCapability, lockLandscape, unlockOrientation, systemSearchViewed } from '../../../lib/nativeBridge'
+import { setQuickActionSymbols, haptic, hasNativeCapability, lockLandscape, unlockOrientation, systemSearch } from '../../../lib/nativeBridge'
 import { registerOfflineChart } from '../../../lib/offlineSnapshot'
 import { watchlistOrder, stepThrough } from '../../../lib/watchlistOrder'
 import { useFlagged } from '../../../hooks/useFlagged'
@@ -465,7 +465,7 @@ export default function MobileChartsApp({
     // The phone app's long-press icon menu shows the last 2 viewed symbols (owner decision D4; the shell keeps real
     // tickers only, at most 2). A no-op in a browser.
     setQuickActionSymbols(pushRecent(t))
-    systemSearchViewed(t) // uct-ios v13: it joins the phone's search (Spotlight / launcher shortcuts); a no-op elsewhere
+    systemSearch('viewed', t) // uct-ios v13: it joins the phone's search (Spotlight / launcher shortcuts); a no-op elsewhere
     setSheet(null)
   }, [color, setGroupSym])
   // Swipe the symbol strip (Lane Y5 / X9): a review walks its own set; otherwise the watchlist the member last had

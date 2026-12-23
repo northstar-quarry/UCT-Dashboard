@@ -80,7 +80,7 @@ test('an alert instruction is handed over for its ticker and leaves the URL', ()
   at('/today?hub=nvda&alert=below:150&x=1')
   expect(seen).toEqual({ path: '/today', search: '?x=1', hash: '', sym: 'NVDA' })
   expect(takeHubAlert('AMD')).toBeNull()
-  expect(takeHubAlert('NVDA')).toEqual({ sym: 'NVDA', side: 'below', price: '150' })
+  expect(takeHubAlert('NVDA')).toEqual({ side: 'below', price: '150' })
   expect(takeHubAlert('NVDA')).toBeNull() // once
 })
 

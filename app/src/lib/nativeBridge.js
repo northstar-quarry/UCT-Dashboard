@@ -287,15 +287,14 @@ export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickAc
 /** The member changed something a Home Screen widget shows (a watchlist edit): the phone app refreshes its widgets
  *  (bridge v5 `widgets`; the shell coalesces, carries no data). A no-op everywhere else. */
 export const reloadNativeWidgets = () => fire('widgets', 'widgets.reload')
-export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]); clearSystemSearch() }
+export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]); systemSearch('clear') }
 
 // The phone's own search (bridge v13, capability `system-search`). No-ops in a browser, the desktop app and an older app.
-/** The member opened this ticker ('NVDA' or { symbol, name }): it joins Spotlight / the launcher's recent shortcuts. */
-export const systemSearchViewed = (entry) => fire('system-search', 'systemSearch.viewed', [entry])
-/** Every symbol on the member's lists ([{ symbol, name? }] or ['NVDA']), for Spotlight. [] empties it. */
-export const setSystemSearchWatchlist = (items) => fire('system-search', 'systemSearch.setWatchlist', [Array.isArray(items) ? items : []])
-/** Sign-out, account deletion: the member's stocks leave the phone's search. */
-export const clearSystemSearch = () => fire('system-search', 'systemSearch.clear')
+// ONE door, the operation named by the caller, so the eager chunk pays for one function (the Notebook first-open byte
+// budget): systemSearch('viewed', 'NVDA' | { symbol, name }) - it joins Spotlight / the launcher's recent shortcuts;
+// systemSearch('setWatchlist', [{ symbol, name? }]) - every symbol on the member's lists, [] empties it;
+// systemSearch('clear') - sign-out, account deletion: the member's stocks leave the phone's search.
+export const systemSearch = (op, ...args) => fire('system-search', 'systemSearch.' + op, args)
 
 // The lock-screen watch (bridge v7, capability `live-activity`; uct-ios docs/live-activity.md). Every call answers
 // null (or a no-op) in a browser, the desktop app and a phone app older than v7: callers go through

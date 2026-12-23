@@ -3,7 +3,7 @@ import useSWR from 'swr'
 import { useAuth } from '../../context/AuthContext'
 import { useFlagged } from '../../hooks/useFlagged'
 import { USER_LISTS_URL, userListRows, userListsFetcher } from '../../hooks/useUserTickerSet'
-import { setSystemSearchWatchlist, systemSearchViewed } from '../../lib/nativeBridge'
+import { systemSearch } from '../../lib/nativeBridge'
 import { useTickerHub } from './TickerHubContext'
 
 /** How long the lists must hold still before the phone's index is rewritten (a burst of edits = one write). */
@@ -48,7 +48,7 @@ export default function SystemSearchIndexer() {
   })
 
   useEffect(() => {
-    if (signedIn && sym) systemSearchViewed(sym)
+    if (signedIn && sym) systemSearch('viewed', sym)
   }, [signedIn, sym])
 
   useEffect(() => {
@@ -58,7 +58,7 @@ export default function SystemSearchIndexer() {
       const key = JSON.stringify(items)
       if (key === lastSent) return // nothing new for the index
       lastSent = key
-      setSystemSearchWatchlist(items)
+      systemSearch('setWatchlist', items)
     }, WATCHLIST_SETTLE_MS)
     return () => clearTimeout(t)
   }, [signedIn, lists, flagged])

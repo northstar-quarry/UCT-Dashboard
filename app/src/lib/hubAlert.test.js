@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { readHubAlert, stripHubAlert } from './hubAlert'
+import { hubAlertReader, readHubAlert, stripHubAlert } from './hubAlert'
 
 // The spelling uct-ios UCTAppLinks.priceAlert writes (its Linux tests pin the other side).
 describe('the alert= instruction of a hub link', () => {
@@ -21,5 +21,22 @@ describe('the alert= instruction of a hub link', () => {
   test('stripped like the hub param', () => {
     expect(stripHubAlert('?alert=above:150')).toBe('')
     expect(stripHubAlert('?a=1&alert=auto')).toBe('?a=1')
+  })
+})
+
+describe('the hub sheet reader', () => {
+  test('once, for its ticker only', () => {
+    const take = hubAlertReader({ sym: 'NVDA', side: 'below', price: '150' })
+    expect(take('AMD', 10)).toBeNull()
+    expect(take('NVDA')).toEqual({ side: 'below', price: '150' })
+    expect(take('NVDA')).toBeNull()
+    expect(hubAlertReader(null)('NVDA', 1)).toBeNull()
+  })
+  test('auto with a level waits for the price, then picks the side', () => {
+    const take = hubAlertReader({ sym: 'NVDA', side: 'auto', price: '150' })
+    expect(take('NVDA')).toBeNull()
+    expect(take('NVDA', 180)).toEqual({ side: 'below', price: '150' })
+    expect(hubAlertReader({ sym: 'X', side: 'auto', price: '150' })('X', 150)).toEqual({ side: 'above', price: '150' })
+    expect(hubAlertReader({ sym: 'X', side: 'auto', price: '' })('X')).toEqual({ side: 'above', price: '' })
   })
 })

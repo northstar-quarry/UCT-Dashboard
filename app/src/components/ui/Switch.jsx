@@ -49,13 +49,10 @@ export default function Switch({
   onClick,
   ...rest
 }) {
-  const click = (e) => {
-    onClick?.(e)
-    if (!e.defaultPrevented) hapticTap()
-  }
+
   const cls = [className, checked ? checkedClassName : null].filter(Boolean).join(' ')
   return (
-    <button type="button" role="switch" aria-checked={checked} className={cls || undefined} {...rest} onClick={click}>
+    <button type="button" role="switch" aria-checked={checked} className={cls || undefined} {...rest} onClick={(e) => { onClick?.(e); e.defaultPrevented || hapticTap() }}>
       {knob === false ? children : <span className={knobClassName} />}
     </button>
   )

@@ -1,6 +1,6 @@
 // Lane SH (uct-ios bridge v13): Siri / the Shortcuts app's "Set a price alert" opens the hub with its alert form filled
 // in (TickerHubUrlDoor -> lib/hubLink setHubAlert -> here). ⛔ Nothing is created until the member presses Set, and a
-// set alert is felt (success), a refused one too (warning): the same cues as the chart's alert sheet.
+// set alert is felt (success), the same cue as the chart's alert sheet.
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { vi, test, expect, beforeEach } from 'vitest'
@@ -20,7 +20,9 @@ vi.mock('./haptics', () => {
 
 import { TickerHubProvider, useTickerHub } from './TickerHubContext'
 import TickerHubSheet from './TickerHubSheet'
-import { setHubAlert } from '../../lib/hubLink'
+import { setHubAlertReader } from '../../lib/hubLink'
+import { hubAlertReader } from '../../lib/hubAlert'
+const setHubAlert = (a) => setHubAlertReader(hubAlertReader(a))
 
 function Open({ sym }) {
   const { openTicker } = useTickerHub()
@@ -54,6 +56,18 @@ test('the request is for one ticker, once', () => {
   expect(screen.queryByPlaceholderText('$ price')).toBeNull() // another ticker's request opens nothing here
 })
 
+test('auto with a level waits for the live price, then picks the side', () => {
+  setHubAlert({ sym: 'NVDA', side: 'auto', price: '150' })
+  const v = mount()
+  fireEvent.click(screen.getByText('open NVDA'))
+  expect(screen.queryByPlaceholderText('$ price')).toBeNull()
+  M.prices = { NVDA: { price: 120 } }
+  v.rerender(<MemoryRouter><TickerHubProvider><Open sym="NVDA" /><TickerHubSheet /></TickerHubProvider></MemoryRouter>)
+  expect(screen.getByPlaceholderText('$ price').value).toBe('150')
+  expect(screen.getByLabelText('Alert direction').value).toBe('above')
+  v.unmount()
+})
+
 test('auto picks the side from the live price', () => {
   M.prices = { NVDA: { price: 180 } }
   setHubAlert({ sym: 'NVDA', side: 'auto', price: '150' })
@@ -62,7 +76,7 @@ test('auto picks the side from the live price', () => {
   expect(screen.getByLabelText('Alert direction').value).toBe('below')
 })
 
-test('pressing Set creates it once and is felt; a refusal is felt as a warning', async () => {
+test('pressing Set creates it once and is felt', async () => {
   setHubAlert({ sym: 'NVDA', side: 'above', price: '200' })
   mount()
   fireEvent.click(screen.getByText('open NVDA'))
