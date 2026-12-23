@@ -644,18 +644,23 @@ def price_shows_no_split(gap: dict, cik: int, days: list, closes: dict) -> bool:
     return fall < math.sqrt(gap["k"])
 
 
-def symbol_taken_on(ref_p, ref_o, cik: int, days_o: list, days_p: list) -> date | None:
-    """The day security O took over the symbol P that another company used before (M3.4), or None: both records are this
-    CIK's with the same share-class FIGI, P's latest ticker_change is to P, O's rows end within 10 days before it, and P
-    has rows from before it."""
+def renamed_on(ref_p, ref_o, cik: int) -> date | None:
+    """The day this CIK's security moved from symbol O to P: one share-class FIGI on both records, P's latest
+    ticker_change to P (M3.4)."""
     if not (ref_p and ref_o and ref_p.share_class_figi and ref_p.share_class_figi == ref_o.share_class_figi):
         return None
     if any(r_.cik is None or int(r_.cik) != int(cik) for r_ in (ref_p, ref_o)):
         return None
-    evs = [e[0] for e in ref_p.events or [] if e[1] == "ticker_change" and e[2] == ref_p.ticker and e[0]]
-    if not (evs and days_o and days_p):
+    return max((e[0] for e in ref_p.events or [] if e[1] == "ticker_change" and e[2] == ref_p.ticker and e[0]), default=None)
+
+
+def symbol_taken_on(ref_p, ref_o, cik: int, days_o: list, days_p: list) -> date | None:
+    """The day security O took over the symbol P that another company used before (M3.4), or None: both records are this
+    CIK's with the same share-class FIGI, P's latest ticker_change is to P, O's rows end within 10 days before it, and P
+    has rows from before it."""
+    e = renamed_on(ref_p, ref_o, cik)
+    if not (e and days_o and days_p):
         return None
-    e = max(evs)
     ok = days_o[-1] < e and (e - days_o[-1]).days <= 10 and days_p[0] < e <= days_p[-1]
     return e if ok else None
 
@@ -1107,6 +1112,11 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                 if not days:
                     continue
             else:
+                # M3.4: `last` is the last ACCEPTED run that saw the symbol; the security's own rows go on to the day it was renamed
+                ren_ = max((e_ for e_ in (renamed_on(D.ref.get(p_, (None, []))[0], ref, cik) for p_ in current if p_ != t) if e_),
+                           default=None)
+                if ren_ is not None and ren_ > last:
+                    last = ren_ - timedelta(days=1)
                 after = sum(1 for d in days if d > last)
                 days = [d for d in days if d <= last]
                 closes = {d: closes[d] for d in days}

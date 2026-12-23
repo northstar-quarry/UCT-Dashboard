@@ -137,5 +137,6 @@ def test_a_symbol_taken_from_another_company_is_dated():
     assert Bd.symbol_taken_on(supn, Ref("INDV", cik=1625297, share_class_figi="G"), 1625297, o, p) is None   # another class
     assert Bd.symbol_taken_on(supn, Ref("INDV", cik=1625297), 1625297, o, p) is None                         # not recorded
     assert Bd.symbol_taken_on(supn, indv, 7, o, p) is None
+    assert Bd.renamed_on(supn, indv, 1625297) == date(2026, 11, 3) and Bd.renamed_on(indv, supn, 1625297) is None
     assert Bd.symbol_taken_on(supn, indv, 1625297, o + [date(2026, 11, 5)], p) is None                       # both still trade
     assert Bd.symbol_taken_on(supn, indv, 1625297, o, [date(2026, 11, 3)]) is None                           # nothing to cut
