@@ -4629,7 +4629,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const name = String(n.name || '')
       if (/^request\./.test(name)) return true      // as `lexArmHistory`: the requested symbol's own series
       if (fnByName.has(name)) {
-        if (fnArmHistory(name) && (n.inShortCircuit === true || !(ownFunctionRuns(name) || perRunFnServable(n, scope)))) return false
+        if (fnArmHistory(name) && !(ownFunctionRuns(name) || perRunFnServable(n, scope))) return false
       } else if (perRunName(perRunKey(n)) && Number(pineVersion) >= 4) {
         // (its arguments are read below, each by the same question)
       } else if (condClaimFor(n, 'arm', scope) || (Number(pineVersion) >= 6 && name.startsWith('ta.') && armServedName(name.slice(3)))) {
@@ -4745,16 +4745,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           Object.assign(node, op === 'and'
             ? { type: 'ternary', test: left, yes: right, no: lit(false) }
             : { type: 'ternary', test: left, yes: lit(true), no: right })
-          // ⛔ (2026-12-12) an own function's per-call-site state is captured in an `if` and a `?:` arm only
-          // (`vw-cond-own-function-v5` / `-v6`), never on the right of a v6 `and` / `or`: its calls there keep the
-          // by-name refusal (`ownFunctionRuns` is not asked for them)
-          const markShortCircuit = (n, d = 0) => {
-            if (!n || typeof n !== 'object' || d > 64) return
-            if (Array.isArray(n)) { n.forEach((x) => markShortCircuit(x, d + 1)); return }
-            if (n.type === 'call') n.inShortCircuit = true
-            for (const k of Object.keys(n)) if (k !== 'tok') markShortCircuit(n[k], d + 1)
-          }
-          markShortCircuit(right)
+          // (an own function there keeps its state per call site, as in a `?:` arm: `hist-check-10` `q_fn`)
           arms = [node.yes, node.no]; test = node.test
         } else { arms = [node.right]; test = node.left }
       }
@@ -4991,7 +4982,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const PER_RUN_OTHERS = new Set(['ta.cum', 'ta.barssince', 'ta.valuewhen', 'ta.crossover', 'ta.crossunder', 'ta.cross', 'ta.vwma', 'ta.atr',
     'ta.change', 'ta.mom', 'ta.roc', 'ta.tr', 'ta.wma', 'ta.hma', 'ta.swma', 'ta.percentrank', 'ta.cci', 'ta.mfi', 'ta.dev', 'ta.cog',
     'ta.alma', 'ta.linreg', 'ta.percentile_linear_interpolation', 'ta.percentile_nearest_rank', 'ta.mode', 'ta.range', 'ta.max', 'ta.min',
-    'ta.pivothigh', 'ta.pivotlow', 'supertrendvalue', 'supertrenddirection'])
+    'ta.pivothigh', 'ta.pivotlow', 'supertrendvalue', 'supertrenddirection', 'fixnan'])
   const perRunName = (name) => Object.prototype.hasOwnProperty.call(PER_RUN_WINDOWS, name)
     || Object.prototype.hasOwnProperty.call(PER_RUN_STEPS, name) || PER_RUN_OTHERS.has(name) || hasPerRunRecipe(name)
   /** The table's name for a call: Pine v4 writes them bare (`sma`, `sum`), and answers the same (`hist-check-7`). */
@@ -5086,6 +5077,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     switch (name) {
       // (the chart's own true range, whichever bars read it: `vw-cond-builtins` B06 / T06)
       case 'ta.tr': return column(columnOf(node, at))
+      // (the last value the CALL was given that is not `na`: `hist-check-10` `a_fix`, `r_fix`)
+      case 'fixnan': return args === 1 ? step('fixnanPine', 1, val(given[0])) : null
       case 'ta.cum': return args === 1 ? step('cumPine', 1, val(given[0])) : null
       case 'ta.barssince': return args === 1 ? step('barssincePine', 1, val(given[0])) : null
       case 'ta.valuewhen': {
