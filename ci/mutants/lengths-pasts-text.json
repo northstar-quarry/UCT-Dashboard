@@ -1,0 +1,231 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 135: lengths (an inexact division is cut where it is used; a length that changes from bar to bar), a global's past inside a function, a missing text, and `timeframe.change` of several months, read off `hist-check-41` to `-49` (NYSE:RDDT 1D). Each rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "LP1",
+   "mutant": "a global bound once, read at an offset in a function, is the bar before",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "&& (ab.owner === null || ab.owner === undefined) && !(ab.r4 > 0)) return true",
+   "to": "&& (ab.owner === null || ab.owner === undefined) && !(ab.r4 > 0)) return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "c1"
+  },
+  {
+   "id": "LP2",
+   "mutant": "the plain lane does not know such a global is the call's",
+   "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+   "from": "for (const n of names) if (n && n.kind === 'ident' && !n.member && !String(n.value).includes('.')) out.add(String(n.value))",
+   "to": "for (const n of names) if (n && n.kind === 'never') out.add(String(n.value))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "read by name"
+  },
+  {
+   "id": "LP3",
+   "mutant": "an offset the call site gives reads the bars",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "fn.rt5Lex || fn.rt5Global ||",
+   "to": "fn.rt5Lex ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "p44"
+  },
+  {
+   "id": "LP4",
+   "mutant": "a missing text is not the empty one in `==`",
+   "file": "app/src/components/chart/engine/runtime/text.js",
+   "from": "fn: (v) => (typeof v === 'string' ? v : '') },",
+   "to": "fn: (v) => (typeof v === 'string' ? v : '?') },",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "p19"
+  },
+  {
+   "id": "LP5",
+   "mutant": "`na(s)` of the empty text is false",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "return binary('==', heldText(given[0], scope), str(''))",
+   "to": "return binary('==', heldText(given[0], scope), str('?'))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "p1"
+  },
+  {
+   "id": "LP6",
+   "mutant": "a missing text handed to a text function stops the run",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "if (kind === 'string' && v !== v) v",
+   "to": "if (kind === 'string' && v !== v && b > 9) v",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "p2"
+  },
+  {
+   "id": "LP7",
+   "mutant": "a missing text joined by `+` stops the run",
+   "file": "app/src/components/chart/engine/runtime/vm.js",
+   "from": "if (x !== x) x = ''",
+   "to": "if (x !== x && false) x = ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "p23"
+  },
+  {
+   "id": "LP8",
+   "mutant": "`string s = na` is no text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(!atObjectDoor && written && written.kind === 'text' ? written : null)",
+   "to": "(!atObjectDoor && written && written.kind === 'never' ? written : null)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "p18"
+  },
+  {
+   "id": "LP9",
+   "mutant": "a block of months turns every month",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "return cOp('?:', [clockLeaf('isfirst'), cNum(0), cOp('?:', [clockLeaf('monthfirst'), turned, clockLeaf('monthfirst')])])",
+   "to": "return cOp('?:', [clockLeaf('isfirst'), cNum(0), clockLeaf('monthfirst')])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "p35"
+  },
+  {
+   "id": "LP10",
+   "mutant": "\"12M\" does not turn with the year",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "[cOp('!=', [clockLeaf('year'), past('year')]), cOp(",
+   "to": "[cOp('!=', [clockLeaf('year'), clockLeaf('year')]), cOp(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "p38"
+  },
+  {
+   "id": "LP11",
+   "mutant": "`ta.lowest(n)` with a changing length goes to the plain lane",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(given.length === 2 || short) &&",
+   "to": "(given.length === 2) &&",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "a4"
+  },
+  {
+   "id": "LP12",
+   "mutant": "a rank counts a tie as above",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "v(q) <= value) hits += 1 }\n    return 100 * hits / len",
+   "to": "v(q) < value) hits += 1 }\n    return 100 * hits / (len + 1)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "a"
+  },
+  {
+   "id": "LP14",
+   "mutant": "a fitted line is read one bar off",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "slope * (len - 1 - m[1])",
+   "to": "slope * (len - m[1])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingTextAndPasts.test.js",
+   "expectRed": "a"
+  },
+  {
+   "id": "LP15",
+   "mutant": "a pivot takes an equal newer bar",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "if (x === c && q < len) return NaN",
+   "to": "if (x === c && q < 0) return NaN",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "a pivot whose"
+  },
+  {
+   "id": "LP16",
+   "mutant": "a length that divides is not cut",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (!cut) return a\n",
+   "to": "if (cut || !cut) return a\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/fracLength.test.js",
+   "expectRed": "bar by bar"
+  },
+  {
+   "id": "LP17",
+   "mutant": "Pine v1 and v2 do not cut",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (!(version >= 1 && version <= 6)",
+   "to": "if (!(version >= 3 && version <= 6)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/fracLength.test.js",
+   "expectRed": "45"
+  },
+  {
+   "id": "LP18",
+   "mutant": "a length declared `na` never gets its value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "? NaN : simpleFoldToks(h.slice(eq + 1), depth, name)",
+   "to": "? null : simpleFoldToks(h.slice(eq + 1), depth, name)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "unset name"
+  },
+  {
+   "id": "LP19",
+   "mutant": "a moving whole number is read as the second series",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "readsAnyBar(down) && !wholeNumbered(down)",
+   "to": "readsAnyBar(down)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "never read as"
+  },
+  {
+   "id": "LP20",
+   "mutant": "the two series change places",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "bin('/', args[0].value, args[1].value)",
+   "to": "bin('/', args[1].value, args[0].value)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "rsi"
+  },
+  {
+   "id": "LP21",
+   "mutant": "the timeframe name is the other answer",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (settled === 0 || settled === 1) return cNum(settled)",
+   "to": "if (settled === 0 || settled === 1) return cNum(1 - settled)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "an if that"
+  },
+  {
+   "id": "LP22",
+   "mutant": "a rounded length is not settled",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "const v = n.type === 'call' ? constantValueOf(n) : null",
+   "to": "const v = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "v3"
+  },
+  {
+   "id": "LP23",
+   "mutant": "the short pivot reads the lows",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "value: { type: 'name', name: node.name.slice(8), tok: node.tok }",
+   "to": "value: { type: 'name', name: 'low', tok: node.tok }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "a pivot of"
+  },
+  {
+   "id": "LP24",
+   "mutant": "the chosen text is the other one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "fixedTextOf(v !== 0 ? node.yes : node.no,",
+   "to": "fixedTextOf(v === 0 ? node.yes : node.no,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "a text chosen"
+  },
+  {
+   "id": "LP25",
+   "mutant": "an unmatched v6 bool is true",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": ".map((s) => assign(s, num(0)))",
+   "to": ".map((s) => assign(s, num(1)))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "hist-check-50"
+  },
+  {
+   "id": "LP26",
+   "mutant": "a call in a request is refused for its length",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "if (!held || (inRequestValue && atObjectDoor)) return null",
+   "to": "if (!held || inRequestValue) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
+   "expectRed": "the reason given is not the length"
+  }
+ ]
+}

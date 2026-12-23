@@ -34,7 +34,8 @@ function walk(dir, out = []) {
   }
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name)
-    if (e.isDirectory()) walk(p, out)
+    // `superseded/`: readings TradingView no longer gives (its README), kept as evidence and graded by nothing
+    if (e.isDirectory()) { if (e.name !== 'superseded') walk(p, out) }
     else if (e.name.endsWith('.json')) out.push(p)
   }
   return out.sort()

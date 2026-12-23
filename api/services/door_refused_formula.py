@@ -31,8 +31,11 @@ on the browser's re-post in 2 of 4) THE FORMULA CAN HOLD THIS CHANGE, AND A REWR
 * `bench_as_drawn`: what the writer of the bench is told beside its lines: each setting's value now and each line's
   colour, width and style, to be kept (`definition_conversation.rewrite_of_bench`, every bench rewrite).
 
-⛔ WHAT THIS DOES NOT DO: the browser adds a bench rewrite BESIDE the formula (`replaces_bench` only makes later
-follow-ups edit the script, `converseClient.js`), so the old lines stay on the chart. Every bench rewrite has that.
+What the browser does with the script (every bench rewrite, this route's included, by the same `replaces_bench` mark):
+a script that runs on the chart takes the formula's place there as one step (`authoringState.scriptTakesBench`, from
+`authoringSession.modelTurn`), so the old lines are no longer drawn; the formula is one Undo away ("Keep the original"
+on the script's card is the same Undo), and later follow-ups edit the script. A script the chart cannot run changes
+nothing: the formula stays and is still drawn.
 
 `DOOR_REFUSED_FORMULA_TO_SCRIPT=off` (or 0 / false / no) puts the door back to shipping the last attempt with its line.
 No model call is made here, and none beyond what fits the turn (`another_call_fits`, decided by the caller)."""

@@ -29,6 +29,11 @@ A LOOK THAT DID NOT GO WELL NEVER REPLACES A GOOD ANSWER. With an answer held, t
 beside it as `check` ({state, reason, http_status, at}) and the source is not asked again until the
 stop's `hold` has passed (then `due` decides, exactly as before the failure). With nothing held, the
 failure itself is the answer for that long.
+
+SEVERAL PROCESSES (`WEB_WORKERS`, 2026-12-22). Each web process holds its own copy, so a build in one was
+invisible to the others until they restarted. The disk copy is therefore read AGAIN when its (mtime, size)
+changed since this process last read or wrote it: one `os.stat` per read, and only a NEWER look replaces
+the one held (`_reread_if_changed`). A module with no disk copy keeps one answer per process, as before.
 """
 from __future__ import annotations
 
@@ -86,7 +91,7 @@ class HeldBuild:
         """Forget everything held (tests, and nothing else)."""
         with self._lock:
             self._state = {"held": None, "loaded": False, "checked": 0.0, "check": None, "block": None,
-                           "retry_at": 0.0, "inflight": None}
+                           "retry_at": 0.0, "inflight": None, "disk_seen": None}
 
     def _path(self) -> Optional[str]:
         if not self._disk:
@@ -105,6 +110,8 @@ class HeldBuild:
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
                     json.dump({"v": self._version, "held": held, "checked": checked}, fh)
                 os.replace(tmp, path)
+                with self._lock:
+                    self._state["disk_seen"] = self._sig()
             except Exception:
                 try:
                     os.remove(tmp)
@@ -113,6 +120,29 @@ class HeldBuild:
                 raise
         except Exception as exc:  # noqa: BLE001 -- the answer is still held in memory
             _log.warning("[%s] the answer could not be written to disk (%s)", self.name, type(exc).__name__)
+
+    def _sig(self) -> Optional[tuple[int, int]]:
+        path = self._path()
+        try:
+            st = os.stat(path) if path else None
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_size) if st else None
+
+    def _reread_if_changed(self) -> None:
+        """Take the disk copy another process wrote, when it is newer than the one held here. A missing or
+        torn file, and an older look, leave the held answer alone. Never raises."""
+        if not self._disk:
+            return
+        sig = self._sig()                                # taken BEFORE the read: a write during it is seen next time
+        with self._lock:
+            if sig is None or sig == self._state["disk_seen"]:
+                return
+        held, checked = self._load()
+        with self._lock:
+            self._state["disk_seen"] = sig
+            if held is not None and (self._state["held"] is None or checked > self._state["checked"]):
+                self._state.update({"held": held, "checked": checked, "check": None, "block": None, "retry_at": 0.0})
 
     def _load(self) -> tuple[Optional[dict], float]:
         path = self._path()
@@ -132,12 +162,17 @@ class HeldBuild:
 
     def _held(self) -> Optional[dict]:
         with self._lock:
-            if self._state["held"] is not None or self._state["loaded"]:
+            ready = self._state["held"] is not None or self._state["loaded"]
+        if ready:
+            self._reread_if_changed()
+            with self._lock:
                 return self._state["held"]
+        sig = self._sig()
         held, checked = self._load()
         with self._lock:
             if not self._state["loaded"]:
                 self._state["loaded"] = True
+                self._state["disk_seen"] = sig
                 if self._state["held"] is None and held is not None:
                     self._state["held"], self._state["checked"] = held, checked
             return self._state["held"]

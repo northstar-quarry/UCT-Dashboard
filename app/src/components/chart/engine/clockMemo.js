@@ -23,7 +23,7 @@ let _clockMemoOff = false
 export function __clockMemoOffForTests(off) { _clockMemoOff = !!off }
 const copyClock = (cols) => {
   const out = {}
-  for (const k of Object.keys(cols)) out[k] = Float64Array.from(cols[k])
+  for (const k of Object.keys(cols)) out[k] = cols[k].slice()
   return out
 }
 /** `computeClock(bars, tf, forming)`, computed once per bars array, timeframe and tri-state; a fresh copy each ask. */

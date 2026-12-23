@@ -89,6 +89,14 @@ def has_sender(category: str) -> bool:
 def offered_categories() -> dict[str, dict]:
     """The categories a member is shown a switch for, in CATEGORIES order."""
     return {c: m for c, m in CATEGORIES.items() if has_sender(c)}
+
+
+def category_on(user_id, category) -> bool:
+    """The member's switch for one kind of notification (their choice, else the kind's default). ONE answer for every
+    leg that asks: the phones (`send_to_user`), browser push (`web_push.send_to_user`) and the bell rows `push_senders`
+    writes. The switches are set in Settings > Notifications on the website and the desktop app
+    (`/api/notifications/kinds`) and in the phone app (`/api/app/push/prefs`): the same rows."""
+    return bool(get_prefs(user_id)["categories"].get(category_of(category), False))
 #: Never held back by quiet hours: a new-device sign-in is something to know at once.
 QUIET_EXEMPT = frozenset({"account_security"})
 

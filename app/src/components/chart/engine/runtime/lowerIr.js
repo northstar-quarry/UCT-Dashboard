@@ -12,7 +12,7 @@
 // whole program exists to stop: a script that imports, saves, reopens and draws
 // while quietly losing what it asked for.
 
-import { OP, SERIES_NAMES, CLOCK_FIELDS, makeProgram } from './program.js'
+import { OP, REQUEST_SERIES_NAMES, CLOCK_FIELDS, makeProgram } from './program.js'
 import { STMT, EXPR, SLOT } from './ir.js'
 import { isVoid } from './collections.js'
 import { pineNaConditionIsFalse } from '../ast/interpret.js'
@@ -298,8 +298,8 @@ export function lowerIrProgram(ir, opts = {}) {
         emit(OP.FIELD_GET, fieldIndex(e.name))
         return
       case EXPR.SERIES: {
-        const i = SERIES_NAMES.indexOf(e.name)
-        if (i < 0) throw new LoweringGap('series', `\`${e.name}\` is not one of ${SERIES_NAMES.join(', ')}`)
+        const i = REQUEST_SERIES_NAMES.indexOf(e.name)
+        if (i < 0) throw new LoweringGap('series', `\`${e.name}\` is not one of ${REQUEST_SERIES_NAMES.join(', ')}`)
         emit(OP.READ_SERIES, i)
         return
       }
@@ -340,7 +340,7 @@ export function lowerIrProgram(ir, opts = {}) {
         // with the PREVIOUS bar, one bar wrong in the one case a reader would
         // never think to check.
         if (e.of.kind === EXPR.SERIES) {
-          const si = SERIES_NAMES.indexOf(e.of.name)
+          const si = REQUEST_SERIES_NAMES.indexOf(e.of.name)
           if (si < 0) throw new LoweringGap('series', `\`${e.of.name}\``)
           if (e.back === 0) { emit(OP.READ_SERIES, si); return }
           emit(OP.READ_SERIES_HIST, si, e.back)
@@ -375,7 +375,7 @@ export function lowerIrProgram(ir, opts = {}) {
         // here, because a ring's depth is fixed before bar 0.
         expr(e.back)
         if (e.of.kind === EXPR.SERIES) {
-          const si = SERIES_NAMES.indexOf(e.of.name)
+          const si = REQUEST_SERIES_NAMES.indexOf(e.of.name)
           if (si < 0) throw new LoweringGap('series', `\`${e.of.name}\``)
           // (A1's strict read is built over a COLUMN only, `pineRuntimeFrontend.js` `offset`: never here)
           emit(OP.READ_SERIES_HIST_DYN, si, e.limit || 0)
@@ -611,7 +611,8 @@ export function lowerIrProgram(ir, opts = {}) {
       switch (s.kind) {
         case STMT.DECLARE: {
           const slot = slotAddr(s.slot)
-          if (slot.kind === SLOT.PERSIST) {
+          // ⭐ a block's own name whose past is read (`carry`): given its value on every run, kept over a skipped one
+          if (slot.kind === SLOT.PERSIST && slot.carry !== true) {
             // ⭐⭐ `var x = e` — THE INITIALISER IS JUMPED OVER once the slot is
             // initialised, so it is not merely stored once, it is not EVALUATED
             // again. C3B's `var table t = table.new(…)` bug is why that
@@ -623,7 +624,7 @@ export function lowerIrProgram(ir, opts = {}) {
             patch(guard, 2, here())
           } else {
             expr(s.value)
-            emit(OP.STORE_LOCAL, slot.index)
+            emit(slot.kind === SLOT.PERSIST ? OP.STORE_PERSIST : OP.STORE_LOCAL, slot.index)
           }
           break
         }

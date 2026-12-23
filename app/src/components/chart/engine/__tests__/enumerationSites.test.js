@@ -509,6 +509,17 @@ const LEDGER = [
   { file: 'api/services/door_finding_words.py',
     region: 'HELPER_SAID — each bar.ta helper as a trader says it, for the self-check finding a member reads',
     anchor: 'HELPER_SAID: Dict[str, str] = {', fate: 'keep' },
+  // ⭐ ASK PART EVIDENCE (2026-12-22, #6025): `ask_part_evidence.py::FAMILIES`, what a part of a member's ask names that a
+  // program declares (a table, a line, an alert, a setting ...) and, at its tail, the studies a member names by word (rsi,
+  // macd, atr, vwap, bollinger ...), each paired with what in a program's text shows it (bollinger -> stdev, donchian ->
+  // highest), so a part is judged missing only when the program has none of it. ⛔ NOTHING CAN DERIVE IT: the registry
+  // records an id and a title, not the word a member says nor every spelling a hand-written program can show a study with.
+  // A study it does not list is not judged at all (the part goes to the build and the reply), so a missing row costs a
+  // repair never spent and never a wrong one. Keyed by the study's word, which is why the scan counts it: the words share
+  // their spelling with the registry's ids. `keep`.
+  { file: 'api/services/ask_part_evidence.py',
+    region: 'FAMILIES — what a part of an ask names that a program declares, studies by name included, with what in a program shows each',
+    anchor: 'FAMILIES: Tuple[Tuple[str, Any, Any], ...] = (', fate: 'keep' },
   { file: 'api/services/signature/rs_provider.py',
     region: 'rs_*_envelope — one provider per RS split row, each naming its own id (an over-match: no list)',
     anchor: 'def rs_rating_envelope(', fate: 'keep' },
@@ -835,6 +846,12 @@ const LEDGER = [
   { file: 'app/src/components/chart/pineExport/pineExport.js',
     region: 'CALL_TABLE — each formula function the Pine export writes, with its Pine form',
     anchor: 'export const CALL_TABLE = Object.freeze({', fate: 'keep' },
+  // ⭐ ENGINE 135 (2026-12-23) — `ast/pineRuntimeFrontend.js::OPEN_KINDS`: the built-ins whose length may move from bar to bar, each
+  // with the step that works it out (`ta.cci` -> `cci`). ⛔ NOTHING CAN DERIVE IT: which calls TradingView answers with a moving length,
+  // and how, was read there (`hist-check-41`). It names Pine calls, not our definitions. `keep`: the table is the vocabulary.
+  { file: 'app/src/components/chart/engine/ast/pineRuntimeFrontend.js',
+    region: 'OPEN_KINDS — the built-ins whose length may move, each with its step',
+    anchor: 'const OPEN_KINDS = Object.freeze({', fate: 'keep' },
 ]
 
 /** What Task 12 RETIRED OUTRIGHT — kept in the file because a retired site that
@@ -1011,7 +1028,9 @@ const RETIRED_BY_B5_TASK8 = [
  *  pattern — B4 measured exactly that, against a reintroduction with only the
  *  spaces around `=` removed. So: patterns, then the behaviour. */
 const RETIRED_BY_B5_TASK9 = [
-  ['app/src/components/chart/chartDefaults.js',
+  // CHART_DEFAULTS itself lives in chartDefaultValues.js since Lane E2 (2026-12-23, moved verbatim; chartDefaults.js
+  // re-exports it), so its retired sections are looked for where the literal is.
+  ['app/src/components/chart/chartDefaultValues.js',
     'CHART_DEFAULTS.indicators — the fifteen keyed sections',
     /rsi\s*:\s*\{\s*enabled\s*:\s*false\s*,\s*period\s*:\s*14/g],
   ['app/src/components/chart/chartDefaults.js',
@@ -1387,7 +1406,10 @@ const RETIRED_BY_B4_ALERTS = [
 // bounded oscillator; ledgered `keep`, see its row.
 // ⭐ 31 -> 32 AT THE FINDING WORDS (2026-12-21, #5834): `door_finding_words.py::HELPER_SAID`, each `bar.ta` helper as a
 // trader says it; ledgered `keep`, see its row.
-const SITE_COUNT = 32  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
+// ⭐ 32 -> 33 AT ASK PART EVIDENCE (2026-12-22, #6025): `ask_part_evidence.py::FAMILIES`, what a part of an ask names that
+// a program declares, studies by name included; ledgered `keep`, see its row.
+// ⭐ 33 -> 34 AT ENGINE 135 (2026-12-23): `pineRuntimeFrontend.js::OPEN_KINDS`, the built-ins whose length may move from bar to bar.
+const SITE_COUNT = 34  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
 
 describe('the enumeration ledger — the count is a test, not a comment', () => {
   it(`holds ${SITE_COUNT} live sites, and every one of them is still where it says it is`, () => {
@@ -1572,7 +1594,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
     // server-side rows above, every one `keep`.
     // ⭐ `{keep: 20}` -> `{keep: 21}` AT FIX LANE F1 (2026-11-10): the public RS
     // glossary's `RS_INDICATORS` table joins as a `keep`. See its LEDGER row.
-    expect(counts).toEqual({ keep: 32 })  // 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
+    expect(counts).toEqual({ keep: 34 })  // 33 -> 34: engine 135's OPEN_KINDS (pineRuntimeFrontend.js); 32 -> 33: ask part evidence's FAMILIES (ask_part_evidence.py); 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
     // …and by NAME, because a histogram cannot tell an absent bucket from a
     // bucket somebody renamed.
     expect(LEDGER.filter(s2 => s2.fate === 'phase'),
@@ -1664,6 +1686,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["api/routers/signature.py::RS_SPLIT_PROVIDERS — the RS split rows` id → provider map, plugged in under RS_SPLIT_ENABLED","keep"],
       ["api/services/alert_rev_migration.py::ADDRESS_REVS / ADDRESS_BASE_DEFINITION — alert rev per definition and the alert base -> definition map","keep"],
       ["api/services/alert_series.py::SERIES_FUNCS — address → the full aligned column, and since Task 10 the ONE value table","keep"],
+      ["api/services/ask_part_evidence.py::FAMILIES — what a part of an ask names that a program declares, studies by name included, with what in a program shows each","keep"],
       ["api/services/ast_interpret.py::FN — the manifest`s functions bound to indicator_compute`s own maths","keep"],
       ["api/services/door_finding_words.py::HELPER_SAID — each bar.ta helper as a trader says it, for the self-check finding a member reads","keep"],
       ["api/services/indicator_alert_evaluator.py::ALERT_CONDITIONS — which conditions each address offers, a product decision nothing derives","keep"],
@@ -1684,6 +1707,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["app/src/components/chart/engine/ast/legacyTaNames.js::LEGACY_TA_NAMES — the bare names Pine v1-v4 gave its ta.* calls","keep"],
       ["app/src/components/chart/engine/ast/pcf.js::PCF_FUSED / PCF_CALLS — TC2000 spellings bound to table function NAMES, resolved at run time","keep"],
       ["app/src/components/chart/engine/ast/pine.js::PINE_ARG_NAMES — the parameter names Pine gives each function, each row carrying its evidence","keep"],
+      ["app/src/components/chart/engine/ast/pineRuntimeFrontend.js::OPEN_KINDS — the built-ins whose length may move, each with its step","keep"],
       ["app/src/components/chart/engine/instances.js::FROZEN_SHIPPED_STACK_ORDER — the retired PANES stacking order, 9 + 5 overlays","keep"],
       ["app/src/components/chart/engine/jsLane/prelude.js::PRELUDE __ta — the TA helpers the sandbox gives a JavaScript indicator","keep"],
       ["app/src/components/chart/engine/nativeRegistry.js::RAW_DEFS — THE ONE THAT SHOULD SURVIVE","keep"],
@@ -2426,6 +2450,8 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'app/src/components/chart/engine/ast/legacyTaNames.js',
       'app/src/components/chart/engine/ast/pcf.js',
       'app/src/components/chart/engine/ast/pine.js',
+      // ⭐ ENGINE 135 — OPEN_KINDS, the built-ins whose length may move. Ledgered; see its row.
+      'app/src/components/chart/engine/ast/pineRuntimeFrontend.js',
       'app/src/components/chart/engine/instances.js',
       'app/src/components/chart/engine/jsLane/prelude.js',
       'app/src/components/chart/engine/nativeRegistry.js',
@@ -2542,6 +2568,8 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
         'app/src/components/chart/engine/ast/legacyTaNames.js',
         'app/src/components/chart/engine/ast/pcf.js',
         'app/src/components/chart/engine/ast/pine.js',
+        // ⭐ ENGINE 135 — OPEN_KINDS, the built-ins whose length may move. Ledgered; see its row.
+        'app/src/components/chart/engine/ast/pineRuntimeFrontend.js',
         'app/src/components/chart/engine/instances.js',
         'app/src/components/chart/engine/jsLane/prelude.js',
         'app/src/components/chart/engine/nativeRegistry.js',
@@ -2651,6 +2679,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'api/routers/signature.py',
       'api/services/alert_rev_migration.py',
       'api/services/alert_series.py',
+      'api/services/ask_part_evidence.py',  // #6025 (2026-12-22): FAMILIES, see its row
       'api/services/ast_interpret.py',
       'api/services/door_finding_words.py',  // #5834 (2026-12-21): HELPER_SAID, see its row
       'api/services/indicator_alert_evaluator.py',
@@ -2697,6 +2726,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'api/routers/signature.py',
       'api/services/alert_rev_migration.py',
       'api/services/alert_series.py',
+      'api/services/ask_part_evidence.py',  // #6025 (2026-12-22): FAMILIES, see its row
       'api/services/ast_interpret.py',
       'api/services/door_finding_words.py',  // #5834 (2026-12-21): HELPER_SAID, see its row
       'api/services/indicator_alert_evaluator.py',

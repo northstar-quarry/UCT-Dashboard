@@ -20,22 +20,9 @@ import { sizePlan, SIZED_BY_LABEL } from '../../lib/chartPlan'
 import { _resetBoundAlertSync } from '../../../../components/chart/useBoundDrawingAlerts'
 import { contract, contractBody, contractResponse } from '../../__fixtures__/contract'
 
-// The replay engine draws with its own lightweight-charts instance; jsdom has no canvas.
-const chartCalls = vi.hoisted(() => ({ setMarkers: [], lines: [] }))
-vi.mock('lightweight-charts', () => ({
-  createChart: () => ({
-    addSeries: () => ({
-      setData: () => {}, update: () => {},
-      createPriceLine: (o) => chartCalls.lines.push(o),
-    }),
-    timeScale: () => ({ setVisibleRange: () => {} }),
-    remove: () => {},
-  }),
-  createSeriesMarkers: () => ({ setMarkers: (m) => chartCalls.setMarkers.push(m) }),
-  CandlestickSeries: {},
-  LineStyle: { Dashed: 2 },
-  ColorType: { Solid: 'solid' },
-}))
+// The chart (the member's main chart, ReplayChart.jsx) as a stand-in that keeps what it is handed.
+const chart = vi.hoisted(() => ({ props: null, all: [] }))
+vi.mock('./ReplayChart', () => ({ default: (props) => { chart.props = props; chart.all.push(props); return <div data-testid="replay-chart" /> } }))
 
 const line = (id, price, extra = {}) => ({ id, type: 'horizontal', points: [{ time: 1758000000, price }], ...extra })
 const ANNS = [
@@ -309,7 +296,7 @@ describe('touch routing: the panel claims BOTH event families', () => {
 })
 
 describe('"what happened next" — the one replay engine, from the note’s as-of', () => {
-  beforeEach(() => { chartCalls.setMarkers.length = 0; chartCalls.lines.length = 0 })
+  beforeEach(() => { chart.props = null })
 
   it('opens AT the note, steps forward bar by bar, and names the level hits in order', async () => {
     renderPanel({ attrs: attrsWith(ANNS), open: false, replayOpen: true, onCloseReplay: vi.fn() })
@@ -317,8 +304,15 @@ describe('"what happened next" — the one replay engine, from the note’s as-o
     expect(await screen.findByText('At the note — step forward')).toBeInTheDocument()
     expect(calls.find((c) => c.url.startsWith('/api/bars/')).url).toBe('/api/bars/CPNV?tf=D&bars=5000')
     // the plan levels plan_extract read become the replay's price lines (they arrive after the bars)
-    await waitFor(() => expect(chartCalls.lines.map((l) => l.title)).toEqual(['entry', 'stop', 'target']))
+    await waitFor(() => expect(chart.props?.priceLines.map((l) => l.title)).toEqual(['entry', 'stop', 'target']))
     expect(screen.getByText('At the note — step forward')).toBeInTheDocument()   // position kept
+    // scrubbed back past the note: it says so, and the note's marker is not dragged onto an earlier bar
+    const scrub = screen.getByLabelText('Replay position'); const at = scrub.value
+    fireEvent.change(scrub, { target: { value: String(Number(at) - 1) } })
+    expect(screen.getByText('Before the note')).toBeInTheDocument()
+    expect(chart.props.markers).toEqual([])
+    fireEvent.change(scrub, { target: { value: at } })
+    expect(chart.props.markers.map((m) => m.text)).toEqual(['note'])
     const step = screen.getByRole('button', { name: 'Step forward one bar' })
     fireEvent.click(step)
     expect(screen.getByText('1 bar after the note')).toBeInTheDocument()

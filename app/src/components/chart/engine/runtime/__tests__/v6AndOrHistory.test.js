@@ -14,6 +14,7 @@ import path from 'node:path'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
 const CAP = JSON.parse(fs.readFileSync(path.join(DIR, 'vw-arm-history-rddt-1d-2026-10-02.json'), 'utf8'))
@@ -57,10 +58,12 @@ describe('v6 `and` / `or` with history on the right is the lazy `?:` arm', () =>
     a.forEach((x, i) => expect(same(x, t[i]), `bar ${i}`).toBe(true))
   })
 
-  it('CONTROL: what `?:` stops by name, `and` stops too (ta.wma in an operand that skips bars, HIST-S3)', () => {
-    let err = null
-    try { run(v6('up = close > open', 'c = up and ta.wma(close, 5) > 1', 'plot(c ? 1 : 0)')) } catch (e) { err = e }
-    expect(err && err.guard).toBe('runtime:conditional-history')
+  it('`up and ta.wma(close, 5) > 1` is `up ? … : false`, the average over the operand\'s runs (⚰️ stopped by name until engine 133)', () => {
+    const w = perRun('ta.wma(close, 5)', BARS.map((b) => b.c > b.o), BARS)
+    const got = run(v6('up = close > open', 'c = up and ta.wma(close, 5) > 60', 'plot(c ? 1 : 0)'))[0]
+    const want = BARS.map((b, i) => (b.c > b.o && w[i] > 60 ? 1 : 0))
+    expect(offBars(want, got).slice(0, 3)).toEqual([])
+    expect(new Set(want).size).toBe(2)
   })
 
   it('CONTROL: an operand without history is untouched (`and` stays a plain binary)', () => {

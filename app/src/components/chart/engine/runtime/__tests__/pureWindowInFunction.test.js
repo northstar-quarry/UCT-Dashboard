@@ -37,11 +37,6 @@ const run = (body) => {
   const program = lowerIrProgram(built.ir)
   return execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true }).outputs.map((o) => Array.from(o))
 }
-const refusalOf = (body) => {
-  const b = build(body)
-  expect(b.ok, 'expected a refusal').toBe(false)
-  return b.refusal
-}
 
 describe('⭐ admitted: the call site fixes the length, the columnar lane computes it', () => {
   it('two call sites, two lengths, each equal to its pasted spelling', () => {
@@ -93,9 +88,9 @@ describe('⛔ unchanged where the source or the length is runtime state', () => 
     expect(g.message).toMatch(/only known while the bar is running/)
   })
 
-  it('a GLOBAL source bound once is still refused as one (W13 / W14); a mutable one is its value at the call', () => {
-    const r = refusalOf('var float g = 0.0\ng := close\nh = g * 2\nf(int len) => ta.highest(h, len)\nplot(f(3))\n')
-    expect(r.guard).toBe('runtime:function-global-state')
+  it('a GLOBAL source is its value at the call, bound once (engine 135, ⚰️ refused until `hist-check-41` c1 to c6 and `-50` e1 to e3 read it) or mutable', () => {
+    const [out] = run('var float g = 0.0\ng := close\nh = g * 2\nf(int len) => ta.highest(h, len)\nplot(f(3))\n')
+    expect(out).toEqual(BARS.map((_, i) => (i < 2 ? NaN : 2 * Math.max(...BARS.slice(i - 2, i + 1).map((b) => b.c)))))
     // ⭐ U-FGS F2 — the mutable global itself builds (its frame copy)
     expect(build('var float g = 0.0\ng := close\nf(int len) => ta.highest(g, len)\nplot(f(3))\n').ok).toBe(true)
   })

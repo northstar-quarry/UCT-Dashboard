@@ -50,8 +50,8 @@
    "id": "U1-M6",
    "mutant": "the symbol is dropped when the timeframe is also named (step 2)",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "          why: `${symbolWhy ? `${symbolWhy}; and ` : ''}this engine resamples ${names} from the daily bars it holds, and `",
-   "to": "          why: `this engine resamples ${names} from the daily bars it holds, and `",
+   "from": "          why: `${symbolWhy ? `${symbolWhy}; and ` : ''}this engine resamples ${names}${this.longPeriodsText()} from the daily bars it holds, and `",
+   "to": "          why: `this engine resamples ${names}${this.longPeriodsText()} from the daily bars it holds, and `",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.requestHonestWords.test.js",
    "expectRed": "a timeframe naming the chart"
   },

@@ -144,11 +144,12 @@ describe('C25 (3) — a helper\'s `var` carried in its loop is one variable, acr
     expect(got).toEqual(want)
   })
 
-  it('⛔ (engine 113) the per-bar RUNTIME lane does not serve the helper from no capture: it stops and names it', () => {
+  it('(engine 133) the per-bar RUNTIME lane gives the hand replay\'s passes, as the host lane does', () => {
     // (2026-12-13) 66b96cf213 (#5110, engine 113): an own function whose body branches and keeps history (`lvl` is a `var`,
     // its loop holds an `if`), called in a block that does not run on every bar, is not served from no capture. This
-    // rail used to demand the runtime lane's values equal a hand replay; no vendor capture backs that replay, so the lane
-    // now draws nothing for it and says why, and the host lane (the test above) keeps its labels.
+    // rail used to demand the runtime lane's values equal a hand replay; no vendor capture backed that replay, so the lane
+    // stopped by name. ⭐ (2026-12-22, engine 133) TradingView's rule for a call in a block that skips bars is captured
+    // (`hist-check-1` … `-8`; `own functions keep one state per call site`), so the replay is demanded again.
     const src = `${V6}var array<float> tr = array.new<float>()
 ${SCALAR.replace('        if not na(lvl)\n            label.new(bar_index + i, lvl, "x")',
     '        array.push(tr, na(lvl) ? -1 : lvl)')}
@@ -158,14 +159,10 @@ ${Array.from({ length: 9 }, (_, k) => `plot(array.size(tr) > ${k} ? array.get(tr
     expect(built.ok, JSON.stringify(built.refusal)).toBe(true)
     const program = lowerIrProgram(built.ir)
     const series = ['o', 'h', 'l', 'c', 'v'].map((f) => Float64Array.from(BARS.map((b) => b[f])))
-    let stop = null
-    try {
-      execute(program, { bars: BARS.length, series, columns: program.columns, confirmed: true })
-    } catch (e) {
-      stop = e
-    }
-    expect(stop && stop.name, 'the runtime lane served an own function no capture shows').toBe('CallSiteRunsStop')
-    expect(String(stop.message)).toMatch(/^`draw`, a function whose body keeps history/)
+    const outs = execute(program, { bars: BARS.length, series, columns: program.columns, confirmed: true }).outputs
+    // three passes a bar on bars 5, 6 and 7: one `lvl`, carried across passes AND bars (-1 while it is `na`)
+    const [h5, h6, h7] = [5, 6, 7].map((b) => BARS[b].h)
+    expect(outs.slice(0, 9).map((o) => o[BARS.length - 1])).toEqual([-1, h5, h5, h5, h6, h6, h6, h7, h7])
     // …and the host lane's labels are still exactly the passes where `lvl` was not `na`
     const want = replayScalar().map(([, y]) => y)
     expect(of(run(tr(SCALAR)), 'label').map((l) => l.props.y)).toEqual(want)

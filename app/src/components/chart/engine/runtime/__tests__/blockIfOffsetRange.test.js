@@ -31,11 +31,6 @@ function run(src) {
   const r = execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true })
   return r.outputs.map((o) => Array.from(o))
 }
-const refusalOf = (src) => {
-  const b = buildRuntimeIr(src, { bars: BARS, inputs: {} })
-  expect(b.ok, 'expected a refusal').toBe(false)
-  return b.refusal
-}
 const same = (a, b) => a.length === b.length
   && a.every((v, i) => (Number.isNaN(v) ? Number.isNaN(b[i]) : Math.abs(v - b[i]) <= 1e-9 * Math.max(1, Math.abs(b[i]))))
 
@@ -61,12 +56,20 @@ describe('a block-valued `if` binding bounds an offset by the union of its arms'
   })
 })
 
-describe('⛔ still refused, by name', () => {
+describe('⭐ what the arms do not bound is read bar by bar (engine 135), equal to the ternary spelling over the price itself', () => {
   it.each([
     ['an arm that can go negative', `${x}s = 0.0\nfor i = 0 to 3\n    k = if close > open\n        i - 1\n    else\n        i\n    s := s + x[k]\nplot(s)\n`],
     ['an arm that is not bounded', `${x}s = 0.0\nfor i = 0 to 3\n    k = if close > open\n        bar_index\n    else\n        i\n    s := s + x[k]\nplot(s)\n`],
     ['a name reassigned after its block', `${x}s = 0.0\nfor i = 0 to 3\n    k = if close > open\n        i + 1\n    else\n        i\n    k := k * 2 + int(close)\n    s := s + x[k]\nplot(s)\n`],
   ])('%s', (_, body) => {
-    expect(refusalOf(`${head}${body}`).guard).toBe('runtime:history-dynamic-offset')
+    // `close - open` is read off the chart where `x` is read off its ring
+    const priced = body.replace(x, '').replace(/x\[k\]/g, '(close - open)[k]')
+    if (/i - 1/.test(body)) {
+      for (const b of [body, priced]) expect(() => run(`${head}${b}`)).toThrow(/a history offset is negative on this bar/)
+      return
+    }
+    const [a] = run(`${head}${body}`)
+    const [b] = run(`${head}${priced}`)
+    expect(same(a, b)).toBe(true)
   })
 })

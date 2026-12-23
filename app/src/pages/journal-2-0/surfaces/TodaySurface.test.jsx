@@ -46,6 +46,10 @@ let scopeActive = false
 // Controls the isLoading flag of the three fetches behind useTodayState's
 // zeroData signal — flip true to exercise the cold-cache loading gate (I1).
 let loading = false
+// Lane E2: which of the three reads FAILED with nothing to show ('positions' | 'options' | 'comparison').
+let failedReads = new Set()
+const retrySpies = { positions: vi.fn(), options: vi.fn(), comparison: vi.fn() }
+const failedErr = (k) => (failedReads.has(k) ? new Error('500') : null)
 // P0 First-Insight: controls whether the First Edge Report leads. Default OFF so
 // the existing routing tests are unaffected (the trigger's own gating logic is
 // unit-tested in useFirstReport / FirstEdgeReport tests).
@@ -56,13 +60,13 @@ vi.mock('../hooks/useJ2SelectedAccount', () => ({
   default: () => ({ accountId, account, accounts: [account], setAccount: vi.fn(), isLoading: false }),
 }))
 vi.mock('../hooks/useJ2Positions', () => ({
-  default: () => ({ positions, isLoading: loading, error: null, refresh: vi.fn() }),
+  default: () => ({ positions, isLoading: loading, error: failedErr('positions'), failed: failedReads.has('positions'), refresh: retrySpies.positions }),
 }))
 vi.mock('../hooks/useJ2OptionStrategies', () => ({
-  default: () => ({ strategies: optionStrategies, isLoading: loading, error: null, refresh: vi.fn() }),
+  default: () => ({ strategies: optionStrategies, isLoading: loading, error: failedErr('options'), failed: failedReads.has('options'), refresh: retrySpies.options }),
 }))
 vi.mock('../hooks/useJ2AccountComparison', () => ({
-  default: () => ({ accounts: comparison, isLoading: loading, error: null, refresh: vi.fn() }),
+  default: () => ({ accounts: comparison, isLoading: loading, error: failedErr('comparison'), failed: failedReads.has('comparison'), refresh: retrySpies.comparison }),
 }))
 vi.mock('../hooks/useCompassOverview', () => ({
   default: () => ({ overview, isLoading: false, error: null, refresh: vi.fn() }),
@@ -186,6 +190,8 @@ beforeEach(() => {
   scopeActive = false
   loading = false
   firstReportShow = false
+  failedReads = new Set()
+  Object.values(retrySpies).forEach((f) => f.mockClear())
 })
 
 describe('TodaySurface — session leads (concrete account with data)', () => {
@@ -476,5 +482,37 @@ describe('TodaySurface — premarket lock is informational (no dead override)', 
     renderToday()
     expect(screen.getByTestId('today-premarket')).toBeInTheDocument()
     expect(screen.queryByTestId('premarket-lock-note')).not.toBeInTheDocument()
+  })
+})
+
+// Top-tier audit round 2, Lane E2: a FAILED read leaves the same empty lists a fresh account has, and it routed to the
+// onboarding checklist ("you have nothing") for a member with positions. It says what did not load, with Try again.
+describe('TodaySurface — a failed read is said, never the fresh-account onboarding', () => {
+  for (const [key, what] of [['positions', 'your open positions'], ['options', 'your open options'], ['comparison', 'your trade history']]) {
+    it(`a failed ${key} read shows the failure with Try again, not the checklist`, () => {
+      market = { isOpen: true, isPremarket: false, isExtended: false }
+      positions = []
+      optionStrategies = []
+      comparison = []
+      failedReads = new Set([key])
+      renderToday()
+      expect(screen.queryByTestId('today-zero-data')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('broker-hero')).not.toBeInTheDocument()
+      const block = screen.getByTestId('today-load-failed')
+      expect(block.textContent).toContain(what)
+      expect(block.textContent).not.toMatch(/500/)
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(retrySpies[key]).toHaveBeenCalledTimes(1)
+    })
+  }
+
+  it('control: the same empty lists with no failure still show the checklist', () => {
+    market = { isOpen: true, isPremarket: false, isExtended: false }
+    positions = []
+    optionStrategies = []
+    comparison = [{ id: 'a1', tradeCount: 0 }]
+    renderToday()
+    expect(screen.queryByTestId('today-load-failed')).not.toBeInTheDocument()
+    expect(screen.getByTestId('today-zero-data')).toBeInTheDocument()
   })
 })

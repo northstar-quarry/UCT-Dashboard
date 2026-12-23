@@ -101,7 +101,7 @@ describe('route by cost — the door', () => {
     runtimeView()
     const built = memberPaneDefinition({ source: script(PMAX), id: 'u_member-pane-cost' })
     expect(kindOf(built)).toBe('ast')
-    expect(built.costRoute).toMatchObject({ moved: false, code: 'runtime:function-global-state' })
+    expect(built.costRoute).toMatchObject({ moved: false, code: 'runtime:request' })
   })
 
   it('⛔ a script not graded for the runtime lane keeps the host answer', () => {
@@ -202,4 +202,46 @@ describe('route by cost — the moved script computes the same values on both la
       for (const r of compared) expect([r.hostOnly, r.runOnly]).toEqual([0, 0])
     }
   }, 120000)
+})
+
+// ⭐⭐ ENGINE 133 — the other reason a host document moves: a call in code that runs on some bars only. The formula lane
+// refuses such a plot on every chart whose bars skip its block (`pine:block`); the run counts it as TradingView does.
+describe('a calculation in code that skips bars — the door', () => {
+  const v6 = (...body) => ['//@version=6', 'indicator("t")', ...body].join('\n')
+  const SKIPS = v6('float a = na', 'if close > open', '    a := ta.sma(close, 5)', 'plot(a, "A")', 'plot(close, "C")')
+  const door = (source) => memberPaneDefinition({ source, id: 'u_member-pane-skips' })
+
+  it('⭐ an average in an `if` on the price is drawn bar by bar, and says why', () => {
+    runtimeView()
+    const built = door(SKIPS)
+    expect(kindOf(built)).toBe('runtime')
+    expect(built.costRoute).toMatchObject({ moved: true })
+    expect(built.costRoute.cost.over).toBe(false)
+    // (a chart that does not start at the listing still draws the formula lane's form)
+    expect(built.costRoute.ordinary.meta.blockRuns.keys).toHaveLength(1)
+    const drawn = (built.notes || []).find((n) => n && n.name === 'Drawn bar by bar')
+    expect(drawn && drawn.note).toMatch(/sits in code that runs on some bars only, and is counted over those bars/)
+  })
+
+  it('⛔ an `if` on the timeframe alone never skips a bar and runs again: it stays on the formula lane', () => {
+    runtimeView()
+    const built = door(SKIPS.replace('close > open', 'timeframe.isdaily'))
+    expect(kindOf(built)).toBe('ast')
+    expect(built.costRoute).toBeUndefined()
+  })
+
+  it('⛔ nor does an `if` on the script\'s own setting (the built-in VWAP\'s "Hide VWAP on 1D or Above")', () => {
+    runtimeView()
+    const built = door(v6('hide = input(false, "Hide on 1D")', 'float a = na', 'if not (hide and timeframe.isdwm)', '    a := ta.sma(close, 5)', 'plot(a, "A")'))
+    expect(kindOf(built)).toBe('ast')
+    expect(built.definition.meta.blockRuns.keys).toHaveLength(1)
+    expect(built.costRoute).toBeUndefined()
+  })
+
+  it('⛔ with the runtime pane off nothing moves', () => {
+    memberView()
+    const built = door(SKIPS)
+    expect(kindOf(built)).toBe('ast')
+    expect(built.costRoute).toBeUndefined()
+  })
 })

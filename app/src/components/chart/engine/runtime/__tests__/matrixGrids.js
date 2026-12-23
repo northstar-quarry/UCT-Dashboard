@@ -9,7 +9,7 @@ import { runOurSide } from '../../__tests__/vendorHarness/ourSide.js'
 
 export const reading = (id) => JSON.parse(fs.readFileSync(
   path.resolve(process.cwd(), `../tests/fixtures/vendor/harness/${id}.json`), 'utf8'))
-export const GRID = [1, 2, 3].map((n) => reading(`grid-check-${n}-rddt-1d-2026-12-22`))
+export const GRID = [1, 2, 3].map((n) => reading(`grid-${n}-rddt-1d-2026-12-22`))
 export const FOR_IN = reading('vw-w6-forin-matrix-rddt-1d-2026-11-16')
 
 const plain = (title) => title.replace(/&lt;/g, '<').replace(/&gt;/g, '>')
