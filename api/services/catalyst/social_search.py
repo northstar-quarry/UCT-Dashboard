@@ -17,6 +17,8 @@ import re
 import threading
 import time
 
+from api.services.a8_taxonomy import CASHTAG_RE
+
 logger = logging.getLogger(__name__)
 
 BUYOUT_JUMP_PCT = 8.0
@@ -36,7 +38,6 @@ CACHE_S = int(os.environ.get("CATALYST_TWITTER_SEARCH_CACHE_S", "5400"))
 ENGINE_SHARE = 0.5
 
 _DEAL = '(acquire OR acquired OR acquisition OR buyout OR takeover OR "take private" OR merger OR "tender offer")'
-_CASHTAG = re.compile(r"\$([A-Za-z]{1,6}(?:\.[A-Za-z])?)\b")
 _SCAM = re.compile(r"limited[- ]time|whats?app|telegram|join (?:my|our)|free (?:group|channel|signals?)|dm me|"
                    r"link in (?:my )?bio|discord\.gg", re.I)
 _cache: dict[tuple[str, str], tuple[float, list[dict]]] = {}
@@ -96,10 +97,11 @@ def keep(tweets: list[dict], ticker: str, min_likes: int = MIN_LIKES, limit: int
     sym = ticker.upper()
     for t in sorted(tweets, key=_reactions, reverse=True):
         text = t.get("text") or ""
-        tags = {m.upper() for m in _CASHTAG.findall(text)}
+        up = text.upper()
+        tags = set(CASHTAG_RE.findall(up))      # the shared grammar stops at a dot: $BRK.B is found as BRK
         author = str(t.get("author_handle") or "").lower()
         words = re.sub(r"\W+", "", re.sub(r"https?://\S+", "", text)).lower()[:80]
-        if (sym not in tags or len(tags) > MAX_CASHTAGS or t.get("is_retweet") or _SCAM.search(text)
+        if (sym.split(".")[0] not in tags or f"${sym}" not in up or len(tags) > MAX_CASHTAGS or t.get("is_retweet") or _SCAM.search(text)
                 or _reactions(t) < min_likes or int(t.get("author_followers") or 0) < MIN_FOLLOWERS
                 or author in seen or words in seen):
             continue
