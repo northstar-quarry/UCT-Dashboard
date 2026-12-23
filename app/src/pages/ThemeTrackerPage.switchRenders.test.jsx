@@ -15,6 +15,8 @@ vi.mock('../components/CompanyLogo', () => ({ default: () => null }))
 vi.mock('../components/chart/pane/ChartPane', () => ({ default: () => null }))
 vi.mock('../utils/barsWarm', () => ({
   prefetchBar: () => {}, prefetchBars: () => {}, prefetchAllTimeframes: () => {}, prefetchBarOnIntent: () => {}, prewarmVisibleList: () => {},
+  // (useNeighborWarm's imports)
+  createNeighborHold: () => ({ set: () => {}, clear: () => {} }), warmMemFromIDB: () => {}, prefetchBarsToIDB: () => {},
 }))
 
 const holding = (sym) => ({ sym, name: sym, returns: { '1d': 1 }, ref_prices: { '1d': 100 } })
