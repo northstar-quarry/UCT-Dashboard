@@ -3455,7 +3455,8 @@ _PACK_INV = 2.0 ** -52
 _PACK_PRICES = ("o", "h", "l", "c")
 
 
-def _packed_sql() -> str:
+def _packed_sql(source: str = "WHERE ticker=? AND tf=? ORDER BY ts DESC LIMIT ?") -> str:
+    """`source`: which of the series' rows (its parameters follow the chunk size)."""
     scale, limit = str(_PACK_SCALE), str(1 << 53)
     whole = ", ".join(f"CAST({x} AS INTEGER) AS {x}_a" for x in _PACK_PRICES)
     frac = ", ".join(f"({x} - {x}_a) * {scale} AS {x}_p" for x in _PACK_PRICES)
@@ -3471,11 +3472,13 @@ def _packed_sql() -> str:
         f" min(({exact}) AND typeof(v) IN ('integer', 'null')), count(*) "
         f"FROM (SELECT *, {rest} FROM (SELECT *, {mid} FROM (SELECT *, {frac} FROM ("
         f"SELECT ts, o, h, l, c, v, {whole}, (row_number() OVER (ORDER BY ts DESC) - 1) / ? AS g FROM ("
-        "SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? ORDER BY ts DESC LIMIT ?))))) GROUP BY g"
+        f"SELECT ts, o, h, l, c, v FROM ohlcv {source}))))) GROUP BY g"
     )
 
 
 _PACKED_SQL = _packed_sql()
+_PACKED_SINCE_SQL = _packed_sql("WHERE ticker=? AND tf=? AND ts>?")
+_PACKED_BEFORE_SQL = _packed_sql("WHERE ticker=? AND tf=? AND ts<=? ORDER BY ts DESC LIMIT ?")
 #: Rows per result row of the packed read. Parsing one chunk holds the GIL for well under a
 #: millisecond; one string for a whole 5,000-bar series held it for several.
 _PACK_CHUNK_ROWS = 512
@@ -3621,18 +3624,46 @@ def get_bars_fast(ticker: str, tf: str, max_bars: int) -> list[tuple]:
     return _door(ticker, tf, _get_bars_rows(ticker, tf, max_bars))
 
 
+def _rows_watched(rows_sql: str, packed_sql: str, params: tuple) -> list[tuple]:
+    """The rows of `rows_sql` exactly as stored, read as `get_bars` reads them: row by row while they come at once, in
+    chunks from the moment they do not (THE STORE'S READER NOTICES A CONVOY AND LEAVES IT, above).
+
+    ⚰️ 2026-12-23: of 91 stack reports taken while web's event loop was held, `get_bars_since` was in most of them, in up
+    to five threads at once (the tail heals, the returns warm, the bars API's own contract check), each a row at a time."""
+    cur = _conn().execute(rows_sql, params)
+    if not _packed_default_on():
+        return cur.fetchall()
+    try:
+        rows = _rows_while_fast(cur)
+    except AttributeError:                    # a stand-in connection without `fetchmany`: its rows, its way
+        return cur.fetchall()
+    if rows is not None:
+        return rows
+    try:
+        cur.close()
+    except Exception:                         # noqa: BLE001 - nothing depends on the abandoned cursor
+        pass
+    if packed_reads_proven():
+        try:
+            packed = _unpack(_conn().execute(packed_sql, (_PACK_CHUNK_ROWS, *params)))
+        except sqlite3.OperationalError:
+            packed = None
+        if packed is not None:
+            return packed
+    return _conn().execute(rows_sql, params).fetchall()
+
+
 def get_bars_before(ticker: str, tf: str, max_bars: int, to_key: int) -> list[tuple]:
     """Up to max_bars rows with ts <= to_key, oldest-first — the pre-cutoff window used
     by replay mode. Uses the (ticker, tf, ts DESC) index, so it's a fast index seek even
     for a deep window. (ts is YYYYMMDD for D/W/M, unix seconds for intraday.) D/W/M rows pass the read door."""
-    return _door(ticker, tf, _conn().execute(
+    return _door(ticker, tf, _rows_watched(
         """SELECT ts,o,h,l,c,v FROM (
                SELECT ts,o,h,l,c,v FROM ohlcv
                WHERE ticker=? AND tf=? AND ts<=?
                ORDER BY ts DESC LIMIT ?
            ) ORDER BY ts ASC""",
-        (ticker.upper(), tf, int(to_key), max_bars),
-    ).fetchall())
+        _PACKED_BEFORE_SQL, (ticker.upper(), tf, int(to_key), max_bars)))
 
 
 def get_bars_first(ticker: str, tf: str, max_bars: int) -> list[tuple]:
@@ -3646,10 +3677,9 @@ def get_bars_first(ticker: str, tf: str, max_bars: int) -> list[tuple]:
 
 def get_bars_since(ticker: str, tf: str, since_ts: int) -> list[tuple]:
     """Return bars with ts > since_ts, oldest-first (for browser delta sync). D/W/M rows pass the read door."""
-    return _door(ticker, tf, _conn().execute(
+    return _door(ticker, tf, _rows_watched(
         "SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? AND ts>? ORDER BY ts ASC",
-        (ticker.upper(), tf, since_ts),
-    ).fetchall())
+        _PACKED_SINCE_SQL, (ticker.upper(), tf, since_ts)))
 
 
 def max_daily_volume_in_range(from_ymd: int, to_ymd: int, min_sessions: int = 2) -> dict:
@@ -3680,6 +3710,44 @@ def daily_volume_stats_in_range(from_ymd: int, to_ymd: int) -> dict:
     return {str(r[0]).upper(): (int(r[1] or 0), int(r[2])) for r in rows}
 
 
+_NEAR_ROWS_SQL = "SELECT ticker, ts, c FROM ohlcv WHERE tf='D' AND ts<=? AND ts>=? AND c>0"
+
+
+def _near_date_sql() -> str:
+    """`_NEAR_ROWS_SQL` reduced inside sqlite to each ticker's newest row (the bare `c` beside MAX(ts) is that row's), its
+    close in the three integers of THE SAME ROWS IN A FEW STEPS. LIMIT -1 keeps the inner statement a unit, so it is
+    planned exactly as it is alone (the by-date index), never as a walk of every ticker for the GROUP BY."""
+    scale, limit = str(_PACK_SCALE), str(1 << 53)
+    return (
+        "SELECT json_group_array(json_array(ticker, ts, a, b, CAST(q AS INTEGER))),"
+        f" min(typeof(c) = 'real' AND c < {limit} AND q = CAST(q AS INTEGER)), count(*) "
+        f"FROM (SELECT *, (p - b) * {scale} AS q FROM (SELECT *, CAST(p AS INTEGER) AS b FROM ("
+        f"SELECT *, (c - a) * {scale} AS p FROM ("
+        "SELECT ticker, ts, c, CAST(c AS INTEGER) AS a, (row_number() OVER () - 1) / ? AS g FROM ("
+        f"SELECT ticker, MAX(ts) AS ts, c FROM ({_NEAR_ROWS_SQL} LIMIT -1) GROUP BY ticker))))) GROUP BY g"
+    )
+
+
+_NEAR_SQL = _near_date_sql()
+
+
+def _near_date_rows(to_ymd: int, from_ymd: int):
+    """(ticker, ts, close) rows for `closes_near_date`: one per ticker in a few steps when that is exact, else every row.
+    The window holds about 70,000 rows, so a row-by-row read on a busy pod gave the GIL up 70,000 times."""
+    if _packed_default_on() and packed_reads_proven():
+        try:
+            out = []
+            for text, exact, _n in _conn().execute(_NEAR_SQL, (_PACK_CHUNK_ROWS, to_ymd, from_ymd)):
+                if exact != 1:
+                    break
+                out.extend((t, ts, a + (b + q * _PACK_INV) * _PACK_INV) for t, ts, a, b, q in json.loads(text))
+            else:
+                return out
+        except sqlite3.OperationalError:
+            pass
+    return _conn().execute(_NEAR_ROWS_SQL, (to_ymd, from_ymd)).fetchall()
+
+
 def closes_near_date(to_ymd: int, from_ymd: int) -> dict:
     """{TICKER: most-recent daily close with from_ymd <= ts <= to_ymd} — each ticker's close
     on the nearest trading day on/before `to_ymd` within the window (one scan handles
@@ -3690,10 +3758,7 @@ def closes_near_date(to_ymd: int, from_ymd: int) -> dict:
     (fast even cold); WITHOUT it, a full scan of the daily partition — so the caller must
     ensure the index first. ⚠️ SURVIVORSHIP-BIASED: only names still in the warmed universe
     are present; companies delisted before now are absent."""
-    rows = _conn().execute(
-        "SELECT ticker, ts, c FROM ohlcv WHERE tf='D' AND ts<=? AND ts>=? AND c>0",
-        (int(to_ymd), int(from_ymd)),
-    ).fetchall()
+    rows = _near_date_rows(int(to_ymd), int(from_ymd))
     out: dict[str, float] = {}
     best: dict[str, int] = {}
     for t, ts, c in rows:

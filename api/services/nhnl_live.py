@@ -843,7 +843,7 @@ def _persist_state() -> None:
         path = _state_path()
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
-            json.dump(snap, f)
+            f.write(json.dumps(snap))      # dumps: the C encoder, the same bytes
         os.replace(tmp, path)
     except Exception:
         _log.exception("[nhnl] state persist failed")
