@@ -10,7 +10,7 @@ export default function Privacy() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Privacy Policy</h1>
-      <p className={styles.subheading}>Last updated: December 21, 2026</p>
+      <p className={styles.subheading}>Last updated: December 22, 2026</p>
 
       <div className={styles.prose}>
         <h2>Who we are</h2>
@@ -55,6 +55,18 @@ export default function Privacy() {
           cookies. It stores one limited capture key on your device, which can only list your
           recent notes and save captures into them. It never holds your password or your UCT
           login session. You can disconnect it in the extension or revoke it in Settings.
+        </p>
+
+        <h3>Desktop App Crash Reports</h3>
+        <p>
+          If the desktop app, or a page inside it, crashes, the app sends a crash report to Sentry, the same
+          error-monitoring service our website uses (Section 3). The report is a snapshot taken at the moment of the
+          crash: the crashed process's thread stacks and the list of program files it had loaded, plus the app version
+          and release channel. We add no name, email, account or page address to it, but because it is a snapshot of
+          memory, it can contain fragments of what that process was handling when it crashed. Sentry uses the snapshot
+          to work out where the crash happened, then deletes it and keeps only that result. To stop sending crash
+          reports, turn off Send crash reports in the app's Help menu or its tray menu; crash reports then stay on
+          your computer.
         </p>
 
         <h3>Brokerage Data</h3>
@@ -130,7 +142,7 @@ export default function Privacy() {
           <li><strong>Discord</strong> — our private staff channel: a short notice with your email address is posted there when you create an account or your plan changes. If you use our chart command in a Discord server, Discord also sends us your Discord ID and the command</li>
           {pc.platform !== 'android' && <li><strong>Apple</strong> — delivers push notifications to {pc.platform === 'ios' ? 'this app' : 'the iPhone and iPad app'} (Apple Push Notification service), only if you allow notifications</li>}
           {pc.platform !== 'ios' && <li><strong>Google</strong> — delivers push notifications to {pc.platform === 'android' ? 'this app' : 'the Android app'} (Firebase Cloud Messaging), only if you allow notifications; it receives a device token and the notification itself</li>}
-          <li><strong>Sentry</strong> — error monitoring: crash reports from {pc.apps}, and error reports from the website with personal details removed first (no account, email, IP address or page content); set not to store IP addresses</li>
+          <li><strong>Sentry</strong> — error monitoring: crash reports from {pc.apps} and the desktop app, and error reports from the website with personal details removed first (no account, email, IP address or page content); set not to store IP addresses</li>
         </ul>
         <p>
           Under their commercial API terms, Anthropic and OpenAI do not use the content we
