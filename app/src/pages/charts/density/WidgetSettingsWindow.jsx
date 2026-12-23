@@ -31,7 +31,7 @@ import styles from './WidgetSettingsWindow.module.css'
 export const HAS_OWN_SETTINGS = new Set(['news', 'alerts', 'aisearch', 'calendar', 'notebook', 'optionsflow', 'profile',
   'tradeExchangeNews', 'researchLibrary', 'breadth', 'fundamentals', 'nhnl', 'nhnlPulse', 'scatter', 'volumescan',
   'themes', 'watchlist', 'scanner', 'indexes', 'marketcontext', 'periodsort', 'screenResults', 'screenWhy', 'screenList',
-  'screenNumber', 'screenGroups', 'screenSpread', 'screenPlot', 'screenHeat', 'screenCompare'])
+  'screenNumber', 'screenGroups', 'screenSpread', 'screenPlot', 'screenHeat', 'screenDays', 'screenCompare'])
 
 // The rule (owner 12-09, "multiple areas… overlap"): the BOARD sets the defaults, a WIDGET can be an exception,
 // CHARTS are set in Chart settings. One board-wide page, Board: Colors (Match the chart, or one UCT theme for every

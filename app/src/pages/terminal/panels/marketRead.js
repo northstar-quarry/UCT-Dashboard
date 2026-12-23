@@ -3,8 +3,10 @@
 // ⛔ A FAILED READ IS NEVER DRAWN AS EMPTY DATA. Every read goes through `jsonFetcher`, which throws
 // on a non-2xx answer (`err.status`) and on the shared 30 s deadline (`err.timedOut`,
 // utils/withDeadline.js), so a paywall, an outage and a hung pod each reach the panel as an error.
+import { useEffect, useState } from 'react'
 import useSWR from 'swr'
 import jsonFetcher from '../../../utils/jsonFetcher'
+import { etDay } from './seriesLineModel'
 
 /** The body plus the instant it arrived (shown as "read at", never as the data's own as-of). */
 export const stampedRead = (url, asOfHeader = null) => {
@@ -27,6 +29,16 @@ export function headerSeconds(headers, name) {
 export const stampedKey = (url, asOfHeader = null) => (
   url ? (asOfHeader ? [url, 'terminal-stamped', asOfHeader] : [url, 'terminal-stamped']) : null)
 const stampedFetcher = ([url, , asOfHeader]) => stampedRead(url, asOfHeader || null)
+
+/** Today's Eastern date, kept right on a panel left open past midnight (looked at once a minute). */
+export function useEtDay() {
+  const [day, setDay] = useState(() => etDay(Date.now()))
+  useEffect(() => {
+    const t = setInterval(() => setDay(etDay(Date.now())), 60 * 1000)
+    return () => clearInterval(t)
+  }, [])
+  return day
+}
 
 /** One SWR read: `{ body, receivedAt, error, loading, retry }`. */
 export function useMarketRead(url, { refreshInterval = 0, asOfHeader = null } = {}) {

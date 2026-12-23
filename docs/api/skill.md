@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (866)
+## Member session reads (868)
 
 ### Limits
 
@@ -645,6 +645,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/me/places` | member | member-workspace | device_id |
 | GET | `/api/me/places/settings` | member | member-workspace |  |
 | GET | `/api/me/send-to-phone` | member | member-workspace |  |
+| GET | `/api/me/ticker-context/{sym}` | member | member-workspace | {sym} |
 | GET | `/api/member-series` | member | member-workspace |  |
 | GET | `/api/member/interest` | paid | member-workspace |  |
 | GET | `/api/model-examples` | paid | screener | setup_type, grade, example_type, limit=20 |
@@ -669,6 +670,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/nhnl/live` | paid | market-analytics | limit=100, min_price=0.0, min_count=1, group, value, etf, watchlist |
 | GET | `/api/nhnl/series` | paid | market-analytics |  |
 | GET | `/api/nhnl/status` | paid | market-analytics |  |
+| GET | `/api/notifications/kinds` | paid | member-workspace |  |
 | GET | `/api/oi-snapshot/history` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), days=30 |
 | GET | `/api/oi-snapshot/lookup` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), snap_date |
 | GET | `/api/oi-snapshot/lookup-asof` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), on_or_before (required) |
