@@ -1,5 +1,8 @@
 # tests/test_screener_focus_flag.py
 import importlib
+import re
+from pathlib import Path
+
 import pytest
 
 FLAG = "SCREENER_FOCUS_LAYOUT_ENABLED"
@@ -169,3 +172,15 @@ def test_workspace_admin_is_the_owner_preview(auth, monkeypatch):
 def test_workspace_does_not_ride_on_the_scan_board_flag(auth, monkeypatch):
     monkeypatch.setenv(BOARD, "1")
     assert auth._screener_flags(is_admin=True)["screener_workspace_enabled"] is False
+
+
+def _keys_the_page_reads() -> set:
+    src = (Path(__file__).resolve().parents[1] / "app" / "src" / "context" / "AuthContext.jsx").read_text(encoding="utf-8")
+    return set(re.findall(r"^    on\('(screener_\w+)', set\w+\),", src, re.M))
+
+
+def test_the_page_reads_only_screener_keys_the_server_sends(auth):
+    """A mistyped key on either side reads as "off" forever, with nothing to say so."""
+    read = _keys_the_page_reads()
+    assert "screener_workspace_enabled" in read and len(read) >= 7
+    assert read <= set(auth._screener_flags(is_admin=False))
