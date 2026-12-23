@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from api.services.screener import match_days, shared_boards as sb
+from api.services.screener import filters, match_days, shared_boards as sb
 from tests.test_screener_layout_gallery import (  # noqa: F401 -- the fixtures and the signed-in members of the gallery's own file
     A, ADMIN, B, BASE, BOARD, _fresh_limiter, app, approve, as_user, client, db_path, publish, shared, svc,
 )
@@ -81,6 +81,9 @@ def test_the_settings_that_travel_do():
     ("chart", {"tf": "D; drop"}, None),
     ("screenWhy", {"settings": {"bg": "red", "bgGradient": {"top": "#112233"}, "fontSize": 90}, "ownLook": True}, None),
     ("screenWhy", "none", None),
+    ("screenWhy", {"settings": {"fontSize": 12}, "ownLook": "yes"}, {"settings": {"fontSize": 12}}),
+    ("screenResults", {"cols": list(filters.FILTERS)}, {"cols": list(filters.FILTERS)[:sb.MAX_COLUMNS]}),
+    ("screenNumber", {"figures": [{"stat": "count"}] * 7}, {"figures": [{"stat": "count"}] * 6}),
 ])
 def test_a_setting_that_cannot_be_read_is_left_out_and_the_board_stays(kind, opts, left):
     [got] = sb.validate(board(w(kind, 0, 0, 24, 20, opts=opts)))["widgets"]
@@ -100,6 +103,7 @@ def test_a_setting_that_cannot_be_read_is_left_out_and_the_board_stays(kind, opt
     (board(w("chart", 0, 0, 8, 8, tabs=[{"color": "A"}])), sb.S_WIDGET),
     (board(w("chart", 20, 0, 8, 8)), sb.S_BOX),
     (board(w("chart", -1, 0, 8, 8)), sb.S_BOX),
+    (board(w("chart", 0, 13, 8, 8)), sb.S_BOX),
     (board(w("chart", 0, 0, 8.5, 8)), sb.S_BOX),
     (board(w("chart", True, 0, 8, 8)), sb.S_BOX),
     (board(w("chart", 0, 0, 8, 8), w("news", 7, 7, 8, 8)), sb.S_OVERLAP),
