@@ -11,6 +11,7 @@
   cursor: pointer;
 }
 .act:hover { background: var(--menu-hover, rgba(255, 255, 255, 0.06)); }
+.act:focus-visible { outline: 2px solid var(--ut-gold, #c9a84c); outline-offset: -2px; }
 .on { color: var(--ut-gold, #c9a84c); }
 @media (max-width: 1024px) {
   .act { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }

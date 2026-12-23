@@ -17,7 +17,7 @@
 //    it is shown with the vendor's own time for it, or without a time when it sent none.
 import useSWR from 'swr'
 import jsonFetcher from '../utils/jsonFetcher'
-import { onBeat } from '../utils/intradayTailPoll'
+import { livePollOf, onBeat } from '../utils/intradayTailPoll'
 import { priceDecimalsFor } from './priceDecimals'
 import { isRatioSymbol } from './ratioSymbol'
 
@@ -38,7 +38,9 @@ export const PAIR_TFS = Object.freeze(['1', '5', '15', '30', '60', 'D', 'W', 'M'
  *  server still holds FMP's quote 15 s, whoever asks. (2026-12-06) 3 s, the pair's candle cadence (`live_poll_ms`):
  *  on production the header's price trailed the candle under it by up to 10 s (46,060 over a 46,073 candle).
  *  (2026-12-07) 2 s: the server now reads FMP's own quote every 2 s for a viewed pair (`crypto_fmp_live`, measured
- *  1 to 2 s behind the market), so a faster ask shows a newer price; it is still a read from the server's memory. */
+ *  1 to 2 s behind the market), so a faster ask shows a newer price; it is still a read from the server's memory.
+ *  (2026-12-23) While the price is live the server names the pace (`live_poll_ms`: 1 s, 2 s when it is busy), the same
+ *  number the pair's charts follow. This is the pace of a price that is not live. */
 export const PAIR_QUOTE_POLL_MS = 2 * 1000
 /** The credit CoinGecko's paid plan requires wherever its price is shown (`coingecko.ATTRIBUTION` on the server). */
 export const COINGECKO_CREDIT = 'Data provided by CoinGecko'
@@ -90,7 +92,8 @@ export function useCryptoQuote(sym, on = true) {
   const r = useSWR(on ? pairQuoteKey(sym) : null, firstOf, {
     // SWR skips ticks while the app is hidden. (2026-12-06) On the shared beat (`onBeat`): the header reads the price in
     // the same instant as the pair's charts, so they never show two prices.
-    refreshInterval: () => onBeat(PAIR_QUOTE_POLL_MS),
+    refreshInterval: (latest) => onBeat(livePollOf(latest?.live_poll_ms) ?? PAIR_QUOTE_POLL_MS),
+    dedupingInterval: 500,          // SWR drops a tick inside its default 2 s: a price asked every second needs less
     keepPreviousData: true,
     revalidateOnFocus: false,
   })
@@ -170,5 +173,5 @@ export function pairSourceLine(view) {
  *  quote first, and CoinGecko's credit (`pairSourceLine` leads with it) shows only when CoinGecko priced it. */
 export function pairSourceTitle(view) {
   return `${pairSourceLine(view)}. Trades around the clock: every hour of every day is charted, weekends included. `
-    + `The price is read again every ${PAIR_QUOTE_POLL_MS / 1000} seconds, and the newest candle follows it.`
+    + 'The price is read again every second or two, and the newest candle follows it.'
 }

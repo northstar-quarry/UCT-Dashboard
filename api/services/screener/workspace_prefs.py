@@ -1,7 +1,7 @@
 """The `screener_workspace` preference: what the server will store.
 
 A member's Screener boards (which widgets, where, with what settings) are one JSON blob; a tablet
-keeps its own under `screener_workspace_tablet`. The client model is
+keeps its own under `screener_workspace_tablet`, a phone under `screener_workspace_phone`. The client model is
 `app/src/pages/screener/workspace/boardModel.js` and every ceiling below is pinned equal to it by
 `tests/test_screener_workspace_preference.py`, which READS the JS constants, so a state the client
 writes is never refused. The widget limit is the Charts board's own (`board_bound`).

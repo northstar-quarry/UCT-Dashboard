@@ -1,0 +1,10 @@
+//@version=6
+indicator("Hist Check 110")
+// Pine 6: a list written at a place that is na on some bars
+int i = bar_index % 2 == 0 ? na : 1
+b = array.from(10.0, 20.0, 30.0)
+b.set(i, 7.0)
+plot(b.get(0), "a1")
+plot(b.get(1), "a2")
+plot(b.get(2), "a3")
+plot(b.get(i), "a4")

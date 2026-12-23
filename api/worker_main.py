@@ -1293,6 +1293,11 @@ def main():
         _metric_history.start_worker_job()
     except Exception as e:
         log.warning(f"metric history job did not start (non-fatal): {e}")
+    try:   # SETH's weekly study of every setup since 1990, one child process; the website fetches what it publishes
+        from api.services import setup_history_worker as _setup_history_worker
+        _setup_history_worker.start()
+    except Exception as e:
+        log.warning(f"setup study job did not start (non-fatal): {e}")
     try:   # one boot line: can THIS process's environment import numpy/pandas/curl_cffi/yfinance (child process)
         from api.services import native_import_check
         native_import_check.start_once("worker")

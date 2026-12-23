@@ -32,7 +32,7 @@ const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi)
 export default function useFocusSelection({
   rows = EMPTY, resetKey, hasMore = false, onLoadMore, onOpen, onFlag, onWatch, tf = 'D',
   warm = true, // false: a list that drives no chart, so nothing is fetched ahead for one
-  onMove, // the row a click or a key just moved to, told in the same task (a board's chart switches on it)
+  onMove, // the row a click or a key just moved to and the resetKey of its list, told in the same task (a board's chart switches on it)
 } = {}) {
   // Selection is held as a TICKER (survives re-sorts) plus the last index (used
   // to clamp when the selected stock leaves the list), tagged with the resetKey
@@ -116,7 +116,7 @@ export default function useFocusSelection({
     const next = { resetKey: cur.sel.resetKey, ticker: cur.rows[t].ticker, lastIndex: t }
     live.current = { ...cur, sel: next, index: t }
     setStored(next)
-    onMoveRef.current?.(cur.rows[t])
+    onMoveRef.current?.(cur.rows[t], cur.sel.resetKey)
   }, [])
 
   const select = useCallback(i => commit(i), [commit])

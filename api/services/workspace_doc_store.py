@@ -227,6 +227,14 @@ _READ_COUNTS = {"document": 0, "absent": 0, "tombstone": 0, "unreadable": 0,
 
 WRITEBACK_PENDING = "pending"
 WRITEBACK_DONE = "done"
+#: "Every write-back up to and including this version is complete." A ledger row like the others, appended by a save
+#: once SETTLE_EVERY versions have passed since the last one. The ledger is append-only and never pruned, so without it
+#: a read (every page's start) walked every save the member ever made: 300 ms at 186,000 saves (2026-12-23).
+WRITEBACK_SETTLED = "settled"
+SETTLE_EVERY = 256
+#: How far back a read looks for that row. Not there (nothing settled yet, or a write-back stuck for this long): the
+#: whole ledger is read, exactly as before.
+SETTLE_WINDOW = SETTLE_EVERY * 4
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS workspace_doc_versions (
@@ -593,14 +601,33 @@ def _record_writeback(c: sqlite3.Connection, user_id: str, board_id: str, versio
     )
 
 
-def _outstanding(c: sqlite3.Connection, user_id: str, board_id: str) -> dict:
-    """``{version: [keys]}`` for every ``pending`` write-back with no ``done`` row after it."""
+def _settled_through(c: sqlite3.Connection, user_id: str, board_id: str) -> int:
+    """The newest version every write-back is known to be complete through; 0 = not known."""
+    newest = c.execute("SELECT MAX(version) FROM workspace_writebacks WHERE user_id=? AND board_id=?",
+                       (user_id, board_id)).fetchone()[0]
+    if newest is None:
+        return 0
+    r = c.execute(
+        "SELECT version FROM workspace_writebacks WHERE user_id=? AND board_id=? AND version>? AND state=?"
+        " ORDER BY version DESC LIMIT 1",
+        (user_id, board_id, int(newest) - SETTLE_WINDOW, WRITEBACK_SETTLED)).fetchone()
+    return int(r[0]) if r else 0
+
+
+def _outstanding(c: sqlite3.Connection, user_id: str, board_id: str, after: Optional[int] = None) -> dict:
+    """``{version: [keys]}`` for every ``pending`` write-back with no ``done`` row after it.
+
+    Only versions past the settled one are read. That is safe because a ``pending`` row is only ever
+    written for the version being appended (head + 1), in that version's own transaction: none can
+    arrive later for a version that is already settled."""
+    if after is None:
+        after = _settled_through(c, user_id, board_id)
     rows = c.execute(
         "SELECT p.version, p.keys_json FROM workspace_writebacks p"
-        " WHERE p.user_id=? AND p.board_id=? AND p.state=? AND NOT EXISTS ("
+        " WHERE p.user_id=? AND p.board_id=? AND p.version>? AND p.state=? AND NOT EXISTS ("
         "  SELECT 1 FROM workspace_writebacks d WHERE d.user_id=p.user_id AND d.board_id=p.board_id"
         "  AND d.version=p.version AND d.state=?)",
-        (user_id, board_id, WRITEBACK_PENDING, WRITEBACK_DONE)).fetchall()
+        (user_id, board_id, int(after), WRITEBACK_PENDING, WRITEBACK_DONE)).fetchall()
     return {int(r["version"]): list(json.loads(r["keys_json"])) for r in rows}
 
 
@@ -609,16 +636,39 @@ def outstanding_writebacks(user_id: str, board_id: str = BOARD_CHARTS) -> dict:
         return _outstanding(c, user_id, board_id)
 
 
+def _settles_through(user_id: str, board_id: str, completing: list) -> int:
+    """The version the ledger will be settled through once ``completing`` is marked done, when that is worth
+    a row (SETTLE_EVERY versions past the last one); else 0. An open write-back holds it below itself. Never
+    raises: without the row a read is slower, not wrong."""
+    try:
+        through = completing[-1]
+        with contextlib.closing(_connect()) as c:
+            last = _settled_through(c, user_id, board_id)
+            if through - last < SETTLE_EVERY:
+                return 0
+            still_open = [v for v in _outstanding(c, user_id, board_id, last) if v <= through and v not in completing]
+        if still_open:
+            through = min(still_open) - 1
+        return through if through > last else 0
+    except Exception as exc:  # noqa: BLE001 -- the save it rides on must not fail for this
+        logger.warning("[workspace_doc] settling the write-back ledger failed for %s: %s", user_id, exc)
+        return 0
+
+
 def mark_writeback_done(user_id: str, board_id: str, versions) -> None:
-    """APPEND a ``done`` row per version: every key it carried is now in ``user_preferences``."""
+    """APPEND a ``done`` row per version: every key it carried is now in ``user_preferences``.
+    Now and then it also appends how far the ledger is settled (``WRITEBACK_SETTLED``)."""
     versions = sorted({int(v) for v in versions})
     if not versions:
         return
+    settled = _settles_through(user_id, board_id, versions)   # read before the write lock is taken
     with _WRITE_LOCK, contextlib.closing(_connect()) as c:
         c.execute("BEGIN IMMEDIATE")
         try:
             for v in versions:
                 _record_writeback(c, user_id, board_id, v, [], WRITEBACK_DONE)
+            if settled:
+                _record_writeback(c, user_id, board_id, settled, [], WRITEBACK_SETTLED)
             c.execute("COMMIT")
         except BaseException:
             if c.in_transaction:

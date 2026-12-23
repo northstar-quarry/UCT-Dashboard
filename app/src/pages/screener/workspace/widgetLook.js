@@ -11,7 +11,9 @@ import { ROW_STYLES } from '../focus/board/boardModel'
 export const LIST_STYLES = [...ROW_STYLES, ['table', 'Table'], ['charts', 'Charts']]
 export const TEXT_SIZES = [[10, 'Small'], [11, 'Standard'], [12, 'Large'], [13, 'Larger'], [14, 'Largest']]
 const STANDARD = 11
-const PALE_GOLD = '#7a5c16' // the app's gold on its light theme (styles/tokens.css)
+// The app's gold on its light theme and on its dark ones (styles/tokens.css). A widget's follows its own background, which
+// need not be the page's.
+const PALE_GOLD = '#7a5c16', GOLD = '#dcbb5e'
 
 export const textScale = settings => {
   const size = Number(settings?.fontSize)
@@ -36,11 +38,12 @@ export function lookStyle(saved) {
     })
   }
   if (canvas) {
+    const gold = readableInk(solid) === readableInk('#ffffff') ? PALE_GOLD : GOLD
     const over = pct => `color-mix(in srgb, ${ink} ${pct}%, ${solid})`
     Object.assign(style, {
       background: gradient ? `linear-gradient(180deg, ${s.bgGradient.top}, ${s.bgGradient.bottom})` : s.bg,
       '--bg': solid, '--scr-pane': solid, '--scr-menu': solid, '--scr-card': over(4), '--scr-raised': over(7), '--scr-selected': over(13),
-      ...(readableInk(solid) === readableInk('#ffffff') ? { '--ut-gold': PALE_GOLD, '--warn': PALE_GOLD } : {}),
+      '--ut-gold': gold, '--warn': gold,
       '--scr-line': dividerFor(solid) || over(12), '--scr-outline': dividerFor(solid, { strong: true }) || over(20),
     })
   }

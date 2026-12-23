@@ -4,7 +4,7 @@
 // The first three keep the ids and the arrangements of the scan board they replace
 // (focus/board/boardModel.js PRESETS), so a member who was on one of those opens on the same page.
 // Every widget is on a colour link, as on Charts: a Results widget drives what shares its colour.
-import { RESULTS, WHY, SCREENS } from './widgetTypes'
+import { DAYS, GROUPS, NUMBERS, RESULTS, SCREENS, SPREAD, WHY } from './widgetTypes'
 
 const W = (type, x, y, w, h, color = 'A', opts = null) => ({ type, x, y, w, h, color, ...(opts ? { opts } : {}) })
 
@@ -28,4 +28,15 @@ export const TABLET_PRESETS = Object.freeze([
   { id: 'top', name: 'Chart on top', blurb: 'The chart across the top; results and the reasons side by side under it.',
     widgets: [W('chart', 0, 0, 24, 9), W(RESULTS, 0, 9, 13, 11, 'A', { rows: 'two' }), W(WHY, 13, 9, 11, 11)] },
 ])
-export const presetsFor = tier => (tier === 'tablet' ? TABLET_PRESETS : PRESETS)
+
+// A phone's: one widget on show at a time, so what counts is their order in the strip. Results first, always.
+const strip = types => types.map(([type, opts = null], i) => W(type, 0, i, 24, 1, 'A', opts))
+export const PHONE_PRESETS = Object.freeze([
+  { id: 'phone', name: 'My board', starter: true, blurb: 'Your results, what they are made of, and how many there were each day.',
+    widgets: strip([[RESULTS, { rows: 'two' }], [GROUPS], [DAYS]]) },
+  { id: 'phone-two', name: 'Two screens', blurb: 'Two screens of your own, and every other one a tap away.',
+    widgets: strip([[RESULTS, { rows: 'two' }], [RESULTS, { rows: 'two', nth: 1 }], [SCREENS]]) },
+  { id: 'phone-numbers', name: 'Read a list', blurb: 'A list in figures: its averages, its groups, and how one number is spread.',
+    widgets: strip([[RESULTS, { rows: 'two' }], [NUMBERS], [GROUPS], [SPREAD]]) },
+])
+export const presetsFor = tier => (tier === 'phone' ? PHONE_PRESETS : tier === 'tablet' ? TABLET_PRESETS : PRESETS)

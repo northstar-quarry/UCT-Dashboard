@@ -692,7 +692,7 @@ export default function TerminalShell() {
   }, [setGroupSym])
 
   /** Open a board snapshot (named, shared or preset), remembering the board it replaces. */
-  const openSnapshot = useCallback((snapshot, { sym, name, boardId, actions = [], text = null, tab = null } = {}) => {
+  const openSnapshot = useCallback((snapshot, { sym, name, boardId, actions = [], text = null, tab = null, quiet = false } = {}) => {
     const tabsApi = tabsRef.current
     if (tabsApi) {
       // Boards in tabs: the board opens in a tab of its own (`tab` says which kind), so the board
@@ -700,7 +700,8 @@ export default function TerminalShell() {
       const res = tabsApi.open(snapshot, { sym, name, tab })
       if (!res.ok) { setNotice({ kind: 'error', text: res.text }); return false }
       if (boardId) saveLibrary(markOpened(libraryRef.current, boardId))
-      setNotice({ kind: 'info', text: text || `Opened ${name || 'board'}${sym ? ` for ${sym}` : ''}.`, actions })
+      // a full page (one panel: Market, Tools, a stock's page) says itself what opened, in its own tab
+      setNotice(quiet ? null : { kind: 'info', text: text || `Opened ${name || 'board'}${sym ? ` for ${sym}` : ''}.`, actions })
       return true
     }
     if (!previousRef.current) {
@@ -790,7 +791,7 @@ export default function TerminalShell() {
       name: starter.name,
       text: starterBoardNotice(starter),
       actions: [{ label: 'Save to my boards', id: 'save-starter', name: starter.name }],
-      tab: { kind: 'starter', ref: starter.id },
+      tab: { kind: 'starter', ref: starter.id }, quiet: starter.commands.length === 1,
     }) === false) return
     setCurrentStarter(starter.id)
   }, [openSnapshot])
@@ -810,7 +811,7 @@ export default function TerminalShell() {
       name: board.name,
       text: stockBoardNotice(board, sym),
       actions: [{ label: 'Save to my boards', id: 'save-starter', name: board.name }],
-      tab: { kind: 'stock', ref: board.id, sym },
+      tab: { kind: 'stock', ref: board.id, sym }, quiet: board.codes.length === 1,
     }) === false) return false
     setCurrentStarter(board.id)
     return true

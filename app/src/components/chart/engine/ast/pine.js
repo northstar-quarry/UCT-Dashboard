@@ -77,7 +77,7 @@
 
 import { CALL_EXPANSIONS } from './callExpansions.js'
 import { roundToMintickTree } from './tickRound.js'
-import { TABLE, NODE_TYPES, parseFormula, astHash, isPointwise, TICKER_SHAPE, BAR_READERS, barReadersOf, RECURRENCES , hostAdmissible } from './parse.js'
+import { TABLE, NODE_TYPES, parseFormula, astHash, sameCanonicalTree, isPointwise, TICKER_SHAPE, BAR_READERS, barReadersOf, RECURRENCES , hostAdmissible } from './parse.js'
 // ⭐ THE ONE `yields` RESOLVER IN THIS LANE. See `treeYieldsBool` — this module
 // used to carry a second copy, and closed table v2 made the two disagree in a
 // single commit. ⚠️ NOT A CYCLE: `sentence.js` imports `parse.js` and never
@@ -158,6 +158,7 @@ import {
 import { TEXT_DROPS_KEPT } from './objectLoss.js'
 import { wholeTransparency, unpackColor } from '../colorInt.js'
 import { hexToPacked, byteTransparency, gradientChannelTree, objectHexToPacked, GRADIENT_ZERO_COLOUR, fromGradient, packedToObjectHex } from '../runtime/colours.js'
+import { writtenNaColours } from './colourOfNa.js'
 import { THEME_NAMES, themeColourWithTransparency, parseThemeColour } from '../objectTheme.js'
 import { POINT_SIZE_ANCHORS } from '../objectPointSizes.js'
 import { VERSIONS_WITH_OBJECT_DEFAULTS } from '../objectDefaults.js'
@@ -1770,16 +1771,15 @@ const BUILTIN_SERIES_TREE = Object.freeze({
   // published reference body (the "the same on pine" half of each variable's own
   // reference example; every source and second witness, name by name, is in
   // `docs/pine/evidence/2026-11-02-w1/formula-sources.md`):
-  //     ta.iii  = (2 * close - high - low) / ((high - low) * volume)
+  //     ta.iii  = (2 * close - high - low) / (high - low) * volume
   //     ta.wvad = (close - open) / (high - low) * volume
   //     ta.wad  = ta.cum(mom > 0 ? close - math.min(low, close[1])
   //                      : mom < 0 ? close - math.max(high, close[1]) : 0),  mom = ta.change(close)
-  // ⛔ W1 RE-REVIEW (2026-11-02): IN `ta.iii` THE VOLUME DIVIDES. That is the v4
-  // reference's body, PyneCore's, and the answer TradingView's own exported values
-  // give on every row of PyneCore's export fixture (100 of 100). The v5/v6 pages
-  // print `((2 * close - high - low) / (high - low)) * volume`, which W1 first built
-  // from and which those same values contradict on every row (0 of 100). A zero
-  // range or a zero volume is a division by zero, and it meets the engine's one rule
+  // ⭐⭐⭐ (2026-12-23) IN `ta.iii` THE VOLUME MULTIPLIES, in Pine v4, v5 and v6: `hist-check-121`, `-122` and `-123`
+  // (NYSE:RDDT 1D), 693 of 693 bars each, the very double. ⚰️ W1's re-review (2026-11-02) made it divide, after the v4
+  // page's printed body and PyneCore's export fixture; TradingView's own chart says otherwise on every bar, and a
+  // member saw a line about 10^15 times too small. A zero
+  // range is a division by zero, and it meets the engine's one rule
   // for that: IEEE division (`interpret.js::BINARY['/']`, mirrored by
   // `ast_interpret._binary_div`), and a non-finite answer is `na` at the column
   // (`interpret.js::toColumn`), a gap.
@@ -1787,9 +1787,12 @@ const BUILTIN_SERIES_TREE = Object.freeze({
   // running total and joins the `cum` bargain (pane only). Its bar 0 is 0, not
   // `na`: `mom` is `na` there and both comparisons answer false, exactly as the
   // reference body reads in Pine. ⚠️ No capture of ours yet (capture queue W1-C).
-  iii: () => cOp('/', [
-    cOp('-', [cOp('-', [cOp('*', [cNum(2), cSeries('close')]), cSeries('high')]), cSeries('low')]),
-    cOp('*', [cOp('-', [cSeries('high'), cSeries('low')]), cSeries('volume')]),
+  iii: () => cOp('*', [
+    cOp('/', [
+      cOp('-', [cOp('-', [cOp('*', [cNum(2), cSeries('close')]), cSeries('high')]), cSeries('low')]),
+      cOp('-', [cSeries('high'), cSeries('low')]),
+    ]),
+    cSeries('volume'),
   ]),
   wvad: () => cOp('*', [
     cOp('/', [cOp('-', [cSeries('close'), cSeries('open')]), cOp('-', [cSeries('high'), cSeries('low')])]),
@@ -2652,6 +2655,10 @@ function pivotAtConfirmation(name, args) {
       + 'engine has to know that number when it builds the formula — write it '
       + 'as a plain whole number' }
   }
+  // (no bar on either side: every bar would be a pivot, and no reading says so)
+  if (Number(right.value) === 0 && left && left.type === 'num' && Number(left.value) === 0) {
+    return { refusal: `\`${name}\` with no bar on either side is not one this engine has read on TradingView` }
+  }
   const call = cCall(name, [src, left, right])
   if (Number(right.value) === 0) return call
   const shifted = { type: 'offset', value: Number(right.value), args: [call] }
@@ -2910,10 +2917,9 @@ export const BUILTIN_CALL_TREE = Object.freeze({
     const rangeEma = cCall('ema', [span, length])
     return cOp('/', [cOp('*', [cNum(2), cOp('*', [mult, rangeEma])]), basis])
   },
-  // ⭐ PHASE 1 (2026-10-30) — `ta.swma(x)`, TradingView's published `pine_swma`,
-  // verbatim in its arithmetic and its order:
-  //     x[3] * 1 / 6 + x[2] * 2 / 6 + x[1] * 2 / 6 + x[0] * 1 / 6
-  // (`* 1` is dropped: multiplying by one is exact, so the number is the same).
+  // ⭐ PHASE 1 (2026-10-30) — `ta.swma(x)`: the four values weighted 1, 2, 2, 1 over 6. ⭐ (2026-12-23) To the last
+  // digit it adds from the newest back and divides once, `(x + 2x[1] + 2x[2] + x[3]) / 6`: `hist-check-121` b5, 690 of
+  // 690 bars. ⚰️ The published `pine_swma`'s own order, each term over 6, was TradingView's on 362.
   // `na` anywhere in the four bars is `na`, by plain arithmetic, as there.
   // ⭐ COVERAGE C (2026-12-06, audit item 8) — `ta.range(source, length)`, TradingView's reference: "Returns the
   // difference between the min and max values in a series", i.e. `ta.highest(source, length) - ta.lowest(source,
@@ -2927,8 +2933,8 @@ export const BUILTIN_CALL_TREE = Object.freeze({
     if (a.length !== 1) return null
     const x = a[0]
     const at = (k) => (k === 0 ? x : { type: 'offset', value: k, args: [x] })
-    const term = (k, w) => (w === 1 ? cOp('/', [at(k), cNum(6)]) : cOp('/', [cOp('*', [at(k), cNum(w)]), cNum(6)]))
-    return cOp('+', [cOp('+', [cOp('+', [term(3, 1), term(2, 2)]), term(1, 2)]), term(0, 1)])
+    const twice = (k) => cOp('*', [at(k), cNum(2)])
+    return cOp('/', [cOp('+', [cOp('+', [cOp('+', [at(0), twice(1)]), twice(2)]), at(3)]), cNum(6)])
   },
   // ⭐ PHASE 1 (2026-10-30) — `ta.tsi(source, short_length, long_length)`: the
   // True Strength Index as a RATIO in [-1, 1] (TradingView: "A value in range
@@ -8106,8 +8112,12 @@ function naInfoUncached(t, v, boolCtx) {
   if (t.type === 'call' && t.name === 'na') return NA_INFO_NEVER
   // ⭐ (re-review #1265, 6) a crossing / monotone test is `na` where this engine's own column is
   // (its warm-up): nothing beyond that is witnessed, so nothing more is claimed
+  // ⭐ ENGINE 144 — and up to v5 a crossing is `na` on every bar where either side is (`hist-check-109` a14, `-131`, `-207`, `-214`)
   if (t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder' || t.name === 'crossAny'
-    || t.name === 'rising' || t.name === 'falling')) return naInfoOf(cCall('na', [t]), NA_NEVER)
+    || t.name === 'rising' || t.name === 'falling')) {
+    const own = cCall('na', [t])
+    return naInfoOf(t.name.startsWith('cross') && !(Number(v) > 5) ? naOr(naOr(naOfNumber(t.args[0], v), naOfNumber(t.args[1], v)), own) : own, NA_NEVER)
+  }
   // `nz(b, S)` of a `bool`: `na` only where `b` is and `S` is too
   if (t.type === 'call' && t.name === 'nz' && Array.isArray(t.args) && t.args.length === 2) {
     const x = naInfo(t.args[0], v, boolCtx)
@@ -8222,7 +8232,7 @@ function boolNaOperator(op, left, right, pineVersion, out = undefined, pineLeft 
 
 /** ⭐ ENGINE 56 (A3) — `tree`, but `na` where `flag` is 1: a v1-v5 `bool` VALUE that is `na`
  *  there. Read as a condition its `na` arm reads false (`naArmsReadFalse`). */
-function boolNaValue(flag, tree) {
+export function boolNaValue(flag, tree) {
   return cOp('?:', [flag, cOp('/', [cNum(0), cNum(0)]), tree])
 }
 
@@ -9280,7 +9290,7 @@ function keptFieldsOf(r) {
   if (r.keptFields && sameKeptFields(r, r.keptFields, true)) return r.keptFields
   const names = Object.keys(r).filter((k) => !KEPT_COUNTERS.has(k))
   const values = names.map((k) => r[k])
-  r.keptFields = { names, values, sizes: values.map((v) => (v !== null && typeof v === 'object' ? heldSize(v) : -1)), keys: Object.keys(r).length }
+  r.keptFields = { names, values, sizes: values.map((v) => (v !== null && typeof v === 'object' ? heldSize(v) : -1)), keys: Object.keys(r).length, serves: new WeakMap() }
   return r.keptFields
 }
 
@@ -9295,6 +9305,15 @@ function sameKeptFields(r, was, exactly) {
     if (size !== sizes[i] && (exactly || size < sizes[i] || !KEPT_RECORDS.has(names[i]))) return false
   }
   return Object.keys(r).length === was.keys
+}
+
+/** Would a read kept under the fields `was` be answered the same under `now`, this Resolver's fields as they stand? Both
+ *  are snapshots that never change, so each pair is compared once (`now.serves`). */
+function servesFields(r, now, was) {
+  if (now === was) return true
+  let known = now.serves.get(was)
+  if (known === undefined) now.serves.set(was, known = sameKeptFields(r, was, false))
+  return known
 }
 
 /** The module's own records a read writes to, and the counts it moves: equal before and after, the read left nothing. */
@@ -10044,7 +10063,7 @@ export class Resolver {
         const hit = kept[i]
         if (hit.name !== name || hit.envSize !== envSize || (hit.error && hit.tok !== tok)
           || !sameFrames(hit.frames, this.frames) || !sameBuilds(hit.builds, this.stateBuilds)
-          || !sameItems(hit.sinks, sinks) || (hit.fields !== fields && !sameKeptFields(this, hit.fields, false))) continue
+          || !sameItems(hit.sinks, sinks) || !servesFields(this, fields, hit.fields)) continue
         // a limit it would pass, or a name being resolved right now that it goes through: resolved for real
         if ((this.maxDepth > 0 && this.depth + hit.deep >= this.maxDepth)
           || (this.maxSteps > 0 && this.budgetSteps + hit.steps > this.maxSteps)
@@ -26428,6 +26447,8 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     }
     return objectPineVersion
   }
+  let writtenNaNames
+  const writtenNaHeld = () => (writtenNaNames = writtenNaNames || writtenNaColours(lexPine(source).tokens))
   const undecidedTest = (n) => {
     let tree = null
     try { tree = canonicalOf(n) } catch { tree = null }
@@ -26497,6 +26518,13 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       // `color(x)` is Pine's cast: the colour `x` is.
       if (node.name === 'color' && plain && args.length === 1) return colorNodeOf(args[0].value, scope, depth + 1)
       if (node.name === 'color.new' && plain && args.length === 2) {
+        // ⭐⭐ v6 — an `na` WRITTEN OUT stays `na`; every other colour that is `na`, and in v5 / v4 a written one too, is black (`NEW_OF_NA`).
+        if (pineVersionOfObjects() >= 6) {
+          const base = args[0].value
+          if (isWrittenNaColour(base)) return writtenNaHeld().typed ? null : { c: 'lit', hex: NA_OBJECT_COLOUR }
+          // ⛔ a name or an untyped parameter that holds one: not told apart here, so the run says it, as it does where a `color c` parameter is handed one (`colourOfNa.js`)
+          if (base.type === 'name' && writtenNaHeld().held.has(base.name)) return null
+        }
         const of = colorNodeOf(args[0].value, scope, depth + 1)
         if (of) {
           const tn = args[1].value
@@ -33798,7 +33826,9 @@ function translatePineResult(source, opts = {}) {
       } = foldDisplacement(resolver, seriesArg, offsetSettings)
       const resolvedBase = resolver.resolve(seriesArg.value)
       // ⭐ ENGINE 56 (A3) — a v1-v5 `bool` PLOTTED is `na` where it is `na` (S1: `close > na_s`)
-      const plottedNa = out.kind === 'plot' && !writtenLogic(seriesArg.value) ? boolNaFlagOf(resolvedBase, resolver.pineVersion) : null
+      // (a crossing drawn by itself keeps its one call from v5 on, where Pine plots no `bool`: no reading, and a formula a member reads)
+      const plainCross = Number(resolver.pineVersion) >= 5 && resolvedBase.type === 'call' && String(resolvedBase.name).startsWith('cross')
+      const plottedNa = out.kind === 'plot' && !plainCross && !writtenLogic(seriesArg.value) ? boolNaFlagOf(resolvedBase, resolver.pineVersion) : null
       const base = plottedNa ? boolNaValue(plottedNa, resolvedBase) : resolvedBase
       // ⭐⭐ e98 E3 — an offset a SETTING decides is never put in the tree: the drawing moves, the series does not
       // (Pine User Manual v4, `plot` annotation: "the shift is only cosmetic; the actual values in the series are not
@@ -35517,6 +35547,16 @@ function settledColourNode(node, env, ctx) {
   return cur
 }
 
+/** ⭐⭐ (2026-12-23) — A COLOUR THAT IS `na`, GIVEN A TRANSPARENCY, IS BLACK AT THAT TRANSPARENCY, AND IS PAINTED. `cut = up ? c : na` and
+ *  `color.new(cut, 50)`: on the bars `cut` is `na`, TradingView's background, bars, lines, fills and boxes are half-transparent black
+ *  (`hist-check-102` v6, `-103` v4), and so they are for a name that is `na` for good or by a setting. ⚰️ Nothing was painted there. */
+const NEW_OF_NA = '#000000'
+/** `na`, `color(na)` or `color.new` of one, written out. */
+const isWrittenNaColour = (n) => isNaColourLeaf(n) || (!!n && n.type === 'call' && (n.name === 'color' || n.name === 'color.new')
+  && isWrittenNaColour(((n.args || [])[0] || {}).value))
+/** Does this colour come to `na` before the first bar, without being the written word? (`color.new(na, 50)` is `na`: `hist-check-100`.) */
+const settlesOnNa = (node, env, ctx) => !!node && !isNaColourLeaf(node) && isNaColourLeaf(settledColourNode(node, env, ctx))
+
 /** ⭐⭐ 2026-09-28 (OWNER RULING 2) — AN `na` SELECTOR TAKES THE ELSE BRANCH.
  *
  *  Pine's rule for a colour conditional: when the condition is `na`, the result
@@ -35936,7 +35976,8 @@ function staticColourOf(node, env, depth = 0, ctx = null) {
     // null here exactly as it does anywhere else — `color.new(c, 30)` where
     // `c = cond ? green : red` stays dynamic, which its control pins.
     const base = ((node.args || [])[0] || {}).value
-    return staticColourOf(base, env, depth + 1, ctx)
+    const own = staticColourOf(base, env, depth + 1, ctx)
+    return own === null && settlesOnNa(base, env, ctx) ? NEW_OF_NA : own
   }
   // ⭐⭐ R35c — A SINGLE-EXPRESSION USER COLOUR HELPER IS SUBSTITUTED AND RE-WALKED.
   // The body is re-entered through THIS function, so every colour form it already
@@ -36624,8 +36665,8 @@ function securityColourRule(node, env, depth, ctx) {
 /** ⭐⭐ ENGINE 58 — `color.new(<a colour rule>, T)` WITH `T` FIXED BEFORE BAR 0 IS
  *  THE RULE, EVERY LEAF AT TRANSPARENCY `T`. Pine's `color.new` SETS a colour's
  *  transparency (it never stacks onto the base's), so each leaf the rule picks is
- *  painted at `1 − T/100`, whatever alpha the leaf carried; an `na` leaf stays the
- *  absent colour. ⚰️ The walker followed a name and a helper to a conditional but
+ *  painted at `1 − T/100`, whatever alpha the leaf carried; an `na` leaf is black at
+ *  that transparency (`NEW_OF_NA`). ⚰️ The walker followed a name and a helper to a conditional but
  *  stopped at `color.new`, so the plot drew in the pane's gold — measured on
  *  `uptrick-volatility-weighted-cloud` (`color.new(barCol, 0)`) and
  *  `volume-weighted-bands` (`color.new(trendCol, 60)`: TradingView `#5cf0d766`).
@@ -36662,7 +36703,7 @@ function colourNewOverRule(node, env, depth, ctx) {
     out.up = plain(inner.up)
     out.down = plain(inner.down)
   }
-  if (Array.isArray(inner.palette)) out.palette = inner.palette.map((e) => (e === TRANSPARENT_PALETTE_ENTRY ? e : plain(e)))
+  if (Array.isArray(inner.palette)) out.palette = inner.palette.map((e) => (e === TRANSPARENT_PALETTE_ENTRY ? NEW_OF_NA : plain(e)))
   return out
 }
 
@@ -39581,6 +39622,7 @@ function verifyRoundTrip(formula, ast) {
   let a
   let b
   try {
+    if (sameCanonicalTree(reparsed.ast, ast) === true) return
     a = astHash(reparsed.ast)
     b = astHash(ast)
   } catch (err) {

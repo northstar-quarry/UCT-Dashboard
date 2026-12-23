@@ -69,7 +69,7 @@ function watchlistOwnCanvas(widget) {
 }
 
 // the Screener boards' own widgets (screener/workspace/widgetLook.js)
-const SCREENER_OWN = new Set(['screenResults', 'screenWhy', 'screenList'])
+const SCREENER_OWN = new Set(['screenResults', 'screenWhy', 'screenList', 'screenNumber', 'screenGroups', 'screenSpread', 'screenPlot', 'screenHeat', 'screenDays', 'screenCompare'])
 
 // Build a per-widget chrome entry for a widget that has diverged from the global
 // default, or null if it hasn't (caller uses the type default). Handles the

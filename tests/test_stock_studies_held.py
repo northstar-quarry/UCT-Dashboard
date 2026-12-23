@@ -148,8 +148,7 @@ def test_the_services_own_readers_work_the_stock_out_on_the_same_cold_hold(monke
 
 def test_the_setup_reader_attaches_the_routes_own_universe_lines_from_the_held_study(monkeypatch):
     monkeypatch.setattr(SH, "_read_bars", T_SH._reader())
-    SH.get_study()
-    SH._STUDY.drain(30)
+    T_SH.hold_study(monkeypatch)
     served = _stock()
     assert served["status"] == "ok" and served["universe"]["state"] == "ok"
     reached = []
@@ -169,10 +168,9 @@ def test_the_setup_reader_says_a_study_not_held_or_not_this_librarys(monkeypatch
     (fresh / "setup_history" / "setup_history_v1.json").unlink(missing_ok=True)
     got, how = shh.held_signals("QZSA")
     assert how == "held" and got["universe"] == {"state": "not_held"}
-    SH.get_study()
-    SH._STUDY.drain(30)
+    T_SH.hold_study(monkeypatch)
     assert shh.held_signals("QZSA")[0]["universe"]["state"] == "ok"
-    monkeypatch.setattr(SH, "library_version", lambda: "another")      # a study built under another library
+    monkeypatch.setattr(SH, "library_version", lambda years=None: "another")      # a study built under another library
     assert shh.held_signals("QZSA")[0]["universe"] == {"state": "unavailable", "detail": None}
 
 

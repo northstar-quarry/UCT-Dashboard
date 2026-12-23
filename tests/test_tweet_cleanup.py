@@ -22,7 +22,7 @@ def store(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch):
-    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "test-key")
+    monkeypatch.setenv("SOCIALDATA_API_KEY", "test-key")
 
 
 def _tweet(id_, handle, text, created_at=None):

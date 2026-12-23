@@ -674,6 +674,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
       window.removeEventListener('pointerup', onUp)
       document.body.style.cursor = prevCursor
       setResizing(false)
+      if (body && attrsRef.current.widgetId === 'visual') body.style.height = ''   // a picture card sets its own height (VisualEmbed.module.css)
       updateAttributes?.({
         layout: { ...(attrsRef.current.layout || {}), width: Math.round(liveW), height: Math.round(liveH) },
       })

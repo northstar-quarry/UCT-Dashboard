@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { setupLine } from '../setupLine'
 import { earningsText } from '../dates'
-import { paneFacts } from '../ChartPane'
+import { paneFacts } from '../paneFacts'
 import focus from '../FocusScreener.module.css'
 import s from './Board.module.css'
 

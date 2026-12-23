@@ -501,8 +501,13 @@ describe('the bus has a SHIPPED subscriber, AND something shipped mounts it', ()
     const src = (f) => stripComments(fs.readFileSync(path.join(ROOT, f), 'utf8'))
     expect(/<ChartIndicatorBusGate\s*\/>/.test(src('app/src/components/voice/GlobalVoiceLayer.jsx')),
       'GlobalVoiceLayer no longer draws <ChartIndicatorBusGate />: nothing hears a voice add-indicator').toBe(true)
-    expect(/=\s*\(\)\s*=>\s*import\(\s*['"]\.\/ChartIndicatorBusListener['"]\s*\)/.test(src('app/src/components/voice/ChartIndicatorBusGate.jsx')),
-      'the gate no longer loads ChartIndicatorBusListener on demand: the real listener is never mounted').toBe(true)
+    // (2026-12-23) through its door (chartIndicatorBusDoor.js): the listener's preload list leaves the voice chunk.
+    expect(/=\s*\(\)\s*=>\s*import\(\s*['"]\.\/chartIndicatorBusDoor['"]\s*\)\.then\(\(m\)\s*=>\s*m\.open\(\)\)/.test(src('app/src/components/voice/ChartIndicatorBusGate.jsx')),
+      'the gate no longer loads the listener through its door on demand: the real listener is never mounted').toBe(true)
+    expect(/export const open = \(\) => import\('\.\/ChartIndicatorBusListener'\)/.test(src('app/src/components/voice/chartIndicatorBusDoor.js')),
+      'the door no longer opens ChartIndicatorBusListener: the real listener is never mounted').toBe(true)
+    expect(/import\(\s*['"]\.\/ChartIndicatorBusListener['"]/.test(src('app/src/components/voice/ChartIndicatorBusGate.jsx')),
+      'the gate imports the listener directly again: its preload list rides the voice chunk onto every page').toBe(false)
   })
 
   // ⛔ THE RAIL THAT KEEPS THE PHONE FIX (2026-12-21). `GlobalVoiceLayer` is fetched on EVERY page of every paid member.

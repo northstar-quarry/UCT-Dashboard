@@ -171,7 +171,7 @@ describe('F — the one-argument `ta.highest(n)` / `ta.lowest(n)`', () => {
 
 describe('G — an interpreter refusal keeps its own guard', () => {
   it('a `syminfo.*` read with no symbol is `interpret:bind-time-text`, not a statement shape', () => {
-    const r = refusal('var string u = syminfo.basecurrency\nplot(close)')
+    const r = refusal('var string u = syminfo.basecurrency\nplot(u == "USD" ? 1 : 0)')
     expect(r.guard).toBe('interpret:bind-time-text')
   })
 })

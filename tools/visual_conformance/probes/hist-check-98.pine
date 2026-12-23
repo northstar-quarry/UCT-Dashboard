@@ -1,0 +1,21 @@
+//@version=6
+indicator("Hist Check 98")
+// Pine 6: a value nothing reads, at the top, in a branch and inside a function that is used
+r = high - low
+k = bar_index % 4 == 0 ? -1 : 0
+int n = bar_index % 3 == 0 ? na : 3
+u1 = r[k]
+u2 = ta.highest(n)
+var float u3 = 0.0
+u3 := high[k]
+a = array.from(10.0, 20.0, 30.0)
+u4 = a.get(9)
+float u5 = 0.0
+if close > open
+    u5 := low[k]
+f(s, i) =>
+    var float w1 = 0.0
+    w1 := s[i]
+    w2 = s[i] * 2
+    s + 1
+plot(f(r, k), "a1")

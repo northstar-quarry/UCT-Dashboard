@@ -77,6 +77,13 @@ describe('CO-3 — what stays refused, by name', () => {
     expect(r.refusal.guard).toBe('runtime:fill-target')
     expect(r.refusal.message).toMatch(/never one of each/)
   })
+  it('⭐ engine 144: the same where one of the two has a name, or both sides are named arguments', () => {
+    for (const s of ['h = hline(30)\nfill(plot(high), h, color=color.blue)\n', 'p = plot(high)\nfill(hline(30), p, color=color.blue)\n',
+      'fill(plot1 = plot(high), plot2 = hline(30), color=color.blue)\n']) {
+      const r = build(`${HEAD}${s}`)
+      expect([s, r.ok, r.ok ? null : r.refusal.guard]).toEqual([s, false, 'runtime:fill-target'])
+    }
+  })
   it('an inline call that returns no fill ID (`plotshape`) is still not a plot', () => {
     const r = build(`${HEAD}p2 = plot(low)\nfill(plotshape(high), p2, color=color.blue)\n`)
     expect(r.ok).toBe(false)
