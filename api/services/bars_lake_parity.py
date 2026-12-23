@@ -479,6 +479,8 @@ def run(conn: sqlite3.Connection, lake: Lake, days: Sequence[str], *, symbols: O
                 if doc is None:
                     report["skipped_days"][d] = "digest_unreadable"
                 else:
+                    if symbols:          # memory: keep only the asked symbols' cells (a whole day is ~12.8k symbols)
+                        doc["symbols"] = {x: doc["symbols"][x] for x in symbols if x in doc["symbols"]}
                     digests[d] = doc
     except BudgetExceeded:
         report["stopped"] = "reads"

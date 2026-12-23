@@ -174,6 +174,15 @@ def test_the_control_through_the_real_builder(tmp_path):
     assert rep["cells"] == [], rep["cells"][:3]
     assert rep["totals"]["verdicts"] == {"match": 2 * len(LP.TFS)}
     assert rep["skipped_days"] == {D2: "unsettled"}
+    # one bar short in every cell: every piece is read, and the lake's bars made from the builder's pieces (30 / 60 from
+    # its 15m, R6) hash to the builder's own digest (a `hole`, never `lake_unproven`)
+    rows = full_store(per_day, days=(D1,))
+    for sym in ("AAA", "BBB"):
+        for tf in LP.TFS:
+            rows.remove(next(r for r in rows if r[:2] == (sym, tf)))
+    rep = run_on(tmp_path, out, rows, days=(D1, D2))
+    assert rep["totals"]["verdicts"] == {"differs": 2 * len(LP.TFS)}
+    assert all(c["classes"] == {"hole": 1} for c in rep["cells"])
 
 
 # ── each class, on the bucket it was planted in ────────────────────────────────────────────────────────────────────
@@ -318,10 +327,12 @@ def test_r2_an_early_close_day_s_13_to_16_is_left_out_never_junk_or_hole(tmp_pat
     assert rep["cells"] == []
     assert rep["totals"]["left_out_r2"] == 2
     # the same rows on a full day ARE junk (the rule fires only on the early close)
-    rows_full = full_store({D1: {"AAA": minutes(D1, "AAA")}}, days=(D1,), syms=("AAA",))
-    lake2 = write_lake(tmp_path / "lake_full", {D1: {"AAA": minutes(D1, "AAA")}, D2: {"AAA": minutes(D2, "AAA")}})
-    held = {r[2] for r in rows_full if r[1] == "15"}
-    k = next(ts(D1, h, m) for h in range(4, 20) for m in (0, 15, 30, 45) if ts(D1, h, m) not in held)
+    m1 = minutes(D1, "AAA")
+    k = ts(D1, 14, 0)
+    m1 = m1[(m1[:, 0] < k) | (m1[:, 0] >= k + 900)]                    # the lake has no minute 14:00-14:14
+    full = {D1: {"AAA": m1}, D2: {"AAA": minutes(D2, "AAA")}}
+    rows_full = full_store(full, days=(D1,), syms=("AAA",))
+    lake2 = write_lake(tmp_path / "lake_full", full)
     rep2 = run_on(tmp_path, lake2, rows_full + [("AAA", "15", k, 100.0, 100.0, 100.0, 100.0, 5)], days=(D1, D2))
     assert only(rep2, "AAA", "15", D1)["classes"] == {"junk": 1}
 
