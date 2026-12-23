@@ -161,6 +161,37 @@ def test_a6_archive_round_trip(tmp_path, monkeypatch):
     assert h.available_sessions(force=True) == [20241127]
 
 
+def test_a6b_a_copy_in_memory_gives_way_to_a_newer_one(tmp_path, monkeypatch):
+    """The nightly publishes a session at ~03:00 ET and again after the ratings pass: one opened in between must not
+    stay in memory with the day before's ratings."""
+    from api.services.screener import asof_archive as h
+    monkeypatch.setenv("SCREENER_HISTORY_DIR", str(tmp_path))
+    store, asked = {}, []
+    monkeypatch.setattr(h, "_r2_get", lambda key: asked.append(key) or store.get(key))
+    monkeypatch.setattr(h, "_AVAIL", {"at": 0.0, "sessions": [], "at_map": {20241127: 100.0}})
+    h._LOADED.clear()
+    clock = [1000.0]
+    monkeypatch.setattr(h.time, "monotonic", lambda: clock[0])
+    key = h.session_key(20241127)
+    store[key] = h.encode_session(20241127, {"AAA": {"rs_rank": 80.0}}, "nightly")
+    assert h.load(20241127).value("rs_rank", "AAA") == 80.0
+    assert h.load(20241127) is h.load(20241127) and len(asked) == 1      # held, not read again
+    later = h.time.time() + 1000
+    h._AVAIL["at_map"][20241127] = later
+    # the newer copy cannot be read yet: the one we have still answers, says it is not the newest, and is not
+    # asked for again at every read
+    good, store[key] = h.encode_session(20241127, {"AAA": {"rs_rank": 95.0}}, "nightly"), None
+    got = h.load(20241127)
+    assert got.value("rs_rank", "AAA") == 80.0 and got.copy_of == 0.0
+    h.load(20241127)
+    assert len(asked) == 2
+    store[key] = good
+    clock[0] += h._NEWER_RETRY_S
+    got = h.load(20241127)
+    assert got.value("rs_rank", "AAA") == 95.0 and got.copy_of == later
+    h._LOADED.clear()
+
+
 def _fake_archive(monkeypatch, sessions):
     from api.services.screener import asof_archive as h
     loaded = {d: h.Session(h.encode_session(d, rows, "backfill")) for d, rows in sessions.items()}

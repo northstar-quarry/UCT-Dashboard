@@ -66,3 +66,4 @@ export function sayTick(field, value, step = 1) {
   const n = formatNumber(Math.abs(value), { decimals: places(step) })
   return `${value < 0 && Number(n) !== 0 ? MINUS : ''}${pre}${n}${post}`
 }
+export const stocks = n => `${formatNumber(n)} ${n === 1 ? 'stock' : 'stocks'}`

@@ -92,3 +92,10 @@ export function placeNames(dots, { left = 0, width, height, text = 11, most = 24
   }
   return names
 }
+
+/** How wide words are, near enough to tell whether two of them meet. */
+export const wordsWide = (words, px) => words.length * px * 0.58
+/** Where a line's name goes: over the line, or against the edge it would cross. */
+export const placeEnd = (x, text, width) => { const half = text.length * 3.2; return x < half + 4 ? { x: 4, anchor: 'start' } : x > width - half - 4 ? { x: width - 4, anchor: 'end' } : { x, anchor: 'middle' } }
+/** A bar standing on `base`, rounded at its far end; `y` below the base hangs it. */
+export const barPath = (x, w, y, base) => { const r = Math.min(4, w / 2, Math.max(0, base - y)); return `M${x},${base}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${base}Z` }

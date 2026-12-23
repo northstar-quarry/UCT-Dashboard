@@ -157,18 +157,22 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const drop = p => (p.by === id ? setOpts({ part: undefined }) : bus.show(id, p.by))
   const acts = useActs({
     chooseScreen: (spec, item) => { bus.use(id); showAll(); if (past) setDay(null); x.chooseScreen(spec, item) },
+    day: setDay, // null: today
     openFilters: () => x.openFilters(), flag: paneProps.onFlag, watch: paneProps.onWatch, refresh: x.refresh,
     screenNow: () => ({ filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank, logic: s.logic }),
     // For the Create box: the open screen as it is asked of the server, and a plan put into this list. `add`: columns
     // put in front of the ones shown, where they are seen in a narrow list too. A `spec` without an `item` is a change
-    // to the open screen, not another one. `part`: the only stocks of it to show (createPlan.js partOf).
+    // to the open screen, not another one. `part`: the only stocks of it to show (createPlan.js partOf). `rows`: how they
+    // are drawn. `day`: the past day it is shown on (null: today); another screen opens on today unless it says one.
     specNow: () => [s.baseSpec, x.tableKeys || s.columns, own],
-    place: ({ spec = null, item = null, columns = null, add = null, part = null }) => {
+    place: ({ spec = null, item = null, columns = null, add = null, part = null, rows = null, day }) => {
       bus.use(id)
       const shown = x.tableKeys || cleanColumns(s.columns) || cleanColumns(opts.cols) || columnsForScreen(s.baseSpec, x.meta)
-      const cols = add ? cleanColumns([...add, ...shown]) : cleanColumns(columns)
-      if (cols) setOpts({ rows: 'table', cols })
-      if (!spec) { ed.setColumns(cols); return }
+      const cols = add?.length ? cleanColumns([...add, ...shown]) : cleanColumns(columns)
+      const drawn = rows === 'list' ? 'line' : rows || (cols && 'table')
+      if (drawn) setOpts({ rows: drawn, ...(cols ? { cols } : {}) })
+      if (day !== undefined || item || part) setDay(day) // a part is of today's list
+      if (!spec) { if (cols) ed.setColumns(cols); return }
       showAll()
       if (part) setOpts({ part })
       const whole = cols || (!item && s.columns) ? { ...spec, columns: cols || s.columns } : spec
@@ -185,7 +189,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   useEffect(() => {
     bus.say(id, {
       color, acts, row: selected, livePx: paneProps.livePx, liveChg: paneProps.liveChg, why: paneProps.why, theme: paneProps.theme,
-      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past, today: () => setDay(null),
+      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past,
       saved: x.saved, starters: x.starters,
       screenId: current?.id ?? null, screenName: current?.name || 'Custom screen', pinned: x.effectivePinned,
       rows: x.rows, total: x.total, current, edited: x.isEdited, filters: s.filters, loading: x.isLoading,
