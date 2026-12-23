@@ -7,6 +7,9 @@
 //   H1 (red on the write rule) saved frozen hour + the server's full hour: painted = the answer's, stored = the answer's,
 //      and the next page (memory gone, IndexedDB kept) paints the full hour from its saved copy
 //   H2 CONTROL: a saved row the answer agrees with is stored as it was, and the rows the answer does not cover are kept
+//   H3 (review of #6072, F2) ROWS OLDER THAN THE ANSWER keep what the lake-vs-saved merge decided, and the write stores it:
+//      a frozen partial hour the lake held whole is stored as the lake's; a spike-repaired saved row (the lake holds the
+//      wick, the same volume) is stored as it was saved. Only the narrowed win (`_partOfLake`) reaches the record.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createPersist } from './persist'
@@ -70,5 +73,24 @@ describe('a saved closed row the server contradicts', () => {
     expect(ohlcv(atRow(r.stored.bars, AT))).toEqual(FULL)
     expect(atRow(r.stored.bars, T('2026-12-18', 570))).toBeTruthy()
     expect(ohlcv(atRow(r.nextPaint.bars, T('2026-12-18', 630)))).toEqual(ohlcv(plain(T('2026-12-18', 630), 0.01)))
+  })
+
+  it('H3 rows older than the answer: only the frozen partial is stored as the lake\'s; a repaired row stays as saved', async () => {
+    const P = T('2026-12-18', 570), R = T('2026-12-18', 630)
+    const deep = (overs) => HOURS.map((m, i) => { const t = T('2026-12-18', m); return overs[t] ? { t, ...overs[t] } : plain(t, i * 0.01) })
+    const REPAIRED = { o: 60.01, h: 60.51, l: 59.51, c: 60.11, v: 1_000_000 }
+    await idbPut('UBER', '60', [...deep({ [P]: FROZEN, [R]: REPAIRED }), ...day('2026-12-21', FULL), ...day('2026-12-22', FULL)])
+    const registry = createRegistry({ ctx: () => ({ nowMs: NOW }) })
+    const persist = createPersist({ registry })
+    await persist.hydrate(K)
+    const lake = [...day('2026-12-17', FULL), ...deep({ [P]: FULL, [R]: { ...REPAIRED, l: 57.0 } }), ...day('2026-12-21', FULL)]
+    registry.dispatch(K, { type: 'lake-hit', key: K, payload: { sym: 'UBER', bars: lake } })
+    expect(ohlcv(atRow(registry.peek(K).bars, P))).toEqual(FULL)
+    expect(ohlcv(atRow(registry.peek(K).bars, R))).toEqual(REPAIRED)
+    registry.dispatch(K, answer(FULL))                        // its window starts 12-21: it never re-reads 12-18
+    await persist.writeOnce(K)
+    const stored = await idbGet('UBER', '60')
+    expect(ohlcv(atRow(stored.bars, P))).toEqual(FULL)
+    expect(ohlcv(atRow(stored.bars, R))).toEqual(REPAIRED)
   })
 })

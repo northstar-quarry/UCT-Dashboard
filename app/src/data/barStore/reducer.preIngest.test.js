@@ -9,7 +9,7 @@
 //   PI6 (2026-12-11) a saved copy's payload: rows built with its stamps (series_rev, adj_basis) are used by its dispatch,
 //       and rows built with other stamps (or none) are not: the dispatch builds its own (same entry either way)
 // (2026-12-22) A lake load's rows are built as the lake's (`source` 'lake', as network.lakeSeed builds them): they carry
-// the lake's mark (reducer `_lakeContradicts`), and rows built without it are not used by a lake dispatch
+// the lake's mark (reducer `_partOfLake`), and rows built without it are not used by a lake dispatch
 // (reducer.lakeOverSaved L7).
 import { describe, it, expect } from 'vitest'
 import { reduce, initialState, preIngestLocal, __preIngestedFor, PRE_INGEST_CHUNK } from './reducer'

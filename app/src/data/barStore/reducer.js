@@ -402,9 +402,9 @@ function _wins(inc, held, state) {
   // over the server — S8); otherwise a sealed row is immutable.
   if (inc.src === 'rest' && held.src === 'local') return true
   if (_isSealed(state, held)) return false
-  // ⛔ (2026-12-22, the c-arw A/B: 25 of 114 big 60m changes) A LAKE ROW AND ANOTHER LOCAL COPY'S ROW THAT CONTRADICT EACH
-  // OTHER: THE LAKE'S WINS, whichever landed first (`_lakeContradicts`).
-  if (inc.src === 'local' && held.src === 'local' && !inc.lk !== !held.lk && _lakeContradicts(inc, held)) return !!inc.lk
+  // ⛔ (2026-12-22, the c-arw A/B: 25 of 114 big 60m changes) A LOCAL COPY'S ROW THAT IS A PART OF THE LAKE ROW'S BUCKET (a
+  // frozen partial hour) LOSES TO THE LAKE'S, whichever landed first (`_partOfLake`).
+  if (inc.src === 'local' && held.src === 'local' && !inc.lk !== !held.lk && (inc.lk ? _partOfLake(held, inc) : _partOfLake(inc, held))) return !!inc.lk
   // ⭐ (2026-12-11) A FRAME MARKED `rest_post_close` NEVER REPLACES A FINAL WE HOLD. The stream marks an ENDED post-market
   // bucket it built from the vendor's REST minute bars, which carry late closing-price prints for a while (META 60m 16:00:
   // 286,780 on the stream, 119,202 in the store and, by 22:15 ET, in the vendor's own bars). Where the chart already holds
@@ -436,31 +436,34 @@ function _holdsFinal(held, state) {
 }
 
 /**
- * ⛔ (2026-12-22, builders/volume-flip-1222.md) DOES A LAKE ROW CONTRADICT A SAVED / PACK / DEVICE ROW OF THE SAME CLOSED BUCKET?
- * Devices hold closed 60m / 30m rows the intraday pack froze part-way through their hour (UBER 12-21 09:30 60m: volume
- * 1,734,257, low 60.215, against the full hour's 3,466,871 and 59.83), and nothing re-reads an interior row of a held copy
- * but the server's answer. Where the lake (the vendor's minute files, resampled: builders/lake-parity-pr0.md, equal to the
- * vendor's own bars on every settled bucket) held the full hour, a saved copy landing after it took the bucket (its rows
- * carry a `rev`, the lake's none: `_wins`), and the chart repainted an old candle wrong; in the other order the frozen
- * candle stayed over the full one the lake had just brought. Both rows are LOCAL copies (no server answer judges either;
- * a `rest` row beats both, as ever). The lake's is the settled day's truth, so it is kept where the two differ beyond the
- * grain:
- *   prices  more than LAKE_PRICE_TOL apart (the 4-decimal grain; half-up against Python's `round`, lake-parity R5)
- *   volume  more than max(LAKE_VOL_FLOOR shares, LAKE_VOL_FRAC) apart (pack_reconcile's noise floor; the 30m / 60m
- *           roll-up grain, R6, is a few shares)
- * Within the grain the old rule stands (a saved row keeps its `rev`). Never on an early-close day (R2: the files hold no
- * minute from 13:01 to 15:59). (Only a lake load marks a row, and the lake is intraday only, historyLake/piece SERIES_IDS:
- * R4, a day bar is not its minutes, cannot arise.) Pure.
+ * ⛔ (2026-12-22, builders/volume-flip-1222.md) IS THE LOCAL ROW `part` A PART OF THE LAKE ROW `lake`'S BUCKET: THE BUCKET AS
+ * IT STOOD PART-WAY THROUGH? Devices hold closed 60m / 30m rows the intraday pack froze part-way through their hour (UBER
+ * 12-21 09:30 60m: volume 1,734,257, low 60.215, against the full hour's 3,466,871 and 59.83), and nothing re-reads an
+ * interior row of a held copy but the server's answer. Where the lake (the vendor's minute files, resampled) held the full
+ * hour, a saved copy landing after it took the bucket (its rows carry a `rev`, the lake's none: `_wins`), and the chart
+ * repainted an old candle wrong; in the other order the frozen candle stayed over the full one the lake had just brought.
+ * Such a row loses to the lake's, whichever landed first. ONLY THAT SHAPE (review of #6072, F1): the lake is proven equal
+ * to the VENDOR (lake-parity-pr0), not to bars-api, whose rows a saved copy holds. bars-api's spike repairs (a narrower
+ * range, the same volume: spike_repairs.py, GEV 12-14 low 713.82 against the lake's 684.656) and the days the lake is the
+ * thinner copy (e3) are bars-api's right answers, and they never lose. All of:
+ *   open    the same, within LAKE_PRICE_TOL (the 4-decimal grain; half-up against Python's `round`, lake-parity R5)
+ *   volume  SMALLER than the lake's by more than max(LAKE_VOL_FLOOR shares, LAKE_VOL_FRAC) (pack_reconcile's noise floor;
+ *           the 30m / 60m roll-up grain, R6, is a few shares). A bucket's volume only grows as its trades are counted,
+ *           the doctrine the stream-vs-server rule above keeps; an unknown volume (`vu`) proves nothing
+ *   range   inside the lake's (high no higher, low no lower, within LAKE_PRICE_TOL); the close is free
+ * Anything else is left to the old rule (a saved row keeps its `rev`) and to the server's answer. Never on an early-close
+ * day (R2: the files hold no minute from 13:01 to 15:59). (Only a lake load marks a row, and the lake is intraday only,
+ * historyLake/piece SERIES_IDS: R4, a day bar is not its minutes, cannot arise.) Pure.
  */
 export const LAKE_PRICE_TOL = 1.5e-4
 export const LAKE_VOL_FLOOR = 100
 export const LAKE_VOL_FRAC = 0.001
-function _lakeContradicts(a, b) {
-  if (rthCloseMinuteOf(a.t) !== RTH_CLOSE_MIN) return false
-  const far = (x, y) => !(Math.abs(x - y) <= LAKE_PRICE_TOL)
-  if (far(a.o, b.o) || far(a.h, b.h) || far(a.l, b.l) || far(a.c, b.c)) return true
-  if (a.vu || b.vu) return false
-  return Math.abs(a.v - b.v) > Math.max(LAKE_VOL_FLOOR, LAKE_VOL_FRAC * Math.max(a.v, b.v))
+function _partOfLake(part, lake) {
+  if (rthCloseMinuteOf(lake.t) !== RTH_CLOSE_MIN) return false
+  if (part.vu || lake.vu) return false
+  if (!(Math.abs(part.o - lake.o) <= LAKE_PRICE_TOL)) return false
+  if (!(lake.v - part.v > Math.max(LAKE_VOL_FLOOR, LAKE_VOL_FRAC * lake.v))) return false
+  return part.h <= lake.h + LAKE_PRICE_TOL && part.l >= lake.l - LAKE_PRICE_TOL
 }
 
 /**
@@ -635,13 +638,13 @@ const _ingestSig = (state, extra) =>
 function _localIngest(state, p, source = null) {
   const rev = numOrNull(p?.series_rev ?? p?.seriesRev)
   const ab = _stampOf(p)
-  // (`lk`: the row is the LAKE'S, `_lakeContradicts`. It goes with the row; a row that replaces it carries none)
+  // (`lk`: the row is the LAKE'S, `_partOfLake`. It goes with the row; a row that replaces it carries none)
   const lk = source === 'lake' ? { lk: true } : null
   return { working: { ...state, grid: p?.grid ?? state.grid }, extra: { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}), ...lk } }
 }
 /**
  * Build a LOCAL copy's rows (a lake load, a saved copy, a device copy) ahead of its dispatch. Resolves true when they were
- * built. `source`: 'lake' for a lake load (its rows are marked the lake's, `_lakeContradicts`; the dispatch marks them the
+ * built. `source`: 'lake' for a lake load (its rows are marked the lake's, `_partOfLake`; the dispatch marks them the
  * same way, so a build without it is not used). `payload`: the action payload the rows will ride in (its `series_rev`, `adj_basis`, `grid`: what the dispatch
  * ingests them with); none is a lake load's `{ sym, bars }`.
  * ⚡ (2026-12-11) ...and the saved and device copies a PRESS applies (persist.hydrate): the heap profile of 78 typed presses
