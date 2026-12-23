@@ -3309,6 +3309,14 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         candlesNotDrawn.push({ outputs: group.map((g) => g.index), by: 'author', why: 'its author hides it (`display`)' })
         return
       }
+      // ⭐ ENGINE 135 — A HELD CANDLE IS HELD LIKE ANY OTHER TITLED OUTPUT (`heldRunOut` above read the plots only). Its COLOUR held holds it whole:
+      // a candle's colours say which way the bar went, so one drawn in a neutral ink would still be saying something.
+      const heldCandle = run.ro.candle && run.ro.candle.title ? heldRunOut.get(run.ro.candle.title) || heldRunColour.get(run.ro.candle.title) : null
+      if (heldCandle) {
+        withheld.push({ label, why: heldWithholdSentence(heldCandle), o: group[3] && group[3].o })
+        candlesNotDrawn.push({ outputs: group.map((g) => g.index), by: 'withheld', label, why: heldWithholdSentence(heldCandle) })
+        return
+      }
       const pres = runtimeCandlePresentation(kind, t && t.version, run.ro, !!(t.presentation && t.presentation.overlay === true),
         { displayRead: !!hostClose })
       if (!pres.ok) {

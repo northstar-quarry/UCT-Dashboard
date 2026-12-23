@@ -35,6 +35,35 @@ _TRIVIAL = {0.0, 1.0, -1.0, 100.0}
 #: a sentence about how many drawings are KEPT (a cap UCT chose for the chart, never a reading of the picture)
 _CAP_SENTENCE = re.compile(r"\b(?:kept|keeps?|most\s+recent|newest|older\s+ones?|dropped|drop\s+off|on\s+the\s+chart\s+at\s+once)\b",
                            re.I)
+#: ⭐⭐ (2026-12-22, rig picture-P008 x2, picture-D004) ONLY THE CAP'S OWN CLAUSE IS LEFT OUT, AND ONLY FROM THE COUNT. A whole
+#: sentence holding a cap word was dropped before the reply was read at all, so (1) a reply that said "the lookback and
+#: the boxes kept per side are assumed" was told its 10 "is read from your picture, or assumed", and (2) a list of
+#: defaults ending "labels kept 50" lost every number before it. Now the reply's own sentences are all read for the word
+#: that its numbers were read or assumed, and a cap sentence gives up only the clause the cap word is in (and a clause
+#: after it that starts with a number: the cap's list going on). Kill switch: DOOR_REPLY_CHECK_KEEPS_TRUE=off.
+KEEPS_TRUE_ENV = "DOOR_REPLY_CHECK_KEEPS_TRUE"
+_CLAUSE = re.compile(r",\s|[;:(]|\band\b")
+
+
+def keeps_true_on() -> bool:
+    import os
+    return (os.environ.get(KEEPS_TRUE_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _without_caps(sentence: str) -> str:
+    """``sentence`` less each clause about how many drawings are kept."""
+    if not _CAP_SENTENCE.search(sentence):
+        return sentence
+    kept, in_cap = [], False
+    for clause in _CLAUSE.split(sentence):
+        if _CAP_SENTENCE.search(clause):
+            in_cap = True
+        elif in_cap and re.match(r"\s*\d", clause):
+            continue
+        else:
+            in_cap = False
+            kept.append(clause)
+    return " ".join(kept)
 
 
 def _clip(text: str, n: int = 110) -> str:
@@ -77,14 +106,18 @@ def picture_numbers(reply: Any, message: Any, lane: Optional[str], built: Any, w
         if not isinstance(reply, str) or not reply.strip() or lane is None:
             return None
         from api.services import door_check, reply_claims, reply_voice
-        own = " ".join(s for s in reply_voice.sentences(reply) if not reply_claims.DOOR_LINE.search(s.strip())
-                       and not _CAP_SENTENCE.search(s))
+        mine = [s for s in reply_voice.sentences(reply) if not reply_claims.DOOR_LINE.search(s.strip())]
+        if keeps_true_on():
+            own = " ".join(mine)
+            counted = " ".join(_without_caps(s) for s in mine)
+        else:                                          # as it was: a cap sentence is not read at all
+            own = counted = " ".join(s for s in mine if not _CAP_SENTENCE.search(s))
         if _PICTURE_SAID.search(own):
             return None
         art = door_check.artifact_of(lane, built, working)
         used = set(art.numbers) | set(art.editable)
         asked = set(_numbers(str(message or "")))
-        said = [n for n in dict.fromkeys(_numbers(own)) if n in used and n not in asked and n not in _TRIVIAL]
+        said = [n for n in dict.fromkeys(_numbers(counted)) if n in used and n not in asked and n not in _TRIVIAL]
         if not said:
             return None
         words = ", ".join(f"{n:g}" for n in said[:5])

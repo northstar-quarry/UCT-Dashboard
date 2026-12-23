@@ -125,10 +125,10 @@ describe('C38 — what stays refused, by name', () => {
     expect(refusal('n = input.int(3)\nplot(close[-n])').guard).toBe('pine:offset-negative')
   })
 
-  it('an index that moves only with `barstate.*` — the forming bar is not what was measured', () => {
-    const r = refusal('plot(close[barstate.isrealtime ? 1 : 0])')
-    expect(r.guard).toBe('pine:offset-literal')
-    expect(r.message).toMatch(/barstate\.\*/)
+  // ⭐ ENGINE 135 — `hist-check-50` x6 read `close[barstate.islast ? 1 : 0]` on 692 bars: the bar before, on the last bar alone
+  it('an index that moves only with `barstate.*` reads the bar it names', () => {
+    expect(formula('plot(close[barstate.isrealtime ? 1 : 0])')).toBe('barsAgo(close, isrealtime ? 1 : 0, 2)')
+    expect(formula('plot(close[barstate.islast ? 1 : 0])')).toBe('barsAgo(close, islast ? 1 : 0, 2)')
     // CONTROL — the same index over a price column IS served
     expect(formula('plot(close[close > open ? 1 : 0])')).toBe('barsAgo(close, close > open ? 1 : 0, 2)')
   })

@@ -16,9 +16,9 @@
 //
 // ⭐ SERVED ONLY WHERE A TRADINGVIEW READING OR THE PINE v6 REFERENCE STATES THE RULE. The readings
 // (engine 132, NYSE:RDDT 1D, 692 bars each, pinned by `runtime/__tests__/matrixOperations.test.js`):
-//   `grid-check-1-rddt-1d-2026-12-22`  the first 19 members in ordinary use
-//   `grid-check-2-…`                   the rest: mult … kron, the `is_` family, `for row in m`
-//   `grid-check-3-…`                   `na` cells, empty matrices, left-out arguments, defaults
+//   `grid-1-rddt-1d-2026-12-22`  the first 19 members in ordinary use
+//   `grid-2-…`                   the rest: mult … kron, the `is_` family, `for row in m`
+//   `grid-3-…`                   `na` cells, empty matrices, left-out arguments, defaults
 // Two run-time errors were read the same day: `add_row` with an array of the wrong size (RE10084) and
 // `inv` of a singular matrix (RE10097). Both stop the run here too, in a member's words.
 //

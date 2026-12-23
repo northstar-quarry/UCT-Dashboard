@@ -2,9 +2,9 @@
 // change is worth one place: each change, where it lives, and Reset when going back is a plain value. Defaults are
 // read from their owners (usePreferences' PREFERENCE_DEFAULTS and the chart defaults table), never restated.
 import { PREFERENCE_DEFAULTS } from '../../hooks/usePreferences'
-import { CHART_DEFAULTS, PRESETS } from '../../components/chart/chartDefaults'
+import { CHART_DEFAULTS, PRESETS } from '../../components/chart/chartDefaultValues'
 import { themeName } from './homeStatus'
-import { readOverrides } from '../../lib/shortcutOverrides'
+import { readOverrides } from '../../lib/readShortcutOverrides'
 
 const TF = { 5: '5 min', 30: '30 min', 60: '1 hr', D: 'Daily', W: 'Weekly' }
 const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1)

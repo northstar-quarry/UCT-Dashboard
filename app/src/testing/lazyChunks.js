@@ -28,8 +28,6 @@ export const LAZY_CHUNKS = Object.freeze({
     load: () => import('../components/chart/builder/memberPane/memberDoorAsync') },
   tradeChartPane: { importer: 'pages/journal-2-0/components/trade/TradeDetailPage.jsx', spec: '../../../../components/chart/pane/ChartPane',
     load: () => import('../components/chart/pane/ChartPane') },
-  ownChartSettings: { importer: 'pages/journal-2-0/lib/widgetEmbedCore.js', spec: '../../../components/chart/pane/ownChartSettings',
-    load: () => import('../components/chart/pane/ownChartSettings') },
   capturedSourceSheet: { importer: 'pages/journal-2-0/components/notebook/NoteEditorPage.jsx', spec: './CapturedSourceSheet',
     load: () => import('../pages/journal-2-0/components/notebook/CapturedSourceSheet') },
   documentPreviewSheet: { importer: 'pages/journal-2-0/components/notebook/NoteEditorPage.jsx', spec: './DocumentPreviewSheet',
@@ -53,7 +51,7 @@ export const LAZY_CHUNKS = Object.freeze({
 })
 
 /** The chunks the note editor's first render can wait on. */
-export const NOTE_EDITOR_CHUNKS = Object.freeze(['ownChartSettings', 'capturedSourceSheet', 'documentPreviewSheet', 'tableToolbar', 'tiptap'])
+export const NOTE_EDITOR_CHUNKS = Object.freeze(['capturedSourceSheet', 'documentPreviewSheet', 'tableToolbar', 'tiptap'])
 /** The chunks the Notebook tab's list, bulk bar and views can wait on. */
 export const NOTEBOOK_TAB_CHUNKS = Object.freeze(['noteBatch', 'savedViewsMenuGroup', 'noteConnectorsTrustStrip', 'noteBoardView', 'notebookAiPanel'])
 

@@ -220,12 +220,12 @@
   },
   {
    "id": "LP26",
-   "mutant": "a call in a request keeps no copy",
+   "mutant": "a call in a request is refused for its length",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
    "from": "if (!held || (inRequestValue && atObjectDoor)) return null",
    "to": "if (!held || inRequestValue) return null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledLengths.test.js",
-   "expectRed": "in a request"
+   "expectRed": "the reason given is not the length"
   }
  ]
 }

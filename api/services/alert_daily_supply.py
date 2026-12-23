@@ -402,6 +402,7 @@ def stale_series(now: float, alerts: Sequence[Mapping[str, Any]]) -> List[str]:
     about since it ended: what ``alert_bars_freshness`` asks for, once each new day."""
     from api.services import alert_user_series as aus
     from api.services import bars_fetch, bars_sqlite
+    from api.services.ast_interpret import is_below_a_day
     wanted = set()
     for a in alerts or []:
         fn = aus.USER_FUNCS.get(aus.scoped_key(a.get("user_id"), str(a.get("indicator") or "")))
@@ -409,6 +410,9 @@ def stale_series(now: float, alerts: Sequence[Mapping[str, Any]]) -> List[str]:
         # (2026-12-22) a monthly read on a weekly alert is computed on the days too (`days_inside`)
         if reads is None and str(a.get("tf") or "").strip().upper() == "W":
             reads = getattr(fn, "reads_months", None)
+        # and a week or month below a day (`alert_user_series._finished_periods_frame`)
+        if reads is None and getattr(fn, "reads_periods", False) and is_below_a_day(a.get("tf")):
+            reads = ()
         if reads is not None:
             wanted.update(aus.store_ticker(str(t or a.get("sym") or "").strip().upper()) for t in ("",) + tuple(reads))
     last = last_session(day_of(float(now)))

@@ -59,6 +59,7 @@ import LogTradeButton from './LogTradeButton'
 import JournalMobileNav from './JournalMobileNav'
 import JournalLogFab from './JournalLogFab'
 import TrialBanner from './components/TrialBanner'
+import LoadFailed from './components/LoadFailed'
 import styles from './JournalLayout.module.css'
 import { AgentDockButton } from '../../agent/AgentProvider'
 import { useJournalAgentHost } from '../../agent/hosts/usePageAgentHosts'
@@ -135,7 +136,7 @@ export default function JournalLayout() {
   // trade placed a minute ago is already here (budget-shared with the
   // background sweep; market hours only).
   useInstantFills({ enabled: isPaid })
-  const { settings, isLoading, error, save, accountName, noSpecificAccount, noAccountReason } = useJ2Settings()
+  const { settings, isLoading, error, save, refresh: refreshSettings, accountName, noSpecificAccount, noAccountReason } = useJ2Settings()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -462,11 +463,8 @@ export default function JournalLayout() {
         </div>
       </div>
 
-      {error && (
-        <div className={styles.errorBanner} role="alert">
-          Failed to load Journal 2.0 settings: {String(error.message || error)}
-        </div>
-      )}
+      {/* A failed settings read says so in member words with Try again (it printed the raw error text). */}
+      {error && <LoadFailed what="your journal settings" error={error} onRetry={refreshSettings} className={styles.errorBanner} />}
 
       {/* trial notice — renders only for users inside their trial window
           (null for free/paid/admin). A single slim chip, not a new control band. */}

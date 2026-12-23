@@ -194,9 +194,17 @@ describe('R5 — a bool source is not a difference: refused by name, in the host
   })
 })
 
+describe('⭐ engine 135 — a length worked out on the bar is `x - x[length]` with the bar\'s own length', () => {
+  it('a series length', () => {
+    const [y] = run(`${head}${slotX}plot(ta.change(x, bar_index % 3 + 1))\n`)
+    const [hand] = run(`${head}${slotX}m = bar_index % 3\nplot(x - (m == 0 ? x[1] : m == 1 ? x[2] : x[3]))\n`)
+    expect(hand.some((v) => Number.isFinite(v) && v !== 0)).toBe(true)
+    expect(differ(RDDT, y, hand)).toEqual([])
+  }, T)
+})
+
 describe('R6 — a length that is not a whole number of bars fixed before bar 0, or a wrong shape: refused by name', () => {
   const cases = {
-    'a series length': ['ta.change(x, bar_index % 3 + 1)', /whole number of bars/],
     'zero': ['ta.change(x, 0)', /whole number of bars, 1 or more/],
     'a fraction': ['ta.change(x, 1.5)', /whole number of bars/],
     'three arguments': ['ta.change(x, 2, 3)', /3 arguments/],

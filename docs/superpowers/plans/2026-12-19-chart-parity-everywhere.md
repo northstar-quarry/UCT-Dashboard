@@ -46,3 +46,33 @@ page have different visuals and headers and font sizes ... they need to always b
 - Breadth drill chart: deliberately on the "scan" template (clean price pane; the member's full stack
   left the price pane a fifth of the height). Left as is; follow the main chart instead?
 - IntradayDayPopover: its own VWAP/overlays on a 5m day view; main-chart indicators would double them.
+
+## Part 3 — the Notebook (missed by the audit above, owner-found 2026-12-22)
+
+The audit table was typed by hand and left out `ChartEmbed`: every chart in a note (`/chart`, `/mtf`, `/compare`, `/vs`,
+chart sets), the trade canvas cards and Replay. A note chart drew the settings stamped at insert, with no header.
+
+- A note chart draws the main chart live and writes edits to it. Symbol, timeframe, date window and drawings stay the note's.
+- A chart frozen on an earlier day hides the day change and stats: they are today's facts.
+- Replay (`BarReplay`) takes the main chart's canvas, grid and candles.
+- `components/chart/pane/mainChartParity.rail.test.js` derives every chart mount from the source. It replaces the hand list:
+  a new mount follows the main chart or is named there with a reason.
+
+Next (owner go 2026-12-22): a "use as my main chart" choice, the other note widgets' look, Replay's indicators and volume.
+
+## Part 4 — which chart is "main", the other note widgets, and Replay (2026-12-22)
+
+- **Main chart choice.** A chart's right-click menu has "Use as my main chart"; the chosen one wears a "Main" mark. Both show
+  only on a board with two or more charts. Stored in `charts_default_chart_widget` as a list, newest first, so each saved
+  layout keeps its own choice (`ownChartSettings.js`: the ONE resolution order). Any chart on the board can be chosen: a
+  widget, one of its chart tabs, or a chart in another widget's tab. The phone reads and writes the main chart's settings
+  where they live (`MobileChartsApp.jsx` `mainInTab`).
+- **Note widgets.** News, Calendar, Alerts and Indexes read their look from the member's board (`useBoardWidgetLook`),
+  Breadth and Fundamentals from their own preference. The note keeps the data it captured.
+- **Replay** (notes and trades) mounts `ChartPane` on the bars revealed so far (`ReplayChart.jsx`): settings, indicators,
+  volume, header. Its own lightweight-charts instance is gone.
+  It steps only through bars the chart draws (`BarReplay.jsx`: the member's hours setting, live; a trade made after hours
+  forces its bars on and hides the RTH / EXT switch; a date-only trade is midnight UTC and does not count). A marker's time
+  goes through `chartAdjustTime`: raw UTC put every 5-minute marker on the newest bar.
+- **First-load budget.** The note core loads no chart settings and stores none in a note. Keep chart modules out of
+  `WidgetEmbedView` and `NoteEditorPage`: a breach of `notebook bytes` on master stops every deploy.

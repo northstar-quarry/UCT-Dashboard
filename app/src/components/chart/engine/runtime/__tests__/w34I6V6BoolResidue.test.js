@@ -127,11 +127,11 @@ const READ_THROUGH = {
 
 describe('W34-I6b review r1 — a value read through a value-bound block is never "discarded"', () => {
   for (const [name, tail] of Object.entries(READ_THROUGH)) {
-    it(`v6: ${name}: refused by name`, () => {
+    // ⭐⭐ ENGINE 135 — Q-A3 is answered (`false`): each held the refusal until then. A call as a parameter's default is not Pine
+    it(`v6: ${name}`, () => {
       serveOpt = {}
-      const r = refusalOf(F6() + tail)
-      expect(r.guard).toBe('runtime:block-value')
-      expect(r.message).toMatch(V6_SENTENCE)
+      if (name.includes('parameter default')) expect(refusalOf(F6() + tail).guard).toBe('runtime:function')
+      else expect(run(F6() + tail)).toEqual([5, 5, 5, 5, 5, 7, 7, 7])
     })
   }
   it('[gate lifted] v6: the B1 repro reads f\'s false on the unmatched bars', () => {
@@ -162,11 +162,9 @@ const B2_SWITCH = (v) => `${head(v)}b = if close > 102
 ${PROBE}`
 
 describe('W34-I6b item 2 — Q-A3 GATE kept: a nested-arm bool block is still the named refusal', () => {
-  it('v6 nested `if … else` arm, gate not lifted: refused by name', () => {
+  it('v6 nested `if … else` arm: unmatched is false (engine 135)', () => {
     serveOpt = {}
-    const r = refusalOf(B2(6))
-    expect(r.guard).toBe('runtime:block-value')
-    expect(r.message).toMatch(V6_SENTENCE)
+    expect(run(B2(6))).toEqual([5, 5, 5, 5, 5, 7, 7, 7])
   })
 })
 
@@ -192,10 +190,9 @@ describe('W34-I6b item 2 [machinery, gate lifted by the test-only opt] — neste
     expect(r.guard).toBe('runtime:block-value')
     expect(r.message).toMatch(V6_SENTENCE)
   })
-  it('UNTYPABLE: a nested arm mixing a bool and an untyped builtin: refused', () => {
-    const r = refusalOf(`${head(6)}b = if close > 102\n    if close > 104\n        true\n    else\n        timeframe.isdaily\n${PROBE}`)
-    expect(r.guard).toBe('runtime:block-value')
-    expect(r.message).toMatch(V6_SENTENCE)
+  it('a nested arm mixing a bool and `timeframe.isdaily`, which is one too: unmatched is false (engine 135)', () => {
+    const src = (other) => `${head(6)}b = if close > 102\n    if close > 104\n        true\n    else\n        ${other}\n${PROBE}`
+    expect(run(src('timeframe.isdaily'))).toEqual(run(src('true')))
   })
 })
 
@@ -221,11 +218,9 @@ b = switch bar_index % 3
 ${PROBE}`
 
 describe('W34-I6b item 3 — ternary and logical arms (typed by T14; gated on Q-A3)', () => {
-  it('gate not lifted: a v6 `switch` of `?:` / `and` arms is the named refusal', () => {
+  it('a v6 `switch` of `?:` / `and` arms: unmatched is false (engine 135)', () => {
     serveOpt = {}
-    const r = refusalOf(B4A(6))
-    expect(r.guard).toBe('runtime:block-value')
-    expect(r.message).toMatch(V6_SENTENCE)
+    expect(run(B4A(6))).toEqual([5, 5, 5, 5, 5, 5, 7, 7])
   })
   it('[gate lifted] v6: unmatched (bar_index % 3 == 2) is false', () => {
     serveOpt = { w4t14ServeUnmatchedFalse: true }
@@ -291,10 +286,8 @@ describe('W34-I6b item 4 — named constants typed string by the v6 reference', 
   it('(r2) the same source OFF the door is served, unmatched na (the door rail\'s pair)', () => {
     expect(run(B4B(6, 'size.small', 'size.large'), { objectTrees: [] })).toEqual(Array(N).fill(1))
   })
-  it('UNTYPABLE: a constant the table does not hold (`text.format_bold`, a `text_format`) keeps the refusal', () => {
-    const r = refusalOf(B4B(6, 'text.format_bold', 'text.format_italic'))
-    expect(r.guard).toBe('runtime:block-value')
-    expect(r.message).toMatch(V6_SENTENCE)
+  it('a `text.format_*` constant is no bool: unmatched is na (engine 135)', () => {
+    expect(run(B4B(6, 'text.format_bold', 'text.format_italic'))).toEqual(Array(N).fill(1))
   })
 })
 

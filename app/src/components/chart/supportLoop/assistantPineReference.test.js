@@ -737,7 +737,10 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
     // and the same read with its arguments written is served (the control can say yes)
     expect(valueCallServed('request.earnings(syminfo.tickerid, earnings.actual, barmerge.gaps_off, barmerge.lookahead_on)', doors)).toBe(null)
     // CONTROL: a call the member's install refuses is caught by the paste check
-    expect(valueCallServed('ta.highestbars(close)', doors)).toMatch(/^the paste check does not run it/)
+    expect(valueCallServed('ta.highestbars(0)', doors)).toMatch(/^the paste check does not run it/)
+    // ⭐ ENGINE 135 — a length may be worked out on the bar, so `highestbars(close)` is asked of the run, which stops at the first
+    // length that is not a whole number
+    expect(valueCallServed('ta.highestbars(close)', doors)).toMatch(/^the run refuses it/)
   }, 300_000)
 
   it('an output call is asked of the paste path, and only one that runs is served', () => {

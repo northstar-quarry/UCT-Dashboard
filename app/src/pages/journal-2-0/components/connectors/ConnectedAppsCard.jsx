@@ -34,20 +34,25 @@
  * (mirrors BrokerConnectionsCard's `showConsent` panel); only its "Continue"
  * (disabled until checked) fires `startOAuth`, which sends `consent: true`.
  */
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import TileCard from '../../../../components/TileCard'
 import { useAuth } from '../../../../context/AuthContext'
 import useNoteConnectors, { NOTE_CONNECTOR_PROVIDERS, isProviderShown } from '../../hooks/useNoteConnectors'
 import { ENEX_IMPORT_HREF, EVERNOTE_ENEX_OFFER, EVERNOTE_PLAN_RETURN, PROVIDER_CONNECT_NOTES } from './evernoteCopy'
 import ConnectConsentPanel from './ConnectConsentPanel'
-import ConnectTokenModal from './ConnectTokenModal'
-import ObsidianConnectModal from './ObsidianConnectModal'
 import SourceRow from './SourceRow'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import styles from './ConnectedAppsCard.module.css'
 import { PurchaseSurface, canSellOnWeb } from '../../../../lib/billingMode'
 import { showUnfinished } from '../../../../lib/unfinished'
+import lazy from '../../../../utils/lazyWithRetry'
+
+// The two connect dialogs open on a click and nowhere else on this page, so /settings does not download them with the
+// card (its size budget: docs/test-data/phone-perf-budgets.json). Each starts afresh at every open, so mounting them at the
+// first Connect loses nothing.
+const ConnectTokenModal = lazy(() => import('./ConnectTokenModal'))
+const ObsidianConnectModal = lazy(() => import('./ObsidianConnectModal'))
 
 export default function ConnectedAppsCard() {
   const { isPaid, startCheckout } = useAuth()
@@ -65,6 +70,8 @@ export default function ConnectedAppsCard() {
   // modal open — null when closed. Mirrors `tokenModalProvider`'s shape,
   // kept separate because the two modals show entirely different UI.
   const [deviceModalProvider, setDeviceModalProvider] = useState(null)
+  // true from the first Connect that opens a dialog: they are mounted then, and stay (a dialog closes as it always did)
+  const [dialogsUsed, setDialogsUsed] = useState(false)
   // OAuth return self-heal: ?connector=<provider>&connected=1 — the backend
   // callback already created the source row.
   const [returnNotice, setReturnNotice] = useState(null)   // { connector, reason } after a failed OAuth return
@@ -146,8 +153,10 @@ export default function ConnectedAppsCard() {
       setConsentProvider(p.key)
       setConsentChecked(false)
     } else if (p.tokenKind === 'device') {
+      setDialogsUsed(true)
       setDeviceModalProvider(p.key)
     } else {
+      setDialogsUsed(true)
       setTokenModalProvider(p.key)
     }
   }
@@ -333,6 +342,7 @@ export default function ConnectedAppsCard() {
         </div>
       </div>
 
+      {dialogsUsed && <Suspense fallback={null}>
       <ConnectTokenModal
         open={!!tokenModalProvider}
         provider={tokenModalProvider}
@@ -349,6 +359,7 @@ export default function ConnectedAppsCard() {
         attachments={obsidianAttachments}
         onClose={() => setDeviceModalProvider(null)}
       />
+      </Suspense>}
     </TileCard>
   )
 }

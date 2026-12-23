@@ -86,8 +86,8 @@
    "id": "PV10",
    "mutant": "a blank bool prints false in v5",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "const mayBeNa = (pineVersion < 6 || islandFnVersion.size > 0)",
-   "to": "const mayBeNa = (islandFnVersion.size > 0)",
+   "from": "num((pineVersion < 6 || islandFnVersion.size > 0) && shown.kind",
+   "to": "num((islandFnVersion.size > 0) && shown.kind",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/printedValues.test.js",
    "expectRed": "a blank one in v5"
   },
@@ -95,8 +95,8 @@
    "id": "PV11",
    "mutant": "a library blank prints false in v6",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "const mayBeNa = (pineVersion < 6 || islandFnVersion.size > 0)",
-   "to": "const mayBeNa = (pineVersion < 6)",
+   "from": "num((pineVersion < 6 || islandFnVersion.size > 0) && shown.kind",
+   "to": "num((pineVersion < 6) && shown.kind",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineLibraryVersion.test.js",
    "expectRed": "stays `na`"
   },

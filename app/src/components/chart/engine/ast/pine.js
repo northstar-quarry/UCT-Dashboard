@@ -102,6 +102,7 @@ import { yieldsOf, compileRules, SENTENCE_RULES, didYouMean } from './sentence.j
 // looked back further would build a tree that translates and then refuses at
 // evaluation time, which is a refusal at the wrong door.
 import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, chartSixtyTimeNode, dayAnchorNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree } from './interpret.js'
+import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
 // ⭐⭐ T4 E2 — `request.earnings` / `request.dividends` / `request.splits` (`eventAsSecurity`, `otherSymbolOf`)
@@ -16316,7 +16317,13 @@ export class Resolver {
         why: `${LOWER_TF_REFUSAL.VOLUME_DEFINITION}: the expression read at \`${code}\`, below this chart's timeframe, `
           + `reads ${volumeRead} — ${LOWER_TF_VOLUME_DEFINITION}, so it is not TradingView's value` }
     }
-    if (!what) return null
+    if (!what) {
+      // ⭐⭐ "closes only" (2026-12-22) — the last question, about OUR bars: of their prices only the close is served
+      const unproven = lowerTfSeriesUnproven(tree)
+      return unproven && { code: LOWER_TF_REFUSAL.SERIES_UNPROVEN,
+        why: `${LOWER_TF_REFUSAL.SERIES_UNPROVEN}: the expression read at \`${code}\`, below this chart's timeframe, `
+          + `reads ${unproven.what}, which is not yet good enough on our intraday bars: ${unproven.why}` }
+    }
     return { code: LOWER_TF_REFUSAL.EXPRESSION,
       why: `${LOWER_TF_REFUSAL.EXPRESSION}: the expression read at \`${code}\`, below this chart's `
         + `timeframe, holds ${what} — it would be evaluated on this symbol's intraday bars, which `

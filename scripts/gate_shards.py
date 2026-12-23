@@ -363,6 +363,10 @@ GATE_READ_PATHS = (
     # HELPER_SAID, the script lane's `bar.ta` helpers as a member is told them: a change here CAN change a suite result.
     # It landed unlisted and the read-set rail went red on master (2026-12-22). Exact path.
     "api/services/door_finding_words.py",
+    # READ BY app/src/components/chart/engine/__tests__/enumerationSites.test.js (#6025, 2026-12-22), which reads
+    # FAMILIES, what a part of an ask names that a program declares (studies by name included): a change here CAN
+    # change a suite result. Exact path.
+    "api/services/ask_part_evidence.py",
     # READ BY app/src/components/chart/engine/jsLaneRankedTable.test.js and jsLaneChartPatterns.test.js (2026-12-16),
     # which run the worked examples the writer is handed: a change to an example CAN change a suite result. Exact path.
     "api/data/js_capability_examples.json",

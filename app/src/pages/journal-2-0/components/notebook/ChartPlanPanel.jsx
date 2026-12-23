@@ -339,7 +339,8 @@ export default function ChartPlanPanel({
   }, [replayStart, hitsFor])
   const statusAt = useCallback((idx, bars) => {
     if (replayStart == null) return null
-    const after = Math.max(0, idx - replayStart)
+    if (idx < replayStart) return { label: 'Before the note', value: null, tone: null }   // scrubbed back past it
+    const after = idx - replayStart
     const base = bars[replayStart - 1]?.c
     const last = bars[Math.max(0, idx - 1)]?.c
     const chg = Number.isFinite(base) && Number.isFinite(last) && base ? ((last - base) / base) * 100 : null
