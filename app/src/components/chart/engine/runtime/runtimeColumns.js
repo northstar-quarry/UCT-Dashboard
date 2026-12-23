@@ -24,7 +24,7 @@ import { beginAlertLog, takeAlertLog } from './collections.js'
 import { buildRuntimeIr, RUNTIME_FRONTEND_LANGUAGE, RUNTIME_FRONTEND_VERSION, columnSinkRefusal, columnBlankRefusal,
   buildBarCountClass } from '../ast/pineRuntimeFrontend.js'
 import { RUNTIME_IR_VERSION } from './ir.js'
-import { runtimeClockOpts, newestBarIsFormingFrom, isNewByBar } from '../ast/pineRuntimeClock.js'
+import { runtimeClockOpts, newestBarIsFormingFrom, newestBarUnconfirmedFrom, isNewByBar } from '../ast/pineRuntimeClock.js'
 import { interpret, isIntradayTf } from '../ast/interpret.js'
 import { RECURRENCE_CLASS_BUDGET } from '../ast/budget.js'   // E1b: the runtime lane keeps the ruling's lookback cap
 import { TABLE, BAR_READERS, sha256Hex } from '../ast/parse.js'
@@ -464,7 +464,7 @@ function runKey(def, ctx, withSupply = true) {
   const dx = dailyExpressionAdmitted() ? '|dx' : ''
   // ⭐⭐ E101 INTRADAY-HTF — and with the intraday higher-timeframe capability open (`intradayHtfGate.js`)
   const ih = intradayHtfAdmitted() ? '|ih' : ''
-  return `${def && def.id}|${compute.fn}|${runtimeContentKey(def)}|${tf}|${forming}|${symbolKey(symbolOf(ctx))}|${listing}|${settings}${framed}${hw}${ld}${dx}${ih}${tvRunStartSignature(ctx && ctx.tvRunStart)}${withSupply ? requestSupplyKey(compute, ctx) : ''}`
+  return `${def && def.id}|${compute.fn}|${runtimeContentKey(def)}|${tf}|${forming}${newestBarUnconfirmedFrom(ctx) ? 'u' : ''}|${symbolKey(symbolOf(ctx))}|${listing}|${settings}${framed}${hw}${ld}${dx}${ih}${tvRunStartSignature(ctx && ctx.tvRunStart)}${withSupply ? requestSupplyKey(compute, ctx) : ''}`
 }
 
 /** ⭐ RS RATING L5 — what a run that reads requested bars computed FROM: the chart's other-
@@ -723,7 +723,7 @@ export function computeRuntimeColumns(def, rows, ctx, opts = {}) {
     const cut = end < n
     try {
       const cols = computeRuntimeColumnsKnown(def, cut ? rows.slice(0, end) : rows,
-        cut ? { ...(ctx || {}), newestBarIsForming: false } : ctx, opts)
+        cut ? { ...(ctx || {}), newestBarIsForming: false, newestBarUnconfirmed: undefined } : ctx, opts)
       if (!cut) return cols
       if (!tail) return withOvernightTail(cols, n, end, series)
       // ⭐⭐ (e91, coordinator ruling (2b), option A) — A TAIL CUT: the values are drawn up to the series' newest held bar
@@ -1962,7 +1962,8 @@ function realtimeRun(def, ctx, role, ir, source, rows, forming, lastConfirmed) {
   // realtime updates across exactly (`SLIDING_VARIP_WHY`). Adopting the older start's ledger was
   // tried and reset the pane it was taken from and stepped the history/realtime boundary.
   const n = rows.length
-  const key = `${runKey(def, { ...ctx, newestBarIsForming: null, newest_bar_is_forming: null, interpretOpts: undefined })}|${role}`
+  const key = `${runKey(def, { ...ctx, newestBarIsForming: null, newest_bar_is_forming: null,
+    newestBarUnconfirmed: undefined, newest_bar_unconfirmed: undefined, interpretOpts: undefined })}|${role}`
   const origin = n ? +rows[0].t : NaN
   const ledger = ledgerFor(key, origin)
   const decisions = new Map()
@@ -2075,7 +2076,7 @@ export function runtimeIrOptions(def, rows, ctx, { sessionKey = null, slides = f
   const tf = ctx && typeof ctx.tf === 'string' ? ctx.tf : undefined
   const forming = newestBarIsFormingFrom(ctx)
   const symbol = symbolOf(ctx)
-  const clock = runtimeClockOpts(forming, tf ? { tf } : {})
+  const clock = runtimeClockOpts(forming, tf ? { tf } : {}, newestBarUnconfirmedFrom(ctx))
   // ⭐⭐ RT5 — a document that draws its OWN objects builds them into the run
   // (`objectsInRun`); every other runtime document keeps the host lane's.
   const ownObjects = compute.objects === true
@@ -2915,7 +2916,8 @@ export function runtimeObjectValues(rt, bars, ctx = {}) {
   const tf = typeof ctx.tf === 'string' ? ctx.tf : undefined
   const forming = newestBarIsFormingFrom(ctx)
   const symbol = symbolOf(ctx)
-  const key = `${tf}|${forming}|${symbolKey(symbol)}|${rt.source.length}|${JSON.stringify(rt.at).length}|${rt.lane === 'pane' ? 'pane' : 'door'}`
+  const unconfirmed = newestBarUnconfirmedFrom(ctx)
+  const key = `${tf}|${forming}${unconfirmed ? 'u' : ''}|${symbolKey(symbol)}|${rt.source.length}|${JSON.stringify(rt.at).length}|${rt.lane === 'pane' ? 'pane' : 'door'}`
     + (rt.lane === 'pane' ? `|${requestSupplyKey({ source: rt.source }, ctx)}` : '')
   let perBars = _objectMemo.get(rows)
   if (!perBars) { perBars = new Map(); _objectMemo.set(rows, perBars) }
@@ -2938,7 +2940,7 @@ export function runtimeObjectValues(rt, bars, ctx = {}) {
         objectDoor: !(rt && rt.lane === 'pane'),
         ...(symbol ? { symbol } : {}),
         ...(tf ? { basePeriod: tf, tf } : {}),
-        ...runtimeClockOpts(forming, tf ? { tf } : {}),
+        ...runtimeClockOpts(forming, tf ? { tf } : {}, unconfirmed),
       }))
     } catch (err) {
       return withheld('runtime:build')
