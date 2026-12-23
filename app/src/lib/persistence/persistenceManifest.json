@@ -909,6 +909,18 @@
       ]
     },
     {
+      "key": "updown_colors",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Preferences",
+      "kind": "setting",
+      "label": "Up and down colours",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/settings/DisplayCard.jsx"
+      ]
+    },
+    {
       "key": "volume_scan_lists",
       "store": "server-preference",
       "scope": "cross-device",

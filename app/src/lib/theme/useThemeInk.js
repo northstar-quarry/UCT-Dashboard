@@ -29,7 +29,8 @@ const listeners = new Set()
 function themeSignature() {
   if (typeof document === 'undefined' || !document.documentElement) return ''
   const el = document.documentElement
-  const parts = [el.getAttribute('data-theme') || '']
+  // data-updown: the member's up/down colours (lib/displayPrefs.js) re-point --gain/--loss, which canvases read
+  const parts = [el.getAttribute('data-theme') || '', el.getAttribute('data-updown') || '']
   const st = el.style
   if (st) {
     for (let i = 0; i < st.length; i++) {
@@ -54,7 +55,7 @@ function ensureObserver() {
   if (!el) return
   lastSignature = themeSignature()
   observer = new MutationObserver(onMutation)
-  observer.observe(el, { attributes: true, attributeFilter: ['data-theme', 'style'] })
+  observer.observe(el, { attributes: true, attributeFilter: ['data-theme', 'data-updown', 'style'] })
 }
 
 /** Subscribe to theme changes (attribute or catalog inline tokens). Returns an unsubscribe. */
