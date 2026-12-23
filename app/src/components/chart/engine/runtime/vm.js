@@ -823,7 +823,7 @@ export function execute(program, ctx, limits, opts) {
   const frCarriedBase = new Int32Array(depthLimit + 1)
   const frCarried2Base = new Int32Array(depthLimit + 1)
   const frWindowBase = new Int32Array(depthLimit + 1)
-  // ⭐ ENGINE 130 — the running frame's own call sites (`pineRuntimeFrontend.js::separateCallPaths`), or null
+  // ⭐ ENGINE 133 — the running frame's own call sites (`pineRuntimeFrontend.js::separateCallPaths`), or null
   const frNested = new Array(depthLimit + 1).fill(null)
   const frFn = new Int32Array(depthLimit + 1)
 
@@ -1330,7 +1330,7 @@ export function execute(program, ctx, limits, opts) {
         case 62 /* OP.JUMP_IF_INIT */: if (initialised[persistBase + a]) pc = b; break
         case 70 /* OP.CALL */: {
           const fn = program.functions[a]
-          // ⭐⭐ ENGINE 130 — a call written in a body that is itself called from several places is one call PER PATH: its state
+          // ⭐⭐ ENGINE 133 — a call written in a body that is itself called from several places is one call PER PATH: its state
           // is that path's (`nested`), not one block every caller of the body shares
           const site = program.callSites[nested !== null && nested[b] !== undefined ? nested[b] : b]
           if (depth + 1 > pkDepth) { pkDepth = depth + 1; if (pkDepth > capDepth) budget.peak('CALL_DEPTH', pkDepth) }
@@ -1661,7 +1661,7 @@ export function execute(program, ctx, limits, opts) {
           }
 
           // `propagate` (`ta.dev`): the last `span` values this call was HANDED, an `na` among them answering `na`, from
-          // bar n - 1 on as `rolling` does. ⛔⛔ ENGINE 130 — ITS OWN RING, AS EVERY OTHER POLICY'S. ⚰️ It read the source
+          // bar n - 1 on as `rolling` does. ⛔⛔ ENGINE 133 — ITS OWN RING, AS EVERY OTHER POLICY'S. ⚰️ It read the source
           // variable's COMMITTED history, which holds what the variable ENDED each bar with: `u := u + ta.dev(u, 20)` (and
           // the `ta.cci` written on it) measured the values the statement had already changed, and `na` on bar 0 then
           // held for good. Pine hands a function its argument, and `source[1]` there is the argument of the bar before.

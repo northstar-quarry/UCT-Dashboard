@@ -777,7 +777,7 @@ export function listingOptsFor(def, ctx) {
   return { historyFromListing: true,
     ...(def.meta.naConditionFalse === true ? { naConditionFalse: true } : {}),
     ...(listingSeedUnpinnedFor(def) ? { listingSeedUnpinned: true } : {}),
-    // ⭐⭐ ENGINE 130 — and a document whose own stamp says v3 or later (the same stamp, asked the other way: one that says
+    // ⭐⭐ ENGINE 133 — and a document whose own stamp says v3 or later (the same stamp, asked the other way: one that says
     // nothing is neither), translated by an engine that refuses a v3+ self-referencing declaration (engine 49)
     ...(seedPinnedFor(def) ? { listingSeedPinned: true } : {}) }
 }

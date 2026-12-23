@@ -1593,7 +1593,7 @@ function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, win
   // A guarded read has two candidates only when the seed is a number; with an
   // `na` seed both readings are `na`.
   const twoWay = !ambiguousSeed && !Number.isNaN(s0)
-  // ⭐⭐ ENGINE 130 — WHERE BAR 0 RUNS THE UPDATE (`reading === 'update'`), WHAT CAME BEFORE IT IS PINE'S `na`, ON EVERY BAR
+  // ⭐⭐ ENGINE 133 — WHERE BAR 0 RUNS THE UPDATE (`reading === 'update'`), WHAT CAME BEFORE IT IS PINE'S `na`, ON EVERY BAR
   // THAT REACHES IT: bar 0's own start below already reads it so, and bar 1's `x[2]`, bar 2's `x[3]` are the same read.
   // ⚰️ Kept unknown from bar 1 on, a second lag left a hole that never closed: `x = c`, `if x[2]` … `else x := c` is
   // `accum(0/0, self[1] ? c : c)`, bar 1 was unknown, so bar 3 was, so bar 5, and `x ? 1 : 0` drew 1, 0, 1, 0 over a value
@@ -1617,7 +1617,7 @@ function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, win
       // needs no start of its own: its arms are literals or the held value, so
       // the two candidates differ only on a bar where an arm FIRES — and there
       // the switched window answers the literal whatever the state was.
-      // ⭐⭐ ENGINE 130 — `s0` ALONE IS THE SELF-REFERENCE SPELLING'S BAR 0 (`x = na(x[1]) ? S : U`), WHICH ONLY v1 / v2
+      // ⭐⭐ ENGINE 133 — `s0` ALONE IS THE SELF-REFERENCE SPELLING'S BAR 0 (`x = na(x[1]) ? S : U`), WHICH ONLY v1 / v2
       // COMPILE: since engine 49 every v3+ declaration that reads its own history refuses by name, so from a pinned version
       // on, a seed no mark spells was written by `var x = S` + `x := U`, whose bar 0 runs `U`. ⚰️ Both were kept, and bar 0
       // was blank wherever `S` is not what `U` gives (`var x = 1.0`, `if show` / `x := close`).
@@ -4538,7 +4538,7 @@ const PINE_DMI = Object.freeze({ gt: pineGt })
 /** ⭐ RMA-SEED — Pine's `ta.rsi` seeds its two averages as `ta.rma` does (`rmaSeedMean`); `FN.rsi`, the
  *  formula language's and the native chart's, keeps `computeRSI`'s running-sum seed. */
 const PINE_RSI = Object.freeze({ seedMean: rmaSeedMean })
-/** ⭐⭐ ENGINE 130 — PINE'S MACD LINE OVER A SOURCE WITH A GAP: `ta.ema(src, fast) - ta.ema(src, slow)`, each holding across
+/** ⭐⭐ ENGINE 133 — PINE'S MACD LINE OVER A SOURCE WITH A GAP: `ta.ema(src, fast) - ta.ema(src, slow)`, each holding across
  *  the `na` as TradingView's does, so the bars before the gap keep their answers (see `FN_PINE.rsi`). With no gap after its
  *  first value a source is computed exactly as before, by the chart's own `computeMACD`. */
 function pineMacd(s, fast, slow) {
@@ -4552,7 +4552,7 @@ function pineMacd(s, fast, slow) {
   return out
 }
 export const FN_PINE = Object.freeze({
-  // ⭐⭐ ENGINE 130 — AND IT HOLDS ACROSS A HOLE IN ITS SOURCE (owner decision C's `bindHeld`, which only semantics 2 had).
+  // ⭐⭐ ENGINE 133 — AND IT HOLDS ACROSS A HOLE IN ITS SOURCE (owner decision C's `bindHeld`, which only semantics 2 had).
   // ⚰️ `bindShipped` starts at the last run without an `na`, so `ta.rsi` of a series with one gap (a bar with no volume,
   // `close > open ? close : na`) was blank on every bar BEFORE the gap: a later bar erased the answers of closed ones.
   // `ta.rsi` is two `ta.rma`s, and TradingView's holds (`smoothStepOf`, captured 2026-09-08). A source with no gap, or only

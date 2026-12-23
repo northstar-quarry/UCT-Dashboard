@@ -684,7 +684,7 @@ describe('⭐⭐ the version island\'s boundary: a v5 function handing v6 code a
     ['a comparison of its parameters (the columnar path)', 'plot(ib.above(close, ta.sma(close, 5)) ? 1 : 0)\n', true, true],
     // in a v5 script `na()` of such a bool is refused by its own (pre-island) name, never as the boundary
     ['a comparison read by `na()`', 'plot(na(ib.above(close, ta.sma(close, 5))) ? 1 : 0)\n', true, false],
-    // …and the columnar path serves this one (engine 130: `up := x > 100` on every bar IS that comparison): `close > 100` can
+    // …and the columnar path serves this one (engine 133: `up := x > 100` on every bar IS that comparison): `close > 100` can
     // never be `na` (`islandBoolMayBeNa`), so nothing of v5's crosses. The run cannot see that and refuses
     ['a `bool` variable (the run\'s own call)', 'plot(ib.kept(close) ? 1 : 0)\n', false, true],
   ]) {

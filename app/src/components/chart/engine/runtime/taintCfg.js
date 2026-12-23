@@ -234,7 +234,7 @@ export function taintCfg(program) {
     siteMemo[s] = frozenSets(out)
     return siteMemo[s]
   }
-  // ⭐ ENGINE 130 — a call written in a body that is called from several places runs with one block of state per path (`nested`).
+  // ⭐ ENGINE 133 — a call written in a body that is called from several places runs with one block of state per path (`nested`).
   // A region names the WRITTEN call, so its summary is what every path of it can write: more than one run writes, never less.
   const paths = new Map()
   sites.forEach((c) => { for (const [w, i] of Object.entries((c && c.nested) || {})) paths.set(Number(w), [...(paths.get(Number(w)) || []), i]) })

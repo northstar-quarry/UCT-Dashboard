@@ -368,7 +368,7 @@ plot(c)
 `)).toBe('accum(0, close > open ? (self + close) / 2 : self, 250)')
   })
 
-  it('…and an if/else that assigns constants needs no self at all, so it is the expression, not a recurrence (engine 130)', () => {
+  it('…and an if/else that assigns constants needs no self at all, so it is the expression, not a recurrence (engine 133)', () => {
     expect(formulaOf(`${HEAD}var d = 0
 if close > open
     d := 1

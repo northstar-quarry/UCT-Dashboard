@@ -1920,7 +1920,7 @@ function buildRuntimeIrLinked(source, opts, holder) {
   }
 }
 
-/** ⭐⭐⭐ ENGINE 130 — ONE BLOCK OF STATE PER CALL PATH, NOT PER WRITTEN CALL.
+/** ⭐⭐⭐ ENGINE 133 — ONE BLOCK OF STATE PER CALL PATH, NOT PER WRITTEN CALL.
  *
  *  `count() =>` (a `var` counter) called once inside `twice() => count()`, and `twice` called on two lines, is two counters in
  *  Pine: every call of a function starts its own scope, with what that scope calls inside it (the reference, "User-defined
@@ -5821,7 +5821,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return false
   }
 
-  /** ⭐⭐ ENGINE 130 — IS THIS A REQUEST FOR THE CHART'S OWN BARS AT ITS OWN TIMEFRAME, OVER A CALL? `a = request.security(
+  /** ⭐⭐ ENGINE 133 — IS THIS A REQUEST FOR THE CHART'S OWN BARS AT ITS OWN TIMEFRAME, OVER A CALL? `a = request.security(
    *  syminfo.tickerid, "", ta.ema(close, 9))` is `ta.ema(close, 9)` (`admitRequest`'s identity), but it is folded where the
    *  name is READ, and the call then counts as written there.
    *  ⚰️ `if close > open` / `b := a` stepped the average only on the bars the block ran: another number, drawn with nothing
@@ -7732,7 +7732,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return false
   }
 
-  /** ⭐⭐ ENGINE 130 — a v3 / v4 bare `security(…)` that reads another series than the chart's own (or its own at a higher
+  /** ⭐⭐ ENGINE 133 — a v3 / v4 bare `security(…)` that reads another series than the chart's own (or its own at a higher
    *  timeframe without look-ahead). ⛔ Only where the request's target can be read: one that cannot keeps its refusal. */
   const bareSecurityOfOtherSeries = (node) => {
     if (node.name !== 'security' || !(pineVersion === 3 || pineVersion === 4)) return false
@@ -7769,7 +7769,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // there from the chart's own bars and keeps that lane: MEASURED on the runtime-served census (834 scripts), following
       // it too moved a script whose identity read the columnar lane folds correctly onto the run's refusal of its
       // `ta.correlation` (a move outside the silent-`na` class).
-      // ⭐⭐ ENGINE 130 — A HIGHER TIMEFRAME OF ITS OWN BARS IS FOLLOWED TOO (`readsOtherSeriesRequest`);
+      // ⭐⭐ ENGINE 133 — A HIGHER TIMEFRAME OF ITS OWN BARS IS FOLLOWED TOO (`readsOtherSeriesRequest`);
       // the identity still is not, nor a look-ahead read. The columnar lane leaves that column `na` on the newest bar,
       // whose period is not complete, and says so beside the column, which a run cannot hear: `if a > close` answered
       // false there, on the bar a member looks at first. The run's own request marks the bar.
@@ -7806,7 +7806,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       let t = null
       try { t = makeResolver().requestTargetOf(node) } catch { t = null }
       // ⭐ HA-OWN — the chart's own bars TRANSFORMED (`chartType`) are another series too: the columnar lane holds none
-      // ⭐⭐ ENGINE 130 — and so is a higher timeframe read without look-ahead: its newest value is not known until its
+      // ⭐⭐ ENGINE 133 — and so is a higher timeframe read without look-ahead: its newest value is not known until its
       // period completes, and only the run's request says so. With look-ahead on, the column is known on every finished bar.
       return !t || t.other !== null || !!t.chartType || (t.code !== null && !t.live)
     }
@@ -7834,7 +7834,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐⭐ HA-OWN — and a v3 / v4 bare `security(…)` over a chart-type ticker (`chartType`): the columnar lane holds no
         // such series (its translator refuses the request), so it is the run's, as `request.security` is
         || (node.name === 'security' && chartTypeRequest(node))
-        // ⭐⭐ ENGINE 130 — AND EVERY v3 / v4 BARE `security(…)`, WHICH IS THE REQUEST DOOR'S (REQ-B1, `admitRequest`).
+        // ⭐⭐ ENGINE 133 — AND EVERY v3 / v4 BARE `security(…)`, WHICH IS THE REQUEST DOOR'S (REQ-B1, `admitRequest`).
         // ⚰️ `x = security(syminfo.tickerid, "W", close)` was handed to the columnar lane, whose column is `na` on the
         // newest bar (its period is not complete), and the run was not told: v5's `request.security` marks that bar and
         // leaves everything it reaches blank, where v4's `if na(x)` took its branch and `fixnan(x)` kept the period before,
@@ -12847,7 +12847,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             }
           }
           if (varSlot === null) throw unaddressedNameRefusal(srcNode.name, `\`${node.name}\``, at)
-          // ⭐⭐ ENGINE 130 — A NAME WRITTEN AGAIN BELOW THIS LINE. Pine hands `ta.change` its argument, so the call's history is
+          // ⭐⭐ ENGINE 133 — A NAME WRITTEN AGAIN BELOW THIS LINE. Pine hands `ta.change` its argument, so the call's history is
           // of what it was handed: `d = ta.change(x)` above `x := x + 1` compares two values of `x` AT THAT LINE. ⚰️ `x[1]` is
           // the value the bar ENDED with, so it answered 0 on every bar. The value at the line gets its own series, as an
           // expression's does. (`ta.sma`, `ta.highest`, `ta.crossover`, … already read what they were handed.)
@@ -19144,7 +19144,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return fail(e, diagnostics)
   }
 
-  // ⭐⭐ ENGINE 130 — first, every call PATH its own site (below, each site its own block of state)
+  // ⭐⭐ ENGINE 133 — first, every call PATH its own site (below, each site its own block of state)
   try { separateCallPaths(callSites, functions, [statements, requests]) } catch (e) {
     if (e instanceof RuntimeRefusal) return fail(e, diagnostics)
     throw e

@@ -662,7 +662,7 @@
  *  on v5 / v6, twelfth on v1-v4); a window that does not fold to a whole number is still listed, and still withheld on the
  *  per-bar lane. Moves four committed scripts' documents. Rails: engine/__tests__/showLastDrawn.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.showLast.test.js, tests/test_plot_show_last_schema.py. */
-/** 130 = (test/generated-script-parity) WRONG NUMBERS FOUND BY GENERATED SCRIPTS (126 to 129 belong to other jobs). What a saved
+/** 133 = (test/generated-script-parity; 131 and 132 are held by other open work) WRONG NUMBERS FOUND BY GENERATED SCRIPTS. What a saved
  *  document reads differently: (1) a `var` written whole on every bar (`var x = 0.0`, `x := close`) is that expression, not a
  *  recurrence: it was blank on the chart's first bar; (2) a v6 `and` / `or` / `not` reads a crossing's warm-up as `false`, as v4 and
  *  v5 do; (3) in v6, `x[k]` of a NUMBER that only holds 1 and 0 is `na` before the chart begins, and of a `bool` input `false`
@@ -678,7 +678,7 @@
  *  before the first bar is `na` (`interpret.js::listingPass`), `ta.dev` / `ta.cci` keep the window they were handed
  *  (`vm.js`).
  *  Rails: engine/__tests__/generatedParity/generatedPine.test.js (every shrunk case), tests/test_generated_script_parity.py. */
-export const SCRIPT_ENGINE_VERSION = 130
+export const SCRIPT_ENGINE_VERSION = 133
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

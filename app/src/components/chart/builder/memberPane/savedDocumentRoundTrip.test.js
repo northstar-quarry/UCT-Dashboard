@@ -210,14 +210,14 @@ const MOVED_BY_ENGINE = Object.freeze({
   // ⭐⭐ Q-BH0 (engine 92) — the one saved document whose script reads a v6 bool's history
   'corpus/committed/ema-ribbon-trend-filter-strixedge__737f5c58ad.pine': {
     why: 'Q-BH0: a Pine v6 bool\'s history before history begins reads false (captures vw-v6-bool-history-bar0-{spy,rddt}), so `not isBullish[1]`, `isSqueeze[1]` and the like are `na(close[1]) ? 0 : x[1]` (`pine.js::v6BoolHistory`); the inputs inside sit one `?:` deeper',
-    // (and engine 130: this script joins a crossing by `and`, so it carries the same cast artemis does, below)
+    // (and engine 133: this script joins a crossing by `and`, so it carries the same cast artemis does, below)
     undo: 'qbh0',
     cast: true,
   },
-  // ⭐⭐ ENGINE 130 — a v6 `and` / `or` / `not` reads a crossing's warm-up as false (a v6 bool is never `na`), with the cast
+  // ⭐⭐ ENGINE 133 — a v6 `and` / `or` / `not` reads a crossing's warm-up as false (a v6 bool is never `na`), with the cast
   // engine 56-v2 gave v1 to v5: the same one node, so the same undo
   'corpus/committed/artemis-oscillator-pro__ea1097ca9e.pine': {
-    why: 'engine 130: v6 `and` over a crossing carries `crossOver(…) != 0`, as v4 and v5 do since engine 56-v2',
+    why: 'engine 133: v6 `and` over a crossing carries `crossOver(…) != 0`, as v4 and v5 do since engine 56-v2',
     undo: 'engine56',
   },
 })
@@ -346,7 +346,7 @@ const undoEngine56 = (definition, savedIds) => {
   return undone
 }
 
-/** A Q-BH0 document with its rule undone, and engine 130's cast with it where the script is listed as carrying one. */
+/** A Q-BH0 document with its rule undone, and engine 133's cast with it where the script is listed as carrying one. */
 const withoutQbh0 = (script, fn) => {
   const out = withQbh0Undone(fn)
   if (!MOVED_BY_ENGINE[script].cast) return out

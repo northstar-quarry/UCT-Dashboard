@@ -7779,7 +7779,7 @@ function v6BoolHistory(tree, back, version, surelyBool = false) {
   if (!v6BoolHistoryOn) return tree
   if (!(Number(version) >= 6) || !Number.isInteger(back) || back < 1) return tree
   if (!tree || typeof tree !== 'object' || tree.type === 'num' || !(surelyBool || isBoolishTree(tree))) return tree
-  // ⭐ ENGINE 130 — a `var` that is `na` and is never given anything else is no v6 `bool` (a v6 `bool` cannot be `na`)
+  // ⭐ ENGINE 133 — a `var` that is `na` and is never given anything else is no v6 `bool` (a v6 `bool` cannot be `na`)
   const held = tree.type === 'offset' ? tree.args[0] : tree
   if (held.type === 'call' && held.name === 'accum' && isStaticNa(held.args[0])
     && (held.args[1].name === 'self' || isStaticNa(held.args[1]))) return tree
@@ -7787,7 +7787,7 @@ function v6BoolHistory(tree, back, version, surelyBool = false) {
 }
 
 const inputBoolDefault = (n) => (n.args || []).some((a, i) => (a.name === 'defval' || (i === 0 && !a.name)) && isPineBoolLiteral(a.value))
-/** ⭐⭐ ENGINE 130 — IS THIS WRITTEN PINE EXPRESSION SURELY A NUMBER? `d = close > open ? 1 : 0` and `var int d = 1` /
+/** ⭐⭐ ENGINE 133 — IS THIS WRITTEN PINE EXPRESSION SURELY A NUMBER? `d = close > open ? 1 : 0` and `var int d = 1` /
  *  `if c` / `d := 0` hold only 1 and 0, so their TREES look like a `bool`'s (`isBoolishTree`: a tree keeps no `true` / `1`
  *  difference), and Q-BH0 answered `d[1]` on the first bar with 0: `nz(d[1], 7)` said 0, `na(d[1])` false. A number's
  *  history before the chart begins is `na`, in v6 as before (the reference: only `bool` lost `na`). So the WRITTEN source is
@@ -10177,7 +10177,7 @@ export class Resolver {
             bound.at || locate(tok))
         }
         staleLastWord()
-        // ⭐⭐ ENGINE 130 — A `var` WRITTEN WHOLE ON EVERY BAR CARRIES NOTHING, SO IT IS ITS UPDATE. `var float x = 0.0`
+        // ⭐⭐ ENGINE 133 — A `var` WRITTEN WHOLE ON EVERY BAR CARRIES NOTHING, SO IT IS ITS UPDATE. `var float x = 0.0`
         // then `x := close`: the reassignment runs on every bar, the first one included (Pine's `var` initialises once,
         // BEFORE the bar's own statements run), so no bar ever shows the initializer and no bar reads the last one.
         // ⚰️ Folded into `accum(0, close, 250)`, it was blank on the symbol's first bar (the listing pass cannot tell this
@@ -25704,7 +25704,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
    *  ⛔ Only a `ta.*` written INSIDE the arm: a name bound above the ternary runs
    *  on every bar and reads as it always has. A test that is the same on every
    *  bar (`decidedTest`) runs one arm on every bar and is not this case. */
-  /** ⭐ ENGINE 130 — …or a call to one of the script's own functions that reads its own history (`g(p) => p[1]`): the same rule
+  /** ⭐ ENGINE 133 — …or a call to one of the script's own functions that reads its own history (`g(p) => p[1]`): the same rule
    *  (`armHistoryCallOf`'s; capture `vw-call-site-history`, rows H01-H05). */
   const ownHistoryFnCall = (n) => {
     const fns = typeof objectOpts.historyFns === 'function' ? objectOpts.historyFns() : null
@@ -27235,7 +27235,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
   }
   const valueRef = (node, slot) => {
     if (!node) return null
-    // ⭐⭐ ENGINE 130 — A `ta.*` CALL WRITTEN IN A DRAWING'S OWN ARGUMENTS, in a block that runs only on some bars (`if buy` /
+    // ⭐⭐ ENGINE 133 — A `ta.*` CALL WRITTEN IN A DRAWING'S OWN ARGUMENTS, in a block that runs only on some bars (`if buy` /
     // `label.new(bar_index, low - ta.atr(30), …)`), sees only those bars, exactly as the same call bound to a name there does
     // (`condCall`, C31 / C48) and as a colour's does (`colorNodeOf`, asked by its own rule). ⚰️ This one was drawn at the
     // every-bar number with nothing said. WITNESSED: capture `atr-trend-bands-misu-rddt-1d-2026-11-15` has its five labels
@@ -36785,7 +36785,7 @@ function blockGateGuardsOf(resolver, runs) {
       const node = blockGuardNode(g.chain)
       let guard
       try { guard = resolver.condition(resolver.resolve(node), 'ternary', node.tok) } catch { throw g.err }
-      // ⭐ ENGINE 130 — an `na` condition skips the block, as Pine's `if na` does (`armRunGates`' `armGuardOf`, L4, says the same
+      // ⭐ ENGINE 133 — an `na` condition skips the block, as Pine's `if na` does (`armRunGates`' `armGuardOf`, L4, says the same
       // of an arm): `b = na(high[1])` / `if b[1]` is `na` on the chart's first bar and runs on the second, so `ta.atr(2)` in
       // it has seen one bar. Read by the plot's own options: `na` stays neither a run nor a skip off the listing.
       out.push({ why: g.why, guard: neverNaTree(guard) ? guard : cOp('?:', [guard, cNum(1), cNum(0)]) })
@@ -38421,7 +38421,7 @@ export function conditionKindOf(node, table = TABLE) {
  *  cast there too moved `trend-duration-forecast-chartprime` (v6, `var trend =
  *  bool(na)`, `if trend or not trend`) from MATCH to DIVERGE — its latch's `!= 0`
  *  became a probe literal, and every label went unknown.
- *  ⭐⭐ ENGINE 130 — A CROSSING IS READ SO IN v6 TOO. `ta.crossover` / `ta.crossunder` / `ta.cross` answer `false` where they
+ *  ⭐⭐ ENGINE 133 — A CROSSING IS READ SO IN v6 TOO. `ta.crossover` / `ta.crossunder` / `ta.cross` answer `false` where they
  *  did not cross (the reference), a warm-up included, and a v6 `bool` is never `na`. This lane's column holds `NaN` there
  *  (right for a window that starts mid-history), so with a 200-bar average `not ta.crossunder(close, ma)` was false, and
  *  `ta.crossover(close, ma) or close > open` was false on up bars, on all of the first 200 bars. A crossing carries no

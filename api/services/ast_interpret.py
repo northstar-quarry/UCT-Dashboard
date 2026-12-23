@@ -3528,7 +3528,7 @@ def _pine_macd(s: Sequence[float], fast: int, slow: int) -> List[float]:
 FN_PINE: Dict[str, Callable[..., List[float]]] = {
     # ⭐ RMA-SEED -- Pine's ``ta.rsi`` seeds its two averages as ``ta.rma`` does (``_rma_seed_mean``); ``FN["rsi"]``
     # (the formula language's, the native RSI's) keeps the running-sum seed. Twin of ``interpret.js::FN_PINE.rsi``.
-    # ⭐⭐ ENGINE 130 -- it holds across an ``na`` in its source (``_fn_rsi_held``), as the chart's does.
+    # ⭐⭐ ENGINE 133 -- it holds across an ``na`` in its source (``_fn_rsi_held``), as the chart's does.
     "rsi": lambda s, n: _fn_rsi_held(s, n, seed_mean=_rma_seed_mean),
     "macd": _pine_macd,
     "rising": lambda series, n: _monotone_col(series, n, True, pine=True),
