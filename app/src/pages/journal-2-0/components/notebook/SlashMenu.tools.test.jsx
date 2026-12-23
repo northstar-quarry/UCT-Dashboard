@@ -55,7 +55,7 @@ const s8Section = (row) => {
   return ['UCT Terminal day', 'News and catalysts', 'Fundamentals', 'Breadth heatmap', 'My price alerts',
     'Watchlist snapshot', 'Theme rankings', 'COT positioning', 'Model Book', 'Index levels', 'Scan results',
     'New highs and lows', 'H/L Pulse', 'Volume surge', 'Options flow tape', 'Market map', 'Stock profile',
-    'Period sort'].includes(t) ? 'live' : 'basics'
+    'Period sort', 'Breadth heat ribbon', 'Breadth today', 'Market Tide', 'The week ahead'].includes(t) ? 'live' : 'basics'
 }
 const inSections = (rows) => S8_SECTIONS.flatMap((s) => rows.filter((r) => s8Section(r) === s))
 
@@ -91,6 +91,8 @@ const BASICS_MORE = [
   // 2026-12-23: the seven Charts widgets a note could not hold before.
   'more|New highs and lows', 'more|H/L Pulse', 'more|Volume surge', 'more|Options flow tape', 'more|Market map',
   'more|Stock profile', 'more|Period sort',
+  // The picture cards.
+  'more|Breadth heat ribbon', 'more|Breadth today', 'more|Market Tide', 'more|The week ahead',
   'more|Heading 4', 'more|Heading 5', 'more|Heading 6', 'more|Code block', 'more|2 columns', 'more|3 columns',
   'more|Table of contents', 'more|Inline math', 'more|Math block', 'more|Emoji',
 ]

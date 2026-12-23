@@ -37,6 +37,9 @@ import NewsHeadlineEmbed from '../components/notebook/NewsHeadlineEmbed'
 import * as boardLists from '../components/notebook/boardLists'
 import * as boardPlots from '../components/notebook/boardPlots'
 import { buildWidgetEmbedAttrs } from '../lib/widgetEmbedCore'
+import VisualEmbed from '../components/notebook/VisualEmbed'
+import { buildRibbon, buildTide, buildToday, buildWeek } from '../../charts/widgets/captures/visualCapture'
+import { sessionOpenEpoch } from '../../breadth/today/intradayPanels'
 
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
 if (!Range.prototype.getBoundingClientRect) {
@@ -118,7 +121,17 @@ const STAMP = {
 }
 
 const AT = '2026-09-18T17:26:00+00:00'
+// The picture cards, from the builders the / menu runs.
+const VIS_DAY = '2026-09-18'
+const VIS_ROWS = [{ date: VIS_DAY, breadth_score: 62, pct_above_50sma: 41, vix: 17 }, { date: '2026-09-17', breadth_score: 48, pct_above_50sma: 39, vix: 19 }]
+const VIS_LINE = [0, 1, 2].map((i) => [sessionOpenEpoch(VIS_DAY) + i * 3600, 39 + i])
 const EMBEDS = [
+  ['embed-visual', VisualEmbed, embed('visual', buildRibbon(VIS_ROWS, null))],
+  ['embed-visual-today', VisualEmbed, embed('visual', buildToday(VIS_ROWS, VIS_DAY, { pct_above_50sma: VIS_LINE }))],
+  ['embed-visual-tide', VisualEmbed, embed('visual', buildTide({ session: VIS_DAY, totals: { net_call_premium: 4e6, net_put_premium: -2e6, net_premium: 6e6 },
+    minutes: ['09:30', '09:31', '09:32'].map((t, i) => ({ t, cum_net_call_premium: i * 2e6, cum_net_put_premium: -i * 1e6 })) }))],
+  ['embed-visual-week', VisualEmbed, embed('visual', buildWeek({ days: { [VIS_DAY]: { bmo: [{ sym: 'NVDA', mc_b: 4100 }], amc: [], tbd: [],
+    econ: [{ time: '8:30 AM', event: 'GDP', is_key: true, estimate: '2.1%' }], fed: [] } } }))],
   ['embed-nhnl', boardLists.nhnl, embed('nhnl', { label: 'UCT Universe', window: 'rth', asof: AT, highs_total: 214, lows_total: 31,
     highs: [{ sym: 'NVDA', count: 12 }], lows: [{ sym: 'INTC', count: 3 }] })],
   ['embed-nhnl-pulse', boardPlots.nhnlPulse, embed('nhnlPulse', { window: 'rth', asof: AT, series: [[1789000000000, 2, 1], [1789000005000, 3, 1]],
