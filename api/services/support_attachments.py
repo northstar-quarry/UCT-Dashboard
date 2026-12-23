@@ -29,6 +29,10 @@ TOO_BIG_SENTENCE = "Image must be under 5 MB"
 MAX_PIXELS = 40_000_000              # 40 megapixels
 TOO_MANY_PIXELS_SENTENCE = "Image must be under 40 megapixels"
 MAX_DIM = 2000                       # long-side pixel cap
+# The only decoders a member's upload may reach. Pillow knows dozens of formats and picks one from the
+# file's own bytes, whatever type the browser claimed; these four are what the upload door allows.
+ALLOWED_FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
+UNREADABLE_SENTENCE = "That image could not be read. Send a PNG, JPEG, WebP or GIF."
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 MAX_PER_MESSAGE = 5                  # match journal_screenshots
 
@@ -83,18 +87,26 @@ def save_attachment(
 
         from PIL import Image
         try:
-            img = Image.open(io.BytesIO(raw_bytes))      # the header only: nothing is decoded yet
+            # The header only: nothing is decoded yet.
+            img = Image.open(io.BytesIO(raw_bytes), formats=ALLOWED_FORMATS)
         except Image.DecompressionBombError:             # Pillow's own, far higher, refusal
             raise ValueError(TOO_MANY_PIXELS_SENTENCE)
-        except Exception as e:
-            raise ValueError(f"Could not read image: {e}")
+        except Exception:
+            raise ValueError(UNREADABLE_SENTENCE)
         # ⛔ BEFORE load(): decoding is what allocates the canvas.
         if img.width * img.height > MAX_PIXELS:
             raise ValueError(TOO_MANY_PIXELS_SENTENCE)
         try:
             img.load()
-        except Exception as e:
-            raise ValueError(f"Could not read image: {e}")
+        except Exception:
+            raise ValueError(UNREADABLE_SENTENCE)
+        # A phone photo is stored sideways and says which way is up in its EXIF. The EXIF is dropped
+        # below, so the pixels are turned first, or the picture would be kept on its side.
+        try:
+            from PIL import ImageOps
+            img = ImageOps.exif_transpose(img) or img
+        except Exception:                                # unreadable orientation: keep it as it came
+            pass
 
         # Preserve alpha where present (PNG screenshots often have transparency).
         img = img.convert("RGBA" if img.mode in ("RGBA", "LA", "P") else "RGB")

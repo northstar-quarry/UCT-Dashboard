@@ -7,7 +7,7 @@ on us, where the owner already looks:
 * 08:00 ET on weekdays (`run_morning_digest`): ONE Discord embed and a push to every admin.
   ⛔ IT POSTS ON QUIET DAYS TOO ("Support: nothing waiting"), so a silent morning means the job is
   broken, never that nobody wrote.
-* 16:30 ET on weekdays (`run_overdue_alarm`): the same two channels, only when something has
+* 16:30 ET on weekdays (`run_overdue_alarm`): the same two channels, only when a conversation has
   waited more than a business day.
 * Each goes out once per ET day: the day is claimed in `support_digest_runs` (auth.db) BEFORE
   anything is sent, so two processes, or a second run of the job, cannot both post.
@@ -17,9 +17,14 @@ on us, where the owner already looks:
 * The two jobs keep their own clock ("the clock", at the end): a loop in web's jobs process, never
   an APScheduler job beside member requests.
 
-What is waiting (`waiting_items`): every unresolved conversation where the member wrote last
-(`auth_service.get_waiting_tickets`, the same test as the admin badge), and feedback from the last
-30 days that nobody answered.
+Two counts, never added together (`waiting_items`, `_shape`):
+
+* WAITING ON US: every unresolved conversation where the member wrote last
+  (`auth_service.get_waiting_tickets`, the same test as the admin badge, so the digest's number is the
+  number on the inbox). Only a conversation can be overdue, and only these raise the alarm.
+* NEW FEEDBACK: feedback from the last 30 days that nobody has answered or put aside ("No reply needed"
+  in the inbox). Nobody is waiting on a thank-you note, so feedback is something to read: it is listed
+  in the morning digest after the conversations, and it never raises the afternoon alarm.
 
 ⛔ NO MEMBER EMAIL, ANYWHERE: a first name, what it is about, and a link into the admin console
 (`support_notices`). A feedback line says its kind and page, never the member's words.
@@ -51,6 +56,7 @@ DIGEST_ITEMS = 10
 EMBED_TEXT_MAX = 3900                     # Discord refuses a description over 4096
 RUNS_RETAIN_DAYS = 90
 KIND_DIGEST, KIND_ALARM = "digest", "alarm"
+CONVERSATION, FEEDBACK = "conversation", "feedback"   # an item's kind
 # The notification switch the admin's push answers to. There is no support category (the set is
 # closed: each one is a channel in the phone apps), so it rides "Account and security": on by
 # default, and the one category quiet hours never hold back.
@@ -119,31 +125,41 @@ def _item(item_id, kind: str, display_name, subject: str, stamp, now: datetime, 
         "subject": subject,
         "waiting_since": _iso(since.astimezone(timezone.utc)),
         "business_hours_waited": round(hours, 1),
-        "overdue": hours > BUSINESS_DAY_HOURS,
+        "overdue": kind == CONVERSATION and hours > BUSINESS_DAY_HOURS,   # feedback is never overdue (header)
         "url": support_notices.support_path(ticket_id),
     }
 
 
 def waiting_items(now: Optional[datetime] = None) -> list[dict]:
-    """Everything waiting on us, longest wait first: conversations where the member wrote last, and
-    feedback from the last 30 days nobody answered. Names are first names; no email (header)."""
+    """What the inbox owes a reply or a look: the conversations where the member wrote last (longest wait
+    first), THEN the new feedback from the last 30 days (oldest first). Conversations lead whatever their
+    age, so a cut list keeps them. Names are first names; no email (header)."""
     now = _utc(now)
-    items = [_item(t["id"], "conversation", t.get("display_name"), support_notices.plain(t.get("subject")),
-                   t.get("waiting_since"), now, ticket_id=t["id"])
-             for t in auth_service.get_waiting_tickets()]
-    items += [_item(f["id"], "feedback", f.get("display_name"),
-                    support_notices.feedback_subject(f.get("kind"), f.get("page")), f.get("created_at"), now)
-              for f in auth_service.get_unanswered_feedback(FEEDBACK_WINDOW_DAYS, now)]
-    items.sort(key=lambda i: i["waiting_since"])
-    return items
+    waiting = [_item(t["id"], CONVERSATION, t.get("display_name"), support_notices.plain(t.get("subject")),
+                     t.get("waiting_since"), now, ticket_id=t["id"])
+               for t in auth_service.get_waiting_tickets()]
+    feedback = [_item(f["id"], FEEDBACK, f.get("display_name"),
+                      support_notices.feedback_subject(f.get("kind"), f.get("page")), f.get("created_at"), now)
+                for f in auth_service.get_unanswered_feedback(FEEDBACK_WINDOW_DAYS, now)]
+    waiting.sort(key=lambda i: i["waiting_since"])
+    feedback.sort(key=lambda i: i["waiting_since"])
+    return waiting + feedback
+
+
+def _conversations(items: list[dict]) -> list[dict]:
+    return [i for i in items if i["kind"] == CONVERSATION]
 
 
 def _shape(items: list[dict], now: datetime) -> dict:
+    """`waiting` counts conversations and `feedback` counts new feedback; `items` lists both (conversations
+    first) and `more` is how many of either the list left out."""
+    waiting = _conversations(items)
     return {
         "day": _today_et(now),
-        "waiting": len(items),
-        "overdue": sum(1 for i in items if i["overdue"]),
-        "oldest_waiting_since": items[0]["waiting_since"] if items else None,
+        "waiting": len(waiting),
+        "feedback": len(items) - len(waiting),
+        "overdue": sum(1 for i in waiting if i["overdue"]),
+        "oldest_waiting_since": waiting[0]["waiting_since"] if waiting else None,
         "items": items[:DIGEST_ITEMS],
         "more": max(0, len(items) - DIGEST_ITEMS),
     }
@@ -157,7 +173,7 @@ def build_digest(now: Optional[datetime] = None) -> dict:
 
 # ─── what is said (pure, so a test reads the payload) ───────────────────────
 
-NOTHING_WAITING = "No conversation or feedback is waiting on a reply."
+NOTHING_WAITING = "Nobody is waiting on a reply, and there is no new feedback."
 
 
 def _age(hours: float) -> str:
@@ -170,7 +186,14 @@ def _age(hours: float) -> str:
 
 
 def _said(item: dict) -> str:
-    return f"{item['name']}: {item['subject'][:80]} ({_age(item['business_hours_waited'])})"
+    who = item["name"] if item["kind"] == CONVERSATION else f"{item['name']}, feedback"
+    return f"{who}: {item['subject'][:80]} ({_age(item['business_hours_waited'])})"
+
+
+def _title(waiting: int, feedback: int) -> str:
+    """"Support: 2 waiting on us", "Support: 2 waiting on us, 1 new feedback", "Support: 1 new feedback"."""
+    parts = ([f"{waiting} waiting on us"] if waiting else []) + ([f"{feedback} new feedback"] if feedback else [])
+    return "Support: " + (", ".join(parts) or "nothing waiting")
 
 
 def _line(item: dict, base_url: str) -> str:
@@ -184,21 +207,21 @@ def _inbox_line(base_url: str) -> str:
 
 def digest_embed(d: dict, base_url: str) -> dict:
     """The morning post. It says so when nothing waits: a quiet day still posts."""
-    if not d["waiting"]:
-        return {"title": "Support: nothing waiting", "description": NOTHING_WAITING, "color": support_notices.GOLD}
+    if not d["waiting"] and not d["feedback"]:
+        return {"title": _title(0, 0), "description": NOTHING_WAITING, "color": support_notices.GOLD}
     lines = [_line(i, base_url) for i in d["items"]]
     if d["more"]:
         lines.append(f"... and {d['more']} more")
     if d["overdue"]:
         lines.append(f"{d['overdue']} waiting more than a business day.")
     lines.append(_inbox_line(base_url))
-    return {"title": f"Support: {d['waiting']} waiting on us", "description": "\n".join(lines)[:EMBED_TEXT_MAX],
+    return {"title": _title(d["waiting"], d["feedback"]), "description": "\n".join(lines)[:EMBED_TEXT_MAX],
             "color": support_notices.GOLD}
 
 
 def alarm_embed(d: dict, base_url: str) -> dict:
-    """The afternoon alarm: only what has waited more than a business day (the oldest, so the
-    first of `items`)."""
+    """The afternoon alarm: only the conversations that have waited more than a business day (the
+    oldest, so the first of `items`)."""
     late = [i for i in d["items"] if i["overdue"]]
     lines = [_line(i, base_url) for i in late]
     if d["overdue"] > len(late):
@@ -209,11 +232,16 @@ def alarm_embed(d: dict, base_url: str) -> dict:
 
 
 def push_body(items: list[dict]) -> str:
-    """The push's second line: the longest wait, and how many more."""
+    """The push's second line: the longest wait and how many more are waiting, then how much feedback is new.
+    With nobody waiting, the oldest new feedback and how many more."""
     if not items:
         return NOTHING_WAITING
-    rest = len(items) - 1
-    return _said(items[0]) + (f", and {rest} more" if rest else "")
+    waiting = _conversations(items)
+    feedback = len(items) - len(waiting)
+    if not waiting:
+        return _said(items[0]) + (f", and {feedback - 1} more" if feedback > 1 else "")
+    rest = len(waiting) - 1
+    return _said(waiting[0]) + (f", and {rest} more" if rest else "") + (f". {feedback} new feedback" if feedback else "")
 
 
 def push_url(items: list[dict]) -> str:
@@ -291,8 +319,8 @@ def run_morning_digest(now: Optional[datetime] = None) -> dict:
 
 
 def run_overdue_alarm(now: Optional[datetime] = None) -> dict:
-    """The 16:30 ET job: weekdays, once per ET day, and only when something has waited more than
-    a business day. Never raises."""
+    """The 16:30 ET job: weekdays, once per ET day, and only when a conversation has waited more than
+    a business day (new feedback never raises it). Never raises."""
     try:
         now = _utc(now)
         if not _is_weekday(now):

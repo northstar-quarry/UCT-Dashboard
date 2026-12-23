@@ -199,8 +199,39 @@ def test_a_member_marks_it_solved_then_rates_it(env):
     client.post(f"/api/auth/tickets/{t['id']}/rating", json={"rating": 1, "comment": "slow"})
     assert _row(t["id"])["rating"] == 1                     # a rating can be changed
     assert len(pings) == 1 and "slow" in pings[0]["description"]
+    client.post(f"/api/auth/tickets/{t['id']}/rating", json={"rating": 1, "comment": "slow"})
+    assert len(pings) == 1                                   # said again: the team is not told twice
+    client.post(f"/api/auth/tickets/{t['id']}/rating", json={"rating": 1, "comment": "slow, and no answer"})
+    assert len(pings) == 2 and "no answer" in pings[1]["description"]    # something new was said
     sat = get_ticket_stats()["satisfaction"]
     assert sat["rated"] == 1 and sat["not_good"] == 1 and sat["great_pct"] == 0
+
+
+def test_a_rating_is_limited_and_its_comment_is_capped(env):
+    client, who, _, pings = env
+    t = create_ticket(who.member["id"], "Q", "hello", "question")
+    client.post(f"/api/auth/tickets/{t['id']}/resolve")
+    door = f"/api/auth/tickets/{t['id']}/rating"
+    long = client.post(door, json={"rating": 1, "comment": "x" * 2001})
+    assert (long.status_code, long.json()["detail"]) == (400, "Comment must be 2000 characters or fewer")
+    assert _row(t["id"])["rating"] is None and pings == []                # refused: nothing kept, nobody told
+    assert client.post(door, json={"rating": 1, "comment": "x" * 2000}).status_code == 200
+    assert [client.post(door, json={"rating": 2}).status_code for _ in range(18)] == [200] * 18
+    assert client.post(door, json={"rating": 2}).status_code == 429      # twenty an hour, the refused one included
+
+
+def test_a_member_attaches_a_picture_only_to_their_own_message(env, monkeypatch):
+    client, who, _, _ = env
+    from api.services import support_attachments as att
+    saved = []
+    monkeypatch.setattr(att, "save_attachment", lambda user_id, ticket_id, message_id, raw: saved.append(message_id) or {
+        "id": "a", "filename": "f.webp", "width": 1, "height": 1})
+    t = create_ticket(who.member["id"], "Chart froze", "see this", "bug")
+    ours = add_ticket_message(t["id"], who.admin["id"], "Thanks, looking.", sender_role="admin")["id"]
+    shot = {"file": ("shot.png", b"not decoded here", "image/png")}
+    assert client.post(f"/api/auth/tickets/{t['id']}/messages/{ours}/attachments", files=shot).status_code == 404
+    assert client.post(f"/api/auth/tickets/{t['id']}/messages/{t['message_id']}/attachments", files=shot).status_code == 200
+    assert saved == [t["message_id"]]
 
 
 def test_replying_to_a_resolved_conversation_reopens_it_and_clears_who_closed_it(env):
@@ -273,6 +304,29 @@ def test_a_reply_to_feedback_opens_a_conversation_in_the_members_support_page(en
     who.as_("admin")
     r2 = client.post(f"/api/auth/admin/feedback/{fb['id']}/reply", json={"message": "Shipped."})
     assert r2.json()["ticket_id"] == ticket_id               # the same conversation, not a second one
+
+
+def test_feedback_that_needs_no_reply_is_put_aside_by_an_admin(env):
+    # Without this the only way out of "new" was a reply, so a thank-you note sat in the digest for 30 days.
+    from api.services.auth_service import get_unanswered_feedback
+    client, who, sent, _ = env
+    fb = submit_feedback(who.member["id"], who.member["email"], "/charts", "Love the new charts", kind="praise")
+    assert [f["id"] for f in get_unanswered_feedback()] == [fb["id"]]
+
+    assert client.post(f"/api/auth/admin/feedback/{fb['id']}/read").status_code == 403         # a member cannot
+    assert [f["id"] for f in get_unanswered_feedback()] == [fb["id"]]
+    who.as_("admin")
+    assert client.post("/api/auth/admin/feedback/no-such-feedback/read").status_code == 404
+    r = client.post(f"/api/auth/admin/feedback/{fb['id']}/read")
+    assert (r.status_code, r.json()) == (200, {"ok": True})
+    assert {f["id"]: f["status"] for f in client.get("/api/auth/admin/feedback").json()} == {fb["id"]: "read"}
+    assert get_unanswered_feedback() == [] and sent == []                                       # off the digest; no email
+    assert client.post(f"/api/auth/admin/feedback/{fb['id']}/read").status_code == 200          # twice is fine
+
+    # Put aside is not closed: it can still be answered, and then it reads as answered.
+    reply = client.post(f"/api/auth/admin/feedback/{fb['id']}/reply", json={"message": "Thank you!"})
+    assert reply.status_code == 200
+    assert client.get("/api/auth/admin/feedback").json()[0]["status"] == "replied"
 
 
 def test_unknown_feedback_kinds_are_kept_as_none(env):
@@ -438,6 +492,21 @@ def test_what_the_support_form_adds_does_not_count_against_the_member(env):
     assert _count("support_tickets") == 1
 
 
+def test_the_boxes_stop_where_the_server_does():
+    # ONE FACT IN TWO FILES: the server refuses a longer subject or message with a sentence, so the forms must not
+    # let one be typed. The limits live in app/src/lib/supportLimits.js for the forms and in the router for the server.
+    import pathlib
+    import re
+    src = pathlib.Path(__file__).parents[1] / "app" / "src"
+    js = (src / "lib" / "supportLimits.js").read_text(encoding="utf-8")
+    declared = {name: int(value) for name, value in re.findall(r"export const (SUPPORT_\w+_MAX) = (\d+)", js)}
+    assert declared == {"SUPPORT_SUBJECT_MAX": auth_router.SUPPORT_SUBJECT_MAX,
+                        "SUPPORT_MESSAGE_MAX": auth_router.SUPPORT_MESSAGE_MAX}
+    support = (src / "pages" / "Support.jsx").read_text(encoding="utf-8")
+    assert support.count("maxLength={SUPPORT_MESSAGE_MAX}") == 2 and "maxLength={SUPPORT_SUBJECT_MAX}" in support
+    assert "maxLength={SUPPORT_MESSAGE_MAX}" in (src / "components" / "FeedbackWidget.jsx").read_text(encoding="utf-8")
+
+
 def test_an_unknown_category_is_filed_as_general(env):
     client, who, _, pings = env
     odd = client.post("/api/auth/tickets", json={"subject": "Q", "message": "hello", "category": "<b>urgent@all</b>"})
@@ -470,8 +539,8 @@ def test_the_digest_doors_are_the_admins(env, monkeypatch):
 
     who.as_("admin")
     d = client.get("/api/auth/admin/support/digest").json()
-    assert set(d) == {"day", "waiting", "overdue", "oldest_waiting_since", "items", "more"}
-    assert (d["waiting"], d["overdue"], d["more"], len(d["items"])) == (1, 0, 0, 1)
+    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more"}
+    assert (d["waiting"], d["feedback"], d["overdue"], d["more"], len(d["items"])) == (1, 0, 0, 0, 1)
     item = d["items"][0]
     assert set(item) == {"id", "kind", "name", "subject", "waiting_since", "business_hours_waited", "overdue", "url"}
     assert (item["id"], item["kind"], item["name"], item["subject"], item["url"]) == (

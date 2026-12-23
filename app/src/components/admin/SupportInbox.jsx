@@ -11,7 +11,8 @@
  *
  * 2026-12-23: the open conversation lives in the URL (/admin?section=support&t=<ticket id>), so the morning digest and
  * the Discord notices can link straight to it; the card leads with who is waiting on us and the share of conversations
- * answered within one business day; and "Send today's digest now" posts the digest by hand.
+ * answered within one business day; and "Send today's digest now" posts the digest by hand. Feedback that needs no
+ * answer (a thank-you, a note) is put aside with "No reply needed": until then it counts as new, here and in the digest.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -68,9 +69,11 @@ export function onTimeLine(onTime) {
 export function digestResultLine(result) {
   const discord = Boolean(result?.discord)
   const phone = Number(result?.pushed) > 0
-  if (discord && phone) return 'Sent to Discord and your phone.'
-  if (discord) return 'Sent to Discord, not to your phone.'
-  if (phone) return 'Sent to your phone, not to Discord.'
+  // The server knows a notification was handed to the push service, not that a phone showed it: an admin with
+  // notifications off gets none, so the line does not promise "your phone".
+  if (discord && phone) return 'Posted to Discord, and sent as a notification to admin devices that have them on.'
+  if (discord) return 'Posted to Discord. No notification went out.'
+  if (phone) return 'Sent as a notification to admin devices that have them on. Not posted to Discord.'
   return ''
 }
 
@@ -358,11 +361,24 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
 
 // ── Feedback that can be answered ────────────────────────────────────────────
 
-function FeedbackItem({ fb, onReplied, onOpenTicket }) {
+function FeedbackItem({ fb, onReplied, onRead, onOpenTicket }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const [aside, setAside] = useState('')   // '' | 'saving' | 'failed': the "No reply needed" button
+  const isNew = (fb.status || 'new') === 'new'
+  // Read, and nothing to answer: it leaves New (and the morning digest) without a reply. Without this the only way
+  // out of New was to write back, so a thank-you note stayed "new" for a month.
+  async function putAside() {
+    if (aside === 'saving') return
+    setAside('saving')
+    try {
+      await postJSON(`/api/auth/admin/feedback/${fb.id}/read`, {})
+      setAside('')
+      onRead?.()
+    } catch { setAside('failed') }
+  }
   async function reply() {
     if (!text.trim() || sending) return
     setSending(true)
@@ -390,9 +406,18 @@ function FeedbackItem({ fb, onReplied, onOpenTicket }) {
             <span className={s.good}>Replied</span>
             <button type="button" className={s.quiet} onClick={() => onOpenTicket(fb.ticket_id)}>Open the conversation</button>
           </>
-        ) : !open && fb.user_id ? (
-          <button type="button" className={s.quiet} onClick={() => setOpen(true)}>Reply</button>
-        ) : null}
+        ) : (
+          <>
+            {fb.status === 'read' && <span className={s.faint}>Read, no reply needed</span>}
+            {!open && fb.user_id && <button type="button" className={s.quiet} onClick={() => setOpen(true)}>Reply</button>}
+            {!open && isNew && (
+              <button type="button" className={s.quiet} onClick={putAside} disabled={aside === 'saving'}>
+                {aside === 'saving' ? 'Saving…' : 'No reply needed'}
+              </button>
+            )}
+            {aside === 'failed' && <span className={s.bad} role="alert">That didn’t save. Try again.</span>}
+          </>
+        )}
       </div>
       {open && (
         <div className={s.fbReply}>
@@ -474,6 +499,9 @@ export default function SupportInbox({ stats, onStatsChanged }) {
     fetch('/api/auth/admin/support/saved-replies').then(r => (r.ok ? r.json() : null)).then(d => setSavedReplies(d?.replies || [])).catch(() => {})
   }, [])
   useEffect(() => { loadTickets(); loadFeedback(); loadSaved() }, [loadTickets, loadFeedback, loadSaved])
+  // The lead line's count comes from the Admin page, which read it when IT opened. Ask again as the inbox opens, so
+  // the line and the list under it start from the same moment.
+  useEffect(() => { onStatsChanged?.() }, [onStatsChanged])
 
   const refreshAll = useCallback(() => { loadTickets(); onStatsChanged?.() }, [loadTickets, onStatsChanged])
 
@@ -516,7 +544,7 @@ export default function SupportInbox({ stats, onStatsChanged }) {
 
   const fr = stats?.first_reply
   const sat = stats?.satisfaction
-  const newFeedback = feedback.filter(f => (f.status || 'new') !== 'replied')
+  const newFeedback = feedback.filter(f => (f.status || 'new') === 'new')   // not answered, not put aside
   const feedbackShown = feedbackFilter === 'new' ? newFeedback : feedback
 
   return (
@@ -615,17 +643,17 @@ export default function SupportInbox({ stats, onStatsChanged }) {
         <div className={s.cardHead}>
           <h2 id="fb-title" className={s.cardTitle}>Feedback</h2>
           <div className={s.filters} role="tablist" aria-label="Show feedback">
-            <button type="button" role="tab" aria-selected={feedbackFilter === 'new'} className={`${s.filter} ${feedbackFilter === 'new' ? s.filterOn : ''}`} onClick={() => setFeedbackFilter('new')}>Not replied ({newFeedback.length})</button>
+            <button type="button" role="tab" aria-selected={feedbackFilter === 'new'} className={`${s.filter} ${feedbackFilter === 'new' ? s.filterOn : ''}`} onClick={() => setFeedbackFilter('new')}>New ({newFeedback.length})</button>
             <button type="button" role="tab" aria-selected={feedbackFilter === 'all'} className={`${s.filter} ${feedbackFilter === 'all' ? s.filterOn : ''}`} onClick={() => setFeedbackFilter('all')}>All feedback</button>
           </div>
         </div>
-        <p className={s.lede}>From the Help menu’s Send feedback. A reply opens a conversation in the member’s Support page and emails them.</p>
+        <p className={s.lede}>From the Help menu’s Send feedback. A reply opens a conversation in the member’s Support page and emails them. No reply needed puts it aside without one.</p>
         {feedbackShown.length === 0 ? (
-          <p className={s.empty}>{feedbackFilter === 'new' ? 'Every piece of feedback has an answer.' : 'No feedback yet.'}</p>
+          <p className={s.empty}>{feedbackFilter === 'new' ? 'No new feedback.' : 'No feedback yet.'}</p>
         ) : (
           <ul className={s.fbList}>
             {feedbackShown.map(fb => (
-              <FeedbackItem key={fb.id} fb={fb} onOpenTicket={setOpenId}
+              <FeedbackItem key={fb.id} fb={fb} onOpenTicket={setOpenId} onRead={loadFeedback}
                 onReplied={(tid) => { loadFeedback(); refreshAll(); if (tid) setOpenId(tid) }} />
             ))}
           </ul>

@@ -99,6 +99,7 @@ from api.services.auth_service import (
     delete_saved_reply,
     get_feedback,
     mark_feedback_replied,
+    mark_feedback_read,
     set_faq_vote,
     clear_faq_vote,
     get_all_faq_vote_summaries,
@@ -1877,12 +1878,13 @@ def post_feedback(request: Request, req: FeedbackRequest, user: dict = Depends(g
         raise HTTPException(400, "Message is required")
     if len(message) > SUPPORT_MESSAGE_MAX:
         raise HTTPException(400, _MESSAGE_TOO_LONG)
-    result = submit_feedback(user["id"], user["email"], (req.page or "")[:300], message, req.rating, req.kind)
+    page = (req.page or "")[:300]
+    result = submit_feedback(user["id"], user["email"], page, message, req.rating, req.kind)
 
     # The team hears about feedback when it arrives, not when someone next opens the inbox.
     try:
         from api.services.discord_notify import _send_webhook
-        _send_webhook(support_notices.feedback_embed(user.get("display_name"), req.kind, req.page, DASHBOARD_URL))
+        _send_webhook(support_notices.feedback_embed(user.get("display_name"), req.kind, page, DASHBOARD_URL))
     except Exception:
         pass
 
@@ -2791,23 +2793,33 @@ class TicketRatingRequest(BaseModel):
     comment: str = ""
 
 
+SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx)
+
+
 @router.post("/tickets/{ticket_id}/rating")
-def post_rate_my_ticket(ticket_id: str, req: TicketRatingRequest, user: dict = Depends(get_current_user)):
+@limiter.shared_limit("20/hour", scope="support-rating")
+def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingRequest, user: dict = Depends(get_current_user)):
     """How did we do? Only on a resolved conversation, only by its member. A rating can be changed."""
+    comment = (req.comment or "").strip()
+    if len(comment) > SUPPORT_RATING_COMMENT_MAX:
+        raise HTTPException(400, "Comment must be 2000 characters or fewer")
     thread = get_ticket_thread(ticket_id, user_id=user["id"])
     if not thread:
         raise HTTPException(404, "Ticket not found")
     if thread["ticket"]["status"] != "resolved":
         raise HTTPException(400, "Rate a conversation once it is resolved")
     try:
-        result = rate_ticket(ticket_id, req.rating, req.comment)
+        result = rate_ticket(ticket_id, req.rating, comment)
     except ValueError:
         raise HTTPException(400, "Rating must be 1, 2 or 3")
-    if req.rating == 1:   # a member unhappy with how we handled it: the team hears at once, not at the next review
+    # A member unhappy with how we handled it: the team hears at once, not at the next review. Once per thing said:
+    # sending the same "not good" again posts nothing, so the button cannot fill the channel.
+    said_before = (thread["ticket"].get("rating"), thread["ticket"].get("rating_comment") or "")
+    if req.rating == 1 and said_before != (1, comment):
         try:
             from api.services.discord_notify import _send_webhook
             _send_webhook(support_notices.bad_rating_embed(
-                user.get("display_name"), thread["ticket"]["subject"], req.comment, ticket_id, DASHBOARD_URL))
+                user.get("display_name"), thread["ticket"]["subject"], comment, ticket_id, DASHBOARD_URL))
         except Exception:
             pass
     return result
@@ -2922,12 +2934,12 @@ async def upload_ticket_attachment(
     # ⛔ This handler is async (the capped upload is read with await), so it runs ON the event loop: the
     # database read and the image decode/encode below go to the threadpool, or one large screenshot holds up
     # every other request while it is re-encoded.
-    # Ownership + membership check: the message must belong to the ticket AND
-    # the ticket must belong to the caller.
+    # Ownership + membership check: the ticket must belong to the caller, and the message must be one the caller
+    # wrote in it (a member's picture never hangs under the team's reply).
     thread = await run_in_threadpool(get_ticket_thread, ticket_id, user_id=user["id"])
     if not thread:
         raise HTTPException(404, "Ticket not found")
-    if not any(m["id"] == message_id for m in thread["messages"]):
+    if not any(m["id"] == message_id and m.get("sender_id") == user["id"] for m in thread["messages"]):
         raise HTTPException(404, "Message not found on this ticket")
 
     if file.content_type not in att.ALLOWED_TYPES:
@@ -3418,6 +3430,19 @@ def admin_send_support_digest(user: dict = Depends(get_current_user)):
     result = support_digest.send_digest_now()
     log_activity(user["id"], "support_digest_sent", details=f"discord={result['discord']}, pushed={result['pushed']}")
     return result
+
+
+# ── Feedback that needs no reply: read, and put aside ──
+
+@router.post("/admin/feedback/{feedback_id}/read")
+def admin_mark_feedback_read(feedback_id: str, user: dict = Depends(get_current_user)):
+    """Admin-only: this feedback was read and needs no reply (a thank-you, a note). It leaves the "New" list and the
+    morning digest, so the count of new feedback can reach zero without a reply to every one. It can still be
+    answered later."""
+    _require_admin(user)
+    if not mark_feedback_read(feedback_id):
+        raise HTTPException(404, "Feedback not found")
+    return {"ok": True}
 
 
 # ── Reply to feedback: a reply opens a conversation in the member's Support page ──

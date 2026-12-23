@@ -89,7 +89,7 @@
 .fbItem + .fbItem { border-top: 1px solid var(--set-line); }
 .fbTop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fbText { margin: 6px 0 4px; font-size: 13px; line-height: 1.5; color: var(--set-text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.fbActions { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.fbActions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; }
 .fbReply { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
 
 /* saved replies */

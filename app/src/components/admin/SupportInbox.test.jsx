@@ -276,9 +276,9 @@ describe('the line the inbox leads with', () => {
     expect(onTimeLine(null)).toBe('')
     expect(onTimeLine(undefined)).toBe('')
     expect(onTimeLine({ pct: 0, answered_in_time: 0, total: 0 })).toBe('')
-    expect(digestResultLine({ ok: true, discord: true, pushed: 2 })).toBe('Sent to Discord and your phone.')
-    expect(digestResultLine({ ok: true, discord: true, pushed: 0 })).toBe('Sent to Discord, not to your phone.')
-    expect(digestResultLine({ ok: true, discord: false, pushed: 1 })).toBe('Sent to your phone, not to Discord.')
+    expect(digestResultLine({ ok: true, discord: true, pushed: 2 })).toBe('Posted to Discord, and sent as a notification to admin devices that have them on.')
+    expect(digestResultLine({ ok: true, discord: true, pushed: 0 })).toBe('Posted to Discord. No notification went out.')
+    expect(digestResultLine({ ok: true, discord: false, pushed: 1 })).toBe('Sent as a notification to admin devices that have them on. Not posted to Discord.')
     expect(digestResultLine({ ok: true, discord: false, pushed: 0 })).toBe('')
   })
 })
@@ -289,7 +289,7 @@ describe('"Send today’s digest now"', () => {
   it('posts the digest and then reads where it went', async () => {
     renderInbox({})
     fireEvent.click(await screen.findByRole('button', { name: SEND }))
-    expect(await screen.findByText('Sent to Discord and your phone.')).toBeInTheDocument()
+    expect(await screen.findByText('Posted to Discord, and sent as a notification to admin devices that have them on.')).toBeInTheDocument()
     expect(posts.map(p => p.url)).toEqual(['/api/auth/admin/support/digest/send'])
     // It went: the button is not offered again, so a second tap cannot post it twice.
     expect(screen.queryByRole('button', { name: SEND })).toBeNull()
@@ -300,10 +300,10 @@ describe('"Send today’s digest now"', () => {
     renderInbox({})
     fireEvent.click(await screen.findByRole('button', { name: SEND }))
     expect(await screen.findByRole('alert')).toHaveTextContent('It didn’t send. Try again.')
-    expect(screen.queryByText('Sent to Discord and your phone.')).toBeNull()
+    expect(screen.queryByText('Posted to Discord, and sent as a notification to admin devices that have them on.')).toBeNull()
     digestAnswer = () => ({ ok: true, status: 200, json: async () => ({ ok: true, discord: true, pushed: 1 }) })
     fireEvent.click(screen.getByRole('button', { name: SEND }))
-    expect(await screen.findByText('Sent to Discord and your phone.')).toBeInTheDocument()
+    expect(await screen.findByText('Posted to Discord, and sent as a notification to admin devices that have them on.')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -318,7 +318,7 @@ describe('"Send today’s digest now"', () => {
     digestAnswer = () => ({ ok: true, status: 200, json: async () => ({ ok: true, discord: true, pushed: 0 }) })
     renderInbox({})
     fireEvent.click(await screen.findByRole('button', { name: SEND }))
-    expect(await screen.findByText('Sent to Discord, not to your phone.')).toBeInTheDocument()
+    expect(await screen.findByText('Posted to Discord. No notification went out.')).toBeInTheDocument()
   })
 })
 
@@ -331,5 +331,57 @@ describe('feedback', () => {
     await waitFor(() => expect(posts[0]).toEqual({ url: '/api/auth/admin/feedback/f1/reply', body: { message: 'On the list!' } }))
     expect(await screen.findByRole('dialog', { name: 'Conversation' })).toBeInTheDocument()
     expect(where()).toBe('/admin?section=support&t=t1')
+  })
+
+  it('"No reply needed" puts feedback aside: it leaves New without a reply, and can still be answered', async () => {
+    const real = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => {
+      if (init?.method === 'POST' && String(url) === '/api/auth/admin/feedback/f1/read') feedback = [{ ...feedback[0], status: 'read' }]
+      return real(url, init)
+    })
+    renderInbox({})
+    expect(await screen.findByRole('tab', { name: 'New (1)' })).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'No reply needed' }))
+    await waitFor(() => expect(posts).toEqual([{ url: '/api/auth/admin/feedback/f1/read', body: {} }]))
+    expect(await screen.findByText('No new feedback.')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'New (0)' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'All feedback' }))
+    expect(await screen.findByText('Read, no reply needed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'No reply needed' })).toBeNull()
+  })
+
+  it('when putting it aside fails it says so, and the feedback stays in New', async () => {
+    const real = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => (
+      init?.method === 'POST' && String(url).endsWith('/read') ? { ok: false, status: 500, json: async () => ({}) } : real(url, init)))
+    renderInbox({})
+    fireEvent.click(await screen.findByRole('button', { name: 'No reply needed' }))
+    expect(await screen.findByText('That didn’t save. Try again.')).toBeInTheDocument()
+    expect(screen.getByText('Add weekly RS')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'New (1)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'No reply needed' })).toBeEnabled()
+  })
+
+  it('feedback already answered offers neither button', async () => {
+    feedback = [{ ...feedback[0], status: 'replied', ticket_id: 't1' }]
+    renderInbox({})
+    fireEvent.click(await screen.findByRole('tab', { name: 'All feedback' }))
+    expect(await screen.findByText('Replied')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'No reply needed' })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'New (0)' })).toBeInTheDocument()
+  })
+})
+
+describe('the count on the lead line', () => {
+  it('is asked for again as the inbox opens (the Admin page read it when IT opened)', async () => {
+    const onStatsChanged = vi.fn()
+    render(
+      <MemoryRouter initialEntries={['/admin?section=support']}>
+        <SupportInbox stats={{ waiting: 2 }} onStatsChanged={onStatsChanged} />
+      </MemoryRouter>,
+    )
+    await screen.findByRole('tab', { name: 'Waiting on us (2)' })
+    expect(onStatsChanged).toHaveBeenCalledTimes(1)
   })
 })

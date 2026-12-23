@@ -33,6 +33,7 @@ import { mutate as swrMutate } from 'swr'
 import { SUPPORT_UNREAD_KEY } from '../hooks/useSupportUnread'
 import styles from './Support.module.css'
 import { canSellOnWeb } from '../lib/billingMode'
+import { SUPPORT_MESSAGE_MAX, SUPPORT_SUBJECT_MAX, refusalLine } from '../lib/supportLimits'
 
 const CONTACT_EMAIL = 'patrick@uctintelligence.com'   // one address everywhere: /help, Terms, Privacy (pages/Help.jsx CONTACT)
 const RESPONSE_TIME = 'We reply within one business day'
@@ -1626,7 +1627,13 @@ export default function Support() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ subject: finalSubject, message: diag ? withDiagnostics(message, diag) : message.trim(), category }),
       })
-      if (!res.ok) throw new Error(String(res.status))
+      if (!res.ok) {
+        // A limit the server set (too long, too many in an hour) is said as what it is, not as a connection problem.
+        const why = await refusalLine(res)
+        if (!why) throw new Error(String(res.status))
+        setFormError(`${why} What you wrote is still here.`)
+        return
+      }
       const body = await res.json().catch(() => ({}))
       const failed = body.id && body.message_id && pendingFiles.length ? await uploadAll(body.id, body.message_id, pendingFiles) : 0
       releaseAll(pendingFiles)
@@ -1658,7 +1665,11 @@ export default function Support() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: text }),
     })
-    if (!res.ok) throw new Error(String(res.status))
+    if (!res.ok) {
+      const refused = new Error(String(res.status))
+      refused.why = await refusalLine(res)
+      throw refused
+    }
     const body = await res.json().catch(() => ({}))
     return body.id && files.length ? uploadAll(activeTicketId, body.id, files) : 0
   }
@@ -1676,8 +1687,8 @@ export default function Support() {
       setReply('')
       if (failed) setReplyError(`${failed === 1 ? 'One screenshot' : `${failed} screenshots`} didn’t upload. Try adding ${failed === 1 ? 'it' : 'them'} again.`)
       await fetchThread(activeTicketId, { quiet: true })
-    } catch {
-      setReplyError('Your reply didn’t send. Try again; it is still in the box.')
+    } catch (e) {
+      setReplyError(e?.why ? `${e.why} Your reply is still in the box.` : 'Your reply didn’t send. Try again; it is still in the box.')
     } finally {
       setReplying(false)
     }
@@ -1775,7 +1786,7 @@ export default function Support() {
                   value={subject}
                   onChange={e => setSubject(e.target.value)}
                   placeholder="In a few words, what’s happening?"
-                  maxLength={200}
+                  maxLength={SUPPORT_SUBJECT_MAX}
                   autoComplete="off"
                 />
                 {!noPlan && !suggestionsDismissed && (
@@ -1790,6 +1801,7 @@ export default function Support() {
                   value={message}
                   onChange={e => setMessage(e.target.value)}
                   placeholder="What did you do, what did you expect, and what happened instead?"
+                  maxLength={SUPPORT_MESSAGE_MAX}
                 />
               </div>
               <div className={styles.field}>
@@ -1892,6 +1904,7 @@ export default function Support() {
                 value={reply}
                 onChange={e => setReply(e.target.value)}
                 placeholder="Write a reply"
+                maxLength={SUPPORT_MESSAGE_MAX}
                 onKeyDown={e => {
                   if (finePointer && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
                     e.preventDefault()

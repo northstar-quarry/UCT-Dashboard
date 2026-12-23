@@ -10,7 +10,12 @@ comment) has any address in it masked too, so nothing built here carries an "@".
 
 ⛔ MEMBER TEXT IS NEVER A LINK. Every notice carries a real link into the admin console, so a name
 or subject typed as `[Open](https://elsewhere)` must not draw a second one beside it: what a
-member typed goes into an embed through `md`, which takes the brackets' meaning away.
+member typed goes into an embed through `md`, which takes the brackets' meaning away, and breaks
+a bare web address too (Discord turns one into a link by itself).
+
+⛔ THE WORK NEVER GROWS WITH WHAT A MEMBER PASTES. `plain` looks at a slice, and the address
+pattern is bounded: an unbounded one over a long comment with no space in it held the whole web
+process for seconds (review, 2026-12-23).
 
 Pure: no database, no network, no environment read except `dashboard_url`.
 """
@@ -26,7 +31,11 @@ RED = 0xE8665A
 
 FEEDBACK_KIND_LABEL = {"idea": "Idea", "bug": "Bug", "praise": "Praise", "other": "Other"}
 
-_EMAIL = re.compile(r"\S+@\S+")
+# Bounded on both sides (64 is the longest local part an address may have): see the header.
+_EMAIL = re.compile(r"\S{1,64}@\S{1,255}")
+# A web address's scheme and its "://". Bounded too.
+_SCHEME = re.compile("([A-Za-z][A-Za-z0-9+.-]{1,15})://")
+_ZERO_WIDTH_SPACE = chr(0x200B)
 _MD_LINK_CHARS = re.compile(r"([\\\[\]])")
 
 
@@ -40,20 +49,23 @@ def first_name(display_name) -> str:
 
 
 def plain(text, limit: int = 200) -> str:
-    """Member-typed text for a notice: one line, capped, addresses masked."""
-    s = " ".join(str(text or "").split())
+    """Member-typed text for a notice: one line, capped, addresses masked. Only the first `limit * 4`
+    characters are ever read: nothing past them could be shown, and see the header."""
+    s = " ".join(str(text or "")[:limit * 4].split())
     return _EMAIL.sub("(email)", s).replace("@", "(at)")[:limit]
 
 
 def md(text) -> str:
     """`text` for a Discord embed: a backslash before each bracket (and each backslash), so it reads
-    the same and can never form a `[label](url)` link. For embeds only: a push shows it raw."""
-    return _MD_LINK_CHARS.sub(r"\\\1", str(text or ""))
+    the same and can never form a `[label](url)` link; and a zero-width space inside a web address's "://", so
+    it reads the same and Discord does not make it a link. For embeds only: a push shows it raw."""
+    escaped = _MD_LINK_CHARS.sub(r"\\\1", str(text or ""))
+    return _SCHEME.sub(lambda m: m.group(1) + ":" + _ZERO_WIDTH_SPACE + "//", escaped)
 
 
 def feedback_page(page) -> str:
     """The page feedback was sent from: its path only (a query string can carry anything)."""
-    return plain(str(page or "").split("?")[0].split("#")[0], 120)
+    return plain(str(page or "")[:480].split("?")[0].split("#")[0], 120)
 
 
 def feedback_subject(kind, page) -> str:

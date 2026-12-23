@@ -880,9 +880,24 @@ def mark_feedback_replied(fb_id: str, ticket_id: str) -> None:
         conn.close()
 
 
+def mark_feedback_read(fb_id: str) -> bool:
+    """The team read this feedback and it needs no reply (a thank-you, a note): it leaves the 'new' list and the
+    support digest. Only 'new' feedback changes, so one that was answered stays 'replied'. False when there is no
+    such feedback. It can still be answered afterwards (mark_feedback_replied)."""
+    conn = get_connection()
+    try:
+        cur = conn.execute("UPDATE feedback SET status = 'read' WHERE id = ? AND COALESCE(status, 'new') = 'new'", (fb_id,))
+        conn.commit()
+        if (cur.rowcount or 0) > 0:
+            return True
+        return conn.execute("SELECT 1 FROM feedback WHERE id = ?", (fb_id,)).fetchone() is not None
+    finally:
+        conn.close()
+
+
 def get_unanswered_feedback(days: int = 30, now: datetime | None = None) -> list[dict]:
-    """Feedback from the last `days` days that nobody has answered (still 'new', no conversation opened from it),
-    oldest first. For the support digest, so it carries the member's display name, kind and page: never their
+    """Feedback from the last `days` days that nobody has looked at (still 'new': not answered, not read and put
+    aside, no conversation opened from it), oldest first. For the support digest, so it carries the member's display name, kind and page: never their
     email, never their words."""
     since = ((now or datetime.now(timezone.utc)) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     conn = get_connection()
