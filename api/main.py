@@ -380,6 +380,7 @@ from api.routers import etf as etf_router
 from api.routers import waitlist as waitlist_router  # pre-launch COMING SOON capture
 from api.routers import ai_consent as ai_consent_router  # App Store 5.1.2(i): AI consent yes/no
 from api.routers import member_places as member_places_router  # Lane Y4: last places, "Pick up where you left off" (D5)
+from api.routers import member_ticker_context as member_ticker_context_router  # Lane CTX: "Your context" on the stock page
 from api.routers import send_to_phone as send_to_phone_router  # Lane P (X8): send what I am looking at to my phone
 from api.routers import ltr_call_request as ltr_call_request_router  # /live-trading-room call requests
 # landing_analytics existed but was never mounted, so the landing page's track()
@@ -3533,7 +3534,14 @@ def register_screener_jobs(scheduler):
     # ran beside a sweep in flight would read that sweep's missing receipts as "behind".
     _nightly_sweep_running = threading.Lock()
 
+    # ⭐ (2026-12-23) web's jobs process runs both in a process of their own (jobs_split "scan_sweep",
+    # `scan_sweep_jobs`): in this process the sweep froze member requests 1-2 s every few seconds until 09:00 ET.
+    # Asked at RUN time, so WEB_JOBS_KEEP or a hand-back brings them back here.
+    from api.services import jobs_split as _js_sweep
+
     def _run_scan_sweep():
+        if not _js_sweep.leader_runs("scan_sweep"):
+            return
         if not _nightly_sweep_running.acquire(blocking=False):
             print("[scheduler] screener scan sweep: the catch-up is running; not starting a second sweep")
             return
@@ -3545,6 +3553,8 @@ def register_screener_jobs(scheduler):
             _nightly_sweep_running.release()
 
     def _run_scan_sweep_catchup():
+        if not _js_sweep.leader_runs("scan_sweep"):
+            return
         if not _nightly_sweep_running.acquire(blocking=False):
             print("[scheduler] screener scan sweep catch-up: a sweep is running; nothing to catch up")
             return
@@ -3556,6 +3566,9 @@ def register_screener_jobs(scheduler):
             _nightly_sweep_running.release()
 
     if scan_evaluator.enabled():
+        # after a hand-back the 05:00 ET job above resumes by itself; what the lost process left undone is caught up now
+        _js_sweep.on_handback("scan_sweep", lambda: threading.Thread(
+            target=_run_scan_sweep_catchup, name="scan-sweep-handback", daemon=True).start())
         # ⛔⛔ `misfire_grace_time` AND `coalesce` WERE MISSING HERE AND PRESENT ON
         # THE LIVE SWEEP FORTY LINES BELOW — which spells out the hazard this job
         # was exposed to: "apscheduler 3.11.2's `job_defaults` grace is 1 SECOND
@@ -9709,6 +9722,10 @@ async def lifespan(app: FastAPI):
             # Nights, weekends, and the safety net: since_id makes the overlap free.
             _scheduler.add_job(_tw_poll, trigger=CronTrigger(minute="0", timezone=_ET),
                                id="tweet_poll_slow", max_instances=1, replace_existing=True)
+            # Our own accounts' pages, for the odd post the search never lists (~$0.07 a day).
+            from api.services.tweet_poller import backfill_own_posts as _tw_own
+            _scheduler.add_job(_tw_own, trigger=CronTrigger(hour="6-21/3", minute="20", timezone=_ET),
+                               id="tweet_poll_own_pages", max_instances=1, replace_existing=True)
         # THE EXPIRY JOBS ARE NOT PART OF THE POLLER. They used to be registered inside the `if`
         # above, so switching the poller off also switched off the 7-day expiry and the check for
         # posts removed at the source: what was already stored would then have been kept and
@@ -13237,6 +13254,7 @@ app.include_router(auth_router.router)
 app.include_router(waitlist_router.router)
 app.include_router(ai_consent_router.router)
 app.include_router(member_places_router.router)
+app.include_router(member_ticker_context_router.router)
 app.include_router(send_to_phone_router.router)
 app.include_router(ltr_call_request_router.router)
 app.include_router(landing_analytics_router.router)

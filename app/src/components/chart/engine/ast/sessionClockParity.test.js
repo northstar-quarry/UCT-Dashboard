@@ -151,12 +151,14 @@ describe('⭐⭐ a date-keyed series before 1990 is READ, never blanked', () => 
     expect(byName.get('dow · 1971 sundays · D').expected[0]).toBe(1) // Sun 1971-01-03, Pine's 1
     expect(byName.get('ymd · 1971 sundays · D').expected[0]).toBe(19710103)
   })
-  it('⛔ the NUMBER door keeps its floor: a `YYYYMMDD` int, and a pre-1990 unix second, are refused', () => {
-    expect(barOpenInstant(20250101, 'D')).toBe(null)
+  it('⛔ the NUMBER door keeps its floor: a pre-1990 unix second is refused; a `YYYYMMDD` int is a date, not a second', () => {
+    expect(barOpenInstant(20250102, 'D')).toBe(barOpenInstant('2025-01-02', 'D'))
     expect(barOpenInstant(31788000, 'D')).toBe(null) // FX:EURUSD's first stamp, as a NUMBER
     const ints = computeClock([{ t: 19850102 }, { t: 19850103 }], 'D')
-    expect(Array.from(ints.time).every((v) => Number.isNaN(v))).toBe(true)
-    expect(Array.from(ints.dayofweek).every((v) => Number.isNaN(v))).toBe(true)
+    const text = computeClock([{ t: '1985-01-02' }, { t: '1985-01-03' }], 'D')
+    expect(Array.from(ints.time)).toEqual(Array.from(text.time))
+    expect(Array.from(ints.dayofweek)).toEqual([4, 5])
+    expect(Array.from(computeClock([{ t: 31788000 }], 'D').time).every((v) => Number.isNaN(v))).toBe(true)
   })
   it('⛔ before 1883-11-19 (New York local mean time) a date is unreadable, never read off a fractional offset', () => {
     expect(barOpenInstant('1883-11-17', 'D')).toBe(null)

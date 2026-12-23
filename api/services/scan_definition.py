@@ -782,8 +782,9 @@ def assert_scannable(definition: Any) -> dict:
     # ⭐⭐ C45 (C36's decision 6) — A TREE THE SWEEP WITHHOLDS ON EVERY BAR.
     # Measured before this gate: `ta.change(time("W")) != 0` passed every gate
     # above, was stamped `scannable: true`, and the sweep then answered
-    # `not_computable` for every symbol — `time-clock:unreadable`, the sweep's
-    # daily bars being keyed by DATE. The decision is `interpret`'s own
+    # `not_computable` for every symbol — `time-clock:unreadable`, its daily bars'
+    # date key being read as no date (it is one since 2026-12-23, and that scan
+    # runs). The decision is `interpret`'s own
     # (`ast_interpret.whole_series_withheld`: the same two functions it runs),
     # asked on bars of the sweep's shape with the opts the sweep evaluates with.
     # ⛔ ONLY A WHOLE-SERIES WITHHOLDING. A tree withheld on SOME bars (the early
@@ -810,8 +811,7 @@ def assert_scannable(definition: Any) -> dict:
                "window of bars cannot know" if index else
                "it reads a `var` that holds what it was given on the symbol's first "
                "bar, which a window of bars cannot know" if held else
-               "it reads a period's time, and the sweep's daily bars carry a date "
-               "and no clock"),
+               "it reads a time or a timeframe the sweep's daily bars cannot answer"),
         )
 
     return {

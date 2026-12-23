@@ -76,3 +76,16 @@ Next (owner go 2026-12-22): a "use as my main chart" choice, the other note widg
   goes through `chartAdjustTime`: raw UTC put every 5-minute marker on the newest bar.
 - **First-load budget.** The note core loads no chart settings and stores none in a note. Keep chart modules out of
   `WidgetEmbedView` and `NoteEditorPage`: a breach of `notebook bytes` on master stops every deploy.
+
+## Part 5 — every widget wears the look too (2026-12-23)
+
+- **Match the chart / Apply to all widgets** skipped Indexes, Market Context and Period Sort (three type lists, none of them
+  complete). All three are in now: `chartThemes._WIDGET_THEME_MAP` + `_PER_WIDGET_TYPES`, and `widgetChrome.widgetOwnChrome`
+  for the frame. A widget whose member chose its own colours is still left alone (`opts.ownLook`).
+- **Light canvas.** `basicLookStyle` derives tiles, lines and unset ink from the canvas, not from the site theme (a cream
+  Indexes on the dark site had black tiles under dark text).
+- **In a note** Market Context, Watchlist, Scanner and Themes now follow the board as the other widgets do.
+- **The chosen main chart leads the board's widgets** (`matchChartLook.leadChartId`). A chart linked by name ("Widgets match
+  this chart") comes first; choosing a main chart clears that link, so the last thing the member picked wins. A board where
+  nobody chose keeps its top-left chart as lead.
+- **Rail:** `widgetLook.rail.test.jsx` reads the widget types from `WORKSPACE_WIDGETS` and the note widgets from their folder.

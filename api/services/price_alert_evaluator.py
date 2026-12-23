@@ -114,19 +114,20 @@ def _armed_symbols() -> list[str]:
     return [r["sym"] for r in rows if r["sym"]]
 
 
-def _watched_symbols() -> list[str]:
-    """Symbols of the phone apps' running lock-screen watches (``app_live_activity``): [] while that
-    feature is off, and on ANY failure (a watch must never cost an alert its cycle)."""
+def _watched_symbols(now: float | None = None) -> list[str]:
+    """Symbols of the phone apps' running lock-screen watches (``app_live_activity``) at the cycle's ``now``: [] while
+    that feature is off, and on ANY failure (a watch must never cost an alert its cycle). ``now`` is the cycle's own
+    clock (it read the wall clock until 2026-12-23, so a watch was judged at a different moment than its quotes)."""
     try:
         from api.services import app_live_activity
-        return list(app_live_activity.watched_symbols())
+        return list(app_live_activity.watched_symbols(now))
     except Exception:  # noqa: BLE001
         return []
 
 
-def _with_watched(armed: list[str]) -> list[str]:
+def _with_watched(armed: list[str], now: float | None = None) -> list[str]:
     """Armed symbols first and unchanged, then any watched symbol not already among them."""
-    extra = [s for s in _watched_symbols() if s and s not in set(armed)]
+    extra = [s for s in _watched_symbols(now) if s and s not in set(armed)]
     return armed + sorted(extra) if extra else armed
 
 
@@ -313,7 +314,7 @@ def run_cycle(fetch_prices, now: float) -> dict:
         _count(report)
         return report
     try:
-        symbols = _select(_with_watched(_armed_symbols()))
+        symbols = _select(_with_watched(_armed_symbols(), now))
         report["symbols"] = len(symbols)
         if not symbols:
             report["skipped"] = "no_armed_alerts"

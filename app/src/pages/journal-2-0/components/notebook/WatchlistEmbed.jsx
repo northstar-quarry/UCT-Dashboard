@@ -1,4 +1,5 @@
 import FrozenList from './FrozenList'
+import useBoardWidgetLook from './useBoardWidgetLook'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
 
 /**
@@ -10,6 +11,7 @@ import { embedAutoCaption } from '../../lib/widgetEmbedCore'
  */
 export default function WatchlistEmbed({ attrs, height = 320 }) {
   const params = attrs?.params || {}
+  const look = useBoardWidgetLook('watchlist')
   const n = Array.isArray(params.rows) ? params.rows.length
     : Array.isArray(params.symbols) ? params.symbols.length : 0
   return (
@@ -21,6 +23,7 @@ export default function WatchlistEmbed({ attrs, height = 320 }) {
         subtitle={`${n} symbols`}
         asOf={asOfText(attrs?.capturedAt)}
         rows={params.rows}
+        look={look}
       />
     </div>
   )

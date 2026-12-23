@@ -28,7 +28,8 @@ import { etDate } from '../../../lib/presentation/marketTime'
  * State lives in AlertBody, which the Sheet unmounts on close — every open
  * re-seeds from the CURRENT live price with no reset effects.
  */
-export default function MobileAlertSheet({ open, onClose, sym, className = '' }) {
+// `editId` (Lane CTX, the stock page's "Your context"): open straight on that alert's editor, the row a member tapped.
+export default function MobileAlertSheet({ open, onClose, sym, className = '', editId = null }) {
   // App defect N7 (2026-12-20): on an iPad the sheet ran the full width of the screen for a one-field form. A tablet
   // gets a centred card (iPadOS's form-sheet size); a phone keeps the bottom sheet. Read when the sheet OPENS (a
   // tap), so the first-paint staleness of a media-query hook does not apply.
@@ -36,7 +37,7 @@ export default function MobileAlertSheet({ open, onClose, sym, className = '' })
   return (
     <Sheet open={open} onClose={onClose} variant={tablet ? 'modal' : 'bottom-sheet'} maxWidth={tablet ? 480 : undefined}
       title={`Alert — ${sym}`} ariaLabel="Set price alert" className={className}>
-      <AlertBody sym={sym} onClose={onClose} />
+      <AlertBody sym={sym} onClose={onClose} editId={editId} />
     </Sheet>
   )
 }
@@ -52,7 +53,7 @@ const fmtDay = (iso) => etDate(iso)
 const isMove = (a) => a?.alert_type === 'pct_move'
 const followsLine = (a) => !!a?.drawing_id || a?.alert_type === 'trendline'
 
-function AlertBody({ sym, onClose }) {
+function AlertBody({ sym, onClose, editId = null }) {
   const { createAlert, deleteAlert, getAlertsForSym } = useWatchlistAlerts()
   // No poll of its own: the hook above already polls the plain list, and every write here revalidates every
   // `/api/watchlist-alerts*` key (revalidateAllAlerts), this one included.
@@ -73,7 +74,7 @@ function AlertBody({ sym, onClose }) {
   const [expiry, setExpiry] = useState('never')
   const [status, setStatus] = useState(null)   // null | 'done' | 'error' | 'refused'
   const [refusal, setRefusal] = useState('')    // the server's own sentence
-  const [editing, setEditing] = useState(null)  // the alert id whose editor is open
+  const [editing, setEditing] = useState(editId)  // the alert id whose editor is open
 
   const move = kind === 'pct_move'
   const num = Number.parseFloat(move ? pct : value)

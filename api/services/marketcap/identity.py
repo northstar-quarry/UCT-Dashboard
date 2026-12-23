@@ -72,7 +72,7 @@ def segments(days: list[date], gap_days: int = GAP_DAYS) -> list[tuple[date, dat
 MASSIVE_EVENTS_START = date(2003, 10, 10)   # Massive's ticker history starts 2003-09-10: an event then is the INITIAL symbol
 
 
-def foreign_ticker_end(ticker: str, days: list[date], events: list) -> date | None:
+def foreign_ticker_end(ticker: str, days: list[date], events: list, listed: date | None = None) -> date | None:
     """The end of the last span in which the issuer traded under ANOTHER symbol while bars of `ticker` exist.
 
     `events`: [(date, "ticker_change", new_symbol)]. From each event on, the issuer's symbol is that event's. Before the
@@ -105,6 +105,10 @@ def foreign_ticker_end(ticker: str, days: list[date], events: list) -> date | No
         if not any(s <= b < e for b in days):
             continue
         seg = next((g for g in segs if g[1] >= e), None)
+        # the stored rows can stop shortly before the event (EFTY: rows to 2026-10-05, a change to its OWN symbol dated
+        # 2026-10-19). Rows that begin on this record's own list_date and run up to the event are this security's.
+        if seg is None and listed and abs((segs[-1][0] - listed).days) <= 10 and (e - segs[-1][1]).days <= GAP_DAYS:
+            continue
         if seg is None or seg[0] >= e - timedelta(days=10):
             out = max(out, seg[0] if seg else e) if out else (seg[0] if seg else e)
     return out
@@ -140,7 +144,7 @@ def decide(ticker: str, cik: int, days: list[date], ref: Ref | None, cik_first_f
     # this ticker while the issuer traded under ANOTHER symbol are another issuer's (Cencora: ABC until 2023-08-30 --
     # "COR" before it was CoreSite and others; Waste Management: WMI until 2009-08-06 -- "WM" before it was Washington
     # Mutual; 3D Systems: TDSC until 2011-05-27). Everything up to the last such span that holds bars is withheld.
-    reuse_end = foreign_ticker_end(ticker, days, ref.events) if ref_ok and ref.events else None
+    reuse_end = foreign_ticker_end(ticker, days, ref.events, ref.list_date) if ref_ok and ref.events else None
     if reuse_end is not None and reuse_end > start:
         nxt = next((d for d in days if d >= reuse_end), None)
         if nxt is None:

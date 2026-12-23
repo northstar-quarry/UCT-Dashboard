@@ -7,7 +7,7 @@
 // Notebook's first open (docs/notebook/perf-budgets.json, promotion-gating). Rollup puts a module and every export any
 // chunk uses into one chunk, so the hub importing quoteFormat put all of it on first open (+2.7 KB, a budget breach,
 // 2026-12-23). The hub imports THIS file only; quoteFormat's other half rides the lazy screens that use it.
-// ⛔ Keep this file to what the hub paints. Anything else goes in quoteFormat.js.
+// ⛔ Keep this file to what the hub paints (price, $ change, % change, tone). Anything else goes in quoteFormat.js.
 
 import { ABSENT, LOCALE } from './presentationPrimitives'
 
@@ -73,4 +73,21 @@ export function quotePercent(v, { decimals = 2, signed = true, absent = ABSENT }
 export function quoteTone(v, { decimals = 2 } = {}) {
   const n = quoteNumber(v)
   return n == null ? 'none' : !nonZero(grouped(Math.abs(n), decimals, decimals)) ? 'flat' : n > 0 ? 'up' : 'down'
+}
+
+/**
+ * A signed change in price: "+1.23", "−0.45", "0.00"; "+$1.23" with `dollar`. Re-exported by quoteFormat; it lives
+ * here because the ticker hub writes the day's "+$1.23" beside its "+0.45%".
+ * Written to the PRICE's precision when the price is given (a $0.0045 stock's change reads "+0.0003", a $50 stock's
+ * "+0.12"); without one, two decimals from 1 up and four significant digits below.
+ *
+ * @param {*} v
+ * @param {{price?: *, dollar?: boolean, decimals?: number|null, absent?: *}} [options]
+ */
+export function quoteChange(v, { price = null, dollar = false, decimals = null, absent = ABSENT } = {}) {
+  const n = quoteNumber(v)
+  if (n == null) return absent
+  const p = quoteNumber(price)
+  const [min, max] = priceDigits(p != null ? Math.abs(p) : Math.abs(n), decimals)
+  return withSign(n, grouped(Math.abs(n), min, max), true, dollar ? '$' : '')
 }
