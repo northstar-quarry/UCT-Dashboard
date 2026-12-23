@@ -114,7 +114,8 @@ Per changed company:
    the company's earliest newly-known filing; UNEXPLAINED quarantines that company (its previous version is kept).
    **Batch anomaly rail:** at the maximum historical rate (58 new withholdings/year in 2023 = 0.23 per business day),
    a batch spanning d business days is HELD when its newly-withheld count k has Poisson tail P(X ≥ k) < 0.001
-   (d=1 → 4, d=5 → 7, d=7 → 8).
+   (d=1 → 4, d=5 → 7, d=7 → 8). k counts only companies the batch would publish: a quarantined company keeps its
+   previous version (2026-12-22: counting them held every batch from 2026-11-04 on).
 6. **Impossible dates** — a NEW point with `period_end` after its day is a WARNING (recorded), not a block: the rule
    is the frozen methodology and the value was public at `t_eff`.
 
