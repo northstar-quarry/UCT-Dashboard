@@ -75,9 +75,18 @@ describe('0H Pine silent drops', () => {
     expect(inspectSource(H + 'plot(request.security(syminfo.tickerid, timeframe.period, close, gaps=barmerge.gaps_on))').ok).toBe(true)
   })
   it('UNSUPPORTED — ASKED calc_bars_count=100; CLAIMED ok (computed on all history); DID refuse naming it', () => {
-    const r = inspectSource(H + 'plot(request.security(syminfo.tickerid, "W", close, calc_bars_count=100))')
+    // (engine 138: above the chart's own period it changes nothing, `hist-check-75`, and is read past; at the chart's own it cuts
+    // the whole script, `hist-check-62`, and is refused)
+    const r = inspectSource(H + 'plot(request.security(syminfo.tickerid, timeframe.period, close, calc_bars_count=100))')
     expect(r.ok).toBe(false)
     expect(r.refusal.message).toMatch(/calc_bars_count/)
+  })
+  it('VALUE — calc_bars_count on a week changes no served value (`hist-check-75`)', () => {
+    const [a, b] = ['', ', calc_bars_count=100'].map((x) => inspectSource(`${H}plot(request.security(syminfo.tickerid, "W", close${x}))`))
+    expect([a.ok, b.ok]).toEqual([true, true])
+    const formula = (r) => (r.translation || r).outputs.map((o) => o.formula)
+    expect(formula(b)).toEqual(formula(a))
+    expect(formula(b)[0]).toBeTruthy()
   })
   it('VALUE — ignore_invalid_symbol=true changes no served value (classified INFO, stays translated)', () => {
     expect(inspectSource(H + 'plot(request.security("NASDAQ:QQQ", "D", close, ignore_invalid_symbol=true))').ok).toBe(true)

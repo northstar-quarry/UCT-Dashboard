@@ -1,0 +1,23 @@
+//@version=6
+indicator("Hist Check 60")
+on = barmerge.lookahead_on
+t = syminfo.tickerid
+plot(time, "t0")
+plot(time_close, "t1")
+plot(request.security(t, "W", time), "w1")
+plot(request.security(t, "W", time_close), "w2")
+plot(request.security(t, "W", time, lookahead = on), "w3")
+plot(request.security(t, "W", time_close, lookahead = on), "w4")
+plot(request.security(t, "W", time[1], lookahead = on), "w5")
+plot(request.security(t, "M", time), "m1")
+plot(request.security(t, "M", time_close), "m2")
+plot(request.security(t, "M", time, lookahead = on), "m3")
+plot(request.security(t, "M", time_close, lookahead = on), "m4")
+plot(request.security(t, "M", time[1], lookahead = on), "m5")
+plot(request.security(t, "D", time, lookahead = on), "d1")
+plot(request.security("AMEX:SPY", "W", time, lookahead = on), "o1")
+plot(request.security("AMEX:SPY", "W", time_close, lookahead = on), "o2")
+plot(request.security(t, "W", barstate.isfirst ? 1 : 0, lookahead = on), "f1")
+plot(request.security(t, "M", barstate.isfirst ? 1 : 0, lookahead = on), "f2")
+plot(request.security(t, "W", bar_index, lookahead = on), "n1")
+plot(request.security(t, "M", bar_index, lookahead = on), "n2")

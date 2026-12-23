@@ -26,7 +26,8 @@
   "132": "2ace42d82d68c214",
   "133": "cb593243cd703d4e",
   "134": "cb593243cd703d4e",
-  "135": "6d95ef50bad896e9"
+  "135": "6d95ef50bad896e9",
+  "138": "4f712e0ec1c92727"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -50,7 +51,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine": [
-   "2d9adbee06f95890",
+   "73b167e73d613107",
    "refused:runtime:request-with-state"
   ],
   "committed/adx-and-di-for-v4__932.pine": [
@@ -127,7 +128,7 @@
   ],
   "committed/average-day-range-adr-pivots__38b8c996e9.pine": [
    "0e1930b0e549ae89",
-   "refused:runtime:request"
+   "refused:pine:builtin"
   ],
   "committed/banknifty-mcclellan-oscillator__A2qCyYWwcs.pine": [
    "refused:pine:request",
@@ -179,7 +180,7 @@
   ],
   "committed/camarilla__jw9faob08r.pine": [
    "deb7cdd2c4a77ec1",
-   "refused:pine:request"
+   "refused:interpret:bind-time-text"
   ],
   "committed/candelacharts-equal-highslows-eqheql__4485a6c447.pine": [
    "refused:pine:type",
@@ -259,7 +260,7 @@
   ],
   "committed/delta-volume-v21-by-kernel-phi__uP24atP4R0.pine": [
    "refused:pine:request",
-   "refused:runtime:request"
+   "refused:lower-tf:lookahead"
   ],
   "committed/deviation-scaled-moving-average-w-dsl-loxx__878af32b43.pine": [
    "refused:pine:library-denied",
@@ -843,7 +844,7 @@
   ],
   "committed/smc-structures-and-multi-timeframe-fvg-ma-py__fd50b245b6.pine": [
    "refused:pine:state",
-   "refused:runtime:request"
+   "refused:runtime:object-op"
   ],
   "committed/smoothed-gaussian-trend-filter-algoalpha__69de2e99a0.pine": [
    "refused:pine:state",
@@ -939,7 +940,7 @@
   ],
   "committed/tehthomas-aligned-timeframe-fair-value-gaps__f843e207ca.pine": [
    "refused:pine:no-output",
-   "refused:runtime:unbound"
+   "a77658c1101bc689"
   ],
   "committed/tradingview-alerts-to-mt4-mt5-forex-indices-commodities-stocks-crypto__EqnpYOP7hy.pine": [
    "2a1db987f45f21d3",
