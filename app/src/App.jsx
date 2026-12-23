@@ -34,6 +34,7 @@ import VideoLayerGate from './components/video/VideoLayerGate'
 // can read the flag without a reload. Mirrors StockChart's uct.barsPush gate.
 import { useJ2Shell } from './pages/journal-2-0/shellFlag'
 import { useJournalWorkspace } from './pages/journal-2-0/board/workspaceFlag'
+import { useWorkspaceAhead } from './pages/journal-2-0/board/loadWorkspace'
 // The screener share link's route pattern. ⛔ DERIVED, never retyped: the copy-
 // link button in `ScreensManager` builds its URL from this same module, so the
 // link a member sends and the route that answers it cannot drift apart.
@@ -380,6 +381,7 @@ appServerGap(() => { swrMutateAll(() => true) })
  *  under v5, by design. */
 function JournalShellSelector() {
   const shell = useJ2Shell()
+  useWorkspaceAhead(useJournalWorkspace())      // the boards' code starts downloading beside the layout's, not after it
   if (shell === 'v8') return <Journal />   // legacy 8-tab shell (no Outlet — children unreached)
   return <JournalLayout />                  // new nested-route shell (renders <Outlet/>)
 }

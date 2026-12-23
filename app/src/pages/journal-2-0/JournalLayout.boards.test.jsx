@@ -69,11 +69,11 @@ describe('the Journal, all of it on boards', () => {
     openJournalTools()
     await waitFor(() => expect(more.dataset.opened).toBe('yes'))
   })
-  it('CONTROL: with the boards off the old Journal is as it was', () => {
+  it('CONTROL: with the boards off the old Journal is as it was', async () => {
     flag.on = false
     at('/journal/insights')
     expect(screen.queryByTestId('boards')).toBeNull()
     expect(screen.getAllByRole('navigation', { name: /Journal sections/ }).length).toBeGreaterThan(0)
-    expect(screen.getByTestId('account-selector')).toBeTruthy()
+    expect(await screen.findByTestId('account-selector')).toBeTruthy()      // its own chunk: the boards never load it
   })
 })

@@ -1,6 +1,6 @@
 // The Journal workspace (boards of widgets), read by axe in each state a member can put it in: the board under its bar,
 // a widget's own menu, the widget picker, the boards window, the filters, the Journal settings and one widget's own.
-import { afterEach, beforeEach, describe, expect, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
@@ -20,7 +20,7 @@ vi.mock('react-grid-layout', () => {
 vi.mock('react-grid-layout/css/styles.css', () => ({}))
 vi.mock('../board/PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'] }))
 
-import JournalWorkspace from '../board/JournalWorkspace'
+import JournalWorkspace, { loadAllOfIt } from '../board/JournalWorkspace'
 import { PRESETS } from '../board/presets'
 import { boardFromPreset } from '../board/boardModel'
 import { TYPES } from '../board/widgetRegistry'
@@ -52,6 +52,8 @@ async function board() {
   await waitFor(() => expect(screen.getAllByText('Net P&L').length).toBeGreaterThan(1))
 }
 const press = name => fireEvent.click(screen.getByRole('button', { name }))
+
+beforeAll(loadAllOfIt)      // the grid and the windows are their own chunks
 
 describe('the Journal workspace -- axe', () => {
   axeSurface('journal-board', async () => {

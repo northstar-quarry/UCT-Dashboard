@@ -68,6 +68,8 @@
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .stackItem { display: flex; min-width: 0; }
 .stackItem > .w { flex: 1; }
+/* The grid's place while its code arrives (once a visit). */
+.boardHold { min-height: calc(100vh - 70px); }
 .empty { background: #111214; border: 1px dashed rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 40px 16px; text-align: center; color: #a9a59b; }
 .empty p { margin: 0 0 4px; }
 

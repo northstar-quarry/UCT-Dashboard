@@ -47,9 +47,9 @@ import { mapJ2TabToRoute } from './j2tabRedirect'
 import { isCompactHeaderRoute } from './lib/compactHeaderRoute'
 import { NOTEBOOK_PATH } from './lib/journalRoutes'
 import { useJournalWorkspace } from './board/workspaceFlag'
+import { loadWorkspace } from './board/loadWorkspace'
 import J2PriceProvider from './J2PriceProvider'
 import { runJ2LocalStorageMigrations } from './lib/localStorageMigrate'
-import AccountSelector from './components/accounts/AccountSelector'
 import lazyChunk from './lib/lazyChunk'
 // ⭐ I-A bytes: the cheat sheet loads on its first open (`?` or the header button), through its
 // chunk door, never with the page. ⛔ Never a static import of ShortcutCheatSheet
@@ -74,7 +74,10 @@ import { canSellOnWeb } from '../../lib/billingMode'
 const PortfolioSettingsModal = lazyChunk(() => import('./components/PortfolioSettingsModal'))
 const NewAccountModal = lazyChunk(() => import('./components/accounts/NewAccountModal'))
 // The Journal as one section of boards (board/JournalWorkspace.jsx), while its flag is on.
-const JournalWorkspace = lazyChunk(() => import('./board/JournalWorkspace'))
+const JournalWorkspace = lazyChunk(loadWorkspace)
+// The old header's account picker (the boards' bar has its own): it brings a popover, the delete dialog and the balances,
+// which the Notebook's first open need not wait for. It keeps its place while it comes.
+const AccountSelector = lazyChunk(() => import('./components/accounts/AccountSelector'))
 const GenerateReportModal = lazyChunk(() => import('./components/GenerateReportModal'))
 
 // The 6 primary surfaces. Compass is `paidOnly` — shown always (never hidden;
@@ -470,7 +473,7 @@ export default function JournalLayout() {
           >
             <kbd className={styles.headerKbd}>?</kbd>
           </button>
-          {!quietHeader && <AccountSelector onNewAccount={() => setShowNewAccount(true)} />}
+          {!quietHeader && <Suspense fallback={<span className={styles.accountHold} aria-hidden="true" />}><AccountSelector onNewAccount={() => setShowNewAccount(true)} /></Suspense>}
           {!quietHeader && <button
             type="button"
             className={styles.shortcutsBtn}

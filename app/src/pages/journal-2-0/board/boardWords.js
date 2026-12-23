@@ -11,3 +11,4 @@ export function unappliedScope(asked, applied) {
   const got = applied && typeof applied === 'object' ? applied : {}
   return Object.keys(a).filter(k => SCOPE_WORDS[k] && !(k in got)).map(k => SCOPE_WORDS[k])
 }
+export const EXAMPLE_HINT = 'Example numbers. Yours replace them once you have enough closed trades.'

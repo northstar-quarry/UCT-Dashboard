@@ -30,7 +30,7 @@ export const OWN_FILTERS = 'Not filtered'
 export const OWN_FILTERS_HINT = 'This widget shows everything: the filters above do not narrow it.'
 // The board engine fills a widget with example numbers until the member has enough closed trades; the card says so.
 export const EXAMPLE_TAG = 'Example numbers'
-export const EXAMPLE_HINT = 'Example numbers. Yours replace them once you have enough closed trades.'
+export { EXAMPLE_HINT } from './boardWords'
 export const POPPED_NOTE = 'Showing in its own window.'
 // After a reload: a browser opens a window only on a click, so the member is asked.
 export const WAS_POPPED_NOTE = 'This was open in its own window.'

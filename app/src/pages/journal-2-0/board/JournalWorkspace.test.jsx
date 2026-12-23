@@ -1,5 +1,5 @@
 // The workspace page, drawn for real over a faked server: what a member sees and what each control asks for.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
@@ -51,7 +51,8 @@ vi.mock('../../charts/popout/PopoutWindow', async () => {
     return <div data-testid="popout-window" data-title={title}>{children}</div>
   } }
 })
-import JournalWorkspace, { ASK_OWN, ASK_SAMPLE, EXAMPLE_NOTE } from './JournalWorkspace'
+import JournalWorkspace, { EXAMPLE_NOTE, loadAllOfIt } from './JournalWorkspace'
+import { ASK_OWN, ASK_SAMPLE } from './windows'
 import { BOARDS_PREF, boardFromPreset } from './boardModel'
 import { TYPES, WIDGET_LIST } from './widgetRegistry'
 import { PRESETS } from './presets'
@@ -111,6 +112,9 @@ const section = name => fireEvent.click(within(screen.getByRole('tablist', { nam
 
 beforeEach(() => { prefs.value = onOverview(); prefs.setPref = vi.fn(); prefs.setPrefMerged = vi.fn(); prefs.loading = false; prefs.readFailed = false; fakeServer() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
+
+// The grid and the windows come on their own (their own chunks); these tests look at the page once both are in hand.
+beforeAll(loadAllOfIt)
 
 describe('the Journal workspace', () => {
   it('opens a new member on the starter boards, the first one chosen', async () => {

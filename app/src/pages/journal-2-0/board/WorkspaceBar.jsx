@@ -57,7 +57,7 @@ function BoardTabs({ boards, openId, api, onPick }) {
   // edge of the strip. Only the strip scrolls, never the page.
   const strip = useRef(null)
   const [menu, setMenu] = useState(null)           // { id, x, y }
-  const press = useLongPressBinder()               // the same menu from a 500 ms hold on touch
+  const boardTabPress = useLongPressBinder()       // the same menu from a 500 ms hold on touch
   const [renaming, setRenaming] = useState(null)   // the board whose tab is a name field
   const [draft, setDraft] = useState('')
   const start = (id) => { setDraft(boards.boards.find(b => b.id === id)?.name || ''); setRenaming(id) }
@@ -81,7 +81,7 @@ function BoardTabs({ boards, openId, api, onPick }) {
           <button key={b.id} type="button" role="tab" className={s.tab} aria-selected={b.id === openId} tabIndex={b.id === reach ? 0 : -1}
             aria-haspopup="menu" title="Right-click for more, double-click to rename"
             onClick={() => onPick(b.id)} onDoubleClick={() => start(b.id)}
-            {...press((e) => { e.preventDefault(); setMenu({ id: b.id, x: e.clientX, y: e.clientY }) })}
+            {...boardTabPress((e) => { e.preventDefault(); setMenu({ id: b.id, x: e.clientX, y: e.clientY }) })}
             onKeyDown={(e) => {
               if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
               const next = boards.boards[(at + (e.key === 'ArrowRight' ? 1 : -1) + boards.boards.length) % boards.boards.length]
