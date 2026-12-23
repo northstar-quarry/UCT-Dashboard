@@ -28,6 +28,13 @@ describe('the device source and a read\'s lane', () => {
     expect(client.getBars.mock.calls).toEqual([['AAA', 'D'], ['BBB', '30'], ['CCC', 'D']])
   })
 
+  it('(2026-12-23, readSchedule) `handNow` reaches the client with its lane, urgent or not, W / M included', async () => {
+    const { client, src } = sourceOver()
+    await src.read('AAA', 'D', { urgent: true, handNow: true })
+    await src.read('BBB', '30', { handNow: true })
+    expect(client.getBars.mock.calls).toEqual([['AAA', 'D', { urgent: true, handNow: true }], ['BBB', '30', { handNow: true }]])
+  })
+
   it('a key the seed does not hold asks nothing, urgent or not', async () => {
     const { client, src } = sourceOver()
     expect(await src.read('AAA', '60e', { urgent: true })).toBeNull()

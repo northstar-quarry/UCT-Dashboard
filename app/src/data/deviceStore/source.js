@@ -196,17 +196,21 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       } catch { return null }
     },
     // `newerThan`: a copy no newer than this `through` is not the answer (client.getBars; review of #2558, P4-L2)
-    read(sym, tf, { urgent = false, newerThan = null } = {}) {
+    // (2026-12-23, readSchedule) `handNow`: the caller wants the client's cache filled, nothing more (prefetch.deviceAhead): its
+    // answer is handed over the moment it lands, never held for an idle page (client.getBars). Not said: the asks as before.
+    read(sym, tf, { urgent = false, newerThan = null, handNow = false } = {}) {
+      const HN = handNow === true ? { handNow: true } : null
       if (sym && wmNamedTf(String(tf)) && !tfs.has(String(tf))) {
         const c = current()
         if (!_named(c, sym)) return Promise.resolve(null)
-        const o = { ...(urgent === true ? { urgent: true } : {}), ...(Number.isFinite(newerThan) ? { newerThan } : {}) }
+        const o = { ...(urgent === true ? { urgent: true } : {}), ...(Number.isFinite(newerThan) ? { newerThan } : {}), ...HN }
         return Promise.resolve().then(() => c.getBars(sym, 'D', o)).then((d) => _hit(_derive(d, String(tf)))).catch(_readFailed)
       }
       const eth = isEthSlot(String(tf))
       if (!sym || !(eth || tfs.has(String(tf)))) return Promise.resolve(null)
       const newer = Number.isFinite(newerThan)
-      const opts = urgent === true ? (newer ? { urgent: true, newerThan } : { urgent: true }) : (newer ? { newerThan } : null)
+      const opts0 = urgent === true ? (newer ? { urgent: true, newerThan } : { urgent: true }) : (newer ? { newerThan } : null)
+      const opts = HN ? { ...(opts0 || {}), ...HN } : opts0
       const T = String(tf)
       if (!packTfs.has(T)) {
         return Promise.resolve(current() || load())
@@ -215,7 +219,7 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       }
       // W / M: the pack copy (it does not move within a build: never asked `newerThan`), then the D copy only when a
       // session has begun since the pack's as-of session; `newerThan` is held against the JOIN's own `through`
-      const lane = urgent === true ? { urgent: true } : null
+      const lane = urgent === true ? { urgent: true, ...HN } : HN
       return Promise.resolve(current() || load())
         .then(async (c) => {
           if (!c) return null

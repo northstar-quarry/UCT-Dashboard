@@ -2338,6 +2338,8 @@ export function createPrefetch(o = {}) {
    * (Never a key the device does not serve, a window at a date, or with the store off or killed.) `o.deviceSource`: tests.
    */
   // (2026-12-17) `urgent`: on the device client's URGENT lane (the typed text's own reads: the member's typing), else background
+  // (2026-12-23, deviceStore/readSchedule) ...and its answer is handed over the moment it lands (`handNow`): a cache fill has no
+  // continuation to put off, and the typed lane's guess slot (one guess at a time) waits for it
   function deviceAhead(sym, tf, { showExtended, urgent = false } = {}) {
     const key = keyFor(sym, tf, { showExtended })
     const p = key ? parseKey(key) : null
@@ -2346,7 +2348,7 @@ export function createPrefetch(o = {}) {
     let src = null
     try { src = (o.deviceSource ?? deviceSource)() } catch { src = null }
     if (!src) return Promise.resolve(false)
-    try { return Promise.resolve(urgent === true ? src.read(p.sym, dtf, { urgent: true }) : src.read(p.sym, dtf)).then((c) => !!c, () => false) } catch { return Promise.resolve(false) }
+    try { return Promise.resolve(urgent === true ? src.read(p.sym, dtf, { urgent: true, handNow: true }) : src.read(p.sym, dtf)).then((c) => !!c, () => false) } catch { return Promise.resolve(false) }
   }
 
   /**

@@ -16,6 +16,8 @@
 //   RS5 dispose hands every held answer over (its copy, not null)
 //   RS6 the key '0' (readSchedule false): no batch, nothing held
 //   RS7 a null from another chart's lane does not end the typing session
+//   RS8 a read that says `handNow` (a cache fill: prefetch.deviceAhead) is handed over the moment it lands, a name typed
+//       through included; (negative) the same name's plain read is held
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createDeviceClient } from './client'
 import { batchDeviceReads, noteTypedNames, _resetReadSchedule } from './readSchedule'
@@ -218,6 +220,17 @@ describe('RS4-RS7', () => {
     expect(typeof (await stateOf(p))).toBe('object')
     await tick()
     expect(w.posted.some((m) => m.op === 'readBatch')).toBe(false)
+  })
+
+  it('RS8 handNow is never held; (negative) the same name without it is', async () => {
+    const { w, c } = boot()
+    noteTypedNames({ top: 'GOO', ahead: 'GOOG' })
+    const g = c.getBars('GOOG', '5', { urgent: true, handNow: true })
+    const p = c.getBars('GOOG', 'D', { urgent: true })
+    noteTypedNames({ top: 'NVD' })                  // GOOG is typed past
+    w.answer('GOOG', '5'); w.answer('GOOG', 'D')
+    expect(typeof (await stateOf(g))).toBe('object')
+    expect(await stateOf(p)).toBe('pending')
   })
 
   it('RS7 a null from another chart\'s lane does not end the typing session; its own does', async () => {

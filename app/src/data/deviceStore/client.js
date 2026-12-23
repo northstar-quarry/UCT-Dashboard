@@ -910,7 +910,9 @@ export function createDeviceClient({
      *  rule: short of its current bucket). A cached copy no newer than that is not the answer: the worker is asked (the
      *  read in flight for the key, if any, is joined, never doubled), on the same lane as any other read. Every read that
      *  does not say keeps the cache exactly as before. */
-    getBars(sym, tf, { urgent = false, newerThan = null } = {}) {
+    // (2026-12-23, ./readSchedule) `handNow`: handed over the moment it lands, never held for an idle page (a cache fill: prefetch
+    // deviceAhead, whose caller's slot waits for it)
+    getBars(sym, tf, { urgent = false, newerThan = null, handNow = false } = {}) {
       tf = String(tf)
       if (!sym || !SERVED.has(tf)) return Promise.resolve(null)
       if (urgent === true) _noteInView(tf)
@@ -924,10 +926,10 @@ export function createDeviceClient({
         const w = _take(k)
         if (w) { if (urgent === true) w.send(false); else _wait(k, w) }
         // (2026-12-23, ./readSchedule) asked for in earnest: its answer is handed over the moment it lands (or now, if held)
-        if (urgent === true) { const rs = readSt.get(k); if (rs) rs.hot = true; heldAnswers.get(k)?.release(true) }
+        if (urgent === true || handNow === true) { const rs = readSt.get(k); if (rs) rs.hot = true; heldAnswers.get(k)?.release(true) }
         return running
       }
-      const st = { dropped: false, p: null, hot: false }
+      const st = { dropped: false, p: null, hot: handNow === true }
       const S = String(sym).toUpperCase()
       const p = _read(k, S, tf, urgent === true, st).then((res) => {
         let out = null

@@ -4,6 +4,8 @@
 //   DA1 a background read of the key's device timeframe; the store holds no entry for it afterwards
 //       CONTROL: the key press's own look (deviceWarm) on the same key does make the entry
 //   DA2 nothing with no symbol or no source
+//   DA3 (2026-12-23, deviceStore/readSchedule) the typed lane's URGENT guess read says `handNow` (a cache fill: its answer is
+//       never held for an idle page); (negative) the background guess read asks exactly as before
 // Mutation proof (remote runs): deviceAhead made a deviceWarm(..., { background: true }) -> DA1 red (an entry made);
 // the read asked `urgent` -> DA1 red.
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
@@ -44,6 +46,13 @@ describe('DA prefetch.deviceAhead', () => {
     await b.pf.deviceWarm('AAPL', '5')
     await new Promise((r) => setTimeout(r, 20))
     expect(b.store.peek(key), 'NON-VACUITY: the same key, looked at by a press').toBeTruthy()
+  })
+
+  it('DA3 the urgent guess read asks handNow; the background one as before', async () => {
+    const b = make()
+    await b.pf.deviceAhead('AAPL', '5', { urgent: true })
+    await b.pf.deviceAhead('MSFT', '5')
+    expect(b.src.read.mock.calls).toEqual([['AAPL', '5', { urgent: true, handNow: true }], ['MSFT', '5']])
   })
 
   it('DA2 nothing with no symbol or no source', async () => {
