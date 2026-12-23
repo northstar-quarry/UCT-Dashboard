@@ -59,6 +59,8 @@ import {
 import { customStatFor, isCustomStatKey } from '../headerCustomStats'
 // The header stat quick-edit menu (owner 11-17) loads on the first click of a stat.
 const HeaderStatMenu = lazy(() => import('./HeaderStatMenu'))
+// Lane A: the chart's spoken summary for VoiceOver / TalkBack (chart/ChartSpokenSummary.jsx), off every first open.
+const ChartSpokenSummary = lazy(() => import('../ChartSpokenSummary'))
 import usePreferences from '../../../hooks/usePreferences'
 // every preference key ChartPane's render reads (chart_saved_colors; paneLookProps reads charts_vol_pane_pct)
 const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
@@ -1264,6 +1266,7 @@ function ChartPane({
   // chart to the journal exactly as shown") can freeze the window the user
   // was actually looking at.
   const viewRangeRef = useRef(null)
+  const spokenRef = useRef(null)   // ChartSpokenSummary's poke: a range report or a new bar count re-reads the summary
   // StockChart publishes its imperative date-nav API here (Time Navigator box).
   const dateNavApiRef = useRef(null)
 
@@ -1991,6 +1994,7 @@ function ChartPane({
         onClick={handleChartClick}
         onKeyDown={handleChartKeyDown}
       >
+        <Suspense fallback={null}><ChartSpokenSummary apiRef={spokenRef} rangeRef={viewRangeRef} extRef={extOnRef} sym={sym} tf={effectiveTf} /></Suspense>
         <StableStockChart
           sym={chartSym}
           onSymbolPainted={onSymbolPainted}
@@ -2145,9 +2149,9 @@ function ChartPane({
              it one stable function, so a pane render does not re-render the chart);
              a re-created chart instance re-subscribes through StockChart's own
              `chartGen` instead of through this arrow's churn. */
-          onTimeRangeChange={(r, info) => { viewRangeRef.current = r; stockChartProps?.onTimeRangeChange?.(r, info) }}
+          onTimeRangeChange={(r, info) => { viewRangeRef.current = r; spokenRef.current?.poke(); stockChartProps?.onTimeRangeChange?.(r, info) }}
           onDateNavApi={(api) => { dateNavApiRef.current = api; stockChartProps?.onDateNavApi?.(api) }}
-          onDrawnBarCount={(n) => { noteDrawnBars(n); stockChartProps?.onDrawnBarCount?.(n) }}
+          onDrawnBarCount={(n) => { noteDrawnBars(n); spokenRef.current?.poke(); stockChartProps?.onDrawnBarCount?.(n) }}
           /* AFTER the host spread: the strip below reads this scope, so a host
              cannot point the binder anywhere else. */
           noticeScope={noticeScope}
