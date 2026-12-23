@@ -550,8 +550,12 @@ def earnings_analysis(request: Request, sym: str = Depends(sym_shape), cached_on
 async def chart_markers_route(ticker: str, days: int = 730, response: Response = None):
     """`chart_markers_endpoint` on the `reference` lane, single-flighted per (symbol, days)
     (api/services/route_lanes.py)."""
+    from api import crypto_bars
     from api.services import route_lanes
     t = (ticker or "").upper()
+    pair = crypto_bars.stock_facts("markers", t)
+    if pair is not None:
+        return pair
     return await route_lanes.serve_split("reference", ("chart-markers", t, days), chart_markers_endpoint,
                                          chart_markers_follower, response=response, ticker=t, days=days)
 

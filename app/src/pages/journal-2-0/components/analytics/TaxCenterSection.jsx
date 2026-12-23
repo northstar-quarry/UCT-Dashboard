@@ -13,6 +13,8 @@ import { useMemo, useState } from 'react'
 import useMobileSWR from '../../../../hooks/useMobileSWR'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import { downloadBlob } from '../../../../components/chart/chartScreenshot'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import { fmtSignedDollar } from '../../lib/calendar'
 import styles from './TaxCenterSection.module.css'
 
@@ -50,6 +52,7 @@ export function buildTaxCsv(report) {
 export default function TaxCenterSection() {
   const [year, setYear] = useState(CURRENT_YEAR)
   const { accountId } = useJ2SelectedAccount()
+  const privacy = usePrivacyOn()   // privacy mode holds a file of the member's amounts
 
   const params = new URLSearchParams({ year: String(year) })
   if (accountId) params.set('account_id', accountId)
@@ -81,6 +84,7 @@ export default function TaxCenterSection() {
             {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
         </label>
+        {privacy ? <PrivacyShareNote /> : (
         <button
           type="button"
           className={styles.csvBtn}
@@ -89,6 +93,7 @@ export default function TaxCenterSection() {
         >
           Download CSV (8949-style)
         </button>
+        )}
       </div>
 
       {error && <p className={styles.err} role="alert">Couldn't load the tax book.</p>}
@@ -123,8 +128,8 @@ export default function TaxCenterSection() {
                     <tr key={`${l.symbol}-${l.sold}-${i}`}>
                       <td>{l.symbol}</td>
                       <td>{l.sold}</td>
-                      <td className={styles.neg}>{fmtSignedDollar(l.gain)}</td>
-                      <td className={styles.warn}>{fmtSignedDollar(l.washSale.disallowedEstimate)}</td>
+                      <td data-private className={styles.neg}>{fmtSignedDollar(l.gain)}</td>
+                      <td data-private className={styles.warn}>{fmtSignedDollar(l.washSale.disallowedEstimate)}</td>
                       <td className={styles.repl}>
                         {l.washSale.replacements.map((r) => `${r.shares} sh ${r.date}`).join(', ')}
                       </td>
@@ -149,7 +154,7 @@ function Total({ label, value, signed, warn }) {
   return (
     <div className={styles.total}>
       <span className={styles.totalLabel}>{label}</span>
-      <span className={`${styles.totalValue} ${cls}`}>{fmtSignedDollar(value)}</span>
+      <span data-private className={`${styles.totalValue} ${cls}`}>{fmtSignedDollar(value)}</span>
     </div>
   )
 }

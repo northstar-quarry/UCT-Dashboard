@@ -26,6 +26,7 @@
 //     you chose yourself will happily exercise code no user can reach — that
 //     mistake already cost one design rework (2026-07-31).
 //
+import { light as hapticLight } from '../components/mobile/haptics'
 import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -197,7 +198,7 @@ import useLongPress, { LONG_PRESS_MS } from '../components/mobile/useLongPress'
 import MoreDoor from '../components/mobile/MoreDoor'
 import useSwipeAction, { mergeHandlers } from '../components/mobile/useSwipeAction'
 import { CHG_MODES, chgDisplay } from './watchlist/chgDisplay'
-import { haptic, reloadNativeWidgets } from '../lib/nativeBridge'
+import { hasNativeCapability, reloadNativeWidgets } from '../lib/nativeBridge'
 import ReorderList from './watchlist/ReorderList'
 import { publishWatchlistOrder } from '../lib/watchlistOrder'
 import useBreadthSymbols from '../hooks/useBreadthSymbols'
@@ -327,6 +328,8 @@ const PERF_KEYS = new Set(PERF_COLS.map(([k]) => k))
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
 // gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
 const ChartPane = lazy(() => import('../components/chart/pane/ChartPane'))
+// "Show on my widget" (bridge v12 widget-config): the iOS / Android app only, fetched only when that app has it.
+const WidgetListChoice = lazy(() => import('../components/mobile/WidgetListChoice'))
 // Configurable columns (right-click a header to hide/show, drag a gridline to resize).
 // Flag + Sym are fixed (star + identity). Persisted per-user in localStorage.
 // The column CATALOG lives in ./watchlist/watchlistColumns (the Agent reads it too).
@@ -1651,7 +1654,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     <div className={styles.emptyCard} data-guide="watchlist.emptyList">
       <div className={styles.emptyCardTitle}>{name} is empty</div>
       <div className={styles.emptyCardText}>
-        {flaggedHint ? <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</> : 'Add tickers to start tracking them.'}
+        {/* a key hint is for a keyboard: touch names the flag button (Lane AL, round 3 #10) */}
+        {flaggedHint ? (isTouch ? 'Add tickers here, or tap the flag button on any chart.' : <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</>) : 'Add tickers to start tracking them.'}
       </div>
       <div className={styles.emptyCardActions}>
         <button type="button" className={styles.emptyCardPrimary} onClick={() => {
@@ -1824,8 +1828,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         clear()
         lpTimer.current = setTimeout(() => {
           lpTimer.current = null
-          try { navigator.vibrate?.(10) } catch { /* noop */ }
-          haptic('light')   // the iOS/Android app's haptic engine (bridge); a no-op elsewhere
+          hapticLight()   // ONE cue: the app's haptic engine, else navigator.vibrate (mobile/haptics.js); both buzzed twice on Android
           lpFiredAt.current = performance.now()
           setCtxMenu(build({ clientX: e.clientX, clientY: e.clientY }))
         }, LONG_PRESS_MS)
@@ -4406,7 +4409,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           )}
           <span className={styles.wlCount}>{flagged.length}</span>
           {isShared && <span className={styles.pubBadge}>PUB</span>}
-          <span className={styles.flaggedHint}>Shift+F</span>
+          {!isTouch && <span className={styles.flaggedHint}>Shift+F</span>}
           {user && (
             <div className={styles.wlActions} onClick={e => e.stopPropagation()}>
               {flagged.length > 0 && (
@@ -4481,7 +4484,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               />
             ) : flagged.length === 0 ? (uctCtrlSlot
               ? emptyListCard({ name: flaggedName || 'Flagged', listId: 'flagged', flaggedHint: true })
-              : <div className={styles.wlEmpty}>No flagged tickers. Press <strong>Shift+F</strong> on any chart.</div>
+              : <div className={styles.wlEmpty}>No flagged tickers. {isTouch ? 'Tap the flag button on any chart.' : <>Press <strong>Shift+F</strong> on any chart.</>}</div>
             ) : applyColSort(flagged).map(sym => renderTickerRow({ sym, isOwner: true, wlId: 'flagged' }))}
           </div>
         )}
@@ -5286,6 +5289,17 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 setImportText('')
                 setCtxMenu(null)
               }}>Import tickers</button>
+            )}
+            {ctxMenu.isOwner && hasNativeCapability('widget-config') && (ctxMenu.id === 'flagged'
+              || (myLists?.find(w => w.id === ctxMenu.id) && !myLists.find(w => w.id === ctxMenu.id).is_prebuilt)) && (
+              <Suspense fallback={null}>
+                <WidgetListChoice
+                  listId={String(ctxMenu.id)}
+                  listName={ctxMenu.id === 'flagged' ? (flaggedName || 'Flagged') : myLists.find(w => w.id === ctxMenu.id).name}
+                  itemClassName={styles.ctxItem}
+                  onDone={() => (ctxMenu.fromTitle ? closeTitleMenu() : setCtxMenu(null))}
+                />
+              </Suspense>
             )}
             {wlHistoryAvailable && ctxMenu.isOwner && ctxMenu.id !== 'flagged'
               && !isLinkedList(myLists?.find(w => w.id === ctxMenu.id))

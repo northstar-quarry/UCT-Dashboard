@@ -8,6 +8,7 @@ import { tradeHref } from './builtModel'
 import { noteHref, openNoteInPlace } from '../../../../lib/noteHref'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
+import { hideIfPrivate } from '../../../../../../lib/privacyMode'
 
 /**
  * Built widgets (wave 8, Task 8.14): the rows behind one number, bar, point, cell or row of a placed widget.
@@ -41,26 +42,26 @@ function rowText(sourceKey, r) {
     // be drill._option_row: `label` the underlying, `label2` the strategy; an open one has no net, R or result yet.
     return [
       r.label || 'A strategy', r.label2, r.day,
-      typeof r.net === 'number' ? moneySigned(r.net) : null,
+      typeof r.net === 'number' ? hideIfPrivate(moneySigned(r.net)) : null,
       typeof r.r === 'number' ? rMultiple(r.r) : null, r.result,
     ]
   }
   if (sourceKey === 'notes') return [r.label || 'Untitled note', r.day]     // be drill._note_row
   if (sourceKey === 'trading_days') {
     const n = Number(r.trades) || 0
-    return [r.day, moneySigned(r.net), `${n} ${n === 1 ? 'trade' : 'trades'}`]
+    return [r.day, hideIfPrivate(moneySigned(r.net)), `${n} ${n === 1 ? 'trade' : 'trades'}`]
   }
   if (sourceKey === 'open_positions') {
     return [
       [r.symbol, r.side].filter(Boolean).join(' '), r.setup,
       typeof r.daysOpen === 'number' ? `${r.daysOpen} days open` : null,
-      typeof r.unrealised === 'number' ? moneySigned(r.unrealised) : null,
-      r.hasStop === false ? 'No stop set' : (typeof r.riskDollars === 'number' ? `${money(r.riskDollars)} at risk` : null),
+      typeof r.unrealised === 'number' ? hideIfPrivate(moneySigned(r.unrealised)) : null,
+      r.hasStop === false ? 'No stop set' : (typeof r.riskDollars === 'number' ? `${hideIfPrivate(money(r.riskDollars))} at risk` : null),
     ]
   }
   return [
     [r.symbol, r.side].filter(Boolean).join(' '), r.day,
-    typeof r.net === 'number' ? moneySigned(r.net) : 'no data',
+    typeof r.net === 'number' ? hideIfPrivate(moneySigned(r.net)) : 'no data',
     typeof r.r === 'number' ? rMultiple(r.r) : null, r.setup,
   ]
 }

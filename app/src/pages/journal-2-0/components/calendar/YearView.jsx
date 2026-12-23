@@ -99,14 +99,14 @@ export default function YearView({ year, days = [], mode = 'pct' }) {
             const bg = cellBackground(value, mode)
             const isToday = cell.date === today
             const tooltip = summary
-              ? `${cell.date}${privacy ? '' : ` · ${fmtSignedDollar(summary.pnlDollar)}`} · ${fmtSignedPct(summary.pnlPercent)} · ${fmtSignedR(summary.rSum)}`
+              ? `${cell.date}${privacy ? '' : ` · ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(summary.pnlDollar)}`} · ${fmtSignedPct(summary.pnlPercent)} · ${fmtSignedR(summary.rSum)}`
               : `${cell.date} · no trades`
             return (
               <button
                 key={cell.date}
                 type="button"
                 className={`${styles.cell} ${isToday ? styles.today : ''} ${summary?.hasNotes ? styles.hasNotes : ''}`}
-                style={{ background: bg !== 'transparent' ? bg : undefined }}
+                style={{ background: bg !== 'transparent' ? bg : undefined }} data-private-tone
                 onClick={() => navigate(`/journal-2-0/calendar/${cell.date}`)}
                 title={tooltip}
                 aria-label={tooltip}
@@ -138,7 +138,7 @@ function Legend({ mode }) {
           <span
             key={i}
             className={styles.legendCell}
-            style={{ background: bg !== 'transparent' ? bg : 'var(--bg-surface)' }}
+            style={{ background: bg !== 'transparent' ? bg : 'var(--bg-surface)' }} data-private-tone
             title={labels[i]}
           />
         )

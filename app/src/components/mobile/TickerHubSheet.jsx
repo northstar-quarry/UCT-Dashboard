@@ -8,10 +8,12 @@ import { useFlagged } from '../../hooks/useFlagged'
 import useLivePrices from '../../hooks/useLivePrices'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../../lib/priceAlert'
+import { takeHubAlert } from '../../lib/hubLink'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
 import CompassAssistButton from '../voice/CompassAssistButton'
 import UIcon from '../ui/UIcon'
+import haptics from './haptics'
 import styles from './TickerHubSheet.module.css'
 import Input from '../ui/Input'
 import Select from '../ui/Select'
@@ -127,6 +129,13 @@ function TickerHubBody({ sym, onClose }) {
   const live = prices[sym] || prices[String(sym).toUpperCase()]
   const flagged = isFlagged(sym)
 
+  // Lane SH: Siri / the Shortcuts app's "Set a price alert" opened this hub (lib/hubAlert.js): the form opens filled in,
+  // and the member presses Set. An `auto` side waits for the live price (lib/hubLink.js takeHubAlert picks it).
+  useEffect(() => {
+    const a = takeHubAlert(sym, live?.price)
+    if (a) { setAlertPrice(a.price); setAlertDir(a.side); setAlertOpen(true) }
+  }, [sym, live?.price])
+
   const go = (to) => { onClose(); navigate(to) }
   // Compare — same canonical route + picker as TickerPopup's own goToCompare
   // (~TickerPopup.jsx:91). `sym` reaching this sheet is already uppercased by
@@ -142,6 +151,7 @@ function TickerHubBody({ sym, onClose }) {
     const refused = alertRefusal(await createAlert(sym, p, alertDir))
     setAlertRefused(refused)
     if (refused) return
+    haptics.success()  // Lane AL (round 3, #3): a saved alert is felt, as in the phone alert sheet
     setAlertPrice('')
     setAlertOpen(false)
   }

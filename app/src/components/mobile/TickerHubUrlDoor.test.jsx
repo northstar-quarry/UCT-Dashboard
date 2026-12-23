@@ -3,7 +3,7 @@ import { render, cleanup, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, test, expect } from 'vitest'
 import TickerHubUrlDoor from './TickerHubUrlDoor'
-import { readHubParam, stripHubParam, hubLinkHere, HUB_HOME } from '../../lib/hubLink'
+import { readHubParam, stripHubParam, hubLinkHere, HUB_HOME, takeHubAlert } from '../../lib/hubLink'
 import { TickerHubProvider, useTickerHub } from './TickerHubContext'
 
 afterEach(cleanup)
@@ -72,4 +72,20 @@ test('every other link is returned unchanged', () => {
 test('the re-aimed link opens the hub over that page through the door', () => {
   at(hubLinkHere('/today?hub=NVDA', { pathname: '/charts', search: '', hash: '' }))
   expect(seen).toEqual({ path: '/charts', search: '', hash: '', sym: 'NVDA' })
+})
+
+// Lane SH (uct-ios v13): Siri's "Set a price alert" link carries `alert=`; the door hands it to the hub sheet for that
+// ticker only, and strips it with the hub param.
+test('an alert instruction is handed over for its ticker and leaves the URL', () => {
+  at('/today?hub=nvda&alert=below:150&x=1')
+  expect(seen).toEqual({ path: '/today', search: '?x=1', hash: '', sym: 'NVDA' })
+  expect(takeHubAlert('AMD')).toBeNull()
+  expect(takeHubAlert('NVDA')).toEqual({ side: 'below', price: '150' })
+  expect(takeHubAlert('NVDA')).toBeNull() // once
+})
+
+test('a hostile alert value opens the hub without a form, and is stripped too', () => {
+  at('/today?hub=NVDA&alert=%3Cscript%3E')
+  expect(seen).toMatchObject({ search: '', sym: 'NVDA' })
+  expect(takeHubAlert('NVDA')).toBeNull()
 })

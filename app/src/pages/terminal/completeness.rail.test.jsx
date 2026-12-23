@@ -137,7 +137,7 @@ const ARG_SAMPLE = {
   topFlowStatus: 'EXPIRED', topFlowDirection: 'BEAR', topFlowSort: 'PEAK',
   earningsDay: 'TOMORROW', earningsSession: 'AMC',
   groupName: 'XLK',
-  unvolSide: 'DOWN', unvolMin: '3X',
+  unvolSide: 'DOWN', unvolMin: '3X', savedTable: '12',
   shortRank: 'FLOAT',
   oiSide: 'P', gexDte: '0DTE', gexBasis: 'AWARE', dpView: 'TODAY',
   tideScope: 'ETFS',

@@ -31,5 +31,5 @@
 }
 .row:hover .add, .add:focus-visible, .listening { opacity: 1; }
 .listening { color: var(--text-heading); border-style: solid; border-color: var(--text-heading); }
-.err { color: var(--loss); font-size: 12px; margin: 0; }
+.err { color: var(--error); font-size: 12px; margin: 0; }
 @media (hover: none) { .add { opacity: 1; } }

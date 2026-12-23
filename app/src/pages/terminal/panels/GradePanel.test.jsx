@@ -65,7 +65,7 @@ describe('GradePanel', () => {
     render(<GradePanel sym="NVDA" />)
     expect((await screen.findByTestId('terminal-grade-verdict')).textContent).toContain('SKIP')
     expect(screen.getByTestId('terminal-grade-flags').textContent).toContain(flagText('no_setup'))
-    expect(screen.getByTestId('terminal-grade-fields').textContent).toContain('Entry: none')
+    expect(screen.getByTestId('terminal-grade-fields').textContent).not.toMatch(/Entry|Stop|Target/)
     expect(screen.getByTestId('terminal-grade-fields').textContent).not.toContain('$')
   })
 

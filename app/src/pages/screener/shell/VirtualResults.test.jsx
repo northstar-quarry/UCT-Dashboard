@@ -59,6 +59,19 @@ describe('VirtualResults', () => {
     expect(base.onSort).toHaveBeenCalled()
   })
 
+  it('a formula column is plain text, and a sort button only for a caller that orders its own rows', () => {
+    const extraColumns = { 'ind:u_0123456789ab.out': { label: 'My formula', cells: {} } }
+    const onSort = vi.fn()
+    const header = () => screen.getAllByRole('columnheader').find((h) => h.textContent.includes('My formula'))
+    const { rerender } = render(<VirtualResults {...base} onSort={onSort} extraColumns={extraColumns} />)
+    expect(header().querySelector('button')).toBeNull()
+    expect(header()).not.toHaveAttribute('aria-sort')
+    rerender(<VirtualResults {...base} onSort={onSort} extraColumns={extraColumns} sortExtraColumns />)
+    expect(header()).toHaveAttribute('aria-sort', 'none')
+    fireEvent.click(header().querySelector('button'))
+    expect(onSort.mock.calls[0][0]({ key: 'price', dir: 'asc' })).toMatchObject({ key: 'ind:u_0123456789ab.out' })
+  })
+
   it('live dot is filled for subscribed tickers, hollow past the window', () => {
     render(<VirtualResults {...base} livePrices={{ T000: { price: 99, change_pct: 1 } }} />)
     const firstRow = screen.getAllByRole('row')[1]

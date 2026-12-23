@@ -61,6 +61,7 @@ def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
                                "earnings_live",                     # (2026-12-10) fundamentals_tables.db only
                                "earnings_pack",                     # (2026-12-10) fundamentals_tables.db + R2 only
                                "scan_sweep",                        # (2026-12-23) scan_hits / scan_coverage rows only
+                               "tweet_own_pages",                   # (2026-12-23) tweet store rows only, one shared spend
                                "j2_excursion_catchup"}              # (2026-12-09) j2_trade_excursions rows only
 
 
