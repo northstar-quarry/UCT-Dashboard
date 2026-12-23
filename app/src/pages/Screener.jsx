@@ -14,11 +14,10 @@ import { useIsPhone, useIsTablet } from '../hooks/useBreakpoint'
 import { useScreenerWorkspaceFlag } from './screener/workspace/workspaceFlag'
 
 // Each mode is its own chunk: a member downloads only the layout they render (the Focus layout
-// is owner-only behind a flag, so most members never need its code, and vice versa).
-const ScannerShell = lazy(() => import('./screener/shell/ScannerShell'))
-// Through a door of its own too (screener/focus/door.js): its preload list stays out of this chunk.
-const FocusScreener = lazy(() => import('./screener/focus/door').then(m => m.open()))
-// Through a door of its own: this chunk would otherwise carry the names of all the boards' files, and a phone loads it.
+// is every member's page; the older one is left to a widget, a terminal panel and the flag's off side).
+const FocusScreener = lazy(() => import('./screener/focus/FocusScreener'))
+// Through doors of their own: this chunk would otherwise carry the names of all their files, and a phone loads it.
+const ScannerShell = lazy(() => import('./screener/shell/door').then(m => m.open()))
 const ScreenerWorkspace = lazy(() => import('./screener/workspace/door').then(m => m.open()))
 
 // ── ScannerShell error fallback — defense-in-depth (the stress-sweep's

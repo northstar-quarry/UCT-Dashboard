@@ -2251,7 +2251,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/accounts/comparison",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -2371,7 +2371,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "{account_id}, date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "{account_id}, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/accounts/{account_id}/goal-progress",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -2387,7 +2387,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "{account_id}, date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "{account_id}, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/accounts/{account_id}/playbook",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -2411,7 +2411,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "{account_id}, setup (required), date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "{account_id}, setup (required), date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/accounts/{account_id}/setup-stats",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -2419,7 +2419,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "{account_id}, date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "{account_id}, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/accounts/{account_id}/verdict-scorecard",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -2443,7 +2443,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "account_id, date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/analytics",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -2523,7 +2523,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "view=month, year, month, week, account_id, basis=closed, date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "view=month, year, month, week, account_id, basis=closed, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/calendar",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -2531,7 +2531,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "{date}, account_id, basis=closed, date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "{date}, account_id, basis=closed, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/calendar/day/{date}",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -2707,7 +2707,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "keys, kpi, account_id, date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "keys, kpi, account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/metrics",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -3171,7 +3171,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "account_id, status, date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "account_id, status, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/options",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -3611,7 +3611,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "account_id, date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/trades",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -3627,7 +3627,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "format=csv, account_id, date_from, date_to, symbol, sides, setups, tags, limit, offset",
+      "params": "format=csv, account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/trades/export",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -5245,6 +5245,14 @@
       "method": "GET",
       "params": "{ticker}",
       "path": "/api/research/stock-stats/{ticker}",
+      "rate_limit_family": "research",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{key}",
+      "path": "/api/research/table-test/{key}",
       "rate_limit_family": "research",
       "tier": "paid"
     },

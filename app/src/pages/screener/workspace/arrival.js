@@ -8,7 +8,8 @@ import { SHARED_SCREEN_PARAM, sharedScreenReadUrl } from '../screenShareLink'
 
 const PARAMS = [SPEC_PARAM, SHARED_SCREEN_PARAM]
 
-/** null | { state } (ready) | { wait: () => Promise<{ spec, screen } | null> } */
+/** null | { state } (ready) | { wait: () => Promise<{ spec, screen } | null> }: null when it was removed; it rejects
+ *  when it could not be read, which is not the same thing to say. */
 export function readArrival(search = window.location.search) {
   const q = new URLSearchParams(search)
   const state = decodeSpec(q.get(SPEC_PARAM))
@@ -16,7 +17,9 @@ export function readArrival(search = window.location.search) {
   const token = q.get(SHARED_SCREEN_PARAM)
   return token ? { wait: async () => {
     const r = await fetch(sharedScreenReadUrl(token))
-    const rec = r.ok ? await r.json() : null
+    if (r.status === 404) return null
+    if (!r.ok) throw new Error(`shared screen ${r.status}`)
+    const rec = await r.json()
     return rec?.spec ? { spec: rec.spec, screen: null } : null
   } } : null
 }

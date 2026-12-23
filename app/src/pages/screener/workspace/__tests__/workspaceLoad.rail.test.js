@@ -46,3 +46,10 @@ it('the page is its own chunk: Screener.jsx only ever loads it lazily, through t
   expect(bare(fs.readFileSync(path.join(SRC, 'pages/screener/workspace/door.js'), 'utf8'))).toMatch(/open = \(\) => import\(/)
   expect(text).not.toMatch(/import [^\n]*from '\.\/screener\/workspace\/(?!workspaceFlag)/)
 })
+it('the older page has a door of its own too, for the same reason', () => {
+  const text = bare(fs.readFileSync(path.join(SRC, 'pages/Screener.jsx'), 'utf8')), door = 'pages/screener/shell/door.js'
+  expect(text).toMatch(/lazy\(\(\) => import\('\.\/screener\/shell\/door'\)\.then\(m => m\.open\(\)\)\)/)
+  expect(text).not.toContain('shell/ScannerShell')
+  expect(importsOf(door)).toEqual(['pages/screener/shell/ScannerShell.jsx'])
+  expect(bare(fs.readFileSync(path.join(SRC, door), 'utf8'))).toMatch(/open = \(\) => import\(/)
+})
