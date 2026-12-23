@@ -5353,6 +5353,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       default: return null
     }
   }
+  /** `name[n]` with an offset only the run knows, read from the copy of `name` taken at the call. */
+  const atTheCall = (node, scope) => {
+    const held = `${node.arg.name} (at the call)`
+    if (scope.lookup(held) === null) scope.declare(held, frameBarIndexCopy(node.arg.tok || node.tok, node.arg.name))
+    return lowerExpr({ ...node, arg: { ...node.arg, name: held } }, scope)
+  }
   /** ⭐ `bar_index[k]` in a function's body on some bars: the call's own (`frameBarIndexCopy`). ⭐⭐ ENGINE 135 — and `g[k]` of a
    *  global bound once (`hist-check-41` C1), a number the columns hold; one the run holds has its own copy (`frameGlobalCopy`). */
   const perRunBarIndex = (node, scope) => {
@@ -5364,12 +5370,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const at = locate(node.tok)
     let k
     try { k = foldOffset(node.n, at, scope) } catch (err) {
-      if (err && typeof err.frameName === 'string') throw err
-      if (name === 'bar_index') return null
+      if (err && typeof err.frameName === 'string' && frameParameter(err.frameName, scope)) throw err
       // (an offset only the run knows: read from the same copy, by its slot)
-      const held = `${name} (at the call)`
-      if (scope.lookup(held) === null) scope.declare(held, frameBarIndexCopy(node.arg.tok || node.tok, name))
-      return lowerExpr({ ...node, arg: { ...node.arg, name: held } }, scope)
+      return atTheCall(node, scope)
     }
     const copy = frameBarIndexCopy(node.arg.tok || node.tok, name)
     return k === 0 ? read(copy) : histSlot(copy, fnHistorySlotFor(owner, copy, k, at), k)
@@ -13307,6 +13310,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (offExpr && (needsRuntime(offExpr, scope) || !offFolds || mbbDynamicColumn(node, scope))) {
           // RT5: a run-time offset into a COLUMN reads that column's own history;
           // only `bar_index` changes meaning inside a function body (S02, B01).
+          // ⭐ In a loop of the body too: `bar_index[i]` is what the call saw i bars back (`hist-check-1` C8, -18 B01), as a name of the
+          // body's own read at a counter is (`hist-check-11`, `-12`), so it is read from the copy taken at the call.
+          if (owner !== null && !atObjectDoor && !inRequestValue && node.arg && node.arg.type === 'name' && node.arg.name === 'bar_index'
+              && !env.has('bar_index') && versionAt(node.tok, pineVersion) >= 4) return atTheCall(node, scope)
           if (owner !== null && node.arg && node.arg.type === 'name' && node.arg.name === 'bar_index') {
             functions[owner].rt5History = true
             // WS-C / R4: a call-owned `bar_index[k]` is the call site's (C48 H05).
@@ -15928,6 +15935,39 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return w !== null && callFamily(w) === 'runtime:object-op'
       && isPunct((ln.header || [])[1], '(') && !(ln.sub && ln.sub.length)
   }
+  /** ⭐ `maxk > 0 ? line.new(…) : line(na)` as the last line of an `if` in a function: the drawing is made on the bars its arm is
+   *  taken, so it is that `if` with an `else` (`trend-line-harrybot-rddt-1d-2026-11-14`: the published script's seven lines, each
+   *  one). ⛔ Only as captured: the other arm is a missing drawing, and the test reads names of the body, never a parameter
+   *  (`markDrawArmRoot`'s refusal, Q-A6-1). In a loop, or as the body's own last line, it keeps its refusal. */
+  const drawnTailAsIf = (lines, params, inIf = false) => {
+    if (!objectsInRun || atObjectDoor || !lines.length) return lines
+    const k = lines.length - 1
+    const last = lines[k]
+    const word = blockKeywordOf(last)
+    if (word === 'if' || word === 'else') {
+      let from = k
+      while (from > 0 && blockKeywordOf(lines[from]) === 'else') from -= 1
+      let changed = false
+      const arms = lines.slice(from).map((ln) => {
+        const sub = ln.sub && ln.sub.length ? drawnTailAsIf(ln.sub, params, true) : ln.sub
+        if (sub !== ln.sub) changed = true
+        return sub === ln.sub ? ln : { ...ln, sub }
+      })
+      return changed ? [...lines.slice(0, from), ...arms] : lines
+    }
+    const h = last.header || []
+    const q = findTop(h, (t) => isPunct(t, '?'))
+    const c = q > 0 ? findTop(h, (t) => isPunct(t, ':')) : -1
+    if (!inIf || c < q || (last.sub && last.sub.length) || h.slice(0, q).some((t) => t.kind === 'ident' && params.includes(String(t.value).split('.')[0]))) return lines
+    const [yes, no] = [h.slice(q + 1, c), h.slice(c + 1)]
+    const makes = yes[0] && yes[0].kind === 'ident' ? /^(line|label|box)\.new$/.exec(yes[0].value) : null
+    if (!makes || !isPunct(yes[1], '(') || closeOfToks(yes, 1) !== yes.length - 1) return lines
+    const none = no.map((t) => t.value).join('')
+    if (none !== 'na' && none !== `${makes[1]}(na)`) return lines
+    const at = (value) => ({ ...h[0], kind: 'ident', value })
+    return [...lines.slice(0, k), { header: [at('if'), ...h.slice(0, q)], body: [], sub: [{ ...last, header: yes }] },
+      { header: [at('else')], body: [], sub: [{ ...last, header: no }] }]
+  }
   /** ⭐ SMALL BUILT-INS — a body whose last line MAKES a drawing (`f(y) =>` / `    line.new(…)`) hands that drawing back, as
    *  `l = line.new(…)` / `l` does and as the one-line `f(y) => line.new(…)` does: read as the binding it could have been written
    *  as. Only where this run holds the drawings itself (`objectsInRun`). */
@@ -15985,14 +16025,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  value is discarded in Pine too, and nothing is lost.
    *  ⛔ ONE arm is enough, on purpose: an arm that ends in a loop has no carried
    *  value, so reading the chain's value on ANY bar could meet it. */
-  const endsInLoop = (list) => {
+  const endsInLoop = (list, carried = null) => {
     if (!list || !list.length) return false
     const last = blockKeywordOf(list[list.length - 1])
-    if (last === 'for' || last === 'while') return true
+    if (last === 'for' || last === 'while') return !(carried && carried(list[list.length - 1]))
     let k = list.length - 1
     while (k >= 0 && blockKeywordOf(list[k]) === 'else') k -= 1
     if (k < 0 || blockKeywordOf(list[k]) !== 'if') return false
-    for (let j = k; j < list.length; j += 1) if (endsInLoop(list[j].sub)) return true
+    for (let j = k; j < list.length; j += 1) if (endsInLoop(list[j].sub, carried)) return true
     return false
   }
 
@@ -20402,7 +20442,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         ? oneLineBodyOf(inlineToks) || (endsWithoutValue(inlineToks, fnScope) ? [{ header: inlineToks, body: [], sub: [] }] : null)
         : null
       if (arrow === toks.length - 1 || inlineLines) {
-        const lines = bindMadeDrawing(inlineLines || st.sub || [], String(nameTok.value))
+        const lines = bindMadeDrawing(drawnTailAsIf(inlineLines || st.sub || [], params), String(nameTok.value))
         if (!lines.length) {
           throw new RuntimeRefusal('runtime:function', 'a body with no statements', locate(nameTok))
         }
@@ -20445,7 +20485,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           result = armToks
             ? lowerFrameResult(parseWholeExpression(armToks), fnScope, (h) => { body = body.concat(h) }) : naValue()
           if (armToks) resultColour = holdsColour(parseWholeExpression(armToks), fnScope)
-        } else if (!loopEndServed && endsInLoop(lines)
+        // (a loop that ends an arm of the last `if` hands its value on as one that ends the body does: `lowerBlockValue`)
+        } else if (!loopEndServed && endsInLoop(lines, atObjectDoor || statementOnlyFn(String(nameTok.value)) ? null : servedLoopLine)
           // ⭐ R1 — A BODY THAT ENDS IN A VOID COLLECTION CALL (`array.set(…)`,
           // `delta-rsi-oscillator-strategy`'s `matrix_set`) returns nothing in
           // Pine; it is the loop case's twin, compiled VALUELESS by the same rule

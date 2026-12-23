@@ -19886,6 +19886,9 @@ const PINE_CLOCK_TRANSFORM = Object.freeze({
   // ⭐ (2026-09-28) exact for the same reason: `timeclose` is whole seconds.
   time_close: () => cOp('*', [cSeries('timeclose'), cNum(1000)]),
   last_bar_time: () => cOp('*', [cSeries('lastbartime'), cNum(1000)]),
+  // `timenow` is milliseconds too (`hist-check-88`, `now`). ⚰️ Handed on in seconds, so `time > timenow - 100 * 86400000` was true on
+  // every bar. The instant itself stays the newest bar's (`PINE_TO_CLOCK_SPELLING`).
+  timenow: () => cOp('*', [cSeries('lastbartime'), cNum(1000)]),
 })
 
 /** The reconciliation decision, in ONE place because there are TWO doors.
