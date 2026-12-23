@@ -90,7 +90,7 @@ export default function Privacy() {
 
         <h3>Payment Information</h3>
         <p>
-          Payments for website plans are processed by our payment provider on the website; {pc.apps}
+          Payments for website plans are processed by our payment provider on the website; {pc.apps}{' '}
           {pc.inApp ? 'does' : 'do'} not sell plans or take payments. We do not store your
           card number, bank account or other payment credentials on our servers; we receive only
           a customer reference and the status of your plan.
