@@ -8227,7 +8227,7 @@ function boolNaOperator(op, left, right, pineVersion, out = undefined, pineLeft 
 
 /** ⭐ ENGINE 56 (A3) — `tree`, but `na` where `flag` is 1: a v1-v5 `bool` VALUE that is `na`
  *  there. Read as a condition its `na` arm reads false (`naArmsReadFalse`). */
-function boolNaValue(flag, tree) {
+export function boolNaValue(flag, tree) {
   return cOp('?:', [flag, cOp('/', [cNum(0), cNum(0)]), tree])
 }
 

@@ -39,7 +39,7 @@ import {
   legacyBarsSignUnstated, barsSignVersion, candleDefaultColourOf, LEGACY_BARS_SIGN_SENTENCE, REFUSALS, selfReferenceSentence,
   legacyPeriodUndeclared, legacyPeriodRefusal,
   TEXT_FORMAT_FLAGS, canonicalTextFormat,
-  selfReferencingDeclaration, blockDeclarationReadsOwnHistory, declarationCalcBars, neverNaBoolNamesOf, isBoolishTree,
+  selfReferencingDeclaration, blockDeclarationReadsOwnHistory, declarationCalcBars, neverNaBoolNamesOf, isBoolishTree, naInfo, boolNaValue,
   isLegacyPineVersion,
   chartOffsetFunctions, callsInBlocks, callsInConditionalArms, legacyCarryStatements, FN_HISTORY_IN_BLOCK, CARRY_VERSIONS,
   carryShapeVersion, beginPaletteScope, endPaletteScope, v6BoolHistoryServed,
@@ -2974,6 +2974,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const boolNaDeferred = []
   /** ⭐ ENGINE 56 (s18) — the `na(x)` sites lowered as a builtin, each with its operand. */
   const boolNaReads = []
+  /** Does this run hold the `na` of a comparison (`boolNaFaithfulness`)? */
+  let keepBoolNa = false
   /** ⭐⭐ ENGINE 56 (review #1265, round 2) — the first deferred `== true / false` site whose
    *  other side the VM may hold as `false` where Pine holds `na` (a RuntimeRefusal), or null.
    *
@@ -2990,6 +2992,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  discarded leaves its site behind). */
   const boolNaFaithfulness = (mainStatements) => {
     if (!boolNaDeferred.length && !boolNaReads.length) return null
+    /** ⭐⭐⭐ ENGINE 144 — FROM THE LISTING A v4 / v5 RUN HOLDS THAT `na` (`hist-check-109`, v5: a comparison with a missing side
+     *  is `na` under a name, through a `switch`, an `if`, a list, a function and a day later, printed `NaN`; a condition reads
+     *  it as false, which `lowerIr.js` does already). Only a program one of these sites needs it for: `keepBoolNa` tells the
+     *  run's own comparisons, and a column that is one is worked out again with its `na` in it. ⛔ Not where a v5 library runs
+     *  inside a v6 script: there the same comparison is false (`hist-check-25`). */
+    const canHold = columnInterpretOpts.historyFromListing === true && (pineVersion === 4 || pineVersion === 5) && islandFnVersion.size === 0
+    let holding = false
+    let lostColumns = 0
+    const naKept = new WeakSet()
     const STMT_KINDS = new Set(Object.values(STMT))
     const writes = new Map()
     const opaque = new Set()
@@ -3045,6 +3056,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const canonNever = canonNeverTree
     const canonKeeps = (t, d = 0) => {
       if (canonNever(t, d)) return true
+      if (d === 0 && naKept.has(t)) return true
       if (!t || typeof t !== 'object' || d > 64) return false
       const a = Array.isArray(t.args) ? t.args : []
       if (t.type === 'op' && t.name === '/' && a.length === 2 && a.every((x) => x && x.type === 'num' && x.value === 0)) return true
@@ -3088,11 +3100,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         case EXPR.NUM: return true
         case EXPR.TEXT: return e.fn === 'bool/v5' // a number's `na` is a real one
         case EXPR.TERNARY: return keeps(e.then, slotOk, neverOk, d + 1) && keeps(e.else, slotOk, neverOk, d + 1)
-        case EXPR.READ: return slotOk(e.slot)
+        case EXPR.READ: return slotOk(e.slot) || (holding && lostColumns === 0)
         case EXPR.HIST: return keeps(e.of, slotOk, neverOk, d + 1)
+        case EXPR.BINARY: return holding && CMP.has(e.op) && [e.left, e.right].every((x) => !boolish(x) || keeps(x, slotOk, neverOk, d + 1))
         case EXPR.CALL: return !!functions[e.fn] && keeps(functions[e.fn].result, slotOk, neverOk, d + 1)
         case EXPR.COLUMN: return canonKeeps(columnTrees[e.index])
-        default: return false
+        default: return holding && lostColumns === 0
       }
     }
     const fixpoint = (holds) => {
@@ -3108,8 +3121,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       return slotOk
     }
-    const neverSlot = fixpoint((e, slotOk) => never(e, slotOk))
-    const keepsSlot = fixpoint((e, slotOk) => keeps(e, slotOk, neverSlot))
     // ⭐ (S1) the nodes whose VALUE is drawn: an output's value and what it is built from, through
     // the slots it reads, never through a condition (a `?:` test, an `and` / `or` / `not` operand,
     // whose `na` reads false). There Pine draws `na` for an `==` / `!=` over `na`, and the VM 0.
@@ -3127,12 +3138,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
     }
     for (const e of emits) drawnWalk(e)
-    for (const site of boolNaDeferred) {
-      if (!reached.has(site.node)) continue
-      if (!site.sides.every((x) => keeps(x, keepsSlot, neverSlot)) || drawn.has(site.node)) {
-        return new RuntimeRefusal(BOOL_NA_UNWITNESSED, site.message, site.at)
-      }
-    }
     // ⭐ ENGINE 56 (s18) — `na(b)` of a `bool`: served only where the VM holds `b`'s `na` as `na`
     // (s18 v1 / v3: `enc(c)` and `enc(c[1])` drew 0 here where TradingView draws `na`)
     const boolishSeen = new Set()
@@ -3157,14 +3162,63 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         default: return false
       }
     }
-    for (const site of boolNaReads) {
-      if (!reached.has(site.node)) continue
-      if (boolish(site.x) && !keeps(site.x, keepsSlot, neverSlot)) {
-        return new RuntimeRefusal(BOOL_NA_UNWITNESSED,
-          `\`na()\` of a \`bool\` that can be \`na\` (Pine v${site.version === null ? '1, no //@version' : site.version}): this lane holds its \`na\` as false`, site.at)
+    /** Can this value be a `bool`: one of the values it is given is, or it comes out of a list or a record that holds them. */
+    const maySeen = new Set()
+    const mayBeBool = (e, d = 0) => {
+      if (!e || typeof e !== 'object' || d > 64) return false
+      if (boolish(e)) return true
+      if (e.kind === EXPR.HIST) return mayBeBool(e.of, d + 1)
+      if (e.kind === EXPR.TERNARY) return mayBeBool(e.then, d + 1) || mayBeBool(e.else, d + 1)
+      if (e.kind === EXPR.CALL) return !!functions[e.fn] && mayBeBool(functions[e.fn].result, d + 1)
+      if (e.kind === EXPR.ARRAY) {
+        const list = (e.args || [])[0]
+        return !!list && list.kind === EXPR.READ && (((slotTy(list.slot) || {}).elem || {}).kind === 'bool')
       }
+      if (e.kind !== EXPR.READ || maySeen.has(e.slot)) return false
+      maySeen.add(e.slot)
+      const out = (sourcesOf(e.slot) || []).some((w) => mayBeBool(w, d + 1))
+      maySeen.delete(e.slot)
+      return out
     }
-    return null
+    /** The first site that needs an `na` this lane does not hold, or null. */
+    const lost = () => {
+      const neverSlot = fixpoint((e, slotOk) => never(e, slotOk))
+      const keepsSlot = fixpoint((e, slotOk) => keeps(e, slotOk, neverSlot))
+      const held = (x) => keeps(x, keepsSlot, neverSlot)
+      for (const site of boolNaDeferred) {
+        if (!reached.has(site.node)) continue
+        if (!site.sides.every(held) || (drawn.has(site.node) && !holding)) return { site, message: site.message }
+      }
+      for (const site of boolNaReads) {
+        if (!reached.has(site.node)) continue
+        const asked = boolish(site.x) && !site.text
+        if ((asked || (canHold && !holding && (site.text || mayBeBool(site.x)))) && !held(site.x)) {
+          return { site, silent: !asked, message: `\`na()\` of a \`bool\` that can be \`na\` (Pine v${site.version === null ? '1, no //@version' : site.version}): this lane holds its \`na\` as false` }
+        }
+      }
+      return null
+    }
+    let bad = lost()
+    if (bad !== null && canHold) {
+      const again = new Map()
+      for (const n of reached) {
+        if (n.kind !== EXPR.COLUMN || again.has(n.index)) continue
+        const t = columnTrees[n.index]
+        if (!t || t.type === 'num' || !isBoolishTree(t) || canonKeeps(t)) continue
+        const info = naInfo(t, pineVersion, true)
+        if (info === null || !(info.maybe.type === 'num' && info.maybe.value === 0)) { lostColumns += 1; continue }
+        const kept = boolNaValue(info.na, t)
+        naKept.add(kept)
+        try { again.set(n.index, columnOfTree(kept, bad.site.at)) } catch { lostColumns += 1 }
+      }
+      holding = true
+      const was = []
+      for (const n of reached) if (n.kind === EXPR.COLUMN && again.has(n.index)) { was.push([n, n.index]); n.index = again.get(n.index) }
+      bad = lost()
+      if (bad === null) keepBoolNa = true
+      else for (const [n, index] of was) n.index = index
+    }
+    return bad === null || bad.silent ? null : new RuntimeRefusal(BOOL_NA_UNWITNESSED, bad.message, bad.site.at)
   }
   // ⭐ LEGACY SEMANTICS (B2) — a pragma-less source that declares itself Pine v1 (`pine.js::pineV1Declared`)
   const pineV1 = !!(lexed && lexed.v1Declared === true)
@@ -3632,9 +3686,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  (`vw-fn-global-window`, `-v5`), so it keeps the region rule (`r4Guard`: served where the block is proved
    *  to run on every call, refused by name elsewhere). */
   //  ⭐⭐⭐ (2026-12-22) SETTLED: it is the previous CALL's, whatever block of the body reads it (`hist-check-1` / `-2` E10),
-  //  which is the copy's own history. ⛔ In a loop the rule keeps its refusal.
+  //  which is the copy's own history. ⭐⭐ ENGINE 144 — in a loop of the body too, at a counter's offset, in a block of that
+  //  loop and past a `break`, on a call that runs on some bars (`hist-check-130`): every pass reads the same series.
   const frameGlobalBlockGuard = (name, at) => {
-    if (loopDepth > 0) r4Guard(`the history of the global \`${name}\`, read in a block of a function body,`, at)
+    if (loopDepth > 0 && atObjectDoor) r4Guard(`the history of the global \`${name}\`, read in a block of a function body,`, at)
   }
   /** ⭐ ENGINE 133 — `bar_index` as the CALL sees it, for `bar_index[k]` in a body that runs on some bars (`hist-check-1`
    *  C8: the bar of the previous call, carried over skipped ones). Taken at the call, as `frameGlobalCopy` takes a global. */
@@ -5415,6 +5470,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // subsystem and lose the real next dependency.
       throw e
     }
+    return columnOfTree(canonical, at)
+  }
+  /** The column of a value already in the columnar lane's own form. */
+  const columnOfTree = (canonical, at) => {
     // ⛔⛔ FTD (2026-12-11) — A SUBTREE THAT READS ANOTHER SYMBOL IS NOT A COLUMN HERE. The columnar `sym` read takes the
     // other symbol's bars only from `opts.symbols` (`interpret.js` case 'sym': "THE INTERPRETER DOES NOT FETCH"), which
     // this lane never hands it, so `ta.lowest(request.security("SPY", …, low), 20)` came back `na` on EVERY bar while
@@ -7888,7 +7947,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  with an `na` side is `false` in v5 too (`hist-check-25`): only a value a v5 library or script holds as `na` is (`hist-check-26`). */
   const boolText = (node, scope) => {
     const shown = lowerExpr(node, scope)
-    return textCall('str.tostring/bool', [shown, num((pineVersion < 6 || islandFnVersion.size > 0) && shown.kind !== EXPR.COLUMN ? 1 : 0)])
+    const printed = textCall('str.tostring/bool', [shown, num((pineVersion < 6 || islandFnVersion.size > 0) && (shown.kind !== EXPR.COLUMN || pineVersion < 6) ? 1 : 0)])
+    if (pineVersion >= 4 && pineVersion < 6) boolNaReads.push({ node: printed, x: shown, at: node && node.tok ? locate(node.tok) : null, version: pineVersion, text: true })
+    return printed
   }
   const isBoolValue = (node, scope) => {
     const ty = exprType(node, scope)
@@ -13019,6 +13080,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (owner !== null && !inRequestValue) {
             const own = node.arg && node.arg.type === 'name' ? env.get(node.arg.name) : null
             if (own && own.kind === 'expr') functions[owner].rt5Global = true // (engine 135: a global's too, judged where not every bar calls)
+            // ⭐⭐⭐ ENGINE 144 — in the copy such a call has, `g[i]` is the global as the calls found it (`hist-check-130` b4), a constant
+            // offset's reading. ⚰️ The counter's read the chart's bars: 293 of 693 bars wrong, with nothing said.
+            if (perRunBody && own && own.kind === 'expr' && (own.owner === null || own.owner === undefined)) {
+              const copy = frameGlobalCopy(node.arg.name)
+              if (copy === null) conditionalHistoryGuard(`the history of the global \`${node.arg.name}\``, offAt)
+              else return boundedSlotOffset(copy, node.n, offAt, scope, new RuntimeRefusal('runtime:history-dynamic-offset', null, offAt))
+            }
             if (node.arg && (node.arg.type !== 'name' || (own && own.kind === 'expr' && own.owner !== null && own.owner !== undefined))) {
               functions[owner].rt5Lex = true       // asked by the plot build
               functions[owner].rt5History = true   // and by the drawing build
@@ -21753,6 +21821,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       ...(brokerMode ? { broker: { ...brokerDecl, disarm: strategyDisarmOf(brokerTaint, outputs, outputLines) } } : {}),
     })
   } catch (e) { return fail(e, diagnostics) }
+  if (keepBoolNa) ir.keepBoolNa = true
   ir[COLUMN_TREES] = columnTrees   // ⭐⭐ E104: the static start-free proof reads them (`runtime/startFreeProof.js`)
 
   // ⭐ `objectIterTreeKinds` rides the RESULT rather than the program: it is a

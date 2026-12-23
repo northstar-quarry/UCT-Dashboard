@@ -1287,12 +1287,12 @@ export function execute(program, ctx, limits, opts) {
           stack[sp - 1] = x + y
           break
         }
-        case 20 /* OP.LT */: { const y = stack[--sp]; stack[sp - 1] = LT(stack[sp - 1], y); break }
-        case 21 /* OP.GT */: { const y = stack[--sp]; stack[sp - 1] = GT(stack[sp - 1], y); break }
-        case 22 /* OP.LE */: { const y = stack[--sp]; stack[sp - 1] = LE(stack[sp - 1], y); break }
-        case 23 /* OP.GE */: { const y = stack[--sp]; stack[sp - 1] = GE(stack[sp - 1], y); break }
-        case 24 /* OP.EQ */: { const y = stack[--sp]; stack[sp - 1] = EQ(stack[sp - 1], y); break }
-        case 25 /* OP.NE */: { const y = stack[--sp]; stack[sp - 1] = NE(stack[sp - 1], y); break }
+        case 20 /* OP.LT */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LT(x, y); break }
+        case 21 /* OP.GT */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GT(x, y); break }
+        case 22 /* OP.LE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : LE(x, y); break }
+        case 23 /* OP.GE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : GE(x, y); break }
+        case 24 /* OP.EQ */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : EQ(x, y); break }
+        case 25 /* OP.NE */: { const y = stack[--sp]; const x = stack[sp - 1]; stack[sp - 1] = a === 1 && (x !== x || y !== y) ? NaN : NE(x, y); break }
         case 30 /* OP.AND */: { const y = stack[--sp]; stack[sp - 1] = AND(stack[sp - 1], y); break }
         case 31 /* OP.OR */: { const y = stack[--sp]; stack[sp - 1] = OR(stack[sp - 1], y); break }
         case 32 /* OP.NOT */: stack[sp - 1] = NOT(stack[sp - 1]); break
