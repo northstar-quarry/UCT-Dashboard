@@ -29,8 +29,9 @@
 
 /* The widget on show, and the list in use behind it: laid out at full size so it keeps its place, and never drawn. */
 .stage { position: relative; flex: 1 1 auto; min-height: 0; }
-.widget { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); visibility: hidden; }
-.widget[data-shown] { visibility: visible; }
+.widget { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+/* never `visibility: visible` on the one in front: a chart's hidden layer would show through it (boardLayer.noInert.test.jsx) */
+.widget:not([data-shown]) { visibility: hidden; }
 .head { display: flex; align-items: center; flex: none; min-height: var(--tap-min); padding: 0 6px 0 12px; }
 .title { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; color: var(--scr-bright); }
 .title > * { min-width: 0; }
