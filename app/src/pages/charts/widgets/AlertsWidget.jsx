@@ -198,9 +198,9 @@ export default function AlertsWidget({
   const [renewing, setRenewing] = useState(null)
   const renewAlert = useCallback(async (a) => {
     setRenewing(a.id)
-    const refused = alertRefusal(await createPriceAlert(renewBody(a)))
-    setAddRefused(refused)
-    if (!refused) await deletePriceAlert(a.id)
+    const why = alertRefusal(await createPriceAlert(renewBody(a)))
+    setAddRefused(why)                     // a refused renew says why, on the same line as a refused add
+    if (!why) await deletePriceAlert(a.id)
     setRenewing(null)
     mutate()
   }, [mutate])
