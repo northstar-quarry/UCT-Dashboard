@@ -220,6 +220,10 @@ const _proofStats = { probed: 0, carried: 0, commitCarried: 0 }
 /** (diagnostics, rails) flips the probe proved, how many a press's render took from it, and commits that took the render's. */
 export function flipProofStats() { return _proofStats }
 export function __resetFlipProofStatsForTests() { _proofStats.probed = 0; _proofStats.carried = 0; _proofStats.commitCarried = 0 }
+const _refusalStats = { decided: 0, carried: 0 }
+/** (diagnostics, rails) refusals the probe decided, and probe questions answered from its refusal earlier in the same task. */
+export function flipRefusalStats() { return _refusalStats }
+export function __resetFlipRefusalStatsForTests() { _refusalStats.decided = 0; _refusalStats.carried = 0 }
 
 /** Can this widget be double-buffered at all (the page's switch, the store, a deciding board, a layer or no parent)? */
 export function doubleBufferEligible({ scope, color, parentVis }) {
@@ -548,6 +552,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (m.r0 !== r[0] || m.r1 !== r[1] || m.fw !== frontWasRef.current || m.rev == null || m.rev !== _storeRev()) return null
     return m.out
   }
+  // (2026-12-23) the probe's last REFUSAL and everything it was decided on: the same terms as `carriedFor` (never read by the
+  // press's render, which decides a refusal again with its diagnostics)
+  const refusedRef = useRef(null)
+  const refusedFor = (want_sym, b, okSlot, set, cut, anch, rev) => {
+    const m = refusedRef.current
+    if (!m || m.tok !== _task || m.sym !== want_sym || m.b !== b || m.ok !== okSlot || m.set !== set || m.cut !== cut || m.anch !== anch) return false
+    const r = reportsRef.current
+    return m.r0 === r[0] && m.r1 === r[1] && m.fw === frontWasRef.current && m.rev != null && m.rev === rev
+  }
   // the handoff's early question (flipReady.js): would a press to `s` flip now? (read off the refs of the last render)
   useLayoutEffect(() => {
     if (!member) return undefined
@@ -564,9 +577,18 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       try {
         const ok = slotOkRef.current, set = settingsRef.current, cut = cutoffRef.current, anch = anchorRef.current
         const rev = _storeRev()   // (read BEFORE the decision: one that moves the store itself is never carried)
+        // ⚡ (2026-12-23, R2b: the slow device's click profiles, a refusal decided twice in the click's task by this probe: the
+        // key handler's question and the handoff's own route in its effect) A REFUSAL IS DECIDED ONCE A TASK BY THE PROBE, on
+        // the terms a carried flip is (`carriedFor`). The press's render still decides a refusal again, with its diagnostics.
+        if (refusedFor(s, b, ok, set, cut, anch, rev)) { _refusalStats.carried += 1; return false }
         const out = decideRef.current(s, b, ok, set, cut, anch)
-        if (out.d.flip !== true) return false
         const r = reportsRef.current
+        if (out.d.flip !== true) {
+          refusedRef.current = { tok: _taskNow(), sym: s, b, ok, set, cut, anch, r0: r[0], r1: r[1], fw: frontWasRef.current, rev }
+          _refusalStats.decided += 1
+          return false
+        }
+        refusedRef.current = null
         probedRef.current = { tok: _taskNow(), sym: s, b, ok, set, cut, anch, r0: r[0], r1: r[1], fw: frontWasRef.current, rev, out }
         _proofStats.probed += 1
         return true

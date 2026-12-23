@@ -14,6 +14,12 @@
 //      bars are no longer the store's is shown with its catch-up run (not proved current)
 //   P7 a probe that refused carries nothing (a refusal is decided again, with its diagnostics)
 //   P8 the registry's revision moves on a set, an entry made and an eviction, never on a no-op
+// ⚡ (2026-12-23, R2b) A REFUSAL IS DECIDED ONCE A TASK BY THE PROBE (the key handler's question, then the handoff's own route
+// in its effect asked it again: the slow device's click profiles). The press's render still decides it, with its diagnostics.
+//   P9 (red first) the probe asked twice in one task decides once (no second view read); the press still logs the refusal
+//   P10 (red first) the store moved between the two questions: decided again, and the answer of NOW stands
+//   P11 (red first) the task ended between them: decided again
+//   P12 (red first) the hidden layer reported again between them: decided again
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -24,7 +30,7 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { frames.push(fn)
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
 vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => false, lakePending: () => false, deviceHold: () => null, savedHold: () => null, historyComplete: () => false }))
 
-const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, __setDoubleBufferRevForTests, __endProofTaskForTests, flipProofStats, __resetFlipProofStatsForTests } = await import('./useDoubleBuffer')
+const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, __setDoubleBufferRevForTests, __endProofTaskForTests, flipProofStats, __resetFlipProofStatsForTests, flipRefusalStats, __resetFlipRefusalStatsForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const { flipReadyFor } = await import('./flipReady')
 const db = await import('./doubleBuffer')
@@ -64,6 +70,7 @@ beforeEach(() => {
   nf.__setNeighborFramesForTests(true); nf.__resetScanForTests()
   db.__resetDoubleBufferStatsForTests()
   __resetFlipProofStatsForTests()
+  __resetFlipRefusalStatsForTests()
   __endProofTaskForTests()
 })
 afterEach(() => { nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferRevForTests(null); __endProofTaskForTests() })
@@ -175,6 +182,57 @@ describe('useDoubleBuffer: one proof a press', () => {
     expect(flipProofStats()).toEqual({ probed: 0, carried: 0, commitCarried: 0 })
     expect(db.doubleBufferStats().why).toEqual({ 'view-zoom': 1 })
     expect(db.doubleBufferStats().log.at(-1)?.view, 'the refusal logs what it compared').toBeTruthy()
+  })
+
+  const zoomed = () => { panes[1].m = { ...meta(), frame: { fromRight: 300, toRight: -8, locked: false } } }   // 'view-zoom'
+  const unzoomed = () => { panes[1].m = meta() }
+
+  it('P9 (red first) the probe asked twice in one task decides once; the press still logs the refusal', () => {
+    const h = start()
+    zoomed()
+    act(() => {
+      expect(flipReadyFor(MEMBER, 'BBB')).toBe(false)
+      const r1 = reads
+      expect(r1, 'NON-VACUITY: the first question read the views').toBeGreaterThan(0)
+      expect(flipReadyFor(MEMBER, 'BBB')).toBe(false)
+      expect(reads, 'the second question decided again').toBe(r1)
+      h.rerender(<Widget sym="BBB" />)
+    })
+    expect(flipRefusalStats()).toEqual({ decided: 1, carried: 1 })
+    expect(db.doubleBufferStats().why).toEqual({ 'view-zoom': 1 })
+    expect(db.doubleBufferStats().log.at(-1)?.view, 'the press\'s refusal logs what it compared').toBeTruthy()
+  })
+
+  it('P10 (red first) the store moved between the two questions: decided again, the answer of NOW', () => {
+    start()
+    zoomed()
+    act(() => {
+      expect(flipReadyFor(MEMBER, 'BBB')).toBe(false)
+      unzoomed()
+      rev += 1
+      expect(flipReadyFor(MEMBER, 'BBB'), 'a refusal carried over a moved store').toBe(true)
+    })
+    expect(flipRefusalStats()).toEqual({ decided: 1, carried: 0 })
+  })
+
+  it('P11 (red first) the task ended between the two questions: decided again', () => {
+    start()
+    zoomed()
+    act(() => { expect(flipReadyFor(MEMBER, 'BBB')).toBe(false) })
+    __endProofTaskForTests()
+    unzoomed()
+    act(() => { expect(flipReadyFor(MEMBER, 'BBB'), 'a refusal carried into another task').toBe(true) })
+    expect(flipRefusalStats().carried).toBe(0)
+  })
+
+  it('P12 (red first) the hidden layer reported again between the two questions: decided again', () => {
+    start()
+    zoomed()
+    act(() => { expect(flipReadyFor(MEMBER, 'BBB')).toBe(false) })
+    unzoomed()
+    act(() => { last.reporters[1]({ sym: 'BBB', tf: 'D', ext: false, bars: bars.BBB, cutoff: null }) })
+    act(() => { expect(flipReadyFor(MEMBER, 'BBB'), 'a refusal carried over a new report').toBe(true) })
+    expect(flipRefusalStats().carried).toBe(0)
   })
 
   it('P8 the registry\'s revision moves on a set, an entry made and an eviction, never on a no-op', () => {

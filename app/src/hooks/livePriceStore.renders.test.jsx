@@ -7,6 +7,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, act } from '@testing-library/react'
 import { registerTickers, getSnapshot, subscribe, pollNow, __resetForTest } from './livePriceStore'
 import useLivePrices from './useLivePrices'
+// (2026-12-23) a new ticker's first poll leaves after the paint (livePriceStore `_pollSoon`, railed in
+// livePriceStore.afterPaint.test.js); these rails test what a poll does, so the frame comes at once here (a page with no
+// frame coming: afterPaint's own at-once path)
+vi.mock('../utils/afterPaint', () => ({ afterPaint: (fn) => { fn(); return () => false } }))
 
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 let payload

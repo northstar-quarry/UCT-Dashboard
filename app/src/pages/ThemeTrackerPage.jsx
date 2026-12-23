@@ -411,6 +411,13 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
   }
 }
 
+// ⚡ (2026-12-23, R2b: the slow device's /charts click profiles, ThemeTrackerPage 1.6 + ThemeGroup 1.0 ms a switch on a board
+// whose tracker draws nothing new for it) A THEME'S GROUP RE-RENDERS ONLY FOR WHAT IT DRAWS. Its props from the page are
+// stable across a symbol switch (the callbacks are the page's stable delegates, `groupCbs`), and a CLOSED group is handed no
+// selection (it draws no row: the selection, the tags and the row menu are read inside `open &&` only), so a switch
+// re-renders the open group alone.
+const ThemeGroupMemo = memo(ThemeGroup)
+
 // A dropdown menu rendered in a PORTAL (document.body) positioned under an anchor, so the
 // widget's overflow:hidden can never clip it — it floats on top and can spill past the edge.
 function FloatingMenu({ anchorRef, onClose, width = 210, up = false, alignRight = false, className = '', children }) {
@@ -1114,11 +1121,16 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
 
   const chartRef = useRef(null)
 
-  useEffect(() => {
-    // External (hub-driven) selection isn't tied to a specific theme instance,
-    // so drop the instance key → highlight/nav fall back to the bare symbol.
+  // External (hub-driven) selection isn't tied to a specific theme instance,
+  // so drop the instance key → highlight/nav fall back to the bare symbol.
+  // ⚡ (2026-12-23, R2b) TAKEN IN THE RENDER THE HUB'S SYMBOL ARRIVES IN (React re-runs this body at once, nothing committed in
+  // between), not in an effect after its commit: the effect cost every switch a second render and commit of the whole tracker.
+  // Still only on a CHANGE of the hub's symbol (never because the selection moved: no feedback loop).
+  const [hubSeen, setHubSeen] = useState(undefined)
+  if (hubSym !== hubSeen) {
+    setHubSeen(hubSym)
     if (hubSym && hubSym !== selectedSym) { setSelectedSym(hubSym); setSelectedNavKey(null) }
-  }, [hubSym])  // intentionally do NOT depend on selectedSym (avoid feedback loop)
+  }
 
   function handleSelect(sym, name, themeTicker) {
     markActiveWidget()   // clicking a name locks arrow-nav to this list widget
@@ -1434,6 +1446,16 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
   const { isFlagged, toggle: toggleFlag } = useFlagged()
   const { getTag } = useTickerTags()
   const tickerActions = useTickerActions()
+  // the groups' callbacks: stable delegates to THIS render's handlers (ThemeGroupMemo), so a memo'd group never calls a stale one
+  const groupCbsRef = useRef(null)
+  groupCbsRef.current = { handleSelect, toggleTheme, removeTheme, removeSym, addSym }
+  const [groupCbs] = useState(() => ({
+    onSelectSym: (...a) => groupCbsRef.current.handleSelect(...a),
+    onToggle: (...a) => groupCbsRef.current.toggleTheme(...a),
+    onHideTheme: (...a) => groupCbsRef.current.removeTheme(...a),
+    onRemoveSym: (...a) => groupCbsRef.current.removeSym(...a),
+    onAddSym: (...a) => groupCbsRef.current.addSym(...a),
+  }))
 
   // Clear flag toast after 1.5s
   useEffect(() => {
@@ -1770,14 +1792,15 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
           )}
           {renderThemes.map(theme => {
             const tk = theme.custom_key || theme.ticker   // custom themes share ticker "INDEX"
+            const isOpen = openTheme === tk   // (a closed group draws no row: no selection, tags or row menu handed to it)
             return (
-            <ThemeGroup key={tk} themeKey={tk} theme={theme} selectedSym={selectedSym} selectedNavKey={selectedNavKey} onSelectSym={handleSelect}
-              activeKey={activeKey} sortDir={sortDir} open={openTheme === tk} onToggle={toggleTheme}
-              rowRefs={rowRefs} rotationRanking={rotationRankings[theme.ticker]} getTag={getTag}
-              tickerActions={tickerActions} onHoverSym={handleHoverSym}
-              prices={openTheme === tk ? tickPrices : null}
+            <ThemeGroupMemo key={tk} themeKey={tk} theme={theme} selectedSym={isOpen ? selectedSym : null} selectedNavKey={isOpen ? selectedNavKey : null} onSelectSym={groupCbs.onSelectSym}
+              activeKey={activeKey} sortDir={sortDir} open={isOpen} onToggle={groupCbs.onToggle}
+              rowRefs={rowRefs} rotationRanking={rotationRankings[theme.ticker]} getTag={isOpen ? getTag : null}
+              tickerActions={isOpen ? tickerActions : null} onHoverSym={handleHoverSym}
+              prices={isOpen ? tickPrices : null}
               tintEnabled={ttSettings.tintEnabled} showLogos={ttSettings.showLogos} logoSize={rowLogoSize}
-              editing={editing} onHideTheme={removeTheme} onRemoveSym={removeSym} onAddSym={addSym}
+              editing={editing} onHideTheme={groupCbs.onHideTheme} onRemoveSym={groupCbs.onRemoveSym} onAddSym={groupCbs.onAddSym}
               groupRefs={groupRefs} flash={flashKey === tk} autoFocusAdd={addingTo?.key === tk} grouped={onBoard} />
             )
           })}
