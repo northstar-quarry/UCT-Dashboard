@@ -85,3 +85,75 @@ test('pressing Set creates it once and is felt', async () => {
   expect(M.haptics.success).toHaveBeenCalledTimes(1)
   expect(M.haptics.warn).not.toHaveBeenCalled()
 })
+
+// Lane FU (2026-12-23): two ways the request opened nothing.
+import TickerHubUrlDoor from './TickerHubUrlDoor'
+import { Routes, Route, useNavigate } from 'react-router-dom'
+import { AUTO_WAIT_MS } from '../../lib/hubAlert'
+
+let goTo
+function Nav() { goTo = useNavigate(); return null }
+const mountWithDoor = () => render(
+  <MemoryRouter initialEntries={['/today']}>
+    <TickerHubProvider>
+      <Routes><Route path="*" element={<><TickerHubUrlDoor /><Nav /><Open sym="NVDA" /><TickerHubSheet /></>} /></Routes>
+    </TickerHubProvider>
+  </MemoryRouter>,
+)
+
+test('the hub ALREADY open on that ticker: the link opens its alert form filled in', () => {
+  setHubAlertReader(hubAlertReader(null)) // the door's own install, as on every page
+  mountWithDoor()
+  fireEvent.click(screen.getByText('open NVDA'))
+  expect(screen.queryByPlaceholderText('$ price')).toBeNull()
+  act(() => { goTo('/today?hub=NVDA&alert=below:150') })
+  expect(screen.getByPlaceholderText('$ price').value).toBe('150')
+  expect(screen.getByLabelText('Alert direction').value).toBe('below')
+  expect(M.createAlert).not.toHaveBeenCalled()
+})
+
+test('auto with a level and no live price: after a short wait the form opens, level in, NO side chosen, Set off until one is', async () => {
+  vi.useFakeTimers()
+  try {
+    setHubAlert({ sym: 'NVDA', side: 'auto', price: '150' })
+    mount()
+    fireEvent.click(screen.getByText('open NVDA'))
+    expect(screen.queryByPlaceholderText('$ price')).toBeNull()
+    act(() => { vi.advanceTimersByTime(AUTO_WAIT_MS) })
+    expect(screen.getByPlaceholderText('$ price').value).toBe('150')
+    const side = screen.getByLabelText('Alert direction')
+    expect(side.value).toBe('')
+    expect(screen.getByText('Set')).toBeDisabled()
+    fireEvent.change(side, { target: { value: 'above' } })
+    expect(screen.getByText('Set')).not.toBeDisabled()
+    expect(M.createAlert).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
+})
+
+test('auto: a price arriving inside the wait still picks the side, and the give-up opens nothing more', () => {
+  vi.useFakeTimers()
+  try {
+    setHubAlert({ sym: 'NVDA', side: 'auto', price: '150' })
+    const v = mount()
+    fireEvent.click(screen.getByText('open NVDA'))
+    M.prices = { NVDA: { price: 120 } }
+    v.rerender(<MemoryRouter><TickerHubProvider><Open sym="NVDA" /><TickerHubSheet /></TickerHubProvider></MemoryRouter>)
+    expect(screen.getByLabelText('Alert direction').value).toBe('above')
+    act(() => { vi.advanceTimersByTime(AUTO_WAIT_MS * 2) })
+    expect(screen.getByLabelText('Alert direction').value).toBe('above')
+  } finally { vi.useRealTimers() }
+})
+
+test('auto: the hub closed before the wait ends opens nothing later', () => {
+  vi.useFakeTimers()
+  try {
+    setHubAlert({ sym: 'NVDA', side: 'auto', price: '150' })
+    const v = mount()
+    fireEvent.click(screen.getByText('open NVDA'))
+    v.unmount()
+    act(() => { vi.advanceTimersByTime(AUTO_WAIT_MS) })
+    mount()
+    fireEvent.click(screen.getByText('open NVDA'))
+    expect(screen.queryByPlaceholderText('$ price')).toBeNull()
+  } finally { vi.useRealTimers() }
+})

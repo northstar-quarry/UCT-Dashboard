@@ -405,10 +405,11 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
         // Single-field palette — keep focus pinned to the input rather than
         // leaking Tab through to the page underneath.
         e.preventDefault()
-        inputRef.current?.focus()
+        // Tab also walks the highlighted row's ☆ / 🔔 and its open alert form (the kit, paletteRowKeys.js)
+        if (!kit?.paletteTab(e)) inputRef.current?.focus()
       },
     })
-  }, [open])
+  }, [open, kit])
 
   // ── Debounced search against the existing /api/ticker-search — no new
   //    backend, no chip filter (defaults to all types). ──────────────────
@@ -779,6 +780,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   }
 
   const onInputKeyDown = (e) => {
+    if (kit?.inputToRowActions(e)) return // → at the end of the text: the highlighted row's ☆ / 🔔
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       moveHighlight(Math.min(displayRows.length - 1, activeIdx + 1))

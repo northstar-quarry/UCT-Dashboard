@@ -19,16 +19,52 @@ export function readHubAlert(search) {
   return { side: m[1], price: p > 0 && p <= MAX_ALERT_PRICE ? m[2] : '' }
 }
 
-/** The hub sheet's reader for `pending` ({ sym, side, price } or null): takeHubAlert(sym, last) answers { price, side }
+/** How long an `auto` request with a level waits for a live price before the form opens anyway, with the level filled
+ *  in and NO side chosen (the member picks one). Lane FU, 2026-12-23: it waited for ever, so a ticker whose price never
+ *  arrived (a halted, delisted or unknown symbol, a dead quote feed) opened nothing. */
+export const AUTO_WAIT_MS = 2500
+
+// The hub sheet showing now: { sym, last, open } (its effect registers on every run and clears on cleanup). A door for
+// the ticker it ALREADY shows re-opens nothing, so its effect never runs again: the door hands the request over here.
+let watching = null
+// The reader installed last (a request replaced by a newer one never opens anything).
+let current = null
+
+/** The hub sheet's reader for `pending` ({ sym, side, price } or null): take(sym, last, open) answers { price, side }
  *  once, for that ticker only (another ticker's request is left alone). An `auto` side with a level waits (null) until
- *  the live price `last` is known: above when the level is at or over it. */
+ *  the live price `last` is known: above when the level is at or over it; after AUTO_WAIT_MS without one, the sheet's
+ *  `open` gets the level with side '' (none chosen). The answer is also handed to `open` when one is given (the sheet
+ *  passes it). take() with no ticker is the sheet going away. */
 export function hubAlertReader(pending) {
-  return (sym, last) => {
+  let giveUp = null
+  const take = (sym, last, open) => {
+    if (!sym) { watching = null; return null }
+    watching = open ? { sym, last, open } : null
     const a = pending
-    if (a?.sym !== sym || (a.side === 'auto' && a.price && last == null)) return null
+    if (a?.sym !== sym) return null
+    if (a.side === 'auto' && a.price && last == null) {
+      giveUp ??= setTimeout(() => {
+        if (current !== take || pending !== a) return
+        pending = null
+        if (watching?.sym === a.sym) watching.open({ price: a.price, side: '' })
+      }, AUTO_WAIT_MS)
+      return null
+    }
     pending = null
-    return { price: a.price, side: a.side !== 'auto' ? a.side : a.price && Number(a.price) < last ? 'below' : 'above' }
+    clearTimeout(giveUp)
+    const got = { price: a.price, side: a.side !== 'auto' ? a.side : a.price && Number(a.price) < last ? 'below' : 'above' }
+    open?.(got)
+    return got
   }
+  current = take
+  return take
+}
+
+/** The hub door, after installing `take`: when the hub already shows `sym`, hand the request to it now. */
+export function handToOpenHub(take, sym) {
+  const w = watching
+  if (!w || w.sym !== sym) return
+  take(w.sym, w.last, w.open) // answers through w.open
 }
 
 /** The query string without the instruction ('' or '?a=1'). Pure. */

@@ -14,6 +14,7 @@ export { POPULAR_RESULTS, knownName, localMatches, mergeResults }
 export { pageCommandRows } from './pageCommands'
 export { emptyStateRows, EMPTY_GROUPS } from './searchEmpty'
 export { AlertForm, BellButton, StarButton } from './SearchRowActions'
+export { inputToRowActions, paletteTab } from './paletteRowKeys'
 
 // The Popular list's names, so a local row (Recent, the member's lists, Popular) carries one before the server answers.
 rememberNames(POPULAR_RESULTS)
