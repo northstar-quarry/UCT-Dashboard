@@ -542,7 +542,8 @@ describe('the seventh writer — every bulk chart_settings writer follows the de
   // same value down", and the difference is the whole point — one follows the
   // migration, the other silently un-migrates whoever clicks a theme button.
   it('⛔ no preset hand-writes an engine key — it must inherit or the migration leaks', () => {
-    const src = read('app/src/components/chart/chartDefaults.js')
+    // PRESETS lives in chartDefaultValues.js since Lane E2 (2026-12-23, moved verbatim; chartDefaults.js re-exports it).
+    const src = read('app/src/components/chart/chartDefaultValues.js')
     const start = src.indexOf('export const PRESETS = {')
     expect(start, 'PRESETS moved — this probe is stale, fix the anchor').toBeGreaterThan(-1)
     // ⚠️ BOUNDED TO THE OBJECT, and the bound is load-bearing: slicing to the end

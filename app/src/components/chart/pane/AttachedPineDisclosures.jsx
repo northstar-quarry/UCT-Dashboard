@@ -55,6 +55,7 @@ import { anyPaneScaled, onPaneScaleChange } from '../engine/paneFitNotice'
 import { runtimeErrorNoticeFor, onRuntimeErrorNoticeChange } from '../engine/runtimeErrorNotice'
 import { runtimeBudgetStoppedFor, retryRuntimeBudgetStops, onRuntimeBudgetStopsChange } from '../engine/runtimeBudgetStops'
 import { chartClockNotesFor, onChartClockChange } from '../engine/chartClockNotice'
+import { OLDER_BARS_SENTENCE, OLDER_BARS_NOTE, shortOfOlderBars, onOlderBarsChange } from '../engine/olderBars'
 import { indexHistoryNotesFor, onIndexHistoryChange } from '../engine/indexHistoryNotice'
 import { objectRenderDropsFor, onObjectRenderDropsChange } from '../engine/objectRenderNotice'
 import { tradeMarkerNoteFor, onTradeMarkersChange } from '../engine/tradeMarkerNotice'
@@ -382,6 +383,14 @@ export default function AttachedPineDisclosures({
     return onIndexHistoryChange(read)
   }, [drawnIds, noticeScope])
 
+  // ⭐⭐ (2026-12-22) A SCRIPT STILL SHORT OF HISTORY ONCE THIS CHART HAS ASKED FOR ALL IT CAN (`engine/olderBars.js`).
+  const [shortIds, setShortIds] = useState(() => shortOfOlderBars(drawnIds, noticeScope).join('\u0000'))
+  useEffect(() => {
+    const read = () => setShortIds(shortOfOlderBars(drawnIds, noticeScope).join('\u0000'))
+    read()
+    return onOlderBarsChange(read)
+  }, [drawnIds, noticeScope])
+
   // ⛔ ONCE, however many panes scaled. Two attached documents on one phone are
   // one fact about the screen, not two sentences.
   // ⭐ C43 — a stopped script leads its tier: it is why its pane is empty.
@@ -391,6 +400,7 @@ export default function AttachedPineDisclosures({
     const defName = (id) => { const at = drawn.find((d) => d.inst.instanceId === id); return at ? nameOf(at.def) : [] }
     const all = [
       ...stopped,
+      ...(shortIds ? shortIds.split('\u0000') : []).map((id) => ({ name: 'Older bars', note: OLDER_BARS_SENTENCE, code: OLDER_BARS_NOTE, by: defName(id) })),
       ...rows,
       ...markNotes,
       // C49 — a withheld `request.security` rides the same store; it is named as what it is
@@ -399,7 +409,7 @@ export default function AttachedPineDisclosures({
       ...(scaled && TABLES_FIT.memberNote ? [{ name: 'Tables', note: TABLES_FIT.memberNote }] : []),
     ]
     return chartNotesOf(all.map(printed), [...new Set([...drawn.map((d) => nameOf(d.def)), ...stopped.map((n) => n.note.split(' — ')[0])])])
-  }, [stopped, rows, markNotes, clockNotes, indexNotes, scaled, drawn])
+  }, [stopped, shortIds, rows, markNotes, clockNotes, indexNotes, scaled, drawn])
   // ⛔ THE SPACE IS THE SAVED SCRIPTS', never the moment's: a note that comes or goes while the chart updates is ordered
   // into it, and the chart above does not move (`ChartNoteStrip.jsx`). One line is kept for a member's quiet indicator.
   const lines = useMemo(() => {

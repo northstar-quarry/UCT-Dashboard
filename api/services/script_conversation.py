@@ -1460,7 +1460,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if declined:
             # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "lane not honoured": lane_specific-003/-005/-006/-008) A MEMBER
             # WHO NAMES PINE GETS PINE WHEREVER THIS ENGINE CAN HOLD IT. "Build it in Pine with a matrix ..." and "use a
-            # map in Pine ..." were declined here (this engine's Pine has no matrix or map) and answered in JavaScript.
+            # map in Pine ..." were declined here (the assistant's Pine document lists no matrix or map: matrices run for a member's own
+            # pasted script since engine 133, `pine_authoring.NOT_FOR_THE_ASSISTANT`, maps not yet) and answered in JavaScript.
             # One repair, inside this turn's call limit: the member named Pine, so build it with what the document
             # lists (`NAMED_PINE_REPAIR`); a second decline stands and is handed on as before.
             from api.services import data_catalogue

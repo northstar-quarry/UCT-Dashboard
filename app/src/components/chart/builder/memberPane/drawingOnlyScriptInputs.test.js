@@ -92,3 +92,24 @@ describe('a labels-only script: the input its drawings read', () => {
     expect(t.declared).toEqual([])
   })
 })
+
+describe('⭐⭐ ENGINE 133: a drawing whose condition reads more settings than the series cap', () => {
+  // six settings and three prices in ONE condition: 9 names against a cap of 8
+  const MANY = [
+    '//@version=5', 'indicator("Many settings", overlay = true, max_labels_count = 500)',
+    'a = input.int(1, "A")', 'b = input.int(2, "B")', 'c = input.int(3, "C")',
+    'd = input.int(4, "D")', 'e = input.int(5, "E")', 'f = input.int(6, "F")',
+    'hit = high > low + a - 1 and close * b > low and high + c > close - d and close + e > low - f',
+    'if hit', '    label.new(bar_index, high, "x")', '',
+  ].join('\n')
+
+  it('draws them all, keeps every setting, and a changed setting moves the drawing', () => {
+    const r = memberPaneDefinition({ source: MANY, id: 'u_m', name: 'M' })
+    expect(r.ok, r.reason).toBe(true)
+    expect(r.definition.inputs.map((x) => x.key)).toEqual(expect.arrayContaining(['a', 'b', 'c', 'd', 'e', 'f']))
+    const B = bars(60)
+    // `liveLabels` asserts no value failed: ⚰️ the condition was `budget:series` (9 against 8) and nothing was drawn
+    expect(liveLabels(r.definition, B, {})).toBe(60)
+    expect(liveLabels(r.definition, B, { a: 4 })).toBe(0)     // a bar is 2 wide: high > low + 3 never holds
+  })
+})

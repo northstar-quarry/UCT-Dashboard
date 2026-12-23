@@ -117,7 +117,7 @@ describe('touch scrub and double-tap on the phone chart', () => {
     renderShell('5')
     // 2026-12-18 10:35 ET as a chart time (pre-shifted to ET wall clock)
     act(() => { P.props.onTouchScrub({ time: Date.UTC(2026, 11, 18, 10, 35) / 1000, close: 1, base: 1 }) })
-    expect(screen.getByTestId('scrub-time').textContent).toBe('Dec 18, 10:35 AM')
+    expect(screen.getByTestId('scrub-time').textContent).toBe('Dec 18, 10:35 AM ET')
   })
 
   test('a scrub does not re-render the chart (the readout rides a store, not shell state)', () => {

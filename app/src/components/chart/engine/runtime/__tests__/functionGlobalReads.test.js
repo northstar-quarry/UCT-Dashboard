@@ -112,10 +112,9 @@ describe('⛔ what Pine forbids, or has not been measured, still refuses by name
     expect(fn.map((v) => (Number.isNaN(v) ? null : v))).toEqual(root.map((v) => (Number.isNaN(v) ? null : v)))
   })
 
-  it('a global bound ONCE: its HISTORY inside a function still refuses (W13 / W14)', () => {
-    const r = build('var g = 0.0\ng := g + close\nh = g * 2\nf() => h[1]\nplot(f())\n')
-    expect(r.ok).toBe(false)
-    expect(r.refusal.guard).toBe('runtime:function-global-state')
+  it('a global bound ONCE: its past inside a function is served (engine 135, ⚰️ refused until `hist-check-41` c1 to c6 and `-50` e1 to e3 read it)', () => {
+    const [out] = runPine('var g = 0.0\ng := g + 1\nh = g * 2\nf() => h[1]\nplot(f())\n')
+    expect(out).toEqual(closes.map((_, i) => (i === 0 ? NaN : 2 * i)))
   })
 
   it('⛔ CONTROL — the same body at the ROOT reads the variable directly (no frame, no global op)', () => {

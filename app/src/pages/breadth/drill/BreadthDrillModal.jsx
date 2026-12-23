@@ -30,6 +30,7 @@ import { ScanHeader } from './scan/ScanDeckParts'
 import ScanGrid from './scan/ScanGrid'
 import { FilterButton, FilterChips } from './scan/ScanFilters'
 import { DRILL_POPOVER_ATTR } from './scan/scanFacets'
+import { headerMenuOwnsEscape, watchHeaderMenuEscape } from './drillEscape'
 import useDrillDateNav from './useDrillDateNav'
 import useReading from './reading/useReading'
 import HistoryDrawer, { HISTORY_DRAWER_ATTR } from './reading/HistoryDrawer'
@@ -442,6 +443,8 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
     const onKey = (e) => {
       if (e.key !== 'Escape') return
       if (document.querySelector(WIDGET_MENU_SELECTOR)) return
+      // A chart header's own menu (timeframes, chart type, date, settings) closes on this key; the window stays.
+      if (headerMenuOwnsEscape()) return
       // The date box calendar closes itself on Escape; the window stays.
       if (document.querySelector('[role="dialog"][aria-label="Go to date"]')) return
       if (document.querySelector(`[${DRILL_POPOVER_ATTR}]`)) return
@@ -449,8 +452,9 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
       if (histOpenRef.current || document.querySelector(`[${HISTORY_DRAWER_ATTR}]`)) { setHistOpen(false); return }
       onClose?.()
     }
+    const unwatch = watchHeaderMenuEscape()
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => { unwatch(); window.removeEventListener('keydown', onKey) }
   }, [onClose])
 
   // Scan keys: J/K next/prev, F flag, X skip, [ ] previous/next session.

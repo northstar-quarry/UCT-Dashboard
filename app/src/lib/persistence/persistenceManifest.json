@@ -249,6 +249,18 @@
       ]
     },
     {
+      "key": "charts_default_chart_widget",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Main chart",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/charts/ChartsWorkspace.jsx"
+      ]
+    },
+    {
       "key": "charts_density",
       "store": "server-preference",
       "scope": "cross-device",
@@ -918,6 +930,18 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/components/chart/useTracingsSync.js"
+      ]
+    },
+    {
+      "key": "updown_colors",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Preferences",
+      "kind": "setting",
+      "label": "Up and down colours",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/settings/DisplayCard.jsx"
       ]
     },
     {
@@ -3126,7 +3150,8 @@
       "kind": "internal",
       "label": "Debug only: log layout shifts to the console (off unless set by hand)",
       "files": [
-        "app/src/lib/clsDebug.js"
+        "app/src/lib/clsDebug.js",
+        "app/src/main.jsx"
       ]
     },
     {

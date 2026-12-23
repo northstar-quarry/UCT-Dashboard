@@ -3529,6 +3529,9 @@ _PREFERENCE_KEYS = {
     "chart_templates": _PREF_OPAQUE,
     "charts_active_template": _PREF_OPAQUE,
     "charts_layout_dock": _PREF_OPAQUE,
+    # The chart(s) the member chose as their main chart, newest first (ownChartSettings.js), written by the chart menu's
+    # "Use as my main chart". Added in the same commit as its writer (2026-12-22): an unlisted key answers 400.
+    "charts_default_chart_widget": _PREF_OPAQUE,
     "charts_density": _PREF_OPAQUE,
     "charts_merged": _PREF_OPAQUE,
     "charts_theme": _PREF_OPAQUE,
@@ -3694,6 +3697,9 @@ _PREFERENCE_KEYS = {
     "theme_tracker_settings": _PREF_OPAQUE,
     "today_layout": _PREF_OPAQUE,  # iOS app program 2026-12-19: Today's widget order + hidden set (pages/today/todayLayout.js)
     "tracings_doc": _PREF_OPAQUE,
+    # Top-tier audit round 2, Lane A (2026-12-22): the member's up/down colours, a colour-blind option
+    # (`app/src/lib/displayPrefs.js` UPDOWN_PALETTES, Settings > Appearance). Closed value: one of the palette ids.
+    "updown_colors": "updown_colors",
     "volume_scan_lists": _PREF_OPAQUE,
     # TERM-021 read-new: the Charts board's Watchlist column layout, folded into the versioned
     # workspace document (`localStorage['uct.watchlist.cols']` stays the widget's own copy). The
@@ -3833,6 +3839,8 @@ _CLOSED_VALUES = {
     "default_chart_tf": frozenset(_CHART_TF_CODES),
     "alert_sound": frozenset(("on", "off")),
     "alert_sound_type": frozenset(_ALERT_SOUNDS),
+    # the ids in `app/src/lib/displayPrefs.js` UPDOWN_PALETTES (re-derived by tests/test_preference_value_validation.py)
+    "updown_colors": frozenset(("green-red", "blue-orange")),
 }
 
 

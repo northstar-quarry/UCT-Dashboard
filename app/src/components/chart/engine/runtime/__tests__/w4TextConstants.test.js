@@ -116,7 +116,9 @@ describe('the chart own timeframe is fixed for the call site', () => {
       + `timeinrange(res, sess) => time(res, sess) != 0
 plot(timeinrange(period, "0930-1000:23456") ? 1 : 0)
 `)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
+    // (engine 135 settles the choice for the symbol: "15", which a 5-minute chart cannot read a session on)
+    expect(r.guard).toBe('pine:function')
+    expect(r.message).toMatch(/chart's OWN timeframe/)
   })
   it('CONTROL: a v4 `var period` is a slot the script writes, never the chart timeframe', () => {
     const r = refuse5(`${HEAD4}${STATE}var string period = "15"
@@ -207,17 +209,17 @@ s := close > 0 ? "1000" : "1100"
     expect(r.message).toMatch(/a session has to reach the engine as a literal/)
   })
   it('CONTROL: a function parameter named like a constant `var` is the call value in a branch test', () => {
-    // `s` the constant is "x"; `f(s)` decides a history branch on its OWN `s`, which the call passes
-    // as a value only known while the bar runs: the branch is not fixed, so the refusal stands
-    // ⭐ A4 (feat/a4-param-branch-checked) — declared `simple`, so a per-bar value stays refused (an undeclared
-    // parameter now compiles a checked copy instead); read as the constant "x" it would be fixed and build
-    const r = refuse5(`${HEAD5}var string s = "x"
+    // `s` the constant is "x"; `f(s)` decides a history branch on its OWN `s`, which the call passes. Read as the constant
+    // the test would be false on every bar and `ta.sma(open, 3)` drawn. ⚰️ (engine 133) the call was refused: a branch on a
+    // value only known while the bar runs keeps its own runs now
+    const [got, want] = run5(`${HEAD5}var string s = "x"
 f(simple string s) =>
-    s ? ta.sma(close, 3) : ta.sma(open, 3)
-`
-      + `plot(f(close > 0 ? "a" : "b"))
+    s == "a" ? ta.sma(close, 3) : ta.sma(open, 3)
+plot(f(close > 0 ? "a" : "b"))
+plot(ta.sma(close, 3))
 `)
-    expect(r.guard).toBe('runtime:conditional-history')
+    expect(got).toEqual(want)
+    expect(want.filter(Number.isFinite).length).toBeGreaterThan(1)
   })
   describe('CONTROL: a block, loop or function that rebinds the name shadows the `var` (review M1)', () => {
     const G = 'g() =>\n    ["0945-1000:23456", 1]\n'

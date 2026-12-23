@@ -83,8 +83,8 @@ describe('⭐⭐ the descriptor for each declaration form', () => {
     expect(tyOf(build('var bool b = na\nb := close > open\nplot(b ? 1 : 0)\n'), 'b')).toEqual({ kind: 'bool' })
   })
 
-  it('⛔ a written `string` / `color` does not type an `na` slot (master read those off the initialiser)', () => {
-    expect(tyOf(build('var string s = na\nplot(close)\n'), 's')).toBeUndefined()
+  it('⭐ a written `string` types an `na` slot (engine 135: a missing text is the empty one); ⛔ `color` does not', () => {
+    expect(tyOf(build('var string s = na\nplot(close)\n'), 's')).toEqual({ kind: 'text' })
     expect(tyOf(build('var color c = na\nplot(close)\n'), 'c')).toBeUndefined()
   })
 

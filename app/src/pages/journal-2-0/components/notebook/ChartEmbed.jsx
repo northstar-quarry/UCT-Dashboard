@@ -1,6 +1,8 @@
-import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef } from 'react'
+import { forwardRef, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef } from 'react'
+import { isNativeTf } from '../../../../components/chart/timeframes'
 import ChartPane from '../../../../components/chart/pane/ChartPane'
-import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+import useChartSurfaceSettings from '../../../../components/chart/pane/useChartSurfaceSettings'
+import { embedAutoCaption, etTodayIso } from '../../lib/widgetEmbedCore'
 import { etDayOf } from '../../lib/calendar'
 import { colorPlanAnnotations } from '../../lib/planColors'
 
@@ -12,17 +14,19 @@ import { colorPlanAnnotations } from '../../lib/planColors'
 // One authority: lib/calendar.js `etDayOf` (the plan panel's as-of day reads the same one).
 export const tsToAnchorDay = etDayOf
 
-const noopStore = () => {}
-
 /**
- * The chart's journal-embed renderer: ChartPane with FROZEN params.
+ * The chart's journal-embed renderer: ChartPane with a FROZEN WINDOW and the member's LIVE look.
  *
- * - Symbol is LOCKED (no onSymbolChange) and the TF bar is omitted entirely
- *   (showTfBar={false}) — scroll/zoom inside the embed never writes anything;
- *   param changes arrive only through explicit embed-toolbar actions.
- * - `stored` is the fully-merged settings blob frozen at capture; onStore is
- *   a NO-OP so StockChart's internal writes are swallowed rather than landing
- *   on the reader's global chart_settings (the read-only invariant).
+ * ⭐⭐ THE LOOK IS THE MAIN CHART'S, ALWAYS (owner 2026-12-19: every chart location has the header, settings and
+ * indicators of the main chart widget, always in sync; 2026-12-22: `/chart` had been missed). Until 12-22 a note
+ * chart drew `params.settings`, a COPY stamped at insert, which drifted the day the member next edited their chart,
+ * and wore no header. The stamp is still stored on old and new nodes; NOTHING HERE READS IT. An edit made on a note
+ * chart is the main chart's edit, as on every other surface.
+ * What stays frozen is the EVIDENCE: symbol, timeframe, date window and drawings live on the node.
+ *
+ * - Ticker and timeframe change from the header only when the host passes `onSymbolChange` / `onTfChange`
+ *   (an editable note); otherwise the header names them and offers no switch.
+ * - Public pages never mount this: they show the archived image (WidgetEmbedView `shareView`).
  * - liveUpdates only in mode:'live' (badged, capped); snapshots never
  *   subscribe to anything.
  */
@@ -47,10 +51,10 @@ function ChartEmbed({
   // cutoff for anchorDate framing, so the window shows the anchor day plus
   // everything since. Never persisted; the toolbar toggle owns it.
   peekToNow = false,
-  // Per-embed settings sink: the embed toolbar's gear opens ChartPane's Chart
-  // Settings modal (via the imperative ref below) and every edit lands here, so
-  // it persists to the note's OWN params.settings — never the global blob.
-  onStoreSettings = null,
+  // Told after a settings edit made HERE (it was written to the main chart): the host re-freezes the archived image.
+  onLookEdited = null,
+  onSymbolChange = null,
+  onTfChange = null,
   // Wave 11 lane 11D: a trade-plan canvas can hold many chart cards at once, so it
   // passes `false` -- StockChart's speculative all-timeframe warm chain is the
   // fetch-herd class the multi-chart grid already turns off. Default TRUE: every
@@ -67,9 +71,37 @@ function ChartEmbed({
   const paneRef = useRef(null)
   useImperativeHandle(ref, () => ({
     openSettings: () => paneRef.current?.openSettings?.(),
+    openSymbolSearch: (text) => paneRef.current?.openSymbolSearch?.(text) === true,
   }), [])
+  const { ownChartSource, write } = useChartSurfaceSettings()
+  // One identity each: ChartPane is memoized on its props, and the host rebuilds these every render.
+  const doors = useRef(null)
+  doors.current = { onLookEdited, onSymbolChange, onTfChange }
+  const storeLook = useCallback((next) => { write(next); doors.current.onLookEdited?.() }, [write])
+  const changeSymbol = useCallback((sym) => doors.current.onSymbolChange?.(sym), [])
+  // a note keeps the native timeframes only; a custom favourite is told to the host as null, which says so
+  const changeTf = useCallback((tf) => doors.current.onTfChange?.(isNativeTf(String(tf)) ? tf : null), [])
   const anchorDay = tsToAnchorDay(params.to)
   const live = attrs?.mode === 'live'
+  const tf = params.tf || 'D'
+  // no timeframe door: the header shows the one timeframe this chart is on, and no menu
+  const lockedTfs = useMemo(() => [tf], [tf])
+  // Today's change, market cap or next earnings beside a chart frozen on an earlier day would be wrong facts.
+  const liveFacts = live || peekToNow || !anchorDay || anchorDay >= etTodayIso()
+  // The frame's own toolbar and LIVE badge sit just under this header, whatever its height (it scales with the chart's
+  // text size): the measured height is handed to the frame as a CSS variable.
+  const figureRef = useRef(null)
+  useLayoutEffect(() => {
+    const frame = figureRef.current?.closest('[data-widget-embed-view]')
+    const head = figureRef.current?.querySelector('[data-chrome="chart-head"]')
+    if (!frame) return undefined
+    const put = () => frame.style.setProperty('--embed-head-h', `${head ? Math.ceil(head.getBoundingClientRect().height) : 0}px`)
+    put()
+    if (!head || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(put)
+    ro.observe(head)
+    return () => ro.disconnect()
+  }, [phoneMode])
   // VIS-5 (issue 20): a line with a plan role is drawn in its role's colour (entry gold, stop --loss, target
   // --gain), the same language as the board and the plan panel; it was always the drawing's own gold.
   const rawAnnotations = attrs?.annotations
@@ -150,15 +182,20 @@ function ChartEmbed({
     // chart IS before it meets the chart's own controls.
     // `data-notebook-chart-embed` scopes the touch-tier tap floor for StockChart's mini
     // chrome (StockChart.module.css + IndicatorChip.module.css; wave 14 playbook fixes).
-    <div style={{ height: '100%' }} role="figure" aria-label={embedAutoCaption(attrs)} data-notebook-chart-embed="">
+    <div ref={figureRef} style={{ height: '100%' }} role="figure" aria-label={embedAutoCaption(attrs)} data-notebook-chart-embed="">
       <ChartPane
         ref={paneRef}
         sym={params.symbol}
-        tf={params.tf || 'D'}
-        density="mini"
-        showTfBar={false}
-        stored={params.settings || null}
-        onStore={onStoreSettings || noopStore}
+        tf={tf}
+        // a phone's compact header is the frame's own (WidgetEmbedView, S12)
+        density={phoneMode ? 'mini' : 'full'}
+        showTfBar={!phoneMode}
+        liveFacts={liveFacts}
+        onSymbolChange={onSymbolChange ? changeSymbol : undefined}
+        onTfChange={onTfChange ? changeTf : undefined}
+        tfCodes={onTfChange ? null : lockedTfs}
+        stored={ownChartSource}
+        onStore={storeLook}
         stockChartProps={stockChartProps}
       />
     </div>

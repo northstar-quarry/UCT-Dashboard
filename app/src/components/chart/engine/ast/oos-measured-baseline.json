@@ -57,10 +57,10 @@
   "high_engagement__20-ehlers-fisher-transform-cheatcountry.pine": {
     "outputs": 4,
     "refusals": [
-      "pine:offset-literal",
-      "pine:offset-literal",
-      "pine:offset-literal",
-      "pine:offset-literal"
+      "pine:state",
+      "pine:state",
+      "pine:state",
+      "pine:state"
     ],
     "flat": 0,
     "pair": 0,
@@ -104,12 +104,7 @@
   },
   "long_tail__03-heikin-ashi-lag-meter.pine": {
     "outputs": 4,
-    "refusals": [
-      "pine:builtin",
-      "pine:builtin",
-      "pine:builtin",
-      "pine:builtin"
-    ],
+    "refusals": [],
     "flat": 0,
     "pair": 0,
     "fillFlat": 0,

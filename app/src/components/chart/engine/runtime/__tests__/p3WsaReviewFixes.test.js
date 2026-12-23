@@ -193,6 +193,14 @@ describe('M2 — a write in a later comma segment or an inline arm is a mutation
 })
 
 describe('M3 — Pine 6 `bool` is never `na`', () => {
+  // ⭐⭐ ENGINE 135 (`hist-check-50`, b1 to b7) — an unmatched v6 `bool` block is `false`: the same script with that arm written.
+  // (`b == false` in place of the test, so an `na` cannot pass for it)
+  const drawsAsWritten = (src, written) => {
+    const told = (s) => s.replace(/plot\((\w+(?:\([^()]*\))?) \? 1 : 0\)/, 'plot($1 == false ? 5 : 7)')
+    const want = run(told(written))
+    expect(new Set(want).size).toBe(2)
+    expect(run(told(src))).toEqual(want)
+  }
   // `b == false` tells false from na: na compares false to everything here.
   it('⛔⛔ v6: an unmatched block-valued bool is FALSE, or refused by name — never na', () => {
     const b = build(`${v6}b = if close > 103\n    true\nplot(b == false ? 5 : 7)\n`)
@@ -208,9 +216,9 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
     const r = execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true, barTimes: BARS.map((x) => x.t) })
     expect(Array.from(r.outputs[0])).toEqual([5, 5, 5, 5, 7, 7, 7, 7])
   })
-  it('⛔⛔ v6: a name declared `bool` as the arm value — refused by name too', () => {
-    const r = refusalOf(`${v6}bool up = close > open\nb = if close > 103\n    up\nplot(b ? 1 : 0)\n`)
-    expect(r.message).toMatch(/bool/)
+  it('⛔⛔ v6: a name declared `bool` as the arm value is `false` where no arm matches', () => {
+    drawsAsWritten(`${v6}bool up = close > open\nb = if close > 103\n    up\nplot(b ? 1 : 0)\n`,
+      `${v6}bool up = close > open\nb = if close > 103\n    up\nelse\n    false\nplot(b ? 1 : 0)\n`)
   })
   it('⛔ CONTROL — v6: a NUMBER with no else still yields na (not refused)', () => {
     const out = run(`${v6}x = if close > 103\n    1.0\nplot(x)\n`)
@@ -268,9 +276,9 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
     expect(r.message).toMatch(/v6 bool is never `na`/)
   })
   // ⛔⛔ review 3 M-1b — a global `float x` must not type a function-local bool `x`
-  it('⛔⛔ M-1b: `x := if` on a local bool x shadowing a global float x', () => {
-    const r = refusalOf(`${v6}float x = 0.0\nf(v) =>\n    x = v > 100\n    x := if v > 102\n        true\n    x ? 1 : 0\nplot(f(close))\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+  it('⛔⛔ M-1b: `x := if` on a local bool x shadowing a global float x is the bool\'s `false`', () => {
+    drawsAsWritten(`${v6}float x = 0.0\nf(v) =>\n    x = v > 100\n    x := if v > 102\n        true\n    x ? 1 : 0\nplot(f(close))\n`,
+      `${v6}float x = 0.0\nf(v) =>\n    x = v > 100\n    x := if v > 102\n        true\n    else\n        false\n    x ? 1 : 0\nplot(f(close))\n`)
   })
   it('⛔⛔ M-1b: an arm reading the local bool x (a global float x elsewhere)', () => {
     const r = refusalOf(`${v6}float x = 0.0\nf(v) =>\n    x = v > 100\n    y = if v > 102\n        x\n    y ? 1 : 0\nplot(f(close))\n`)
@@ -303,9 +311,9 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
     expect(r.message).toMatch(/v6 bool is never `na`/)
   })
   // ⛔ re-review 2 L-4 — a declaration wins over a built-in of the same spelling
-  it('⛔ re-review 2 L-4: a shadowed built-in (`high = close > open`) is the member\'s bool, refused', () => {
-    const r = refusalOf(`${v6}high = close > open\nb = if close > 102\n    high\nplot(b ? 1 : 0)\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+  it('⛔ re-review 2 L-4: a shadowed built-in (`high = close > open`) is the member\'s bool, `false` where no arm matches', () => {
+    drawsAsWritten(`${v6}high = close > open\nb = if close > 102\n    high\nplot(b ? 1 : 0)\n`,
+      `${v6}high = close > open\nb = if close > 102\n    high\nelse\n    false\nplot(b ? 1 : 0)\n`)
   })
   // ⛔ re-review 2 L-5 — the SOURCE argument is resolved by name
   // (`ta.valuewhen` at top level carries the case: in an arm it meets conditional-history
@@ -327,17 +335,17 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
   // is not the arm's whole value. Its type is unknown, so it refuses (both readers).
   // (a value `switch`, and a function ending in a plain `switch`, are refused by the arm
   // lowering itself — "ends in a block" — before the classifier is asked)
-  it('⛔⛔ re-review 4: a value `switch` arm continued onto the next line refuses', () => {
-    const r = refusalOf(`${v6}x = switch\n    close > 104 => close\n          > open\nplot(x ? 1 : 0)\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`|ends in a block/)
+  it('⛔⛔ re-review 4: a value `switch` arm continued onto the next line is read whole', () => {
+    drawsAsWritten(`${v6}x = switch\n    close > 104 => close\n          > open\nplot(x ? 1 : 0)\n`,
+      `${v6}x = switch\n    close > 104 => close\n          > open\n    => false\nplot(x ? 1 : 0)\n`)
   })
   // ⛔⛔ C47 — a `switch <simple string param>` body lowers ONE arm's inline text per call
   // site. A CONTINUED arm's value is not that text, so `simpleSwitchShape` declines it and
   // the body is refused like any other unreadable switch — standalone and as an arm value.
   const C47_CONTINUED = 'f(simple string m) =>\n    switch m\n        "a" => close\n              > open\n        "b" => open\n              > close\n'
-  it('⛔⛔ re-review 4: a C47 `switch m` body whose arms continue onto the next line refuses as an arm value', () => {
-    const r = refusalOf(`${v6}${C47_CONTINUED}x = if close > 103\n    f("a")\nplot(x ? 1 : 0)\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`|ends in a block|block/)
+  it('⛔⛔ re-review 4: a C47 `switch m` body whose arms continue onto the next line is a bool arm value', () => {
+    drawsAsWritten(`${v6}${C47_CONTINUED}x = if close > 103\n    f("a")\nplot(x ? 1 : 0)\n`,
+      `${v6}${C47_CONTINUED}x = if close > 103\n    f("a")\nelse\n    false\nplot(x ? 1 : 0)\n`)
   })
   // ⭐ W34-I6a (intended, classified): the continuation lines sit at indent 14, not a multiple
   // of four, so by Pine's line-wrapping rule ("each wrapped line after the first can use any
@@ -395,13 +403,13 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
     expect(r.message).toMatch(/v6 bool is never `na`/)
   })
   // ⛔ re-review 3 rails (c) — a function ending in a block whose arms are bools
-  it('⛔⛔ re-review 3 (c): a function whose body ends in an `if` with bool arms refuses', () => {
-    const r = refusalOf(`${v6}f() =>\n    if close > 100\n        close > open\n    else\n        close < open\nx = if close > 104\n    f()\nplot(x ? 1 : 0)\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+  it('⛔⛔ re-review 3 (c): a function whose body ends in an `if` with bool arms is a bool', () => {
+    drawsAsWritten(`${v6}f() =>\n    if close > 100\n        close > open\n    else\n        close < open\nx = if close > 104\n    f()\nplot(x ? 1 : 0)\n`,
+      `${v6}f() =>\n    if close > 100\n        close > open\n    else\n        close < open\nx = if close > 104\n    f()\nelse\n    false\nplot(x ? 1 : 0)\n`)
   })
-  it('⛔⛔ re-review 3 (c): a function whose body ends in a `switch` with a bool arm refuses', () => {
-    const r = refusalOf(`${v6}f() =>\n    switch\n        close > 100 => close > open\n        => false\nx = if close > 104\n    f()\nplot(x ? 1 : 0)\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+  it('⛔⛔ re-review 3 (c): a function whose body ends in a `switch` with a bool arm is a bool', () => {
+    drawsAsWritten(`${v6}f() =>\n    switch\n        close > 100 => close > open\n        => false\nx = if close > 104\n    f()\nplot(x ? 1 : 0)\n`,
+      `${v6}f() =>\n    switch\n        close > 100 => close > open\n        => false\nx = if close > 104\n    f()\nelse\n    false\nplot(x ? 1 : 0)\n`)
   })
   it('⭐ re-review 3 M-1: a function ending in a numeric `switch` — v6 draws v5', () => {
     const body = 'f() =>\n    switch\n        close > 105 => close\n        close < 0 => open\nx = if close > 103\n    f()\nplot(x)\n'
@@ -427,13 +435,13 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
     })
   }
   // ⛔ a user function whose value is a bool stays refused (the inference only proves numbers)
-  it('⛔⛔ re-review 2 H-2: a user function returning a bool is refused as the arm value', () => {
-    const r = refusalOf(`${v6}f(v) => v > 104\nb = if close > 102\n    f(close)\nplot(b ? 1 : 0)\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+  it('⛔⛔ re-review 2 H-2: a user function returning a bool is `false` where no arm matches', () => {
+    drawsAsWritten(`${v6}f(v) => v > 104\nb = if close > 102\n    f(close)\nplot(b ? 1 : 0)\n`,
+      `${v6}f(v) => v > 104\nb = if close > 102\n    f(close)\nelse\n    false\nplot(b ? 1 : 0)\n`)
   })
-  it('⛔⛔ re-review 2 H-2: `input.bool` is a bool, refused', () => {
-    const r = refusalOf(`${v6}on = input.bool(true, "On")\nb = if close > 102\n    on\nplot(b ? 1 : 0)\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+  it('⛔⛔ re-review 2 H-2: `input.bool` is a bool, `false` where no arm matches', () => {
+    drawsAsWritten(`${v6}on = input.bool(true, "On")\nb = if close > 102\n    on\nplot(b ? 1 : 0)\n`,
+      `${v6}on = input.bool(true, "On")\nb = if close > 102\n    on\nelse\n    false\nplot(b ? 1 : 0)\n`)
   })
   // ⛔ review 3 L-3 — a ternary whose both branches are numbers is a number
   it('⛔ CONTROL — L-3: a numeric ternary arm is served (na where unmatched)', () => {

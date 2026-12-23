@@ -406,7 +406,7 @@ def judge_symbol(row: Mapping[str, Any], output: str, test: Mapping[str, Any], s
     if tf == ic.TF:
         closed = ic.closed_bars(sym, want, now, reader)
     else:
-        closed = dr.closed_only(list(reader(sym, tf, int(want)) or []), tf, now)
+        closed = dr.closed_only(list(reader(sym, tf, int(want)) or []), tf, now, sym)
     if not closed:
         return refused(R_NO_BARS, f"this server holds no closed bars for {sym}")
     day = ic._iso(closed[-1].get("t")) or closed[-1].get("t")

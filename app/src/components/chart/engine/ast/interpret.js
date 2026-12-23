@@ -61,6 +61,7 @@ import {
 // contract and `budget.test.js` proves it from a graph whose ENTRY is that file.
 import { assertBudget, REFUSALS as BUDGET_REFUSALS } from './budget.js'
 import { TRADINGVIEW_CLOSURES_FROM, TRADINGVIEW_UNAPPLIED_CLOSURES } from '../../../../lib/marketClock/tradingViewSession.js'
+import { isRequestLongPeriod, longPeriodBucket, requestedBarMoments } from '../requestPeriods.js'
 // ⭐⭐ Q-CLOSURE — the NYSE's full closures and the dataset's horizon (`sessionKeying`'s S2), read off the one calendar
 import { HOLIDAY_ROWS, EARLY_CLOSE_ROWS, horizon as calendarHorizon } from '../../../../lib/marketClock/sessionCalendar.js'
 import { EXACT_CMP, PINE_CMP, compareRange, compareNarrow, pineGt, pineLt, pineLe } from '../pineCompare.js'
@@ -74,6 +75,7 @@ import { barIndexVerdict, thresholdUnknown, readsBarIndex, readsRunningTotal, FI
 // `false` for every `clock` entry the moment tableVersion 2 declared five of
 // them `bool`. `sentence.js` imports only `parse.js`, so this adds no cycle.
 import { yieldsOf, SENTENCE_RULES } from './sentence.js'
+import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 
 // ⭐⭐ THE INDICATORS ARE NOT WRITTEN HERE. `indicators.js` is the maths the
 // CHART draws, and `api/services/indicator_compute.py` is the same maths on the
@@ -781,7 +783,8 @@ export function tfBucket(iso, code) {
   if (code === 'W') return isoWeekKey(iso)
   // ⭐ C47 — the calendar quarter: months 1–3, 4–6, 7–9, 10–12 (see
   // `TF_LIVE_RESAMPLABLE` for the two captures that witness it).
-  if (code === '3M') return `${iso.slice(0, 4)}-Q${Math.floor((Number(iso.slice(5, 7)) - 1) / 3) + 1}`
+  // ⭐⭐⭐ ENGINE 138 — with the half, the year, 4 / 5 / 10 sessions and the fortnight a request may name (`requestPeriods.js`)
+  if (isRequestLongPeriod(code)) return longPeriodBucket(iso, code)
   return iso.slice(0, 7)                             // YYYY-MM
 }
 
@@ -1065,6 +1068,239 @@ function sameColumn(a, b) {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false
   return true
+}
+
+/** ⭐⭐⭐ (engine 134) IS A `var` HELD FROM ITS LAST RESET HERE? A Pine document off the listing: the value of a `var` whose
+ *  last reset lies on the loaded bars is that reset carried forward, however far back it is. A formula's own
+ *  `accum(…, W)` IS a `W`-bar window by its declared sentence, and from the listing the listing pass carries the seed. */
+const heldFromReset = (opts) => !!opts && opts.varOriginAbsolute === true && opts.historyFromListing !== true
+/** How many bars a smoothed input (`ta.ema`, `ta.atr`, …) is given to forget where it started, in windows of its own: Wilder's
+ *  average keeps `(1 - 1/n) ^ (14 n)` = 8e-7 of its first value then, under `SEED_RESIDUAL_TOLERANCE`; `ema` less. */
+const SMOOTHED_WINDOWS = 14
+/** (engine 134) The first bar an input of a held value is settled on, from its tree: its lookback, and `SMOOTHED_WINDOWS` of every
+ *  smoother under it. ⚰️ MEASURED: `keltner-center-of-gravity-channel` copies `ta.atr(21)` on an event; copied on bar 25 it
+ *  was 1% off TradingView's and would have been held for 200 bars. A multi-state recurrence is never settled here. */
+function settledFrom(node) {
+  let smoothed = 0
+  const stack = [node]
+  const seen = new Set()
+  while (stack.length) {
+    const x = stack.pop()
+    if (!x || typeof x !== 'object' || seen.has(x)) continue
+    seen.add(x)
+    if (x.type === 'call' && own(MULTI_STATES, x.name)) return Infinity
+    if (x.type === 'call' && HOLE_CARRIED_CALLS.has(x.name)) smoothed = Math.max(smoothed, maxLookback(x))
+    if (Array.isArray(x.args)) stack.push(...x.args)
+  }
+  return maxLookback(node) + (SMOOTHED_WINDOWS - 1) * smoothed
+}
+/** The reads of a bar itself: known on every loaded bar, whatever the chart's first one is. */
+const OWN_BAR_READS = new Set(['open', 'high', 'low', 'close', 'volume', 'time', 'hl2', 'hlc3', 'ohlc4', 'hlcc4'])
+/** ⭐⭐⭐ (engine 134) THE BARS WHERE A READ HAS NO ANSWER ON THIS CHART, as a 0/1 column, or null: no value yet (an average before
+ *  its first window, a `var` nothing on these bars has set), or one its own masks withhold. Where a plot of the read
+ *  would show a number, the read is answered. Then operator by operator, as Pine reads them: `false and ?` is false, `true or ?`
+ *  is true, a test with no answer over two equal arms is that arm, and every other operator over `?` is `?`.
+ *  ⚰️ `close < ta.sma(close, 200) * 0.92` answered `false` on the 199 bars before that average exists, and a `var` it should
+ *  have moved was 20% off for 18 bars. `ctx`: `{valueOf(node) → column, atom(node) → 0/1 column or null, memo, warm: false
+ *  where a bar before this chart's first one does not count}`. */
+function unansweredMask(node, n, ctx) {
+  if (!node || node.type === 'num' || (node.type === 'series' && OWN_BAR_READS.has(node.name))) return null
+  if (ctx.memo.has(node)) return ctx.memo.get(node)
+  const col = (x) => toColumn(ctx.valueOf(x), n)
+  const answer = () => {
+    const pointwise = node.type === 'op' || (node.type === 'call' && own(POINTWISE, node.name))
+    if (!Array.isArray(node.args) || !(pointwise || node.type === 'offset')) return ctx.atom(node)
+    const kids = node.args.map((x) => unansweredMask(x, n, ctx))
+    if (node.type === 'offset') {
+      const early = ctx.warm !== false
+      if (kids[0] === null && !early) return null
+      const out = new Float64Array(n)
+      for (let i = 0; i < n; i++) out[i] = i < node.value ? (early ? 1 : 0) : (kids[0] !== null && kids[0][i - node.value]) ? 1 : 0
+      return out
+    }
+    if (kids.every((k) => k === null)) return null
+    const at = (k, i) => kids[k] !== null && kids[k][i] === 1
+    const out = new Float64Array(n)
+    if (node.name === '&&' || node.name === '||') {
+      const [a, b] = node.args.map(col)
+      const settles = node.name === '||'
+      const decided = (v) => (pineBool(v) === 1) === settles
+      for (let i = 0; i < n; i++) {
+        const u = at(0, i)
+        const w = at(1, i)
+        out[i] = (u && w) || (u && !decided(b[i])) || (w && !decided(a[i])) ? 1 : 0
+      }
+    } else if (node.name === '?:' && kids.length === 3) {
+      const [t, a, b] = node.args.map(col)
+      for (let i = 0; i < n; i++) {
+        if (!at(0, i)) out[i] = at(pineBool(t[i]) ? 1 : 2, i) ? 1 : 0
+        else out[i] = at(1, i) || at(2, i) || a[i] !== b[i] ? 1 : 0
+      }
+    } else for (let i = 0; i < n; i++) out[i] = kids.some((k) => k !== null && k[i]) ? 1 : 0
+    return out
+  }
+  const mask = answer()
+  ctx.memo.set(node, mask)
+  return mask
+}
+/** Where the pass keeps `heldColumn`'s answers: one map for a `var` that starts from a number, one for the rest (`restatedReset`
+ *  tells them apart, so one body under both is two answers). */
+const resetsKey = (seed) => (seed && seed.type === 'num' && Number.isFinite(seed.value) ? 'held' : 'held:na')
+/** What `heldColumn` answered for this recurrence on these bars: `{held, lost}`. The pass keeps it once a body, so it is run only
+ *  where no tree of the pass has asked yet. */
+function resetsOf(node, bars, inputs, budget, scalars, opts) {
+  const rec = RECURRENCES[node.name]
+  const body = node.args[rec.body]
+  const kept = opts.switchedKept instanceof Map ? opts.switchedKept : null
+  const known = () => { const m = kept && kept.get(resetsKey(node.args[rec.seed])); const b = m && m.get(bars); return b && b.get(body) }
+  let got = known()
+  if (got === undefined || got === null) {
+    const lost = toColumn(interpretOnce(node, bars, inputs, budget, scalars, { ...opts, crossMemo: undefined, probeBase: undefined, siteOverride: undefined,
+      chartClockSink: undefined, withheldBarsSink: undefined, stepSink: undefined, prefixProbe: undefined, lostOnly: node }), bars.length)
+    got = known() || { held: null, lost: lost.some((v) => v === 1) ? lost : null }
+  }
+  return got
+}
+/** ⭐⭐ (engine 134) THE BARS OF A READ THAT HANG ON A `var` WHOSE LAST RESET IS FOLLOWED BY SOMETHING WITH NO ANSWER (`heldColumn`'s
+ *  `lost`), as a 0/1 column, or null: the `var`'s own such bars, then `unansweredMask`'s walk up the tree, so a flag reaches
+ *  only the bars that read it. (The tree's whole lookback instead blanked 250 bars of a SuperTrend for 9 unknown ones.) */
+function lostMask(tree, bars, inputs, budget, scalars, opts, valueOf) {
+  const n = bars.length
+  const store = opts.switchedKept instanceof Map ? opts.switchedKept : new Map()
+  if (!store.has('lost')) store.set('lost', new Map())
+  const kept = store.get('lost')
+  if (!kept.has(bars)) kept.set(bars, new Map())
+  const ctx = { valueOf, memo: kept.get(bars), atom: (node) => {
+    if (node.type !== 'call' || !Array.isArray(node.args)) return null
+    if (own(RECURRENCES, node.name)) return resetsOf(node, bars, inputs, budget, scalars, opts).lost
+    // a window over it: every bar whose window holds one
+    const out = new Float64Array(n)
+    let any = false
+    for (const x of node.args) {
+      const kid = unansweredMask(x, n, ctx)
+      if (kid === null) continue
+      const reach = Math.max(0, maxLookback(node) - maxLookback(x))
+      let last = -Infinity
+      for (let i = 0; i < n; i++) { if (kid[i]) last = i; if (i - last <= reach) { out[i] = 1; any = true } }
+    }
+    return any ? out : null
+  }, warm: false }
+  return unansweredMask(tree, n, ctx)
+}
+/** ⭐⭐⭐ (engine 134) FOR EACH BAR, THE NEWEST ONE AT OR BEFORE IT WHERE SOMETHING A STEP READS IS NOT SETTLED on these bars (-1:
+ *  none). A reset proves nothing carried from before it reaches the value; it does not prove what the reset wrote, nor
+ *  that an event since was seen. So a value is held from bar `r` only when this answers less than `r`.
+ *  ⛔ WHY IT CANNOT BE LEFT TO THE TREE'S OWN MASKS: each withholds the bars within `maxLookback` of an unknown one, and a
+ *  held value reaches further back than that. `unknown` asks less: the newest bar where a read has no answer here at all
+ *  (`unansweredMask`), so that a test over it is not `false` there. `read`: the subtrees a step reads that hold no running
+ *  value, with their columns. Another `var` read as it is counts as settled wherever it is itself held (`resetsOf`). */
+function lastUnsettled(read, bars, inputs, budget, scalars, opts, valueOf) {
+  const n = bars.length
+  const bad = new Float64Array(n)
+  const unknown = new Float64Array(n)
+  // one memo for every question of this kind the pass asks: they differ in the node alone (without it each small read rebuilt
+  // the clock's columns, half the time of a 1,000-bar script)
+  const store = opts.switchedKept instanceof Map ? opts.switchedKept : new Map()
+  if (!store.has('asked')) store.set('asked', new Map())
+  const memos = store.get('asked')
+  if (!memos.has(bars)) memos.set(bars, new Map())
+  const asked = { ...opts, crossMemo: memos.get(bars), probeBase: undefined, prefixProbe: undefined, siteOverride: undefined,
+    chartClockSink: undefined, withheldBarsSink: undefined, stepSink: undefined, barIndexAbsolute: true }
+  // ⛔ A drawing is not held to a plot's "bar before the chart" rule (`varOriginOnly`), so what its reads ANSWER is not either
+  // (it took a right `✦ OB` label off `artemis-oscillator-pro`'s graded capture); what a reset may HOLD for ever is.
+  const strict = { ...asked, varOriginOnly: undefined }
+  const heldOf = (node) => (node.type === 'call' && own(RECURRENCES, node.name) ? resetsOf(node, bars, inputs, budget, scalars, asked).held : null)
+  // one answer per node and question: the `var`s of a document read the same few inputs
+  const maskOf = (node, column, how) => {
+    const name = how === strict ? 'masks:strict' : 'masks'
+    if (!store.has(name)) store.set(name, new Map())
+    if (!store.get(name).has(bars)) store.get(name).set(bars, new Map())
+    const byNode = store.get(name).get(bars)
+    if (!byNode.has(node)) {
+      byNode.set(node, [withheldReadMask(node, bars, inputs, budget, scalars, how, column),
+        treeReadsSym(node) ? symAlignmentMask(node, bars, asked) : null].filter(Boolean))
+    }
+    const masks = byNode.get(node)
+    return (i) => masks.some((m) => m[i])
+  }
+  if (!store.has('unanswered')) store.set('unanswered', new Map())
+  const kept = store.get('unanswered')
+  if (!kept.has(bars)) kept.set(bars, new Map())
+  const ctx = { valueOf, memo: kept.get(bars), atom: (node) => {
+    const column = toColumn(valueOf(node), n)
+    const held = heldOf(node)
+    const masked = maskOf(node, column, asked)
+    const reach = maxLookback(node)
+    const out = new Float64Array(n)
+    for (let i = 0; i < n; i++) out[i] = !(held !== null && Number.isFinite(held[i])) && (masked(i) || (i < reach && Number.isNaN(column[i]))) ? 1 : 0
+    return out
+  } }
+  for (const [node, column] of read) {
+    if (!node || node.type === 'num') continue
+    const held = heldOf(node)
+    const from = settledFrom(node)
+    const masked = from >= n ? () => true : maskOf(node, column, strict)
+    const lost = unansweredMask(node, n, ctx)
+    for (let i = 0; i < n; i++) {
+      if (lost !== null && lost[i]) unknown[i] = 1
+      if ((i < from || masked(i)) && !(held !== null && Number.isFinite(held[i]))) bad[i] = 1
+    }
+  }
+  for (const col of [bad, unknown]) {
+    let last = -1
+    for (let i = 0; i < n; i++) { if (col[i]) last = i; col[i] = last }
+  }
+  return { unsettled: bad, unknown }
+}
+/** ⭐⭐ (engine 134) `event and price != last ? price : last` IS `event ? price : last`: after the event the value is `price` either
+ *  way, so the event is a reset though its test reads the value. Returns that body, or null for any other. ⛔ Only from a
+ *  seed that is a number: from `na` the comparison is false for ever. Where `price` is `na` the two differ, so the caller
+ *  holds nothing from there to the next event (`heldColumn`: a number or nothing). */
+function restatedReset(body, seed, bind, reads, same) {
+  if (resetsKey(seed) !== 'held') return null
+  const isSelf = (x) => !!x && x.type === 'series' && x.name === bind
+  if (!body || body.type !== 'op' || body.name !== '?:' || !Array.isArray(body.args) || body.args.length !== 3) return null
+  const parts = []
+  const split = (x) => { if (x && x.type === 'op' && x.name === '&&') x.args.forEach(split); else parts.push(x) }
+  let price = body
+  // `if a` around `if b`: both hold, and either one's other arm keeps the value
+  while (price && price.type === 'op' && price.name === '?:' && price.args.length === 3 && isSelf(price.args[2])) {
+    split(price.args[0])
+    price = price.args[1]
+  }
+  if (price === body || reads(price)) return null
+  const moved = (x) => !!x && x.type === 'op' && x.name === '!=' && x.args.length === 2
+    && ((isSelf(x.args[0]) && same(x.args[1], price)) || (isSelf(x.args[1]) && same(x.args[0], price)))
+  const rest = parts.filter((x) => !moved(x))
+  if (!rest.length || rest.length === parts.length || rest.some(reads)) return null
+  const event = rest.reduce((a, b) => ({ type: 'op', name: '&&', args: [a, b] }))
+  return { type: 'op', name: '?:', args: [event, price, { type: 'series', name: bind }] }
+}
+
+/** ⭐⭐ (engine 134, coordinator ruling 2026-12-22) `max(a, <the time of the symbol's first bar>)`, or null: `{a, time}`. The symbol's
+ *  first bar is never later than the oldest bar loaded, so where `a` is at or past THAT bar's time the answer is `a`;
+ *  before it, nothing here can say. ⛔ `min` has no such rule: it answers the first bar's own time, which is unknown.
+ *  The first bar's time is a `var` seeded with the bar's time that nothing but `barstate.isfirst` writes, with that time. */
+export function firstBarTimeFloor(n) {
+  if (!n || n.type !== 'call' || n.name !== 'max' || !Array.isArray(n.args) || n.args.length !== 2) return null
+  const isTime = (x) => !!x && ((x.type === 'series' && x.name === 'time')
+    || (x.type === 'op' && x.name === '*' && Array.isArray(x.args) && x.args.length === 2 && isTime(x.args[0])
+      && x.args[1].type === 'num' && x.args[1].value > 0))
+  const firstTime = (x) => {
+    if (!x || x.type !== 'call' || !own(RECURRENCES, x.name) || !Array.isArray(x.args)) return null
+    const rec = RECURRENCES[x.name]
+    const seed = x.args[rec.seed]
+    const body = x.args[rec.body]
+    const isSelf = (y) => !!y && y.type === 'series' && y.name === rec.binds
+    if (!isTime(seed)) return null
+    if (isSelf(body)) return seed
+    return body && body.type === 'op' && body.name === '?:' && Array.isArray(body.args) && body.args.length === 3
+      && body.args[0] && body.args[0].type === 'series' && body.args[0].name === 'isfirst' && isSelf(body.args[2])
+      && JSON.stringify(body.args[1]) === JSON.stringify(seed) ? seed : null
+  }
+  const right = firstTime(n.args[1])
+  const time = right || firstTime(n.args[0])
+  return time ? { a: right ? n.args[0] : n.args[1], time } : null
 }
 
 /** Which arm of `event ? a : b` starts a running value afresh (1 or 2), or null: the test reads no running value, and exactly
@@ -6246,12 +6482,12 @@ export function dailyReadKey(node) {
 
 /** The tree with each top-level daily read replaced by a leaf (path copy: every other node keeps its identity, so the
  *  pass's memo still shares them). The same read written twice is one leaf and one column. `reads`: [{node, name}],
- *  one per distinct read, in walk order. */
-function withDailyLeaves(tree, reads) {
+ *  one per distinct read, in walk order. `is` / `holds`: which reads (a month read on a weekly chart is another kind). */
+function withDailyLeaves(tree, reads, is = isDailyRead, holds = treeReadsDaily) {
   const named = new Map()
   const visit = (n) => {
     if (!n || typeof n !== 'object') return n
-    if (isDailyRead(n)) {
+    if (is(n)) {
       const key = dailyReadKey(n)
       let name = named.get(key)
       if (name === undefined) {
@@ -6261,7 +6497,7 @@ function withDailyLeaves(tree, reads) {
       }
       return { type: 'series', name }
     }
-    if (!Array.isArray(n.args) || !treeReadsDaily(n)) return n
+    if (!Array.isArray(n.args) || !holds(n)) return n
     return { ...n, args: n.args.map(visit) }
   }
   return visit(tree)
@@ -6344,12 +6580,93 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
   return col
 }
 
+// ─── ⭐⭐⭐ (2026-12-22) A FORMULA'S MONTH ON A WEEKLY CHART IS THE CALENDAR MONTH: `tf(x, 'M')` ───────────────────────────
+//
+// A week does not end when its month does, so months grouped from the chart's own weeks ran from Friday to Friday. The caller
+// hands the DAYS (`opts.monthDays = {bars, symbols}`: the chart's symbol, and each symbol a `sym` around such a read names)
+// and the read is computed on them exactly as on a daily chart; each week shows what its last held day shows there. No days
+// handed: the weeks are grouped as before, on every bar, and the chart says so (`monthsOnWeeks.js`). A week whose days are not
+// held has no value, nor has a bar within the tree's reach of one. ⛔ Only a formula's `tf`: Pine's reads keep their own
+// rule. Python twin: `ast_interpret._interpret_months_on_days`. The script lane's: `scriptColumns.js::monthsOnDays`.
+const isMonthRead = (n) => !!n && typeof n === 'object' && n.type === 'tf' && String(n.value) === 'M'
+
+/** Whose months this tree reads: `''` the chart's own symbol, else the ticker of the `sym` around the read. Sorted. */
+export function monthReadSymbols(tree) {
+  const out = new Set()
+  const stack = [[tree, '']]
+  while (stack.length) {
+    const [n, who] = stack.pop()
+    if (!n || typeof n !== 'object') continue
+    if (isMonthRead(n)) out.add(who)
+    const under = n.type === 'sym' && typeof n.value === 'string' ? n.value.trim().toUpperCase() : who
+    if (Array.isArray(n.args)) for (const a of n.args) stack.push([a, under])
+  }
+  return [...out].sort()
+}
+
+/** Does this tree read a month of the bars IN HAND (not inside another read, whose own pass places it)? */
+function readsMonthHere(tree) {
+  const stack = [tree]
+  while (stack.length) {
+    const n = stack.pop()
+    if (!n || typeof n !== 'object') continue
+    if (isMonthRead(n)) return true
+    if (!SCOPE_TYPES.has(n.type) && Array.isArray(n.args)) for (const a of n.args) stack.push(a)
+  }
+  return false
+}
+
+/** The days handed for the bars in hand, on a weekly chart; null: the weeks are grouped. */
+function monthDaysOf(opts) {
+  const d = opts && opts.monthDays
+  return d && String(opts.tf).toUpperCase() === 'W' && Array.isArray(d.bars) && d.bars.length ? d : null
+}
+
+function interpretMonthsOnDays(ast, bars, inputs, budget, scalars, opts) {
+  assertSymPlacement(ast, refuse)
+  const days = monthDaysOf(opts).bars
+  const chart = Array.isArray(bars) ? bars : []
+  const lastDay = new Map()                         // each week's last held day
+  days.forEach((d, j) => { const iso = isoDay(d && d.t); if (iso) lastDay.set(tfBucket(iso, 'W'), j) })
+  const at = chart.map((b) => { const iso = isoDay(b && b.t); const j = iso ? lastDay.get(tfBucket(iso, 'W')) : undefined; return j === undefined ? -1 : j })
+  const reads = []
+  const leafTree = withDailyLeaves(ast, reads, isMonthRead, readsMonthHere)
+  const memo = opts.crossMemo instanceof Map ? opts.crossMemo : null
+  let dayMemo
+  if (memo) {
+    dayMemo = memo.get('tf\u0001M\u0001days')
+    if (!(dayMemo instanceof Map)) { dayMemo = new Map(); memo.set('tf\u0001M\u0001days', dayMemo) }
+  }
+  const columns = Object.create(null)
+  for (const { node, name } of reads) {
+    const col = toColumn(interpret(node, days, inputs, budget, scalars, {
+      ...opts, tf: DAILY_READ, monthDays: undefined, symbols: undefined, frames: undefined, [DAILY_READ_COLUMNS]: undefined,
+      newestBarIsForming: null, historyFromListing: undefined, listingStart: undefined, barIndexAbsolute: undefined,
+      lowerTf: undefined, prefixProbe: undefined, probeBase: undefined, crossMemo: dayMemo, chartClockSink: new Map(),
+      withheldBarsSink: undefined }), days.length)
+    columns[name] = Float64Array.from(at, (j) => (j >= 0 ? col[j] : NaN))
+  }
+  const out = toColumn(interpret(leafTree, bars, inputs, budget, scalars, { ...opts, [DAILY_READ_COLUMNS]: { bars: chart, columns } }), chart.length)
+  const col = Float64Array.from(out)
+  const reach = maxLookback(leafTree)
+  for (const c of Object.values(columns)) {
+    let last = -Infinity
+    for (let i = 0; i < chart.length; i++) {
+      if (!Number.isFinite(c[i])) last = i
+      if (i - last <= reach) col[i] = NaN
+    }
+  }
+  return col
+}
+
 export function interpret(ast, bars, inputs, budget, scalars, opts) {
   if (!_constantFastPathOff && ast && ast.type === 'num' && typeof ast.value === 'number' && Number.isFinite(ast.value)
     && Array.isArray(bars) && noOwnKeys(inputs)) return toColumn(ast.value, bars.length)
-  if (readsSwitchedState(ast)) opts = withSwitchedKept(opts)
+  if (readsSwitchedState(ast) || heldFromReset(opts)) opts = withSwitchedKept(opts)
   // ⭐⭐ U-DAILY — a tree that reads a daily value is evaluated by the one function that places it (see above)
   if (treeReadsDaily(ast)) return interpretDailyReads(ast, bars, inputs, budget, scalars, opts)
+  // (2026-12-22) and a month read on a weekly chart, on the days inside each week
+  if (monthDaysOf(opts) && readsMonthHere(ast)) return interpretMonthsOnDays(ast, bars, inputs, budget, scalars, opts)
   // ⭐ C36 — a tree whose `time(<timeframe>)` / `time_close(<timeframe>)` cannot
   // be answered on THIS chart at all (it is not daily, its daily bars include one
   // weekend day but not the other, …) is withheld whole and NAMED before it is
@@ -6364,10 +6681,13 @@ export function interpret(ast, bars, inputs, budget, scalars, opts) {
   return withLowerTfWithheld(ast, bars, withReadsWithheld(ast, bars, out, inputs, budget, scalars, opts), opts)
 }
 
-/** The supply for one lower-timeframe code, or null when the caller gave none:
- *  `{bars: intraday bars, groups(chartBars, reach) → (number[]|null)[]}`. */
-function lowerSupplyOf(opts, code) {
+/** The supply for one lower-timeframe read, or null when the caller gave none:
+ *  `{bars: intraday bars, groups(chartBars, reach) → (number[]|null)[]}`.
+ *  ⭐ "closes only": null too for a child that reads anything but `close` (`lowerTfProven.js`). */
+function lowerSupplyOf(opts, node) {
   const all = opts && opts.lowerTf
+  const code = String(node.value)
+  if (all && lowerTfSeriesUnproven(node.args[0])) return null
   const sup = all && typeof all === 'object' && Object.prototype.hasOwnProperty.call(all, code) ? all[code] : null
   return sup && Array.isArray(sup.bars) && sup.bars.length && typeof sup.groups === 'function' ? sup : null
 }
@@ -6421,7 +6741,7 @@ export function lowerTfMask(tree, bars, opts) {
   // ⛔ NO `try` (`budget.test.js`): a refusal here must reach the caller as itself.
   const rootReach = maxLookback(tree)
   for (const a of nodes) {
-    const sup = lowerSupplyOf(opts, String(a.value))
+    const sup = lowerSupplyOf(opts, a)
     if (!sup) { mask.fill(1); return mask }
     let reach = Math.max(0, rootReach - maxLookback(a))
     if (!Number.isFinite(reach)) reach = n
@@ -6996,7 +7316,7 @@ export const RCI_LEFT_EDGE = 'rci:left-edge'
  *  runtime lane declines a column it blanks whole by it. Python twin `ast_interpret.VWAP_BEFORE_FIRST_ANCHOR`. */
 export const VWAP_BEFORE_FIRST_ANCHOR = 'vwap:before-first-anchor'
 /** The bars before a carried `var` is known here, the rest drawn (`varOriginMask`; every bar: `var-origin:window`). */
-const VAR_ORIGIN_BARS = 'var-origin:bars'
+export const VAR_ORIGIN_BARS = 'var-origin:bars'
 /** ⭐⭐ ENGINE 56 — the two per-bar withholding codes this engine adds, ONE spelling each:
  *  the chart-clock channel names them (`CHART_CLOCK_WITHHELD`), the runtime lane refuses by
  *  the same string, and the member door shows it. */
@@ -7152,7 +7472,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
   // minutes on a 15 minute chart). The table is keyed by code and handed the chart's timeframe, not the read's, so the
   // sentence names the period kinds rather than one of them.
   'request:htf-first-period-partial': () => 'This indicator reads a higher-timeframe value (a week, a month, or a '
-    + 'longer intraday bar) with `request.security` (look-ahead off). This chart\'s history does not begin at the '
+    + 'longer intraday bar) with `request.security` (look-ahead off). This chart\'s history is not known to begin at the '
     + 'symbol\'s listing, and its first bar is not certainly the first bar of its period, so the first period\'s value '
     + 'would be built from only part of that period. The bars that would show it, or a value built from it, are '
     + 'withheld rather than drawn from part of a period; every other bar is drawn, and so is a value read from the '
@@ -7195,7 +7515,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'taken after the close of a bar that does not end its period.',
   // ⭐⭐ C45 — `bar_index` (see `barIndexMask`).
   'bar-index:window': () => '`bar_index` counts bars from the first bar of the symbol\'s history on '
-    + 'TradingView. This chart\'s loaded bars start later, so its count is lower by a number of bars it '
+    + 'TradingView. This chart\'s loaded bars are not known to start there, so its count may be lower by a number of bars it '
     + 'cannot know (measured: capture `vw-offset-na-spy-1d-2026-09-30` reads 8175 on the bar a 300-bar window '
     + 'calls 0). A value that depends on the count itself — a plotted `bar_index`, `bar_index % n`, a test '
     + 'against one exact bar — would not be TradingView\'s, so everything this indicator draws from such a '
@@ -7203,7 +7523,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + '(`bar_index - bar_index[5]`) or places a drawing on a bar is drawn. On a daily chart whose bars start '
     + 'at the symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the listing.',
   'bar-index:early-bars': () => 'A test of `bar_index` against a fixed number (`bar_index > 100`) is answered '
-    + 'here only where TradingView\'s longer history cannot change the answer. This chart\'s count is lower '
+    + 'here only where TradingView\'s longer history cannot change the answer. This chart\'s count may be lower '
     + 'than TradingView\'s by an unknown number of bars: where the test is already true here it is true '
     + 'there, and where it is false here it may not be. What this indicator draws from such a test is '
     + 'withheld on those early bars of the loaded history (and as far forward as the script reads back to '
@@ -7212,8 +7532,8 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
   // `ta.obv`, `ta.pvt`, `ta.wad`, `ta.accdist`, `ta.nvi`, `ta.pvi`, which are built from it).
   'running-total:window': () => 'A running total — `ta.cum`, and `ta.obv`, `ta.pvt`, `ta.wad`, '
     + '`ta.accdist`, `ta.nvi` and `ta.pvi`, which are built from it — adds up every bar since the first '
-    + 'bar of the symbol\'s history on TradingView. This chart\'s loaded bars start later, so the total here '
-    + 'is missing everything before them (measured: capture `vw-bar-counters-spy-1-2026-10-02` reads '
+    + 'bar of the symbol\'s history on TradingView. This chart\'s loaded bars are not known to start there, so the total here '
+    + 'may be missing everything before them (measured: capture `vw-bar-counters-spy-1-2026-10-02` reads '
     + '`ta.cum(1)` as 11,761 on the bar this chart would show as 1). A value that depends on the total '
     + 'itself would not be TradingView\'s, so everything this indicator draws from it is withheld on this '
     + 'chart rather than drawn wrong. What compares the total with itself a few bars earlier, or with its '
@@ -7221,14 +7541,14 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'settle it: nothing to capture — bars reaching the listing.',
   'running-total:early-bars': () => 'A test of a running count (`ta.cum(1) < 16`) against a fixed number '
     + 'is answered here only where TradingView\'s longer history cannot change the answer. This chart\'s '
-    + 'count is lower than TradingView\'s by an unknown number of bars: where the test is already true here '
+    + 'count may be lower than TradingView\'s by an unknown number of bars: where the test is already true here '
     + 'it is true there, and where it is false here it may not be. What this indicator draws from such a '
     + 'test is withheld on those early bars of the loaded history (and as far forward as the script reads '
     + 'back to them); the rest is drawn. What would settle it: nothing to capture — bars reaching the '
     + 'listing.',
   // ⭐⭐ 2026-11-09 — `barstate.isfirst` (`barIndexShift.js::FIRST_BAR_LEAVES`).
   'bar-index:first-bar': () => '`barstate.isfirst` is true on the first bar of the symbol\'s history on '
-    + 'TradingView. This chart\'s loaded bars start later, so its first bar is not that bar (measured: capture '
+    + 'TradingView. This chart\'s loaded bars are not known to start there, so its first bar may not be that bar (measured: capture '
     + '`vw-bar-origin-spy-1d-300-2026-10-02` reads `barstate.isfirst` false on the bar this chart loads first, '
     + 'and `ta.barssince(barstate.isfirst)` 8,177 where this chart would count 0). It is false on every later '
     + 'bar on both platforms and is drawn there; what this indicator draws from it on the first bar, and as far '
@@ -7236,7 +7556,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'at the symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the listing.',
   // ⭐⭐ 2026-11-09 — a `var` that began before the loaded bars (`varOriginMask`).
   'var-origin:window': () => 'A `var` is set once, on the first bar of the symbol\'s history on '
-    + 'TradingView, and carried forward from there. This chart\'s loaded bars start later, so a `var` that '
+    + 'TradingView, and carried forward from there. This chart\'s loaded bars are not known to start there, so a `var` that '
     + 'keeps the value it was first given (`var first = time`, `var anchor = close`) or keeps counting '
     + '(`var n = 0; n += 1`) holds a number this chart cannot know (measured: capture '
     + '`vw-bar-origin-spy-1d-300-2026-10-02` reads `var first_time = time` as the listing day, 1993-01-29, '
@@ -7245,7 +7565,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'chart whose bars start at the symbol\'s listing it draws. What would settle it: nothing to capture — '
     + 'bars reaching the listing.',
   'var-origin:bars': () => 'A `var` is carried forward from the first bar of the symbol\'s history on '
-    + 'TradingView. This chart reads it from its own loaded bars, which start later: on a bar where the '
+    + 'TradingView. This chart reads it from its own loaded bars, which are not known to start there: on a bar where the '
     + '`var` was last set (or reset) inside those bars it is TradingView\'s value and is drawn; on a bar where '
     + 'it still holds what it held before them (`if close > open * 1.03` / `level := high`, on a stretch with '
     + 'no such bar; a count that has not reset yet) it is not known here, and what this indicator draws from it '
@@ -7257,8 +7577,8 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'read the last `length` values of their source that are not `na`, reaching back past every gap, and fewer '
     + 'while fewer exist (measured from the listing on NYSE:RDDT and AMEX:SPY 1D, captures '
     + '`vw-cs2-holed-highest-*-2026-11-15` and `vw-cs2-holed-highestbars-rddt-1d-2026-11-15`). This '
-    + 'chart\'s loaded bars start after the symbol\'s listing, so where the source has fewer than `length` such '
-    + 'values in them the window would reach bars this chart does not hold, and what this indicator draws from '
+    + 'chart\'s loaded bars are not known to start at the symbol\'s listing, so where the source has fewer than `length` such '
+    + 'values in them the window may reach bars this chart does not hold, and what this indicator draws from '
     + 'it is withheld on those bars rather than drawn from a shorter window. On a chart whose bars start at the '
     + 'symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the listing.',
   // ⭐⭐ ENGINE 57 — `ta.stoch` (`builtinWitnessMask`).
@@ -7273,8 +7593,8 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
   // source that starts `na` on this chart.
   [STOCH_LEFT_EDGE]: () => 'TradingView\'s `ta.stoch` reads the last `length` values of its high and low that are '
     + 'not `na`, and keeps its previous value where it has none; that is measured from the symbol\'s listing. This '
-    + 'chart\'s loaded bars start later, so where fewer than `length` such values exist here — the first bars of a '
-    + 'source that is warming up on this chart, such as `ta.stoch(rsi, rsi, rsi, 14)` — TradingView also reads '
+    + 'chart\'s loaded bars are not known to start there, so where fewer than `length` such values exist here — the first bars of a '
+    + 'source that is warming up on this chart, such as `ta.stoch(rsi, rsi, rsi, 14)` — TradingView may also read '
     + 'values from before the loaded bars, which this chart does not hold. What this indicator draws from it on '
     + 'those bars is withheld rather than drawn from a shorter window, and so is each bar that reads them within '
     + 'the indicator\'s own lookback, or every later bar where a value read from them is kept for good (such as '
@@ -7283,9 +7603,9 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'symbol\'s listing it draws. What would settle it: nothing to capture — bars reaching the '
     + 'listing.',
   [RCI_LEFT_EDGE]: () => 'TradingView\'s `ta.rci` ranks an `na` of its source inside the window as the lowest '
-    + 'value; that is measured from the symbol\'s listing. This chart\'s loaded bars start later, so where the '
+    + 'value; that is measured from the symbol\'s listing. This chart\'s loaded bars are not known to start there, so where the '
     + 'window reaches the first bars of a source that is warming up on this chart, such as '
-    + '`ta.rci(ta.sma(close, 5), 10)`, TradingView has values there and this chart has `na`. What this indicator '
+    + '`ta.rci(ta.sma(close, 5), 10)`, TradingView may have values there and this chart has `na`. What this indicator '
     + 'draws from it on those bars is withheld rather than ranked differently, and so is each bar that reads them '
     + 'within the indicator\'s own lookback, or every later bar where a value read from them is kept for good '
     + '(such as `ta.valuewhen` or `ta.cum`); later bars are drawn (a smoother that carries its value forward, '
@@ -7679,18 +7999,18 @@ function nameChartClock(opts, codes, tf) {
   if (!sink || typeof sink.set !== 'function') return
   // ⭐⭐ (coordinator ruling 2026-11-20) on a chart that DOES start at the listing, on a timeframe the listing does not
   // serve yet (`opts.listingStart`: weekly / monthly, `listingSeed.listingStartOf`), a note that says "this chart's loaded
-  // bars start later" is FALSE; the true sentence is said instead (`LISTING_UNVERIFIED_NOTE`)
+  // bars are not known to start there" is FALSE; the true sentence is said instead (`LISTING_UNVERIFIED_NOTE`)
   for (const code of codes) sink.set(code, chartClockSentence(code, tf, opts))
 }
 
 /** The sentence a named withholding says on this chart: the table's, or, where the chart starts at the listing and is
- *  not served from it and the table's sentence says it starts later, `LISTING_UNVERIFIED_NOTE`. The ONE resolver. */
+ *  not served from it and the table's sentence says it is not known to, `LISTING_UNVERIFIED_NOTE`. The ONE resolver. */
 export function chartClockSentence(code, tf, opts) {
   const atListing = !!opts && opts.listingStart === true && opts.historyFromListing !== true
   return atListing && LISTING_LATER_NOTES.includes(code) ? LISTING_UNVERIFIED_NOTE(tf) : CHART_CLOCK_WITHHELD[code](tf)
 }
 
-/** ⭐⭐ (2026-11-20) THE NOTES WHOSE SENTENCE SAYS THE CHART'S LOADED BARS START AFTER THE LISTING. On a chart that starts
+/** ⭐⭐ (2026-11-20) THE NOTES WHOSE SENTENCE SAYS THE CHART'S LOADED BARS ARE NOT KNOWN TO START AT THE LISTING. On a chart that starts
  *  at the listing and is not served from it (`opts.listingStart`), each one is replaced by `LISTING_UNVERIFIED_NOTE`.
  *  ⛔ A new note of this kind joins here; `listingStatement.test.js` holds the list to the table's own sentences. */
 export const LISTING_LATER_NOTES = Object.freeze(['bar-index:window', 'bar-index:early-bars', 'running-total:window',
@@ -8274,16 +8594,46 @@ const keepsItself = (body, bind, inputs) => !!body && ((body.type === 'series' &
     && body.args[0].type === 'series' && body.args[0].name === bind
     && (body.args.length < 2 || seedBarInvariant(body.args[1], inputs))))
 
+/** ⭐ PERF — ONE ANSWER PER NODE PER PASS, in the pass's own store (`opts.switchedKept`; none handed in, none kept). A drawn value
+ *  is asked its masks twice: `interpret` as it evaluates it, then the object lane for the named reasons
+ *  (`objectColumns.js::withPeriodAnchorMask`), which holds no memo and ran everything again. ⛔ Never for a probe or an
+ *  overridden run, whose columns are not the tree's own; kept apart by the bars and by every option that can move a read
+ *  inside it. A refusal is not kept: it is thrown again. Rail: `maskOnce.test.js`. */
+function oncePerPass(what, node, bars, scalars, opts, make) {
+  const store = opts && opts.switchedKept instanceof Map ? opts.switchedKept : null
+  if (store === null || typeof opts.prefixProbe === 'number' || opts.siteOverride instanceof Map || opts.lostOnly || scalars) return make()
+  const at = (map, key) => { if (!map.has(key)) map.set(key, new Map()); return map.get(key) }
+  const kept = at(at(at(store, what), bars), [opts.tf, opts.newestBarIsForming, opts.varOriginAbsolute === true,
+    opts.varOriginOnly === true, opts.barIndexAbsolute === true, opts.barIndexUse].join('|'))
+  if (!kept.has(node)) kept.set(node, make())
+  return kept.get(node)
+}
+
 export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
-  if (!opts || opts.varOriginAbsolute !== true || opts.historyFromListing === true) return null
+  if (!heldFromReset(opts)) return null
+  opts = withSwitchedKept(opts)
+  const got = oncePerPass('origin', tree, bars, scalars, opts, () => varOriginAnswer(tree, bars, inputs, budget, scalars, opts))
+  if (got === null) return null
+  // the reason and its bars, said to each caller
+  nameChartClock(opts, [got.code], opts.tf)
+  // (2026-12-12) its bars in the per-bar channel: a `var` an event resets is blank until the first reset here and exact after
+  if (got.code === VAR_ORIGIN_BARS) sinkPerBar(opts, VAR_ORIGIN_BARS, got.mask)
+  return got.mask.slice()
+}
+
+/** `varOriginMask`'s answer, `{mask, code}`, or null when no bar is withheld. */
+function varOriginAnswer(tree, bars, inputs, budget, scalars, opts) {
   const n = Array.isArray(bars) ? bars.length : 0
   const found = []
+  let vars = 0
   const stack = [[tree, false]]
   const seen = new Set()
   while (stack.length) {
     const [node, under] = stack.pop()
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
+    const floor = firstBarTimeFloor(node)
+    if (floor) { found.push({ node, under, kind: 'floor' }); stack.push([floor.a, under]); continue }
     if (node.type === 'call' && own(RECURRENCES, node.name) && Array.isArray(node.args)) {
       const rec = RECURRENCES[node.name]
       const seed = node.args[rec.seed]
@@ -8297,14 +8647,14 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
           found.push({ node, under, kind: 'probe', shape })
         }
       }
+      if (!under) vars += 1
     }
     const into = under || node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE || node.type === 'sym' || node.type === LTF
     if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into])
   }
-  if (!found.length) return null
+  if (!found.length && vars === 0) return null
   if (found.some((f) => f.under || f.kind === 'held')) {
-    nameChartClock(opts, ['var-origin:window'], opts.tf)
-    return new Float64Array(n).fill(1)
+    return { mask: new Float64Array(n).fill(1), code: 'var-origin:window' }
   }
   // ⛔ NO `try` (`budget.test.js`): a refusal here must reach the caller as itself.
   // ⭐ THE PASS'S OWN MEMO, NOT A FRESH ONE: the real run and every seeded run share
@@ -8329,7 +8679,7 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
     let unknown = memoKey && memo.has(memoKey) ? memo.get(memoKey) : null
     if (unknown) {
       // answered by an earlier tree of this pass
-    } else if (kind === 'switched') {
+    } else if (kind === 'switched' || kind === 'floor') {
       const hi = run(node, { prefixProbe: PREFIX_PROBE, crossMemo: probeMemo(opts, PREFIX_PROBE) })
       const lo = run(node, { prefixProbe: -PREFIX_PROBE, crossMemo: probeMemo(opts, -PREFIX_PROBE) })
       unknown = (i) => !(hi[i] === lo[i] || (hi[i] !== hi[i] && lo[i] !== lo[i]))
@@ -8348,12 +8698,10 @@ export function varOriginMask(tree, bars, inputs, budget, scalars, opts) {
       if (i - last <= reach) { mask[i] = 1; any = true }
     }
   }
+  const lost = vars > 0 ? lostMask(tree, bars, inputs, budget, scalars, opts, (x) => run(x)) : null
+  if (lost !== null) for (let i = 0; i < n; i++) if (lost[i]) { mask[i] = 1; any = true }
   if (!any) return null
-  const whole = mask.every((m) => m === 1)
-  nameChartClock(opts, [whole ? 'var-origin:window' : VAR_ORIGIN_BARS], opts.tf)
-  // (2026-12-12) its bars in the per-bar channel: a `var` an event resets is blank until the first reset here and exact after
-  if (!whole) sinkPerBar(opts, VAR_ORIGIN_BARS, mask)
-  return mask
+  return { mask, code: mask.every((m) => m === 1) ? 'var-origin:window' : VAR_ORIGIN_BARS }
 }
 
 
@@ -8407,7 +8755,7 @@ export function windowHoleMask(tree, bars, inputs, budget, scalars, opts) {
   const codes = new Set()
   const rootReach = maxLookback(tree)
   const inner = { ...opts, crossMemo: undefined, probeBase: undefined, chartClockSink: undefined }
-  const colOf = (node) => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n)
+  const colOf = (node) => oncePerPass('hole-sources', node, bars, scalars, opts, () => toColumn(interpretOnce(node, bars, inputs, budget, scalars, inner), n))
   for (const { node, nested, unbounded } of found) {
     const args = node.args || []
     if (nested || args.length < 2) continue
@@ -8999,7 +9347,7 @@ export const TF_LIVE_FIRST_CODE = 'request:htf-lookahead-first-period-partial'
  *  the host column's `CHART_CLOCK_WITHHELD` row is this sentence (mirrored in `ast_interpret.py`), so it says what is
  *  withheld, as every row does (`vendorHarness.c36TimeFollowups`, `c49CapturedClock`). */
 export const TF_LIVE_FIRST_SENTENCE = 'This indicator reads a higher-timeframe value (a week, a month, or a longer '
-  + 'intraday bar) with `request.security` (look-ahead on). The history of this chart does not begin at the listing '
+  + 'intraday bar) with `request.security` (look-ahead on). The history of this chart is not known to begin at the listing '
   + 'of its symbol, and its first bar is not certainly the first bar of its period, so the bar of the first period '
   + 'would be built from only '
   + 'part of that period. What this indicator draws from it is withheld rather than drawn from part of a period. '
@@ -9922,8 +10270,8 @@ export const HISTORY_BEFORE_CHART_SENTENCE = 'This indicator reads a bar before 
   + 'value from a few bars back, a window over the last bars (an average such as `ta.sma(close, 20)` on its first 19 '
   + 'bars, a pivot, the bars since a condition was last true), or a weekly or monthly value of the week or month '
   + 'before. On the first bars this chart '
-  + 'holds, that bar is one it does not hold: TradingView\'s history of the symbol begins at its listing and reads a '
-  + 'value there (measured: capture `vw-mbb-auto-spy-1d-2026-09-30`, where 225 of 300 reads land before the capture\'s '
+  + 'holds, that bar is one it does not hold, and this chart is not known to start where TradingView\'s history of the '
+  + 'symbol does: where it starts later, TradingView reads a value there (measured: capture `vw-mbb-auto-spy-1d-2026-09-30`, where 225 of 300 reads land before the capture\'s '
   + 'first bar and none is `na`), where this chart has only `na`. What this indicator draws from such a read — '
   + '`nz(close[1])`, a test such as `x != x[1]`, `na(x[1])` or `close > ta.sma(close, 20)`, a colour chosen by one — is '
   + 'withheld on those bars rather '
@@ -10078,7 +10426,7 @@ function requestBeforeFirst(node, bars, inputs, budget, scalars, opts, off, memo
  *  on nearly every script. With no column it names whenever it withholds. ⛔ NO `try`: a refusal here must reach the
  *  caller as itself. Python twin: `ast_interpret.history_before_chart_mask`. */
 export function historyBeforeChartMask(tree, bars, inputs, budget, scalars, opts, column = undefined) {
-  if (!opts || opts.varOriginAbsolute !== true) return null
+  if (!opts || opts.varOriginAbsolute !== true || opts.varOriginOnly === true) return null
   // ⭐⭐ (coordinator ruling 2026-11-20, e90) a weekly or monthly chart whose first bar IS the symbol's listing period
   // (`opts.listingStart`, `listingSeed.listingStartOf`, stated where the listing is not served; `barIndexAbsoluteFor`
   // does not read it) counts as FROM the listing here: TradingView's history begins there too and reads `na` before it
@@ -10573,8 +10921,8 @@ export function tfLiveReads(isos, code, at) {
  *  ⛔ NOTHING HERE IS A SECOND RULE: every decision is a call into a function the host lane
  *  draws with. `opts`: `tf`, `newestBarIsForming`, `historyFromListing`, `chartClockSink`
  *  (receives each withheld code and its sentence).
- *  @returns {{runBars: object[], index: number[], withheld: Float64Array}} */
-export function requestAlignment({ chartBars, srcBars, code = null, other = null, live = false, opts = {} }) {
+ *  @returns {{runBars: object[], index: number[], withheld: Float64Array, moments?: {open: Float64Array, close: Float64Array}}} */
+export function requestAlignment({ chartBars, srcBars, code = null, other = null, live = false, gapsOn = false, moments = false, opts = {} }) {
   const n = Array.isArray(chartBars) ? chartBars.length : 0
   const src = Array.isArray(srcBars) ? srcBars : []
   let runBars = src
@@ -10625,7 +10973,16 @@ export function requestAlignment({ chartBars, srcBars, code = null, other = null
   ].filter(Boolean)
   const withheld = new Float64Array(n)
   for (const m of masks) for (let i = 0; i < n; i++) if (m[i]) withheld[i] = 1
-  return { runBars, index, withheld }
+  // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` (`hist-check-74`, 692 of 692 bars): a value stands only on the chart bar where it
+  // is new, the period's last one with look-ahead off and its first with it on; every other bar is `na`. ⛔ The newest bar
+  // of a chart still moving is not in the capture, so it is withheld.
+  if (gapsOn) {
+    for (let i = n - 1; i > 0; i--) if (index[i] === index[i - 1]) index[i] = -1
+    if (n && !(opts && opts.newestBarIsForming === false)) withheld[n - 1] = 1
+  }
+  // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of each requested bar, where the request reads them (`requestedBarMoments`)
+  const when = moments ? requestedBarMoments(code !== null ? runBars.map((b) => b.t) : barDays(runBars), code === null ? 'D' : code) : null
+  return { runBars, index, withheld, ...(when ? { moments: when } : {}) }
 }
 
 /** Withhold (`NaN`) the bars `symAlignmentMask` names — see there. A COPY: the
@@ -11056,6 +11413,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const child = toColumn(
           interpret(n.args[0], series, inputs, budget, scalars,
             { ...(opts || {}), crossMemo: scopedCrossMemo(`sym\u0001${ticker}`), probeBase: undefined,
+              // the months of THIS symbol are its own days' (`interpretMonthsOnDays`), never the chart's
+              ...(opts && opts.monthDays ? { monthDays: { bars: (opts.monthDays.symbols || {})[ticker] } } : {}),
               historyFromListing: undefined, withheldBarsSink: undefined }),
           series.length)
 
@@ -11211,7 +11570,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // `lowerTfMask` — never read as Pine's `na`.
         const code = String(n.value)
         assertLowerCode(code, refuse)
-        const sup = lowerSupplyOf(opts, code)
+        const sup = lowerSupplyOf(opts, n)
         if (!sup) return nan(length)
         const child = toColumn(
           interpret(n.args[0], sup.bars, inputs, budget, scalars,
@@ -11243,6 +11602,14 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         if (own(RECURRENCES, n.name)) return runRecurrence(n, spec)
         // ⭐ 2026-10-30 — and an `accumK` carries K per-bar UPDATES (`runMultiState`).
         if (own(MULTI_STATES, n.name)) return runMultiState(n, spec)
+        const floor = n.name === 'max' && heldFromReset(opts) ? firstBarTimeFloor(n) : null
+        if (floor !== null) {
+          const a = toColumn(evalNode(floor.a), length)
+          const oldest = toColumn(evalNode(floor.time), length)[0]
+          const out = nan(length)
+          for (let i = 0; i < length; i++) out[i] = a[i] >= oldest ? a[i] : typeof opts.prefixProbe === 'number' ? opts.prefixProbe : NaN
+          return out
+        }
         const args = []
         for (let i = 0; i < n.args.length; i++) {
           args.push(spec.args[i] === 'int'
@@ -11657,7 +12024,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     const walkedBars = () => {
       if (lastFresh === null) return length
       let k = 0
-      for (let i = warmup; i < length; i++) if (!(lastFresh[i] > i - warmup)) k += 1
+      const isHeld = (i) => heldValues !== null && Number.isFinite(heldValues[i])
+      for (let i = warmup; i < length; i++) if (!(lastFresh[i] > i - warmup) && !isHeld(i)) k += 1
       return k
     }
     const priceWindow = () => {
@@ -11709,6 +12077,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     // depends on the previous bar is re-evaluated per step — so `sma(volume,20)`
     // inside a body costs one pass, not `bars × warmup` of them.
     const columns = new Map()
+    const inputNodes = []
     const planned = new Set()
     // ⭐ C12r — how many parents reach each node, so a step memoises only the
     // spine nodes that are actually shared (`stepMemo` below).
@@ -11726,7 +12095,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
       refs.set(k, (refs.get(k) || 0) + 1)
       if (planned.has(k)) return
       planned.add(k)
-      if (!reads(x)) { columns.set(k, evalNode(x)); return }
+      if (!reads(x)) { columns.set(k, evalNode(x)); inputNodes.push([x, columns.get(k)]); return }
       if (isBind(x)) return
       if (x.type === 'offset') {
         // ⭐⭐ `self[k]` IS THE SECOND-ORDER CASE, AND IT IS THE KEYSTONE. A 2-pole
@@ -11860,6 +12229,54 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     }
 
     const stepBody = compile(body)
+    /** ⭐⭐⭐ (engine 134) FOR EACH BAR, THE VALUE THIS `var`'S LAST RESET CARRIES TO IT, `NaN` where no reset on these bars proves one:
+     *  one forward pass from each reset, kept where everything read since is settled (`lastUnsettled`). ⛔ A NUMBER OR NOTHING:
+     *  an `na` here may be a test this chart could not answer. The same for every seed and every probe, so held once a body. */
+    const heldColumn = () => {
+      if (!heldFromReset(opts) || maxSelfLag !== 0) return null
+      const store = opts.switchedKept instanceof Map ? opts.switchedKept : null
+      const key = resetsKey(node.args[rec.seed])
+      let kept = store ? store.get(key) : null
+      if (store && !kept) { kept = new Map(); store.set(key, kept) }
+      let byBody = kept ? kept.get(bars) : null
+      if (kept && !byBody) { byBody = new Map(); kept.set(bars, byBody) }
+      if (byBody && byBody.has(body)) return byBody.get(body)
+      let lost = null
+      const lose = (i) => { if (lost === null) lost = new Float64Array(length); lost[i] = 1 }
+      const restated = restatedReset(body, node.args[rec.seed], bind, reads, (a, b) => sk(a) === sk(b))
+      if (restated) plan(restated)
+      const from = restated || body
+      const fresh = freshBarsOf([from], { reads, columnOf: columnOfKid, pick: pineTernaryFor(opts) ? PINE_TERNARY : TERNARY, length })
+      let col = null
+      if (fresh !== null) {
+        const { unsettled: since, unknown } = lastUnsettled(inputNodes, bars, inputs, budget, scalars, opts, evalNode)
+        const step = restated ? compile(restated) : stepBody
+        const state = [NaN]
+        for (let i = 0; i < length; i++) {
+          if (fresh[i] < 0) continue
+          stepNo += 1
+          state[0] = step(i, state)
+          if (fresh[i] > i - warmup && unknown[i] >= fresh[i]) lose(i)
+          if (fresh[i] > since[i] && Number.isFinite(state[0])) { if (col === null) col = nan(length); col[i] = state[0] }
+        }
+      }
+      // a window with no reset in it reads what its inputs were on every bar of it
+      let last = -Infinity
+      const nested = inputNodes.map(([x]) => lostMask(x, bars, inputs, budget, scalars, opts, evalNode)).filter(Boolean)
+      if (nested.length) {
+        for (let i = 0; i < length; i++) {
+          if (nested.some((m) => m[i])) last = i
+          if (last > i - warmup && !(fresh !== null && fresh[i] > i - warmup) && !(col !== null && Number.isFinite(col[i]))) lose(i)
+        }
+      }
+      const answer = { held: col, lost }
+      if (byBody) byBody.set(body, answer)
+      return answer
+    }
+    const fromResets = heldColumn()
+    const heldValues = fromResets && fromResets.held
+    const lostBars = fromResets && fromResets.lost
+    if (opts && opts.lostOnly === node) return lostBars || new Float64Array(length)
 
     /** `step`, for the listing pass (C12w): the same arithmetic, plus one
      *  abstract value.
@@ -12417,8 +12834,10 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         byBody.set(body, [hit, ...kept].slice(0, 2))
       }
       const col = Float64Array.from(hit.col)
+      const fromReset = (i) => heldValues !== null && Number.isFinite(heldValues[i])
+      for (let i = 0; i < length; i++) if (hit.unknownAt[i] && fromReset(i)) col[i] = heldValues[i]
       // ⭐ C12 — a probe's value on the bars nothing is known about (`opts.prefixProbe`), else `NaN`
-      if (opts && typeof opts.prefixProbe === 'number') for (let i = 0; i < length; i++) if (hit.unknownAt[i]) col[i] = opts.prefixProbe
+      if (opts && typeof opts.prefixProbe === 'number') for (let i = 0; i < length; i++) if (hit.unknownAt[i] && !fromReset(i)) col[i] = opts.prefixProbe
       if (stepRecord) stepRecord.switched = { ...hit.record }
       return col
     }
@@ -12600,10 +13019,21 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
     }
     // ⭐ C12s — a switched column is its own answer on every bar, the prefix
     // included: a bar below `warmup` whose reset lies inside the data is exact.
-    if (switched) return switched
-    for (let i = warmup; i < length; i++) out[i] = windowAt(i)
+    // ⛔ (engine 134) …unless something it read since that reset has no value here: the test it answered `false` may have fired.
+    const withoutLost = (col) => {
+      if (lostBars === null) return col
+      for (let i = 0; i < length; i++) if (lostBars[i]) col[i] = opts && typeof opts.prefixProbe === 'number' ? opts.prefixProbe : NaN
+      return col
+    }
+    if (switched) return lostBars === null ? switched : withoutLost(Float64Array.from(switched))
+    // (engine 134) …and so is a bar before `warmup`, or past the window, whose reset lies on the loaded bars
+    if (heldValues !== null) for (let i = 0; i < Math.min(warmup, length); i++) if (Number.isFinite(heldValues[i])) out[i] = heldValues[i]
+    for (let i = warmup; i < length; i++) {
+      const fromReset = heldValues !== null && Number.isFinite(heldValues[i]) && !(lastFresh !== null && lastFresh[i] > i - warmup)
+      out[i] = fromReset ? heldValues[i] : windowAt(i)
+    }
     if (stepRecord) stepRecord.walked = walked
-    return out
+    return withoutLost(out)
   }
 
   /** ⭐⭐ 2026-10-30 — A DECLARED MULTI-STATE RECURRENCE (`accum2`…`accum4`),

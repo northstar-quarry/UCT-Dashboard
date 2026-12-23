@@ -1180,7 +1180,7 @@ def diagnose(alert: dict, bars: Optional[list]) -> tuple[bool, Optional[str]]:
     judged = bars
     if mode == "closed":
         index = ev.closed_bar_index(bars, str(alert.get("tf") or ""),
-                                    time.time())
+                                    time.time(), alert.get("sym"))
         if index < 1:
             return False, (f"no bar of this timeframe has closed yet in the "
                            f"{len(bars)} stored — the closed-bar lane has "
@@ -1291,7 +1291,7 @@ def _diagnose_user(alert: dict, bars: Optional[list]) -> Optional[tuple[bool, Op
             return True, aus.withheld_alert_detail(why)
         index = len(bars) - 1
         if closed:
-            index = ev.closed_bar_index(bars, str(tf or ""), time.time())
+            index = ev.closed_bar_index(bars, str(tf or ""), time.time(), alert.get("sym"))
             if index < 1:
                 return False, (f"no bar of this timeframe has closed yet in the "
                                f"{len(bars)} stored — the closed-bar lane has "

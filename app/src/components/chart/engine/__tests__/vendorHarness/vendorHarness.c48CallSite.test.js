@@ -53,8 +53,8 @@ import { translatePine, SCREEN_GATE_SENTENCE } from '../../ast/pine'
 import { ONE_EXECUTION_TA, CHART_SERIES_WITNESSED } from '../../ast/objectFnInline'
 
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
-const RDDT = 'vw-call-site-history-rddt-1d-2026-10-01.json'
-const SPY = 'vw-call-site-history-spy-1d-2026-10-01.json'
+const RDDT = '../superseded/vw-call-site-history-rddt-1d-2026-10-01.json'
+const SPY = '../superseded/vw-call-site-history-spy-1d-2026-10-01.json'
 
 afterEach(() => { vi.unstubAllEnvs() })
 

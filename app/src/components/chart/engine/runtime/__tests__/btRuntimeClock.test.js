@@ -110,12 +110,13 @@ describe('`timeframe.in_seconds` with a timeframe fixed before bar 0', () => {
     expect(each(b, 300)).toBe(true)
     expect(each(c, 900)).toBe(true)
   })
-  it('⛔ a timeframe written per bar, and a code with no measured length, still refuse', () => {
-    const perBar = refuse(BARS5, '5', `${HEAD5}var string t = "5"\nt := close > 0 ? "5" : "15"\n`
+  it('a timeframe written per bar is read per bar (engine 135, `hist-check-24` / `-30`); so is "30S"; ⛔ a text that names no timeframe stops the run', () => {
+    const [perBar] = run(BARS5, '5', `${HEAD5}var string t = "5"\nt := bar_index % 2 == 0 ? "5" : "15"\n`
       + 'f(s) => timeframe.in_seconds(s)\nplot(f(t))\n')
-    expect(perBar.guard).not.toBe('runtime:call-undeclared-builtin-state')
-    const odd = refuse(BARS5, '5', `${HEAD5}${STATE}f(s) => timeframe.in_seconds(s) + x * 0\nplot(f("30S"))\n`)
-    expect(odd.guard).toBe('pine:builtin')
+    expect(perBar.slice(0, 4)).toEqual([300, 900, 300, 900])
+    const odd = (tf) => run(BARS5, '5', `${HEAD5}${STATE}f(s) => timeframe.in_seconds(s) + x * 0\nplot(f("${tf}"))\n`)[0][0]
+    expect(odd('30S')).toBe(30)
+    expect(() => odd('7Q')).toThrow(/names no timeframe/)
   })
 })
 
