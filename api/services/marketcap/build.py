@@ -585,6 +585,30 @@ def bars_days(px, ticker: str) -> tuple[list[date], dict]:
     return [_d(d) for d, _c in rows], {_d(d): c for d, c in rows}
 
 
+def rebased_for(px, ticker: str) -> list[tuple[date, float]]:
+    """[(ex date, price factor)] of the splits the price authority re-based this ticker's stored rows for (M3.3).
+
+    MEASURED 2026-12-23 (run-20261222): JOB's bars ended 2026-10-08 (one row was not confirmed as final) and the
+    authority re-based all of them x30 for the 1-for-30 of 2026-11-10. Splits were taken only up to the last bar, so the
+    share count stayed on the old basis and every day of its history was 30x high; TOVX, KALA, BTOC, SXTP, GP the same."""
+    try:
+        return [(date.fromisoformat(e), f) for e, f in
+                px.execute("SELECT effective, factor FROM basis_applied WHERE ticker=? ORDER BY effective", (ticker,))]
+    except sqlite3.OperationalError:            # a price input without later versions (the root) has re-based nothing
+        return []
+
+
+def stitched_closes(old_days: list, old_closes: dict, old_events: list, new_events: list) -> dict:
+    """The OLD symbol's closes on the NEW symbol's basis (M3.3). The authority re-bases rows by ticker, so a split under
+    the new symbol after the rename left the old symbol's rows behind (VRME -> OPNW 2026-10-06, 1-for-10 on 12-07)."""
+    had = {e for e, _f in old_events}
+    k = 1.0
+    for e, f in new_events:
+        if old_days and e > old_days[-1] and e not in had:
+            k *= f
+    return old_closes if k == 1.0 else {d: c * k for d, c in old_closes.items()}
+
+
 def filing_key_maps(cov, cik: int) -> dict:
     """{accession: {(member, label): class key}} over EVERY cover row of the filing (counts, symbols, titles) so a
     class is keyed identically wherever it appears."""
@@ -833,7 +857,7 @@ NOT_ACTIVE_FORMS = frozenset({"S-1", "S-1/A", "S-3", "S-3/A", "S-4", "S-4/A", "S
                               "424B3", "424B4", "424B5", "424B7", "FWP", "S-4MEF", "F-4MEF", "S-1MEF"})
 
 
-def _known_from_filings(D, cik: int, forms=None, exclude=None):
+def _known_from_filings(D, cik: int, forms=None, exclude=None, since: date | None = None):
     """Earliest known_from (the first close the filing can inform -- the one PIT clock) among `cik`'s filings of
     `forms` (or of every form not in `exclude`): (known_from, form, accession, filing date) or None."""
     best = None
@@ -841,11 +865,33 @@ def _known_from_filings(D, cik: int, forms=None, exclude=None):
                                             "ORDER BY filing_date, accn", (cik,)):
         if (forms is not None and f not in forms) or (exclude is not None and f in exclude):
             continue
+        if since is not None and date.fromisoformat(fd) < since:
+            continue
         fl = _Filing(D, a, acc_raw, form=f, filing_date=fd)
         kf = Obs(date.fromisoformat(fd), _ts(fl["public_at"]), 1.0, "SUCCESSION", a, f).known_from
         if best is None or (kf, a) < (best[0], best[2]):
             best = (kf, f, a, fd)
     return best
+
+
+PERIODIC_FORMS = frozenset({"10-K", "10-Q", "20-F", "40-F", "10-KT"})
+LATE_REPORT_DAYS = 180      # one report can still follow a real termination; a registrant that keeps reporting is alive
+
+
+def _periodic_dates(D, cik: int) -> list:
+    return [date.fromisoformat(fd) for f, fd in D.inp.execute(
+        "SELECT form, filing_date FROM filing WHERE cik=? ORDER BY filing_date, accn", (cik,)) if f in PERIODIC_FORMS]
+
+
+def handover_date(ref_old, ref_new, old_last: date, new_first: date) -> date | None:
+    """The day a renamed security (one CIK) passed from its old symbol to its new one when the provider's change event
+    is missing or misdated: the new record's list_date falls between the two sets of rows (VRME -> OPNW, 2026-10-01), or
+    both records carry the SAME list_date (MIMI -> AXNX). None when the rows are more than 10 days apart."""
+    if ref_old is None or ref_new is None or not ref_new.list_date or not 0 < (new_first - old_last).days <= 10:
+        return None
+    if old_last < ref_new.list_date <= new_first:
+        return ref_new.list_date
+    return new_first if ref_old.list_date == ref_new.list_date else None
 
 
 def succession_boundary(D, pred: int, succ: int, pred_last: date) -> dict:
@@ -857,9 +903,14 @@ def succession_boundary(D, pred: int, succ: int, pred_last: date) -> dict:
       UNCERTAIN  the successor is active (Form 3/4, 6-K, 10-Q ...) BEFORE the predecessor terminates, or the predecessor
                  never terminates: [successor active, termination or the predecessor's last attribution] is withheld
                  from BOTH issuers
+    M3.3: a Form 15 / 25 after which the predecessor went on filing periodic reports ended one CLASS (Navient's notes,
+    2017), not the registrant. And a successor that was a reporting company of its own while the predecessor still
+    reported (Indivior, before it took SUPN) is no evidence about the symbol: the predecessor's termination decides.
     {"kind", "cut" (the predecessor keeps days < cut), "succ_from" (the successor keeps days >= succ_from), evidence}."""
     notice = _known_from_filings(D, succ, forms=SUCCESSION_NOTICE_FORMS)
-    term = _known_from_filings(D, pred, forms=TERMINATION_FORMS)
+    pred_reports = _periodic_dates(D, pred)
+    term = _known_from_filings(D, pred, forms=TERMINATION_FORMS,
+                               since=pred_reports[-1] - timedelta(days=LATE_REPORT_DAYS) if pred_reports else None)
     active = _known_from_filings(D, succ, exclude=NOT_ACTIVE_FORMS)
     ev = {"succession_notice": notice and list(notice), "predecessor_termination": term and list(term),
           "successor_first_active": active and list(active)}
@@ -870,6 +921,10 @@ def succession_boundary(D, pred: int, succ: int, pred_last: date) -> dict:
     if term is not None and (active is None or active[0] >= term[0]):
         b = min(term[0], after_last)
         return {"kind": "CERTAIN", "cut": b, "succ_from": b, "evidence": ev}
+    own = _periodic_dates(D, succ)
+    if term is not None and own and pred_reports and own[0] < pred_reports[-1] and own[0] < term[0] - timedelta(days=365):
+        b = min(term[0], after_last)
+        return {"kind": "CERTAIN", "cut": b, "succ_from": b, "evidence": {**ev, "successor_own_reports_from": own[0]}}
     if active is None:
         return {"kind": "NO_SUCCESSOR_ACTIVITY", "cut": after_last, "succ_from": after_last, "evidence": ev}
     if active[0] >= after_last:     # the new issuer appears only after the predecessor's attribution ended: true reuse
@@ -917,12 +972,16 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
     # identity: every equity ticker with bars
     listings, bars, decisions = {}, {}, {}
     succ_before: list = []          # M3.1: the successor side -- valued days before these boundaries are withheld
-    basis_end: dict = {}            # M3.1: a succession-cut symbol's price basis = its LAST bar in the price input
+    basis_end: dict = {}            # the day through which splits are in a symbol's prices (M3.1 cuts, M3.3 re-basing)
+    px_events: dict = {}
     for t in tickers:
         ref, sp = D.ref.get(t, (None, []))
         if ref is not None and (ref.type not in EQUITY_TYPES or NOT_COMMON_EQUITY.search(ref.name or "")):
             continue
         days, closes = bars_days(D.px, t.replace(".", "-"))
+        px_events[t] = rebased_for(D.px, t.replace(".", "-"))
+        if days and px_events[t] and px_events[t][-1][0] > days[-1]:
+            basis_end[t] = px_events[t][-1][0]        # re-based for a split after its last row: the shares must be too
         after = 0
         if t in kept:
             last = kept[t]
@@ -932,7 +991,7 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
                 sb = succession_boundary(D, cik, int(ref.cik), last)
                 n_all = len(days)
                 if days:                    # the PRICES keep the basis of the symbol's full history (CLBK 2.2 on 07-21)
-                    basis_end[t] = days[-1]
+                    basis_end[t] = max(days[-1], basis_end.get(t, days[-1]))
                 days = [d for d in days if d <= last and d < sb["cut"]]
                 closes = {d: closes[d] for d in days}
                 status = "SUCCESSION_UNCERTAIN" if sb["kind"] == "UNCERTAIN" else "SUCCESSION_BOUNDARY"
@@ -975,17 +1034,20 @@ def build_issuer(D: Data, cik: int, build_id: str, w, extra_splits: list | None 
     # symbol P are ONE security when the provider's own record says so -- a ticker_change event of P's security to P
     # dated E -- and the bars hand over at E without overlap (O ends <= E <= P starts): ANY -> DRK on 2026-09-17.
     # The series is O's history then P's; O's split ledger stays with it. Never across CIKs, never with an overlap.
+    # M3.3: without a fitting event, the two records' list_dates can say the same (`handover_date`).
     for P_ in [t for t in current if t in listings]:
         refP = D.ref.get(P_, (None, []))
         evs = [e[0] for e in ((refP[0].events if refP[0] else None) or []) if e[1] == "ticker_change" and e[2] == P_ and e[0]]
-        if not evs:
-            continue
-        E_ = max(evs)
         for O_ in [t for t in list(listings) if t in kept and t != P_]:
             od, pd_ = bars[O_][0], bars[P_][0]
-            if not (od and pd_ and od[-1] <= E_ <= pd_[0] and od[-1] < pd_[0]):
+            if not (od and pd_ and od[-1] < pd_[0]):
                 continue
-            bars[P_] = (od + pd_, {**bars[O_][1], **bars[P_][1]})
+            E_ = max(evs) if evs and od[-1] <= max(evs) <= pd_[0] else handover_date(
+                D.ref.get(O_, (None, []))[0], refP[0], od[-1], pd_[0])
+            if E_ is None:
+                continue
+            bars[P_] = (od + pd_, {**stitched_closes(od, bars[O_][1], px_events.get(O_, []), px_events.get(P_, [])),
+                                   **bars[P_][1]})
             lo_ = listings[O_]
             listings[P_] = Listing(P_, lo_.start, listings[P_].end, lo_.prior_other_issuer)
             decisions[P_] = _dc_replace(decisions[O_], listing=listings[P_])
