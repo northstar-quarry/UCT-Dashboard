@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) a weekly or monthly alert is handed the days inside its bars, as the chart is; the newest finished week whole, or refused by name.",
+ "mutants": [
+  {
+   "id": "ADI-1",
+   "mutant": "an alert is not handed the days",
+   "file": "api/services/alert_user_series.py",
+   "from": "        days = _days_inside_supply(sym or own, bars, code)\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest tests/test_alert_days_inside.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_CASE"
+  },
+  {
+   "id": "ADI-2",
+   "mutant": "a daily alert reads no day again",
+   "file": "api/services/alert_user_series.py",
+   "from": "k_own[\"base\"] in read_fns and code in (\"D\", \"W\", \"M\"):",
+   "to": "k_own[\"base\"] in read_fns and code in (\"W\", \"M\"):",
+   "rail": "python -m pytest tests/test_alert_days_inside.py -q -p no:cacheprovider",
+   "expectRed": "test_a_day_inside_a_daily_bar"
+  },
+  {
+   "id": "ADI-3",
+   "mutant": "the newest finished week may be short",
+   "file": "api/services/alert_daily_supply.py",
+   "from": "if last and day_of(rows[-1][\"t\"]) < last and (asked_on(key) or \"\") <= last:",
+   "to": "if False:",
+   "rail": "python -m pytest tests/test_alert_days_inside.py -q -p no:cacheprovider",
+   "expectRed": "test_A_FINISHED_WEEK"
+  },
+  {
+   "id": "ADI-4",
+   "mutant": "today's unfinished day is read",
+   "file": "api/services/alert_daily_supply.py",
+   "from": "finished(key, today, _depth_of(span))",
+   "to": "finished(key, \"2999-01-01\", _depth_of(span))",
+   "rail": "python -m pytest tests/test_alert_days_inside.py -q -p no:cacheprovider",
+   "expectRed": "test_todays_unfinished_day"
+  },
+  {
+   "id": "ADI-5",
+   "mutant": "the depth of an old chart is not asked for",
+   "file": "api/services/alert_daily_supply.py",
+   "from": "_depth_of(span)",
+   "to": "_depth_of(0)",
+   "rail": "python -m pytest tests/test_alert_days_inside.py -q -p no:cacheprovider",
+   "expectRed": "test_the_daily_rows_are_taken_once"
+  },
+  {
+   "id": "ADI-6",
+   "mutant": "no daily bars reads as no days",
+   "file": "api/services/alert_user_series.py",
+   "from": "            if code != \"D\" and not rows:",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_alert_days_inside.py -q -p no:cacheprovider",
+   "expectRed": "test_no_daily_bars_at_all"
+  },
+  {
+   "id": "ADI-7",
+   "mutant": "a month-reading script is not told its timeframe",
+   "file": "api/services/alert_user_series.py",
+   "from": "if getattr(f, \"reads_months\", None) is not None and str(tf or \"\").strip().upper() == \"W\":",
+   "to": "if False:",
+   "rail": "python -m pytest tests/test_alert_days_inside.py -q -p no:cacheprovider",
+   "expectRed": "test_MONTHS_ON_A_WEEKLY_ALERT"
+  },
+  {
+   "id": "ADI-8",
+   "mutant": "the freshness job skips a weekly alert's months",
+   "file": "api/services/alert_daily_supply.py",
+   "from": "            reads = getattr(fn, \"reads_months\", None)\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_alert_days_inside.py -q -p no:cacheprovider",
+   "expectRed": "test_the_freshness_job"
+  }
+ ]
+}

@@ -1944,13 +1944,18 @@ def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[st
 
 
 def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, Any], bars: list,
-                         tf: Optional[str], sym: Optional[str] = None, own: Optional[str] = None) -> Optional[dict]:
+                         tf: Optional[str], sym: Optional[str] = None, own: Optional[str] = None,
+                         days: Optional[Callable[[str], Any]] = None) -> Optional[dict]:
     """The ``reads`` a run is handed (``script_server_lane.run``): each read computed on THESE bars at the alert's own
     timeframe, the first time the script asks for it. None when the script declares none. ``own``: the alert's own symbol where
     ``sym`` is not stated."""
     if not read_fns:
         return None
     from api.services import script_server_lane as ssl
+    code = str(tf or "").strip().upper()
+    if days is None and code in ("W", "M") and (sym or own):
+        # ⭐⭐ (2026-12-22) the days inside a weekly or monthly alert's bars, ('' its own symbol), taken once a run
+        days = _days_inside_supply(sym or own, bars, code)
     symbols, timeframes = ssl.script_reads(definition)
 
     later: dict = {}
@@ -1977,6 +1982,18 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
             got = _periods_inside_read(k_own, bars, tf, sym)
             if got is not None:
                 return got
+        if k_own and k_own.get("intrabars") and k_own["base"] in read_fns and code in ("D", "W", "M"):
+            # ⭐⭐ (2026-12-22) `bar.intrabars('D')`: the days inside each bar, as the chart hands them (``ssl.intrabar_column``)
+            from api.services.ast_interpret import TableRefusal
+            try:
+                rows = [] if code == "D" else list((days("") if days is not None else None) or [])
+            except TableRefusal as exc:
+                return {"guard": exc.guard or ssl.GUARD_RUN, "message": str(exc)[:300]}
+            if code != "D" and not rows:
+                from api.services.alert_daily_supply import NO_BARS
+                return {"guard": NO_BARS, "message": "UCT holds no daily bars of %s, which this indicator reads inside each "
+                                                     "bar" % (sym or own or "this symbol")}
+            return {"v": ssl.intrabar_column(list(bars or []), rows, code, k_own["field"])}
         if (k_own and k_own["tf"] in ("W", "M") and not k_own["sym"] and not k_own.get("inside")
                 and k_own["base"] in read_fns):
             got = _weeks_on_days_read(k_own, bars, tf, sym)
@@ -2170,6 +2187,24 @@ def _script_start_note(source: str, rows: list, probe: Mapping[str, Any], defini
     return ssl.STARTS_NOTE if ssl.depends_on_start(probe, later) else None
 
 
+def _days_inside_supply(ticker: str, bars: list, tf: str) -> Callable[[str], list]:
+    """``days(who)`` over ``alert_daily_supply.days_inside``: [] where the store holds no daily bars of that symbol, and
+    ``TableRefusal`` by name while its newest finished week is not confirmed whole."""
+    from api.services import alert_daily_supply
+    from api.services.ast_interpret import TableRefusal
+    held: dict = {}
+
+    def days(who: str) -> list:
+        name = who or ticker
+        if name not in held:
+            held[name] = alert_daily_supply.days_inside(name, list(bars or []), tf)
+        rows, why = held[name]
+        if why is not None and why[0] != alert_daily_supply.NO_BARS:
+            raise TableRefusal(*why)
+        return rows
+    return days
+
+
 def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, Any]) -> Callable[..., Optional[float]]:
     """One (script document, plot) -> "what number is this script at now": `_make_value_fn`'s shape (``fn`` +
     ``fn.column``), the column computed by the chart's own prelude (`script_server_lane.run`), its length asserted."""
@@ -2252,6 +2287,14 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     fn.column = column                                  # type: ignore[attr-defined]
     def daily_why(bars: list, params: Optional[Mapping], tf: Optional[str], sym: Optional[str]) -> Optional[tuple]:
         """Why a declared daily read cannot be computed here (``(code, sentence)``), or None."""
+        code = str(tf or "").strip().upper()
+        if code in ("D", "W", "M"):
+            # (2026-12-22) on bars of a day or longer 'D' is the days inside each bar (`bar.intrabars`), or the bars
+            # themselves: only days not in hand withhold it. A `bar.tf('D')` there is refused when it is read
+            if code == "D" or not sym or not any(f.reads_daily is not None for f in read_fns.values()):
+                return None
+            from api.services import alert_daily_supply
+            return alert_daily_supply.days_inside(sym, list(bars or []), code)[1]
         return next((why for f in read_fns.values() if f.reads_daily is not None
                      for why in [f.daily_why(bars, {}, tf, sym)] if why), None)
 
@@ -2268,6 +2311,9 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
     daily = [f.reads_daily for f in read_fns.values() if f.reads_daily is not None]
     fn.reads_daily = tuple(sorted({t for d in daily for t in d})) if daily else None  # type: ignore[attr-defined]
     column.reads_daily = fn.reads_daily                 # type: ignore[attr-defined]
+    # (2026-12-22) it reads months: on a weekly alert that takes the timeframe, the symbol and the days inside each week
+    fn.reads_months = column.reads_months = (           # type: ignore[attr-defined]
+        tuple(s for s in declared_syms if s) if "M" in ssl.script_reads(script_document_at(definition, None))[1] else None)
     fn.block_runs_refusal = lambda *a, **k: None        # type: ignore[attr-defined]
     # ⭐⭐ gap #1: a script that reads another symbol is handed the alert's timeframe (`call_series`)
     fn.reads_symbols = declared_syms                    # type: ignore[attr-defined]
@@ -2472,6 +2518,8 @@ def call_series(f: Any, bars: list, params: Mapping, *, tf: Optional[str] = None
         if alert_other_symbols.enabled():
             own = own or {"sym": sym}           # (2026-12-22) which of those symbols is the alert's own
         return f(bars, params, tf=tf, **own)
+    if getattr(f, "reads_months", None) is not None and str(tf or "").strip().upper() == "W":
+        return f(bars, params, tf=tf, sym=sym, **own)
     return f(bars, params, **own)
 
 
