@@ -7,7 +7,7 @@ vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: true 
 vi.mock('../../../hooks/useMyTickers', () => ({ default: () => ({ syms: new Set(['ZZA']), state: 'ready', explainer: '' }) }))
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 import { PanelListContext } from '../../../components/terminal'
-import { biggestReports, breadthLine, headline, moneyShort, themeEnds } from './frontModel'
+import { biggestReports, breadthLine, headline, moneyShort, partsAhead, themeEnds } from './frontModel'
 import FrontPanel from './FrontPanel'
 import { useEtDay } from './marketRead'
 
@@ -43,7 +43,7 @@ it('writes the headline from the sectors and says each card\'s own day', async (
   const { container } = show()
   await waitFor(() => expect(card('headline').textContent).toBe('Energy leads and Technology lags'))
   await waitFor(() => expect(card('breadth').textContent).toBe('4,231 stocks rose and 5,865 fell on Jan 4, 2030. 34% of the stocks UCT tracks are above their 50-day average.'))
-  expect(card('strip').textContent).toContain('S&P 500728.70-0.38%')
+  expect(card('strip').textContent).toContain('S&P 500728.70-0.38%SPY')
   expect(card('strip').textContent).toContain('No price right now')
   await waitFor(() => expect(card('options').textContent).toContain('+$1.3B'))
   await waitFor(() => expect(card('since').textContent).toContain('Made a new 52-week high'))
@@ -82,7 +82,7 @@ it('the pure half: headlines for one-way days, missing counts left out, sizes an
   expect([breadthLine({ rows: [] }), breadthLine(null)]).toEqual([null, null])
   expect([moneyShort(1.26e9), moneyShort(-4.9e8), moneyShort(2500)]).toEqual(['+$1.3B', '-$490M', '+$2.5K'])
   expect(themeEnds({ leaders: ['a', 'b'], laggards: ['z', 'y'] }, 2)).toEqual(['a', 'b', 'y', 'z'])
-  expect(biggestReports({ groups: { bmo: [{ sym: 'A', capB: null }, { sym: 'B', capB: 2 }, { sym: 'C', capB: 9, reported: true }] } }, 1)).toMatchObject({ rows: [{ sym: 'B' }], more: 1 })
+  expect(biggestReports({ dayKind: 'future', groups: { bmo: [{ sym: 'A', capB: null }, { sym: 'B', capB: 2 }, { sym: 'C', capB: 9, reported: true }] } }, 1000, 1)).toMatchObject({ rows: [{ sym: 'B' }], more: 1 })
 })
 
 it('with every source down, each card says so with a Retry, and Retry asks again', async () => {
@@ -107,5 +107,34 @@ it('a page left open past midnight Eastern moves to the new day', () => {
     act(() => { vi.advanceTimersByTime(60 * 1000) })
     expect(result.current).toBe('2030-01-05')
     unmount()
+  } finally { vi.useRealTimers() }
+})
+
+it('today\'s morning reports are not "next" once the market has opened', () => {
+  const today = { dayKind: 'today', groups: { bmo: [{ sym: 'AM', capB: 9 }], amc: [{ sym: 'PM', capB: 2 }], tbd: [] } }
+  expect(biggestReports(today, 9 * 60).rows.map((r) => r.sym)).toEqual(['AM', 'PM'])
+  expect(biggestReports(today, 9 * 60 + 30).rows.map((r) => r.sym)).toEqual(['PM'])
+  expect(biggestReports(today, 20 * 60)).toEqual({ rows: [], more: 0 })
+  expect(partsAhead({ dayKind: 'future' }, 23 * 60)).toEqual(['bmo', 'amc', 'tbd'])
+})
+
+it('with nothing left today, the card moves to the next session that has a report', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-01-03T21:49:00Z') })   // a Thursday, 4:49 PM in New York
+  try {
+    const day = (date, bmo) => ({ status: 'ok', date, today: '2030-01-03', day_kind: date === '2030-01-03' ? 'today' : 'future', sessions: { bmo, amc: [], tbd: [] } })
+    const base = globalThis.fetch
+    const asked = []
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (!String(url).includes('earnings-season')) return base(url)
+      const date = new URL(String(url), 'http://x').searchParams.get('date')
+      asked.push(date)
+      const body = date === null ? day('2030-01-03', [{ sym: 'DONE', name: 'This Morning Co', mc_b: 5 }]) : date === '2030-01-04' ? day(date, []) : day(date, [{ sym: 'MON', name: 'Monday Co', mc_b: 1 }])
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) }
+    }))
+    show()
+    await waitFor(() => expect(card('reports').textContent).toContain('Monday Co'))
+    expect(card('reports').textContent).toContain('Jan 7')
+    expect(card('reports').textContent).not.toContain('This Morning Co')
+    expect([...new Set(asked)]).toEqual([null, '2030-01-04', '2030-01-07'])
   } finally { vi.useRealTimers() }
 })

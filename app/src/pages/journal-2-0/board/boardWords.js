@@ -1,6 +1,8 @@
 // The sentences a board widget can say, and the rule for the one about filters. No React.
 export const LOADING_SENTENCE = 'Loading'
 export const FAILED_SENTENCE = 'This widget could not load.'
+// The first empty widget on a board says why; the others need only say this.
+export const NOTHING_YET = 'Nothing to show'
 export const FILTERED_OUT = 'No closed trades in this range match this board’s filters.'
 // A board filter the widget's data has no field for (a day has no side) is said, never silently skipped.
 export const NOT_APPLIED = names => `Not filtered by ${names.join(' or ')}: this widget's data has none.`

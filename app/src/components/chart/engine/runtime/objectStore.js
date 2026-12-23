@@ -77,8 +77,8 @@ const PROP_KIND = Object.freeze({
   y1: 'y', y2: 'y', y: 'y', top: 'y', bottom: 'y',
   color: 'colour', textcolor: 'colour', border_color: 'colour', bgcolor: 'colour', text_color: 'colour',
   frame_color: 'colour', line_color: 'colour', fill_color: 'colour',
-  line_width: 'num', line_style: 'enum', points: 'points', curved: 'flag', closed: 'flag',
-  width: 'num', border_width: 'num', frame_width: 'num', height: 'num', columns: 'num', rows: 'num',
+  line_width: 'thick', line_style: 'enum', points: 'points', curved: 'flag', closed: 'flag',
+  width: 'thick', border_width: 'thick', frame_width: 'thick', height: 'num', columns: 'num', rows: 'num',
   text: 'text', tooltip: 'text',
   xloc: 'enum', yloc: 'enum', extend: 'enum', style: 'enum', border_style: 'enum', size: 'enum',
   textalign: 'enum', text_size: 'enum', text_halign: 'enum', text_valign: 'enum', text_wrap: 'enum',
@@ -364,8 +364,10 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
         // zero (`vw-int-array-avg-neg`), the host lane's `resolveProps` rule.
         return Number.isFinite(raw) && !Number.isInteger(raw) ? Math.trunc(raw) + 0 : raw
       }
-      case 'y': case 'num': {
-        if (isNa(raw)) return NaN
+      case 'y': case 'num': case 'thick': {
+        // ⭐ ENGINE 145 (hist-check-248): a missing width is held as 0. A line or a polyline of width 0 is still drawn,
+        // thin; a box or a table has no edge at 0
+        if (isNa(raw)) return kind === 'thick' ? 0 : NaN
         if (!isNum(raw)) throw new ObjectRunError(`\`${name}\`: \`${prop}\` takes a number`)
         return raw
       }

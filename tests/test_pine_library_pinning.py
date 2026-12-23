@@ -1009,10 +1009,10 @@ def test_the_promotion_check_defaults_to_this_servers_store(root, capsys):
 
 HELD_PATH = "PineCoders/ConditionalAverages/2"      # a `heldOut` row of the committed allowlist
 # on no list. It was `TradingView/ta/7` (production held it, served `ok`) until ta/7 was promoted on 2026-11-19;
-# `TradingView/ta/14` is another version production's store holds that no list names.
-UNLISTED_PATH = "TradingView/ta/14"
+# `TradingView/ta/14` until engine 145 promoted it. MLMatrixLib/1 cannot be promoted: this engine does not read its source.
+UNLISTED_PATH = "ArunaReborn/MLMatrixLib/1"
 STAND_IN = {HELD_PATH: "//@version=5\nlibrary(\"ConditionalAverages\")\nexport f() => 1\n",
-            UNLISTED_PATH: "//@version=5\nlibrary(\"ta\")\nexport f() => 1\n"}
+            UNLISTED_PATH: "//@version=5\nlibrary(\"MLMatrixLib\")\nexport f() => 1\n"}
 SENTENCE = "this library version is withheld until its drawing is verified against TradingView"
 
 
@@ -1141,7 +1141,7 @@ def test_the_owner_tools_still_see_what_the_store_holds(root, monkeypatch, capsy
     store.write_entry(entry(path=UNLISTED_PATH, source=STAND_IN[UNLISTED_PATH]))
     store.write_entry(entry(path=HELD_PATH, source=STAND_IN[HELD_PATH]))
     assert store.stored_entry(UNLISTED_PATH)["source"] == STAND_IN[UNLISTED_PATH]
-    assert [e["path"] for e in store.list_entries(served=False)] == [HELD_PATH, UNLISTED_PATH]
+    assert [e["path"] for e in store.list_entries(served=False)] == sorted([HELD_PATH, UNLISTED_PATH])
     assert store.list_entries() == []
     from tools.pine_library import fetch_library
 

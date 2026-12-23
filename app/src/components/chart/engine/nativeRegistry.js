@@ -3756,6 +3756,9 @@ export function validateAstLane(def) {
   const scope = { inputs: declaredInputs(def) }
   const verdicts = []
   const freshnesses = []
+  // one answer for the document (its class is read off every tree of it), so asked once, not once per plot
+  let docBudget = null
+  const budgetOfDocument = () => { if (!docBudget) docBudget = { is: documentBudget(def.compute) }; return docBudget.is }
   for (const [key, ast] of lanes) {
     // The FIELD PATH the member reads: `compute.ast` on a tree-less document,
     // the tree's own path on a multi-tree one. A member reads WHERE to look.
@@ -3766,7 +3769,7 @@ export function validateAstLane(def) {
       // knob does not pick at its default is measured when a binding picks it (the compute-time budget)
       // ⭐⭐ E1b — under the DOCUMENT's budget (`documentBudget`): a document holding a running value anywhere
       // keeps the recurrence class's lookback cap on every tree, exactly today's install verdict
-      budget = checkBudget(budgetTreeOf(key), documentBudget(def.compute))
+      budget = checkBudget(budgetTreeOf(key), budgetOfDocument())
     } catch (err) {
       errors.push(
         `${treePath}: refused at registration by ${JSON.stringify(err && err.guard ? err.guard : 'an unnamed guard')} ` +

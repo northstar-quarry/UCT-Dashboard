@@ -12,8 +12,8 @@ import { applyPrivacy, hideIfPrivate, PRIVACY_MASK, splitDollars } from '../../l
 import PrivateDollars from './PrivateDollars'
 
 const SRC = join(process.cwd(), 'src')
-/** The member's own-money surfaces: the whole Journal tree, and the dashboard's Journal tile. */
-const SCOPE = ['pages/journal-2-0', 'components/tiles/JournalSnapshotTile.jsx']
+/** The member's own-money surfaces: the whole Journal tree, and the dashboard's Journal and Compass tiles. */
+const SCOPE = ['pages/journal-2-0', 'components/tiles/JournalSnapshotTile.jsx', 'components/tiles/CompassTodayTile.jsx']
 /** Pages in the Journal tree that show someone's PUBLISHED figures on purpose, not the viewer's own money. */
 const PUBLIC_PAGES = new Set([
   'pages/journal-2-0/TrackRecordPage.jsx', // a member's public track record, published by them for visitors
@@ -111,6 +111,15 @@ describe('privacy census: every member-money figure is masked when privacy mode 
     for (const p of ['pages/journal-2-0/components/InterventionBanner.jsx', 'pages/journal-2-0/components/CoachRows.jsx']) {
       expect(readFileSync(join(SRC, p), 'utf8'), p).toMatch(/<PrivateDollars text=\{\w+\.message\} \/>/)
     }
+    // Today's Compass tile renders the server's insight sentences (focus, headline, body): every one goes through it,
+    // and no insight's text is rendered bare. (Percents and R multiples stay visible: owner decision 2026-12-23.)
+    const tile = readFileSync(join(SRC, 'components/tiles/CompassTodayTile.jsx'), 'utf8')
+    // (it renders them with its own maskDollars over splitDollars, not an import of PrivateDollars: bytes, see the tile)
+    for (const field of ['todayFocus.body', 'ins.headline', 'ins.body']) {
+      expect(tile, field).toMatch(new RegExp(`maskDollars\\(${field.replace('.', '\\.')}\\b`))
+    }
+    expect(tile).toMatch(/splitDollars\(text \|\| ''\)\.map\(\(p, i\) => \(p\.money \? <span key=\{i\} data-private>/)
+    expect(tile).not.toMatch(/(?:>|^)\s*\{(?:ins|todayFocus)\.(?:headline|body)\}/m)   // a bare child, not a prop
   })
 
   describe('the scanner itself', () => {

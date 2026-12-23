@@ -4,13 +4,14 @@
 // ⭐ NO NEW NUMBER AND NO NEW ROUTE. Each card reads what its own tool reads, through that tool's model, and links to it: SCTR,
 // SINCE, MOST, THMS, NHNL, TIDEH, ERNS. A stock's name opens that stock's page (pageKit.jsx StockName).
 // ⛔ The sources close at different times, so every card names its own day; the page never claims one time for all of them.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { panelAsOf, usePanelFreshness } from '../../../components/terminal'
 import useLivePrices from '../../../hooks/useLivePrices'
 import useMarketOpen from '../../../hooks/useMarketOpen'
 import useMyTickers from '../../../hooks/useMyTickers'
 import { formatNumber } from '../../../lib/presentation/presentationPrimitives'
 import { isWarmingBody, useEtDay, useMarketRead } from './marketRead'
+import { etClock as etNow } from './useCloses'
 import { THEMES_URL, themesOf } from './imovModel'
 import { THEME_PERIODS, themeBoard } from './ThemeBoardPanel'
 import { SECTOR_PERIODS, sectorRows, sectorsUrl } from './SectorsPanel'
@@ -19,6 +20,7 @@ import { CATALYSTS_URL, MOVERS_URL, SESSION_COPY, VOLUME_URL, buildRows, default
 import { candidateDays, etClock, hasCounts, nhnlRead, nhnlUrl } from './nhnlModel'
 import { tideHistoryRead, tideHistoryUrl } from './tideHistoryModel'
 import { SESSION_HEADINGS, earningsSeasonRead, earningsSeasonUrl } from './earningsSeasonModel'
+import { nextSession, shiftDay } from './earningsReactionsModel'
 import { readSince, sinceUrl } from './sinceModel'
 import { dayText } from './ratesModel'
 import { BREADTH_URL, FUND_SYMS, PAGE_POLL_MS, STRIP_FUNDS, biggestReports, breadthLine, headline, moneyShort, themeEnds } from './frontModel'
@@ -43,7 +45,7 @@ function Strip() {
           <li key={sym}>
             <small>{name}</small>
             <strong>{priced ? formatNumber(p.price, { decimals: 2 }) : '—'}</strong>
-            {priced ? <Pct v={p.change_pct} /> : <small>No price right now</small>}
+            {priced ? <span className={styles.stripFoot}><Pct v={p.change_pct} /><small title={`The price of ${sym}, the fund that follows it`}>{sym}</small></span> : <small>No price right now</small>}
           </li>
         )
       })}
@@ -200,14 +202,33 @@ function OptionsMoney() {
   )
 }
 
+/** Minutes past midnight in New York, looked at once a minute. */
+function useEtMinute() {
+  const [minute, setMinute] = useState(() => etNow().minutes)
+  useEffect(() => {
+    const t = setInterval(() => setMinute(etNow().minutes), 60 * 1000)
+    return () => clearInterval(t)
+  }, [])
+  return minute
+}
+
 function Reports() {
-  const read = usePacedRead(earningsSeasonUrl(null), SLOW_MS, isWarmingBody)
-  const view = useMemo(() => (read.body ? earningsSeasonRead(read.body) : null), [read.body])
+  const today = useEtDay()
+  const minute = useEtMinute()
+  const [later, setLater] = useState(null)   // { today, date }: a later day, once nothing is left on the first one
+  const date = later?.today === today ? later.date : null
+  const read = usePacedRead(earningsSeasonUrl(date), SLOW_MS, isWarmingBody)
+  const answer = useMemo(() => (read.body ? earningsSeasonRead(read.body) : null), [read.body])
+  // while a later day is on its way the read still holds the finished one
+  const view = date && answer?.state === 'ok' && answer.date !== date ? null : answer
   const ok = view?.state === 'ok'
-  const { rows, more } = ok ? biggestReports(view) : { rows: [], more: 0 }
+  const { rows, more } = ok ? biggestReports(view, minute) : { rows: [], more: 0 }
+  // the day is done: the next session, a week of them at most (a holiday week can hold several with nobody)
+  const next = ok && !rows.length ? nextSession(view.date) : null
+  useEffect(() => { if (next && next <= shiftDay(today, 7)) setLater({ today, date: next }) }, [next, today])
   return (
     <Card title="Next reports" size="last" cmd="ERNS" more="The whole day" note={ok ? dayText(view.date, { short: true }) : null} testId="terminal-front-reports">
-      {cardWait(read, 'The next reports') || (rows.length ? (
+      {cardWait({ ...read, body: view && read.body }, 'The next reports') || (rows.length ? (
         <>
           <ul className={styles.list}>
             {rows.map((r) => <li key={r.sym}><StockName sym={r.sym} /><span>{r.name || ''}</span><span className={styles.note}>{SESSION_HEADINGS[r.session]}</span></li>)}

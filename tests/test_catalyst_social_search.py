@@ -238,3 +238,10 @@ def test_our_own_limit_is_told_as_a_limit(popular, monkeypatch):
     monkeypatch.setattr(tio, "search_tweets", lambda **k: (_ for _ in ()).throw(
         tio.TwitterApiPaymentRequired("out of credits: daily_cap: our own limit of $1.00 a day is reached")))
     assert ss.popular("HTZ") == {"state": "limit", "posts": []}
+
+
+def test_a_share_class_is_matched_by_its_whole_symbol():
+    """The shared cashtag grammar reads $BRK.B as BRK, so the class letter is checked on the text itself."""
+    posts = [_t(1, "$BRK.B buys more", 9), _t(2, "$brk.b adds to its stake", 8, author="A2"), _t(3, "$BRK.A splits", 7, author="A3")]
+    assert ss.keep(posts, "BRK.B") == posts[:2]
+    assert ss.keep([_t(4, "$BRK.B buys more")], "BRK.A") == []

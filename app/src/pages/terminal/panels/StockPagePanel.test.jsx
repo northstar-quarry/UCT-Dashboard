@@ -67,3 +67,16 @@ it('every button on the page is a registered stock tool, and the row asks for ea
   expect(new Set(ROW_COLUMNS).size).toBe(ROW_COLUMNS.length)
   expect(rowUrl('BRK.B')).toContain('/row/BRK.B?columns=company,')
 })
+
+it('the wheel over the chart moves the page; with Ctrl, or sideways, it is the chart\'s', async () => {
+  show()
+  const chart = await screen.findByTestId('chart')
+  const seen = vi.fn()
+  chart.addEventListener('wheel', seen)
+  const wheel = (init) => { const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }); chart.dispatchEvent(e); return e }
+  expect(wheel({ deltaY: 120 }).defaultPrevented).toBe(false)
+  expect(seen).not.toHaveBeenCalled()
+  wheel({ deltaY: 120, ctrlKey: true })
+  wheel({ deltaX: 120, deltaY: 5 })
+  expect(seen).toHaveBeenCalledTimes(2)
+})

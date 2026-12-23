@@ -7,7 +7,7 @@
     "An entry comes off ONLY when its `liftWhen` is met (an engine fix, then a re-grade to MATCH on the named captures).",
     "tests/test_pine_capability_admission.py holds every entry to its evidence capture (a committed runtime-on verdict",
     "that is not MATCH, on a capture whose source hashes to the entry's sha256). Edit as text.",
-    "Lifted: trend-targets-algoalpha (PR #1374), parabolic-sar (2026-11-16, round_to_mintick on a half tick, both captures MATCH), contraction-box-doji-lines (engine 78, Pine's tolerant compare, #1858: the extra line was a near-tie comparison, and both SPY captures re-grade MATCH runtime-on, run 44319610649), vw-w3-loop-helper-text (the e93 snapshots, coordinator ruling 2026-11-22: our probe; its liftWhen met, vw-w3-loop-helper-text-spy-1d-2026-11-16 re-grades MATCH runtime-on at engine 93; production stays DIVERGE and the probe stays on the host known-divergence list, refused by name on the host lane; DRAW-1 exempts a host-listed source whose every runtime-on capture is MATCH).",
+    "Lifted: vw-imp-change-before-reassign (engine 145: a built-in compares with the value it was handed; its capture re-grades MATCH runtime-on), trend-targets-algoalpha (PR #1374), parabolic-sar (2026-11-16, round_to_mintick on a half tick, both captures MATCH), contraction-box-doji-lines (engine 78, Pine's tolerant compare, #1858: the extra line was a near-tie comparison, and both SPY captures re-grade MATCH runtime-on, run 44319610649), vw-w3-loop-helper-text (the e93 snapshots, coordinator ruling 2026-11-22: our probe; its liftWhen met, vw-w3-loop-helper-text-spy-1d-2026-11-16 re-grades MATCH runtime-on at engine 93; production stays DIVERGE and the probe stays on the host known-divergence list, refused by name on the host lane; DRAW-1 exempts a host-listed source whose every runtime-on capture is MATCH).",
     "Empty is a valid state: the by-name rails use a synthetic entry (tests/test_pine_capability_admission.py).",
     "DRAW-1 (2026-11-16): seven scripts newly admitted by obj:box / obj:table have a committed capture grading DIVERGE on",
     "either lane, so each is killed here until its liftWhen (rail: test_DRAW1_every_newly_admitted_object_script_with_a_DIVERGE_capture_is_killed).",
@@ -136,18 +136,6 @@
       },
       "liftWhen": "an engine fix to the table's cells, then a runtime-on re-grade to MATCH on vw-w3-format-date-spy-1d-2026-11-16",
       "addedBy": "feat/pine-host-known-divergence (2026-11-17, verdicts regenerated on the engine-68 tree): a newly graded capture of a script admitted by obj:table grades DIVERGE (DRAW-1 rule)"
-    },
-    {
-      "slug": "vw-imp-change-before-reassign",
-      "sha256": "7985c7adcb5db0cb6e188ea1baa8ecc73b004d0433e5e4324cff23015442cf66",
-      "source": "tools/visual_conformance/probes/vw-imp-change-before-reassign.pine",
-      "reason": "a probe script: its `ta.change` read before a reassignment differs from TradingView's on 316 of 666 bars (RDDT daily)",
-      "evidence": {
-        "capture": "vw-imp-change-before-reassign-rddt-1d-2026-11-16",
-        "verdict": "DIVERGE"
-      },
-      "liftWhen": "an engine fix to the change-before-reassign reading, then a runtime-on re-grade to MATCH on vw-imp-change-before-reassign-rddt-1d-2026-11-16",
-      "addedBy": "feat/pine-host-known-divergence (2026-11-17, verdicts regenerated on the engine-68 tree): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
     },
     {
       "slug": "machine-learning-moving-average-backquant",
@@ -761,6 +749,30 @@
       },
       "liftWhen": "the reason TradingView answers this script otherwise is found and built, then a runtime-on re-grade to MATCH on hist-check-213-rddt-1d-2026-12-23",
       "addedBy": "engine 144 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
+    },
+    {
+      "slug": "ema-92150-vwap-macd-rsi-pro-v6",
+      "sha256": "2ae6fcd93ed7b52b4eccd0a2b6906835dca42d56bea2fbed9dd9cb18d0f1925b",
+      "source": "corpus/committed/ema-92150-vwap-macd-rsi-pro-v6__014bfba33d.pine",
+      "reason": "its status table is drawn on `barstate.islastconfirmedhistory`. After the close, while after-hours trading runs, TradingView's daily bar is not confirmed yet and the table is the bar before's; here the bar is confirmed at the close, so one cell (the RSI) shows the newest bar's number for those hours",
+      "evidence": {
+        "capture": "ema-92150-vwap-macd-rsi-pro-v6-rddt-1d-2026-11-17",
+        "verdict": "DIVERGE"
+      },
+      "liftWhen": "the bar states follow TradingView's own clock after the close (the `vendor` barstate mode, waiting for the measured moment a daily bar is confirmed), then a runtime-on re-grade to MATCH on ema-92150-vwap-macd-rsi-pro-v6-rddt-1d-2026-11-17",
+      "addedBy": "engine 145 (2026-12-23): opened by the varip row; a graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
+    },
+    {
+      "slug": "multicator-table",
+      "sha256": "1d39ab50b74c2194ef276fadcdc1abef9ea4057f68bdeb4ec7349614533b2f18",
+      "source": "corpus/committed/multicator-table__486858895c.pine",
+      "reason": "its 28 plotted values match, and its 72 lines and labels are withheld by name: the script removes some of them as it runs in a way this chart does not follow yet",
+      "evidence": {
+        "capture": "multicator-table-rddt-1d-2026-10-02",
+        "verdict": "DIVERGE"
+      },
+      "liftWhen": "the runtime lane draws its lines and labels, then a runtime-on re-grade to MATCH on multicator-table-rddt-1d-2026-10-02",
+      "addedBy": "engine 145 (2026-12-23): every construct it uses is admitted since the polyline row, and it grades DIVERGE (the DRAW-1 rule). The host lane goes on serving its plots, as before"
     }
   ]
 }

@@ -203,12 +203,12 @@ def test_the_smoke_test_makes_exactly_one_call_and_never_echoes_text(gate_on):
     assert "PRIVATE-BODY" not in json.dumps(out)
 
 
-def test_fetch_page_sends_the_bounds_and_cursor_and_keeps_the_key_in_the_header(gate_on, monkeypatch):
-    import requests
-
+def test_fetch_page_sends_the_bounds_and_cursor_and_never_the_key(gate_on, monkeypatch):
     from api.services import twitterapi_io as tio
 
-    monkeypatch.setenv("TWITTERAPI_IO_API_KEY", "k-secret-value")
+    monkeypatch.setenv("SOCIALDATA_API_KEY", "k-secret-value")
+    monkeypatch.delenv("SOCIALDATA_OFF", raising=False)
+    monkeypatch.delenv("SOCIALDATA_PIECES", raising=False)
     seen: dict = {}
 
     class Resp:
@@ -222,19 +222,19 @@ def test_fetch_page_sends_the_bounds_and_cursor_and_keeps_the_key_in_the_header(
                         "createdAt": "Mon Sep 14 12:00:00 +0000 2026"}],
             "has_next_page": True, "next_cursor": "abc"}
 
-    def fake_get(url, params=None, headers=None, timeout=None):
-        seen.update(url=url, params=params, headers=headers)
+    def fake_get(path, params=None, **kw):
+        seen.update(path=path, params=params, kw=kw)
         return Resp(200, body)
 
-    monkeypatch.setattr(requests, "get", fake_get)
+    monkeypatch.setattr(tio.socialdata, "get", fake_get)
     query = x_backfill.query_for("TSDR_Trading", SINCE, UNTIL)
     page = x_backfill.fetch_page(query, "c0")
-    assert seen["url"].endswith("/twitter/tweet/advanced_search")
+    assert seen["path"] == "/twitter/tweet/advanced_search"
     assert seen["params"] == {"query": "from:TSDR_Trading since_time:1000000 until_time:2000000",
                               "queryType": "Latest", "cursor": "c0"}
-    assert seen["headers"] == {"x-api-key": "k-secret-value"}
+    assert "k-secret-value" not in str(seen)
     assert page["tweets"][0]["id"] == "7" and page["next_cursor"] == "abc" and page["has_next_page"] is True
-    monkeypatch.setattr(requests, "get", lambda *a, **k: Resp(402, {}))
+    monkeypatch.setattr(tio.socialdata, "get", lambda *a, **k: Resp(402, {}))
     with pytest.raises(tio.TwitterApiPaymentRequired) as refused:
         x_backfill.fetch_page(query)
     assert "k-secret-value" not in str(refused.value)

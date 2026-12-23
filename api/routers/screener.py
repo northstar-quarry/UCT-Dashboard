@@ -1378,6 +1378,22 @@ def screener_asof_submit(body: AsOfIn, user=Depends(require_paid)):
         raise HTTPException(status_code=409, detail=str(e))
 
 
+class DaysIn(BaseModel):
+    spec: ScanSpec = Field(default_factory=ScanSpec)
+    days: int = 63
+
+
+@router.post("/api/screener/days")
+def screener_match_days(body: DaysIn, _user=Depends(require_paid)):
+    """How many stocks a screen found on each past session, and which were new or gone (match_days, 2026-12-23).
+    Counted in a process of its own: a first answer says how many days are still to come, and the page asks again."""
+    from api.services.screener import match_days
+    try:
+        return match_days.answer(body.spec.model_dump(), body.days)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.get("/api/screener/community-screens")
 def screener_community_screens(user=Depends(require_paid)):
     """The Scanner widget's Community tab: every public saved screen (spec + name + owner's

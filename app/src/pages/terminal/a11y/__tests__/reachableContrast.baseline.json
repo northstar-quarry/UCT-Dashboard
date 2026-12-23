@@ -343,18 +343,6 @@
       "count": 3,
       "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
     },
-    "pages/charts/LayoutDock.module.css": {
-      "count": 14,
-      "inks": [
-        "--signature-page-bright",
-        "--signature-page-dim",
-        "--signature-page-faint",
-        "--signature-page-rest",
-        "--signature-page-text",
-        "--ut-gold"
-      ],
-      "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes, unchanged here: the layout tabs and their menu, whose inks are the menu tokens menuThemeVars paints at runtime (dark menu in every theme). Newly reached from the Terminal through the Screener's boards (pages/screener/workspace), which use the Charts page's own frame (2026-12-23)"
-    },
     "pages/charts/PeriodSortPanel.module.css": {
       "count": 2,
       "inks": [
@@ -367,24 +355,9 @@
       "count": 6,
       "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
     },
-    "pages/charts/density/BoardPage.module.css": {
-      "count": 13,
-      "inks": [
-        "--menu-text"
-      ],
-      "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes, unchanged here: a page inside Widget settings, which is pinned dark in every theme, so these inks sit on #17181a and not on the theme's surfaces. Newly reached from the Terminal through the Screener's boards (pages/screener/workspace), which use the Charts page's own frame (2026-12-23)"
-    },
     "pages/charts/density/WidgetSettingsSection.module.css": {
       "count": 11,
       "why": "menu/sheet inks (--menu-text, -dim, -faint, -accent) read under AA on catalog themes' raised surfaces - a TOKEN fix (tokens.css / appThemes.js), not per-file | the Chart settings Widgets section (2026-12-08): reached from the Terminal through ChartWidget; drawn on the graphite menu, where these inks read 6-9:1 | +4 (2026-12-09) the saved-looks row (Save look, its note, the delete x and its hover): the same menu inks on the same graphite menu, same token fix"
-    },
-    "pages/charts/density/WidgetSettingsWindow.module.css": {
-      "count": 24,
-      "inks": [
-        "--menu-text",
-        "--ut-gold"
-      ],
-      "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes, unchanged here: Widget settings is pinned dark in every theme (its --menu-* are !important), so these inks sit on #111214 and not on the theme's surfaces. Newly reached from the Terminal through the Screener's boards (pages/screener/workspace), which use the Charts page's own frame (2026-12-23)"
     },
     "pages/charts/grid/MultiChartGrid.module.css": {
       "count": 4,
@@ -750,61 +723,6 @@
         "--ut-gold-bright"
       ],
       "why": "base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane. The fourth rule (2026-10-07, Notebook landing) is .skipLink, the 'Skip to save results' link: its rest state is opacity 0 on purpose (invisible and pointer-transparent until :focus-visible, which sets opacity 1; pinned by ScannerShell.skipToSave.test.jsx), so the rail composites its ink at alpha 0 and reads 1.00. Shown, it is --text-bright on --bg-elevated, the app shell's own skip-link pair | raised 4 -> 21 on 2026-12-05: the UCT Signature restyle's palette inks (same debt as the files added that day)"
-    },
-    "pages/screener/workspace/Create.module.css": {
-      "count": 21,
-      "inks": [
-        "--danger-ink",
-        "--scr-bright",
-        "--scr-dim",
-        "--scr-faint",
-        "--scr-menu",
-        "--scr-rest",
-        "--scr-text",
-        "--success-ink"
-      ],
-      "why": "unreadable by the rail (unresolvable tokens --scr-*, the Screener's own colours, set in pages/screener/focus/FocusMenus.module.css) | measured on the surfaces the Screener draws them on, in every theme, by pages/screener/workspace/__tests__/readable.test.js: all at 4.5:1 or better (2026-12-23)"
-    },
-    "pages/screener/workspace/Table.module.css": {
-      "count": 16,
-      "inks": [
-        "--scr-bright",
-        "--scr-dim",
-        "--scr-faint",
-        "--scr-rest",
-        "--scr-text"
-      ],
-      "why": "unreadable by the rail (unresolvable tokens --scr-*, the Screener's own colours, set in pages/screener/focus/FocusMenus.module.css) | measured on the surfaces the Screener draws them on, in every theme, by pages/screener/workspace/__tests__/readable.test.js: all at 4.5:1 or better (2026-12-23)"
-    },
-    "pages/screener/workspace/Widgets.module.css": {
-      "count": 11,
-      "inks": [
-        "--scr-bright",
-        "--scr-dim",
-        "--scr-faint",
-        "--scr-text",
-        "--ut-gold"
-      ],
-      "why": "unreadable by the rail (unresolvable tokens --scr-*, the Screener's own colours, set in pages/screener/focus/FocusMenus.module.css) | measured on the surfaces the Screener draws them on, in every theme, by pages/screener/workspace/__tests__/readable.test.js: all at 4.5:1 or better (2026-12-23)"
-    },
-    "pages/screener/workspace/analysis/Analysis.module.css": {
-      "count": 32,
-      "inks": [
-        "--scr-bright",
-        "--scr-dim",
-        "--scr-faint",
-        "--scr-text"
-      ],
-      "why": "unreadable by the rail (unresolvable tokens --scr-*, the Screener's own colours, set in pages/screener/focus/FocusMenus.module.css) | measured on the surfaces the Screener draws them on, in every theme, by pages/screener/workspace/__tests__/readable.test.js: its words and the names on a heat map tile at its strongest colour, all at 4.5:1 or better (2026-12-23)"
-    },
-    "pages/screener/workspace/Workspace.module.css": {
-      "count": 4,
-      "inks": [
-        "--menu-text",
-        "--scr-bright",
-        "--scr-dim"
-      ],
-      "why": "unreadable by the rail (unresolvable tokens --scr-*, the Screener's own colours, set in pages/screener/focus/FocusMenus.module.css) | measured on the surfaces the Screener draws them on, in every theme, by pages/screener/workspace/__tests__/readable.test.js: all at 4.5:1 or better (2026-12-23) | the three .place rules are a card in Widget settings, which is pinned dark in every theme"
     },
     "pages/theme-tracker/ThemeTrackerSettingsPanel.module.css": {
       "count": 14,

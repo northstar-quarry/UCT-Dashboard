@@ -334,6 +334,24 @@
    "to": "",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
    "expectRed": "hist-check-246: what the loop is for, and a drawing read on the way, cell by cell"
+  },
+  {
+   "id": "WD-1",
+   "mutant": "a missing width stays missing",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "return kind === 'thick' ? 0 : NaN",
+   "to": "return NaN",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/polylineRun.test.js",
+   "expectRed": "is held as TradingView holds it: a missing width is 0"
+  },
+  {
+   "id": "WD-2",
+   "mutant": "a polyline of width 0 is not drawn",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "    if (pl.line_color) {\n      ctx.strokeStyle",
+   "to": "    if (pl.line_width > 0 && pl.line_color) {\n      ctx.strokeStyle",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/polylineRun.test.js",
+   "expectRed": "a line and a polyline are still drawn, thin; a box has an edge only where its width is above 0"
   }
  ]
 }

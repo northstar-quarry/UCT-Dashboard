@@ -216,6 +216,7 @@ export const SURFACES = Object.freeze({
   'components/notebook/PeriodSortEmbed.jsx': { recipe: 'embed-period-sort' },
   // One host draws the four picture cards; each view has its own recipe (embed-visual, -today, -tide, -week).
   'components/notebook/VisualEmbed.jsx': { recipe: 'embed-visual' },
+  'components/notebook/VisualStudies.jsx': { recipe: 'embed-visual-cotmap' },
   // G-040 (wave 10, lane CX): the three capture-only kinds.
   'components/notebook/ScreenerEmbed.jsx': { recipe: 'embed-screener' },
   'components/notebook/CotEmbed.jsx': { recipe: 'embed-cot' },

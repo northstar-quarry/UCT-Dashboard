@@ -292,8 +292,8 @@ MARKET_DATA_VENDORS: dict[tuple[str, str | None], str] = {
     ("widgetEmbed", "screener"): "mixed",
     ("widgetEmbed", "cot"): "mixed",
     ("widgetEmbed", "modelbook"): "mixed",
-    # The notebook's picture cards (breadth ribbon, breadth today, Market Tide, the week ahead): one kind over
-    # Massive breadth, the OPRA tape and the earnings/economic calendar, so the neutral line, like their sources.
+    # The notebook's picture cards (breadth, Market Tide, the week ahead, COT, sentiment, history, indexes): one kind
+    # over Massive prices and breadth, the OPRA tape, CFTC and survey readings, CoinGecko and the calendars, so the neutral line, like their sources.
     ("widgetEmbed", "visual"): "mixed",
     # Notebook P2a trader blocks (IR-B3). The checklist and the sizer hold the member's own setups,
     # rules, prices and account; a price-stamps block is a switch over Massive price facts, so it

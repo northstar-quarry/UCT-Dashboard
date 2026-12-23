@@ -51,6 +51,7 @@ from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from api.services.trade_exchange_news import ops_alerts
+from api.sqlite_one_step import fetch_rows_one_step
 
 logger = logging.getLogger(__name__)
 
@@ -113,15 +114,18 @@ def ledger_checks(store) -> dict[str, int]:
 # ── 2. journal vs ledger ─────────────────────────────────────────────────────
 
 def _ledger_ids(store) -> Iterator[tuple[str, int, bool]]:
-    """(event_id, journaled, has stored bytes) in event-id order (the primary key's)."""
-    cur = store._conn().execute(
-        "SELECT event_id, journaled, record_json IS NOT NULL FROM deliveries ORDER BY event_id")
+    """(event_id, journaled, has stored bytes) in event-id order (the primary key's), a page at a time, each page in one
+    GIL hand-off. A delivery written while this runs may or may not appear: it is inside the grace, so never judged."""
+    after = ""
     while True:
-        rows = cur.fetchmany(5000)
+        rows = fetch_rows_one_step(
+            store._conn(), "SELECT event_id, journaled, record_json IS NOT NULL AS stored FROM deliveries "
+            "WHERE event_id > ? ORDER BY event_id LIMIT 5000", (after,), as_tuples=True)
         if not rows:
             return
         for r in rows:
             yield r[0], int(r[1]), bool(r[2])
+        after = rows[-1][0]
 
 
 def journal_compare(store, reader, now_ms: int) -> dict[str, Any]:

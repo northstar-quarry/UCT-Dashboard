@@ -164,6 +164,9 @@ def test_the_committed_admitted_set_is_the_evidence_supported_one():
         "while", "typed-array", "method-call", "collections:array",
         # matrices (2026-12-22): OSGSRR [Loxx] (community) and our Grid Check 1, both MATCH at engine 133
         "collections:matrix",
+        # engine 145 (2026-12-23): published MPL-2.0 scripts, two or more each, MATCH on the run
+        # (docs/pine/evidence/2026-12-23-fifty-nine-scripts); varip for finished bars only (G6)
+        "collections:map", "enum", "varip", "obj:polyline", "calc-bars",
         # COND-TA (U2, engine 58, 2026-11-15): conditional ta.* is exact-or-refused-by-name on the
         # runtime lane; 7 captures / 4 community scripts (`ast/condTaLanes.test.js` for the machinery)
         "conditional-ta",
@@ -640,7 +643,7 @@ def test_G6_the_admitted_set_names_it_history_only(tmp_path, monkeypatch):
     rep = rt.admitted_capabilities()
     # (2026-11-19) request-other is admitted for closed-bar history too (admit:request-other, G6)
     # (engine 143) and so is a library whose code uses one of them
-    assert "realtime-state" in rep["admitted"] and [c for c in rep["historyOnly"] if not c.startswith("library:")] == ["realtime-state", "request-events", "request-financial", "request-other"]
+    assert "realtime-state" in rep["admitted"] and [c for c in rep["historyOnly"] if not c.startswith("library:")] == ["realtime-state", "request-events", "request-financial", "request-other", "varip"]
 
 
 def test_G6_the_door_answers_history_only_for_a_script_that_reads_bar_state(tmp_path, monkeypatch, store, on):
@@ -793,7 +796,7 @@ def _x_vetoed_sources() -> set:
 #: The objects v2 family whose OWN paired records witness an object capability; the operations
 #: (delete, collection, getter) are witnessed by every paired record of the capture.
 OBJECT_FAMILY_OF = {"obj:line": "lines", "obj:label": "labels", "obj:box": "boxes", "obj:table": "tables",
-                    "obj:linefill": "linefills"}
+                    "obj:linefill": "linefills", "obj:polyline": "polylines"}
 
 
 def _object_evidence_problems(cap: str, e: dict, r: dict) -> list:
@@ -1199,7 +1202,7 @@ def test_RT1_the_trend_targets_kill_is_lifted_on_its_own_condition():
 #: capture grading DIVERGE on EITHER lane is on the committed kill list until its own `liftWhen`.
 DRAW1_NEW_OBJECT_FAMILIES = {"obj:box", "obj:table"}
 #: (contraction-box-doji-lines was the eighth: lifted on its own condition, below.)
-DRAW1_KILLED_SLUGS = {"heat-map-seasons", "htf-candle-footprint-cartel-console",
+DRAW1_KILLED_SLUGS = {"heat-map-seasons", "multicator-table", "htf-candle-footprint-cartel-console",
                       "sonarlab-order-blocks", "vw-object-gc-a", "vw-object-gc-b", "vw-object-gc-c",
                       # engine 92 follow-up (coordinator ruling 2026-11-21, C): the probes the engine-92 regrade names
                       "vw-lastbar-forming", "vw-tf-format-date-rare", "vw-tf-format-date-styles",

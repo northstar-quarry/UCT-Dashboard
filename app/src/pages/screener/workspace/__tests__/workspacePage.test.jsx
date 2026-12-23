@@ -357,6 +357,14 @@ describe('a link', () => {
     await settle(700)
     expect(prefPosts(WORKSPACE_PREF)).toEqual([])
   })
+  test('on a board without a list gets one to open in, once', async () => {
+    link(TWO)
+    net.prefs = board([SIDE[0], W('w-y', WHY, 14, 0, 10, 8)])
+    open()
+    await screen.findByTestId('focus-row-MU')
+    await settle(300)
+    expect(document.querySelectorAll('[data-testid^="results-w"]')).toHaveLength(1)
+  })
   test('a shared screen opens in the first list once it has been read', async () => {
     window.history.replaceState(null, '', '/screener?screen=tok')
     let answer
