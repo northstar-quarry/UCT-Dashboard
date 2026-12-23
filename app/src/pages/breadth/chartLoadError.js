@@ -32,7 +32,8 @@ export function describeLoadError(error) {
     case 'plan':
       return canSellOnWeb()
         ? { kind: 'plan', title: 'Data Charts is part of the UCT plan.', body: 'Choose a plan to chart breadth history.', action: { ...SEE_PLANS } }
-        : { kind: 'plan', title: 'Data Charts is part of the UCT plan.', body: "This account doesn't include breadth history.", action: { ...BACK } }
+        // the phone apps name no plan (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
+        : { kind: 'plan', title: "Breadth history isn't available on this account.", body: '', action: { ...BACK } }
     case 'server':
       return { kind: 'server', title: "Breadth history didn't load.", body: 'The server returned an error.', action: { ...RETRY } }
     default:

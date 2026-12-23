@@ -18,9 +18,13 @@
 .body { display: flex; flex-direction: column; gap: var(--space-md); }
 
 .quote { display: flex; align-items: baseline; gap: var(--space-md); }
-.price { font-family: var(--font-mono); font-size: var(--text-3xl); color: var(--text-heading); }
-.up { color: var(--success-ink); font-weight: 600; }
-.down { color: var(--danger-ink); font-weight: 600; }
+/* tabular-nums: the "mono" token (Instrument Sans) has proportional digits, so the largest live number on the phone
+   shifted sideways on every tick until the digits were fixed-width (top-tier audit round 2 §1). */
+.price { font-family: var(--font-mono); font-size: var(--text-3xl); color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.up { color: var(--success-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.down { color: var(--danger-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Unchanged (it rounds to 0.00%) or unknown: grey, never green. Same metrics as .up/.down. */
+.flat { color: var(--text-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .tfRow { display: flex; gap: 6px; }
 .tfChip {

@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import BrokerConnectionsCard from './BrokerConnectionsCard'
 
+let mockIsPaid = true
 vi.mock('../../../context/AuthContext', () => ({
-  useAuth: () => ({ isPaid: true, startCheckout: vi.fn() }),
+  useAuth: () => ({ isPaid: mockIsPaid, startCheckout: vi.fn() }),
 }))
 vi.mock('../hooks/useBrokerWarming', () => ({
   default: () => ({ warming: false, broker: null }),
@@ -176,5 +177,27 @@ describe('BrokerConnectionsCard — connection removed at the broker (2026-07-28
 
     expect(await screen.findByRole('button', { name: /reconnect/i })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  })
+})
+
+// Owner decision 2026-12-22 (App Store 3.1.1 / 3.1.3(b)): in the phone apps a locked feature is not drawn at all; the
+// website keeps its "premium feature" card.
+describe('BrokerConnectionsCard without access', () => {
+  afterEach(() => { mockIsPaid = true; delete window.uctNative })
+
+  it('the phone apps: no card, no "premium feature", no upgrade', async () => {
+    mockIsPaid = false
+    mockFetch([['/api/j2/broker/status', { body: { ...STATUS, connected: false } }]])
+    window.uctNative = { platform: 'android', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+    const { container } = render(<BrokerConnectionsCard />)
+    await waitFor(() => expect(container.textContent).not.toMatch(/Loading/))
+    expect(container.textContent).toBe('')
+  })
+
+  it('the website: the premium card', async () => {
+    mockIsPaid = false
+    mockFetch([['/api/j2/broker/status', { body: { ...STATUS, connected: false } }]])
+    render(<BrokerConnectionsCard />)
+    expect(await screen.findByText(/premium feature/i)).toBeInTheDocument()
   })
 })

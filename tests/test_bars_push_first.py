@@ -241,12 +241,16 @@ def _deepfill(monkeypatch, n):
 
 
 def test_the_deep_fill_slices_in_the_pre_market_and_gives_way(monkeypatch):
-    """Outside the session but in market hours (the pre-market: pushes run) the add-only fill goes in ROW_CHUNK
-    slices, each a bulk write; outside market hours, one write as before."""
+    """Outside the session but in market hours (the pre-market: pushes run) the add-only fill goes in slices sized by
+    their own hold (`paced_slices`: SLICE_FIRST_ROWS, then at most doubling to the ROW_CHUNK cap), each a bulk write.
+    (2026-12-22) Outside market hours too (`slice_writes`); with BARS_WRITE_SLICE_ALL_HOURS=0, one write there."""
     monkeypatch.setattr(rth, "TEST_SESSION", False)
+    sliced = [(500, "deepfill"), (1000, "deepfill"), (2000, "deepfill"), (1000, "deepfill")]
     monkeypatch.setattr(rth, "TEST_MARKET_HOURS", True)
-    assert _deepfill(monkeypatch, 4500) == [(2000, "deepfill"), (2000, "deepfill"), (500, "deepfill")]
+    assert _deepfill(monkeypatch, 4500) == sliced
     monkeypatch.setattr(rth, "TEST_MARKET_HOURS", False)
+    assert _deepfill(monkeypatch, 4500) == sliced
+    monkeypatch.setattr(rth, "SLICE_ALL_HOURS", False)
     assert _deepfill(monkeypatch, 4500) == [(4500, "deepfill")]
 
 

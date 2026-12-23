@@ -145,8 +145,9 @@ export function buildAssistantPineReference({ allowlist, doorNames, examples = [
     .map(([name, v]) => ({ name, call: v.probe }))
     .sort((a, b) => (a.name < b.name ? -1 : 1))
 
-  const arrays = has('collections:array')
-    ? sorted(keysOf(ARRAY_FNS).filter((k) => k.startsWith('array.') || k === 'str.split')) : []
+  // the matrix members join the list the day the allowlist admits them (engine 132 runs every one)
+  const arrays = sorted(keysOf(ARRAY_FNS).filter((k) => ((k.startsWith('array.') || k === 'str.split') && has('collections:array'))
+    || (k.startsWith('matrix.') && has('collections:matrix'))))
   const text = sorted([...keysOf(TEXT_FNS), ...keysOf(RUN_TEXT_FNS).filter((k) => !k.includes('/'))])
 
   const outputs = sorted([...keysOf(outputCalls), 'fill'])

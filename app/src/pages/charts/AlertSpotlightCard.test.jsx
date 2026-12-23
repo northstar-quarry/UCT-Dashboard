@@ -167,3 +167,29 @@ test('"Set again" on a fired % move alert sets a new % move alert, every time ke
   expect(calls.find((c) => c.method === 'POST').body).toEqual({ sym: 'NVDA', target_price: 5, direction: 'above', alert_type: 'pct_move', repeat: true })
   expect(getAlertSpotlight()).toMatchObject({ id: 'n2', price: null })
 })
+
+// ── Lane R1 #2: an expired alert (its expiry's bell notice opens it here) ─────────────────────────────────────────
+test('an expired alert says Expired, never "went off", and Renew sets it again then clears the expired row', async () => {
+  const EXP = { ...ARMED, id: 'e1', is_active: 0, triggered_at: null, repeat: 1, created_at: '2026-12-01T10:00:00Z', expires_at: '2026-12-08T10:00:00Z' }
+  rows = [EXP]
+  act(() => setAlertSpotlight({ id: 'e1', sym: 'NVDA' }))
+  ui()
+  await screen.findByText('Expired before it went off: above $140.00')
+  expect(screen.getByText('Expired Dec 8')).toBeTruthy()
+  expect(screen.queryByText(/^Went off/)).toBeNull()
+  expect(screen.getByLabelText('Expires').value, 'it ran a week: Renew offers a week').toBe('week')
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Renew' })) })
+  const post = calls.find((c) => c.method === 'POST')
+  expect(post.body).toMatchObject({ sym: 'NVDA', target_price: 140, direction: 'above', repeat: true })
+  expect(Date.parse(post.body.expires_at)).toBeGreaterThan(Date.now() + 6 * 86400e3)
+  expect(calls.find((c) => c.method === 'DELETE')?.url).toBe('/api/watchlist-alerts/e1')
+  expect(getAlertSpotlight()).toMatchObject({ id: 'n2' })
+})
+
+test('a fired alert keeps its record: Set again deletes nothing', async () => {
+  act(() => setAlertSpotlight({ id: 'f1', sym: 'NVDA' }))
+  ui()
+  await screen.findByText('Crossed above $140.00')
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Set again' })) })
+  expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+})

@@ -42,3 +42,15 @@ test('Lane Y4: a hub link opens the hub over the page the member is on', () => {
   act(() => { bridge.cb({ path: '/today?hub=NVDA' }) })
   expect(getByTestId('where').textContent).toBe('/breadth?hub=NVDA')
 })
+
+test('Lane P: on a touch screen an alert that names /research/SYM opens the hub over this page', () => {
+  const mq = window.matchMedia
+  window.matchMedia = (q) => ({ matches: q === '(max-width: 1024px)', addEventListener() {}, removeEventListener() {} })
+  try {
+    const { getByTestId } = render(<MemoryRouter initialEntries={['/breadth']}><NativePushTapRouter /><Where /></MemoryRouter>)
+    act(() => { bridge.cb({ path: '/research/NVDA' }) })
+    expect(getByTestId('where').textContent).toBe('/breadth?hub=NVDA')
+    act(() => { bridge.cb({ path: '/research/NVDA?section=ai' }) })
+    expect(getByTestId('where').textContent, 'a deeper research link keeps its page').toBe('/research/NVDA?section=ai')
+  } finally { window.matchMedia = mq }
+})

@@ -3567,9 +3567,12 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         </div>
         <div style={{fontSize:32,marginBottom:12}}><FlowIcon name="warning" size={32}/></div>
         <div style={{color:"#df4646",fontSize:14,fontWeight:700,marginBottom:8}}>Failed to load {dataMode==="index"?"index":"flow"} data</div>
-        <div style={{color:"#7b8fa3",fontSize:12,marginBottom:16}}>{csvError}</div>
-        <div style={{color:"#4a5c73",fontSize:11}}>No flow data in database. Upload CSV via the admin page to get started.</div>
-        <button onClick={()=>window.location.reload()} style={{marginTop:16,background:"#1a2540",color:"#c8d6e5",border:"1px solid "+P.bl+"",borderRadius:6,padding:"8px 20px",fontSize:12,cursor:"pointer"}}>Retry</button>
+        {/* Top-tier audit round 2: a member reads a sentence, never the raw error ("Server returned 503 for ...") or
+            the admin's upload instruction; an admin still gets both. Retry asks for the tape again, in place: a page
+            reload replayed the whole app's splash. */}
+        <div style={{color:"#7b8fa3",fontSize:12,marginBottom:16}} data-testid="flow-load-error">The options flow could not be read right now. Check your connection, then retry.</div>
+        {isAdmin && <div style={{color:"#4a5c73",fontSize:11}} data-testid="flow-load-error-admin">Admin: {csvError}. If the database has no flow data, upload a CSV on the admin page.</div>}
+        <button onClick={()=>{ setCsvError(null); setCsvLoading(true); setBaseNonce(n => n + 1); }} style={{marginTop:16,background:"#1a2540",color:"#c8d6e5",border:"1px solid "+P.bl+"",borderRadius:6,padding:"8px 20px",fontSize:12,cursor:"pointer"}}>Retry</button>
       </div>
     </div>
   );
@@ -4456,7 +4459,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
               <Card>
                 <div style={{ textAlign:"center", padding:"30px 0", color:P.be, fontSize:12 }}>
                   <div style={{ marginBottom:6, fontWeight:700 }}>Unable to load GEX data</div>
-                  <div style={{ color:P.dm, fontSize:11 }}>{gexData.error}</div>
+                  {/* the raw reason ("API error: 503", a key name) is for admins; a member gets a sentence and a retry */}
+                  <div style={{ color:P.dm, fontSize:11 }}>{isAdmin ? gexData.error : "Gamma data could not be read right now."}</div>
+                  <button onClick={() => fetchGex(gexTicker, gexDte, gexAdjusted)} style={{ marginTop:10, background:"#1a2540", color:"#c8d6e5", border:"1px solid "+P.bl, borderRadius:6, padding:"6px 16px", fontSize:11, cursor:"pointer" }}>Retry</button>
                 </div>
               </Card>
             )}

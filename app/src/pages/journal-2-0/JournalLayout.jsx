@@ -62,7 +62,7 @@ import TrialBanner from './components/TrialBanner'
 import styles from './JournalLayout.module.css'
 import { AgentDockButton } from '../../agent/AgentProvider'
 import { useJournalAgentHost } from '../../agent/hosts/usePageAgentHosts'
-import { canSellOnWeb, NOT_IN_PLAN } from '../../lib/billingMode'
+import { canSellOnWeb } from '../../lib/billingMode'
 
 // Wave 14 perf lane (docs/notebook/wave14-perf.md): the header's three on-demand dialogs load
 // when first opened, not with the shell. Each is mounted only while its flag below is true, so
@@ -304,6 +304,8 @@ export default function JournalLayout() {
         >
           {primaryNav.map((item) => {
             const locked = item.paidOnly && !isPaid
+            // in the phone apps a locked surface is left out (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
+            if (locked && !canSellOnWeb()) return null
             if (locked) {
               return (
                 <button
@@ -312,7 +314,7 @@ export default function JournalLayout() {
                   disabled
                   className={`${styles.navItem} ${styles.navItemLocked}`}
                   data-locked="true"
-                  title={canSellOnWeb() ? 'Compass — upgrade to unlock AI coaching' : `Compass — ${NOT_IN_PLAN}`}
+                  title="Compass — upgrade to unlock AI coaching"
                   {...primaryNavItemProps(item.to, { disabled: true })}
                 >
                   <UIcon name={item.icon} size={16} />

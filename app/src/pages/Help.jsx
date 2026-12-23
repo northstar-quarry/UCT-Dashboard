@@ -7,6 +7,7 @@
 // Contact facts live in CONTACT below; Help.test.jsx holds them equal to the Privacy Policy's.
 import { Link } from 'react-router-dom'
 import styles from './Legal.module.css'
+import { platformCopy } from '../lib/appPlatformCopy'
 
 export const CONTACT = Object.freeze({
   email: 'patrick@uctintelligence.com',
@@ -17,11 +18,14 @@ export const CONTACT = Object.freeze({
 
 export default function Help() {
   const mail = `mailto:${CONTACT.email}`
+  // Inside the iPhone app the page names only the iPhone and iPad app, inside Android only Android (App Store 2.3.10,
+  // lib/appPlatformCopy.js); the website keeps every app.
+  const pc = platformCopy()
   return (
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Help and support</h1>
-      <p className={styles.subheading}>UCT Intelligence, on the web, iPhone, iPad and Android</p>
+      <p className={styles.subheading}>UCT Intelligence, {pc.where}</p>
 
       <div className={styles.prose}>
         <h2>Contact us</h2>
@@ -38,8 +42,8 @@ export default function Help() {
         <p>
           UCT Intelligence is a market research and education service for active stock market participants:
           the daily Morning Wire, charts, market breadth, scanners, theme tracking, alerts, and a trade journal
-          and research notebook. The iPhone, iPad and Android apps are for members: sign in with your UCT
-          Intelligence account.
+          and research notebook. {pc.inApp ? 'This app is' : 'The iPhone, iPad and Android apps are'} for members: sign in
+          with your UCT Intelligence account.
         </p>
         <p>
           UCT Intelligence is not a broker. It executes no trades, holds no money, and gives no personalized
@@ -50,8 +54,7 @@ export default function Help() {
         <ul>
           <li>Forgot your password? Use <Link to="/forgot-password">Reset password</Link> on the sign-in screen.</li>
           <li>
-            In the iPhone, iPad and Android apps you can require Face ID, your fingerprint or your passcode to
-            open the app: Settings &gt; Account &amp; security &gt; App lock.
+            In {pc.inApp ? 'this app' : pc.apps} you can require {pc.unlock} to open the app: Settings &gt; Account &amp; security &gt; App lock.
           </li>
         </ul>
 

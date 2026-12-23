@@ -106,6 +106,18 @@ CREATE TABLE IF NOT EXISTS tweet_search_shadow (
   search_seen_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tss_created ON tweet_search_shadow(created_at);
+
+-- Who wrote the useful posts the "why is it moving" searches found (catalyst/social_search.keep): ids, counts and
+-- the stock, never the text. suggested_accounts() reads it to say who is worth following.
+CREATE TABLE IF NOT EXISTS tweet_found_authors (
+  tweet_id    TEXT PRIMARY KEY,
+  handle      TEXT NOT NULL,
+  followers   INTEGER DEFAULT 0,
+  ticker      TEXT NOT NULL,
+  reactions   INTEGER DEFAULT 0,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tfa_created ON tweet_found_authors(created_at);
 """
 
 
@@ -480,6 +492,41 @@ def delete_shadow_older_than(days: int) -> int:
 
 
 # ---- queries ---------------------------------------------------------------
+
+def record_found_authors(tweets: Iterable[dict], ticker: str) -> int:
+    """Remember who wrote these found posts. A post found for two stocks counts for the first."""
+    rows = [(str(t["id"]), str(t["author_handle"]), int(t.get("author_followers") or 0), ticker.upper(),
+             int(t.get("like_count") or 0) + 2 * int(t.get("retweet_count") or 0), int(t["created_at"]))
+            for t in tweets if t.get("id") and t.get("author_handle") and t.get("created_at")]
+    if not rows:
+        return 0
+    with _WRITE_LOCK, contextlib.closing(_connect()) as c:
+        n = c.executemany("INSERT OR IGNORE INTO tweet_found_authors VALUES (?,?,?,?,?,?)", rows).rowcount
+        c.commit()
+        return n
+
+
+def suggested_accounts(days: int = 30, min_tickers: int = 3, limit: int = 15) -> list[dict]:
+    """Accounts not on our list whose posts were useful on several different stocks. One stock is a fan, not a source."""
+    since = int(time.time()) - days * 86400
+    with contextlib.closing(_connect()) as c:
+        rows = c.execute(
+            """SELECT f.handle, MAX(f.followers) AS followers, COUNT(*) AS posts, COUNT(DISTINCT f.ticker) AS stocks,
+                      ROUND(AVG(f.reactions)) AS avg_reactions, GROUP_CONCAT(DISTINCT f.ticker) AS tickers
+               FROM tweet_found_authors f
+               WHERE f.created_at >= ? AND NOT EXISTS (SELECT 1 FROM twitter_accounts a WHERE a.handle = f.handle COLLATE NOCASE)
+               GROUP BY LOWER(f.handle) HAVING stocks >= ?
+               ORDER BY stocks DESC, posts DESC, followers DESC LIMIT ?""", (since, min_tickers, limit)).fetchall()
+        return [{**dict(r), "avg_reactions": int(r["avg_reactions"] or 0), "tickers": r["tickers"].split(",")[:6]}
+                for r in rows]
+
+
+def delete_found_authors_older_than(days: int) -> int:
+    with _WRITE_LOCK, contextlib.closing(_connect()) as c:
+        n = c.execute("DELETE FROM tweet_found_authors WHERE created_at < ?", (int(time.time()) - days * 86400,)).rowcount
+        c.commit()
+        return n
+
 
 def tweets_for_ticker(ticker: str, hours: int = 24) -> list[dict]:
     since = int(time.time()) - hours * 3600

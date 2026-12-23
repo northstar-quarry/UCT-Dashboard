@@ -44,7 +44,8 @@ describe('the shortcut does not collide with what is already claimed (§11)', ()
   const claimed = [
     ['Cmd/Ctrl+K — command palette', { key: 'k', code: 'KeyK', ctrlKey: true }],
     ['Cmd/Ctrl+Shift+V — push to talk', { key: 'V', code: 'KeyV', ctrlKey: true, shiftKey: true }],
-    ['Cmd/Ctrl+Shift+T — read aloud', { key: 'T', code: 'KeyT', ctrlKey: true, shiftKey: true }],
+    ['Cmd/Ctrl+Shift+X — Train Me', { key: 'X', code: 'KeyX', ctrlKey: true, shiftKey: true }],
+    ['Cmd/Ctrl+Shift+T — the browser\'s reopen closed tab', { key: 'T', code: 'KeyT', ctrlKey: true, shiftKey: true }],
     ['Cmd/Ctrl+Shift+C — devtools inspector', { key: 'C', code: 'KeyC', ctrlKey: true, shiftKey: true }],
     ['plain Y while typing', { key: 'y', code: 'KeyY' }],
   ]

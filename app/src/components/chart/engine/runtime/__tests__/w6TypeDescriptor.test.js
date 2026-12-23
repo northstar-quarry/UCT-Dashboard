@@ -108,12 +108,12 @@ describe('⭐ the method form reads the receiver\'s own family (`methodNsOf`)', 
   })
   it('a matrix receiver refuses naming `matrix.*`, a map receiver `map.*` — never an `array.*` member', () => {
     // ⭐ W6-T7 serves `matrix.rows`, so the method form is ADMITTED under its own family
-    // (an `na` matrix then stops at run, `w6Matrix.test.js`); `matrix.det` is not held.
+    // (an `na` matrix then stops at run, `w6Matrix.test.js`); `matrix.cube` is no member.
     expect(build('var matrix<float> m = na\nplot(m.rows())\n').ok).toBe(true)
-    const m = build('var matrix<float> m = na\nplot(m.det())\n')
+    const m = build('var matrix<float> m = na\nplot(m.cube())\n')
     expect(m.ok).toBe(false)
     expect(m.refusal.guard).toBe('runtime:array')
-    expect(m.refusal.message).toContain('`matrix.det`')
+    expect(m.refusal.message).toContain('`matrix.cube`')
     // ⛔ a map's `get` is NOT `array.get`: answered as an array it would be ADMITTED
     // ⭐ W6-T8 serves `map.*`: each is ADMITTED under the MAP family, and the `na` map then
     // stops naming the map member (`array.get` would say "the array is `na`")
@@ -128,9 +128,9 @@ describe('⭐ the method form reads the receiver\'s own family (`methodNsOf`)', 
     expect(() => run(pm)).toThrow(/`map\.size`: the map is `na`/)
   })
   it('an alias of a matrix is a matrix', () => {
-    const b = build('var matrix<float> m = na\nm2 = m\nplot(m2.det())\n')
+    const b = build('var matrix<float> m = na\nm2 = m\nplot(m2.cube())\n')
     expect(b.ok).toBe(false)
-    expect(b.refusal.message).toContain('`matrix.det`')
+    expect(b.refusal.message).toContain('`matrix.cube`')
   })
 })
 

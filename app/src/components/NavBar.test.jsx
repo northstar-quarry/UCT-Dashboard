@@ -172,18 +172,23 @@ test.each([
   }
 })
 
-// QA pass 2 (2026-12-21), owner decision 3: the iPad app shows this rail in landscape. Where the client may not sell,
-// a locked row is not a link to /subscribe and reads "Not included in your current plan".
-test('in the phone apps a locked rail row is neutral and links nowhere', () => {
+// Owner decision 2026-12-22 (App Store 3.1.1 / 3.1.3(b); top-tier audit round 2, R-1), superseding QA pass 2's
+// "Not included in your current plan" row: the iPad app shows this rail in landscape, and there a locked row is LEFT
+// OUT. No row, no lock badge, no plan name, no link to buy. The website keeps every locked row (the test above).
+test('in the phone apps a locked rail row is not drawn at all, and no plan is named', () => {
   window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
   try {
     const { container } = renderWithProviders(<NavBar />)
-    const wire = screen.getByRole('link', { name: 'Morning Wire — Not included in your current plan' })
-    expect(wire).toHaveAttribute('aria-disabled', 'true')
-    expect(wire).not.toHaveAttribute('href')
-    expect(screen.getByRole('link', { name: 'Settings — Not included in your current plan' })).not.toHaveAttribute('href')
+    expect(screen.getByTestId('nav-sidebar')).toBeInTheDocument()
+    for (const item of NAV_ITEMS) {
+      expect(screen.queryByRole('link', { name: new RegExp(`^${item.label}`) }), item.to).toBeNull()
+    }
+    expect(screen.queryByRole('link', { name: /^settings/i })).toBeNull()
     expect(container.querySelector('a[href="/subscribe"]')).toBeNull()
-    expect(container.textContent).not.toMatch(/unlock with pro/i)
+    expect(container.querySelector('[aria-disabled="true"]')).toBeNull()
+    expect(container.textContent).not.toMatch(/unlock with pro|not included|\bfree\b|\bpro\b/i)
+    // the account card still opens Settings, without a plan name
+    expect(screen.getByRole('link', { name: /^Account: / }).getAttribute('aria-label')).not.toMatch(/free|pro/i)
   } finally {
     delete window.uctNative
   }

@@ -83,7 +83,7 @@ class PrefsBody(BaseModel):
 
 def _categories() -> list[dict]:
     return [{"id": c, "label": m["label"], "default": m["default"], "time_sensitive": m["ts"]}
-            for c, m in svc.CATEGORIES.items()]
+            for c, m in svc.offered_categories().items()]
 
 
 @router.get("/available")
