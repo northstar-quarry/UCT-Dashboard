@@ -2569,7 +2569,7 @@
   },
   "ta.highestbars": {
    "status": "reachable",
-   "probe": "ta.highestbars(close)"
+   "probe": "ta.highestbars(close, 14)"
   },
   "ta.hma": {
    "status": "reachable",
@@ -2597,7 +2597,7 @@
   },
   "ta.lowestbars": {
    "status": "reachable",
-   "probe": "ta.lowestbars(close)"
+   "probe": "ta.lowestbars(close, 14)"
   },
   "ta.macd": {
    "status": "call-unmapped",
@@ -2653,11 +2653,11 @@
   },
   "ta.pivothigh": {
    "status": "reachable",
-   "probe": "ta.pivothigh(close, 14)"
+   "probe": "ta.pivothigh(close, 14, 2)"
   },
   "ta.pivotlow": {
    "status": "reachable",
-   "probe": "ta.pivotlow(close, 14)"
+   "probe": "ta.pivotlow(close, 14, 2)"
   },
   "ta.pvi": {
    "status": "name-unknown",
