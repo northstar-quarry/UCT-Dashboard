@@ -265,7 +265,7 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null,
   while (lo < hi) { const mid = (lo + hi) >> 1; if (_list[mid] < p) lo = mid + 1; else hi = mid }
   const rows = []
   // `_set` is the readers' list and `_other` together: held there and not at `lo` means `_other` alone holds it
-  if (exactOther === true && p !== ex && _list[lo] !== p && _set.has(p)) rows.push({ s: p, exact: true, sc: 0, pop: Infinity })
+  if (exactOther === true && p !== ex && _set.has(p)) rows.push({ s: p, exact: true, sc: 0, pop: Infinity })
   for (let i = lo; i < _list.length && _list[i].startsWith(p); i++) {
     const s = _list[i]
     if (s === ex) continue
