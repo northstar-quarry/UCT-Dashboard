@@ -22,7 +22,7 @@ export const BUILD_HREF = '/journal/notebook'
 export const PARTS = Object.freeze([
   { id: 'trade-log', name: 'Trade log', group: PARTS_GROUP, part: 'trade-log', follows: true, w: 12, h: 12, minW: 6, minH: 6,
     blurb: 'Every closed trade, sortable, with its setup, tags and review.' },
-  { id: 'open-book', name: 'Open book', group: PARTS_GROUP, part: 'open-book', ownRange: true, follows: true, openNow: true, w: 12, h: 10, minW: 6, minH: 6,
+  { id: 'open-book', name: 'Open book', group: PARTS_GROUP, part: 'open-book', ownRange: true, follows: true, openNow: true, phoneLeast: 480, w: 12, h: 10, minW: 6, minH: 6,
     blurb: 'Your open positions with live prices, stops, risk and the account.' },
   { id: 'open-summary', name: 'Open book summary', group: PARTS_GROUP, part: 'open-summary', ownRange: true, follows: true, openNow: true, w: 12, h: 3, minW: 4, minH: 2,
     blurb: 'What is open now in one strip: positions, value, risk to your stops, heat and open P&L.' },
