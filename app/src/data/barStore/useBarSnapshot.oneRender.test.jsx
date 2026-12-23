@@ -11,7 +11,7 @@
 //      change renders once and returns the store's snapshot of now (a correction of a drawn bar re-renders)
 //   R3 the skip never crosses a key, and a hidden layer reads the store as before
 //   R4 drawsSameBase (the developing channel's flush rule) IS drawnEqual: one authority
-//   R6 the gate: a chart whose render reads more than its snapshot (a hold, the request in flight, the edge's proof) says
+//   R6 no gate, no skip (fail closed); the gate: a chart whose render reads more than its snapshot (a hold, the request in flight, the edge's proof) says
 //      no, and the hook then renders the change; skipGateOpen answers no on each clause alone
 //   R5 cost: drawnEqual of a 20k-row pair walks once, then answers from the memo in < 1 ms
 // Mutation proof (each red, run remotely, file restored byte-equal): the skip ignoring the key check -> R3; drawnEqual
@@ -40,6 +40,9 @@ const final = (m, v, key = K5) => ({ type: ACTION.PUSH_FINAL, key, since: (t(600
 const local = (key = K5) => reduce(initialState(key, ctx), { type: ACTION.DEVICE_HIT, key, payload: { sym: 'ONER', bars: [570, 575, 580, 585, 590, 595].map((m) => bar(m, 1000 + m)) } }, ctx)
 /** the stream restating a row the copy holds, the same values: a new bars array, the same drawing */
 const restated = (s0) => reduce(s0, final(590, 1590), ctx)
+
+/** a reader whose render reads nothing beside its snapshot (the chart's own gate: useBarSnapshotBars skipGateOpen) */
+const OPEN = () => true
 
 function fakeStore(initial) {
   let snap = initial
@@ -113,7 +116,7 @@ describe('through the hook (R2, R3)', () => {
     const s0 = local()
     const st = fakeStore(s0)
     let renders = 0
-    const { result, rerender } = renderHook(() => { renders += 1; return useBarSnapshot(K5, { store: st, wake: 'base' }) })
+    const { result, rerender } = renderHook(() => { renders += 1; return useBarSnapshot(K5, { store: st, wake: 'base', skipGate: OPEN }) })
     expect(result.current).toBe(s0)
     const r0 = renders
     const k0 = olderRowsStats().skipped
@@ -138,7 +141,7 @@ describe('through the hook (R2, R3)', () => {
     const s0 = local()
     const st = fakeStore(s0)
     let renders = 0
-    const { result } = renderHook(() => { renders += 1; return useBarSnapshot(K5, { store: st }) })
+    const { result } = renderHook(() => { renders += 1; return useBarSnapshot(K5, { store: st, skipGate: OPEN }) })
     const r0 = renders
     act(() => { st.set(restated(s0)) })
     expect(renders - r0).toBe(0)
@@ -154,7 +157,7 @@ describe('through the hook (R2, R3)', () => {
     const o0 = { ...restated(s0), key: K2 }
     const snaps = { [K5]: s0, [K2]: o0 }
     const st = { ...fakeStore(s0), getSnapshot: (k) => snaps[k], getBaseSnapshot: (k) => snaps[k] }
-    const { result, rerender } = renderHook(({ k }) => useBarSnapshot(k, { store: st, wake: 'base' }), { initialProps: { k: K5 } })
+    const { result, rerender } = renderHook(({ k }) => useBarSnapshot(k, { store: st, wake: 'base', skipGate: OPEN }), { initialProps: { k: K5 } })
     expect(result.current).toBe(s0)
     rerender({ k: K2 })
     expect(result.current, 'the new key, though it draws the same rows').toBe(o0)
@@ -165,7 +168,7 @@ describe('through the hook (R2, R3)', () => {
     const board = createBoardVisibility({ layer: true })
     const slot = createBoardVisibility({ layer: true, parent: board })
     const wrapper = ({ children }) => createElement(BoardVisibilityContext.Provider, { value: slot }, children)
-    renderHook(() => useBarSnapshot(K5, { store: st, wake: 'base' }), { wrapper })
+    renderHook(() => useBarSnapshot(K5, { store: st, wake: 'base', skipGate: OPEN }), { wrapper })
     slot.set('hidden')
     const k0 = olderRowsStats().skipped
     await act(async () => { st.set(restated(s0)) })
@@ -208,6 +211,20 @@ describe('one authority (R4) and its cost (R5)', () => {
 })
 
 describe('the chart\'s gate (R6)', () => {
+  it('R6 (review of #6219, F1) NO GATE, NO SKIP: a reader that names no gate renders every new snapshot', () => {
+    const s0 = local()
+    const st = fakeStore(s0)
+    let renders = 0
+    const { result } = renderHook(() => { renders += 1; return useBarSnapshot(K5, { store: st, wake: 'base' }) })
+    const r0 = renders
+    const k0 = olderRowsStats().skipped
+    const s1 = restated(s0)
+    expect(drawnEqual(s0, s1), 'NON-VACUITY: it draws the same').toBe(true)
+    act(() => { st.set(s1) })
+    expect(olderRowsStats().skipped - k0, 'never skipped').toBe(0)
+    expect(renders - r0, 'rendered').toBe(1)
+    expect(result.current).toBe(s1)
+  })
   it('R6 the hook renders a change that draws the same when the gate says no', () => {
     const s0 = local()
     const st = fakeStore(s0)

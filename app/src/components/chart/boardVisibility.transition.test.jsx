@@ -215,13 +215,7 @@ describe('a flip that proved the shown data current (#3753)', () => {
       else {
         expect(view.result.current, 'CONTROL: an identical re-snapshot is not rendered in the show').toBe(a)
         await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-        // ⚡⚡ (2026-12-23, R1) ...nor after it: it draws nothing new (useBarSnapshot drawnEqual), so the chart keeps the
-        // snapshot it drew; the next change that draws differently lands as ever
-        expect(view.result.current, 'CONTROL: ...and is never a render of its own (R1)').toBe(a)
-        const c = SNAP({ newestForming: Object.freeze({ t: 1762786800, forming: false }) })
-        act(() => { st.set(c) })
-        await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-        expect(view.result.current, 'CONTROL: a drawn change lands').toBe(c)
+        expect(view.result.current, 'CONTROL: ...and lands after the paint').toBe(b)
       }
       view.unmount()
       vi.useRealTimers()
@@ -284,13 +278,7 @@ describe('a flip that proved the shown data current (#3753)', () => {
     })
     expect(view.result.current, 'the queued transition rendered a new snapshot of the same data after the key').toBe(a)
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-    // ⚡⚡ (2026-12-23, R1) `b` draws what `a` draws (useBarSnapshot drawnEqual): the chart keeps `a` for good; the deferral
-    // still ends, which the next DRAWN change proves (it lands)
-    expect(view.result.current, 'the same drawing: the shown snapshot is kept (R1)').toBe(a)
-    const c = SNAP({ status: 'provisional' })
-    act(() => { st.set(c) })
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-    expect(view.result.current, 'NON-VACUITY: the deferral ended, a drawn change lands').toBe(c)
+    expect(view.result.current, 'NON-VACUITY: the deferred catch-up lands').toBe(b)
     view.unmount()
   })
 })

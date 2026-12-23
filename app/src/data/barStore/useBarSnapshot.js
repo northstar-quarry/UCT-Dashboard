@@ -8,7 +8,7 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getBarStore } from './index'
 import { legacyBars } from './adapter'
-import { barsContentEqual } from '../../components/chart/doubleBuffer'
+import { barsContentEqual, BARS_EQUAL_MAX } from '../../components/chart/doubleBuffer'
 import { awayNow, boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard, HIDDEN_CATCHUP_STARVE_MS, noteHiddenCatchUp, noteTransitionStarved, transitionsStarve, whenInputQuiet } from '../../components/chart/boardVisibility'
 
 /** (#3753) the snapshot fields a chart renders from besides its bars (useBarSnapshotBars `data` / `error`: the strategy
@@ -46,29 +46,10 @@ export function sameNonBarFields(a, b) {
 
 /** The most closed rows redrawsNothing compares (chart/doubleBuffer BARS_EQUAL_MAX: a longer pair is not compared, and
  *  the change renders at once as before). */
-export const REDRAW_ROWS_MAX = 60_000
-// (a bars array is one revision, never written again: reducer freezeBar / finalize. A pair walked once is remembered by
-// the arrays' identity, weakly both ways)
-const _rowsMemo = new WeakMap()   // bars -> WeakMap(bars -> boolean)
-function _sameClosedRows(a, b) {
-  if (a === b) return Array.isArray(a)
-  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || !a.length || a.length > REDRAW_ROWS_MAX) return false
-  const known = _rowsMemo.get(a)?.get(b)
-  if (known !== undefined) return known
-  let eq = true
-  // (newest first: a live change differs at the end)
-  for (let i = a.length - 1; i >= 0; i--) {
-    const x = a[i], y = b[i]
-    if (x === y) continue
-    if (!x || !y || typeof x !== 'object' || typeof y !== 'object') { eq = false; break }
-    for (const k of DEV_FIELDS) if (x[k] !== y[k]) { eq = false; break }
-    if (!eq) break
-  }
-  let m = _rowsMemo.get(a)
-  if (!m) { m = new WeakMap(); _rowsMemo.set(a, m) }
-  m.set(b, eq)
-  return eq
-}
+export const REDRAW_ROWS_MAX = BARS_EQUAL_MAX
+// (review of #6219, F4) the closed rows are compared by the ONE walker every "draws the same" rule uses (doubleBuffer
+// barsContentEqual: t/o/h/l/c/v, memoised per pair of frozen arrays, the same length bound)
+const _sameClosedRows = barsContentEqual
 /**
  * ⚡ (2026-12-21, a rig build that tallied why each change of a shown chart's base rendered synchronously, after hours, 105
  * switches on a two-chart board: 24 of 462 changes redrew nothing, 37 more were olderRowsOnly but for a bar that had
@@ -179,10 +160,12 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
   // copy of the same candles landed) THE CHART'S RENDER READS MORE THAN ITS SNAPSHOT: holds and refusals, the request in
   // flight, the edge's proof. `skipGate` (the chart's own: useBarSnapshotBars) says whether its LAST COMMIT drew the
   // snapshot as is and nothing it reads beside the snapshot moved since; only then may a change that draws the same be
-  // skipped. No gate: the snapshot is all the reader renders from.
+  // skipped. No gate: never skipped.
+  // (review of #6219, F5) the gate of the last COMMIT (a render React discards never installs its gate); F1: NO GATE, NO
+  // SKIP (fail closed): a reader that does not say what it renders from beside the snapshot never has a change skipped
   const gateRef = useRef(skipGate)
-  gateRef.current = skipGate
-  const _gateOk = () => { const g = gateRef.current; if (!g) return true; try { return g() === true } catch { return false } }
+  useLayoutEffect(() => { gateRef.current = skipGate })
+  const _gateOk = () => { const g = gateRef.current; if (typeof g !== 'function') return false; try { return g() === true } catch { return false } }
   // wake 'base': re-render only on BASE changes (the registry's split notify); the snapshot
   // returned is the one as of the last base change — a developing-bar tick never re-renders.
   const base = wake === 'base'

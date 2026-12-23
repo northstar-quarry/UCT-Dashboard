@@ -429,6 +429,10 @@ export function useBarSnapshotBars({
   // own reads beside the snapshot agree: the last commit showed the snapshot's rows (no hold, no refusal: `bars` handed),
   // and the request in flight (`isValidating`, the LIVE badge's pending) and the edge's proof (edgeSettled: the chosen rows,
   // the forming flag, the provisional edge) read now as they read then. Anything else: the change renders, as before.
+  // ⚠️ (review of #6219, F2) `isValidating` at an ANSWER'S OWN notify still reads true: the network dispatches the answer
+  // inside the request and clears `inflight` in its `.finally` (network.js). That render showed isValidating true before
+  // this rule too; what the gate catches is a LATER store change after the clear (then it differs and renders). It does
+  // not see the end of a fetch at the moment the fetch's answer lands.
   const _skipStateRef = useRef(null)
   const _skipGate = useCallback(() => skipGateOpen(_skipStateRef.current, key, () => store.network.inflight(key) > 0,
     () => edgeSettled(key, { showExtended })), [key, store, showExtended])
