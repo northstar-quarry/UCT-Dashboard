@@ -36,6 +36,7 @@ import {
 import styles from './Today.module.css'
 import { wireLead } from './wireLead'
 import { quoteNumber, quotePercent, quotePrice, quoteSpoken, quoteTone } from '../../lib/presentation/quoteFormat'
+import { etHour, etLongDate } from '../../lib/presentation/marketTime'
 
 const PREF_KEYS = [TODAY_LAYOUT_KEY]
 /** The longest Today keeps its widgets unseen on a device's first launch, waiting for the Pick up answer (PickUpCard.jsx):
@@ -44,7 +45,7 @@ export const PICKUP_WAIT_MAX_MS = 1500
 const SESSION_LABEL = { PREMARKET: 'Pre-market', LIVE: 'Market open', CLOSED: 'Market closed', WEEKEND: 'Weekend' }
 
 function greeting(now = new Date()) {
-  const h = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/New_York' }).format(now))
+  const h = etHour(now)
   if (h < 12) return 'Good morning'
   if (h < 17) return 'Good afternoon'
   return 'Good evening'
@@ -342,7 +343,7 @@ export default function Today() {
 
   const first = (auth?.user?.display_name || '').trim().split(' ')[0]
   const widgets = visibleWidgets(layout)
-  const today = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' }).format(new Date())
+  const today = etLongDate(new Date())
 
   return (
     <div className={styles.page} data-today>
