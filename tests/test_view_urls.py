@@ -82,7 +82,7 @@ VIEWS = [
     ("community thread", "/community/abc123", []),
     ("screener screen", "/screener?s=eyJmIjp7fX0",
      [("pages/screener/shell/specUrl.js", r"export const SPEC_PARAM = 's'"),
-      ("pages/screener/focus/FocusScreener.jsx", r"SPEC_PARAM")]),
+      ("pages/screener/focus/useFocusScreen.jsx", r"SPEC_PARAM")]),
     ("Options Flow on a ticker", "/options-flow?ticker=NVDA",
      [("App.jsx", r"<OptionsFlow initialTicker=\{ticker\}"),
       ("pages/OptionsFlow.jsx", r"setSelectedTicker\(tickerDb\.find\(t => t\.s === initialTicker\)")]),
