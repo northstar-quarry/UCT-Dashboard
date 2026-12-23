@@ -129,7 +129,7 @@ def test_volume_rounding_under_one_share_a_minute_is_written_to_the_15m_on_a_60m
     assert [(t, n["v"]) for t, _o, n in changes["60"]] == [(h0, 131_605_364)]
     monkeypatch.setenv(ENV, "1")
     rev = sq.series_meta("ANT", "60")["rev"]
-    bs.put_bars("ANT", "5", [{**five[0], "v": five[0]["v"]}])
+    bars_fetch.rederive_span("ANT", h0 - 3600, h0 + 7200)
     assert stored(sq, "ANT", "60")[h0] == (100.845, 101.58, 92.72, 96.835, 131_605_364)
     assert sq.series_meta("ANT", "60")["rev"] != rev, "written"
 

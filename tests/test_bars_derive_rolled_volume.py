@@ -59,7 +59,7 @@ def lake_volumes(series):
 
 
 def plan():
-    return bars_fetch.plan_rederive("VOX", fifteen=[H0], now=H0 + 86_400 * 30)
+    return bars_fetch.plan_rederive("VOX", fifteen=[H0 + 900 * i for i in range(4)], now=H0 + 86_400 * 30)
 
 
 def test_the_exact_series_are_the_lakes_rolled_series():
