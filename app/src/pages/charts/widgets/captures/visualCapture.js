@@ -26,7 +26,9 @@ export function thin(points, max = 160) {
 }
 
 // ── Breadth heat ribbon ──────────────────────────────────────────────────────────────────────────────────────
-/** `rows` newest first, as the endpoint answers; `live` the usable live answer, or null. */
+/** `rows` newest first, as the endpoint answers; `live` the usable live answer, or null. A reading the live row only
+ *  carries from an earlier session (VIX, until the close) is not today's: its cell for today stays empty, and `held` is
+ *  that last number, which the card shows in gray. */
 export function buildRibbon(rows, live) {
   const win = prepareRows(rows, live?.row ? { ...live.row, _live: true } : null).reverse()
   if (win.length < 2) return null
@@ -37,9 +39,12 @@ export function buildRibbon(rows, live) {
     view: 'ribbon', title: 'Breadth heat ribbon', day: last.date, clock: last._live ? live.clock : null,
     data: {
       dates: win.map((r) => r.date),
-      rows: all.filter((m) => keys.has(m.key)).map((m) => ({
-        label: m.label, tiers: win.map((r) => m.getTier(r) || ''), values: win.map((r) => String(m.getFmt(r) ?? '—')),
-      })),
+      rows: all.filter((m) => keys.has(m.key)).map((m) => {
+        const tiers = win.map((r) => m.getTier(r) || ''), values = win.map((r) => String(m.getFmt(r) ?? '—'))
+        if (!last._live || !live.carried?.includes(m.key)) return { label: m.label, tiers, values }
+        tiers[tiers.length - 1] = ''
+        return { label: m.label, tiers, held: values.splice(-1, 1, '—')[0], values }
+      }),
     },
   }
 }
@@ -48,7 +53,7 @@ async function breadthRows(days) {
   const [hist, now] = await Promise.all([getJson(`/api/breadth-monitor?days=${days}`), getJson('/api/breadth-monitor/live')])
   const rows = hist.ok && Array.isArray(hist.data?.rows) ? hist.data.rows : null
   const d = now.ok ? now.data : null
-  return { rows, live: isLiveRowUsable(d) ? { row: d.row, clock: formatLiveClock(d.as_of), path: d.path || {} } : null }
+  return { rows, live: isLiveRowUsable(d) ? { row: d.row, clock: formatLiveClock(d.as_of), path: d.path || {}, carried: Object.keys(d.carried || {}) } : null }
 }
 
 export async function breadthRibbon() {

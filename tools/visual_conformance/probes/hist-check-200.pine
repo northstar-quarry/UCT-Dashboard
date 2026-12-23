@@ -1,0 +1,66 @@
+//@version=5
+indicator("Hist Check 200")
+// the past of a function's answer in the test of a nested block, and the type of a block nothing matched
+go = close > close[3]
+up = close > open
+f() =>
+    if up
+        true
+g(bool u) =>
+    if u
+        if f()[1] and up
+            true
+cnt() =>
+    var int n = 0
+    n += 1
+    n
+k(bool u) =>
+    if u
+        if cnt()[1] % 2 == 0
+            1.0
+        else if up
+            2.0
+m(bool u) =>
+    if u
+        if up
+            true
+n(bool u) =>
+    if u
+        switch
+            up => true
+            close < open[1] => false
+o(bool u) =>
+    if u
+        z = f()
+        if z[1] and up
+            true
+    else
+        if up
+            true
+e(int d) =>
+    x = 0
+    if go
+        if close[1] > open[1]
+            x := cnt()[d]
+    x
+plot(g(go) ? 1 : 0, "a1")
+plot(k(go), "a2")
+plot(m(go) ? 1 : 0, "a3")
+plot(n(go) ? 1 : 0, "a4")
+plot(o(go) ? 1 : 0, "a5")
+plot(e(1), "a6")
+plot(g(up) ? 1 : 0, "a7")
+plot(m(go) == false ? 1 : 0, "a8")
+plot(g(go) == false ? 1 : 0, "a9")
+y = if go
+    if f()[1] and up
+        1
+    else if up
+        2
+plot(y, "b1")
+z2 = if go
+    if up
+        true
+plot(z2 ? 1 : 0, "b2")
+plot(z2 == false ? 1 : 0, "b3")
+plot(nz(k(go), -1), "b4")

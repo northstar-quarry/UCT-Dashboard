@@ -10,6 +10,7 @@ import gear from '../../charts/widgets/NewHighsLowsWidget.module.css'
 import { mergeNhnlSettings } from '../../charts/widgets/nhnlSettings'
 import { SWITCHES } from '../focus/board/boardModel'
 import { LIST_STYLES, TEXT_SIZES } from './widgetLook'
+import { COMPARE, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from './widgetTypes'
 
 const NewsSettingsPanel = lazy(() => import('../../charts/widgets/NewsSettingsPanel'))
 const ON_OFF = [{ key: 'on', label: 'On' }, { key: 'off', label: 'Off' }]
@@ -20,6 +21,8 @@ const ROWS = { label: 'Rows', rows: [
 ] }
 const STYLE = { ...ROWS, rows: ROWS.rows.slice(0, 1) } // charts have no rows for the switches to change
 const SWITCH_KEYS = SWITCHES.map(([key]) => key)
+// What the pictures of a list say with their text color, and with up and down: these three have nothing green or red in them.
+const PICTURES = [NUMBERS, GROUPS, SPREAD, PLOT, HEAT, COMPARE], NO_SIGNS = [SPREAD, PLOT, COMPARE]
 
 export default function WidgetSettings({ type, title, opts, onOptsChange, list = false }) {
   const [open, setOpen] = useDockedSettingsState()
@@ -50,7 +53,7 @@ export default function WidgetSettings({ type, title, opts, onOptsChange, list =
       {open && (
         <Suspense fallback={null}>
           <NewsSettingsPanel title={`${title} settings`} widgetType={type} settings={shown} onChange={change} onReset={() => onOptsChange({ ...(opts || {}), settings: undefined })}
-            onClose={() => setOpen(false)} textHint="symbols and names" perfLabel="change on the day" extraSections={list ? [SIZE, shown.rows === 'charts' ? STYLE : ROWS] : [SIZE]} />
+            onClose={() => setOpen(false)} textHint={PICTURES.includes(type) ? 'words, numbers and bars' : 'symbols and names'} perfLabel={PICTURES.includes(type) ? 'numbers above and below zero' : 'change on the day'} showPerf={!NO_SIGNS.includes(type)} extraSections={list ? [SIZE, shown.rows === 'charts' ? STYLE : ROWS] : [SIZE]} />
         </Suspense>
       )}
     </>

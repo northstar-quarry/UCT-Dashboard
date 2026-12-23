@@ -60,6 +60,17 @@ describe('the picture cards', () => {
     expect(data.rows.find((r) => r.label === 'Health')?.tiers).toEqual(['g3', 'g3', 'r2'])
   })
 
+  it('a reading the live row only carries is not colored as today, and its last number is marked', () => {
+    const live = { row: row('2026-12-23', { breadth_score: 58, vix: 17.22 }), clock: '1:55 PM', carried: ['vix'] }
+    const payload = buildRibbon(ROWS, live)
+    const [vix, health] = ['VIX', 'Health'].map((l) => payload.data.rows.find((r) => r.label === l))
+    expect([vix.tiers.length, vix.tiers.at(-1), vix.values.at(-1), vix.held]).toEqual([4, '', '—', '17.22'])
+    expect(vix.tiers.at(-2)).not.toBe('')
+    expect([health.values.at(-1), health.held]).toEqual(['58', undefined])
+    const { container } = render(<VisualEmbed attrs={{ params: payload }} height={420} />)
+    expect([...container.querySelectorAll('[data-held]')].map((e) => e.textContent)).toEqual(['17.22'])
+  })
+
   it('today reads a pair as its net against the prior close, and leaves out a reading with no samples', () => {
     const cards = buildToday(ROWS, '2026-12-22', PATH).data.cards
     const c = cards.find((x) => /4% up/.test(x.label))

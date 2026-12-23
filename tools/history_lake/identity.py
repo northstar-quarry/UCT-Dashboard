@@ -71,6 +71,22 @@ A reviewed same-company return is listed in `same_company_keep.json` (KEEP_FILE)
 stops naming it); a reviewed different business behind the same ids is listed there with `"verdict": "cut"` (CAPS: a
 biotech shell that became a building-products distributor) and cut at its run.
 
+CONTINUITY IS THE DEFAULT; A HOLDER CUT NEEDS POSITIVE EVIDENCE OF ANOTHER ENTITY (2026-12-23, QQQ). The first
+LAKE_IDENTITY_PROVEN=1 publish cut QQQ at 2011-03-23: its 2004-11-30 record ("NASDAQ-100 SHARES", type INDEX, no CIK,
+FIGI BBG000F1C7Y4) differed from today's Invesco QQQ Trust (CIK 1067839, FIGI BBG000BSWKH7) by FIGI alone, and the
+symbol was dark 2004-12 to 2011-03 because the SAME trust traded as QQQQ. So, for the prior-holder proof only:
+  - a record of an INDEX (not a security) says nothing (`_NO_SAY_TYPES`);
+  - a FIGI disagreement with a CIK missing on either side says nothing: a composite FIGI changes with a ticker change
+    or a reorganisation of the same security (QQQ). Only two CIKs that differ name another entity;
+  - a ROUND TRIP: when another lake symbol's own bars fill the gap exactly (`round_trips`) and the vendor's record of
+    that symbol in the gap carries today's ids (`holder["via"]`, read by series_start.py holders), the same security
+    was away under another ticker: never cut (QQQ via QQQQ);
+  - a SIMILAR name (`_similar_name`: the same distinctive first word, or one name the start of the other: DELL INC /
+    Dell Technologies, HCA INC / HCA Healthcare) of a company's shares is DOUBT ("similar-name"), never cut, and a table
+    after DARK_DAYS under a new CIK needs a reviewed verdict, like a same-name return. A name that differs by a series
+    number ("Ares Acquisition" / "Ares Acquisition III") names another vehicle and stays a proof.
+The audit: C:/uct-runs/builders/series-start-false-cuts-1223.md.
+
 NEVER CUT ON DOUBT: no usable record (`current_since` None: 25,001 lake symbols, the delisted ones), bars that
 run up to the run's first day (2,211: the vendor dates a rename, a reverse split or a holding-company change of
 the SAME security there: WEN 2011, RL 2011, GEVO 2018; and the rare same-day handover, AA 2016, which these
@@ -210,6 +226,75 @@ def _name_norm(name) -> str:
     return "".join(w for w in re.split(r"[^a-z0-9]+", s) if w and w not in _NAME_NOISE)
 
 
+#: Reference types that are not a security at all: the record describes an index (QQQ's 2004 record, "NASDAQ-100
+#: SHARES"), so it says nothing of who held the symbol.
+_NO_SAY_TYPES = frozenset(("INDEX",))
+
+#: First words too common to say WHICH business a name names ("First", "Global", "American" ...).
+_GENERIC_FIRST = frozenset("""first global american united national new general international north south east west
+pacific atlantic us usa america great royal capital financial energy acquisition bancorp bank technologies technology
+health healthcare pharmaceuticals therapeutics resources petroleum oil gas mining gold silver trust fund etf ishares
+invesco powershares proshares direxion vanguard spdr wisdomtree graniteshares jpmorgan""".split())
+
+#: Words that number a vehicle ("Acquisition Corp. II", "... 4"): two names differing by one are two vehicles.
+_SERIES = re.compile(r"^(?:i{1,3}|iv|v|vi{1,3}|ix|x|\d+)$")
+
+
+def _name_words(name) -> List[str]:
+    s = re.sub(r"\([^)]*\)", " ", str(name or "").lower()).replace("&", "").replace("'", "").replace(".", "")
+    s = re.sub(r"\b(class|cl)[\s-]+[a-z]\b", " ", s)         # "N.V." is "nv" (noise), never the series "V"
+    return [w for w in re.split(r"[^a-z0-9]+", s) if w and w not in _NAME_NOISE]
+
+
+def _similar_name(a, b) -> bool:
+    """Two vendor names that may name the SAME business though `_name_norm` differs: the same distinctive first word
+    (3+ letters, not `_GENERIC_FIRST`: "DELL INC" / "Dell Technologies Inc.", "HCA INC" / "HCA Healthcare"), or one
+    name the start of the other (4+ letters). Never when one carries a series number the other does not ("Ares
+    Acquisition Corporation" / "... III"): another vehicle."""
+    wa, wb = _name_words(a), _name_words(b)
+    if not wa or not wb:
+        return False
+    if {w for w in wa if _SERIES.match(w)} != {w for w in wb if _SERIES.match(w)}:
+        return False
+    if wa[0] == wb[0] and len(wa[0]) >= 3 and wa[0] not in _GENERIC_FIRST and not _SERIES.match(wa[0]):
+        return True
+    ja, jb = "".join(wa), "".join(wb)
+    return len(min(ja, jb, key=len)) >= 4 and (ja.startswith(jb) or jb.startswith(ja))
+
+
+#: Words a fund's or a note's name carries that say nothing of WHICH series it is (the sponsor, the wrapper).
+_SERIES_NOISE = _GENERIC_FIRST | frozenset("""tr trust ser series fund funds etf etfs etn shares portfolio index unit
+units""".split())
+
+
+#: A name or type that says "one series of a trust" (a fund, a note, a trust unit): its issuer CIK is shared.
+_FUND_WORDS = frozenset("""etf etfs etn etns fund funds trust tr ser series portfolio shares ishares proshares
+powershares invesco spdr vanguard direxion wisdomtree graniteshares jpmorgan ipath microsectors notes unit units
+index""".split())
+_FUND_TYPES = frozenset(("ETF", "ETN", "ETV", "ETS", "FUND", "UNIT", "INDEX"))
+
+
+def _fund_like(r: dict) -> bool:
+    return r.get("type") in _FUND_TYPES or bool(_FUND_WORDS.intersection(_name_words(r.get("name"))))
+
+
+def _same_series(via: dict, record: dict) -> bool:
+    """(review of #6233, F2) The round trip's record names TODAY's security: the same ids AND the same series. A fund
+    trust's CIK is shared by every fund of the trust (iShares 1100663, ProShares 1174610), so a CIK match alone could
+    keep an unrelated fund's bars: when either looks like a fund (`_fund_like`), the composite FIGI must match, or, with a FIGI missing, the names less their sponsor and wrapper words (POWERSHARES QQQ TR UNIT SER 1 /
+    Invesco QQQ Trust, Series 1: "qqq 1")."""
+    if _same_company((via.get("cik") or None, via.get("composite_figi") or None), _who(record)) is not True:
+        return False
+    if not (_fund_like(via) or _fund_like(record)):
+        return True                    # an operating company's CIK is the company (ASMLD, RGA.A, ARWRD)
+    fa, fb = via.get("composite_figi") or None, record.get("composite_figi") or None
+    if fa and fb:
+        return fa == fb
+    wa = [w for w in _name_words(via.get("name")) if w not in _SERIES_NOISE]
+    wb = [w for w in _name_words(record.get("name")) if w not in _SERIES_NOISE]
+    return bool(wa) and wa == wb
+
+
 def _name_key(name) -> str:
     return re.sub(r"[^a-z0-9]", "", str(name or "").lower())[:5]
 
@@ -224,24 +309,28 @@ def holder_says(h: Optional[dict], record: dict):
     day it has no record of with the current record, and a fund or a note shares its issuer's CIK. So "same" is
     said only of a company's own shares (`_COMPANY_TYPES`) whose name starts as the current one's does, in a
     record that was listed by that day. Anything less cannot say."""
-    if h is None:
-        return None
+    if h is None or h.get("type") in _NO_SAY_TYPES:
+        return None                 # no record, or a record of an index, not a security (QQQ 2004): no say
     same = _same_company((h.get("cik") or None, h.get("composite_figi") or None), _who(record))
+    # another ENTITY only by two CIKs that differ: a FIGI alone changes with a ticker change (QQQ, 2026-12-23)
+    other = same is False and bool(h.get("cik")) and bool(record.get("cik"))
     key = _name_key(h.get("name"))
     starts_alike = len(key) == 5 and key == _name_key(record.get("name"))
     norm = _name_norm(h.get("name"))
     same_name = len(norm) >= 3 and norm == _name_norm(record.get("name"))
     if not str(h.get("list_date") or "") <= h["asof"] and h.get("list_date"):
         # not listed by that day: the vendor answered with a later record (INT's dirt): it says nothing of the name
-        return False if same is False and not same_name else None
+        return False if other and not same_name else None
     if same is True and starts_alike and h.get("type") in _COMPANY_TYPES:
         return True                 # the company's own shares, the same ids, the same name
     if same_name:
         return DOUBT                # the same business by its name, ids that cannot prove another (review of #6041)
     if same is True and starts_alike and not h.get("type"):
         return DOUBT                # the same ids, a name that starts alike, no share type (CHTR, GSAT)
+    if other and h.get("type") in _COMPANY_TYPES | {None} and _similar_name(h.get("name"), record.get("name")):
+        return DOUBT                # a similar name under another CIK: maybe the same business (DELL, HCA): review
     # the same ids under a fund's, a note's or a preferred's type: the issuer's CIK, not the security (IBCB): no say
-    return False if same is False else None
+    return False if other else None
 
 
 def _own_spans(doc: dict) -> List[tuple]:
@@ -340,12 +429,26 @@ def _proven(T: str, record: Optional[dict], h: Optional[dict], run: Optional[dic
         record = h.get("current") or {}
         if not (record.get("cik") or record.get("composite_figi")):
             return None                     # no events record and no current one to compare with: never on doubt
+    via = next((v for v in h.get("via") or () if isinstance(v, dict) and _same_series(v, record)), None)
+    if via is not None:
+        # a ROUND TRIP (QQQ -> QQQQ -> QQQ): the symbol's gap is another symbol's whole life, and the vendor's record
+        # of that symbol in the gap carries today's ids: the same security, away under another ticker. Never cut
+        if doubts is not None:
+            doubts[T] = {"asof": h["asof"], "back": et_day_of(run["first"]), "kind": "round-trip",
+                         "why": f"the same security traded as {via.get('sym')} in the gap", "holder": h.get("name"),
+                         "current": record.get("name"), "dark_days": round((run["first"] - run["last"]) / 86400)}
+        return None
     says = holder_says(h, record)
     why, kind = None, "short-gap"
     if says == DOUBT:
         why = "the same name under ids that cannot prove another company"
         hn = _name_norm(h.get("name"))
-        kind = "same-name" if len(hn) >= 3 and hn == _name_norm(record.get("name")) else "same-ids"
+        if len(hn) >= 3 and hn == _name_norm(record.get("name")):
+            kind = "same-name"
+        elif h.get("cik") and record.get("cik") and _cik(h.get("cik")) != _cik(record.get("cik")):
+            kind, why = "similar-name", "a similar name under another CIK: maybe the same business"
+        else:
+            kind = "same-ids"
     elif says is False and run["first"] - run["last"] < DARK_DAYS * 86400:
         # a short gap proves a handover only where the vendor dates a change AT it
         anchor = since if since is not None else (h.get("current") or {}).get("list_date")
@@ -374,8 +477,63 @@ def needs_verdict(doubts: Dict[str, dict]) -> List[str]:
     """(re-review of #6041) The doubts a table may not ship over: the same business by its name under a NEW CIK (or
     one side's CIK unknown: nothing shows it is the same) after a long-dark gap (DARK_DAYS+). About 1 in 3 of them is a collision (a short brand name; an acquirer that
     took the name: COHR, SUN), so each needs a reviewed keep-list verdict (keep, or "verdict": "cut")."""
+    # (review of #6233, F3) a SIMILAR (or the same) name under two different CIKs needs a verdict at ANY gap: before the rule
+    # became DOUBT a 70-day COHR (II-VI took Coherent's name) was a HOLDER cut; unreviewed it would be kept silently
+    # (the same name under two KNOWN, different CIKs as well; one CIK unknown keeps the 150-day gate)
+    def two_ciks(d):
+        return bool(d.get("holder_cik") and d.get("current_cik")) and not d.get("same_cik")
     return sorted(t for t, d in doubts.items()
-                  if d.get("kind") == "same-name" and not d.get("same_cik") and (d.get("dark_days") or 0) >= DARK_DAYS)
+                  if d.get("kind") in ("same-name", "similar-name") and not d.get("same_cik")
+                  and (two_ciks(d) or (d.get("dark_days") or 0) >= DARK_DAYS))
+
+
+#: THE LIQUID-NAME RULE (2026-12-23, QQQ; review of #6233 F4/F7). Under LAKE_IDENTITY_PROVEN=1 a HOLDER / DARK cut of
+#: one of the LIQUID_TOP most traded symbols (mean dollar volume over the newest LIQUID_DAYS vendor minute files,
+#: `liquid_symbols`) is applied only with a reviewed `"verdict": "cut"` OF ITS GAP (keep entry `asof` = the last bar
+#: before the run). An unreviewed one is SKIPPED (the symbol keeps its history: continuity is the default) and named.
+#: The table (series_start.py) and both lake writers (publish.py, cloud_daily.py) apply the same rule.
+LIQUID_TOP = 1000
+LIQUID_DAYS = 5
+
+
+class LiquidError(RuntimeError):
+    """The liquid ranking cannot be made (no file, or one that cannot be read): fail closed."""
+
+
+def liquid_symbols(raw_dir: Path, top: int = LIQUID_TOP, days: int = LIQUID_DAYS) -> Dict[str, int]:
+    """{symbol: rank} of the `top` symbols by mean dollar volume (volume x close per minute bar) over the newest `days`
+    vendor minute files under `raw_dir` (YYYY/DATE.csv.gz: ticker,volume,open,close,...). A blank or short line is
+    skipped. Raises LiquidError with no file or one that cannot be read."""
+    import gzip
+    files = sorted(Path(raw_dir).glob("*/*.csv.gz"))[-days:]
+    if not files:
+        raise LiquidError(f"no raw minute files under {raw_dir}: the liquid-name rule cannot rank symbols")
+    dv: Dict[str, float] = {}
+    for path in files:
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                head = next(f).strip().split(",")
+                iv, ic = head.index("volume"), head.index("close")
+                for line in f:
+                    a = line.rstrip("\n").split(",")
+                    if len(a) <= max(iv, ic) or not a[0]:
+                        continue
+                    dv[a[0]] = dv.get(a[0], 0.0) + float(a[iv]) * float(a[ic])
+        except (OSError, ValueError, StopIteration) as exc:
+            raise LiquidError(f"{path} could not be read for the liquid-name rule ({type(exc).__name__})") from None
+    ranked = sorted(dv, key=lambda t: -dv[t])[:top]
+    return {t: i + 1 for i, t in enumerate(ranked)}
+
+
+def unreviewed_liquid_cuts(plans: Dict[str, dict], liquid: Dict[str, int], keep: Dict[str, dict],
+                           runs: Dict[str, dict]) -> List[str]:
+    """The HOLDER / DARK cuts (`"proof"`) of liquid symbols with no reviewed cut verdict OF THEIR GAP (review of #6233,
+    F4: a verdict given for one gap never covers a new one), most liquid first. The events' own cuts are not judged."""
+    def reviewed(t):
+        k = keep.get(t) or {}
+        return k.get("verdict") == "cut" and t in runs and k.get("asof") == et_day_of(runs[t]["last"])
+    return [t for _r, t in sorted((liquid[t], t) for t, p in plans.items()
+                                  if p.get("proof") and p.get("cut") and t in liquid and not reviewed(t))]
 
 
 def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,

@@ -701,25 +701,26 @@ describe('small phones, part 2: the tables the first sweeps could not measure', 
 
   it('ALRT: the alert rule and its status may take a second line (the table ran 277px past a 340px screen)', () => {
     const src = read('AlertsPanel.jsx')
-    expect([uses(src, 'phoneWrap'), uses(src, 'phoneHide')]).toEqual([2, 2])
+    // the header half of a hidden column is `phoneHide: true` on its SortedTable column
+    expect([uses(src, 'phoneWrap'), uses(src, 'phoneHide')]).toEqual([2, 1])
+    expect(src).toMatch(/key: 'toGo'[^\n]*phoneHide: true/)
     expect(src).toMatch(/<td className=\{styles\.phoneWrap\}>\s*\{r\.direction === 'above' \? 'Above' : 'Below'\}/)
     expect(src).toMatch(/<td className=\{styles\.phoneWrap\}>\s*\{r\.active \? 'Active'/)
   })
 
   it('RRG: the name wraps under its symbol, two headers wrap, and the two numbers the graph already draws fold away, header and cell together', () => {
     const src = read('RrgPanel.jsx')
-    expect([uses(src, 'phoneWrap'), uses(src, 'phoneHide')]).toEqual([3, 4])
-    expect(src).toContain('<th scope="col" className={styles.phoneHide}>RS-Ratio</th><th scope="col" className={styles.phoneHide}>RS-Momentum</th>')
+    expect([uses(src, 'phoneWrap'), uses(src, 'phoneHide')]).toEqual([3, 2])
+    for (const key of ['ratio', 'momentum']) expect(src).toMatch(new RegExp(`key: '${key}'[^\\n]*phoneHide: true`))
     expect(src).toContain('<td className={styles.phoneHide}>{formatNumber(r.ratio, { decimals: 2 })}</td>')
     expect(src).toContain('<td className={styles.phoneHide}>{formatNumber(r.momentum, { decimals: 2 })}</td>')
     expect(src).toMatch(/<td className=\{styles\.phoneWrap\}>\s*<button type="button" className=\{styles\.rowBtn\}/)
-    expect(src).toContain("<th scope=\"col\" className={styles.phoneWrap}>{unit === 'week' ? 'Weeks' : 'Sessions'} in it</th>")
-    expect(src).toContain('<th scope="col" className={styles.phoneWrap}>vs {RRG_BENCHMARK}, last {RRG_METHOD.tail} {unit}s</th>')
+    for (const key of ['in', 'rel']) expect(src).toMatch(new RegExp(`key: '${key}'[^\\n]*thClass: styles.phoneWrap`))
     // the quadrant, the time in it and the return against the benchmark never fold
-    expect(src).toContain('<th scope="col">Symbol</th><th scope="col">Quadrant</th>')
+    for (const key of ['sym', 'quadrant', 'in', 'rel']) expect(src).not.toMatch(new RegExp(`key: '${key}'[^\\n]*phoneHide`))
     // the graph that draws the two folded numbers is still drawn above the table
     expect(src.indexOf('<RrgGraph')).toBeGreaterThan(-1)
-    expect(src.indexOf('<RrgGraph')).toBeLessThan(src.indexOf('RS-Ratio</th>'))
+    expect(src.indexOf('<RrgGraph')).toBeLessThan(src.indexOf('<SortedTable'))
   })
 
   it('BRKO: the setup gives back its floor, the distance to the pivot may wrap, and Tightness folds, header and cell', () => {
@@ -802,7 +803,7 @@ describe('desktop panels, part 4: ALRT, BRKO, SENT and SCAT in a snug panel, and
     for (const f of fs.readdirSync(PANELS).filter((n) => /\.jsx$/.test(n) && !/\.test\./.test(n))) {
       expect([f, uses(read(f), 'snugCells')]).toEqual([f, want[f] || 0])
     }
-    expect(read('AlertsPanel.jsx')).toContain('<table className={`${styles.table} ${styles.snugCells}`} data-testid="terminal-alerts-table"')
+    expect(read('AlertsPanel.jsx')).toContain('<SortedTable className={`${styles.table} ${styles.snugCells}`} data-testid="terminal-alerts-table"')
     expect(read('BreakoutPanel.jsx')).toContain('<table className={`${styles.table} ${styles.snugCells}`} data-testid="terminal-brko-table"')
     expect(read('SentimentPanel.jsx')).toContain('<table className={`${styles.table} ${styles.snugCells}`} data-testid="terminal-sent-table">')
     expect(read('SentimentPanel.jsx')).toContain('<table className={`${styles.table} ${styles.snugCells}`} data-testid="terminal-sent-econ">')

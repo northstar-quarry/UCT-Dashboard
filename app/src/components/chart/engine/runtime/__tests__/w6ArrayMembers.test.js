@@ -108,9 +108,25 @@ describe('⭐ array.join — "concatenating all the elements of an array, separa
     expect(len).toEqual(per((_, i) => (i % 2 === 0 ? 4 : 3) + 2 + 1 + 2 + 2))
     expect(eq).toEqual(per(() => 1))
   })
-  it('⛔ numbers stop by name (how a float is formatted is W6-A1), and so does a missing separator', () => {
-    expect(() => runPine('a = array.from(close, open)\nplot(str.length(array.join(a, ",")))')).toThrow(/array\.join over a non-text element.*W6-A1/)
-    expect(() => runPine('a = array.from("a", "b")\nplot(str.length(array.join(a)))')).toThrow(/array\.join with no separator.*W6-A1/)
+  // `hist-check-124` and `-125`, TradingView's own labels (125's row 4 leaves out a literal of 17 digits it reads as 0.3)
+  const said = [
+    ['3.1, na, 1.2, 7.7, 2.4', '|', '3.1|NaN|1.2|7.7|2.4'],
+    ['1.23456789, 100000000.5, 0.0000012', ' ', '1.23456789 1.000000005E8 1.2E-6'],
+    ['2.0, -3.0, 0.0, 100.0, 0.5', ',', '2.0,-3.0,0.0,100.0,0.5'],
+    ['10000000.0, 9999999.0, 123456789.0, 12345678.5, 1000000000000.0', ',', '1.0E7,9999999.0,1.23456789E8,1.23456785E7,1.0E12'],
+    ['0.001, 0.0009, 0.00012345, 0.1', ',', '0.001,9.0E-4,1.2345E-4,0.1'],
+    ['1 / 3, 2 / 3, 1.0 / 3, 10 / 4, 7.0 / 2', ',', '0.3333333333333333,0.6666666666666666,0.3333333333333333,2.5,3.5'],
+    ['-0.0, 1e21, 1.5e-10', ',', '0.0,1.0E21,1.5E-10'],
+  ]
+  it.each(said)('%s', (list, by, text) => {
+    expect(runPine(`a = array.from(${list})\nplot(a.join("${by}") == "${text}" ? 1 : 0)`)[0]).toEqual(per(() => 1))
+  })
+  it('a list of `na`s, and no separator', () => {
+    expect(runPine('a = array.new<float>(3, na)\nplot(a.join(",") == "NaN,NaN,NaN" ? 1 : 0)')[0]).toEqual(per(() => 1))
+    expect(runPine('a = array.from(3.3, 1.1, 9.7)\nplot(a.join() == "3.31.19.7" ? 1 : 0)')[0]).toEqual(per(() => 1))
+  })
+  it('⛔ whole numbers alone stop by name: `1` in a list of ints, `1.0` in a list of floats', () => {
+    expect(() => runPine('a = array.from(1, 2)\nplot(str.length(array.join(a, ",")))')).toThrow(/array\.join over whole numbers.*W6-A1/)
   })
 })
 
@@ -142,11 +158,7 @@ describe('⭐⭐ array.variance / array.stdev / array.covariance — `biased` "O
     const outs = runPine('e = array.new_float()\nplot(array.variance(e))\nplot(array.stdev(e))\nplot(array.covariance(e, array.new_float()))')
     for (const o of outs) expect(o.every(Number.isNaN)).toBe(true)
   })
-  it('⛔ what the entries do not pin stops by name (W6-A1)', () => {
-    expect(() => runPine('a = array.from(close, na)\nplot(array.variance(a))')).toThrow(/array\.variance over an `na` element.*W6-A1/)
-    expect(() => runPine('a = array.from(close, na)\nplot(array.stdev(a))')).toThrow(/array\.stdev over an `na` element.*W6-A1/)
-    expect(() => runPine('a = array.from(close, na)\nplot(array.covariance(a, a))')).toThrow(/array\.covariance over an `na` element.*W6-A1/)
-    expect(() => runPine('a = array.from(close)\nplot(array.variance(a, false))')).toThrow(/biased = false.*over 1 element.*W6-A1/)
+  it('lists of different sizes stop, as TradingView stops them', () => {
     // ⭐ UDT unit (ac6) — TradingView's own stop: "The sizes of the `id1` and `id2` arrays must be equal."
     expect(() => runPine('plot(array.covariance(array.from(close), array.from(close, open)))')).toThrow(/arrays of 1 and 2 elements.*TradingView stops the script here too/)
   })
@@ -158,27 +170,16 @@ describe('⭐ array.median — "the median of an array\'s elements"; na for an e
     close(m3, per((b) => [b.o, b.h, b.c].sort((x, y) => x - y)[1]))
     close(mm, per((b) => [b.o, b.h, b.c].sort((x, y) => x - y)[1]))
   })
-  it('⛔ (review B1) an EVEN count stops by name: the entry gives no even-count rule (W6-A1)', () => {
-    expect(() => runPine(`${OHLC}plot(a.median())`)).toThrow(/array\.median over an even count \(4\).*W6-A1/)
-  })
   it('⭐ B7 (s20) — median over an ODD count of whole numbers is the middle element: no fraction exists to round', () => {
     // signal-follow-through-ledger on AMEX:SPY 1D: `array.median` over 161 whole bar counts prints "15"
     const [m] = runPine('a = array.from(1, 2, 4)\nplot(array.median(a))')
     expect(m.every((v) => v === 2)).toBe(true)
     const [mi] = runPine('a = array.new_int()\narray.push(a, 7)\narray.push(a, 1)\narray.push(a, 4)\nplot(array.median(a))')
     expect(mi.every((v) => v === 4)).toBe(true)
-    // ⛔ an EVEN count of whole numbers still stops (the even-count rule is unstated)
-    expect(() => runPine('a = array.from(1, 2, 4, 8)\nplot(array.median(a))')).toThrow(/even count/)
   })
-  it.each(['stdev', 'variance'])('⛔ (review B1) %s over an array of whole numbers stops by name: `array<int>` returns `series int`, rounding unstated (W6-A1)', (name) => {
-    const re = new RegExp(`array\\.${name} over an array of whole numbers.*W6-A1`)
-    expect(() => runPine(`a = array.from(1, 2, 4)\nplot(array.${name}(a))`)).toThrow(re)
-    expect(() => runPine(`a = array.new_int()\narray.push(a, 1)\narray.push(a, 2)\narray.push(a, 4)\nplot(array.${name}(a))`)).toThrow(re)
-  })
-  it('`na` for an empty array; ⛔ an `na` element stops by name (W6-A1)', () => {
+  it('`na` for an empty array', () => {
     const [e] = runPine('plot(array.median(array.new_float()))')
     expect(e.every(Number.isNaN)).toBe(true)
-    expect(() => runPine('a = array.from(close, na, open)\nplot(array.median(a))')).toThrow(/array\.median over an `na` element.*W6-A1/)
   })
 })
 
@@ -194,12 +195,11 @@ describe('⭐ array.percentile_nearest_rank — "the value for which the specifi
     const [p] = runPine('a = array.new_float()\nfor k = 0 to 99\n    array.push(a, close + k)\nplot(array.percentile_nearest_rank(a, 7))')
     close(p, per((b) => b.c + 6))
   })
-  it('`na` for an empty array; ⛔ p outside (0, 100] and an `na` element stop by name (W6-A1)', () => {
+  it('`na` for an empty array; ⛔ p outside 0 to 100 stops by name (W6-A1)', () => {
     const [e] = runPine('plot(array.percentile_nearest_rank(array.new_float(), 50))')
     expect(e.every(Number.isNaN)).toBe(true)
-    expect(() => runPine(`${OHLC}plot(array.percentile_nearest_rank(a, 0))`)).toThrow(/at 0 .*W6-A1/)
+    expect(() => runPine(`${OHLC}plot(array.percentile_nearest_rank(a, -1))`)).toThrow(/at -1 .*W6-A1/)
     expect(() => runPine(`${OHLC}plot(array.percentile_nearest_rank(a, 101))`)).toThrow(/at 101 .*W6-A1/)
-    expect(() => runPine('a = array.from(close, na)\nplot(array.percentile_nearest_rank(a, 50))')).toThrow(/over an `na` element.*W6-A1/)
   })
 })
 
@@ -282,28 +282,11 @@ describe('⭐ array.mode: the most frequent value, the smallest of a tie', () =>
   it('it reads: the array keeps its order', () => {
     expect(runPine(`${OHLC}x = array.mode(a)\nplot(a.get(3))`)[0]).toEqual(per((b) => b.c))
   })
-  it('⛔ an empty array and an `na` element, which the entry does not pin, stop by name', () => {
-    expect(() => runPine('a = array.new_float(0)\nplot(array.mode(a))')).toThrow(/array\.mode/)
-    expect(() => runPine('a = array.from(close, float(na))\nplot(array.mode(a))')).toThrow(/array\.mode/)
-  })
 })
 
 // (The three binary searches left this list in the UDT unit: served from their reference entries,
 // `udtBinarySearch.test.js`.)
-describe('⛔ KEPT REFUSED BY NAME at build, until a capture settles them (W6-A1)', () => {
-  it.each([
-    ['array.percentile_linear_interpolation', 'array.percentile_linear_interpolation(a, 50)'],
-    ['array.percentrank', 'array.percentrank(a, 0)'],
-  ])('%s', (name, expr) => {
-    const built = build(`${OHLC}plot(${expr})`)
-    expect(built.ok).toBe(false)
-    expect(built.refusal.guard).toBe('runtime:array')
-    expect(built.refusal.message).toContain(name)
-  })
-  it('CONTROL — a served member over the same array builds', () => {
-    expect(build(`${OHLC}plot(array.median(a))`).ok).toBe(true)
-  })
-})
+// (what `na`s, whole numbers, one element, an even count and an empty list answer: `exactDeviation.test.js`, `hist-check-124`)
 
 // ⭐⭐ THE OBJECT DOOR'S RUN KEEPS MASTER'S ANSWER for `array.median` / `array.stdev`.
 // The C18 door's run is the one caller that carries `budget.unmeasured`
