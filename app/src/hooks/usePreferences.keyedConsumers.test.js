@@ -104,7 +104,8 @@ const CONSUMERS = [
     ['pages/charts/widgets/TradeExchangeNewsWidget.jsx', { must: ['theme'] }],
     ['pages/charts/widgets/VolumeScanWidget.jsx', { must: ['volume_scan_lists'] }],
     ['components/chart/IndicatorPalette.jsx', { must: ['indicator_templates'] }],
-    ['components/chart/IndicatorTemplatesBar.jsx', { must: ['indicator_templates'] }],
+    // (ROUND-3 #7, lane CH) the templates reader moved into the hook the desktop bar and the phone sheet share
+    ['components/chart/useIndicatorTemplateActions.js', { must: ['indicator_templates'] }],
     ['components/chart/useTracingsSync.js', { mustBracket: ['PREF_KEY'] }],
     ['hooks/usePlacedTheme.js', { must: ['theme'] }],
     ['hooks/useSavedColors.js', { must: ['chart_saved_colors'] }],
