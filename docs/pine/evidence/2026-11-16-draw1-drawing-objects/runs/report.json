@@ -2,8 +2,8 @@
  "populations": {
   "capture": {
    "scripts": 1262,
-   "admitted": 1020,
-   "runtimeLane": 435,
+   "admitted": 1014,
+   "runtimeLane": 429,
    "hostLane": 362,
    "refused": 223,
    "coreOnly": 67
@@ -3048,50 +3048,6 @@
    ]
   },
   {
-   "capture": "hist-check-52-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-53-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-54-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-55-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
    "capture": "hist-check-56-rddt-1d-2026-12-23",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -3133,28 +3089,6 @@
    "lane": null,
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-58-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-59-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
    "caps": [
     "core",
     "fn-single",
@@ -25510,74 +25444,7 @@
    ]
   }
  ],
- "stops": [
-  {
-   "capture": "hist-check-52-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-53-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-54-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-55-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-58-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  },
-  {
-   "capture": "hist-check-59-btcusd-60-2026-12-23",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "core",
-    "fn-single",
-    "ternary"
-   ]
-  }
- ],
+ "stops": [],
  "hostDiverge": [
   {
    "capture": "auto-trendline-dojiemoji-rddt-1d-2026-10-02",
