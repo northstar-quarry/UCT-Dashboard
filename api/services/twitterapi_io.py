@@ -62,6 +62,13 @@ def piece_live(piece: str) -> bool:
     return "all" in chosen or piece in chosen
 
 
+def polling_enabled() -> bool:
+    """Should the tweet poll jobs be registered? The old vendor's switch decides when it is set, SocialData's key when
+    it is not."""
+    flag = (os.environ.get("TWITTERAPI_IO_ENABLED") or "").strip().lower()
+    return flag in ("1", "true", "yes") if flag else piece_live("tape")
+
+
 def vendor_get(path: str, params: dict, piece: str, timeout: Optional[float] = None):
     """GET one vendor path for one feature. Returns a response with .status_code / .text / .json();
     raises an OSError (requests.RequestException is one) when the network fails."""

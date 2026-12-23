@@ -10,10 +10,13 @@ too late for a stock spiking on deal chatter.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import threading
 import time
+
+logger = logging.getLogger(__name__)
 
 BUYOUT_JUMP_PCT = 8.0
 MIN_LIKES = 5                # a deal post is minutes old, so it needs fewer
@@ -65,6 +68,11 @@ def _ask(ticker: str, kind: str, query: str, since_unix: int, min_likes: int) ->
     got = keep(twitterapi_io.search_tweets(query=query, since_unix=since_unix, query_type="Top"), ticker, min_likes)
     with _lock:
         _cache[key] = (now, got)
+    try:                                          # already paid for: remember who was useful (tweet_store.suggested_accounts)
+        from api.services import tweet_store
+        tweet_store.record_found_authors(got, ticker)
+    except Exception:
+        logger.exception("[social-search] could not record who wrote the posts about %s", ticker)
     return got
 
 

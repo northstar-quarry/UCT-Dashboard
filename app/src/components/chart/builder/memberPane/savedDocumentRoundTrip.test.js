@@ -350,6 +350,7 @@ const undoEngine56 = (definition, savedIds) => {
   if (compute.treesHash !== undefined) compute.treesHash = treesHash(compute.trees)
   const undone = { ...definition, compute }
   if (MINTED.has(definition)) MINTED.set(undone, MINTED.get(definition))
+  if (SHARED_BAND.has(definition)) SHARED_BAND.set(undone, SHARED_BAND.get(definition))
   return undone
 }
 
