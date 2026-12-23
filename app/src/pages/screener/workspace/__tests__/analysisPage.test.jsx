@@ -23,7 +23,7 @@ import { META, installFetch, net, pin, prefPosts, resetNet } from '../../focus/_
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
 import { RS_CONTROLS_PREF } from '../../focus/rsScreens'
 import { WORKSPACE_PREF } from '../boardModel'
-import { COMPARE, GROUPS, HEAT, NUMBERS, PLOT, RESULTS, SPREAD } from '../widgetTypes'
+import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, RESULTS, SPREAD } from '../widgetTypes'
 import { analyze, passes } from './fakeAnalyze'
 import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
 
@@ -395,5 +395,149 @@ describe('when it does not work', () => {
     await waitFor(() => expect(widget('w-1')).toHaveTextContent('This cannot be worked out here.'))
     expect(inWidget('w-1').queryByRole('button', { name: 'Retry' })).toBeNull() // asking again would say the same
     await find('w-2', 'RS rank 90 to 99: 2 stocks')
+  })
+})
+
+describe('matches by day', () => {
+  // Dec 16 is not on file, more stocks are from Dec 17 on, and Dec 22 is what today's list still shows.
+  const day = (d, n, over) => ({ d: `2026-12-${d}`, n, of: 3550, new: 0, gone: 0, news: [], gones: [], since: `2026-12-${d - 1}`, ...over })
+  const FULL = { live: '2026-12-22', left: 0, days: [
+    day(14, 40), day(15, 42, { new: 3, gone: 1, news: ['LLY', 'AMD', 'MU'], gones: ['PFE'] }), { d: '2026-12-16', n: null },
+    { d: '2026-12-17', n: 80, of: 10880, cut: 3550 }, { ...day(18, 81, { new: 30, gone: 29, news: ['NVDA'], gones: ['PFE'] }), of: 10880 }, day(21, 82), day(22, 82)] }
+  let days, past
+  beforeEach(() => {
+    days = []; past = []
+    FULL.next = []
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => {
+      const url = String(u)
+      if (url === '/api/screener/asof/info') return { ok: true, json: async () => ({ earliest: '2006-01-03', latest: '2026-12-22', sessions: 9 }) }
+      if (url === '/api/screener/asof') { const b = JSON.parse(o.body); past.push([b.date, b.spec.filters]); return { ok: true, json: async () => ({ state: 'done', result: { requested: b.date, session: b.date, universe: 3000, total: 2, entry: b.date, entry_rule: 'next_session_close', rows: [{ ticker: 'OLD1', price: 5 }] } }) } }
+      if (url !== '/api/screener/days') return plain(u, o)
+      days.push(JSON.parse(o.body))
+      const { next, ...full } = FULL, now = next.shift() || full
+      return now.status ? { ok: false, status: now.status, json: async () => ({}) } : { ok: true, json: async () => now }
+    })
+  })
+  const picture = async (id = 'w-1') => { await waitFor(() => expect(widget(id)?.querySelector('[data-days]')).toBeTruthy()); return widget(id).querySelector('[data-days]') }
+  const over = (el, i) => ({ clientX: 34 + (1200 - 44) / FULL.days.length * (i + 0.5), clientY: 100 })
+  const said = id => widget(id).querySelector('[data-days] [role="status"]').textContent
+  const asOf = async () => (await savedOpts('w-r'))?.asOf
+  const strip = (id = 'w-1') => inWidget(id).getByRole('region', { name: /^New and gone on/ })
+
+  test('counts the whole screen, says what is missing and where the archive grew, and is not asked twice', async () => {
+    open(beside(DAYS))
+    const el = await picture()
+    expect(days).toEqual([{ spec: { filters: ONE.spec.filters }, days: 63 }])
+    expect([...el.querySelectorAll('[data-day]')].map(b => b.dataset.day.slice(-2))).toEqual(['14', '15', '17', '18', '21', '22'])
+    expect(widget('w-1')).toHaveTextContent('10,880 stocks on file from Dec 17, 3,550 before')
+    expect(widget('w-1')).toHaveTextContent('1 day not on file')
+    for (const [i, words] of [[1, 'Tue, Dec 15, 2026: 42 stocks. 3 new, 1 gone since Dec 14'], [2, 'Wed, Dec 16, 2026: Not on file'], [3, 'Thu, Dec 17, 2026: 80 stocks. 10,880 stocks on file, 3,550 the day before, so none is called new or gone']]) {
+      fireEvent.pointerMove(el, over(el, i))
+      expect(said('w-1')).toBe(words)
+    }
+    await settle(1100)
+    expect(days).toHaveLength(1)
+  })
+  test('while days are still being counted it draws what there is, says how many are left, and asks on', async () => {
+    const wait = d => ({ d, n: null, wait: true })
+    FULL.next = [{ days: FULL.days.map(d => wait(d.d)), left: 6 }, { days: [wait('2026-12-14'), ...FULL.days.slice(1)], left: 1 }]
+    open(beside(DAYS))
+    await waitFor(() => expect(widget('w-1')).toHaveTextContent('Counting the past days.'))
+    const el = await picture()
+    expect(widget('w-1')).toHaveTextContent('Counting, 1 day to go')
+    fireEvent.pointerMove(el, over(el, 0))
+    expect(said('w-1')).toBe('Mon, Dec 14, 2026: Still being counted')
+    await waitFor(() => expect(widget('w-1')).not.toHaveTextContent('Counting'), { timeout: 3000 })
+    expect(days).toHaveLength(3)
+  })
+  test('a count that failed is said, asks no more by itself, and is asked again with Retry', async () => {
+    FULL.next = [{ days: [{ d: '2026-12-14', n: null, wait: true }, ...FULL.days.slice(1)], left: 1, failed: true }]
+    open(beside(DAYS))
+    await picture()
+    expect(widget('w-1')).toHaveTextContent('1 day could not be counted')
+    await settle(1100)
+    expect(days).toHaveLength(1)
+    await press('w-1', 'Retry')
+    await waitFor(() => expect(widget('w-1')).not.toHaveTextContent('could not be counted'))
+    expect(days).toHaveLength(2)
+  })
+  test('a count that failed before the first day was in says so in the picture', async () => {
+    FULL.next = [{ days: FULL.days.map(d => ({ d: d.d, n: null, wait: true })), left: 7, failed: true }]
+    open(beside(DAYS))
+    await waitFor(() => expect(widget('w-1')).toHaveTextContent('The past days could not be counted just now.'))
+    expect(inWidget('w-1').getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
+    await press('w-1', 'Retry')
+    await picture()
+  })
+  test('a rule without history is named, and nothing is drawn as none', async () => {
+    FULL.next = [{ days: [], left: 0, refused: [{ key: 'vars_state', label: 'RS State', reason: 'has no history' }, { key: 'scan', label: 'another saved scan', reason: 'x' }] }]
+    open(beside(DAYS))
+    await waitFor(() => expect(widget('w-1')).toHaveTextContent('This screen cannot be counted on past days. There is no history of volatility-adjusted RS vs SPY and another saved scan.'))
+    expect(widget('w-1').querySelector('[data-days]')).toBeNull()
+  })
+  test('a day pressed is the day the list is on; the picture and its choices stay; pressed again it is today', async () => {
+    open(beside(DAYS, NUMBERS))
+    const el = await picture()
+    expect(strip()).toHaveAccessibleName('New and gone on Dec 22, 2026')
+    fireEvent.click(el, over(el, 1))
+    await waitFor(() => expect(past).toEqual([['2026-12-15', ONE.spec.filters]]))
+    expect(await asOf()).toBe('2026-12-15')
+    expect(widget('w-1').querySelector('[data-day="2026-12-15"]').dataset.on).toBe('')
+    expect(strip()).toHaveTextContent('Dec 153 new, 1 gone since Dec 14')
+    expect(await find('w-1', 'Last: 3 months. Change')).toBeInTheDocument()
+    expect(widget('w-2')).toHaveTextContent('is showing Dec 15, 2026. This draws today\'s list.')
+    fireEvent.click(within(strip()).getByRole('button', { name: 'MU' })) // it is on the list of neither day here
+    await waitFor(() => expect(sym()).toBe('MU'))
+    fireEvent.click(el, over(el, 1))
+    await shows('NVDA', 'LLY', 'AMD')
+    await waitFor(async () => expect(await asOf()).toBeUndefined())
+    expect(days).toHaveLength(1)
+  })
+  test('a day not on file cannot be opened; the one today\'s list still shows is today', async () => {
+    open(beside(DAYS))
+    const el = await picture()
+    fireEvent.click(el, over(el, 2))
+    fireEvent.click(el, over(el, 6))
+    await settle(80)
+    expect([past, listed()]).toEqual([[], ['NVDA', 'LLY', 'AMD']])
+  })
+  test('the arrow keys step through the days, Enter opens one', async () => {
+    open(beside(DAYS))
+    const el = await picture()
+    for (const key of ['End', 'ArrowLeft', 'ArrowLeft']) fireEvent.keyDown(el, { key })
+    expect(said('w-1')).toMatch(/^Fri, Dec 18, 2026/)
+    fireEvent.keyDown(el, { key: 'Enter' })
+    await waitFor(() => expect(past.map(p => p[0])).toEqual(['2026-12-18']))
+    expect(strip()).toHaveTextContent('and 28 more')
+  })
+  test('a screen of its own opens in the list, on the day pressed', async () => {
+    open(beside([DAYS, { of: item(TWO) }]))
+    const el = await picture()
+    expect(days[0].spec).toEqual({ filters: TWO.spec.filters })
+    fireEvent.click(el, over(el, 1))
+    await waitFor(() => expect(past.at(-1)).toEqual(['2026-12-15', TWO.spec.filters]))
+    expect(await inWidget('w-r').findByRole('button', { name: new RegExp(TWO.name) })).toBeInTheDocument()
+    expect(widget('w-1').querySelector('[data-day="2026-12-15"]').dataset.on).toBe('')
+    expect(past.every(p => JSON.stringify(p[1]) === JSON.stringify(TWO.spec.filters))).toBe(true)
+  })
+  test('with only part of the list on show it still counts the whole screen, and says so', async () => {
+    open(beside(GROUPS, DAYS))
+    await picture('w-2')
+    await press('w-1', /^Technology/)
+    await shows('NVDA', 'AMD')
+    await waitFor(() => expect(widget('w-2')).toHaveTextContent('Of the whole screen, not only the part on show'))
+    expect(days).toHaveLength(1)
+  })
+  test('a screen cut to its best 50 finds 50 every day, so it starts with the ones new and gone', async () => {
+    const spec = { ...ONE.spec, rank: { by: 'rs_rank', top_n: 50 } }
+    open(beside([DAYS, { of: { id: 'best', name: 'Best 50', kind: 'saved', spec } }]))
+    const el = await picture()
+    expect([...el.querySelectorAll('[data-kind="new"]')].map(b => b.dataset.day.slice(-2))).toEqual(['15', '18'])
+    expect(el.querySelectorAll('[data-kind="gone"]')).toHaveLength(2)
+    await press('w-1', 'Show: New and gone. Change')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Stocks found' }))
+    await waitFor(() => expect(widget('w-1').querySelectorAll('[data-kind="found"]')).toHaveLength(6))
+    expect((await savedOpts('w-1')).show).toBe('found')
   })
 })

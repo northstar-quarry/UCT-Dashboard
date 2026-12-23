@@ -18,6 +18,7 @@ export const SPREAD = 'screenSpread'
 export const PLOT = 'screenPlot'
 export const COMPARE = 'screenCompare'
 export const HEAT = 'screenHeat'
+export const DAYS = 'screenDays'
 
 export const SCREENER_WIDGETS = Object.freeze({
   [RESULTS]: { label: 'Results', icon: 'screener', blurb: 'A screen of your own and the stocks it finds.', defaults: { w: 7, h: 12, minW: 4, minH: 4 } },
@@ -29,6 +30,7 @@ export const SCREENER_WIDGETS = Object.freeze({
   [SPREAD]: { label: 'Spread', icon: 'breadth', blurb: 'How one number is spread over a list, where the middle is, and where the selected stock stands.', defaults: { w: 7, h: 7, minW: 4, minH: 5 } },
   [PLOT]: { label: 'List scatter', icon: 'graph', blurb: 'Every stock on a list by two numbers, across and up, with a third for size.', defaults: { w: 8, h: 10, minW: 5, minH: 6 } },
   [HEAT]: { label: 'Heat map', icon: 'board', blurb: 'The stocks of a list as tiles, by group, sized by one number and colored by another.', defaults: { w: 10, h: 10, minW: 5, minH: 6 } },
+  [DAYS]: { label: 'Matches by day', icon: 'calendar', blurb: 'How many stocks a screen found on each past day, up to a year back, and which were new or gone.', defaults: { w: 8, h: 9, minW: 5, minH: 5 } },
   [COMPARE]: { label: 'Compare screens', icon: 'columns', blurb: 'Two screens side by side: the stocks in both, and the ones only one of them has.', defaults: { w: 6, h: 9, minW: 4, minH: 5 } },
 })
 export const isScreenerType = type => Object.prototype.hasOwnProperty.call(SCREENER_WIDGETS, type)

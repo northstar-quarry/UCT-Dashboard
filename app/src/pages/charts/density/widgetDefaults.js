@@ -41,6 +41,7 @@ const DEFAULTS_FOR = {
   screenSpread: nhnlDefaultsForTheme,
   screenPlot: nhnlDefaultsForTheme,
   screenHeat: nhnlDefaultsForTheme,
+  screenDays: nhnlDefaultsForTheme,
   screenCompare: nhnlDefaultsForTheme,
   notebook: notebookDefaultsForTheme,
   optionsflow: optionsFlowDefaultsForTheme,

@@ -47,7 +47,7 @@ function Why({ color }) {
     return (
       <div className={css.empty}>
         <p>{v.screenName} is showing {fmtDay(v.day)}. The reasons here are for today&apos;s list.</p>
-        <button type="button" className={focus.btn} onClick={v.today}>Back to today</button>
+        <button type="button" className={focus.btn} onClick={() => v.acts.day(null)}>Back to today</button>
       </div>
     )
   }
