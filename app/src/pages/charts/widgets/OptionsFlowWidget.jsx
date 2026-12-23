@@ -39,6 +39,10 @@ import {
 import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 import styles from './OptionsFlowWidget.module.css'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
+import JournalDoor from './JournalDoor'
+import { useWidgetDoor } from '../widgetDoors'
+import { normAlert, flowMarketUrl, flowView, buildFlowCapture, FLOW_FILTERS } from './captures/optionsflowCapture'
+import { fmtStamp } from './captures/boardOpts'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 
 // ── tiny formatters (same recipe as OptionsFlowPreview) ──
@@ -69,28 +73,6 @@ function fmtTime(t) {
   }
   const m = String(t).match(/^(\d{1,2}:\d{2})(?::\d{2})?\s*([AaPp][Mm])?/)
   return m ? `${m[1]}${m[2] ? ' ' + m[2].toUpperCase() : ''}` : String(t)
-}
-
-// A market-wide "recent" alert row → the widget's common row model.
-function normAlert(a) {
-  return {
-    id: `a${a.id}`,
-    ticker: (a.ticker || '').toUpperCase(),
-    cp: a.cp === 'P' ? 'P' : 'C',
-    strike: Number(a.strike),
-    exp: a.exp,
-    dte: a.dte,
-    premium: Number(a.alertPremium) || 0,
-    spot: Number(a.spot) || 0,
-    type: (a._type || '').toUpperCase(),           // SWEEP / BLOCK / ML
-    dir: (a._direction || '').toUpperCase(),        // BULL / BEAR
-    grade: a.grade || '',
-    moneyness: a.moneynessLabel || '',
-    sector: a._sector || '',
-    er: a._er === 'T',
-    time: Number(a.timestamp) || null,
-    _ts: (Number(a.timestamp) || 0) * 1000,
-  }
 }
 
 // One parsed CSV print (per-symbol) → the widget's common row model. Direction is
@@ -145,6 +127,15 @@ function normaliseAnswer(data) {
   return []
 }
 
+// A note says which view and filters the prints were read through, and when.
+const LEAD_WORD = { tape: 'Tape', biggest: 'Biggest', sentiment: 'Sentiment' }
+function frozenLine(f, sym) {
+  const x = { ...FLOW_FILTERS, ...(f.filters || {}) }
+  return [f.scope === 'symbol' ? sym : 'Market', LEAD_WORD[f.lead], x.minPrem ? `${fmt(x.minPrem)}+` : '', x.cp === 'C' ? 'Calls' : x.cp === 'P' ? 'Puts' : '',
+    x.type === 'all' ? '' : `${x.type[0]}${x.type.slice(1).toLowerCase()}s`, x.dir === 'all' ? '' : x.dir === 'BULL' ? 'Bullish' : 'Bearish', fmtStamp(f.asof)]
+    .filter(Boolean).join(' · ')
+}
+
 const MIN_PREM_OPTS = [
   { v: 0, label: 'All' },
   { v: 250000, label: '$250K' },
@@ -152,7 +143,8 @@ const MIN_PREM_OPTS = [
   { v: 1000000, label: '$1M' },
 ]
 
-export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
+// `frozen`: what a note captured (captures/optionsflowCapture.js), drawn by this same widget with nothing live.
+export default function OptionsFlowWidget({ color, opts, onOptsChange, frozen = null }) {
   // One-directional link on click (→ chart follows). For per-symbol SCOPE we also
   // READ the linked color group's symbol so the tape follows the chart.
   const { setGroupSym } = useWorkspace() || {}
@@ -164,11 +156,11 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   }, [setGroupSym, color])
 
   // ── persisted view state (lead / scope / filters) ──
-  const lead = opts?.lead || 'tape'                 // 'tape' | 'biggest' | 'sentiment'
-  const scope = opts?.scope || 'market'             // 'market' | 'symbol'
+  const lead = frozen?.lead || opts?.lead || 'tape'                 // 'tape' | 'biggest' | 'sentiment'
+  const scope = frozen?.scope || opts?.scope || 'market'             // 'market' | 'symbol'
   const filters = useMemo(() => ({
-    minPrem: 0, cp: 'all', type: 'all', dir: 'all', ...(opts?.filters || {}),
-  }), [opts?.filters])
+    ...FLOW_FILTERS, ...(frozen?.filters || opts?.filters || {}),
+  }), [frozen, opts?.filters])
   const patchOpts = useCallback(
     (patch) => onOptsChange?.({ ...(opts || {}), ...patch }),
     [opts, onOptsChange],
@@ -208,18 +200,18 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   }, [settings])
 
   // ── which symbol does per-symbol scope follow? ──
-  const symForScope = scope === 'symbol' ? String(linkedSym || '').toUpperCase() : ''
+  const symForScope = scope === 'symbol' ? String((frozen ? frozen.symbol : linkedSym) || '').toUpperCase() : ''
 
   // ── data source keyed by (scope, symbol, lead) ──
   const swrKey = useMemo(() => {
+    if (frozen) return null
     if (scope === 'symbol') {
       // (2026-12-02) only the columns the rows read (optionsFlowParsed.SYMBOL_COLS). `days=1` is NOT read by the route
       // (it answers every retained day); left as it was: one day or all days is the owner's call, not a speed change
       return symForScope ? `/api/flow/ticker/${symForScope}?source=stocks&days=1${SYMBOL_COLS_QUERY}` : null
     }
-    if (lead === 'sentiment') return '/api/flow/top-conviction?limit=24'
-    return `/api/live/massive/recent?limit=120&sort_by=${lead === 'biggest' ? 'premium' : 'recent'}`
-  }, [scope, symForScope, lead])
+    return flowMarketUrl(lead)
+  }, [frozen, scope, symForScope, lead])
 
   // (review of #3734, N1) the text kept for an unchanged poll is dropped when this widget leaves the URL or unmounts
   useEffect(() => () => { forgetText(swrKey) }, [swrKey])
@@ -235,29 +227,26 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
   // the same object, and its rows are not normalised again (optionsFlowParsed.rowsOf)
   const rows = useMemo(() => rowsOf(data, normaliseAnswer), [data])
 
-  const board = useMemo(() => (data?.kind === 'board' ? data.items : []), [data])
+  const frozenBoard = !!frozen && lead === 'sentiment' && scope === 'market'
+  const board = useMemo(() => (frozenBoard ? frozen.rows || [] : data?.kind === 'board' ? data.items : []), [data, frozen, frozenBoard])
 
   // Client-side filter + sort for the tape/biggest lists.
-  const view = useMemo(() => {
-    const f = rows.filter(r => {
-      if (filters.minPrem && r.premium < filters.minPrem) return false
-      if (filters.cp !== 'all' && r.cp !== filters.cp) return false
-      if (filters.type !== 'all' && r.type !== filters.type) return false
-      if (filters.dir !== 'all' && r.dir !== filters.dir) return false
-      return true
-    })
-    f.sort((a, b) => (lead === 'biggest' ? b.premium - a.premium : b._ts - a._ts))
-    return f.slice(0, 60)
-  }, [rows, filters, lead])
+  const view = useMemo(() => (frozen ? (frozenBoard ? [] : frozen.rows || []) : flowView(rows, filters, lead)), [frozen, frozenBoard, rows, filters, lead])
 
   // Per-symbol sentiment: bull vs bear premium split for the ONE ticker.
   const symSent = useMemo(() => {
     if (scope !== 'symbol') return null
-    let bull = 0, bear = 0
+    let bull = frozen?.split?.bull || 0, bear = frozen?.split?.bear || 0
     rows.forEach(r => { if (r.dir === 'BULL') bull += r.premium; else if (r.dir === 'BEAR') bear += r.premium })
     const tot = bull + bear
     return { bull, bear, tot, bullPct: tot ? Math.round((bull / tot) * 100) : 50 }
-  }, [scope, rows])
+  }, [frozen, scope, rows])
+  const canSend = !frozen && !error && (lead === 'sentiment' && scope === 'market' ? board.length > 0 : view.length > 0)
+  const buildCapture = () => (canSend ? {
+    capture: buildFlowCapture({ lead, scope, symbol: symForScope, filters, view, board, split: lead === 'sentiment' && symSent ? { bull: symSent.bull, bear: symSent.bear } : null }),
+    label: scope === 'symbol' ? `${symForScope} options flow` : 'Options flow',
+  } : null)
+  useWidgetDoor(() => ({ capture: () => { const b = buildCapture(); return b && { kind: 'optionsflow', ...b } } }))
 
   // ── flash-in: newly-arrived print ids glow briefly on each poll ──
   const seenRef = useRef(new Set())
@@ -290,8 +279,8 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
         key={r.id}
         className={`${styles.row}${flash.has(r.id) ? ' ' + styles.flash : ''}`}
         data-chrome-row=""
-        onClick={() => goToSym(r.ticker)}
-        title={`Show ${r.ticker} on the linked chart`}
+        onClick={frozen ? undefined : () => goToSym(r.ticker)}
+        title={frozen ? undefined : `Show ${r.ticker} on the linked chart`}
       >
         <span className={`${styles.dirIcon} ${dirCls}`} aria-hidden="true">{up ? '▲' : down ? '▼' : '•'}</span>
         <div className={styles.main}>
@@ -322,8 +311,8 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
       <div
         key={it.sym || i}
         className={styles.card}
-        onClick={() => goToSym(it.sym)}
-        title={`Show ${it.sym} on the linked chart`}
+        onClick={frozen ? undefined : () => goToSym(it.sym)}
+        title={frozen ? undefined : `Show ${it.sym} on the linked chart`}
       >
         <span className={styles.cardRank}>{it.rank ?? i + 1}</span>
         <div className={styles.cardMain}>
@@ -435,19 +424,20 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
         <span className={styles.titleWrap}>
           <UIcon name="flow" size={14} />
           <span className={styles.title}>Options Flow</span>
+          {frozen && <span className={styles.sub}>{frozenLine(frozen, symForScope)}</span>}
         </span>
-        <UctCtrlPortal><button
+        {!frozen && <UctCtrlPortal><button
           ref={settingsBtnRef}
           type="button"
           className={`${styles.gearBtn}${settingsOpen ? ' ' + styles.gearBtnActive : ''}`}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)}
           title="Options Flow widget settings"
           aria-label="Options Flow widget settings"
-        ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
+        ><UIcon name="gear" size={13} /></button></UctCtrlPortal>}
       </div>
 
       {/* Controls: scope · lead · filter funnel */}
-      <div className={styles.controls} data-chrome="subrow">
+      {!frozen && <div className={styles.controls} data-chrome="subrow">
         <span className={styles.seg}>
           <button
             type="button"
@@ -484,7 +474,8 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
           <UIcon name="filter" size={12} gold={false} />
           {activeFilterCount > 0 && <span className={styles.funnelCount}>{activeFilterCount}</span>}
         </button>
-      </div>
+        <JournalDoor widgetId="optionsflow" what="this flow" ready={canSend} build={buildCapture} />
+      </div>}
 
       {/* Filter strip (collapsible) */}
       {filtersOpen && !(lead === 'sentiment' && scope === 'market') && (

@@ -111,6 +111,10 @@ export const SCREENER_CAPTURE_ROW_CAP = 50
 // this module is metadata-only; registry.test.js pins the two lists equal.
 export const COT_CAPTURE_GROUPS = Object.freeze(['commercials', 'largeSpecs', 'smallSpecs'])
 
+// A captured Charts widget: its payload keys, whether it holds rows, and its first names for the note's search line.
+const _keys = (type, ...keys) => keys.map((key) => ({ key, type }))
+const _hasRows = (r) => Array.isArray(r) && r.length > 0
+const _names = (r) => (_hasRows(r) ? ` ${r.slice(0, 10).map((x) => x.sym || x.ticker || x.label).join(' ')}` : '')
 const _isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const _isIsoDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
 
@@ -666,10 +670,11 @@ const PANEL_MANIFESTS = {
       { key: 'symbol', type: 'symbol', required: true },
       { key: 'company', type: 'string' },
       { key: 'statYear', type: 'number' },      // "<year> Gain" reads the ambient clock — freeze it
+      ..._keys('json', 'stats', 'earnings', 'profile', 'fund', 'peers', 'asof'),
       { key: 'settings', type: 'json' },
     ],
     plainText: (p) => `[profile: ${p.symbol}${p.company ? ` — ${p.company}` : ''}]`,
-    reconstructable: false,                     // YTD stats are live-only, no as-of parameter
+    reconstructable: (p) => !!p?.stats || !!p?.profile || _hasRows(p?.earnings),   // YTD stats have no as-of parameter
     liveCapable: false,
   },
   alerts: {
@@ -741,10 +746,11 @@ const PANEL_MANIFESTS = {
       { key: 'scope', type: 'enum', options: ['market', 'symbol'], default: 'market', live: true },
       { key: 'symbol', type: 'symbol' },        // only meaningful when scope==='symbol'
       { key: 'filters', type: 'json' },         // {minPrem, cp, type, dir}
+      ..._keys('json', 'rows', 'split', 'asof'),
       { key: 'settings', type: 'json' },
     ],
-    plainText: (p) => `[flow: ${p.scope === 'symbol' && p.symbol ? p.symbol : 'market'} · ${p.lead}]`,
-    reconstructable: false,                     // flow at a past instant is not replayable
+    plainText: (p) => `[flow: ${p.scope === 'symbol' && p.symbol ? p.symbol : 'market'} · ${p.lead}${_names(p.rows)}]`,
+    reconstructable: (p) => _hasRows(p?.rows),  // flow at a past instant is not replayable: the captured rows are
     liveCapable: false,
   },
   periodsort: {
@@ -760,9 +766,10 @@ const PANEL_MANIFESTS = {
       { key: 'group', type: 'enum', options: ['theme', 'sector', 'industry'], live: true },
       { key: 'settings', type: 'json' },
       { key: 'colCfg', type: 'json' },          // session-only ephemeral columns — freeze or lose them
+      ..._keys('json', 'title', 'asof', 'total', 'rows'),
     ],
-    plainText: (p) => `[periodsort: ${ymdText(p.start)} → ${ymdText(p.end)}${p.group ? ` · ${p.group}` : ''}]`,
-    reconstructable: false,                     // the data replays; the renderer (full Watchlists page) does not
+    plainText: (p) => `[periodsort: ${ymdText(p.start)} → ${ymdText(p.end)}${p.group ? ` · ${p.group}` : ''}${_names(p.rows)}]`,
+    reconstructable: (p) => _hasRows(p?.rows),  // the captured ranking; the widget's own renderer is the Watchlists page
     liveCapable: false,
   },
   nhnl: {
@@ -777,9 +784,10 @@ const PANEL_MANIFESTS = {
       { key: 'minPrice', type: 'number', default: 0 },
       { key: 'minCount', type: 'number', default: 1, min: 1, max: 260, integer: true },  // StockChart buildFutureWhitespace: Math.min(260, Math.max(1, n))
       { key: 'settings', type: 'json' },
+      ..._keys('json', 'label', 'group', 'value', 'window', 'asof', 'highs_total', 'lows_total', 'highs', 'lows'),
     ],
-    plainText: () => '[new highs / lows]',
-    reconstructable: false,                     // a live event stream at a past instant is not replayable
+    plainText: (p) => `[new highs / lows${p?.highs ? `: ${p.highs_total} highs${_names(p.highs)} · ${p.lows_total} lows${_names(p.lows)}` : ''}]`,
+    reconstructable: (p) => _hasRows(p?.highs) || _hasRows(p?.lows),   // a live event stream is not replayable
     liveCapable: false,
   },
   nhnlPulse: {
@@ -792,9 +800,10 @@ const PANEL_MANIFESTS = {
     themeFollow: true,
     paramsSchema: [
       { key: 'settings', type: 'json' },
+      ..._keys('json', 'window', 'asof', 'series', 'stats'),
     ],
     plainText: () => '[h/l pulse]',
-    reconstructable: false,                     // a live intraday series at a past instant is not replayable
+    reconstructable: (p) => _hasRows(p?.series),   // the server keeps ~4 hours of it
     liveCapable: false,
   },
   volumescan: {
@@ -812,9 +821,10 @@ const PANEL_MANIFESTS = {
       { key: 'minDollarK', type: 'number' },   // $-vol/min floor ($thousands); blank = session-aware auto
       { key: 'showLogos', type: 'boolean', default: false, live: true },   // company logos next to tickers (off by default)
       { key: 'settings', type: 'json' },
+      ..._keys('json', 'listName', 'window', 'asof', 'total', 'rows'),
     ],
-    plainText: () => '[volume surge]',
-    reconstructable: false,                     // a live surge leaderboard at a past instant is not replayable
+    plainText: (p) => `[volume surge${_names(p?.rows)}]`,
+    reconstructable: (p) => _hasRows(p?.rows),  // a live surge leaderboard is not replayable
     liveCapable: false,
   },
   scatter: {
@@ -833,9 +843,10 @@ const PANEL_MANIFESTS = {
       { key: 'yKey', type: 'string', default: 'chg_today' },
       { key: 'sizeKey', type: 'string' },                    // '' = uniform dots
       { key: 'settings', type: 'json' },
+      ..._keys('json', 'label', 'xMeta', 'yMeta', 'sizeLabel', 'labelMode', 'asof', 'total', 'points'),
     ],
     plainText: (p) => `[market map: ${p.value || p.source || 'market'} — ${p.yKey || 'y'} vs ${p.xKey || 'x'}]`,
-    reconstructable: false,                     // a live market map at a past instant is not replayable
+    reconstructable: (p) => _hasRows(p?.points),   // a live market map is not replayable
     liveCapable: false,
   },
 

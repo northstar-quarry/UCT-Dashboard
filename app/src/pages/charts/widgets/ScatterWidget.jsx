@@ -29,6 +29,10 @@ import { CHART_FONT_FAMILY } from '../../../utils/chartFont'
 import { mergeNhnlSettings, nhnlDefaultsForTheme, nhnlWidgetStyleVars } from './nhnlSettings'
 import chrome from './NewHighsLowsWidget.module.css'
 import styles from './ScatterWidget.module.css'
+import JournalDoor from './JournalDoor'
+import { SCATTER_DEFAULTS as DEFAULTS, scatterUniverses, scatterDataUrl, projectPoints, buildScatterCapture } from './captures/scatterCapture'
+import { fmtStamp } from './captures/boardOpts'
+import { canvasInk } from './canvasInk'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
 import { prewarmVisibleList } from '../../../utils/barsWarm'
 import { KIND, channelFor, useChannel } from '../../../lib/context/contextChannels'
@@ -53,7 +57,6 @@ const CHART_INK = {
   elevated: CHROME_INK.elevated, bg: CHROME_INK.bg,
 }
 
-const DEFAULTS = { source: 'index', value: 'sp500', xKey: 'rvol', yKey: 'chg_today', sizeKey: '' }
 // The list-ref sources /api/scatter/data resolves — exactly what WatchlistWidget's
 // `watchKeyToListRef` publishes. Anything else on the channel is refused by name.
 export const MAP_PLOTTABLE_LIST_SOURCES = new Set(['flagged', 'watchlist', 'tag'])
@@ -181,7 +184,7 @@ function DropMenu({ groups, selectedKey, onPick, onClose, anchorEl, themeVars, a
 // gutter (the rotated Y-title lives there); the axis numbers render inside it.
 const GRID_M = { left: 54, right: 26, top: 16, bottom: 50 }
 
-function makeOption({ plot, xMeta, yMeta, up, dn, sizeMin, sizeMax, labelMode, upFaint, dnFaint, ink }) {
+function makeOption({ plot, xMeta, yMeta, up, dn, sizeMin, sizeMax, labelMode, upFaint, dnFaint, ink, still }) {
   const grid = withAlpha(ink.text, 0.06)
   const axisLine = withAlpha(ink.text, 0.18)
   const data = plot.map(p => ({
@@ -235,7 +238,8 @@ function makeOption({ plot, xMeta, yMeta, up, dn, sizeMin, sizeMax, labelMode, u
       axisLabel: { ...axisText, formatter: (v) => fmtAxis(v, yMeta.unit), margin: 6 },
       splitLine: { lineStyle: { color: grid } },
     },
-    dataZoom: [
+    // In a note (`still`) the wheel scrolls the note, never the map.
+    dataZoom: still ? [] : [
       { type: 'inside', xAxisIndex: 0, filterMode: 'none' },
       { type: 'inside', yAxisIndex: 0, filterMode: 'none' },
     ],
@@ -254,17 +258,14 @@ function makeOption({ plot, xMeta, yMeta, up, dn, sizeMin, sizeMax, labelMode, u
   }
 }
 
-export default function ScatterWidget({ color, opts, onOptsChange }) {
+// `frozen`: what a note captured (captures/scatterCapture.js), drawn by this same widget with nothing live.
+export default function ScatterWidget({ color, opts, onOptsChange, frozen = null }) {
   const { setGroupSym } = useWorkspace() || {}
   const patch = useCallback((p) => onOptsChange?.({ ...(opts || {}), ...p }), [opts, onOptsChange])
 
   // ── Saved universes (tabs). Migrate a Phase-2 single source/value into the
   // one-entry list so old widgets keep their view. ──
-  const universes = useMemo(() => {
-    if (Array.isArray(opts?.universes) && opts.universes.length) return opts.universes
-    return [{ source: opts?.source || DEFAULTS.source, value: opts?.value ?? DEFAULTS.value,
-              label: (opts?.value ?? DEFAULTS.value) === 'sp500' ? 'S&P 500' : (opts?.value || 'S&P 500') }]
-  }, [opts?.universes, opts?.source, opts?.value])
+  const universes = useMemo(() => scatterUniverses(opts), [opts?.universes, opts?.source, opts?.value])
   const active = Math.min(Math.max(0, opts?.activeUniverse ?? 0), universes.length - 1)
   const cur = universes[active] || universes[0]
 
@@ -297,10 +298,10 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
     patch({ universes: next, activeUniverse: Math.min(active, next.length - 1) })
   }, [universes, active, patch])
 
-  const xKey = opts?.xKey || DEFAULTS.xKey
-  const yKey = opts?.yKey || DEFAULTS.yKey
-  const sizeKey = opts?.sizeKey || DEFAULTS.sizeKey
-  const labelMode = opts?.labelMode || 'spotlight'   // 'spotlight' | 'all' | 'off'
+  const xKey = frozen?.xKey || opts?.xKey || DEFAULTS.xKey
+  const yKey = frozen?.yKey || opts?.yKey || DEFAULTS.yKey
+  const sizeKey = (frozen ? frozen.sizeKey : opts?.sizeKey) || DEFAULTS.sizeKey
+  const labelMode = frozen?.labelMode || opts?.labelMode || 'spotlight'   // 'spotlight' | 'all' | 'off'
   const cycleLabelMode = useCallback(() => {
     const order = ['spotlight', 'all', 'off']
     patch({ labelMode: order[(order.indexOf(labelMode) + 1) % 3] })
@@ -310,7 +311,8 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
   const placedTheme = usePlacedTheme(opts?.placedTheme)
   const settings = useMemo(() => mergeNhnlSettings(opts?.settings || null), [opts?.settings])
   const styleVars = useMemo(() => nhnlWidgetStyleVars(settings), [settings])
-  const ink = useThemeInk(CHART_INK)
+  const themeInk = useThemeInk(CHART_INK)
+  const ink = useMemo(() => canvasInk(themeInk, settings, styleVars['--nh-bg']), [themeInk, settings, styleVars])
   const up = settings.upColor || ink.up
   const dn = settings.downColor || ink.down
   const rootRef = useRef(null)
@@ -323,7 +325,7 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
     [styleVars, settings])
 
   // ── Metric catalog + universe menu (static-ish) ──
-  const { data: metricData } = useMobileSWR('/api/scatter/metrics', getFetcher, { dedupingInterval: 600_000, revalidateOnFocus: false })
+  const { data: metricData } = useMobileSWR(frozen ? null : '/api/scatter/metrics', getFetcher, { dedupingInterval: 600_000, revalidateOnFocus: false })
   const METRICS = metricData?.metrics || []
   const metricByKey = useMemo(() => Object.fromEntries(METRICS.map(m => [m.key, m])), [METRICS])
   const metricGroups = useMemo(() => {
@@ -331,33 +333,13 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
     for (const m of METRICS) { if (!by[m.group]) { by[m.group] = []; order.push(m.group) } by[m.group].push({ key: m.key, label: m.label, hint: m.live ? 'live' : '' }) }
     return order.map(g => ({ label: g, items: by[g] }))
   }, [METRICS])
-  const { data: uniData } = useMobileSWR('/api/scatter/universes', getFetcher, { dedupingInterval: 300_000, revalidateOnFocus: false })
+  const { data: uniData } = useMobileSWR(frozen ? null : '/api/scatter/universes', getFetcher, { dedupingInterval: 300_000, revalidateOnFocus: false })
   const uniGroups = useMemo(() =>
     (uniData?.groups || []).map(g => ({ label: g.group, items: g.items.map(it => ({ key: `${it.source}:${it.value ?? ''}`, label: it.label, source: it.source, value: it.value })) })),
     [uniData])
 
-  useWidgetDoor(() => {
-    const catalog = uniGroups.flatMap(g => g.items)
-    const adds = catalog.filter(it => !universes.some(u => u.source === it.source && (u.value ?? '') === (it.value ?? '')))
-    const axis = METRICS.map(m => ({ value: m.key, label: m.label }))
-    return {
-      read: () => ({ universes: universes.map(u => u.label) }),
-      options: () => ({
-        xKey: axis, yKey: axis, sizeKey: [{ value: '', label: 'Uniform' }, ...axis],
-        universe: universes.map((u, i) => ({ value: i, label: u.label })),
-        universes: [...universes.map(u => u.label), ...adds.map(it => it.label)].map(l => ({ value: l, label: l })),
-      }),
-      write: (key, labels) => {
-        if (key !== 'universes') return
-        const gone = universes.findIndex(u => !labels.includes(u.label))
-        if (gone >= 0) removeUniverse(gone)
-        else { const add = adds.find(it => labels.includes(it.label)); if (add) addUniverse(add) }
-      },
-    }
-  })
-
   // ── The universe bundle (daily metrics + a first live snapshot) ──
-  const dataUrl = `/api/scatter/data?source=${encodeURIComponent(source)}&value=${encodeURIComponent(value ?? '')}`
+  const dataUrl = frozen ? null : scatterDataUrl(source, value)
   const { data, error: dataError, mutate: retryData, isValidating } = useMobileSWR(dataUrl, getFetcher, {
     refreshInterval: 45_000, dedupingInterval: 20_000, revalidateOnFocus: false, keepPreviousData: true,
   })
@@ -414,17 +396,9 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
     return { sym: p.sym, dir: (lv && lv.dir) || p.dir, m }
   }), [data, live, cf])
 
-  const plot = useMemo(() => {
-    const out = []
-    for (const p of points) {
-      const x = p.m[xKey], y = p.m[yKey]
-      if (x == null || y == null || !isFinite(x) || !isFinite(y)) continue
-      const size = sizeKey ? p.m[sizeKey] : null
-      if (sizeKey && (size == null || !isFinite(size))) continue
-      out.push({ sym: p.sym, dir: p.dir, x, y, size })
-    }
-    return out
-  }, [points, xKey, yKey, sizeKey])
+  const plot = useMemo(() => (frozen
+    ? (frozen.points || []).map(([sym, x, y, size, up1]) => ({ sym, x, y, size, dir: up1 ? 'up' : 'down' }))
+    : projectPoints(points, { xKey, yKey, sizeKey })), [frozen, points, xKey, yKey, sizeKey])
 
   const [sizeMin, sizeMax] = useMemo(() => {
     if (!sizeKey || !plot.length) return [null, null]
@@ -433,13 +407,40 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
     return [lo, hi]
   }, [plot, sizeKey])
 
-  const xMeta = metricByKey[xKey] || { label: xKey, unit: 'num' }
-  const yMeta = metricByKey[yKey] || { label: yKey, unit: 'num' }
+  const xMeta = frozen?.xMeta || metricByKey[xKey] || { label: xKey, unit: 'num' }
+  const yMeta = frozen?.yMeta || metricByKey[yKey] || { label: yKey, unit: 'num' }
   const quadrant = xMeta.unit === 'pct' && yMeta.unit === 'pct'
   const option = useMemo(() => makeOption({
     plot, xMeta, yMeta, up, dn, sizeMin, sizeMax, labelMode,
-    upFaint: faint(up, 0.07), dnFaint: faint(dn, 0.07), ink,
-  }), [plot, xMeta, yMeta, up, dn, sizeMin, sizeMax, labelMode, ink])
+    upFaint: faint(up, 0.07), dnFaint: faint(dn, 0.07), ink, still: !!frozen,
+  }), [plot, xMeta, yMeta, up, dn, sizeMin, sizeMax, labelMode, ink, frozen])
+  const mapLabel = showingLinked ? (linked.label || linked.value || linked.source) : (cur.label || cur.value || 'Universe')
+  // Offered once the metric names are in, so a note never names an axis by its key.
+  const canSend = !frozen && plot.length > 0 && !!metricByKey[xKey] && !!metricByKey[yKey]
+  const buildCapture = () => (canSend ? {
+    capture: buildScatterCapture({ plot, label: mapLabel }, { source, value, xKey, yKey, sizeKey, xMeta, yMeta, sizeLabel: metricByKey[sizeKey]?.label, labelMode }),
+    label: 'Market map',
+  } : null)
+  useWidgetDoor(() => {
+    const catalog = uniGroups.flatMap(g => g.items)
+    const adds = catalog.filter(it => !universes.some(u => u.source === it.source && (u.value ?? '') === (it.value ?? '')))
+    const axis = METRICS.map(m => ({ value: m.key, label: m.label }))
+    return {
+      read: () => ({ universes: universes.map(u => u.label) }),
+      options: () => ({
+        xKey: axis, yKey: axis, sizeKey: [{ value: '', label: 'Uniform' }, ...axis],
+        universe: universes.map((u, i) => ({ value: i, label: u.label })),
+        universes: [...universes.map(u => u.label), ...adds.map(it => it.label)].map(l => ({ value: l, label: l })),
+      }),
+      write: (key, labels) => {
+        if (key !== 'universes') return
+        const gone = universes.findIndex(u => !labels.includes(u.label))
+        if (gone >= 0) removeUniverse(gone)
+        else { const add = adds.find(it => labels.includes(it.label)); if (add) addUniverse(add) }
+      },
+      capture: () => { const b = buildCapture(); return b && { kind: 'scatter', ...b } },
+    }
+  })
 
   // ── ECharts instance: resize with the cell, click a point → color group ──
   const chartRef = useRef(null)
@@ -500,6 +501,14 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
 
       {/* Toolbar: a row of saved-universe TABS (switch / delete) + a ＋ to add one;
           gear on the right. The X/Y axes are chosen by clicking the axis titles. */}
+      {frozen ? (
+        <div className={chrome.toolbar}>
+          <span className={chrome.live}>{frozen.label || 'Market Map'}</span>
+          <span className={chrome.asof}>{frozen.total > plot.length ? `${plot.length} of ${frozen.total} stocks, the furthest from the middle` : `${plot.length} stocks`}</span>
+          <span className={chrome.spacer} />
+          <span className={chrome.asof}>{fmtStamp(frozen.asof)}</span>
+        </div>
+      ) : (
       <div className={chrome.toolbar}>
         <div className={styles.uniTabs} data-guide="scatter.universes">
           {universes.map((u, i) => (
@@ -546,14 +555,16 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
           <UIcon name="link" size={12} gold={false} />
         </button>
         <span className={chrome.spacer} />
+        <JournalDoor widgetId="scatter" what="this map" ready={canSend} build={buildCapture} />
         <UctCtrlPortal><button ref={gearRef} type="button" className={`${chrome.gear} ${settingsOpen ? chrome.gearOn : ''}`}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)} title="Market Map settings" aria-label="Market Map settings">
           <UIcon name="gear" size={13} gold={false} />
         </button></UctCtrlPortal>
       </div>
+      )}
 
       <div className={styles.stage}>
-        {!baseTickers.length ? (
+        {!(frozen ? plot.length : baseTickers.length) ? (
           (dataError && !data && !isValidating) ? (
             <div className={styles.hint} role="alert">
               This universe could not be loaded.{' '}
@@ -580,6 +591,13 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
 
             {/* Axis-title dropdowns — the signature layout. Y lives in a full-height
                 left column so the rotated label is always centered + never clipped. */}
+            {frozen ? (
+              <>
+                <div className={styles.axisYCol}><span className={`${styles.axisSel} ${styles.axisYBtn}`}>{yMeta.label}</span></div>
+                <span className={`${styles.axisSel} ${styles.axisX}`}>{xMeta.label}</span>
+                {sizeKey && <span className={styles.axisSize}>Size: {frozen.sizeLabel || sizeKey}</span>}
+              </>
+            ) : (<>
             <div className={styles.axisYCol}>
               <button type="button" className={`${styles.axisSel} ${styles.axisYBtn}`} onClick={(e) => toggleMenu('y', e)}>
                 {yMeta.label}<UIcon name="chevronDown" size={9} gold={false} />
@@ -605,6 +623,7 @@ export default function ScatterWidget({ color, opts, onOptsChange }) {
                 <UIcon name="refresh" size={12} gold={false} />
               </button>
             </div>
+            </>)}
           </>
         )}
       </div>
