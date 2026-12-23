@@ -7731,8 +7731,10 @@ export const SESSION_CLOCK_LEAVES = Object.freeze(['time', 'hour', 'minute', 'ti
  *  clock of its own. */
 /** Days between two times, `(time - time[1]) / 86400`: the `time` in it is a DATE. A formula made for daily rows reads it
  *  and falls back by itself where a bar holds none (`post_earnings_adr_recipe.json`); every other clock read asks the
- *  time of day (`scan.ofDay`). */
-const countsDays = (node) => node.type === 'op' && node.name === '/' && !!node.args && !!node.args[1] && node.args[1].value === 86400
+ *  time of day (`scan.ofDay`). So does a guard that asks whether the bar holds a time at all, `na(time)`, `na(time[1])`. */
+const countsDays = (node) => (node.type === 'op' && node.name === '/' && !!node.args && !!node.args[1] && node.args[1].value === 86400)
+  || (node.type === 'call' && node.name === 'na' && isPlainTime(node.args && node.args[0]))
+const isPlainTime = (n) => !!n && (n.type === 'series' ? n.name === 'time' : n.type === 'offset' && isPlainTime(n.args && n.args[0]))
 
 function scanChartClock(tree) {
   const anchors = []

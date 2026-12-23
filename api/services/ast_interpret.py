@@ -9121,9 +9121,21 @@ def _chart_clock_regime_of(bars: List[dict], inputs, budget, scalars, opts) -> d
     return chart_clock_regime(tf, dow, hour, minute)
 
 
-def _counts_days(node: dict) -> bool:
-    """``(time - time[1]) / 86400``: the ``time`` in it is a DATE (``interpret.js::countsDays``)."""
+def _plain_time(node: Any) -> bool:
+    if not isinstance(node, dict):
+        return False
+    if node.get("type") == "series":
+        return node.get("name") == "time"
     args = node.get("args")
+    return node.get("type") == "offset" and isinstance(args, list) and bool(args) and _plain_time(args[0])
+
+
+def _counts_days(node: dict) -> bool:
+    """``(time - time[1]) / 86400``: the ``time`` in it is a DATE; ``na(time)`` asks whether the bar holds one
+    (``interpret.js::countsDays``)."""
+    args = node.get("args")
+    if node.get("type") == "call" and node.get("name") == "na" and isinstance(args, list) and args:
+        return _plain_time(args[0])
     return (node.get("type") == "op" and node.get("name") == "/" and isinstance(args, list) and len(args) > 1
             and isinstance(args[1], dict) and args[1].get("value") == 86400)
 
