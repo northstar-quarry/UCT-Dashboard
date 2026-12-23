@@ -162,6 +162,16 @@
    alerts card's heading and three rows. A shorter or longer answer still moves the page a little, never a card's height. */
 .skeletonWire { height: 188px; }
 .skeletonAlerts { height: 132px; }
+/* Market news (Lane AL, round 3 #10): five rows, a headline of up to two lines over its source and time. */
+.skeletonNews { height: 300px; }
+.newsRow { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 0; }
+.newsLink { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; color: inherit; text-decoration: none; }
+.newsHead {
+  font-size: 14px; line-height: 1.35; color: var(--text, #ededed);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.newsLink:hover .newsHead, .newsLink:focus-visible .newsHead { text-decoration: underline; }
+.newsSyms { display: flex; flex-direction: column; gap: 4px; flex: none; }
 .linkBtn { background: none; border: 0; padding: 0; color: var(--m-accent, var(--ut-gold)); font: inherit; cursor: pointer; }
 
 .sheetHint { margin: 0 0 8px; font-size: 14px; color: var(--text-muted, #a9a59b); }

@@ -17,6 +17,9 @@ export const TODAY_WIDGETS = Object.freeze([
   { id: 'uct20', title: 'UCT 20', icon: 'star', to: '/uct-20', open: 'Full list' },
   { id: 'movers', title: 'Movers', icon: 'flame', to: '/screener', open: 'Screener' },
   { id: 'catalysts', title: 'Catalysts', icon: 'calendar', to: '/calendar', open: 'Calendar' },
+  // Lane AL (round 3, #10): the top market headlines (NewsWidget.jsx). Last, so it joins a stored layout at the end, below
+  // the fold. No header link: there is no market-news page, and each row opens its own story.
+  { id: 'news', title: 'Market news', icon: 'document' },
 ])
 
 const IDS = TODAY_WIDGETS.map((w) => w.id)
