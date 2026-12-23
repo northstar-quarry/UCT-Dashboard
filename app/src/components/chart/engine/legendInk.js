@@ -75,11 +75,19 @@ export function createLegendInk(rootsOf) {
     if (mo) mo.observe(el, { subtree: true, childList: true, characterData: true, attributes: true })
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(stale) : null
     if (ro) ro.observe(el)
-    watched.set(el, { mo, ro })
+    // ⛔ (2026-12-23, review of #6232 F1) THE LAYER'S OWN STATE IS PART OF THE INK. A legend in a double buffer's hidden layer
+    // reads as not shown (`shown`: opacity 0 in a painted slot, `visibility: hidden` at rest), so its ink is []. A flip changes
+    // only the LAYER's attributes (boardLayer swapLayerDom: `data-db-layer`, the rest mark), which the legend's own observers
+    // never see: the flags of the chart flipped in stayed laid out as if no legend were there. So the layer's flip and rest
+    // marks make the ink stale too (no subtree: two attributes of one element).
+    const layer = typeof el.closest === 'function' ? el.closest('[data-db-layer]') : null
+    const lmo = layer && typeof MutationObserver === 'function' ? new MutationObserver(stale) : null
+    if (lmo) lmo.observe(layer, { attributes: true, attributeFilter: ['data-db-layer', 'data-layer-rest'] })
+    watched.set(el, { mo, ro, lmo })
   }
   const unwatch = (el) => {
     const o = watched.get(el)
-    if (o) { o.mo?.disconnect(); o.ro?.disconnect(); watched.delete(el) }
+    if (o) { o.mo?.disconnect(); o.ro?.disconnect(); o.lmo?.disconnect(); watched.delete(el) }
   }
   return {
     linesIn(paneEl) {

@@ -170,7 +170,8 @@ export default function PatternSidePanel({ detection, onClose, onArchiveLines })
 
   return (
     <>
-      <div className={styles.backdrop} onClick={onClose} />
+      {/* data-layer-overlay: an in-place fixed overlay (boardLayer.module.css .paintedSlot) */}
+      <div className={styles.backdrop} onClick={onClose} data-layer-overlay="" />
       <aside
         className={styles.panel}
         role="dialog"

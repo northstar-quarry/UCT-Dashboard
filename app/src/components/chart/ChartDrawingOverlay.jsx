@@ -3428,6 +3428,7 @@ function TextInputOverlay({ x, y, style, contentWidth = null, initialValue = '',
   return (
     <textarea aria-label="Text"
       ref={ref}
+      data-layer-overlay=""
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={(e) => {
@@ -4383,6 +4384,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
       onPointerDown={(e) => e.stopPropagation()}
       style={shell}
       data-guide="chart.drawingMenu"
+      data-layer-overlay=""
     >
       {sheet && (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0 8px' }}>

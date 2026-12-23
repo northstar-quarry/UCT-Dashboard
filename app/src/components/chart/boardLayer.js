@@ -144,13 +144,18 @@ export function useLayerFocusFixup(front, layerEls, focusFront) {
 export const LAYER_REST_MS = 5000
 export const LAYER_REST_ATTR = 'data-layer-rest'
 const _pending = new Set()
+// (R3, review of #6232 F3) a PAINTED slot's hidden layers: rested only at once (blur, a hidden tab, focus in it), never on
+// the timer, so the layer stays painted (opacity 0) through a pause and the press after it is still a compositor flip
+const _atOnceOnly = new Set()
 let _armed = false
 const _restClocks = typeof WeakSet === 'function' ? new WeakSet() : null   // the windows whose blur / hide are watched
+/** Is the layer in a painted slot (its parent carries the painted class, boardLayer.module.css .paintedSlot)? */
+const inPaintedSlot = (el) => { try { return !!el.parentElement?.classList.contains(styles.paintedSlot) } catch { return false } }
 const winOf = (el) => { try { return el.ownerDocument.defaultView || null } catch { return null } }
 const _restStats = { rested: 0, atOnce: 0 }
 /** (rails, the rig) how many hidden layers took the rest on this page, how many of them at once (blur, a quiet mount) */
-export function layerRestStats() { return { ..._restStats, pending: _pending.size } }
-export function __resetLayerRestForTests() { _pending.clear(); _armed = false; _restStats.rested = 0; _restStats.atOnce = 0 }
+export function layerRestStats() { return { ..._restStats, pending: _pending.size, atOnceOnly: _atOnceOnly.size } }
+export function __resetLayerRestForTests() { _pending.clear(); _atOnceOnly.clear(); _armed = false; _restStats.rested = 0; _restStats.atOnce = 0 }
 function rest(el, atOnce) {
   if (!el.isConnected || !el.classList.contains(styles.slotLayerHidden) || el.hasAttribute(LAYER_REST_ATTR)) return false
   el.setAttribute(LAYER_REST_ATTR, '')
@@ -196,15 +201,17 @@ function pump() {
 }
 /** Every hidden layer waiting takes the rest now (`win`: only that window's; it lost focus, or its tab hid). */
 export function restLayersNow(win = null) {
-  for (const el of [..._pending]) {
+  for (const el of [..._pending, ..._atOnceOnly]) {
     if (win && winOf(el) !== win) continue
     _pending.delete(el)
+    _atOnceOnly.delete(el)
     rest(el, true)
   }
 }
 /** This one layer takes the rest now (focus landed inside it). */
 function restNow(el) {
   _pending.delete(el)
+  _atOnceOnly.delete(el)
   rest(el, true)
 }
 // ⛔ PER WINDOW: a popped-out desk's layers live in another window, with its own blur, its own find bar and its own
@@ -243,6 +250,13 @@ export function useLayerRest(front, layerEls) {
       if (i === front) {
         // (a rest still queued for it is refused by rest(): the layer shown has no hidden class)
         if (el.hasAttribute(LAYER_REST_ATTR)) el.removeAttribute(LAYER_REST_ATTR)
+        _atOnceOnly.delete(el)
+      } else if (!el.hasAttribute(LAYER_REST_ATTR) && inPaintedSlot(el)) {
+        // a painted slot's hidden layer: no timer (it would unpaint it), only the at-once rests
+        _pending.delete(el)
+        ensureRestClock(el)
+        _atOnceOnly.add(el)
+        queued.current.add(el)
       } else if (!el.hasAttribute(LAYER_REST_ATTR) && !_pending.has(el)) {
         if (fresh && msSinceBoardInput() >= LAYER_REST_MS) rest(el, true)
         else {
@@ -255,7 +269,7 @@ export function useLayerRest(front, layerEls) {
       }
     }
   })
-  useEffect(() => () => { for (const el of queued.current) _pending.delete(el); queued.current.clear() }, [])
+  useEffect(() => () => { for (const el of queued.current) { _pending.delete(el); _atOnceOnly.delete(el) } queued.current.clear() }, [])
 }
 
 // ── THE PAINTED SLOT (2026-12-23, R3): a double-buffered slot whose hidden layer stays painted ────────────────────────────
@@ -273,6 +287,23 @@ export const PAINTED_SLOT_MIN_DEVICE_GB = 4
 export const PAINTED_SLOT_KEY = 'uct.paintedSlot'
 export const PAINTED_SLOT_CLASS = styles.paintedSlot
 const _painted = new Set()
+const _waiting = new Set()   // (review of #6232 F6) retry callbacks of slots refused for want of a token
+function _publish() {
+  // (review of #6232 F7) the A/B's readout: window.__uctPaintedSlots
+  try {
+    const nav = globalThis.navigator
+    globalThis.__uctPaintedSlots = {
+      count: _painted.size, max: PAINTED_SLOTS_MAX, waiting: _waiting.size,
+      deviceMemory: typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : null, allowed: paintedSlotAllowed(),
+    }
+  } catch { /* a readout only */ }
+}
+function _release(owner) {
+  if (!_painted.delete(owner)) return
+  _publish()
+  // the freed token goes to a slot that is waiting (the first that takes it; the others go on waiting)
+  for (const retry of [..._waiting]) { try { retry() } catch { /* its own */ } if (_painted.size >= PAINTED_SLOTS_MAX) break }
+}
 /** May this page paint another slot? (`nav`, `storage`: injectable for the rails.) */
 export function paintedSlotAllowed(nav = globalThis.navigator, storage = globalThis.localStorage) {
   try { if (storage && storage.getItem(PAINTED_SLOT_KEY) === '0') return false } catch { /* storage refused: the default */ }
@@ -282,24 +313,37 @@ export function paintedSlotAllowed(nav = globalThis.navigator, storage = globalT
 }
 /** Take a painted token for `owner`; returns its release, or null (none left / not allowed). */
 export function acquirePaintedSlot(owner, opts = {}) {
-  if (_painted.has(owner)) return () => { _painted.delete(owner) }
+  if (_painted.has(owner)) return () => _release(owner)
   if (!paintedSlotAllowed(opts.nav, opts.storage) || _painted.size >= PAINTED_SLOTS_MAX) return null
   _painted.add(owner)
-  return () => { _painted.delete(owner) }
+  _publish()
+  return () => _release(owner)
 }
 export function paintedSlotCount() { return _painted.size }
-export function __resetPaintedSlotsForTests() { _painted.clear() }
-/** The slot element's extra class: PAINTED_SLOT_CLASS while `on` (the double buffer is on) and a token is held, else ''. */
+export function paintedSlotWaiting() { return _waiting.size }
+export function __resetPaintedSlotsForTests() { _painted.clear(); _waiting.clear(); _publish() }
+/** The slot element's extra class: PAINTED_SLOT_CLASS while `on` (the double buffer is on) and a token is held, else ''.
+ *  A slot refused for want of a token waits, and takes the next one released (review of #6232 F6). */
 export function usePaintedSlot(on) {
   const [granted, setGranted] = useState(false)
   const owner = useRef(null)
   if (owner.current == null) owner.current = {}
   useEffect(() => {
     if (!on) return undefined
-    const release = acquirePaintedSlot(owner.current)
-    if (!release) return undefined
-    setGranted(true)
-    return () => { release(); setGranted(false) }
+    let release = null
+    const tryTake = () => {
+      if (release) return
+      release = acquirePaintedSlot(owner.current)
+      if (release) { _waiting.delete(tryTake); _publish(); setGranted(true) }
+    }
+    tryTake()
+    if (!release) { _waiting.add(tryTake); _publish() }
+    return () => {
+      _waiting.delete(tryTake)
+      if (release) { const r = release; release = null; r() }
+      _publish()
+      setGranted(false)
+    }
   }, [on])
   return on && granted ? PAINTED_SLOT_CLASS : ''
 }
