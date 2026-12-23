@@ -178,10 +178,12 @@ def test_a_restart_reads_the_record_back(monkeypatch, clock):
 
 def test_only_the_last_hour_and_a_quarter_is_read_back(monkeypatch, clock):
     feed(monkeypatch, clock)
-    clock.now -= rec.REPLAY_S + 60
+    half_past = NOW + 1800                                   # (the file of an hour and a quarter ago is still kept)
+    clock.now = half_past - rec.REPLAY_S - 60
     rec.read_once([PAIR])
-    clock.now = NOW
+    clock.now = half_past
     rec.read_once([PAIR])
+    assert len(os.listdir(rec._dir())) == 2
     fl._reset_for_tests()
     rec._reset_for_tests()
     assert rec.replay() == 1
