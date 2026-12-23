@@ -150,6 +150,7 @@ export function AuthProvider({ children }) {
   const [journalWorkspaceEnabled, setJournalWorkspaceEnabled] = useState(false)
   const [screenerLayoutGalleryEnabled, setScreenerLayoutGalleryEnabled] = useState(false)
   const [screenerScanBoardTabletEnabled, setScreenerScanBoardTabletEnabled] = useState(false)
+  const [screenerWorkspaceEnabled, setScreenerWorkspaceEnabled] = useState(false)
   // TERM-039 — member-facing feature status (the Support strip + the Beta mark).
   // ⛔ DEFAULTS NULL, which every surface renders as "not available" — never as an
   // empty list, because "we could not say" and "nothing is here" are different facts.
@@ -230,6 +231,7 @@ export function AuthProvider({ children }) {
     ['journal_workspace_enabled', (d) => d.journal_workspace_enabled === true, setJournalWorkspaceEnabled],
     ['screener_layout_gallery_enabled', (d) => d.screener_layout_gallery_enabled === true, setScreenerLayoutGalleryEnabled],
     ['screener_scan_board_tablet_enabled', (d) => d.screener_scan_board_tablet_enabled === true, setScreenerScanBoardTabletEnabled],
+    ['screener_workspace_enabled', (d) => d.screener_workspace_enabled === true, setScreenerWorkspaceEnabled],
     ['watchlist_copy_or_link_enabled', (d) => d.watchlist_copy_or_link_enabled === true, setWatchlistCopyOrLinkEnabled],
     ['charts_list_subscribe_enabled', (d) => d.charts_list_subscribe_enabled === true, setChartsListSubscribeEnabled],
     ['charts_extra_groups_enabled', (d) => d.charts_extra_groups_enabled === true, setChartsExtraGroupsEnabled],
@@ -641,7 +643,7 @@ export function AuthProvider({ children }) {
     || !!(trial && trial.active)
 
   return (
-    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, deskArchiveTab, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, onboardingDue, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, journalWorkspaceEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
+    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, deskArchiveTab, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, onboardingDue, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, journalWorkspaceEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, screenerWorkspaceEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
       {children}
     </AuthContext.Provider>
   )

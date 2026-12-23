@@ -1,0 +1,331 @@
+// The Screener workspace's boards: the rules and nothing else. Pure functions over plain data.
+//
+//   state  = { boardId, boards: [board], settings }
+//   board  = { id, name, preset, changed, widgets: [widget] }
+//   widget = a CHARTS widget: { id, type, x, y, w, h, color, opts?, title?, wtabs?, activeWtab?, wtabOrder?, mainTabName? }
+//
+// A board is the Charts board (owner, 2026-12-22: the Screener matches the Charts section): 24 x 20
+// cells locked to the window, Charts' own drop rule, repair and widget limit, and the widget object
+// the Charts frame (charts/WidgetHost.jsx) mounts, tabs and colour link included. What is the
+// Screener's: several boards in one saved document, and a Results widget that OWNS its screen
+// (`opts.spec`), so a board can hold as many different screens as fit.
+//
+// The registry is handed in (`types`: { type: { w, h, minW, minH } }). A widget whose type this build
+// does not know is KEPT, never dropped: an older build must not lose what a newer one placed.
+import { MAX_BOARD_WIDGETS } from '../../charts/boardBound'
+import { clampOne, healOverlaps, repackAroundMoved } from '../../charts/repackAroundMoved'
+import { planPlacement } from '../../charts/placement/place'
+import { fillGaps } from '../../charts/placement/arrange'
+import { BASE_GROUPS, EXTRA_GROUPS, NOT_LINKED } from '../../charts/colorGroups'
+
+export const WORKSPACE_PREF = 'screener_workspace'
+// A tablet keeps boards of its own: arranging the tablet must never disturb the desktop.
+export const WORKSPACE_PREF_TABLET = 'screener_workspace_tablet'
+export const VERSION = 1
+export const COLS = 24
+export const ROWS = 20
+// The server pins every number below against its own copy (tests/test_screener_workspace_preference.py
+// reads this file), so a state this file writes is never refused. The widget limit is Charts' own.
+export const MAX_WIDGETS = MAX_BOARD_WIDGETS
+export const MAX_BOARDS = 24
+export const MAX_TABS = 12
+export const MAX_NAME = 40
+export const MAX_TITLE = 60
+export const MAX_ID = 40
+export const MAX_DEPTH = 14
+export const MAX_KEYS = 400
+export const MAX_LIST = 1000
+export const MAX_TEXT = 8000
+export const MAX_BYTES = 524288
+export const FALLBACK_TYPE = Object.freeze({ w: 6, h: 8, minW: 2, minH: 3 })
+export const DEFAULT_COLOR = 'A'
+
+const COLORS = [...BASE_GROUPS, ...EXTRA_GROUPS, NOT_LINKED]
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v)
+const int = v => (Number.isFinite(v) ? Math.round(v) : NaN)
+const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max).trim() : '')
+const idOk = (v, lead = '') => typeof v === 'string' && v.length > lead.length && v.length <= MAX_ID && v.startsWith(lead) && /^[A-Za-z0-9_-]+$/.test(v)
+const typeOk = v => typeof v === 'string' && v.length > 0 && v.length <= MAX_ID && /^[A-Za-z0-9_.:-]+$/.test(v)
+export const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+const defOf = (types, type) => (types && types[type]) || FALLBACK_TYPE
+const colorOf = v => (COLORS.includes(v) ? v : DEFAULT_COLOR)
+
+// ── a widget's own options ──
+// Plain JSON of any shape (a screen's filters nest), inside limits. What cannot be stored (a
+// function, NaN, a value past a limit) is LEFT OUT, never cut short: half a list of filters or half
+// a formula is a different screen, and a missing option falls back to its default.
+const NOT_STORED = Symbol('not stored')
+function plain(v, depth) {
+  if (v === null || typeof v === 'boolean') return v
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NOT_STORED
+  if (typeof v === 'string') return v.length <= MAX_TEXT ? v : NOT_STORED
+  if (typeof v !== 'object' || depth >= MAX_DEPTH) return NOT_STORED
+  if (Array.isArray(v)) {
+    if (v.length > MAX_LIST) return NOT_STORED
+    const list = v.map(x => plain(x, depth + 1))
+    return list.includes(NOT_STORED) ? NOT_STORED : list
+  }
+  const keys = Object.keys(v)
+  if (keys.length > MAX_KEYS) return NOT_STORED
+  const out = {}
+  for (const k of keys) {
+    const kept = k.length <= MAX_TEXT ? plain(v[k], depth + 1) : NOT_STORED
+    if (kept !== NOT_STORED) out[k] = kept
+  }
+  return out
+}
+export function cleanBag(raw) {
+  if (!isObj(raw)) return null
+  const out = plain(raw, 0)
+  return out !== NOT_STORED && Object.keys(out).length ? out : null
+}
+
+function cleanTab(t) {
+  if (!isObj(t) || !idOk(t.id) || !typeOk(t.type)) return null
+  const name = text(t.name, MAX_TITLE)
+  return { id: t.id, type: t.type, color: colorOf(t.color), opts: cleanBag(t.opts) || {}, ...(name ? { name } : {}) }
+}
+
+// ── one widget, made safe ── Null for anything that cannot be a widget.
+export function cleanWidget(w, types) {
+  if (!isObj(w) || !typeOk(w.type) || !idOk(w.id, 'w-')) return null
+  const box = { x: int(w.x), y: int(w.y), w: int(w.w), h: int(w.h) }
+  if (Object.values(box).some(Number.isNaN)) return null
+  const placed = clampOne({ type: w.type, ...box }, COLS, ROWS, { [w.type]: defOf(types, w.type) })
+  const title = text(w.title, MAX_TITLE)
+  const mainTabName = text(w.mainTabName, MAX_TITLE)
+  const opts = cleanBag(w.opts)
+  const wtabs = []
+  for (const raw of Array.isArray(w.wtabs) ? w.wtabs : []) {
+    const t = wtabs.length < MAX_TABS ? cleanTab(raw) : null
+    if (t && !wtabs.some(o => o.id === t.id)) wtabs.push(t)
+  }
+  const order = wtabs.length && Array.isArray(w.wtabOrder) ? [...new Set(w.wtabOrder)].filter(id => id === '__main__' || wtabs.some(t => t.id === id)) : []
+  return {
+    id: w.id, type: w.type, x: placed.x, y: placed.y, w: placed.w, h: placed.h, color: colorOf(w.color),
+    ...(title ? { title } : {}), ...(opts ? { opts } : {}),
+    ...(wtabs.length ? { wtabs, activeWtab: Number.isInteger(w.activeWtab) && w.activeWtab >= 0 && w.activeWtab <= wtabs.length ? w.activeWtab : 0 } : {}),
+    ...(order.length ? { wtabOrder: order } : {}), ...(mainTabName ? { mainTabName } : {}),
+  }
+}
+
+// Reading order: top to bottom, then left to right. A phone's single column is this order.
+export const inOrder = widgets => [...widgets].sort((a, b) => a.y - b.y || a.x - b.x)
+
+// A stored widget list, made safe: each cleaned, ids unique (the first wins), at most MAX_WIDGETS,
+// and overlaps repaired by Charts' own rule. An empty list is a real board (a member may clear one).
+export function cleanWidgets(list, types) {
+  if (!Array.isArray(list)) return []
+  const out = []
+  for (const raw of list) {
+    if (out.length >= MAX_WIDGETS) break
+    const w = cleanWidget(raw, types)
+    if (w && !out.some(o => o.id === w.id)) out.push(w)
+  }
+  return healOverlaps(out, COLS, ROWS, types)
+}
+
+// ── ids ── `seed` is the caller's (a clock in the page, a counter in a test), so the model stays pure.
+const newId = (lead, seed, taken) => {
+  let n = 0
+  let id = `${lead}${seed}`.slice(0, MAX_ID)
+  while (taken.has(id)) { n += 1; const tail = `-${n}`; id = `${lead}${seed}`.slice(0, MAX_ID - tail.length) + tail }
+  return id
+}
+const widgetIds = board => new Set(board.widgets.map(w => w.id))
+
+// ── boards ──
+function cleanBoard(b, types) {
+  if (!isObj(b) || !idOk(b.id, 'b-')) return null
+  const name = text(b.name, MAX_NAME)
+  return name ? { id: b.id, name, preset: typeOk(b.preset) ? b.preset : null, changed: b.changed === true, widgets: cleanWidgets(b.widgets, types) } : null
+}
+
+// A preset as a board: `{ id, name, widgets: [{ type, x, y, w, h, color?, title?, opts? }] }`.
+export function boardFromPreset(preset, id, types) {
+  const widgets = (preset.widgets || []).map((w, i) => ({ ...w, id: `w-${id.slice(2, 30)}-${i + 1}` }))
+  return { id, name: text(preset.name, MAX_NAME) || 'Board', preset: preset.id, changed: false, widgets: cleanWidgets(widgets, types) }
+}
+
+// What a member with nothing stored opens on: one board for each starter preset.
+export function freshState({ presets = [], types = {} } = {}) {
+  const starters = presets.filter(p => p.starter)
+  const boards = (starters.length ? starters : presets.slice(0, 1)).slice(0, MAX_BOARDS).map(p => boardFromPreset(p, `b-${p.id}`.slice(0, MAX_ID), types))
+  if (!boards.length) boards.push({ id: 'b-1', name: 'My board', preset: null, changed: false, widgets: [] })
+  return { boardId: boards[0].id, boards, settings: {} }
+}
+
+// A state's boards, cleaned: readable, ids unique, within the limit. Null when none is left.
+export function cleanState(v, types) {
+  if (!isObj(v) || !Array.isArray(v.boards)) return null
+  const boards = []
+  for (const b of v.boards) {
+    if (boards.length >= MAX_BOARDS) break
+    const c = cleanBoard(b, types)
+    if (c && !boards.some(o => o.id === c.id)) boards.push(c)
+  }
+  if (!boards.length) return null
+  return { boardId: boards.some(b => b.id === v.boardId) ? v.boardId : boards[0].id, boards, settings: cleanBag(v.settings) || {} }
+}
+
+// Whatever was stored (a string from the preferences, an object, garbage), as a state the page can
+// draw. Never throws. Anything unreadable is the fresh state.
+export function sanitize(raw, ctx = {}) {
+  let v = raw
+  if (typeof v === 'string') { try { v = JSON.parse(v) } catch { v = null } }
+  return cleanState(v, ctx.types || {}) || freshState(ctx)
+}
+// What is written to the preferences, or null when it is over what the server stores: the caller
+// says so and keeps the last saved copy. Boards are never thrown away to make a save fit.
+export function serialize(state, ctx) {
+  const out = JSON.stringify({ v: VERSION, ...sanitize(state, ctx) })
+  return new TextEncoder().encode(out).length <= MAX_BYTES ? out : null
+}
+
+export const currentBoard = state => state.boards.find(b => b.id === state.boardId) || state.boards[0]
+const withBoard = (state, id, fn) => {
+  let hit = false
+  const boards = state.boards.map(b => {
+    if (b.id !== id) return b
+    const next = fn(b)
+    if (next !== b) hit = true
+    return next
+  })
+  return hit ? { ...state, boards } : state
+}
+const onCurrent = (state, fn) => withBoard(state, currentBoard(state).id, fn)
+const edited = (board, widgets) => ({ ...board, widgets, changed: true })
+const boxOf = w => ({ x: w.x, y: w.y, w: w.w, h: w.h })
+const sameBox = (a, b) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+
+// ── actions on the open board: (state, ...) -> state. The same state back means "nothing to do". ──
+export const pickBoard = (state, id) => (state.boards.some(b => b.id === id) && state.boardId !== id ? { ...state, boardId: id } : state)
+
+// Where a new widget goes: the Charts board's own placement engine, told this board's widget sizes, so
+// adding one here lands where it would there. Null when nothing on the board can make room.
+// `resize` is what the engine asks of the widgets already there ([] when there was empty space).
+export function roomFor(widgets, type, types) {
+  const { place, mutations } = planPlacement(widgets, type, COLS, ROWS, types)
+  return place ? { box: place, resize: mutations } : null
+}
+export function addWidget(state, type, seed, types, extra = null) {
+  if (!typeOk(type)) return state
+  return onCurrent(state, board => {
+    const room = board.widgets.length < MAX_WIDGETS ? roomFor(board.widgets, type, types) : null
+    const made = room && cleanWidget({ ...(extra || {}), id: newId('w-', seed, widgetIds(board)), type, ...room.box }, types)
+    if (!made) return board
+    const resized = new Map(room.resize.map(r => [r.id, r]))
+    return edited(board, [...board.widgets.map(w => (resized.has(w.id) ? { ...w, ...resized.get(w.id) } : w)), made])
+  })
+}
+// Closing a widget moves nothing else: its space is left empty (Charts' rule, an owner decision).
+export const removeWidget = (state, id) => onCurrent(state, board => (board.widgets.some(w => w.id === id) ? edited(board, board.widgets.filter(w => w.id !== id)) : board))
+export function duplicateWidget(state, id, seed, types) {
+  const src = currentBoard(state).widgets.find(w => w.id === id)
+  return src ? addWidget(state, src.type, seed, types, src) : state
+}
+// The frame hands back a whole widget (a tab added, a colour changed, an option set). Its place on
+// the board is the board's own and is never taken from the frame.
+export function replaceWidget(state, id, next, types) {
+  return onCurrent(state, board => {
+    const src = board.widgets.find(w => w.id === id)
+    const made = src && isObj(next) ? cleanWidget({ ...next, id, ...boxOf(src) }, types) : null
+    if (!made || JSON.stringify(made) === JSON.stringify(src)) return board
+    return edited(board, board.widgets.map(w => (w.id === id ? made : w)))
+  })
+}
+export const setWidget = (state, id, patch, types) => {
+  const src = currentBoard(state).widgets.find(w => w.id === id)
+  return src && isObj(patch) ? replaceWidget(state, id, { ...src, ...patch }, types) : state
+}
+// A finished drag: Charts' drop rule. The dropped widget keeps its box, the rest re-tile around it,
+// and a drop that leaves no room for everyone changes nothing.
+export function dropWidget(state, id, rect, types) {
+  return onCurrent(state, board => {
+    const next = repackAroundMoved(board.widgets, id, rect, COLS, ROWS, types)
+    return next === board.widgets || next.every((w, i) => sameBox(w, board.widgets[i])) ? board : edited(board, next)
+  })
+}
+// A finished resize hands every box back (the widget and the neighbours that gave way). Taken only
+// when it is still a whole board: every widget present, at least its minimum, inside, none overlapping.
+export function acceptBoxes(state, boxes, types) {
+  return onCurrent(state, board => {
+    if (!Array.isArray(boxes)) return board
+    const next = []
+    for (const w of board.widgets) {
+      const b = boxes.find(q => q && q.id === w.id)
+      const c = b && cleanWidget({ ...w, ...boxOf(b) }, types)
+      if (!c || !sameBox(c, b) || next.some(o => overlaps(o, c))) return board
+      next.push(c)
+    }
+    return next.every((w, i) => sameBox(w, board.widgets[i])) ? board : edited(board, next)
+  })
+}
+// Every widget grows into the empty space beside it (Charts' Tidy rule). Nothing else moves.
+export const tidyBoard = state => onCurrent(state, board => {
+  const grown = fillGaps(board.widgets, board.widgets.map(w => w.id), COLS, ROWS)
+  return Object.keys(grown).length ? edited(board, board.widgets.map(w => (grown[w.id] ? { ...w, ...grown[w.id] } : w))) : board
+})
+
+// ── actions on the list of boards ──
+// A name no board already has: "Swing", then "Swing (2)".
+export function freeName(state, name, exceptId = null) {
+  const base = text(name, MAX_NAME)
+  const taken = new Set(state.boards.filter(b => b.id !== exceptId).map(b => b.name.toLowerCase()))
+  if (!base || !taken.has(base.toLowerCase())) return base
+  for (let n = 2; ; n++) {
+    const tail = ` (${n})`
+    const next = base.slice(0, MAX_NAME - tail.length).trim() + tail
+    if (!taken.has(next.toLowerCase())) return next
+  }
+}
+const boardIds = state => new Set(state.boards.map(b => b.id))
+const withNewBoard = (state, board) => ({ ...state, boards: [...state.boards, board], boardId: board.id })
+export function addBoard(state, name, seed) {
+  const n = freeName(state, name)
+  if (!n || state.boards.length >= MAX_BOARDS) return state
+  return withNewBoard(state, { id: newId('b-', seed, boardIds(state)), name: n, preset: null, changed: false, widgets: [] })
+}
+export function addPresetBoard(state, preset, seed, types) {
+  if (!preset || state.boards.length >= MAX_BOARDS) return state
+  const board = boardFromPreset(preset, newId('b-', seed, boardIds(state)), types)
+  return withNewBoard(state, { ...board, name: freeName(state, board.name) })
+}
+export function duplicateBoard(state, id, seed) {
+  const src = state.boards.find(b => b.id === id)
+  if (!src || state.boards.length >= MAX_BOARDS) return state
+  return withNewBoard(state, { ...src, id: newId('b-', seed, boardIds(state)), name: freeName(state, src.name) })
+}
+export const renameBoard = (state, id, name) => withBoard(state, id, board => {
+  const n = freeName(state, name, id)
+  return n && n !== board.name ? { ...board, name: n } : board
+})
+// The last board is never deleted: the page always has one to show.
+export function deleteBoard(state, id) {
+  const at = state.boards.findIndex(b => b.id === id)
+  if (at < 0 || state.boards.length <= 1) return state
+  const boards = state.boards.filter(b => b.id !== id)
+  return { ...state, boards, boardId: state.boardId === id ? boards[Math.max(0, at - 1)].id : state.boardId }
+}
+export function moveBoard(state, id, to) {
+  const at = state.boards.findIndex(b => b.id === id)
+  const dest = Math.max(0, Math.min(int(to), state.boards.length - 1))
+  if (at < 0 || Number.isNaN(dest) || dest === at) return state
+  const boards = state.boards.filter(b => b.id !== id)
+  boards.splice(dest, 0, state.boards[at])
+  return { ...state, boards }
+}
+// Back to the preset a board came from. Its name stays.
+export const resetBoard = (state, id, presets, types) => withBoard(state, id, board => {
+  const preset = (presets || []).find(p => p.id === board.preset)
+  return preset && board.changed ? { ...boardFromPreset(preset, board.id, types), name: board.name } : board
+})
+export const clearBoard = (state, id) => withBoard(state, id, board => (board.widgets.length ? edited(board, []) : board))
+
+export function setSetting(state, key, value) {
+  if (!typeOk(key)) return state
+  const settings = { ...state.settings }
+  if (value === undefined) delete settings[key]; else settings[key] = value
+  const next = cleanBag(settings) || {}
+  return JSON.stringify(next) === JSON.stringify(state.settings) ? state : { ...state, settings: next }
+}
