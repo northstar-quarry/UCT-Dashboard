@@ -318,10 +318,9 @@ describe('⭐⭐ the three offset tiers (§18) — measured, not assumed', () =>
     expect(out5[10]).toBe(BARS[5].c)
   })
 
-  it('⛔ a RUNTIME-DERIVED offset refuses by name rather than answering `na`', () => {
-    const r = refusalOf(`${head}var x = 0.0\nx := close\nplot(x[bar_index % 3])\n`)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
-    expect(r.message).toMatch(/bounded/)
+  it('⭐ a RUNTIME-DERIVED offset reads the real history (engine 135; refused before)', () => {
+    const { out } = runPine(`${head}var x = 0.0\nx := close\nplot(x[bar_index % 3])\n`)
+    BARS.forEach((_, i) => expect(out[i], `bar ${i}`).toBe(BARS[i - (i % 3)].c))
   })
 })
 

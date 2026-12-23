@@ -237,8 +237,8 @@ describe('⛔⛔ WHAT STILL REFUSES — every wall named', () => {
     sameAs(runPine(src).out, runPine(`${head}var u = 0.0\nu := close + 1\nplot(ta.sma(u, 5))\n`).out)
   })
 
-  it('⛔ a RUNTIME-DERIVED offset over an expression refuses `runtime:history-dynamic-offset`', () => {
-    const r = refusalOf(`${head}${state}plot((x + 1)[bar_index % 3])\n`)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
+  it('⭐ a RUNTIME-DERIVED offset over an expression reads its past (engine 135; refused before)', () => {
+    sameAs(runPine(`${head}${state}plot((x + 1)[bar_index % 3])\n`).out, runPine(`${head}${state}var u = 0.0\nu := x + 1\n`
+      + 'plot(bar_index % 3 == 0 ? u : bar_index % 3 == 1 ? u[1] : u[2])\n').out)
   })
 })

@@ -4,12 +4,15 @@
 //
 // TradingView answers with the real value however far back the offset reaches, with a declared buffer or none (WS-C M2 / M3 /
 // M4 / Q-MBB: `docs/pine/capture-queue-2026-10-31-wsc-history.md`). The ring is Pine's 5,000 bars, read strictly: an offset
-// that is negative or no whole number on some bar stops the run by name, and so does one past 5,000. ⚰️ Refused until here
+// that is negative on some bar stops the run (`hist-check-13` / `-14`: so does TradingView), and so does one past 5,000; a fraction
+// is cut (`hist-check-15` to `-17`). ⚰️ Refused until here
 // (`runtime:history-dynamic-offset`) unless a range was proved or a buffer declared, at the root and in a function's body.
 import { describe, it, expect } from 'vitest'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import fs from 'node:fs'
+import path from 'node:path'
 
 const N = 300
 const BARS = Array.from({ length: N }, (_, i) => ({ t: 1700000000 + i * 86400, o: 100 + Math.sin(i), h: 104 + Math.sin(i * 1.7),
@@ -42,8 +45,8 @@ const SERVED = [
     (i) => { let j = 0; while (j < 4 && at(X, i, j) > 500) j += 1; return at(X, i, j) }],
 ]
 const STOPPED = [
-  ['negative on some bar', 'plot(x[k - 1])', /negative or not a whole number/],
-  ['no whole number on some bar', 'plot(x[close - open])', /negative or not a whole number/],
+  ['negative on some bar', 'plot(x[k - 1])', /a history offset is negative on this bar/],
+  ['negative on some bar, of a price', 'plot(close[k - 1])', /a history offset is negative on this bar/],
 ]
 
 describe.each([['the plot build', {}], ['the drawing build', { pane: true }]])('%s', (_n, opts) => {
@@ -73,12 +76,42 @@ describe('its limits', () => {
     expect(() => execute(program, { bars: long, series, columns: program.columns.map(() => new Float64Array(long).map((_, i) => i)), confirmed: true }))
       .toThrow(/5000 bars/)
   })
-  it('⛔ an expression in a block that skips bars keeps its refusal: no reading shows its past at a changing offset', () => {
-    const r = build('float y = na\nif close > open\n    y := (x + 1)[k + 1]\nplot(y)')
+  it('⭐ a negative look-back in an arm that is not taken stops nothing', () => {
+    const got = run('plot(k > 0 ? x[k - 1] : -1)')
+    for (let i = 0; i < N; i += 1) expect(got[i], `bar ${i}`).toBeCloseTo(K[i] > 0 ? at(X, i, K[i] - 1) : -1, 7)
+  })
+  it('⛔ a name born in a loop of a block keeps its refusal: no reading shows its past', () => {
+    const r = build('float y = na\nif close > open\n    for i = 0 to 2\n        b = close * i\n        y := b[k + 1]\nplot(y)')
     expect(r.ok).toBe(false)
     expect(r.refusal.guard).toBe('runtime:conditional-history')
   })
   it('CONTROL: a negative offset is what stops it, not the shape: the same read, never negative, answers', () => {
     expect(run('plot(x[math.max(k - 1, 0)])').filter(Number.isFinite).length).toBeGreaterThan(290)
+  })
+})
+
+// NYSE:RDDT 1D from its first bar. Rows of `hist-check-11` (v5) and `-12` (v6): `o_*` a look-back at the root, in a function, a
+// loop and a block; `d_*`, `r_*`, `c_*` what a division gives (`5 / 2` is 2 in v5 and 2.5 in v6, a setting's or a bar's keeps its half).
+describe.each([11, 12, 15, 16, 17])('⭐⭐⭐ TradingView\'s reading: hist-check-%i', (n) => {
+  const cap = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '..', `tests/fixtures/vendor/harness/hist-check-${n}-rddt-1d-2026-12-22.json`), 'utf8'))
+  const bars = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
+  const titles = [...cap.source.text.matchAll(/^plot\(.*"(\w+)"\)$/gm)].map((m) => m[1])
+  const rows = new Map(cap.plotValues.rows.map((r) => [r[0], r]))
+  const nn = (y) => (y == null || Number.isNaN(y) ? null : y)
+  it.each([['the plot build', ''], ['the drawing build', "\nif barstate.islast\n    label.new(bar_index, close, 'x')"]])('%s', (_t, more) => {
+    const r = buildRuntimeIr(cap.source.text + more, { bars, inputs: {}, tf: 'D', basePeriod: 'D', pane: true, newestBarIsForming: false,
+      interpretOpts: { newestBarIsForming: false }, ...(more ? { objectsInRun: true } : {}) })
+    expect(r.ok, r.ok ? '' : r.refusal.message).toBe(true)
+    const program = lowerIrProgram(r.ir, { historyFromListing: true })
+    const out = execute(program, { bars: bars.length, columns: program.columns, confirmed: true, barTimes: bars.map((b) => b.t),
+      series: ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars.map((b) => b[k]))) }).outputs
+    titles.forEach((title, p) => {
+      const off = bars.filter((b, i) => {
+        const [w, g] = [nn((rows.get(b.t) || [])[p + 1]), nn(out[p][i])]
+        return w === null || g === null ? w !== g : Math.abs(g - w) > 1e-7 * Math.max(1, Math.abs(w))
+      })
+      expect(off.length, `${title}: bars that differ`).toBe(0)
+    })
+    expect(titles.length).toBeGreaterThan(0)
   })
 })
