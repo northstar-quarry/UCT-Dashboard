@@ -65,7 +65,7 @@ def add_account(body: dict = Body(...), user=Depends(require_admin)):
     if not handle or not handle.replace("_", "").isalnum() or len(handle) > 32:
         raise HTTPException(400, "invalid handle")
 
-    # Validate handle exists by calling TwitterAPI.io once
+    # Validate handle exists by reading it once
     try:
         tweets = twitterapi_io.get_user_last_tweets(handle)
     except twitterapi_io.TwitterApiError as e:

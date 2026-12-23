@@ -9718,7 +9718,7 @@ async def lifespan(app: FastAPI):
 
         # -- Twitter News Ingestion (spec 2026-05-25) ----------------------
         _tw_poll_on = False
-        # TWITTERAPI_IO_ENABLED is the old vendor's switch: 0 still turns the poller off, but unset now means "on when
+        # TWITTERAPI_IO_ENABLED keeps the old vendor's name: 0 turns the poller off, and unset means "on when
         # SocialData has its key", so removing the dead vendor's variables cannot silently stop the tape.
         from api.services import twitterapi_io as _tw_io
         if _tw_io.polling_enabled():

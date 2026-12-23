@@ -5796,7 +5796,6 @@ pipeline below (poller, store, cleanup, admin panel) is real and running. See
 - `app/src/components/admin/TwitterAccountsPanel.jsx` — admin-only panel on `/admin` page (slotted between Section 6b Admin Tools and Section 7 System Health).
 - `app/src/utils/timeAgo.js` — shared relative-time helper (extracted from `AlertBell.jsx`; AlertBell now imports `timeAgoShort` for backward-compatible "now/5m/2h" output).
 - `app/src/hooks/{useTickerTweets,useTweetFeed,useBatchTweetCounts}.js` — SWR fetchers. `useTweetFeed` (`/api/tweets/feed`) is what the Dashboard `TapeFeed` tile reads. ⚰️ `useTapeFeed.js` was listed here and is **deleted**: it had zero importers and was the only caller of `GET /api/tweets/tape` in the whole codebase. That route is still mounted and now serves nobody — the catalyst engine uses `tweet_store.tape()` **in-process**, not the HTTP route, so nothing server-side keeps it alive either. Retiring it is a follow-up, one deploy cycle behind this deletion so cached bundles do not 404.
-- `tools/twitterapi_io_smoke_test.py` — pre-flight key validation script (manual run).
 - `tools/seed_twitter_accounts.py` — one-shot to insert the initial curated list.
 
 ### Env vars
