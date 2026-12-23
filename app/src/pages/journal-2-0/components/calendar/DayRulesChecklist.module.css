@@ -30,8 +30,7 @@
 .empty {
   margin: 0;
   font-size: 12px;
-  color: var(--text); font-weight: 500;
-  font-style: italic;
+  color: var(--text-muted);
 }
 
 .list {
@@ -176,6 +175,19 @@
 
 /* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): no gold fills, the chosen
    segment takes the Selected tone, the one primary action is a soft button. The page itself is unchanged. ── */
+/* The checklist widget IS this list: its card and title are the widget's own (the calendar's day panel keeps both). */
+:global([data-part='checklist-today']) .section {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+:global([data-part='checklist-today']) .header {
+  justify-content: flex-end;
+}
+:global([data-part='checklist-today']) .title {
+  display: none;
+}
 :global([data-jboard-part]) .addBtn {
   background: rgba(248, 247, 243, 0.08);
   color: #f8f7f3;

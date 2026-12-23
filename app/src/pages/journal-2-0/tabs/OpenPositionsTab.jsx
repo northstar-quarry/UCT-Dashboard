@@ -20,6 +20,7 @@ import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Nudges from '../hooks/useJ2Nudges'
 import NudgesBanner from '../components/NudgesBanner'
 import PortfolioAttentionBanner from '../components/PortfolioAttentionBanner'
+import { useBoardScope } from '../lib/boardScope'
 import useJ2ColumnPrefs from '../hooks/useJ2ColumnPrefs'
 import { buildStrategyLabel, classifyDebitCredit } from '../lib/optionCalcs'
 import AddOptionStrategyModal from '../components/options/AddOptionStrategyModal'
@@ -361,6 +362,8 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     [optionStrategies, optionMarks],
   )
 
+  // On a board the holdings come first: what is new about them follows, instead of filling the widget.
+  const onBoard = !!useBoardScope()
   const pickerBtnRef = useRef(null)
   const [pickerOpen, setPickerOpen] = useState(false)
 
@@ -379,7 +382,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       {/* ONE broker-sync surface — SyncTrustCenter absorbed the slim
           BrokerSyncStatus bar's Sync-now (no stacked chrome bands). */}
       <SyncTrustCenter onSynced={() => { refreshPositions(); refreshOptions() }} />
-      <PortfolioAttentionBanner />
+      {!onBoard && <PortfolioAttentionBanner />}
       <BrokerAccountHero
         preferBrokerMarks={preferBrokerMarks}
         account={selectedAccount}
@@ -563,6 +566,8 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
           (merged with shares). Manual add is the "+ Option strategy" button;
           expiring/close/delete flow via the row actions + ExpiredBanner. */}
 
+
+      {onBoard && <PortfolioAttentionBanner />}
 
       {(addOpen || addPrefill) && (
         <AddPositionModal

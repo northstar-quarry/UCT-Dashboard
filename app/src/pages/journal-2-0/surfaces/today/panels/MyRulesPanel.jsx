@@ -37,6 +37,7 @@ const MyRulesBlock = lazyLeaf(() => import('../../../components/notebook/blocks/
 /** One object for every render: the block is handed its settings, and a new literal each time is a new prop each time. */
 const ACTIVE_RULES = Object.freeze({ which: 'active' })
 
+const NO_RULES = 'No rules yet. Write the first one you trade by.'
 export const RULE_NOT_SAVED = 'The rule could not be saved. Try again in a moment.'
 function AddRule({ accountId }) {
   const { create } = useJournalRules(accountId)
@@ -68,7 +69,7 @@ export default function MyRulesPanel({ accountId }) {
       {accountId ? (<>
         <Quiet fallback={<p className={styles.muted}>Your rules aren&apos;t available right now.</p>}>
           <Suspense fallback={<p className={styles.muted}>Loading your rules…</p>}>
-            <MyRulesBlock params={ACTIVE_RULES} editable={false} />
+            <MyRulesBlock params={ACTIVE_RULES} editable={false} emptyText={NO_RULES} />
           </Suspense>
         </Quiet>
         <AddRule accountId={accountId} />

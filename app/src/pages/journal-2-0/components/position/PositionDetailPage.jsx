@@ -34,6 +34,7 @@ import EarningsSection from './EarningsSection'
 import HistorySection from './HistorySection'
 import styles from './PositionDetailPage.module.css'
 import { sectionFetcher } from '../../../../components/research/sections/sectionFetch'
+import { factDay, factSource } from '../../../../lib/attentionWords'
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
@@ -292,7 +293,7 @@ export default function PositionDetailPage() {
                   {f.label}
                   {/* Evidence timestamp from the fact itself — never a
                       rendered "now"/client clock. */}
-                  {f.as_of && <span className={styles.attentionFactDate}> · {f.as_of}</span>}
+                  {f.as_of && <span className={styles.attentionFactDate}> · {factDay(f.as_of) || f.as_of}</span>}
                   {/* Source/freshness — same fields Watchlists.jsx's
                       AttentionFacts popover already renders; this hook
                       fetched them unmodified from the identical backend
@@ -300,8 +301,7 @@ export default function PositionDetailPage() {
                   {(f.source || (f.freshness && f.freshness !== 'unknown')) && (
                     <span className={styles.attentionFactMeta}>
                       {' · '}
-                      {f.source || 'unknown source'}
-                      {f.freshness && f.freshness !== 'unknown' ? ` · ${f.freshness}` : ''}
+                      {factSource(f)}
                     </span>
                   )}
                 </li>

@@ -64,7 +64,7 @@ export default function SyncTrustCenter({ onSynced }) {
   // `=== 'manual'` gate (an all-accounts / unknown source falls through to the
   // trust check below, which self-hides when there's no broker).
   if (account?.balanceSource === 'manual') {
-    return <p className={styles.manualLine}>Manual account — nothing to reconcile.</p>
+    return null
   }
   if (isLoading && !trust) return null
   if (!trust || !trust.anyBroker) return null

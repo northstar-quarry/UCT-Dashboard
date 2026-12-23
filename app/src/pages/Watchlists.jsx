@@ -296,6 +296,7 @@ import { showAppToast } from '../lib/appToast'
 import { readSuccessBody } from '../lib/responseBody'
 import { nextSort } from '../lib/presentation/dataGrid'
 import { saveFileOrSay } from '../lib/saveFile'
+import { factDay, factSource } from '../lib/attentionWords'
 // (review of #3024) the warmers this list's urgent rows go through, as THIS list (listUrgentWarm: an owner per list)
 const URGENT_WARM = { prefetchBars, abortUrgentFamily }
 
@@ -1207,8 +1208,7 @@ function AttentionFacts({ facts }) {
         <div key={`${f.kind}-${i}`} className={styles.attnFact}>
           <div className={styles.attnFactLabel}>{f.label}</div>
           <div className={styles.attnFactMeta}>
-            {f.as_of ? `As of ${f.as_of}` : 'Date unavailable'} · {f.source || 'unknown source'}
-            {f.freshness && f.freshness !== 'unknown' ? ` · ${f.freshness}` : ''}
+            {f.as_of ? `As of ${factDay(f.as_of) || f.as_of}` : 'Date unavailable'} · {factSource(f)}
           </div>
         </div>
       ))}

@@ -72,6 +72,10 @@
   border-radius: 0;
   overflow: visible;
 }
+:global([data-jboard-part]) > .tile::before,
+:global([data-jboard-part]) > div > .tile:only-child::before {
+  display: none;
+}
 :global([data-jboard-part]) > .tile > .header,
 :global([data-jboard-part]) > div > .tile:only-child > .header {
   justify-content: flex-end;
