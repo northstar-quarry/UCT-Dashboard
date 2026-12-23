@@ -2116,11 +2116,13 @@ import { resampleForSpec } from '../utils/resampleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, ORIGIN_OLDER_READS } from './chart/rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
 import { steadyPriceDecimals } from '../lib/priceDecimals'
+import { readoutIsUp } from './chart/readoutIsUp'
+import { isPairShaped } from '../lib/cryptoPairs'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
@@ -4260,8 +4262,8 @@ function StockChartBody({
   priceScaleTopMargin: priceScaleTopMarginProp = null, // override the default 0.30 top headroom (0..0.9)
   dailyDefaultBars = null,  // override the Daily default-zoom bar count (Charts workspace: ~126 ≈ 6 months). Daily only; other TFs keep their own defaults.
   visibleBarsOverride = null, // override the default-zoom bar count on ANY timeframe. null = each TF keeps its own default. Used by the headless /r/chart export, where the hourly default (65 bars) spans only ~4 days once pre/post-market candles are included.
-  roundTheClock = false,      // a symbol that trades every hour (a currency pair, ChartPane): no pre/post-market shading, whatever the shading setting says (it has no session to shade)
-  forceExtendedHours = null,  // null = follow the user's extendedHoursShading setting (today's behavior). false = REGULAR HOURS ONLY, true = force extended. The headless export has no saved settings, so it silently took the ?? true default and rendered pre/post shading bands the owner does not publish.
+  roundTheClock: roundTheClockProp = false,      // a symbol that trades every hour (a currency pair is one on every surface, by its symbol: `_pairId`): no pre/post-market shading, whatever the shading setting says (it has no session to shade)
+  forceExtendedHours: forceExtendedHoursProp = null,  // (a currency pair is always true: it has no session) null = follow the user's extendedHoursShading setting (today's behavior). false = REGULAR HOURS ONLY, true = force extended. The headless export has no saved settings, so it silently took the ?? true default and rendered pre/post shading bands the owner does not publish.
   ema9MatchCandle = false,  // Charts workspace: paint the 9-EMA overlay in the candle up-color (MB_UP) so the fast MA matches the candles. Reliable regardless of saved overlay colors; scoped so Model Book is unaffected.
   carryDragPlacement = true, // carry the user's drag-repositioned vertical candle placement across ticker switches. false = each ticker autoscales fresh to the default margins (Charts workspace: prevents the price scale ballooning to a sliver and STICKING when scrolling tickers).
   viewLockKey = null,       // localStorage key. When set (Charts workspace), the user's pan/zoom/price-scale view is PERSISTED here so it survives a page refresh — restored on load, cleared by "Reset view".
@@ -4577,6 +4579,13 @@ function StockChartBody({
   // its forming candle enters through the store's developing-bar paint. No quote, session candle or stock feed of its own.
   // ⛔ never in study mode: its `sym` is an ITEM id, whose hyphens read as a subtraction
   const _ratioId = !studyMode && isRatioSymbol(sym)
+  // ⭐ (2026-12-22, production PEPEUSD GP) A CURRENCY PAIR IS KNOWN BY ITS SYMBOL, NOT ONLY BY ITS HOST. Only two hosts said
+  // `roundTheClock`, and the Terminal's stopped arriving (ChartPanel named two of the pair's four props), so a coin worth a
+  // fraction of a cent read 0.00 on every line. A pair has no session on any surface: every hour is shown.
+  // ⛔ never in study mode: its `sym` is an ITEM id.
+  const _pairId = !studyMode && typeof sym === 'string' && isPairShaped(sym)
+  const roundTheClock = roundTheClockProp || _pairId
+  const forceExtendedHours = _pairId ? true : forceExtendedHoursProp
   // (a ratio trades nothing: its volume bars are its FIRST symbol's, and say whose)
   const volumeName = _ratioId ? `Volume ${parseRatio(sym).legs[0]}` : 'Volume'
   const _hostBars = _econId ? econPrimary.bars : barsOverrideProp
@@ -4589,7 +4598,8 @@ function StockChartBody({
   // (`liveUpdates` false: ChartPane / CurrencyPairPanel), but its server folds the live price into the forming bar and
   // the store's developing channel carries it. Gated on `liveUpdates` alone, that channel was never painted: the pair's
   // 1m candle moved only when a new minute's row landed, and its day candle stood at the price the chart opened with.
-  const _storeLive = liveUpdates || !!roundTheClock || (_ratioId && liveUpdatesProp)
+  // ⛔ the HOST's word, never `_pairId`: a chart its host froze (a trade's page, an export) stays frozen on a coin too.
+  const _storeLive = liveUpdates || !!roundTheClockProp || (_ratioId && liveUpdatesProp)
   const backgroundWarm = backgroundWarmProp && !_econId
   const deepWarm = deepWarmProp && !_econId
   const disablePatterns = disablePatternsProp || _econId || _ratioId
@@ -6467,7 +6477,7 @@ function StockChartBody({
       healViewLocksV2Once() // ⭐ (2026-11-26) once per device: EVERY stored vertical half goes, the horizontal kept (viewLockHeal.js v2)
       const raw = localStorage.getItem(k); if (!raw) return null
       const v = JSON.parse(raw)
-      const hOK = typeof v?.anchorFrac === 'number' && typeof v?.width === 'number' && v.width > 0
+      const hOK = typeof v?.anchorFrac === 'number' && lockWidthOk(v?.width)
       const vOK = typeof v?.top === 'number' && typeof v?.bottom === 'number'
       if (v && (hOK || vOK)) return { anchorFrac: hOK ? v.anchorFrac : null, width: hOK ? v.width : null, tf: hOK ? (typeof v?.tf === 'string' ? v.tf : null) : null, top: vOK ? v.top : null, bottom: vOK ? v.bottom : null }
     } catch { /* */ }
@@ -6830,15 +6840,18 @@ function StockChartBody({
   // `_sessQ`), viewSession and every 60 vs 60e read would follow it. A chart on a hidden LAYER publishes nothing; it
   // publishes in the task its layer is shown (a flip: the new front's), and whenever its session changes while shown.
   // A chart with no layer handle (or an <Activity> board's) publishes as before.
-  const showOvernight = resolveShowOvernight(cs, forceExtendedHours)
+  // ⛔ and a coin says nothing its host did not: its own forced hours (`_pairId`) are not the page's session. A coin in a
+  // grid of regular-hours stocks would have moved every stock warm and hand-off to the extended keys.
+  const showOvernight = resolveShowOvernight(cs, forceExtendedHoursProp)
+  const pageShowExtended = resolveShowExtended(cs, forceExtendedHoursProp)
   useEffect(() => (showOvernight ? holdOvernightView() : undefined), [showOvernight])
   useEffect(() => {
     const vis = boardVisibility
-    const publish = () => { if (!boardHiddenNow(vis)) setPrefetchShowExtended(showExtended) }
+    const publish = () => { if (!boardHiddenNow(vis)) setPrefetchShowExtended(pageShowExtended) }
     publish()
     if (!vis || !vis.layer || typeof vis.subscribe !== 'function') return undefined
     return vis.subscribe(publish)
-  }, [showExtended, boardVisibility])
+  }, [pageShowExtended, boardVisibility])
   // Latest showExtended, read by the live-tick writers (which are callbacks and
   // would otherwise close over a stale value). When false (RTH), the live path
   // must not paint pre/post-market intraday bars — mirroring the sessionBars fetch
@@ -10113,7 +10126,7 @@ function StockChartBody({
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (2026-12-04) a currency pair: its D/W/M bars follow the server's live cadence (useLegacyChartBars `_pairDailyLive`)
-    roundTheClock,
+    roundTheClock: roundTheClockProp,   // (the host's word: it paces the polls, and a frozen chart's coin is not polled live)
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
     // switch's range-at-date request prepared: chart/viewDate.js)
     viewWindow: _anchorViewWindow,
@@ -22061,12 +22074,10 @@ function StockChartBody({
       // as fewer bars show (3M's 3-bar gap is wide; 5Y's 3-bar gap overlaps the
       // price axis). Sizing `to` by the plot-width fraction keeps the right edge
       // pinned so switching 3M→6M→1Y→5Y only zooms, never shifts the anchor.
-      const from = lastIdx - windowBars
-      const hist = lastIdx - from
-      const plotWidthPx = plotWidthOf(chartRef.current, containerRef.current)
       // ⭐ …unless the member set their OWN right gap (TC2000 parity, owner 12-01): then it is that many bars, on every range.
-      const to = memberGapBars != null ? lastIdx + memberGapBars
-        : hist > 0 ? from + hist / lastCandlePos(plotWidthPx) : lastIdx + (rightPadBars || 3)
+      // ⛔ Never wider than the axis holds (a year of 1-minute bars blanked the chart): rangeNav.rangeFrame.
+      const { from, to } = rangeFrame({ lastIdx, windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current),
+        gapBars: memberGapBars, unknownGapBars: rightPadBars || 3 })
       // ⛔ A RANGE BUTTON IS THE MEMBER MOVING THE VIEW (the Go-to-date rule, as Origin above): without
       // this the switch's settling guard put the outgoing zoom width back on the next commit.
       userViewMovedRef.current = true
@@ -23678,7 +23689,7 @@ function StockChartBody({
         // (`legendInks` below): the app token where it reads on this canvas, the canvas ink
         // where it would not.
         const legBase = legendColor ? { color: legendColor } : undefined
-        const legUp = parseFloat(crosshairData.change) >= 0
+        const legUp = readoutIsUp(crosshairData)
         // Day-change color: explicit setting wins; else the Sunset pair; else the
         // default green/red. Shared by all three layouts (they all read the same
         // Header setting — fixing one alone used to look like a no-op).
@@ -24299,15 +24310,15 @@ function StockChartBody({
           {/* Same Day-change colors as the header row (Chart Settings -> Header): one
               setting drives both readouts. Unset falls through to the CSS class. */}
           <span
-            className={parseFloat(crosshairData.change) >= 0 ? styles.legendUp : styles.legendDown}
+            className={readoutIsUp(crosshairData) ? styles.legendUp : styles.legendDown}
             style={(() => {
-              const c = parseFloat(crosshairData.change) >= 0
+              const c = readoutIsUp(crosshairData)
                 ? cs.header?.colors?.dayChangeUp
                 : cs.header?.colors?.dayChangeDown
               return c ? { color: c } : undefined
             })()}
           >
-            {parseFloat(crosshairData.change) >= 0 ? '+' : ''}{crosshairData.change}{crosshairData.changePct !== '' ? ` (${crosshairData.changePct}%)` : ''}
+            {readoutIsUp(crosshairData) ? '+' : '-'}{String(crosshairData.change).replace(/^-/, '')}{crosshairData.changePct !== '' ? ` (${crosshairData.changePct}%)` : ''}
           </span>
           {liveLegendOverlays(crosshairData.overlays).map((ov, i) => (
             <LegendRow
