@@ -194,8 +194,9 @@ export default function AlertBell() {
       return
     }
 
-    // Find alerts that are new (not in previous set) AND unread
-    const newAlerts = items.filter(a => !prevIdsRef.current.has(a.id) && !a.read)
+    // Find alerts that are new (not in previous set) AND unread. A QUIET row (an expired alert's notice, Lane R1) is
+    // listed and counted but never chimes or pops a notification: the server sends it no push either.
+    const newAlerts = items.filter(a => !prevIdsRef.current.has(a.id) && !a.read && !a.data?.quiet)
     prevIdsRef.current = currentIds
 
     if (newAlerts.length > 0) {
