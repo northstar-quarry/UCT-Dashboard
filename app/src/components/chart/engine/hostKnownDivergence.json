@@ -165,10 +165,10 @@
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of heat-map-seasons-rddt-1d-2026-09-28, heat-map-seasons-spy-1d-2026-10-03 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
-   "slug": "hist-check-40-rddt",
+   "slug": "hist-check-40",
    "sha256": "5f1f127ace05ae3ac71fdb5d2d12429741ad9213dfc5a8db5bcbbee20b4cc365",
    "title": "Hist Check 40",
-   "source": "tests/fixtures/vendor/harness/hist-check-40-rddt-1d-2026-12-22.json",
+   "source": "tools/visual_conformance/probes/hist-check-40.pine",
    "reason": "on a captured NYSE:RDDT 1D chart (capture hist-check-40-rddt-1d-2026-12-22) it draws something that differs from TradingView: labels text of label #35: TradingView \"12.3\", ours null",
    "evidence": {
     "diverge": [
