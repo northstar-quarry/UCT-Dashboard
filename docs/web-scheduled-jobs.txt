@@ -251,8 +251,8 @@ api/main.py::screener_nightly_watchdog | leader | registered in web's lifespan (
 api/main.py::screener_opt_flow_pull | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::screener_premarket_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::screener_scan_hits_prune | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::screener_scan_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::screener_scan_sweep_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_scan_sweep | jobs | web's jobs process under `scan_sweep` (scan_sweep_jobs.start_in_jobs, in a child process of its own); the leader's job skips while it is moved (jobs_split.leader_runs)
+api/main.py::screener_scan_sweep_catchup_boot | jobs | web's jobs process under `scan_sweep` (scan_sweep_jobs.start_in_jobs, in a child process of its own); the leader's job skips while it is moved (jobs_split.leader_runs)
 api/main.py::screener_scan_sweep_live | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::screener_screen_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::screener_side_pulls_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
