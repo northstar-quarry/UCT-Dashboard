@@ -88,6 +88,7 @@ from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
+from api.services import door_refused_formula                    # ⭐⭐ (2026-12-22) a formula the chart refuses twice
 from api.services import door_check, door_spec                   # ⭐⭐ (2026-12-10) the intent spec, behind DOOR_SPEC
 from api.services import capability_registry                     # ⭐⭐ (2026-12-10) what each lane draws and UCT serves
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
@@ -6767,7 +6768,10 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
-                       door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                       # (2026-12-22 rework, set m M009) the series cap's repair is told what is counted and what passed
+                       door_refused_formula.series_repair_note(
+                           door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                           verdict.findings, door_self_verify.BUDGET_REPAIR_HINT),
                        soft={"note": door_self_verify.off_line(verdict.facts, verdict.findings)})
     if _soft_refusal(refused):
         return
@@ -18447,8 +18451,9 @@ def rewrite_of_bench(writer: Any, words: str, view: Any) -> Dict[str, Any]:
     lines = _bench_lines(view)
     if not lines:
         return {"ok": False}
+    # (2026-12-22 rework) with each setting's value and each line's look as they are now (`door_refused_formula.bench_as_drawn`)
     ask = (f"{words}\n\nThe indicator this is about draws: " + "; ".join(lines)
-           + ". Write that whole indicator with this change in it.")
+           + ". Write that whole indicator with this change in it." + door_refused_formula.bench_as_drawn(view))
     return js_with_words(writer, ask)
 
 
@@ -19142,6 +19147,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             if in_pine is not None:
                 return in_pine
         on_bench_result = formula_turn()
+        if (door_refused_formula.chart_refuses(on_bench_result) and js_open and not named_pine
+                and second_indicator_ask(on_bench_result) is None and not (cancelled is not None and cancelled.is_set())):
+            # ⭐⭐ (2026-12-22, set m M009) A CHANGE THE CHART REFUSES AFTER ITS REPAIR IS NEVER SHIPPED: the JavaScript lane
+            # writes the bench again with the change while a call fits, else the bench stays and the reply says so
+            return door_refused_formula.settle(
+                on_bench_result, lambda: js_rewrite_of_bench(js, words, bounded_view), fits=another_call_fits(),
+                bench=True, revision=revision, contract=PATCH_CONTRACT, trace=trace, refused=script_refused,
+                built=lambda w: (_bench_rewrite_answer(w) if isinstance(w.get("script"), Mapping)
+                                 and not says_formula_only(w) else None))
         if (second_indicator_ask(on_bench_result) is None and js_open and not named_pine
                 and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
@@ -19559,6 +19573,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if result.get("ok") and STOP_VARIANT_GATE in (result.get("softened") or []) and js_open and another_call_fits():
         written = js()                             # (review of #3838, 3) never past the ceiling: the formula build stands
         return written if written.get("ok") else result
+    if (door_refused_formula.chart_refuses(result) and js_open and not asks_for_pine(words)
+            and not asks_for_formula(words)):
+        # ⭐⭐ (2026-12-22, set m M009) the same for a NEW indicator: the script lane writes the request, the refused
+        # formula is never shipped (after a browser refusal the script keeps what that patch measured, as below)
+        keep_refused = kept if kept and trace.get("repair_gate") == BROWSER_REFUSAL_GATE else None
+        return door_refused_formula.settle(
+            result, lambda: js(keep=keep_refused), fits=another_call_fits(), bench=False, revision=revision,
+            contract=PATCH_CONTRACT, trace=trace, refused=script_refused,
+            built=lambda w: None if says_formula_only(w) else dict(w))
     # ⭐⭐ (2026-12-06 diag fc76b4b class D) THE FORMULA LANE NEVER ASSERTS A DRAWING LIMIT ANOTHER LANE DOES NOT HAVE.
     # It wrote "this chart can't draw a true vertical line", "a date can't be written as text on each bar" and "hover
     # tooltips aren't something an indicator here can attach": the script lanes draw each. Such a reply (built or not)

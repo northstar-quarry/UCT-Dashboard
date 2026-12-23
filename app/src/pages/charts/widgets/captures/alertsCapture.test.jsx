@@ -48,7 +48,7 @@ let alertsBody = ALERTS
 const ok = (body) => ({ ok: true, status: 200, json: async () => body })
 const answer = (url) => {
   const u = String(url)
-  if (u === '/api/watchlist-alerts?active_only=false') return ok(alertsBody)
+  if (u === '/api/watchlist-alerts?active_only=false&include_moves=true') return ok(alertsBody)
   if (u.startsWith('/api/live-prices?tickers=')) return ok(PRICES)
   if (u.startsWith('/api/auth/preferences')) return ok(PREFS)
   return { ok: false, status: 404, json: async () => ({}) }
