@@ -32,7 +32,7 @@ import VideoLayerGate from './components/video/VideoLayerGate'
 // Journal 2.0 P4 runtime shell kill-switch (Task A1). Eager (tiny — only imports
 // react) so window.__uctJ2Shell is wired at app boot and the /journal selector
 // can read the flag without a reload. Mirrors StockChart's uct.barsPush gate.
-import { useJ2Shell } from './pages/journal-2-0/shellFlag'
+import { useJ2Shell, resolveJ2Shell } from './pages/journal-2-0/shellFlag'
 // The screener share link's route pattern. ⛔ DERIVED, never retyped: the copy-
 // link button in `ScreensManager` builds its URL from this same module, so the
 // link a member sends and the route that answers it cannot drift apart.
@@ -45,7 +45,7 @@ import { TRACK_RECORD_ROUTE } from './pages/journal-2-0/lib/trackRecordLink'
 // the button hand-typed `/formulas/shared/${token}` and NO route answered it, so
 // every link a member sent resolved to the catch-all 404 below.
 import { SHARED_FORMULA_ROUTE, FORMULA_LIBRARY_PATH } from './pages/formulas/formulaShareLink'
-import { createRoutePrefetcher, attachRoutePrefetch } from './routePrefetch'
+import { createRoutePrefetcher, attachRoutePrefetch, rememberModule, setAppPrefetcher } from './routePrefetch'
 // UCT Terminal shell (TERMINAL-NEXT). Eager and tiny (one context read): the gate both
 // `/terminal` and `/calendar` consult, so the pair can never disagree and loop.
 import { CalendarRoute, TerminalRoute } from './pages/terminal/TerminalRoutes'
@@ -79,8 +79,10 @@ import { importChartsWorkspace } from './pages/charts/chartsWorkspaceImporter'
 // omission, so this list is free to lag behind the route table.
 const pageImporters = new Map()
 function lazyPage(path, importer) {
-  pageImporters.set(path, importer)
-  return lazy(importer)
+  // Remembered (routePrefetch.js): once a warm has landed, the page renders on its first frame, no empty box.
+  const page = rememberModule(importer)
+  pageImporters.set(path, page.load)
+  return lazy(page.load, { loaded: page.loaded })
 }
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
@@ -144,17 +146,25 @@ const ModelBook = lazyPage('/model-book', () => import('./pages/ModelBook'))
 const SetupLibrary = lazyPage('/setup-library', () => import('./pages/SetupLibrary'))
 const Desk = lazyPage('/desk', () => import('./pages/desk/Desk'))
 const ArticleReader = lazyPage('/desk/article', () => import('./pages/desk/ArticleReader'))
-const Journal = lazy(() => import('./pages/journal-2-0/JournalTwoRoot'))
+const journalLegacy = rememberModule(() => import('./pages/journal-2-0/JournalTwoRoot'))
+const Journal = lazy(journalLegacy.load, { loaded: journalLegacy.loaded })
 const TrackRecordPage = lazy(() => import('./pages/journal-2-0/TrackRecordPage'))
 // A2: the new nested-route shell (v5). Renders a header + 5-item primary nav +
 // <Outlet/>; the child routes below render into that Outlet. The legacy
 // JournalTwoRoot (v8) has NO Outlet, so under v8 the deep /journal/* routes
 // aren't reached (v8 users navigate via ?j2tab=) — the escape hatch.
-const JournalLayout = lazy(() => import('./pages/journal-2-0/JournalLayout'))
+const journalShell = rememberModule(() => import('./pages/journal-2-0/JournalLayout'))
+const JournalLayout = lazy(journalShell.load, { loaded: journalShell.loaded })
 // Surface wrappers (lazy so each surface + the heavy tab components it hosts
 // stay out of the entry bundle; JournalLayout wraps <Outlet/> in its own
 // Suspense so a surface chunk load never blanks the whole shell).
-const TodaySurface = lazy(() => import('./pages/journal-2-0/surfaces/TodaySurface'))
+const journalToday = rememberModule(() => import('./pages/journal-2-0/surfaces/TodaySurface'))
+const TodaySurface = lazy(journalToday.load, { loaded: journalToday.loaded })
+// The Journal tab's warm (lane SP): the shell this browser gets (shellFlag.js), plus its index page when the address
+// is /journal itself, so a tap on the tab finds both in hand. A deeper address (/journal/notebook) warms the shell only.
+pageImporters.set('/journal', (path) => (resolveJ2Shell() === 'v8'
+  ? journalLegacy.load()
+  : Promise.all([journalShell.load(), path === '/journal' ? journalToday.load() : null]).then(([m]) => m)))
 const TradesSurface = lazy(() => import('./pages/journal-2-0/surfaces/TradesSurface'))
 const CalendarSurface = lazy(() => import('./pages/journal-2-0/surfaces/CalendarSurface'))
 const NotebookSurface = lazy(() => import('./pages/journal-2-0/surfaces/NotebookSurface'))
@@ -214,6 +224,7 @@ const routePrefetcher = createRoutePrefetcher(pageImporters, {
 // or auth answers.
 Promise.resolve().then(() => routePrefetcher.prefetch(window.location.pathname))
 if (typeof document !== 'undefined') attachRoutePrefetch(document, routePrefetcher)
+setAppPrefetcher(routePrefetcher) // the tab bar's idle warm (routePrefetch.js idleWarmRoutes)
 const ChartRender = lazy(() => import('./pages/ChartRender'))
 const DiscordActivity = lazy(() => import('./pages/DiscordActivity'))
 const CatalystsRender = lazy(() => import('./pages/CatalystsRender'))

@@ -21,6 +21,10 @@
 // lazyWithRetry still owns the real load, and its stale-chunk reload must fire
 // on the RENDER path, not on this warm.
 
+// ⭐ BUTTONS TOO (lane SP, 2026-12-23): the phone tab bar and the More sheet are <button>s that call navigate(), so a
+// listener that only knew `a[href]` never warmed the page a member was about to open: every first tab switch waited
+// for its chunk (top-tier audit ROUND-3 §2.4). A button names its page with `data-prefetch-route="/path"`.
+
 // Longest registered prefix wins, so /calendar/mystocks warms MyStocksHub
 // rather than Calendar. Returns the KEY, not the importer, so callers can dedupe
 // on it.
@@ -38,6 +42,8 @@ export function importerKeyFor(importers, pathname) {
 // we should (or can) warm.
 export function routeHrefFrom(anchor) {
   if (!anchor) return null
+  const named = anchor.getAttribute && anchor.getAttribute('data-prefetch-route')
+  if (named != null) return named[0] === '/' && named[1] !== '/' ? named.replace(/[?#].*$/, '') : null
   // Opens somewhere else — warming this tab's module graph buys nothing.
   const target = anchor.getAttribute && anchor.getAttribute('target')
   if (target && target !== '_self') return null
@@ -60,6 +66,7 @@ export function createRoutePrefetcher(importers, {
   clearTimer = clearTimeout,
 } = {}) {
   const warmed = new Set()
+  const loading = new Map() // key -> the warm's promise, so an idle warm can wait for one before starting the next
   let pending = null
 
   function prefetch(pathname) {
@@ -67,10 +74,12 @@ export function createRoutePrefetcher(importers, {
       const key = importerKeyFor(importers, pathname)
       if (!key || warmed.has(key)) return false
       warmed.add(key)
-      const p = importers.get(key)()
+      // The path rides along: an importer may warm what that address renders inside its page (the Journal index).
+      const p = importers.get(key)(pathname)
       // A failed warm must not poison the entry: forget it so a later hover (or
       // the render path's own lazyWithRetry) is free to try the import again.
-      if (p && p.catch) p.catch(() => { warmed.delete(key) })
+      if (p && p.catch) p.catch(() => { warmed.delete(key); loading.delete(key) })
+      loading.set(key, p)
       return true
     } catch {
       return false // never let a prefetch break boot or navigation
@@ -85,7 +94,7 @@ export function createRoutePrefetcher(importers, {
     const conn = getConnection ? getConnection() : null
     if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) return null
     const t = event && event.target
-    const anchor = t && typeof t.closest === 'function' ? t.closest('a[href]') : null
+    const anchor = t && typeof t.closest === 'function' ? t.closest('a[href],[data-prefetch-route]') : null
     return routeHrefFrom(anchor)
   }
 
@@ -110,7 +119,14 @@ export function createRoutePrefetcher(importers, {
     pending = null
   }
 
-  return { prefetch, handleIntent, handleHover, handleIntentEnd, warmed }
+  // The promise of the warm that covers this path (started now if it was not), or null when nothing covers it.
+  function warm(pathname) {
+    prefetch(pathname)
+    const key = importerKeyFor(importers, pathname)
+    return key ? loading.get(key) || null : null
+  }
+
+  return { prefetch, warm, handleIntent, handleHover, handleIntentEnd, warmed }
 }
 
 // pointerover (not pointerenter) so ONE delegated listener sees every link;
@@ -124,7 +140,67 @@ export function attachRoutePrefetch(doc, prefetcher) {
     ['pointerout', prefetcher.handleIntentEnd],
     ['focusin', prefetcher.handleIntent],
     ['touchstart', prefetcher.handleIntent],
+    // A press is already a decision (mouse, pen, and the touch a browser reports as a pointer).
+    ['pointerdown', prefetcher.handleIntent],
   ]
   for (const [e, fn] of wiring) doc.addEventListener(e, fn, opts)
   return () => { for (const [e, fn] of wiring) doc.removeEventListener(e, fn, opts) }
+}
+
+// ─── Remembered modules ──────────────────────────────────────────────────────
+// A warm is only half the win. React.lazy calls its factory on the first render and suspends on the promise it gets,
+// even when that module finished loading seconds ago, so the page's Suspense commits its empty box and react-dom
+// then holds the reveal for 300 ms (chartsWorkspaceImporter.js measured it for Charts). Remembering the module lets
+// lazyWithRetry's `loaded` hand it over synchronously: a warmed page renders on the tap's first frame.
+export function rememberModule(importer) {
+  let mod = null
+  return {
+    load: (...args) => importer(...args).then((m) => { mod = m; return m }),
+    loaded: () => mod,
+  }
+}
+
+// ─── Idle warm ───────────────────────────────────────────────────────────────
+// After the first paint, the pages a member is most likely to open next are warmed one at a time while the phone is
+// idle, so even the FIRST tab tap finds its module in hand. Never on Save-Data or a 2g connection, never while the
+// app is hidden, one import at a time (each waits for the last), and every failure is swallowed like any warm.
+export function idleWarm(prefetcher, paths, {
+  getConnection = () => (typeof navigator !== 'undefined' ? navigator.connection : null),
+  idle = (fn) => (typeof requestIdleCallback === 'function'
+    ? requestIdleCallback(fn, { timeout: 4000 })
+    : setTimeout(fn, 1500)),
+  doc = typeof document !== 'undefined' ? document : null,
+} = {}) {
+  let stopped = false
+  const queue = [...paths]
+  const slow = () => {
+    const c = getConnection ? getConnection() : null
+    return !!(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || '')))
+  }
+  const onVisible = () => {
+    if (doc.visibilityState === 'hidden') return
+    doc.removeEventListener('visibilitychange', onVisible)
+    next()
+  }
+  function next() {
+    if (stopped || !queue.length || slow()) return
+    idle(() => {
+      if (stopped) return
+      // Backgrounded (a hidden tab, the app behind another): wait to be seen again rather than poll.
+      if (doc && doc.visibilityState === 'hidden') { doc.addEventListener('visibilitychange', onVisible); return }
+      let p = null
+      try { p = prefetcher.warm(queue.shift()) } catch { /* a warm never breaks anything */ }
+      Promise.resolve(p).catch(() => {}).then(next)
+    })
+  }
+  next()
+  return () => { stopped = true; if (doc) doc.removeEventListener('visibilitychange', onVisible) }
+}
+
+// The app's one prefetcher (App.jsx sets it), so a component can ask for an idle warm without importing App.jsx.
+let appPrefetcher = null
+export function setAppPrefetcher(prefetcher) { appPrefetcher = prefetcher }
+/** Idle-warm these app paths with the app's prefetcher; returns the stop. A no-op until App.jsx has set one. */
+export function idleWarmRoutes(paths, opts) {
+  return appPrefetcher ? idleWarm(appPrefetcher, paths, opts) : () => {}
 }
