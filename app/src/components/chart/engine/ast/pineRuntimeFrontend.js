@@ -5001,10 +5001,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   const perRunOnly = (node, scope) => node.type === 'call' && loopDepth === 0 && !atObjectDoor && !inRequestValue
     && (perRunAlone(node) || (PER_RUN_ONLY.has(perRunKey(node)) && versionAt(node.tok, pineVersion) >= 4 && needsRuntime(node, scope)))
-  const perRunCall = (node, scope) => {
+  const perRunCall = (node, scope, inRegion = false) => {
     if (!node || node.type !== 'call' || !perRunName(perRunKey(node)) || fnByName.has(node.name) || deferredFnRefusals.has(node.name)
-      || !(perRunHere(node.tok) || perRunOnly(node, scope) || perLoopHere(node))) return null
+      || !(inRegion || perRunHere(node.tok) || perRunOnly(node, scope) || perLoopHere(node))) return null
     const name = perRunKey(node)
+    if (inRegion && name === 'ta.tr') return null
     const inLoop = loopDepth > 0 ? { loop: true } : {}
     const given = []
     for (const [i, a] of (node.args || []).entries()) {
@@ -5043,7 +5044,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return tree === null ? null : lowerExpr(tree, scope)
     }
     const val = (arg) => lowerExpr(arg, scope)
-    const chart = (series) => column(columnOf({ type: 'name', name: series, tok: node.tok }, at))
+    // (in a request's region the bars are the requested ones: a column holds this chart's)
+    const chart = (series) => inRegion && series === 'bar_index' ? regionBarIndex() : inRegion ? lowerExpr({ type: 'name', name: series, tok: node.tok }, scope) : column(columnOf({ type: 'name', name: series, tok: node.tok }, at))
     const win = (fn, n, src) => windowCall(local('windowLocals', windowsMain, { fn, historySlot: 0, span: n,
       ...(FINITE_WINDOW[fn].reduceNewest ? { newest: true } : {}) }), src)
     const step = (fn, n, src) => carriedCall(local('carriedLocals', carriedMain, { fn, n }), src)
@@ -8958,6 +8960,188 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         .concat(args.filter((a) => a && a.name && !REQUEST_LEADING.has(a.name))),
     }
   }
+  // ─── ⭐⭐⭐ ENGINE 135 — A REQUEST OF A VALUE THE SCRIPT BUILDS UP ─────────────────────────────────────────────
+  //
+  // `request.security(syminfo.tickerid, "W", trend)`, where `trend` is a `var` an `if` moves, an average of a value the script
+  // keeps, a sum of its own: Pine works the script out again on the requested bars and hands back `trend` as it stands there,
+  // where the request is written. ⚰️ It was refused (`runtime:request-with-state`: 97 of 4,653 community scripts), because a
+  // slot of this chart's run has no meaning on other bars. So the region is given the lines that BUILD the value, and runs them
+  // on its own bars, as it does the body of a function that is requested (`lowerInlineCall`):
+  //   · the top-level statements that write a name the value reads, and those they read, to the end of the chain;
+  //   · the ones before the request, then the value, then the ones after it (`x := …` lower down moves `x[1]`, and a `var`);
+  //   · a drawing, a plot or an alert in one of them draws nothing there, and is left out of the block it stands in.
+  // ⛔ REFUSED, AS BEFORE: a list, a map, a record or a drawing among them; a request inside a request; a `varip`; a name of the
+  // block or the function the request stands in; and a built-in that looks back, or `x[1]`, inside a block that runs on some
+  // bars (a region counts bars, and there Pine counts the block's runs: `hist-check-9`).
+  /** A function's parameters that a request in it reads as its VALUE (`f(sym, src) => request.security(sym, "W", src[1])`): Pine
+   *  works out what the call hands over on the requested bars, so a call's copy holds the argument itself (`requestSpecialisation`). */
+  const requestValueParams = new Map()
+  const noteRequestValueParams = (fn, names) => {
+    if (fn === null || !names.length) return
+    requestValueParams.set(fn, new Set([...(requestValueParams.get(fn) || []), ...names]))
+  }
+  /** Is `p` read anywhere in `st` but inside the brackets of a request, or of a function that hands it to one? */
+  const readOutsideRequests = (st, p) => {
+    const h = st.header || []
+    let inside = 0
+    for (let i = 0; i < h.length; i += 1) {
+      if (isPunct(h[i], '(')) { if (inside || (i > 0 && h[i - 1].kind === 'ident' && (/^(request\.)?security$/.test(String(h[i - 1].value)) || requestValueParams.has(String(h[i - 1].value))))) inside += 1 }
+      else if (isPunct(h[i], ')')) { if (inside) inside -= 1 }
+      else if (!inside && h[i].kind === 'ident' && String(h[i].value).split('.')[0] === p) return true
+    }
+    return (st.sub || []).some((s) => readOutsideRequests(s, p))
+  }
+  /** Why the last value could not be built there, in words, for the refusal. */
+  let sliceWhy = ''
+  const noSlice = (why) => { sliceWhy = why; return null }
+  const lineOf = (st) => { const h = headTok(st); return h && Number.isInteger(h.line) ? ` (line ${h.line})` : '' }
+  const SLICE_WRITES = new Set(['=', ':=', '+=', '-=', '*=', '/=', '%='])
+  const headTok = (st) => ((st.header || [])[0] || null)
+  const topWord = (st) => { const h = headTok(st); return h && h.kind === 'ident' ? String(h.value) : null }
+  /** Every name `st` writes, in it or in a block under it. */
+  const sliceWrites = (st, out = new Set()) => {
+    const h = st.header || []
+    const w = topWord(st)
+    if (w !== 'for' && w !== 'while') {
+      const at = findTop(h, (x) => x.kind === 'punct' && SLICE_WRITES.has(x.value))
+      if (at > 0) {
+        if (isPunct(h[0], '[')) for (const x of h.slice(0, at)) { if (x.kind === 'ident') out.add(String(x.value)) }
+        else { const last = h.slice(0, at).filter((x) => x.kind === 'ident').pop(); if (last) out.add(String(last.value).split('.')[0]) }
+      }
+    }
+    for (const s of st.sub || []) sliceWrites(s, out)
+    return out
+  }
+  /** The value's own outer names (through the pure names and parameters it reads), or `null` where one is not the top level's. */
+  const outerNamesIn = (node, scope, out = new Set(), seen = new Set(), depth = 0) => {
+    if (!node || typeof node !== 'object') return out
+    if (depth > 64) return null
+    if (Array.isArray(node)) { for (const x of node) if (!outerNamesIn(x, scope, out, seen, depth + 1)) return null; return out }
+    if (typeof node.name === 'string' && (node.type === 'name' || node.type === 'call')) {
+      const n = node.type === 'name' ? node.name : (splitMethodName(node.name) || { recv: '' }).recv
+      const mine = n && scope ? scope.lookup(n) : null
+      const top = n ? root.lookup(n) : null
+      if (mine !== null && mine !== undefined && mine !== top) return noSlice(`\`${n}\` belongs to the function or the block the request stands in`)
+      const b = mine === null && n ? env.get(n) : null
+      if (b && b.kind === 'expr') {
+        if (!seen.has(b)) { seen.add(b); if (!outerNamesIn(b.node, scope, out, seen, depth + 1)) return null }
+      } else if (top !== null && top !== undefined) out.add(n)
+      else if (n && n.includes('.') && root.lookup(n.split('.')[0]) !== null) return noSlice(`\`${n}\` is a field of a record`)
+    }
+    for (const [k, v] of Object.entries(node)) {
+      if (k !== 'tok' && k !== 'at' && v && typeof v === 'object' && !outerNamesIn(v, scope, out, seen, depth + 1)) return null
+    }
+    return out
+  }
+  const SLICE_DRAWS = /^(label|line|box|table|polyline|linefill|chart|strategy|request|ticker)\./
+  /** Does this line look back: `x[1]`, a `ta.*` built-in, a function of the script's own? */
+  const looksBack = (h) => h.some((x, i) => (isPunct(x, '[') && i > 0 && (h[i - 1].kind === 'ident' || isPunct(h[i - 1], ')')))
+    || (x.kind === 'ident' && isPunct(h[i + 1], '(') && (isUserFn(String(x.value)) || definedNames.has(String(x.value))
+      || /^ta\./.test(String(x.value)) || (!String(x.value).includes('.') && perRunName(`ta.${x.value}`)))))
+  /** One statement as the region runs it, `null` where it cannot be run there. */
+  const sliceStatement = (st, nested) => {
+    const h = st.header || []
+    if (h.some((x) => x.kind === 'ident' && (x.value === 'varip' || LEGACY_REQUEST_CALLS.has(String(x.value))
+      || PRESENTATION_CALLS.has(String(x.value)) || OUTPUT_CALLS.has(String(x.value)) || SLICE_DRAWS.test(String(x.value))))) {
+      return noSlice(`a line that builds it draws, asks for other bars or keeps a \`varip\`${lineOf(st)}`)
+    }
+    if (nested && looksBack(h)) return noSlice(`a line that builds it looks back inside a block that runs on some bars${lineOf(st)}`)
+    const w = topWord(st)
+    const block = w === 'if' || w === 'else' || w === 'for' || w === 'while' || w === 'switch'
+    const sub = []
+    const kids = st.sub || []
+    for (let k = 0; k < kids.length; k += 1) {
+      const kw = topWord(kids[k])
+      const called = isPunct((kids[k].header || [])[1], '(') && !(kids[k].sub && kids[k].sub.length)
+      // a line that only draws, plots or alerts: nothing there reads it (the last line of a block that is a VALUE stays, and refuses)
+      if (called && kw && (SLICE_DRAWS.test(kw) || kw === 'alert') && !/^request\./.test(kw) && (block || k < kids.length - 1)) continue
+      const got = sliceStatement(kids[k], true)
+      if (!got) return null
+      sub.push(got)
+    }
+    if (kids.length && !sub.length) return noSlice(`a block that builds it only draws${lineOf(st)}`)
+    return sub.length === kids.length && sub.every((x, k) => x === kids[k]) ? st : { ...st, sub }
+  }
+  /** `{before, after}`: the statements the region runs around the value, or `null` (refused, as it was). */
+  const requestSlice = (valueNode, scope) => {
+    sliceWhy = ''
+    if (atObjectDoor || rootStmtAt === null || !Array.isArray(stmts)) return null
+    if (loopDepth > 0) return noSlice('the request stands in a loop')
+    const need = outerNamesIn(valueNode, scope)
+    if (!need || !need.size) return null
+    // an `if` and its `else` lines are one statement
+    const groups = []
+    for (const st of splitStatementCommas(stmts)) {
+      if (!headTok(st) || !Number.isInteger(headTok(st).index)) return null
+      if (topWord(st) === 'else' && groups.length) groups[groups.length - 1].push(st)
+      else groups.push([st])
+    }
+    const facts = groups.map((g) => ({ g, at: headTok(g[0]).index, def: g[0].header.some((x) => isPunct(x, '=>')) && isPunct(g[0].header[1], '('),
+      writes: g.reduce((o, st) => sliceWrites(st, o), new Set()) }))
+    const here = facts.filter((f) => f.at <= rootStmtAt).pop()
+    const taken = new Set()
+    const queue = [...need]
+    const done = new Set()
+    while (queue.length) {
+      const n = queue.pop()
+      if (done.has(n)) continue
+      done.add(n)
+      const ty = slotTy(root.lookup(n))
+      if (ty && !['num', 'bool', 'text', 'colour', 'enum'].includes(ty.kind)) return noSlice(`\`${n}\` holds a ${ty.kind === 'udt' ? 'record' : ty.kind}`)
+      let wrote = false
+      for (const f of facts) {
+        if (f.def || !f.writes.has(n)) continue
+        if (f === here) return noSlice(`\`${n}\` is written by the statement the request stands in`)          // the block the request stands in moves it: where, only that block knows
+        wrote = true
+        if (taken.has(f)) continue
+        taken.add(f)
+        const reads = (st) => {
+          for (const x of st.header || []) {
+            if (x.kind !== 'ident') continue
+            const base = String(x.value).split('.')[0]
+            const top = root.lookup(base)
+            // a name written further down than this line is one the root scope may not hold yet
+            if ((top !== null && top !== undefined) || facts.some((q) => !q.def && q !== f && q.writes.has(base) && !env.has(base))) queue.push(base)
+          }
+          for (const s of st.sub || []) reads(s)
+        }
+        f.g.forEach(reads)
+      }
+      if (!wrote) return noSlice(`no line writes \`${n}\``)
+    }
+    const out = { before: [], after: [] }
+    for (const f of facts) {
+      if (!taken.has(f)) continue
+      const g = f.g.map((st) => sliceStatement(st, false))
+      if (g.some((x) => !x)) return null
+      out[f.at < rootStmtAt ? 'before' : 'after'].push(g)
+    }
+    return out
+  }
+  /** The slice lowered into the region being built (`hoistSink`), and the value read where the request stands. */
+  const lowerRequestSlice = (slice, scope, lowerValue) => {
+    const body = new Scope(scope)
+    const keep = [condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok]
+    condDepth = 0; r4Cond = 0; r4Region = 0; rt5EveryBar = 0; everyBarArmNext = false
+    const run = (groups) => {
+      // one statement at a time: what a statement needs held before it (`hoistSink`) lands after the ones above it
+      for (const g of groups) for (const s of lowerStmts(g, body, true)) hoistSink.push(s)
+    }
+    try {
+      run(slice.before)
+      let v = lowerValue(body)
+      if (slice.after.length) {
+        const hold = (x) => {
+          const s = body.declare(`requested value ${hoistSink.length}`, newSlot(`requested value ${hoistSink.length}`, false))
+          hoistSink.push(declare(s, x))
+          return read(s)
+        }
+        v = v && v.kind === EXPR.TUPLE ? tuple(v.elements.map(hold)) : hold(v)
+        run(slice.after)
+      }
+      return v
+    } finally { [condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok] = keep }
+  }
   const admitRequest = (node0, scope, callerOpts) => {
     const node = positionaliseRequest(node0)
     const at = locate(node.tok)
@@ -9127,11 +9311,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // A request's expression runs in ANOTHER symbol's context, where a `var`
     // belonging to this chart's run has no meaning — carrying its value across
     // would answer with one symbol's state under another symbol's heading.
-    if (readsOuterSlot(argOf(positional[2]), scope)) {
+    // ⭐⭐⭐ ENGINE 135 — and the lines that build it are run there (`requestSlice`); what cannot be keeps the refusal
+    const outerRead = readsOuterSlot(argOf(positional[2]), scope)
+    const slice = outerRead || reachesSlotThroughEnv(argOf(positional[2]), scope) ? requestSlice(argOf(positional[2]), scope) : null
+    if (outerRead && !slice) {
       note('runtime:request-with-state')
-      const err = new RuntimeRefusal('runtime:request-with-state', `\`${node.name}\``, at)
+      const err = new RuntimeRefusal('runtime:request-with-state', `\`${node.name}\`${sliceWhy ? `: ${sliceWhy}` : ''}`, at)
       // ⭐ ENGINE 130 — a parameter a call site fixes (`ta.sma(close, len)`) is no state of this chart's run there
       err.requestParams = [0, 1, 2].flatMap((k) => ownParamsIn(argOf(positional[k]), scope))
+      noteRequestValueParams(owner === null ? null : functions[owner].name, ownParamsIn(argOf(positional[2]), scope))
       throw err
     }
 
@@ -9261,7 +9449,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // returns 5 values, so it can only be unpacked by a `[a, b] = …` line" —
       // about a line that IS one. The tuple machinery was already here; only the
       // permission to use it was missing.
-      valueIr = requestValueIr(valueNode, inner)
+      valueIr = slice ? lowerRequestSlice(slice, inner, (sc) => requestValueIr(valueNode, sc)) : requestValueIr(valueNode, inner)
     } finally { inRequestValue = wasInRequest; stmtHoistSink = prevStmtSink; owner = prevRegionOwner }
     const hoisted = hoistSink
     hoistSink = prevSink
@@ -10960,6 +11148,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return ternary(irBuiltin('na', [hist(series('close'), back)]), num(0), h)
   }
 
+  const regionTried = new Set()
+  /** The number of the requested bar, counted by the region itself, for the built-ins stepped there (`bar_index` as a script
+   *  writes it stays refused in a request: it is the count from the first bar TradingView holds). One count a region. */
+  let regionCount = null
+  const regionBarIndex = () => {
+    if (!regionCount || regionCount.sink !== hoistSink || !hoistSink.includes(regionCount.step)) {
+      const slot = newSlot(`requested bar ${slots.length}`, true)
+      const step = assign(slot, binary('+', read(slot), num(1)))
+      hoistSink.push(declare(slot, num(-1)), step)
+      regionCount = { sink: hoistSink, slot, step }
+    }
+    return read(regionCount.slot)
+  }
   const lowerExpr = (node, scope, opts) => {
     if (!node || typeof node !== 'object') {
       throw new RuntimeRefusal('runtime:statement', 'an expression this front end cannot read')
@@ -10968,6 +11169,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (perRunHere(node.tok) || perRunOnly(node, scope) || (node.type === 'call' && perLoopHere(node))) {
       const own = perRunCall(node, scope) || perRunBarIndex(node, scope) || perRunPast(node, scope)
       if (own !== null) return own
+    }
+    // ⭐⭐⭐ ENGINE 135 — and in a request's region, where a run IS a bar, a built-in no other road serves there is stepped the same way
+    if (inRequestValue && hoistSink && node.type === 'call' && !regionTried.has(node) && loopDepth === 0 && armDepth === 0 && !atObjectDoor
+      && !fnByName.has(node.name) && !deferredFnRefusals.has(node.name) && perRunName(perRunKey(node)) && versionAt(node.tok, pineVersion) >= 4) {
+      const held = hoistSink.length
+      regionTried.add(node)
+      try { return lowerExpr(node, scope, opts) } catch (err) {
+        if (!err || !/^runtime:call-/.test(String(err.guard))) throw err
+        hoistSink.length = held
+        const own = perRunCall(node, scope, true)
+        if (own === null) throw err
+        return own
+      } finally { regionTried.delete(node) }
     }
     if (node.type === 'call') {
       // ⛔ ENGINE 135 — a built-in in a loop that no column shows is refused here, by its own name, before it is taken apart
@@ -12293,6 +12507,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (!needed || spec || owner === null) return spec
           // ⭐ the argument is the CALLER's own parameter (`outer(s) => chg(s)`): the caller's call site fixes it in turn
           const mine = fnParamNamesByName.get(node.name).flatMap((p, i) => (needed.includes(p) ? ownParamsIn(argNode(node.args[i]), scope) : []))
+          const asValue = requestValueParams.get(node.name)
+          if (asValue) {
+            noteRequestValueParams(functions[owner].name, fnParamNamesByName.get(node.name)
+              .flatMap((p, i) => (asValue.has(p) ? ownParamsIn(argNode(node.args[i]), scope) : [])))
+          }
           if (mine.length && heldNow) throw Object.create(heldNow, { requestParams: { value: mine } })
           if (mine.length) functions[owner].requestParams = [...new Set([...(functions[owner].requestParams || []), ...mine])]
           return null
@@ -12889,13 +13108,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // v1 / v2 look-ahead default (Q-REQ4) does not decide it.
         if (node.name === 'security' && (pineVersion === 3 || pineVersion === 4
           || ((pineVersion === 1 || pineVersion === 2) && chartTypeRequest(node)))) {
-          const asked = positionaliseRequest(node)
-          const pos = (asked.args || []).filter((x) => !x || !x.name)
-          const valueNode = pos[2] && pos[2].value !== undefined ? pos[2].value : pos[2]
-          if (valueNode && readsOuterSlot(valueNode, scope)) {
-            note('runtime:request-with-state')
-            throw new RuntimeRefusal('runtime:request-with-state', '`security`', locate(node.tok))
-          }
+          // (engine 135: a value the script builds up is `admitRequest`'s question, asked once)
           return admitRequest(node, scope, opts)
         }
         if (textInputHere(node)) return admitTextInput(node, scope)
@@ -14565,6 +14778,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // is kept rather than smoothed over: a fallback that pretended to be exact would
   // send the next reader to the wrong sub-expression with full confidence.
   let lastStmtTok = null
+  /** (engine 135) the first token of the top-level statement being lowered: what a request written there comes after */
+  let rootStmtAt = null
   /** ⭐⭐ `rootHoist` OPTS THIS LIST IN AS A HOIST SINK — see `stmtHoistSink`.
    *  Exactly ONE call site passes it (the root walk); every nested list lowers
    *  with no sink, which is what keeps a hoisted declare out of a branch body.
@@ -16978,8 +17193,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       diagnostics.statements += 1
       const first = toks[0]
       lastStmtTok = first
+      if (list0 === stmts) rootStmtAt = Number.isInteger(first.index) ? first.index : null
       const word = first.kind === 'ident' ? first.value : null
-      if (objectAt.size) emitObjectValuesAt(toks, scope, out)
+      if (objectAt.size && !inRequestValue) emitObjectValuesAt(toks, scope, out)
 
       // ── `x += e` IS `x := x + e` — a compound assignment ──
       //
@@ -19348,7 +19564,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     src.params.forEach((p, i) => {
       let arg = argNode(given[i])
       if (!arg || root.lookup(p) !== null || mut.mutated.has(p) || bodyOnly.has(p)) return
-      if (reachesSlotThroughEnv(arg, scope)) return
+      // ⭐⭐⭐ (engine 135) the request's VALUE: the argument itself, whatever it is, worked out on the requested bars
+      const asValue = () => {
+        if (!(requestValueParams.get(node.name) || new Set()).has(p) || loopDepth > 0 || fixed.has(p)) return
+        const body = { header: src.toks.slice(src.arrow + 1), sub: src.st.sub }
+        if (readOutsideRequests(body, p) || !outerNamesIn(arg, scope)) return
+        for (let k = 0; k < 8 && arg.type === 'name'; k += 1) {
+          const b = env.get(arg.name)
+          if (!b || b.kind !== 'expr' || !(b.fixedParam || bodyBinds.has(arg.name))) break
+          arg = b.node
+        }
+        if (namesIn(arg).some((n) => bodyBinds.has(n) || (env.get(n) && env.get(n).fixedParam))) return
+        fixed.set(p, arg)
+        keys.push(`${p}=value@${arg.tok ? `${arg.tok.line}:${arg.tok.column}` : keys.length}:${node.tok ? `${node.tok.line}:${node.tok.column}` : ''}`)
+      }
+      if (reachesSlotThroughEnv(arg, scope)) { asValue(); return }
       // a name the body binds again (`chg(sym)` handed the script's own `sym`), and a parameter already fixed for the
       // function this call stands in, are read through to what they are bound to
       for (let k = 0; k < 8 && arg.type === 'name'; k += 1) {
@@ -19365,7 +19595,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             : quiet(() => reader.ownTimeframeOf(arg)) !== null || typeof c.ownTf === 'string' ? 'timeframe'
               : quiet(() => reader.timeframeLiteralOf(arg)) !== null ? `period:${reader.timeframeLiteralOf(arg)}`
                 : c.value !== null && !(Number.isInteger(c.value) && (typed.get(p) || {}).word === 'float') ? `num:${c.value}` : null
-      if (is === null) return
+      if (is === null) { asValue(); return }
       fixed.set(p, arg)
       // where it is written, too: two symbol inputs with one default are two settings
       keys.push(`${p}=${is}|${namesIn(arg).join(',') || (arg.tok ? `${arg.tok.line}:${arg.tok.column}` : '')}`)
