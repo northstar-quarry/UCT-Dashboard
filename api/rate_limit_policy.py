@@ -312,6 +312,8 @@ FAMILIES: dict[str, Family] = {
          # draft (lib/serverDrafts.js: fire-and-forget, only once a draft outlives the editor's save window), one read
          # per note open, one DELETE when a save settles it: the note autosave's own cadence.
          "/api/me/drafts",
+         # "Your context" on the stock page (member_ticker_context.py): one read per symbol the member opens.
+         "/api/me/ticker-context",
          # COV-06 version history of the member's own screens/layouts/watchlists, and the
          # member's saved option spreads.
          "/api/artifact-versions", "/api/options/spread-book",

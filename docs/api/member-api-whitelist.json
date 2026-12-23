@@ -3987,6 +3987,14 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "{sym}",
+      "path": "/api/me/ticker-context/{sym}",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "",
       "path": "/api/member-series",
       "rate_limit_family": "member-workspace",
@@ -6897,9 +6905,7 @@
       "tier": "member"
     }
   ],
-  "excluded_no_rate_family": [
-    "/api/me/ticker-context/{sym}"
-  ],
+  "excluded_no_rate_family": [],
   "personal_token": [
     {
       "method": "POST",

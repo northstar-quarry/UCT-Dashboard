@@ -57,6 +57,19 @@ def boot(s):
     assert census.jobs_in_source(src, "x.py") == {"x.py::real_id"}
 
 
+def test_a_call_that_forwards_its_arguments_is_named_by_its_function_not_its_line():
+    src = '''
+def boot(s):
+    def _add(*a, **k):
+        s.add_job(*a, **k)
+        s.add_job(**k)
+    s.add_job(*args())
+'''
+    want = {"z.py::<dynamic 1 in _add>", "z.py::<dynamic 2 in _add>", "z.py::<dynamic 1 in boot>"}
+    assert census.jobs_in_source(src, "z.py") == want
+    assert census.jobs_in_source("# a line more\n" * 7 + src, "z.py") == want
+
+
 def test_the_scanner_keys_on_the_literal_id_else_the_function():
     src = '''
 def boot(s, name):

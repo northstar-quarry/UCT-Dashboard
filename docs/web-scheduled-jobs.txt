@@ -25,7 +25,7 @@ api/flow_worker_main.py::oi_morning_push | other | registered by flow_worker_mai
 api/flow_worker_main.py::oi_snapshot_daily | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
 api/flow_worker_main.py::weekly_flow_push | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
 api/j2_attachments_backup.py::j2_attachments_backup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
-api/main.py::<dynamic@8065> | leader | registered in web's lifespan (api/main.py): _add_compass_job's own add_job, the Compass automation jobs (off unless COMPASS_AUTOMATION_ENABLED=1); runs beside member requests until it is moved
+api/main.py::<dynamic 1 in _add_compass_job> | leader | registered in web's lifespan (api/main.py): _add_compass_job's own add_job, the Compass automation jobs (off unless COMPASS_AUTOMATION_ENABLED=1); runs beside member requests until it is moved
 api/main.py::_buzz_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::_run_index_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::_run_list_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -279,7 +279,6 @@ api/main.py::transcript_keyword_alerts | leader | registered in web's lifespan (
 api/main.py::tsdr_lessons_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::tweet_cleanup_daily | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::tweet_poll_minute | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::tweet_poll_own_pages | leader | six light page reads a day beside the poller it completes (tweet_poll_minute/slow), so it moves when they do
 api/main.py::tweet_poll_slow | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::voice_audio_cache_purge | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::watchlist_daily_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -294,18 +293,18 @@ api/services/authdb_backup.py::authdb_backup_6h | leader | registered from a ser
 api/services/authdb_backup.py::authdb_backup_catchup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/authdb_backup.py::authdb_backup_nightly | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/chart_monitor/deadman.py::_job | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
-api/services/fundamentals_pit/schedule.py::<dynamic@89> | other | the worker's own scheduler (api/worker_main.py -> start_worker_scheduler -> register_v5_jobs); never in web
-api/services/fundamentals_pit/schedule.py::<dynamic@91> | other | the worker's own scheduler (api/worker_main.py -> start_worker_scheduler -> register_v5_jobs); never in web
-api/services/fundamentals_pit/schedule.py::<dynamic@93> | other | the worker's own scheduler (api/worker_main.py -> start_worker_scheduler -> register_v5_jobs); never in web
+api/services/fundamentals_pit/schedule.py::<dynamic 1 in register_v5_jobs> | other | the worker's own scheduler (api/worker_main.py -> start_worker_scheduler -> register_v5_jobs); never in web
+api/services/fundamentals_pit/schedule.py::<dynamic 2 in register_v5_jobs> | other | the worker's own scheduler (api/worker_main.py -> start_worker_scheduler -> register_v5_jobs); never in web
+api/services/fundamentals_pit/schedule.py::<dynamic 3 in register_v5_jobs> | other | the worker's own scheduler (api/worker_main.py -> start_worker_scheduler -> register_v5_jobs); never in web
 api/services/journal_two/attachment_gc.py::j2_attachment_gc | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/books_audit.py::j2_books_audit_weekly | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/broker/pending_revokes.py::broker_pending_revokes | leader | registered by account_deletion's jobs in web's lifespan: runs beside member requests until it is moved
-api/services/journal_two/earnings_followup.py::<dynamic@511> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/earnings_followup.py::<dynamic 1 in register_followup_jobs> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/earnings_followup.py::notebook_earnings_followup_catch_up | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/entry_context.py::run_after_broker_sync_blocking | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/entry_context.py::run_sweep_blocking | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/excursion_jobs.py::j2_excursion_backfill | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
-api/services/journal_two/note_tasks.py::<dynamic@582> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/note_tasks.py::<dynamic 1 in register_task_reminder_job> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/note_tasks.py::notebook_task_reminders_catch_up | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/notes.py::j2_trash_purge | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
 api/services/journal_two/routine_reminders.py::body | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
