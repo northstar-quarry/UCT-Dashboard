@@ -12334,6 +12334,12 @@ async def lifespan(app: FastAPI):
         event_loop_watchdog.start_watchdog()
     except Exception as _e:
         print(f"[startup] event-loop watchdog failed to start (non-fatal): {_e}")
+    # Python's full garbage collection stops every request while it walks ~2 GB of rows: timed, and kept short.
+    try:
+        from api.services import gc_watch
+        gc_watch.start()
+    except Exception as _e:
+        print(f"[startup] gc watch failed to start (non-fatal): {_e}")
 
     # -- Discord render V2 runtime (docs/discord-render/03-architecture.md) ---
     # Dark unless DISCORD_RENDER_V2_ENABLED. On boot it RESUMES the jobs a dead pod

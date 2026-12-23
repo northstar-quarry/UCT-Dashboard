@@ -20,6 +20,7 @@ import { canSellOnWeb } from '../../lib/billingMode'
 import { registerShortcuts } from '../../pages/command/shortcutRegistry'
 import { onNativeKeyCommand, setNativeKeyCommands } from '../../lib/nativeBridge'
 import { MQ } from '../../styles/breakpoints'
+import { motion } from './motionLoader'
 
 const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
 
@@ -75,7 +76,10 @@ export default function AppTabBar({ onMore, moreOpen = false, onSearch }) {
     }
     const locked = !isPaid && !FREE_PAGES.includes(tab.to)
     // Inside the phone app nothing sells (lib/billingMode.js): a locked tab opens its page, whose own guard decides.
-    navigate(locked && canSellOnWeb() ? '/subscribe' : tab.to)
+    const to = locked && canSellOnWeb() ? '/subscribe' : tab.to
+    // Lane M (top-tier audit round 2): the page crossfades in, 150 ms (motion.js; skipped under Reduce Motion, without
+    // View Transitions, and until the motion chunk has loaded).
+    if (!motion()?.crossFade(() => navigate(to))) navigate(to)
   }
 
   // ⌨️ Hardware keyboards (lane R2: iPad, also an iPhone or Android with one): Cmd/Ctrl+1..5 = the Nth tab (More last),
@@ -86,6 +90,7 @@ export default function AppTabBar({ onMore, moreOpen = false, onSearch }) {
   const signedIn = !!user
   useEffect(() => {
     if (!signedIn) return undefined
+    motion() // fetch the motion chunk after the bar's first paint, so the first tab switch already fades
     const offKeys = registerShortcuts({
       'app.tab': (e) => {
         if (!touchTier() || modalUp()) return
