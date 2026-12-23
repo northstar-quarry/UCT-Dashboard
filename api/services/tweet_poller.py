@@ -10,11 +10,15 @@ import logging
 import os
 import threading
 import time
+from datetime import datetime, timedelta
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 from api.services import tweet_store, twitterapi_io
 from api.services.a8_taxonomy import resolve_primary
 from api.services.tweet_ticker_extract import extract_tickers
+
+_ET = ZoneInfo("America/New_York")
 
 logger = logging.getLogger(__name__)
 
@@ -323,6 +327,49 @@ def backfill_own_posts() -> int:
     if added:
         logger.info("[tweet_poll] own pages: %d posts the search never listed", added)
     return added
+
+
+#: The job's name in jobs_split: it runs in web's jobs process, not beside member requests (2026-12-23). It writes only
+#: the tweet store (SQLite, WAL), which every reader reads on every call.
+OWN_PAGES_JOB = "tweet_own_pages"
+OWN_PAGES_HOURS_ET = tuple(range(6, 22, 3))
+OWN_PAGES_MINUTE = 20
+_LONGEST_SLEEP_S = 300.0                                    # so a clock step or a DST change is seen within this long
+
+
+def own_pages_on_leader() -> None:
+    """The leader's scheduled run. Asked at RUN time: it steps aside while the jobs process has the job, and picks it
+    up again at its next slot after a hand-back or WEB_JOBS_KEEP."""
+    from api.services import jobs_split
+    if jobs_split.leader_runs(OWN_PAGES_JOB):
+        backfill_own_posts()
+
+
+def next_own_pages(now: datetime) -> datetime:
+    """The first slot strictly after `now` (ET wall clock): the same slots as the leader's cron."""
+    slots = [now.replace(hour=h, minute=OWN_PAGES_MINUTE, second=0, microsecond=0) for h in OWN_PAGES_HOURS_ET]
+    return next((s for s in slots if s > now), slots[0] + timedelta(days=1))
+
+
+def _own_pages_loop(now=lambda: datetime.now(_ET), sleep=time.sleep, runs: Optional[int] = None) -> None:
+    while runs is None or runs > 0:
+        slot = next_own_pages(now())
+        while (left := (slot - now()).total_seconds()) > 0:
+            sleep(min(left, _LONGEST_SLEEP_S))
+        try:
+            print(f"[web-jobs] our accounts' own pages: {backfill_own_posts()} posts the search never listed", flush=True)
+        except Exception as e:  # noqa: BLE001 - one run's failure never ends the loop
+            print(f"[web-jobs] our accounts' own pages failed: {type(e).__name__}: {e}", flush=True)
+        runs = None if runs is None else runs - 1
+
+
+def start_own_pages_in_jobs() -> bool:
+    """The jobs process's starter (jobs_split.MOVABLE). Nothing while the poller is off, as on the leader."""
+    if not twitterapi_io.polling_enabled():
+        print("[web-jobs] our accounts' own pages: tweet polling is off, not started", flush=True)
+        return False
+    threading.Thread(target=_own_pages_loop, name="web-jobs-tweet-own-pages", daemon=True).start()
+    return True
 
 
 _search_lock = threading.Lock()
