@@ -31,6 +31,8 @@ vi.mock('../CompareSymbolSearch', () => ({ default: () => <button>Compare</butto
 
 import { TickerHubProvider, useTickerHub } from './TickerHubContext'
 import TickerHubSheet from './TickerHubSheet'
+import { preloadTickerHub } from './tickerHubDoor'
+await preloadTickerHub()   // the sheet's contents are their own chunk; loaded, they render at once
 
 function Opener() {
   const { openTicker } = useTickerHub()

@@ -47,6 +47,8 @@ vi.mock('../chart/SymbolSearch', () => ({
 
 import { TickerHubProvider, useTickerHub } from './TickerHubContext'
 import TickerHubSheet from './TickerHubSheet'
+import { preloadTickerHub } from './tickerHubDoor'
+await preloadTickerHub()   // the sheet's contents are their own chunk; loaded, they render at once
 
 // The real ChartPane is a large module graph: its first import takes ~20 s in this environment, longer than any
 // reasonable findBy wait, so the sheet's lazy chart sat on "Loading chart…" and the test below never saw it. Load it

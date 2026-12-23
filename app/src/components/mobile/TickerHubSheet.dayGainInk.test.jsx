@@ -38,7 +38,7 @@ const SRC = join(process.cwd(), 'src')
 const read = (p) => readFileSync(join(SRC, p), 'utf8')
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '')
 const WS_CSS = stripComments(read('pages/charts/ChartsWorkspace.module.css'))
-const HUB_JSX = read('components/mobile/TickerHubSheet.jsx')
+const HUB_JSX = read('components/mobile/TickerHubBody.jsx')
 const SCOPE = ':global([data-ticker-hub-chart]) .chartHeaderTop'
 const INK = { up: '--success-ink', down: '--danger-ink' }
 

@@ -79,7 +79,7 @@ describe('CompareSymbolSearch', () => {
     expect(users).toEqual([
       'components/TickerActions.jsx',
       'components/TickerPopup.jsx',
-      'components/mobile/TickerHubSheet.jsx',
+      'components/mobile/TickerHubBody.jsx',
       'pages/journal-2-0/components/TradeDrawer.jsx',
       'pages/journal-2-0/components/position/PositionDetailPage.jsx',
       'pages/journal-2-0/components/trade/TradeDetailPage.jsx',

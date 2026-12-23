@@ -28,7 +28,7 @@ import { contrast } from '../../styles/__tests__/contrastMath'
 const read = (p) => readFileSync(join(process.cwd(), 'src', p), 'utf8')
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '')
 const CSS = stripComments(read('components/mobile/TickerHubSheet.module.css'))
-const JSX = read('components/mobile/TickerHubSheet.jsx')
+const JSX = read('components/mobile/TickerHubBody.jsx')
 // The hub's chart block lives in the lazy stock page (audit #13); the hub passes it the box class and the chart props.
 const PAGE_JSX = read('components/mobile/StockPage.jsx')
 const SEL = '.compareRow button'

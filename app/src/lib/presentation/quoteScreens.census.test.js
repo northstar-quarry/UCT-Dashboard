@@ -27,7 +27,7 @@ const SRC = path.join(process.cwd(), 'src')
 export const MIGRATED = {
   'components/mobile/stockPageModel.js': 0,
   'components/mobile/StockPage.jsx': 0,
-  'components/mobile/TickerHubSheet.jsx': 0,
+  'components/mobile/TickerHubBody.jsx': 0,
   'pages/charts/mobile/MobileSymbolStrip.jsx': 0,
   'pages/charts/mobile/MobileSymbolSheet.jsx': 0,
   'pages/charts/mobile/MobileAlertSheet.jsx': 0,

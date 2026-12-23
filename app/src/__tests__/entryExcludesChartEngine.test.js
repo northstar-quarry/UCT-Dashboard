@@ -147,6 +147,13 @@ describe('⛔ the entry chunk does not statically reach the chart engine', () =>
     }
   })
 
+  it('⛔ the ticker hub\'s contents stay out of the entry (its panel is in it, checked above)', () => {
+    // 2026-12-23: the quote formatter came in with them and took the Notebook's first open over its byte budget
+    for (const m of ['components/mobile/TickerHubBody.jsx', 'lib/presentation/quoteFormat.js']) {
+      expect(closure.has(at(m)), `${m} is back on the entry: ${closure.has(at(m)) ? chainTo(closure, at(m)) : ''}`).toBe(false)
+    }
+  })
+
   it('⛔ no module under components/chart/engine/ is on the entry\'s static closure', () => {
     const hits = engineHits(closure)
     const report = hits.slice(0, 3).map((h) => `  ${rel(h)} via\n    → ${chainTo(closure, h)}`).join('\n')

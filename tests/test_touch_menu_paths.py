@@ -105,9 +105,9 @@ LONG_PRESS_REG = re.compile(
 MORE_DOOR = re.compile(r"<MoreDoor\b")
 
 MORE_DOOR_EXEMPT = {
-    # the ticker-actions menu's own definition: its door is the ⋯ in TickerHubSheet (a tap on any TickerPopup ticker
+    # the ticker-actions menu's own definition: its door is the ⋯ in TickerHubBody (a tap on any TickerPopup ticker
     # opens the hub on touch) and in the TickerPopup modal header
-    "components/TickerActions.jsx": "definition of the ticker menu; doors in mobile/TickerHubSheet.jsx and TickerPopup.jsx",
+    "components/TickerActions.jsx": "definition of the ticker menu; doors in mobile/TickerHubBody.jsx and TickerPopup.jsx",
     "pages/screener/shell/ResultCards.jsx": "the symbol is a PanelTicker (TickerPopup): a tap opens the ticker hub, whose ⋯ opens this menu",
     "pages/screener/shell/VirtualResults.jsx": "the symbol is a PanelTicker (TickerPopup): a tap opens the ticker hub, whose ⋯ opens this menu",
     "pages/desk/ArticleReader.jsx": "a tap on a body chip opens TickerPopup's modal, whose header ⋯ opens this same ticker menu",
@@ -164,7 +164,7 @@ DOORS = {
     "pages/charts/widgets/VolumeScanWidget.jsx": "onContext(ev, e.sym)",
     "pages/Watchlists.jsx": "onOpen={onRowMenu}",
     "components/StockChart.jsx": "chartMenuDoorRef.current?.(",
-    "components/mobile/TickerHubSheet.jsx": "tickerActions.openMenu(e, sym)",
+    "components/mobile/TickerHubBody.jsx": "tickerActions.openMenu(e, sym)",
     "components/TickerPopup.jsx": "tickerActions.openMenu(e, activeSym)",
     "pages/calendar/CalendarDayTable.jsx": "openMenu(ev, e.sym)",
     "pages/calendar/EarningsCard.jsx": "openMenu(ev, entry.sym)",

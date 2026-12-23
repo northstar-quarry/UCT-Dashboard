@@ -800,7 +800,7 @@ export const NAMED_SURFACES = [
   'app/src/components/chart/TracingsPanel.jsx',
   'app/src/components/chart/builder/ParamControls.jsx',
   'app/src/components/community/ShareToFloor.jsx',
-  'app/src/components/mobile/TickerHubSheet.jsx',
+  'app/src/components/mobile/TickerHubBody.jsx',
   'app/src/components/screener/RunNowButton.jsx',
   'app/src/components/tiles/CatalystTable.jsx',
   'app/src/components/video/VideoDockSlot.jsx',

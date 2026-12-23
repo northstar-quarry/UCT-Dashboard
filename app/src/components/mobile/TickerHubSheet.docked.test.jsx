@@ -17,6 +17,8 @@ vi.mock('../SendToPhone', () => ({ default: () => null }))
 
 import { TickerHubProvider, useTickerHub } from './TickerHubContext'
 import TickerHubSheet from './TickerHubSheet'
+import { preloadTickerHub } from './tickerHubDoor'
+await preloadTickerHub()   // the sheet's contents are their own chunk; loaded, they render at once
 
 // A window whose dock query can be flipped, the way a rotation or a Split View resize flips it.
 let dock = true

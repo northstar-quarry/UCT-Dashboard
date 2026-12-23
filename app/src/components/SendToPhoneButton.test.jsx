@@ -216,7 +216,7 @@ describe('where it is placed', () => {
   const read = (rel) => fs.readFileSync(path.join(here, rel), 'utf8')
   it.each([
     ['the ticker menu (right-click, long-press, the hub\'s more door)', './TickerActions.jsx', /<SendToPhone ticker=\{sym\}/],
-    ['the ticker hub, as one more action tile', './mobile/TickerHubSheet.jsx', /<SendToPhone ticker=\{sym\} className=\{styles\.action\}/],
+    ['the ticker hub, as one more action tile', './mobile/TickerHubBody.jsx', /<SendToPhone ticker=\{sym\} className=\{styles\.action\}/],
     ['the chart\'s Share menu', './chart/ScreenshotPopover.jsx', /<SendToPhone chart=\{phone\}/],
     ['a price alert\'s row', '../pages/AlertsCenter.jsx', /<SendToPhone alert=\{\{ symbol: sym, id: r\.id \}\}/],
     ['each Morning Wire segment', '../pages/MorningWire.jsx', /<SendToPhoneWire rootRef=\{rundownRef\}/],
@@ -229,7 +229,7 @@ describe('where it is placed', () => {
     expect(read('./StockChart.jsx')).toMatch(/phone=\{\{ symbol: sym, tf: resolvedTf \}\}/)
   })
   it('no host imports the control itself: only the lazy mount', () => {
-    for (const f of ['./TickerActions.jsx', './mobile/TickerHubSheet.jsx', './chart/ScreenshotPopover.jsx', '../pages/AlertsCenter.jsx',
+    for (const f of ['./TickerActions.jsx', './mobile/TickerHubBody.jsx', './chart/ScreenshotPopover.jsx', '../pages/AlertsCenter.jsx',
       '../pages/MorningWire.jsx', '../pages/research/ResearchHeader.jsx',
       '../pages/journal-2-0/components/notebook/NoteSharePanel.jsx']) {
       expect(read(f)).not.toMatch(/from '[^']*(SendToPhoneButton|WireSectionSend)'/)

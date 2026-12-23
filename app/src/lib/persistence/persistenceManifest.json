@@ -1179,7 +1179,7 @@
       "kind": "state",
       "label": "Last symbol on the phone chart",
       "files": [
-        "app/src/components/mobile/TickerHubSheet.jsx",
+        "app/src/components/mobile/TickerHubBody.jsx",
         "app/src/lib/persistence/memberScope.js",
         "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/AiSearchPage.jsx"

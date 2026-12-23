@@ -29,7 +29,9 @@ vi.mock('../CompareSymbolSearch', () => ({ default: () => <button>Compare</butto
 
 import { TickerHubProvider, useTickerHub } from './TickerHubContext'
 import TickerHubSheet from './TickerHubSheet'
+import { preloadTickerHub } from './tickerHubDoor'
 import hubStyles from './TickerHubSheet.module.css'
+await preloadTickerHub()   // the sheet's contents are their own chunk; loaded, they render at once
 
 const SRC = join(process.cwd(), 'src')
 const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '')
