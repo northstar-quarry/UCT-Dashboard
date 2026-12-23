@@ -36,7 +36,7 @@ const stdev = (a, len) => variance(a, len).map((v) => (v === null ? null : Math.
 const dev = (a, len) => over(a, len, (w) => { const m = mean(w); return add(w.map((x) => Math.abs(x - m))) / len })
 const zscore = (a, len) => over(a, len, (w) => { const m = mean(w), sd = Math.sqrt(add(w.map((x) => (x - m) ** 2)) / len); return sd === 0 ? null : (last(w) - m) / sd })
 const sorted = (w) => w.slice().sort((x, y) => x - y)
-const percentile = (a, len, p) => over(a, len, (w) => { const s = sorted(w), at = (len - 1) * p / 100, k = Math.floor(at); return k + 1 < len ? s[k] + (at - k) * (s[k + 1] - s[k]) : s[k] })
+const percentile = (a, len, p) => over(a, len, (w) => { const s = sorted(w), at = Math.min(Math.max(len * p / 100 - 0.5, 0), len - 1), k = Math.floor(at); return at > k ? s[k] * (1 - at + k) + s[k + 1] * (at - k) : s[k] })
 const median = (a, len) => over(a, len, (w) => { const s = sorted(w), k = len >> 1; return len % 2 ? s[k] : (s[k - 1] + s[k]) / 2 })
 const percentrank = (a, len) => a.map((x, i) => (x === null || i < len ? null : 100 * a.slice(i - len, i).filter((v) => v !== null && v <= x).length / len))
 const correlation = (a, b, len) => a.map((_, i) => {

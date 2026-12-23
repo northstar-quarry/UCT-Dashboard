@@ -858,8 +858,8 @@ const RUN_HALF_WHY = Object.freeze({
     + 'differently, so its drawings are not taken from that run',
   'run-half:host-object-withheld': "running it bar by bar doesn't make one of the drawings this chart already "
     + 'shows, so its drawings are not taken from that run',
-  'run-half:no-comparable-objects': "none of the drawings this chart makes can be checked against running it "
-    + "bar by bar, and that run hasn't been checked against TradingView for this script",
+  'run-half:no-comparable-objects': "running it bar by bar makes no drawing on these bars either, so there is "
+    + 'nothing to show',
   'run-half:program-unbound': "the indicator's plots and drawings have changed since it was set up to run bar "
     + 'by bar',
   'run-half:program-unstamped': 'it was set up to run bar by bar by an older version of the app, which did '

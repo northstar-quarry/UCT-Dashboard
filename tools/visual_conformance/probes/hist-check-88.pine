@@ -1,0 +1,9 @@
+//@version=6
+indicator("Hist Check 88", overlay = true)
+plot(time_close, "c")
+plot(time_close("D"), "cd")
+plot(time_close("60"), "ch")
+plot(time_close("W"), "cw")
+plot(time_tradingday, "d")
+plot(time("D"), "td")
+plot(barstate.islast ? timenow : na, "now")

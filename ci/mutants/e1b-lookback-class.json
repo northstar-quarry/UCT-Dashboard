@@ -96,7 +96,7 @@
    "id": "E1B-11",
    "mutant": "the install door measures each tree alone (a long window beside a running value installs)",
    "file": "app/src/components/chart/engine/nativeRegistry.js",
-   "from": "      budget = checkBudget(budgetTreeOf(key), documentBudget(def.compute))",
+   "from": "      budget = checkBudget(budgetTreeOf(key), budgetOfDocument())",
    "to": "      budget = checkBudget(budgetTreeOf(key), def.compute.budget)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/documentBudget.lanes.test.js",
    "expectRed": "failed"

@@ -257,6 +257,8 @@ def test_every_key_the_client_writes_is_still_accepted(client):
         shaped.update({"journal_boards": boards, "journal_boards_tablet": boards})
         # The Screener workspace's boards (shape railed by test_screener_workspace_preference.py).
         shaped.update({"screener_workspace": boards, "screener_workspace_tablet": boards, "screener_workspace_phone": boards})
+        # The member's recent searches (shape railed by test_search_recents_pref.py).
+        shaped["search_recents"] = "[]"
         value = shaped.get(key) or (sorted(closed)[0] if closed else "x")
         resp = client.post("/api/auth/preferences", json={"key": key, "value": value})
         if resp.status_code != 200:

@@ -1,0 +1,40 @@
+//@version=5
+indicator("Hist Check 113")
+// what a division by zero leaves, and what each reader makes of it
+z = close - close
+up = close / z
+dn = -close / z
+nn = z / z
+plot(na(up) ? 1 : 0, "a1")
+plot(nz(up, 5), "a2")
+plot(nz(dn, 5), "a3")
+plot(nz(nn, 5), "a4")
+plot(up > 100 ? 1 : 0, "a5")
+plot(dn < 100 ? 1 : 0, "a6")
+plot(1 / up, "a7")
+plot(math.max(up, 3), "a8")
+plot(math.min(up, 3), "a9")
+plot(up == up ? 1 : 0, "b1")
+plot(up - up == 0 ? 1 : 0, "b2")
+var float keep = 7.0
+keep := close > open ? up : 7.0
+plot(nz(keep, 5), "b3")
+plot(nz(keep[1], 5), "b4")
+a = array.from(1.0, up, 3.0)
+plot(array.sum(a), "b5")
+plot(na(array.get(a, 1)) ? 1 : 0, "b6")
+plot(array.max(a), "b7")
+plot(nz(math.log(z), 5), "b8")
+plot(nz(math.pow(10.0, 400), 5), "b9")
+plot(nz(math.sqrt(-close), 5), "c1")
+plot(math.sign(up), "c2")
+f(x) => nz(x / z, 5)
+plot(f(close), "c3")
+plot(nz(math.exp(close * 100), 5), "c4")
+plot(nz(close * 1e308 * 10, 5), "c5")
+plot(ta.sma(nz(up, 2), 3), "c6")
+plot(nz(up + 1, 5), "c7")
+plot(nz(up * 0, 5), "c8")
+plot(nz(1 / (bar_index - bar_index), 5), "c9")
+plot(nz(5 % (bar_index - bar_index), 5), "d1")
+plot(nz(math.round(up), 5), "d2")

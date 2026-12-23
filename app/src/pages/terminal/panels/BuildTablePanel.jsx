@@ -37,6 +37,7 @@ import {
   parseTickers, readDraft, sameTable, savedGroups, scanBodyOf, scopeGroups, scopeOf, specOf, tableOf, withColumns, withFilter, withLogic, withScope, writeDraft,
 } from './buildTableModel'
 import { AlertButton, DescribeButton, WatchlistButton } from './TableActions'
+import TableTest from './TableTest'
 import styles from './marketPanels.module.css'
 import own from './buildTable.module.css'
 
@@ -230,6 +231,7 @@ function TableEditor({ id, savedRec, saved, stored, onOpen, reload, remove }) {
   const phone = useIsPhone()
   const [editing, setEditing] = useState(false)   // phone only: the controls below the table picker
   const showControls = !phone || editing
+  const [testing, setTesting] = useState(false)   // the table's record in the grid's place
   const changed = !sameTable(table, stored)
   const setTable = (next) => { setTableState(next); writeDraft(id, sameTable(next, stored) ? null : next) }
   useEffect(() => {
@@ -266,6 +268,8 @@ function TableEditor({ id, savedRec, saved, stored, onOpen, reload, remove }) {
           </Select>
         </label>
         {phone ? <button type="button" className={styles.chip} aria-expanded={editing} data-testid="terminal-table-edit" onClick={() => setEditing((o) => !o)}>{editing ? 'Done' : 'Edit'}</button> : null}
+        <button type="button" className={styles.chip} aria-pressed={testing} data-testid="terminal-table-test-it" title="What stocks did after joining this table, every week since 2006"
+          onClick={() => setTesting((o) => !o)}>{testing ? 'Back to the table' : 'Test it'}</button>
         {showControls ? <>
         <StocksPicker table={table} meta={meta} onChange={setTable} />
         <label className={own.field}>
@@ -313,7 +317,7 @@ function TableEditor({ id, savedRec, saved, stored, onOpen, reload, remove }) {
       ) : null}
       {table.rest.logic ? <p className={styles.lede}>This table also uses written rules. <button type="button" className={styles.linkBtn} data-testid="terminal-table-drop-rules" onClick={() => setTable(withLogic(table, null))}>Remove them</button></p> : null}
       {table.rest.rank ? <p className={styles.lede}>This table also keeps its saved ranking. Edit it on the Screener page.</p> : null}
-      <TableRows key={attempt} table={table} onChange={setTable} label={savedRec?.name || 'My table'} onRetry={() => setAttempt((n) => n + 1)} />
+      {testing ? <TableTest table={table} /> : <TableRows key={attempt} table={table} onChange={setTable} label={savedRec?.name || 'My table'} onRetry={() => setAttempt((n) => n + 1)} />}
       <p className={styles.muted}>
         The same numbers as the Screener. Click a symbol to load it into the linked panels, or a column name to sort.{' '}
         <Link to={screenerHref} data-testid="terminal-table-open" style={{ color: 'var(--ut-gold)' }}>Open it in the Screener</Link>

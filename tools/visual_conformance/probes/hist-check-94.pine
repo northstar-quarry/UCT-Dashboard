@@ -1,0 +1,11 @@
+//@version=5
+indicator("Hist Check 94")
+// a value nothing reads, changed after it is declared
+r = high - low
+k = bar_index % 4 == 0 ? -1 : 0
+var float u1 = 0.0
+u1 := r[k]
+float u2 = 0.0
+if close > open
+    u2 := high[k]
+plot(close, "a1")

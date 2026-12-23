@@ -1233,6 +1233,21 @@ def _breadth_published_response(ticker, tf, bars):
     return resp
 
 
+async def _coin_on_follower(request, _access, ticker, tf, bars, since, to):
+    """The follower's `/api/bars/{coin}`: the leader's answer from the same prices and files, else the hand-off marker."""
+    from api.routers import crypto as _crypto
+    from api.services import crypto_mirror, web_follower_proxy
+
+    def _answer():
+        if not crypto_mirror.bars_ok(ticker, tf, to):
+            return web_follower_proxy.hand_off_response()
+        return _crypto.pair_bars_response(ticker, tf, bars, since, to)
+    if not _crypto.serves(ticker, _access):
+        return web_follower_proxy.hand_off_response()
+    _resp, _ms = await _bars_thread(False, _answer)
+    return _stamp_bars_wait(_resp, float(getattr(getattr(request, "state", None), "bars_wait_ms", 0.0) or 0.0) + _ms)
+
+
 @router.get("/api/bars/{ticker}")
 async def get_bars(
     ticker: str,
@@ -1259,6 +1274,11 @@ async def get_bars(
     if _ctf is None:
         return _unsupported_tf(tf)
     tf = _ctf
+    # ⭐ (2026-12-23) ON A WEB FOLLOWER this route answers a coin, from what the leader wrote to RAM, or nobody (the
+    # leader answers): web_follower_proxy COIN_ONLY, api/services/crypto_mirror.py.
+    from api.services import web_roles as _web_roles
+    if _web_roles.is_follower():
+        return await _coin_on_follower(request, _access, ticker, tf, bars, since, to)
     # ⭐⭐ (2026-12-02, owner ruling) a formula's VIX spot (`CBOE:VIX`, `^VIX`) is the VIX chart's own bars, resolved before
     # any producer is asked (the Market Indicators registry's CBOE:VIX stays dormant): `index_bars.index_alias`
     # ⭐⭐ (2026-12-09) THE FAMILY, from the ONE table (`serve_family`, `_ROUTE_FAMILIES`): `index_alias` first, the
@@ -3173,6 +3193,14 @@ async def _bars_history_on_follower(ticker, request, _access, tf, bars, v, d):
     leader's (the hand-off marker)."""
     from api.services import web_follower_proxy
     from api.routers import crypto as _crypto
+    if _crypto.serves(ticker, _access):          # (2026-12-23) a coin: its own held series, when this process has it all
+        from api.services import crypto_mirror
+        tf_s = tf.strip().upper() if isinstance(tf, str) and tf.strip() else "D"
+
+        def _coin():
+            return (_crypto.pair_history_response(ticker, tf, bars) if crypto_mirror.bars_ok(ticker, tf_s)
+                    else web_follower_proxy.hand_off_response())
+        return await _history_thread(_coin)
     origin = os.environ.get("BARS_HISTORY_ORIGIN_URL", "").rstrip("/")
     plain = (origin and os.environ.get("BARS_HISTORY_PROXY_ENABLED", "0") == "1"
              and not _crypto.serves(ticker, _access) and not _is_market_indicator(ticker)
