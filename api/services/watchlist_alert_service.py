@@ -8,6 +8,7 @@ import time
 import logging
 import threading
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from api.services.auth_db import get_connection
 from api.services.alerts import (
@@ -123,14 +124,22 @@ PRICE_KINDS = ("price", "line", "trendline")
 RESET_BAND = 0.002
 
 
+_ET = ZoneInfo("America/New_York")
+
+
 def utc_iso(value) -> str | None:
     """An expiry, as the one stored form (UTC ISO-8601, so a string compare in SQL orders it). None for none.
-    Raises ValueError for anything that is not a date-time (a bare date means the END of that day, UTC)."""
+    Raises ValueError for anything that is not a date-time.
+
+    A bare date means the END of that MARKET day: 11:59:59 PM in New York (ROUND-2 #4, Lane CTX), the instant the
+    apps' "Ends today" writes (`app/src/lib/presentation/marketTime.etEndOfDay`). Both are railed on one table,
+    `app/src/lib/presentation/__fixtures__/etEndOfDay.json` (tests/test_alert_expiry_et_day.py)."""
     if value is None or value == "":
         return None
     raw = str(value).strip()
     if len(raw) == 10:                                  # YYYY-MM-DD
-        raw += "T23:59:59+00:00"
+        day = datetime.strptime(raw, "%Y-%m-%d")
+        return day.replace(hour=23, minute=59, second=59, tzinfo=_ET).astimezone(timezone.utc).isoformat()
     d = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     if d.tzinfo is None:
         d = d.replace(tzinfo=timezone.utc)

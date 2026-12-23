@@ -44,8 +44,8 @@ export const MIGRATED = {
 
 /** file -> the most hand-rolled DATE sites it may keep (`toLocaleDateString`, `toLocaleTimeString`,
  *  `Intl.DateTimeFormat`, and the device-zone clock reads `getHours`/`setHours`/`getFullYear`): these screens write a
- *  market date or time through `lib/presentation/marketTime.js` (en-US, New York, "ET"). `lib/alertKinds.js` keeps
- *  one `setHours`: the "Ends today" expiry it WRITES (behaviour, not text; see its own comment). */
+ *  market date or time through `lib/presentation/marketTime.js` (en-US, New York, "ET"). `lib/alertKinds.js` is at 0
+ *  too: its "Ends today" expiry is the ET day's end (`marketTime.etEndOfDay`), never the phone's `setHours`. */
 export const DATE_MIGRATED = {
   'components/mobile/stockPageModel.js': 0,
   'pages/charts/mobile/MobileAlertSheet.jsx': 0,
@@ -53,7 +53,7 @@ export const DATE_MIGRATED = {
   'pages/today/Today.jsx': 0,
   'pages/AlertsCenter.jsx': 0,
   'pages/watchlist/watchlistOrigin.js': 0,
-  'lib/alertKinds.js': 1,
+  'lib/alertKinds.js': 0,
 }
 
 const NUMBER_KINDS = ['toFixed', 'toPrecision', 'toLocaleString']
