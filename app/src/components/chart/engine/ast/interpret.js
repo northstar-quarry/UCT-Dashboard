@@ -8261,13 +8261,13 @@ export function barIndexMask(tree, bars, inputs, budget, scalars, opts) {
   if (!verdict.thresholds.length) return null
   const wanted = new Map(verdict.thresholds.map((t) => [t.node, t]))
   const found = []
-  const stack = [[tree, false, false, false]]
+  const stack = [[tree, false, false]]
   const seen = new Set()
   while (stack.length) {
-    const [node, nested, unbounded, counted] = stack.pop()
+    const [node, nested, unbounded] = stack.pop()
     if (!node || typeof node !== 'object' || seen.has(node)) continue
     seen.add(node)
-    if (wanted.has(node)) found.push({ t: wanted.get(node), nested, unbounded, counted })
+    if (wanted.has(node)) found.push({ t: wanted.get(node), nested, unbounded })
     const into = nested || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE
     const spec = node.type === 'call' && own(TABLE.functions, node.name) ? TABLE.functions[node.name] : null
     // ⭐⭐ e95 (unit 2) — NOT UNDER AN ANCHORED SUM (`ANCHOR_RESET_CALLS`): its memory ends at its next reset. A
@@ -8277,8 +8277,7 @@ export function barIndexMask(tree, bars, inputs, budget, scalars, opts) {
     // from there the sums are exact. Carried forever, the built-in VWAP's own `na(src[1])` restart (`isfirst`) blanked
     // every bar off the listing.
     const open = unbounded || !!(spec && spec.lookback === SERIES_LOOKBACK && !ANCHOR_RESET_CALLS.includes(node.name))
-    const counts = counted || (node.type === 'call' && node.name === 'valuewhenOccurrence')
-    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, open, counts])
+    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, open])
   }
   // a threshold the walk did not meet is not one this mask can vouch for
   if (found.length !== wanted.size) return whole()
@@ -8306,27 +8305,27 @@ export function barIndexMask(tree, bars, inputs, budget, scalars, opts) {
     return doubts.get(t.node)
   }
   let walked = null
-  const countedReach = () => {
+  const carried = () => {
     if (walked === null) {
       walked = witnessMask(tree, bars, inputs, budget, scalars, { ...opts, chartClockSink: undefined, withheldBarsSink: undefined },
         (x) => wanted.has(x), (x) => doubtOf(wanted.get(x)), 'bar-index:early-bars') || new Float64Array(n)
     }
     return walked
   }
-  for (const { t, unbounded, counted } of found) {
+  for (const { t, unbounded } of found) {
     // ⭐ 2026-11-09 — `isfirst` is the threshold `bar_index < 1` (`FIRST_BAR_TEST`)
     const first = t.node.type === 'series'
     const reach = Math.max(0, rootReach - maxLookback(t.node))
     const code = first ? 'bar-index:first-bar'
       : readsRunningTotal(t.node) ? 'running-total:early-bars' : 'bar-index:early-bars'
-    // ⭐⭐ (engine 140) UNDER A `ta.valuewhen` THE DOUBT ENDS WHERE ITS COUNT DOES. `ta.valuewhen(bar_index > 1, x, 99)` reads the 100th
+    // ⭐⭐ (engine 140) UNDER A CALL WITH A MEMORY THE DOUBT ENDS WHERE THE MEMORY DOES. `ta.valuewhen(bar_index > 1, x, 99)` reads the 100th
     // newest bar where the test holds; once 100 bars that are certain to hold follow the last uncertain one, no bar before
-    // them is read, whatever TradingView's longer history says. Carried forever, the length of a 100-slot list
+    // them is read, whatever TradingView's longer history says; `ta.barssince` starts again at a certain true. Carried forever, the length of a 100-slot list
     // (`artemis-oscillator-pro`'s "100 bars") was withheld on every bar though the last 998 are certain. The rule is
     // `witnessMask`'s own, asked with every such test of the tree as an uncertain place; a bar is withheld where BOTH rules withhold it
     // (each is a bound from above). Rail: `barIndexCounted.test.js`; Python twin: `ast_interpret.bar_index_mask`.
     const doubt = doubtOf(t)
-    const reached = unbounded && counted ? countedReach() : null
+    const reached = unbounded ? carried() : null
     let last = -Infinity
     for (let i = 0; i < n; i++) {
       if (doubt[i]) last = unbounded && last !== -Infinity ? last : i

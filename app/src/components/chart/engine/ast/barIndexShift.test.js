@@ -120,6 +120,8 @@ const PINE = {
   'the 6th rising bar after a warm-up': [['plot(ta.valuewhen(bar_index > 20 and close > open, high, 5))'], 'inv', 1],
   'the 3rd bar of a test true only early': [['plot(ta.valuewhen(bar_index < 40, close, 2))'], 'inv', 1],
   'two warm-ups in one count': [['plot(ta.valuewhen(bar_index > 20 or bar_index > 60, close, 3))'], 'inv', 2],
+  'two warm-ups in one count, the longer first': [['plot(ta.valuewhen(bar_index > 60 or bar_index > 20, close, 3))'], 'inv', 2],
+  'bars since a late warm-up': [['plot(ta.barssince(bar_index > 20 and close > open))'], 'inv', 1],
   'a source with its own warm-up': [['plot(ta.valuewhen(close > open, bar_index > 80 ? high : low, 2))'], 'inv', 1],
   'a count beside a plain warm-up': [['plot(ta.valuewhen(bar_index > 20, close, 9) + (bar_index > 60 ? 1 : 0))'], 'inv', 2],
   // ── everything else depends on D in a way no bar can vouch for ────────────────
@@ -594,9 +596,10 @@ describe('C45 · the fixture is not vacuous', () => {
   })
 })
 
-describe('⭐⭐ engine 140 · under `ta.valuewhen` a warm-up\'s doubt ends where the count does', () => {
+describe('⭐⭐ engine 140 · under a call with a memory a warm-up\'s doubt ends where the memory does', () => {
   const COUNTED = {
     'the 100th bar after a warm-up': 101, 'the 6th rising bar after a warm-up': 32, 'two warm-ups in one count': 64,
+    'two warm-ups in one count, the longer first': 64, 'bars since a late warm-up': 21,
     'a source with its own warm-up': 89, 'a count beside a plain warm-up': 61,
   }
   // the same bars with 500 before them, from the listing: what TradingView reads

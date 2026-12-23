@@ -8856,7 +8856,7 @@ function writtenOutPast(tree, max) {
  *  A plain recurrence's marker is made anew at each read (`resolveBindingInner`'s `buildMarker`) and changes an answer
  *  in one way only: its own past reads as `self` there and as the whole accumulator elsewhere. So where the past of no
  *  script name was read (`pastReads`), any plain name's build is the same; where one was, only that name's.
- *  Never for a read inside a call's frame, whose arguments are its own. */
+ *  Never served inside a call's frame, whose arguments are its own. */
 const WRITTEN_OUT_BEFORE = new WeakMap()
 function writtenOutBefore(bound, resolver) {
   const held = bound && resolver.frames.length === 0 ? WRITTEN_OUT_BEFORE.get(bound) : undefined
@@ -8866,7 +8866,7 @@ function writtenOutBefore(bound, resolver) {
   return hit || null
 }
 function noteWrittenOut(bound, resolver, { name, tok }, past) {
-  if (resolver.frames.length > 0 || writtenOutBefore(bound, resolver)) return
+  if (writtenOutBefore(bound, resolver)) return
   if (!WRITTEN_OUT_BEFORE.has(bound)) WRITTEN_OUT_BEFORE.set(bound, [])
   WRITTEN_OUT_BEFORE.get(bound).push({ builds: [...resolver.stateBuilds], past, name, tok })
 }

@@ -7627,16 +7627,16 @@ def bar_index_mask(tree: Any, bars: List[dict],
         return None
     wanted = {id(node): (node, sign) for node, sign in verdict["thresholds"]}
     found: List[tuple] = []
-    stack = [(tree, False, False, False)]
+    stack = [(tree, False, False)]
     seen = set()
     functions = TABLE[FUNCTIONS_SECTION]
     while stack:
-        node, nested, unbounded, counted = stack.pop()
+        node, nested, unbounded = stack.pop()
         if not isinstance(node, dict) or id(node) in seen:
             continue
         seen.add(id(node))
         if id(node) in wanted:
-            found.append((wanted[id(node)], nested, unbounded, counted))
+            found.append((wanted[id(node)], nested, unbounded))
         into = nested or node.get("type") in ("tf", "tf_live", "tf_merge", "sym")
         name = node.get("name")
         spec = functions.get(name) if node.get("type") == "call" and isinstance(name, str) else None
@@ -7645,11 +7645,10 @@ def bar_index_mask(tree: Any, bars: List[dict],
         # (``interpret.js::barIndexMask``)
         opened = unbounded or bool(spec is not None and spec.get("lookback") == SERIES_LOOKBACK
                                    and name not in _ANCHOR_RESET_CALLS)
-        counts = counted or (node.get("type") == "call" and name == "valuewhenOccurrence")
         args = node.get("args")
         if isinstance(args, list):
             for a in args:
-                stack.append((a, into, opened, counts))
+                stack.append((a, into, opened))
     if len(found) != len(wanted):
         return whole()
     mask = [0] * n
@@ -7657,7 +7656,7 @@ def bar_index_mask(tree: Any, bars: List[dict],
     root_reach = max_lookback(tree)
     inner = dict(o, chartClockSink=None)
     codes = set()
-    if any(nested or _reads_recurrence_binding(node) for (node, _sign), nested, _open, _counted in found):
+    if any(nested or _reads_recurrence_binding(node) for (node, _sign), nested, _open in found):
         return whole()
     # each test's uncertain bars, worked out once; and the walk over all of them (``interpret.js::barIndexMask``)
     doubts: Dict[int, List[int]] = {}
@@ -7675,7 +7674,7 @@ def bar_index_mask(tree: Any, bars: List[dict],
 
     walked: List[Optional[List[int]]] = [None]
 
-    def counted_reach() -> List[int]:
+    def carried() -> List[int]:
         if walked[0] is None:
             walked[0] = _witness_mask(tree, bars, inputs if inputs is not None else {}, budget, scalars,
                                       dict(o, chartClockSink=None, withheldBarsSink=None),
@@ -7683,16 +7682,16 @@ def bar_index_mask(tree: Any, bars: List[dict],
                                       lambda x: doubt_of(x, wanted[id(x)][1])) or [0] * n
         return walked[0]
 
-    for (node, sign), _nested, unbounded, counted in found:
+    for (node, sign), _nested, unbounded in found:
         first = node.get("type") == "series" and node.get("name") in FIRST_BAR_LEAVES
         reach = max(0, root_reach - max_lookback(node))
         code = ("bar-index:first-bar" if first else
                 "running-total:early-bars" if reads_running_total(node) else "bar-index:early-bars")
         doubt = doubt_of(node, sign)
-        # (engine 140) under a ``ta.valuewhen`` the doubt ends where its count does (``interpret.js::barIndexMask``): once
-        # enough certain bars follow the last uncertain one, no bar before them is read. A bar is withheld where BOTH rules
+        # (engine 140) under a call with a memory the doubt ends where the memory does (``interpret.js::barIndexMask``):
+        # ``ta.valuewhen`` once enough certain bars follow the last uncertain one, ``ta.barssince`` at a certain true. A bar is withheld where BOTH rules
         # withhold it.
-        reached = counted_reach() if unbounded and counted else None
+        reached = carried() if unbounded else None
         last = -math.inf
         for i in range(n):
             if doubt[i]:
