@@ -2,9 +2,9 @@
  "generatedBy": "app/src/components/chart/engine/__tests__/vendorHarness/vendorHarness.corpus.test.js",
  "scriptEngineVersion": 132,
  "dirs": [
-  "tests/fixtures/vendor/harness/grid-check-1-rddt-1d-2026-12-22.json",
-  "tests/fixtures/vendor/harness/grid-check-2-rddt-1d-2026-12-22.json",
-  "tests/fixtures/vendor/harness/grid-check-3-rddt-1d-2026-12-22.json",
+  "tests/fixtures/vendor/harness/grid-1-rddt-1d-2026-12-22.json",
+  "tests/fixtures/vendor/harness/grid-2-rddt-1d-2026-12-22.json",
+  "tests/fixtures/vendor/harness/grid-3-rddt-1d-2026-12-22.json",
   "tests/fixtures/vendor/harness/vw-w6-forin-matrix-rddt-1d-2026-11-16.json",
   "tests/fixtures/vendor/harness/vw-w6-forin-map-rddt-1d-2026-11-16.json",
   "tests/fixtures/vendor/harness/one-sided-gaussian-support-resistance-rate-loxx-rddt-1d-2026-11-14.json",
@@ -31,7 +31,7 @@
  },
  "results": [
   {
-   "file": "tests/fixtures/vendor/harness/grid-check-1-rddt-1d-2026-12-22.json",
+   "file": "tests/fixtures/vendor/harness/grid-1-rddt-1d-2026-12-22.json",
    "format": "harness-v1",
    "id": "grid-1-rddt-1d-2026-12-22",
    "script": "Grid Check 1",
@@ -45,7 +45,7 @@
    "ourNotes": []
   },
   {
-   "file": "tests/fixtures/vendor/harness/grid-check-2-rddt-1d-2026-12-22.json",
+   "file": "tests/fixtures/vendor/harness/grid-2-rddt-1d-2026-12-22.json",
    "format": "harness-v1",
    "id": "grid-2-rddt-1d-2026-12-22",
    "script": "Grid Check 2",
@@ -59,7 +59,7 @@
    "ourNotes": []
   },
   {
-   "file": "tests/fixtures/vendor/harness/grid-check-3-rddt-1d-2026-12-22.json",
+   "file": "tests/fixtures/vendor/harness/grid-3-rddt-1d-2026-12-22.json",
    "format": "harness-v1",
    "id": "grid-3-rddt-1d-2026-12-22",
    "script": "Grid Check 3",

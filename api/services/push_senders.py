@@ -20,7 +20,8 @@ WHAT EACH SENDS, AND WHEN
                 someone the member has blocked (whether or not blocking is switched on for reads: a stored block is a
                 "no"), never from a moderator-muted author, never about a held or removed post, never a chat event
                 the member is watching live. Throttled: one per member per conversation per
-                `COMMUNITY_CONVERSATION_SECONDS`, at most `COMMUNITY_HOURLY_MAX` per member per hour; the phone
+                `COMMUNITY_CONVERSATION_SECONDS`, at most `COMMUNITY_HOURLY_MAX` per member per hour, counted in
+                auth.db (`push_community_sends`) so every web process and every deploy shares ONE count; the phone
                 collapses a conversation's notifications into one (the tag). Opens the post (/community?thread=<id>)
                 or /community.
 
@@ -126,6 +127,14 @@ CREATE TABLE IF NOT EXISTS push_sender_events (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (sender, event_key)
 );
+-- The Community throttle's sends (one row per community notification SENT to a member, kept one hour). Keyed by the
+-- member, so account deletion purges it (account_purge._DIRECT_USER_TABLES, tombstone_sweep.AUTH_SWEEP).
+CREATE TABLE IF NOT EXISTS push_community_sends (
+  user_id      TEXT    NOT NULL,
+  conversation TEXT    NOT NULL,
+  sent_at      REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_push_community_sends_user ON push_community_sends (user_id, sent_at);
 """
 _ensured: set = set()
 
@@ -346,35 +355,57 @@ def on_wire_push(payload: dict) -> bool:
 
 # ── the Floor and its chat: Community replies and mentions ──────────────────────────────────────────────────────
 
-_throttle_lock = threading.Lock()
-_last_by_conversation: dict = {}   # (member, conversation) -> last sent (monotonic seconds)
-_sent_by_member: dict = {}         # member -> [sent times in the last hour]
+# ⛔ THE COUNT LIVES IN auth.db, NOT IN THIS PROCESS (2026-12-23, Lane E2). It was two dicts in memory: web runs
+# four processes (serve_dual: one leader, three followers) and restarts on every deploy, so a member could get four
+# notifications per conversation per window and four hourly caps, and every deploy reset them. One table, read and
+# written under one write lock (BEGIN IMMEDIATE), so two processes deciding about the same member at the same moment
+# cannot both pass. Wall-clock seconds (time.time()), the one clock every process shares; rows older than the hour
+# are pruned on every send.
+_THROTTLE_KEEP_SECONDS = 3600
 
 
 def _throttle_ok(member: str, conversation: str, now: Optional[float] = None) -> bool:
-    """One per member per conversation per window, and an hourly cap per member. Records the send when True."""
-    t = time.monotonic() if now is None else now
-    with _throttle_lock:
-        last = _last_by_conversation.get((member, conversation))
-        if last is not None and t - last < COMMUNITY_CONVERSATION_SECONDS:
-            return False
-        recent = [x for x in _sent_by_member.get(member, ()) if t - x < 3600]
-        if len(recent) >= COMMUNITY_HOURLY_MAX:
-            _sent_by_member[member] = recent
-            return False
-        recent.append(t)
-        _sent_by_member[member] = recent
-        _last_by_conversation[(member, conversation)] = t
-        if len(_last_by_conversation) > 20000:   # bounded: forget windows that have closed
-            for k in [k for k, v in _last_by_conversation.items() if t - v >= COMMUNITY_CONVERSATION_SECONDS]:
-                _last_by_conversation.pop(k, None)
-        return True
+    """One per member per conversation per window, and an hourly cap per member, shared by every process.
+    Records the send when True. Unreadable store = no (a notification is never worth an error)."""
+    t = time.time() if now is None else float(now)
+    member, conversation = str(member), str(conversation)[:200]
+    try:
+        with closing(_conn()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                last = conn.execute(
+                    "SELECT MAX(sent_at) FROM push_community_sends WHERE user_id=? AND conversation=?",
+                    (member, conversation)).fetchone()[0]
+                if last is not None and t - last < COMMUNITY_CONVERSATION_SECONDS:
+                    conn.execute("ROLLBACK")
+                    return False
+                recent = conn.execute(
+                    "SELECT COUNT(*) FROM push_community_sends WHERE user_id=? AND sent_at > ?",
+                    (member, t - 3600)).fetchone()[0]
+                if recent >= COMMUNITY_HOURLY_MAX:
+                    conn.execute("ROLLBACK")
+                    return False
+                conn.execute("INSERT INTO push_community_sends (user_id, conversation, sent_at) VALUES (?,?,?)",
+                             (member, conversation, t))
+                conn.execute("DELETE FROM push_community_sends WHERE sent_at < ?", (t - _THROTTLE_KEEP_SECONDS,))
+                conn.execute("COMMIT")
+                return True
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
+    except Exception as e:  # noqa: BLE001
+        _logger.warning("push senders: throttle unreadable (%s)", type(e).__name__)
+        return False
 
 
 def _reset_throttle_for_tests() -> None:
-    with _throttle_lock:
-        _last_by_conversation.clear()
-        _sent_by_member.clear()
+    try:
+        with closing(_conn()) as conn:
+            with conn:
+                conn.execute("DELETE FROM push_community_sends")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _display_name(user_id) -> str:

@@ -1733,8 +1733,11 @@ def _tf_minutes(code: Any) -> Optional[int]:
     return int(c) if c.isdigit() and int(c) > 0 else None
 
 
-#: a script that reads the days inside each bar (`bar.intrabars('D', ...)`)
-_INTRABARS_D = re.compile(r"""\bbar\s*\.\s*intrabars\s*\(\s*['"]D['"]""")
+#: ⭐⭐ (2026-12-22, set x X051) a period's return counted back (`bar.ta.periodReturn('M', 1)`): from the days inside each bar on a
+#: weekly or monthly chart, so 'D' is declared on every chart (`prelude.js::__periodBack`)
+_PERIOD_BACK_RX = re.compile(r"""\bperiodReturn\s*\([^,()]+,""")
+#: a script that reads the days inside each bar (`bar.intrabars('D', ...)`), itself or through a helper that does
+_INTRABARS_D = re.compile(r"""\bbar\s*\.\s*intrabars\s*\(\s*['"]D['"]|""" + _PERIOD_BACK_RX.pattern + r"""|\bseasonality\s*\(""")
 
 
 def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
@@ -1815,6 +1818,8 @@ def with_listed_reads(source: Any) -> Any:
             if code[m.start():m.start() + 3] == "bar" and m.group(1).upper() not in have and known(m.group(1)):
                 have.add(m.group(1).upper())
                 missing.append(m.group(1))
+        if key == "timeframes" and "D" not in have and any(code.startswith("periodReturn", m.start()) for m in _PERIOD_BACK_RX.finditer(no_comments)):
+            missing.append("D")
         if not missing:
             continue
         ids = ", ".join(f"'{x}'" for x in missing)

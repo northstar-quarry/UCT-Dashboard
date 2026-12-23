@@ -163,7 +163,7 @@ def test_the_closed_lane_computes_an_rs_column_on_the_closed_window(monkeypatch)
                         lambda bars, *a, **k: seen.append(len(bars)) or real(bars, *a, **k))
     stock = _forming(AAA, 150.0)
     bench = _forming(SPY, 260.0)
-    monkeypatch.setattr(ev, "closed_bar_index", lambda bars, tf, now: len(bars) - 2)
+    monkeypatch.setattr(ev, "closed_bar_index", lambda bars, tf, now, sym=None: len(bars) - 2)
     with ars.rs_pass(fetch_bars=_Store({"SPY": bench})):
         value, _trig, i = ev._evaluate_one_closed(_alert("rs_line.value"), stock, now_epoch=_FAR)
     assert i == len(stock) - 2
@@ -191,7 +191,7 @@ def test_the_cross_cycle_cache_serves_the_next_cycle_while_the_forming_close_mov
     real = rsm.compute_phase1_columns
     monkeypatch.setattr(rsm, "compute_phase1_columns",
                         lambda *a, **k: computes.append(1) or real(*a, **k))
-    monkeypatch.setattr(ev, "closed_bar_index", lambda bars, tf, now: len(bars) - 2)
+    monkeypatch.setattr(ev, "closed_bar_index", lambda bars, tf, now, sym=None: len(bars) - 2)
     results = []
     for tick, (px, bx) in enumerate(((150.0, 260.0), (151.5, 258.0), (149.0, 262.5))):
         monkeypatch.setattr(ars, "default_fetch_bars", _Store({"SPY": _forming(SPY, bx)}))

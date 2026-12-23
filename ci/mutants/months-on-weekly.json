@@ -42,8 +42,8 @@
    "id": "MW-5",
    "mutant": "another symbol's days are not fetched",
    "file": "app/src/components/chart/engine/dailyReadSupply.js",
-   "from": "return [...new Set([String(sym).toUpperCase(), ...others])]",
-   "to": "return [String(sym).toUpperCase()]",
+   "from": "return [...new Set([own, ...others])]",
+   "to": "return [own]",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMonthsOnWeekly.test.js",
    "expectRed": "another symbol by month"
   },

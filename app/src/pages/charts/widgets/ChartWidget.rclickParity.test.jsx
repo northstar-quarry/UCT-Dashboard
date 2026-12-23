@@ -55,6 +55,7 @@ let api
 let optsLog
 const loc = { current: null }
 function Where() { const l = useLocation(); useEffect(() => { loc.current = l }); return null }
+const board = { mainChartKey: null, chooseMainChart: vi.fn(() => true) }
 function Wrap({ initialOpts }) {
   const [opts, setOpts] = useState(initialOpts)
   const [groupSyms, setGroupSyms] = useState({ A: 'NVDA', B: 'AMD', C: null, D: null })
@@ -68,6 +69,7 @@ function Wrap({ initialOpts }) {
     aiSearchBus: { subscribe: () => () => {}, request: () => false },
     activeChartRef: { current: null },
     chartApiById,
+    ...board,
   }
   return (
     <MemoryRouter initialEntries={['/charts']}>
@@ -104,7 +106,7 @@ function openMenu() {
 }
 const chartPlan = (host, action) => planOps(collectTargets(host, ['chart']), [{ action, target: 'w1', args: {} }], {}, { surface: 'charts' })
 
-beforeEach(() => { optsLog = []; sent.calls = []; captured.props = null; loc.current = null })
+beforeEach(() => { board.mainChartKey = null; board.chooseMainChart.mockClear(); optsLog = []; sent.calls = []; captured.props = null; loc.current = null })
 
 test('C1-176: widget.sendToJournal sends exactly what the right-click "Send to Journal" sends, to the same default place', async () => {
   render(<Wrap initialOpts={{ tf: 'D' }} />)
@@ -189,5 +191,24 @@ test('C1-061: a watermark never moved by hand is a no-op that writes nothing', a
   const plan = chartPlan(hostOf(), 'chartMenu.resetWatermark')
   expect(plan.noops.join(' ')).toMatch(/already in its default place/)
   expect(screen.getByTestId('chart-sym').textContent).toBe('NVDA')
+  expect(optsLog).toEqual([])
+})
+
+test('the main chart is marked and offers no switch; another chart offers "Use as my main chart"; a lone chart neither', () => {
+  const row = () => openMenu().querySelector('[data-menu-id="main-chart"]')
+  const show = (key) => { cleanup(); board.mainChartKey = key; render(<Wrap initialOpts={{ tf: 'D' }} />) }
+  show(null)
+  expect(row()).toBeNull()
+  expect(screen.queryByTestId('main-chart-mark')).toBeNull()
+  show('w1')
+  expect(row()).toBeNull()
+  expect(screen.getByTestId('main-chart-mark')).toHaveTextContent('Main')
+  show('w2')
+  expect(screen.queryByTestId('main-chart-mark')).toBeNull()
+  const pick = row()
+  expect(pick).toHaveTextContent('Use as my main chart')
+  act(() => pick.click())
+  expect(board.chooseMainChart).toHaveBeenCalledWith('w1')
+  expect(screen.getByText('This is now your main chart. Every other chart follows it.')).toBeInTheDocument()
   expect(optsLog).toEqual([])
 })

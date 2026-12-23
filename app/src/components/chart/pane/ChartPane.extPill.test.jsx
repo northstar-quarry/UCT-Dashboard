@@ -58,3 +58,12 @@ test('flipping it writes over what the chart shows, so nothing else on the chart
   expect(written.extendedHoursShading).toBe(true)
   expect(written.background).toBe('#123456')          // the account's background, not the default one
 })
+
+test('a host that forces every hour on (an after-hours trade replay) shows no switch; one that does not keeps it', () => {
+  const at = (forced) => render(<ChartPane sym="NVDA" tf="5" stored={null} onTfChange={() => {}} stockChartProps={{ forceExtendedHours: forced }} />)
+  const { unmount } = at(true)
+  expect(screen.queryByRole('button', { name: 'RTH' })).toBeNull()
+  unmount()
+  at(null)
+  expect(pill().regular).toBeInTheDocument()
+})

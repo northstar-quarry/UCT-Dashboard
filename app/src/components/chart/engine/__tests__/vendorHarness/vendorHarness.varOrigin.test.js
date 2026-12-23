@@ -58,8 +58,9 @@ describe('vw-bar-origin-rddt-5 — off the listing, no prehistory: withheld by n
     for (const t of ['O07_first_bar_time_in_days', 'O03_bars_seen_by_a_var_counter', 'O04_bar_index_minus_counter_MUST_BE_MINUS_1']) {
       expect(plot(t).withheldBy, t).toBe('var-origin:window')
     }
-    expect(plot('O05_bar_index_where_isfirst_was_true').withheldBy).toBe('var-origin:bars')
-    expect(codesIn(ours)).toEqual(expect.arrayContaining(['var-origin:window', 'var-origin:bars']))
+    // written only on the symbol's first bar, which this chart does not hold: no bar of it can be known
+    expect(plot('O05_bar_index_where_isfirst_was_true').withheldBy).toBe('var-origin:window')
+    expect(codesIn(ours)).toContain('var-origin:window')
   })
 
   it('every value still drawn is TradingView\'s', () => {

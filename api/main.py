@@ -12264,6 +12264,21 @@ async def lifespan(app: FastAPI):
             print("[startup] group fundamentals and breadth registered (evening ticks 20:20-23:50 ET, boot +10 min)")
         except Exception as e:
             print(f"[startup] group fundamentals and breadth registration failed (non-fatal): {e}")
+        # THE TERMINAL'S SLOW PANELS, KEPT FRESH OVERNIGHT (2026-12-22): RATES, AUCT, MNA, IDXC, DVD, EEHSC, MKTH, ERNSC and
+        # SETH rebuilt only when a member opened them, so the next visitor could read month-old figures. One panel is asked
+        # every ten minutes of the night, chosen by the clock (a restart loses nobody's turn); each module's own rule decides
+        # whether anything is built, on its own thread (api/services/terminal_refresh.py). Rail: tests/test_terminal_refresh.py.
+        _boot_mark("terminal-refresh")
+        try:
+            from api.services import terminal_refresh as _term_refresh
+            _scheduler.add_job(_term_refresh.tick,
+                               trigger=CronTrigger(hour=_term_refresh.CRON_HOURS_ET, minute=_term_refresh.CRON_MINUTES,
+                                                   timezone=_ET),
+                               id="terminal_refresh_night", max_instances=1, coalesce=True,
+                               misfire_grace_time=300, replace_existing=True)
+            print("[startup] Terminal overnight refresh registered (every 10 min, 20:20-06:50 ET, one panel a tick)")
+        except Exception as e:
+            print(f"[startup] Terminal overnight refresh registration failed (non-fatal): {e}")
     else:
         print("[startup] APScheduler skipped -- lock held by another uvicorn worker (multi-worker mode)")
 
@@ -13545,6 +13560,8 @@ from api.routers import web_push as web_push_router  # noqa: E402  (BRK-04, dark
 app.include_router(web_push_router.router)
 from api.routers import app_push as app_push_router  # noqa: E402  (iOS app PR-8, dark)
 app.include_router(app_push_router.router)
+from api.routers import notification_kinds as notification_kinds_router  # noqa: E402  (Lane E2: the kinds switches on web + desktop)
+app.include_router(notification_kinds_router.router)
 from api.routers import device_login as device_login_router  # noqa: E402  (iOS app PR-10, dark)
 app.include_router(device_login_router.router)
 from api.routers import app_extensions as app_extensions_router  # noqa: E402  (iOS/Android lane X11: widgets + share)

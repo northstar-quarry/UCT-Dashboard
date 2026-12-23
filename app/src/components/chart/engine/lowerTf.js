@@ -68,6 +68,8 @@
 //     TradingView's does: a bar counter, `barstate.*`, a recurrence, a nested
 //     request — its value depends on where the series starts, and ours starts
 //     later than TradingView's).
+//   * `lower-tf:series-unproven` — with the gate on, a child that reads anything but `close`: of our
+//     bars' prices only the closes agree well enough with TradingView's (`lowerTfProven.js`).
 //
 // ── WHERE THE BARS COME FROM ─────────────────────────────────────────────────────
 //   In the product: the chart's OWN ticker at the store timeframe
@@ -100,7 +102,7 @@ import { etClockAt } from '../indicators.js'
 import { tradingViewCloseMinute, SESSION_OPEN_MINUTE } from '../../../lib/marketClock/tradingViewSession.js'
 import { interpret, isoDay, maxLookback, tfBucket } from './ast/interpret.js'
 // ⭐ W5-T2 — the gate through its leaf seam: the flag itself is read at the door (`lowerTfGate.js`)
-import { lowerTfServingEnabled } from './lowerTfServing.js'
+import { lowerTfServingEnabled, lowerTfCodeUnproven } from './lowerTfServing.js'
 import { boundAtInputs } from './knobBind.js'
 
 /** Why a lower-timeframe request is not served — one code per sentence, so a
@@ -122,6 +124,8 @@ export const LOWER_TF_REFUSAL = Object.freeze({
   // ⭐ e98 (owner ruling 2026-11-26) — a child reading `volume` once the gate is on: a definition difference
   // (`LOWER_TF_VOLUME_DEFINITION`), withheld by name, never served
   VOLUME_DEFINITION: 'lower-tf:volume-definition',
+  // ⭐ "closes only" (`lowerTfProven.js`) — a child reading anything but `close` once the gate is on
+  SERIES_UNPROVEN: 'lower-tf:series-unproven',
   // decided per BINDING (`resolveLowerTf`), never at the translate door:
   FRAMED: 'lower-tf:framed',
   NO_BARS: 'lower-tf:no-bars',
@@ -266,6 +270,13 @@ export function lowerTfRefusal({ code, base, lookahead = false, other = null, ar
         + '`vw-lower-tf-spy-1d-2026-09-30`); it is not served until a stored '
         + '`/api/bars/<ticker>?tf=15` payload has been compared with TradingView\'s 15-minute '
         + 'bars for the same sessions (`storeIntradayAgreement`)' }
+  }
+  // ⭐⭐ "closes only" — the gate is on, and OUR bars at this timeframe are still not good enough (`lowerTfCodeUnproven`)
+  const unproven = lowerTfCodeUnproven(c)
+  if (unproven) {
+    return { code: LOWER_TF_REFUSAL.STORE_UNMEASURED,
+      why: `${LOWER_TF_REFUSAL.STORE_UNMEASURED}: ${shown} is below this chart's timeframe, so it reads our `
+        + `intraday bars at that timeframe, and ${unproven}` }
   }
   return null
 }
@@ -509,6 +520,7 @@ export function lowerTfWindowsOf(def, chartTf, chartBarCount) {
   if (!own(LOWER_TF_CHART_WITNESS, tf) || !LOWER_TF_CHART_WITNESS[tf]) return []
   const best = new Map()
   for (const code of lowerTfCodesOf(def)) {
+    if (lowerTfCodeUnproven(code)) continue
     const plan = lowerTfFetchPlan(code, Math.max(0, chartBarCount || 0) * sessionsPerChartBar(tf),
       LOWER_TF_REACH_ALLOWANCE)
     if (!plan) continue

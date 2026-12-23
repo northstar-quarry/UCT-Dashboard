@@ -14,6 +14,12 @@ Only for asks of `MIN_PARTS` up to the big-ask line (`output_budget.BIG_ASK_PART
 and its unbuilt parts are named by the big-ask path ("Not added yet", `output_budget.next_parts`), never here. A NEW build
 only: an edit has its own program, and a picture's parts are in the picture (`picture_parts`).
 Kill switch: `DOOR_PARTS_CHECKLIST=off`. Never raises.
+
+(2026-12-22) A wording miss alone is not a finding any more: on 57 measured firings about 46 were parts the draft already
+built, missed because the part's words were a behaviour, a colour or a span of time. The part must also name something a
+program declares (an output or drawing kind, a setting, an alert, a read, a study) that this program has none of
+(`ask_part_evidence.absent`); any other part is left to the build and costs no repair. `DOOR_PART_MISSING_STRICT=off`
+restores the wording test alone.
 """
 from __future__ import annotations
 
@@ -21,7 +27,7 @@ import os
 import re
 from typing import Any, List
 
-from api.services import output_budget
+from api.services import ask_part_evidence, output_budget
 
 PARTS_ENV = "DOOR_PARTS_CHECKLIST"
 #: fewer parts than this is one thing asked, with no list to keep
@@ -111,7 +117,9 @@ def missing(source: Any, message: Any, prior: Any = None, picture: Any = None) -
         parts = checklist(message, prior, picture)
         if not parts or not isinstance(source, str) or not source.strip():
             return []
-        code = _COMMENT.sub(" ", source).lower()
+        cut = _COMMENT.sub(" ", source)
+        code = cut.lower()
+        strict = ask_part_evidence.on()
         words = [_words(p) for p in parts]
         out: List[Any] = []
         for k, part in enumerate(parts):
@@ -122,10 +130,15 @@ def missing(source: Any, message: Any, prior: Any = None, picture: Any = None) -
             # a name the program spells by its initials: "Chaikin money flow" is `cmf`
             if re.search(r"\b" + "".join(w[0] for w in words[k]) + r"\b", code):
                 continue
+            # (2026-12-22) ...and only a part that names something a program declares, which this one has none of
+            lacks = ask_part_evidence.absent(part, cut) if strict else []
+            if strict and not lacks:
+                continue
             detail = ("" if out else "Every part the member listed is built in this turn as its own output, drawing or "
                                      "setting; one that cannot be built here goes in `not_built`, by its name.")
-            out.append(Finding("part-missing", part, f"the part \"{part}\" the member asked for is not in the build",
-                               detail=detail))
+            what = f": the program has no {' and no '.join(lacks[:2])}" if lacks else ""
+            out.append(Finding("part-missing", part,
+                               f"the part \"{part}\" the member asked for is not in the build{what}", detail=detail))
             if len(out) >= MAX_FINDINGS:
                 break
         return out
