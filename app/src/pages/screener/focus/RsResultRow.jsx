@@ -18,10 +18,10 @@ import { fmtPrice, fmtChg } from './rowNumbers'
 import focus from './FocusScreener.module.css'
 import styles from './RsScreens.module.css'
 
-const RsResultRow = memo(function RsResultRow({ r, i, sel, price, chg, onRadar, onSelect, hubProps, showCompany, spark, hasPlace, place, caption, tag }) {
+const RsResultRow = memo(function RsResultRow({ r, i, sel, price, chg, onRadar, onSelect, hubProps, showCompany, spark, hasPlace, place, caption, tag, idBase = 'focus' }) {
   const lead = leadOf(r)
   return (
-    <div id={`focus-opt-${r.ticker}`} role="option" aria-selected={sel}
+    <div id={`${idBase}-opt-${r.ticker}`} role="option" aria-selected={sel}
       data-index={i} data-testid={`focus-row-${r.ticker}`} data-rs-row=""
       className={`${focus.row} ${styles.row} ${hasPlace ? styles.rowPlaced : ''} ${sel ? focus.rowSel : ''}`}
       onClick={() => onSelect(i)} {...(hubProps || {})}>

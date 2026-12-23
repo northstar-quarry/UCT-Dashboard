@@ -87,7 +87,7 @@ const yesterdayIso = () => { const d = new Date(); return _addDays(`${d.getFullY
 
 const hashOf = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36) }
 
-export default function HistoryScanResults({ scanKey, scanName, spec, date, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null, onToday, onDate = null, earliest = null }) {
+export default function HistoryScanResults({ scanKey, scanName, spec, date, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, bare = false, onCount = null, onToday, onDate = null, earliest = null }) {
   const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef, replayCutoff, replayOrigin, exitReplay, startReplayAt } = useWorkspace() || {}
   const widgetId = useId()
   const run = useAsOfRun(spec, date)
@@ -98,7 +98,7 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   const crit = useMemo(() => historyCriteriaColumns(spec, metaByKey || {}), [spec, metaByKey])
   const scanColumns = useMemo(() => scanColumnsFor(crit, rows), [crit, rows])
   const defaultColCfg = useMemo(() => historyDefaultCols(spec, crit), [spec, crit])
-  useEffect(() => { onCount?.(result && !result.refused ? symbols.length : null) }, [result, symbols.length, onCount])
+  useEffect(() => { onCount?.(result && !result.refused ? symbols.length : null, result?.total ?? null) }, [result, symbols.length, onCount])
 
   // ── the banner under the title: what this is, which day, how many matched (owner 12-03: "a lot simpler").
   // The fine print (SEC timing, today's classification, still-listed universe, the next-session entry) stays one
@@ -238,7 +238,8 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
       <div className={styles.wrap}>
         {body ? (
           <>
-            <div className={styles.head}>{titleBefore}<span className={styles.headTitle}>{scanName || 'Scan'}</span>{titleAfter}</div>
+            {/* `bare`: the host names the scan itself (a Screener list has it in its title row) */}
+            {!bare && <div className={styles.head}>{titleBefore}<span className={styles.headTitle}>{scanName || 'Scan'}</span>{titleAfter}</div>}
             {banner}
             {body}
           </>

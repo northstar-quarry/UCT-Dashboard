@@ -111,6 +111,15 @@
 .cardBody :global(.tile-card),
 .cardBody > div > section { background: transparent; border: 0; box-shadow: none; }
 .kicker { font-size: 12px; color: var(--text-muted, #a9a59b); margin-bottom: 6px; }
+/* Lane AL (round 3, #10): the watchlist card's first line, a name or the list switcher, one fixed height either way. */
+.wlHead { display: flex; align-items: center; height: 24px; }
+.wlPick {
+  height: 24px; max-width: 100%; padding: 0 22px 0 0; border: 0; border-radius: 0;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a9a59b' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 4px center;
+  -webkit-appearance: none; appearance: none;
+  color: var(--text, #ededed); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.wlPick:focus-visible { outline: 2px solid var(--m-accent, var(--ut-gold)); outline-offset: 2px; }
 .lead { margin: 0; font-size: 15px; line-height: 1.45; color: var(--text, #ededed); }
 .muted { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-muted, #a9a59b); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
