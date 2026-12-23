@@ -17856,6 +17856,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const forBoundMovedBy = (toIr, body) => {
     const reads = new Set()
     const heap = new Set()
+    // ⭐ engine 147 — the names of the record fields it reads: a write to a field of another name cannot move it
+    const fields = new Set()
     // the names of the arrays the bound reads; `null` once one is not private
     let boundArrayNames = new Set()
     // ⭐ (review H2d) a bound with an effect of its own runs before EVERY pass in
@@ -17875,8 +17877,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (boundArrayNames && isPrivateArrayName(nm)) boundArrayNames.add(nm)
         else boundArrayNames = null
         if (!effect && arrayWrites(n.fn) !== 'none') effect = `the bound itself changes an array (\`${n.fn}\`)`
-      } else if (n.kind === EXPR.FIELD) heap.add('field')
-      else if (n.kind === EXPR.OBJECT_OP) {
+      } else if (n.kind === EXPR.FIELD) {
+        heap.add('field')
+        fields.add(n.name)
+      } else if (n.kind === EXPR.OBJECT_OP) {
         heap.add('object')
         if (!effect && !/\.get_|^any\.get_/.test(String(n.fn))) effect = `the bound itself runs a drawing operation (\`${n.fn}\`)`
       } else if (n.kind === EXPR.CALL) {
@@ -17894,6 +17898,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (effect) return effect
     if (!reads.size && !heap.size) return null
     const touches = (what) => heap.has('*') || heap.has(what)
+    const writesBoundField = (n) => n.kind === STMT.FIELD_SET && (heap.has('*') || fields.has(n.name))
     // an array change that can reach what the bound reads: any, except a write
     // through a name other than the bound's arrays' where one side is PRIVATE
     // (`isPrivateArrayName`): the written array is reachable only by its own
@@ -17929,7 +17934,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (Array.isArray(n)) { for (const x of n) walk(x, depth + 1); return }
         if ((n.kind === STMT.ASSIGN && reads.has(n.slot))
           || (n.kind === STMT.DESTRUCTURE && (n.slots || []).some((s) => reads.has(s)))
-          || (n.kind === STMT.FIELD_SET && touches('field'))
+          || writesBoundField(n)
           || changesBoundArray(n)
           || (n.kind === EXPR.OBJECT_OP && touches('object'))
           || (n.kind === EXPR.CALL && fnMayMoveBound(n.fn, seen))) { moves = true; return }
@@ -17950,8 +17955,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         why = `the body writes \`${(slots[n.slot] && slots[n.slot].name) || 'a name the bound reads'}\``
       } else if (n.kind === STMT.DESTRUCTURE && (n.slots || []).some((s) => reads.has(s))) {
         why = 'the body writes a name the bound reads'
-      } else if (n.kind === STMT.FIELD_SET && touches('field')) {
-        why = 'the body writes a field and the bound reads one'
+      } else if (writesBoundField(n)) {
+        why = 'the body writes a field the bound reads'
       } else if (changesBoundArray(n)) {
         why = `the body changes an array (\`${n.fn}\`) and the bound reads one`
       } else if (n.kind === EXPR.OBJECT_OP && touches('object')) {
