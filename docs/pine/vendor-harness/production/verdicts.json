@@ -1,6 +1,6 @@
 {
  "generatedBy": "app/src/components/chart/engine/__tests__/vendorHarness/vendorHarness.corpus.test.js",
- "scriptEngineVersion": 142,
+ "scriptEngineVersion": 143,
  "dirs": [
   "tests/fixtures/vendor"
  ],
@@ -12,7 +12,7 @@
   "declined": 0,
   "gated": 0,
   "runtimeDrawn": 0,
-  "hostRefused": 646,
+  "hostRefused": 648,
   "reachedRuntime": 0,
   "declines": {},
   "strategy": {
@@ -28,6 +28,322 @@
  },
  "libraryStore": [
   {
+   "path": "AustrianTradingMachine/LibProf/1",
+   "sha256": "e1d88f391d9b5136699180b0b9aebbe3e8c79355284390435c246ffe9a353c18"
+  },
+  {
+   "path": "AustrianTradingMachine/LibVolm/3",
+   "sha256": "b90784932ad622eabf74c3816df0a717bd177cc093835d04689d8c69df5381c5"
+  },
+  {
+   "path": "AustrianTradingMachine/LibWght/2",
+   "sha256": "3c37eae3ecd43ff32e37a01aedfc1f6c10184a4e778c258c7a841c0e60b6fcb4"
+  },
+  {
+   "path": "BarefootJoey/AstroLib/1",
+   "sha256": "7ec6edd868292b9c85df535d4f96dc3d8ce7c3a6be57eb148c3a427e61945dd8"
+  },
+  {
+   "path": "ClassicScott/MyMovingAveragesLibrary/4",
+   "sha256": "20c74fbcf774565e41f83aad50c18bb17e4bb8cb2de1d9d552658c81bae8b7be"
+  },
+  {
+   "path": "ClassicScott/MyVolatilityBands/7",
+   "sha256": "34b2b9b900dafeec116b5452c2cff31ef5d36d4e870fbf98142e974308f22195"
+  },
+  {
+   "path": "CoffeeshopCrypto/CSCMultiTimeframeTools/1",
+   "sha256": "73ce4718a5347d2fbb594b8b18a2f4999e468efbf3f7aae710441fbc875d75ce"
+  },
+  {
+   "path": "Cometreon/Cometreon_Public/1",
+   "sha256": "01e6f16c358db5442d8c1fb33c35f4dbce2709911e6e657f3e84e76253a9236b"
+  },
+  {
+   "path": "DevLucem/ZigLib/1",
+   "sha256": "9d78cfa7e92eaa3e403eb905a0ae28ee0f97e578e8a1ca659b29be209cae9baf"
+  },
+  {
+   "path": "DskyzInvestments/DafeRCMLib/1",
+   "sha256": "fb34f6b79ec1064ad21c750b5500140ed9322345a8126e4bb00af73cd31ec030"
+  },
+  {
+   "path": "DskyzInvestments/DafeVisLib/1",
+   "sha256": "f906f1d1c3e20aabfa1c9931b8ace4d9b538cadfa4b5da86f3006baed483e668"
+  },
+  {
+   "path": "DskyzInvestments/MarketStructureLib/1",
+   "sha256": "e0e71cd68579efe841bab14a8afda4765f1430a2d6bbac04fc6abe70e00240e4"
+  },
+  {
+   "path": "Electrified/Color/9",
+   "sha256": "828c5a4384486085a369f84ced2f3c0ac396edd834b088cf3a6b1a0eb3f21f57"
+  },
+  {
+   "path": "Electrified/DailyLevels/12",
+   "sha256": "e5263d762b29b6fa827550acd3bb9afc9e4342232cdfaa28677c23b63fe8ec17"
+  },
+  {
+   "path": "Electrified/DataCleaner/11",
+   "sha256": "561e912befc46eaa057f6f57d186f20c4512bfe9b9ab46f5725b3880de630a34"
+  },
+  {
+   "path": "Electrified/DataCleaner/5",
+   "sha256": "fb9435ef1694928bd551d1968162b61b9cd47c74a725c92b8f7d1791afb5ec29"
+  },
+  {
+   "path": "Electrified/SessionInfo/10",
+   "sha256": "0ddc737f95d4139008a41df27be9bf51ec9b0ccf55923e9675ed8feb449a6473"
+  },
+  {
+   "path": "Electrified/SessionInfo/9",
+   "sha256": "3c2562fc67a4523388fab9b363d7e4d52e46e552a3eec65113e94aea31acbbd9"
+  },
+  {
+   "path": "Electrified/Time/7",
+   "sha256": "ea69011b4ef234d5a0a1fd215bac166ad309e097ba8a94413ffab6db35153c44"
+  },
+  {
+   "path": "Fontiramisu/fontilab/12",
+   "sha256": "2f436792fe6ef0b6cb93a5780e37ba6efa6575139ddf6277a5669d2122f50676"
+  },
+  {
+   "path": "Fuwn/StringToNumber/1",
+   "sha256": "4ecddd563657a0777b05077a08617631c15c48ac0259fe500c259f08d5eaa1b2"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/BinaryInsertionSort/1",
+   "sha256": "6710ded55378cd6fd7b61cad3c2c3847b8deae5cfc50c925e574bf24d75bd4c9"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/FibRatios/1",
+   "sha256": "779cd54734847b45ea8358adb6d77418df14b33de476ab64980d54e22a59c62e"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/HSupertrend/2",
+   "sha256": "449b5ac41f121221b586e75df9a6b1be02f8cdb446a4a5e10963fff216b6ad8c"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/_matrix/5",
+   "sha256": "aa67d9f92401e1cd0bff3516f943ce70c9d1adef86c40bab2e2d4e866167fbba"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/arraymethods/1",
+   "sha256": "35e86bd9163afdc2f44d51dcd3e3d1b23b01a2b054ce88a1e6599e9a6eb7bda2"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/arrays/1",
+   "sha256": "6e40c085b333b411cc180447d5a38ffab1316ab6e4bf872f90f612151bb3f30d"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/arrayutils/10",
+   "sha256": "0b64cd18b0f55ba67c482e7a292103e2ea89f4d298a90576f0bd1e1e2697af53"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/customcandles/2",
+   "sha256": "2db5f41fcd39862de933a7432dbcb36e5c133e12310c996f7c2f5532162aa427"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/eHarmonicpatternsExtended/6",
+   "sha256": "ab7f5486125b6a230490f0bda64a5e3f668263b903bb01000b1039c2bcd6b5a9"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/eHarmonicpatternsLogScale/1",
+   "sha256": "0897e7aae66dbde03f98f37087277a8bde160cf4137bf6e82c8b9147934de417"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/eHarmonicpatternsLogScale/2",
+   "sha256": "40d3b348aa8f1780d33b39bfcaf14a3e6468d6a3b65b06cd11ba4275625aa07e"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/enhanced_ta/10",
+   "sha256": "59fd074dd773b5ac6d373afc2b282d3beb9b393fe8ef27aa95159ab49d2bce29"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/enhanced_ta/8",
+   "sha256": "59fd074dd773b5ac6d373afc2b282d3beb9b393fe8ef27aa95159ab49d2bce29"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/rzigzag/10",
+   "sha256": "eb75b064d1e1db5a6067bd0387489f68b5b61c589bc95b0bfe9dc9ce77c3ad38"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/supertrend/4",
+   "sha256": "ef66534ba5fa0798a616762dde85f84a918c1f6c9e9cdca05bcae5b1065942fe"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/ta/1",
+   "sha256": "59eefe323d54153c94a26f353b0a12bd3336c097ff93285712bf1fcaeb6d21b1"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/utils/1",
+   "sha256": "8f41ecb0c59e4fa3437b4f6ddc3e29ba625f0f1960a34c20a3abef33205de225"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/zigzag/14",
+   "sha256": "06b427add0dc6299e2e9ef0abb2c95c632d65c6162dbe8a0c1186f015976de2a"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/zigzag/2",
+   "sha256": "276df190fec3f839fe91ca3e377968da17513b2fbcbb0dd52a5698dc5a45a8dd"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/zigzag/3",
+   "sha256": "eeb466424f12656a9fb5cbfa79210cdf6ae1069d6d8155ae7b51196c7fedbc3c"
+  },
+  {
+   "path": "HeWhoMustNotBeNamed/zigzag/5",
+   "sha256": "b0476dedb8d2131d6f3212aaf2e35e3166f97d6a3913bb26c6f9054a9980ae16"
+  },
+  {
+   "path": "HoanGhetti/SimpleTrendlines/5",
+   "sha256": "a06bec5bc42bba29b0f688fa8d2d4c14ca25ce1045974afc2a08b9e4e1be413a"
+  },
+  {
+   "path": "LucF/ta/2",
+   "sha256": "f3d6f9ed4b5fd2ae9fa20f6466ea3f43837418fb4683995cc10458176b095e4b"
+  },
+  {
+   "path": "LucF/ta/3",
+   "sha256": "fd8700f8e3801d1b80b49cf093a169db849fc379ce7ddd0e36c3d13d02ca50ca"
+  },
+  {
+   "path": "MUQWISHI/CandlestickPatterns/3",
+   "sha256": "cc315c55f83ba4874af9d6e6bb88a8e0451b9369ebe74cfc61669cb92a15d2b7"
+  },
+  {
+   "path": "MUQWISHI/colorLab/2",
+   "sha256": "5f09fa613a7d2e27c3f05024b3c847a006b3d754cd49709506411e35786f05cb"
+  },
+  {
+   "path": "Marceeelll/JapaneseCandlestickPatterns/1",
+   "sha256": "e39acb41ec36d6407adf470da281283bfc2d04df4440ff8c8c302965aca12514"
+  },
+  {
+   "path": "NeuralMarkets/NeuralMarketsNetworkToolkit/1",
+   "sha256": "ba1cead1791c8873b06aab5b4056997ecbc1ec49abf998663ece5384831e628b"
+  },
+  {
+   "path": "PineCoders/ConditionalAverages/1",
+   "sha256": "5c3741cbb42ec787c63d7af6f13b81bb18a49bbaf785decefcb0b4658d6840bf"
+  },
+  {
+   "path": "PineCoders/VisibleChart/4",
+   "sha256": "1f0c5abca229f3784141273a56b091fe91e2163041e3e3c527016f2a30c17db0"
+  },
+  {
+   "path": "PineCoders/VisibleChart/5",
+   "sha256": "9dd67f12a98a7ff67e3e34a180ee6c0f5b406033d7920053646b44dbbc5c138e"
+  },
+  {
+   "path": "QuantNomad/fsl_futures/5",
+   "sha256": "cdd1369d24ddc2c3c41607aa531b5f90fa84d45069a503bc1f542d90ae475327"
+  },
+  {
+   "path": "RicardoSantos/ColorExtension/4",
+   "sha256": "1c6b8f1204877dabcc2439e200a41b87f0c94fa68ef4d8faf0f92e8671cc177d"
+  },
+  {
+   "path": "RicardoSantos/FunctionZigZagMultipleMethods/1",
+   "sha256": "4e31829f6117b630c3107be6c38bf0e4f25ee78db7f60d479a17b18e0aa37d99"
+  },
+  {
+   "path": "RicardoSantos/HarmonicPattern/3",
+   "sha256": "e8c12049940f5d83e87282bb21ed9f5f8084ddf448f8cc08dd7760f5b3b08670"
+  },
+  {
+   "path": "RicardoSantos/MathOperator/2",
+   "sha256": "97d1e2dbc5f534e7ff42b78b11c7f292f38645971a2ce0b40b0e52f1136331dc"
+  },
+  {
+   "path": "SimpleCryptoLife/HighTimeframeSampling/4",
+   "sha256": "31c617148a0ac99f68c249a253381b3334c1c91f74d6ed7f3c9d067c2a558d99"
+  },
+  {
+   "path": "SimpleCryptoLife/Labels/2",
+   "sha256": "c92229e7b4321d813bb53931b31d6898aa350a960acdc23e3849cb3fb5a24c1c"
+  },
+  {
+   "path": "SimpleCryptoLife/LibraryTimeframeHelper/1",
+   "sha256": "361fc40cafd904b88979fa0bfc12bc3fcd59b6b0cdea74ad465d056fa36ca86d"
+  },
+  {
+   "path": "SimpleCryptoLife/SignificantFigures/1",
+   "sha256": "d49db9c4131fa31ce9d50363eb247422f9a60aba39088d6ad4290791360d7ca8"
+  },
+  {
+   "path": "SimpleCryptoLife/SignificantFigures/4",
+   "sha256": "b516c2ec414d9bbc340a690fb9133f582b8795e2bd48c91064d4a90e919267b1"
+  },
+  {
+   "path": "SpinTrades/TheStratGrammar/1",
+   "sha256": "47758edcfa7400263bd4e12a5b29d2c7c97def48257ed6572741349279c9e783"
+  },
+  {
+   "path": "TFlab/AlertSenderLibrary_TradingFinder/1",
+   "sha256": "cbd1866921f1fa1db5d54efc553afff54c4bee65d181efc01a87c4ba89bf93ff"
+  },
+  {
+   "path": "TFlab/Correlation_HeatMap_Matrix_Data_TradingFinder/1",
+   "sha256": "9f73b31b4b4eefaf916292c531791dcde4234176884822c447546d93bcab8f22"
+  },
+  {
+   "path": "TFlab/Dark_Light_Theme_TradingFinder_Switching_Colors_Library/1",
+   "sha256": "ed7018aeb3f3fca4acc3890b65cc720536edf1134ab542c25d624f252fc86d94"
+  },
+  {
+   "path": "TFlab/FVGDetectorLibrary/1",
+   "sha256": "68732c57d5f773658b41c7b8a292a855bc65b84f7b4f98c66e2d63af8d92f5f4"
+  },
+  {
+   "path": "TFlab/FVGDetectorLibrary/3",
+   "sha256": "a66bfa889b2a7786f1cf47a3a7dd7c37b8d61eb3abbec9b5269ab74af8002cd8"
+  },
+  {
+   "path": "TFlab/LiquidityFinderLibrary/1",
+   "sha256": "8b155bdfaeb00cc04a050b0f5cf0a14863e323d3a4c59db43bda3e79d1378a08"
+  },
+  {
+   "path": "TFlab/OrderBlockDrawing_TradingFinder/2",
+   "sha256": "782cc307cccba577981f819678f77ee24f3112c4a959656a3ff4dceee722cf98"
+  },
+  {
+   "path": "TFlab/OrderBlockDrawing_TradingFinder/3",
+   "sha256": "3587f5bfd02d202e42f385dcf4737f474ff3ac05c2da4d2472e405d87294f726"
+  },
+  {
+   "path": "TFlab/OrderBlockDrawing_TradingFinder/4",
+   "sha256": "5e7265eb1bc64b5f4ff2ed101f690b34608a712e688e346313e17aea1dbaaa9d"
+  },
+  {
+   "path": "TFlab/OrderBlockRefiner_TradingFinder/2",
+   "sha256": "4fd58b907f3f32921b5104249cac6928877a6a0d0f8ede15eb224a85487858f9"
+  },
+  {
+   "path": "TanHef/LinearRegression/1",
+   "sha256": "02b8091e9c7a77def0de79ac0b4aa00886e0955ad82e4b6bd4f18279b42ca3e9"
+  },
+  {
+   "path": "TradeWiseWithEase/BE_CustomFx_Library/2",
+   "sha256": "80af966e633767b8fb62266d7c1cc17e1d5c685e05de5e824ac27acc4842d07e"
+  },
+  {
+   "path": "TradingView/LibraryCOT/2",
+   "sha256": "c174a3a7d96ef6ba83085bf28d991da6563cb8dd07751f11d3c228d06e2f9ac6"
+  },
+  {
+   "path": "TradingView/LibraryCOT/5",
+   "sha256": "095bcef1e4a261c5b21081ad260ed0d8a7dc89c30e70e3bdc381d03a2f02e872"
+  },
+  {
+   "path": "TradingView/LibraryCOT/6",
+   "sha256": "19031f5a3dfbed60c3b2303836cf41317bdd9a6280f26970464f0d7a456cdb82"
+  },
+  {
+   "path": "TradingView/RelativeValue/1",
+   "sha256": "76257bf130ef5324c531a6c0d38e0c5df152a79a83cbbb60d06437417e6cbfa9"
+  },
+  {
    "path": "TradingView/RelativeValue/2",
    "sha256": "ae9639a064ce36ed9ad40f54d3758ded64b6d5f429947908cf044c814d183fe2"
   },
@@ -36,12 +352,308 @@
    "sha256": "44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d"
   },
   {
+   "path": "TradingView/Request/3",
+   "sha256": "ced94356a9c1277cb079b1fb786780c262f39f6b68ff29fb8e8b0d6c031e681b"
+  },
+  {
+   "path": "TradingView/TechnicalRating/1",
+   "sha256": "65c77e7d78e7e71c5bf0d4aed5ebb4c44c25239317800a58176e2d7e7f2cec76"
+  },
+  {
+   "path": "TradingView/TechnicalRating/3",
+   "sha256": "93c8274c1e2e6e4f594b694611243c5399aca48863aab2a4300789b0d707d08b"
+  },
+  {
+   "path": "TradingView/ValueAtTime/1",
+   "sha256": "46864344a4952c25a0cf499c9a35c20b5d9f23090e352a478176da119e0c17e3"
+  },
+  {
+   "path": "TradingView/ZigZag/6",
+   "sha256": "5996308aa3444801a68f4b1cfdd692415f0567ced1453326e05a76dc3bacf9c4"
+  },
+  {
+   "path": "TradingView/ZigZag/7",
+   "sha256": "5c62229e794c9ce4c28d9ed6a7aee4e84f2ec2ec02f2d46ec746007b95596e2b"
+  },
+  {
+   "path": "TradingView/ZigZag/9",
+   "sha256": "781e6d3a5b3eba47e7444c12eb14da82b1bf307e4cf907422e9857bf688272d8"
+  },
+  {
+   "path": "TradingView/ta/10",
+   "sha256": "b3ad473e599a5260c4deeefd419ac1a84a5e553462d9172ba4d719afe461a319"
+  },
+  {
    "path": "TradingView/ta/11",
    "sha256": "da37dca4bc18ce3b825d1d9c8b682f97859508cc5bb8bd3e51e1a28713edee80"
   },
   {
+   "path": "TradingView/ta/12",
+   "sha256": "ec97826259eae186977f864b37333d5d2624666b206448ea4c4f01e87e8bdb72"
+  },
+  {
+   "path": "TradingView/ta/2",
+   "sha256": "4f5b914815a753dc402895b6911d6b9f37eb1c5d00aaefa21bc7b8ab11772554"
+  },
+  {
+   "path": "TradingView/ta/4",
+   "sha256": "c4169e208963e6f1008d001a7ff384f41bf61935851d23c7a7b65e4b31e0b750"
+  },
+  {
+   "path": "TradingView/ta/5",
+   "sha256": "4f86588fee721a2bbd39e8d5a1868e048e35fb1b5f59ad68265379bd61df2920"
+  },
+  {
+   "path": "TradingView/ta/6",
+   "sha256": "2f0459c23d9340f0a3709aede7807bdc2124403ed948a505ed8cfcbce2bf85f8"
+  },
+  {
    "path": "TradingView/ta/7",
    "sha256": "c6888dbdf18c0c19fe5ba915d0df0cb2361f4f2f26f1e67953ac35a8f0d60876"
+  },
+  {
+   "path": "TradingView/ta/8",
+   "sha256": "511b5646c981ba8f52c3854ed9a4b15277dedd60f2c77ce9dc53260c52d5cb48"
+  },
+  {
+   "path": "TradingView/ta/9",
+   "sha256": "012cecc20025402c3d45a73f9cddfe56275f15dd0af81587fda2b97a2d8b7b4e"
+  },
+  {
+   "path": "Trendoscope/FibRatios/1",
+   "sha256": "779cd54734847b45ea8358adb6d77418df14b33de476ab64980d54e22a59c62e"
+  },
+  {
+   "path": "Trendoscope/LineWrapper/2",
+   "sha256": "e1b1aeeccf2b5d17e72dfa66fc9e38640f783a73fd15e6180830f21528785c12"
+  },
+  {
+   "path": "Trendoscope/TradeTracker/1",
+   "sha256": "07a70d122667fe42f09635f53fa4e6c5ca78080b8ee1230f0b3926e31924a163"
+  },
+  {
+   "path": "UkutaLabs/UkutaLabs_General_library/7",
+   "sha256": "df25193713c1d7c5ba442248ee6769b3d6c8ca8178bede817a1a9135213cff62"
+  },
+  {
+   "path": "andre_007/MomentumIndicators/6",
+   "sha256": "c41f95cd7c0c5d0aeb9828a6aae8b235c2d1d2d91ab12827af79c688754ac450"
+  },
+  {
+   "path": "andre_007/MovingAveragesProxy/2",
+   "sha256": "d75a7df7c6852c8df7c33de115fe6e1f01a9b1d2449f6eca50d0d9952ef19e11"
+  },
+  {
+   "path": "andre_007/MovingAveragesProxy/3",
+   "sha256": "6b7df5db4193d6db5c925fd4106d3ad17aec3dbf736434778d9bf2031026523f"
+  },
+  {
+   "path": "andre_007/MovingAveragesProxy/4",
+   "sha256": "83fa344d8c935651ca74df79b9419ca84c6946fde7a93e6039f62abc37522dc8"
+  },
+  {
+   "path": "andre_007/Utils/11",
+   "sha256": "7da069184de7f1286b7f82362e0f2435410777df6f6c86c2a571b7b2a625415e"
+  },
+  {
+   "path": "andre_007/VolumeIndicators/2",
+   "sha256": "276c2a0fa6bb81c1ad7c61221a5d93093af9f51532e3690e25bccf9e3dd1647c"
+  },
+  {
+   "path": "andre_007/VolumeIndicators/3",
+   "sha256": "e3e00012cb5ec3cf7f2db908f503940f72cee4b1d7415c12958895888a71e985"
+  },
+  {
+   "path": "boitoki/AwesomeColor/14",
+   "sha256": "22f5ff17f634fe2eaec456675d919ad19b0251dc50d8b0b11225d1b397da9e98"
+  },
+  {
+   "path": "boitoki/CurrentlyPositionIndicator/6",
+   "sha256": "43789abf6783838fb3e1cc573de106946605b3c7d3708f625d81b5d1724f5337"
+  },
+  {
+   "path": "boitoki/Heikinashi/10",
+   "sha256": "cb98caf30bf78077def52d910c89bc68bdd8c33150c172a7df1293703a8f33f7"
+  },
+  {
+   "path": "boitoki/Heikinashi/6",
+   "sha256": "0af6d3014d691aa93cf656106af660ab0ce4b88a75d3514060ef20c97915f78f"
+  },
+  {
+   "path": "boitoki/Utilities/5",
+   "sha256": "e53eb41353bbe80de8cd9994de4e5f4cf94fb8002d0290228cdb8d0750140c98"
+  },
+  {
+   "path": "boitoki/Utilities/9",
+   "sha256": "9cb426de8a7396d17f871a49bfdb66a75861ce5aa47a3a8cbd652e79ae5df33b"
+  },
+  {
+   "path": "boitoki/ma_function/5",
+   "sha256": "7ccc37df88d203f165911416d6c23ffdbd4e63945706eb7cf09cf7c9ac565d60"
+  },
+  {
+   "path": "carlpwilliams2/CarlLib/7",
+   "sha256": "5568e4385bfb73501ec10664f17d93f6a60869804366b01634df9aa673040d73"
+  },
+  {
+   "path": "chhagansinghmeena/BankNifty_CSM/16",
+   "sha256": "5930fdaee2760544706759cd47554576ec6666f2708869ade46b283540ceb555"
+  },
+  {
+   "path": "chhagansinghmeena/BankNifty_CSM/2",
+   "sha256": "0563d615dddc14571cdaeb8c235b572d521d97a1e96f5b4847f28c3f24fac703"
+  },
+  {
+   "path": "dandrideng/divergence/2",
+   "sha256": "3d73d2c42fd8aa0468640e500e611fb101143c561cb59ef21c20583e1016a51c"
+  },
+  {
+   "path": "dandrideng/moving_average/1",
+   "sha256": "98b4e900b408ba8a40e70a9a8c51db5e2f58d37744f04c852e66ee4c1e77e482"
+  },
+  {
+   "path": "dandrideng/on_balance_volume/1",
+   "sha256": "40f759d3c78a551a98a8fb01a9105d5347ca8f86277071122ea8539d6d61f881"
+  },
+  {
+   "path": "djmad/Liquidationline/3",
+   "sha256": "868e70b3e84a7d4bc964378be2d8ba39c458af960edfda51abd7640d3e07a57c"
+  },
+  {
+   "path": "djmad/Mad_Standardparts/10",
+   "sha256": "95dc59c5b7bed77847082e9f065f680a978270ae89c8d039e8593a808b5f9b45"
+  },
+  {
+   "path": "djmad/Signal_transcoder_library/7",
+   "sha256": "3411dbb09fe4215a93362bf32a66fcdb571f031419fef17dde5affece24b80e1"
+  },
+  {
+   "path": "faiyaz7283/tools/7",
+   "sha256": "609b01eac466d017655d3126284fde1b1eb406c8b139933e4b9a8267bb32ec7b"
+  },
+  {
+   "path": "faiyaz7283/tools/9",
+   "sha256": "73d5a68f9d26a3ac5e7d902a6839047b36aeca47fdc3494f60aef5376f93bedb"
+  },
+  {
+   "path": "hapharmonic/ConverterTF/1",
+   "sha256": "7383f72a214e9a6ef20d45562ab1793ab0135055557b7c7e6ac4281c77da9ccb"
+  },
+  {
+   "path": "jdehorty/EconomicCalendar/1",
+   "sha256": "87fec850dba654c2549cb4b436537041910669792910f2269d1b4516e45d6ce5"
+  },
+  {
+   "path": "jdehorty/KernelFunctions/2",
+   "sha256": "789b9405059a1ef3d306b18fe78b948344334559bcd56881b8f86caa31c90fce"
+  },
+  {
+   "path": "jeesauce/JeeSauceScripts/2",
+   "sha256": "7fdc5b08557ac8b55de22249554a622b2a7ccd89d0ffe2943736e097f52ddf29"
+  },
+  {
+   "path": "jordanfray/threengine_global_automation_library/74",
+   "sha256": "8d7ca82eda7e15cf49e430a0cdf2acb459cc7f95ad9736df46a2f352bb02e902"
+  },
+  {
+   "path": "kurtsmock/ArrayMatrixHUD/2",
+   "sha256": "343eb1b4672a3b27a55bb43f874d8cd59af66f03e391a694c21b9ce484e1aef6"
+  },
+  {
+   "path": "kurtsmock/PD/1",
+   "sha256": "c87eda989aaea12d66f2eaab132dc2cb3206adfad52d1b5254c679849badd6f6"
+  },
+  {
+   "path": "lastguru/CommonFilters/1",
+   "sha256": "f6f15a7c30a48950c6a34327e7354e1a482c925b1ad256dcbac5262d6955651e"
+  },
+  {
+   "path": "lastguru/DominantCycle/2",
+   "sha256": "25ce11bb89ed65d2b74ac6843ec03e84b7af4e3177dc1680fc00e59d424a14bb"
+  },
+  {
+   "path": "lastguru/LengthAdaptation/3",
+   "sha256": "84453876b426ab0e84f640a306ff5bc764658d95c33eb8426121270e384f12a7"
+  },
+  {
+   "path": "lastguru/NormalizedOscillators/1",
+   "sha256": "a1ced839116ccb8c6fd6f181c1fda8e72b74be072f2c9943b00c262ec3c30684"
+  },
+  {
+   "path": "loxx/loxxdynamiczone/3",
+   "sha256": "4efda9fa05194dc929614af5f2c69be8f5a7a9294de5060e56dedc02c42d0d89"
+  },
+  {
+   "path": "loxx/loxxexpandedsourcetypes/3",
+   "sha256": "559900b96578cbd4a5bca436253d572f7036afd12a2674a1b5b86cc711f0d3b3"
+  },
+  {
+   "path": "loxx/loxxjuriktools/1",
+   "sha256": "4e7a55b223bd5869867accf5e361c4e0fcf02620da8b8774571e74208c1e021d"
+  },
+  {
+   "path": "loxx/loxxmas/1",
+   "sha256": "4743d0da3edda55f0b3ae2bcc8d1f62c53468bce84e29459f3655c5745b0e14a"
+  },
+  {
+   "path": "loxx/loxxpaaspecial/1",
+   "sha256": "a3651dbc4dacb5aee02f8bbb2bb32ded8324a694aa50460fb1de3fa4d8949717"
+  },
+  {
+   "path": "loxx/loxxrsx/1",
+   "sha256": "47b23dcdcfc5f1a6bec7d785be3f3e99e143ec680e67b800a189059d1f42668b"
+  },
+  {
+   "path": "loxx/loxxvarietyrsi/1",
+   "sha256": "8ed7f52208c75b5f3c294ce47aa491d9ffe3901cfe6aae026c1d2dba912f74c7"
+  },
+  {
+   "path": "mickes/OrderBlocks/16",
+   "sha256": "65bdf4d04f3c44b785648ae32b7efcee1006a75434a5bbe7995128a1cad7d0e0"
+  },
+  {
+   "path": "mickes/Touched/10",
+   "sha256": "902dfcefe4359e74028945cf43fd94e9c9950fde94de2391d83a563ce8a0cb33"
+  },
+  {
+   "path": "mickes/Touched/14",
+   "sha256": "083b2712aea08a9b3d0091db5670763bde4d703b248277a2648ed3268b21af9b"
+  },
+  {
+   "path": "mindyourbuisness/CustomAlertLib/2",
+   "sha256": "82a51438eb30d19d0b95fa8fe8e79aa7c2fae209d90e880771e9f0c278c7682e"
+  },
+  {
+   "path": "mindyourbuisness/CustomAlertLib/3",
+   "sha256": "1788c3ab71b342c6ebbb556350d745114f93f1642fc84cb9cedf73f37507a97c"
+  },
+  {
+   "path": "mutantdog/RawCuts_01/2",
+   "sha256": "3ca72c66ff2657eb6b41735f569c4172a36a0243673271fc1ee0b452ec1189eb"
+  },
+  {
+   "path": "outofoptions/ManipulationLegHelperLibrary/20",
+   "sha256": "fff96957cd6486cec9c0312e79c88f3783be7bed3e7848fcc0aaff8122657d6a"
+  },
+  {
+   "path": "outofoptions/OutofOptionsHelperLibrary/12",
+   "sha256": "b7d7dd53bc665d2d7e1d71a98a0961009b04067fea4b9401899bfa23a632d244"
+  },
+  {
+   "path": "outofoptions/OutofOptionsHelperLibrary/8",
+   "sha256": "43a24a36049c624bf36b9ee5d54ebcdd82a983189547245634dc34ad3c645e63"
+  },
+  {
+   "path": "robbatt/lib_math/2",
+   "sha256": "2e8fef4d254ec3138bc29c2b3da3d4fc63cad9f5060253d1ca2559d23383da86"
+  },
+  {
+   "path": "robbatt/lib_set/1",
+   "sha256": "a76284285ddf5ae907af6990477b674e0f7066864a9aea2fbbb5de74702b23f3"
+  },
+  {
+   "path": "tartigradia/f_maSelect/2",
+   "sha256": "4d54b404b8ca8adb35758e7ac32feb50968ea86665e7313dfc81e15bf01c35e7"
   },
   {
    "path": "theEccentricTrader/PubLibCandleTrend/2",
@@ -58,6 +670,30 @@
   {
    "path": "theEccentricTrader/PubLibTrend/3",
    "sha256": "7f31c58b74ea16895550afcaa830a3ce96190b5fea34bab62275389c10688d1e"
+  },
+  {
+   "path": "thequantscience/kNNLorentzianMachineLearning/1",
+   "sha256": "0909ecff4feb2cfac98608bcd039a1dbbbc0131fcafeadff71a045695367666f"
+  },
+  {
+   "path": "veryfid/KernelFunctionsFilters/1",
+   "sha256": "f6c1a96f9eb98f3ae0c86dc55b89e1921449c669b53a953d6efe259002a55a9e"
+  },
+  {
+   "path": "wallneradam/TAExt/10",
+   "sha256": "f1090227b17329896eb43cefbe609803ee5c3130011fc4ce74c792a7f209f1de"
+  },
+  {
+   "path": "wallneradam/TAExt/4",
+   "sha256": "f7b862d88983945d145ef4ca20475dc64f1c93cb33977e93194b41bcc49428c8"
+  },
+  {
+   "path": "wbburgin/wbburgin_utils/1",
+   "sha256": "2a5a80cdc2b01bc668abcd927ef98f48fb2f3e454bd856fe24d4e97f3a1a7413"
+  },
+  {
+   "path": "wbburgin/wbburgin_utils/2",
+   "sha256": "40349955d44c49a4b152ebd15ba0be4707caa9429176b8fd60321db719b68dc4"
   }
  ],
  "supplyHeldStore": [
@@ -953,8 +1589,12 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TradingView/ta/10` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `for` (reached through `advancedNoiseFilter`)",
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/3@44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d",
+    "TradingView/ta/10@b3ad473e599a5260c4deeefd419ac1a84a5e553462d9172ba4d719afe461a319"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/advanced-custom-multi-ma-signals-emasmavwmavwap-rddt-1d-2026-11-15.json",
@@ -13823,8 +14463,11 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TFlab/AlertSenderLibrary_TradingFinder/1` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:library-version): the imported library is written in Pine v5 and uses something whose meaning changed in v6 — the library `TFlab/AlertSenderLibrary_TradingFinder/1` is written in Pine v5 and this script in v6, and the code this script uses holds `timeframe.period`, line 41: its text is \"D\" in Pine v5 and \"1D\" in v6 (Timeframes must include a multiplier). TradingView runs a library at its own version; this engine compiles one program at one version, so it links a v5 library only where the two versions mean the same thing",
+   "ourNotes": [],
+   "storeHeld": [
+    "TFlab/AlertSenderLibrary_TradingFinder/1@cbd1866921f1fa1db5d54efc553afff54c4bee65d181efc01a87c4ba89bf93ff"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/average-day-range-adr-pivots-rddt-1d-2026-09-28.json",
@@ -26236,8 +26879,11 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `PineCoders/VisibleChart/5` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:tuple): this Pine call answers with several values at once and a column carries one — `chartVwap` — `vVwap` is a function this script defines and this engine could not read, so none of its values can be handed out — a Pine function definition introduces a name this engine has nowhere to keep — `vVwap` ends in no value this engine can read (reached through `vVwap`)",
+   "ourNotes": [],
+   "storeHeld": [
+    "PineCoders/VisibleChart/5@9dd67f12a98a7ff67e3e34a180ee6c0f5b406033d7920053646b44dbbc5c138e"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/contraction-box-doji-lines-rddt-1d-2026-09-28.json",
@@ -31639,7 +32285,11 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `PineCoders/Time/5` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/3@44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d",
+    "TradingView/ta/12@ec97826259eae186977f864b37333d5d2624666b206448ea4c4f01e87e8bdb72"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/cvd-cumulative-volume-delta-candles-spy-1d-2026-11-15.json",
@@ -31653,7 +32303,11 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `PineCoders/Time/5` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/3@44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d",
+    "TradingView/ta/12@ec97826259eae186977f864b37333d5d2624666b206448ea4c4f01e87e8bdb72"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/cvd-cumulative-volume-delta-chart-rddt-1d-2026-11-15.json",
@@ -31667,7 +32321,12 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `PineCoders/Time/5` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "PineCoders/VisibleChart/5@9dd67f12a98a7ff67e3e34a180ee6c0f5b406033d7920053646b44dbbc5c138e",
+    "TradingView/RelativeValue/3@44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d",
+    "TradingView/ta/12@ec97826259eae186977f864b37333d5d2624666b206448ea4c4f01e87e8bdb72"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/cvd-cumulative-volume-delta-chart-spy-1d-2026-11-15.json",
@@ -31681,7 +32340,12 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `PineCoders/Time/5` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "PineCoders/VisibleChart/5@9dd67f12a98a7ff67e3e34a180ee6c0f5b406033d7920053646b44dbbc5c138e",
+    "TradingView/RelativeValue/3@44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d",
+    "TradingView/ta/12@ec97826259eae186977f864b37333d5d2624666b206448ea4c4f01e87e8bdb72"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/deadband-hysteresis-filter-backquant-rddt-1d-2026-10-03.json",
@@ -31765,7 +32429,10 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `PineCoders/Time/2` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "LucF/ta/3@fd8700f8e3801d1b80b49cf093a169db849fc379ce7ddd0e36c3d13d02ca50ca"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/delta-volume-candles-lucf-spy-1d-2026-11-15.json",
@@ -31779,7 +32446,10 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `PineCoders/Time/2` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "LucF/ta/3@fd8700f8e3801d1b80b49cf093a169db849fc379ce7ddd0e36c3d13d02ca50ca"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/delta-volume-v21-by-kernel-phi-rddt-1d-2026-11-14.json",
@@ -31821,7 +32491,10 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:library-denied): this library version is withheld until its drawing is verified against TradingView — the library `loxx/loxxexpandedsourcetypes/4` is not served: this library version is withheld until its drawing is verified against TradingView",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "loxx/loxxmas/1@4743d0da3edda55f0b3ae2bcc8d1f62c53468bce84e29459f3655c5745b0e14a"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/deviation-scaled-moving-average-w-dsl-loxx-spy-1d-2026-11-15.json",
@@ -31835,7 +32508,10 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:library-denied): this library version is withheld until its drawing is verified against TradingView — the library `loxx/loxxexpandedsourcetypes/4` is not served: this library version is withheld until its drawing is verified against TradingView",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "loxx/loxxmas/1@4743d0da3edda55f0b3ae2bcc8d1f62c53468bce84e29459f3655c5745b0e14a"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/donchian-channels-rddt-1d-2026-09-28.json",
@@ -52181,6 +52857,34 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `z[1]` reads the history of a name declared inside a block that does not run on every bar: TradingView answers the value at the block's previous RUN, not the previous bar's (capture `vw-call-site-history`, rows C05 / D03), and that history is not kept here",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-200-rddt-1d-2026-12-23.json",
+   "format": "harness-v1",
+   "id": "hist-check-200-rddt-1d-2026-12-23",
+   "script": "Hist Check 200",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — an `if` with no `else` returns `na` for a number and, in Pine v6, `false` for a bool, and this branch is not a proven number",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-201-rddt-1d-2026-12-23.json",
+   "format": "harness-v1",
+   "id": "hist-check-201-rddt-1d-2026-12-23",
+   "script": "Hist Check 201",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — an `if` with no `else` returns `na` for a number and, in Pine v6, `false` for a bool, and this branch is not a proven number",
    "ourNotes": []
   },
   {
@@ -79889,8 +80593,11 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `BarefootJoey/AstroLib/1` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:library-version): the imported library is written in Pine v5 and uses something whose meaning changed in v6 — the library `BarefootJoey/AstroLib/1` is written in Pine v5 and this script in v6, and the code this script uses holds a division of two values that may be `const int`, line 135: v5 truncates it and v6 keeps the fraction (Fractional division of constants). TradingView runs a library at its own version; this engine compiles one program at one version, so it links a v5 library only where the two versions mean the same thing",
+   "ourNotes": [],
+   "storeHeld": [
+    "BarefootJoey/AstroLib/1@7ec6edd868292b9c85df535d4f96dc3d8ce7c3a6be57eb148c3a427e61945dd8"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/linear-regression-channel-200-rddt-1d-2026-11-14.json",
@@ -86662,7 +87369,10 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `jdehorty/MLExtensions/2` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "jdehorty/KernelFunctions/2@789b9405059a1ef3d306b18fe78b948344334559bcd56881b8f86caa31c90fce"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/machine-learning-lorentzian-classification-5c7960-rddt-1d-2026-11-15.json",
@@ -86690,7 +87400,10 @@
     "refusedBy": "door",
     "refusal": "the member door refused the script, so nothing was run"
    },
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "jdehorty/KernelFunctions/2@789b9405059a1ef3d306b18fe78b948344334559bcd56881b8f86caa31c90fce"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/machine-learning-moving-average-backquant-rddt-1d-2026-11-14.json",
@@ -113457,8 +114170,12 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `ClassicScott/MyMovingAveragesLibrary/4` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:library-version): the imported library is written in Pine v5 and uses something whose meaning changed in v6 — the library `ClassicScott/MyMovingAveragesLibrary/4` is written in Pine v5 and this script in v6, and the code this script uses holds the history of the bool `c`, line 188: on the first bars it is na in v5 and false in v6 (Boolean values cannot be na). TradingView runs a library at its own version; this engine compiles one program at one version, so it links a v5 library only where the two versions mean the same thing",
+   "ourNotes": [],
+   "storeHeld": [
+    "ClassicScott/MyMovingAveragesLibrary/4@20c74fbcf774565e41f83aad50c18bb17e4bb8cb2de1d9d552658c81bae8b7be",
+    "ClassicScott/MyVolatilityBands/7@34b2b9b900dafeec116b5452c2cff31ef5d36d4e870fbf98142e974308f22195"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/rate-of-change-spy-1d-2026-11-15.json",
@@ -113471,8 +114188,12 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `ClassicScott/MyMovingAveragesLibrary/4` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:library-version): the imported library is written in Pine v5 and uses something whose meaning changed in v6 — the library `ClassicScott/MyMovingAveragesLibrary/4` is written in Pine v5 and this script in v6, and the code this script uses holds the history of the bool `c`, line 188: on the first bars it is na in v5 and false in v6 (Boolean values cannot be na). TradingView runs a library at its own version; this engine compiles one program at one version, so it links a v5 library only where the two versions mean the same thing",
+   "ourNotes": [],
+   "storeHeld": [
+    "ClassicScott/MyMovingAveragesLibrary/4@20c74fbcf774565e41f83aad50c18bb17e4bb8cb2de1d9d552658c81bae8b7be",
+    "ClassicScott/MyVolatilityBands/7@34b2b9b900dafeec116b5452c2cff31ef5d36d4e870fbf98142e974308f22195"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/relative-volume-at-time-rddt-1d-2026-11-14.json",
@@ -153188,8 +153909,12 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TradingView/ta/10` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `for` (reached through `f_can_create`)",
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/3@44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d",
+    "TradingView/ta/10@b3ad473e599a5260c4deeefd419ac1a84a5e553462d9172ba4d719afe461a319"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/smart-money-breakouts-chartprime-rddt-1d-2026-11-14.json",
@@ -153216,9 +153941,13 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TFlab/OrderBlockRefiner_TradingFinder/2` is not in this engine's library registry, so its code cannot be compiled",
+   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TFlab/OrderBlockDrawing_TradingFinder/1` is not in this engine's library registry, so its code cannot be compiled",
    "ourNotes": [],
    "storeHeld": [
+    "TFlab/AlertSenderLibrary_TradingFinder/1@cbd1866921f1fa1db5d54efc553afff54c4bee65d181efc01a87c4ba89bf93ff",
+    "TFlab/FVGDetectorLibrary/1@68732c57d5f773658b41c7b8a292a855bc65b84f7b4f98c66e2d63af8d92f5f4",
+    "TFlab/LiquidityFinderLibrary/1@8b155bdfaeb00cc04a050b0f5cf0a14863e323d3a4c59db43bda3e79d1378a08",
+    "TFlab/OrderBlockRefiner_TradingFinder/2@4fd58b907f3f32921b5104249cac6928877a6a0d0f8ede15eb224a85487858f9",
     "TradingView/RelativeValue/2@ae9639a064ce36ed9ad40f54d3758ded64b6d5f429947908cf044c814d183fe2",
     "TradingView/ta/7@c6888dbdf18c0c19fe5ba915d0df0cb2361f4f2f26f1e67953ac35a8f0d60876"
    ]
@@ -155010,7 +155739,10 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `structureLow` is read, before it is set, inside the update of another `var` that is itself read before it is set in this one's, so the two carry each other's previous bar and one accumulator holds only one",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/ZigZag/7@5c62229e794c9ce4c28d9ed6a7aee4e84f2ec2ec02f2d46ec746007b95596e2b"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/smc-structures-and-multi-timeframe-fvg-ma-py-spy-1d-2026-11-15.json",
@@ -155024,7 +155756,10 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `structureLow` is read, before it is set, inside the update of another `var` that is itself read before it is set in this one's, so the two carry each other's previous bar and one accumulator holds only one",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/ZigZag/7@5c62229e794c9ce4c28d9ed6a7aee4e84f2ec2ec02f2d46ec746007b95596e2b"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/smoothed-gaussian-trend-filter-algoalpha-rddt-1d-2026-11-15.json",
@@ -157854,8 +158589,12 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TradingView/ta/9` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "reason": "refused on our side: member door refused (pine:timeout): this Pine script did not finish translating inside the time budget — resolving `pineDirection` nested past 400 levels. That is a translator defect, not a limit on the script: this door expands a variable by re-reading its definition, and a definition that reaches its own previous bar can be re-entered without end. The deepest legitimate script measured needs 20 levels.",
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/3@44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d",
+    "TradingView/ta/9@012cecc20025402c3d45a73f9cddfe56275f15dd0af81587fda2b97a2d8b7b4e"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/supertrend-strategy-alab-1d-2026-11-17.json",
@@ -172370,7 +173109,11 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `PineCoders/Time/5` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/3@44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d",
+    "TradingView/ta/12@ec97826259eae186977f864b37333d5d2624666b206448ea4c4f01e87e8bdb72"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/volatility-stop-mtf-spy-1d-2026-11-15.json",
@@ -172384,7 +173127,11 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `PineCoders/Time/5` is not in this engine's library registry, so its code cannot be compiled",
-   "ourNotes": []
+   "ourNotes": [],
+   "storeHeld": [
+    "TradingView/RelativeValue/3@44d71612a7596a11258e244e500c0ce56b563eceac2f07973b16b5dec4c7480d",
+    "TradingView/ta/12@ec97826259eae186977f864b37333d5d2624666b206448ea4c4f01e87e8bdb72"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/volatility-trend-score-backquant-rddt-1d-2026-11-14.json",
