@@ -88,6 +88,7 @@ import {
 } from '../runtime/ir.js'
 import { constCompareFold, pineConstCompareExact, constantTreeValue } from '../pineCompare.js'
 import { CLOCK_FIELDS } from '../runtime/program.js'
+import { isRequestLongPeriod } from '../requestPeriods.js'
 // ⭐⭐ S1 — the strategy broker: its vocabulary, the declaration / argument reader, the gate.
 import { BROKER_VALUE_NAMES, BROKER_TRADE_FNS, BROKER_ORDER_OPS, BROKER_OPS } from '../runtime/broker.js'
 import { readStrategyDeclaration, orderArgsOf, readRiskCall, StrategyOptionError, brokerFillsAfterRun } from './strategyBroker.js'
@@ -3279,10 +3280,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⭐⭐ RENKO-OWN (2026-12-11) — the chart's own symbol as renko bricks, likewise (`pine.js::renkoOwnTickerOf`,
       // `runtime/requestSupply.js::renkoRows`). ⛔ The HOST translator never sets it.
       requestRenkoOwn: 'daily',
+      // ⭐⭐⭐ ENGINE 138 — a long period of a daily chart and `gaps_on`, the run's alone (`securityAsNode` marks the tree `runOnly`
+      // and `columnOf` declines it, as it does another symbol's). ⛔ The HOST translator never sets it.
+      requestPeriodReads: true,
     }
     : { pineVersion, pineScript: true, pineV1, declWords, ...objectDoorOpts, requestTimeframeReader: 'runtime',
       requestSettledFunctions: settledFunctions, requestExtendedOwn: 'daily-identity', requestHeikinAshiOwn: 'daily',
-      requestRenkoOwn: 'daily' }
+      requestRenkoOwn: 'daily', requestPeriodReads: true }
   const makeResolver = () => {
     const r = new Resolver(env, TABLE, new Map(), resolverOpts)
     if (inputs && typeof inputs === 'object') r.inputValues = inputs
@@ -5421,7 +5425,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const readsOtherSymbol = (t, depth = 0) => {
     if (!t || typeof t !== 'object' || depth > 200) return false
     if (Array.isArray(t)) return t.some((x) => readsOtherSymbol(x, depth + 1))
-    if (t.type === 'sym') return true
+    if (t.type === 'sym' || t.runOnly === true) return true
     for (const k of Object.keys(t)) {
       const v = t[k]
       if (v && typeof v === 'object' && readsOtherSymbol(v, depth + 1)) return true
@@ -8187,7 +8191,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       let t = null
       try { t = makeResolver().requestTargetOf(node) } catch { t = null }
       // ⭐ HA-OWN — the chart's own bars TRANSFORMED (`chartType`) are another series too: the columnar lane holds none
-      return !t || t.other !== null || !!t.chartType
+      // ⭐⭐⭐ ENGINE 138 — and a long period and a request with gaps (`runOnly`), which that lane does not place
+      return !t || t.other !== null || !!t.chartType || t.runOnly === true
     }
     if (node.type === 'name') {
       const bound = env.get(node.name)
@@ -9630,7 +9635,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // `vw-request-htf-alignment-spy-1d-2026-10-02`. Whether the chart is one that read is above is the
     // supply's, per chart, by name. A spelling the host could not read keeps this refusal.
     const lookaheadOff = !!hostTarget && (hostTarget.live === false
-      || (hostTarget.live === true && TF_RESAMPLABLE.includes(hostTarget.code))
+      || (hostTarget.live === true && (TF_RESAMPLABLE.includes(hostTarget.code) || isRequestLongPeriod(hostTarget.code)))
       // ⭐⭐ E101 INTRADAY-HTF — and a higher intraday timeframe the host read (only where admitted: `intradayHtfReads`)
       || (hostTarget.live === true && isIntradayHtfCode(hostTarget.code)))
     // (engine 135: in v1 / v2 it is on without being written: a read the host could not settle is refused the same way)
@@ -9824,6 +9829,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         valueNode && valueNode.type === 'call' && typeof valueNode.name === 'string' ? `\`${valueNode.name}()\`` : null, at)
     }
 
+    /** ⭐⭐⭐ ENGINE 138 — does the region read `time` / `time_close` (`'time'`) or a clock field (`'clock'`) of the requested bars? */
+    const momentsRead = (ir) => {
+      const seen = new Set()
+      const reads = new Set()
+      const walk = (e) => {
+        if (!e || typeof e !== 'object' || seen.has(e)) return
+        seen.add(e)
+        if (e.kind === EXPR.SERIES && !PRICE.has(e.name)) reads.add('time')
+        if (e.kind === EXPR.CLOCK) reads.add('clock')
+        if (e.kind === EXPR.CALL && functions[e.fn]) walk(functions[e.fn])
+        for (const v of Object.values(e)) if (v && typeof v === 'object') walk(v)
+      }
+      walk(ir)
+      return reads.size ? { moments: reads.has('time') ? 'time' : 'clock' } : {}
+    }
     const results = valueIr && valueIr.kind === EXPR.TUPLE ? valueIr.elements.length : 1
     // ⭐⭐ ENGINE 130 — a symbol or a timeframe that is this function's own parameter: which bars it asks for is known
     // at each CALL, so the shared body names the parameters and a call site compiles its own copy
@@ -9851,6 +9871,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         ...(hostTarget.below === true ? { below: true } : {}),
         // ⭐⭐ ENGINE 135 — the value counts its bars from the symbol's first one (`bar_index`)
         ...(regionCounts ? { fromListing: true } : {}),
+        // ⭐⭐⭐ ENGINE 138 — a value only where it is new, and whether the value reads the moments of the requested bars
+        ...(hostTarget.gapsOn === true ? { gapsOn: true } : {}),
+        ...momentsRead([valueIr, hoisted]),
         // ⭐ RS RATING L12 PR 2 (U-DAILY) — a daily read above an intraday chart (`pine.js`): supplied from the
         // symbol's held daily rows, each chart bar reading the session it had completed (`requestSupply.js`)
         ...(hostTarget.above === true ? { above: true } : {}),
@@ -11919,12 +11942,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           regionCounts = true
           return regionBarIndex()
         }
-        // ⭐⭐ ENGINE 138 — the opening and closing moment of a requested bar is not read yet, and the refusal says that
-        // (Hist Check 60); ⚰️ it read "a name nothing in this script binds"
-        if (inRequestValue && (node.name === 'time' || node.name === 'time_close') && scope.lookup(node.name) === null && !env.has(node.name)) {
-          note('runtime:request')
-          throw new RuntimeRefusal('runtime:request', `\`${node.name}\` of a requested bar is not measured against TradingView yet`, locate(node.tok))
-        }
+        // ⭐⭐⭐ ENGINE 138 — the moments a requested bar opens and closes (`hist-check-60`: `requestPeriods.js`), handed by the
+        // supply on the bars whose moments are known; ⚰️ they read "a name nothing in this script binds"
+        if (inRequestValue && (node.name === 'time' || node.name === 'time_close') && scope.lookup(node.name) === null && !env.has(node.name)) return series(node.name)
         // ⭐⭐ ENGINE 138 — and `barstate.isfirst` there is the requested series' first bar, the one `bar_index` numbers 0
         if (inRequestValue && hoistSink && node.name === 'barstate.isfirst' && regionOwn) {
           regionCounts = true

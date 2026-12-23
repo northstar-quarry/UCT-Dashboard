@@ -13,7 +13,7 @@
 import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
-import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, CLOCK_FIELDS } from './program.js'
+import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 import { isMap } from './maps.js'

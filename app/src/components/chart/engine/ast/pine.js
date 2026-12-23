@@ -111,6 +111,7 @@ import { financialPeriodArms } from '../pineFinancial.js'
 import { memberNumber } from './memberValue.js'
 // ⭐⭐ CBC-FMT — the request reads a `calc_bars_count` window refuses (pure, imports nothing).
 import { CALC_BARS_REQUEST_SOURCE } from '../calcBarsWindow.js'
+import { REQUEST_LONG_PERIODS } from '../requestPeriods.js'
 import { timeInputDefaultOf, isTimeInputCall } from '../runtime/runtimeInputs.js'
 import { constantZoneOffsetMin } from '../runtime/clockFns.js'
 // ⭐ The budget's own verdict, asked at the translate door (see the row builder
@@ -722,6 +723,8 @@ const DAILY_EXPRESSION_POINTWISE = new Set(['math.max', 'math.min', 'math.abs', 
 const DAILY_EXPRESSION_STATEFUL = new Set(['ta.ema', 'ema', 'ta.rma', 'rma', 'ta.atr', 'atr', 'ta.rsi', 'rsi',
   'ta.macd', 'macd', 'ta.cum', 'cum', 'ta.vwap', 'vwap', 'ta.tsi', 'ta.dmi', 'ta.supertrend', 'ta.sar', 'sar',
   'ta.obv', 'ta.valuewhen', 'valuewhen', 'ta.barssince', 'barssince', 'fixnan'])
+/** The long periods a daily chart's requests may name too, said beside `servableTimeframesText`. */
+const LONG_PERIODS_TEXT = ` (and ${REQUEST_LONG_PERIODS.map((c) => `\`${c}\``).join(', ')})`
 const PINE_TF_SPELLING = Object.freeze({
   '1': '1', '1M': 'M', '1W': 'W', '5': '5', '15': '15', '30': '30',
   '60': '60', '1H': '60', '240': '240', '4H': '240',
@@ -9221,6 +9224,9 @@ export class Resolver {
      *  `targetReader`) reads a daily read above an intraday chart as an `above` target its supply serves. Every
      *  other resolver (the host's translation, the screen) keeps the refusal it always had (ruling 3.5, C49). */
     this.aboveDailyReads = opts.aboveDailyReads === true
+    /** ⭐⭐⭐ ENGINE 138 — the same reader reads a request at a long period on a daily chart (`REQUEST_LONG_PERIODS`) and one with
+     *  `gaps = barmerge.gaps_on`; its supply places both (`requestSupply.js`). Every other resolver declines them, as before. */
+    this.requestPeriodReads = opts.requestPeriodReads === true
     /** ⭐⭐ U-DAILY (e96, part B) — and a daily EXPRESSION there (`dailyExpressionShapeOf`), only where the capability
      *  `request-daily-expression` is admitted (`dailyExpressionGate.js`: the run lane passes its answer). A resolver not
      *  told so mints nothing new. */
@@ -15777,9 +15783,10 @@ export class Resolver {
    *      on every bar where no new higher-timeframe value arrived; a `tf` read
    *      carries the last value forward, so a condition reading it is true where
    *      TradingView's is unknown.
-   *    `calc_bars_count = N` — TradingView computes the requested series on its
-   *      last N bars only (`na` before them, and a recursive average seeded
-   *      there); this engine computes it on all of history.
+   *    `calc_bars_count = N` — ⭐⭐⭐ ENGINE 138, MEASURED (`hist-check-62` / `75`, RDDT 1D, 20 of 144 weeks): on a week
+   *      or a month it changes NOTHING (the close, `bar_index`, `ta.sma`, `ta.ema` and `ta.cum(1)` of all 692 bars are
+   *      the ones without it), so it is read past; at the chart's OWN period it cuts the WHOLE SCRIPT to its last N
+   *      bars (62 has 20 rows), which nothing here does, so that form is refused.
    *  ⭐ WHAT STAYS: an absent/`na`/`currency.NONE` currency, `currency.USD` and
    *  `syminfo.currency` (every series this engine serves is a US listing quoted in
    *  US dollars, so both are the identity here), `gaps_off` (the `tf` reading),
@@ -15805,17 +15812,20 @@ export class Resolver {
       }
     }
     const cbc = slot('calc_bars_count')
-    if (cbc !== undefined && nameOf(cbc) !== 'na') {
+    if (cbc !== undefined && nameOf(cbc) !== 'na' && this.requestHigherCodeOf(placed[1]) === null) {
       return {
         cause: 'request:arg-calc-bars-count',
-        why: '`calc_bars_count =` makes TradingView compute the requested series on its last bars '
-          + 'only (nothing before them, and any average seeded where they start); this engine '
-          + 'computes it on all of the history it holds, so the values would differ. Remove the '
-          + 'argument to compute it on the full history.',
+        why: this.requestIsOtherPeriod(placed[1])
+          ? '`calc_bars_count =` is read past on a week, a month or a longer period above the chart (it changes nothing there), '
+            + 'and what it does at this timeframe is not measured'
+          : '`calc_bars_count =` on a request of the chart\u2019s own timeframe makes TradingView run the WHOLE script on its last '
+            + 'bars only: nothing is drawn before them, and every average and count starts there. This engine runs it on all of '
+            + 'the history it holds, so the values would differ. Remove the argument to draw the full history.',
       }
     }
     const gaps = slot('gaps')
-    if (gaps !== undefined && this.requestGapsOf(gaps) !== 'off' && this.requestIsOtherPeriod(placed[1])) {
+    if (gaps !== undefined && this.requestGapsOf(gaps) !== 'off' && this.requestIsOtherPeriod(placed[1])
+      && !(this.requestPeriodReads && this.requestGapsOf(gaps) === 'on' && this.requestHigherCodeOf(placed[1]) !== null)) {
       return {
         cause: 'request:arg-gaps-on',
         why: '`gaps = barmerge.gaps_on` makes TradingView answer `na` on every bar where no new '
@@ -15852,6 +15862,24 @@ export class Resolver {
       if (r && r.type === 'name' && r.name === 'barmerge.gaps_off') return 'off'
     } catch { /* unreadable: not off */ } finally { this.paramMint = minted }
     return null
+  }
+
+  /** ⭐⭐⭐ ENGINE 138 — the week, the month or the long period above the chart's own this timeframe argument names, else null. */
+  requestHigherCodeOf(tfNode) {
+    const raw = this.timeframeLiteralOf(tfNode, 0, this.requestTimeframeReach())
+    if (raw === null) return null
+    const code = PINE_TF_SPELLING[String(raw).trim().toUpperCase()] || this.longPeriodOf(raw)
+    if (code === null || (!TF_RESAMPLABLE.includes(code) && !REQUEST_LONG_PERIODS.includes(code))) return null
+    return REQUEST_LONG_PERIODS.includes(code) || TF_LADDER.indexOf(code) > TF_LADDER.indexOf(this.basePeriod) ? code : null
+  }
+
+  /** ⭐⭐⭐ ENGINE 138 — the long periods, where a daily chart's run reads them (a screened column does not). */
+  longPeriodsText() { return this.basePeriod === 'D' && this.screen !== true ? LONG_PERIODS_TEXT : '' }
+
+  /** ⭐⭐⭐ ENGINE 138 — a long period as a script writes it (`"3M"`, `"5D"`), on a daily chart, or null (`requestPeriods.js`). */
+  longPeriodOf(raw) {
+    const code = String(raw).trim().toUpperCase()
+    return raw !== null && this.requestPeriodReads && this.basePeriod === 'D' && REQUEST_LONG_PERIODS.includes(code) ? code : null
   }
 
   /** P0 0H — does this timeframe argument name bars OTHER than the chart's own?
@@ -15983,7 +16011,7 @@ export class Resolver {
           subject: symbolWhy ? requestCauseSubject(positional[0]) : String(raw),
           suggest: 'timeframe.period',
           // ⭐ e97 U1 — and when the symbol did not fold either, it is named too, first.
-          why: `${symbolWhy ? `${symbolWhy}; and ` : ''}this engine resamples ${names} from the daily bars it holds, and `
+          why: `${symbolWhy ? `${symbolWhy}; and ` : ''}this engine resamples ${names}${this.longPeriodsText()} from the daily bars it holds, and `
             + `\`${String(raw)}\` is not one of them.${lowerWhy} ⚠️ THIS IS NOT THE SAME REQUEST: `
             + '`timeframe.period` reads the timeframe the chart is on rather than '
             + 'forcing one, so decide whether that is what you meant before you take it.',
@@ -16085,7 +16113,7 @@ export class Resolver {
       if (lower) return `${lead}${is} below this chart's timeframe: ${lower.why}`
     }
     return `${lead}${is} a timeframe this engine has no bars for: it reads the chart's own timeframe and `
-      + `resamples ${servableTimeframesText()} from the daily bars it holds`
+      + `resamples ${servableTimeframesText()}${this.longPeriodsText()} from the daily bars it holds`
   }
 
   /** ⭐⭐ e97 U1 — WHY AN ARGUMENT IS NOT ONE FIXED VALUE, following the shapes the request readers follow
@@ -16832,7 +16860,7 @@ export class Resolver {
     // whole by name (`request:other-timeframe`) and only the run, handed the held series per request
     // (`requestSupply.js`), reads it.
     // ⭐ RS RATING L12 PR 2 — and a daily read ABOVE an intraday chart (`above`), the same way
-    if (code && target.below !== true && target.above !== true) out = { type: live ? 'tf_live' : 'tf_merge', value: code, args: [out] }
+    if (code && target.below !== true && target.above !== true) out = { type: live ? 'tf_live' : 'tf_merge', value: code, args: [out], ...(target.runOnly ? { runOnly: true } : {}) }
     // ⭐⭐ C49 — A REQUEST FOR ANOTHER TIMEFRAME CARRIES THE GATE OF THE BASE IT
     // WAS TRANSLATED FOR, ON A CHART PANE. The pane translates once (for a daily
     // base) and its tree is bound on every chart; on any chart but the base's the
@@ -17034,6 +17062,7 @@ export class Resolver {
     const sameTimeframe = this.ownTimeframeOf(tfNode, 0, reach) !== null
       || String(this.timeframeLiteralOf(tfNode, 0, reach) ?? '?').trim() === ''
     let code = null
+    let long = false
     // C49 — the base period a LITERAL timeframe folded to the identity on (null for
     // `timeframe.period` / `''`, which are the chart's own on every chart)
     let folded = null
@@ -17066,6 +17095,7 @@ export class Resolver {
       // ⛔ Deliberately NOT a `PINE_TF_SPELLING` entry: that map also feeds the
       // `timeframe.*` family (`TF_CODES`), which has no answer for a quarter.
       if (!code && this.quarterRequest(raw, args, placed)) code = '3M'
+      if (!code && raw !== null) { code = this.longPeriodOf(raw); long = code !== null }   // ⭐⭐⭐ engine 138
       // ⭐ C27 — what this call ASKED for, kept for `lowerTfDeclineOf`, so naming
       // a refusal never resolves the timeframe argument a second time (a second
       // read would charge the step budget for work already done).
@@ -17154,7 +17184,7 @@ export class Resolver {
         if (!this.intradayHtfReads || other !== null || own === null) return null
         // ⭐⭐ E105 — told the chart, decided here; not told it, decided by the evaluator on each chart
         if (!this.chartAgnostic && intradayHtfRefusal(code, this.basePeriod) !== null) return null
-      } else if (!TF_RESAMPLABLE.includes(code) && code !== '3M') {
+      } else if (!TF_RESAMPLABLE.includes(code) && !REQUEST_LONG_PERIODS.includes(code)) {
         return null
       }
     }
@@ -17186,7 +17216,9 @@ export class Resolver {
     // identity (the host's `securityAsNode` refuses it; the run's supply builds the Heikin-Ashi rows)
     if (heikinAshiOwn) return { own, other, venue, code, live, positional, folded, chartType: 'heikinashi' }
     if (renkoOwn) return { own, other, venue, code, live, positional, folded, chartType: 'renko', chartParam: renkoOwn }
-    return { own, other, venue, code, live, positional, folded }
+    // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` on another period: read by the run's reader alone (`requestArgsDecline`)
+    const gapsOn = code !== null && this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
+    return { own, other, venue, code, live, positional, folded, ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long ? { runOnly: true } : {}) }
   }
 
   /** ⭐⭐ E105 — is this request, on a resolver not told the chart, an intraday HIGHER-timeframe read rather than a

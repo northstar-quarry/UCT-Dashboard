@@ -131,7 +131,7 @@ describe('a timeframe the script\'s lines choose', () => {
     reads('W', 'tf = str.tostring(timeframe.from_seconds(math.round(timeframe.in_seconds(timeframe.period) * (timeframe.isweekly ? 4 : 7))))', `plot(${req('tf')})`)
     // (a day is `1D`: the chart's own bars)
     reads('D', 'tf = timeframe.from_seconds(timeframe.in_seconds())', `plot(${req('tf')})`)
-    expect(refusal(script('tf = timeframe.from_seconds(timeframe.in_seconds() * 5)', `plot(${req('tf')})`))).toContain('`5D`')
+    expect(refusal(script('tf = timeframe.from_seconds(timeframe.in_seconds() * 6)', `plot(${req('tf')})`))).toContain('`6D`')
   })
   it('a field of a settings object, written once', () => {
     const type = ['type Settings', '    string htf', 'var Settings settings = Settings.new()']
@@ -176,11 +176,10 @@ describe('a timeframe the script\'s lines choose', () => {
 describe('the refusal names what stops the request', () => {
   const OFF = 'lookahead=barmerge.lookahead_off'
   const cases = [
-    ['a timeframe there are no bars for', `plot(${req('"12M"')})`, '`"12M"` is a timeframe this engine has no bars for'],
+    ['a timeframe there are no bars for', `plot(${req('"8M"')})`, '`"8M"` is a timeframe this engine has no bars for'],
     ['bars worked out from the candles', `plot(request.security(ticker.renko(syminfo.tickerid, "ATR", 14), "W", close, ${OFF}))`, 'Renko'],
-    ['a count of bars', `plot(request.security(syminfo.tickerid, "W", close, ${OFF}, calc_bars_count = 100))`, '`calc_bars_count =`'],
+    ['a count of bars', `plot(request.security(syminfo.tickerid, "D", close, ${OFF}, calc_bars_count = 100))`, '`calc_bars_count =`'],
     ['a symbol put together by the script', `plot(request.security("BINANCE" + ":" + "BTCUSDT", "D", close, ${OFF}))`, 'its symbol is put together by the script (`BINANCE:BTCUSDT`)'],
-    ['the time of a requested bar', `plot(${req('"W"', 'time')})`, '`time` of a requested bar is not measured'],
   ]
   for (const [what, line, why] of cases) {
     it(what, () => {
