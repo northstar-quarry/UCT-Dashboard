@@ -152,6 +152,15 @@ export function textTone(text) {
   return 'flat'
 }
 
+/** What VoiceOver / TalkBack says for a % change: "up 2.30 percent", "down 0.45 percent", "unchanged" (it rounds to
+ *  0.00%, the grey case), or null when there is none. One phrasing for every quote row (Today, the watchlist). */
+export function quoteSpoken(pct) {
+  const tone = quoteTone(pct)
+  if (tone === 'none') return null
+  if (tone === 'flat') return 'unchanged'
+  return `${tone} ${grouped(Math.abs(quoteNumber(pct)), 2, 2)} percent`
+}
+
 /**
  * The day's move as one line, "+1.23 (+0.45%)", and its tone. The tone follows the percent when there is one (it
  * is what the colour has always meant on these screens), else the change. `text` is `absent` when neither is known.

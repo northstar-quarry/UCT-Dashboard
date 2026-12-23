@@ -33,6 +33,7 @@ export const MIGRATED = {
   'pages/charts/mobile/MobileAlertSheet.jsx': 0,
   'pages/today/Today.jsx': 0,
   'pages/watchlist/chgDisplay.js': 0,
+  'pages/watchlist/rowSpokenLabel.js': 0,
   'pages/AlertsCenter.jsx': 0,
   'lib/offlineSnapshot.js': 0,
   'pages/Watchlists.jsx': 9,

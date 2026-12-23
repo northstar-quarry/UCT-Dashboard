@@ -35,7 +35,7 @@ import {
 } from './todayLayout'
 import styles from './Today.module.css'
 import { wireLead } from './wireLead'
-import { quoteNumber, quotePercent, quotePrice, quoteTone } from '../../lib/presentation/quoteFormat'
+import { quoteNumber, quotePercent, quotePrice, quoteSpoken, quoteTone } from '../../lib/presentation/quoteFormat'
 
 const PREF_KEYS = [TODAY_LAYOUT_KEY]
 /** The longest Today keeps its widgets unseen on a device's first launch, waiting for the Pick up answer (PickUpCard.jsx):
@@ -59,9 +59,8 @@ const QUOTE_TONE = { up: styles.up, down: styles.down, flat: '', none: '' }
 export function quoteLabel(sym, px, chg, stale = false) {
   const parts = [sym]
   if (px != null) parts.push(fmtPx(px))
-  const tone = quoteTone(chg)
-  if (tone === 'flat') parts.push('unchanged')
-  else if (tone !== 'none') parts.push(`${tone} ${quotePercent(Math.abs(chg), { signed: false }).replace('%', '')} percent`)
+  const move = quoteSpoken(chg)
+  if (move) parts.push(move)
   if (stale) parts.push('delayed')
   return parts.join(', ')
 }

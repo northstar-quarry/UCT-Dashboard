@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   ABSENT, MINUS, priceInput, quoteChange, quoteMarketCap, quoteMove, quoteNumber, quotePercent, quotePrice, quoteTone,
-  quoteVolume, textTone,
+  quoteSpoken, quoteVolume, textTone,
 } from './quoteFormat'
 
 describe('quoteNumber: a missing value is never a zero', () => {
@@ -138,6 +138,16 @@ describe('textTone', () => {
     expect(textTone(quoteChange(-2, { price: 50 }))).toBe('down')
     expect(textTone(quoteChange(null))).toBe('none')
     expect(textTone(undefined)).toBe('none')
+  })
+})
+
+describe('quoteSpoken: one phrasing for a screen reader', () => {
+  it('up / down / unchanged / nothing', () => {
+    expect(quoteSpoken(2.3)).toBe('up 2.30 percent')
+    expect(quoteSpoken(-1.256)).toBe('down 1.26 percent')
+    expect(quoteSpoken(0)).toBe('unchanged')
+    expect(quoteSpoken(0.001)).toBe('unchanged')
+    expect(quoteSpoken(null)).toBeNull()
   })
 })
 
