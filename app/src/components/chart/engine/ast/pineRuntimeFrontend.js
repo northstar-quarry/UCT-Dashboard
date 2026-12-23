@@ -5935,10 +5935,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (naBornAsked.has(name)) return naBornAsked.get(name)
     const given = naBornGiven().get(name)
     if (!given) return false
-    const colourful = () => given.map((t) => {
-      let n = null
-      try { n = parseWholeExpression(t) } catch { return 'other' }
-      return isBuiltinNa(n, scope) ? 'na' : holdsColour(n, scope) ? 'colour' : 'other'
+    // each value it is given, and each arm of a `?:` in one
+    const leaves = (n) => (n && n.type === 'ternary' ? [...leaves(n.yes), ...leaves(n.no)] : [n])
+    const colourful = () => given.flatMap((t) => {
+      try { return leaves(parseWholeExpression(t)).map((n) => (isBuiltinNa(n, scope) ? 'na' : holdsColour(n, scope) ? 'colour' : 'other')) } catch { return ['other'] }
     })
     naBornAsked.set(name, false) // (a read of the name itself says nothing …)
     let is = colourful().includes('colour')
@@ -15776,20 +15776,33 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** What one value of a tuple is, as a paint: a colour, `na`, or anything else. */
   const paintOf = (node, scope) => (isBuiltinNa(node, scope) ? 'na' : holdsColour(node, scope) ? 'colour' : 'other')
   /** The paint of each value a call to a script's own function hands back (`record.paints`, stamped by `defineFunction`). */
-  const tuplePaintsOf = (node) => {
+  const tuplePaintsOf = (node, scope) => {
     const rec = !atObjectDoor && node && node.type === 'call' && fnByName.has(node.name) ? functions[fnByName.get(node.name)] : null
-    return rec && rec.name === node.name && Array.isArray(rec.paints) ? rec.paints : null
+    return rec && rec.name === node.name && Array.isArray(rec.paints) ? paintsAt(rec.paints, node, scope) : null
+  }
+  /** ⭐ A value that is one of the function's own parameters (`f(c) => [close, c]`) is what THIS call hands it. */
+  const paintsAt = (paints, node, scope) => {
+    const args = (node && node.args) || []
+    return Array.isArray(paints) ? paints.map((p) => (p && p.param !== undefined
+      ? (args[p.param] && !args.some((a) => a && a.name) ? paintOrParam(argNode(args[p.param]), scope) : 'other') : p)) : null
+  }
+  /** `paintOf`, where the value may be the function's own parameter: which one. */
+  const paintOrParam = (node, scope) => {
+    const is = paintOf(node, scope)
+    const own = is === 'other' && owner !== null && node && node.type === 'name' ? scope.lookup(node.name) : null
+    const slot = own === null || own === undefined ? null : slots[own]
+    return slot && slot.owner === owner && slot.index < functions[owner].params ? { param: slot.index } : is
   }
   /** The same for a function's last line: a bracket list, or a call that hands several on. */
   const paintsHandedOn = (node, scope) => (atObjectDoor || !node ? null
-    : node.type === 'collection' && Array.isArray(node.elements) ? node.elements.map((x) => paintOf(x, scope)) : tuplePaintsOf(node))
+    : node.type === 'collection' && Array.isArray(node.elements) ? node.elements.map((x) => paintOrParam(x, scope)) : tuplePaintsOf(node, scope))
   /** W4-T12 - record what one leaf of a value block yields (see `armAssignerFor`). */
   const tallyPaintLeaf = (sink, node, scope) => {
     // ⭐ a block that yields several values keeps one tally per value (`[up, dn] = switch scheme`)
     if (sink.paints) {
       const each = node && node.type === 'collection' && Array.isArray(node.elements) ? node.elements : null
-      const given = each ? each.map((x) => paintOf(x, scope)) : tuplePaintsOf(node)
-      sink.paints.forEach((t, k) => { t[(given && given[k]) || 'other'] += 1 })
+      const given = each ? each.map((x) => paintOf(x, scope)) : tuplePaintsOf(node, scope)
+      sink.paints.forEach((t, k) => { t[given && typeof given[k] === 'string' ? given[k] : 'other'] += 1 })
       return
     }
     const t = sink.paint
@@ -18667,8 +18680,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐⭐ THE COLOURS UNIT — and a value a function (or a request for one, or for a bracket list) hands back as a colour is one
         // under its new name
         if (!atObjectDoor && lowered) {
-          const paints = lowered.kind === EXPR.CALL ? (functions[lowered.fn] || {}).paints
-            : lowered.kind === EXPR.REQUEST ? paintsHandedOn(sourceArgOf(rhs.args, 2), scope) : null
+          const paints = lowered.kind === EXPR.CALL ? paintsAt((functions[lowered.fn] || {}).paints, rhs, scope)
+            : rhs && rhs.type === 'call' && (rhs.name === 'request.security' || rhs.name === 'security') ? paintsHandedOn(sourceArgOf(rhs.args, 2), scope) : null
           if (paints && paints.length === slotsOut.length) {
             paints.forEach((p, k) => { if (p === 'colour' && !slotTy(slotsOut[k])) setSlotTy(slotsOut[k], makeTy('colour')) })
           }

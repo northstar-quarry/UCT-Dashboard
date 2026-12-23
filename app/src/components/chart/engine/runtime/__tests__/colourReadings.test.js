@@ -11,6 +11,8 @@ import { paste, openDoor, closeDoor } from './memberDoorRun.js'
 import { paintColoursFor } from '../../binder.js'
 import { bindingKey } from '../../pool.js'
 import { objectReaderFor } from '../../objectColumns.js'
+import { vendorPaints } from '../../__tests__/vendorHarness/paintColours.js'
+import { NO_COLOUR } from '../../../../../../../tools/vendor_harness/compare.mjs'
 import { evaluateObjects } from '../../objectRuntime.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../../..')
@@ -43,6 +45,9 @@ const drawn = (r, bars) => {
 const HANDED_ON = { 102: /^plot\(num\(soft\(color\(na\).*$/m, 105: /^plot\(num\(twice\(color\(na\).*$/m }
 /** `num(…)` in reading 100 also reads a weekly colour, whose week is still open on the newest bar: withheld there. */
 const LAST_BAR_WITHHELD = { 100: true }
+/** ⛔ Withheld by name: a `bgcolor` whose colour the run works out, beside a `transp` (101); and v4's `bgcolor(color.new(…))` with no
+ *  `transp`, where TradingView holds a style transparency of 90 beside the colour's own and no reading shows what is painted (103). */
+const PAINT_WITHHELD = { 101: ['Background Color'], 103: ['bg'] }
 
 beforeAll(openDoor)
 afterAll(closeDoor)
@@ -73,22 +78,23 @@ describe('colours read back as numbers, and painted, on every bar of RDDT 1D', (
       expect(theirs.length).toBeGreaterThan(5)
       expect(cap.bars.count).toBeGreaterThan(600)
     })
-    // ⛔ v4 `bgcolor(color.new(…))` with no `transp`: TradingView holds a style transparency of 90 beside the colour's own, and what the
-    // chart paints of the two is in no reading, so it is withheld by name (`paint:v4-default-transp`)
-    const paints = lines.filter((p) => (p.type === 'bg_colorer' || p.type === 'bar_colorer') && !(n === 103 && p.title === 'bg'))
-    // a style's transparency is written into an opaque colour only
-    const styled = (p, v) => {
-      const t = ((cap.study.styleState || {})[p.id] || {}).transparency || 0
-      return v && t && Math.floor(v / 2 ** 24) === 255 ? v - (255 - Math.round((1 - t / 100) * 255)) * 2 ** 24 : v || null
-    }
-    if (paints.length && n > 101) {
+    const paints = lines.filter((p) => p.type === 'bg_colorer' || p.type === 'bar_colorer')
+    // what TradingView paints: its record of the bar through its own palette, at the style's transparency (the harness's reader)
+    const theirs = new Map(vendorPaints(cap).map((p) => [p.id, p.colors]))
+    if (paints.length) {
       it(`hist-check-${n}: every background and bar colour`, () => {
         const r = paste(mine, { bars })
+        const written = mine.split('\n').flatMap((l, i) => (/^(bg|bar)color\(/.test(l) ? [i + 1] : []))
+        expect(written.length).toBe(paints.length)
+        const missing = []
         paints.forEach((p, k) => {
-          const got = paintOf(r, k, bars.length)
-          // (TradingView's 0, a colour nothing is seen of, and its null are both no paint)
-          expect(got.map((c, i) => (c === styled(p, p.values[i]) ? null : [i, c, p.values[i]])).filter(Boolean).slice(0, 4), p.title).toEqual([])
+          const at = r.def.paints.findIndex((x) => x.line === written[k])
+          if (at < 0) { missing.push(p.title); return }
+          const got = paintOf(r, at, bars.length)
+          const want = theirs.get(p.id).map((c) => recorded(c === NO_COLOUR ? null : c))
+          expect(got.map((c, i) => (c === want[i] ? null : [i, c, want[i]])).filter(Boolean).slice(0, 4), p.title).toEqual([])
         })
+        expect(missing).toEqual(PAINT_WITHHELD[n] || [])
       })
     }
     if (n === 102 || n === 105) {

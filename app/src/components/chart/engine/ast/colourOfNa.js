@@ -28,12 +28,14 @@ function argsAt(toks, open) {
 const isWrittenNa = (a) => (a.length === 1 && word(a[0]) === 'na')
   || (a.length === 4 && word(a[0]) === 'color' && is(a[1], '(') && word(a[2]) === 'na')
 
-/** `{at, held}`: per function, the untyped parameters that reach `color.new` as its colour; and every parameter and name that holds a
- *  written `na` there. */
+/** `{at, held, typed}`: per function, the untyped parameters that reach `color.new` as its colour; every parameter and name that holds a
+ *  written `na` there; and whether a parameter written with its type is handed one (a lane that puts the argument in place of the
+ *  parameter cannot tell that black from the written `na`). */
 export function writtenNaColours(toks) {
   const at = new Map()
   const held = new Set()
-  if (!toks.some((t) => word(t) === 'color.new') || !toks.some((t) => word(t) === 'na')) return { at, held }
+  let typed = false
+  if (!toks.some((t) => word(t) === 'color.new') || !toks.some((t) => word(t) === 'na')) return { at, held, typed }
   const defs = []
   for (let i = 0; i + 1 < toks.length; i += 1) {
     const head = word(toks[i]) && is(toks[i + 1], '(') ? argsAt(toks, i + 1) : null
@@ -42,7 +44,8 @@ export function writtenNaColours(toks) {
     let to = head.close + 2
     while (to < toks.length && !(toks[to].line > toks[head.close].line && toks[to].column <= toks[i].column && word(toks[to]))) to += 1
     // a parameter written with its type is black like any other colour, so only a lone name counts
-    defs.push({ name: word(toks[i]), params: head.args.map((a) => (a.length === 1 || is(a[1], '=') ? word(a[0]) : null)), from: head.close + 2, to })
+    defs.push({ name: word(toks[i]), params: head.args.map((a) => (a.length === 1 || is(a[1], '=') ? word(a[0]) : null)),
+      coloured: head.args.map((a) => a.some((t, i) => word(t) === 'color' && a[i + 1] && a[i + 1].kind === 'ident')), also: new Map(), from: head.close + 2, to })
   }
   for (let moved = true; moved;) {
     moved = false
@@ -53,6 +56,7 @@ export function writtenNaColours(toks) {
         // `d = c`: a second name for the parameter
         if (is(toks[k + 1], '=') && names.has(word(toks[k + 2])) && !(toks[k + 3] && toks[k + 3].line === toks[k].line && toks[k + 3].kind !== 'newline')) {
           names.set(word(toks[k]), names.get(word(toks[k + 2])))
+          d.also.set(word(toks[k]), names.get(word(toks[k + 2])))
         }
         const of = word(toks[k]) === 'color.new' ? new Set([0]) : at.get(word(toks[k]))
         const call = of && is(toks[k + 1], '(') ? argsAt(toks, k + 1) : null
@@ -67,18 +71,23 @@ export function writtenNaColours(toks) {
     }
   }
   for (let k = 0; k + 1 < toks.length; k += 1) {
-    const mine = at.get(word(toks[k]))
-    const call = mine && is(toks[k + 1], '(') ? argsAt(toks, k + 1) : null
+    const mine = at.get(word(toks[k])) || new Set()
+    const def = is(toks[k + 1], '(') ? defs.find((d) => d.name === word(toks[k])) : null
+    const call = def ? argsAt(toks, k + 1) : null
     if (call) {
-      const { params } = defs.find((d) => d.name === word(toks[k]))
+      const { params, also, coloured } = def
       call.args.forEach((a, i) => {
-        const q = is(a[1], '=') ? params.indexOf(word(a[0])) : i
-        if (mine.has(q) && isWrittenNa(is(a[1], '=') ? a.slice(2) : a)) held.add(params[q])
+        // (the function's own header reads the same way: `color c = na` is a written `na` too)
+        const eq = a.findIndex((t) => is(t, '='))
+        const q = eq === 1 ? params.indexOf(word(a[0])) : i
+        if (!isWrittenNa(a.slice(eq + 1))) return
+        if (mine.has(q)) for (const n of [params[q], ...[...also].filter(([, p]) => p === q).map(([x]) => x)]) held.add(n)
+        if (coloured[q < 0 ? i : q]) typed = true
       })
     }
     // `x = color(na)`, no type, never assigned again
     if (word(toks[k]) && !(toks[k - 1] && toks[k - 1].kind === 'ident' && toks[k - 1].line === toks[k].line) && is(toks[k + 1], '=')
       && isWrittenNa(toks.slice(k + 2, k + 6)) && !toks.some((t, i) => word(t) === word(toks[k]) && is(toks[i + 1], ':='))) held.add(word(toks[k]))
   }
-  return { at, held }
+  return { at, held, typed }
 }

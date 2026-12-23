@@ -26161,7 +26161,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     return objectPineVersion
   }
   let writtenNaNames
-  const writtenNaHeld = () => (writtenNaNames = writtenNaNames || writtenNaColours(lexPine(source).tokens).held)
+  const writtenNaHeld = () => (writtenNaNames = writtenNaNames || writtenNaColours(lexPine(source).tokens))
   const undecidedTest = (n) => {
     let tree = null
     try { tree = canonicalOf(n) } catch { tree = null }
@@ -26234,9 +26234,9 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
         // ⭐⭐ v6 — an `na` WRITTEN OUT stays `na`; every other colour that is `na`, and in v5 / v4 a written one too, is black (`NEW_OF_NA`).
         if (pineVersionOfObjects() >= 6) {
           const base = args[0].value
-          if (isWrittenNaColour(base)) return { c: 'lit', hex: NA_OBJECT_COLOUR }
-          // ⛔ a name or an untyped parameter that holds one: not told apart here, so the run says it (`colourOfNa.js`)
-          if (base.type === 'name' && writtenNaHeld().has(base.name)) return null
+          if (isWrittenNaColour(base)) return writtenNaHeld().typed ? null : { c: 'lit', hex: NA_OBJECT_COLOUR }
+          // ⛔ a name or an untyped parameter that holds one: not told apart here, so the run says it, as it does where a `color c` parameter is handed one (`colourOfNa.js`)
+          if (base.type === 'name' && writtenNaHeld().held.has(base.name)) return null
         }
         const of = colorNodeOf(args[0].value, scope, depth + 1)
         if (of) {
