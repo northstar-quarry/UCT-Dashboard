@@ -802,7 +802,11 @@ export const SESSION_CONSTANTS = Object.freeze({ __proto__: null, 'session.regul
  *  charts) → the call without it and `n`, or null. Only a whole number written out, 0 or more: a negative one asks for a bar to come. */
 export const barsBackOf = (node) => {
   if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return null
-  const at = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
+  const named = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
+  // Pine's reference lists `time(timeframe, bars_back, timeframe_bars_back)` beside the session form, so a number standing second
+  // is the bars back (a session is a text). A third argument asks for bars of the other timeframe: not read.
+  const second = named < 0 && node.args && node.args.length === 2 && node.args[1] && !node.args[1].name ? node.args[1].value : null
+  const at = second && second.type === 'number' ? 1 : named
   const v = at < 0 ? null : node.args[at].value
   if (!v || v.type !== 'number' || !Number.isInteger(v.value) || v.value < 0) return null
   return { call: { ...node, args: node.args.filter((_, i) => i !== at) }, back: v.value }
@@ -4081,6 +4085,14 @@ const danglesIntoNextLine = (tok) => {
 const NEEDS_LEFT = new Set(['and', 'or', '?', '*', '/', '%', '==', '!=', '<', '>', '<=', '>='])
 const continuesLineAbove = (tok) => (tok.kind === 'punct' || tok.kind === 'ident') && NEEDS_LEFT.has(tok.value)
 
+/** Does the line that starts at token `i` hold a `=>` outside brackets? */
+const startsArm = (toks, i) => {
+  const { line } = toks[i]
+  let end = i
+  while (end < toks.length && toks[end].line === line) end += 1
+  return findTop(toks.slice(i, end), (t) => isPunct(t, '=>')) >= 0
+}
+
 /**
  * Tokens → a TREE of statements: `{header, body, sub}` at every level.
  *
@@ -4111,6 +4123,11 @@ export function blockStatements(toks, indents, indent) {
       const ln = indents[tok.line - 1] || 0
       const last = header[header.length - 1]
       const firstOnLine = header.length > 0 && tok.line !== last.line
+      // An arm of a `switch` that ends in a comma, above the next arm: the comma ends the arm's statement and nothing follows it
+      // (`'Dashed' => line.style_dashed ,` / `'Dotted' => …`, as a published script writes them). No statement holds a `=>`
+      // after a comma, so the line below can only be the next arm.
+      if (firstOnLine && depth === 0 && ln === indent && isPunct(last, ',') && startsArm(toks, i)
+        && findTop(header, (t) => isPunct(t, '=>')) >= 0) { header.pop(); break }
       // ⛔ THE DANGLE TEST IS THE LAST CLAUSE, so it can only ever KEEP a
       // statement open — it never opens one the indent rule had already closed
       // for a reason of its own.

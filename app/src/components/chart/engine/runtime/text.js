@@ -330,6 +330,7 @@ export const RUN_TEXT_FNS = Object.freeze({
     returns: 'string',
     fn: (v, f, tick) => {
       if (typeof v === 'string') return enumTitleOf(v)
+      if (v !== null && typeof v === 'object') throw new PineRuntimeError('`str.tostring` of a list or a record with a format chosen while running: TradingView was not asked what that prints')
       if (typeof v !== 'number') return ''
       if (f === '') throw new PineRuntimeError('`str.tostring` with an empty format: TradingView was not asked what that prints')
       return f === 'mintick' ? runTickText(v, tick) : runNumberText(v, f)

@@ -3851,6 +3851,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return true
   }
   const untypedParams = new Set()
+  /** The parameters that may hold a text: written without a type, or as `string`. */
+  const textParams = new Set()
   /** ⭐ TC — the UNTYPED parameters a colour position reads (the node itself, or an arm of a
    *  `?:`), named on a `runtime:colour` refusal (`colourParams`) so a CALL SITE whose argument
    *  is a colour can compile its own copy (`colourSpecialisation`). Nothing else is named. */
@@ -13996,6 +13998,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''
               return textCall('str.tostring/any', [shownValue(v0, scope), lowerExpr(f, scope), str(tick)])
             }
+            // ⭐ the format a helper is handed (`S(D, F) => str.tostring(D, F)`): `format` is declared a `series string` in the
+            // reference, so the parameter written there holds a text at every call. ⛔ A list or a record in the other place
+            // stops the run by name (`text.js`): no reading shows one with a format the run chooses.
+            if (!atObjectDoor && f && f.type === 'name' && textParams.has(lookupReadable(f.name, scope))) {
+              const tick = typeof bindConsts['syminfo.mintick'] === 'string' ? bindConsts['syminfo.mintick'] : ''
+              return textCall('str.tostring/any', [shownValue(v0, scope), lowerExpr(f, scope), str(tick)])
+            }
             if (written === null || written === '' || !/^[#0]*(\.[#0]*)?$/.test(written)) {
               throw new RuntimeRefusal('runtime:call-text-state',
                 '`str.tostring` with a format this lane does not read: an empty one, one with a quote, an exponent or digits '
@@ -20228,6 +20237,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // `string` / `color` / `line` was never marked, and marking it would change
       // what its body lowers to.
       const pty = ty ? tyOfTypeWord(ty.word, ty.typeArgs, { udtTypes, enums: enumDecls }) : null
+      if (!argTy && (!pty || pty.kind === 'text')) textParams.add(ps)
       if (pty && (isCollectionTy(pty) || pty.kind === 'udt' || pty.kind === 'enum')) setSlotTy(ps, pty)
       // ⭐⭐ TC (text-colour unit) — A PARAMETER IS A COLOUR WHERE PINE SAYS IT IS ONE, and
       // nowhere else. The Pine v6 User Manual, *User-defined functions* > *Declaring parameter
