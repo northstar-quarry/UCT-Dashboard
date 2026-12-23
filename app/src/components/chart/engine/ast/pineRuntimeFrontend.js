@@ -4975,14 +4975,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   //   runs   the last n values the call was given (`FINITE_WINDOW`'s `skip` / `finite` ring, a recurrence);
   //   bars   k bars back, a skipped bar holding the last run's value (`condHistory.js`).
   //   the rest, `condHistory.js` and `perRunRecipes.js`, each with what the capture shows.
-  // ⛔ Not here, so refused by name: `ta.vwap`, `ta.sar` and every other built-in no column shows.
+  // ⛔ Not here, so refused by name: `ta.sar` (TradingView starts it on the chart's second bar only, so in a block that skips
+  // that bar it is blank for good: `hist-check-10` `b_sar`, `s_fn`) and every other built-in no column shows.
   const PER_RUN_WINDOWS = Object.freeze({ 'ta.sma': 'sma', 'ta.stdev': 'stdev', 'ta.median': 'median', 'math.sum': 'sum',
     'ta.highest': 'highest', 'ta.lowest': 'lowest', 'ta.highestbars': 'highestbars', 'ta.lowestbars': 'lowestbars' })
   const PER_RUN_STEPS = Object.freeze({ 'ta.ema': 'ema', 'ta.rma': 'rma', 'ta.rsi': 'rsiPine', 'ta.rising': 'rising', 'ta.falling': 'falling' })
   const PER_RUN_OTHERS = new Set(['ta.cum', 'ta.barssince', 'ta.valuewhen', 'ta.crossover', 'ta.crossunder', 'ta.cross', 'ta.vwma', 'ta.atr',
     'ta.change', 'ta.mom', 'ta.roc', 'ta.tr', 'ta.wma', 'ta.hma', 'ta.swma', 'ta.percentrank', 'ta.cci', 'ta.mfi', 'ta.dev', 'ta.cog',
     'ta.alma', 'ta.linreg', 'ta.percentile_linear_interpolation', 'ta.percentile_nearest_rank', 'ta.mode', 'ta.range', 'ta.max', 'ta.min',
-    'ta.pivothigh', 'ta.pivotlow', 'supertrendvalue', 'supertrenddirection', 'fixnan'])
+    'ta.pivothigh', 'ta.pivotlow', 'supertrendvalue', 'supertrenddirection', 'fixnan', 'ta.vwap'])
   const perRunName = (name) => Object.prototype.hasOwnProperty.call(PER_RUN_WINDOWS, name)
     || Object.prototype.hasOwnProperty.call(PER_RUN_STEPS, name) || PER_RUN_OTHERS.has(name) || hasPerRunRecipe(name)
   /** The table's name for a call: Pine v4 writes them bare (`sma`, `sum`), and answers the same (`hist-check-7`). */
@@ -5000,9 +5001,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐⭐ ENGINE 135 — A BUILT-IN WRITTEN IN A LOOP KEEPS ONE VALUE A BAR: every pass works from the pass's own input and the
    *  bars before, and the bar's LAST pass is what later bars see (`hist-check-9` / `-10` `l_*`, `m_*`, `n_*`; the VM's `loop`
    *  sites put the state back to the start of the bar before each further pass). ⛔ Only the calls those columns show, and
-   *  calls made of the same steps. `ta.valuewhen` is measured to do something else, so it stays refused. */
+   *  calls made of the same steps. `ta.valuewhen` is measured to count EVERY pass (`l_when`: the pass before is one
+   *  occurrence back), so its site is an ordinary one. */
   const PER_LOOP = new Set([...Object.keys(PER_RUN_WINDOWS), ...Object.keys(PER_RUN_STEPS), 'ta.cum', 'ta.barssince', 'ta.crossover',
-    'ta.crossunder', 'ta.cross', 'ta.vwma', 'ta.atr', 'ta.change', 'ta.mom', 'ta.roc', 'ta.tr', 'ta.wma', 'ta.hma'])
+    'ta.crossunder', 'ta.cross', 'ta.vwma', 'ta.atr', 'ta.change', 'ta.mom', 'ta.roc', 'ta.tr', 'ta.wma', 'ta.hma', 'ta.valuewhen'])
   const perLoopHere = (node) => loopDepth > 0 && !atObjectDoor && !inRequestValue && PER_LOOP.has(perRunKey(node))
     && versionAt(node.tok, pineVersion) >= 4
   /** ⭐ Built-ins this lane steps nowhere else, so over a value the run computes they were refused (`ta.mom(s, 2)` in a
@@ -5088,11 +5090,20 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       case 'ta.tr': return column(columnOf(node, at))
       // (the last value the CALL was given that is not `na`: `hist-check-10` `a_fix`, `r_fix`)
       case 'fixnan': return args === 1 ? step('fixnanPine', 1, val(given[0])) : null
+      // ⭐ ENGINE 135 — `ta.vwap(source, anchor)`: the sums run over the call's own runs and start again when the anchor is true
+      // ON a run (`hist-check-10` `b_vwk`: a week that starts on a skipped bar is not remembered; `na` before the first).
+      // Without an anchor the day is the anchor, so on daily bars and above it is the bar's own source (`v_fn`, `b_vw`).
+      // ⛔ On an intraday chart nothing shows what a skipped first bar of the day does.
+      case 'ta.vwap': {
+        if (args === 2) return carried2Call(pushCarried2({ fn: 'vwapAnchorPine', n: 1, name: site }), val(given[1]), val(given[0]), chart('volume'))
+        if (args !== 1 || !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\d+/, ''))) return null
+        return binary('/', binary('*', val(given[0]), chart('volume')), chart('volume'))
+      }
       case 'ta.cum': return args === 1 ? step('cumPine', 1, val(given[0])) : null
       case 'ta.barssince': return args === 1 ? step('barssincePine', 1, val(given[0])) : null
       case 'ta.valuewhen': {
         const k = args === 3 ? whole(given[2], 0) : null
-        return k === null ? null : two('valuewhen', k, val(given[0]), val(given[1]))
+        return k === null ? null : carried2Call(pushCarried2({ fn: 'valuewhen', n: k, name: site }), val(given[0]), val(given[1]))
       }
       case 'ta.crossover': return args === 2 ? two('crossOver', 0, val(given[0]), val(given[1])) : null
       case 'ta.crossunder': return args === 2 ? two('crossUnder', 0, val(given[0]), val(given[1])) : null
