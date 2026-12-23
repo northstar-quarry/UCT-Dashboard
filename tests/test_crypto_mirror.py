@@ -146,6 +146,10 @@ def test_a_coin_nobody_views_is_answered_from_the_recorder(monkeypatch, clock):
     got = cb.serve_bars(OTHER, "1", 100)[1]["bars"]
     assert [b["t"] for b in got[-10:]] == [int(clock.now) // 60 * 60 - 60 * i for i in range(9, -1, -1)]
     assert got[-1]["c"] == pytest.approx(10.0, abs=0.1)
+    for _ in range(15):                                    # a minute on: the recording it hears of now counts too
+        clock.now += 4
+        rec._journal_append(clock.now, [(OTHER, clock.now - 1, 10.0, 1500.0)])
+    assert cm.bars_ok(OTHER, "1")
 
 
 def test_a_price_the_leader_just_wrote_is_in_the_next_answer(monkeypatch, clock):
@@ -212,6 +216,14 @@ def test_a_day_that_rolled_since_the_copy_is_the_leaders(monkeypatch, clock):
     real = cm._file_copy
     monkeypatch.setattr(cm, "_file_copy", lambda k: {**real(k), "saved_at": clock.now - DAY})
     assert cm.bars_ok(PAIR, "D") is False
+    # ...even when the record covers all of it: yesterday's candle is FMP's to finish
+    midnight = int(clock.now) // DAY * DAY + DAY
+    monkeypatch.setattr(cm, "_file_copy", lambda k: {**real(k), "saved_at": midnight - 90})
+    monkeypatch.setattr(cb, "_recorded_since", lambda *a: True)
+    with cb._lock:
+        cb._quotes[PAIR] = {**cb._quotes[PAIR], "fetched_at": midnight}
+    assert cm._good(PAIR, "D", midnight - 1) is True
+    assert cm._good(PAIR, "D", midnight + 30) is False and cm._good(PAIR, "60", midnight + 30) is True
 
 
 def test_a_line_half_written_waits_for_its_end(monkeypatch, clock, tmp_path):
