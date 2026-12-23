@@ -9401,6 +9401,37 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       + 'argument it reads changes per bar, or is not a value written into the script or an input)'
   }
 
+  /** ⭐ `dot(v, w, p) => sum(v * w, p)` CALLED IN A LOOP is its one line written there: each written call keeps its own state, and a
+   *  built-in in a loop works from the pass's value and the bars before, its last pass the bar's (`PER_LOOP`). → the line with the
+   *  arguments in their parameters' places, or null (the caller refuses by name).
+   *  ⛔ Only a body that is one expression, each parameter handed once unless it is a plain name or a number, and no other name in
+   *  it but the script's own functions: a name of the caller's would answer for a global. */
+  const inLoopAsWritten = (node, scope) => {
+    if (atObjectDoor || inRequestValue || !(versionAt(node.tok, pineVersion) >= 4)) return null
+    // (kept by name: the copy a call site had compiled for its own length carries none)
+    const inl = methodDecls.has(node.name) ? null : inlineBodyByName.get(node.name)
+    const given = node.args || []
+    if (!inl || !inl.result || (inl.lines && inl.lines.length) || inl.body || given.some((a) => !a || a.name) || given.length !== inl.params.length) return null
+    const args = new Map(inl.params.map((p, i) => [p, argNode(given[i])]))
+    const uses = new Map()
+    let whole = true
+    const put = (x, d = 0) => {
+      if (!x || typeof x !== 'object' || !whole) return x
+      if (d > 48) { whole = false; return x }
+      if (Array.isArray(x)) return x.map((y) => put(y, d + 1))
+      if (x.type === 'name' && typeof x.name === 'string') {
+        if (!args.has(x.name)) { whole = false; return x }
+        uses.set(x.name, (uses.get(x.name) || 0) + 1)
+        return args.get(x.name)
+      }
+      const out = {}
+      for (const [k, v] of Object.entries(x)) out[k] = k === 'tok' ? v : put(v, d + 1)
+      return out
+    }
+    const out = put(inl.result)
+    const plain = (a) => a.type === 'name' || a.type === 'number'
+    return whole && [...uses].every(([p, n]) => n === 1 || plain(args.get(p))) ? out : null
+  }
   /** Lower a user function AT THE CALL SITE, substituting its arguments.
    *
    *  ⭐ SUBSTITUTION, NOT A FRAME. Each parameter and each body binding becomes
@@ -13865,6 +13896,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           // WS-C / R4 on the plot lane: only the history a conditional call
           // would read WRONGLY (see `fnCondUnsafe`); in a loop, any at all.
+          if (loopDepth > 0 && fnLoopUnsafe(fn)) {
+            const written = inLoopAsWritten(node, scope)
+            if (written) return lowerExpr(written, scope, opts)
+          }
           if (loopDepth > 0 ? fnLoopUnsafe(fn) : (!ownRuns && fnCondUnsafe(fn))) {
             r4Guard(`\`${node.name}\`, a function whose body keeps history,`, locate(node.tok))
           }
