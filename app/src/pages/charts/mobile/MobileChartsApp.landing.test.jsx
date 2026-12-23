@@ -130,12 +130,18 @@ describe('the phone draws the MAIN chart\'s settings wherever they live', () => 
   test.each(['c1:k', 'n:t'])('a main chart in a tab (%s): its settings, written through the one main-chart door', (key) => {
     mockPrefs = { charts_default_chart_widget: JSON.stringify([key]) }
     const door = vi.fn(); const off = registerMainChartWriter(door)
-    const { handlers } = renderApp(board)
+    const { handlers } = renderApp(board, undefined, { chooseMainChart: vi.fn() })
     expect(paneSeen.stored).toBe(TAB)
     act(() => paneSeen.onStore(NEXT))
     expect(door).toHaveBeenCalledWith(NEXT)
     expect(handlers.onOptsChange).not.toHaveBeenCalled()
     off()
+  })
+  test('on a host with a board of its own (the scanner) a customized tab never stands in for the chart it was handed', () => {
+    const { handlers } = renderApp([{ id: 's', type: 'chart', color: 'A', opts: { settings: null, chartTabs: [{ id: 'k', settings: TAB }] } }])
+    expect(paneSeen.stored).toBeNull()
+    act(() => paneSeen.onStore(NEXT))
+    expect(handlers.onOptsChange).toHaveBeenCalledWith('s', expect.objectContaining({ settings: NEXT }))
   })
 })
 

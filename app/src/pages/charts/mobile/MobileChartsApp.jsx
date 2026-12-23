@@ -111,7 +111,7 @@ export default function MobileChartsApp({
   onEnterMultiChart,  // P14b: ChartsWorkspace's `() => mc.enterGrid()` — row hidden when absent
   onOpenVersionHistory, // P14b: ChartsWorkspace's openVersionHistory (TERM-051 board versions)
 }) {
-  const { groupSyms, setGroupSym, chartsTheme, chartApiById, activeChartRef } = useWorkspace()
+  const { groupSyms, setGroupSym, chartsTheme, chartApiById, activeChartRef, chooseMainChart } = useWorkspace()
   // P14b: the Compare Symbols panel, opened from the Tools sheet (see the chart-API
   // registration below for how it reaches this chart).
   const [compareOpen, setCompareOpen] = useState(false)
@@ -282,12 +282,14 @@ export default function MobileChartsApp({
 
   // Settings ride the SAME per-widget blob the desktop main tab edits.
   // ⛔ Unless the member's MAIN chart is one of that widget's tabs, or sits in another widget's tab ("Use as my main
-  // chart"): then its settings live there, and are read and written there, as every other surface does.
+  // chart"): then its settings live there, and are read and written there, as every other surface does. Only on the
+  // /charts board (it alone hands `chooseMainChart`): the scanner's phone chart is handed the main chart by its host.
   const mainRaw = defaultWidgetPrefs.charts_default_chart_widget
   const mainInTab = useMemo(() => {
+    if (!chooseMainChart) return false
     const at = locateOwnChartSettings({ widgets: widgets || [] }, mainRaw)
     return !!at && (at.tabIndex != null || !!at.wtabId)
-  }, [widgets, mainRaw])
+  }, [widgets, mainRaw, chooseMainChart])
   const stored = (mainInTab ? resolveOwnChartSettingsSource({ widgets }, mainRaw) : opts?.settings) || null
   const handleStore = useCallback((next) => {
     if (mainInTab) { writeMainChartSettings(next, { keyed: defaultWidgetPrefs, setPref, setPrefMerged }); return }
