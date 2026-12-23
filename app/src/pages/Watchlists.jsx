@@ -578,6 +578,21 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
 // setSym stability + the stable onRow* callbacks + memoized orderedKeys in the parent).
 /** QA pass 3 follow-up (O4): a new price alert starts at the row's last price, never an empty "$0.00" box. Cents for
  *  a price of $1 or more, four significant digits under $1 (a penny stock, a coin). '' when there is no live price. */
+// Lane M (top-tier audit round 2): how far a short left swipe opens a row, and so how wide its revealed Remove is.
+export const SWIPE_REVEAL_PX = 88
+
+// A row's visible right edge, in its own untransformed coordinates: the screen's, or its scroller's when that is
+// narrower. A wide row scrolls sideways, and what a left swipe reveals must sit where the member can see it.
+function visibleRightOf(el) {
+  if (!el) return null
+  const r = el.getBoundingClientRect()
+  let right = document.documentElement.clientWidth || window.innerWidth
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (getComputedStyle(p).overflowX !== 'visible') { right = Math.min(right, p.getBoundingClientRect().right); break }
+  }
+  return Math.max(0, Math.min(r.right, right) - r.left)
+}
+
 function alertPriceDefault(q) {
   const p = Number(q?.price)
   if (!Number.isFinite(p) || p <= 0) return ''
@@ -621,8 +636,10 @@ const WatchRow = React.memo(function WatchRow({
   // UCT frame (owner 11-13): no star column — the star sits right after the ticker instead
   // (shown on row hover; a flagged ticker keeps a small solid one). Same toggle as the column.
   inlineFlag = false,
-  // Lane Y5 (X9) touch row actions. Swipe LEFT = flag (a long swipe = set a price alert); swipe RIGHT = remove (with
-  // an undo toast, the list's own job). Tap the % Chg cell = cycle % / $ / price (`chgMode`, one setting per board).
+  // Lane Y5 (X9) touch row actions, in iOS's order since lane M (top-tier audit round 2): swipe RIGHT = flag (a long
+  // swipe = set a price alert); swipe LEFT = reveal Remove, which a tap confirms (a long full swipe removes at once).
+  // Either remove has an undo toast (the list's own job, once the server has confirmed). It used to be: swipe right
+  // and the row was gone. Tap the % Chg cell = cycle % / $ / price (`chgMode`, one setting per board).
   onSwipeRemove = null, onSwipeAlert = null, chgMode = 'pct', onCycleChg = null,
 }) {
   // ⭐ (2026-12-18, lever 2 S2) THE ROW READS THE LIST'S SELECTION ITSELF (watchlist/listSelection.js useRowSelected): it
@@ -642,10 +659,16 @@ const WatchRow = React.memo(function WatchRow({
   // table sideways, and a sideways drag from the ticker is the row's own gesture.
   const swipe = useSwipeAction({
     enabled: !isGroup,
-    onSwipeLeft: isGroup ? null : (long) => { if (long && onSwipeAlert) onSwipeAlert(sym); else onToggleFlag(sym) },
-    onSwipeRight: isGroup || !onSwipeRemove ? null : () => onSwipeRemove(sym, wlId),
+    reveal: onSwipeRemove ? SWIPE_REVEAL_PX : 0,
+    onSwipeRight: isGroup ? null : (long) => { if (long && onSwipeAlert) onSwipeAlert(sym); else onToggleFlag(sym) },
+    onSwipeLeft: isGroup || !onSwipeRemove ? null : () => onSwipeRemove(sym, wlId),
   })
-  const symBind = wlId ? mergeHandlers(rowMenuBind, swipe.props) : swipe.props
+  const [visRight, setVisRight] = useState(null)
+  // Measured as a finger lands (the row is not moved yet), never on a mouse press or a render.
+  const measureBind = useMemo(() => ({
+    onPointerDown: (e) => { if (e.pointerType !== 'mouse') setVisRight(visibleRightOf(e.currentTarget.closest('[data-watch-sym]'))) },
+  }), [])
+  const symBind = mergeHandlers(wlId ? mergeHandlers(rowMenuBind, swipe.props) : swipe.props, onSwipeRemove ? measureBind : null)
   const chgPointerRef = useRef('mouse')
   const onChgDown = useCallback((e) => { chgPointerRef.current = e.pointerType || 'mouse' }, [])
   const onChgClick = useCallback((e) => {
@@ -862,7 +885,9 @@ const WatchRow = React.memo(function WatchRow({
     return null
   }
   const activateRow = () => (isGroup ? onToggleGroup?.(sym) : onSelect(sym))
-  const swipeHint = swipe.pending === 'right' ? 'Remove' : swipe.pending === 'leftLong' ? 'Set alert' : swipe.pending === 'left' ? (flagged ? 'Unflag' : 'Flag') : null
+  const flagWord = flagged ? 'Unflag' : 'Flag'
+  const swipeHint = swipe.pending === 'left' || swipe.pending === 'leftLong' ? 'Remove'
+    : swipe.pending === 'rightLong' && onSwipeAlert ? 'Set alert' : swipe.pending ? flagWord : null
   return (
     <div
       data-watch-sym={sym}
@@ -896,9 +921,23 @@ const WatchRow = React.memo(function WatchRow({
       }}
     >
       {orderedKeys.map(cellFor)}
-      {swipe.offset !== 0 && (
+      {swipe.offset !== 0 && !swipe.open && (
         <span className={styles.swipeHint} data-kind={swipe.pending || 'none'} aria-hidden="true"
-          style={{ left: `${8 - swipe.offset}px` }}>{swipeHint || (swipe.offset > 0 ? 'Remove' : (flagged ? 'Unflag' : 'Flag'))}</span>
+          // A right swipe's hint sits in the space it opens at the left; a left swipe's at the visible right.
+          style={swipe.offset > 0 ? { left: `${8 - swipe.offset}px` }
+            : { left: `${(visRight ?? 0) - 8 - swipe.offset}px`, transform: 'translate(-100%, -50%)' }}
+        >{swipeHint || (swipe.offset > 0 ? flagWord : 'Remove')}</span>
+      )}
+      {swipe.open && (
+        <button
+          type="button"
+          data-swipe-action=""
+          className={styles.swipeReveal}
+          style={{ left: `${visRight ?? 0}px`, width: `${SWIPE_REVEAL_PX}px` }}
+          aria-label={`Remove ${sym}`}
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); swipe.close(); onSwipeRemove(sym, wlId) }}
+        >Remove</button>
       )}
     </div>
   )
