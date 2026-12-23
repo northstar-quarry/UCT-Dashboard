@@ -12,8 +12,8 @@ closes. No allowance to run out of: every pair a member views is live, all day.
 WHAT THIS MODULE DOES
   * `watch(pair)` (a chart or a header quote is asking) and `watch_list(pairs)` (rows of a watchlist or a
     board) mark pairs as viewed. ONE worker thread runs while any pair is viewed and ends when none is.
-  * Every `TICK_S` the worker asks FMP for the CHART pairs in one call; every `LIST_EVERY`-th tick the LIST
-    pairs ride along. Each row becomes (a) a price tick, timed by FMP's own `timestamp`, kept `TICK_KEEP_S`
+  * Every `TICK_S` the worker asks FMP for the CHART pairs in one call (price and volume; the full rows every
+    `FULL_EVERY`-th tick); every `LIST_EVERY`-th tick the LIST pairs ride along. Each row becomes (a) a price tick, timed by FMP's own `timestamp`, kept `TICK_KEEP_S`
     (`ticks`, `latest`): `crypto_live` folds them into the forming candle exactly as it folded CoinGecko's;
     and (b) the pair's held quote (`crypto_bars.accept_quote`), so the header, the watchlists and the day
     candle's open / high / low read the same answer and nothing else asks FMP for that pair's quote.
@@ -42,10 +42,16 @@ from typing import Dict, List, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 SOURCE = "FMP"
-#: Seconds between two reads of the chart pairs.
-TICK_S = 2.0
+#: Seconds between two reads of the chart pairs. (2026-12-23) 1 s, from 2: FMP's price moved on 8-14 of 16 coins between
+#: two reads a second apart, so the two seconds were ours and not FMP's.
+TICK_S = 1.0
 #: The list pairs (watchlist and board rows) ride every this-many-th tick.
-LIST_EVERY = 3
+LIST_EVERY = 6
+#: Every this-many-th tick reads the full rows (the day's open, high and low); the ticks between read the short ones
+#: (price and volume, a fifth of the bytes), which is what a second a tick is paid with.
+FULL_EVERY = 6
+#: A short row carries no time: a price that moved is about this old when it lands (measured on full rows: 1-3 s).
+SHORT_LAG_S = 2.0
 #: The slowest the tick ever gets (back-off after failures, or the day's bytes nearly spent).
 MAX_TICK_S = 15.0
 #: Two reads are never closer than this (a new viewer wakes the worker early).
@@ -81,6 +87,7 @@ FMP_TIMEOUT_S = 4
 DAY_BYTES = 600 * 1024 * 1024
 #: The estimate of one call: a full row, and the request line and headers.
 ROW_BYTES = 380
+SHORT_ROW_BYTES = 85
 CALL_BYTES = 700
 
 _now = time.time
@@ -90,7 +97,9 @@ _first: Dict[str, float] = {}                 # pair -> when this viewing began 
 _tried: Dict[str, float] = {}                 # pair -> when an FMP read that asked for it last ENDED, priced or not
 _list: Dict[str, float] = {}                  # pair -> last time a list row asked
 _list_first: Dict[str, float] = {}            # pair -> when this listing began (`listed_for`)
-_flags: Dict[str, bool] = {"list_due": False}  # a list pair is new: the next tick carries the list pairs
+# list_due: a list pair is new, the next tick carries the list pairs. full_due: a chart pair is new, the next tick
+# reads the full rows (the day candle needs the day's own open, high and low, which a short row does not carry)
+_flags: Dict[str, bool] = {"list_due": False, "full_due": False}
 _t: Dict[str, array] = {}                     # pair -> tick times (FMP's own), oldest first
 _p: Dict[str, array] = {}                     # pair -> tick prices, same order
 _latest: Dict[str, dict] = {}                 # pair -> {price, as_of, received_at, change_pct, source}
@@ -159,6 +168,7 @@ def watch(pair: str) -> bool:
             fresh = pair in _chart and now - _chart[pair] <= VIEW_IDLE_S
             if not fresh:
                 _first[pair] = now
+                _flags["full_due"] = True
             _chart[pair] = now
             start = _start_locked()
         if start:
@@ -289,7 +299,8 @@ def day_bytes(now: Optional[float] = None) -> int:
 def interval_s(n_chart: int, n_list: int, now: float) -> float:
     """Seconds to the next read: `TICK_S`, stretched so that reading these pairs until 00:00 UTC stays inside
     what is left of `DAY_BYTES` (never beyond `MAX_TICK_S`)."""
-    per_tick = CALL_BYTES + ROW_BYTES * (n_chart + n_list / float(LIST_EVERY))
+    per_tick = (CALL_BYTES + ROW_BYTES * (n_chart / float(FULL_EVERY) + n_list / float(LIST_EVERY))
+                + SHORT_ROW_BYTES * n_chart * (1.0 - 1.0 / FULL_EVERY))
     left = DAY_BYTES - day_bytes(now)
     if left <= 0:
         return MAX_TICK_S
@@ -336,6 +347,69 @@ def record(pair: str, price, ts=None, change_pct=None, received: Optional[float]
         _latest[pair] = {"price": p, "as_of": t, "received_at": rcv, "change_pct": _num(change_pct),
                          "source": SOURCE}
     return True
+
+
+def _change_pct(row: dict) -> Optional[float]:
+    """The day's move in percent: FMP's own number on a full row, worked out from `change` on a short one."""
+    pct = _num(row.get("changePercentage"))
+    if pct is not None:
+        return pct
+    price, change = _num(row.get("price")), _num(row.get("change"))
+    if price is None or change is None or price - change <= 0:
+        return None
+    return 100.0 * change / (price - change)
+
+
+def accept_row(row, received: float, full: bool = True) -> Optional[tuple]:
+    """One quote row -> its tick and its volume sample. (pair, time, price, volume) when it carried a usable price,
+    else None. A SHORT row has no time of its own: when its price or volume moved since the last row it is `SHORT_LAG_S`
+    old (FMP's own times say 1-3 s), and when neither moved the pair did not trade and keeps its last time, so
+    `STALE_TRADE_S` still finds a pair that stopped trading."""
+    if not isinstance(row, dict) or not isinstance(row.get("symbol"), str):
+        return None
+    pair = row["symbol"].strip().upper()
+    price, vol = row.get("price"), row.get("volume")
+    ts = row.get("timestamp")
+    if not full:
+        with _lock:
+            last, vols = _latest.get(pair), _vv.get(pair)
+            still = last is not None and last["price"] == _num(price) and (not vols or vols[-1] == _num(vol))
+        ts = last["as_of"] if still else received - SHORT_LAG_S
+    if not record(pair, price, ts, _change_pct(row), received):
+        return None
+    record_volume(pair, vol, ts, received)
+    with _lock:
+        at = _latest[pair]["as_of"]
+    return pair, round(float(at), 3), float(price), _num(vol)
+
+
+def seed_ticks(pair: str, rows: List[tuple]) -> None:
+    """Put a recorded past, [(time, price, volume or None)] oldest first, in FRONT of what is held for `pair`
+    (`crypto_recorder.replay`, after a restart). It says nothing about now: `latest` still waits for a live read.
+    The volume samples are kept only while none is held: a run is unbroken or it is not one."""
+    times, prices, vt, vv = array("d"), array("d"), array("d"), array("d")
+    with _lock:
+        held = _t.get(pair)
+        end = held[0] if held else float("inf")
+        for t, p, v in rows:
+            if p > 0 and t < end:
+                t = max(t, times[-1]) if times else t
+                if not prices or p != prices[-1] or t > times[-1]:
+                    times.append(t)
+                    prices.append(p)
+                if v is not None and v >= 0:
+                    if vv and v < vv[-1]:
+                        del vt[:]
+                        del vv[:]
+                    if not vv or v != vv[-1]:
+                        vt.append(t)
+                        vv.append(v)
+        if times:
+            _t[pair] = times + held if held else times
+            _p[pair] = prices + _p[pair] if held else prices
+        if vt and not _vt.get(pair):
+            _vt[pair], _vv[pair] = vt, vv
+            _vrun[pair] = vt[-1]
 
 
 def record_volume(pair: str, volume, ts=None, received: Optional[float] = None) -> bool:
@@ -467,12 +541,13 @@ def healthy(now: Optional[float] = None) -> bool:
 
 # ── the worker ──────────────────────────────────────────────────────────────────────────────
 
-def _poll(pairs: List[str], now: float) -> bool:
-    """One FMP call for `pairs`: ticks recorded, quotes handed to `crypto_bars`. False when it got nothing."""
+def _poll(pairs: List[str], now: float, short: bool = False) -> bool:
+    """One FMP call for `pairs`: ticks recorded, full rows handed to `crypto_bars` as the pairs' quotes. False when it
+    got nothing."""
     from api import crypto_bars
     from api.services import fmp_client
     try:
-        rows = fmp_client.get_crypto_quotes(pairs, timeout=FMP_TIMEOUT_S).value
+        rows = fmp_client.get_crypto_quotes(pairs, short=short, timeout=FMP_TIMEOUT_S).value
     except Exception as e:                        # noqa: BLE001 - type only, never the text
         with _lock:
             _status["failures"] = int(_status["failures"]) + 1
@@ -481,17 +556,16 @@ def _poll(pairs: List[str], now: float) -> bool:
         return False
     rows = rows if isinstance(rows, list) else []
     rcv = _now()
-    _charge(CALL_BYTES + ROW_BYTES * len(rows), rcv)
+    _charge(CALL_BYTES + (SHORT_ROW_BYTES if short else ROW_BYTES) * len(rows), rcv)
     got = 0
     for r in rows:
-        if not isinstance(r, dict) or not isinstance(r.get("symbol"), str):
-            continue
-        pair = r["symbol"].strip().upper()
-        if record(pair, r.get("price"), r.get("timestamp"), r.get("changePercentage"), rcv):
+        kept = accept_row(r, rcv, full=not short)
+        if kept:
             got += 1
-            record_volume(pair, r.get("volume"), r.get("timestamp"), rcv)
+            if short:
+                continue
             try:
-                crypto_bars.accept_quote(pair, r, rcv)
+                crypto_bars.accept_quote(kept[0], r, rcv)
             except Exception as e:                # noqa: BLE001 - the tick is kept either way
                 logger.warning("[crypto_fmp_live] quote hand-off failed: %s", type(e).__name__)
     with _lock:
@@ -523,6 +597,7 @@ def _run(max_ticks: Optional[int] = None) -> None:
             tick += 1
             with _lock:
                 due, _flags["list_due"] = _flags["list_due"], False
+                full_due, _flags["full_due"] = _flags["full_due"], False
             with_list = bool(lst) and (due or tick % LIST_EVERY == 1 or LIST_EVERY == 1)
             pairs = chart + (lst if with_list else [])
             if pairs:
@@ -530,7 +605,8 @@ def _run(max_ticks: Optional[int] = None) -> None:
                 if 0 <= gap < MIN_GAP_S:
                     time.sleep(MIN_GAP_S - gap)
                 last_poll = _now()
-                ok = _poll(pairs, last_poll)
+                full = with_list or full_due or tick % FULL_EVERY == 1 or FULL_EVERY == 1
+                ok = _poll(pairs, last_poll, short=not full)
                 backoff = 0.0 if ok else min(MAX_TICK_S, max(TICK_S, backoff * 2 or TICK_S * 2))
             wait = max(interval_s(len(chart), len(lst), _now()), backoff)
             with _lock:
@@ -582,7 +658,7 @@ def _reset_for_tests() -> None:
         _tried.clear()
         _list.clear()
         _list_first.clear()
-        _flags["list_due"] = False
+        _flags.update({"list_due": False, "full_due": False})
         _t.clear()
         _p.clear()
         _latest.clear()

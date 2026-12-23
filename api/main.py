@@ -6255,6 +6255,15 @@ async def lifespan(app: FastAPI):
     except Exception:
         logging.getLogger(__name__).exception("[startup] failed to schedule the deal gate warm")
 
+    # ⭐ (2026-12-23) the same pairs' prices recorded all day (one ~50 ms FMP call every 4 s), so their first chart waits
+    # on no vendor. It starts at once: its record has a hole for as long as the restart took.
+    try:
+        from api.services import crypto_recorder as _crypto_recorder
+        if not _light_skip("crypto-recorder"):
+            _crypto_recorder.start()
+    except Exception:
+        logging.getLogger(__name__).exception("[startup] failed to start the crypto recorder")
+
     # ⭐ (2026-12-05) the top-150 crypto pairs' charts kept warm on disk (leader only: this is past
     # the follower return). The thread checks CRYPTO_BARS_ENABLED itself on every turn (off: it sleeps).
     try:
