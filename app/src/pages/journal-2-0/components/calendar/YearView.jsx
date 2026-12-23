@@ -6,6 +6,7 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { cellBackground, fmtSignedDollar, fmtSignedPct, fmtSignedR, todayET } from '../../lib/calendar'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import styles from './YearView.module.css'
 
 const MONTH_NAMES = [
@@ -47,6 +48,7 @@ function buildYearGrid(year) {
 
 export default function YearView({ year, days = [], mode = 'pct' }) {
   const navigate = useNavigate()
+  const privacy = usePrivacyOn()   // privacy mode: the tooltip leaves the dollars out
   const cols = useMemo(() => buildYearGrid(year), [year])
   const summaryByDate = useMemo(() => {
     const m = {}
@@ -97,7 +99,7 @@ export default function YearView({ year, days = [], mode = 'pct' }) {
             const bg = cellBackground(value, mode)
             const isToday = cell.date === today
             const tooltip = summary
-              ? `${cell.date} · ${fmtSignedDollar(summary.pnlDollar)} · ${fmtSignedPct(summary.pnlPercent)} · ${fmtSignedR(summary.rSum)}`
+              ? `${cell.date}${privacy ? '' : ` · ${fmtSignedDollar(summary.pnlDollar)}`} · ${fmtSignedPct(summary.pnlPercent)} · ${fmtSignedR(summary.rSum)}`
               : `${cell.date} · no trades`
             return (
               <button
