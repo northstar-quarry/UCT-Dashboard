@@ -6690,6 +6690,29 @@ export function dayAnchorNode(ms) {
   const secs = ccOp('+', [ccLeaf('dayopentime'), ccNum(SESSION_OPEN_SECONDS)])
   return ms ? ccOp('*', [secs, ccNum(1000)]) : secs
 }
+/** ⭐⭐ ENGINE 139 — the open, in seconds, of the `minutes`-long bar each bar sits in: such bars are counted from the open of the day's
+ *  session (`hist-check-51`, `-57`), which is the anchor above. Written over the anchor, so the chart-clock mask serves it and withholds
+ *  it, and the evaluator reads 04:00 on an extended-hours chart, exactly as for `time("D")`. */
+export function minuteBarOpenNode(minutes) {
+  const length = () => ccNum(minutes * 60)
+  return ccOp('+', [dayAnchorNode(false), ccOp('*', [
+    ccCall('floor', [ccOp('/', [ccOp('-', [ccLeaf('time'), dayAnchorNode(false)]), length()])]), length()])])
+}
+/** ⭐⭐ ENGINE 139 — the end of that bar, cut short by the end of the day's session: the exchange's own close on a regular-hours chart and
+ *  20:00 on an extended-hours one, 17:00 on a half day (`hist-check-57` b7, 1,272 bars, Friday 27 November 2026 among them). A chart of
+ *  whole days answers its own bar's close (`hist-check-51` b9, b10, RDDT 1D). `dayclosetime` is blank outside regular hours, so on an
+ *  extended chart the half days are the exchange's three: the Friday after Thanksgiving, 24 December and 3 July. */
+export function minuteBarCloseNode(minutes, ms) {
+  const extended = ccOp('<', [ccOp('-', [dayAnchorNode(false), ccLeaf('dayopentime')]), ccNum(SESSION_OPEN_SECONDS)])
+  const on = (month, day) => ccOp('&&', [ccOp('==', [ccLeaf('month'), ccNum(month)]), ccOp('==', [ccLeaf('dayofmonth'), ccNum(day)])])
+  const blackFriday = ccOp('&&', [ccOp('&&', [ccOp('==', [ccLeaf('month'), ccNum(11)]), ccOp('==', [ccLeaf('dayofweek'), ccNum(6)])]),
+    ccOp('&&', [ccOp('>=', [ccLeaf('dayofmonth'), ccNum(23)]), ccOp('<=', [ccLeaf('dayofmonth'), ccNum(29)])])])
+  const halfDay = ccOp('||', [blackFriday, ccOp('||', [on(12, 24), on(7, 3)])])
+  const dayEnd = ccOp('?:', [extended, ccOp('+', [dayAnchorNode(false), ccOp('?:', [halfDay, ccNum(46800), ccNum(57600)])]), ccLeaf('dayclosetime')])
+  const end = ccOp('?:', [ccOp('<', [ccLeaf('periodseconds'), ccNum(CLOCK_PERIOD_SECONDS.D)]),
+    ccCall('min', [ccOp('+', [minuteBarOpenNode(minutes), ccNum(minutes * 60)]), dayEnd]), ccLeaf('timeclose')])
+  return ms ? ccOp('*', [end, ccNum(1000)]) : end
+}
 const DAY_ANCHOR_SHAPES = [true, false].map((ms) => dayAnchorNode(ms))
 /** Is this node the `time("D")` anchor tree above — node for node? */
 export function isDayAnchor(node) {

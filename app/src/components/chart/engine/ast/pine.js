@@ -101,7 +101,7 @@ import { yieldsOf, compileRules, SENTENCE_RULES, didYouMean } from './sentence.j
 // 4 that would drift the day the interpreter moves. A translated body that
 // looked back further would build a tree that translates and then refuses at
 // evaluation time, which is a refusal at the wrong door.
-import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, chartSixtyTimeNode, dayAnchorNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree } from './interpret.js'
+import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, minuteBarCloseNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree } from './interpret.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
 // ⭐⭐ T4 E2 — `request.earnings` / `request.dividends` / `request.splits` (`eventAsSecurity`, `otherSymbolOf`)
@@ -737,11 +737,10 @@ const PINE_TF_SPELLING = Object.freeze({
  *  IS, what translates, and where a member can go instead. */
 const timeAnchorSentence = (pineName) => `\`${pineName}(<timeframe>)\` is the OPENING TIMESTAMP of the enclosing `
   + 'period — the anchor Pine scripts compare with `>` to detect a new day '
-  + 'or week. `time("D")` (or a timeframe argument that folds to `"D"`) '
-  + 'translates, and so do `"W"`, `"M"`, `"3M"` and `"12M"` on 5-minute, 15-minute, 60-minute, 1D, 1W and '
-  + '1M charts (vendor captures `vw-time-tf-spy-{5,15,1d-full,1w,1m}-2026-10-01`, `vw-time-tf-spy-60-2026-09-28`); '
-  + '`time(timeframe.period)` is the bar\'s own `time` on those charts, and `time("60")` the open of its '
-  + '60-minute bar (the same probe). Any OTHER period this engine does not have a node for: '
+  + 'or week. The chart\'s own timeframe, any number of minutes ("5", "45", "240") and a day ("D", "1440") '
+  + 'translate, and so do `"W"`, `"M"`, `"3M"` and `"12M"` on 5-minute, 15-minute, 60-minute, 1D, 1W and '
+  + '1M charts (vendor captures `vw-time-tf-spy-{5,15,1d-full,1w,1m}-2026-10-01`, `vw-time-tf-spy-60-2026-09-28`, '
+  + '`hist-check-51` and `-57`). Any OTHER period this engine does not have a node for: '
   + 'the clock it does declare is `dayofweek`, `dayofmonth`, `month`, '
   + '`year` and `sessionfirst` — and `sessionfirst` is the closest to what '
   + 'an anchor comparison is usually asking'
@@ -761,6 +760,13 @@ const CLOCK_TF_ALIASES = Object.freeze({ 1440: 'D' })
 const clockTfCodeOf = (lit) => {
   const key = String(lit).trim().toUpperCase()
   return PINE_TF_SPELLING[key] || (Object.prototype.hasOwnProperty.call(CLOCK_TF_ALIASES, key) ? CLOCK_TF_ALIASES[key] : null)
+}
+/** ⭐⭐ ENGINE 139 — the length in minutes a timeframe text names, a day (1440, `"D"`) at most, or null: `"45"`, `"1440"`, `"D"`. */
+const minutesOfTf = (raw) => {
+  const key = String(raw).trim().toUpperCase()
+  const code = PINE_TF_SPELLING[key] || key
+  const n = code === 'D' ? 1440 : /^[0-9]{1,4}$/.test(code) ? Number(code) : 0
+  return n >= 1 && n <= 1440 ? n : null
 }
 const TIME_ANCHOR_PERIODS = Object.freeze({ W: 'W', '1W': 'W', M: 'M', '1M': 'M', '3M': '3M', '12M': '12M' })
 export function timeAnchorPeriodOf(raw) {
@@ -15009,6 +15015,8 @@ export class Resolver {
         + BUILTIN_TIMEFRAME_RULED[name]
       : `${REFUSALS['pine:function']} — \`time_close(<timeframe>)\`: ${why}`, at)
     const args = (node.args || []).filter(Boolean)
+    if (!isChange && this.strict && (args.length === 2 || args.length === 3)
+      && !args.some((a) => a.name && !['timeframe', 'session', 'timezone'].includes(a.name))) return this.sessionClockOf(args, node.tok, true)
     if (args.some((a) => a.name && a.name !== 'timeframe')) {
       throw no(`the only argument read here is \`timeframe\`, and this call names \``
         + `${args.find((a) => a.name && a.name !== 'timeframe').name}\``)
@@ -15031,12 +15039,23 @@ export class Resolver {
         const turned = cOp('||', [cOp('!=', [clockLeaf('year'), past('year')]), cOp('!=', [block(clockLeaf('month')), block(past('month'))])])
         return cOp('?:', [clockLeaf('isfirst'), cNum(0), cOp('?:', [clockLeaf('monthfirst'), turned, clockLeaf('monthfirst')])])
       }
-      const col = code === 'D' ? 'sessionfirst' : code === 'W' ? 'weekfirst'
+      // ⭐⭐ ENGINE 139 — a number of minutes: the bar that begins the next bar of that length (`hist-check-57` c1 to c8: 5 to 1440
+      // minutes on 15-minute, hourly and extended-hours bars); a length the chart's bars reach begins one on every bar
+      const own = this.ownTimeframeOf(raw) !== null || lit === ''
+      const mins = own || lit === null ? null : minutesOfTf(lit)
+      if (this.strict && (own || (mins !== null && mins < 1440))) {
+        // (the first bar loaded has no bar before it: TradingView answers there whether the length began after the bar before would have)
+        if (own) return cNum(1)
+        const began = cOp('<', [cOp('-', [cSeries('time'), minuteBarOpenNode(mins)]), clockLeaf('periodseconds')])
+        return cOp('?:', [clockLeaf('isfirst'), began,
+          cOp('!=', [minuteBarOpenNode(mins), { type: 'offset', value: 1, args: [minuteBarOpenNode(mins)] }])])
+      }
+      const col = code === 'D' || mins === 1440 ? 'sessionfirst' : code === 'W' ? 'weekfirst'
         : code === 'M' ? 'monthfirst' : null
       if (col === null) {
         throw no(lit === null
           ? 'its timeframe does not fold to a literal this translation can read'
-          : `the period ${JSON.stringify(lit)} is not one of those measured (a day, a week, and 1, 2, 3, 4, 6 or 12 months)`)
+          : `the period ${JSON.stringify(lit)} is not one of those measured (minutes, a day, a week, and 1, 2, 3, 4, 6 or 12 months)`)
       }
       if (!this.strict) throw no('this is a screen, not a chart pane')
       // ⭐ FALSE ON THE OLDEST BAR, THE COLUMN EVERYWHERE ELSE — the vendor's
@@ -15057,10 +15076,14 @@ export class Resolver {
     // `time(<tf>)` reads (`timeAnchorPeriodOf`).
     const period = lit === null ? null : timeAnchorPeriodOf(lit)
     if (period !== null) return this.periodCloseOf(period, node.tok)
-    if (code !== 'D') {
+    // ⭐⭐ ENGINE 139 — a number of minutes: the end of the bar of that length the chart's bar sits in, cut short by the close of the
+    // day (`hist-check-51` b9 to b11, `hist-check-57` b7: 16:00 on a regular-hours chart, 20:00 on an extended one)
+    const closeMins = lit === null ? null : minutesOfTf(lit)
+    if (this.strict && closeMins !== null && closeMins < 1440) return minuteBarCloseNode(closeMins, this.pineVersion !== null)
+    if (code !== 'D' && closeMins !== 1440) {
       throw no(lit === null
         ? 'its timeframe does not fold to a literal this translation can read'
-        : `only "D" (or "1D"), and "W" and "M" on a daily chart, are measured, and this asks `
+        : `only a number of minutes, "D", and "W" and "M" on a daily chart, are measured, and this asks `
           + `for ${JSON.stringify(lit)}. The bare \`time_close\` — this bar’s own close — does translate`)
     }
     const leaf = clockLeaf('dayclosetime')
@@ -15170,53 +15193,32 @@ export class Resolver {
     return periodAnchorNode(period, this.pineVersion !== null)
   }
 
-  /** ⭐⭐ C36 — `time(timeframe.period)` AND `time("60")`: THE BAR'S OWN `time`,
-   *  exactly where a capture shows it and nowhere else.
+  /** ⭐⭐ ENGINE 139 — `time("60")`, `time("45")`: THE OPEN OF THE BAR OF THAT LENGTH EACH BAR SITS IN, and
+   *  `time(timeframe.period)` / `time("")` (`minutes` null): the bar's own `time`.
    *
-   *  THE READING (probe `tools/visual_conformance/probes/vw-time-tf.pine`):
-   *  `vw-time-tf-spy-1d-2026-09-28` T05 `time(timeframe.period)` and T06
-   *  `time("60")` both equal `time` on all 900 daily bars;
-   *  `vw-time-tf-spy-60-2026-09-28` reads both rows equal to `time` on all 300
-   *  hourly bars. Two chart timeframes (`interpret.js::OWN_TIME_WITNESSED_TF`),
-   *  two spellings — and that is the whole of what is served. ⛔ NOT GENERALISED:
-   *  `time("15")`, `time("240")`, any other literal, and either spelling on a
-   *  5-minute, weekly or monthly chart stay refused or withheld; "a timeframe at
-   *  or below the chart's answers the bar's own time" is what Pine's reference
-   *  suggests and NOT what these rows prove.
-   *
-   *  ⛔ TWICE, like `periodAnchorOf`: the translation refuses when it is told a
-   *  chart outside the list, and — because the member door translates once,
-   *  before it knows the chart — the tree carries its own gate
-   *  (`interpret.js::chartOwnTimeNode`), whose `na` on any other chart
-   *  `periodAnchorMask` withholds in both lanes and NAMES
-   *  (`CHART_CLOCK_WITHHELD['time-own:chart-unwitnessed']`). */
-  chartOwnTimeOf(spelled, pineName, tok) {
+   *  THE READINGS. `hist-check-57` b8 to b11 (30, 45, 120 and 180 minutes) and `hist-check-51` b1 to b5 (1, 5, 60, 240, 1440), on
+   *  NYSE:RDDT 1D, 60, 15 and 15 with extended hours: bars are counted from the open of the day's session, which is `time("D")`, 09:30
+   *  on a regular-hours chart and 04:00 on an extended one. A length the chart's bars reach is mostly the bar's own time, but not
+   *  always: 45 minutes on an hourly chart answers 10:15 at 10:30. `vw-time-tf-spy-{5,15,60,1d,1w,1m}` (T05, T06) agree.
+   *  So the tree is written over the day anchor (`interpret.js::dayAnchorNode`), and the chart-clock mask serves and withholds it
+   *  exactly where it does `time("D")`.
+   *  Captures before it: `time("60")` was served on 5- and 15-minute regular-hours charts and above, `time(timeframe.period)` on the
+   *  six timeframes read; a saved document keeps those trees (`interpret.js::chartSixtyTimeNode`, `chartOwnTimeNode`). */
+  chartMinutesOf(minutes, pineName, tok) {
     const at = locate(tok)
+    const spelled = minutes === null ? 'timeframe.period' : `"${minutes}"`
     const no = (why) => new PineRefusal('pine:function',
       `${REFUSALS['pine:function']} — \`${pineName}(${spelled})\`: ${why}. ${timeAnchorSentence(pineName)}`, at)
     if (!this.strict) {
-      throw no('the bar\'s own opening time under a timeframe argument is read here only on a chart '
+      throw no('the opening time under a timeframe argument is read here only on a chart '
         + 'pane; a screen evaluates stored daily bars that carry no clock')
     }
     if (this.requestPeriod) {
-      throw no(`it is read inside a \`request.security\` at \`${this.requestPeriod}\`, and the capture `
-        + 'measured it on the chart\'s own bars only. What would settle it: a '
-        + `\`request.security(…, ${pineName}(${spelled}))\` row added to the \`vw-time-tf\` probe`)
+      throw no(`it is read inside a \`request.security\` at \`${this.requestPeriod}\`, and the captures `
+        + 'measured it on the chart\'s own bars only')
     }
-    // ⭐⭐ C49 — THE TWO SPELLINGS PART COMPANY BELOW 60 MINUTES. Both equal `time`
-    // on a 60-minute, 1D, 1W and 1M chart; on a 5- and a 15-minute chart
-    // `time(timeframe.period)` still does (3,300 / 3,300 each) and `time("60")` is
-    // the open of the bar's 60-MINUTE bucket from 09:30
-    // (`interpret.js::chartSixtyTimeNode`). So each spelling writes its own tree.
-    const sixty = spelled === '"60"'
-    const witnessed = sixty ? SIXTY_WITNESSED_TF : OWN_TIME_WITNESSED_TF
-    if (!witnessed.includes(this.basePeriod)) {
-      throw no('it is measured on 5-minute, 15-minute, 60-minute, 1D, 1W and 1M charts only (vendor '
-        + 'captures `vw-time-tf-spy-{5,15,1d-full,1w,1m}-2026-10-01` and `vw-time-tf-spy-60-2026-09-28`), '
-        + `and this chart is \`${this.basePeriod}\`. The capture that would settle it here is the same `
-        + 'probe on this timeframe')
-    }
-    return sixty ? chartSixtyTimeNode(this.pineVersion !== null) : chartOwnTimeNode(this.pineVersion !== null)
+    const secs = minutes === null ? cSeries('time') : minuteBarOpenNode(minutes)
+    return this.pineVersion !== null ? cOp('*', [secs, cNum(1000)]) : secs
   }
 
   /** ⭐⭐ `time(<tf>, <session>[, <tz>])` — THE SESSION CLOCK, AS THE VENDOR
@@ -15260,10 +15262,10 @@ export class Resolver {
    *  "20:00–24:00"); several windows in one string; any zone string other than
    *  the four above; and a session with no day suffix before Pine v5 (the
    *  unsuffixed default was never measured on a weekend bar). */
-  sessionClockOf(args, tok) {
+  sessionClockOf(args, tok, closing = false) {
     const at = locate(tok)
     const no = (why) => new PineRefusal('pine:function',
-      `${REFUSALS['pine:function']} — \`time(<timeframe>, <session>)\`: ${why}`, at)
+      `${REFUSALS['pine:function']} — \`${closing ? 'time_close' : 'time'}(<timeframe>, <session>)\`: ${why}`, at)
     const PARAMS = ['timeframe', 'session', 'timezone']
     const slots = [undefined, undefined, undefined]
     let pos = 0
@@ -15281,48 +15283,24 @@ export class Resolver {
     const [tfNode, sessNode, tzNode] = slots
     if (!tfNode || !sessNode) throw no('it needs both a timeframe and a session')
 
-    // ── 1. THE TIMEFRAME: the chart's own, and only that. ────────────────────
-    // ⭐ Engine 66 (#1473) (bt) — `""` IS THE CHART'S OWN TIMEFRAME. The reference (`time`, argument
-    // `timeframe`): "If the value is an empty string, the function uses the script's main
-    // timeframe." The runtime lane already reads it so (W4 T3, `rebuiltSessionClockCall`); this
-    // lane refused it as "another timeframe", so a script asking `time("", sess)` was answered on
-    // one lane and refused on the other.
+    // ── 1. THE TIMEFRAME: the chart's own, a day, or any number of minutes. ──
+    // `""` is the chart's own timeframe (the reference). The grid of the chart's own is the bars' own length, read where
+    // the bars are (`periodseconds`): the member door saves ONE tree and draws it on every timeframe.
+    // ⭐⭐ ENGINE 139 — any other is read as TradingView answers it (`hist-check-51`, `-57`; NYSE:RDDT on 1D, 60, 15 and 15 with
+    // extended hours): the bars of that length are counted from the WINDOW'S OWN START, also where the window starts before the
+    // market opens and where the chart's bars are longer; a day, `"1440"` alike, is the window itself.
     const isOwnTf = this.ownTimeframeOf(tfNode) !== null || this.timeframeLiteralOf(tfNode) === ''
     const lit = isOwnTf ? null : this.timeframeLiteralOf(tfNode)
-    // ⛔ U-BUILTIN B1 — `"1440"` is NOT read as `"D"` here (`clockTfCodeOf` says why).
-    const code = lit === null ? null : PINE_TF_SPELLING[String(lit).trim().toUpperCase()]
-    // ⭐ U-BUILTIN T-D — a literal `"D"` is read on any base: below a daily chart its tree is the day anchor
-    // or the daily gate (step 4), each withheld by name where it is not measured, so the runtime lane (which
-    // translates on the chart's own base) answers what the member door's daily-base translation answers.
-    if (!isOwnTf && code !== this.basePeriod && code !== 'D') {
-      throw no('it is read here on the chart\'s OWN timeframe (`timeframe.period`), '
-        + 'which is what the vendor was measured on. A different period groups the '
-        + 'session into bars this chart does not have, and nothing measured says how.')
+    const minutes = lit === null ? null : minutesOfTf(lit)
+    if (!isOwnTf && minutes === null) {
+      throw no(lit === null ? 'its timeframe does not fold to a literal this translation can read'
+        : `it is read here on the chart's own timeframe, on a day and on a number of minutes, and this asks for `
+          + `${JSON.stringify(lit)}. A week answers outside the session too, and at an hour no reading here settles`)
     }
-    const period = /^[0-9]+$/.test(this.basePeriod) ? Number(this.basePeriod)
-      : (this.basePeriod === 'D' ? 1440 : null)
-    if (!period) {
+    if (isOwnTf && this.basePeriod !== 'D' && !/^[0-9]+$/.test(this.basePeriod)) {
       throw no(`it was measured on daily and intraday charts, and this one is \`${this.basePeriod}\``)
     }
-    // ⭐⭐ THE GRID IS THE BARS' OWN LENGTH, READ WHERE THE BARS ARE (2026-09-28).
-    // ⚰️ It was `period` above, folded into the tree as a constant, and the member
-    // door translates with the DEFAULT base (`'D'`) because it has no chart in hand
-    // and saves ONE definition that is then drawn on every timeframe. So on a 60m
-    // chart the grid was 1,440 minutes: S04 ("0930-1600", seconds since the grid
-    // bar) was wrong on 258 of 300 RTH bars and 95 of 300 extended-hours bars of
-    // `harness/vw-time-session-spy-60-*-2026-09-28.json`, e.g. vendor 0 against
-    // ours −3600. `pineVocabularyWave.test.js` never saw it: it translates with
-    // `basePeriod: '60'`. Membership never read the grid, which is why S03, S05,
-    // S09 and S11 matched throughout.
-    // ⭐ `timeframe.period` therefore reads the `periodseconds` clock column, which
-    // `computeClock` fills from the timeframe the tree is EVALUATED on, so one
-    // saved tree is right on every chart it is drawn on.
-    // ⛔ A LITERAL period keeps its own length and answers `na` on a chart of any
-    // other length: `time("D", …)` drawn on hourly bars is a daily-bar question
-    // this engine has no bars for, and the hourly grid would be a wrong answer.
-    const gridSecs = isOwnTf ? clockLeaf('periodseconds') : cNum(timeframeSeconds(code))
-    const onItsOwnChart = isOwnTf ? null
-      : cOp('==', [clockLeaf('periodseconds'), cNum(timeframeSeconds(code))])
+    const gridSecs = isOwnTf ? clockLeaf('periodseconds') : cNum(minutes * 60)
 
     // ── 2. THE SESSION STRING. ───────────────────────────────────────────────
     const spec = this.sessionTextOf(sessNode)
@@ -15330,37 +15308,31 @@ export class Resolver {
       throw no('the session has to be text this translation can read before the '
         + 'first bar — a literal like `"0930-1600"`, an input\'s default, or those joined with `+`')
     }
-    const m = /^(\d{2})(\d{2})-(\d{2})(\d{2})(?::([1-7]+))?$/.exec(String(spec).trim())
-    if (!m) {
-      throw no(`\`"${spec}"\` is not a session read here — one window \`HHMM-HHMM\`, `
+    const halves = /^([^:]*)(?::([1-7]+))?$/.exec(String(spec).trim())
+    const windows = (halves ? halves[1].split(',') : []).map((one) => /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(one.trim()))
+    if (!windows.length || windows.some((w) => !w)) {
+      throw no(`\`"${spec}"\` is not a session read here — windows of \`HHMM-HHMM\` with a comma between them, `
         + 'optionally followed by `:` and the days `1`–`7`')
     }
-    const [sh, sm, eh0, em] = m.slice(1, 5).map(Number)
-    // ⭐ ENGINE 135 — an end of `2400` is midnight: `0000-2400` answers what `0000-0000` answers on all 692 bars of
-    // `hist-check-30`
-    const eh = eh0 === 24 && em === 0 ? 0 : eh0
-    if (sh > 23 || eh > 23 || sm > 59 || em > 59) throw no(`\`"${spec}"\` names a time that does not exist`)
-    const start = sh * 60 + sm
-    let end = eh * 60 + em
-    let days = null
-    if (m[5]) {
-      days = [...new Set(m[5].split('').map(Number))].sort()
-    } else if (this.pineVersion === 4) {
-      // ⭐ Engine 66 (#1473) (bt) — A v4 SESSION WITH NO DAY LIST IS MONDAY TO FRIDAY, and two texts
-      // say so exactly: the v4 reference (`time`): "If the days aren't specified, the session is
-      // considered to have been set from Monday to Friday (Saturday and Sunday are excluded as the
-      // weekend days)", and the v4→v5 migration guide: "The default set of days for `session`
-      // strings used in the time() and time_close() functions … has changed from "23456" (Monday
-      // to Friday) to "1234567" (Sunday to Saturday)". And TradingView answered it so on every bar
-      // of `vw-w4-session-default-days-v4-btcusd-60-2026-11-16` (N1 "0000-2359": in Monday to
-      // Friday, out Saturday and Sunday). ⛔ v1–v3 keep the refusal: no reference text for them is
-      // held (TradingView's reference bundle serves v4–v6 only) and no v1–v3 probe is captured.
-      days = [2, 3, 4, 5, 6]
-    } else if (this.pineVersion === null || this.pineVersion < 5) {
-      throw no(`\`"${spec}"\` has no day list, and in Pine v${this.pineVersion || '1–3'} the `
-        + 'default days are not stated by any reference text this engine holds (the v4 reference '
-        + 'states v4\'s: Monday to Friday). Add `:1234567` (every day) or `:23456` '
-        + '(Monday–Friday) to say which you mean.')
+    const spans = windows.map((w) => {
+      const [sh, sm, eh0, em] = w.slice(1, 5).map(Number)
+      // ⭐ ENGINE 135 — an end of `2400` is midnight: `0000-2400` answers what `0000-0000` answers on all 692 bars of
+      // `hist-check-30`
+      const eh = eh0 === 24 && em === 0 ? 0 : eh0
+      if (sh > 23 || eh > 23 || sm > 59 || em > 59) throw no(`\`"${spec}"\` names a time that does not exist`)
+      const start = sh * 60 + sm
+      const end = eh * 60 + em
+      return { start, wraps: end <= start && end !== 0, end: end === 0 ? 1440 : end }
+    })
+    // ⭐⭐ THE DAYS A SESSION WITHOUT A DAY LIST MEANS. v5 and v6: every day. v1 to v4: Monday to Friday — the v4 reference and the
+    // migration guide say so, and TradingView answered it on BITSTAMP:BTCUSD 60, 1,322 bars, the same in every version
+    // (`vw-w4-session-default-days-v4-btcusd-60-2026-11-16`, `hist-check-52` v4, `-53` v3, `-58` v2, `-59` v1).
+    // ⭐ ENGINE 139 — two windows or more mean Monday to Friday in v5 and v6 too (`hist-check-52`, `-54`, `-55` a12).
+    let days = halves[2] ? [...new Set(halves[2].split('').map(Number))].sort()
+      : this.pineVersion === null || this.pineVersion < 5 || spans.length > 1 ? [2, 3, 4, 5, 6] : null
+    if (spans.length > 1 && (spans.some((s) => s.wraps) || days.join('') !== '23456')) {
+      throw no(`\`"${spec}"\` is several windows, read here within one day and Monday to Friday only: no reading says which `
+        + 'windows a day list belongs to')
     }
     if (days && days.length === 7) days = null
     // ⭐⭐ Engine 66 (#1473) (bt) — A WINDOW WHOSE END IS NOT AFTER ITS START, as TradingView answered
@@ -15385,8 +15357,6 @@ export class Resolver {
     //     `vw-bt-session-overnight-value-btcusd-1d-2026-11-16` answers the session's start the
     //     evening before (V1 −16200, V2 −21600, V3 "1700-1700" −25200, V4 "2000-1630" −14400 s on
     //     a 00:00 UTC daily bar).
-    const wraps = end <= start && end !== 0
-    if (end === 0) end = 1440
 
     // ── 3. THE ZONE. ─────────────────────────────────────────────────────────
     let offset = null // null = the exchange clock (America/New_York here)
@@ -15451,58 +15421,44 @@ export class Resolver {
     const onDays = (d) => (days
       ? days.map((k) => cOp('==', [d, cNum(k)])).reduce((acc, t) => (acc ? cOp('||', [acc, t]) : t), null)
       : null)
-    let inside
-    if (wraps) {
-      // the part from the start to midnight belongs to TOMORROW's session (O2), the part from
-      // midnight to the end to today's; a day list is asked of the session's own day.
-      const tomorrow = cOp('+', [cCall('mod', [dow, cNum(7)]), cNum(1)])
-      const late = cOp('>=', [minuteOfDay, cNum(start)])
-      const early = cOp('<', [minuteOfDay, cNum(end)])
-      inside = days
-        ? cOp('||', [cOp('&&', [late, onDays(tomorrow)]), cOp('&&', [early, onDays(dow)])])
-        : cOp('||', [late, early])
-    } else {
-      inside = cOp('&&', [cOp('>=', [minuteOfDay, cNum(start)]), cOp('<', [minuteOfDay, cNum(end)])])
-      if (days) inside = cOp('&&', [inside, onDays(dow)])
+    const seconds = (m) => cOp('*', [m, cNum(60)])
+    const na = () => cOp('/', [cNum(0), cNum(0)])
+    const membershipOnly = this.sessionMembershipTok === tok
+    const answerOf = ({ start, end, wraps }) => {
+      let inside
+      if (wraps) {
+        // the part from the start to midnight belongs to TOMORROW's session (O2), the part from
+        // midnight to the end to today's; a day list is asked of the session's own day.
+        const tomorrow = cOp('+', [cCall('mod', [dow, cNum(7)]), cNum(1)])
+        const late = cOp('>=', [minuteOfDay, cNum(start)])
+        const early = cOp('<', [minuteOfDay, cNum(end)])
+        inside = days
+          ? cOp('||', [cOp('&&', [late, onDays(tomorrow)]), cOp('&&', [early, onDays(dow)])])
+          : cOp('||', [late, early])
+      } else {
+        inside = cOp('&&', [cOp('>=', [minuteOfDay, cNum(start)]), cOp('<', [minuteOfDay, cNum(end)])])
+        if (days) inside = cOp('&&', [inside, onDays(dow)])
+      }
+      // ⭐ membership only (`na(time(…))`, see `resolveCall`): any finite value inside, `na` outside —
+      // the same `na` as the value tree on every bar, without its series references.
+      if (wraps && membershipOnly) return { inside, value: cNum(1) }
+      // the minutes since the session's start: same day, or — for a wrapping session read after
+      // midnight — since yesterday's start (`(m − start + 1440) mod 1440`, never negative)
+      const round = (m) => (wraps ? cCall('mod', [cOp('+', [m, cNum(1440)]), cNum(1440)]) : m)
+      const gone = cCall('mod', [seconds(round(cOp('-', [minuteOfDay, cNum(start)]))), gridSecs])
+      // ⭐⭐ ENGINE 139 — `time_close(tf, session)` is the end of that same bar, cut short by the end of the window
+      // (`hist-check-57` b1 to b6)
+      const secs = closing
+        ? cOp('+', [cSeries('time'), cCall('min', [cOp('-', [gridSecs, gone]), seconds(round(cOp('-', [cNum(end), minuteOfDay])))])])
+        : cOp('-', [cSeries('time'), gone])
+      // Pine's `time` is milliseconds for a versioned script — the same gate the
+      // bare name and `time("D")` use (`clockTransformFor`).
+      return { inside, value: this.pineVersion !== null ? cOp('*', [secs, cNum(1000)]) : secs }
     }
-    // ⭐⭐ U-BUILTIN T-D (2026-11-19) — A LITERAL "D" IS NO LONGER `na` OFF A DAILY CHART.
-    // ⚰️ `onItsOwnChart` (`periodseconds == 86400`) sat inside the membership, so on an intraday chart
-    // `time("D", sess)` was `na` on every bar, and a script's own `na(t) ? … : …` drew that as an answer:
-    // capture `vw-bt-time-1440-spy-60-2026-11-16` R2 reads `time("D", "0930-1600")` as the 09:30 session
-    // open on every regular-hours hourly bar.
-    // ⭐⭐ U-BUILTIN T-D EXT (2026-11-20) — AND THE VALUE IS THE START OF THE WINDOW, NOT THE OPEN OF THE DAY.
-    // On a chart with pre-market and after-hours bars TradingView answers every window as its own start on the
-    // bar's day (`vw-bi-time-d-extended-spy-60-2026-11-19` S1-S4: "0930-1600" reads 09:30 there while
-    // `time("D")` reads 04:00). ⚰️ A 09:30 window was written as the `time("D")` anchor (`dayAnchorNode`), the
-    // same instant on a regular-hours chart and 5.5 hours apart on an extended one. So EVERY window of one day
-    // in the exchange's zone is now the one gated daily tree (`interpret.js::sessionDayWindowNode`, built there
-    // so its recogniser is the same builder): read through its gate where `sessionDayGateServed` says it is
-    // measured (an extended-hours chart, and a 09:30 window on a regular-hours, 1W or 1M chart), withheld by
-    // name on any other chart below daily (`time-session:day-on-other-chart`). A window that wraps past
-    // midnight or names a fixed zone keeps the gated tree below and is withheld off a daily chart. A chart
-    // that states no timeframe reads every one as before (`na` off a daily bar length).
-    const dayLiteral = !isOwnTf && code === 'D'
-    if (dayLiteral && !wraps && offset === null) {
-      return sessionDayWindowNode(start, end, days, this.pineVersion !== null)
-    }
-    const gated = (tree) => (dayLiteral ? sessionDayGateNode(tree) : tree)
-    if (onItsOwnChart && !dayLiteral) inside = cOp('&&', [inside, onItsOwnChart])
-    // ⭐ membership only (`na(time(…))`, see `resolveCall`): any finite value inside, `na` outside —
-    // the same `na` as the value tree on every bar, without its series references.
-    if (wraps && this.sessionMembershipTok === tok) {
-      return gated(cOp('?:', [inside, cNum(1), cOp('/', [cNum(0), cNum(0)])]))
-    }
-    // the minutes since the session's start: same day, or — for a wrapping session read after
-    // midnight — since yesterday's start (`(m − start + 1440) mod 1440`, never negative)
-    const sinceStart = wraps
-      ? cCall('mod', [cOp('+', [cOp('-', [minuteOfDay, cNum(start)]), cNum(1440)]), cNum(1440)])
-      : cOp('-', [minuteOfDay, cNum(start)])
-    const secs = cOp('-', [cSeries('time'),
-      cCall('mod', [cOp('*', [sinceStart, cNum(60)]), gridSecs])])
-    // Pine's `time` is milliseconds for a versioned script — the same gate the
-    // bare name and `time("D")` use (`clockTransformFor`).
-    const value = this.pineVersion !== null ? cOp('*', [secs, cNum(1000)]) : secs
-    return gated(cOp('?:', [inside, value, cOp('/', [cNum(0), cNum(0)])]))
+    return spans.reduceRight((rest, span) => {
+      const { inside, value } = answerOf(span)
+      return cOp('?:', [inside, value, rest])
+    }, na())
   }
 
   /** A session or zone argument as TEXT, or null. `stringValueOf` plus the two
@@ -18264,15 +18220,12 @@ export class Resolver {
         const argNode = args[0] && (args[0].value !== undefined ? args[0].value : args[0])
         // ⭐⭐ C36 — the chart's OWN timeframe, asked FIRST for the reason
         // `ownTimeframeOf` states (a rebound `period` is not the chart's).
-        if (this.ownTimeframeOf(argNode) !== null) return this.chartOwnTimeOf('timeframe.period', pineName, tok)
         const rawTf = this.timeframeLiteralOf(argNode)
-        // ⛔ U-BUILTIN B1 — `"1440"` is NOT read as `"D"` here (`clockTfCodeOf` says why).
+        if (this.ownTimeframeOf(argNode) !== null || rawTf === '') return this.chartMinutesOf(null, pineName, tok)
         const tfCode = rawTf === null ? null : PINE_TF_SPELLING[String(rawTf).trim().toUpperCase()]
-        // ⭐⭐ C36 — `"60"`, the ONE literal the probe asked (T06). Compared as the
-        // text the script wrote, not through `PINE_TF_SPELLING`: `"1H"` folds to
-        // the same code and no capture row spells it.
-        if (rawTf !== null && String(rawTf).trim() === '60') return this.chartOwnTimeOf('"60"', pineName, tok)
-        if (tfCode === 'D') {
+        const mins = rawTf === null ? null : minutesOfTf(rawTf)
+        if (mins !== null && mins < 1440) return this.chartMinutesOf(mins, pineName, tok)
+        if (tfCode === 'D' || mins === 1440) {
           // ⛔⛔ MILLISECONDS, BECAUSE PINE'S CLOCK IS — AND THE MERGE OF 2026-09-23
           // CREATED THIS MISMATCH OUT OF TWO CORRECT HALVES.
           //

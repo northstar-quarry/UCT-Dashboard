@@ -1326,8 +1326,12 @@ export function v2SelfReferenceStatements(stmts, version) {
 class Scope {
   constructor(parent) { this.parent = parent; this.names = new Map() }
   lookup(name) {
+    // ⭐ ENGINE 139 — `b.h` may be a name too (`keepFieldPasts`), the field of the `b` declared beside it: a nearer `b` hides it
+    const dot = typeof name === 'string' ? name.indexOf('.') : -1
+    const head = dot > 0 ? name.slice(0, dot) : null
     for (let s = this; s; s = s.parent) {
       if (s.names.has(name)) return s.names.get(name)
+      if (head !== null && s.names.has(head)) return null
     }
     return null
   }
@@ -3397,6 +3401,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const carried = []
   const functions = []
   /** every name the script reads the past of (`x[…]`), by its text */
+  /** ⭐ ENGINE 139 — `b.h` on a line that reads a past or calls a `ta.*`; and every field some line writes into */
+  const pastFieldNames = new Set(String(source).split('\n').filter((l) => /\[|\bta\./.test(l))
+    .flatMap((l) => [...l.matchAll(/\b([A-Za-z_]\w*\.[A-Za-z_]\w*)\b(?!\s*[.(])/g)].map((m) => m[1])))
+  const writtenFields = new Set([...String(source).matchAll(/\.\s*([A-Za-z_]\w*)\s*(?::=|[-+*/%]=)/g)].map((m) => m[1]))
   const pastReadNames = new Set([...String(source).matchAll(/\b([A-Za-z_]\w*)\s*\[/g)].map((m) => m[1]))
   /** ⭐⭐ the version island: function index -> the Pine version its definition is judged under, for a
    *  definition spliced from a library in another version (`versionAt`); every other function is absent. */
@@ -3583,8 +3591,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  exactly what G01-G06 read: an implicit argument. One copy per global per compiled body. Null where the
    *  frame cannot take one, and the caller keeps its refusal: outside a function body, inside a request's value
    *  (its own sub-run, its own main frame), at the object door (master's answer), and for a global bound once. */
-  const frameGlobalCopy = (name) => {
+  const frameGlobalCopy = (name, scope) => {
     if (owner === null || !guardOuter || inRequestValue || atObjectDoor) return null
+    // ⭐ ENGINE 139 — the field of a record of the body's own (`k.h[1]`, `k` a parameter) is not the global's
+    if (name.indexOf('.') > 0 && scope.lookup(name.split('.')[0]) !== null) return null
     const g = guardOuter.lookup(name)
     // ⭐⭐ ENGINE 135 — a global bound ONCE is read the same way (`hist-check-41` c1, c2: `g[1]`, `ta.sma(g, 3)`). Where the
     // columns hold it, its copy is taken from there.
@@ -6866,7 +6876,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!node || node.type !== 'name' || typeof node.name !== 'string') return null
     const head = node.name.split('.')[0]
     if (head === node.name) return null
-    const slot = scope.lookup(head)
+    const slot = lookupReadable(head, scope)
     if (slot !== null) return slotUdt(slot)
     const bound = env.get(head)
     if (bound && bound.kind === 'expr') return udtTypeOf(bound.node, scope)
@@ -6900,7 +6910,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const parts = node.name.split('.')
     if (parts.length < 2) return null
     const head = parts[0]
-    const slot = scope.lookup(head)
+    // ⭐⭐ ENGINE 139 — a function reads a field of a global record as it reads any global (`hist-check-56`)
+    const slot = lookupReadable(head, scope)
     let type = null
     if (slot !== null) type = slotUdt(slot)
     else {
@@ -11219,6 +11230,31 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  STATEMENT, so it runs whenever the statement does, not only when the arm is taken: `big ? (close + open)[1] : 0` in a
    *  block reads the block's last run (`hist-check-10`, `a_armexp`, 0 misses; counted over the arm's runs, 7). */
   const sinkRegion = new WeakMap()
+  /** ⭐⭐⭐ ENGINE 139 — THE PAST OF A RECORD'S FIELD: `bar b = bar.new()`, then `b.h[1]`, `ta.highest(b.h, 3)`, at the top or in a
+   *  function. `hist-check-56` (NYSE:RDDT 1D, d1 to d6): the same past a plain global has, so each number whose past the script reads is
+   *  kept beside the record under its own name, `b.h`, and every reader of a past finds it as it finds any name.
+   *  ⛔ Only a record made anew on every bar at the top and never written into: what a field written later in the bar shows as its past
+   *  was not read. */
+  const keepFieldPasts = (name, slot, scope, out) => {
+    if (owner !== null || condDepth > 0 || atObjectDoor || inRequestValue) return
+    const type = slotUdt(slot)
+    if (!type || !udtTypes.has(type)) return
+    for (const f of udtTypes.get(type).fields || []) {
+      const full = `${name}.${f.name}`
+      if (!pastFieldNames.has(full) || writtenFields.has(f.name) || !['float', 'int'].includes(f.type)) continue
+      out.push(declare(scope.declare(full, newSlot(full, false)), irField(read(slot), f.name)))
+    }
+  }
+  /** ⭐ ENGINE 139 — `k.h[1]` with `k` the function's own (a method's receiver), or `b.in.h[1]`: the past of the expression `k.h`, kept
+   *  on the line above like any expression's (`hoistCommittedSeries`), one past per call. ⛔ Not where a field on the way is written into
+   *  or the record's name is given another record. */
+  const fieldPastSlot = (node, scope, label) => {
+    if (!node || node.type !== 'name' || node.name.indexOf('.') < 0 || atObjectDoor || inRequestValue || loopDepth > 0) return null
+    const path = fieldPathOf(node, scope)
+    if (!path || path.type || mut.mutated.has(path.head) || path.steps.some((s) => writtenFields.has(s))) return null
+    const hoisted = hoistCommittedSeries(node, scope, label)
+    return hoisted ? hoisted.slot : null
+  }
   const armSink = (list) => {
     stmtHoistSink = list
     sinkRegion.set(list, { r4Cond, r4Region, r4RegionCulprit, lazyArmRegion })
@@ -11247,8 +11283,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⛔ A NAME THE FRAME CANNOT SEE BUT THE ROOT CAN is a GLOBAL's history, a
     // different gap (`runtime:function-global-state`, unwitnessed): `lowerExpr`
     // would read it through `outerSlot` and hoist it, so it is refused HERE.
+    // (the field of a record the body itself holds is its own, whatever a global of that name keeps)
     if (owner !== null && srcNode.type === 'name' && scope.lookup(srcNode.name) === null
-        && outerSlot(srcNode.name) !== null) return null
+        && outerSlot(srcNode.name) !== null && scope.lookup(srcNode.name.split('.')[0]) === null) return null
     // ⭐ A NAME NO PINE IDENTIFIER CAN COLLIDE WITH — it carries spaces, exactly
     // as the request region's own hoisted sources do. Inside a frame two sinks
     // (the body's statements, its result) share one scope, so a counter keeps
@@ -12368,9 +12405,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // ⭐⭐ U-FGS F2 — `g[k]` of a mutable global inside a function body: the history of its value AT THE CALL,
           // per call site (vw-udt-fn-global-history G01-G06, committed): `frameGlobalCopy`.
           if (varSlot === null) {
-            varSlot = frameGlobalCopy(node.arg.name)
+            varSlot = frameGlobalCopy(node.arg.name, scope)
             if (varSlot !== null) frameGlobalBlockGuard(node.arg.name, at)
           }
+          if (varSlot === null) varSlot = fieldPastSlot(node.arg, scope, 'history')
           if (varSlot === null) throw unaddressedNameRefusal(node.arg.name, `\`${node.arg.name}[…]\``, at)
           let back
           try {
@@ -13555,7 +13593,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // ⭐⭐ U-FGS F2 — A MUTABLE GLOBAL INSIDE A FUNCTION BODY IS ITS VALUE AT THE CALL, per call site
           // (`frameGlobalCopy`): the window keeps its own ring of what each call hands it.
           if (varSlot === null && srcNode && srcNode.type === 'name') {
-            const copy = frameGlobalCopy(srcNode.name)
+            const copy = frameGlobalCopy(srcNode.name, scope)
             if (copy !== null) varSlot = copy
           }
           // ⭐⭐⭐ AND THE SAME REWRITE AT THE ROOT STATEMENT LIST. The request
@@ -13564,8 +13602,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // a node that is genuinely NOT A NAME is admitted and
           // `runtime:function-global-state` keeps firing for the other case.
           if (varSlot === null) {
-            const hoisted = hoistCommittedSeries(srcNode, scope, node.name)
-            if (hoisted) { varSlot = hoisted.slot; srcLabel = hoisted.label }
+            const field = srcNode && srcNode.type === 'name' && srcNode.name.indexOf('.') > 0
+            const hoisted = field ? null : hoistCommittedSeries(srcNode, scope, node.name)
+            if (hoisted) { varSlot = hoisted.slot; srcLabel = hoisted.label } else if (field) varSlot = fieldPastSlot(srcNode, scope, node.name)
           }
           // ⭐⭐ HIST-S2 (Engine 64 (#1450)) — A WINDOW THAT KEEPS ITS OWN RING NEEDS NO COMMITTED
           // SERIES. Only the `propagate` policy (`dev`) reads the source's committed bar ring
@@ -13781,7 +13820,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           let varSlot = scope.lookup(srcNode.name)
           // ⭐⭐ U-FGS F2 — a mutable global inside a function body: its value at the call, per call site
           if (varSlot === null) {
-            varSlot = frameGlobalCopy(srcNode.name)
+            varSlot = frameGlobalCopy(srcNode.name, scope)
             if (varSlot !== null) frameGlobalBlockGuard(srcNode.name, at)
           }
           // ⭐⭐ U-FGS F1 — A BINDING THE ROOT HOLDS AS AN EXPRESSION (`pl = fixnan(ta.pivotlow(…))`: no slot, the
@@ -13799,6 +13838,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
                 histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, n, at), n))
             }
           }
+          if (varSlot === null) varSlot = fieldPastSlot(srcNode, scope, node.name)
           if (varSlot === null) throw unaddressedNameRefusal(srcNode.name, `\`${node.name}\``, at)
           const prev = owner !== null
             ? histSlot(varSlot, fnHistorySlotFor(owner, varSlot, n, at), n)
@@ -18676,6 +18716,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐⭐ L4c — `t = c ? label.new(…) : na`, the whole value of this declaration
         if (objectsInRun && !mutable) markDrawArmRoot(value, scope)
         out.push(declare(slot, lowerExpr(value, scope)))
+        if (!mutable) keepFieldPasts(nameTok.value, slot, scope, out)
         continue
       }
 
