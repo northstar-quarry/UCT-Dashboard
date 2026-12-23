@@ -155,7 +155,7 @@ export const ANY_BUILTIN_MEMBER_NAMES = Object.freeze(new Set(PINE_BUILTIN_INVEN
   .filter((n) => MEMBER_NAMESPACES.some((ns) => n.startsWith(`${ns}.`)))
   .map((n) => n.slice(n.lastIndexOf('.') + 1))))
 import { historyHeldOf } from '../objectPool.js'
-import { DEFAULT_BUDGET, RECURRENCE_CLASS_BUDGET } from './budget.js'
+import { DEFAULT_BUDGET, RUNTIME_COLUMN_BUDGET } from './budget.js'
 import { setterPineParams, setterPineParamsOfAny, drawingCollectionOf, drawingCollectionRefusal } from '../objectSetterParams.js'
 // ⭐⭐ ENGINE 54 — the source call a drawing is made at, as the host object pass names it
 import { objectSiteKey } from './objectProgram.js'
@@ -5603,7 +5603,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const columnOpts = atObjectDoor ? columnInterpretOpts : { ...columnInterpretOpts, chartClockSink: clockSink }
       value = typeof opts.columnInterpret === 'function'
         ? opts.columnInterpret(folded, bars, inputs, columnOpts)
-        : interpret(folded, bars, inputs, RECURRENCE_CLASS_BUDGET, undefined, columnOpts)   // E1b: the runtime lane keeps the ruling's cap
+        : interpret(folded, bars, inputs, RUNTIME_COLUMN_BUDGET, undefined, columnOpts)   // what one column of a run may look back
     } catch (e) {
       // ⭐⭐ C23 — A COMPILE-ONLY BUILD LEAVES THE SYMBOL TO THE BINDING. The
       // member door's checks (`probeObjectRuntime`, `probeRuntimeProgram`) build

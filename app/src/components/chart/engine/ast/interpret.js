@@ -2157,7 +2157,7 @@ function rolling(series, n, reduce, policy = NA.PROPAGATE, arg = false) {
   // order (oldest first, a fresh dense buffer per bar, exactly what the gather built) and answers on the same bars (none
   // before the bar holding the n-th finite value), so the output is byte-identical (`rollingSkipLinear.test.js`); a
   // window size that is not a positive integer keeps the old path. The Python twin is `ast_interpret._rolling`.
-  if (policy === NA.SKIP && Number.isInteger(n) && n >= 1) return rollingSkip(series, n, reduce)
+  if (policy === NA.SKIP && Number.isInteger(n) && n >= 1) return reduce === windowMedian ? rollingMedian(series, n) : rollingSkip(series, n, reduce)
   const out = nan(series.length)
   // ⭐ FORWARD-FILL IS A SERIES TRANSFORM, DONE ONCE. `ta.wma` replaces an `na`
   // in its lookback with the last finite value and keeps that bar's WEIGHT —
@@ -2736,12 +2736,7 @@ let _squares = new Float64Array(64)
 // built with flat steps, 380ok/0bad for strict against 0ok/380bad for `>=`.
 // What changed is where the comparison lives, not what it compares.
 
-/** `ta.median(src, length)` — rank-counting, no sort/array ops (keeps
- *  `maxLookback` a pure tree sum, per `closedTable.json`'s own constraint).
- *
- *  For each candidate `s[j]` in the window: `less` = count of window values
- *  strictly below it, `equal` = count equal to it. The element holding
- *  sorted rank `k` is the first `j` where `less <= k < less + equal`.
+/** `ta.median(src, length)`: the middle value of the window in order.
  *
  *  ⭐ EVEN LENGTH = MEAN OF THE TWO MIDDLE RANKS, resolved 2026-09-06 by a
  *  real vendor capture against the lower-middle candidate the int->int
@@ -2750,27 +2745,62 @@ let _squares = new Float64Array(64)
  *  unambiguous under every definition in circulation and was never in
  *  question. */
 function windowMedian(series, lo, hi) {
+  // ⭐ ONE SORT A BAR, not every value ranked against every other: the same double, and a window of 1,000 is read in
+  // tens of microseconds. ⚰️ The ranking took 3 to 6 s over 5,000 bars, which is what kept a long median refused.
   const length = hi - lo + 1
-  const rankElement = (k) => {
-    for (let j = lo; j <= hi; j++) {
-      const vj = series[j]
-      if (Number.isNaN(vj)) return NaN
-      let less = 0, equal = 0
-      for (let m = lo; m <= hi; m++) {
-        const vm = series[m]
-        if (Number.isNaN(vm)) return NaN
-        if (vm < vj) less++
-        else if (vm === vj) equal++
-      }
-      if (less <= k && k < less + equal) return vj
-    }
-    return NaN // unreachable while every window index is scanned above
+  if (_sorted.length < length) _sorted = new Float64Array(2 * length)
+  for (let i = 0; i < length; i++) {
+    const v = series[lo + i]
+    if (Number.isNaN(v)) return NaN
+    _sorted[i] = v
   }
-  if (length % 2 === 1) return rankElement((length - 1) / 2)
-  const a = rankElement(length / 2 - 1)
-  const b = rankElement(length / 2)
-  if (Number.isNaN(a) || Number.isNaN(b)) return NaN
-  return (a + b) / 2
+  const sorted = _sorted.subarray(0, length).sort()
+  const mid = length % 2 === 0 ? (sorted[length / 2 - 1] + sorted[length / 2]) / 2 : sorted[(length - 1) / 2]
+  if (mid !== 0 || sorted[length >> 1] !== 0) return mid
+  // `0` and `-0` are one rank: the first of them in the window is the answer, as the ranking gave it
+  for (let i = lo; i <= hi; i++) if (series[i] === 0) return series[i]
+  return mid
+}
+let _sorted = new Float64Array(64)
+
+/** `ta.median` over a whole column: the last `n` finite values kept in order from bar to bar (one goes in, one comes out),
+ *  so a bar costs a search and a shift whatever the window. The answers and the bars that have one are `rollingSkip`'s
+ *  with `windowMedian`, to the bit (`rollingSkipLinear.test.js`). */
+function rollingMedian(series, n) {
+  const len = series.length
+  const out = nan(len)
+  const ring = new Float64Array(n)      // the last n finite values, by age
+  const sorted = new Float64Array(n)    // the same values, lowest first
+  let pos = 0
+  let filled = 0
+  const placeOf = (v) => {              // the first slot not below v
+    let a = 0
+    let b = filled
+    while (a < b) { const m = (a + b) >> 1; if (sorted[m] < v) a = m + 1; else b = m }
+    return a
+  }
+  for (let i = 0; i < len; i++) {
+    const v = series[i]
+    if (Number.isFinite(v)) {
+      if (filled === n) {
+        const gone = placeOf(ring[pos])
+        sorted.copyWithin(gone, gone + 1, filled)
+        filled -= 1
+      }
+      const at = placeOf(v)
+      sorted.copyWithin(at + 1, at, filled)
+      sorted[at] = v
+      filled += 1
+      ring[pos] = v
+      pos = pos + 1 === n ? 0 : pos + 1
+    }
+    if (i < n - 1 || filled < n) continue
+    const mid = n % 2 === 0 ? (sorted[n / 2 - 1] + sorted[n / 2]) / 2 : sorted[(n - 1) / 2]
+    out[i] = mid
+    // (which zero of the window: the oldest one, as `windowMedian` reads it)
+    if (mid === 0 && sorted[n >> 1] === 0) for (let k = 0, j = pos; k < n; k++) { if (ring[j] === 0) { out[i] = ring[j]; break } j = j + 1 === n ? 0 : j + 1 }
+  }
+  return out
 }
 
 /** The window's values for a percentile, lowest first, or null when one of them is `na`.
