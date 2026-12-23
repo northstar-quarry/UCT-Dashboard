@@ -2,7 +2,7 @@
 .page { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 20px 24px 40px; color: var(--text-bright, #e8e6df); }
 .title { margin: 0 0 4px; font-size: 20px; font-weight: 700; }
 .sub { margin: 0 0 16px; color: var(--text-muted, #9a9890); font-size: 13px; }
-.note { margin: 0 0 12px; color: var(--loss, #f87171); font-size: 13px; }
+.note { margin: 0 0 12px; color: var(--danger-ink, #f87171); font-size: 13px; }
 .empty { padding: 24px 0; color: var(--text, #c9c7bf); font-size: 14px; }
 .h2 { margin: 20px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: var(--text-muted, #9a9890); }
 .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border, #2a3340); }
