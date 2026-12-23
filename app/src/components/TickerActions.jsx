@@ -1,6 +1,7 @@
 // TickerActions — universal context menu for any ticker symbol.
 // Right-click (desktop) or long-press (touch) → color tagging, flag toggle,
 // add to watchlist, set price alert. On touch it renders as a bottom-sheet.
+import { light as hapticLight } from './mobile/haptics'
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
@@ -24,6 +25,7 @@ import { captureEnabled } from '../widgets/captureRelease'
 import styles from './TickerActions.module.css'
 import { writeListIntoCaches, addItemInCaches } from '../lib/watchlistCache'
 import { notePositiveMoment } from '../lib/reviewMoments'
+import { chartsLinkPath } from '../lib/chartDeepLink'
 
 // ─── Wave R (R-2e): "Send chart to note" ─────────────────────────────────────
 //
@@ -116,8 +118,7 @@ export function useTickerActions() {
         if (onRest) restTimer.current = setTimeout(() => { restTimer.current = null; onRest() }, FINGER_REST_MS)
         lpTimer.current = setTimeout(() => {
           lpTimer.current = null
-          try { navigator.vibrate?.(10) } catch { /* noop */ }
-          haptic('light')   // the iOS/Android app's haptic engine (bridge); a no-op elsewhere
+          hapticLight()   // ONE cue: the app's haptic engine, else navigator.vibrate (mobile/haptics.js); both buzzed twice on Android
           lpFiredAt.current = performance.now()
           openMenu({ clientX: e.clientX, clientY: e.clientY }, sym)
         }, LONG_PRESS_MS)
@@ -302,6 +303,16 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
 
   const body = (
     <>
+      {/* Open chart (lane M2): FIRST, so every long-press / right-click menu on a ticker reaches its chart.
+          `/charts?sym=` is the app's one chart deep link (lib/chartDeepLink.js): on touch /charts IS the phone
+          chart shell, on desktop the workspace; already on /charts, the workspace reads the link again and
+          points group A at the symbol. Rail: TickerActions.openChart.test.jsx. */}
+        <button
+          className={styles.item}
+          onClick={() => { navigate(chartsLinkPath({ symbol: sym })); onClose() }}
+        >
+          <UIcon name="equity" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Open chart
+        </button>
       {/* Full Research / Ask AI — the shared door into the canonical /research/:sym
           environment (ticker_explain.py), matching TickerPopup's goToResearch/
           goToAskAi exactly. This used to deep-link "Ask AI" to the separate,
@@ -447,6 +458,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
                   const refused = alertRefusal(await createAlert(sym, parseFloat(alertPrice), alertDir))
                   setAlertRefused(refused)
                   if (refused) return
+                  haptic('success')   // Lane AL (round 3, #3): a saved alert is felt in the phone apps (bridge); a no-op elsewhere
                   setAlertPrice(''); setShowAlert(false); onClose()
                 }}
               >Set</button>

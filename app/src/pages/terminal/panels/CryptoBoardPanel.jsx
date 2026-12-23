@@ -94,8 +94,10 @@ export default function CryptoBoardPanel() {
         </p>
       ) : null}
       {matched.length ? (
-        <div className={styles.tableBox}>
-          <table className={styles.table} data-testid="terminal-crypto-table" aria-label={`Crypto market board, ${matched.length} coins`}>
+        <div className={styles.tableBox} data-fold="510">
+          {/* (2026-12-22, production: a 525px panel cut the 24h volume 15px short) closer cells in a snug panel: 468px, was 516;
+              under 510 the market value and volume fold, as they do on a phone. */}
+          <table className={`${styles.table} ${styles.snugCells}`} data-testid="terminal-crypto-table" aria-label={`Crypto market board, ${matched.length} coins`}>
             <PanelTableHead table={table} testId="terminal-crypto-head" />
             <tbody>
               {sorted.map((r) => (

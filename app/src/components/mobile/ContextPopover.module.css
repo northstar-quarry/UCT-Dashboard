@@ -77,7 +77,7 @@
 }
 .item:hover:not(:disabled) { background: var(--bg-hover); }
 .item:disabled { opacity: 0.4; cursor: default; }
-.item.danger { color: var(--danger-ink); }
+.item.danger { color: var(--error-ink); }
 
 .icon {
   flex: 0 0 auto;
@@ -149,7 +149,7 @@
 }
 .menu.signature.sigFlat .item:hover:not(:disabled), .menu.signature.sigFlat .item:focus-visible { background: var(--signature-card); }
 .menu.signature.sigFlat .item:not(.danger):hover:not(:disabled), .menu.signature.sigFlat .item:not(.danger):focus-visible { color: var(--signature-bright); }
-.menu.signature.sigFlat .item.danger { color: var(--danger-ink); }
+.menu.signature.sigFlat .item.danger { color: var(--error-ink); }
 .menu.signature.sigFlat .item:disabled { opacity: 1; color: #6e6e75; }
 .menu.signature.sigFlat .icon { width: auto; margin-right: 8px; font-size: 13px; }
 /* The icon slot holds the caller's icon (an svg) directly. ⛔ `.sigFlat` is a CLASS (ContextPopover's `readoutHead`

@@ -1245,3 +1245,12 @@ body {
   filter: blur(10px);
   pointer-events: none;
 }
+
+/* a calendar cell whose COLOUR is the day's result (green win, red loss): neutral while the mode is on, because the
+   colour alone gives the result away. `!important` beats the inline heat background the cell draws. */
+:root[data-privacy="on"] [data-private-tone] {
+  background: var(--bg-surface) !important;
+  background-image: none !important;
+  border-color: var(--border) !important;
+  box-shadow: none !important;
+}

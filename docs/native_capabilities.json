@@ -330,6 +330,14 @@
       },
       "web_fallback": "None needed: a browser has no widget. A page that offers 'Show this list on my widget' does so only when hasNativeCapability('widget-config'); without it nothing is shown.",
       "added": "2026-12-23 (ios + android bridge v12: widgets.getConfig / widgets.setDefaultList; uct-ios lane WG, docs/widgets-and-share.md). The watchlist widget (iOS small 1 / medium 4 / large 8 rows + Lock Screen; Android resizable 1-8 rows) shows ONE of the member's lists from GET /api/app/widget/quotes, read natively with the X11 scoped, session-bound, read-only token (never the cookie, never page JS: no credential crosses the bridge). Each widget may pick its own list (iOS 17 App Intents, Android configuration screen); one without follows the page's setDefaultList({id, name}), else the server's default (Flagged when it holds symbols)."
+    },
+    "system-search": {
+      "platforms": ["ios", "android"],
+      "not_applicable": {
+        "desktop": "Windows Search does not index app content (the old Windows Search protocol handlers and Cortana app search are gone); the desktop app's own Jump List already holds its doors, and its command palette (Ctrl+K) searches every ticker."
+      },
+      "web_fallback": "None needed: a browser has no system search to join. The page's lazy indexer (components/mobile/SystemSearchIndexer.jsx) mounts only when hasNativeCapability('system-search'); everywhere else nothing runs and the site's own search (the command palette) is the door.",
+      "added": "2026-12-23 (ios + android bridge v13: systemSearch.viewed / setWatchlist / clear; uct-ios lane SH, docs/system-search.md). iOS: Spotlight (CoreSpotlight) finds the member's recently opened tickers (12) and their list symbols (150), a result opens /today?hub=SYM; Siri and the Shortcuts app suggest the same symbols for 'Open NVDA in UCT', and gain Show my watchlist (/watchlists) and Set a price alert (/today?hub=SYM&alert=<side>[:<price>], the hub's alert form prefilled, never created without Set). Android: the last 4 tickers as launcher shortcuts (pushDynamicShortcut); setWatchlist keeps nothing there. Symbols and display names only; native refuses updates while signed out and wipes on sign-out, the page clears at sign-out and account deletion."
     }
   }
 }

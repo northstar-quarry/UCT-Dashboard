@@ -27,7 +27,6 @@ export default function AccountsTab({ onNewAccount }) {
   const currentComparison = comparison.find((c) => c.id === accountId) || comparison[0]
 
   const [deleteTarget, setDeleteTarget] = useState(null)
-  const [deleteConflict, setDeleteConflict] = useState(null)
   const [renameId, setRenameId] = useState(null)
   const [renameValue, setRenameValue] = useState('')
   const [renameError, setRenameError] = useState(null)
@@ -60,26 +59,11 @@ export default function AccountsTab({ onNewAccount }) {
     balanceByAccount[a.id] = a.currentBalance
   }
 
-  const tryDelete = async (account) => {
-    // Probe with DELETE — if 409, surface the conflict modal with counts.
-    const res = await fetch(`/api/j2/accounts/${account.id}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    })
-    if (res.ok) {
-      refresh()
-      return
-    }
-    const body = await res.json().catch(() => ({}))
-    if (res.status === 409 && body.detail && typeof body.detail === 'object') {
-      setDeleteTarget(account)
-      setDeleteConflict(body.detail)
-    } else {
-      // Fallback — open modal with no conflict (will show generic confirm)
-      setDeleteTarget(account)
-      setDeleteConflict(null)
-    }
-  }
+  // ⛔ Lane M2: "Del" only ASKS. It opens the Delete Account confirmation (the same dialog the account selector's
+  // "Delete account…" opens), which names the account and what goes with it; the dialog sends the DELETE only when
+  // the member confirms, and an account that still holds trades turns it into the move-or-purge choice in place.
+  // It used to send the DELETE on the click, so an empty account vanished with no question asked.
+  // Rails: AccountsTab.delete.test.jsx, ../memberDeleteConfirmCensus.test.js.
 
   return (
     <div className={styles.wrap}>
@@ -155,7 +139,7 @@ export default function AccountsTab({ onNewAccount }) {
                     <span className={styles.broker}>{a.broker}</span>
                   )}
                 </div>
-                <span className={styles.balance}>
+                <span data-private className={styles.balance}>
                   {/* Presence, not null: a synced-but-pending broker account
                       (INV-1 null balance) renders "—", not the $1 seed. */}
                   {money(a.id in balanceByAccount ? balanceByAccount[a.id] : a.startingBalance)}
@@ -174,7 +158,7 @@ export default function AccountsTab({ onNewAccount }) {
                   <button
                     type="button"
                     className={`${styles.smallBtn} ${styles.danger}`}
-                    onClick={() => tryDelete(a)}
+                    onClick={() => setDeleteTarget(a)}
                     aria-label={`Delete ${a.name}`}
                   >
                     Del
@@ -236,8 +220,7 @@ export default function AccountsTab({ onNewAccount }) {
         <DeleteAccountModal
           account={deleteTarget}
           allAccounts={accounts}
-          conflict={deleteConflict}
-          onClose={() => { setDeleteTarget(null); setDeleteConflict(null); refresh() }}
+          onClose={() => { setDeleteTarget(null); refresh() }}
         />
       )}
     </div>

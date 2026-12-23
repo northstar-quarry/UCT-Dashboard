@@ -57,6 +57,7 @@ import {
 import styles from './OpenPositionsTab.module.css'
 import { resolvedAccountSize } from '../../../lib/accountSize'
 import DefaultSizeMarker from '../../../components/account/DefaultSizeMarker'
+import { hideIfPrivate } from '../../../lib/privacyMode'
 
 const COLUMN_STORAGE_KEY = 'uct.j2.openPositions.columns'
 const VIEW_STORAGE_KEY = 'uct.j2.openPositions.view'
@@ -105,7 +106,7 @@ function optionToRow(s, optionMarks) {
         when = `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
       }
     }
-    symbol = `${s.underlying}${when ? ` ${when}` : ''} $${leg.strike}${isCall ? 'C' : 'P'}`
+    symbol = `${s.underlying}${when ? ` ${when}` : ''} $${/* privacy: an option strike, a price */ leg.strike}${isCall ? 'C' : 'P'}`
   } else {
     // Multi-leg: net debit = you own the structure (long-ish), credit = short-ish.
     isLong = classifyDebitCredit(s.netEntry) !== 'credit'
@@ -271,9 +272,9 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     // Also invalidate the trades cache so Phase 5's Trade Journal tab sees the
     // new row as soon as it opens.
     await mutate('/api/j2/trades')
-    const pnlStr = moneySigned(res.trade.pnlDollar)
+    const pnlStr = /* privacy: toast text */ hideIfPrivate(moneySigned(res.trade.pnlDollar))
     showToast(
-      `Closed ${payload.shares} of ${position.symbol} @ ${money(payload.exitPrice)} — ${pnlStr}`,
+      `Closed ${hideIfPrivate(String(payload.shares))} of ${position.symbol} @ ${/* privacy: price; the P&L part is switched by privacyShowing() */ money(payload.exitPrice)} — ${pnlStr}`,
       'success',
     )
     // Spec §10.5: switch to Trade Journal tab on close. Delegated to parent.
@@ -398,12 +399,12 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       <div className={styles.statsBar}>
         <div className={styles.statGroup}>
           <StatPill label="Positions" value={aggregates.count} />
-          <StatPill label="Value" value={money(aggregates.value)} />
+          <StatPill isPrivate label="Value" value={money(aggregates.value)} />
           <StatPill
             label="Invested"
             value={aggregates.invested == null ? '—' : percent(aggregates.invested, { dp: 1 })}
           />
-          <StatPill
+          <StatPill data-private
             label="Risk"
             value={
               <>
@@ -414,7 +415,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
               </>
             }
           />
-          <StatPill
+          <StatPill data-private
             label="Heat"
             value={
               <>
@@ -428,7 +429,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
           <StatPill
             label="Unrealized"
             value={
-              <span
+              <span data-private
                 className={
                   aggregates.unrealized > 0
                     ? styles.pos
@@ -578,7 +579,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
             <>
               <p>
                 Permanently delete the <strong>{deleteTarget.symbol}</strong> {deleteTarget.side.toLowerCase()} position
-                ({deleteTarget.shares} shares @ {money(deleteTarget.entryPrice)})?
+                ({deleteTarget.shares} shares @ {/* privacy: price */ money(deleteTarget.entryPrice)})?
               </p>
               <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
                 Trades written from this position stay in the Journal — only
@@ -696,11 +697,11 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
   )
 }
 
-function StatPill({ label, value }) {
+function StatPill({ label, value, isPrivate }) {
   return (
     <div className={styles.stat}>
       <span className={styles.statLabel}>{label}</span>
-      <span className={styles.statValue}>{value}</span>
+      <span className={styles.statValue} data-private={isPrivate || undefined}>{value}</span>
     </div>
   )
 }

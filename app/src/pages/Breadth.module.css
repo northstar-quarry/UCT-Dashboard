@@ -600,9 +600,9 @@ tbody tr { cursor: pointer; }
   gap: 12px;
   font-family: var(--font-sans);
   font-size: var(--text-md);
-  color: var(--danger-ink);
-  background: color-mix(in srgb, var(--loss) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--loss) 25%, transparent);
+  color: var(--error-ink);
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--error) 25%, transparent);
   border-radius: var(--radius-md);
   padding: 10px 14px;
   margin-bottom: 12px;
@@ -614,16 +614,16 @@ tbody tr { cursor: pointer; }
   font-family: var(--font-sans);
   font-size: var(--text-base);
   font-weight: 600;
-  color: var(--danger-ink);
-  background: color-mix(in srgb, var(--loss) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--loss) 40%, transparent);
+  color: var(--error-ink);
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--error) 40%, transparent);
   border-radius: var(--radius-sm);
   padding: 5px 10px;
   cursor: pointer;
   white-space: nowrap;
 }
 .errorRetryBtn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--loss) 20%, transparent);
+  background: color-mix(in srgb, var(--error) 20%, transparent);
 }
 .errorRetryBtn:disabled {
   opacity: 0.6;

@@ -100,8 +100,11 @@ ROOT = Path(__file__).resolve().parents[1]
 #: including verbatim source quotes.
 EXPECTED_SCANS_ROUTES = 17  # +1 2026-11-22: GET /api/scans/ipo-lockups (IPO LOCKUP), paid with the same
 #   `require_paid` as every other scan route (checked by the walk below, UNGATED == 0 on scans).
-EXPECTED_SCREENER_ROUTES = 34  # +2 2026-12-23: GET /api/screener/history and /api/screener/history/{column}
-#   (one Screener metric over time, the Terminal's METR), both paid.
+EXPECTED_SCREENER_ROUTES = 35  # +2 2026-12-23: GET /api/screener/history and /api/screener/history/{column}
+#                              # (one Screener metric over time, the Terminal's METR), both paid.
+#                              # +1 2026-12-22: POST /api/screener/scan/batch (a Screener board of several
+#                              # screens in one request). PAID like /scan: each spec runs through the same run_scan
+#                              # with the same dependency-sourced user id.
 #                              # +3 2026-11-28: GET /api/screener/community-screens, GET /api/screener/asof/info,
 #                              # POST /api/screener/asof (Scanner widget library + "As of"), all paid.
 #                              # +1 2026-11-14: GET /api/screener/rows (RS screens unit U12, the
@@ -194,6 +197,7 @@ BODY_SAMPLES = {
     # so a body shape of its own would be a second grammar for one request.
     ("POST", "/api/screener/count"): {"filters": [], "view": "overview"},
     ("POST", "/api/screener/count/batch"): {"specs": [{"filters": [], "view": "overview"}]},
+    ("POST", "/api/screener/scan/batch"): {"specs": [{"filters": [], "view": "overview"}]},
     ("POST", "/api/screener/alerts"): {"def_hash": "h", "def_id": "d",
                                        "name": "S", "mode": "both"},
     ("POST", "/api/screener/saved-screens"): {"name": "n", "spec": {"filters": []}},

@@ -2,6 +2,7 @@ import logging
 
 from fastapi import APIRouter, Response
 
+from api import crypto_bars
 from api.services import reference_cache, route_lanes
 
 from pydantic import BaseModel
@@ -20,6 +21,9 @@ router = APIRouter()
 @router.get("/api/ticker-meta/{ticker}")
 async def ticker_meta_route(ticker: str, response: Response = None):
     t = (ticker or "").upper()
+    pair = crypto_bars.stock_facts("meta", t)
+    if pair is not None:
+        return pair
     return await route_lanes.serve_split("reference", ("ticker-meta", t), ticker_meta, ticker_meta_follower,
                                          response=response, ticker=t)
 
@@ -71,7 +75,7 @@ def ticker_meta_batch(body: TickerMetaBatchIn):
     results, missing = {}, []
     for sym in syms:
         try:
-            meta = peek_ticker_meta(sym)
+            meta = crypto_bars.stock_facts("meta", sym) or peek_ticker_meta(sym)
         except Exception:
             _logger.warning("ticker_meta batch peek failed for %s", sym, exc_info=True)
             meta = None
@@ -85,6 +89,9 @@ def ticker_meta_batch(body: TickerMetaBatchIn):
 @router.get("/api/ticker-ipo/{ticker}")
 async def ticker_ipo_route(ticker: str, response: Response = None):
     t = (ticker or "").upper()
+    pair = crypto_bars.stock_facts("ipo", t)
+    if pair is not None:
+        return pair
     return await route_lanes.serve_split("reference", ("ticker-ipo", t), ticker_ipo, ticker_ipo_follower,
                                          response=response, ticker=t)
 

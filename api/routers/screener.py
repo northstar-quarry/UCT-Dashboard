@@ -352,6 +352,58 @@ def screener_count_batch(body: CountBatch, user=Depends(require_paid)):
     return {"counts": out}
 
 
+def _finish_scan(out, body, uid, user):
+    """What every scan answer gets on its way out, one screen or a board of them.
+
+    A row stored before snapshot_db._coerce refused non-finite floats can still carry an inf
+    until the next build rewrites it; scrubbed here it is a blank cell, never a 500 for the
+    whole page (json_finite).
+
+    TERM-047 (dark, COVERAGE_RECEIPTS_SCANS_ENABLED): the screen's own four-count receipt.
+    Computed only when armed (two COUNTs); a receipt failure never costs the member their scan."""
+    from api.services.json_finite import scrub
+    out = scrub(out)
+    from api.services import coverage_receipt as _cov
+    if _cov.is_enabled():
+        try:
+            out["coverage"] = scr_query.coverage_for(body, user_id=uid, user=user)
+        except Exception as e:  # noqa: BLE001
+            import logging
+            logging.getLogger(__name__).warning("[screener] coverage receipt failed: %s", e)
+    return out
+
+
+class ScanBatch(BaseModel):
+    specs: list[ScanSpec] = Field(..., min_length=1, max_length=scr_query.SCAN_BATCH_MAX)
+
+
+@router.post("/api/screener/scan/batch")
+def screener_scan_batch(body: ScanBatch, user=Depends(require_paid)):
+    """Several screens in one request: a Screener board of Results widgets (2026-12-22).
+
+    ⛔ Same gate and same `user_id` source as `/scan`: each spec goes through the identical
+    `run_scan`, with the id read off the dependency and never the body. `run_scan_batch` runs
+    them over ONE connection and ONE overlay decision. One bad screen answers `{"error": ...}`
+    in its own slot and never empties its neighbours: a screen `/scan` would refuse with a 400
+    reports that same message, and anything unexpected is generic to the member and logged in
+    full (with its slot) for us.
+    """
+    uid = (user or {}).get("id")
+    specs = [s.model_dump() for s in body.specs]
+    out = []
+    for slot, (spec, res) in enumerate(zip(specs, scr_query.run_scan_batch(specs, user_id=uid, user=user))):
+        if isinstance(res, ValueError):
+            out.append({"error": str(res)})
+        elif isinstance(res, scr_query.ScanBatchUnavailable):
+            out.append({"error": "scan failed"})  # logged once by the batch
+        elif isinstance(res, BaseException):
+            log.exception("[screener] scan batch slot %d failed", slot, exc_info=res)
+            out.append({"error": "scan failed"})
+        else:
+            out.append(_finish_scan(res, spec, uid, user))
+    return {"scans": out}
+
+
 @router.post("/api/screener/scan")
 def screener_scan(spec: ScanSpec, user=Depends(require_paid)):
     # TEMPORARY (2026-09-05) -- natural-load contention attribution. See
@@ -365,22 +417,7 @@ def screener_scan(spec: ScanSpec, user=Depends(require_paid)):
         # member's lists.
         body = spec.model_dump()
         uid = (user or {}).get("id")
-        # A row stored before snapshot_db._coerce refused non-finite floats can
-        # still carry an inf until the next build rewrites it; scrubbed here it
-        # is a blank cell, never a 500 for the whole page (json_finite).
-        from api.services.json_finite import scrub
-        out = scrub(scr_query.run_scan(body, user_id=uid, user=user))
-        # TERM-047 (dark, COVERAGE_RECEIPTS_SCANS_ENABLED): the screen's own
-        # four-count receipt. Computed only when armed (two COUNTs); a receipt
-        # failure never costs the member their scan.
-        from api.services import coverage_receipt as _cov
-        if _cov.is_enabled():
-            try:
-                out["coverage"] = scr_query.coverage_for(body, user_id=uid, user=user)
-            except Exception as e:  # noqa: BLE001
-                import logging
-                logging.getLogger(__name__).warning("[screener] coverage receipt failed: %s", e)
-        return out
+        return _finish_scan(scr_query.run_scan(body, user_id=uid, user=user), body, uid, user)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     finally:

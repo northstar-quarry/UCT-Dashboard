@@ -122,7 +122,8 @@ export default function GhostPreview({
             display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
           }}
         >
-          <div style={{ position: 'absolute', top: 6, left: 8, fontSize: 11, fontWeight: 700, color: '#fff', letterSpacing: 0.3, textShadow: '0 1px 3px rgba(0,0,0,0.6)' }}>
+          {/* up to the arrow in the middle of the top edge: a long name must not run under it */}
+          <div style={{ position: 'absolute', top: 6, left: 8, maxWidth: 'calc(50% - 26px)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, fontWeight: 700, color: '#fff', letterSpacing: 0.3, textShadow: '0 1px 3px rgba(0,0,0,0.6)' }}>
             {label}
           </div>
         </div>
