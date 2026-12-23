@@ -3083,6 +3083,24 @@
       "where": [],
       "note": "Lane P, roadmap X8, Send to my phone (api/services/send_to_phone.py, GET and POST /api/me/send-to-phone): ON by default, set on no service. A paid member on a computer presses one control and their own registered phones (app_push_devices) get ONE notification that opens that view in the UCT app (a chart and timeframe, an alert on its chart, the ticker hub, a Morning Wire section, a Notebook note, a screener). The link is rebuilt server-side from the member_places allow-list plus the hub and chart-alert spellings of view_urls; an arbitrary URL is refused with 400. Sent through app_push.send_direct: not an alert, so no category switch and no quiet hours hold it back, no sound on an iPhone, never Time Sensitive, no badge; Android rides the account_security channel (the app has one channel per member category only). Stores NOTHING (no table, no log of sends; only the device row's existing last-send stamp), so the erasure census and the store privacy answers are unchanged. Per-member burst 6/minute and 40/hour (429), rate-limit family member-workspace. DEPENDS ON THE PUSH CHANNEL: while APP_PUSH_ENABLED is off or no APNs / FCM sender is configured (production today) the status read answers available false, reason push_off, the page shows no control and a send answers sent false with 'Send to my phone is not available yet.'; it lights up by itself the day push is armed. 0 / false / no / off = the status read answers available false (reason off) and the send answers 404 (kill switch, read per request). Rollback = set 0. Rails: tests/test_send_to_phone.py, app/src/lib/sendToPhone.test.js, app/src/components/SendToPhoneButton.test.jsx."
     },
+    "MORNING_WIRE_PUSH_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-22",
+      "where": [],
+      "note": "Lane P push senders (api/services/push_senders.py, hooked in POST /api/push): ON by default, set on no service. 'The Morning Wire is out' to every paid member, ONE per wire date (ledger push_sender_events in auth.db, no member column); the 15:20 CT UCT 20 refresh and engine retries re-push the same date and send nothing; an older date is never announced. Category morning_wire. Sent to each member whose category switch is on: a private bell row (the desktop app toasts it; a tap opens the page) and the push fan-out (web push now; the phone apps once APP_PUSH_ENABLED is armed, held back by quiet hours, the bell is not). Turning it off also hides its switch in Settings (app_push.has_sender reads it). 0 / false / no / off = nothing sent (kill switch, read per event). Rollback = set 0. Rails: tests/test_push_senders.py."
+    },
+    "UCT20_PUSH_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-22",
+      "where": [],
+      "note": "Lane P push senders (api/services/push_senders.py, hooked in POST /api/push): ON by default, set on no service. 'UCT 20 changes' to every paid member when today's list differs from the last earlier recorded composition: ONE notification per change set naming what came in and went out (six a side, then 'and N more'), never one per name; the same list re-pushed sends nothing; no earlier list = no announcement. Category uct20, opens /uct-20. Sent to each member whose category switch is on: a private bell row (the desktop app toasts it; a tap opens the page) and the push fan-out (web push now; the phone apps once APP_PUSH_ENABLED is armed, held back by quiet hours, the bell is not). Turning it off also hides its switch in Settings (app_push.has_sender reads it). 0 / false / no / off = nothing sent (kill switch, read per event). Rollback = set 0. Rails: tests/test_push_senders.py."
+    },
+    "COMMUNITY_PUSH_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-22",
+      "where": [],
+      "note": "Lane P push senders (api/services/push_senders.py, hooked in the Floor comment route and the chat send route): ON by default, set on no service. A comment on the member's own post or a reply to their comment (opens /community?thread=<id>), and a chat reply or @mention (opens /community). Never the member's own action, never from someone they blocked (whatever UGC_BLOCK_ENABLED says), never from a muted author or for a held post, never to a member watching chat live; at most one per conversation per 10 minutes and 12 an hour per member (in-process). Category community, OFF by default per member. Sent to each member whose category switch is on: a private bell row (the desktop app toasts it; a tap opens the page) and the push fan-out (web push now; the phone apps once APP_PUSH_ENABLED is armed, held back by quiet hours, the bell is not). Turning it off also hides its switch in Settings (app_push.has_sender reads it). 0 / false / no / off = nothing sent (kill switch, read per event). Rollback = set 0. Rails: tests/test_push_senders.py."
+    },
     "MEMBER_SYNC_PROBE_ENABLED": {
       "status": "armed",
       "since": "2026-12-20",
