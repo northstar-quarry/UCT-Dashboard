@@ -28,7 +28,7 @@ import { cleanBag } from './boardModel'
 import ControlMenus from './ControlMenus'
 import useActs from './useActs'
 import { createWidgetHome, keptIn } from './widgetHome'
-import { WAITING, useBus, useScreenerBoard } from './screenBus'
+import { WAITING, readPart, useBus, useScreenerBoard } from './screenBus'
 import { inkStyle, lookStyle } from './widgetLook'
 import { nextSort } from '../../../lib/presentation/dataGrid'
 import { cleanColumns, columnsForScreen, describeColumns, sortShownAs, tableLayout } from '../focus/tableColumns'
@@ -80,7 +80,18 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const { groupSyms, setGroupSym, activeWatchlistRef } = useWorkspace()
   const past = opts.asOf || null // the past day this list is on
   const linked = groupSyms?.[color] || null
-  const parts = useBus(bus, b => b.parts(id)) // the only stocks on show, as pressed in the charts of this list
+  // The only stocks on show: as pressed in the charts of this list, and what the list was made with ("UCT 50, but only
+  // tech"), which is one of its own options and so is there on the next visit too.
+  const shown = useBus(bus, b => b.parts(id))
+  const ownKey = opts.part ? JSON.stringify(opts.part) : ''
+  const own = useMemo(() => readPart(ownKey), [ownKey])
+  const parts = useMemo(() => {
+    const pressed = shown.filter(p => p.by !== id)
+    return own ? [{ ...own, by: id }, ...pressed] : pressed.length === shown.length ? shown : pressed
+  }, [shown, own, id])
+  useEffect(() => { // the widgets beside the list read it off the bus
+    if (JSON.stringify(shown.find(p => p.by === id)?.filters) !== JSON.stringify(own?.filters)) bus.show(id, id, own)
+  }, [bus, id, shown, own])
 
   // A stock picked here (a click, an arrow key) goes on the colour in the same task as the press, so a
   // chart beside it switches at once; picking makes this the list its colour follows.
@@ -104,16 +115,18 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // Drawn again (another board, a window of its own, its settings), the list goes back to the stock it stood on.
   const stood = useRef(places?.get(id))
   // The same when part of it is shown, or all of it again: the stock is kept if it is still there.
-  const partsWere = useRef(parts)
+  const partsKey = JSON.stringify(parts.map(p => p.filters)), partsWere = useRef(partsKey)
   useEffect(() => {
-    if (partsWere.current === parts) return
-    partsWere.current = parts
+    if (partsWere.current === partsKey) return
+    partsWere.current = partsKey
     stood.current = places?.get(id)
-  }, [parts, places, id])
+  }, [partsKey, places, id])
   useEffect(() => {
     if (!ticker || pending) return
     // Clicked before this ran, a moment after the rows were drawn: the click is what counts.
+    // Only this once: the same screen opened again starts like any other.
     const chose = picked.current === rowsKey
+    picked.current = null
     const was = chose ? null : stood.current
     stood.current = null
     const i = was ? listRows.findIndex(r => r.ticker === was) : -1
@@ -140,22 +153,24 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const [pastCount, setPastCount] = useState(null)
   const countPast = useCallback((shown, total) => setPastCount(shown == null ? null : total ?? shown), [])
   const setDay = day => setOpts({ asOf: day || undefined })
-  const showAll = () => bus.show(id)
+  const showAll = () => { bus.show(id); if (opts.part) setOpts({ part: undefined }) }
+  const drop = p => (p.by === id ? setOpts({ part: undefined }) : bus.show(id, p.by))
   const acts = useActs({
     chooseScreen: (spec, item) => { bus.use(id); showAll(); if (past) setDay(null); x.chooseScreen(spec, item) },
     openFilters: () => x.openFilters(), flag: paneProps.onFlag, watch: paneProps.onWatch, refresh: x.refresh,
     screenNow: () => ({ filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank, logic: s.logic }),
     // For the Create box: the open screen as it is asked of the server, and a plan put into this list. `add`: columns
     // put in front of the ones shown, where they are seen in a narrow list too. A `spec` without an `item` is a change
-    // to the open screen, not another one.
-    specNow: () => [s.baseSpec, x.tableKeys || s.columns],
-    place: ({ spec = null, item = null, columns = null, add = null }) => {
+    // to the open screen, not another one. `part`: the only stocks of it to show (createPlan.js partOf).
+    specNow: () => [s.baseSpec, x.tableKeys || s.columns, own],
+    place: ({ spec = null, item = null, columns = null, add = null, part = null }) => {
       bus.use(id)
       const shown = x.tableKeys || cleanColumns(s.columns) || cleanColumns(opts.cols) || columnsForScreen(s.baseSpec, x.meta)
       const cols = add ? cleanColumns([...add, ...shown]) : cleanColumns(columns)
       if (cols) setOpts({ rows: 'table', cols })
       if (!spec) { ed.setColumns(cols); return }
       showAll()
+      if (part) setOpts({ part })
       const whole = cols || (!item && s.columns) ? { ...spec, columns: cols || s.columns } : spec
       if (item) x.chooseScreen(whole, { ...item, spec: whole })
       else ed.applySpec(whole)
@@ -244,7 +259,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
           <MenuDivider />
         </>}
         {openSettings && <><MenuItem onSelect={openSettings}>Rows and colors</MenuItem><MenuDivider /></>}
-        {x.rsAlert && <MenuItem hint={x.rsAlert.on ? 'on' : 'off'} onSelect={async () => { const r = await x.rsAlert.set(!x.rsAlert.on).catch(() => null); if (!r?.ok) x.say(RS_ALERT_FAILED) }}>{RS_ALERT_LABEL}</MenuItem>}
+        {x.rsAlert && <MenuItem hint={x.rsAlert.on ? 'on' : 'off'} onSelect={async () => { let r; try { r = await x.rsAlert.set(!x.rsAlert.on) } catch { r = null } if (!r?.ok) x.say(RS_ALERT_FAILED) }}>{RS_ALERT_LABEL}</MenuItem>}
         {!past && x.liveSortEligible && <MenuItem hint={x.liveSortOn ? 'on' : 'off'} onSelect={() => x.setLiveSortOn(v => !v)}>Re-sort by live price</MenuItem>}
         {!past && <MenuItem onSelect={x.exportCsv}>Export CSV</MenuItem>}
         {!past && x.serverExport && <MenuItem onSelect={() => x.serverExportAs('xlsx')}>Export Excel</MenuItem>}
@@ -307,7 +322,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
         onKeyDownCapture={x.markTouched} onPointerDownCapture={x.markTouched} onFocusCapture={ownKeys} onWheelCapture={x.markTouched}>
         {row ? createPortal(head, row) : head}
         {bar}
-        {narrowed && <PartsLine parts={parts} shown={count} whole={whole} onDrop={p => bus.show(id, p.by)} onAll={showAll}
+        {narrowed && <PartsLine parts={parts} shown={count} whole={whole} onDrop={drop} onAll={showAll}
           onKeep={rules && (() => { rules.forEach(r => ed.setFilter(r.key, r.spec)); showAll() })} />}
         {(x.rsMarketOn && main && !past) && <div className={css.note}><RsMarketLine text={x.marketLine.text} state={x.marketLine.state} onHide={x.hideMarketLine} /></div>}
         {x.metaError && !x.meta && (

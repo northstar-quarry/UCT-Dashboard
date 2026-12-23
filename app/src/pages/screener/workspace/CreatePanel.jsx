@@ -16,7 +16,7 @@ import useScreenerScan from '../hooks/useScreenerScan'
 import { optionsFrom, sayWidget } from './analysis/asks'
 import { readFields } from './analysis/fields'
 import { useScreens } from './analysis/useList'
-import { aboutPlan, listOptions, onList, onNamed, openScreen, planParts, planSpec } from './createPlan'
+import { aboutPlan, afterCut, isItself, listOptions, onList, onNamed, onlyOf, openScreen, partOf, planParts, planSpec } from './createPlan'
 import { useBus } from './screenBus'
 import { MENU_TYPES, RESULTS, typeMeta, typeName } from './widgetTypes'
 import css from './Create.module.css'
@@ -47,6 +47,7 @@ export default function CreatePanel({ open, onClose, bus, door, place }) {
   const { names, find } = useScreens()
   const plan = plans.at(-1)?.plan || null
   const spec = useMemo(() => planSpec(plan, out), [plan, out])
+  const only = useMemo(() => onlyOf(plan, out), [plan, out])
   const parts = useMemo(() => (plan?.spec ? planParts(plan, meta) : []), [plan, meta])
   useEffect(() => { if (open) box.current?.focus() }, [open])
   useEffect(() => () => asking.current?.abort(), [])
@@ -56,11 +57,13 @@ export default function CreatePanel({ open, onClose, bus, door, place }) {
     const said = words.trim()
     if (!said || door.busy) return
     // "Only above the 50-day" is about the plan on show; with none, about the open list.
-    const about = plan?.kind === 'screen' && spec ? openScreen(name || plan.name, spec, plan.columns) : list ? openScreen(list.screenName, ...list.acts.specNow()) : null
+    const onShow = plan?.kind === 'screen' && spec, now = !onShow && list ? list.acts.specNow() : null
+    const about = onShow ? openScreen(name || plan.name, spec, plan.columns) : now ? openScreen(list.screenName, now[0], now[1]) : null
+    const had = onShow ? only : now?.[2]?.filters
     asking.current = new AbortController()
     const read = await door.run(said, { screen: about, widgets: WIDGETS, screens: names, signal: asking.current.signal })
     if (!read) return
-    const next = onList(onNamed(read, find), list?.screenName)
+    const next = afterCut(onList(onNamed(read, find), list?.screenName), about, had)
     // A change to a plan that is itself new is still new; one that changed the open list still changes it.
     const from = plan?.kind === 'screen' ? plan.from_open && next.from_open : next.from_open
     const kept = next.kind === 'cannot' ? next : { ...next, from_open: from, columns: next.columns?.length || !next.from_open ? next.columns : plan?.columns || [] }
@@ -76,9 +79,10 @@ export default function CreatePanel({ open, onClose, bus, door, place }) {
   const columns = plan?.columns || []
   const about = plan ? aboutPlan(plan, spec, title, out) : null // a screen of its own, or null for the list in use
   const options = plan?.kind === 'widget' ? optionsFrom(plan.widget, plan, about, fields) : null
-  const openNew = { label: 'Open as a new list', off: !place.fits(RESULTS), run: () => place.newList(listOptions(plan, about, asTable)) }
-  const intoOpen = list && { label: plan?.from_open ? `Change ${list.screenName}` : `Open in place of ${list.screenName}`,
-    run: () => list.acts.place({ spec: about.spec, item: plan.from_open ? null : { id: about.id, name: about.name, kind: about.kind }, columns: asTable ? columns : null }) }
+  const openNew = { label: 'Open as a new list', off: !place.fits(RESULTS), run: () => place.newList(listOptions(plan, about, asTable, meta, out)) }
+  const part = partOf(plan, meta, out)
+  const intoOpen = list && { label: plan?.from_open ? `${part && !out.size ? 'Show only these in' : 'Change'} ${list.screenName}` : `Open in place of ${list.screenName}`,
+    run: () => list.acts.place({ spec: about.spec, item: plan.from_open ? null : { id: about.id, name: about.name, kind: about.kind }, columns: asTable ? columns : null, part }) }
   const choices = !plan ? [] : {
     screen: () => (!spec ? [] : plan.from_open && intoOpen ? [intoOpen, openNew] : [openNew, intoOpen]),
     columns: () => (list ? [{ label: `Show ${columns.length === 1 ? 'it' : 'them'} in ${list.screenName}`, run: () => list.acts.place({ add: columns }) }] : []),
@@ -117,9 +121,9 @@ export default function CreatePanel({ open, onClose, bus, door, place }) {
             {plan.kind === 'columns' && <p className={css.words}>{columns.map(c => COLUMN_DEFS[c]?.label || c).join(', ')}</p>}
             {plan.spec && (
               <>
-                {!plan.from_open && !(plan.item && !out.size) && <Input className={css.name} aria-label="Name" maxLength={60} value={name} placeholder={plan.name} onChange={e => setName(e.target.value)} />}
+                {!plan.from_open && !isItself(plan, out) && <Input className={css.name} aria-label="Name" maxLength={60} value={name} placeholder={plan.name} onChange={e => setName(e.target.value)} />}
                 {/* its own for each plan: the last plan's count and stocks never stand under this one's name */}
-                <Matches key={plans.length} spec={spec} meta={meta} />
+                <Matches key={plans.length} spec={spec} only={only} meta={meta} />
                 {!(plan.kind === 'widget' && plan.item) && (
                   <ul className={css.parts} aria-label="What it looks for">
                     {parts.map(p => <Part key={p.id} on={!out.has(p.id)} onFlip={() => flip(p.id)} text={p.text} sub={p.sub} />)}
@@ -153,8 +157,8 @@ function Part({ on, onFlip, text, sub = [] }) {
 }
 
 // How many stocks the plan finds right now, and the first of them.
-function Matches({ spec, meta }) {
-  const asked = useMemo(() => (spec ? { ...spec, columns: ['price', 'chg_pct_1d'], page: 1, page_size: 8 } : null), [spec])
+function Matches({ spec, only, meta }) {
+  const asked = useMemo(() => (spec ? { ...spec, ...(only.length ? { only } : {}), columns: ['price', 'chg_pct_1d'], page: 1, page_size: 8 } : null), [spec, only])
   const { result, answeredSpec, isLoading, error } = useScreenerScan(asked, { leading: true })
   const none = !!result && result.total === 0
   // A zero the data caused (live volume before 9:45) is said as that, as the list itself would say it.

@@ -65,6 +65,7 @@ const SHOT_EXCLUDE = [styles.rzHandle, styles.rzPlaceholder]
 const NO_CHROME = Object.freeze({})
 const NO_ROOM = 'There is no room left on this board for that widget. Close or shrink one first.'
 const LINK_GONE = 'That shared screen could not be opened. It may have been removed.'
+const LINK_UNREAD = 'That shared screen could not be opened just now. Reload the page to try again.'
 const WINDOW_BLOCKED = 'Your browser blocked the pop-out window. Allow pop-ups for this site, then try again.'
 const RANKABLE = 5000 // the most stocks a list hands over at once (exportCsv.js)
 const WINDOWS = 'windows' // the setting that holds the widgets in windows of their own
@@ -162,11 +163,11 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   useEffect(() => {
     if (!wait) return undefined
     let here = true
-    wait().catch(() => null).then(got => {
+    wait().then(got => {
       if (!here) return
       setArrival(got)
       if (!got) { clearArrivalFromAddress(); setNote(LINK_GONE) }
-    })
+    }, () => { if (here) { setArrival(null); setNote(LINK_UNREAD) } }) // the link stays in the address
     return () => { here = false }
   }, [wait])
   const mainList = arrangementOf(board.widgets).lists[0] || null

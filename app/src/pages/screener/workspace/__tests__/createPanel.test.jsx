@@ -104,6 +104,41 @@ describe('a sentence', () => {
     expect(made.opts.screen).toMatchObject({ name: 'Under fifty', kind: 'made' })
     expect(made.opts.rows).not.toBe('table')
   })
+  describe('about a screen that keeps its best few', () => {
+    const BEST = { id: 'starter_best', name: 'Best fifty', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], rank: { criteria: [{ key: 'rs_rank', weight: 1 }], top_n: 50 } } }
+    const TECH = { key: 'sector', op: 'in', values: ['Technology'] }, LOW = { key: 'price', op: 'lte', max: 80 }
+    const optsOf = async id => (await kept()).find(w => (id ? w.id === id : w.type === RESULTS && w.id !== 'w-r')).opts
+    beforeEach(() => {
+      net.starters = [...PLAIN_STARTERS, BEST]
+      net.scan = body => (!body.rank ? [row('NVDA', 100), row('AMD', 90)] : body.only ? { rows: [row('MU', 70)], total: 1, whole: 2 } : [row('LLY', 900), row('MU', 70)])
+      answer = { ...PLAN, name: 'Best tech', notes: [], columns: [], screens: [BEST.name], spec: { filters: [TECH], logic: null, sort: null, rank: null } }
+    })
+    test('"but only tech" picks from those few, stays with the new list, and can be lifted there', async () => {
+      const plan = await start('best fifty, but only tech')
+      expect(await plan.findByText('1')).toBeInTheDocument()
+      expect(plan.getByRole('checkbox', { name: /^Of those, only sector: Technology$/i })).toBeChecked()
+      fireEvent.click(plan.getByRole('button', { name: 'Open as a new list' }))
+      await waitFor(() => expect(lists()).toHaveLength(2))
+      const made = lists().find(el => el.dataset.widgetId !== 'w-r')
+      expect(await within(made).findByRole('group', { name: 'Only part of the list is shown' })).toHaveTextContent(/sector: Technology/i)
+      expect(await optsOf()).toMatchObject({ screen: { id: BEST.id }, spec: BEST.spec, part: { filters: [TECH] } })
+      fireEvent.click(within(made).getByRole('button', { name: 'Show all' }))
+      expect(await within(made).findByTestId('focus-row-LLY')).toBeInTheDocument()
+      expect(await optsOf()).not.toHaveProperty('part')
+    })
+    test('the same said about the open list, and once more about the plan', async () => {
+      net.prefs = board([{ ...LIST, opts: { spec: BEST.spec, screen: { ...BEST, kind: 'starter' } } }, CHART])
+      answer = { ...answer, screens: [], from_open: true, spec: { ...BEST.spec, logic: null, sort: null, filters: [TECH, ...BEST.spec.filters] } }
+      await start('now only tech')
+      answer = { ...answer, spec: { ...BEST.spec, logic: null, sort: null, filters: [...BEST.spec.filters, LOW] } }
+      await say('and under $80')
+      const plan = within(await screen.findByRole('region', { name: 'The plan' }))
+      await waitFor(() => expect(plan.getAllByRole('checkbox', { name: /^Of those, only / })).toHaveLength(2))
+      fireEvent.click(plan.getByRole('button', { name: `Show only these in ${BEST.name}` }))
+      await waitFor(() => expect(screen.getByRole('group', { name: 'Only part of the list is shown' })).toHaveTextContent('1 of 2'))
+      expect(await optsOf('w-r')).toMatchObject({ screen: { id: BEST.id }, spec: BEST.spec, part: { filters: [TECH, LOW] } })
+    })
+  })
   test('that asked for numbers opens as a table of them', async () => {
     answer = { ...PLAN, as_table: true }
     const plan = await start('cheap leaders with short interest')

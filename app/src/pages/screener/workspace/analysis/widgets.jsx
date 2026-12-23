@@ -10,7 +10,7 @@ import {
   EVERY_STOCK, MAX_FIGURES, MOST_DOTS, MOST_TILES, STATS, askCompare, askGroups, askNumber, askPoints, askSpread,
   barPart, barsLit, boxPart, groupPart, nameIn, namesPart, sayMeasure, yesPart,
 } from './asks'
-import { isSigned, labelOf, midLabel, sayTick, sayValue, wordOf } from './fields'
+import { isList, isSigned, labelOf, midLabel, sayTick, sayValue, tileColor, wordOf } from './fields'
 import Frame, { Picture, Say } from './Frame'
 import { axisOf, placeNames, squarify, ticksOf } from './geometry'
 import PickOne, { PickMeasure } from './PickOne'
@@ -70,7 +70,8 @@ function Figure({ about, figure, onPick, onRemove }) {
   const label = sayMeasure(about.fields, figure)
   const failed = here.error && (!here.answer || here.late)
   const shown = failed ? 'Not available' : say(here.answer)
-  return (
+  const refused = failed && (here.error.status === 400 || here.error.status === 422) // the same answer every time
+  const picture = (
     <PickMeasure className={css.figure} label={`${label}: ${shown || 'loading'}. Change this figure`} measure={figure} fields={about.fields} countNote="How many stocks are on the list." onPick={onPick}
       foot={close => <>
         {figure.stat === 'share' && field && <button type="button" className={focus.linkBtn} onClick={() => { about.press(yesPart(field)); close() }}>{about.lit?.keep.key === field.key ? 'Show the whole list' : 'Show only these stocks'}</button>}
@@ -81,6 +82,7 @@ function Figure({ about, figure, onPick, onRemove }) {
       <span className={css.figureOf}>{all || !market.answer ? '' : figure.stat === 'count' ? `of ${formatNumber(market.answer.value)}` : `Market ${say(market.answer)}`}</span>
     </PickMeasure>
   )
+  return failed && !refused ? <div className={css.missed}>{picture}<button type="button" className={focus.linkBtn} aria-label={`Retry: ${label}`} onClick={about.retry}>Retry</button></div> : picture
 }
 
 // ── groups ──
@@ -108,7 +110,6 @@ function Groups({ about }) {
         const group = about.fields.of(asked.by) || { key: asked.by }, field = about.fields.of(asked.field)
         const how = asked.of_all ? 'share' : asked.stat || null
         const rows = a.groups.map(g => ({ ...g, v: asked.of_all ? (g.of ? 100 * g.n / g.of : null) : how ? g.value : g.n }))
-        if (asked.of_all) rows.sort((p, q) => q.v - p.v || q.n - p.n)
         const known = rows.map(r => r.v).filter(Number.isFinite)
         const lo = Math.min(0, ...known), hi = Math.max(0, ...known), wide = hi - lo || 1
         const lit = about.lit?.mark || null
@@ -156,12 +157,14 @@ function Bars({ about }) {
   )
 }
 function Histogram({ about, a, field, size }) {
-  const [over, setOver] = useState(null), [drag, setDrag] = useState(null) // the bars being drawn over: [from, to]
+  const [at0, setOver] = useState(null), [drawn, setDrag] = useState(null) // the bars being drawn over: [from, to]
   const from = useRef(null)
   const { width, height } = size
   const left = 34, right = 10, top = 20, bottom = 22
   const w = Math.max(40, width - left - right), h = Math.max(30, height - top - bottom)
-  const { bins } = a, step = bins[0][1] - bins[0][0], lo = bins[0][0], hi = bins.at(-1)[1]
+  const { bins } = a, there = i => i < bins.length // the list is live: a bar under the pointer can be gone
+  const over = at0 != null && there(at0) ? at0 : null, drag = drawn?.every(there) ? drawn : null
+  const step = bins[0][1] - bins[0][0], lo = bins[0][0], hi = bins.at(-1)[1]
   const most = Math.max(...bins.map(b => b[2]))
   const scale = a.times ? Math.log10 : v => v // bars cut at 1, 2, 5, 10 stand by how many times bigger
   const across = v => left + (scale(Math.min(hi, Math.max(lo, v))) - scale(lo)) / (scale(hi) - scale(lo)) * w, up = n => top + h - n / most * h
@@ -197,7 +200,7 @@ function Histogram({ about, a, field, size }) {
       {bins.map(([b0, b1, n], i) => (
         <button key={b0} type="button" data-mark="" tabIndex={i ? -1 : 0} className={css.hit} aria-pressed={!!lit?.[i]} aria-label={`${say(i)}: ${stocks(n)}`} disabled={!n && !drag}
           style={{ left: across(b0), width: across(b1) - across(b0), top, height: h }}
-          onFocus={() => setOver(i)} onBlur={() => setOver(null)} onPointerEnter={e => { setOver(i); if (e.buttons === 1 && from.current != null) setDrag([from.current, i]) }}
+          onFocus={() => setOver(i)} onBlur={() => setOver(null)} onPointerEnter={e => { setOver(i); if (e.buttons === 1 && from.current != null && there(from.current)) setDrag([from.current, i]) }}
           onPointerDown={e => { if (e.pointerType !== 'touch' && !e.shiftKey) from.current = i }} onClick={e => press(i, e.shiftKey)} />
       ))}
       {over != null && !drag && <Tip x={middleOf(over)} y={Math.max(0, up(bins[over][2]) - 14)} width={width}><b>{stocks(bins[over][2])}</b><span>{say(over)}</span><span>{formatPercent(100 * bins[over][2] / (a.n - a.blank), { decimals: 0 })} of the list</span></Tip>}
@@ -245,7 +248,7 @@ function Plot({ about, points, fields: [fx, fy, fs], size }) {
   const nearest = ([px, py]) => { let best = null, far = 24; dots.forEach((d, i) => { const at = Math.max(0, Math.hypot(d.x - px, d.y - py) - d.r); if (at < far) { far = at; best = i } }); return best }
   const move = e => {
     const at = spot(e)
-    if (start.current && Math.hypot(at[0] - start.current[0], at[1] - start.current[1]) > 6) { setOver(null); setRect([...start.current, ...at]) } else if (!rect) setOver(nearest(at))
+    if (start.current && Math.hypot(at[0] - start.current[0], at[1] - start.current[1]) > 6) { setOver(null); setRect([...start.current, ...at]) } else if (!rect) setOver(dots[nearest(at)]?.t ?? null)
   }
   const done = e => {
     if (rect) {
@@ -261,9 +264,10 @@ function Plot({ about, points, fields: [fx, fy, fs], size }) {
   }
   const keys = e => {
     const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
-    if (by) { e.preventDefault(); setOver(i => (i == null ? 0 : (i + by + dots.length) % dots.length)) } else if (e.key === 'Enter' && over != null) { e.preventDefault(); about.setStock(dots[over].t) } else if (e.key === 'Escape' && about.lit) about.whole()
+    const i = dots.findIndex(d => d.t === over)
+    if (by) { e.preventDefault(); setOver(dots[i < 0 ? 0 : (i + by + dots.length) % dots.length].t) } else if (e.key === 'Enter' && i >= 0) { e.preventDefault(); about.setStock(over) } else if (e.key === 'Escape' && about.lit) about.whole()
   }
-  const seen = over != null ? dots[over] : null
+  const seen = dots.find(d => d.t === over) || null // by its name: the list is live, and dots come and go
   const say = d => [[fx, d.vx], [fy, d.vy], ...(fs ? [[fs, d.vs]] : [])].map(([f, v]) => [labelOf(f), sayValue(f, v)])
   const dot = (d, extra) => <circle key={d.t} cx={d.x} cy={d.y} r={d.r} {...extra} />
   return (
@@ -301,11 +305,13 @@ function Tiles({ about }) {
   const got = useAnswer(useMemo(() => askPoints(about.spec, [...new Set([tint, ...(big ? [big] : []), ...(by ? [by] : [])])], MOST_TILES, big), [about.spec, by, big, tint]))
   return (
     <Picture about={about} got={got} box={box} size={size} legend={(a, asked) => a.points.length > 0 && <Key field={about.fields.of(asked.fields[0]) || { key: asked.fields[0] }} points={a.points} />}
-      notes={cut}>
-      {(a, asked) => (a.points.length ? <TileMap about={about} points={a.points} fields={asked.fields.map(k => about.fields.of(k) || { key: k, type: 'range' })} big={asked.largest} size={size} /> : <Say text="No stock on this list has these numbers." />)}
+      notes={(a, asked) => { const none = a.points.length - sized(a, asked).length; return [...cut(a, asked), none > 0 && `${stocks(none)} at or below zero ${none === 1 ? 'is' : 'are'} not drawn`] }}>
+      {(a, asked) => (sized(a, asked).length ? <TileMap about={about} points={sized(a, asked)} fields={asked.fields.map(k => about.fields.of(k) || { key: k, type: 'range' })} big={asked.largest} size={size} /> : <Say text="No stock on this list has these numbers." />)}
     </Picture>
   )
 }
+/** The stocks a tile can stand for: one at or below zero has no size. */
+const sized = (a, { fields, largest }) => { const at = fields.indexOf(largest) + 1; return at ? a.points.filter(p => p[at] > 0) : a.points }
 /** The color of a value: green above zero and red below for a number that goes both ways, deeper the further; for any
  *  other, deeper the higher. A few far-out stocks do not set the depth. { lo, hi, of(value) } */
 function tintOf(field, points) {
@@ -314,7 +320,7 @@ function tintOf(field, points) {
   const [from, to] = signed ? [0, at(0.95) || 1] : [at(0.05), at(0.95) > at(0.05) ? at(0.95) : at(0.05) + 1]
   return { lo: signed ? -to : from, hi: to, of: x => {
     const s = Math.min(1, Math.max(0, ((signed ? Math.abs(x) : x) - from) / (to - from)))
-    return `color-mix(in srgb, var(${signed ? (x < 0 ? '--danger-ink' : '--success-ink') : '--scr-text'}) ${Math.round(s * (signed ? 52 : 34))}%, var(--scr-raised))`
+    return tileColor(signed ? (x < 0 ? '--danger-ink' : '--success-ink') : '--scr-text', s)
   } }
 }
 function Key({ field, points }) {
@@ -328,8 +334,8 @@ function TileMap({ about, points, fields, big, size }) {
   const groups = useMemo(() => {
     const held = new Map()
     for (const p of points) {
-      const cell = group ? p[byAt + 1] : '', key = cell == null || cell === '' ? '' : String(cell).split(',').find(Boolean) ?? ''
-      held.set(key, [...(held.get(key) || []), { p, size: bigAt >= 0 ? Math.max(p[bigAt + 1], 0) : 1 }])
+      const cell = String((group && p[byAt + 1]) ?? ''), key = isList(group) ? cell.split(',').find(Boolean) ?? '' : cell
+      held.set(key, [...(held.get(key) || []), { p, size: bigAt >= 0 ? p[bigAt + 1] : 1 }])
     }
     const boxes = squarify([...held].map(([key, items]) => ({ key, items, size: items.reduce((n, i) => n + i.size, 0) })), 0, 0, size.width, size.height)
     return boxes.map(b => { const head = group && b.h > 44 && b.w > 40 ? HEAD : 0; return { ...b, key: b.item.key, head, tiles: squarify(b.item.items, b.x + 1, b.y + 1 + head, b.w - 2, b.h - 2 - head) } })

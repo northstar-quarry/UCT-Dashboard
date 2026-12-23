@@ -82,7 +82,7 @@ const screenSigOf = sp => JSON.stringify({ f: sp?.filters || [], l: sp?.logic ||
 // `onMove`: told the row a click or a key moved to (useFocusSelection).
 // `only`: the part of the list on show, [{ text, filters }], applied after its ranking and top N. A way of looking, never
 // part of the screen: saving, alerts and New today go on being about the whole of it. The same array until it changes.
-// `alsoRead`: columns asked for beside the list's own, one string.
+// `alsoRead`: fields the widgets beside the list read off its rows, one string. The server leaves out one it does not have.
 export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, warm = true, onMove, table = false, tableCols = null, only = null, alsoRead = '' } = {}) {
   const navigate = useNavigate()
   const { meta, error: metaError, retry: retryMeta } = useScreenerMeta()
@@ -137,12 +137,12 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A Results widget drawn as a table asks for its columns too (tableColumns.js says whose they are).
   const tableOwn = useMemo(() => (table ? cleanColumns(s.columns) || cleanColumns(tableCols) : null), [table, s.columns, tableCols])
   const tableKeys = useMemo(() => (table ? tableOwn || columnsForScreen(s.baseSpec, meta) : null), [table, tableOwn, s.baseSpec, meta])
-  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || []), ...(alsoRead ? alsoRead.split(',') : [])])], [s.filters, rsCols, tableKeys, alsoRead])
+  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, rsCols, tableKeys])
   const part = useMemo(() => (only?.length ? only.flatMap(p => p.filters) : null), [only])
   const partKey = part ? JSON.stringify(part) : ''
   // Rows already loaded do not hold a column asked for now, so the list is read again from its first page. So it is
   // when another part of it is on show.
-  const columnsKey = `${columns.join(',')}${partKey}`
+  const columnsKey = `${columns.join(',')}${partKey}${alsoRead}`
   const [loadedFor, setLoadedFor] = useState(columnsKey)
   if (loadedFor !== columnsKey) { setLoadedFor(columnsKey); if (s.page > 1) s.resetPage() }
   // The screen's identity for the selection: a new screen starts at row 0; paging,
@@ -157,10 +157,10 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     // puts `columns` in its spec once the filter registry has answered, so a registry answering
     // after the landing scan otherwise reorders the JSON and asks the same screen again.
     const { columns: _registryColumns, ...base } = s.scanSpec
-    const sp = { ...base, ...(part ? { only: part } : {}), columns, ...(retryNonce ? { _retry: retryNonce } : {}) }
+    const sp = { ...base, ...(part ? { only: part } : {}), ...(alsoRead ? { also: alsoRead.split(',') } : {}), columns, ...(retryNonce ? { _retry: retryNonce } : {}) }
     askedBy.current.set(sp, { sig: screenSig, filters: s.filters, logic: s.logic, rank: s.rank, baseSpec: s.baseSpec, part })
     return sp
-  }, [s.scanSpec, part, columns, retryNonce, screenSig, s.filters, s.logic, s.rank, s.baseSpec])
+  }, [s.scanSpec, part, alsoRead, columns, retryNonce, screenSig, s.filters, s.logic, s.rank, s.baseSpec])
   const { result, answeredSpec, isLoading, error } = useScreenerScan(landed ? scanSpec : null, { leading: true, refreshMs: LIVE_REFRESH_MS, ask: home.ask, together: home.together })
   // A widget's list says its own count, so a separate one is asked only while its filters are open.
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -412,7 +412,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     // starter's OWN spec, so a remembered choice reads as the edit it is.
     let working = spec
     freshOpen.current = null
-    if (item && item.kind !== 'saved') {
+    // `exact`: a widget drew this very spec, and what it drew is what opens.
+    if (item && item.kind !== 'saved' && !item.exact) {
       const st = starters.find(x => String(x.id) === String(item.id))
       // A choice named WITH the open (unit U11: UCT Agent's "open RS New Highs for today" hands
       // `item.choices`, { controlId: optionId }) goes over the remembered ones for this open. Only

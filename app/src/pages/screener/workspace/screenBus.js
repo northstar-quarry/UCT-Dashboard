@@ -12,6 +12,14 @@ import { createContext, useCallback, useContext, useSyncExternalStore } from 're
 
 export const WHOLE = Object.freeze([])
 
+/** A part as a list keeps it with its options, or null for anything that cannot be one. */
+export function readPart(saved) {
+  let p = null
+  try { p = JSON.parse(saved || 'null') } catch { return null }
+  const ok = p && typeof p.text === 'string' && Array.isArray(p.filters) && p.filters.length > 0 && p.filters.every(f => f && typeof f.key === 'string' && typeof f.op === 'string')
+  return ok ? { text: p.text, filters: p.filters } : null
+}
+
 export function createScreenBus() {
   const lists = new Map() // widget id -> what it said: { color, ...anything the readers use }
   const parts = new Map() // widget id -> [{ by, text, filters, mark }]: the part of it on show, a new array for every change

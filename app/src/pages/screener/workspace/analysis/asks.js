@@ -1,7 +1,8 @@
 // What each analysis widget asks about its list, what it is set to, and what a press in one leaves on the list.
 // Pure: options in, plain objects out. The server's side of it is api/services/screener/analysis.py.
+import { bothEnds, ruleOf } from '../ranges'
 import { COMPARE, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
-import { labelOf, midLabel, sayTick, sayValue, wordOf } from './fields'
+import { isList, labelOf, midLabel, sayTick, sayValue, wordOf } from './fields'
 
 // Most traded first, for the pictures that hold only so many.
 export const EVERY_STOCK = Object.freeze({ filters: Object.freeze([]), sort: Object.freeze({ key: 'dollar_vol_30d', dir: 'desc' }) })
@@ -75,8 +76,8 @@ export const MOST_DOTS = 600, MOST_TILES = 300
 export const askPoints = (spec, fields, limit, size = null) => ({ kind: 'points', spec, fields, limit, ...(size ? { largest: size } : {}) })
 export const askCompare = (spec, other) => ({ kind: 'compare', spec, other })
 
-/** colour -> the fields its Spread widgets read off the selected stock, as text: the list on that colour asks for
- *  them with its own columns, so the mark moves with the arrow keys and nothing is fetched for it. */
+/** colour -> the fields its Spread widgets read off the selected stock, as text: the list on that colour reads them
+ *  beside its own columns, so the mark moves with the arrow keys and nothing is fetched for it. */
 export function fieldsWanted(widgets) {
   const out = {}
   const add = (color, type, opts) => { if (type === SPREAD) (out[color] ||= new Set()).add(shownBy(type, opts).field) }
@@ -93,7 +94,7 @@ export function groupPart(field, keys) {
   const same = keys.length === 1 && (field?.presets || []).find(p => p?.op && [keys[0], `,${keys[0]},`].includes(p.value))
   const { label: _label, ...rule } = same || {}
   return { text: words(keys.map(k => wordOf(field, k))), filters: [{ key: field.key, op: 'in', values: keys }], mark: keys,
-    keep: { key: field.key, spec: same ? rule : { op: 'in', values: keys }, ...((field.presets || []).some(p => p?.op === 'contains') ? { several: true } : {}) } }
+    keep: { key: field.key, spec: same ? rule : { op: 'in', values: keys }, ...(isList(field) ? { several: true } : {}) } }
 }
 
 /** Bars `from` to `to` of a spread. Whole numbers are said by the last one inside ("80 to 84"), the rest by the edge. */
@@ -114,7 +115,7 @@ export function barPart(field, spread, from, to) {
 /** Which bars a mark lights: the bars may have moved since (the list is live). */
 export const barsLit = (bins, mark) => (mark ? bins.map(([lo, hi]) => (lo + hi) / 2 >= mark[0] && (lo + hi) / 2 < mark[1]) : null)
 
-export const yesPart = field => ({ text: labelOf(field), filters: [{ key: field.key, op: 'eq', value: 1 }], mark: true, keep: { key: field.key, spec: { op: 'eq', value: 1 } } })
+export const yesPart = field => ({ text: labelOf(field), filters: [{ key: field.key, op: 'eq', value: 1 }], mark: field.key, keep: { key: field.key, spec: { op: 'eq', value: 1 } } })
 /** A box drawn on a scatter: [lowest, highest] of each field. */
 export const boxPart = (x, y, [x0, x1], [y0, y1], step) => ({
   text: [[x, x0, x1, step.x], [y, y0, y1, step.y]].map(([f, lo, hi, s]) => `${labelOf(f)} ${lo === hi ? sayValue(f, lo) : `${sayTick(f, lo, s)} to ${sayTick(f, hi, s)}`}`).join(', '),
@@ -122,16 +123,14 @@ export const boxPart = (x, y, [x0, x1], [y0, y1], step) => ({
 })
 export const namesPart = (said, tickers, mark) => ({ text: said, filters: [{ key: 'tickers', op: 'in', values: tickers }], mark, keep: null })
 
-// The one rule that leaves what `was` and `now` leave together, or null when there is none. What was pressed was drawn
-// from stocks that pass `was`, so an inner bar or a group stands for both; an outer bar takes the screen's own end.
+// The one rule that leaves what `was` and `now` leave together, or null when there is none. A group was drawn from
+// stocks that pass `was`, so it stands for both; a bar can reach past the screen's own end, which then stays.
 function together(was, { spec: now, several }) {
   if (!was) return now
   if (several) return null // a stock can have two candles today: one rule cannot ask for both
   if (now.op === 'in' || now.op === 'eq' || now.op === 'contains') return now
-  if (!['gte', 'gt', 'lte', 'lt', 'between'].includes(was.op)) return null // one field against another
-  if (now.op === 'between') return now
-  if (now.op === 'gte') return was.max == null ? now : was.op === 'lt' ? null : { op: 'between', min: now.min, max: was.max }
-  return was.min == null ? now : was.op === 'gt' || now.op === 'lt' ? null : { op: 'between', min: was.min, max: now.max }
+  const ends = bothEnds(was, now) // null for one field against another
+  return ends && ruleOf(ends)
 }
 /** The parts as rules of the screen's own, or null when that would not be the same stocks: a list cut to its best N is
  *  cut again after a rule, and one rule is kept for each field. */
@@ -156,7 +155,8 @@ export function optionsFrom(type, plan, about, fields) {
     [GROUPS]: () => ({ ...by, ...(worked.length ? worked[0] : {}) }),
     [SPREAD]: () => (numbers.length ? { field: numbers[0] } : {}),
     [PLOT]: () => (numbers.length > 1 ? { x: numbers[0], y: numbers[1], ...(numbers[2] ? { size: numbers[2] } : {}) } : numbers.length ? { y: numbers[0] } : {}),
-    [HEAT]: () => { const size = numbers.find(k => fields.of(k).unit === '$'), tint = numbers.find(k => k !== size); return { ...by, ...(size ? { size } : {}), ...(tint ? { tint } : {}) } },
+    // Named in the order of its description: the size, then the color. One alone is a size when it is an amount of money.
+    [HEAT]: () => { const [size, tint] = numbers.length > 1 || fields.of(numbers[0])?.unit === '$' ? numbers : [null, numbers[0]]; return { ...by, ...(size ? { size } : {}), ...(tint ? { tint } : {}) } },
     // Two names: the first next to the second. One, or stocks in words: next to the list in use.
     [COMPARE]: () => (plan.named?.length > 1 ? { of: plan.named[0], with: plan.named[1] } : about ? { with: about } : {}),
   }[type]

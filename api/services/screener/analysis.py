@@ -98,7 +98,7 @@ def _stat(ask) -> str:
 # ── the list's rows ───────────────────────────────────────────────────────
 
 #: What a spec says about showing a list rather than about which stocks are on it, and in what order.
-_SHOWING = ("columns", "page", "page_size", "view")
+_SHOWING = ("columns", "also", "page", "page_size", "view")
 
 
 def list_key(spec) -> str:
@@ -208,8 +208,14 @@ def _groups(ask, rows, columns, market):
                 whole[k] = whole.get(k, 0) + 1
     out = [{"key": k, "n": len(v), **({"value": _measure(stat, v)} if stat else {}),
             **({"of": whole.get(k, 0)} if whole is not None else {})} for k, v in held.items()]
-    by_value = ask.get("order") == "value" and stat
-    out.sort(key=lambda g: (by_value and g["value"] is None, -(g["value"] or 0) if by_value else 0, -g["n"], str(g["key"])))
+    # Largest first by what is drawn, so the ones left off are the smallest of that.
+    if whole is not None:
+        drawn = lambda g: g["n"] / g["of"] if g["of"] else None
+    elif ask.get("order") == "value" and stat:
+        drawn = lambda g: g["value"]
+    else:
+        drawn = lambda g: 0
+    out.sort(key=lambda g: (drawn(g) is None, -(drawn(g) or 0), -g["n"], str(g["key"])))
     limit = min(max(int(ask.get("limit") or 12), 1), MAX_GROUPS)
     rest = out[limit:]
     return {"groups": out[:limit], "blank": blank, "many": many,
@@ -255,7 +261,8 @@ def _spread(ask, rows, columns):
         edges = _times_edges(lo, hi, want)
     else:
         if hi <= lo:
-            step = 1.0 if whole else _step(abs(lo) / 10)  # zero is a whole number, so this is never a step of nothing
+            # Nearly every stock at one value; when that is zero, the few that are not say how wide a bar is.
+            step = 1.0 if whole else _step((abs(lo) or v[-1] - v[0]) / 10)
         else:
             step = _step((hi - lo) / want)
             if whole:

@@ -77,6 +77,9 @@ describe('what a press leaves on the list', () => {
     expect(groupPart(CANDLES, ['hammer'])).toMatchObject({ text: 'Hammer', keep: { spec: { op: 'contains', value: ',hammer,' }, several: true } })
     expect(groupPart(SECTOR, [])).toBeNull()
   })
+  test('two yes-or-no fields are two parts: the second does not end the first', () => {
+    expect(yesPart(fields.of('above_50sma')).mark).not.toEqual(yesPart({ key: 'optionable', label: 'Optionable' }).mark)
+  })
   test('a box takes the stocks on its edges, and says a single value once', () => {
     const p = boxPart(fields.of('price'), fields.of('rs_rank'), [5, 14], [98, 98], { x: 5, y: 1 })
     expect(p.text).toBe('Price $5 to $14, RS rank 98')
@@ -91,7 +94,10 @@ describe('Keep as a filter', () => {
   test('joins the rule the screen has on that field, so the same stocks stay', () => {
     const rows = [1, 5, 8, 10, 12, 20, 30].map(price => ({ price }))
     for (const [was, now] of [[null, { op: 'gte', min: 10 }], [{ op: 'gte', min: 5 }, { op: 'gte', min: 10 }], [{ op: 'between', min: 5, max: 20 }, { op: 'gte', min: 10 }], [{ op: 'lte', max: 20 }, { op: 'gte', min: 10 }],
-      [{ op: 'gte', min: 5 }, { op: 'lte', max: 10 }], [{ op: 'gt', min: 1 }, { op: 'gte', min: 10 }], [{ op: 'lt', max: 30 }, { op: 'lte', max: 10 }], [{ op: 'gte', min: 5 }, { op: 'between', min: 8, max: 12 }]]) {
+      [{ op: 'gte', min: 5 }, { op: 'lte', max: 10 }], [{ op: 'gt', min: 1 }, { op: 'gte', min: 10 }], [{ op: 'lt', max: 30 }, { op: 'lte', max: 10 }], [{ op: 'gte', min: 5 }, { op: 'between', min: 8, max: 12 }],
+      // the bar at the edge of a list reaches past the screen's own rule; keeping it must not let more stocks in
+      [{ op: 'gte', min: 10 }, { op: 'between', min: 8, max: 20 }], [{ op: 'between', min: 8, max: 12 }, { op: 'between', min: 5, max: 20 }], [{ op: 'lte', max: 12 }, { op: 'between', min: 10, max: 20 }],
+      [{ op: 'gte', min: 10 }, { op: 'gte', min: 5 }], [{ op: 'gt', min: 10 }, { op: 'gte', min: 10 }], [{ op: 'lt', max: 12 }, { op: 'lte', max: 12 }], [{ op: 'gt', min: 5 }, { op: 'between', min: 8, max: 12 }]]) {
       const both = rows.filter(r => (!was || passes([{ key: 'price', ...was }], r)) && passes([{ key: 'price', ...now }], r))
       expect(rows.filter(r => passes([{ key: 'price', ...kept(was, now) }], r)), JSON.stringify([was, now])).toEqual(both)
     }
@@ -100,6 +106,8 @@ describe('Keep as a filter', () => {
     expect(kept({ op: 'lt', max: 30 }, { op: 'gte', min: 10 })).toBeNull() // between would let 30 in
     expect(kept({ op: 'gt', min: 5 }, { op: 'lte', max: 10 })).toBeNull()
     expect(kept({ op: 'gte', min: 5 }, { op: 'lt', max: 10 })).toBeNull()
+    expect(kept({ op: 'gt', min: 10 }, { op: 'between', min: 8, max: 20 })).toBeNull() // 10 itself is not on the list
+    expect(kept({ op: 'gte', min: 20 }, { op: 'lte', max: 10 })).toBeNull()
     expect(kept({ op: 'gte_col', other: 'ema_21' }, { op: 'between', min: 1, max: 2 })).toBeNull()
     expect(kept({ op: 'contains', value: ',doji,' }, { op: 'contains', value: ',hammer,' }, { several: true })).toBeNull() // both candles, not the second alone
     expect(rulesOf([part('price', { op: 'gte', min: 1 })], { filters: {}, rank: { top_n: 20 } })).toBeNull() // the best 20 would be picked again
@@ -125,7 +133,9 @@ describe('what the Create box sets a widget to', () => {
     [GROUPS, { fields: ['sector'], measures: [{ stat: 'count', field: null }] }, { by: 'sector', stat: 'count', field: null }, 'Stocks by sector'],
     [SPREAD, { fields: ['sector'], measures: [{ stat: 'avg', field: 'price' }] }, { field: 'price' }, 'Price'],
     [PLOT, { fields: ['market_cap', 'rs_rank', 'price'] }, { x: 'market_cap', y: 'rs_rank', size: 'price' }, 'Market cap across, RS rank up, sized by price'],
-    [HEAT, { fields: ['sector', 'rs_rank', 'market_cap'] }, { by: 'sector', size: 'market_cap', tint: 'rs_rank' }, 'By sector, sized by market cap, colored by RS rank'],
+    [HEAT, { fields: ['sector', 'rs_rank', 'market_cap'] }, { by: 'sector', size: 'rs_rank', tint: 'market_cap' }, 'By sector, sized by RS rank, colored by market cap'], // in the order the box is told to name them
+    [HEAT, { fields: ['sector', 'chg_pct_1d'] }, { by: 'sector', tint: 'chg_pct_1d' }, 'By sector, sized by market cap, colored by change today'],
+    [HEAT, { fields: ['sector', 'market_cap'] }, { by: 'sector', size: 'market_cap' }, 'By sector, sized by market cap, colored by change today'],
   ])('%s %o', (type, plan, want, said) => { expect(set(type, plan)).toEqual([want, said]) })
   test('a screen of its own, and the ones to compare', () => {
     expect(optionsFrom(GROUPS, { fields: ['sector'] }, GAPS, fields)).toEqual({ by: 'sector', of: GAPS })

@@ -777,7 +777,7 @@
       "why": "unreadable by the rail (unresolvable tokens --scr-*, the Screener's own colours, set in pages/screener/focus/FocusMenus.module.css) | measured on the surfaces the Screener draws them on, in every theme, by pages/screener/workspace/__tests__/readable.test.js: all at 4.5:1 or better (2026-12-23)"
     },
     "pages/screener/workspace/Widgets.module.css": {
-      "count": 7,
+      "count": 11,
       "inks": [
         "--scr-bright",
         "--scr-dim",
@@ -786,6 +786,16 @@
         "--ut-gold"
       ],
       "why": "unreadable by the rail (unresolvable tokens --scr-*, the Screener's own colours, set in pages/screener/focus/FocusMenus.module.css) | measured on the surfaces the Screener draws them on, in every theme, by pages/screener/workspace/__tests__/readable.test.js: all at 4.5:1 or better (2026-12-23)"
+    },
+    "pages/screener/workspace/analysis/Analysis.module.css": {
+      "count": 32,
+      "inks": [
+        "--scr-bright",
+        "--scr-dim",
+        "--scr-faint",
+        "--scr-text"
+      ],
+      "why": "unreadable by the rail (unresolvable tokens --scr-*, the Screener's own colours, set in pages/screener/focus/FocusMenus.module.css) | measured on the surfaces the Screener draws them on, in every theme, by pages/screener/workspace/__tests__/readable.test.js: its words and the names on a heat map tile at its strongest colour, all at 4.5:1 or better (2026-12-23)"
     },
     "pages/screener/workspace/Workspace.module.css": {
       "count": 4,

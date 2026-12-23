@@ -30,6 +30,12 @@ export function isSigned(field) {
   return !!heat && field.unit !== '×' && heat(3) === 'g' && heat(-3) === 'r' && heat(0) !== 'g'
 }
 
+/** Can a stock have several of its values at once (two candles today)? Its cell is then a list: `,hammer,doji,`. */
+export const isList = field => (field?.presets || []).some(p => p?.op === 'contains')
+
+/** A heat map tile: `share` (0 to 1) of the way to its strongest. Its words stay readable at 1 (readable.test.js). */
+export const tileColor = (ink, share) => `color-mix(in srgb, var(${ink}) ${Math.round(share * (ink === '--scr-text' ? 34 : 52))}%, var(--scr-raised))`
+
 /** A stored word of a field in the registry's own words: a candle is kept as `hammer` and offered as `,hammer,`. */
 export const wordOf = (field, value) => {
   const said = valueWord(field, value)

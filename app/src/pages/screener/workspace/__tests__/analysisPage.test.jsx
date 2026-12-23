@@ -21,6 +21,7 @@ import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
 import { __resetCountCache } from '../../focus/useLazyCounts'
 import { META, installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests__/rsHarness'
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
+import { RS_CONTROLS_PREF } from '../../focus/rsScreens'
 import { WORKSPACE_PREF } from '../boardModel'
 import { COMPARE, GROUPS, HEAT, NUMBERS, PLOT, RESULTS, SPREAD } from '../widgetTypes'
 import { analyze, passes } from './fakeAnalyze'
@@ -29,7 +30,7 @@ import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/la
 preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
 
 const [ONE, TWO] = PLAIN_STARTERS
-const row = (ticker, price, sector, rs_rank, over) => ({ ticker, company: `${ticker} Inc`, price, sector, rs_rank, chg_pct_1d: 1, market_cap: price * 1e9, above_50sma: rs_rank > 85 ? 1 : 0, dist_52w_high_pct: -price / 10, ...over })
+const row = (ticker, price, sector, rs_rank, over) => ({ ticker, company: `${ticker} Inc`, price, sector, rs_rank, chg_pct_1d: 1, market_cap: price * 1e9, above_50sma: rs_rank > 85 ? 1 : 0, above_200sma: price < 95 ? 1 : 0, vars_state: rs_rank > 85 ? 'Strong, rising' : 'Strong, fading', eps_growth: price - 85, dist_52w_high_pct: -price / 10, ...over })
 const TECH = 'Technology', CARE = 'Healthcare'
 const LISTS = {
   [JSON.stringify(ONE.spec.filters)]: [row('NVDA', 100, TECH, 99), row('LLY', 90, CARE, 91), row('AMD', 80, TECH, 84)],
@@ -37,7 +38,7 @@ const LISTS = {
 }
 const field = (key, type, label, over) => ({ key, column: key, label, category: 'technical', type, presets: [{ label: 'Any' }], ...over })
 const FIELDS = { ...META, filters: [...META.filters.map(f => ({ ...f, column: f.key })), field('sector', 'enum', 'Sector'), field('chg_pct_1d', 'range', 'Change', { unit: '%' }), field('market_cap', 'range', 'Market Cap', { unit: '$' }),
-  field('dist_52w_high_pct', 'range', '% From High', { unit: '%' }), field('above_50sma', 'bool', 'Above 50 SMA')] }
+  field('dist_52w_high_pct', 'range', '% From High', { unit: '%' }), field('above_50sma', 'bool', 'Above 50 SMA'), field('above_200sma', 'bool', 'Above 200 SMA'), field('vars_state', 'enum', 'RS State'), field('eps_growth', 'range', 'EPS Growth')] }
 const W = (id, type, x, y, w, h, color = 'A', opts) => ({ id, type, x, y, w, h, color, ...(opts ? { opts } : {}) })
 const item = s => ({ id: s.id, name: s.name, kind: 'starter', spec: s.spec })
 const keep = s => ({ spec: s.spec, screen: item(s) })
@@ -46,7 +47,7 @@ const LIST = W('w-r', RESULTS, 0, 0, 8, 10, 'A', keep(ONE)), CHART = W('w-c', 'c
 /** The list, its chart, and up to two of these widgets beside them. */
 const beside = (...types) => board([LIST, CHART, ...types.map((t, i) => (Array.isArray(t) ? W(`w-${i + 1}`, t[0], 8, i * 10, 16, 10, 'A', t[1]) : W(`w-${i + 1}`, t, 8, i * 10, 16, 10)))])
 
-let asked, refuse, blank
+let asked, scanned, refuse, blank
 const box = { clientWidth: 1200, clientHeight: 800 }
 const real = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)]))
 const found = spec => LISTS[JSON.stringify(spec.filters)] || Object.values(LISTS).flat().filter((r, i, all) => all.findIndex(x => x.ticker === r.ticker) === i && passes(spec.filters.filter(f => f.key in r), r))
@@ -58,9 +59,9 @@ beforeEach(() => {
   net.meta = FIELDS
   pin([ONE.id, TWO.id])
   installFetch()
-  asked = []; refuse = null; blank = false
+  asked = []; scanned = []; refuse = null; blank = false
   const plain = globalThis.fetch
-  const listed = spec => { const all = found(spec), rows = blank && spec.only ? [] : all.filter(r => passes(spec.only, r)); return { rows, total: rows.length, page: 1, ...(spec.only ? { whole: all.length } : {}) } }
+  const listed = spec => { scanned.push(spec); const all = found(spec), rows = blank && spec.only ? [] : all.filter(r => passes(spec.only, r)); return { rows, total: rows.length, page: 1, ...(spec.only ? { whole: all.length } : {}) } }
   globalThis.fetch = vi.fn(async (u, o) => {
     const url = String(u)
     if (url === '/api/screener/scan') return { ok: true, json: async () => listed(JSON.parse(o.body)) }
@@ -116,6 +117,18 @@ describe('part of a list', () => {
     await press('w-1', /^Healthcare/, { ctrlKey: true })
     await shows('NVDA', 'AMD')
   })
+  test('a screen opened again puts its first stock on the chart, whatever was clicked in it before', async () => {
+    open(beside(GROUPS))
+    await shows('NVDA', 'LLY', 'AMD')
+    fireEvent.click(inWidget('w-r').getByTestId('focus-row-AMD'))
+    const pick = async s => { fireEvent.click(inWidget('w-r').getByRole('button', { name: /Change screen/ })); fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^Open ${s.name}`) })) }
+    await pick(TWO)
+    await waitFor(() => expect(sym()).toBe('MU'))
+    await pick(ONE)
+    await shows('NVDA', 'LLY', 'AMD')
+    await waitFor(() => expect(sym()).toBe('NVDA'))
+    expect(inWidget('w-r').getByTestId('focus-row-NVDA')).toHaveAttribute('aria-selected', 'true')
+  })
   test('the stock on the chart stays while it is still on the list; else the first one left goes there', async () => {
     open(beside(GROUPS))
     await shows('NVDA', 'LLY', 'AMD')
@@ -157,6 +170,29 @@ describe('part of a list', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Price' }))
     await shows('NVDA', 'LLY', 'AMD')
     expect(line()).toBeNull()
+  })
+  test('two figures in percent: the second takes the place of the first, and only its own press ends it', async () => {
+    open(beside([NUMBERS, { figures: [{ stat: 'share', field: 'above_50sma' }, { stat: 'share', field: 'above_200sma' }] }]))
+    const only = async name => { await press('w-1', name); fireEvent.click(await screen.findByRole('button', { name: 'Show only these stocks' })) }
+    await only(/^Above 50-day avg/)
+    await shows('NVDA', 'LLY')
+    await only(/^Above 200/)
+    await shows('LLY', 'AMD')
+    await press('w-1', /^Above 200/)
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the whole list' }))
+    await shows('NVDA', 'LLY', 'AMD')
+  })
+  test('that was kept with the list is there from its first answer, for the widgets beside it too', async () => {
+    const part = { text: 'Sector: Technology', filters: [{ key: 'sector', op: 'in', values: [TECH] }] }
+    open(board([{ ...LIST, opts: { ...keep(ONE), part } }, CHART, W('w-1', GROUPS, 8, 0, 16, 10)]))
+    await shows('NVDA', 'AMD')
+    expect(line()).toHaveTextContent('Sector: Technology')
+    await find('w-1', /^Technology: 2, 100% of the list/)
+    expect(scanned.filter(s => JSON.stringify(s.filters) === JSON.stringify(ONE.spec.filters) && !s.only)).toEqual([])
+    fireEvent.click(within(line()).getByRole('button', { name: 'Show all' }))
+    await shows('NVDA', 'LLY', 'AMD')
+    await find('w-1', /^Healthcare: 1/)
+    await waitFor(async () => expect((await savedOpts('w-r')).part).toBeUndefined(), { timeout: 3000 })
   })
   test('another screen opens whole', async () => {
     open(beside(GROUPS))
@@ -227,6 +263,32 @@ describe('what the widgets show', () => {
     await press('w-1', 'Healthcare')
     await shows('LLY')
   })
+  test('a spread or a scatter that gets smaller under the pointer goes on', async () => {
+    open(board([LIST, CHART, W('w-1', SPREAD, 8, 0, 8, 10), W('w-2', PLOT, 16, 0, 8, 10), W('w-3', GROUPS, 8, 10, 16, 10, 'A', { by: 'vars_state' })]))
+    const bars = () => [...(widget('w-1')?.querySelectorAll('[data-mark]') || [])], plot = () => widget('w-2')?.querySelector('[data-plot]')
+    await waitFor(() => expect(bars()).toHaveLength(2)) // RS rank 80 to 100
+    await waitFor(() => expect(plot()).toBeTruthy())
+    fireEvent.focus(bars()[1])
+    fireEvent.keyDown(plot(), { key: 'ArrowRight' }); fireEvent.keyDown(plot(), { key: 'ArrowRight' })
+    expect(within(plot()).getByRole('status')).toHaveTextContent(/^LLY/)
+    await press('w-3', /^Strong, fading/)
+    await shows('AMD')
+    await waitFor(() => expect(bars()).toHaveLength(1))
+    await waitFor(() => expect(within(plot()).getByRole('status')).toHaveTextContent(/^$/)) // LLY has left the picture
+    fireEvent.keyDown(plot(), { key: 'Enter' })
+    expect(sym()).toBe('AMD')
+  })
+  test('a heat map by a field whose words have a comma in them keeps each word whole', async () => {
+    open(beside([HEAT, { by: 'vars_state' }]))
+    await press('w-1', 'Strong, rising')
+    await shows('NVDA', 'LLY')
+  })
+  test('a heat map says which stocks have no size to draw', async () => {
+    open(beside([HEAT, { size: 'eps_growth' }]))
+    await find('w-1', /^NVDA, /)
+    expect(widget('w-1')).toHaveTextContent('1 stock at or below zero is not drawn')
+    expect(inWidget('w-1').queryByRole('button', { name: /^AMD, / })).toBeNull()
+  })
   test('another screen beside the list: what is in both, and what is only there', async () => {
     open(beside(COMPARE))
     await waitFor(() => expect(widget('w-1')).not.toBeNull())
@@ -259,6 +321,16 @@ describe('which list a widget is about', () => {
     await settle(50)
     await find('w-2', /^Healthcare: 1/)
     expect(asked.flat().filter(a => a.spec.only && JSON.stringify(a.spec.filters) === JSON.stringify(TWO.spec.filters))).toEqual([])
+  })
+  test('one of its own opens as it was drawn, not with the quick choices remembered for that screen', async () => {
+    const picky = { ...TWO, controls: [{ id: 'size', label: 'Size', keys: ['price'], options: [{ id: 'any', label: 'Any', default: true, filters: [] }, { id: 'big', label: 'Big', filters: [{ key: 'price', op: 'gte', min: 50 }] }] }] }
+    net.starters = [ONE, picky]
+    open({ ...beside([GROUPS, { of: item(TWO) }]), [RS_CONTROLS_PREF]: JSON.stringify({ [TWO.id]: { size: 'big' } }) })
+    await press('w-1', /^Healthcare: 1/)
+    await shows('PFE')
+    expect(pressed('w-1')).toEqual([expect.stringMatching(/^Healthcare/)])
+    await press('w-1', /^Healthcare: 1/)
+    await shows('MU', 'NVDA', 'PFE')
   })
   test('without a list on its colour it offers one', async () => {
     open(board([CHART, W('w-1', GROUPS, 8, 0, 16, 10)]))
@@ -293,6 +365,22 @@ describe('when it does not work', () => {
     refuse = null
     await press('w-1', 'Retry')
     await find('w-1', /^Technology: 2/)
+  })
+  test('a figure too', async () => {
+    refuse = { status: 503 }
+    open(beside([NUMBERS, { figures: [{ stat: 'avg', field: 'rs_rank' }] }]))
+    fireEvent.click(await find('w-1', 'Retry: Average RS rank'))
+    await waitFor(() => expect(asked.length).toBeGreaterThan(1))
+    refuse = null
+    await press('w-1', 'Retry: Average RS rank')
+    await find('w-1', /^Average RS rank: 91/)
+    expect(inWidget('w-1').queryByRole('button', { name: /^Retry/ })).toBeNull()
+  })
+  test('the field a spread marks is read beside the list, where a field that is not there costs the list nothing', async () => {
+    open(beside([SPREAD, { field: 'dist_52w_high_pct' }]))
+    await shows('NVDA', 'LLY', 'AMD')
+    await waitFor(() => expect(scanned.at(-1).also).toEqual(['dist_52w_high_pct']))
+    expect(scanned.every(s => !s.columns.includes('dist_52w_high_pct'))).toBe(true)
   })
   test('one question that cannot be answered leaves the widgets beside it alone', async () => {
     refuse = a => (a.kind === 'groups' ? { error: 'not a field this can be worked out for' } : null)

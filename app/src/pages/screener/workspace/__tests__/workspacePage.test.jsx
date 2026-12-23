@@ -377,6 +377,16 @@ describe('a link', () => {
     expect(screen.getByText(/That shared screen could not be opened/)).toBeInTheDocument()
     expect(window.location.search).toBe('')
   })
+  test.each([['the server failed', async () => ({ ok: false, status: 503, json: async () => ({}) })], ['the network failed', async () => { throw new TypeError('Failed to fetch') }]])('a shared screen that could not be read is not called removed, and its link stays for a reload: %s', async (_, answer) => {
+    window.history.replaceState(null, '', '/screener?screen=tok')
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => (String(u).includes('tok') ? answer() : plain(u, o)))
+    open()
+    await rowOf('w-r', 'NVDA')
+    expect(screen.getByText('That shared screen could not be opened just now. Reload the page to try again.')).toBeInTheDocument()
+    expect(screen.queryByText(/may have been removed/)).toBeNull()
+    expect(window.location.search).toBe('?screen=tok')
+  })
   test('is kept, and leaves the address, once the member changes something in it', async () => {
     link(TWO)
     open()

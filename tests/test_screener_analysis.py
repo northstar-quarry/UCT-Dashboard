@@ -133,6 +133,19 @@ def test_a_group_can_be_set_against_the_whole_market():
         assert g["of"] == scan([{"key": "sector", "op": "in", "values": [g["key"]]}])["total"] > g["n"]
 
 
+def test_the_groups_with_the_largest_share_on_the_list_are_the_ones_kept():
+    """Cut by how many instead, a small group that is wholly on the list is the first to go."""
+    every = scan(columns=["price"])["rows"]
+    db.upsert_rows([{"ticker": r["ticker"], "price": r["price"], "snapshot_date": "2026-12-22",
+                     "sector": "Tiny" if r["ticker"] == "T001" else SECTORS[int(r["ticker"][1:]) % 3]} for r in every])
+    asked = {"kind": "groups", "spec": {"filters": CHEAP}, "by": "sector", "of_all": True}
+    whole = ask({**asked, "limit": 40})[0]["groups"]
+    share = [g["n"] / g["of"] for g in whole]
+    assert len(whole) > 2 and share == sorted(share, reverse=True)
+    assert whole[0]["key"] == "Tiny" and whole[0]["n"] == whole[0]["of"] == 1
+    assert ask({**asked, "limit": 2})[0]["groups"] == whole[:2]
+
+
 def test_when_not_all_fit_the_largest_are_the_ones_drawn():
     a = {"kind": "points", "fields": ["rsi14", "market_cap"], "limit": 7}
     every, first, largest = ask({**a, "limit": 600}, a, {**a, "largest": "market_cap"})
@@ -237,6 +250,15 @@ def test_a_list_where_every_stock_has_the_same_value_still_draws_one_bar(price):
     db.upsert_rows([{"ticker": t, "price": price, "snapshot_date": "2026-12-22", "sector": "Alone"} for t in ("S1", "S2")])
     got = ask({"kind": "spread", "field": "price", "spec": {"filters": [{"key": "sector", "op": "in", "values": ["Alone"]}]}})[0]
     assert [b[2] for b in got["bins"] if b[2]] == [2] and got["median"] == price
+
+
+def test_a_list_where_nearly_every_stock_has_zero_still_draws_its_bars():
+    db.upsert_rows([{"ticker": f"Z{i:03d}", "price": 900.0, "snapshot_date": "2026-12-22", "chg_pct_1d": 0.5 if i == 7 else 0.0}
+                    for i in range(120)])
+    got = ask({"kind": "spread", "spec": {"filters": [{"key": "price", "op": "gte", "min": 900, "max": None}]}, "field": "chg_pct_1d"})[0]
+    assert "error" not in got and got["n"] == 120
+    assert sum(b[2] for b in got["bins"]) == 120 and 1 <= len(got["bins"]) <= analysis.MAX_BINS
+    assert next(b for b in got["bins"] if b[0] <= 0 < b[1])[2] >= 119
 
 
 def test_a_field_nobody_has_draws_nothing_and_says_how_many_are_blank():
@@ -462,6 +484,18 @@ def test_part_of_a_list_says_how_many_the_whole_of_it_is(top):
     all_of_it = {"filters": CHEAP, "rank": {"criteria": [{"key": "rsi14", "weight": 1}], "top_n": 200}}
     few = _narrowed([{"key": "sector", "op": "in", "values": ["Technology"]}], **all_of_it)
     assert few["whole"] == len(scan(**all_of_it)["rows"]) < scan(CHEAP)["total"]
+
+
+def test_a_list_reads_one_more_field_for_a_widget_beside_it_and_never_fails_for_it(monkeypatch):
+    """A saved widget can name a field this build does not have, or has not filled yet. That is the widget's loss alone."""
+    base = {"filters": CHEAP, "columns": ["ticker", "price"]}
+    plain, more = scan(**base), scan(**base, also=["rsi14", "not_a_field", "price", 'x"; drop table screener_rows'])
+    assert [r["ticker"] for r in more["rows"]] == [r["ticker"] for r in plain["rows"]]
+    assert set(more["rows"][0]) - set(plain["rows"][0]) == {"rsi14"}
+    known = scr_query._known_columns
+    monkeypatch.setattr(scr_query, "_known_columns", lambda conn=None: known(conn) - {"rsi14"})
+    assert "rsi14" not in scan(**base, also=["rsi14"])["rows"][0]
+    assert analysis.list_key({**base, "also": ["rsi14"]}) == analysis.list_key(base)  # the same list, read once
 
 
 def test_the_page_asks_no_more_at_once_than_the_server_takes():

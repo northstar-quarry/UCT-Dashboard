@@ -56,7 +56,7 @@ export function useAbout({ type, id, color, opts }) {
     const by = { ...part, by: id }
     const item = own && { id: own.id, name: own.name, kind: own.kind }
     if (!list) { addResults(color, own ? { spec: own.spec, screen: { ...item, spec: own.spec } } : null, by); return }
-    if (!same) list.acts.place({ spec: own.spec, item })
+    if (!same) list.acts.place({ spec: own.spec, item: { ...item, exact: true } })
     bus.show(listId, id, lit && JSON.stringify(lit.mark) === JSON.stringify(part.mark) ? null : part)
   }, [id, own, list, listId, same, lit, bus, color, addResults])
   const whole = useCallback(() => bus.show(listId, id), [bus, listId, id])

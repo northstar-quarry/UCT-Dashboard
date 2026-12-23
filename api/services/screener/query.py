@@ -1770,6 +1770,8 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         unready = [c for c in cols_req if c not in known]
         if unready:
             raise _readiness_refusal(_member_label(unready[0]))
+        # Read for a widget beside the list, which can do without: one there is no such column for is left out.
+        cols_req = [*cols_req, *(c for c in spec.get("also") or [] if c in known and c in snapshot_db.COLUMNS)]
         # ticker first, then the request's own order, then the sort column so
         # the client can always show why the rows are in this order. Dedupe
         # preserves first position.

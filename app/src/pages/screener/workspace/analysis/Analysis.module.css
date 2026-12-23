@@ -46,6 +46,9 @@
 .figureValue[data-way='up'], .rowValue[data-way='up'] { color: var(--success-ink); }
 .figureValue[data-way='down'], .rowValue[data-way='down'] { color: var(--danger-ink); }
 .figureOf { min-height: 1.3em; font-size: calc(11.5px * var(--scr-size, 1)); line-height: 1.3; color: var(--scr-faint); }
+.missed { position: relative; display: flex; min-width: 0; }
+.missed > :first-child { flex: 1; }
+.missed > :last-child { position: absolute; left: 10px; bottom: 7px; }
 .add { position: absolute; right: 4px; top: 50%; width: 26px; height: 26px; margin-top: -13px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: transparent; color: var(--scr-faint); cursor: pointer; }
 .add:hover, .add[aria-expanded='true'] { background: var(--scr-soft-hi); color: var(--scr-bright); }
 
@@ -147,5 +150,6 @@ button.mapHead:hover { background: var(--scr-soft-hi); color: var(--scr-bright);
 @media (max-width: 1024px) {
   .row, .option, .overlap h3 { min-height: var(--tap-min); }
   .source, .choice { min-height: var(--tap-min); }
+  .missed > :last-child { left: auto; right: 8px; bottom: 4px; }
   .names button, .add { min-width: var(--tap-min); min-height: var(--tap-min); }
 }

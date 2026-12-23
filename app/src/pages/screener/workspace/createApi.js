@@ -5,6 +5,8 @@ export async function createPlan(text, { screen = null, widgets = [], screens = 
     body: JSON.stringify({ text, screen, widgets, screens }),
   })
   if (r.ok) return r.json()
-  const said = await r.json().then(j => j?.detail).catch(() => null)
-  throw Object.assign(new Error(typeof said === 'string' ? said : `compile ${r.status}`), { status: r.status })
+  // It failed either way; the server's own sentence goes with it when there is one.
+  let said = `compile ${r.status}`
+  try { const { detail } = await r.json(); if (typeof detail === 'string') said = detail } catch { /* no sentence came with it */ }
+  throw Object.assign(new Error(said), { status: r.status })
 }
