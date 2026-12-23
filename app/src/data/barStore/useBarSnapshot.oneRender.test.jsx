@@ -27,6 +27,7 @@ import { etUnix } from './__fixtures__/seededSeries'
 import { BoardVisibilityContext, createBoardVisibility } from '../../components/chart/boardVisibility'
 
 const K5 = keyOf({ sym: 'ONER', tf: '5' })
+const KETH = keyOf({ sym: 'ONER', tf: '5', session: 'eth' })
 const t = (min) => etUnix('2026-11-10', min)
 const ctx = { nowMs: t(600) * 1000, streamLive: true }
 const bar = (m, v) => ({ t: t(m), o: 10, h: 11, l: 9, c: 10.5, v })
@@ -94,8 +95,10 @@ describe('drawnEqual (R1)', () => {
   })
   it('another key, nothing: no; the same snapshot: yes', () => {
     const s0 = local()
-    const other = local(keyOf({ sym: 'ONER2', tf: '5' }))
-    expect(drawnEqual(s0, { ...other, bars: s0.bars })).toBe(false)
+    // (the same symbol, timeframe and rows, another key: its extended-hours series; only the key tells them apart)
+    const other = { ...s0, key: KETH }
+    expect(other.key, 'NON-VACUITY: another key').not.toBe(s0.key)
+    expect(drawnEqual(s0, other)).toBe(false)
     expect(drawnEqual(s0, null)).toBe(false)
     expect(drawnEqual(null, s0)).toBe(false)
     expect(drawnEqual(s0, s0)).toBe(true)
@@ -144,8 +147,8 @@ describe('through the hook (R2, R3)', () => {
   })
   it('R3 a key change returns the new key’s snapshot, never the shown one', () => {
     const s0 = local()
-    const K2 = keyOf({ sym: 'ONER2', tf: '5' })
-    const o0 = local(K2)
+    const K2 = KETH
+    const o0 = { ...restated(s0), key: K2 }
     const snaps = { [K5]: s0, [K2]: o0 }
     const st = { ...fakeStore(s0), getSnapshot: (k) => snaps[k], getBaseSnapshot: (k) => snaps[k] }
     const { result, rerender } = renderHook(({ k }) => useBarSnapshot(k, { store: st, wake: 'base' }), { initialProps: { k: K5 } })
