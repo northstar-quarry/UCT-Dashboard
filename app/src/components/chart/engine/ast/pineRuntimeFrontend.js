@@ -2997,7 +2997,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
      *  it as false, which `lowerIr.js` does already). Only a program one of these sites needs it for: `keepBoolNa` tells the
      *  run's own comparisons, and a column that is one is worked out again with its `na` in it. ⛔ Not where a v5 library runs
      *  inside a v6 script: there the same comparison is false (`hist-check-25`). */
-    const canHold = columnInterpretOpts.historyFromListing === true && (pineVersion === 4 || pineVersion === 5) && islandFnVersion.size === 0
+    // (the door's own check has no bars, so no listing to know of: the run that has them is asked again)
+    const canHold = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0)) && (pineVersion === 4 || pineVersion === 5) && islandFnVersion.size === 0
     let holding = false
     let lostColumns = 0
     const naKept = new WeakSet()
@@ -3052,6 +3053,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     const CMP = new Set(['<', '>', '<=', '>=', '==', '!='])
     const ARITH = new Set(['+', '-', '*'])
+    const TEXT_TESTS = new Set(['str.contains', 'str.startswith', 'str.endswith'])
     // a canonical (columnar) tree that is never `na`, and one whose `na` is a real `na`
     const canonNever = canonNeverTree
     const canonKeeps = (t, d = 0) => {
@@ -3098,7 +3100,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (!e || typeof e !== 'object' || d > 64) return false
       switch (e.kind) {
         case EXPR.NUM: return true
-        case EXPR.TEXT: return e.fn === 'bool/v5' // a number's `na` is a real one
+        case EXPR.TEXT: return e.fn === 'bool/v5' || TEXT_TESTS.has(e.fn) // a number's `na` is a real one; these answer yes or no
         case EXPR.TERNARY: return keeps(e.then, slotOk, neverOk, d + 1) && keeps(e.else, slotOk, neverOk, d + 1)
         case EXPR.READ: return slotOk(e.slot) || (holding && lostColumns === 0)
         case EXPR.HIST: return keeps(e.of, slotOk, neverOk, d + 1)
@@ -3187,7 +3189,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const held = (x) => keeps(x, keepsSlot, neverSlot)
       for (const site of boolNaDeferred) {
         if (!reached.has(site.node)) continue
-        if (!site.sides.every(held) || (drawn.has(site.node) && !holding)) return { site, message: site.message }
+        if (!site.sides.every(held) || (drawn.has(site.node) && !holding && !never(site.node, neverSlot))) return { site, message: site.message }
       }
       for (const site of boolNaReads) {
         if (!reached.has(site.node)) continue
