@@ -365,9 +365,12 @@ export const SHORTCUTS = Object.freeze([
   }),
   decl({
     id: 'voice.trainMe',
-    chord: { code: 'KeyT', mod: 'platform', shift: true },
+    // Was Ctrl/Cmd+Shift+T until 2026-12-22: that is "reopen closed tab" in every browser and in the desktop app
+    // (since 0.1.15), so Train Me never fired there. X is free in UCT, the desktop app and Chrome/Edge/Safari; Firefox
+    // uses Ctrl+Shift+X only to flip a text field's direction (right-to-left scripts).
+    chord: { code: 'KeyX', mod: 'platform', shift: true },
     target: 'window', capture: false, inEditable: true, repeat: true,
-    why: 'Cmd+Shift+T (Mac) / Ctrl+Shift+T starts or ends a Train Me session.',
+    why: 'Cmd+Shift+X (Mac) / Ctrl+Shift+X starts or ends a Train Me session.',
   }),
 
   // ── the global video player (components/video/GlobalVideoLayer.jsx) ──────

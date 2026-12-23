@@ -4,7 +4,8 @@ import { registerShortcuts } from '../pages/command/shortcutRegistry'
 
 /**
  * Cmd/Ctrl+Shift+V: starts/ends a normal Realtime conversation.
- * Cmd/Ctrl+Shift+T: starts/ends a Train Me session (restricted to memory tools).
+ * Cmd/Ctrl+Shift+X: starts/ends a Train Me session (restricted to memory tools). It was Shift+T until
+ * 2026-12-22, which is every browser's (and the desktop app's) "reopen closed tab".
  *
  * TERM-063: both chords are declared in pages/command/shortcutRegistry.js
  * ('voice.talk', 'voice.trainMe') — physical key (`e.code`), Cmd on a Mac / Ctrl

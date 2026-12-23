@@ -12,9 +12,12 @@ import { listRecents } from './mobileRecents'
 import useUserTickerSet from '../../../hooks/useUserTickerSet'
 import { localMatches, mergeResults, rememberNames, knownName } from './searchLocal'
 import useRowQuotes from './useRowQuotes'
-import { priceDecimalsFor } from '../../../lib/priceDecimals'
+import { pairPriceDigits } from '../../../lib/cryptoPairs'
+import { quoteNumber, quotePercent, quotePrice, quoteTone } from '../../../lib/presentation/quoteFormat'
 import styles from './MobileCharts.module.css'
 import qs from './MobileSymbolSheet.module.css'
+
+const ROW_TONE = { up: qs.up, down: qs.down, flat: '', none: '' }
 
 // The Popular list's names, so a local match from it (or from the member's own lists) carries one before the server answers.
 rememberNames(POPULAR_RESULTS)
@@ -172,15 +175,15 @@ function SearchBody({ onClose, onPick, economic = false }) {
   const quoteCell = (r) => {
     if (r.economic || isBreadthRow(r)) return null
     const qt = quoteOf(r.leg || r.ticker)
-    const px = Number(qt?.price)
-    const chg = Number(qt?.change_pct)
-    const has = Number.isFinite(px) && px > 0
+    // lib/presentation/quoteFormat: "5.12" (was "5.1200"), "0.0045", "+1.23%"; a quote with no change figure leaves the
+    // slot blank (it read a green "+0.00%": `Number(null)` is 0), and an unchanged one is grey.
+    const px = quoteNumber(qt?.price)
+    const has = px != null && px > 0
+    const chg = has ? qt?.change_pct : null
     return (
       <span className={qs.quote} data-row-quote="">
-        <span className={qs.price}>{has ? px.toFixed(Math.min(4, Math.max(2, priceDecimalsFor(px)))) : ''}</span>
-        <span className={`${qs.chg} ${has && Number.isFinite(chg) ? (chg >= 0 ? qs.up : qs.down) : ''}`}>
-          {has && Number.isFinite(chg) ? `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%` : ''}
-        </span>
+        <span className={qs.price}>{has ? quotePrice(px, { decimals: pairPriceDigits(r.leg || r.ticker, px) }) : ''}</span>
+        <span className={`${qs.chg} ${ROW_TONE[quoteTone(chg)]}`}>{quotePercent(chg, { absent: '' })}</span>
       </span>
     )
   }
