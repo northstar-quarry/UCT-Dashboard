@@ -137,6 +137,7 @@ import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
+import { batchOpen, noteBatchJoin, onBatchClose, answerMayWait, onTypedNames } from './readSchedule'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -222,6 +223,18 @@ const _whenIdle = (fn) => {
   setTimeout(fn, 3000)
 }
 
+/** ⭐ (2026-12-23, ./readSchedule) '0' here: this browser's reads leave one message each and every answer is handed over the
+ *  moment it lands, as before (no batch, nothing held for an idle page). Anything else: on. Read once per client. */
+export const READ_SCHEDULE_KEY = 'uct.deviceStore.readSchedule'
+const _readSchedule = () => { try { return localStorage.getItem(READ_SCHEDULE_KEY) !== '0' } catch { return true } }
+/** The longest an answer held for an idle page waits (./readSchedule answerMayWait): its idle callback's timeout. */
+export const HELD_ANSWER_MAX_MS = 400
+/** One held answer per idle callback (each its own task, so a key press queued meanwhile goes first). */
+const _whenQuiet = (fn) => {
+  try { if (typeof requestIdleCallback === 'function') { requestIdleCallback(() => fn(), { timeout: HELD_ANSWER_MAX_MS }); return } } catch { /* fall through */ }
+  setTimeout(fn, 50)
+}
+
 /** document visibility + the desktop desk's hidden state, both (lib/deskVisibility). */
 function _onVisibilityChange(cb) {
   try { if (typeof document !== 'undefined') document.addEventListener('visibilitychange', cb) } catch { /* none */ }
@@ -296,6 +309,8 @@ export function createDeviceClient({
   serverClock = serverNow,
   stamp = _opClock,
   pageOrigin = _pageOrigin,
+  readSchedule = _readSchedule,
+  quiet = _whenQuiet,
 } = {}) {
   let worker = null
   let dead = false
@@ -372,6 +387,16 @@ export function createDeviceClient({
   const askOf = new Map()        // `${tf}|${SYM}` → the ask it waits in
   let openAsk = null             // the ask this task's reads join (closed by a timer: the task is over)
   let backgroundOut = 0          // background reads the worker has not answered
+  // ⭐ (2026-12-23, ./readSchedule) THE READ SCHEDULE: a board's urgent reads leave in one message, and an answer that is not
+  // on the path of the next key (a name typed through, a completion the member is not on) is handed over at an idle moment.
+  let schedOn = true
+  try { schedOn = readSchedule() !== false } catch { schedOn = true }
+  const batchQ = []              // urgent read messages held in the open batch (./readSchedule batchDeviceReads), in order
+  const heldAnswers = new Map()  // `${tf}|${SYM}` → { sym, release }: answers cached and held for an idle page
+  const readSt = new Map()       // `${tf}|${SYM}` → the in-flight read's state (`hot`: asked for in earnest since it left)
+  const sched = { batches: 0, batched: 0, held: 0, released: 0, early: 0 }   // diagnostics: readScheduleStats()
+  let offBatch = null
+  let offTyped = null
   let status = null
   /** (2026-12-06) THE ABSENT LIST, AS THE PAGE HOLDS IT: tf -> {until, set}: the symbols the nightly build proved have no
    *  intraday bars, as the leader's engine vouched for them when last asked (engine.absentFor: its build, its day, its
@@ -524,12 +549,11 @@ export function createDeviceClient({
       const m = e?.data
       if (!m) return
       if (m.id != null) {
-        const r = pending.get(m.id)
-        if (r) {
-          // (2026-12-19, diagnostics) the op's times: this page's send and this delivery around the worker's own (`tm`)
-          _noteOp(sentOf.get(m.id), m.tm, at)
-          pending.delete(m.id); r(m.ok ? (m.res ?? null) : null)
-        }
+        _answer(m, at)
+      } else if (m.type === 'replies' && Array.isArray(m.replies)) {
+        // ⭐ (2026-12-23, ./readSchedule) A BATCH'S ANSWERS, the ones that settled together in the worker: each exactly as its
+        // own message would be (an answer not on the path of the next key is held there: getBars _handOver)
+        for (const r of m.replies) if (r && r.id != null) _answer(r, at)
       } else if (m.type === 'event') {
         if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
         if (m.event?.type === 'gen' && m.event.build && isEthSlot(m.event.tf)) ethHeld()
@@ -553,6 +577,65 @@ export function createDeviceClient({
       worker = null
     }
     return worker
+  }
+
+  /** One answer (`m`: {id, ok, res, tm}) handed to its asker, if it is still waiting. */
+  function _answer(m, at) {
+    const r = pending.get(m.id)
+    if (!r) return
+    // (2026-12-19, diagnostics) the op's times: this page's send and this delivery around the worker's own (`tm`)
+    _noteOp(sentOf.get(m.id), m.tm, at)
+    pending.delete(m.id); r(m.ok ? (m.res ?? null) : null)
+  }
+
+  /** ⭐ (2026-12-23, ./readSchedule) The batch closed: the urgent reads held in it leave now, in ONE message (a single read
+   *  goes as the plain `read` it always was). Each keeps its own id: its answer, timeout and times are its own. */
+  function _flushBatch() {
+    if (!batchQ.length) return
+    const msgs = batchQ.splice(0)
+    const w = worker
+    if (!w || dead) { for (const m of msgs) { const r = pending.get(m.id); if (r) { pending.delete(m.id); r(null) } } return }
+    try {
+      if (msgs.length === 1) w.postMessage(msgs[0])
+      else { w.postMessage({ op: 'readBatch', id: nextId++, reads: msgs }); sched.batches++; sched.batched += msgs.length }
+    } catch {
+      for (const m of msgs) { const r = pending.get(m.id); if (r) { pending.delete(m.id); r(null) } }
+    }
+  }
+
+  /** ⭐ (2026-12-23, ./readSchedule) Hand the answer `out` of key `k` (symbol `sym`) over now, or, when nothing on the path of
+   *  the next key waits for it (answerMayWait, and no ask in earnest since it left), at an idle moment: the copy is in the
+   *  cache already, so a peek finds it meanwhile; an ask in earnest (getBars urgent), the name typed again, or dispose
+   *  hands it over at once. Never another copy, never null in its place. */
+  function _handOver(k, sym, st, out) {
+    if (!schedOn || st.hot || dead) return out
+    let wait = false
+    try { wait = answerMayWait(sym) } catch { wait = false }
+    if (!wait) return out
+    return new Promise((resolve) => {
+      let done = false
+      const release = (early = false) => {
+        if (done) return
+        done = true
+        if (heldAnswers.get(k)?.release === release) heldAnswers.delete(k)
+        sched.released++
+        if (early) sched.early++
+        resolve(out)
+      }
+      const prev = heldAnswers.get(k)
+      heldAnswers.set(k, { sym: String(sym).toUpperCase(), release })
+      if (prev) prev.release(true)
+      sched.held++
+      try { quiet(() => release(false)) } catch { release(false) }
+    })
+  }
+  /** Every held answer whose name is on the path of the next key again (the member typed it back): handed over now. */
+  function _releaseTyped() {
+    for (const h of [...heldAnswers.values()]) {
+      let wait = true
+      try { wait = answerMayWait(h.sym) } catch { wait = false }
+      if (!wait) h.release(true)
+    }
   }
 
   /** (2026-12-19, diagnostics) Keep one answered op's times (opTimes): `o` its sentOf entry, `tm` the worker's stamps
@@ -598,7 +681,12 @@ export function createDeviceClient({
       // ET day read the server's time with it (workerCore). Not known yet: nothing is sent and the worker keeps its own.
       let k = null
       try { k = skew() } catch { k = null }
-      try { w.postMessage({ ...msg, id, ...(Number.isFinite(k) ? { skew: k } : {}) }) } catch { pending.delete(id); done(null) }
+      const out = { ...msg, id, ...(Number.isFinite(k) ? { skew: k } : {}) }
+      // ⭐ (2026-12-23, ./readSchedule) an URGENT read asked while a board's batch is open waits for the batch (_flushBatch)
+      let batched = false
+      try { batched = schedOn && msg?.op === 'read' && msg.urgent === true && batchOpen() } catch { batched = false }
+      if (batched) { batchQ.push(out); try { noteBatchJoin() } catch { /* the batch closes on its own count */ } return }
+      try { w.postMessage(out) } catch { pending.delete(id); done(null) }
     })
   }
 
@@ -764,6 +852,11 @@ export function createDeviceClient({
     })
   }
 
+  if (schedOn) {
+    try { offBatch = onBatchClose(_flushBatch) } catch { offBatch = null }
+    try { offTyped = onTypedNames(_releaseTyped) } catch { offTyped = null }
+  }
+
   const api = {
     start() {
       if (offStopped) return api
@@ -830,15 +923,20 @@ export function createDeviceClient({
         // ...or, asked for again by a warm, it joins this task's ask: the newest, served first
         const w = _take(k)
         if (w) { if (urgent === true) w.send(false); else _wait(k, w) }
+        // (2026-12-23, ./readSchedule) asked for in earnest: its answer is handed over the moment it lands (or now, if held)
+        if (urgent === true) { const rs = readSt.get(k); if (rs) rs.hot = true; heldAnswers.get(k)?.release(true) }
         return running
       }
-      const st = { dropped: false, p: null }
-      const p = _read(k, String(sym).toUpperCase(), tf, urgent === true, st).then((res) => {
+      const st = { dropped: false, p: null, hot: false }
+      const S = String(sym).toUpperCase()
+      const p = _read(k, S, tf, urgent === true, st).then((res) => {
         let out = null
         if (res && res.t?.length) { const cols = Object.freeze(res); _put(k, cols); out = cols }
         if (st.tm) { try { st.tm.c = stamp() } catch { /* diagnostics only */ } }   // (opTimes `cont`: this client's own continuation)
-        return out
-      }).finally(() => { if (reads.get(k) === p) reads.delete(k) })
+        // ⭐ (2026-12-23, ./readSchedule) cached above in any case; handed over now, or at an idle moment (_handOver)
+        return out ? _handOver(k, S, st, out) : out
+      }).finally(() => { if (reads.get(k) === p) reads.delete(k); if (readSt.get(k) === st) readSt.delete(k) })
+      readSt.set(k, st)
       st.p = p
       if (!st.dropped) reads.set(k, p)
       return p
@@ -949,6 +1047,9 @@ export function createDeviceClient({
       }
       return out.reverse()
     },
+    /** (2026-12-23, diagnostics: ./readSchedule) batches sent and the reads in them; answers held for an idle page, handed
+     *  over, and handed over early (an ask in earnest, the name typed again, dispose); held now; on (the READ_SCHEDULE_KEY). */
+    readScheduleStats() { return { on: schedOn, ...sched, holding: heldAnswers.size } },
     /** Diagnostics: the asks held (each with a read still waiting, plus the one this task is filling). */
     asksHeld() { return asks.length },
     /** Diagnostics: reads the worker did not answer within READ_TIMEOUT_MS. */
@@ -982,6 +1083,13 @@ export function createDeviceClient({
       askOf.clear()
       openAsk = null
       for (const w of left) w.drop()
+      // (2026-12-23, ./readSchedule) a held answer is handed over (it is an answer: never null in its place); a batch not
+      // yet sent answers null like every other unanswered read
+      for (const h of [...heldAnswers.values()]) h.release(true)
+      heldAnswers.clear()
+      batchQ.length = 0
+      try { offBatch?.() } catch { /* gone */ } offBatch = null
+      try { offTyped?.() } catch { /* gone */ } offTyped = null
       for (const r of pending.values()) r(null)
       pending.clear()
       sentOf.clear()

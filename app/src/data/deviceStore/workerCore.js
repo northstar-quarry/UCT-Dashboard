@@ -227,6 +227,9 @@ export const ETH_UNASKED_MS = 120_000
 export const TIMER_EVERY = 16
 /** The names `_recent` keeps (see the header). */
 export const RECENT_NAMES = 96
+/** (2026-12-23, readBatch) A batch's answers that settled together go in one message; the first to settle waits this long
+ *  at most for the rest (a piece from the edge never holds the others: it follows in its own message). */
+export const BATCH_STRAGGLER_MS = 2
 
 /** A function that resolves in a NEW TASK (see the header: THE YIELD IS A TASK, NOT A TIMER). */
 export function taskYield({ channel = typeof MessageChannel === 'function' ? () => new MessageChannel() : null, timer = (fn) => setTimeout(fn, 0), every = TIMER_EVERY } = {}) {
@@ -838,6 +841,50 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     onEvent: (ev) => post({ type: 'event', event: ev }),
   })
 
+  /**
+   * ⭐ (2026-12-23, ./readSchedule) A BOARD'S READS IN ONE MESSAGE: `{op:'readBatch', reads: [read message, ...]}`, each a page
+   * read with its own id, lane and times. Each is served EXACTLY as its own `read` message would be (the same request to the
+   * leader, this tab's or another's), all at once; the answers that settle together go back in ONE message
+   * (`{type:'replies', replies:[{id, ok, res, tm}, ...]}`), and the first to settle waits BATCH_STRAGGLER_MS at most for the
+   * rest: one still out then (a piece from the edge) follows in a message of its own. A slow read never holds the others.
+   */
+  function _readBatch(msg, r0) {
+    const reads = Array.isArray(msg?.reads) ? msg.reads.filter((m) => m && m.id != null) : []
+    let left = reads.length
+    if (!left) return
+    const ready = []
+    let timer = null
+    const later = setTimer || ((fn, ms) => setTimeout(fn, ms))
+    const cancel = clearTimer || ((h) => clearTimeout(h))
+    const flush = () => {
+      if (timer != null) { try { cancel(timer) } catch { /* gone */ } timer = null }
+      if (!ready.length) return
+      const replies = ready.splice(0)
+      const tr = new Set()
+      for (const r of replies) for (const b of transferablesOf(r.res)) tr.add(b)
+      try { post({ type: 'replies', replies }, [...tr]) } catch {
+        // (a clone that failed for one answer must not lose the others: each goes again on its own, untransferred)
+        for (const r of replies) { try { post({ id: r.id, ok: r.ok, res: r.res, tm: r.tm }) } catch { try { post({ id: r.id, ok: false, error: 'post' }) } catch { /* gone */ } } }
+      }
+    }
+    const settled = (rep) => {
+      ready.push(rep)
+      left--
+      if (!left) { flush(); return }
+      if (timer == null) timer = later(flush, BATCH_STRAGGLER_MS)
+    }
+    for (const m of reads) {
+      const tm = { r: r0 }
+      const req = { op: 'read', sym: m.sym, tf: m.tf, ...(m.ext === false ? { ext: false } : {}), ...(m.urgent === true ? { urgent: true } : {}),
+        ...(m.piece === true ? { piece: true } : {}), ...(Number.isFinite(m.skew) ? { skew: m.skew, skewTab: tabId } : {}) }
+      timeOf.set(req, tm)
+      let p
+      try { p = Promise.resolve(xt.request(req)) } catch (e) { p = Promise.reject(e) }
+      p.then((res) => { tm.p = stamp(); settled({ id: m.id, ok: true, res: res ?? null, tm }) },
+        (e) => settled({ id: m.id, ok: false, error: String(e?.message || e) }))
+    }
+  }
+
   return {
     async onMessage(msg) {
       const { id, op } = msg || {}
@@ -847,6 +894,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       // read was done, p = the answer is posted (pc: it waited for the edge's piece). Read by the page's opTimes, by nothing
       // that decides. A read only (s/o/e); every other op carries r and p.
       const tm = { r: stamp() }
+      if (op === 'readBatch') { _readBatch(msg, tm.r); return }
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
           const req = { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
