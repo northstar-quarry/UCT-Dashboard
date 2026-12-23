@@ -29,7 +29,9 @@ import { etDate } from '../../../lib/presentation/marketTime'
  * re-seeds from the CURRENT live price with no reset effects.
  */
 // `editId` (Lane CTX, the stock page's "Your context"): open straight on that alert's editor, the row a member tapped.
-export default function MobileAlertSheet({ open, onClose, sym, className = '', editId = null }) {
+// `price` (ROUND-3 #7, lane CH, "tap a price, alert here"): the level a hold on the chart's price axis chose; the box
+// opens on it instead of the live price. It only FILLS the box: the member still presses Alert above / below.
+export default function MobileAlertSheet({ open, onClose, sym, className = '', editId = null, price = null }) {
   // App defect N7 (2026-12-20): on an iPad the sheet ran the full width of the screen for a one-field form. A tablet
   // gets a centred card (iPadOS's form-sheet size); a phone keeps the bottom sheet. Read when the sheet OPENS (a
   // tap), so the first-paint staleness of a media-query hook does not apply.
@@ -37,7 +39,7 @@ export default function MobileAlertSheet({ open, onClose, sym, className = '', e
   return (
     <Sheet open={open} onClose={onClose} variant={tablet ? 'modal' : 'bottom-sheet'} maxWidth={tablet ? 480 : undefined}
       title={`Alert — ${sym}`} ariaLabel="Set price alert" className={className}>
-      <AlertBody sym={sym} onClose={onClose} editId={editId} />
+      <AlertBody sym={sym} onClose={onClose} editId={editId} price={price} />
     </Sheet>
   )
 }
@@ -53,7 +55,7 @@ const fmtDay = (iso) => etDate(iso)
 const isMove = (a) => a?.alert_type === 'pct_move'
 const followsLine = (a) => !!a?.drawing_id || a?.alert_type === 'trendline'
 
-function AlertBody({ sym, onClose, editId = null }) {
+function AlertBody({ sym, onClose, editId = null, price = null }) {
   const { createAlert, deleteAlert, getAlertsForSym } = useWatchlistAlerts()
   // No poll of its own: the hook above already polls the plain list, and every write here revalidates every
   // `/api/watchlist-alerts*` key (revalidateAllAlerts), this one included.
@@ -68,7 +70,7 @@ function AlertBody({ sym, onClose, editId = null }) {
   const live = prices?.[sym]?.price
   const prevClose = Number(prices?.[sym]?.prev_close)
   const [kind, setKind] = useState('price')        // 'price' | 'pct_move'
-  const [value, setValue] = useState(() => priceInput(live))
+  const [value, setValue] = useState(() => priceInput(Number.isFinite(price) && price > 0 ? price : live))
   const [pct, setPct] = useState('5')
   const [repeat, setRepeat] = useState(false)
   const [expiry, setExpiry] = useState('never')

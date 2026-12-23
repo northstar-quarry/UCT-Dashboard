@@ -22,7 +22,7 @@ import { canvasSampleFor, LIGHT_THEME_BG } from './chart/canvasSample'
 // (`foldOffGridBars` / `keepRthBars`: the session filter is `chart/chartDerived.sessionBarsOf`)
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { markChartLayoutPresentational } from '../utils/chartLayoutTable'
-import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo, useId, useSyncExternalStore, startTransition } from 'react'
+import { Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo, useId, useSyncExternalStore, startTransition } from 'react'
 import { createPortal } from 'react-dom'
 import isModalOpen from '../utils/modalOpen'
 import { uid } from '../utils/uid'
@@ -68,6 +68,9 @@ import {
 import {
   usePriceAlertRows, activeAlertLevels, alertPriceLines, syncAlertPriceLines,
 } from './chart/priceAlertLines'
+import usePriceAxisAlertHold from './chart/priceAxisAlertHold'
+// ROUND-3 #7 "tap a price, alert here": the offer + its alert sheet load only after a hold on the phone's price axis.
+const PriceAxisAlertOffer = lazy(() => import('./chart/PriceAxisAlertOffer'))
 import { useAlertSpotlight, spotlightFor, mountSpotlightLine, includeLevelInAutoscale, spotlightOffScreen } from '../lib/alertSpotlight'
 import {
   useMyTradeFills, buildMyTradeMarkers, sameMyTrades, withMyTradeMarkers, EMPTY_MY_TRADES,
@@ -20380,6 +20383,14 @@ function StockChartBody({
   const touchAxisWidthOf = useCallback(() => { try { return mainPriceScale()?.width?.() ?? 0 } catch { return 0 } }, [mainPriceScale])
   useTouchScrub({ enabled: !!touchScrub, chartReady, chartRef, containerRef, seriesRef: candleSeriesRef, activeToolRef,
     onScrubRef: onTouchScrubRef, onDoubleTapRef: onPlotDoubleTapRef, axisWidthOf: touchAxisWidthOf })
+  // ROUND-3 #7 (lane CH) "tap a price, alert here": on the same shell, a still hold on the PRICE AXIS offers
+  // "Set alert at <level>" (chart/priceAxisAlertHold.js); the offer opens the alert sheet prefilled, never creates one.
+  const [axisAlertOffer, setAxisAlertOffer] = useState(null)
+  const onAxisAlertHoldRef = useRef(null)
+  onAxisAlertHoldRef.current = setAxisAlertOffer
+  const closeAxisAlertOffer = useCallback(() => setAxisAlertOffer(null), [])
+  usePriceAxisAlertHold({ enabled: !!touchScrub, chartReady, chartRef, containerRef, seriesRef: candleSeriesRef,
+    activeToolRef, axisWidthOf: touchAxisWidthOf, onHoldRef: onAxisAlertHoldRef })
 
   // The ⋯ door's opener (set by the effect below while the chart has a menu to open; null otherwise).
   const chartMenuDoorRef = useRef(null)
@@ -24360,6 +24371,12 @@ function StockChartBody({
       )}
       {/* Custom-Period Sort: translucent highlight band while dragging + a hint banner
           (black canvas / white text to match the Chart Settings menu). */}
+      {axisAlertOffer && (
+        <Suspense fallback={null}>
+          <PriceAxisAlertOffer key={`${axisAlertOffer.price}:${axisAlertOffer.clientY}`} offer={axisAlertOffer} sym={sym}
+            onDone={closeAxisAlertOffer} />
+        </Suspense>
+      )}
       {(periodSelect || replayPick) && (<>
         <canvas
           ref={periodSelectCanvasRef}
