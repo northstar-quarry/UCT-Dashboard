@@ -25,7 +25,7 @@ import { HubProvider } from '../hub/HubContext'
 // warmed first in the idle tab warm (lib/idleWarm.js, signed in, touch) and again on the More tab's press, so the first
 // tap finds it loaded and lazyDoor resolves it in the same frame (no fallback). Rail: components/Layout.moreSheetLazy.test.jsx.
 import { DoorBoundary, DoorBody } from './lazyDoor'
-import { moreDoor, warmMore } from './mobile/moreDoor'
+import { moreDoor, warmMore } from './mobile/moreSheetDoor'
 import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { useScreenerWorkspaceFlag } from '../pages/screener/workspace/workspaceFlag'

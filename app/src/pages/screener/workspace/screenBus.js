@@ -71,7 +71,8 @@ export const readOnlyBus = bus => ({ ...bus, say: nothing, drop: nothing, use: n
 
 // { bus, ask, askAbout, wanted, places, visitFor(id), onKept(id), addResults(color, opts) } for the widgets of one board.
 // `askAbout` asks the questions of the widgets that draw a list (analysis/askAbout.js); `wanted`: colour -> the fields
-// they read off its selected stock. `visitFor` answers WAITING while the screen a link asked for is still being read. `copy`: this is the settings
+// they read off its selected stock. `phone`: on a phone's board only (phone/PhoneWorkspace.jsx), { stock(ticker): show a
+// stock that was pressed, show(id): bring that widget in front, widget(id): what can be done with it, Hub, List: the list on the joystick }. `visitFor` answers WAITING while the screen a link asked for is still being read. `copy`: this is the settings
 // window's drawing of a widget, which must leave the keyboard to the widget itself.
 export const WAITING = Object.freeze({ waiting: true })
 export const ScreenerBoardContext = createContext(null)

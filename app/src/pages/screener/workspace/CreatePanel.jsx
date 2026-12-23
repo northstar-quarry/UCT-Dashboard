@@ -32,7 +32,7 @@ const EXAMPLES = [
   'Stocks that crossed the 50-day, then went quiet within 10 days',
 ]
 const SAID = { [DESCRIBE_DOWN]: 'Create is not available on your account right now.', [DESCRIBE_BUSY]: 'That could not be answered just now. Try again shortly.' }
-const WIDGETS = MENU_TYPES.map(type => ({ type, name: typeName(type).slice(0, 60), about: String(typeMeta(type).blurb || '').slice(0, 240) }))
+const widgetsOf = types => types.map(type => ({ type, name: typeName(type).slice(0, 60), about: String(typeMeta(type).blurb || '').slice(0, 240) }))
 const NONE = new Set()
 const ROWS_SAID = { charts: 'As charts, a small one for each stock', list: 'As a plain list' }
 const LATER = { charts: ' The charts are there when you go back to today.', table: ' The table is there when you go back to today.' }
@@ -40,8 +40,9 @@ const LATER = { charts: ' The charts are there when you go back to today.', tabl
 const ofPast = (rows, only) => (LATER[rows] || only.length ? `A past day is the whole screen, in a list of its own.${LATER[rows] || ''}` : '')
 const named = columns => columns.map(c => COLUMN_DEFS[c]?.label || c).join(', ')
 
-/** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words) }. */
-export default function CreatePanel({ open, onClose, bus, door, place }) {
+/** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words), done?() }.
+ *  `types`: the widgets this page can draw. */
+export default function CreatePanel({ open, onClose, bus, door, place, types = MENU_TYPES }) {
   const list = useBus(bus, b => (open ? b.get(b.main()) : null))
   const [text, setText] = useState('')
   const [plans, setPlans] = useState([]) // the plan on show is the last; "Back" goes to the one before
@@ -69,7 +70,7 @@ export default function CreatePanel({ open, onClose, bus, door, place }) {
     const about = onShow ? openScreen(name || plan.name, spec, plan.columns) : now ? openScreen(list.screenName, now[0], now[1]) : null
     const had = onShow ? only : now?.[2]?.filters
     asking.current = new AbortController()
-    const read = await door.run(said, { screen: about, widgets: WIDGETS, screens: names, signal: asking.current.signal })
+    const read = await door.run(said, { screen: about, widgets: widgetsOf(types), screens: names, signal: asking.current.signal })
     if (!read) return
     if (onShow && read.kind === 'columns') return take(said, shownSo({ ...leftOf(plan, out), name: name || plan.name, rows, day }, read))
     const next = afterCut(onList(onNamed(read, find), list?.screenName), about, had)
@@ -80,7 +81,7 @@ export default function CreatePanel({ open, onClose, bus, door, place }) {
   }
   const take = (said, next) => { setPlans(all => [...all, { said, plan: next }]); show(next); setText('') }
   const back = () => { const rest = plans.slice(0, -1); setPlans(rest); show(rest.at(-1)?.plan); box.current?.focus() }
-  const done = fn => { fn(); setPlans([]); show(null); onClose() }
+  const done = fn => { fn(); setPlans([]); show(null); onClose(); place.done?.() }
   const flip = id => setOut(was => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next })
 
   const title = name.trim() || plan?.name || 'My screen'

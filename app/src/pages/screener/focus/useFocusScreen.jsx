@@ -62,7 +62,7 @@ import styles from './FocusScreener.module.css'
 // Every column the list, the chart header and the setup line read. Each must be a
 // real snapshot column: the scan refuses an unknown one with a 400. `bars_asof` (in
 // snapshot_db.COLUMNS) lets the why strip name each row's own close.
-const LIST_COLUMNS = ['base_render', 'base_pivot_px', 'vol_ratio', 'rvol_live', 'rs_rank', 'market_cap', 'adr_pct', 'industry', 'sector', 'next_earnings_date', 'bars_asof']
+export const LIST_COLUMNS = ['base_render', 'base_pivot_px', 'vol_ratio', 'rvol_live', 'rs_rank', 'market_cap', 'adr_pct', 'industry', 'sector', 'next_earnings_date', 'bars_asof']
 export const DENSITY_KEY = 'uct.screener.density'
 export const COMPANY_KEY = 'uct.screener.showCompany'
 const TOAST_MS = 4500

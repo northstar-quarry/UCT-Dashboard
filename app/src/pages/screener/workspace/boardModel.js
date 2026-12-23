@@ -22,6 +22,9 @@ import { closeWidgetTab } from '../../charts/widgetTabs'
 export const WORKSPACE_PREF = 'screener_workspace'
 // A tablet keeps boards of its own: arranging the tablet must never disturb the desktop.
 export const WORKSPACE_PREF_TABLET = 'screener_workspace_tablet'
+// So does a phone. Its board is one column: every widget the full width and one row tall (widgetTypes.js PHONE_TYPES),
+// so where a widget stands is only its turn in the strip, and every rule below holds as it is.
+export const WORKSPACE_PREF_PHONE = 'screener_workspace_phone'
 export const VERSION = 1
 export const COLS = 24
 export const ROWS = 20
@@ -227,6 +230,10 @@ export function roomBeside(widgets, type, types) {
   if (near.w - w < (types[near.type]?.minW || 2)) return null
   return { box: { x: near.x, y: near.y, w, h: near.h }, resize: [{ id: near.id, x: near.x + w, y: near.y, w: near.w - w, h: near.h }] }
 }
+// A phone's: always the last turn. Closing a widget leaves its row empty, so the others close up first. Null when full.
+export const rowOf = y => ({ x: 0, y, w: COLS, h: 1 })
+export const roomInColumn = widgets => (widgets.length < Math.min(ROWS, MAX_WIDGETS)
+  ? { box: rowOf(widgets.length), resize: inOrder(widgets).map((w, i) => ({ id: w.id, ...rowOf(i) })) } : null)
 // `chosen`: a place the member was shown and chose (the ghost), in roomFor's shape.
 export function addWidget(state, type, seed, types, extra = null, chosen = null) {
   if (!typeOk(type)) return state
@@ -308,6 +315,19 @@ export function acceptBoxes(state, boxes, types) {
     }
     return next.every((w, i) => sameBox(w, board.widgets[i])) ? board : edited(board, next)
   })
+}
+// A phone's widget moved `by` turns in the strip.
+export const moveInColumn = (state, id, by) => onCurrent(state, board => {
+  const turns = inOrder(board.widgets), at = turns.findIndex(w => w.id === id), to = Math.max(0, Math.min(at + by, turns.length - 1))
+  if (at < 0 || at === to) return board
+  turns.splice(to, 0, ...turns.splice(at, 1))
+  return edited(board, board.widgets.map(w => ({ ...w, ...rowOf(turns.indexOf(w)) })))
+})
+// A board made on a computer, as a phone's: the widgets it can draw, in reading order (a tab counts where its widget
+// sits), each with what it is set to. Null when a phone can draw none of them.
+export function asColumn(board, types) {
+  const all = inOrder(board.widgets).flatMap(w => [w, ...(w.wtabs || [])]).filter(w => types[w.type])
+  return all.length ? { id: board.preset, name: board.name, widgets: all.slice(0, ROWS).map(({ type, opts }, i) => ({ type, ...(opts ? { opts } : {}), ...rowOf(i), color: DEFAULT_COLOR })) } : null
 }
 // Every widget grows into the empty space beside it (Charts' Tidy rule). Nothing else moves.
 export const tidyBoard = state => onCurrent(state, board => {

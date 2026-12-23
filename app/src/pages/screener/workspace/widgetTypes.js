@@ -23,7 +23,7 @@ export const DAYS = 'screenDays'
 export const SCREENER_WIDGETS = Object.freeze({
   [RESULTS]: { label: 'Results', icon: 'screener', blurb: 'A screen of your own and the stocks it finds.', defaults: { w: 7, h: 12, minW: 4, minH: 4 } },
   [WHY]: { label: "Why it's here", icon: 'scale', blurb: 'The setup, and the rules the selected stock passed.', defaults: { w: 7, h: 8, minW: 5, minH: 5 } },
-  [SCREENS]: { label: 'Screens', icon: 'book', blurb: 'Every screen by group, one click to open.', defaults: { w: 4, h: 20, minW: 3, minH: 6 } },
+  [SCREENS]: { label: 'Screens', icon: 'book', blurb: 'Every screen by group, one press to open.', defaults: { w: 4, h: 20, minW: 3, minH: 6 } },
   // Create reads these words to pick one, and names its fields in the order they are said here.
   [NUMBERS]: { label: 'Numbers', icon: 'dashboard', blurb: 'Up to six figures about a list, each next to the whole market: how many, an average, the share that are.', defaults: { w: 7, h: 4, minW: 3, minH: 3 } },
   [GROUPS]: { label: 'Breakdown', icon: 'rows', blurb: 'A list by sector, theme, setup or any other group: how many in each, or an average or share of a second field.', defaults: { w: 6, h: 9, minW: 4, minH: 4 } },
@@ -40,6 +40,12 @@ export const TYPES = Object.freeze({
   ...Object.fromEntries(Object.entries(WIDGET_REGISTRY).map(([id, w]) => [id, w.defaults])),
   ...Object.fromEntries(Object.entries(SCREENER_WIDGETS).map(([id, w]) => [id, w.defaults])),
 })
+
+// A phone draws the Screener's own widgets, one at a time (phone/PhoneWorkspace.jsx): Charts' have a phone page each. Why a
+// stock is on the list is said with its chart, where the stock is.
+const ROW = Object.freeze({ w: 24, h: 1, minW: 24, minH: 1 })
+export const PHONE_TYPES = Object.freeze(Object.fromEntries(Object.keys(SCREENER_WIDGETS).filter(t => t !== WHY).map(t => [t, ROW])))
+export const typesFor = tier => (tier === 'phone' ? PHONE_TYPES : TYPES)
 
 export const typeName = type => SCREENER_WIDGETS[type]?.label || WIDGET_REGISTRY[type]?.labels?.header || 'Widget'
 export const typeMeta = type => (isScreenerType(type) ? SCREENER_WIDGETS[type] : { label: typeName(type), ...catalogMeta(type) })

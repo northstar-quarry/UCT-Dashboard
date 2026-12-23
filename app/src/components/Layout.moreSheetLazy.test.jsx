@@ -39,7 +39,7 @@ test('no source file imports MoreSheet statically (it would land back in the ent
     /(?:^|\n)\s*import\s[^;]*?from\s+['"][^'"]*\/MoreSheet(?:\.jsx)?['"]/.test(readFileSync(p, 'utf8')))
     .map((p) => relative(SRC, p))
   expect(offenders).toEqual([])
-  expect(readFileSync(join(SRC, 'components/mobile/moreDoor.js'), 'utf8')).toMatch(/lazyDoor\(\(\) => import\('\.\/MoreSheet'\)\)/)
+  expect(readFileSync(join(SRC, 'components/mobile/moreSheetDoor.js'), 'utf8')).toMatch(/lazyDoor\(\(\) => import\('\.\/MoreSheet'\)\)/)
 })
 
 const real = window.matchMedia
