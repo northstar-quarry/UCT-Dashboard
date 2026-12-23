@@ -1871,15 +1871,24 @@ def _et_wall_instant(d: date, minute_of_day: int) -> float:
 
 
 def bar_date_key(t, tf: Optional[str] = None) -> Optional[str]:
-    """⭐⭐ (2026-12-12) THE ONE RULE FOR WHAT A DAILY, WEEKLY OR MONTHLY BAR'S DATE IS: its ISO date, or, for a bar stamped
-    at MIDNIGHT UTC exactly, that UTC date (``api/index_bars.py`` keys a cash index's bars so). ``None`` for any other
+    """⭐⭐ (2026-12-12) THE ONE RULE FOR WHAT A DAILY, WEEKLY OR MONTHLY BAR'S DATE IS: its ISO date, the date a
+    ``YYYYMMDD`` int spells (how our store keys one), or, for a bar stamped at MIDNIGHT UTC exactly, that UTC date (``api/index_bars.py`` keys a cash index's bars so). ``None`` for any other
     ``t`` and on every intraday chart. Read as an instant, an index's Friday was Thursday evening in New York: every date
     field, and every alert on one, was a day early. MIRROR OF ``indicators.js::barDateKey``, which tells the rest."""
     if tf not in ("D", "W", "M") or isinstance(t, bool):
         return None
     if isinstance(t, str):
         return t if _ISO_DATE_RE.match(t) else None
-    if not isinstance(t, (int, float)) or not isfinite(float(t)) or float(t) % 86400 != 0:
+    if not isinstance(t, (int, float)) or not isfinite(float(t)):
+        return None
+    if isinstance(t, int) and 19000101 <= t <= 99991231:
+        # the store's own key, ``YYYYMMDD`` (`bars_sqlite`): what an alert and the nightly scan are handed. Never a
+        # midnight stamp too: a multiple of 86,400 ends in 00, and no day is 00
+        try:
+            return date(t // 10000, t // 100 % 100, t % 100).isoformat()
+        except ValueError:
+            pass
+    if float(t) % 86400 != 0:
         return None
     try:
         d = date(1970, 1, 1) + timedelta(days=int(t) // 86400)
@@ -1898,7 +1907,7 @@ def keeps_midnight_instants(bars, tf: Optional[str] = None) -> bool:
     days: List[int] = []
     for bar in bars or []:
         t = bar.get("t") if isinstance(bar, dict) else None
-        if isinstance(t, (bool, str)) or bar_date_key(t, tf) is None:
+        if isinstance(t, (bool, str)) or bar_date_key(t, tf) is None or float(t) % 86400 != 0:
             return False
         days.append(int(t) // 86400)
     held = {d for d in days if (d + 3) % 7 >= 5}              # 0 = Monday (1970-01-01 was a Thursday)

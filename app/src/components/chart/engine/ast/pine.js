@@ -145,6 +145,7 @@ import { barConstantTree } from './barConstant.js'
 // that `a.push` names a receiver `a`. One splitter, so this file and the object
 // pass cannot disagree about what a receiver is.
 import { splitMethodName } from './ufcs.js'
+import { pineSpellingTokens } from './pineSpelling.js'
 import {
   OBJECT_PROGRAM_VERSION, DEFAULT_OBJECT_LIMITS,
   FAMILY_PROPS as OBJECT_FAMILY_PROPS, CELL_PROPS as OBJECT_CELL_PROPS,
@@ -2015,6 +2016,9 @@ export const PINE_MATH_CONSTANTS = Object.freeze({
   // Math.E`, `pineBuiltinsUnit.test.js`). A constant depends on nothing, so it is not strict-gated,
   // for the reason `math.pi` gives above.
   'math.e': () => cNum(Math.E),
+  // ⭐ small built-ins — the golden ratio and its conjugate, at the reference's own digits (`math.phi`, `math.rphi`)
+  'math.phi': () => cNum(1.6180339887498948),
+  'math.rphi': () => cNum(0.6180339887498948),
   // ⭐ ENGINE 135 — THE KIND OF CHART A SCRIPT IS HANDED. This engine gives a script the stock's own candles whatever the
   // pane paints them as, which is what Pine calls a standard chart (`hist-check-50` x1, x3).
   'chart.is_standard': () => cNum(1),
@@ -4005,7 +4009,7 @@ export function lexPine(src) {
   // either lane's parser.
   const typed = stripTypeArguments(tokens)
   const v1Declared = pineV1Declared(typed, version)
-  return { tokens: legacyBarIndexTokens(typed, version, v1Declared), indents, version, v1Declared, lines, rawOffsetMap }
+  return { tokens: pineSpellingTokens(legacyBarIndexTokens(typed, version, v1Declared), version, v1Declared), indents, version, v1Declared, lines, rawOffsetMap }
 }
 
 // --------------------------------------------------------------------------- //
@@ -4059,6 +4063,12 @@ const danglesIntoNextLine = (tok) => {
   return (tok.kind === 'punct' || tok.kind === 'ident') && own(PINE_BINARY, tok.value)
 }
 
+/** ⭐ SMALL BUILT-INS — and the same fact from the other side: no statement BEGINS with an operator that needs a left operand, so
+ *  such a line is the rest of the one above, whatever its indent (`if a` / ` and b` / ` or c`, as published scripts wrap a
+ *  condition). `+` and `-` may begin an expression and `not` does, so they are not asked. */
+const NEEDS_LEFT = new Set(['and', 'or', '?', '*', '/', '%', '==', '!=', '<', '>', '<=', '>='])
+const continuesLineAbove = (tok) => (tok.kind === 'punct' || tok.kind === 'ident') && NEEDS_LEFT.has(tok.value)
+
 /**
  * Tokens → a TREE of statements: `{header, body, sub}` at every level.
  *
@@ -4093,7 +4103,7 @@ export function blockStatements(toks, indents, indent) {
       // statement open — it never opens one the indent rule had already closed
       // for a reason of its own.
       if (firstOnLine && depth === 0 && (ln <= indent || opened)
-        && !danglesIntoNextLine(last)) break
+        && !danglesIntoNextLine(last) && !continuesLineAbove(tok)) break
       header.push(tok)
       if (tok.kind === 'punct') {
         if (tok.value === '(' || tok.value === '[') depth += 1
@@ -8854,6 +8864,64 @@ function depthRefusalOf(name, maxDepth, sourcePath, tok) {
     locate(tok))
 }
 
+/** ⭐⭐ (engine 140) HOW MANY TERMS ONE NAME MAY COME TO, WRITTEN OUT IN FULL. A read of a name is replaced by its formula,
+ *  so a name that reads the one before it twice is twice as long, and a chain of flags and `var`s rewritten through
+ *  nested `if`s doubles at every link. ⚰️ MEASURED (a published market-structure script of 2,080 lines): 1,589 terms at
+ *  the first flag, 58,450 at the direction it sets, 467,852 four reads later, 1,146,778 for the two signals together,
+ *  and so on until the host's own `Set` ran out of room after 86 s, with a raw `RangeError` for an answer.
+ *  ⭐ ABOVE EVERY FORMULA A SCRIPT NEEDS: over the 476 committed scripts the longest one a chart saves is 12,141 terms and
+ *  the longest one built on the way to a drawn script is 53,812. Past the bound the name refuses, by name, and the
+ *  refusal says where the script can be drawn: the bar-by-bar run executes the statements and writes nothing out. */
+export const PINE_WRITTEN_OUT_MAX = 100000
+
+/** Does this tree come to more than `max` terms written out in full? A part used twice counts twice, and the count stops
+ *  at the bound, so a shared part that would never end is never walked past it. */
+function writtenOutPast(tree, max) {
+  let terms = 0
+  const stack = [tree]
+  while (stack.length) {
+    const node = stack.pop()
+    if (!node || typeof node !== 'object') continue
+    terms += 1
+    if (terms > max) return true
+    if (Array.isArray(node.args)) for (const a of node.args) stack.push(a)
+  }
+  return false
+}
+
+/** The names already found too long, or built from one that is, each with the `var` builds it was read inside
+ *  (`stateBuilds`: what a read answers depends on them). ⚰️ Measured: one flag was written out to 116,953 terms and
+ *  refused 64 times over, 20 s of 23.
+ *  A plain recurrence's marker is made anew at each read (`resolveBindingInner`'s `buildMarker`) and changes an answer
+ *  in one way only: its own past reads as `self` there and as the whole accumulator elsewhere. So where the past of no
+ *  script name was read (`pastReads`), any plain name's build is the same; where one was, only that name's.
+ *  Never served inside a call's frame, whose arguments are its own. */
+const WRITTEN_OUT_BEFORE = new WeakMap()
+function writtenOutBefore(bound, resolver) {
+  const held = bound && resolver.frames.length === 0 ? WRITTEN_OUT_BEFORE.get(bound) : undefined
+  const now = resolver.stateBuilds
+  const same = (x, y, past) => x === y || (!!x.plain && !!y.plain && (!past || x.plain === y.plain))
+  const hit = held && held.find(({ builds, past }) => builds.length === now.length && builds.every((x, i) => same(x, now[i], past)))
+  return hit || null
+}
+function noteWrittenOut(bound, resolver, { name, tok }, past) {
+  if (writtenOutBefore(bound, resolver)) return
+  if (!WRITTEN_OUT_BEFORE.has(bound)) WRITTEN_OUT_BEFORE.set(bound, [])
+  WRITTEN_OUT_BEFORE.get(bound).push({ builds: [...resolver.stateBuilds], past, name, tok })
+}
+
+function writtenOutRefusal(name, tok) {
+  // one template, no template inside it: the closure check's comment stripper loses its place at an escaped backtick there
+  const what = name ? '`' + name + '`' : 'an expression'
+  const refusal = new PineRefusal('pine:budget',
+    `${REFUSALS['pine:budget']} — ${what} is built from values that read each other over `
+    + 'and over, and the script\'s formulas grow too large to hold as one',
+    locate(tok))
+  refusal.route = 'runtime'
+  refusal.writtenOut = { name, tok }
+  return refusal
+}
+
 /** A V8 stack overflow — and ONLY that: a `RangeError` for a bad array length or
  *  an out-of-range `toFixed` is a real defect and must keep propagating.
  *  ⛔ NO REGEX HERE. With the stack nearly gone V8 cannot compile one, and it
@@ -9564,6 +9632,8 @@ export class Resolver {
      *  inside that name's own update and the whole accumulator offset a bar
      *  anywhere else; without this marker the two cannot be told apart. */
     this.buildingRecurrence = null
+    // how often the past of one of the script's own names was read (`plainRecurrence`): see `noteWrittenOut`
+    this.pastReads = 0
     /** The `var` accumulators being built RIGHT NOW, innermost last, keyed by
      *  the chain's SEED object (every binding of one `var` shares it — see
      *  `reassignState` and `foldIfChain`). Read only by `partialStateRead`. */
@@ -9952,10 +10022,17 @@ export class Resolver {
       this.depthTripped = true
       throw depthRefusalOf(name, this.maxDepth, this.sourcePath, tok)
     }
+    const tooLong = writtenOutBefore(bound, this)
+    if (tooLong) {
+      if (tooLong.past) this.pastReads += 1
+      throw writtenOutRefusal(tooLong.name, tooLong.tok)
+    }
+    const pastReads = this.pastReads
     this.depth += 1
     if (this.depth > this.peakDepth) this.peakDepth = this.depth
     try {
       const res = this.resolveBindingInner(bound, tok, name)
+      if (writtenOutPast(res, PINE_WRITTEN_OUT_MAX)) throw writtenOutRefusal(name, tok)
       // ⭐ C48 (object lane) — a `var` holding a call its block runs on only some
       // bars: the tree this read answers is noted with that block's guard, for the
       // object pass to carry beside the drawing (`buildObjectProgram`'s `stateRunSink`).
@@ -9980,6 +10057,7 @@ export class Resolver {
       // ⭐ C31 — a refusal reached THROUGH a binding made below a stepped-over
       // loop says so (`markAfterLoop`); only the object lane's `rtAdmits` reads it.
       if (bound && bound.afterLoop && err && typeof err === 'object') err.afterLoop = true
+      if (bound && err && err.writtenOut) noteWrittenOut(bound, this, err.writtenOut, this.pastReads !== pastReads)
       throw err
     } finally { this.depth -= 1 }
   }
@@ -12168,6 +12246,7 @@ export class Resolver {
     const sizeTest = member === 'sizeAtLeast' || member === 'sizeBelow'
     if (!WINDOW_READ_MEMBERS.has(member) && !sizeTest && member !== 'slot' && member !== 'sizePrev'
         && member !== 'addRan') throw refuse(`\`array.${member}\` of one is not folded`)
+    if ((member === 'min' || member === 'max') && args.length > 1) throw nthRefusal(member, at)
     if (!w.env) throw refuse('it is read before the statement that fills it')
     // ⭐⭐ C32 — A WINDOW WIDER THAN `MAX_WINDOW_CAP` (`arrayWindows.js`,
     // `sizeOnly`) is read for its LENGTH only: every other read would unroll its
@@ -12457,6 +12536,9 @@ export class Resolver {
 
   resolveVectorRead(name, node) {
     const member = name.slice('array.'.length)
+    // ⚰️ SMALL BUILT-INS — `array.min(id, nth)` (`nth =` too) was folded as `array.min(id)`: the smallest drawn for the second
+    // smallest. The run sorts (`runtime/collections.js::nthOf`); this lane says so.
+    if ((member === 'min' || member === 'max') && (node.args || []).length > 1) throw nthRefusal(member, locate(node.tok))
     const args = (node.args || []).filter((a) => !a.name)
       .map((a) => (a && a.value !== undefined ? a.value : a))
     // ⚠️ THE ARGUMENT IS A `name` NODE AT THIS POINT, NOT A `bound` ONE — the
@@ -13376,6 +13458,7 @@ export class Resolver {
   plainRecurrence(node, tok) {
     if (!(node.n >= 1) || !node.arg || node.arg.type !== 'name') return null
     const name = node.arg.name
+    if (this.env.has(name)) this.pastReads += 1
     // ⭐ A PLAIN SELF-REFERENCE REACHES HERE TOO. `buildingRecurrence` is set for
     // both spellings, so `x[1]` inside the update emits `self` through this one
     // rule rather than a second copy of it. The `mutated` half stays because
@@ -19785,8 +19868,11 @@ function reassignedNames(tokens) {
  *  `table = ohlc4` all compiled on TradingView and drew the plot that reads them. A namespace with the same head
  *  word (`box.new`, `line.new`, `color.new` beside `color`, W10) is one dotted identifier, so it stays the
  *  namespace. Rail: `vendorHarness.c45TypeWordNames.test.js`.
- *  ⛔ ONLY what a capture shows: `array`, `matrix`, `map`, `polyline`, `linefill` as a name keep refusing. */
-const TYPE_WORDS_BINDABLE = Object.freeze(new Set(['color', 'float', 'int', 'bool', 'string', 'line', 'label', 'box', 'table']))
+ *  ⛔ ONLY what a witness shows: `array`, `polyline`, `linefill` as a name keep refusing. */
+const TYPE_WORDS_BINDABLE = Object.freeze(new Set(['color', 'float', 'int', 'bool', 'string', 'line', 'label', 'box', 'table',
+  // ⭐ small built-ins — and three more that published scripts bind (`int[] map = …`, `string matrix = …`, v4 `input = input(…)`):
+  // TradingView publishes a script only once it compiles. `array`, `polyline` and `linefill` have no such witness.
+  'map', 'matrix', 'input']))
 
 /** The name a declaration binds — the identifier immediately before the `=`,
  *  unless that identifier is one of Pine's type words (`float x = 0.0`, where the
@@ -19798,7 +19884,9 @@ export function boundName(toks, eqIndex) {
   if (!tok || tok.kind !== 'ident') return null
   if (TYPE_WORDS.has(tok.value)) {
     // ⭐ ENGINE 135 — and one standing AFTER its type is the name too (`color color = na`, a published script's)
-    const typed = eqIndex >= 2 && toks[eqIndex - 2].kind === 'ident' && TYPE_WORDS_BINDABLE.has(toks[eqIndex - 2].value)
+    // (`int[] map = …` too: the type is `int[]`)
+    const typed = eqIndex >= 2 && ((toks[eqIndex - 2].kind === 'ident' && TYPE_WORDS_BINDABLE.has(toks[eqIndex - 2].value))
+      || (isPunct(toks[eqIndex - 2], ']') && isPunct(toks[eqIndex - 3], '[')))
     return (eqIndex === 1 || typed) && TYPE_WORDS_BINDABLE.has(tok.value) ? tok : null
   }
   return tok
@@ -21341,6 +21429,9 @@ function userArrayWriters(stmts) {
  *  no drawing call), declared once and not also a plain function. name →
  *  `{ name, params, body }`; the object pass inlines one at `recv.m(…)`
  *  (`Resolver.inlineReadMethod`). Anything else keeps the refusal it had. */
+/** SMALL BUILT-INS — a reduction asked for its nth value: this lane keeps no sorted list. */
+const nthRefusal = (member, at) => new PineRefusal('pine:collection',
+  `${REFUSALS['pine:collection']} — \`array.${member}(id, nth)\` asks for the nth ${member === 'min' ? 'smallest' : 'largest'} value, which needs the list sorted`, at)
 /** ⭐ C11c — the window reductions the object pass folds (`resolveWindowRead`). */
 const REDUCTION_MEMBERS = new Set(['max', 'min', 'sum', 'avg'])
 /** ⭐ C43 — the reads served BETWEEN a window's add and its removal, with the
@@ -21632,15 +21723,16 @@ export function functionParams(toks, arrow) {
  *  exact only for a value that cannot depend on where it is read:
  *    · a literal: a number (or `-number`), a quoted string, `true`, `false`,
  *      `na`, a `#hex` colour;
- *    · a dotted built-in constant (`color.red`, `label.style_label_down`) — a
- *      dotted name no script can bind;
+ *    · a dotted built-in name (`color.red`, `label.style_label_down`, `timeframe.period`,
+ *      `syminfo.timezone`) — a dotted name no script can bind, one value wherever it is read;
  *    · one of Pine's built-in bar series (`BAR_SERIES_DEFAULTS`) — the series
  *      the body would read, with its own history. ⛔ Each lane refuses it by name
  *      where the script binds that name to something else.
  *  ⛔ Anything else (`len = other`, a call, an expression, `1 + 1`) is not this
  *  shape and the header keeps the refusal it had. */
-export const BAR_SERIES_DEFAULTS = new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'hlcc4', 'time', 'time_close', 'bar_index'])
-const DEFAULT_CONSTANT_FAMILY = /^(color|display|shape|location|size|position|text|xloc|yloc|extend|line|label|plot|hline|font|order|currency|scale|format)\.[a-z_]+$/
+export const BAR_SERIES_DEFAULTS = new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'hlcc4', 'time', 'time_close', 'bar_index',
+  'last_bar_time', 'last_bar_index'])
+const DEFAULT_CONSTANT_FAMILY = /^(color|display|shape|location|size|position|text|xloc|yloc|extend|line|label|plot|hline|font|order|currency|scale|format|alert|syminfo|timeframe|chart|barstate|barmerge|math)\.[a-z_]+$/
 export function paramDefaultShapeOk(rest) {
   const one = rest.length === 1 ? rest[0] : null
   return !!((one && (one.kind === 'number' || one.kind === 'string' || one.kind === 'colour'
@@ -31461,7 +31553,9 @@ export function translatePine(source, opts = {}) {
 function newParamMint(tokens, opts) {
   // ⭐ L1 — the script's OWN tokens: a linked library adds no input call, and its
   // tokens must never change which frozen entry this script is.
-  const own = tokens.unlinked || tokens
+  // ⭐ and as WRITTEN: a spelling read as a later one (`pineSpelling.js`) is still the script whose settings were saved
+  const lexed = tokens.unlinked || tokens
+  const own = lexed.written || lexed
   const sites = inputCallSites(own)
   const ordinalAt = new Map()
   sites.forEach((site, i) => ordinalAt.set(`${site.line}:${site.column}`, i + 1))

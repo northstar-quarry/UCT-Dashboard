@@ -423,6 +423,9 @@ function runTickText(v, tick) {
 const num6 = ['number', 'number', 'number', 'number', 'number', 'number']
 export const CLOCK_TEXT_FNS = Object.freeze({
   'timestamp/zone': { args: ['string', ...num6], returns: 'number', fn: (z, y, mo, d, h, mi, s) => timestampMs(z, y, mo, d, h, mi, s) },
+  // (engine 141) a length of 0 stops the script where the call runs, and only there (`Hist Check 68`: in an arm not taken it raises nothing)
+  'length/zero': { args: ['string'], returns: 'number',
+    fn: (name) => { throw new PineRuntimeError(`Invalid value of the 'length' argument (0) in the '${name}' function. It must be > 0. TradingView stops the script here too`) } },
   // (engine 139) the timeframe's text, which clock, what this chart does not answer (`{code: why}` as JSON), then a value per `PICKED_TFS`
   'time/picked': { args: ['string', 'string', 'string', ...PICKED_TFS.map(() => 'number')], returns: 'number',
     fn: (text, name, missing, ...values) => {
@@ -441,6 +444,18 @@ export const CLOCK_TEXT_FNS = Object.freeze({
   ...Object.fromEntries(INSTANT_FIELDS.map((f) => [`${f}/instant`, {
     args: ['number', 'string'], returns: 'number', fn: (t, z) => instantField(f, t, z),
   }])),
+  // ⭐⭐ SMALL BUILT-INS — the week of the year is ISO 8601's: Monday weeks, week 1 the one that holds the year's first Thursday,
+  // on the zone's calendar (`vw-bi-weekofyear-spy-1d-2026-11-19`: 8,511 bars and all five of its columns).
+  'weekofyear/instant': {
+    args: ['number', 'string'], returns: 'number',
+    fn: (t, z) => {
+      const [y, m, d] = ['year', 'month', 'dayofmonth'].map((f) => instantField(f, t, z))
+      if (!Number.isFinite(y)) return NaN
+      const day = Date.UTC(y, m - 1, d) / 86400000
+      const thursday = day - ((day + 3) % 7) + 3 // 1970-01-01, day 0, was a Thursday
+      return Math.floor((thursday - Date.UTC(new Date(thursday * 86400000).getUTCFullYear(), 0, 1) / 86400000) / 7) + 1
+    },
+  },
 })
 
 /** Every text op the VM can execute: the shared table plus the run-only ones. */

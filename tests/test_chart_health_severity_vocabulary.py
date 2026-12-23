@@ -145,8 +145,10 @@ SINK_FUNCTION = "emit"
 #: `screener_history_{kind}:<day>`, a literal "warning"; 2a23bb3b70 (2026-12-09, the split check) `split_auto:<day>`, a
 #: COMPUTED severity (critical when on, else warning). And this commit's: `api/services/chart_field_digest.py::_send`,
 #: a literal "warning" under `chart_field_digest_under_target:<day>` (ROADMAP-100 P1; a warning never pages).
+#: 2026-12-23: 33/30 -> 33/29. No site went: `screener_nightly_missing:<day>` (api/main.py) became COMPUTED, critical on the
+#: last call of the morning and a warning before it.
 EXPECTED_EMIT_SITES = 33
-EXPECTED_LITERAL_SEVERITY_SITES = 30
+EXPECTED_LITERAL_SEVERITY_SITES = 29
 
 #: The sites the OLD name-literal matcher could not see, `(relpath, key,
 #: severity)`, WITHOUT line numbers — a pinned line number is the drift this

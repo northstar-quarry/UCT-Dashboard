@@ -9,7 +9,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 
-import TwtPanel, { countText, TWT_SHOWN, tweetRows, tweetsUrl } from './TwtPanel'
+import TwtPanel, { countText, popularUrl, TWT_SHOWN, tweetRows, tweetsUrl } from './TwtPanel'
 import { BY_CODE, variantFor } from '../functions'
 import { PANEL_IMPORTERS } from '../panels'
 import parseCommand from '../parseCommand'
@@ -99,6 +99,43 @@ describe('TwtPanel', () => {
     render(<TwtPanel sym={null} />)
     expect(screen.getByText('TWT needs a ticker.')).toBeTruthy()
     expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('Popular on X', () => {
+  const pop = (state, posts = []) => ({ [popularUrl('ZZZ')]: { state, posts } })
+
+  it('fills in a stock our own accounts never mention, labelled as public posts', async () => {
+    serve({ [tweetsUrl('ZZZ')]: [], ...pop('ok', [T('7', 1_790_000_000, '$ZZZ wins FDA approval', { author_handle: 'someone' })]) })
+    renderPanel('ZZZ')
+    const box = await screen.findByTestId('terminal-twt-popular')
+    expect(within(box).getByTestId('terminal-twt-popular-7').textContent).toContain('@someone')
+    expect(box.textContent).toContain('Written by the public, not by UCT')
+    expect(screen.getByTestId('terminal-twt-empty')).toBeTruthy()
+  })
+
+  it('a post already in the list above is not shown twice', async () => {
+    serve({ [tweetsUrl('ZZZ')]: POSTS, ...pop('ok', [POSTS[0], T('8', 1_790_000_000, '$ZZZ other')]) })
+    renderPanel('ZZZ')
+    expect(await screen.findByTestId('terminal-twt-popular-8')).toBeTruthy()
+    expect(screen.queryByTestId('terminal-twt-popular-1')).toBeNull()
+  })
+
+  it.each([['ok', 'No widely shared posts'], ['limit', 'limit for today'], ['failed', 'not the same as no posts']])('%s with nothing to show says why', async (state, text) => {
+    serve({ [tweetsUrl('ZZZ')]: [], ...pop(state) })
+    renderPanel('ZZZ')
+    const box = await screen.findByTestId('terminal-twt-popular')
+    expect(box.textContent).toContain(text)
+    if (state !== 'ok') expect(box.textContent).not.toContain('No widely shared posts')
+  })
+
+  it('switched off on the server, the panel looks as it did before', async () => {
+    serve({ [tweetsUrl('ZZZ')]: [], ...pop('off') })
+    renderPanel('ZZZ')
+    await screen.findByTestId('terminal-twt-empty')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(globalThis.fetch).toHaveBeenCalledWith(popularUrl('ZZZ'), undefined)
+    expect(screen.queryByTestId('terminal-twt-popular')).toBeNull()
   })
 })
 

@@ -3837,7 +3837,7 @@ _CLOSED_VALUES = {
     "alert_sound": frozenset(("on", "off")),
     "alert_sound_type": frozenset(_ALERT_SOUNDS),
     # the ids in `app/src/lib/displayPrefs.js` UPDOWN_PALETTES (re-derived by tests/test_preference_value_validation.py)
-    "updown_colors": frozenset(("green-red", "blue-orange")),
+    "updown_colors": frozenset(("green-red", "blue-orange", "red-green")),
     "privacy_mode": frozenset(("on", "off")),
 }
 

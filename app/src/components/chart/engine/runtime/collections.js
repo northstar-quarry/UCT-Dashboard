@@ -27,7 +27,7 @@
 import { buildMapFns, isMap, MAP_WRITES, ruleVersion } from './maps.js'
 import { RuntimeLimitError } from './limits.js'
 import { isDrawingHandle } from './handles.js'
-import { isUdtRecord } from './records.js'
+import { fieldGet, isUdtRecord } from './records.js'
 import { pineEq } from '../pineCompare.js'
 import { buildMatrixFns, isMatrix, MATRIX_WRITES } from './matrices.js'
 
@@ -329,6 +329,39 @@ const realsOf = (arr, what) => {
   return xs
 }
 
+/** ⭐⭐ ENGINE 141 — `array.min(id, nth)` / `array.max(id, nth)`: "The nth smallest value to return, where zero is the
+ *  smallest" (the reference; the mirror sentence for `array.max`). Read on NYSE:RDDT, `Hist Check 67`, over
+ *  `array.from(5.0, na, 1.0, 3.0, 3.0)`: an `na` element is no value and equal ones count one by one (0, 2, 3 → 1, 3, 5);
+ *  an `nth` past the values and inside the array is the last value (4 → 5); `na` is 0; one outside the ARRAY (-1, 5) stops
+ *  the script. ⛔ A fractional `nth`, and any in an empty array, are not read: stopped by name. */
+const nthOf = (arr, xs, nth, what, order) => {
+  const n = Number.isNaN(nth) ? 0 : nth
+  if (!arr.length || !Number.isInteger(n)) {
+    throw new CollectionError(`${what} asked for number ${nth} of an array of ${arr.length}: what TradingView answers there is not measured`)
+  }
+  if (n < 0 || n >= arr.length) {
+    throw new CollectionError(`In '${what}()' function. Index ${n} is out of bounds, array size is ${arr.length}. TradingView stops the script here too`)
+  }
+  return xs.length ? [...xs].sort(order)[Math.min(n, xs.length - 1)] : NaN
+}
+
+/** ⭐⭐ ENGINE 141 — `array.sort(id, order, sort_field)` over objects of a user type (`hist-check-66`: ids 1 to 8 with the values
+ *  5, 3, 5, na, 3, 9, na, 5 come out 25138647 ascending, 47613825 descending): equal values keep the order they had, both
+ *  ways; `na` is last ascending and first descending. ⛔ A field of text is not read: stopped by name. */
+const sortByField = (arr, desc, field, budget) => {
+  const what = `array.sort by \`${field}\``
+  const keys = arr.map((r) => {
+    const v = fieldGet(r, field)
+    if (typeof v !== 'number') throw unpinned(`${what}, a field that is no number`)
+    return Number.isNaN(v) ? Infinity : v
+  })
+  if (arr.some((r, i) => keys[i] === Infinity && !Number.isNaN(fieldGet(r, field)))) throw unpinned(`${what}, over an infinite value`)
+  budget.charge('ARRAY_OPERATIONS', Math.max(1, arr.length))
+  const at = arr.map((_, i) => i).sort((i, j) => (keys[i] === keys[j] ? i - j : (keys[i] < keys[j]) === desc ? 1 : -1))
+  const was = arr.slice()
+  for (let i = 0; i < at.length; i += 1) arr[i] = was[at[i]]
+}
+
 /** ⭐⭐ C18 — A REDUCTION OF AN EMPTY ARRAY, UNDER A CALLER'S PROBE.
  *
  *  What Pine answers for `array.avg` & co. of an EMPTY array is not measured —
@@ -484,18 +517,20 @@ const C11_MEMBERS = {
     },
   },
   'array.max': {
-    args: ['array'], returns: 'number',
+    args: ['array', 'number'], returns: 'number', minArgs: 1, maxArgs: 2,
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[0].length)
       const xs = realsOf(a[0], 'array.max')
+      if (a.length > 1) return nthOf(a[0], xs, a[1], 'array.max', (p, q) => q - p)
       return xs.length ? xs.reduce((m, v) => (v > m ? v : m), -Infinity) : NaN
     },
   },
   'array.min': {
-    args: ['array'], returns: 'number',
+    args: ['array', 'number'], returns: 'number', minArgs: 1, maxArgs: 2,
     fn: (a, budget) => {
       budget.charge('ARRAY_OPERATIONS', a[0].length)
       const xs = realsOf(a[0], 'array.min')
+      if (a.length > 1) return nthOf(a[0], xs, a[1], 'array.min', (p, q) => p - q)
       return xs.length ? xs.reduce((m, v) => (v < m ? v : m), Infinity) : NaN
     },
   },
@@ -1015,10 +1050,11 @@ const W6T5_MEMBERS = {
     },
   },
   'array.sort': {
-    args: ['array', 'string'], returns: 'void', minArgs: 1, maxArgs: 2,
+    args: ['array', 'string', 'string'], returns: 'void', minArgs: 1, maxArgs: 3,
     fn: (a, budget) => {
       const arr = guardSliceWrite(a[0], 'array.sort')
       const desc = orderArg(a, 1, 'array.sort') === 'descending'
+      if (a.length > 2) { sortByField(arr, desc, a[2], budget); return }
       for (const v of arr) {
         if (typeof v === 'string') throw unpinned('array.sort over text (codepoint or locale order, and case)')
       }

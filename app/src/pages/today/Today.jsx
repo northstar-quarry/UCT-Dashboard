@@ -18,7 +18,7 @@ import { useFlagged } from '../../hooks/useFlagged'
 import useRealtimePrices from '../../hooks/useRealtimePrices'
 import { USER_LISTS_URL, userListsFetcher, userListRows } from '../../hooks/useUserTickerSet'
 import jsonFetcher from '../../utils/jsonFetcher'
-import { timeAgoShort } from '../../utils/timeAgo'
+import { relativeTime } from '../../lib/presentation/relativeTime'
 import { safeInternalPath } from '../../utils/safeInternalPath'
 import { renderInlineMarkdown } from '../../lib/inlineMarkdown'
 import { topPickSyms } from '../setupFeedback'
@@ -166,7 +166,7 @@ function AlertsWidget() {
                       <span className={`${styles.rowTitle} ${!x.read ? styles.unread : ''}`}>{renderInlineMarkdown(x.title)}</span>
                       {x.message && <span className={styles.rowSub}>{renderInlineMarkdown(x.message)}</span>}
                     </span>
-                    {x.created_at && <span className={styles.rowMeta}>{timeAgoShort(x.created_at)}</span>}
+                    {x.created_at && <span className={styles.rowMeta}>{relativeTime(x.created_at)}</span>}
                   </button>
                 </li>
               )

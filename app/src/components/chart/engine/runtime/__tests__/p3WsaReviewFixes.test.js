@@ -352,10 +352,17 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
   // indentation length except multiples of four") each arm is ONE expression, `close > open`.
   // The pane now joins them (`wrappedArmOf`) and reads that whole value, never the `close`
   // alone this rail guarded against. The object door keeps master's refusal.
-  it('⛔⛔ re-review 4: standalone `plot(f("a"))` over continued C47 arms is refused (object door)', () => {
+  // ⭐ small built-ins — a line that begins with `>` is the rest of the line above in the statement tree itself, so the object
+  // door reads the arm whole as well (it refused before: it saw `close`, then a line with no left side)
+  it('⭐ re-review 4: `plot(f("a"))` over continued C47 arms is the one-line arms at the object door too', () => {
+    const oneLine = 'f(simple string m) =>\n    switch m\n        "a" => close > open\n        "b" => open > close\n'
+    const at = { objectDoor: true, objectTrees: [], objectTreesAt: [] }
     for (const head of [v5, v6]) {
-      const b = build(`${head}${C47_CONTINUED}plot(f("a"))\n`, { objectDoor: true, objectTrees: [], objectTreesAt: [] })
-      expect(b.ok, 'expected a refusal').toBe(false)
+      const [split, whole] = [C47_CONTINUED, oneLine].map((f) => build(`${head}${f}plot(f("a"))\n`, at))
+      expect(split.ok, 'read').toBe(true)
+      const said = (b) => JSON.stringify(b.ir, (k, v) => (['at', 'line', 'column', 'source', 'tok', 'pos', 'span'].includes(k) ? undefined : v))
+      expect(said(split).length).toBeGreaterThan(200)
+      expect(said(split)).toBe(said(whole))
     }
   })
   it('⭐ W34-I6a: on the pane, continued C47 arms read as the whole wrapped expression (equals one-line arms)', () => {
@@ -400,7 +407,7 @@ describe('M3 — Pine 6 `bool` is never `na`', () => {
   // ⛔ re-review 3 rails (b) — EVERY definition of a name must be numeric
   it('⛔⛔ re-review 3 (b): a numeric overload beside a bool overload of the same name refuses', () => {
     const r = refusalOf(`${v6}f(float v) => v * 2\nf(bool v) => v and close > 0\nx = if close > 104\n    f(close > open)\nplot(x ? 1 : 0)\n`)
-    expect(r.message).toMatch(/v6 bool is never `na`/)
+    expect(r.message).toMatch(/`f` is defined twice/) // (small built-ins: refused for what it is, not for the block it is in)
   })
   // ⛔ re-review 3 rails (c) — a function ending in a block whose arms are bools
   it('⛔⛔ re-review 3 (c): a function whose body ends in an `if` with bool arms is a bool', () => {

@@ -126,6 +126,21 @@ export function chooseMainChart(layout, defaultWidgetIdRaw, key) {
   return [key, ...chosenChartKeys(defaultWidgetIdRaw).filter((k) => !slotOfKey(hosts, k))].slice(0, MAX_CHOICES)
 }
 
+// The chart the member CHOSE on this board (never the fallback): `{ id, settings }`, id = its ChartWidget's id and
+// settings null while it has none of its own. null when nothing on this board was chosen.
+export function chosenMainChart(layout, defaultWidgetIdRaw) {
+  try {
+    const hosts = chartHosts(parseWidgets(layout) || [])
+    const key = chosenChartKeys(defaultWidgetIdRaw).find((k) => slotOfKey(hosts, k))
+    if (!key) return null
+    const at = slotOfKey(hosts, key)
+    const host = hostAt(hosts, at)
+    return { id: host.id, settings: at.empty ? null : at.tabIndex == null ? host.opts.settings : host.opts.chartTabs[at.tabIndex].settings }
+  } catch {
+    return null
+  }
+}
+
 // Deterministic own-chart resolution over the raw layout pref. Returns the RAW, unmerged blob that
 // won (or null). Derived from locateOwnChartSettings — the order lives there only.
 export function resolveOwnChartSettingsSource(workspaceLayoutRaw, defaultWidgetIdRaw) {
