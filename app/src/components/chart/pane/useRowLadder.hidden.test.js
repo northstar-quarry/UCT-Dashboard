@@ -72,6 +72,7 @@ describe('useRowLadder on a hidden layer', () => {
     expect(result.current).toBe(2)
     reads = 0
     expect(owedFitStats().onShow).toBe(0)
+    frames = []   // (the owed batch's own after-frame request: another path)
     await act(async () => { show(); await Promise.resolve() })
     // ⚡ (2026-12-23, R2a) the show's microtask reads once and takes ONE step; the step's re-read waits for the show's
     // frame (a forced layout of the board inside the press's task otherwise), which steps on before its paint
