@@ -10,15 +10,14 @@ import { isMobileApp, onAppResume } from '../lib/nativeBridge'
 import { MQ } from '../styles/breakpoints'
 
 const touchTier = () => { try { return window.matchMedia(MQ.touchDown).matches } catch { return false } }
-// The shared quote store polls on visibilitychange by itself; a native resume alone may not fire one, so ask it. A
-// dynamic import: the store is already loaded wherever quotes are on screen, and nothing is fetched for it here.
-const pollQuotes = () => { import('../hooks/livePriceStore').then((m) => m.pollNow()).catch(() => {}) }
+// Quotes: the shared store (hooks/livePriceStore.js) polls at once on visibilitychange and every few seconds while
+// visible, so it is not asked here (a dynamic import of it cost the Notebook first open ~400 B in Vite's preload map).
 
 export default function ResumeRevalidate() {
   const { mutate } = useSWRConfig()
   useEffect(() => {
     if (!isMobileApp() && !touchTier()) return undefined
-    return createResumeRevalidator({ revalidate: () => mutate(isResumeKey), pollQuotes, onResume: onAppResume })
+    return createResumeRevalidator({ revalidate: () => mutate(isResumeKey), onResume: onAppResume })
   }, [mutate])
   return null
 }
