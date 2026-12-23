@@ -269,25 +269,40 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
 
 
 def daily_raw_column(field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]], chart_tf: Any,
-                     newest_final: bool, sym_bars: Optional[List[Mapping[str, Any]]] = None) -> List[Any]:
-    """⭐⭐ (2026-12-20, SEC-06) one ``|D|<field>|raw`` answer, for every server lane that holds the daily bars (the alert
-    lane, the door's self-check): each field one value per DAILY bar (``time`` in ms, ``_ms``), ``index`` per chart bar
-    the day it is inside, -1 where that day is not held (``scriptColumns.js``, the twin). (2026-12-22) ``sym_bars``: another
-    symbol's daily bars, the arrays then ITS rows and ``index`` its row of that day, -1 on a day it did not trade."""
+                     newest_final: bool) -> List[Any]:
+    """⭐⭐ (2026-12-20, SEC-06) one ``|D|<field>|raw`` answer on one set of daily bars, as the chart holds them (the door's
+    self-check; an alert's bars each stand in their own day so far, ``daily_raw_walk``): each field one value per DAILY bar
+    (``time`` in ms, ``_ms``), ``index`` per chart bar the day it is inside, -1 where that day is not held
+    (``scriptColumns.js``, the twin)."""
     from api.services import ast_interpret
     if field == "index":
         at, _stale = ast_interpret.daily_read_placement(list(frame_bars), list(chart_bars), chart_tf, newest_final, inside=True)
-        if sym_bars is not None:
-            row_on = {ast_interpret._iso_day(r.get("t")): j for j, r in enumerate(sym_bars)}
-            return [row_on.get(ast_interpret._iso_day(frame_bars[j].get("t")), -1) if isinstance(j, int) and j >= 0 else -1
-                    for j in at]
         return [j if isinstance(j, int) and j >= 0 else -1 for j in at]
     short = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}.get(field)
     out: List[Any] = []
-    for r in (frame_bars if sym_bars is None else sym_bars):
+    for r in frame_bars:
         x = _ms(r.get("t")) if field == "time" else r.get(short)
         out.append(x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None)
     return out
+
+
+def daily_raw_walk(field: str, days: List[Mapping[str, Any]], bars: List[Mapping[str, Any]]) -> Dict[str, Any]:
+    """⭐⭐⭐ (2026-12-22) one ``|D|<field>|raw`` answer for the ALERT lane, where each bar walks the days as they stood when it
+    closed. ``days``: the finished ones, of the alert's symbol or of another it reads; the newest of ``bars`` is inside a day
+    after them, which has a place at the end with its date and no price. ``index`` is the place of each bar's own day (-1 where
+    it is not held) and carries ``ends``, how many days came before that day: the prelude (``__dvDaysAt``) ends the arrays
+    there and fills the bar's own place with the day so far THROUGH THAT BAR, the values its ``daily.close`` reads.
+    ⚰️ With the finished days alone every bar of today had index -1, and an alert on a by-hand ATR of the daily bars was
+    silent all session. ⛔ Never a price of today in the array itself: it would be the newest bar's, on every bar (look-ahead)."""
+    from bisect import bisect_left
+
+    from api.services.ast_interpret import _et_date_of
+    today = _et_date_of(bars[-1].get("t")) if bars else None
+    if field != "index":
+        return {"v": daily_raw_column(field, days, [], None, True) + [_ms(today) if field == "time" else None]}
+    held = [_et_date_of(r.get("t")) or "" for r in days] + [today or ""]
+    ends = [bisect_left(held, _et_date_of(b.get("t")) or "") for b in bars]
+    return {"v": [j if held[j] == _et_date_of(b.get("t")) else -1 for j, b in zip(ends, bars)], "ends": ends}
 
 
 def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
@@ -759,7 +774,8 @@ def chart_ticker(sym: Any) -> str:
 
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
-        raw_drawings: bool = False, ticker: Optional[str] = None) -> Dict[str, Any]:
+        raw_drawings: bool = False, ticker: Optional[str] = None, max_bars: Optional[int] = None,
+        time_limit_s: Optional[float] = None) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``"dropped"`` (2026-12-22): ``{kind: how many}``, the drawings missing because newer ones of their kind took their place.
@@ -770,12 +786,16 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     every run under the same limits. A read the reader refuses (or one the script did not declare) stops the run under
     its own guard. ``data_columns`` (2026-12-01): ``{id: [value|None per bar]}``, each declared UCT data read as the formula lane
     computed it on these bars (``bar.data``). ``ticker`` (2026-12-21): the symbol these bars are of, read by the script as
-    ``bar.ticker`` (`chart_ticker`, the chart's own spelling); without one ``bar.ticker`` is ''. Raises ``ScriptRefused``
-    by name."""
+    ``bar.ticker`` (`chart_ticker`, the chart's own spelling); without one ``bar.ticker`` is ''. ``max_bars`` (2026-12-22,
+    `door_chart_depth`): a run as deep as a member's chart loads, past ``MAX_BARS``, given the memory the chart's worker
+    gives a run that long (`scriptLimits.js::limitsFor`); ``time_limit_s``: a shorter clock for it. Without them nothing
+    changes. Raises ``ScriptRefused`` by name."""
     import quickjs
     if not isinstance(source, str) or not source.strip():
         raise ScriptRefused(GUARD_RUN, "the indicator has no source")
-    rows = list(bars or [])[-MAX_BARS:]
+    rows = list(bars or [])[-max(MAX_BARS, int(max_bars or 0)):]
+    memory = MEMORY_BYTES + 8192 * max(0, len(rows) - MAX_BARS)
+    clock = time_limit_s if time_limit_s and 0 < time_limit_s < TIME_LIMIT_S else TIME_LIMIT_S
     supplied = None
     allowed: List[str] = []
     if reads is not None and callable(reads.get("read")):
@@ -797,7 +817,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
         if not isinstance(ans, Mapping) or not isinstance(ans.get("v"), list):
             raise ScriptRefused(str((ans or {}).get("guard") or GUARD_RUN),
                                 str((ans or {}).get("message") or f"the read {key} could not be computed")[:300])
-        data[key] = {"v": ans["v"]}
+        data[key] = {"v": ans["v"], **({"ends": ans["ends"]} if isinstance(ans.get("ends"), list) else {})}
 
     payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
                "inputs": dict(inputs or {}), "caps": drawing_caps(),
@@ -810,8 +830,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                 if key not in data:
                     supply(key)
         ctx = quickjs.Context()
-        ctx.set_memory_limit(MEMORY_BYTES)
-        ctx.set_time_limit(TIME_LIMIT_S)
+        ctx.set_memory_limit(memory)
+        ctx.set_time_limit(clock)
         failure = None
         out = None
         try:

@@ -116,6 +116,14 @@ def test_the_worker_side_readers_go_through_the_one_source(authdb, r2, monkeypat
     assert bars_prewarm._collect_watchlist_and_tag_tickers() == {"ONLYR2"}
 
 
+def test_the_warm_never_asks_a_provider_for_our_own_symbols(monkeypatch):
+    """Theme indexes and breadth symbols sit in members' lists; no provider has them (2026-12-22)."""
+    from api.services import bars_prewarm, member_list
+    held = {"AAPL", "BRK.B", "UCTT", "SPY", "$IDX:STAPLES", "$IDX:3D-PRINTING", "UCTA50"}
+    monkeypatch.setattr(member_list, "member_symbols", lambda: set(held))
+    assert bars_prewarm._collect_watchlist_and_tag_tickers() == {"AAPL", "BRK.B", "UCTT", "SPY"}
+
+
 def test_no_worker_side_module_reads_the_member_tables_itself():
     """ONE source: the member tables are named only by member_list among the worker's warmers."""
     for rel in ("api/services/bars_prewarm.py", "api/services/deep_history_warm.py"):

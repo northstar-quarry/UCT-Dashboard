@@ -546,14 +546,17 @@ def apply_flagged_ops(user_id: str, add: list[str], remove: list[str]) -> dict:
             conn.executemany("DELETE FROM watchlist_items WHERE id = ?", to_delete)
         seen = set()
         to_add = []
+        nxt = _flagged_next_order(current_items)
         for sym in add_syms:
             if sym in server_syms or sym in seen:
                 continue
             seen.add(sym)
-            to_add.append((str(uuid.uuid4())[:12], wl_id, sym, ""))
+            to_add.append((str(uuid.uuid4())[:12], wl_id, sym, "", nxt))
+            if nxt:
+                nxt += 1
         if to_add:
             conn.executemany(
-                "INSERT INTO watchlist_items (id, watchlist_id, sym, notes) VALUES (?,?,?,?)", to_add
+                "INSERT INTO watchlist_items (id, watchlist_id, sym, notes, sort_order) VALUES (?,?,?,?,?)", to_add
             )
         wl = dict(row)
         if to_add or to_delete:
@@ -561,6 +564,54 @@ def apply_flagged_ops(user_id: str, add: list[str], remove: list[str]) -> dict:
             conn.execute("UPDATE watchlists SET updated_at = ? WHERE id = ?", (now, wl_id))
             wl["updated_at"] = now
         conn.commit()
+        wl["items"] = _get_items(conn, wl_id)
+        wl["owner_name"] = _get_display_name(conn, user_id)
+        return wl
+    finally:
+        conn.close()
+
+
+def _flagged_next_order(items: list[dict]) -> int:
+    """Where a NEW flag goes. A list the member has put in their own order (any `sort_order` above 0, written only by
+    `reorder_flagged`) takes it at the END, where every device's Flagged list shows a new flag; a list never reordered
+    keeps the default 0 (the server's newest-first order, byte for byte what it was before Lane R1)."""
+    top = max((int(i.get("sort_order") or 0) for i in items), default=0)
+    return top + 1 if top > 0 else 0
+
+
+def reorder_flagged(user_id: str, symbols: list[str]) -> dict | None:
+    """Put the member's Flagged list in the order `symbols` names (Lane R1 #5, 2026-12-22: "Edit order" on Flagged).
+
+    ⛔ AN ORDER, NEVER A SET. Only `sort_order` of rows that exist changes: a symbol named that is not flagged is
+    ignored (never added), and a flag the request does not name is never removed: it keeps its place AFTER the named
+    ones, in its current order. So a device holding an older copy of the set cannot add or erase a flag through this
+    door (the P0 the flagged sync was rebuilt around). Positions are 1-based, so a reordered list always reads as one
+    with an order of its own (`_flagged_next_order`). None when the member has no Flagged list."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM watchlists WHERE user_id = ? AND is_flagged_list = 1", (user_id,)
+        ).fetchone()
+        if not row:
+            return None
+        wl_id = row["id"]
+        items = _get_items(conn, wl_id)
+        by_sym = {i["sym"].upper(): i for i in items}
+        order: list[dict] = []
+        seen: set[str] = set()
+        for s in symbols or []:
+            k = str(s or "").strip().upper()
+            if k in by_sym and k not in seen:
+                seen.add(k)
+                order.append(by_sym[k])
+        order += [i for i in items if i["sym"].upper() not in seen]
+        conn.executemany("UPDATE watchlist_items SET sort_order = ? WHERE id = ? AND watchlist_id = ?",
+                         [(n, i["id"], wl_id) for n, i in enumerate(order, start=1)])
+        now = datetime.now(timezone.utc).isoformat()
+        conn.execute("UPDATE watchlists SET updated_at = ? WHERE id = ?", (now, wl_id))
+        conn.commit()
+        wl = dict(row)
+        wl["updated_at"] = now
         wl["items"] = _get_items(conn, wl_id)
         wl["owner_name"] = _get_display_name(conn, user_id)
         return wl

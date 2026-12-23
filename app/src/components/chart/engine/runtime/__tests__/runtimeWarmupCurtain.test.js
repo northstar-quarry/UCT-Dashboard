@@ -98,6 +98,7 @@ describe('⭐ a listing document off the listing: the warm-up is withheld, the r
     // each `alertcondition` is a hidden column (two here, "Trend is UP"/"Trend is DOWN"); they agree from
     // the warm-up on, and the drawing check, now reached, finds both runs end with the same bricks on
     // these bars. So it is judged on its warm-up: drawn after it, and not refused for its labels.
+    // (engine 129) and a third column: its `barcolor`, `na` only because its setting is off, is carried so the setting works.
     vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
     vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
     const src = fs.readFileSync(path.join(path.resolve(process.cwd(), '..'), 'corpus', 'committed',
@@ -107,7 +108,7 @@ describe('⭐ a listing document off the listing: the warm-up is withheld, the r
     vi.unstubAllEnvs()
     expect(built.ok, built.reason).toBe(true)
     expect(built.definition.compute.objects).toBe(true)
-    expect(Object.keys(built.definition.compute.outputs).length).toBe(2)
+    expect(Object.keys(built.definition.compute.outputs).length).toBe(3)
     let err = null
     let got = null
     try {

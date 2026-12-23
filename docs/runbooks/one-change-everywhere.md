@@ -157,6 +157,10 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 | live-activity (the lock-screen watch: one ticker with price, change and distance to the alert level) | n/a: no Lock Screen surface on a PC | yes (bridge v7): a Live Activity, Lock Screen + Dynamic Island, iOS 16.2+ | yes (bridge v7): one silent ongoing notification, no foreground service | no control is drawn; the chart, the watchlist and the price alert itself |
 | store-review (the store's rating sheet after a success; the site picks the moment, `lib/reviewPrompt.js`) | n/a: distributed outside a store | yes (bridge v8): `AppStore.requestReview`, our cap 120 days / 3 a year | yes (bridge v8): Play In-App Review | nothing asked |
 | text-size (the phone's text size, clamped, on the type tokens; `lib/systemTextSize.js`) | n/a: page zoom scales text and layout together | yes (bridge v8): Dynamic Type | yes (bridge v8): font scale, WebView textZoom pinned to 100 | the browser's zoom |
+| status-bar-tap (tap the iOS status bar: the page scrolls its top-most scroller to the top; `onStatusBarTap` in `lib/nativeBridge.js`, handled by `lib/statusBarTap.js` from Layout) | n/a: no status bar (Home / Ctrl+Home, the scrollbar) | yes (bridge v9): Capacitor SystemBars `statusTap`; `statusBar.setStyle` also sets the keyboard's appearance | n/a: no such gesture (a tap there opens the notification shade) | the tab bar's tap-the-active-tab |
+| key-commands (the iPad's hold-Command shortcut list: Search Cmd-K, the tab bar's tabs Cmd-1..5; `setNativeKeyCommands` / `onNativeKeyCommand` in `lib/nativeBridge.js`, sent by `components/mobile/AppTabBar.jsx`) | n/a: the desktop app's own menu and the browser own Cmd/Ctrl+digits; Ctrl/Cmd+K and / are the page's keys there | yes (bridge v10): UIKeyCommands from `UCTBridgeViewController`, a press back as `keyCommand` | n/a: no overlay a page can add to; Ctrl+K, Ctrl+1..5 and / reach the page as keydowns | the page's own keys (shortcut registry `palette.toggle`, `app.search`, `app.tab`), with no list |
+| orientation (full-screen chart turns landscape; `lockLandscape` / `unlockOrientation`, the phone chart's full-screen door in `MobileChartsApp.jsx`) | n/a: a resizable window has no orientation | yes (bridge v11): `requestGeometryUpdate` on iPhone; refused on iPad (it rotates freely) | yes (bridge v11): `setRequestedOrientation` sensor-landscape + hidden system bars | the CSS full screen, plus the Fullscreen API and `screen.orientation.lock` where the browser allows |
+| offline-snapshot (an offline cold start opens the last Today / watchlists / chart read-only, stamped with its time; `lib/offlineSnapshot.js`, `components/mobile/OfflineSnapshotWriter.jsx`; per account, cleared at sign-out and account deletion) | n/a: the desktop app keeps its own device store | yes (bridge v11): Application Support, excluded from backup, complete file protection | yes (bridge v11): `noBackupFilesDir` | the browser's offline page (no service worker by charter) |
 
 ### 8b. Shell-only features with no site involvement (not in any contract)
 
@@ -165,11 +169,13 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 | Tabs in the title bar, new-tab page, tab rename/reorder | yes | n/a: the site's bottom tab bar is the navigation | n/a |
 | Pop-out chart windows, desk restore, window placement per monitor | yes | n/a | n/a |
 | Tray residency, open at login | yes (ON from 0.1.22; `UCT_DESKTOP_TRAY=0` opts out) | n/a (OS app lifecycle) | n/a |
-| App menu (Edit roles, Copy Diagnostics, Reset app data) | yes | n/a; diagnostics via Sentry | n/a |
-| Zoom keys | yes | n/a: pinch | n/a |
+| App menu (Edit roles, Keyboard shortcuts, Copy Diagnostics, Send crash reports, Reset app data) | yes (shortcuts + crash opt-out from 0.1.24) | n/a; diagnostics via Sentry | n/a |
+| Zoom keys; F5 / Ctrl+R reload; Ctrl+F find in page (a page's own Ctrl+F, e.g. the note editor's, wins); Ctrl+/ the shortcuts list | yes (reload / find / list from 0.1.24; the list's website rows are CI-checked against `shortcutRegistry.js`) | n/a: pinch; hardware-keyboard keys are the site's (lane R2) | n/a: pinch; same |
 | Microphone consent (voice) | yes (consent gate) | Info.plist string | manifest permission |
 | Offline / outage screen with retry | yes (error page) | yes ("Updating UCT") | yes |
-| Crash reporting | local crashReporter + enum telemetry | Sentry Cocoa | Sentry (Android) |
+| Crash reporting | Crashpad minidumps to Sentry (the website's project, `client=desktop`, member opt-out; 0.1.24) + enum telemetry | Sentry Cocoa | Sentry (Android) |
+| Back / predictive back | Alt+Left / Alt+Right | n/a (no system Back) | system Back goes back in the page while it can, otherwise the system's predictive back-to-home (uct-ios lane D3) |
+| Themed (monochrome) launcher icon | n/a | iOS makes the tinted variant itself | yes, Android 13+ (uct-ios lane D3) |
 | Auto-update | yes (electron-updater) | App Store | Play Store |
 | Minimum-version gate | yes (section 6) | yes | yes |
 | Deep links / universal links | n/a | apple-app-site-association (after enrollment) | assetlinks.json |

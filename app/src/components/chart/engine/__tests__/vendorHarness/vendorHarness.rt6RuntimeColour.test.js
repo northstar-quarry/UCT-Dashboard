@@ -230,7 +230,7 @@ describe('RT6 — the five loop scripts with no capture, held to a hand replay o
   })
 
   it('atr-stepped-pdf-ma: `contSwitch == 1 ? green : red`, the switch replayed from the stepped line', () => {
-    const { d, coloursOf, valueOf } = runtimeDoc('atr-stepped-pdf-ma-loxx')
+    const { d, cols, coloursOf, valueOf } = runtimeDoc('atr-stepped-pdf-ma-loxx')
     const v = valueOf('ATR-Stepped, PDF MA')
     let sw = 0
     const want = []
@@ -244,8 +244,12 @@ describe('RT6 — the five loop scripts with no capture, held to a hand replay o
     const tally = sameColours(coloursOf('ATR-Stepped, PDF MA'), want, v, 'atr-stepped')
     expect(tally.get('#2DD204')).toBeGreaterThan(20)
     expect(tally.get('#D2042D')).toBeGreaterThan(20)
-    // `colorbars` defaults false: its `barcolor` paints nothing, on TradingView too.
-    expect(d.definition.paints).toBeUndefined()
+    // `colorbars` defaults false: its `barcolor` paints nothing, on TradingView too. (Engine 129 carries it, so switching
+    // the setting on paints; `runFills.test.js` shows both.) Every bar of its colour column is `na` at the default.
+    expect(d.definition.paints).toHaveLength(1)
+    const bar = d.definition.paints[0].colorMode.slice('column:'.length)
+    expect(cols[bar].length).toBe(v.length)
+    expect(cols[bar].every((x) => Number.isNaN(x))).toBe(true)
   })
 
   it('parabolic-sar (v4): `trend > 0 ? colup : coldn`, the SAR replayed whole (value AND colour)', () => {

@@ -84,6 +84,29 @@ def test_bad_json_falls_back(monkeypatch):
     assert curator.curator_ran(MD) is False
 
 
+def test_a_garbled_reply_is_asked_for_once_more(monkeypatch):
+    monkeypatch.setenv("CATALYST_CURATOR_ENABLED", "1")
+    replies = ['{"keep": ["BBB"], "cut": ["AAA".strip() if False else "AAA"]}', '{"keep": ["BBB"], "cut": ["AAA"]}']
+    asked, billed = [], []
+    monkeypatch.setattr(curator, "_call", lambda m, p: (asked.append(p) or replies[len(asked) - 1], 10, 5, "end_turn"))
+    monkeypatch.setattr(curator.cost_guard, "record", lambda *a, **k: billed.append(a))
+    out = curator.curate([_c("AAA"), _c("BBB")], market_date=MD)
+    assert [c["ticker"] for c in out] == ["BBB"]
+    assert curator.curator_ran(MD) is True
+    assert (len(asked), len(billed)) == (2, 2)          # both replies are paid for
+
+
+@pytest.mark.parametrize("room, calls", [(True, 2), (False, 1)])
+def test_a_garbled_reply_is_never_asked_for_a_third_time_or_past_the_cap(monkeypatch, room, calls):
+    monkeypatch.setenv("CATALYST_CURATOR_ENABLED", "1")
+    asked = []
+    monkeypatch.setattr(curator, "_call", lambda m, p: (asked.append(p) or "not json", 10, 5, "end_turn"))
+    monkeypatch.setattr(curator.cost_guard, "may_synthesize", lambda md: room or not asked)
+    curator.curate([_c("AAA"), _c("BBB")], market_date=MD)
+    assert len(asked) == calls
+    assert curator.curator_ran(MD) is False
+
+
 def test_truncation_falls_back(monkeypatch):
     # A response cut off at max_tokens must fall back LOUDLY, not silently.
     monkeypatch.setenv("CATALYST_CURATOR_ENABLED", "1")

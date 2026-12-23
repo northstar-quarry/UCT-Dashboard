@@ -46,7 +46,7 @@ import ObsidianConnectModal from './ObsidianConnectModal'
 import SourceRow from './SourceRow'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import styles from './ConnectedAppsCard.module.css'
-import { PurchaseSurface } from '../../../../lib/billingMode'
+import { PurchaseSurface, canSellOnWeb } from '../../../../lib/billingMode'
 import { showUnfinished } from '../../../../lib/unfinished'
 
 export default function ConnectedAppsCard() {
@@ -95,6 +95,8 @@ export default function ConnectedAppsCard() {
     refresh()
   }, [refresh])
 
+  // in the phone apps a locked feature is not drawn (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
+  if (!isPaid && !canSellOnWeb()) return null
   if (!isPaid) {
     return (
       <TileCard icon="link" title="Connected Apps">

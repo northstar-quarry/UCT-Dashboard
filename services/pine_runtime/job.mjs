@@ -85,7 +85,9 @@ export const DECLARED_DIFFERENCES = Object.freeze({
   // (2026-11-20, the W / M listing statement) nor the listing FACT on a weekly / monthly chart (`listingStart`, StockChart
   // from /api/ticker-ipo): this host does not state it, so a withheld run here keeps the off-listing sentence; it never
   // SERVES anything either way (serving stays `historyFromListing`, daily-only).
-  ctxBrowserOnly: Object.freeze(['framed', 'secondaryEntries', 'listingStart']),
+  // (2026-12-22, PINE_TV_START) nor TradingView's first bar (`tvRunStart`, `tvRunStartStamp.js`): only the chart page works
+  // one out, so every server run of a script whose values depend on their first bar stays refused, as before.
+  ctxBrowserOnly: Object.freeze(['framed', 'secondaryEntries', 'listingStart', 'tvRunStart']),
   // RS RATING L3: the wire's symbol is closed to {ticker, exchange} (protocol.mjs), so a server run
   // carries no classification: `syminfo.industry` / `sector` / `type` stay unsettled there and the
   // run refuses them by name (bind.js::classificationWith), never a guessed string.

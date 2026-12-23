@@ -16,8 +16,13 @@ import styles from './Sheet.module.css'
  * Props:
  *   open               boolean
  *   onClose            () => void
- *   variant            'auto' | 'modal' | 'bottom-sheet' | 'fullscreen'
+ *   variant            'auto' | 'modal' | 'bottom-sheet' | 'fullscreen' | 'docked'
  *                      'auto' = modal on desktop, bottom-sheet on touch
+ *                      'docked' (lane R2, the iPad two-pane): a MODELESS panel docked on the right, between the top
+ *                      bar and the tab bar, while the page beside it stays live (no scrim, no inert, no scroll lock,
+ *                      no Tab trap, aria-modal false, focus left where it is). It still holds its history entry
+ *                      (Back closes it) and still answers Escape while it is the top-most panel. <html> carries
+ *                      `data-sheet-docked` while one is open, and the shell makes room for it (Layout.module.css).
  *   title              string | node — sticky header w/ 44px close button
  *   footer             node — sticky footer (optional)
  *   dismissOnBackdrop  default true
@@ -157,26 +162,39 @@ export default function Sheet({
   const resolved =
     variant === 'auto' ? (isTouch ? 'bottom-sheet' : 'modal') : variant
   const isBottomSheet = resolved === 'bottom-sheet'
+  const isDocked = resolved === 'docked'
+  // Read by the focus effect, which stays keyed on `open` alone: a docked panel that becomes a sheet (an iPad rotated
+  // to portrait) changes how Tab behaves from the next key on, without re-running the open-time focus moves.
+  const dockedRef = useRef(isDocked)
+  useLayoutEffect(() => { dockedRef.current = isDocked }, [isDocked])
 
   // Body scroll lock (mirrors MobileNav pattern)
   useEffect(() => {
-    if (!open || !lockScroll) return
+    if (!open || !lockScroll || isDocked) return
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = prev }
-  }, [open, lockScroll])
+  }, [open, lockScroll, isDocked])
+
+  // A docked panel takes the right of the screen, so the shell narrows <main> while one is open (Layout.module.css).
+  useEffect(() => {
+    if (!open || !isDocked) return undefined
+    const root = document.documentElement
+    root.setAttribute('data-sheet-docked', '')
+    return () => root.removeAttribute('data-sheet-docked')
+  }, [open, isDocked])
 
   // 11.20 walk D6: the page behind the scrim is `inert` while this sheet is open (backgroundInert.js), so neither axe
   // nor a screen reader reads the page the modal covers. ⛔ Declared BEFORE the focus effect: cleanups run in
   // declaration order, so the page is live again before focus is put back on the opener inside it.
   useEffect(() => {
-    if (!open) return undefined
+    if (!open || isDocked) return undefined
     // W11-R82: everything under this sheet's scrim is inert; only a keep-live layer drawn above this sheet's own z
     // stays live. The z is worked out here, as the render's (a caller's `zIndex`, else the lift, else the modal rung).
     const z = zIndex != null ? Number(zIndex) : (liftOf() ?? MODAL_Z)
     return inertBackground(panelRef.current?.parentElement || null, Number.isFinite(z) ? z : MODAL_Z)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, openerAtRender])
+  }, [open, openerAtRender, isDocked])
 
   // Escape to close + focus management
   useEffect(() => {
@@ -222,7 +240,7 @@ export default function Sheet({
       // in jsdom and silently disables the trap while its tests pass. One
       // implementation, or they drift again.
       const panel = panelRef.current
-      if (!panel || !isTopmost()) return
+      if (!panel || !isTopmost() || dockedRef.current) return
       trapTabKey(e, panel)
     }
     document.addEventListener('keydown', onKey, true)
@@ -239,9 +257,11 @@ export default function Sheet({
     // SavedViewEditor, BuilderView). A panel with nothing focused inside still
     // takes focus, so screen-reader and Escape behaviour are unchanged.
     // Rail: Sheet.autoFocus.test.jsx.
+    // A docked panel is beside the page, not over it: focus stays where the member is (the list row they picked, so
+    // the arrow keys keep walking the list).
     const t = requestAnimationFrame(() => {
       const panel = panelRef.current
-      if (panel && !panel.contains(document.activeElement)) panel.focus()
+      if (panel && !dockedRef.current && !panel.contains(document.activeElement)) panel.focus()
     })
     return () => {
       document.removeEventListener('keydown', onKey, true)
@@ -251,6 +271,10 @@ export default function Sheet({
       const named = returnFocusToRef.current
       const opener = named && typeof named === 'object' && 'current' in named ? named.current : named
       const el = opener && opener.isConnected && typeof opener.focus === 'function' ? opener : restoreFocusRef.current
+      // Docked: focus goes back only if it went down with the panel (its ✕, say: the page then holds no focus); a row
+      // the member is on elsewhere keeps it. (The panel is already gone here, so this is read from the document.)
+      const lost = !document.activeElement || document.activeElement === document.body
+      if (dockedRef.current && !lost) return
       if (el && typeof el.focus === 'function') el.focus()
     }
     // `openerAtRender` changes exactly when `open` does (it is memoised on it),
@@ -324,14 +348,14 @@ export default function Sheet({
       className={`${styles.backdrop} ${styles[resolved]}`}
       style={backdropZ != null ? { zIndex: backdropZ } : undefined}
       onMouseDown={(e) => {
-        if (dismissOnBackdrop && e.target === e.currentTarget) onCloseRef.current?.()
+        if (dismissOnBackdrop && !isDocked && e.target === e.currentTarget) onCloseRef.current?.()
       }}
     >
       <div
         ref={panelRef}
         className={`${styles.panel} ${styles[`panel_${resolved}`]} ${className}`}
         role="dialog"
-        aria-modal="true"
+        aria-modal={isDocked ? 'false' : 'true'}
         // A title is a heading, not a name: unless the caller opts in with
         // `labelledByTitle` (the dialog is then named BY its title element), an
         // ariaLabel names it whether or not a title is shown.
@@ -358,7 +382,8 @@ export default function Sheet({
             <button className={styles.close} onClick={onClose} aria-label="Close">×</button>
           </div>
         )}
-        <div className={`${styles.body} ${bodyClassName}`}>{children}</div>
+        {/* data-sheet-body: the iOS status-bar tap scrolls the top sheet's body (lib/statusBarTap.js) */}
+        <div className={`${styles.body} ${bodyClassName}`} data-sheet-body="">{children}</div>
         {footer != null && <div className={styles.footer}>{footer}</div>}
       </div>
     </div>,

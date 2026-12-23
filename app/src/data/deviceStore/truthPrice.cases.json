@@ -1,0 +1,155 @@
+{
+ "about": "R5 of one intraday truth (tools/history_lake/intraday_truth.py price4; app/src/data/deviceStore/price.js truthPrice): a lake price, an exact integer at 1e-6, at 4 decimals = decimal half-up on the integer. raw: 1e-6 units; halfup: the arbiter's 1e-4 units; python_round: what Python's round(raw / 1e6, 4) (the server's _px, the device's serverPrice) gives, in 1e-4 units. Read by tests/test_history_lake_intraday_truth.py and app/src/data/deviceStore/truthPrice.test.js.",
+ "cases": [
+  {
+   "raw": 700050,
+   "halfup": 7001,
+   "python_round": 7000,
+   "why": "sub-$1 half-ticks the vendor's settled bars round UP (PR0 2026-12-22: file 0.70005 / 0.70185 / 0.70305 -> REST 0.7001 / 0.7019 / 0.7031; DCGO, AVXL i2)"
+  },
+  {
+   "raw": 701850,
+   "halfup": 7019,
+   "python_round": 7018,
+   "why": "sub-$1 half-ticks the vendor's settled bars round UP (PR0 2026-12-22: file 0.70005 / 0.70185 / 0.70305 -> REST 0.7001 / 0.7019 / 0.7031; DCGO, AVXL i2)"
+  },
+  {
+   "raw": 703050,
+   "halfup": 7031,
+   "python_round": 7030,
+   "why": "sub-$1 half-ticks the vendor's settled bars round UP (PR0 2026-12-22: file 0.70005 / 0.70185 / 0.70305 -> REST 0.7001 / 0.7019 / 0.7031; DCGO, AVXL i2)"
+  },
+  {
+   "raw": 197850,
+   "halfup": 1979,
+   "python_round": 1978,
+   "why": "sub-$1 half-ticks the vendor's settled bars round UP (PR0 2026-12-22: file 0.70005 / 0.70185 / 0.70305 -> REST 0.7001 / 0.7019 / 0.7031; DCGO, AVXL i2)"
+  },
+  {
+   "raw": 745250,
+   "halfup": 7453,
+   "python_round": 7452,
+   "why": "sub-$1 half-ticks the vendor's settled bars round UP (PR0 2026-12-22: file 0.70005 / 0.70185 / 0.70305 -> REST 0.7001 / 0.7019 / 0.7031; DCGO, AVXL i2)"
+  },
+  {
+   "raw": 19785,
+   "halfup": 198,
+   "python_round": 198,
+   "why": "sub-$1 half-ticks the vendor's settled bars round UP (PR0 2026-12-22: file 0.70005 / 0.70185 / 0.70305 -> REST 0.7001 / 0.7019 / 0.7031; DCGO, AVXL i2)"
+  },
+  {
+   "raw": 50,
+   "halfup": 1,
+   "python_round": 1,
+   "why": "sub-$1 half-ticks the vendor's settled bars round UP (PR0 2026-12-22: file 0.70005 / 0.70185 / 0.70305 -> REST 0.7001 / 0.7019 / 0.7031; DCGO, AVXL i2)"
+  },
+  {
+   "raw": 150,
+   "halfup": 2,
+   "python_round": 1,
+   "why": "sub-$1 half-ticks the vendor's settled bars round UP (PR0 2026-12-22: file 0.70005 / 0.70185 / 0.70305 -> REST 0.7001 / 0.7019 / 0.7031; DCGO, AVXL i2)"
+  },
+  {
+   "raw": 31250,
+   "halfup": 313,
+   "python_round": 312,
+   "why": "exact binary ties (j/32): Python goes to the EVEN neighbour, the arbiter up"
+  },
+  {
+   "raw": 93750,
+   "halfup": 938,
+   "python_round": 938,
+   "why": "exact binary ties (j/32): Python goes to the EVEN neighbour, the arbiter up"
+  },
+  {
+   "raw": 1156250,
+   "halfup": 11563,
+   "python_round": 11562,
+   "why": "exact binary ties (j/32): Python goes to the EVEN neighbour, the arbiter up"
+  },
+  {
+   "raw": 21218750,
+   "halfup": 212188,
+   "python_round": 212188,
+   "why": "exact binary ties (j/32): Python goes to the EVEN neighbour, the arbiter up"
+  },
+  {
+   "raw": 61531250,
+   "halfup": 615313,
+   "python_round": 615312,
+   "why": "exact binary ties (j/32): Python goes to the EVEN neighbour, the arbiter up"
+  },
+  {
+   "raw": 11356196,
+   "halfup": 113562,
+   "python_round": 113562,
+   "why": "no tie: both rules agree"
+  },
+  {
+   "raw": 5565822,
+   "halfup": 55658,
+   "python_round": 55658,
+   "why": "no tie: both rules agree"
+  },
+  {
+   "raw": 123456789,
+   "halfup": 1234568,
+   "python_round": 1234568,
+   "why": "no tie: both rules agree"
+  },
+  {
+   "raw": 999999,
+   "halfup": 10000,
+   "python_round": 10000,
+   "why": "no tie: both rules agree"
+  },
+  {
+   "raw": 1,
+   "halfup": 0,
+   "python_round": 0,
+   "why": "no tie: both rules agree"
+  },
+  {
+   "raw": 100000000,
+   "halfup": 1000000,
+   "python_round": 1000000,
+   "why": "no tie: both rules agree"
+  },
+  {
+   "raw": 745249,
+   "halfup": 7452,
+   "python_round": 7452,
+   "why": "no tie: both rules agree"
+  },
+  {
+   "raw": 745251,
+   "halfup": 7453,
+   "python_round": 7453,
+   "why": "no tie: both rules agree"
+  },
+  {
+   "raw": 987654321050,
+   "halfup": 9876543211,
+   "python_round": 9876543211,
+   "why": "no tie: both rules agree"
+  }
+ ],
+ "tier": [
+  {
+   "what": "DCGO 5m 2026-12-18 15:35 ET open",
+   "raw": 197850,
+   "tier": 1979
+  },
+  {
+   "what": "AVXL 60m 2026-12-09 09:30 ET low",
+   "raw": 700050,
+   "tier": 7001
+  },
+  {
+   "what": "AVXL 60m 2026-12-09 09:30 ET close",
+   "raw": 745250,
+   "tier": 7453
+  }
+ ],
+ "tier_about": "What bars-api STORES for a settled sub-$1 half-tick: `tier` (1e-4 units) as /api/bars served it (public GETs of the PR #6047 review, 2026-12-22), `raw` the same bar's price resampled from the vendor's day file (1e-6 units). The tier holds the half-up value on settled days, so the lake's R5 grain paints what /api/bars paints."
+}

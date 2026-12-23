@@ -49,6 +49,18 @@ const NATIVE_FEATURE_METHODS = {
   // bridge v8: the phone's text size (iOS Dynamic Type, Android font scale) as { scale, category }; the page scales
   // its type tokens from it, clamped (lib/systemTextSize.js).
   'text-size': ['textSize.get', 'textSize.onChange'],
+  // bridge v9 (uct-ios lane S): the member tapped the iOS status bar ("scroll to the top"). iOS only (Android has no
+  // such gesture); the page scrolls its top-most scroller, because the document itself never scrolls.
+  'status-bar-tap': ['statusBar.onTap'],
+  // bridge v10 (uct-ios lane R2): the iPad's hold-Command shortcut list. The page names its keys, the app lists them
+  // and hands a press back as { id }. iOS only; the page answers the same keys itself everywhere.
+  'key-commands': ['keyCommands.set', 'keyCommands.onCommand'],
+  // bridge v11 (uct-ios lane R3): the chart's full screen turns the phone sideways and holds it (iPhone: never on iPad;
+  // Android: system bars hidden); the shell also lets go on background and on every new document.
+  'orientation': ['orientation.lockLandscape', 'orientation.unlock'],
+  // bridge v11: the member's last-seen pages (display-only, lib/offlineSnapshot.js) for an offline cold start; the shell
+  // draws them read-only, marked as old, until the live site loads.
+  'offline-snapshot': ['offline.save', 'offline.clear'],
 }
 
 const noop = () => {}
@@ -301,6 +313,18 @@ export const getSystemTextSize = () => ask('text-size', 'textSize.get')
 /** Called with { scale, category } when the member changes the phone's text size; returns an unsubscribe. */
 export const onSystemTextSizeChange = (cb) => listen('text-size', 'textSize.onChange', cb)
 
+// Status-bar tap (bridge v9, capability `status-bar-tap`, iOS only). A no-op in a browser, the desktop app, Android
+// and an iPhone app older than v9.
+/** Called (no argument) each time the member taps the iOS status bar; returns an unsubscribe. The caller scrolls the
+ *  top-most scroller (an open sheet, else `.main`) to the top. */
+export const onStatusBarTap = (cb) => listen('status-bar-tap', 'statusBar.onTap', cb)
+
+// Hardware-keyboard menu (bridge v10, capability `key-commands`, iOS only). null / a no-op elsewhere.
+/** Show these shortcuts in the iPad's hold-Command list: [{ id, title, input, modifiers: ['command', ...] }]. */
+export const setNativeKeyCommands = (list) => ask('key-commands', 'keyCommands.set', [list])
+/** Called with { id } when one of them is pressed; returns an unsubscribe. */
+export const onNativeKeyCommand = (cb) => listen('key-commands', 'keyCommands.onCommand', cb)
+
 /**
  * A link the app was opened with while it was running (phone: a universal link / App Link, or a home-screen quick
  * action; desktop from 0.1.22: a Jump List task, or a clicked alert notification): `cb({ path, ... })`, so the page can route in place instead of the facade's fallback full-page load
@@ -308,3 +332,16 @@ export const onSystemTextSizeChange = (cb) => listen('text-size', 'textSize.onCh
  * subscribes from v4 (`quick-actions`), so an older shell keeps its fallback load. Returns an unsubscribe.
  */
 export const onNativeRoute = (cb) => (isDesktopApp() ? onDesktopOpenPath(cb) : listen('quick-actions', 'onRoute', cb))
+
+// Landscape chart (bridge v11, capability `orientation`, iOS + Android). `null` / a no-op in a browser, the desktop app
+// and a phone app older than v11: the caller keeps its CSS full screen (and the browser's Fullscreen API).
+/** Turn the phone sideways and hold it: { locked, reason } ('ipad' | 'multiwindow' | 'background' | 'unavailable'). */
+export const lockLandscape = () => ask('orientation', 'orientation.lockLandscape')
+/** Let the phone turn freely again (upright). Safe at any time. */
+export const unlockOrientation = () => fire('orientation', 'orientation.unlock')
+
+// Offline snapshot (bridge v11, capability `offline-snapshot`). Callers go through lib/offlineSnapshot.js.
+/** Keep one display-only page ({ account, page }) for an offline cold start: { saved } or null. */
+export const saveOfflinePage = (req) => ask('offline-snapshot', 'offline.save', [req])
+/** Forget every saved page (sign-out, account deletion). */
+export const clearOfflinePages = () => fire('offline-snapshot', 'offline.clear')

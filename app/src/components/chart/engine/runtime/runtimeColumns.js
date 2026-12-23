@@ -73,6 +73,8 @@ import { calcBarsWindowOf, widenToChart, windowContext, withCalcBarsRecord,
 import { strippedForScan, withTranslateClock } from '../ast/pine.js'
 import { withAmbientRunClock } from './vm.js'
 import { dailyExpressionAdmitted } from '../dailyExpressionGate.js'
+// ⭐⭐ HISTORY PARITY — a script that must start on TradingView's first bar, run from it on an intraday chart (PINE_TV_START)
+import { tvRunWindowOf, computeTvRunWindow, tvRunStartSignature } from '../tvRunWindow.js'
 import { intradayHtfAdmitted } from '../intradayHtfGate.js'
 import { startFreeProofOf } from './startFreeProof.js'
 
@@ -171,7 +173,10 @@ export function probeRuntimeProgram(source, { objectsInRun = false } = {}) {
   } catch (err) {
     return { ok: false, refusal: { guard: 'runtime:build', message: String((err && err.message) || err) } }
   }
-  if (!built.ok) return { ok: false, refusal: built.refusal || { guard: 'runtime:build', message: '' } }
+  if (!built.ok) {
+    return { ok: false, refusal: built.refusal || { guard: 'runtime:build', message: '' },
+      ...((built.diagnostics || {}).requestParamsUnfixed ? { requestParamsUnfixed: built.diagnostics.requestParamsUnfixed } : {}) }
+  }
   let program
   try {
     // ⭐⭐ RT3 — lowered as the member door's FALLBACK document runs: from the
@@ -197,6 +202,8 @@ export function probeRuntimeProgram(source, { objectsInRun = false } = {}) {
     // ⭐ RS RATING L5 — the host's reading of each request (`pineRuntimeFrontend.js`), so the
     // member door can ask whether a run's requests are servable by the host's rules
     requestTargets: (program.requests || []).map((r) => r.target || null),
+    // ⭐ ENGINE 130 — the calls that hand a request's symbol or timeframe a value not fixed for the whole run
+    ...((built.diagnostics || {}).requestParamsUnfixed ? { requestParamsUnfixed: built.diagnostics.requestParamsUnfixed } : {}),
     // ⭐ RT5 — how many drawing operations the build lowered (0 unless asked).
     objectOps: (program.objectOps || []).length,
     // ⭐⭐ ENGINE 54 — each drawing-making op's source call and family (`objectSiteKey`), so the
@@ -457,7 +464,7 @@ function runKey(def, ctx, withSupply = true) {
   const dx = dailyExpressionAdmitted() ? '|dx' : ''
   // ⭐⭐ E101 INTRADAY-HTF — and with the intraday higher-timeframe capability open (`intradayHtfGate.js`)
   const ih = intradayHtfAdmitted() ? '|ih' : ''
-  return `${def && def.id}|${compute.fn}|${runtimeContentKey(def)}|${tf}|${forming}|${symbolKey(symbolOf(ctx))}|${listing}|${settings}${framed}${hw}${ld}${dx}${ih}${withSupply ? requestSupplyKey(compute, ctx) : ''}`
+  return `${def && def.id}|${compute.fn}|${runtimeContentKey(def)}|${tf}|${forming}|${symbolKey(symbolOf(ctx))}|${listing}|${settings}${framed}${hw}${ld}${dx}${ih}${tvRunStartSignature(ctx && ctx.tvRunStart)}${withSupply ? requestSupplyKey(compute, ctx) : ''}`
 }
 
 /** ⭐ RS RATING L5 — what a run that reads requested bars computed FROM: the chart's other-
@@ -705,6 +712,8 @@ export function __overnightCutOffForTests(off) { _overnightCutOff = !!off }
  * kind, and a wait, are the run's answer, as before.
  */
 export function computeRuntimeColumns(def, rows, ctx, opts = {}) {
+  const tv = tvRunWindowOf(def, Array.isArray(rows) ? rows : [], ctx)
+  if (tv) return computeTvRunWindow(rows, tv, (r, c) => computeRuntimeColumns(def, r, c, opts), RUNTIME_HISTORY_GUARD)
   const n = Array.isArray(rows) ? rows.length : 0
   let end = n
   let series = []

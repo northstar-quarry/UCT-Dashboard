@@ -310,6 +310,15 @@ const STRATEGY_CAPTURE_ROWS = Object.freeze({
   's2-slippage-aapl-1d-2026-12-12': 'W9-K4',
   's2-on-close-aapl-1d-2026-12-12': 'W9-P1',
   's2-pyramid-aapl-1d-2026-12-12': 'Q-S1a',
+  // partial exits and percent sizes under a commission, a slippage and both, and two orders filling together
+  // (docs/pine/evidence/2026-12-22-size-checks/EVIDENCE.md)
+  'size-check-1-rddt-1d-2026-12-22': 'W9-K1',
+  'size-check-2-rddt-1d-2026-12-22': 'W9-X2',
+  'size-check-3-rddt-1d-2026-12-22': 'W9-K4',
+  'size-check-4-rddt-1d-2026-12-22': 'W9-K1',
+  'size-check-5-rddt-1d-2026-12-22': 'W9-K4',
+  'size-check-6-rddt-1d-2026-12-22': 'W9-K4',
+  'size-check-8-rddt-1d-2026-12-22': 'Q-S1d',
 })
 
 function committedReportCaptures() {

@@ -156,7 +156,7 @@ describe('⭐⭐ B — a NAME receiver is the dotted name itself, not a second s
 })
 
 // --------------------------------------------------------------------------- //
-// C — the refusal says WHERE, in BOTH lanes
+// C — the refusal says WHERE
 // --------------------------------------------------------------------------- //
 
 describe('⭐ C — an unlowerable postfix refuses BY NAME and WITH A POSITION', () => {
@@ -171,18 +171,15 @@ describe('⭐ C — an unlowerable postfix refuses BY NAME and WITH A POSITION',
     expect(t.refusal.message).toContain('`.size`')
   })
 
-  it('⭐ and the RUNTIME lane answers alike — same guard, same line', () => {
-    // ⭐⭐ BECAUSE THERE IS ONE RESOLVER, NOT TWO COPIES OF THE SENTENCE — and
-    // that is measured, not assumed. A `case 'member'` WAS written into
-    // `pineRuntimeFrontend`'s own switch for this; the mutation run caught it
-    // surviving (reverting it changed no test), and a marker probe over twelve
-    // shapes found every one refusing through `pine.js`'s shared `Resolver` and
-    // NOT ONE through that switch. The case was removed rather than kept as a
-    // guard that cannot fire. This rail is what holds the agreement.
+  it('⭐ and the RUNTIME lane, which knows what the call hands back, runs it (engine 132)', () => {
+    // ⚰️ It answered alike, `pine:member`, until the result of every collection member had one written type
+    // (`runtime/collectionResults.js`). The value: `runtime/__tests__/w6ReceiverTypes.test.js` 5b.
     const r = buildRuntimeIr(SRC, { bars: BARS, inputs: {} })
-    expect(r.ok).toBe(false)
-    expect(r.refusal.guard).toBe('pine:member')
-    expect(r.refusal.line).toBe(3)
+    expect(r.ok).toBe(true)
+    // ⛔ CONTROL: a member no collection has still refuses, by its canonical name
+    const no = buildRuntimeIr(SRC.replace('.size()', '.girth()'), { bars: BARS, inputs: {} })
+    expect(no.ok).toBe(false)
+    expect(no.refusal.message).toContain('`array.girth`')
   })
 
   it('⛔⛔ AND A BINDING NO LONGER CRASHES INTO A POSITIONLESS REFUSAL', () => {

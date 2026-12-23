@@ -1,16 +1,19 @@
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import UIcon from '../../components/ui/UIcon'
-import { PurchaseSurface, useBillingMode, NOT_IN_PLAN } from '../../lib/billingMode'
+import { PurchaseSurface, useBillingMode } from '../../lib/billingMode'
+import { UPGRADE_PATH } from '../../constants/freePages'
 import styles from './ResearchPage.module.css'
 
 export default function PaywallTeaser({ sym }) {
   const navigate = useNavigate()
   const sells = useBillingMode() === 'web'
+  // In the phone apps there is no teaser (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22): an account without
+  // access goes where AuthGuard sends it, the upgrade path, which the app draws as its no-access screen.
+  if (!sells) return <Navigate to={UPGRADE_PATH} replace />
   return (
     <div className={styles.paywall}>
       <div className={styles.paywallGlass}>
-        <h2 className={styles.paywallTitle}>{sells ? <>Unlock {sym} Research</> : <>{sym} Research</>}</h2>
-        {!sells && <p className={styles.paywallSub}>{NOT_IN_PLAN}.</p>}
+        <h2 className={styles.paywallTitle}>Unlock {sym} Research</h2>
         <p className={styles.paywallSub}>
           Full financial statements, forward estimates, proprietary UCT Ratings,
           ownership &amp; short interest, earnings-call transcripts, and more — the

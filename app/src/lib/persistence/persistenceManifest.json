@@ -65,6 +65,18 @@
       "files": []
     },
     {
+      "key": "app_onboarding",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Phone app",
+      "kind": "state",
+      "label": "First-run cards finished or skipped",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/components/mobile/AppOnboarding.jsx"
+      ]
+    },
+    {
       "key": "breadth_charts_state",
       "store": "server-preference",
       "scope": "cross-device",
@@ -2271,6 +2283,18 @@
         "app/src/lib/persistence/memberScope.js",
         "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/charts/widgets/AiSearchWidget.jsx"
+      ]
+    },
+    {
+      "key": "uct.appOnboarding.done.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Phone app",
+      "kind": "state",
+      "label": "First-run cards finished on this device",
+      "pattern": true,
+      "files": [
+        "app/src/components/mobile/AppOnboarding.jsx"
       ]
     },
     {
@@ -5402,6 +5426,18 @@
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/TerminalShell.jsx"
+      ]
+    },
+    {
+      "key": "uct.tvRunStart.*",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "First bar a script was calculated from (this tab, today)",
+      "pattern": true,
+      "files": [
+        "app/src/components/chart/engine/tvRunStartStamp.js"
       ]
     }
   ]
