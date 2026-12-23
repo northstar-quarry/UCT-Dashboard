@@ -2115,7 +2115,7 @@ import { resampleForSpec } from '../utils/resampleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, ORIGIN_OLDER_READS } from './chart/rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -6472,7 +6472,7 @@ function StockChartBody({
       healViewLocksV2Once() // ⭐ (2026-11-26) once per device: EVERY stored vertical half goes, the horizontal kept (viewLockHeal.js v2)
       const raw = localStorage.getItem(k); if (!raw) return null
       const v = JSON.parse(raw)
-      const hOK = typeof v?.anchorFrac === 'number' && typeof v?.width === 'number' && v.width > 0
+      const hOK = typeof v?.anchorFrac === 'number' && lockWidthOk(v?.width)
       const vOK = typeof v?.top === 'number' && typeof v?.bottom === 'number'
       if (v && (hOK || vOK)) return { anchorFrac: hOK ? v.anchorFrac : null, width: hOK ? v.width : null, tf: hOK ? (typeof v?.tf === 'string' ? v.tf : null) : null, top: vOK ? v.top : null, bottom: vOK ? v.bottom : null }
     } catch { /* */ }
@@ -22016,12 +22016,10 @@ function StockChartBody({
       // as fewer bars show (3M's 3-bar gap is wide; 5Y's 3-bar gap overlaps the
       // price axis). Sizing `to` by the plot-width fraction keeps the right edge
       // pinned so switching 3M→6M→1Y→5Y only zooms, never shifts the anchor.
-      const from = lastIdx - windowBars
-      const hist = lastIdx - from
-      const plotWidthPx = plotWidthOf(chartRef.current, containerRef.current)
       // ⭐ …unless the member set their OWN right gap (TC2000 parity, owner 12-01): then it is that many bars, on every range.
-      const to = memberGapBars != null ? lastIdx + memberGapBars
-        : hist > 0 ? from + hist / lastCandlePos(plotWidthPx) : lastIdx + (rightPadBars || 3)
+      // ⛔ Never wider than the axis holds (a year of 1-minute bars blanked the chart): rangeNav.rangeFrame.
+      const { from, to } = rangeFrame({ lastIdx, windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current),
+        gapBars: memberGapBars, unknownGapBars: rightPadBars || 3 })
       // ⛔ A RANGE BUTTON IS THE MEMBER MOVING THE VIEW (the Go-to-date rule, as Origin above): without
       // this the switch's settling guard put the outgoing zoom width back on the next commit.
       userViewMovedRef.current = true

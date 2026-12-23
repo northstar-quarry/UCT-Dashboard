@@ -222,6 +222,30 @@ def pair_info(symbol) -> Optional[dict]:
             "history_start": None}
 
 
+def stock_facts(kind: str, symbol) -> Optional[dict]:
+    """A pair's answer to a question only a stock has (its profile, listing day, earnings / split / dividend markers,
+    ratings), or None for anything that is not a pair (the caller's own path, unchanged).
+
+    ⭐⭐ (2026-12-23, measured on a never-viewed coin's first daily chart: 3-7 s on screen, the bars themselves 0.35 s) A
+    chart asks these of every symbol. For a coin each went to Yahoo, FMP and Finnhub for a stock called "BALUSD", 0.3-4 s
+    apiece, found nothing, and, because an empty answer is never kept, was asked again on the next view (the listing day
+    every 65 s while the coin was open). They held the browser's connections and the server's reference lane while the
+    candles waited. The answer is known here, final, with no vendor call."""
+    if not is_pair(symbol):
+        return None
+    pair = normalize(symbol)
+    if kind == "meta":
+        return {"name": _info(pair)["name"], "sector": None, "industry": None, "exchange": None, "theme": None}
+    if kind == "ipo":                             # final: the chart stops asking (useTickerIpo polls a non-final one)
+        return {"symbol": pair, "list_date": None, "first_trade_date": None, "first_trade_final": True}
+    if kind == "markers":
+        return {"earnings": [], "splits": [], "dividends": []}
+    if kind == "snapshot":                        # the route's own empty shape
+        return {"sym": pair, "name": _info(pair)["name"], "sector": None, "industry": None, "composite": None,
+                "components": {}, "checkup": [], "method": None, "metrics": {}}
+    raise ValueError(f"stock_facts: unknown kind {kind!r}")
+
+
 def _info(pair: str) -> dict:
     """`pair_info` for a pair the caller already matched (a safe stand-in if the list moved)."""
     return pair_info(pair) or {"fmp": pair, "name": pair, "base": pair[:-3], "quote": "USD",
@@ -718,7 +742,9 @@ def _save_disk_key(key: str, entry: dict) -> None:
         os.makedirs(_DISK_DIR, exist_ok=True)
         tmp = _key_path(key) + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(entry, fh, separators=(",", ":"))
+            # dumps, not dump: `json.dump` always walks the rows in Python (43 ms of the GIL for a 1-minute copy
+            # against 12, on every refresh and every preload job); the bytes are the same.
+            fh.write(json.dumps(entry, separators=(",", ":")))
         os.replace(tmp, _key_path(key))
     except Exception as e:                        # noqa: BLE001 - memory still holds it
         logger.warning("[crypto_bars] disk save failed %s: %s", pair, type(e).__name__)
@@ -1307,6 +1333,28 @@ def _aggregate(series: List[dict], tf: str) -> List[dict]:
     return out
 
 
+#: Days one bucket of a daily timeframe can span.
+_BUCKET_DAYS = {"D": 1, "W": 7, "M": 31}
+
+
+def _rows_for(series: List[dict], tf: str, limit: int, since_s: Optional[str]) -> List[dict]:
+    """The newest daily rows that can reach an answer of `limit` `tf` bars after `since_s` (None: no `since=`); the
+    rest are never summed or labelled. ⭐ (2026-12-23) A daily chart asks every few seconds and is sent one or two bars;
+    all 5,127 of Bitcoin's days were walked for it (8.6 ms of the web process each time, 12.9 ms weekly).
+    One bucket more than asked is kept, so a first bucket cut in the middle is never one that is served."""
+    span = _BUCKET_DAYS[tf]
+    keep = (limit + 1) * span
+    if since_s is not None:
+        first = _utc_midnight(_dt.date.fromisoformat(since_s)) - 2 * span * DAY_S
+        n = 0
+        for b in reversed(series):
+            if b["t"] < first or n >= keep:
+                break
+            n += 1
+        keep = max(n, 2 * span)                   # the newest bucket is always read (it is described in the answer)
+    return series[-keep:] if len(series) > keep else series
+
+
 def _withhold_ended_partial(series: List[dict], saved_at, now: float) -> List[dict]:
     """`series` without a newest daily bar that was still forming when the copy was stored and
     whose day has ended since: its close is a print from mid-day, and the settled bar comes
@@ -1403,17 +1451,17 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
         daily, prov_from = _live_fold_daily(pair, daily, now)
     if to_s is not None:
         daily = [b for b in daily if b["t"] < to_s]
-    buckets = _aggregate(daily, tf_s)
-    bounds = bucket_bounds(tf_s, buckets[-1]["t"]) if buckets else None
-    out = [{**b, "t": _label(tf_s, b["t"])} for b in buckets]
-    newest = out[-1] if out else None
     since_s = _parse_since(since)
-    if since_s is not None:
-        out = [b for b in out if b["t"] > since_s]
     try:
         limit = max(1, int(bars))
     except (TypeError, ValueError):
         limit = 200
+    buckets = _aggregate(_rows_for(daily, tf_s, limit, since_s), tf_s)
+    bounds = bucket_bounds(tf_s, buckets[-1]["t"]) if buckets else None
+    out = [{**b, "t": _label(tf_s, b["t"])} for b in buckets]
+    newest = out[-1] if out else None
+    if since_s is not None:
+        out = [b for b in out if b["t"] > since_s]
     if len(out) > limit:
         out = out[-limit:]
     forming = bool(bounds and bounds[0] <= now < bounds[1])
