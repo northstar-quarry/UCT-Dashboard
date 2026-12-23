@@ -1,8 +1,8 @@
 // One open screen: its filters and sort, the rows it lists, the selected stock, New today, the RS
 // screens' extras, saving, exporting and the row actions. Everything the Screener knows about a
 // screen that is not where things sit on the page. FocusScreener lays it out as the page; a Results
-// widget (workspace/) lays the same thing out inside a widget. Moved out of FocusScreener.jsx
-// (2026-12-22) unchanged.
+// widget (workspace/) lays the same thing out inside a widget. The two differ only in their `home`:
+// where the open screen is kept, and what else on the page may be asked along with it.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AuthContext } from '../../../context/AuthContext'
@@ -11,14 +11,12 @@ import useScreenerScan from '../hooks/useScreenerScan'
 import { LIVE_REFRESH_MS } from '../hooks/liveRefresh'
 import useScreenerCount from '../hooks/useScreenerCount'
 import useSavedScreens from '../hooks/useSavedScreens'
-import useScreenSpec, { REQUIRED_COLS } from '../shell/useScreenSpec'
+import { REQUIRED_COLS } from '../shell/useScreenSpec'
 import { LIVE_WINDOW } from '../shell/VirtualResults'
 import { LIVE_SORTABLE, sortRowsLive } from '../shell/liveSort'
 import { exportScreen } from '../shell/csvExport'
 import { buildScreenerCapture } from '../shell/notebookCapture'
-import { DEFAULT_SORT, SPEC_PARAM } from '../shell/specUrl'
-import { SAVED_SCREEN_PARAM } from '../shell/useScreenSpec'
-import { SHARED_SCREEN_PARAM } from '../screenShareLink'
+import { DEFAULT_SORT } from '../shell/specUrl'
 import { joinedScanReceipts } from '../ScanFilterChip'
 import { COLUMN_DEFS } from '../columnDefs'
 import { nextSort } from '../../../lib/presentation/dataGrid/gridSort'
@@ -39,11 +37,12 @@ import { sortableColumns } from './sortKeys'
 import { capToTopN, poolOf } from './counts'
 import { defaultLanding, sameScreen, readLandingSeed, writeLandingSeed, readLastScreen, writeLastScreen, rsExtras } from './landing'
 import { livePriceOf } from './livePrice'
+import { PAGE_HOME, POOL_KEYS, normalSpec, readNamed, rememberNamed } from './screenHome'
 import useFocusSelection from './useFocusSelection'
 import useWatchlistTarget from './useWatchlistTarget'
 import { whyItsHere, whyColumns } from './whyItsHere'
 import { describeEmptying } from './emptyUndo'
-import { migratePinned } from './screenGroups'
+import usePinnedScreens from './usePinnedScreens'
 import { RS_CONTROLS_PREF, RS_NOTE_PREF, RS_LEADERS_ID, controlsOf, applyOption, specWithChoices, choicesFor, withChoice, withoutChoices, controlStarterFor, placeOverride, offeredChoices, sortLabelOf, steadyOf } from './rsScreens'
 import { rowConfigOf, rowColumns, ratingsAsOf, sectorShare, rowFacts, setupWords } from './rsRows'
 import { marketLineOf, readMarketHidden, writeMarketHidden } from './rsMarket'
@@ -62,10 +61,8 @@ import styles from './FocusScreener.module.css'
 // real snapshot column: the scan refuses an unknown one with a 400. `bars_asof` (in
 // snapshot_db.COLUMNS) lets the why strip name each row's own close.
 const LIST_COLUMNS = ['base_render', 'base_pivot_px', 'vol_ratio', 'rvol_live', 'rs_rank', 'market_cap', 'adr_pct', 'industry', 'sector', 'next_earnings_date', 'bars_asof']
-const PIN_KEY = 'uct.screener.pinned'
 export const DENSITY_KEY = 'uct.screener.density'
 export const COMPANY_KEY = 'uct.screener.showCompany'
-const POOL_KEYS = ['universe', 'list']
 const TOAST_MS = 4500
 // How long a bare first open waits for the saved screens and the member's preferences before
 // landing with whatever has answered (the whole universe if neither has).
@@ -75,54 +72,27 @@ export const readLS = (k, d) => { try { return localStorage.getItem(k) ?? d } ca
 export const writeLS = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
 const fmtN = v => Number(v || 0).toLocaleString('en-US')
 
-// The comparable part of a screen: its criteria, never its pool, sort or columns.
-function normalSpec(sp) {
-  const f = (sp?.filters || []).filter(x => x && !POOL_KEYS.includes(x.key))
-    .map(({ key, op, min, max, value, values }) => ({ key, op, min, max, value, values }))
-    .sort((a, b) => String(a.key).localeCompare(String(b.key)))
-  return JSON.stringify({ f, logic: sp?.logic || null, rank: sp?.rank || null })
-}
 // What the list is an answer to: criteria, pool and sort (not columns or page).
 const screenSigOf = sp => JSON.stringify({ f: sp?.filters || [], l: sp?.logic || null, r: sp?.rank || null, sort: sp?.sort || null })
 
-// The named screen (starter or saved) the working spec came from, kept per tab so it
-// survives List→Table→List and comes back on back/forward. Keyed by the normalised spec:
-// a spec that no longer matches gets no name.
-const NAMED_KEY = 'uct.screener.named'
-const NAMED_MAX = 25
-function readNamed() {
-  try { const v = JSON.parse(sessionStorage.getItem(NAMED_KEY) || '{}'); return v && typeof v === 'object' ? v : {} } catch { return {} }
-}
-function rememberNamed(item) {
-  if (!item?.spec) return
-  try {
-    const sig = normalSpec(item.spec)
-    // One entry per screen id: a screen whose spec was saved over is not named at its old spec.
-    const rest = Object.entries(readNamed()).filter(([k, v]) => k !== sig && String(v?.id) !== String(item.id))
-    const next = Object.fromEntries([...rest.slice(-(NAMED_MAX - 1)), [sig, { id: item.id, name: item.name, kind: item.kind, spec: item.spec }]])
-    sessionStorage.setItem(NAMED_KEY, JSON.stringify(next))
-  } catch { /* private mode or full: the name is just not kept */ }
-}
-
 // `groupRows`: each setup's stocks together (the board's "Group by setup").
-export default function useFocusScreen({ groupRows = false } = {}) {
+// `warm`: this list drives a chart, so its stocks' bars are fetched ahead of the member.
+// `onMove`: told the row a click or a key moved to (useFocusSelection).
+export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, warm = true, onMove } = {}) {
   const navigate = useNavigate()
   const { meta, error: metaError, retry: retryMeta } = useScreenerMeta()
   const viewColumnsFor = useMemo(() => {
     const map = Object.fromEntries((meta?.views || []).map(v => [v.key, v.columns]))
     return key => map[key] || map.overview || null
   }, [meta])
-  const s = useScreenSpec({ viewColumnsFor })
+  const s = home.useSpec({ viewColumnsFor })
 
   // A bare first open (no spec or door in the URL) lands on the first pinned screen. Until that
   // decision is made the scan and the count are held, so the page asks for the landing screen
   // once instead of the whole universe first and the pinned screen second. A URL that carried
   // a spec or a door decides at mount: nothing is held.
   const arrivedBare = useRef(null)
-  if (arrivedBare.current === null) {
-    const q = new URLSearchParams(window.location.search)
-    arrivedBare.current = ![SPEC_PARAM, SHARED_SCREEN_PARAM, SAVED_SCREEN_PARAM].some(k => q.has(k))
-  }
+  if (arrivedBare.current === null) arrivedBare.current = home.isBare()
   const [landed, setLanded] = useState(() => !arrivedBare.current)
 
   // ── the scan ─────────────────────────────────────────────────────────────
@@ -131,7 +101,7 @@ export default function useFocusScreen({ groupRows = false } = {}) {
   // ── screen identity (which starter or saved screen is applied). Read BEFORE the scan is built:
   // the columns the list asks for depend on the open starter (RS screens, below).
   const { saved, starters, rsMarket, rsPending, rsAlerts, setRsAlert, error: savedError, loaded: savedLoaded, refresh } = useSavedScreens()
-  const [current, setCurrent] = useState(() => (arrivedBare.current ? null : readNamed()[normalSpec(s.baseSpec)] || null))
+  const [current, setCurrent] = useState(() => (arrivedBare.current ? null : home.screen(s.baseSpec)))
   // ── RS screens (unit U5): what the open screen's STARTER adds to it ──────
   // The starter on view, from the live starters payload by id; it may carry `controls`, `row`
   // and `empty` (CONTRACT-SCREENS.md). A saved screen, a custom screen and a starter without them
@@ -176,8 +146,10 @@ export default function useFocusScreen({ groupRows = false } = {}) {
     askedBy.current.set(sp, { sig: screenSig, filters: s.filters, logic: s.logic, rank: s.rank, baseSpec: s.baseSpec })
     return sp
   }, [s.scanSpec, columns, retryNonce, screenSig, s.filters, s.logic, s.rank, s.baseSpec])
-  const { result, answeredSpec, isLoading, error } = useScreenerScan(landed ? scanSpec : null, { leading: true, refreshMs: LIVE_REFRESH_MS })
-  const { count, isLoading: countLoading, error: countError } = useScreenerCount(landed ? s.baseSpec : null)
+  const { result, answeredSpec, isLoading, error } = useScreenerScan(landed ? scanSpec : null, { leading: true, refreshMs: LIVE_REFRESH_MS, ask: home.ask, together: home.together })
+  // A widget's list says its own count, so a separate one is asked only while its filters are open.
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const { count, isLoading: countLoading, error: countError } = useScreenerCount(landed && (!home.keep || filtersOpen) ? s.baseSpec : null)
 
   // Each new scan answer is folded in ONCE, during render (React's "adjust state when an
   // input changes" pattern), so the rows, the selection's reset key and the empty-state
@@ -263,7 +235,7 @@ export default function useFocusScreen({ groupRows = false } = {}) {
   const themeTickers = useMemo(() => rows.map(r => r.ticker), [rows])
   const { themeData } = useWatchlistThemes(themeTickers)
   const { prices = {} } = useRealtimePrices(liveTickers) || {}
-  useEffect(() => { if (rows.length) prefetchBars(rows.slice(0, 30).map(r => r.ticker), 'D') }, [rows])
+  useEffect(() => { if (warm && rows.length) prefetchBars(rows.slice(0, 30).map(r => r.ticker), 'D') }, [rows, warm])
   const [liveSortOn, setLiveSortOn] = useState(false)
   const liveSortEligible = LIVE_SORTABLE.has(s.sort?.key)
   const displayRows = useMemo(() => (liveSortOn && liveSortEligible ? sortRowsLive(rows, s.sort, prices) : rows),
@@ -351,12 +323,11 @@ export default function useFocusScreen({ groupRows = false } = {}) {
   const paneFlag = useCallback(row => { if (pendingRef.current) return; onFlag(row); focusList() }, [onFlag, focusList])
   const paneWatch = useCallback(row => { if (pendingRef.current) return; onWatch(row); focusList() }, [onWatch, focusList])
 
-  const sel = useFocusSelection({ rows: listRows, resetKey: rowsKey, hasMore: listHasMore, onLoadMore: s.loadMore, onOpen, onFlag, onWatch })
+  const sel = useFocusSelection({ rows: listRows, resetKey: rowsKey, hasMore: listHasMore, onLoadMore: s.loadMore, onOpen, onFlag, onWatch, warm, onMove })
 
   const radar = useRadar(displayRows)
 
   // ── drawer and sheets ────────────────────────────────────────────────────
-  const [filtersOpen, setFiltersOpen] = useState(false)
   const focusSearchNext = useRef(false)
   const openFilters = useCallback((focusSearch = false) => { focusSearchNext.current = focusSearch; setFiltersOpen(true) }, [])
   // The drawer focuses its first control in its own effect; a parent effect runs
@@ -379,14 +350,15 @@ export default function useFocusScreen({ groupRows = false } = {}) {
   // {id, name, kind, spec}. Rehydrated from this tab's named screens when the spec this
   // mount opened on still matches one (List→Table→List remounts this component). A bare
   // arrival carries no spec to match, so it lands on the first pinned screen as before.
-  useEffect(() => { if (current) rememberNamed(current) }, [current])
+  useEffect(() => { if (current && !home.keep) rememberNamed(current) }, [current, home])
   // Spec changes made here (drawer, sort, undo, picking a screen) keep the name, shown as
   // edited. Any other change came from outside: back/forward, the `S:<id>` door, a shared
   // link. Those are named from this tab's named screens or the starter and saved screens
   // when the spec matches one, and lose the old name when it does not.
   const localEdit = useRef(false)
+  const acted = useRef(false) // the member set a screen here (a widget keeps it; landing on one does not count)
   const ed = useMemo(() => {
-    const mine = fn => (...a) => { localEdit.current = true; return fn(...a) }
+    const mine = fn => (...a) => { localEdit.current = true; acted.current = true; return fn(...a) }
     return { setFilter: mine(s.setFilter), clearFilters: mine(s.clearFilters), setLogic: mine(s.setLogic),
       setSort: mine(s.setSort), applySpec: mine(s.applySpec) }
   }, [s.setFilter, s.clearFilters, s.setLogic, s.setSort, s.applySpec])
@@ -414,19 +386,7 @@ export default function useFocusScreen({ groupRows = false } = {}) {
   // (a failed read settles too and lands on the defaults). Neither read is waited on forever.
   const [landingWaitOver, setLandingWaitOver] = useState(false)
   useEffect(() => { const t = setTimeout(() => setLandingWaitOver(true), LANDING_WAIT_MS); return () => clearTimeout(t) }, [])
-  const [pinned, setPinned] = useState(() => { try { const v = JSON.parse(readLS(PIN_KEY, 'null')); return Array.isArray(v) ? v.map(String) : null } catch { return null } })
-  // Until the member pins something here, Pinned is migrated from the old favourites and
-  // chip prefs (read only; nothing is written back to them).
-  const effectivePinned = useMemo(() => pinned ?? migratePinned({
-    favorites: parsePref(prefs.screener_favorite_screens, []).filter(k => typeof k === 'string' && k.startsWith('starter:')).map(k => k.slice(8)),
-    chipPrefs: parsePref(prefs.screener_preset_chips, []).filter(k => typeof k === 'string'),
-    starters,
-  }), [pinned, prefs.screener_favorite_screens, prefs.screener_preset_chips, starters])
-  const togglePin = id => {
-    const k = String(id)
-    const next = effectivePinned.includes(k) ? effectivePinned.filter(x => x !== k) : [...effectivePinned, k]
-    setPinned(next); writeLS(PIN_KEY, JSON.stringify(next))
-  }
+  const [effectivePinned, togglePin] = usePinnedScreens(prefs, starters)
   // RS screens: a starter opened before its controls or the member's remembered choices were known (a
   // last-used screen lands from localStorage, ahead of both reads): its id, until they answer.
   const freshOpen = useRef(null)
@@ -468,7 +428,11 @@ export default function useFocusScreen({ groupRows = false } = {}) {
   }
   // A screen the member chose is the one the next open lands on. Landing itself goes through
   // applyScreen, so a member who only ever landed is still a first-timer.
-  const chooseScreen = (spec, item) => { writeLastScreen(uid, { ...item, spec }); applyScreen(spec, item) }
+  // (A widget keeps its own choice. If it moved the last-used screen, a neighbour that has none of its
+  // own would open on it next time.)
+  const chooseScreen = (spec, item) => { if (!home.keep) writeLastScreen(uid, { ...item, spec }); applyScreen(spec, item) }
+  // Landing on a screen, as opposed to the member choosing one: nothing is kept for it.
+  const land = fn => { const was = acted.current; fn(); acted.current = was }
   // ── landing (owner decision 2026-11-10, Perf 3) ────────────────────────
   // A bare first open (no spec, no door, no filter set) lands at once: on the member's last-used
   // screen, or on the first pinned screen for a first-timer. No count is waited on; the screen
@@ -487,7 +451,7 @@ export default function useFocusScreen({ groupRows = false } = {}) {
   const touched = useRef(false)
   const uid = useContext(AuthContext)?.user?.id
   const seedItems = useMemo(() => (arrivedBare.current ? readLandingSeed(uid) : null), []) // eslint-disable-line react-hooks/exhaustive-deps -- read once, at mount
-  const lastUsed = useMemo(() => (arrivedBare.current ? readLastScreen(uid) : null), []) // eslint-disable-line react-hooks/exhaustive-deps -- read once, at mount
+  const lastUsed = useMemo(() => (arrivedBare.current && !home.nth ? readLastScreen(uid) : null), []) // eslint-disable-line react-hooks/exhaustive-deps -- read once, at mount
   const landedFromLast = useRef(false)
   const serverReady = savedLoaded && (!prefsLoading || landingWaitOver)
   const serverAnswered = savedLoaded && !prefsLoading
@@ -497,6 +461,13 @@ export default function useFocusScreen({ groupRows = false } = {}) {
     const sv = saved.find(x => String(x.id) === String(id))
     return sv ? { ...sv, kind: 'saved' } : null
   }).filter(Boolean), [effectivePinned, starters, saved])
+  // A second bare widget on a board lands on the member's next pinned screen, and past those on the
+  // next starter, so two lists never open as the same list twice.
+  const landOn = items => {
+    if (!home.nth) return defaultLanding(items)
+    const more = starters.filter(x => !x.hidden && !(items || []).some(it => String(it.id) === String(x.id))).map(x => ({ ...x, kind: 'starter' }))
+    return [...(items || []), ...more][home.nth] || defaultLanding(items)
+  }
   // The server's answer is remembered for the next open (only once both reads have answered).
   useEffect(() => { if (serverAnswered) writeLandingSeed(uid, serverItems) }, [serverAnswered, uid, serverItems])
   const landingItems = landPhase === 'pick' ? (serverReady ? serverItems : seedItems)
@@ -508,7 +479,7 @@ export default function useFocusScreen({ groupRows = false } = {}) {
       if (current || Object.keys(s.filters).some(k => s.filters[k] && !POOL_KEYS.includes(k))) { setLanded(true); setLandPhase('final'); return }
       if (lastUsed) {
         setLanded(true)
-        applyScreen(lastUsed.spec || { filters: [] }, lastUsed)
+        land(() => applyScreen(lastUsed.spec || { filters: [] }, lastUsed))
         landedOn.current = lastUsed
         landedFromLast.current = true
         seedKept.current = true
@@ -516,9 +487,9 @@ export default function useFocusScreen({ groupRows = false } = {}) {
         return
       }
       if (!landingItems) { if (landingWaitOver) { setLanded(true); setLandPhase('final') } return }
-      const hit = defaultLanding(landingItems)
+      const hit = landOn(landingItems)
       setLanded(true)
-      if (hit) applyScreen(hit.spec || { filters: [] }, hit)
+      if (hit) land(() => applyScreen(hit.spec || { filters: [] }, hit))
       landedOn.current = hit
       seedKept.current = !serverReady && !!hit
       setLandPhase(serverReady || !hit ? 'final' : 'reconcile')
@@ -536,20 +507,20 @@ export default function useFocusScreen({ groupRows = false } = {}) {
       seedKept.current = false
       const srv = [...starters, ...saved].find(it => String(it.id) === String(was.id))
       if (!srv) {
-        const hit = defaultLanding(serverItems)
-        if (hit) applyScreen(hit.spec || { filters: [] }, hit)
+        const hit = landOn(serverItems)
+        if (hit) land(() => applyScreen(hit.spec || { filters: [] }, hit))
         else setCurrent(null)
       } else if (!sameScreen(srv, was)) {
         // Untouched, so the member sees the screen as it now is, and the next open starts there.
         const now = { ...srv, kind: was.kind }
-        writeLastScreen(uid, now)
-        applyScreen(srv.spec || { filters: [] }, now)
+        if (!home.keep) writeLastScreen(uid, now)
+        land(() => applyScreen(srv.spec || { filters: [] }, now))
       }
       return
     }
     if (!landingItems) return
-    const hit = defaultLanding(landingItems)
-    if (hit && !sameScreen(hit, was)) { seedKept.current = false; applyScreen(hit.spec || { filters: [] }, hit) }
+    const hit = landOn(landingItems)
+    if (hit && !sameScreen(hit, was)) { seedKept.current = false; land(() => applyScreen(hit.spec || { filters: [] }, hit)) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landPhase, landingItems, landingWaitOver, serverReady, serverAnswered, savedError, current, s.filters, s.baseSpec, starters, saved, serverItems])
   // A seeded screen the page kept (the member touched it, or the server answered past the cap)
@@ -583,10 +554,28 @@ export default function useFocusScreen({ groupRows = false } = {}) {
     if (!choices) return
     for (const control of controlsOf(st)) {
       const option = control.options.find(o => o && o.id === choices[control.id])
-      if (option && !option.default) applyOption(ed, control, option)
+      if (option && !option.default) land(() => applyOption(ed, control, option))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the landing settles and the two reads answer; `prefs` and `ed` are read as of that render
   }, [landPhase, savedLoaded, prefsLoading, current, specKey, starters])
+  // A widget's screen, kept in the widget. A bare one keeps nothing until the member sets a screen in it.
+  const { keep } = home
+  useEffect(() => {
+    if (!keep || !acted.current) return
+    keep({ spec: s.baseSpec, screen: current ? { id: current.id, name: current.name, kind: current.kind, spec: current.spec, ...rsExtras(current) } : null })
+  }, [keep, s.baseSpec, current])
+  // ...and it follows the screen it names. A saved screen changed elsewhere (another widget, the phone)
+  // changes here while this copy is unedited; edited here, it stays as it is and reads as edited. One
+  // that was deleted leaves its filters behind under no name.
+  useEffect(() => {
+    if (!keep || landPhase !== 'final' || !savedLoaded || savedError || !current) return
+    const srv = [...starters, ...saved].find(it => String(it.id) === String(current.id))
+    if (!srv) { setCurrent(null); return }
+    if (sameScreen(srv, current)) { if (srv.name !== current.name) setCurrent({ ...current, name: srv.name }); return }
+    if (isEdited) setCurrent({ ...current, name: srv.name, spec: srv.spec || { filters: [] } })
+    else applyScreen(srv.spec || { filters: [] }, { ...srv, kind: current.kind })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the member's screens answer or change, never for an edit made here
+  }, [keep, landPhase, savedLoaded, savedError, starters, saved])
   const markTouched = () => { touched.current = true }
   const myScans = useMemo(() => ((meta?.filters || []).find(f => f.key === 'scan')?.scans || [])
     .filter(x => x?.def_hash).map(x => ({ hash: x.def_hash, name: x.name || 'Untitled scan' })), [meta])
@@ -639,6 +628,7 @@ export default function useFocusScreen({ groupRows = false } = {}) {
     const out = await createScreen(name, s.baseSpec)
     refresh()
     if (!out.ok) { say(out.error); return }
+    acted.current = true
     setCurrent({ id: out.screen?.id, name, kind: 'saved', spec: s.baseSpec })
     say(`Saved "${name}"`)
   }
@@ -647,7 +637,7 @@ export default function useFocusScreen({ groupRows = false } = {}) {
     refresh()
     if (!out.ok) { say(out.error); return }
     setCurrent(c => ({ ...c, spec: s.baseSpec }))
-    writeLastScreen(uid, { ...current, spec: s.baseSpec })
+    if (!home.keep) writeLastScreen(uid, { ...current, spec: s.baseSpec })
     say(`Saved changes to "${current.name}"`)
   }
   const rename = async () => {
@@ -820,6 +810,8 @@ export default function useFocusScreen({ groupRows = false } = {}) {
   const alertToggle = rsAlertId
     ? <RsAlertToggle key={rsAlertId} screenName={rsStarter.name} on={rsAlertSet.subscribed.has(rsAlertId)} onSet={on => setRsAlert(rsAlertId, on)} />
     : null
+  // The same switch for a host that draws it in a menu (the Screener workspace).
+  const rsAlert = rsAlertId ? { on: rsAlertSet.subscribed.has(rsAlertId), set: on => setRsAlert(rsAlertId, on) } : null
   // The starter's own words for "nothing today", while the screen is still the starter's: once the
   // member has changed it, the sentence is no longer about what they asked, and today's state
   // (which filter to drop) is the honest one.
@@ -854,6 +846,6 @@ export default function useFocusScreen({ groupRows = false } = {}) {
     exportCsv, doors, saveAsScreen, saveChanges, rename, frozenList, standingAlert, toNotebook, hasResult, filterCount,
     selected, pool, lists, structures, sortLabel, sortMenu, density, setDensity, showCompany, setShowCompany, rsWaiting,
     drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, rsNoteOn, marketLine, rsMarketOn,
-    hideMarketLine, alertToggle, rsEmpty, rsEmptyActions, onOpen, paneProps,
+    hideMarketLine, alertToggle, rsAlert, rsEmpty, rsEmptyActions, onOpen, paneProps,
   }
 }
