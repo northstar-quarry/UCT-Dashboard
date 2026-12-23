@@ -83,9 +83,15 @@ def test_a_pull_after_the_close_speaks_from_the_next_session(tmp_path):
 def test_a_figure_that_never_changed_still_says_when_it_was_taken(tmp_path):
     """MEASURED 2026-12-23: BIRK's reference figure had not changed since the ROOT, so it carried no date, was judged by
     the newest count and lost its whole accepted history."""
-    f = {"share_class_shares_outstanding": 100, "weighted_shares_outstanding": 200}
-    st, root, child = _ref_store(tmp_path, f, f)
-    assert RA.current_history(st, child)["TVGN"] == [[None, 100, 200, "2026-10-01"]]
+    st = RA.Store(str(tmp_path))
+    rec = lambda t, n: [t, {"ticker": t, "cik": "0000000001", "type": "CS", "active": True, "share_class_shares_outstanding": n,
+                            "weighted_shares_outstanding": 200}, [], []]
+    a, b = tmp_path / "root.jsonl", tmp_path / "pull.jsonl"
+    RA.dump({"SAME": rec("SAME", 100), "MOVE": rec("MOVE", 100)}, str(a))
+    RA.dump({"SAME": rec("SAME", 100), "MOVE": rec("MOVE", 150)}, str(b))
+    root = RA.seal_root(st, str(a), expect_sha256=RA.sha(str(a)), as_of="2026-09-30", provenance={})["version_id"]
+    h = RA.current_history(st, RA.append(st, root, str(b), pulled_at="2026-10-06T04:17:17Z")["version_id"])
+    assert h["SAME"] == [[None, 100, 200, "2026-10-01"]] and len(h["MOVE"]) == 2
     assert RA.current_history(st, root) == {}
 
 
