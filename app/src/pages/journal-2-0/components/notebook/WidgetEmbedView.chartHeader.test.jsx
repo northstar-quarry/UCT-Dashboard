@@ -78,9 +78,17 @@ describe('S3: the chart header', () => {
 
   it('a custom timeframe favourite is refused in words, and nothing is written', async () => {
     const { updateAttributes } = await mount()
-    act(() => chart.props.onTfChange('65'))
+    act(() => chart.props.onTfChange(null))     // ChartEmbed's word for a custom one
     expect(updateAttributes).not.toHaveBeenCalled()
     expect(screen.getByText('A note chart uses the standard timeframes, 1m to 1M.')).toBeInTheDocument()
+  })
+
+  it('the timeframes a note takes are exactly the chart\'s native ones (a list of its own, for the first-open budget)', async () => {
+    const { NATIVE_TFS } = await vi.importActual('../../../../components/chart/timeframes')
+    touch.on = true
+    await mount()
+    const list = screen.getByRole('combobox', { name: 'Embed timeframe' })
+    expect([...list.options].map((o) => o.value).sort()).toEqual([...NATIVE_TFS].sort())
   })
 
   it('a frozen chart\'s header offers no switch', async () => {

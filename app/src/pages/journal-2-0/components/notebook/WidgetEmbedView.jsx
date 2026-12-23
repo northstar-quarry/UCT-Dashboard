@@ -10,7 +10,6 @@ import { widgetMeta, isTraderBlock, paramsPlainText } from '../../../../widgets/
 import { chartsLinkPath } from '../../../../lib/chartDeepLink'
 import { peekDrawings } from '../../../../components/chart/drawingsPeek' // not drawingsStore: keeps it off Notebook first open
 import { useCoarsePointer } from '../../../../components/chart/coarsePointer'
-import { isNativeTf } from '../../../../components/chart/timeframes'
 import { captureElementPng, storeFallbackImage, kickSnapshotWarm } from '../../lib/embedArchive'
 import { RENDER_UNAVAILABLE, showsUnavailableFrame } from '../../../../lib/captureSafety'
 import UIcon from '../../../../components/ui/UIcon'
@@ -312,12 +311,12 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   const embedEditable = editor?.isEditable !== false && !shareView
   const setEmbedParams = useBlockParams({ attrs, updateAttributes, editable: embedEditable })
   // Fix round 2 (I-1): a capture that clears the archive (`fallback: null`, in that ONE write) re-arms the
-  // self-archive first, exactly as switchTf / onEmbedSettings / syncFromMyChart do, so the archive
+  // self-archive first, exactly as switchTf / syncFromMyChart do, so the archive
   // re-freezes the captured stamp instead of keeping the uncaptured frame.
   // Fix round 3 (N-1): `fallback: null` over a fallback that was ALREADY null (the budget stamp's archive
   // skipped while its door showed) changes no dependency of the archive effect, so a landed capture also
   // bumps `archiveEpoch`, which that effect depends on: a capture always re-arms the archive. Only this
-  // door bumps it; switchTf / onEmbedSettings / syncFromMyChart keep exactly their behaviour.
+  // door bumps it; switchTf / syncFromMyChart keep exactly their behaviour.
   const [archiveEpoch, setArchiveEpoch] = useState(0)
   const captureEmbedParams = useCallback((patch, opts) => {
     const rearm = opts?.clearArchive === true
@@ -535,8 +534,9 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   }, [pendingSearch, symReady, chartReady])
 
   const switchTf = (newTf) => {
-    // The header offers the member's own favourites, custom ones included; a note cannot keep those (above).
-    if (!isNativeTf(String(newTf))) {
+    // null: a custom favourite, which a note cannot keep (ChartEmbed checks: its chunk has the timeframe module, this one
+    // must not: 2.7 KB on every Notebook first open, past the budget that gates every deploy)
+    if (!newTf) {
       setToolbarMsg('A note chart uses the standard timeframes, 1m to 1M.')
       return
     }
@@ -589,12 +589,6 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
     updateAttributes?.({ fallback: null })
   }, [updateAttributes])
 
-  // The other widget kinds keep their own settings on the node.
-  const onEmbedSettings = useCallback((next) => {
-    if (!next) return
-    archivedOnceRef.current = false
-    updateAttributes?.({ params: { ...(attrsRef.current.params || {}), settings: next }, fallback: null })
-  }, [updateAttributes])
   const openEmbedSettings = () => chartRef.current?.openSettings?.()
 
   // Freeze: keep the chart as a REAL chart (never rasterize — a PNG loses
@@ -947,7 +941,7 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
               onLookEdited,
               onSymbolChange: canRetarget && !annotate ? switchSymbol : null,
               onTfChange: canRetarget && !annotate ? switchTf : null,
-            } : { onStoreSettings: onEmbedSettings })}
+            } : null)}
             // 13H-4: the complete fix for the touch Draw-mode bug 13H-3 worked
             // around by growing the embed — give StockChart's annotationsEditable
             // branch the same MobileDrawBar swap showDrawingTools already has, on
