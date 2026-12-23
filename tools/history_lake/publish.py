@@ -432,60 +432,68 @@ def forced_keys(packs: Dict[tuple, Path], since: float, *, prefix: str = "") -> 
 PROVEN_ENV = "LAKE_IDENTITY_PROVEN"
 
 
-#: THE LIQUID-NAME GUARD (2026-12-23, QQQ). Under LAKE_IDENTITY_PROVEN=1 a HOLDER / DARK cut of one of the LIQUID_TOP
-#: most traded symbols (mean dollar volume over the newest LIQUID_DAYS raw minute files, `liquid_symbols`) must carry a
-#: reviewed `"verdict": "cut"` in identity.KEEP_FILE, or the publish stops before anything is written. The witness
-#: check (`refuse_lost_history`) sees five symbols; QQQ was caught only because it is one of them.
-LIQUID_TOP = 1000
-LIQUID_DAYS = 5
+#: THE LIQUID-NAME RULE lives in identity.py (LIQUID_TOP, liquid_symbols, unreviewed_liquid_cuts) because BOTH writers
+#: and the table apply it. Under LAKE_IDENTITY_PROVEN=1 an unreviewed HOLDER / DARK cut of a liquid symbol is SKIPPED
+#: (review of #6233, F7: refusing the whole publish stopped every new day for one unreviewed name) and named on one line.
+LIQUID_TOP = identity.LIQUID_TOP
+LIQUID_DAYS = identity.LIQUID_DAYS
+
+#: (review of #6233, F5) THE PC'S IDENTITY INPUTS, the reference cloud_daily.py applies: {"mode": ..., "liquid":
+#: {symbol: rank} | null}. daily.py writes it to ref/ and lake_state (`state/identity.json`), and passes it here as
+#: --liquid-ref, so the two writers cut the same symbols. The holder and keep files come from the repo in both.
+IDENTITY_REF = "identity.json"
+
+
+def proven_mode(mode) -> str:
+    return str(mode or "dry").strip().lower()
+
+
+def identity_ref(mode, liquid: Optional[Dict[str, int]]) -> bytes:
+    """The identity reference's bytes (sorted: the same inputs give the same bytes, so its sha never churns)."""
+    return json.dumps({"mode": proven_mode(mode), "liquid": liquid}, sort_keys=True).encode()
 
 
 def liquid_symbols(raw_dir: Path, top: int = LIQUID_TOP, days: int = LIQUID_DAYS) -> Dict[str, int]:
-    """{symbol: rank} of the `top` symbols by mean dollar volume (volume x close per minute bar) over the newest `days`
-    vendor minute files under `raw_dir` (YYYY/DATE.csv.gz: ticker,volume,open,close,...). FAILS CLOSED: no file, or
-    one that cannot be read, raises (an unguarded proven publish is the failure this exists for)."""
-    import gzip
-    files = sorted(Path(raw_dir).glob("*/*.csv.gz"))[-days:]
-    if not files:
-        raise BuildError(f"no raw minute files under {raw_dir}: the liquid-name guard cannot rank symbols")
-    dv: Dict[str, float] = {}
-    for path in files:
-        try:
-            with gzip.open(path, "rt", encoding="utf-8") as f:
-                head = next(f).strip().split(",")
-                iv, ic = head.index("volume"), head.index("close")
-                for line in f:
-                    a = line.rstrip("\n").split(",")
-                    dv[a[0]] = dv.get(a[0], 0.0) + float(a[iv]) * float(a[ic])
-        except (OSError, ValueError, StopIteration, IndexError) as exc:
-            raise BuildError(f"{path} could not be read for the liquid-name guard ({type(exc).__name__})") from None
-    ranked = sorted(dv, key=lambda t: -dv[t])[:top]
-    return {t: i + 1 for i, t in enumerate(ranked)}
+    """identity.liquid_symbols, failing as a BuildError."""
+    try:
+        return identity.liquid_symbols(raw_dir, top, days)
+    except identity.LiquidError as e:
+        raise BuildError(str(e)) from None
 
 
-def refuse_unreviewed_liquid_cuts(plans: Dict[str, dict], liquid: Dict[str, int], keep: Dict[str, dict]) -> None:
-    """Raises, naming them on ONE line, when a HOLDER / DARK cut (`"proof"`) falls on a liquid symbol with no reviewed
-    cut verdict (keep entry with `"verdict": "cut"`). The events' own cuts are not judged here."""
-    bad = sorted((liquid[t], t) for t, p in plans.items()
-                 if p.get("proof") and p.get("cut") and t in liquid and (keep.get(t) or {}).get("verdict") != "cut")
-    if bad:
-        raise BuildError(f"identity: {len(bad)} unreviewed cut(s) of liquid symbols (top {LIQUID_TOP} by dollar "
-                         "volume) need a reviewed verdict in tools/history_lake/same_company_keep.json: "
-                         + " ".join(f"{t}(#{r})" for r, t in bad))
+def skip_unreviewed_liquid_cuts(plans: Dict[str, dict], base: Dict[str, dict], liquid: Dict[str, int],
+                                keep: Dict[str, dict], runs: Dict[str, dict], say=print) -> Dict[str, dict]:
+    """`plans` less the HOLDER / DARK cuts of liquid symbols with no reviewed verdict OF THEIR GAP: those symbols keep
+    the events' plan (`base`, usually nothing: their whole history), named on ONE line. The rest publishes."""
+    skip = identity.unreviewed_liquid_cuts(plans, liquid, keep, runs)
+    if not skip:
+        return plans
+    say(f"identity: {len(skip)} unreviewed cut(s) of liquid symbols (top {LIQUID_TOP} by dollar volume) SKIPPED, "
+        "history kept until a verdict of their gap is in tools/history_lake/same_company_keep.json: "
+        + " ".join(f"{t}(#{liquid[t]})" for t in skip))
+    out = {t: p for t, p in plans.items() if t not in skip}
+    out.update({t: base[t] for t in skip if t in base})
+    return out
 
 
-def proven_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[str], say=print) -> Dict[str, dict]:
-    """The identity plans this publish applies. The events' own cuts and stitches always; the cuts only DARK or
-    HOLDER prove (identity.py) under `mode` "1". Under "dry" (and anything unknown) they are listed on ONE line,
-    `identity (dry): ...`, each with the day its series would start, and left out."""
-    mode = str(mode or "dry").strip().lower()
+def proven_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[str], say=print,
+                 liquid: Optional[Dict[str, int]] = None) -> Dict[str, dict]:
+    """The identity plans a lake writer applies (publish.py AND cloud_daily.py: one function, so they agree). The
+    events' own cuts and stitches always; the cuts only DARK or HOLDER prove (identity.py) under `mode` "1", less the
+    unreviewed liquid ones (`skip_unreviewed_liquid_cuts`; `liquid` is required then: none raises). Under "dry" (and
+    anything unknown) they are listed on ONE line, `identity (dry): ...`, each with the day its series would start,
+    and left out."""
+    mode = proven_mode(mode)
+    if mode == "1" and liquid is None:
+        raise BuildError(f"{PROVEN_ENV}=1 needs the liquid ranking (--liquid-raw or --liquid-ref)")
     base = identity.plan(records, have=indexes.keys())
     if mode == "0":
         return base
     try:
         runs = identity.current_runs(indexes, records)
+        keep = identity.load_keep()
         full = identity.plan(records, have=indexes.keys(), holders=identity.load_holders(), runs=runs,
-                             keep=identity.load_keep(), dark=identity.dark_symbols(indexes, records, runs=runs))
+                             keep=keep, dark=identity.dark_symbols(indexes, records, runs=runs))
     except Exception as e:  # noqa: BLE001 - the daily publish never fails on the new proofs: the events' plan stands
         say(f"identity: the earlier-holder proofs could not be computed ({type(e).__name__}: {e}); "
             "only the cuts the events prove are applied")
@@ -497,7 +505,9 @@ def proven_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[s
     say(f"{label}: {len(more)} symbols held by an earlier company the events cannot name "
         f"({len(more) - n_dark} a prior-holder record names another company, {n_dark} no record can say and dark "
         f"{identity.DARK_DAYS} days before the run)" + (": " + names if names else ""))
-    return full if mode == "1" else base
+    if mode != "1":
+        return base
+    return skip_unreviewed_liquid_cuts(full, base, liquid, keep, runs, say=say)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -511,8 +521,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="ref/ticker_events.jsonl: cut reused tickers, stitch renamed companies (identity.py)")
     ap.add_argument("--no-check", action="store_true", help="skip reading every piece header")
     ap.add_argument("--liquid-raw", type=Path, default=None,
-                    help="the vendor minute files (raw/): ranks symbols for the liquid-name guard; needed when "
-                         f"{PROVEN_ENV}=1")
+                    help="the vendor minute files (raw/): ranks symbols for the liquid-name rule; needed when "
+                         f"{PROVEN_ENV}=1 (or --liquid-ref)")
+    ap.add_argument("--liquid-ref", type=Path, default=None,
+                    help=f"the identity reference daily.py wrote ({IDENTITY_REF}): its liquid ranking, the one the "
+                         "cloud writer applies too")
     ap.add_argument("--check-since", type=float, default=None,
                     help="epoch seconds: check only the packs written at or after this (the rest were checked when written)")
     ap.add_argument("--upload", action="store_true")
@@ -554,11 +567,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.ticker_events:
             # after the splits: the split tables follow the same windows as the pieces
             mode = os.environ.get(PROVEN_ENV)
-            plans = proven_plans(indexes, identity.load_records(args.ticker_events), mode)
-            if str(mode or "").strip().lower() == "1":
-                if args.liquid_raw is None:
-                    raise BuildError(f"{PROVEN_ENV}=1 needs --liquid-raw (the liquid-name guard)")
-                refuse_unreviewed_liquid_cuts(plans, liquid_symbols(args.liquid_raw), identity.load_keep())
+            liquid = None
+            if proven_mode(mode) == "1":
+                if args.liquid_ref is not None:
+                    liquid = json.loads(args.liquid_ref.read_text(encoding="utf-8")).get("liquid")
+                elif args.liquid_raw is not None:
+                    liquid = liquid_symbols(args.liquid_raw)
+            plans = proven_plans(indexes, identity.load_records(args.ticker_events), mode, liquid=liquid)
             st = identity.apply(indexes, plans)
             print(f"identity: {st['cut']} symbols cut, {st['stitched']} stitched "
                   f"({st['entries_added']:,} entries added, {st['entries_dropped']:,} dropped)")

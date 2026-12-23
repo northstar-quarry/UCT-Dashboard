@@ -370,6 +370,30 @@ def _sync_refs(root: Path, state, holder: str, splits_fresh: bool, log) -> Optio
     tmp = ref / "splits.json.tmp"
     tmp.write_bytes(data)
     os.replace(tmp, ref / "splits.json")
+    return _sync_identity_ref(root, state, holder, log)
+
+
+def _sync_identity_ref(root: Path, state, holder: str, log) -> Optional[str]:
+    """(review of #6233, F5) The identity inputs the cloud writer must apply to agree with this PC's publish: the
+    LAKE_IDENTITY_PROVEN mode and, under "1", the liquid ranking (publish.IDENTITY_REF). Written to ref/ (publish.py
+    reads it, --liquid-ref) and to lake_state; cloud_daily.py applies the same plan from it."""
+    import publish
+    mode = publish.proven_mode(os.environ.get(publish.PROVEN_ENV))
+    liquid = None
+    if mode == "1":
+        try:
+            liquid = publish.liquid_symbols(root / "raw")
+        except publish.BuildError as e:
+            log(f"[lake-daily] liquid ranking unavailable ({e}); the proven publish fails closed")
+    data = publish.identity_ref(mode, liquid)
+    path = root / "ref" / publish.IDENTITY_REF
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+    try:
+        state.put_ref(publish.IDENTITY_REF, data, holder)
+    except lake_state.RefMismatch as e:
+        return f"reference refused: {e}"
     return None
 
 
@@ -474,6 +498,8 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
     events = root / "ref" / "ticker_events.jsonl"
     if events.exists():                 # reused tickers cut, renamed companies stitched (identity.py)
         pub += ["--ticker-events", str(events), "--liquid-raw", str(root / "raw")]
+        if state is not None and (root / "ref" / "identity.json").exists():
+            pub += ["--liquid-ref", str(root / "ref" / "identity.json")]   # the ranking the cloud writer applies too
     if state is not None:
         # publish.py renews the lease right before the packs and again before the indexes (fail closed): the
         # publish heavy lock can wait hours, and nothing here may write the lake on a lease that lapsed.

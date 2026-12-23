@@ -176,22 +176,174 @@ def test_the_liquid_ranking_is_dollar_volume_over_the_newest_days(tmp_path):
         P.liquid_symbols(tmp_path / "nothing")                               # fails closed
 
 
-def test_an_unreviewed_cut_of_a_liquid_name_stops_the_publish_and_a_reviewed_one_passes():
+def _runs(**last):
+    return {t: {"last": I.et_midnight(d) + 16 * 3600, "first": 0} for t, d in last.items()}
+
+
+def test_an_unreviewed_cut_of_a_liquid_name_is_skipped_and_the_rest_publishes():
+    """(review of #6233, F7 + F4) An unreviewed HOLDER / DARK cut of a liquid name keeps its history and is named on
+    one line; the rest of the plan stands. A verdict covers only the gap it was given for (its asof)."""
     import publish as P
-    import pytest
     plans = {"QQQ": {"since": "2011-03-23", "cut": True, "segments": [], "proof": "holder"},
              "CZR": {"since": "2020-07-21", "cut": True, "segments": [], "proof": "holder"},
              "META": {"since": "2022-06-09", "cut": False, "segments": [{"sym": "FB"}]},          # events: not judged
              "MMA": {"since": "2024-03-28", "cut": True, "segments": []},           # an events cut: not judged
              "AAA": {"since": "2020-09-09", "cut": True, "segments": [], "proof": "dark"}}         # not liquid
+    base = {"META": plans["META"], "MMA": plans["MMA"], "QQQ": {"since": "2018-06-04", "cut": False,
+                                                                "segments": [{"sym": "QQQQ"}]}}
     liquid = {"QQQ": 3, "CZR": 400, "META": 7, "MMA": 9}
     keep = {"CZR": {"asof": "2020-07-17", "verdict": "cut"}}
-    with pytest.raises(P.BuildError) as e:
-        P.refuse_unreviewed_liquid_cuts(plans, liquid, keep)
-    assert "QQQ(#3)" in str(e.value) and "CZR" not in str(e.value) and "\n" not in str(e.value)
-    P.refuse_unreviewed_liquid_cuts({t: p for t, p in plans.items() if t != "QQQ"}, liquid, keep)   # passes
-    with pytest.raises(P.BuildError):                                       # a KEEP entry is not a cut verdict
-        P.refuse_unreviewed_liquid_cuts(plans, liquid, dict(keep, QQQ={"asof": "2004-11-30"}))
+    runs = _runs(QQQ="2004-11-30", CZR="2020-07-17", MMA="2008-02-05", AAA="2019-01-02")
+    said = []
+    out = P.skip_unreviewed_liquid_cuts(plans, base, liquid, keep, runs, say=said.append)
+    assert out["QQQ"] == base["QQQ"]                       # skipped: the events' plan (no cut) stands for it
+    assert out["CZR"] is plans["CZR"] and out["AAA"] is plans["AAA"] and out["MMA"] is plans["MMA"]
+    assert len(said) == 1 and "SKIPPED" in said[0] and said[0].endswith(": QQQ(#3)") and "\n" not in said[0]
+    assert "QQQ" not in P.skip_unreviewed_liquid_cuts(plans, {}, liquid, keep, runs, say=said.append)
+    # a KEEP entry is not a cut verdict, and a verdict of ANOTHER gap covers nothing (F4)
+    assert I.unreviewed_liquid_cuts(plans, liquid, dict(keep, QQQ={"asof": "2004-11-30"}), runs) == ["QQQ", "CZR"][:1]
+    moved = _runs(QQQ="2004-11-30", CZR="2023-01-05", MMA="2008-02-05", AAA="2019-01-02")
+    assert I.unreviewed_liquid_cuts(plans, liquid, keep, moved) == ["QQQ", "CZR"]
+    assert I.unreviewed_liquid_cuts(plans, liquid, dict(keep, QQQ={"asof": "2004-11-30", "verdict": "cut"}), runs) == []
+    assert P.skip_unreviewed_liquid_cuts({"AAA": plans["AAA"]}, {}, liquid, keep, runs, say=said.append) \
+        == {"AAA": plans["AAA"]}
+
+
+def test_a_proven_publish_needs_the_liquid_ranking_and_skips_through_it(monkeypatch):
+    import publish as P
+    import pytest
+    idx = qqq_lake()
+    monkeypatch.setattr(I, "load_holders", lambda path=None: {"QQQ": QQQ_HELD})   # no via: DARK would cut it
+    monkeypatch.setattr(I, "load_keep", lambda path=None: {})
+    with pytest.raises(P.BuildError):
+        P.proven_plans(idx, [QQQ_REC], "1", say=lambda m: None)
+    assert P.proven_plans(idx, [QQQ_REC], "1", say=lambda m: None, liquid={})["QQQ"]["proof"] == "dark"
+    said = []
+    assert "QQQ" not in P.proven_plans(idx, [QQQ_REC], "1", say=said.append, liquid={"QQQ": 2})
+    assert said[-1].endswith(": QQQ(#2)")
+
+
+def test_a_short_line_in_a_raw_file_is_skipped(tmp_path):
+    import gzip
+    import publish as P
+    raw = _raw(tmp_path, [("QQQ", 1000, 500)])
+    with gzip.open(raw / "2026" / "2026-12-23.csv.gz", "wt", encoding="utf-8") as f:
+        f.write("ticker,volume,open,close,high,low,window_start,transactions\nCZR,10,1,40,1,1,0,1\n\nTORN,5\n")
+    assert P.liquid_symbols(raw) == {"QQQ": 1, "CZR": 2}
+
+
+def test_a_similar_name_after_a_short_gap_needs_a_verdict_too():
+    """(review of #6233, F3) COHR: II-VI took Coherent's name after 70 dark days. The same or a similar name under two
+    KNOWN, different CIKs is a DOUBT the table refuses unreviewed at ANY gap; with one CIK unknown, after 150 days."""
+    idx = {"COHR": doc("COHR", ("2003-09-10", "2022-06-30"), ("2022-09-08", "2026-12-21"))}
+    rec = {"ticker": "COHR", "status": "ok", "name": "Coherent Corp.", "cik": "0000820318",
+           "composite_figi": "BBG000FQRVM3", "events": [{"date": "2022-09-08", "ticker": "COHR"}]}
+    h = {"COHR": dict(held("COHERENT INC", "0000021510"), asof="2022-06-30")}
+    doubts = {}
+    assert plan(idx, [rec], h, doubts) == {}
+    assert doubts["COHR"]["kind"] == "same-name" and doubts["COHR"]["dark_days"] < I.DARK_DAYS
+    assert I.needs_verdict(doubts) == ["COHR"]
+    assert I.needs_verdict({"X": dict(doubts["COHR"], kind="similar-name")}) == ["X"]
+    assert I.needs_verdict({"X": dict(doubts["COHR"], same_cik=True)}) == []
+    assert I.needs_verdict({"X": dict(doubts["COHR"], current_cik=None)}) == []   # one CIK unknown: 150 days
+    assert I.needs_verdict({"X": dict(doubts["COHR"], current_cik=None, dark_days=I.DARK_DAYS)}) == ["X"]
+    assert I.needs_verdict({"X": dict(doubts["COHR"], kind="short-gap")}) == []
+    assert plan(idx, [rec], h, keep={"COHR": {"asof": "2022-06-30", "verdict": "cut"}})["COHR"]["proof"] == "holder"
+
+
+def test_a_round_trip_needs_the_same_series_not_just_the_trusts_cik():
+    """(review of #6233, F2) A fund trust's CIK is shared by every fund of it: a record in the gap under the SAME CIK
+    and another fund's name (or FIGI) is not this fund's round trip; an operating company's CIK still is."""
+    idx = qqq_lake()
+    sibling = dict(QQQQ_IN_GAP, sym="QLD", name="PROSHARES ULTRA QQQ TR")       # same trust CIK, another series
+    assert plan(idx, [QQQ_REC], {"QQQ": dict(QQQ_HELD, via=[sibling])})["QQQ"]["proof"] == "dark"
+    other_figi = dict(QQQQ_IN_GAP, composite_figi="BBG000AAAAAA")
+    assert plan(idx, [QQQ_REC], {"QQQ": dict(QQQ_HELD, via=[other_figi])})["QQQ"]["proof"] == "dark"
+    same_figi = dict(QQQQ_IN_GAP, name="SOMETHING ELSE TRUST", composite_figi=QQQ_REC["composite_figi"])
+    assert "QQQ" not in plan(idx, [QQQ_REC], {"QQQ": dict(QQQ_HELD, via=[same_figi])})
+    assert I._same_series({"cik": "0000100591", "name": "ARGAN INC COM"}, {"cik": "0000100591", "name": "Argan, Inc"})
+    assert not I._same_series({"cik": "0001100663", "name": "ISHARES TR MSCI EAFE"},
+                              {"cik": "0001100663", "name": "iShares Gold Trust"})
+
+
+def test_both_lake_writers_apply_the_same_proven_plan(tmp_path, monkeypatch):
+    """(review of #6233, F5) The PC publish (publish.main, LAKE_IDENTITY_PROVEN=1, --liquid-ref) and the cloud writer
+    (cloud_daily.identity_plans from the PC's identity reference in lake_state) produce identical indexes."""
+    import copy
+    import cloud_daily as CD
+    import lake_state as LS
+    import publish as P
+    lake = {**qqq_lake(), "TRIP": doc("TRIP", ("2003-09-10", "2004-11-30"), ("2011-03-23", "2026-12-21"))}
+    trip = {"ticker": "TRIP", "status": "ok", "name": "Trip Co", "cik": "0000000777", "composite_figi": None,
+            "events": [{"date": "2018-06-04", "ticker": "TRIP"}]}
+    records = [QQQ_REC, trip]
+    events = tmp_path / "ticker_events.jsonl"
+    events.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+    monkeypatch.setattr(I, "load_holders", lambda path=None: {"QQQ": QQQ_HELD, "TRIP": dict(QQQ_HELD, type="CS")})
+    monkeypatch.setattr(I, "load_keep", lambda path=None: {})
+    ref = P.identity_ref("1", {"QQQ": 1})                 # QQQ liquid and unreviewed: skipped; TRIP: dark cut
+    (tmp_path / "identity.json").write_bytes(ref)
+    monkeypatch.setattr(P, "collect_packs", lambda roots: {("1", "2024-03"): Path("x")})
+    monkeypatch.setattr(P, "build_indexes", lambda packs, **k: copy.deepcopy(lake))
+    pc = {}
+    monkeypatch.setattr(P, "write_indexes", lambda indexes, out: pc.update(indexes) or len(indexes))
+    monkeypatch.setenv(P.PROVEN_ENV, "1")
+    assert P.main(["--from", str(tmp_path), "--out", str(tmp_path / "o"), "--ticker-events", str(events),
+                   "--liquid-ref", str(tmp_path / "identity.json")]) == 0
+    assert pc["TRIP"]["identity"]["cut"] and "identity" not in pc["QQQ"]
+
+    class State:
+        def __init__(self, data):
+            self.data = data
+
+        def get_ref(self, name):
+            if self.data is None:
+                raise LS.RefMismatch(f"{name} is not in the reference manifest")
+            return self.data
+    monkeypatch.delenv(P.PROVEN_ENV)                      # the runner's own environment never chooses
+    cloud = copy.deepcopy(lake)
+    I.apply(cloud, CD.identity_plans(cloud, events, State(ref), log=lambda m: None))
+    assert cloud == pc
+    # no reference (a PC that never wrote one): dry, the events' plan only, as such a PC publishes
+    none = copy.deepcopy(lake)
+    I.apply(none, CD.identity_plans(none, events, State(None), log=lambda m: None))
+    assert "identity" not in none["TRIP"] or not none["TRIP"]["identity"].get("proof")
+    import pytest
+    with pytest.raises(LS.RefMismatch):                    # a reference failing its hash is never read as "dry"
+
+        class Torn(State):
+            def get_ref(self, name):
+                raise LS.RefMismatch(f"{name}: bytes in R2 are not the manifest's")
+        CD.identity_plans(copy.deepcopy(lake), events, Torn(ref), log=lambda m: None)
+
+
+def test_the_table_refuses_an_index_a_refused_proven_run_cut(monkeypatch):
+    """(review of #6233, F8) The refused 11:20 CT run left QQQ cut in the local index: reading it back would put QQQ
+    in the table again. A cut a KEEP of an earlier gap releases, or a liquid cut no verdict covers, refuses."""
+    import pytest
+    idx = qqq_lake()
+    idx["QQQ"]["identity"] = {"cut": True, "proof": "holder", "since": "2011-03-23", "stitched": []}
+    with pytest.raises(SystemExit) as no:
+        S.starts(idx, [QQQ_REC], {}, keep={"QQQ": {"asof": "2004-11-30"}})
+    assert "REFUSED: 1 index" in str(no.value) and str(no.value).endswith("QQQ")
+    with pytest.raises(SystemExit):
+        S.starts(idx, [QQQ_REC], {}, keep={}, liquid={"QQQ": 2})
+    cut = {"QQQ": {"asof": "2004-11-30", "verdict": "cut"}}
+    assert S.starts(idx, [QQQ_REC], {}, keep=cut, liquid={"QQQ": 2})["QQQ"]["since"] == "2011-03-23"
+    assert S.starts(idx, [QQQ_REC], {}, keep={})["QQQ"]["proof"] == "holder"          # a published cut stays
+    idx["QQQ"]["identity"]["proof"] = None                                            # an events cut: not judged
+    assert S.starts(idx, [QQQ_REC], {}, keep={"QQQ": {"asof": "2004-11-30"}}, liquid={})["QQQ"]["proof"] == "events"
+
+
+def test_the_table_leaves_out_an_unreviewed_liquid_cut(monkeypatch):
+    idx = qqq_lake()
+    h = {"QQQ": QQQ_HELD}
+    assert S.starts(idx, [QQQ_REC], h, keep={})["QQQ"]["proof"] == "dark"
+    skipped = []
+    assert "QQQ" not in S.starts(idx, [QQQ_REC], h, keep={}, liquid={"QQQ": 2}, skipped=skipped)
+    assert skipped == ["QQQ"]
+    cut = {"QQQ": {"asof": "2004-11-30", "verdict": "cut"}}
+    assert S.starts(idx, [QQQ_REC], h, keep=cut, liquid={"QQQ": 2})["QQQ"]["proof"] == "holder"   # (the verdict's)
 
 
 def test_a_refused_publish_writes_no_local_index(tmp_path, monkeypatch):
@@ -216,5 +368,30 @@ def test_the_shipped_verdicts_cover_every_liquid_cut_the_audit_found():
     """The 73 cuts of top-1,000 names the 2026-12-23 audit read are reviewed cut verdicts, and the 7 owner calls are
     recorded as cuts (the owner's ruling, 2026-12-23)."""
     keep = I.load_keep()
-    for t in "ANT MRNA SHOP APP V IBIT NOW ARM LIN B S CRTO HZN Q CEG FOX DOLE VXX GRN NRGU NRGD".split():
+    for t in "ANT MRNA SHOP APP V IBIT NOW ARM LIN B S CRTO HZN Q CEG FOX DOLE VXX GRN NRGU NRGD MDA".split():
         assert (keep.get(t) or {}).get("verdict") == "cut", t
+    # the review's rulings (2026-12-23): DRS (the whole business re-listed) and AGX (Argan, by its 2003 price) KEEP
+    for t, asof in (("DRS", "2008-10-22"), ("AGX", "2003-11-24")):
+        assert keep[t]["asof"] == asof and keep[t].get("verdict") is None and "KEEP" in keep[t]["basis"], t
+
+
+def test_the_pc_records_its_identity_inputs_for_the_cloud_writer(tmp_path, monkeypatch):
+    """(review of #6233, F5) daily.py writes the mode and, under "1", the liquid ranking to ref/identity.json and to
+    lake_state, the reference cloud_daily.identity_plans applies."""
+    import daily as D
+    import publish as P
+    root = tmp_path
+    (root / "ref").mkdir()
+    _raw(root, [("QQQ", 1000, 500), ("CZR", 10, 40)])
+    sent = {}
+
+    class State:
+        def put_ref(self, name, data, by):
+            sent[name] = data
+    monkeypatch.setenv(P.PROVEN_ENV, "1")
+    assert D._sync_identity_ref(root, State(), "pc:x", print) is None
+    assert json.loads(sent["identity.json"]) == {"mode": "1", "liquid": {"QQQ": 1, "CZR": 2}}
+    assert (root / "ref" / "identity.json").read_bytes() == sent["identity.json"]
+    monkeypatch.delenv(P.PROVEN_ENV)
+    D._sync_identity_ref(root, State(), "pc:x", print)
+    assert json.loads(sent["identity.json"]) == {"mode": "dry", "liquid": None}

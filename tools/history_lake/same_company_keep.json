@@ -1,5 +1,5 @@
 {
- "version": 6,
+ "version": 7,
  "generated": "2026-12-23",
  "policy": "IDENTITY FOLLOWS THE BUSINESS, NOT THE CIK (owner decision 2026-12-22, review of #6041). A same-company return keeps its intraday history however long it was away and whatever its ids became (HTZ, DG, LAUR, SSNC, HLT, JRVR); a new CIK alone never proves a reuse. A different business behind the same symbol is cut, even under the same CIK (CAPS, a reverse-merger shell). The daily chart's listing_break cut is NOT matched on intraday. Every same-name return under a CIK not shown to be the same, after 150+ dark days, needs a verdict here before a table ships (series_start.py table refuses and lists them), and a cut already in the shipped table leaves it only by a reviewed keep entry here, never on a doubt alone.",
  "how": "The reviewed returns after 150+ days with no bars, each with its evidence: the prior-holder record (tools/history_lake/prior_holders.json, as of the last bar before the run, `asof`) and the current record. An entry KEEPS the symbol's history (identity.plan never cuts it by HOLDER or DARK while its record is of the listed `asof` day; series_coverage.py counts it as kept); an entry with \"verdict\": \"cut\" CUTS it at its run (a different business the ids cannot tell apart). An entry whose `asof` no longer matches (a new gap, a new holder read) stops applying. The rule itself leaves every same-name record it cannot prove as DOUBT (never cut, named every night by the coverage check) until it is reviewed here. Add an entry only with its evidence, in a reviewed PR. A cut entry may carry `since`: the vendor's own event day INSIDE the run, where the current company begins with no gap (an acquirer that took the name: CZR); the cut is then at that day, and only at that day.",
@@ -61,6 +61,17 @@
    "current": "ADT Inc.",
    "current_cik": "1703056",
    "basis": "re-review r2 of #6041 (2026-12-22): Apollo LBO 2016, merged with Protection 1, re-IPO as ADT Inc. 2018: the same business (owner-confirmed keep)"
+  },
+  "AGX": {
+   "asof": "2003-11-24",
+   "back": "2007-08-22",
+   "dark_days": 1367,
+   "holder": "(the vendor holds no record of that day)",
+   "holder_cik": null,
+   "holder_type": null,
+   "current": "Argan, Inc",
+   "current_cik": "0000100591",
+   "basis": "independent review of #6233 (2026-12-23, C:/uct-runs/builders/review-6233.md), coordinator ruling: KEEP, decided by price: the lake's only bar before the gap (2003-11-24) closed 7.50 on 16,900 shares; Argan, Inc. (then Nasdaq AGAX, the vendor holds no AGAX bars) closed 7.75 that day (Yahoo AGX back history, 6.80-7.75 that fortnight), and the lake's first bar after the gap (2007-08-22, 7.55 on 8,500) is Argan's to the share in both sources: the same price level, one issuer"
   },
   "AHR": {
    "asof": "2009-12-01",
@@ -621,6 +632,17 @@
    "current_cik": "0000029534",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "DMRC": {
+   "asof": "2008-08-13",
+   "back": "2008-10-17",
+   "dark_days": 65,
+   "holder": "DIGIMARC CORP",
+   "holder_cik": "800083",
+   "holder_type": null,
+   "current": "Digimarc Corporation Common Stock",
+   "current_cik": "2119322",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 65 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
   "DOLE": {
    "asof": "2013-11-01",
    "back": "2021-07-30",
@@ -656,6 +678,17 @@
    "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: Dataram Corp before the 3205-day gap, Roundhill Memory ETF after",
    "verdict": "cut"
   },
+  "DRS": {
+   "asof": "2008-10-22",
+   "back": "2022-11-29",
+   "dark_days": 5151,
+   "holder": "DRS TECHNOLOGIES INC",
+   "holder_cik": "0000028630",
+   "holder_type": "CS",
+   "current": "Leonardo DRS, Inc. Common Stock",
+   "current_cik": "0001833756",
+   "basis": "independent review of #6233 (2026-12-23, C:/uct-runs/builders/review-6233.md), coordinator ruling: KEEP: DRS Technologies was bought by Finmeccanica (Leonardo) in 2008 and the WHOLE business was re-listed as Leonardo DRS in 2022 (the MBLY pattern): identity follows the business, not the CIK"
+  },
   "DT": {
    "asof": "2010-06-18",
    "back": "2019-08-01",
@@ -678,6 +711,17 @@
    "current": "Energy Focus, Inc.",
    "current_cik": "0000924168",
    "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
+  },
+  "EFU": {
+   "asof": "2017-09-20",
+   "back": "2017-10-23",
+   "dark_days": 33,
+   "holder": "ProShares Trust UltraShort MSCI EAFE",
+   "holder_cik": "1174610",
+   "holder_type": null,
+   "current": "ProShares Trust UltraShort MSCI EAFE",
+   "current_cik": "1576151",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 33 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
   },
   "ELOX": {
    "asof": "2023-10-13",
@@ -760,6 +804,17 @@
    "current_cik": "0001754301",
    "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Fox Entertainment Group was absorbed by News Corp (2005); Fox Corporation is the 2019 spin-off from 21st Century Fox: another company under the brand. owner ruling 2026-12-23: keep cut (a different issuer or entity under a new CIK).",
    "verdict": "cut"
+  },
+  "FPXE": {
+   "asof": "2019-09-30",
+   "back": "2019-10-23",
+   "dark_days": 23,
+   "holder": "First Trust IPOX Europe Equity Opportunities ETF",
+   "holder_cik": "1383496",
+   "holder_type": null,
+   "current": "First Trust IPOX Europe Equity Opportunities ETF",
+   "current_cik": "1125816",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 23 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
   },
   "GDX": {
    "asof": "2004-07-28",
@@ -945,6 +1000,17 @@
    "basis": "re-review r2 of #6041 (2026-12-22): IHS Inc (Englewood, information services) merged into IHS Markit (INFO) in 2016; today's IHS is IHS Towers (Lagos), NYSE since 2021-10: another business sharing the name",
    "verdict": "cut"
   },
+  "IMOS": {
+   "asof": "2011-01-21",
+   "back": "2011-03-02",
+   "dark_days": 40,
+   "holder": "CHIPMOS TECHNOLOGIES BERMUDA LTD",
+   "holder_cik": "1133478",
+   "holder_type": null,
+   "current": "ChipMOS TECHNOLOGIES INC",
+   "current_cik": "1123134",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 40 dark days, ChipMOS TECHNOLOGIES (Bermuda) merged into its Taiwan parent ChipMOS TECHNOLOGIES INC in 2016, the same business re-domiciled: KEEP, as the rule already kept it (continuity is the default)"
+  },
   "INTZ": {
    "asof": "2006-10-11",
    "back": "2020-10-09",
@@ -1107,6 +1173,17 @@
    "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: VLPS LIGHTING SERVICES INTL INC before the 4337-day gap, Lumentum Holdings Inc. Common Stock after",
    "verdict": "cut"
   },
+  "LSBK": {
+   "asof": "2011-08-12",
+   "back": "2011-09-13",
+   "dark_days": 32,
+   "holder": "LAKE SHORE BANCORP INC COM STK",
+   "holder_cik": "1341318",
+   "holder_type": null,
+   "current": "Lake Shore Bancorp, Inc.",
+   "current_cik": "2059653",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 32 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
   "LTM": {
    "asof": "2020-06-09",
    "back": "2024-07-25",
@@ -1142,6 +1219,17 @@
    "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): a similar name, another business: MAKO SURGICAL CORP COM before, Mako Mining Corp Common Stock now",
    "verdict": "cut"
   },
+  "MAYZ": {
+   "asof": "2024-09-25",
+   "back": "2024-11-05",
+   "dark_days": 41,
+   "holder": "TrueShares Structured Outcome (May) ETF",
+   "holder_cik": "1591505",
+   "holder_type": null,
+   "current": "TrueShares Structured Outcome (May) ETF",
+   "current_cik": "1776878",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 41 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
   "MBLY": {
    "asof": "2017-08-31",
    "back": "2022-10-26",
@@ -1152,6 +1240,18 @@
    "current": "Mobileye Global Inc. Class A Common Stock",
    "current_cik": "0001910139",
    "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Mobileye N.V. was acquired by Intel in 2017 and Intel re-listed the same business as Mobileye Global Inc. in 2022"
+  },
+  "MDA": {
+   "asof": "2017-10-09",
+   "back": "2026-03-12",
+   "dark_days": 3076,
+   "holder": "MacDonald, Dettwiler and Assoc",
+   "holder_cik": null,
+   "holder_type": "CS",
+   "current": "MDA Space Ltd.",
+   "current_cik": "0001857047",
+   "basis": "independent review of #6233 (2026-12-23, C:/uct-runs/builders/review-6233.md), coordinator ruling: CUT: MacDonald, Dettwiler and Associates (TSX, the vendor holds no CIK) became Maxar in 2017; MDA Space Ltd. is a 2021 Canadian listing of the carved-out space unit under a new CIK",
+   "verdict": "cut"
   },
   "MEME": {
    "asof": "2023-12-12",
@@ -1399,6 +1499,17 @@
    "current_cik": "0001334388",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "OCTZ": {
+   "asof": "2024-07-31",
+   "back": "2024-08-29",
+   "dark_days": 29,
+   "holder": "TrueShares Structured Outcome (October) ETF",
+   "holder_cik": "1591505",
+   "holder_type": null,
+   "current": "TrueShares Structured Outcome (October) ETF",
+   "current_cik": "1776878",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 29 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
   "ONCY": {
    "asof": "2015-11-04",
    "back": "2018-06-01",
@@ -1445,6 +1556,72 @@
    "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: PIONEER MUNICIPAL AND EQTY INCM TR before the 1514-day gap, PBF ENERGY INC. after",
    "verdict": "cut"
   },
+  "PBHC": {
+   "asof": "2014-01-30",
+   "back": "2014-04-04",
+   "dark_days": 64,
+   "holder": "PATHFINDER BANCORP INC",
+   "holder_cik": "1046188",
+   "holder_type": null,
+   "current": "Pathfinder Bancorp Inc",
+   "current_cik": "1609065",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 64 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PCGpC": {
+   "asof": "2021-08-13",
+   "back": "2021-09-08",
+   "dark_days": 26,
+   "holder": "Pacific Gas and Electric Company 5% 1st Pfd.",
+   "holder_cik": "1004980",
+   "holder_type": null,
+   "current": "Pacific Gas and Electric Company 5% 1st Pfd.",
+   "current_cik": "75488",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 26 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PCGpE": {
+   "asof": "2022-09-23",
+   "back": "2022-10-18",
+   "dark_days": 25,
+   "holder": "Pacific Gas and Electric Company 5% Red. 1st Pfd.A",
+   "holder_cik": "1004980",
+   "holder_type": null,
+   "current": "Pacific Gas and Electric Company 5% Red. 1st Pfd.A",
+   "current_cik": "75488",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 25 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PCGpG": {
+   "asof": "2026-03-13",
+   "back": "2026-04-06",
+   "dark_days": 24,
+   "holder": "Pacific Gas and Electric Company 4.80% Red. 1st Pfd.",
+   "holder_cik": "1004980",
+   "holder_type": null,
+   "current": "Pacific Gas and Electric Company 4.80% Red. 1st Pfd.",
+   "current_cik": "75488",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 24 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PCGpH": {
+   "asof": "2022-09-30",
+   "back": "2022-10-27",
+   "dark_days": 27,
+   "holder": "Pacific Gas and Electric Company 4.50% Red. 1st Pfd.",
+   "holder_cik": "1004980",
+   "holder_type": null,
+   "current": "Pacific Gas and Electric Company 4.50% Red. 1st Pfd.",
+   "current_cik": "75488",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 27 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
+  "PCGpI": {
+   "asof": "2026-06-25",
+   "back": "2026-07-20",
+   "dark_days": 25,
+   "holder": "Pacific Gas & Electric Company 4.36% Red 1st Pfd",
+   "holder_cik": "1004980",
+   "holder_type": null,
+   "current": "Pacific Gas & Electric Company 4.36% Red 1st Pfd",
+   "current_cik": "75488",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 25 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
   "PDD": {
    "asof": "2010-08-20",
    "back": "2018-07-26",
@@ -1467,6 +1644,17 @@
    "current": "Performance Food Group Company",
    "current_cik": "1618673",
    "basis": "re-review r2 of #6041 (2026-12-22): 2008 Blackstone/Wellspring LBO, 2015 re-IPO: the same business (owner-confirmed keep)"
+  },
+  "PIFI": {
+   "asof": "2021-04-15",
+   "back": "2021-05-11",
+   "dark_days": 26,
+   "holder": "ClearShares Piton Intermediate Fixed Income ETF",
+   "holder_cik": "810972",
+   "holder_type": null,
+   "current": "ClearShares Piton Intermediate Fixed Income ETF",
+   "current_cik": "1539639",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 26 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
   },
   "PL": {
    "asof": "2015-01-30",
@@ -2095,6 +2283,17 @@
    "basis": "series-start false-cut audit (2026-12-23, C:/uct-runs/builders/series-start-false-cuts-1223.md): Trane Inc. was acquired by Ingersoll Rand (2008); Ingersoll Rand renamed itself Trane Technologies (2020): the acquirer took the name",
    "verdict": "cut"
   },
+  "UJB": {
+   "asof": "2018-11-09",
+   "back": "2018-12-06",
+   "dark_days": 27,
+   "holder": "ProShares Ultra High Yield",
+   "holder_cik": "1174610",
+   "holder_type": null,
+   "current": "ProShares Ultra High Yield",
+   "current_cik": "1576151",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 27 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
+  },
   "V": {
    "asof": "2006-08-03",
    "back": "2008-03-19",
@@ -2224,6 +2423,17 @@
    "current_cik": "0001004655",
    "basis": "liquid-name review (2026-12-23, top 1,000 by dollar volume, C:/uct-runs/builders/series-start-false-cuts-1223.md): another business: DEL MINN MUNI FD III before the 265-day gap, Vanguard High Dividend Yield ETF after",
    "verdict": "cut"
+  },
+  "WABF": {
+   "asof": "2024-05-03",
+   "back": "2024-06-03",
+   "dark_days": 31,
+   "holder": "Western Asset Bond ETF",
+   "holder_cik": "1551895",
+   "holder_type": null,
+   "current": "Western Asset Bond ETF",
+   "current_cik": "1655589",
+   "basis": "review of #6233 F3 (2026-12-23): the gate now asks about a same or similar name under two CIKs after ANY gap; 31 dark days, the same name before and after (a re-registered fund trust, a holding-company reorganisation, a utility's preferred under its parent's CIK): KEEP, as the rule already kept it (continuity is the default)"
   },
   "WMG": {
    "asof": "2011-07-19",

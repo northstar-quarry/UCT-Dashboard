@@ -262,6 +262,39 @@ def _similar_name(a, b) -> bool:
     return len(min(ja, jb, key=len)) >= 4 and (ja.startswith(jb) or jb.startswith(ja))
 
 
+#: Words a fund's or a note's name carries that say nothing of WHICH series it is (the sponsor, the wrapper).
+_SERIES_NOISE = _GENERIC_FIRST | frozenset("""tr trust ser series fund funds etf etfs etn shares portfolio index unit
+units""".split())
+
+
+#: A name or type that says "one series of a trust" (a fund, a note, a trust unit): its issuer CIK is shared.
+_FUND_WORDS = frozenset("""etf etfs etn etns fund funds trust tr ser series portfolio shares ishares proshares
+powershares invesco spdr vanguard direxion wisdomtree graniteshares jpmorgan ipath microsectors notes unit units
+index""".split())
+_FUND_TYPES = frozenset(("ETF", "ETN", "ETV", "ETS", "FUND", "UNIT", "INDEX"))
+
+
+def _fund_like(r: dict) -> bool:
+    return r.get("type") in _FUND_TYPES or bool(_FUND_WORDS.intersection(_name_words(r.get("name"))))
+
+
+def _same_series(via: dict, record: dict) -> bool:
+    """(review of #6233, F2) The round trip's record names TODAY's security: the same ids AND the same series. A fund
+    trust's CIK is shared by every fund of the trust (iShares 1100663, ProShares 1174610), so a CIK match alone could
+    keep an unrelated fund's bars: when either looks like a fund (`_fund_like`), the composite FIGI must match, or, with a FIGI missing, the names less their sponsor and wrapper words (POWERSHARES QQQ TR UNIT SER 1 /
+    Invesco QQQ Trust, Series 1: "qqq 1")."""
+    if _same_company((via.get("cik") or None, via.get("composite_figi") or None), _who(record)) is not True:
+        return False
+    if not (_fund_like(via) or _fund_like(record)):
+        return True                    # an operating company's CIK is the company (ASMLD, RGA.A, ARWRD)
+    fa, fb = via.get("composite_figi") or None, record.get("composite_figi") or None
+    if fa and fb:
+        return fa == fb
+    wa = [w for w in _name_words(via.get("name")) if w not in _SERIES_NOISE]
+    wb = [w for w in _name_words(record.get("name")) if w not in _SERIES_NOISE]
+    return bool(wa) and wa == wb
+
+
 def _name_key(name) -> str:
     return re.sub(r"[^a-z0-9]", "", str(name or "").lower())[:5]
 
@@ -396,8 +429,7 @@ def _proven(T: str, record: Optional[dict], h: Optional[dict], run: Optional[dic
         record = h.get("current") or {}
         if not (record.get("cik") or record.get("composite_figi")):
             return None                     # no events record and no current one to compare with: never on doubt
-    via = next((v for v in h.get("via") or () if isinstance(v, dict)
-                and _same_company((v.get("cik") or None, v.get("composite_figi") or None), _who(record)) is True), None)
+    via = next((v for v in h.get("via") or () if isinstance(v, dict) and _same_series(v, record)), None)
     if via is not None:
         # a ROUND TRIP (QQQ -> QQQQ -> QQQ): the symbol's gap is another symbol's whole life, and the vendor's record
         # of that symbol in the gap carries today's ids: the same security, away under another ticker. Never cut
@@ -445,9 +477,63 @@ def needs_verdict(doubts: Dict[str, dict]) -> List[str]:
     """(re-review of #6041) The doubts a table may not ship over: the same business by its name under a NEW CIK (or
     one side's CIK unknown: nothing shows it is the same) after a long-dark gap (DARK_DAYS+). About 1 in 3 of them is a collision (a short brand name; an acquirer that
     took the name: COHR, SUN), so each needs a reviewed keep-list verdict (keep, or "verdict": "cut")."""
+    # (review of #6233, F3) a SIMILAR (or the same) name under two different CIKs needs a verdict at ANY gap: before the rule
+    # became DOUBT a 70-day COHR (II-VI took Coherent's name) was a HOLDER cut; unreviewed it would be kept silently
+    # (the same name under two KNOWN, different CIKs as well; one CIK unknown keeps the 150-day gate)
+    def two_ciks(d):
+        return bool(d.get("holder_cik") and d.get("current_cik")) and not d.get("same_cik")
     return sorted(t for t, d in doubts.items()
                   if d.get("kind") in ("same-name", "similar-name") and not d.get("same_cik")
-                  and (d.get("dark_days") or 0) >= DARK_DAYS)
+                  and (two_ciks(d) or (d.get("dark_days") or 0) >= DARK_DAYS))
+
+
+#: THE LIQUID-NAME RULE (2026-12-23, QQQ; review of #6233 F4/F7). Under LAKE_IDENTITY_PROVEN=1 a HOLDER / DARK cut of
+#: one of the LIQUID_TOP most traded symbols (mean dollar volume over the newest LIQUID_DAYS vendor minute files,
+#: `liquid_symbols`) is applied only with a reviewed `"verdict": "cut"` OF ITS GAP (keep entry `asof` = the last bar
+#: before the run). An unreviewed one is SKIPPED (the symbol keeps its history: continuity is the default) and named.
+#: The table (series_start.py) and both lake writers (publish.py, cloud_daily.py) apply the same rule.
+LIQUID_TOP = 1000
+LIQUID_DAYS = 5
+
+
+class LiquidError(RuntimeError):
+    """The liquid ranking cannot be made (no file, or one that cannot be read): fail closed."""
+
+
+def liquid_symbols(raw_dir: Path, top: int = LIQUID_TOP, days: int = LIQUID_DAYS) -> Dict[str, int]:
+    """{symbol: rank} of the `top` symbols by mean dollar volume (volume x close per minute bar) over the newest `days`
+    vendor minute files under `raw_dir` (YYYY/DATE.csv.gz: ticker,volume,open,close,...). A blank or short line is
+    skipped. Raises LiquidError with no file or one that cannot be read."""
+    import gzip
+    files = sorted(Path(raw_dir).glob("*/*.csv.gz"))[-days:]
+    if not files:
+        raise LiquidError(f"no raw minute files under {raw_dir}: the liquid-name rule cannot rank symbols")
+    dv: Dict[str, float] = {}
+    for path in files:
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                head = next(f).strip().split(",")
+                iv, ic = head.index("volume"), head.index("close")
+                for line in f:
+                    a = line.rstrip("\n").split(",")
+                    if len(a) <= max(iv, ic) or not a[0]:
+                        continue
+                    dv[a[0]] = dv.get(a[0], 0.0) + float(a[iv]) * float(a[ic])
+        except (OSError, ValueError, StopIteration) as exc:
+            raise LiquidError(f"{path} could not be read for the liquid-name rule ({type(exc).__name__})") from None
+    ranked = sorted(dv, key=lambda t: -dv[t])[:top]
+    return {t: i + 1 for i, t in enumerate(ranked)}
+
+
+def unreviewed_liquid_cuts(plans: Dict[str, dict], liquid: Dict[str, int], keep: Dict[str, dict],
+                           runs: Dict[str, dict]) -> List[str]:
+    """The HOLDER / DARK cuts (`"proof"`) of liquid symbols with no reviewed cut verdict OF THEIR GAP (review of #6233,
+    F4: a verdict given for one gap never covers a new one), most liquid first. The events' own cuts are not judged."""
+    def reviewed(t):
+        k = keep.get(t) or {}
+        return k.get("verdict") == "cut" and t in runs and k.get("asof") == et_day_of(runs[t]["last"])
+    return [t for _r, t in sorted((liquid[t], t) for t, p in plans.items()
+                                  if p.get("proof") and p.get("cut") and t in liquid and not reviewed(t))]
 
 
 def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,

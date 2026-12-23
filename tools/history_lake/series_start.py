@@ -201,25 +201,58 @@ def holders_doc(candidates: Dict[str, str], read: Callable[[str, str], Optional[
             "holders": holders}
 
 
+def _index_cut_released(t: str, ident: dict, keep: Dict[str, dict], liquid: Optional[Dict[str, int]]) -> bool:
+    """(review of #6233, F8) A published HOLDER / DARK cut (an index's identity block) that today's rules would not
+    make: a KEEP entry whose gap (`asof`) lies before the cut's day (the cut drops the bars the KEEP says are the same
+    company's: QQQ, DELL ... in the refused 11:20 CT run's indexes), or, with `liquid`, a liquid symbol no "cut"
+    verdict covers (both writers skip those). A cut the plan can no longer re-derive is NOT stale by itself: once
+    published, the bars that proved it are gone."""
+    since = ident.get("since")
+    if not (ident.get("cut") and ident.get("proof") in ("holder", "dark") and isinstance(since, str)):
+        return False
+    k = keep.get(t) or {}
+    covers = isinstance(k.get("asof"), str) and k["asof"] < since
+    if covers and k.get("verdict") != "cut":
+        return True
+    return liquid is not None and t in liquid and not (covers and k.get("verdict") == "cut")
+
+
 def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str, dict],
            shipped: Optional[Dict[str, tuple]] = None, doubts: Optional[dict] = None,
-           keep: Optional[Dict[str, dict]] = None) -> Dict[str, dict]:
+           keep: Optional[Dict[str, dict]] = None, liquid: Optional[Dict[str, int]] = None,
+           skipped: Optional[List[str]] = None) -> Dict[str, dict]:
     """{symbol: {"since": day, "proof": "events" | "holder" | "dark" | "shipped"}} for every symbol whose own bars
     before its run are another company's: the plans that cut (and hold such bars), and the indexes already published
     cut. `shipped` (`_days` of the table devices hold): a cut there never LEAVES on a doubt or a missing proof; only a
     reviewed keep-list "keep" entry OF THE CURRENT GAP (its `asof` = the last bar before the run) removes it (re-review of #6041: BCC, COHR, IHS, MEME, SUN were correct cuts the
-    new rule could only doubt). Such a cut stays at its shipped day with "proof": "shipped". `doubts`: filled."""
+    new rule could only doubt). Such a cut stays at its shipped day with "proof": "shipped". `doubts`: filled.
+
+    `liquid` ({symbol: rank}, identity.liquid_symbols): a HOLDER / DARK cut of a liquid symbol with no reviewed verdict
+    of its gap is left out, as both lake writers skip it (review of #6233, F7); `skipped` is filled with them.
+    REFUSES (SystemExit) an index carrying a HOLDER / DARK cut the current plan does not make (F8): the refused 11:20 CT
+    PROVEN run left such indexes in the local publish/v1/index, and reading them back would re-cut QQQ and the other
+    12 the keep list releases."""
     records = list(records)
     keep = identity.load_keep() if keep is None else keep
     out: Dict[str, dict] = {}
     runs = identity.current_runs(indexes, records)
     plans = identity.plan(records, have=indexes.keys(), holders=holders, runs=runs, keep=keep,
                           dark=identity.dark_symbols(indexes, records, runs=runs), doubts=doubts)
+    if liquid is not None:
+        skip = identity.unreviewed_liquid_cuts(plans, liquid, keep, runs)
+        plans = {t: p for t, p in plans.items() if t not in skip}
+        if skipped is not None:
+            skipped.extend(skip)
     for t, p in plans.items():
         if p["cut"] and any(first < identity.et_midnight(p["since"]) for first, _l in identity._own_spans(indexes[t])):
             out[t] = {"since": p["since"], "proof": p.get("proof") or "events"}
             if p["segments"]:
                 out[t]["from"] = p["segments"][0]["from"]      # the lake stitches a predecessor in from this day
+    stale = sorted(t for t, doc in indexes.items() if _index_cut_released(t, doc.get("identity") or {}, keep, liquid))
+    if stale:
+        raise SystemExit(f"REFUSED: {len(stale)} index(es) carry a HOLDER / DARK cut the keep list releases or no "
+                         "verdict covers (a refused or older proven publish wrote them; regenerate only over a clean "
+                         "run's indexes): " + " ".join(stale[:20]) + (" ..." if len(stale) > 20 else ""))
     for t, doc in indexes.items():
         ident = doc.get("identity") or {}
         if t not in out and ident.get("cut") and isinstance(ident.get("since"), str):
@@ -351,6 +384,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                     "rollback, or a table the devices must take as a newer history)")
     ap.add_argument("--env", type=Path, help="holders: the .env holding MASSIVE_API_KEY")
     ap.add_argument("--out", type=Path, help="write here (default: the file the repo reads)")
+    ap.add_argument("--liquid-raw", type=Path, help="table: the vendor minute files (raw/) ranking the liquid names "
+                    "whose unreviewed cuts are left out, as the lake writers skip them (required)")
     args = ap.parse_args(argv)
     if args.what == "rolled-back":
         out = args.out or TABLE
@@ -365,6 +400,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     if not args.index or not args.events:
         raise SystemExit(f"{args.what} needs --index and --events")
+    if args.what == "table" and not args.liquid_raw:
+        raise SystemExit("table needs --liquid-raw (the liquid-name rule the lake writers apply)")
     indexes = read_indexes(args.index)
     records = identity.load_records(args.events)
     today = _dt.date.today().isoformat()
@@ -382,14 +419,23 @@ def main(argv: Optional[List[str]] = None) -> int:
         _write(out, doc, indent=1)
         print(f"{len(cands)} symbols asked, {len(doc['holders'])} answered -> {out}")
         return 0
+    try:
+        liquid = identity.liquid_symbols(args.liquid_raw)
+    except identity.LiquidError as e:
+        raise SystemExit(str(e)) from None
     out = args.out or TABLE
     prev = _latest(out)
     doubts: Dict[str, dict] = {}
-    found = starts(indexes, records, identity.load_holders(), shipped=_days(prev), doubts=doubts)
+    skipped: List[str] = []
+    found = starts(indexes, records, identity.load_holders(), shipped=_days(prev), doubts=doubts, liquid=liquid,
+                   skipped=skipped)
+    if skipped:
+        print(f"{len(skipped)} unreviewed cut(s) of liquid symbols left out (no verdict of their gap): "
+              + " ".join(skipped))
     unreviewed = identity.needs_verdict(doubts)
     if unreviewed:
         raise SystemExit(f"REFUSED: {len(unreviewed)} same-name return(s) under a new CIK after {identity.DARK_DAYS}+ "
-                         f"dark days have no keep-list verdict (tools/history_lake/same_company_keep.json, keep or "
+                         f"dark days, or similar-name one(s) after any gap, have no keep-list verdict (tools/history_lake/same_company_keep.json, keep or "
                          f"\"verdict\": \"cut\", with evidence): " + " ".join(
                              f"{t}(asof {doubts[t]['asof']}, back {doubts[t]['back']})" for t in unreviewed))
     version, rolled = _history(out)
