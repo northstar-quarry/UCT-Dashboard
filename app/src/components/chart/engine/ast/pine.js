@@ -8872,8 +8872,10 @@ function noteWrittenOut(bound, resolver, { name, tok }, past) {
 }
 
 function writtenOutRefusal(name, tok) {
+  // one template, no template inside it: the closure check's comment stripper loses its place at an escaped backtick there
+  const what = name ? '`' + name + '`' : 'an expression'
   const refusal = new PineRefusal('pine:budget',
-    `${REFUSALS['pine:budget']} — ${name ? `\`${name}\`` : 'an expression'} is built from values that read each other over `
+    `${REFUSALS['pine:budget']} — ${what} is built from values that read each other over `
     + 'and over, and the script\'s formulas grow too large to hold as one',
     locate(tok))
   refusal.route = 'runtime'
