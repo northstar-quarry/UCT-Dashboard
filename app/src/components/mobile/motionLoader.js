@@ -1,9 +1,7 @@
-// The door to motion.js (its own chunk, so the entry and the Notebook's first open carry none of it). `motion()` is
-// the loaded module or null; a caller with null simply does not animate, and nothing ever waits for the load.
-let mod = null
-export const motion = () => mod
-export function loadMotion() {
-  if (!mod) import('./motion').then((m) => { mod = m }, () => {})
-}
-/** Test seam. */
-export function __setMotion(m) { mod = m }
+/* The lazy door to motion.js (lane M). ⛔ This file is in the entry chunk and on the Notebook's first open, whose
+ * byte budget gates promotion: keep it this small. motion.js itself is a chunk of its own (a dynamic import does not
+ * count against first open). */
+let mod
+
+/** motion.js once it has loaded, else undefined. The first call fetches it; until then motion is simply skipped. */
+export const motion = () => (mod || import('./motion').then((m) => { mod = m }, () => {}), mod)

@@ -3,15 +3,21 @@
  *   sheetExit / sheetEnter  a Sheet's close animates like its open, from wherever the panel is (mid-drag, mid-open,
  *                           springing back), with a flick's speed carried into it; reopening it while it leaves takes
  *                           it back from where it is.
+ *   dragStart / dragMove / dragEnd   a bottom sheet's drag (grip or header): a flick dismisses on speed as well as
+ *                           distance, the way iOS sheets do.
  *
  * ⛔ LOADED AFTER FIRST PAINT, NEVER IN THE ENTRY CHUNK (motionLoader.js). The Notebook's first-open byte budget is
- *    promotion-gating; this file costs it nothing. Until it has loaded a sheet closes at once, exactly as before:
- *    nothing ever waits for it.
+ *    promotion-gating; this file costs it nothing, so the logic lives HERE and Sheet.jsx only calls it. Until it has
+ *    loaded a sheet closes at once and a drag dismisses on distance alone, exactly as before: nothing waits for it.
+ * ⛔ StrictMode (development only) detaches and reattaches a ref right after mounting: the exit's copy is then taken
+ *    straight back by sheetEnter from the open's first frame, which looks the same as the open. Production has no
+ *    such detach.
  * ⛔ MOTION ONLY, NEVER WITHHOLDING. Nothing here delays a paint: an open renders its content in its first frame (the
  *    CSS slide moves content that is already there), and a close removes the real sheet at once (focus, the page's
  *    `inert`, the scroll lock and Back are all released in that same commit, Sheet.jsx). What animates away is a COPY.
  * ⛔ Reduce Motion: no copy, no animation (the close is instant, as the CSS open is under tokens.css's rule).
  */
+import styles from './Sheet.module.css'
 
 const EXIT_MS = 200
 // A copy of a very large sheet (a long list) costs more than its 200 ms is worth: that one closes at once.
@@ -19,6 +25,8 @@ const MAX_NODES = 1500
 const ACCEL = 'cubic-bezier(.4,0,1,1)'     // leaving on its own: speeds up as it goes, like the open's ease-out reversed
 const CARRY = 'cubic-bezier(.2,.6,.35,1)'  // leaving from a flick: starts at the finger's speed, then settles
 const leaving = new WeakMap()              // a Sheet instance (its key) -> its copy still on the way out
+const flung = new WeakMap()                // a Sheet instance -> the speed of the flick that is dismissing it
+const finger = { y: 0, t: 0, v: 0 }        // the drag in progress (one finger drags one sheet at a time)
 
 export const reducedMotion = () => {
   try { return !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches } catch { return false }
@@ -30,13 +38,17 @@ const offsetY = (t) => {
 
 /**
  * The sheet's backdrop is leaving the DOM (called from its ref cleanup, while it is still connected). Draw a copy in
- * its place and animate the copy away. `velocity` is the release speed of a drag-dismiss in px/ms (0 otherwise).
+ * its place and animate the copy away, carrying the speed of the flick that dismissed it (dragEnd), if one did.
  * Returns the animation, or null when the close is instant.
  */
-export function sheetExit(backdrop, key, velocity = 0) {
-  const kind = backdrop?.dataset?.sheetVariant
+export function sheetExit(backdrop, key) {
+  const velocity = flung.get(key) || 0
+  flung.delete(key)
   const panel = backdrop?.firstElementChild
-  if (!panel?.animate || !backdrop.isConnected || !kind || kind === 'docked' || reducedMotion()) return null
+  const cls = backdrop?.classList
+  // The docked iPad panel is a pane beside the page, not a sheet over it: it opens and closes at once.
+  if (!panel?.animate || !backdrop.isConnected || !cls.contains(styles.backdrop) || cls.contains(styles.docked)
+    || reducedMotion()) return null
   const from = backdrop.querySelectorAll('*')
   if (from.length > MAX_NODES) return null
   // Where the panel IS right now (a drag offset, the open's slide still running, a spring-back): the copy starts there.
@@ -45,7 +57,6 @@ export function sheetExit(backdrop, key, velocity = 0) {
   const ghost = copy.firstElementChild
   copy.inert = true
   copy.setAttribute('aria-hidden', 'true')
-  copy.removeAttribute('data-sheet-variant')
   copy.style.pointerEvents = 'none'
   // The class's open animations must not play again on the copy.
   copy.style.animation = 'none'
@@ -70,7 +81,7 @@ export function sheetExit(backdrop, key, velocity = 0) {
     if (a.tagName === 'CANVAS') { try { b.getContext('2d')?.drawImage(a, 0, 0) } catch { /* a WebGL or tainted canvas */ } }
   }
 
-  const slide = kind !== 'modal'
+  const slide = !cls.contains(styles.modal)
   let duration = EXIT_MS
   let easing = ACCEL
   if (slide && velocity > 0.3) {
@@ -120,4 +131,34 @@ export function sheetEnter(backdrop, key) {
   panel.animate([{ transform: at === 'none' ? 'none' : at, opacity }, { transform: 'none', opacity: 1 }], opts)
   backdrop.animate([{ backgroundColor: scrim }, {}], opts)
   return true
+}
+
+/** A drag starts on the grip or the header. false: not from a field (typing, selecting text). */
+export function dragStart(e, key) {
+  if (e.target?.closest?.('input,textarea,select,[contenteditable]')) return false
+  finger.t = 0
+  finger.v = 0
+  // A sheet still sliding in is caught by the finger: its open animation ends now instead of fighting the drag.
+  key?.current?.getAnimations?.().forEach((a) => a.finish())
+  return true
+}
+
+/** Each move: the finger's speed from the last two moves (px/ms), and the pointer captured once it has really moved. */
+export function dragMove(e, diff) {
+  const el = e.currentTarget
+  if (Math.abs(diff) > 4 && el && !el.hasPointerCapture?.(e.pointerId)) el.setPointerCapture?.(e.pointerId)
+  if (finger.t && e.timeStamp > finger.t) finger.v = (e.clientY - finger.y) / (e.timeStamp - finger.t)
+  finger.y = e.clientY
+  finger.t = e.timeStamp
+}
+
+/** The release: dismiss far enough (unless flung back up) or on a downward flick, as iOS sheets do. */
+export function dragEnd(e, distance, key) {
+  // A finger that stopped before letting go has no speed left.
+  const v = e?.timeStamp - finger.t < 100 ? finger.v : 0
+  finger.t = 0
+  const dismiss = (distance > 110 && v > -0.3) || (distance > 20 && v > 0.5)
+  if (dismiss && v > 0) flung.set(key, v)
+  else flung.delete(key)
+  return dismiss
 }
