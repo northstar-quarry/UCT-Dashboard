@@ -194,7 +194,7 @@ def test_catalog_shape(client):
     assert row["id"] == "ECON:USCPI" and row["source"]["provider_series_id"] == "CUSR0000SA0"
     assert row["source"]["attribution_key"] == "bls" and "bls" in body["attributions"]
     assert_no_internals(body)
-    assert json.dumps(body).count('"symbol"') == 136      # 42 cohort + 94 launch (readiness)
+    assert json.dumps(body).count('"symbol"') == 138      # 42 cohort + 96 launch (readiness)
 
 
 def test_asof_payload_carries_no_currentness_claim(client):
