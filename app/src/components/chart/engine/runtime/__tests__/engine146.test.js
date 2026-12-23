@@ -152,6 +152,10 @@ describe('the fast lane', () => {
     expect(wrongBars(first('var k = 0.0\nk := close\nplot(k)'), day.map((b) => b.c))).toEqual([])
     expect(wrongBars(first('var k = 0.0\nk := close > open ? high : low\nplot(k)'), day.map((b) => (b.c > b.o ? b.h : b.l)))).toEqual([])
   })
+  it('and its past on the bar before, a fixed number included', () => {
+    expect(wrongBars(first('var k = 0.0\nk := close\nplot(k[1])'), day.map((b, i) => (i ? day[i - 1].c : NaN)))).toEqual([])
+    expect(wrongBars(first('var k = 0.0\nk := 3\nplot(nz(k[1]) + close)'), day.map((b, i) => (i ? 3 : 0) + b.c))).toEqual([])
+  })
   it('one that keeps its value on some bars is as it was', () => {
     let k = NaN
     expect(wrongBars(first('var float k = na\nif close > open\n    k := close\nplot(k)'), day.map((b) => { if (b.c > b.o) k = b.c; return k }))).toEqual([])
