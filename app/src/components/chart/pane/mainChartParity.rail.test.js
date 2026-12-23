@@ -30,6 +30,7 @@ const ON_PURPOSE = {
   'pages/charts/widgets/ChartWidget.jsx': 'the /charts widget: it IS the main chart, or a hosted one whose host runs useFollowMainChart (screener, breadth drill)',
   'pages/charts/mobile/MobileChartsApp.jsx': 'the phone draws and writes the main chart widget itself (chartWidgetIndex, locateOwnChartSettings)',
   'pages/breadth/drill/scan/ScanGrid.jsx': 'its settings prop is the drill\'s followed main chart; an edit on a card lasts the session (owner 2026-12-20)',
+  'pages/journal-2-0/components/notebook/ReplayChart.jsx': 'handed the main chart by its host BarReplay (useChartSurfaceSettings: one reader for the chart and the steps)',
   'pages/study/ui/StudyChart.jsx': 'the main chart through ChartPane\'s own default, plus the lesson\'s session-only gates',
   // a deliberately different picture
   'components/chart/builder/editor/PreviewPane.jsx': 'a draft indicator alone on the member\'s canvas and candles: their other indicators would hide it',

@@ -12,7 +12,7 @@ import { chartAdjustTime } from '../../../../components/chart/barTime'
 
 const NO_MARKS = []
 
-export default function ReplayChart({ symbol, tf, bars, visibleBars, extended = null, markers = null, priceLines = null }) {
+export default function ReplayChart({ symbol, tf, stored, onStore, bars, visibleBars, extended = null, markers = null, priceLines = null }) {
   const tfCodes = useMemo(() => [tf], [tf])
   // A marker is given at a bar's own `t`; the chart places it in chart time (New York clock on intraday). Without this an
   // intraday mark lands on the newest bar, hours from its own (seen 2026-12-22 on a 5-minute trade replay).
@@ -38,7 +38,7 @@ export default function ReplayChart({ symbol, tf, bars, visibleBars, extended = 
     priceLines,
   }), [bars, visibleBars, extended, marks, priceLines])
   return (
-    <ChartPane sym={symbol} tf={tf} tfCodes={tfCodes} density="full" stored={null} liveFacts={false}
+    <ChartPane sym={symbol} tf={tf} tfCodes={tfCodes} density="full" stored={stored} onStore={onStore} liveFacts={false}
       stockChartProps={stockChartProps} />
   )
 }

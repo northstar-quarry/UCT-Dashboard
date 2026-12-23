@@ -306,6 +306,13 @@ describe('"what happened next" — the one replay engine, from the note’s as-o
     // the plan levels plan_extract read become the replay's price lines (they arrive after the bars)
     await waitFor(() => expect(chart.props?.priceLines.map((l) => l.title)).toEqual(['entry', 'stop', 'target']))
     expect(screen.getByText('At the note — step forward')).toBeInTheDocument()   // position kept
+    // scrubbed back past the note: it says so, and the note's marker is not dragged onto an earlier bar
+    const scrub = screen.getByLabelText('Replay position'); const at = scrub.value
+    fireEvent.change(scrub, { target: { value: String(Number(at) - 1) } })
+    expect(screen.getByText('Before the note')).toBeInTheDocument()
+    expect(chart.props.markers).toEqual([])
+    fireEvent.change(scrub, { target: { value: at } })
+    expect(chart.props.markers.map((m) => m.text)).toEqual(['note'])
     const step = screen.getByRole('button', { name: 'Step forward one bar' })
     fireEvent.click(step)
     expect(screen.getByText('1 bar after the note')).toBeInTheDocument()

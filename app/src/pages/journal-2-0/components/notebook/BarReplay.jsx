@@ -92,7 +92,9 @@ export default function BarReplay({
   // that kept them stepped through hours of nothing (seen 2026-12-22, a 5-minute replay from the close). The member's own
   // hours setting decides, live (their RTH / EXT switch is in the replay's header), unless the trade itself was made
   // outside regular hours: then its bars must show.
-  const { canvasCs } = useChartSurfaceSettings()
+  // One reader for both: the chart draws from `ownChartSource` and writes through `write`, so a press on its RTH / EXT
+  // moves the steps in the same render. Two readers disagreed until the save landed.
+  const { canvasCs, ownChartSource, write } = useChartSurfaceSettings()
   const outside = tf !== 'D' && tf !== 'W' && tf !== 'M' && (moments || []).some((s) => Number.isFinite(s) && !isRthBar(s))
   const extended = outside || resolveShowExtended(canvasCs, null)
   const extendedRef = useRef(extended)
@@ -146,7 +148,12 @@ export default function BarReplay({
 
   // ── What the chart draws: the bars revealed so far, the caller's marks and its lines ──
   const shown = useMemo(() => (bars ? [...lead, ...bars.slice(0, idx)] : null), [lead, bars, idx])
-  const marks = useMemo(() => (bars && markersAt ? markersAt(idx, bars) : null), [bars, idx, markersAt])
+  // ⛔ only marks whose bar is revealed: the chart pins a later one to its newest bar, so scrubbing back dragged it along
+  const marks = useMemo(() => {
+    if (!bars || !markersAt) return null
+    const now = idx > 0 ? barTs(bars[idx - 1].t) : -Infinity
+    return markersAt(idx, bars).filter((m) => barTs(m.time) <= now)
+  }, [bars, idx, markersAt])
   // keyed on the VALUES: a caller hands a fresh array each render
   const lines = useMemo(() => JSON.parse(linesKey).filter((l) => Number.isFinite(l?.price)).map((l) => ({
     price: l.price, color: l.color || accentColor(), lineStyle: 2 /* dashed */, lineWidth: 1, title: l.title || '',
@@ -189,7 +196,7 @@ export default function BarReplay({
         <div className={styles.chart}>
           {shown?.length > 0 && (
             <Suspense fallback={null}>
-              <ReplayChart symbol={symbol} tf={tf} bars={shown} extended={outside ? true : null} visibleBars={Math.max(40, Math.min(bars.length, 160))} markers={marks} priceLines={lines} />
+              <ReplayChart symbol={symbol} tf={tf} stored={ownChartSource} onStore={write} bars={shown} extended={outside ? true : null} visibleBars={Math.max(40, Math.min(bars.length, 160))} markers={marks} priceLines={lines} />
             </Suspense>
           )}
         </div>

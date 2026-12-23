@@ -6,8 +6,8 @@ import { render, screen, fireEvent } from '@testing-library/react'
 const pane = vi.hoisted(() => ({ props: null }))
 vi.mock('../../../../components/chart/pane/ChartPane', () => ({ default: (props) => { pane.props = props; return <div data-testid="pane" /> } }))
 
-const main = vi.hoisted(() => ({ ext: true }))
-vi.mock('../../../../components/chart/pane/useChartSurfaceSettings', () => ({ default: () => ({ canvasCs: { extendedHoursShading: main.ext } }) }))
+const main = vi.hoisted(() => ({ ext: true, own: { background: '#fcf3cf' }, write: () => {} }))
+vi.mock('../../../../components/chart/pane/useChartSurfaceSettings', () => ({ default: () => ({ canvasCs: { extendedHoursShading: main.ext }, ownChartSource: main.own, write: main.write }) }))
 
 import BarReplay from './BarReplay'
 
@@ -24,8 +24,10 @@ beforeEach(() => {
 describe('the replay chart', () => {
   it('is the main chart with its full header, and none of today\'s facts', async () => {
     show(); await screen.findByTestId('pane')
-    expect(pane.props).toMatchObject({ sym: 'NVDA', tf: 'D', stored: null, density: 'full', liveFacts: false, tfCodes: ['D'] })
-    expect(pane.props.onStore).toBeUndefined()
+    expect(pane.props).toMatchObject({ sym: 'NVDA', tf: 'D', density: 'full', liveFacts: false, tfCodes: ['D'] })
+    // the SAME reader the steps use, so an hours press moves both in one render
+    expect(pane.props.stored).toBe(main.own)
+    expect(pane.props.onStore).toBe(main.write)
   })
 
   it('draws the revealed bars and never a later one, with 400 bars before them so a 200-bar average is right', async () => {
@@ -39,6 +41,13 @@ describe('the replay chart', () => {
   it('is cut off from everything live, and from the member\'s later drawings', async () => {
     show(); await screen.findByTestId('pane')
     expect(pane.props.stockChartProps).toMatchObject({ liveUpdates: false, backgroundWarm: false, hotkeysActive: false, showDrawingTools: false, annotations: [] })
+  })
+
+  it('a marker shows only once its bar is revealed: scrubbing back never drags it onto an earlier bar', async () => {
+    show({ markersAt: (idx, bars) => [{ time: bars[2].t, text: 'note' }] }); await screen.findByTestId('pane')
+    expect(pane.props.stockChartProps.markers).toHaveLength(1)                        // 3 bars shown: it is the third
+    fireEvent.change(screen.getByLabelText('Replay position'), { target: { value: '2' } })
+    expect(pane.props.stockChartProps.markers).toEqual([])
   })
 
   it('a price line keeps its own colour; one without takes the site accent as a real colour', async () => {
