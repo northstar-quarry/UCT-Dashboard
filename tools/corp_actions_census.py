@@ -235,6 +235,13 @@ REGISTER: dict[tuple, tuple] = {
         "scored closes decides whether to leave it unrated for a session. It never "
         "rescales a price; the bars_sanitize and bars_split_repair rows remain the "
         "only rescale sites."),
+    # (2026-12-22, #6049) the refill's DRY RUN says what the chart would show, so it runs the serve path's own step on a
+    # copy in memory. The row is OUTSIDE because nothing it rescales is stored or served.
+    ("api/services/bars_regraft.py", ADJUSTMENT_APPLIED): (
+        OUTSIDE,
+        "the refill's dry-run report: unadjusted_splits() + _apply_split_adjust() over an in-memory copy of a ticker's "
+        "rows, only to report the chart's first day and largest step as the serve path would draw them. The rescaled "
+        "copy is discarded: the write stores the fetched rows, and the bars_sanitize row stays the serve-path rescale."),
     # (2026-12-13, #5199) the device-pack builder asks the same one detector READ-ONLY as its split guard: an
     # intraday window whose rows are not all on one declared split basis is left out of the pack (the server answers).
     ("api/services/ffseed.py", ADJUSTMENT_APPLIED): (

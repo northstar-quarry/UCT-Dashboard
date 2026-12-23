@@ -2563,6 +2563,8 @@ def line_for(verdict: Optional[Verdict]) -> Optional[str]:
     from api.services import door_selfcheck_slots   # (2026-12-21) a build that waits on what the member types
     from api.services import door_selfcheck_followup as _fu   # (2026-12-21) the parts a follow-up added or altered
     found, look = (verified_line(verdict.facts), advice_line(verdict))
+    from api.services import door_chart_depth       # (2026-12-22) a signal a long-ago state silences on the chart's history
+    found = " ".join(x for x in (found, door_chart_depth.depth_line(verdict.facts)) if x) or None
     # (2026-12-22) more drawings of a kind than the chart keeps, counted on the longer run (never a finding)
     found = " ".join(x for x in (found, door_dropped_drawings.said_line(verdict.facts)) if x) or None
     return " ".join(x for x in (found, _fu.changed_line(verdict.facts), door_selfcheck_slots.waits_line(verdict.facts), look)
@@ -2641,6 +2643,10 @@ def chart_off_listing(answer: Any, sym: str, tf: str, lookup: Any) -> bool:
     if tf != listing_history.LISTING_TF:
         return False
     known = lookup.ask(None, listing_history.chart_from_listing, sym)
+    if known is None:
+        from api.services import door_chart_depth   # (2026-12-22) a full deepest page starts where the page ends
+        if lookup.ask(False, door_chart_depth.page_is_full, sym):
+            return True
     if known is None:
         # (2026-12-21, rig drive P5800: the store held no first-trade answer, and nothing in the trace said this check
         # had passed the script on a start it could not vouch for) said once per check, for whoever reads the log
@@ -3599,6 +3605,18 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = with_long_rearms(v.findings, again)
             v.findings = with_long_hand_kept(v.findings, again)
             quiet_signals(v)
+        if longer_affordable and not v.findings and not supplied and not empty:
+            # ⭐⭐ (2026-12-22, rig sets x / d / m) the member's chart runs every bar it loads: where a run that deep reads
+            # the newest bars differently, the facts are that run's (`door_chart_depth`); an agreeing run changes nothing
+            from api.services import door_chart_depth
+            deep = door_chart_depth.at_depth(source=source, sym=sym, tf=tf, rows=probed[0], columns=reached[1],
+                                             facts=v.facts, supply=supply, spent=time.monotonic() - started,
+                                             history=history)
+            if deep and deep.get("threw"):
+                return _threw(v, deep["threw"], started)
+            if deep:
+                v.facts, v.record = door_chart_depth.adopted(v.facts, deep["facts"]), deep["record"]
+                reached, probed = (deep["meta"], deep["columns"]), (deep["rows"], deep["given"], None)
         # ⭐⭐ (2026-12-19, dev asks M035, M036) a state that never showed on the run the line names (`unseen_states`)
         reach = unseen_states(reached[0], reached[1], message)
         if reach:

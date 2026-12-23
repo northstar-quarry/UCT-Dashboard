@@ -37,6 +37,24 @@
       "to": "    if False:\n",
       "rail": "python -m pytest -q tests/test_bars_own_from.py",
       "expectRed": "test_nothing_is_served_before_the_company_itself"
+    },
+    {
+      "id": "OWN-5",
+      "mutant": "SKM's last day before its share consolidation is taken from the first source, which did not consolidate it",
+      "file": "api/data/bars_own_from.json",
+      "from": "\"SKM\": {\"from\": \"2021-11-30\"",
+      "to": "\"SKM\": {\"from\": \"2021-11-29\"",
+      "rail": "python -m pytest -q tests/test_bars_own_from.py -k consolidation",
+      "expectRed": "test_a_share_consolidation_is_no_jump_and_the_days_around_it_are_unchanged"
+    },
+    {
+      "id": "OWN-6",
+      "mutant": "UMC's last day before its share consolidation is taken from the first source, which did not consolidate it",
+      "file": "api/data/bars_own_from.json",
+      "from": "\"UMC\": {\"from\": \"2007-10-09\"",
+      "to": "\"UMC\": {\"from\": \"2007-10-08\"",
+      "rail": "python -m pytest -q tests/test_bars_own_from.py -k consolidation",
+      "expectRed": "test_a_share_consolidation_is_no_jump_and_the_days_around_it_are_unchanged"
     }
   ]
 }
