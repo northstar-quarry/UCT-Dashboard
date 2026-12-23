@@ -68,6 +68,8 @@
 //     TradingView's does: a bar counter, `barstate.*`, a recurrence, a nested
 //     request — its value depends on where the series starts, and ours starts
 //     later than TradingView's).
+//   * `lower-tf:series-unproven` — with the gate on, a child that reads anything but `close`: of our
+//     bars' prices only the closes agree well enough with TradingView's (`lowerTfProven.js`).
 //
 // ── WHERE THE BARS COME FROM ─────────────────────────────────────────────────────
 //   In the product: the chart's OWN ticker at the store timeframe
