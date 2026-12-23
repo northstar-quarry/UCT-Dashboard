@@ -396,11 +396,22 @@ def test_the_store_is_opened_read_only_and_left_byte_equal(world):
     conn = LP.open_store(db)
     with pytest.raises(sqlite3.OperationalError):
         conn.execute("INSERT INTO ohlcv VALUES ('X','1',1,1,1,1,1,1)")
-    with pytest.raises(sqlite3.OperationalError):
-        conn.execute("BEGIN IMMEDIATE")
     LP.run(conn, LP.dir_lake(lake), [D1, D2, D3], as_of="2026-12-23", log=lambda *_: None)
     conn.close()
     assert hashlib.sha256(db.read_bytes()).hexdigest() == before
+
+
+def test_a_writer_commits_while_the_pass_holds_its_connection(world):
+    """bars.db is WAL: the pass's open read connection never holds the write lock (a writer with no busy wait commits)."""
+    tmp, per_day, lake = world
+    db = make_store(tmp / "wal.db", full_store(per_day))
+    w = sqlite3.connect(db, timeout=0, isolation_level=None)
+    assert w.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() == "wal"
+    conn = LP.open_store(db)
+    LP.run(conn, LP.dir_lake(lake), [D1, D2, D3], as_of="2026-12-23", log=lambda *_: None)
+    w.execute("INSERT INTO ohlcv VALUES ('X','1',1,1,1,1,1,1)")
+    conn.close()
+    w.close()
 
 
 def test_the_cells_budget_stops_at_a_whole_symbol_and_resumes_there(world):
