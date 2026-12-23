@@ -1,0 +1,90 @@
+//@version=5
+indicator("Hist Check 128")
+// the past of what a function answers, read inside a condition
+up = close > open
+go = bar_index % 3 != 0
+f() => close > open ? close : open
+cnt() =>
+    var int n = 0
+    n += 1
+    n
+float a1 = 0
+if go
+    a1 := f()[1]
+plot(a1, "a1")
+float a2 = 0
+if go
+    a2 := cnt()[1]
+plot(a2, "a2")
+g(bool u) =>
+    float r = 0
+    if u
+        r := f()[1]
+    r
+plot(g(go), "a3")
+h(bool u) =>
+    float r = 0
+    if u
+        r := cnt()[1]
+    r
+plot(h(go), "a4")
+k(bool u) =>
+    float r = 0
+    if u
+        z = f()
+        r := z[1]
+    r
+plot(k(go), "a5")
+m(bool u) =>
+    float r = 0
+    if u
+        z = cnt()
+        r := z[1]
+    r
+plot(m(go), "a6")
+p(float s) =>
+    float t = s
+    t += close
+    (t + s)[1]
+plot(p(open), "a7")
+q(bool u, float s) =>
+    float t = s
+    t += close
+    float r = 0
+    if u
+        r := (t + s)[1]
+    r
+plot(q(go, open), "a8")
+w(bool u) =>
+    float r = 0
+    if u
+        if close > open
+            r := f()[1]
+    r
+plot(w(go), "b1")
+plot(g(up), "b2")
+plot(go ? f()[1] : 0, "b3")
+plot(go ? cnt()[1] : 0, "b4")
+s2() => f()[1]
+float b5 = 0
+if go
+    b5 := s2()
+plot(b5, "b5")
+s3() => cnt()[1]
+float b6 = 0
+if go
+    b6 := s3()
+plot(b6, "b6")
+g2(bool u) =>
+    float r = 0
+    if u
+        r := f()[2]
+    r
+plot(g2(go), "b7")
+sm(bool u) =>
+    float r = 0
+    if u
+        r := ta.sma(f(), 3)
+    r
+plot(sm(go), "b8")
+plot(up ? 1 : 0, "b9")
