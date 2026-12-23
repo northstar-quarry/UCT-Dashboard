@@ -34,7 +34,6 @@
 // for that day knows the session (`session: true` on the same batch request; the server reads
 // its calendar cache and never builds a week). No new request: it rides the existing key.
 import useSWR from 'swr'
-import { armGapReadTimeout } from '../../lib/gapReadTimeout'
 import useLivePrices from '../../hooks/useLivePrices'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import useFundamentalSnapshot from '../../hooks/useFundamentalSnapshot'
@@ -63,9 +62,7 @@ export const EARNINGS_SESSION = {
 
 const snapshotFetcher = ([url, tickers, session]) => {
   const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
-  // A POST that only READS (the snapshot changes nothing), so it may wait: during a deploy gap the front door holds it
-  // (it was never sent to web) and the 10 s give-up waits for that answer (lib/gapReadTimeout.js). Never resent here.
-  const t = ac ? armGapReadTimeout(() => ac.abort(), 10000, { idempotent: true }) : null
+  const t = ac ? setTimeout(() => ac.abort(), 10000) : null
   return fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -73,7 +70,7 @@ const snapshotFetcher = ([url, tickers, session]) => {
     signal: ac?.signal,
   })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .finally(() => { if (t) t() })
+    .finally(() => { if (t) clearTimeout(t) })
 }
 
 const fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)

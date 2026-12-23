@@ -34,8 +34,6 @@
 //     path (live prices and bars fail fast through the door, so they are often the first to say it), is reported to
 //     lib/gapReadTimeout.js, so a read's own give-up timer knows a deploy is in progress and waits through it.
 
-import { noteFrontGap } from './gapReadTimeout'
-
 export const DEPLOY_BUDGET_MS = 45000
 export const NETWORK_BUDGET_MS = 6000
 export const MAX_ATTEMPTS = 10
@@ -224,8 +222,13 @@ export function makeRetryFetch(baseFetch, {
   }
 }
 
+/** Where a gap answer is written for lib/gapReadTimeout.js (its FRONT_GAP_AT_KEY; deployRetryFetch.test.js pins the two
+ *  together). A window property, not an import: an import would make that module a chunk of its own, named in the preload
+ *  list of every chunk that opens a chart, and so add bytes to first open. */
+const FRONT_GAP_AT_KEY = '__uctFrontGapAt'
+
 export function installDeployRetryFetch(win = typeof window !== 'undefined' ? window : undefined,
-  onFrontGap = () => noteFrontGap()) {
+  onFrontGap = () => { try { win[FRONT_GAP_AT_KEY] = Date.now() } catch { /* ignore */ } }) {
   if (!win || !win.fetch || win.fetch.__uctDeployRetry) return
   const base = win.fetch.bind(win)
   const wrapped = makeRetryFetch(base, {

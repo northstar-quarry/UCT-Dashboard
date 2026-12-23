@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { makeRetryFetch, shouldRetryResponse, isRetryable, installDeployRetryFetch, DEPLOY_BUDGET_MS,
   NETWORK_BUDGET_MS, MAX_ATTEMPTS, CLIENT_BACKOFF_MS, OPT_OUT_HEADER, RETRY_AFTER_CAP_MS, RETRY_AFTER_JITTER_MS,
   frontGapRetryAfterMs } from './deployRetryFetch'
+import { FRONT_GAP_AT_KEY, gapKnown, __resetGapReadTimeoutForTests } from './gapReadTimeout'
 
 const ORIGIN = 'https://uctintelligence.com'
 const res = (status, headers = {}) => new Response(`s${status}`, { status, headers })
@@ -304,5 +305,20 @@ describe('deployRetryFetch', () => {
     const s3 = scripted(res(502, { 'X-Front-Gap': '1' }))
     await make(s3.base, { onFrontGap })('https://other.example.com/api/x')          // another origin's answer: ignored
     expect(onFrontGap).toHaveBeenCalledTimes(1)
+  })
+
+  it('the installed wrapper writes a gap answer where lib/gapReadTimeout.js reads it (the two names agree)', async () => {
+    __resetGapReadTimeoutForTests()
+    const gap = res(502, { 'X-Front-Gap': '1', 'Retry-After': '2' })
+    const win = { fetch: vi.fn(async () => gap), location: { origin: ORIGIN }, dispatchEvent: () => {},
+      localStorage: { getItem: () => null }, navigator: { onLine: true }, addEventListener: () => {},
+      removeEventListener: () => {} }
+    installDeployRetryFetch(win)
+    await win.fetch('/api/bars?sym=SPY')
+    expect(typeof win[FRONT_GAP_AT_KEY]).toBe('number')
+    expect(gapKnown()).toBe(false)                         // not yet: the fake window is not globalThis
+    globalThis[FRONT_GAP_AT_KEY] = win[FRONT_GAP_AT_KEY]
+    expect(gapKnown()).toBe(true)
+    __resetGapReadTimeoutForTests()
   })
 })
