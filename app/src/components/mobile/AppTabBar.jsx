@@ -124,6 +124,7 @@ export default function AppTabBar({ onMore, onMoreIntent, moreOpen = false, onSe
           className={styles.tab}
           aria-current={active === t.key ? 'page' : undefined}
           data-tab={t.key}
+          data-prefetch-route={t.to}
           onClick={() => go(t)}
         >
           <span className={styles.icon} aria-hidden="true"><UIcon name={t.icon} size={22} gold={false} /></span>
