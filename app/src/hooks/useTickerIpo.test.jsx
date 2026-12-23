@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
-import useTickerIpo, { fetcher, prefetchTickerIpo, NON_FINAL_POLL_MS, PENDING_IPO } from './useTickerIpo'
+import useTickerIpo, { fetcher, prefetchTickerIpo, NON_FINAL_POLL_MS, PENDING_IPO, FIRST_TRADE_RULE, hasFinalTickerIpo, outdatedTickerIpo } from './useTickerIpo'
 
 const wrapper = ({ children }) => (
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
@@ -130,6 +130,39 @@ describe('useTickerIpo', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  // (2026-12-22) PYPL trades from two weeks before the vendor's listing date. This browser kept the older rule's answer
+  // for 30 days; it is drawn with at once, asked again until the server has decided it once more, and then replaced.
+  it('an answer an older rule decided is shown, asked again, and replaced by today\'s', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const old = { list_date: '2015-07-20', first_trade_date: '2015-07-20', first_trade_final: true, history_from_first_trade: false }
+      const now = { list_date: '2015-07-20', first_trade_date: '2015-07-06', first_trade_final: true, first_trade_rule: FIRST_TRADE_RULE, history_from_first_trade: true }
+      localStorage.setItem('tipo:PYPL', JSON.stringify({ t: Date.now(), d: old }))
+      expect(hasFinalTickerIpo('PYPL')).toBe(false)
+      global.fetch = vi.fn().mockImplementation(async () => ({ ok: true, json: async () => (global.fetch.mock.calls.length > 1 ? now : old) }))
+      const { result } = renderHook(() => useTickerIpo('PYPL'), { wrapper })
+      expect(result.current).toEqual(old)
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1))
+      await vi.advanceTimersByTimeAsync(NON_FINAL_POLL_MS + 50)
+      await waitFor(() => expect(result.current.first_trade_date).toBe('2015-07-06'))
+      expect(JSON.parse(localStorage.getItem('tipo:PYPL')).d).toEqual(now)
+      expect(hasFinalTickerIpo('PYPL')).toBe(true)
+      await vi.advanceTimersByTimeAsync(NON_FINAL_POLL_MS * 3)
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an answer that cannot change is not outdated: the history starts on the first trade, or today\'s rule refused it', () => {
+    const d = { list_date: '1999-03-10', first_trade_date: '1999-03-10', first_trade_final: true }
+    expect(outdatedTickerIpo({ ...d, history_from_first_trade: false })).toBe(true)
+    expect(outdatedTickerIpo({ ...d, history_from_first_trade: true })).toBe(false)
+    expect(outdatedTickerIpo({ ...d, history_from_first_trade: false, first_trade_rule: FIRST_TRADE_RULE })).toBe(false)
+    expect(outdatedTickerIpo({ ...d, first_trade_final: false })).toBe(false)
+    expect(outdatedTickerIpo(undefined)).toBe(false)
   })
 
   it('paints synchronously from a warm localStorage entry', () => {

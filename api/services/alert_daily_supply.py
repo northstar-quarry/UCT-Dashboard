@@ -27,6 +27,7 @@ from __future__ import annotations
 import contextvars
 import datetime as _dt
 import threading
+import time
 from contextlib import contextmanager
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -53,12 +54,17 @@ def day_of(t: Any) -> Optional[str]:
     return _et_date_of(t)
 
 
+def _depth_of(days: float) -> int:
+    """The daily rows the chart loads beside bars that span ``days`` calendar days."""
+    need = days * 5 / 7 + FRAME_WARMUP
+    return next((d for d in FRAME_DEPTHS if d >= need), FRAME_DEPTHS[-1])
+
+
 def depth_for(bars: Sequence[Mapping[str, Any]]) -> int:
     """``useCalcFrames.js::frameDepthFor('D', bars)``."""
     ends = [_seconds(b.get("t")) for b in (bars[0], bars[-1])] if bars else []
     days = (ends[1] - ends[0]) / 86400.0 if len(ends) == 2 and None not in ends and ends[1] > ends[0] else 0.0
-    need = days * 5 / 7 + FRAME_WARMUP
-    return next((d for d in FRAME_DEPTHS if d >= need), FRAME_DEPTHS[-1])
+    return _depth_of(days)
 
 
 def daily_rows(ticker: str, depth: int) -> List[Dict[str, Any]]:
@@ -358,6 +364,39 @@ def frame_for(sym: str, others: Sequence[str], data_reads: Sequence[str], bars: 
     return frame, None
 
 
+def _today() -> str:
+    """The New York day it is now, ISO."""
+    return day_of(time.time())
+
+
+def days_inside(ticker: str, bars: Sequence[Mapping[str, Any]], tf: str) -> Tuple[List[Dict[str, Any]], Optional[Tuple[str, str]]]:
+    """⭐⭐ (2026-12-22, set x X051) THE DAYS INSIDE EACH BAR OF A WEEKLY OR MONTHLY ALERT, ``(rows, None)`` or ``([], (code,
+    sentence))``: the chart's own daily rows, to the chart's depth, today's cut (an alert is judged on a finished week).
+    ⛔ The newest finished week or month is never read short: its last session is in hand, or the provider was asked after it
+    and had none (a halt). Until then the value is unknown, by name."""
+    from api.services import ast_interpret as _lane
+    from api.services.alert_user_series import store_ticker
+    dated = [d for d in (_lane._iso_day(b.get("t")) for b in bars) if d]
+    if not dated:
+        return [], (NO_BARS, "the alert's own bars carry no readable date")
+    today, key = _today(), store_ticker(ticker)
+    span = (_dt.date.fromisoformat(dated[-1]) - _dt.date.fromisoformat(dated[0])).days
+    rows, why = finished(key, today, _depth_of(span))
+    if why or is_arming():
+        return rows, why
+
+    def after(iso: str) -> str:
+        """The first day after the week or month ``iso`` is in."""
+        d = _dt.date.fromisoformat(iso)
+        return ((d.replace(day=1) + _dt.timedelta(days=32)).replace(day=1) if tf == "M"
+                else d + _dt.timedelta(days=7 - d.weekday())).isoformat()
+    # a week is over once its last session is (Saturday, or a holiday Friday), not only when the next one starts
+    last = next((s for s in (last_session(after(d)) for d in reversed(dated)) if s < today), None)
+    if last and day_of(rows[-1]["t"]) < last and (asked_on(key) or "") <= last:
+        return [], (NOT_FINISHED, "UCT has not yet confirmed %s's daily bars through %s" % (key, last))
+    return rows, None
+
+
 def stale_series(now: float, alerts: Sequence[Mapping[str, Any]]) -> List[str]:
     """The tickers whose daily series an armed alert reads and whose last finished day the provider has not been asked
     about since it ended: what ``alert_bars_freshness`` asks for, once each new day."""
@@ -367,6 +406,9 @@ def stale_series(now: float, alerts: Sequence[Mapping[str, Any]]) -> List[str]:
     for a in alerts or []:
         fn = aus.USER_FUNCS.get(aus.scoped_key(a.get("user_id"), str(a.get("indicator") or "")))
         reads = getattr(fn, "reads_daily", None)
+        # (2026-12-22) a monthly read on a weekly alert is computed on the days too (`days_inside`)
+        if reads is None and str(a.get("tf") or "").strip().upper() == "W":
+            reads = getattr(fn, "reads_months", None)
         if reads is not None:
             wanted.update(aus.store_ticker(str(t or a.get("sym") or "").strip().upper()) for t in ("",) + tuple(reads))
     last = last_session(day_of(float(now)))

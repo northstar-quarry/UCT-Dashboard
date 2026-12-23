@@ -15,7 +15,7 @@ function unpack(p) {
   const out = new Array(p.length / 6)
   for (let i = 0; i < out.length; i++) {
     const k = i * 6
-    out[i] = { o: orNull(p[k]), h: orNull(p[k + 1]), l: orNull(p[k + 2]), c: orNull(p[k + 3]), v: orNull(p[k + 4]), t: orNull(p[k + 5]) }
+    out[i] = { o: orNull(p[k]), h: orNull(p[k + 1]), l: orNull(p[k + 2]), c: orNull(p[k + 3]), v: orNull(p[k + 4]), ms: orNull(p[k + 5]) }
   }
   return out
 }
