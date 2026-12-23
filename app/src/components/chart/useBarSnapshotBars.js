@@ -247,6 +247,15 @@ export function devFlushTakes(base, s, key, store) {
   return !!nb && nb.baseRev === s.baseRev && (drawsSameBase(base, nb) || redrawsNothing(base, nb) || olderRowsOnly(base, nb))
 }
 
+/** (R1, useBarSnapshot `skipGate`) May a change that draws the same as the chart's last commit be skipped? Only when that
+ *  commit (`st`, written after it) was of this key and SHOWED the snapshot's rows (no hold, no refusal), and the reads it
+ *  made beside the snapshot answer now as they did then: the request in flight, the edge's proof. */
+export function skipGateOpen(st, key, validatingNow, edgeNow) {
+  if (!st || st.key !== key || !st.showing) return false
+  if (validatingNow() !== st.validating) return false
+  return edgeNow() === st.edge
+}
+
 /** Daily value sanity of a LOCAL copy's last bar (the legacy `_idbDailyLastInsane`). */
 function lastDailyBarInsane(arr) {
   const b = arr?.length ? arr[arr.length - 1] : null
@@ -421,12 +430,8 @@ export function useBarSnapshotBars({
   // and the request in flight (`isValidating`, the LIVE badge's pending) and the edge's proof (edgeSettled: the chosen rows,
   // the forming flag, the provisional edge) read now as they read then. Anything else: the change renders, as before.
   const _skipStateRef = useRef(null)
-  const _skipGate = useCallback(() => {
-    const st = _skipStateRef.current
-    if (!st || st.key !== key || !st.showing) return false
-    if ((store.network.inflight(key) > 0) !== st.validating) return false
-    return edgeSettled(key, { showExtended }) === st.edge
-  }, [key, store, showExtended])
+  const _skipGate = useCallback(() => skipGateOpen(_skipStateRef.current, key, () => store.network.inflight(key) > 0,
+    () => edgeSettled(key, { showExtended })), [key, store, showExtended])
   const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base', skipGate: _skipGate })
   useEffect(() => {
     if (!key || isIntraday || !snap?.restSeen) return

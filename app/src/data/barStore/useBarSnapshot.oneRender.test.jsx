@@ -11,6 +11,8 @@
 //      change renders once and returns the store's snapshot of now (a correction of a drawn bar re-renders)
 //   R3 the skip never crosses a key, and a hidden layer reads the store as before
 //   R4 drawsSameBase (the developing channel's flush rule) IS drawnEqual: one authority
+//   R6 the gate: a chart whose render reads more than its snapshot (a hold, the request in flight, the edge's proof) says
+//      no, and the hook then renders the change; skipGateOpen answers no on each clause alone
 //   R5 cost: drawnEqual of a 20k-row pair walks once, then answers from the memo in < 1 ms
 // Mutation proof (each red, run remotely, file restored byte-equal): the skip ignoring the key check -> R3; drawnEqual
 // ignoring the compared fields -> R1 fields; ignoring the closed rows' values -> R1 rows, R2 correction; ignoring the
@@ -20,7 +22,7 @@ import { describe, it, expect } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createElement } from 'react'
 import { useBarSnapshot, drawnEqual, olderRowsStats, SNAPSHOT_FIELDS_COMPARED } from './useBarSnapshot'
-import { drawsSameBase } from '../../components/chart/useBarSnapshotBars'
+import { drawsSameBase, skipGateOpen } from '../../components/chart/useBarSnapshotBars'
 import { reduce, initialState } from './reducer'
 import { ACTION, keyOf } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
@@ -202,5 +204,34 @@ describe('one authority (R4) and its cost (R5)', () => {
     // eslint-disable-next-line no-console
     console.log(`[R5] drawnEqual 20k rows: first ${first.toFixed(2)} ms (legacyBars of both + one walk), memo ${memo.toFixed(4)} ms`)
     expect(memo).toBeLessThan(1)
+  })
+})
+
+describe('the chart\'s gate (R6)', () => {
+  it('R6 the hook renders a change that draws the same when the gate says no', () => {
+    const s0 = local()
+    const st = fakeStore(s0)
+    let open = false
+    let renders = 0
+    const { result } = renderHook(() => { renders += 1; return useBarSnapshot(K5, { store: st, wake: 'base', skipGate: () => open }) })
+    const r0 = renders
+    const s1 = restated(s0)
+    act(() => { st.set(s1) })
+    expect(renders - r0, 'gate shut: rendered').toBe(1)
+    expect(result.current).toBe(s1)
+    open = true
+    act(() => { st.set(restated(s1)) })
+    expect(renders - r0, 'control: gate open, skipped').toBe(1)
+    expect(result.current).toBe(s1)
+  })
+  it('R6 skipGateOpen: each clause alone shuts it', () => {
+    const st = { key: K5, showing: true, validating: false, edge: 'closed' }
+    const no = () => false, closed = () => 'closed'
+    expect(skipGateOpen(st, K5, no, closed), 'control: all agree').toBe(true)
+    expect(skipGateOpen(null, K5, no, closed), 'no commit yet').toBe(false)
+    expect(skipGateOpen({ ...st, key: KETH }, K5, no, closed), 'another key').toBe(false)
+    expect(skipGateOpen({ ...st, showing: false }, K5, no, closed), 'the commit held / refused (no rows shown)').toBe(false)
+    expect(skipGateOpen(st, K5, () => true, closed), 'a request went out or came back').toBe(false)
+    expect(skipGateOpen(st, K5, no, () => 'open'), 'the edge proof moved').toBe(false)
   })
 })
