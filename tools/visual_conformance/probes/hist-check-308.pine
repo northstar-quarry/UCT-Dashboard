@@ -1,0 +1,9 @@
+//@version=6
+indicator("Hist Check 308")
+// fewer names than a function hands back
+three() => [close, open, high]
+[a] = three()
+[b, c] = three()
+plot(a, "a1 one name of three", display = display.data_window)
+plot(b, "a2 the first of two names of three", display = display.data_window)
+plot(c, "a3 the second of two names of three", display = display.data_window)

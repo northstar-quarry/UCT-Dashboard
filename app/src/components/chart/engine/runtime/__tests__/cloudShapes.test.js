@@ -144,6 +144,7 @@ describe('statements', () => {
   it('fewer names than a function hands back take the first values', () => {
     expect(cols('f() =>\n    [close, open, high]\n[a, b] = f()\nplot(a)\nplot(b)')).toEqual([BARS.map((b) => b.c), BARS.map((b) => b.o)])
     expect(why('f() =>\n    [close, open]\n[a, b, c] = f()\nplot(a)')).toMatch(/unpacks 3 names from a call that returns 2/)
+    expect(why('f() =>\n    [close, open]\n[a] = f()\nplot(a)')).toMatch(/unpacks 1 names from a call that returns 2/)
   })
   it('a helper that ends in `alert` is called for its effect, and has no value to read', () => {
     const tell = 'tell(c, m) =>\n    if c\n        alert(m)\n'
@@ -209,6 +210,7 @@ describe('time', () => {
     const [now, recent] = cols('plot(timenow)\nplot(time > timenow - 3 * 86400000 ? 1 : 0)')
     expect(new Set(now)).toEqual(new Set([BARS[N - 1].t * 1000]))
     expect(recent).toEqual(BARS.map((b) => (b.t > BARS[N - 1].t - 3 * 86400 ? 1 : 0)))
+    expect(cols('plot(year(timenow) * 10000 + month(timenow) * 100 + dayofmonth(timenow))')[0][0]).toBe(20240405)
   })
   it('`time(tf, n)` and `time_close(tf, n)` are n bars back', () => {
     const [a, b, c, d] = cols('plot(time("D", 1))\nplot(time("D")[1])\nplot(time_close("D", 2))\nplot(time_close("D")[2])')

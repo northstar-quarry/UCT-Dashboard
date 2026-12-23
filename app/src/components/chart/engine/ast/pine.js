@@ -2692,7 +2692,9 @@ function pivotAtConfirmation(name, args) {
  *  a versioned script's `time` began reconciling to `time * 1000`
  *  (`PINE_CLOCK_TRANSFORM`) — `year(time)` then arrived and refused as "that
  *  argument". It is now its own identity: see `isPineBarTime` below. */
-const isLastBarTime = (node) => !!node && node.type === 'series' && node.name === 'lastbartime'
+// (in a script that declares a version it arrives in Pine's milliseconds, as `time` does: asked of the transform, as `isPineBarTime` is)
+const isLastBarTime = (node) => !!node && ((node.type === 'series' && node.name === 'lastbartime')
+  || JSON.stringify(node) === JSON.stringify(PINE_CLOCK_TRANSFORM.timenow()))
 
 /** The five clock fields Pine spells both as a bare global and as a
  *  one-argument function of a timestamp, for the ONE timestamp this door

@@ -19242,8 +19242,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const gives = fnRec && fnRec.returns ? fnRec.returns : 1
           // ⭐ Fewer names than the function hands back take the first values, in order, and the rest are dropped:
           // `[retValid, retEvent] = retestEvent(…)` over `[retValid, retEvent, retValue]`, read on every bar of the published
-          // script's own alert columns (`breaks-and-retests-hg-rddt-1d-2026-11-14`). ⛔ More names than values: refused.
-          if (!atObjectDoor && gives > nameToks.length) {
+          // script's own alert columns (`breaks-and-retests-hg-rddt-1d-2026-11-14`). ⛔ More names than values, and one name of
+          // several (no capture holds it: Hist Check 308): refused.
+          if (!atObjectDoor && nameToks.length > 1 && gives > nameToks.length) {
             for (let k = nameToks.length; k < gives; k += 1) nameToks.push({ ...first, kind: 'ident', value: `value ${k + 1} of line ${first.line}, dropped` })
           }
           if (gives !== nameToks.length) {
