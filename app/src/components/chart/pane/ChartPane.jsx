@@ -1793,7 +1793,8 @@ function ChartPane({
   const integratedHeader = !!slots?.identityDragClass
   // Owner 11-14: ONE row at every width (the ladder above fits it), never a second row.
   const oneRowHeader = oneRowMode
-  const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
+  // A host that forces every hour on (an after-hours trade's replay) leaves the switch nothing to do: not shown.
+  const sessionCfg = (compact || isEcon || isPair || stockChartProps?.forceExtendedHours === true) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev }
     : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev,
         ...(sessionClampApplies(sym) ? { overnightOn, onOvernight: setOvernight } : {}) })
