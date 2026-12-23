@@ -8,6 +8,7 @@ vi.mock('../../../hooks/useMyTickers', () => ({ default: ({ enabled }) => (enabl
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 import { BY_CODE } from '../functions'
 import parseCommand from '../parseCommand'
+import { applyArgs } from '../args'
 import { PANEL_IMPORTERS } from '../panels'
 import SincePanel from './SincePanel'
 
@@ -31,7 +32,7 @@ const rows = () => [...screen.getByTestId('terminal-since-table').querySelectorA
 
 it('is a market function, so a board that follows a stock still opens on the member\'s names', () => {
   expect([BY_CODE.SINCE.market.panel, BY_CODE.SINCE.ticker]).toEqual(['Since', undefined])
-  expect(parseCommand('SINCE NVDA WEEK').args).toEqual({ stock: 'NVDA', span: 'week' })
+  expect(applyArgs(BY_CODE.SINCE.market, parseCommand('SINCE NVDA WEEK').args).props).toEqual({ stock: 'NVDA', span: 'week' })
   expect(typeof PANEL_IMPORTERS.Since).toBe('function')
 })
 
