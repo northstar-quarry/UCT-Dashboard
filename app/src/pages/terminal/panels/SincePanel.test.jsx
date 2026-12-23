@@ -7,6 +7,7 @@ let mine
 vi.mock('../../../hooks/useMyTickers', () => ({ default: ({ enabled }) => (enabled ? mine : { syms: null, state: 'off', explainer: '' }) }))
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 import { BY_CODE } from '../functions'
+import parseCommand from '../parseCommand'
 import { PANEL_IMPORTERS } from '../panels'
 import SincePanel from './SincePanel'
 
@@ -28,8 +29,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const show = (props) => render(<MemoryRouter><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}><SincePanel {...props} /></SWRConfig></MemoryRouter>)
 const rows = () => [...screen.getByTestId('terminal-since-table').querySelectorAll('tbody tr')].map((r) => r.textContent)
 
-it('is a function for the market and for one stock', () => {
-  expect([BY_CODE.SINCE.market.panel, BY_CODE.SINCE.ticker.panel]).toEqual(['Since', 'Since'])
+it('is a market function, so a board that follows a stock still opens on the member\'s names', () => {
+  expect([BY_CODE.SINCE.market.panel, BY_CODE.SINCE.ticker]).toEqual(['Since', undefined])
+  expect(parseCommand('SINCE NVDA WEEK').args).toEqual({ stock: 'NVDA', span: 'week' })
   expect(typeof PANEL_IMPORTERS.Since).toBe('function')
 })
 
@@ -57,7 +59,7 @@ it('a week or a month asks again for that span', async () => {
 
 it('one stock reads only that stock', async () => {
   answer = [200, { status: 'ok', from: '2030-01-03', to: '2030-01-04', absent: [], rows: [row('ZZA', -2.4)] }]
-  show({ sym: 'zza', span: 'week' })
+  show({ stock: 'zza', span: 'week' })
   expect((await screen.findByTestId('terminal-since-headline')).textContent).toContain('ZZA')
   expect(asked).toEqual(['/api/research/since?symbols=ZZA&span=week'])
   expect(screen.getByText(/Nothing worth telling/)).toBeTruthy()

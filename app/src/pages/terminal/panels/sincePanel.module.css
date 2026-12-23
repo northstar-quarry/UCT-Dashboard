@@ -1,4 +1,4 @@
-/* SINCE (SincePanel.jsx): the changes read as sentences, so their column wraps and sits left. */
-.words { width: 100%; white-space: normal; text-align: left; }
+/* SINCE (SincePanel.jsx): the changes read as sentences, so their column takes the room that is left (it wraps by `.wrapCell`). */
+.words { width: 100%; }
 .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .list li { overflow-wrap: anywhere; }

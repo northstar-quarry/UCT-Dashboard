@@ -428,10 +428,10 @@ export const FUNCTIONS = [
   // `PERF 2` picks the second Journal account, `PERF ALL` every account.
   { code: 'PERF', label: 'My trading stats (from your Journal)', group: 'Market',
     market: { panel: 'Performance', args: [{ kind: 'journalAccount', prop: 'account' }] } },
-  // SINCE: what changed on the member's names between two stored sessions (GET /api/research/since). `NVDA SINCE WEEK` = one stock.
-  { code: 'SINCE', label: 'What changed (on your names, or one stock)', group: 'Market',
-    market: { panel: 'Since', args: [{ kind: 'sinceSpan', prop: 'span' }] },
-    ticker: { panel: 'Since', args: [{ kind: 'sinceSpan', prop: 'span' }] } },
+  // SINCE: what changed on the member's names between two stored sessions (GET /api/research/since). `SINCE NVDA WEEK` = one stock.
+  // ⛔ No ticker variant: on a board whose panels follow a stock it would win, and a bare `SINCE` must mean the member's names.
+  { code: 'SINCE', label: 'What changed on my names (since the last session, a week, a month)', group: 'Market',
+    market: { panel: 'Since', args: [{ kind: 'sinceSpan', prop: 'span' }, { kind: 'symbol', prop: 'stock' }] } },
   // DROP: a market move against the member's own open stocks (their sensitivity and past declines; GET /api/research/what-if).
   { code: 'DROP', label: 'What if the market drops (your open positions)', group: 'Market',
     market: { panel: 'WhatIf', args: [{ kind: 'journalAccount', prop: 'account' }] } },

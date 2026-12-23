@@ -18,7 +18,7 @@ const pct = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`
 const COLUMNS = [
   { key: 'sym', label: 'Stock', type: 'text', sort: (r) => r.sym, required: true },
   { key: 'move', label: 'Moved', sort: (r) => r.move, title: 'Its price change over the same time' },
-  { key: 'changes', label: 'What changed', sort: (r) => r.changes.length, required: true, thClass: own.words },
+  { key: 'changes', label: 'What changed', sort: (r) => r.changes.length, required: true, thClass: `${styles.wrapCell} ${own.words}` },
 ]
 
 function Changes({ list }) {
@@ -37,7 +37,7 @@ function ChangeTable({ rows }) {
             <tr key={r.sym}>
               <td><PanelSymbol sym={r.sym} className={styles.sym} /></td>
               <td className={r.move === null ? undefined : r.move > 0 ? styles.up : r.move < 0 ? styles.down : undefined}>{r.move === null ? '—' : pct(r.move)}</td>
-              <td className={own.words}><Changes list={r.changes} /></td>
+              <td className={`${styles.wrapCell} ${own.words}`}><Changes list={r.changes} /></td>
             </tr>
           ))}
         </tbody>
@@ -95,13 +95,13 @@ function Answer({ syms, span, one, explainer }) {
   )
 }
 
-export default function SincePanel({ sym = null, span: spanProp = null }) {
+export default function SincePanel({ stock = null, span: spanProp = null }) {
   const inPanel = useInTerminalPanel()
   const writeBack = usePanelWriteBack()
-  const one = sym ? String(sym).toUpperCase() : null
+  const one = stock ? String(stock).toUpperCase() : null
   const mine = useMyTickers({ enabled: !one })
   const [span, setSpan] = useState(() => sinceSpan(spanProp))
-  const choose = (s) => { setSpan(s.id); writeBack(s.id === 'day' ? [] : [s.word]) }
+  const choose = (s) => { setSpan(s.id); writeBack([one, s.id === 'day' ? null : s.word].filter(Boolean)) }
   const names = useMemo(() => (one ? [one] : mine.syms ? [...mine.syms].sort() : []), [one, mine.syms])
   let body
   if (!one && mine.state === 'loading') body = <PanelSkeleton label="Loading your names" testId="terminal-since-loading" />
@@ -109,7 +109,7 @@ export default function SincePanel({ sym = null, span: spanProp = null }) {
   else if (!names.length) {
     body = (
       <PanelState kind="empty" role="status" testId="terminal-since-empty" title="You have no names yet.">
-        Add a stock to a <PanelCommand cmd="MON" label="Open your watchlists">watchlist (MON)</PanelCommand> or flag one, or type <code>NVDA SINCE</code> for any stock.
+        Add a stock to a <PanelCommand cmd="MON" label="Open your watchlists">watchlist (MON)</PanelCommand> or flag one, or type <code>SINCE NVDA</code> for any stock.
       </PanelState>
     )
   } else body = <Answer syms={names} span={span} one={one} explainer={mine.explainer} />
