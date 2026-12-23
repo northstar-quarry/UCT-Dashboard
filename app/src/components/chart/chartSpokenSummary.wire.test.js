@@ -44,4 +44,18 @@ describe('the spoken chart summary is wired', () => {
     expect(strip).toMatch(/data-testid="scrub-quote"/)
     expect(strip).toMatch(/aria-live="off" data-testid="scrub-quote"/)
   })
+
+  it('the voices are live regions without a status role: the chart pages own role="status" (one per screen)', () => {
+    for (const f of ['components/chart/ChartSpokenSummary.jsx', 'components/chart/ScrubAnnouncer.jsx']) {
+      const src = read(f)
+      expect(src, f).toMatch(/aria-live="(polite|assertive)"/)
+      expect(src, f).not.toMatch(/role="status"/)
+    }
+  })
+
+  it('the summary reads the BarStore only, never a second bar cache (rails/writerCensus)', () => {
+    const src = read('components/chart/ChartSpokenSummary.jsx')
+    expect(src).not.toMatch(/barsMemCache|barsIDB|prefetchBars|barsPackClient/)
+    expect(src).toMatch(/peekBars\(/)
+  })
 })

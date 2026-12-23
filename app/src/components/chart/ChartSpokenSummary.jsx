@@ -12,8 +12,7 @@
 //      panes loading at once never queue six summaries. It is emptied a few seconds later so browsing does not read
 //      the same text twice.
 //
-// It reads the bars the chart already holds (the store first, the memory cache second, the same order as
-// pages/breadth/drill/scan/useDayFacts.js) and never asks the network for anything. The visible range is the one
+// It reads the bars the BarStore already holds and never asks the network for anything. The visible range is the one
 // StockChart reports to ChartPane (`viewRangeRef`, kept for the journal capture); ChartPane pokes `apiRef.current.poke()`
 // on each range report and each change of the drawn bar count.
 //
@@ -21,21 +20,19 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { peekBars } from '../../data/barStore/prefetch'
-import { memPeek } from '../../utils/barsMemCache'
 import { BARSTORE } from './barStoreSwitch'
-import { seriesCacheTf } from './barTime'
 import { MQ } from '../../styles/breakpoints'
 import { chartSummary } from './chartSummary'
 
 export const SETTLE_MS = 600
 export const LIVE_CLEAR_MS = 4000
 
+// The bars the store already holds (no fetch). Only the BarStore is read: it is every chart's bar source in production
+// (VITE_BARSTORE=1), and reading a second cache here would be a new bar-cache door (rails/writerCensus). A browser on
+// the legacy selector (localStorage uct.barStore = '0') gets no summary.
 function heldBars(sym, tf, ext) {
-  if (!sym || !tf) return null
-  const ck = seriesCacheTf(tf, ext)
-  try {
-    return (BARSTORE ? (peekBars(sym, tf, { showExtended: ext }) || memPeek(sym, ck)) : memPeek(sym, ck)) || null
-  } catch { return null }
+  if (!BARSTORE || !sym || !tf) return null
+  try { return peekBars(sym, tf, { showExtended: ext }) || null } catch { return null }
 }
 
 function oneChartOnScreen() {
@@ -90,7 +87,7 @@ export default function ChartSpokenSummary({ apiRef = null, rangeRef = null, ext
   return (
     <>
       <p ref={nodeRef} className="sr-only" data-testid="chart-summary">{text}</p>
-      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="chart-summary-live">{spoken}</p>
+      <p className="sr-only" aria-live="polite" aria-atomic="true" data-testid="chart-summary-live">{spoken}</p>
     </>
   )
 }

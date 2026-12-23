@@ -46,5 +46,5 @@ export default function ScrubAnnouncer({ store }) {
     }
   }, [store])
 
-  return <p className="sr-only" role="status" aria-live="assertive" aria-atomic="true" data-testid="scrub-announce">{said}</p>
+  return <p className="sr-only" aria-live="assertive" aria-atomic="true" data-testid="scrub-announce">{said}</p>
 }
