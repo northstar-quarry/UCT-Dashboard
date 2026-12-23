@@ -29,7 +29,26 @@ import { NOTEBOOK_TODAY_TO } from '../pages/journal-2-0/lib/dailyBriefLink'
 import { SETUPS_BOARD_PATH, setupsBoardEnabled } from '../pages/journal-2-0/lib/setupsBoardLink'
 import { CHARTS_PATH, INDICATOR_DOORS, requestIndicatorDoor } from './indicatorKit/indicatorDoors'
 import { useCreateIndicatorAccess } from './chart/builder/studio/createIndicatorFlag'
+import { listRecents, pushRecent, clearRecents } from '../pages/charts/mobile/mobileRecents'
+import { localMatches, mergeResults, rememberNames, knownName } from '../pages/charts/mobile/searchLocal'
+import useRowQuotes from '../pages/charts/mobile/useRowQuotes'
+import { POPULAR_RESULTS } from './chart/symbolSearchModel'
+import { quoteNumber, quotePercent, quotePrice, quoteTone } from '../lib/presentation/quoteFormat'
+import { useFlagged } from '../hooks/useFlagged'
+import useHeldSymbols from './search/useHeldSymbols'
+import { pageCommandRows } from './search/pageCommands'
+import { emptyStateRows, EMPTY_GROUPS } from './search/searchEmpty'
+import { AlertForm, BellButton, StarButton } from './search/SearchRowActions'
 import styles from './CommandPalette.module.css'
+
+// Lane SR (2026-12-23): the Popular list's names, so a local row (Recent, the member's lists, Popular) carries one
+// before the server answers.
+rememberNames(POPULAR_RESULTS)
+const ROW_TONE = { up: styles.up, down: styles.down, flat: '', none: '' }
+// "$NVDA" (a cashtag) and "^SPX" (Yahoo's index prefix) read as the symbol they name, here and on the server.
+const localText = (q) => q.replace(/^[\^$]+(?=[A-Za-z0-9])/, '')
+// A touch screen (the phone and iPad apps, a phone browser) has no keyboard shortcuts to document.
+const isTouchScreen = () => typeof matchMedia === 'function' && matchMedia('(hover: none)').matches
 
 const TICKER_LIKE = /^[A-Z0-9.\-]{1,10}$/
 // One debounced keystroke asks the ticker search and the notes switcher together. Exported
@@ -258,6 +277,12 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   const [savedFor, setSavedFor] = useState(null)
   const [savedError, setSavedError] = useState(false)
   const savedAbortRef = useRef(null)
+  // Lane SR: the member's recent picks (the same list the phone chart's symbol sheet keeps: one Recent everywhere),
+  // re-read on each open; the row whose inline price-alert form is open.
+  const [recents, setRecents] = useState([])
+  const [alertFor, setAlertFor] = useState(null)
+  const held = useHeldSymbols(open)
+  const { isFlagged, toggle: toggleFlag } = useFlagged()
 
   // Lane T3 (V4): the palette is a second front end of the TERMINAL grammar. Only while
   // the shell is released to this member (the server's cohort answer) — a closed shell
@@ -332,7 +357,9 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   useEffect(() => {
     if (open) {
       inputRef.current?.focus()
+      setRecents(listRecents())
     } else {
+      setAlertFor(null)
       setQuery('')
       setResults([])
       setResultsFor(null)
@@ -503,12 +530,15 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   const { notes: favoriteNotes } = useJ2Favorites({ enabled: open && wantsNoteRows })
   const { notes: recentNotes } = useJ2Recents({ enabled: open && wantsNoteRows })
 
+  // Lane SR: "Go to" a page ("alerts", "morning wire", "settings"). Six letters that start a page's phrase LEAD (no
+  // ticker is that long); a shorter match sits under the tickers and notes (components/search/pageCommands.js).
+  const pageRows = useMemo(() => (isHelp ? { lead: [], trail: [] } : pageCommandRows(qLower)), [isHelp, qLower])
   const notebookCommandRows = useMemo(() => {
     if (isHelp || !qLower) return []
     const ctx = { location, createIndicatorOn }
     return [...NOTEBOOK_COMMANDS, ...INDICATOR_COMMANDS].filter((cmd) => commandMatches(cmd, qLower, ctx))
-      .map((cmd) => ({ kind: 'command', ...cmd }))
-  }, [isHelp, qLower, location, createIndicatorOn])
+      .map((cmd) => ({ kind: 'command', ...cmd })).concat(pageRows.lead)
+  }, [isHelp, qLower, location, createIndicatorOn, pageRows])
 
   const notebookNoteRows = useMemo(() => {
     if (isHelp || !wantsNoteRows) return []
@@ -533,13 +563,25 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   // symbols ("ts" -> TSLA) are symbols this query never asked for, and Enter
   // must not open one while the error line says it opens the typed symbol.
   const tickersFresh = resultsFor === trimmedQuery
+  // ⭐ Lane SR: INSTANT LOCAL MATCHES, the phone chart sheet's rule (searchLocal.js). The member's recents, their lists
+  // and Popular match in the same frame as the keystroke; the server's ranked answer joins under them when it lands
+  // (mergeResults: rows on screen keep their places, the exact symbol leads). They are rows for THIS text, so R4-N2's
+  // rule (no row from an earlier prefix) holds; and when the search FAILED the typed "Go to X" row leads them, so Enter
+  // still opens the typed symbol, as the error line promises.
+  const localRows = useMemo(() => {
+    if (!qUpper || isHelp) return []
+    return localMatches(localText(trimmedQuery), { recents, held, popular: POPULAR_RESULTS })
+  }, [qUpper, isHelp, trimmedQuery, recents, held])
   const tickerRows = useMemo(() => {
     if (!qUpper) return []
-    const fresh = tickersFresh ? results : []
-    const hasExact = fresh.some(r => String(r.ticker).toUpperCase() === qUpper)
-    const base = (hasExact || !TICKER_LIKE.test(qUpper)) ? fresh : [...fresh, { ticker: qUpper, name: null, _typed: true }]
+    const qSym = localText(qUpper)
+    const shown = tickersFresh ? mergeResults(qSym, localRows, results) : localRows
+    const hasExact = shown.some(r => String(r.ticker).toUpperCase() === qSym)
+    const typed = { ticker: qSym, name: null, _typed: true }
+    let base = shown
+    if (!hasExact && TICKER_LIKE.test(qSym)) base = (error && !tickersFresh) ? [typed, ...shown] : [...shown, typed]
     return base.map((r) => ({ kind: 'ticker', ...r }))
-  }, [results, qUpper, tickersFresh])
+  }, [results, qUpper, tickersFresh, localRows, error])
 
   // Notebook COMMAND rows first — matching "trash"/"note"/"recent" etc. is a
   // far more deliberate signal than an incidental ticker-name substring
@@ -570,11 +612,22 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
   // V4: one terminal-command row from the shell's own parser (paletteGrammar.js says where).
   // The parser loads off the first-open path (usePaletteCommandRow); '' answers no row.
   const terminalRow = usePaletteCommandRow(isHelp ? '' : trimmedQuery, terminalOpen)
+  // Lane SR: before anything is typed, Recent, the member's lists and Popular, with quotes (components/search/searchEmpty.js).
+  const emptyRows = useMemo(
+    () => (open && !isHelp && !trimmedQuery ? emptyStateRows({ recents, held, popular: POPULAR_RESULTS, nameOf: knownName }) : []),
+    [open, isHelp, trimmedQuery, recents, held])
   const displayRows = useMemo(() => {
-    if (terminalRow?.placement === 'lead') return [terminalRow.row, ...orderedRows, ...savedFresh]
-    if (terminalRow) return [...orderedRows, ...savedFresh, terminalRow.row]
-    return [...orderedRows, ...savedFresh]
-  }, [orderedRows, savedFresh, terminalRow])
+    if (!trimmedQuery) return emptyRows
+    const trail = pageRows.trail
+    if (terminalRow?.placement === 'lead') return [terminalRow.row, ...orderedRows, ...trail, ...savedFresh]
+    if (terminalRow) return [...orderedRows, ...trail, ...savedFresh, terminalRow.row]
+    return [...orderedRows, ...trail, ...savedFresh]
+  }, [orderedRows, savedFresh, terminalRow, trimmedQuery, emptyRows, pageRows])
+  // Lane SR: price and day change on every symbol row on screen (the phone sheet's hook: the REST quote store, after a
+  // short settle, so typing does not register a set per key).
+  const quoteOf = useRowQuotes(open && !isHelp
+    ? displayRows.filter((r) => r.kind === 'ticker' && !r._typed && !r.delisted && !r.breadth && !r.indicator && !r.economic).map((r) => r.ticker)
+    : [])
   // R1-N2 / R23-N4: does an Enter on the top row have to wait for the answers
   // first? For a ticker-led query, for BOTH of them.
   const mustWait = enterMustWait({
@@ -659,6 +712,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
       })
       navigate(`/journal/notebook?note=${encodeURIComponent(row.id)}`)
     } else {
+      setRecents(pushRecent(row.ticker))
       navigate(`/research/${encodeURIComponent(row.ticker)}`)
     }
     close()
@@ -677,6 +731,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
     // on one falls back to its normal action instead of navigating to a
     // broken `/research/undefined?section=ai`.
     if (row.kind !== 'ticker') { selectRow(row); return }
+    setRecents(pushRecent(row.ticker))
     navigate(`/research/${encodeURIComponent(row.ticker)}?section=ai`)
     close()
   }
@@ -762,6 +817,21 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
 
   if (!open) return null
 
+  const touch = isTouchScreen()
+  const searching = Boolean(qUpper) && !isHelp && (!(tickersSettled || error) || !notesSettled)
+  const quoteCell = (r) => {
+    const qt = quoteOf(r.ticker)
+    const px = quoteNumber(qt?.price)
+    const has = px != null && px > 0
+    const chg = has ? qt?.change_pct : null
+    return (
+      <span className={styles.resultQuote} data-row-quote="">
+        <span className={styles.resultPrice}>{has ? quotePrice(px) : ''}</span>
+        <span className={`${styles.resultChg} ${ROW_TONE[quoteTone(chg)] || ''}`}>{quotePercent(chg, { absent: '' })}</span>
+      </span>
+    )
+  }
+  const clearRecent = () => { setRecents(clearRecents()); inputRef.current?.focus() }
   const listboxId = 'uct-cmdk-listbox'
   const activeRowId = displayRows[activeIdx] ? `uct-cmdk-row-${activeIdx}` : undefined
 
@@ -821,14 +891,32 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
             </div>
           )}
           {!isHelp && !qUpper && (
-            <div className={styles.resultEmpty}>Type a ticker or company name, or part of a note&apos;s title. Type <strong>?</strong> for help.</div>
+            // QA round 3: on a touch screen "?" opened a list of keyboard shortcuts, so a phone is not told about it
+            <div className={styles.resultHint}>Type a ticker or company name, or part of a note&apos;s title{touch ? '.' : <>. Type <strong>?</strong> for help.</>}</div>
           )}
-          {!isHelp && qUpper && displayRows.length === 0 && !loading && !notesLoading && (
+          {/* QA round 3: "No matches" showed while the answers were still on their way. It waits for them now. */}
+          {searching && displayRows.length === 0 && (
+            <div className={styles.resultEmpty} data-testid="palette-searching">Searching…</div>
+          )}
+          {!isHelp && qUpper && displayRows.length === 0 && !searching && !error && (
             <div className={styles.resultEmpty}>No matches for &quot;{query.trim()}&quot;.</div>
           )}
-          {!isHelp && displayRows.map((r, i) => (
+          {!isHelp && displayRows.map((r, i) => {
+            const groupHead = r.group && r.group !== displayRows[i - 1]?.group ? (
+              <div className={styles.groupHead} role="presentation" key={`g-${r.group}`}>
+                <span>{EMPTY_GROUPS[r.group]}</span>
+                {r.group === 'recent' && (
+                  <button type="button" className={styles.groupClear} onMouseDown={(e) => e.preventDefault()} onClick={clearRecent}
+                    aria-label="Clear recent searches" data-testid="palette-clear-recents">Clear</button>
+                )}
+              </div>
+            ) : null
+            const symRow = r.kind === 'ticker' && !r._typed
+            const actions = symRow && !r.breadth && !r.indicator && !r.economic
+            return [groupHead, (
+            <div key={r.kind === 'ticker' ? `tk-${r.ticker}${r._typed ? '-typed' : ''}` : `${r.kind}-${r.id || r.label}-${i}`}
+              className={styles.resultLine} role="presentation">
             <button
-              key={r.kind === 'ticker' ? `tk-${r.ticker}-${i}` : `${r.kind}-${r.id || r.label}-${i}`}
               id={`uct-cmdk-row-${i}`}
               role="option"
               aria-selected={i === activeIdx}
@@ -899,11 +987,27 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
                     <span className={styles.resultSym}>{r.ticker}</span>
                     {r.name && <span className={styles.resultName}>{r.name}</span>}
                   </span>
-                  {r.exchange && <span className={styles.resultExch}>{r.exchange}</span>}
+                  {symRow && !r.delisted && quoteCell(r)}
+                  {r.delisted ? <span className={styles.resultExch}>Delisted</span> : (r.exchange && <span className={`${styles.resultExch} ${styles.hideNarrow}`}>{r.exchange}</span>)}
                 </>
               )}
             </button>
-          ))}
+            {actions && !r.delisted && (
+              <span className={styles.resultActions}>
+                <StarButton sym={r.ticker} flagged={isFlagged(r.ticker)} onToggle={toggleFlag} />
+                <BellButton sym={r.ticker} open={alertFor === r.ticker} onToggle={(s) => setAlertFor((a) => (a === s ? null : s))} />
+              </span>
+            )}
+            {alertFor === r.ticker && symRow && (
+              <AlertForm sym={r.ticker} price={quoteNumber(quoteOf(r.ticker)?.price)} />
+            )}
+            </div>
+            )]
+          })}
+          {/* Lane SR: the result count, said once the answers are in (the listbox itself is not a live region). */}
+          <span className={styles.srOnly} role="status" aria-live="polite" data-testid="palette-result-count">
+            {qUpper && !isHelp && !searching ? `${displayRows.length} ${displayRows.length === 1 ? 'result' : 'results'}` : ''}
+          </span>
           {error && <div className={styles.resultError}>Search is briefly unavailable — Enter still opens the typed symbol.</div>}
           {savedError && !isHelp && <div className={styles.resultError} data-testid="palette-saved-error">Saved layouts and watchlists are briefly unavailable — they are still there.</div>}
           {notesError && !isHelp && <div className={styles.resultError}>Note search is briefly unavailable — your notes are safe; try again in a moment.</div>}
