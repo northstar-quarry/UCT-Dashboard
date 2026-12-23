@@ -1188,16 +1188,15 @@ export function scanMutability(stmts, out) {
     if (walrus > 0 && toks[walrus - 1] && toks[walrus - 1].kind === 'ident') {
       acc.mutated.add(toks[walrus - 1].value)
     }
-    // ⭐ ENGINE 144 — and every write after a comma in an inline arm (`"Two" => up := a, dn := b`): `dn`, written nowhere
-    // else, was kept as a fixed name and its write refused as one of a name never declared.
+    // ⭐ ENGINE 144 — and every write after a comma (`"Two" => up := a, dn := b`; `cell(0, y), y += 1`): `dn`, or a `y`
+    // written nowhere else, was kept as a fixed name and its write refused as one of a name never declared.
     let depth = 0
-    if (inlineArmStatement(toks)) {
-      toks.forEach((t, k) => {
-        if (isPunct(t, '(') || isPunct(t, '[')) depth += 1
-        else if (isPunct(t, ')') || isPunct(t, ']')) depth -= 1
-        else if (depth === 0 && k > 1 && isPunct(toks[k - 2], ',') && toks[k - 1].kind === 'ident' && isPunct(t, ':=')) acc.mutated.add(toks[k - 1].value)
-      })
-    }
+    toks.forEach((t, k) => {
+      if (isPunct(t, '(') || isPunct(t, '[')) depth += 1
+      else if (isPunct(t, ')') || isPunct(t, ']')) depth -= 1
+      else if (depth === 0 && k > 1 && t.kind === 'punct' && isPunct(toks[k - 2], ',') && toks[k - 1].kind === 'ident'
+        && (t.value === ':=' || (t.value.length === 2 && t.value.endsWith('=') && MUTATOR_OPS.has(t.value[0])))) acc.mutated.add(toks[k - 1].value)
+    })
     if (st.sub && st.sub.length) scanMutability(st.sub, acc)
   }
   return acc
@@ -6829,6 +6828,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // `timeframe.main_period` is text this lane serves and the columnar lane does not hold
     if (node.type === 'name' && node.name === 'timeframe.main_period' && !env.has(node.name)) return true
     if (isSymbolTickerCall(node) || isTextCast(node)) return true
+    if (!atObjectDoor && node.name === 'tostring' && isRunTostring(node)) return true // (engine 144) Pine 4's own spelling, as `str.tostring` below
     if (node.type === 'name') { // and a name bound to one, whose text the columnar lane does not fold either
       const bound = env.get(node.name)
       return !!(bound && bound.kind === 'expr' && containsServedText(bound.node, depth + 1))
@@ -11689,7 +11689,25 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const written = (items) => items.some((st) => written(st.sub || []) || (st.header || []).some((tk, i, ts) => tk && tk.kind === 'ident'
       && String(tk.value).split('.')[0] === path.head && ts[i + 1] && ts[i + 1].kind === 'punct' && REASSIGN_OPS.has(ts[i + 1].value)))
     if (!forInFnDefs) forInFnDefs = readFunctionDefs(stmts, { isPunct })
-    if (written([rootLine.line]) || forInHandsOn([rootLine.line], path.head, { isPunct, isDefined: (m) => definedNames.has(m), fnDefs: forInFnDefs })) return null
+    // ⭐ ENGINE 144 — a number, a text, a true/false or a colour read off the record (`put(b.h)`) hands on a copy: nothing can be
+    // written to the record through it
+    const onlyValue = (tk) => {
+      const ty = String(tk.value).includes('.') ? exprType({ type: 'name', name: String(tk.value), tok: tk }, scope) : null
+      return !!ty && ['num', 'text', 'bool', 'colour'].includes(ty.kind)
+    }
+    const rule = { isPunct, isDefined: (m) => definedNames.has(m), fnDefs: forInFnDefs, onlyValue }
+    // ⛔ ENGINE 144 — and a function the statement calls that writes the record itself (`wr() =>` / `b.h := 5`): what the field held
+    // above the statement is not what it holds at the read
+    const calledWrites = (items, seen) => items.some((st) => calledWrites(st.sub || [], seen) || (st.header || []).some((tk, i, ts) => {
+      if (!tk || tk.kind !== 'ident' || !isPunct(ts[i + 1], '(')) return false
+      const m = splitMethodName(String(tk.value))
+      const fn = forInFnDefs.has(String(tk.value)) ? String(tk.value) : m && forInFnDefs.has(m.method) ? m.method : null
+      if (!fn || seen.has(fn)) return false
+      seen.add(fn)
+      const { body } = forInFnDefs.get(fn)
+      return forInWrites(body, path.head) || forInHandsOn(body, path.head, rule) || calledWrites(body, seen)
+    }))
+    if (written([rootLine.line]) || forInHandsOn([rootLine.line], path.head, rule) || calledWrites([rootLine.line], new Set())) return null
     const kept = [condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink]
     const root = sinkRegion.get(rootLine.out)
     ;[condDepth, loopDepth, r4Cond, r4Region, r4RegionCulprit, lazyArmRegion, stmtHoistSink] = [0, 0, root.r4Cond, root.r4Region, root.r4RegionCulprit, root.lazyArmRegion, rootLine.out]
@@ -14081,6 +14099,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             const field = srcNode && srcNode.type === 'name' && srcNode.name.indexOf('.') > 0
             const hoisted = field ? null : hoistCommittedSeries(srcNode, scope, node.name)
             if (hoisted) { varSlot = hoisted.slot; srcLabel = hoisted.label } else if (field) varSlot = fieldPastSlot(srcNode, scope, node.name)
+            // ⭐ ENGINE 144 — in a block chosen by a setting (`if show` / `ta.sma(b.h, 3)`), which runs on every bar or on none,
+            // the bars and the block's runs are the same ones: the field's past is kept above the whole statement, as `b.h[1]`'s is
+            if (field && varSlot === null && loopDepth === 0 && r4Level() === 0 && (!objectsInRun || condDepth - rt5EveryBar <= 0)) {
+              varSlot = rootFieldPast(srcNode, scope, node.name)
+            }
           }
           // ⭐⭐ HIST-S2 (Engine 64 (#1450)) — A WINDOW THAT KEEPS ITS OWN RING NEEDS NO COMMITTED
           // SERIES. Only the `propagate` policy (`dev`) reads the source's committed bar ring
@@ -17332,7 +17355,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       else if (depth === 0 && x.value === ',') { parts.push(t.slice(start, k)); start = k + 1 }
     }
     if (!parts.length) return null
-    parts.push(t.slice(start))
+    // ⭐ ENGINE 144 — a line may end in a comma (`cell(0, a),`): nothing follows it, and the line is what stands before it
+    if (start < t.length || atObjectDoor) parts.push(t.slice(start))
     if (!parts.every((p) => p.length)) return null
     // ⛔ A BLOCK OPENS ONLY IN THE LAST SEGMENT (`pine.js::commaStatementSplit`'s
     // rule): a block beneath `d := switch , e = 1` has no honest owner, so the
@@ -18051,7 +18075,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       for (let k = i + 1; k < ts.length; k += 1) {
         if (isPunct(ts[k], '(') || isPunct(ts[k], '[')) depth += 1
         else if (isPunct(ts[k], ')') || isPunct(ts[k], ']')) { depth -= 1; if (depth === 0) return false }
-        else if (ts[k].kind === 'ident' && String(ts[k].value).split('.')[0] === name) return true
+        else if (ts[k].kind === 'ident' && String(ts[k].value).split('.')[0] === name && !(rule.onlyValue && rule.onlyValue(ts[k]))) return true
       }
       return false
     })
