@@ -3,6 +3,8 @@
  *   1. Empty account → simple confirm.
  *   2. Has trades or positions → block with move-to picker that does
  *      atomic move + delete in sequence.
+ * A caller may open it before knowing which (AccountSelector's long-press menu, lane M): the confirm's DELETE then
+ * answers 409 with the counts, nothing is deleted, and the dialog turns into state 2 in place.
  */
 
 import { useEffect, useState } from 'react'
@@ -21,6 +23,9 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
   const [purgeConfirmed, setPurgeConfirmed] = useState(false)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  // The conflict the confirm's own DELETE reported (409), when the caller had none.
+  const [found, setFound] = useState(null)
+  conflict = conflict || found
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
@@ -61,6 +66,10 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
       )
       if (!delRes.ok) {
         const body = await delRes.json().catch(() => ({}))
+        if (delRes.status === 409 && !isBlocked && body.detail && typeof body.detail === 'object') {
+          setFound(body.detail)
+          return
+        }
         throw new Error(body.detail?.message || body.detail || `${delRes.status}`)
       }
       mutate('/api/j2/accounts')

@@ -1,4 +1,4 @@
-// Watchlists on touch (Lane Y5 / continuity analysis X9): the row's swipe actions, the % Chg cell's tap-to-cycle,
+// Watchlists on touch (Lane Y5 / continuity analysis X9; iOS's swipe order since lane M): the row's swipe actions, the % Chg cell's tap-to-cycle,
 // (No manual reorder: the shipping list is always column-sorted, WATCHLIST_DEFAULT_SORT, on every client.) Same scoped (pickList) harness as Watchlists.rowmenu.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { vi, beforeEach, afterEach, test, expect } from 'vitest'
@@ -117,9 +117,18 @@ function drag(el, x0, y0, x1, y1) {
 }
 const calls = (method) => fetchMock.mock.calls.filter(([, init]) => (init?.method || 'GET') === method)
 
-test('swipe RIGHT removes the row, and Undo puts it back', async () => {
+// Lane M (top-tier audit round 2): iOS's order. A short swipe LEFT reveals Remove and removes nothing; a tap on it
+// removes, with Undo. Swipe RIGHT flags (a long one sets an alert). It used to be: swipe right and the row was gone.
+const removeButton = () => screen.queryByRole('button', { name: 'Remove AAPL' })
+
+test('swipe LEFT reveals Remove and removes nothing; tapping it removes the row, and Undo puts it back', async () => {
   renderOwned()
-  drag(symCell('AAPL'), 60, 20, 160, 22)
+  drag(symCell('AAPL'), 200, 20, 110, 22)
+  expect(removeButton()).not.toBeNull()
+  expect(calls('DELETE')).toHaveLength(0)
+  // A finger on the revealed Remove: its press must not close the row before the tap lands.
+  fireEvent.pointerDown(removeButton(), { pointerType: 'touch' })
+  fireEvent.click(removeButton())
   await waitFor(() => expect(calls('DELETE').map(([u]) => u)).toContain('/api/watchlists/wl1/items/i1'))
   const undo = await screen.findByTestId('wl-swipe-undo')
   expect(undo.textContent).toMatch(/Removed AAPL/)
@@ -127,9 +136,48 @@ test('swipe RIGHT removes the row, and Undo puts it back', async () => {
   await waitFor(() => expect(calls('POST').some(([u, init]) => u === '/api/watchlists/wl1/items' && JSON.parse(init.body).sym === 'AAPL')).toBe(true))
 })
 
+test('an open row closes on the next press anywhere else, and a press on the row itself is spent (it selects nothing)', () => {
+  renderOwned()
+  const row = () => document.querySelector('[data-watch-sym="AAPL"]')
+  drag(symCell('AAPL'), 200, 20, 110, 22)
+  expect(removeButton()).not.toBeNull()
+  fireEvent.pointerDown(symCell('AAPL'), { pointerType: 'touch', clientX: 100, clientY: 20, button: 0 })
+  fireEvent.pointerUp(symCell('AAPL'), { pointerType: 'touch', clientX: 100, clientY: 20 })
+  fireEvent.click(symCell('AAPL'))
+  expect(removeButton()).toBeNull()
+  expect(row().className).not.toMatch(/listRowSelected/)
+  expect(calls('DELETE')).toHaveLength(0)
+  drag(symCell('AAPL'), 200, 20, 110, 22)
+  fireEvent.pointerDown(document.body, { pointerType: 'touch' })
+  expect(removeButton()).toBeNull()
+})
+
+test('a long FULL swipe left removes at once, and still offers Undo', async () => {
+  renderOwned()
+  drag(symCell('AAPL'), 230, 20, 50, 22)
+  await waitFor(() => expect(calls('DELETE').map(([u]) => u)).toContain('/api/watchlists/wl1/items/i1'))
+  expect(await screen.findByTestId('wl-swipe-undo')).toBeInTheDocument()
+})
+
+test('the hint names what the release will do', () => {
+  renderOwned()
+  const cell = symCell('AAPL')
+  fireEvent.pointerDown(cell, { pointerType: 'touch', clientX: 200, clientY: 20, button: 0 })
+  fireEvent.pointerMove(cell, { pointerType: 'touch', clientX: 110, clientY: 21 })
+  expect(document.querySelector('[data-watch-sym="AAPL"]').dataset.swipe).toBe('left')
+  expect(document.querySelector('[class*="swipeHint"]').textContent).toBe('Remove')
+  fireEvent.pointerCancel(cell, { pointerType: 'touch' })
+  fireEvent.pointerDown(cell, { pointerType: 'touch', clientX: 60, clientY: 20, button: 0 })
+  fireEvent.pointerMove(cell, { pointerType: 'touch', clientX: 140, clientY: 21 })
+  expect(document.querySelector('[class*="swipeHint"]').textContent).toBe('Flag')
+  fireEvent.pointerMove(cell, { pointerType: 'touch', clientX: 230, clientY: 21 })
+  expect(document.querySelector('[class*="swipeHint"]').textContent).toBe('Set alert')
+  fireEvent.pointerCancel(cell, { pointerType: 'touch' })
+})
+
 // Top-tier audit round 2 (Lane E): "Removed AAPL · Undo" only once the server has removed it. A refused or failed
 // remove says so in the app toast, and the row's Undo never offers to put back something that was never taken out.
-test('swipe RIGHT on a remove the server refuses: no "Removed" toast, the app toast says it failed', async () => {
+test('Remove on a remove the server refuses: no "Removed" toast, the app toast says it failed', async () => {
   const { subscribeAppToast, dismissAppToast } = await import('../lib/appToast')
   let toast = null
   const off = subscribeAppToast((t) => { toast = t })
@@ -138,7 +186,8 @@ test('swipe RIGHT on a remove the server refuses: no "Removed" toast, the app to
       : { ok: true, status: 200, json: () => Promise.resolve({}) }))
   try {
     renderOwned()
-    drag(symCell('AAPL'), 60, 20, 160, 22)
+    drag(symCell('AAPL'), 200, 20, 110, 22)
+    fireEvent.click(removeButton())
     await waitFor(() => expect(toast?.message).toMatch(/Couldn't remove AAPL/))
     expect(screen.queryByTestId('wl-swipe-undo')).toBeNull()
   } finally { off(); dismissAppToast() }
@@ -154,12 +203,13 @@ test('a failed read of the lists says so with Retry, never "Loading…" for ever
   expect(mutateMine).toHaveBeenCalled()
 })
 
-test('swipe LEFT flags the symbol; a LONG swipe left opens its price alert instead', async () => {
+test('swipe RIGHT flags the symbol; a LONG swipe right opens its price alert instead', async () => {
   renderOwned()
-  drag(symCell('AAPL'), 200, 20, 110, 22)
+  drag(symCell('AAPL'), 60, 20, 160, 22)
   expect(toggleFlag).toHaveBeenCalledWith('AAPL')
+  expect(calls('DELETE')).toHaveLength(0)
   toggleFlag.mockClear()
-  drag(symCell('AAPL'), 230, 20, 50, 22)
+  drag(symCell('AAPL'), 50, 20, 230, 22)
   expect(toggleFlag).not.toHaveBeenCalled()
   expect(await screen.findByText(/Alert for AAPL/)).toBeInTheDocument()
 })
@@ -168,7 +218,7 @@ test('swipe LEFT flags the symbol; a LONG swipe left opens its price alert inste
 // closes it.
 test('a long swipe opens the alert at the last price; Escape closes it', async () => {
   renderOwned()
-  drag(symCell('AAPL'), 230, 20, 50, 22)
+  drag(symCell('AAPL'), 50, 20, 230, 22)
   expect(await screen.findByText(/Alert for AAPL/)).toBeInTheDocument()
   expect(screen.getByRole('spinbutton', { name: 'Alert price' })).toHaveValue(101.5)
   fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Alert price' }), { key: 'Escape' })
@@ -203,7 +253,7 @@ test('a finger TAP on the % Chg cell cycles %, $ change, price', () => {
 test('a swipe never also selects the row (its release click is swallowed); a plain tap still does', () => {
   renderOwned()
   const row = () => document.querySelector('[data-watch-sym="AAPL"]')
-  drag(symCell('AAPL'), 200, 20, 110, 22)
+  drag(symCell('AAPL'), 60, 20, 160, 22)
   expect(row().className).not.toMatch(/listRowSelected/)
   fireEvent.pointerDown(symCell('AAPL'), { pointerType: 'touch', clientX: 100, clientY: 20, button: 0 })
   fireEvent.pointerUp(symCell('AAPL'), { pointerType: 'touch', clientX: 100, clientY: 20 })
