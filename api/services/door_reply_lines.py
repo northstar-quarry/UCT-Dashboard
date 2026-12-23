@@ -14,7 +14,10 @@ nothing they act on.
   the data starts or that the symbol has none of it. NEVER dropped: two or more are JOINED into one sentence.
 * ``KNOW``: a fact the member needs to trust or use what is on screen, ranked (`RANKS`): a finding, a part that shows
   nothing, a withheld value, a difference from their picture, history the chart cuts, where to look, a test that could
-  not be made. The first by rank is said, and only when no ``MUST`` line stands.
+  not be made. A FINDING (what the build does on this chart: never fires, fires on nearly every bar, a level out of
+  view) is NEVER cut: it is said beside the ``MUST`` lines, joined with them into one sentence, and a finding the check
+  holds as advice (`FINDING_ADVICE`) is a finding, never an offer. Else the first by rank is said, and only when no
+  ``MUST`` line stands.
 * ``ROUTINE``: a confirmation that nothing is wrong (how often a mark fired, the newest date of a mark the chart shows,
   what a results table reads). NEVER said in the reply: the chart shows the marks and the table, and the run's whole
   line still rides on the answer as ``verified.line`` (`door_self_verify.public_facts`).
@@ -23,8 +26,10 @@ nothing they act on.
 
 The line said is in plain words: no code-style backticks around a name, and a count sentence keeps only its clauses
 that are the point (a mark that has not fired), under `MAX_CHARS` where its clauses allow. Its opening is the one its
-producer wrote, so `reply_claims.DOOR_LINE` still knows it as UCT's own words. A sentence this module does not know is
-kept as it was, outside the budget: a fact is never hidden because its kind is unknown.
+producer wrote, so `reply_claims.DOOR_LINE` still knows it as UCT's own words; a finding opens "UCT's check" and says no
+bar count of the check's own run (`finding_plain`). A sentence this module does not know is kept as it was, outside the
+budget: a fact is never hidden because its kind is unknown. Only the stage's own lines are in scope: the writer's
+sentences are never moved, cut or reworded here.
 
 Trace (closed names only, never the words): ``door_lines_cut`` (kinds of the lines left out of the reply),
 ``door_line_said`` (the kind said). Kill switch: ``DOOR_ONE_LINE=off`` keeps every line as before. Never raises.
@@ -61,11 +66,23 @@ def _sentences(text: Any) -> List[str]:
     return [s.strip() for s in reply_voice.sentences(text) if s.strip()]
 
 
-def kind_of(sentence: str, must_said: Sequence[str] = ()) -> Tuple[str, str]:
+#: ⭐⭐ (2026-12-23, rig drive of this module, ask N041: the member's own 9 million share level held on nearly every bar of
+#: the chart, the check said so under "A choice for you:", and the writer's closing offer then cut it as a second offer)
+#: A FINDING SAID UNDER THE LOOK OFFER'S OPENING IS A FINDING. The check holds these as advice (`Verdict.advice`) only so
+#: no repair rewrites the member's number or level; what they say is what the build does on this chart.
+FINDING_ADVICE = ("level-every-bar", "level-off-view")
+#: the same, read off the text alone (a saved reply, or a turn whose verdict is not at hand): the producers' own words
+_FINDING_ADVICE_RX = re.compile(r"\bnearly every bar\b|\bso it is off the chart\b")
+
+
+def kind_of(sentence: str, must_said: Sequence[str] = (), found_said: Sequence[str] = ()) -> Tuple[str, str]:
     """``(kind, rank)`` of one sentence the self-check stage wrote, by its producer's own opening (rank '' unless KNOW).
-    ``must_said``: the member sentences of the verdict's findings the chart cannot draw past (`door_self_verify`)."""
+    ``must_said``: the member sentences of the verdict's findings the chart cannot draw past (`door_self_verify`);
+    ``found_said``: those of its advice that is a finding (`FINDING_ADVICE`)."""
     s = sentence.strip()
     if s.startswith("A choice for you:"):
+        if any(m and m in s for m in found_said) or _FINDING_ADVICE_RX.search(s):
+            return KNOW, "finding"
         return OFFER, ""
     if s.startswith("Not reproduced on this chart:") or s.startswith("UCT's data for this starts"):
         return MUST, ""
@@ -122,19 +139,46 @@ def plain(line: str) -> str:
     return lead.group(1) + "; ".join(point) + "."
 
 
+#: the opening of the check's finding line (`door_self_verify.off_line`): "UCT's check on 1500 AAPL daily bars:"
+_CHECK_WINDOW = re.compile(r"^UCT's check on \d[\d,]* (\S+) (.+?) bars:")
+#: "marks 260 bars, nearly every bar" / "fires on 241 of 241 bars, nearly every bar": the check's own bar count
+_EVERY_BAR_COUNT = re.compile(r"\b(marks|fires on) \d[\d,]*(?: of \d[\d,]*)? bars, nearly every bar\b")
+#: "... (184.2 to 236.9), so it is off the chart": the bars' range in view, in the check's own numbers
+_VIEW_RANGE = re.compile(r" \([-\d.,eE+]+ to [-\d.,eE+]+\)(?=, so it is off the chart)")
+_ADVICE_LEAD = "A choice for you: "
+
+
+def finding_plain(line: str) -> str:
+    """A finding in the member's words: under UCT's own opening ("UCT's check"), never "A choice for you" (no choice is
+    offered: it says what the build does), with no bar count of the check's own run window and no backticks."""
+    text = _TICKS.sub(r"\1", str(line).strip())
+    if text.startswith(_ADVICE_LEAD):
+        text = "UCT's check: " + text[len(_ADVICE_LEAD):]
+    text = _CHECK_WINDOW.sub(r"UCT's check on the \1 \2 chart:", text)
+    text = _EVERY_BAR_COUNT.sub(r"\1 nearly every bar", text)
+    text = text.replace(" you named on nearly every bar;", " you named on almost all of them;")
+    text = text.replace("a level further up would mark fewer", "a higher level would mark fewer")
+    text = text.replace("a level further down would mark fewer", "a lower level would mark fewer")
+    return _VIEW_RANGE.sub("", text)
+
+
 def joined(lines: Sequence[str]) -> str:
     """Two or more must-say facts as ONE sentence: each kept whole, after the first with its opening in lower case
-    unless that opening is a name ("UCT's")."""
+    unless that opening is a name ("UCT's"). A second "UCT's check:" after a first line of the check drops its opening."""
     parts = [ln.strip().rstrip(".") for ln in lines if ln and ln.strip()]
     if not parts:
         return ""
     out = [parts[0]]
     for p in parts[1:]:
+        if parts[0].startswith("UCT's check") and p.startswith("UCT's check: "):
+            out.append(p[len("UCT's check: "):])           # (what follows is a name or a fact, as its producer cased it)
+            continue
         out.append(p[0].lower() + p[1:] if len(p) > 1 and p[1].islower() else p)
     return "; ".join(out) + "."
 
 
-def candidates(lines: Sequence[Tuple[str, Any]], must_said: Sequence[str] = ()) -> List[Dict[str, Any]]:
+def candidates(lines: Sequence[Tuple[str, Any]], must_said: Sequence[str] = (),
+               found_said: Sequence[str] = ()) -> List[Dict[str, Any]]:
     """Each line of the self-check stage as ``{text, kind, rank, at}``. ``lines``: ``(producer, text)``; the
     producers ``check`` and ``dropped`` write several sentences of different kinds and are read sentence by sentence;
     every other is one fact of a known kind (`PRODUCER_KINDS`)."""
@@ -143,7 +187,7 @@ def candidates(lines: Sequence[Tuple[str, Any]], must_said: Sequence[str] = ()) 
         if not isinstance(text, str) or not text.strip():
             continue
         fixed = PRODUCER_KINDS.get(producer)
-        pieces = [(text.strip(), fixed)] if fixed else [(s, kind_of(s, must_said)) for s in _sentences(text)]
+        pieces = [(text.strip(), fixed)] if fixed else [(s, kind_of(s, must_said, found_said)) for s in _sentences(text)]
         for piece, (kind, rank) in pieces:
             out.append({"text": piece, "kind": kind, "rank": rank, "at": len(out)})
     return out
@@ -156,18 +200,19 @@ PRODUCER_KINDS = {"data": (MUST, ""), "moved": (KNOW, "silent"), "blanks": (KNOW
 
 def choose(cands: Sequence[Mapping[str, Any]], writer_offers: bool) -> Tuple[List[str], List[Mapping[str, Any]]]:
     """(the lines said, in order; the candidates left out). The rules, in order:
-    1. every MUST line is said, joined into one sentence when there are two or more;
+    1. every MUST line and every finding (a KNOW line of rank ``finding``) is said, in plain words, joined into one
+       sentence when there are two or more: a finding says what the build does on this chart, and is never cut;
     2. else the first KNOW line by `RANKS` (then by place) is said, in plain words; the other KNOW lines are left out;
     3. ROUTINE lines are never said;
     4. one OFFER, only when nothing above is said and the writer's reply makes no closing offer;
     5. an UNKNOWN sentence is kept as written."""
-    must = [c for c in cands if c["kind"] == MUST]
+    must = [c for c in cands if c["kind"] == MUST or (c["kind"] == KNOW and c["rank"] == "finding")]
     know = sorted((c for c in cands if c["kind"] == KNOW), key=lambda c: (RANKS.index(c["rank"]), c["at"]))
     offers = [c for c in cands if c["kind"] == OFFER]
     kept: List[Mapping[str, Any]] = []
     said: List[str] = []
     if must:
-        said.append(_TICKS.sub(r"\1", must[0]["text"] if len(must) == 1 else joined([c["text"] for c in must])))
+        said.append(joined([finding_plain(c["text"]) for c in must]))
         kept += must
     elif know:
         said.append(plain(know[0]["text"]))
@@ -202,7 +247,8 @@ def composed(said: Any, before: Any, lines: Sequence[Tuple[str, Any]], cap: int,
         from api.services import reply_voice
         prior = str(before or "")
         # (only what this stage added: a line the reply already held, or one a later step took out, is not its to move)
-        cands = [c for c in candidates(lines, _must_said(verdict)) if c["text"] in text and c["text"] not in prior]
+        cands = [c for c in candidates(lines, _must_said(verdict), _found_said(verdict))
+                 if c["text"] in text and c["text"] not in prior]
         if not cands or all(c["kind"] == UNKNOWN for c in cands):
             return text
         out = text
@@ -229,6 +275,15 @@ def _must_said(verdict: Any) -> List[str]:
         from api.services import door_self_verify as dsv
         return [dsv.member_sentence(f) for f in getattr(verdict, "findings", None) or []
                 if f.code in dsv.CANNOT_DRAW_CODES]
+    except Exception:                                  # noqa: BLE001
+        return []
+
+
+def _found_said(verdict: Any) -> List[str]:
+    """The member sentences of the verdict's advice that is a finding (`FINDING_ADVICE`)."""
+    try:
+        from api.services import door_self_verify as dsv
+        return [dsv.member_sentence(f) for f in getattr(verdict, "advice", None) or [] if f.code in FINDING_ADVICE]
     except Exception:                                  # noqa: BLE001
         return []
 

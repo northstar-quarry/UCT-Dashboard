@@ -310,7 +310,7 @@ def test_THE_PINE_TURN_without_room_it_ships_with_the_honest_line(pine_model, mo
     pine_model["answers"].append({"disposition": "script", "name": "B", "pine": NEVER_PINE, "reply": "Marks up bars."})
     r = _pine_turn()
     assert r["ok"] and len(pine_model["messages"]) == 1
-    assert "UCT's check on 120 AAPL daily bars: Buy never fired." in r["reply"]
+    assert "UCT's check on the AAPL daily chart: Buy never fired." in r["reply"]
     assert r["verified"]["findings"] == ["never-fires"]
 
 

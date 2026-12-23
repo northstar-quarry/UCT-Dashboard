@@ -137,7 +137,7 @@ def test_the_priority_a_finding_beats_a_withheld_value_beats_a_picture_beats_a_c
         trace = {}
         out = _compose(WRITER, ladder[i:], None, trace)
         said = out[len(WRITER):].strip()
-        assert said == drl.plain(top), (i, said)
+        assert said == (drl.finding_plain(top) if i == 0 else drl.plain(top)), (i, said)
         assert trace["door_lines_cut"]                                  # the rest went to the trace
     # (the written order of `RANKS` is the order tested here)
     assert drl.RANKS.index("finding") < drl.RANKS.index("withheld") < drl.RANKS.index("picture") < drl.RANKS.index("cut")
@@ -179,6 +179,99 @@ def test_a_line_the_reply_already_held_is_not_moved():
     assert drl.composed(said, said, [("check", dsv.verified_line(FIRED))], 1200) == said
 
 
+# ── (2026-12-23, rig drive of this module) a finding is never cut, and never said as an offer ───────────────────────
+def _held_level_advice():
+    """The check's own advice for the member's level holding on every bar (`held_member_level`, its real sentence)."""
+    meta = {"inputs": {"bigVol": {"type": "float", "default": 9000000.0, "label": "Big volume shares"}},
+            "outputs": {"big": {"type": "marker", "label": "Big volume day"}}}
+    source = ("indicator({ name: 'Volume days', pane: 'own', inputs: { bigVol: { type: 'float', default: 9000000 } },\n"
+              "  outputs: { big: { type: 'marker', label: 'Big volume day' } },\n"
+              "  compute(bar) { return { big: bar.volume > bar.input.bigVol ? 1 : null } } })")
+    bars = [{"t": 20250602 + i, "o": 100, "h": 101, "l": 99, "c": 100, "v": 5e7} for i in range(120)]
+    found, advice = dsv.held_member_level([dsv.Finding("fires-every-bar", "big", "x")], source, meta, {"big": [1] * 120},
+                                          bars, [9e6], lambda inputs: {"columns": {"big": [None] * 120}})
+    assert found == [] and [f.code for f in advice] == [dsv.LEVEL_EVERY_BAR]
+    return advice
+
+
+def _off_view_advice():
+    bars = [{"t": 20250602 + i, "o": 100, "h": 106, "l": 94, "c": 100, "v": 1e6} for i in range(120)]
+    advice = dsv.check_level_view({"pane": "price", "outputs": {"t": {"type": "hline", "price": 150, "label": "Target"}}},
+                                  {}, bars)
+    assert [f.code for f in advice] == ["level-off-view"]
+    return advice
+
+
+LEVEL = _verdict(FACTS, advice=_held_level_advice())
+OFF_VIEW = _verdict(FACTS, advice=_off_view_advice())
+
+
+def test_a_finding_the_check_holds_as_advice_is_a_finding_never_an_offer():
+    for verdict in (LEVEL, OFF_VIEW):
+        line = dsv.advice_line(verdict)
+        assert line.startswith("A choice for you:")                       # (the producer's own opening, as shipped)
+        assert drl.kind_of(line, (), drl._found_said(verdict)) == (drl.KNOW, "finding")
+        assert drl.kind_of(line) == (drl.KNOW, "finding")                  # read off the text alone too (saved replies)
+    # CONTROL: a look the member may choose to change is still an offer
+    crowded = dsv.advice_line(_verdict(FACTS, advice=[dsv.Finding("marks-crowded", "b", "`Breakout` marks 90 of 260 bars, in runs")]))
+    assert drl.kind_of(crowded) == (drl.OFFER, "")
+
+
+def test_THE_DRIVE_the_members_level_on_every_bar_wins_over_the_writers_closing_offer_in_plain_words():
+    trace = {}
+    out = _compose(ASKS, [("check", dsv.advice_line(LEVEL))], LEVEL, trace)
+    assert ("UCT's check: Big volume day marks nearly every bar, because this chart's volume is over the 9,000,000 you "
+            "named on almost all of them; a higher level would mark fewer.") in out
+    assert "A choice for you" not in out and "120 bars" not in out and "`" not in out
+    assert out.endswith("Want a volume filter too?") and trace["door_line_said"] == "finding"
+    added = [s for s in drl._sentences(out) if s.startswith("UCT's check")]
+    assert len(added) == 1 and reply_claims.DOOR_LINE.search(added[0])
+    # CONTROL: the same writer's offer still keeps a real look offer out (one offer per reply)
+    crowded = dsv.advice_line(_verdict(FACTS, advice=[dsv.Finding("marks-crowded", "b", "`Breakout` marks 90 of 260 bars, in runs")]))
+    assert _compose(ASKS, [("check", crowded)]) == ASKS
+
+
+def test_a_level_out_of_view_is_said_without_the_checks_own_range_or_a_choice():
+    out = _compose(ASKS, [("check", dsv.advice_line(OFF_VIEW))], OFF_VIEW)
+    assert "UCT's check: Target at 150 sits above the bars in view, so it is off the chart;" in out
+    assert "(94 to 106)" not in out and "A choice for you" not in out
+
+
+def test_a_finding_is_never_cut_by_a_must_line_both_are_one_sentence():
+    finding = dsv.off_line(FACTS, [dsv.Finding("never-fires", "x", "`Exit` never fired")])
+    start = "UCT's data for this starts on 3 Jan 2025, so it draws nothing before then."
+    trace = {}
+    out = _compose(WRITER, [("check", dsv.verified_line(SILENT) + " " + finding), ("data", start)], None, trace)
+    added = out[len(WRITER):].strip()
+    assert added == ("UCT's check on the AAPL daily chart: Exit never fired; "
+                     "UCT's data for this starts on 3 Jan 2025, so it draws nothing before then.")
+    assert len(drl._sentences(added)) == 1 and "1500" not in added
+    assert trace["door_lines_cut"] == ["know:silent"]                    # (the KNOW line below a finding still goes)
+
+
+def test_two_findings_are_both_said_in_one_sentence():
+    finding = dsv.off_line(FACTS, [dsv.Finding("never-fires", "x", "`Exit` never fired")])
+    out = _compose(WRITER, [("check", finding + " " + dsv.advice_line(OFF_VIEW))], OFF_VIEW)
+    added = out[len(WRITER):].strip()
+    assert added == ("UCT's check on the AAPL daily chart: Exit never fired; Target at 150 sits above the bars in view, "
+                     "so it is off the chart; turn off Scale price chart only in Chart Settings, or zoom out, to see it.")
+
+
+#: a writer's reply with a definition, what was preloaded and where the member enters their own (never this step's)
+DEFINING = ("Each event's days are shaded purple. The 2022 midterms and the 2024 election are preloaded as events 1 and 2. "
+            "Slots 3 to 10 stay off until you name them in the settings. Want a label on each event?")
+
+
+@pytest.mark.parametrize("lines", [[("check", dsv.verified_line(FIRED))], [("check", dsv.verified_line(AWAY))],
+                                   [("check", dsv.advice_line(LEVEL))], [("check", dsv.SELF_CHECK_UNFINISHED_LINE)],
+                                   [("data", "UCT's data for this starts on 3 Jan 2025, so it draws nothing before then.")]])
+def test_CONTROL_the_writers_sentences_are_never_moved_cut_or_reworded(lines):
+    out = _compose(DEFINING, lines, LEVEL)
+    writer = drl._sentences(DEFINING)
+    kept = [s for s in drl._sentences(out) if s in writer]
+    assert kept == writer                                                # every one, word for word, in its order
+
+
 # ── every line said is plain, and still UCT's own ────────────────────────────────────────────────────────────────────
 FIXTURES = [
     [("check", dsv.verified_line(SILENT))],
@@ -190,6 +283,8 @@ FIXTURES = [
      ("dropped", dsv.DROPPED_LINE.format(what="a polyline"))],
     [("check", dsv.verified_line(FIRED))],
     [("check", dsv.verified_line(TABLE))],
+    [("check", dsv.advice_line(LEVEL))],
+    [("check", dsv.advice_line(OFF_VIEW))],
 ]
 
 
@@ -296,3 +391,22 @@ def test_IN_THE_TURN_SWITCH_OFF_the_count_is_said_as_before(lanes, turn, monkeyp
     monkeypatch.setenv(drl.ENV, "off")
     out = turn(lanes, _verdict(FIRED), {})
     assert "`Breakout` fired 12 times" in out["reply"]
+
+
+@pytest.mark.parametrize("lane", ["js", "script"])
+def test_IN_THE_TURN_the_members_level_on_every_bar_is_said_beside_the_writers_offer(lanes, lane):
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    lanes["verdict"] = LEVEL
+    trace = {}
+    if lane == "js":
+        lanes["answers"].append({"disposition": "script", "name": "Breakout", "source": JS, "reply": ASKS})
+        out = sjs.js_turn("mark breakouts over the 20 day high", user_id="u1", chart={"sym": "AAPL", "tf": "D"},
+                          cap_usd=3.0, calls=[], revision=0, contract_id="uct.authoring.patch/1", trace=trace)
+    else:
+        lanes["answers"].append({"disposition": "script", "name": "Breakout", "pine": PINE, "reply": ASKS})
+        out = sc.script_turn("mark breakouts over the 20 day high", user_id="u1", chart={"sym": "AAPL", "tf": "D"},
+                             cap_usd=3.0, calls=[], revision=0, contract="uct.authoring.patch/1", trace=trace)
+    assert out["ok"] and "UCT's check: Big volume day marks nearly every bar" in out["reply"], out["reply"]
+    assert "A choice for you" not in out["reply"] and out["reply"].rstrip().endswith("?")
+    assert trace[lane]["door_line_said"] == "finding"

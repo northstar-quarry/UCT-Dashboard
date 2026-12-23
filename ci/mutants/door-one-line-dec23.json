@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-23) At most one plain door line per turn (`door_reply_lines`): routine confirmations stay on the answer, one known fact by a fixed priority, must-say facts joined and never dropped, one offer only alone, plain words, the kill switch, and both lanes wired. Every rule, broken once, must turn its rail red.",
+ "about": "(2026-12-23) At most one plain door line per turn (`door_reply_lines`): routine confirmations stay on the answer, one known fact by a fixed priority, must-say facts joined and never dropped, one offer only alone, plain words, the kill switch, and both lanes wired. Every rule, broken once, must turn its rail red. (Rework after the rig drive) a finding the check holds as advice is a finding, a finding is never cut and is joined with the must-say facts, and it is said with no bar count of the check's own run.",
  "mutants": [
   {
    "id": "OL-1",
@@ -24,8 +24,8 @@
    "id": "OL-3",
    "mutant": "two must-say facts: only the first is said",
    "file": "api/services/door_reply_lines.py",
-   "from": "        said.append(_TICKS.sub(r\"\\1\", must[0][\"text\"] if len(must) == 1 else joined([c[\"text\"] for c in must])))",
-   "to": "        said.append(_TICKS.sub(r\"\\1\", must[0][\"text\"]))",
+   "from": "        said.append(joined([finding_plain(c[\"text\"]) for c in must]))",
+   "to": "        said.append(finding_plain(must[0][\"text\"]))",
    "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"test_two_must_say_facts_are_joined\"",
    "expectRed": "failed"
   },
@@ -99,6 +99,69 @@
    "from": "        said = door_reply_lines.composed(said, before_check, [(\"check\", checked), (\"data\", started), (\"dropped\", dropped)],",
    "to": "        _composed = door_reply_lines.composed(said, before_check, [(\"check\", checked), (\"data\", started), (\"dropped\", dropped)],",
    "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"IN_THE_TURN and pine\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-12",
+   "mutant": "a finding held as advice is read as an offer",
+   "file": "api/services/door_reply_lines.py",
+   "from": "        if any(m and m in s for m in found_said) or _FINDING_ADVICE_RX.search(s):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"THE_DRIVE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-13",
+   "mutant": "a finding read off the text alone is an offer",
+   "file": "api/services/door_reply_lines.py",
+   "from": " or _FINDING_ADVICE_RX.search(s):",
+   "to": ":",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"finding_the_check_holds\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-14",
+   "mutant": "a finding gives way to a must-say fact",
+   "file": "api/services/door_reply_lines.py",
+   "from": "must = [c for c in cands if c[\"kind\"] == MUST or (c[\"kind\"] == KNOW and c[\"rank\"] == \"finding\")]",
+   "to": "must = [c for c in cands if c[\"kind\"] == MUST]",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"never_cut_by_a_must\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-15",
+   "mutant": "the check's own bar count stays in the finding",
+   "file": "api/services/door_reply_lines.py",
+   "from": "    text = _EVERY_BAR_COUNT.sub(r\"\\1 nearly every bar\", text)",
+   "to": "    text = text",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"THE_DRIVE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-16",
+   "mutant": "the check's run window stays in the finding",
+   "file": "api/services/door_reply_lines.py",
+   "from": "    text = _CHECK_WINDOW.sub(r\"UCT's check on the \\1 \\2 chart:\", text)",
+   "to": "    text = text",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"never_cut_by_a_must\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-17",
+   "mutant": "the bars' range in view stays in the finding",
+   "file": "api/services/door_reply_lines.py",
+   "from": "    return _VIEW_RANGE.sub(\"\", text)",
+   "to": "    return text",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"level_out_of_view\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "OL-18",
+   "mutant": "a second finding keeps its own opening",
+   "file": "api/services/door_reply_lines.py",
+   "from": "            out.append(p[len(\"UCT's check: \"):])",
+   "to": "            out.append(p)",
+   "rail": "python -m pytest tests/test_door_reply_lines.py -q -p no:cacheprovider -k \"two_findings_are_both\"",
    "expectRed": "failed"
   }
  ]

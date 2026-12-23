@@ -334,7 +334,7 @@ def test_THE_TURN_without_room_it_ships_with_the_honest_line(model, monkeypatch)
     model["answers"].append({"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."})
     r = _turn()
     assert r["ok"] and len(model["messages"]) == 1
-    assert "UCT's check on 120 AAPL daily bars: Buy never fired." in r["reply"]   # (2026-12-23) plain: no backticks
+    assert "UCT's check on the AAPL daily chart: Buy never fired." in r["reply"]   # (2026-12-23) plain: no backticks
     assert r["verified"]["findings"] == ["never-fires"]
 
 
