@@ -451,7 +451,7 @@
 .pageHost { min-width: 0; }
 /* A page shown under the bar (a trade, the accounts) reads in the boards' own tones: see the .part rules above. */
 /* ── What comes before the board (BoardLead.jsx). ── */
-.page > [data-board-lead]:empty { display: none; }
+.page > [data-board-lead]:empty:not([style*='min-height']) { display: none; }
 .leadLine { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px 0 12px; box-sizing: border-box; background: #1a1b1f; border-radius: 9px; color: #ededed; font-size: 13px; }
 .leadLine > span { flex: 1; min-width: 0; padding: 8px 0; line-height: 1.4; }
 /* It is said once, some time after the board is up. On a pointer screen it lies over the board's foot until it is read or
