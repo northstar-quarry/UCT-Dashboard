@@ -512,6 +512,9 @@ const _WIDGET_THEME_MAP = {
   volumescan:   { text: ['textColor'],              updown: true },
   scatter:      { text: ['textColor'],              updown: true },
   aisearch:     { text: ['textColor'] },
+  indexes:      { text: ['textColor'],              updown: true },
+  marketcontext: { text: ['textColor'],             updown: true },
+  periodsort:   { text: ['textColor'],              updown: true, grid: true, tint: true },
 }
 
 // Types whose appearance lives in a single GLOBAL pref (not opts.settings). The
@@ -522,7 +525,7 @@ export const WIDGET_GLOBAL_PREF_KEYS = {
   breadth: 'breadth_widget_settings',
   aisearch: 'aisearch_settings',
 }
-const _PER_WIDGET_TYPES = new Set(['watchlist', 'scanner', 'optionsflow', 'calendar', 'alerts', 'profile', 'news', 'notebook', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'tradeExchangeNews', 'researchLibrary'])
+const _PER_WIDGET_TYPES = new Set(['watchlist', 'scanner', 'optionsflow', 'calendar', 'alerts', 'profile', 'news', 'notebook', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'tradeExchangeNews', 'researchLibrary', 'indexes', 'marketcontext', 'periodsort'])
 const _hex6 = (c) => /^#[0-9a-f]{6}$/i.test(c || '')
 
 export function mapThemeToWidgetSettings(base, theme, type) {

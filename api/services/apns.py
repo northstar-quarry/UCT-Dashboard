@@ -57,6 +57,8 @@ HTTP_TIMEOUT_SECONDS = 10.0
 #: the wrong page). Title 120 + body 400 + this stay far under MAX_PAYLOAD_BYTES. A sender that must open EXACTLY
 #: the page it names (send_to_phone) refuses a longer path instead of sending a cut one.
 MAX_PATH_CHARS = 600
+#: The longest media URL a payload carries (`push_media.media_url` makes ~130 characters).
+MAX_MEDIA_CHARS = 400
 _ID_RE = re.compile(r"^[A-Z0-9]{10}$")
 _TOPIC_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{2,154}$")
 #: An APNs device token is hex. Apple says not to assume its size; today it is 32 bytes (64 hex).
@@ -194,8 +196,15 @@ def safe_path(url) -> str:
 
 def build_payload(title: str, body: str, *, url=None, category: str = "general",
                   interruption_level: str = "active", badge: Optional[int] = None,
-                  actions: Optional[dict] = None, sound: bool = True) -> bytes:
+                  actions: Optional[dict] = None, sound: bool = True, thread: Optional[str] = None,
+                  media: Optional[str] = None) -> bytes:
     """The notification JSON. Truncated, never refused (web_push.build_payload's rule).
+
+    `thread` (lane RN): the conversation the notification is stacked in (`aps.thread-id`); default the category.
+    An alert about one ticker threads by its symbol (`sym:NVDA`), so a stock's alerts stack together.
+    `media` (lane RN, `push_media.for_push`): the signed https URL of the alert's small chart. It sets
+    `aps.mutable-content` so the app's Notification Service Extension (uct-ios `UCTNotificationService`) downloads it
+    and attaches it; an app without the extension, or a download that fails or runs out of time, shows the words.
 
     `sound=False` leaves `aps.sound` out: the notification shows and makes no sound (Send to my phone: the member
     sent it to themselves and is holding the phone; every alert keeps the default sound).
@@ -205,7 +214,7 @@ def build_payload(title: str, body: str, *, url=None, category: str = "general",
     those buttons need. An app that does not know the category shows the notification with no buttons, as before.
     """
     alert = {"title": str(title or "UCT alert")[:120], "body": str(body or "")[:400]}
-    aps: dict = {"alert": alert, "sound": "default", "thread-id": str(category)[:64],
+    aps: dict = {"alert": alert, "sound": "default", "thread-id": str(thread or category)[:64],
                  "interruption-level": interruption_level}
     if not sound:
         del aps["sound"]
@@ -220,6 +229,9 @@ def build_payload(title: str, body: str, *, url=None, category: str = "general",
             for key in ("alert", "chart", "snooze"):
                 if acts.get(key):
                     uct[key] = acts[key]
+    if isinstance(media, str) and media.startswith("https://") and len(media) <= MAX_MEDIA_CHARS:
+        aps["mutable-content"] = 1
+        uct["media"] = media
     doc = {"aps": aps, "uct": uct}
     raw = json.dumps(doc, separators=(",", ":")).encode("utf-8")
     while len(raw) > MAX_PAYLOAD_BYTES and alert["body"]:

@@ -28,6 +28,7 @@ const SRC = path.join(process.cwd(), 'src')
 
 /** file (app/src-relative) -> the most hand-rolled number-format sites it may keep. */
 export const MIGRATED = {
+  'components/mobile/StockContext.jsx': 0,
   'components/mobile/stockPageModel.js': 0,
   'components/mobile/StockPage.jsx': 0,
   'components/mobile/TickerHubSheet.jsx': 0,
@@ -47,7 +48,10 @@ export const MIGRATED = {
  *  market date or time through `lib/presentation/marketTime.js` (en-US, New York, "ET"). `lib/alertKinds.js` is at 0
  *  too: its "Ends today" expiry is the ET day's end (`marketTime.etEndOfDay`), never the phone's `setHours`. */
 export const DATE_MIGRATED = {
+  'components/mobile/StockContext.jsx': 0,
   'components/mobile/stockPageModel.js': 0,
+  'components/research/sections/NewsSection.jsx': 0,
+  'utils/timeAgo.js': 0,
   'pages/charts/mobile/MobileAlertSheet.jsx': 0,
   'pages/charts/widgets/newsFeedModel.js': 0,
   'pages/today/Today.jsx': 0,

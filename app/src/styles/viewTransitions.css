@@ -1,0 +1,20 @@
+/* app/src/styles/viewTransitions.css — the tab switch's crossfade (top-tier audit round 2, lane M).
+ *
+ * motion.js `crossFade` runs a tab switch inside document.startViewTransition: the whole page (root) crossfades from the
+ * old page to the new one. Subtle and short: 150 ms, the house `--duration-fast`, eased like the rest of the app.
+ * ⛔ Only `root` is named. Naming <main> alone would snapshot the fixed layers (top bar, tab bar, floating buttons) apart
+ *    from it and they would blink; as part of root they are the same image on both sides, so nothing moves or flashes.
+ * ⛔ Nothing here changes layout (a snapshot is not a layout shift). Reduce Motion: motion.js never starts one, and this
+ *    stops one anyway.
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 150ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
+}
