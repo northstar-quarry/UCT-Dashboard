@@ -327,6 +327,7 @@
         "api/services/journal_two/earnings_followup.py",
         "api/services/journal_two/inbound_email.py",
         "api/services/list_alerts.py",
+        "api/services/push_senders.py",
         "api/services/watchlist_digest.py"
       ],
       "requires_voice_access": [
