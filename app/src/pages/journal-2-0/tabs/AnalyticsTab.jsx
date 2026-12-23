@@ -436,10 +436,10 @@ function EquitySection({ equity }) {
         Running balance from realized P&amp;L only — excludes open-position mark-to-market.
       </p>
       <div className={styles.kpiStrip}>
-        <Kpi label="Peak P&L" value={fmtSignedDollar(kpis.peakPnl)} positive={kpis.peakPnl > 0} />
-        <Kpi label="Max Drawdown" value={fmtSignedDollar(kpis.maxDrawdown)} negative={kpis.maxDrawdown < 0} />
+        <Kpi label="Peak P&L" value={fmtSignedDollar(kpis.peakPnl)} positive={kpis.peakPnl > 0} money />
+        <Kpi label="Max Drawdown" value={fmtSignedDollar(kpis.maxDrawdown)} negative={kpis.maxDrawdown < 0} money />
         <Kpi label="Max DD %" value={fmtSignedPct(kpis.maxDrawdownPct, 2)} negative={kpis.maxDrawdownPct < 0} />
-        <Kpi label="Current DD" value={fmtSignedDollar(kpis.currentDrawdown)} negative={kpis.currentDrawdown < 0} />
+        <Kpi label="Current DD" value={fmtSignedDollar(kpis.currentDrawdown)} negative={kpis.currentDrawdown < 0} money />
         <Kpi label="Longest Underwater" value={`${kpis.longestUnderwaterDays}d`} />
       </div>
       <div className={styles.chartCard}>
@@ -474,12 +474,12 @@ function EquitySection({ equity }) {
         </div>
         {showLive && accountId != null && liveUnrealized != null && (
           <p className={styles.liveHint}>
-            Live unrealized: <strong className={liveUnrealized >= 0 ? styles.pos : styles.neg}>
+            Live unrealized: <strong className={liveUnrealized >= 0 ? styles.pos : styles.neg} data-private>
               {fmtSignedDollar(liveUnrealized)}
             </strong> from {positions.length} open position{positions.length === 1 ? '' : 's'}
           </p>
         )}
-        <ReactECharts option={option} style={{ height: 280 }} />
+        <div data-private-chart><ReactECharts option={option} style={{ height: 280 }} /></div>
       </div>
     </div>
   )
@@ -571,11 +571,11 @@ function PerformanceSection({ performance }) {
         </div>
         <div className={styles.chartCard}>
           <h4 className={styles.chartTitle}>Hourly Performance (ET)</h4>
-          <ReactECharts option={hourlyOption} style={{ height: 220 }} />
+          <div data-private-chart><ReactECharts option={hourlyOption} style={{ height: 220 }} /></div>
         </div>
         <div className={styles.chartCard}>
           <h4 className={styles.chartTitle}>Day of Week</h4>
-          <ReactECharts option={dowOption} style={{ height: 220 }} />
+          <div data-private-chart><ReactECharts option={dowOption} style={{ height: 220 }} /></div>
         </div>
       </div>
     </div>
@@ -682,11 +682,11 @@ function DistributionSection({ distribution, rSources }) {
       <div className={styles.grid2}>
         <div className={styles.chartCard}>
           <h4 className={styles.chartTitle}>Long vs Short</h4>
-          <ReactECharts option={longShortOption} style={{ height: 240 }} />
+          <div data-private-chart><ReactECharts option={longShortOption} style={{ height: 240 }} /></div>
         </div>
         <div className={styles.chartCard}>
           <h4 className={styles.chartTitle}>P&L Distribution</h4>
-          <ReactECharts option={pnlDistOption} style={{ height: 240 }} />
+          <div data-private-chart><ReactECharts option={pnlDistOption} style={{ height: 240 }} /></div>
         </div>
         <div className={styles.chartCard}>
           <h4 className={styles.chartTitle}>R-Multiple Distribution</h4>
@@ -763,7 +763,7 @@ function AttributionSection({ attribution }) {
           {setupSorted.length === 0 ? (
             <p className={styles.hint}>Tag your trades with a setup to see attribution.</p>
           ) : (
-            <ReactECharts option={setupOption} style={{ height: 240 }} />
+            <div data-private-chart><ReactECharts option={setupOption} style={{ height: 240 }} /></div>
           )}
         </div>
         <div className={styles.chartCard}>
@@ -771,7 +771,7 @@ function AttributionSection({ attribution }) {
             <h4 className={styles.chartTitle}>P&L by Symbol</h4>
             <SortPills active={symbolSort} onChange={setSymbolSort} />
           </div>
-          <ReactECharts option={symbolOption} style={{ height: 240 }} />
+          <div data-private-chart><ReactECharts option={symbolOption} style={{ height: 240 }} /></div>
         </div>
         <div className={`${styles.chartCard} ${styles.full}`}>
           <div className={styles.chartHeader}>
@@ -792,7 +792,7 @@ function AttributionSection({ attribution }) {
               Need at least {rwrWindow} trades in range. Try a smaller window.
             </p>
           ) : (
-            <ReactECharts option={rwrOption} style={{ height: 240 }} />
+            <div data-private-chart><ReactECharts option={rwrOption} style={{ height: 240 }} /></div>
           )}
         </div>
       </div>
@@ -860,7 +860,7 @@ function SymbolMiniCards({ symbols }) {
             <span className={styles.symbolSym}>{s.symbol}</span>
             <span className={styles.symbolCount}>{s.tradeCount} trade{s.tradeCount === 1 ? '' : 's'}</span>
           </div>
-          <div className={`${styles.symbolPnl} ${s.totalPnl >= 0 ? styles.pos : styles.neg}`}>
+          <div className={`${styles.symbolPnl} ${s.totalPnl >= 0 ? styles.pos : styles.neg}`} data-private>
             {fmtSignedDollar(s.totalPnl)}
           </div>
           <div className={styles.symbolMeta}>
@@ -874,11 +874,11 @@ function SymbolMiniCards({ symbols }) {
 
 // ── Shared ────────────────────────────────────────────────────────────────────
 
-function Kpi({ label, value, positive, negative }) {
+function Kpi({ label, value, positive, negative, money = false }) {
   return (
     <div className={styles.kpi}>
       <span className={styles.kpiLabel}>{label}</span>
-      <span className={`${styles.kpiValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`}>
+      <span className={`${styles.kpiValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`} data-private={money || undefined}>
         {value}
       </span>
     </div>
@@ -1044,24 +1044,24 @@ function OptionsSection({ options }) {
     <div className={styles.section}>
       <div className={styles.chartGrid}>
         <ChartCard title="Equity vs Options">
-          <ReactECharts option={byAssetOption} style={{ height: 260, width: '100%' }} />
+          <div data-private-chart><ReactECharts option={byAssetOption} style={{ height: 260, width: '100%' }} /></div>
         </ChartCard>
 
         {byStrategyOption && (
           <ChartCard title="P&L by Strategy Type">
-            <ReactECharts option={byStrategyOption} style={{ height: Math.max(180, byStrategyType.length * 30 + 60), width: '100%' }} />
+            <div data-private-chart><ReactECharts option={byStrategyOption} style={{ height: Math.max(180, byStrategyType.length * 30 + 60), width: '100%' }} /></div>
           </ChartCard>
         )}
 
         {creditVsDebitOption && (
           <ChartCard title="Credit vs Debit Structures">
-            <ReactECharts option={creditVsDebitOption} style={{ height: 260, width: '100%' }} />
+            <div data-private-chart><ReactECharts option={creditVsDebitOption} style={{ height: 260, width: '100%' }} /></div>
           </ChartCard>
         )}
 
         {dteScatterOption && (
           <ChartCard title="Days Held vs R-Multiple">
-            <ReactECharts option={dteScatterOption} style={{ height: 280, width: '100%' }} />
+            <div data-private-chart><ReactECharts option={dteScatterOption} style={{ height: 280, width: '100%' }} /></div>
           </ChartCard>
         )}
       </div>

@@ -3,6 +3,7 @@ SEC filing metadata, HISTORY on accepted-value removal. Each case mirrors the me
 from __future__ import annotations
 
 import gzip
+import datetime
 import json
 import os
 import sqlite3
@@ -65,7 +66,7 @@ def test_tvgn_current_share_fields_speak_only_from_their_pull(tmp_path):
     new_f = {"share_class_shares_outstanding": 15736540, "weighted_shares_outstanding": 6511540}
     st, root, child = _ref_store(tmp_path, root_f, new_f)
     h = RA.current_history(st, child)["TVGN"]
-    assert h == [[None, 6511540, 6511540], ["2026-10-06", 15736540, 6511540]]   # 00:17 ET pull -> the 10-06 close
+    assert h == [[None, 6511540, 6511540, "2026-10-01"], ["2026-10-06", 15736540, 6511540]]   # 00:17 ET pull -> the 10-06 close
     assert RA.current_history(st, root) == {}                                   # the accepted reference: no boundary
     out = tmp_path / "m" / "ref.jsonl"
     os.makedirs(out.parent)
@@ -77,6 +78,32 @@ def test_a_pull_after_the_close_speaks_from_the_next_session(tmp_path):
     st, _r, child = _ref_store(tmp_path, {"share_class_shares_outstanding": 1}, {"share_class_shares_outstanding": 2},
                                pulled_at="2026-10-06T21:30:00Z")              # 17:30 ET
     assert RA.current_history(st, child)["TVGN"][1][0] == "2026-10-07"
+
+
+def _count(as_of, public_at, value):
+    from api.services.marketcap import reasons as R, state as ST
+    pub = datetime.datetime.fromisoformat(public_at)
+    return ("COMMON", ST.Obs(datetime.date.fromisoformat(as_of), pub, value, R.COVER_XBRL, "a-" + as_of, "10-Q"), None)
+
+
+def test_a_later_count_never_turns_accepted_history_into_multi_class():
+    """MEASURED 2026-12-22: MNST's accepted 2026-09-30 share figure equalled its own count (979,525,882); the next
+    10-Q said 1,957.5M, and M3.1 then read 21 years of accepted values as a multi-class company."""
+    from api.services.marketcap import build as B
+    obs = [_count("2026-07-31", "2026-08-07T20:30:00+00:00", 979525882.0)]
+    root, then = (979525882, 1959051764), datetime.date(2026, 10, 1)
+    assert B.share_fields_diverge(*root, obs, then) is False
+    obs.append(_count("2026-10-30", "2026-11-06T21:30:00+00:00", 1957511922.0))
+    assert B.share_fields_diverge(*root, obs, then) is False                    # judged by the counts of its own time
+    assert B.share_fields_diverge(*root, obs) is True                           # what M3.1 did: the newest count
+    assert B.share_fields_diverge(1957511922, 1957511922, obs, datetime.date(2026, 12, 22)) is False
+
+
+def test_a_real_divergence_at_the_time_of_the_pull_is_still_a_suspect():
+    from api.services.marketcap import build as B
+    obs = [_count("2026-07-31", "2026-08-07T20:30:00+00:00", 100.0)]
+    assert B.share_fields_diverge(60, 100, obs, datetime.date(2026, 10, 1)) is True
+    assert B.share_fields_diverge(60, 100, [], datetime.date(2026, 10, 1)) is True      # no count: fails closed
 
 
 # ── sealed SEC filing metadata (ALP 0001171843-26-000276) ───────────────────────────────────────────────────────

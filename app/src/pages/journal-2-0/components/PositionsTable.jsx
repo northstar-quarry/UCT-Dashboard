@@ -55,6 +55,10 @@ export const POSITIONS_COLUMNS = [
   { key: 'actions', label: 'Actions', nonHideable: true, align: 'right', tooltip: null },
 ]
 
+// Privacy mode (lib/privacyMode.js): the member's own size and money, masked as "••••" while it is on. Prices
+// (entry, current, stop) and percents stay.
+export const PRIVATE_COLUMNS = new Set(['sharesCol', 'pnlDollar', 'riskDollar', 'beSell', 'heat'])
+
 // Whether to round shares to 4dp (fractional) or to nearest whole share.
 // Derived per-position from the position's own share count: a position
 // holding integer shares rounds B/E Sell + share displays to integer; a
@@ -319,7 +323,7 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
           key={c.key}
           className={`${styles.td} ${c.align === 'right' ? styles.tdRight : styles.tdLeft}`}
         >
-          {cellFor(c.key)}
+          {PRIVATE_COLUMNS.has(c.key) ? <span data-private>{cellFor(c.key)}</span> : cellFor(c.key)}
         </td>
       ))}
     </tr>
@@ -387,7 +391,7 @@ function PhoneCard({ position, current, onEdit, onClose, onDelete, onOptionClose
         </div>
         <div className={styles.cardFigures}>
           <span className={styles.cardPrice}>{curDisplay}</span>
-          <span className={`${styles.cardPnl} ${pnlCls}`}>
+          <span className={`${styles.cardPnl} ${pnlCls}`} data-private>
             {pnlD == null ? '—' : moneySigned(pnlD)}
             {/* both branches produce RATIOS (positionPnlPercent + optPnlPercent) */}
             {pnlP != null && <> ({percent(pnlP, { signed: true, dp: 1, isRatio: true })})</>}
@@ -396,10 +400,10 @@ function PhoneCard({ position, current, onEdit, onClose, onDelete, onOptionClose
       </div>
       <div className={styles.cardMeta}>
         {isOpt ? (
-          <>{position.shares} {position.shares === 1 ? 'contract' : 'contracts'} @ {money(position.entryPrice)}</>
+          <><span data-private>{position.shares}</span> {position.shares === 1 ? 'contract' : 'contracts'} @ {money(position.entryPrice)}</>
         ) : (
           <>
-            {fmtShares(position.shares, allowFractional)} @ {money(position.entryPrice)}
+            <span data-private>{fmtShares(position.shares, allowFractional)}</span> @ {money(position.entryPrice)}
             {' · '}stop {noRealStop ? '—' : money(active)}
           </>
         )}

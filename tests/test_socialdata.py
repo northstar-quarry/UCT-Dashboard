@@ -9,7 +9,7 @@ try:
 except ImportError:
     import socialdata as sd
 
-VERSION = "2026-12-21.3"                               # the same file ships in four repos: edit all four together
+VERSION = "2026-12-23.1"                               # the same file ships in four repos: edit all four together
 
 
 def raw(tid="1734810168053956719", text="$NVDA beats", user="DeItaone", **more):
@@ -182,3 +182,14 @@ def test_a_network_failure_is_an_oserror_and_never_shows_the_key(monkeypatch):
         sd.get("/twitter/tweet/advanced_search", {"query": "x"})
     assert "secret-key" not in str(e.value)
     assert sd.is_gone("5") is None
+
+
+def test_an_accounts_own_page_is_read_by_id_and_paid_for(calls, monkeypatch):
+    log, answers = calls
+    spent = []
+    monkeypatch.setattr(sd.BUDGET, "note", spent.append)
+    answers += [sd.Response(200, {"tweets": [raw(), raw()]}), sd.Response(200, {"message": "try later"}), sd.Response(500, None, "x")]
+    assert len(sd.get("/twitter/user/timeline", {"userId": "77"}).json()["tweets"]) == 2 and spent == [2]
+    assert log == [("GET", "/twitter/user/77/tweets", None, None)]
+    assert [sd.get("/twitter/user/timeline", {"userId": "77"}).status_code for _ in range(2)] == [502, 500]
+    assert sd.get("/twitter/user/timeline", {"userId": "../x"}).status_code == 422 and len(log) == 3

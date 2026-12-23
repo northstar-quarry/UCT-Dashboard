@@ -3690,6 +3690,11 @@ _PREFERENCE_KEYS = {
     "theme_tracker_settings": _PREF_OPAQUE,
     "today_layout": _PREF_OPAQUE,  # iOS app program 2026-12-19: Today's widget order + hidden set (pages/today/todayLayout.js)
     "tracings_doc": _PREF_OPAQUE,
+    # Top-tier audit round 2, Lane A (2026-12-22): the member's up/down colours, a colour-blind option
+    # (`app/src/lib/displayPrefs.js` UPDOWN_PALETTES, Settings > Appearance). Closed value: one of the palette ids.
+    "updown_colors": "updown_colors",
+    # Lane A (2026-12-22): privacy mode, hide the member's own money on screen (`app/src/lib/privacyMode.js`).
+    "privacy_mode": "privacy_mode",
     "volume_scan_lists": _PREF_OPAQUE,
     # TERM-021 read-new: the Charts board's Watchlist column layout, folded into the versioned
     # workspace document (`localStorage['uct.watchlist.cols']` stays the widget's own copy). The
@@ -3803,7 +3808,9 @@ def _validate_joystick_hub(raw: str) -> None:
 #   • Only NEW writes are checked; a value already stored is never touched or re-validated.
 #   • LEGACY values that Settings once offered are still accepted (an old preferences backup
 #     restores them; Layout.jsx renders them as the default theme).
-_APP_THEME_BASE = ("dark", "oled", "light")
+#: AppThemePicker.jsx's base cards. "auto" = System (follows the device: Light or OLED Black; 0c7ea9f332,
+#: 2026-12-22): a NEW value, never the retired "system" below, which keeps resolving as before.
+_APP_THEME_BASE = ("dark", "oled", "light", "auto")
 #: `app/src/styles/appThemes.js` APP_THEMES ids, stored as "uct:<id>".
 _APP_THEME_CATALOG = ("slate", "graphite", "carbon", "navy", "forest", "espresso", "plum", "nord",
                       "gunmetal", "bordeaux", "storm", "umber", "paper", "cream", "coolgray",
@@ -3829,6 +3836,9 @@ _CLOSED_VALUES = {
     "default_chart_tf": frozenset(_CHART_TF_CODES),
     "alert_sound": frozenset(("on", "off")),
     "alert_sound_type": frozenset(_ALERT_SOUNDS),
+    # the ids in `app/src/lib/displayPrefs.js` UPDOWN_PALETTES (re-derived by tests/test_preference_value_validation.py)
+    "updown_colors": frozenset(("green-red", "blue-orange")),
+    "privacy_mode": frozenset(("on", "off")),
 }
 
 
