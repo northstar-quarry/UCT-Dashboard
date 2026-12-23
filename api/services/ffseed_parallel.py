@@ -311,14 +311,16 @@ def take_state(meta_items: list) -> dict:
     items_with_expiry), and what the provider has proved to this process: the spans with nothing missing, without which
     an intraday series is cut at a long gap (bars_fetch `_contiguous_tail`), and the listing proofs, without which a
     young symbol's W / M is left out (`_wm_listing_start`)."""
-    from api.services import bars_fetch, ffseed_onemin_depth, proven_span_store
+    from api.services import bars_fetch, ffseed_intraday, ffseed_onemin_depth, proven_span_store
     got = {k: v for k, v, _e in bars_fetch._proven_cache.items_with_expiry()}
     # ⛔ (2026-12-22, review of #5984 M2) AND THE STORE'S SPANS (`proven_span_store.snapshot`: every span that still stands,
     # checked once here) WHILE THE 1m DEPTH TOP-UP IS ARMED. The memory cache keeps a proof 24 h and loses it on a
     # restart, so a build after a weekend or a worker deploy cut every topped thin series at its long quiet gaps though
     # the store held the provider's proof of them. ⛔ Gated on FFSEED_1M_DEPTH (re-review N1): unarmed, a seed build
     # still reads only its frozen state (9e3b705dce), and unsetting the flag is the rollback of this read too.
-    if ffseed_onemin_depth.enabled():
+    # (2026-12-23) ...OR WHILE THE INTRADAY PASS NOTES SPANS (ffseed_intraday SPANS, FFSEED_INTRADAY_SPANS): its 5m / 15m /
+    # 30m / 60m spans, made before the build, survive a restart between the pass and the build only in the store.
+    if ffseed_onemin_depth.enabled() or ffseed_intraday.spans_enabled():
         for k, spans in proven_span_store.snapshot().items():
             got[k] = _merge_spans(list(got.get(k) or ()) + list(spans))
     got.update({k: v for k, v, _e in bars_fetch.cache.items_with_expiry() if k.startswith("wmlisting_")})
