@@ -20,6 +20,8 @@ import TileCard from '../TileCard'
 import { VoiceContext } from '../../context/VoiceContext'
 import useRealtimeSession from '../../hooks/useRealtimeSession'
 import UIcon from '../ui/UIcon'
+import PrivateDollars from '../a11y/PrivateDollars'
+import { splitDollars, hideIfPrivate } from '../../lib/privacyMode'
 import styles from './CompassTodayTile.module.css'
 
 const fetcher = (url) =>
@@ -57,6 +59,10 @@ function isRecent(ins) {
   if (Number.isNaN(t)) return true // unparseable -> don't hide
   return Date.now() - t < RECENCY_MS
 }
+
+// An attribute (the dismiss button's label) is out of the CSS mask's reach: its dollar figures go through
+// hideIfPrivate, read when the row renders.
+const hideDollars = (text) => splitDollars(text).map((p) => (p.money ? hideIfPrivate(p.text) : p.text)).join('')
 
 function groupByKind(insights) {
   const groups = new Map()
@@ -169,7 +175,9 @@ function CompassTodayBody({ todayFocus, noticed, mutate }) {
       {todayFocus && (
         <div className={styles.focusBlock}>
           <div className={styles.focusLabel}>Today's focus</div>
-          <div className={styles.focusBody}>{todayFocus.body || todayFocus.headline}</div>
+          {/* The server writes these sentences about the member's own book, so a dollar figure in them (a P&L, a
+              position's size) is masked in privacy mode; percents and R multiples stay readable (owner, 2026-12-23). */}
+          <div className={styles.focusBody}><PrivateDollars text={todayFocus.body || todayFocus.headline || ''} /></div>
         </div>
       )}
 
@@ -196,14 +204,14 @@ function CompassTodayBody({ todayFocus, noticed, mutate }) {
                           {ins.symbol}
                         </Link>
                       )}
-                      {ins.headline}
+                      <PrivateDollars text={ins.headline || ''} />
                     </div>
-                    {ins.body && <div className={styles.feedItemBody}>{ins.body}</div>}
+                    {ins.body && <div className={styles.feedItemBody}><PrivateDollars text={ins.body} /></div>}
                   </div>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    aria-label={`Dismiss: ${ins.headline}`}
+                    aria-label={`Dismiss: ${hideDollars(ins.headline || '')}`}
                     disabled={dismissing.has(ins.id)}
                     onClick={() => handleDismiss(ins.id)}
                   >
