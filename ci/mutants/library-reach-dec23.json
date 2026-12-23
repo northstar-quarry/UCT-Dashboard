@@ -147,6 +147,24 @@
    "expectRed": "leaves one line, however often"
   },
   {
+   "id": "UV-10",
+   "mutant": "a definition that reads itself is dropped",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "  if (toks[op].value === '=' && reads.includes(name)) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "does not compile there stays"
+  },
+  {
+   "id": "UV-11",
+   "mutant": "a write to a name no line gives is dropped",
+   "file": "app/src/components/chart/engine/ast/pineUnread.js",
+   "from": "      if (d && !d.declares && !given.has(d.name)) d = null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/unreadValues.test.js",
+   "expectRed": "does not compile there stays"
+  },
+  {
    "id": "IV-1",
    "mutant": "nz hands an infinity on",
    "file": "app/src/components/chart/engine/ast/interpret.js",

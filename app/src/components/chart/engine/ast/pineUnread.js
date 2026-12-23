@@ -60,7 +60,20 @@ function droppable(st) {
     if (BLOCK_WORDS.has(toks[i].value)) return null
     if (isP(toks[i + 1], '(')) { if (!changesNothing(String(toks[i].value))) return null } else reads.push(baseOf(toks[i]))
   }
-  return { name, reads }
+  // ⛔ a definition that reads itself does not compile there (`x = nz(x[1])`): it stays, and is refused by name
+  if (toks[op].value === '=' && reads.includes(name)) return null
+  return { name, reads, declares: toks[op].value === '=' }
+}
+
+/** Every name a line gives: left of its `=` or `=>` (a function's own names, a tuple's), or the loop variable of a `for`. */
+function namesGiven(stmts, into = new Set()) {
+  for (const st of stmts) {
+    const toks = st.header || []
+    const at = toks.findIndex((t) => t.kind === 'punct' && (t.value === '=' || t.value === '=>'))
+    for (const t of toks.slice(0, at < 0 ? 0 : at)) if (t.kind === 'ident') into.add(String(t.value))
+    if (st.sub && st.sub.length) namesGiven(st.sub, into)
+  }
+  return into
 }
 
 /** The statements TradingView would run: `stmts` without the ones that bind a value nothing reads. The same list comes
@@ -69,10 +82,13 @@ export function withoutUnread(stmts, version) {
   if (!Array.isArray(stmts) || !(version >= 5)) return stmts
   const found = new Map()            // statement -> { name, reads }
   const alive = new Set()
+  const given = namesGiven(stmts)
   // `keepLast`: the list's last line is its value (a function's body, or any block inside one)
   const walk = (list, keepLast) => {
     list.forEach((st, i) => {
-      const d = keepLast && i === list.length - 1 ? null : droppable(st)
+      let d = keepLast && i === list.length - 1 ? null : droppable(st)
+      // ⛔ nor does a write to a name no line gives (`x := 1` alone)
+      if (d && !d.declares && !given.has(d.name)) d = null
       if (d) found.set(st, d)
       else for (const t of st.header || []) if (t.kind === 'ident') alive.add(baseOf(t))
       if (st.sub && st.sub.length) {

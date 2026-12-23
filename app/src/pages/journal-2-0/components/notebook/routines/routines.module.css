@@ -40,7 +40,7 @@
   margin: 0;
   font-size: var(--text-md);
   line-height: 1.4;
-  color: var(--danger-ink, var(--color-danger));
+  color: var(--error-ink, var(--color-danger));
 }
 
 /* The ONE live region: a box while it says something, nothing between messages (it stays mounted). */
@@ -158,7 +158,7 @@
 }
 .input[aria-invalid='true'],
 .select[aria-invalid='true'] {
-  border-color: var(--danger-ink, var(--color-danger));
+  border-color: var(--error-ink, var(--color-danger));
 }
 
 /* ── controls ── */
@@ -208,8 +208,8 @@
   background: var(--ut-gold-bright, var(--ut-gold));
 }
 .btnDanger {
-  border-color: var(--danger-ink, var(--color-danger));
-  color: var(--danger-ink, var(--color-danger));
+  border-color: var(--error-ink, var(--color-danger));
+  color: var(--error-ink, var(--color-danger));
   font-weight: 600;
 }
 .btn[aria-disabled='true'],

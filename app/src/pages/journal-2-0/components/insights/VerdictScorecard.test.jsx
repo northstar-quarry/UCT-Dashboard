@@ -45,8 +45,10 @@ describe('VerdictScorecard', () => {
     expect(screen.getByText('25%')).toBeInTheDocument()
     // The red-toned override headline: total overrides (n=8, breakevens incl.)
     // but the honest decisive count — "lost {losses} of {decisive}" — plus money.
+    // the dollar figure is its own privacy-masked span (privacy mode), so read the sentence's whole text
+    const HEADLINE = /overrode Compass.s SKIP 8 times .* lost 6 of the 8 you took to a decision \(-\$820\.00\)/i
     expect(
-      screen.getByText(/overrode Compass.s SKIP 8 times .* lost 6 of the 8 you took to a decision \(-\$820\.00\)/i),
+      screen.getByText((_, el) => el?.tagName === 'SPAN' && el.children.length > 0 && HEADLINE.test(el.textContent)),
     ).toBeInTheDocument()
     // The obeyed-SKIP aside.
     expect(screen.getByText(/obeyed 15/i)).toBeInTheDocument()
