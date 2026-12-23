@@ -104,11 +104,13 @@
 
 .addRow {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
 .input {
-  flex: 1;
+  flex: 1 1 150px;
+  min-width: 0;
   padding: 8px 10px;
   background: var(--bg);
   border: 1px solid var(--border);
