@@ -45,6 +45,18 @@ def test_the_turn_is_the_clocks_so_a_restart_changes_nothing():
     assert T.turn(t) == T.turn(t + timedelta(minutes=9)) != T.turn(t + timedelta(minutes=10))
 
 
+def test_a_setup_study_a_restart_stopped_takes_the_light_turns_of_the_long_hours(monkeypatch):
+    from api.services import setup_history as S
+    monkeypatch.setattr(S, "unfinished", lambda now=None: 0.4)
+    for t in _night():
+        entry = T.turn(t)
+        if entry:
+            want = "SETH" if entry in T.LIGHT and t.hour in T.LONG_HOURS_ET else entry[0]
+            assert T.carry_on(entry, t)[0] == want
+    monkeypatch.setattr(S, "unfinished", lambda now=None: None)
+    assert all(T.carry_on(e, t) == e for t in _night() if (e := T.turn(t)))
+
+
 def test_nothing_is_asked_in_the_trading_day(monkeypatch):
     monkeypatch.setattr(T.importlib, "import_module", lambda _m: pytest.fail("asked in the trading day"))
     for hm in ((7, 0), (9, 30), (15, 59), (20, 0)):
