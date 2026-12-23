@@ -49,7 +49,7 @@ function StatusPill({ status }) {
 }
 
 const CARD_COLUMNS = [
-  ['posts', 'Posts', 'Posts in the last 7 days, reposts not counted'],
+  ['posts', 'Posts', 'Posts in this period, reposts not counted'],
   ['with_ticker', 'Name a stock', 'Posts that name at least one stock'],
   ['first', 'First', 'Posted a story before any other followed account that also had it'],
   ['shared', 'Shared', 'Stories at least one other followed account also posted'],
@@ -61,14 +61,21 @@ const CARD_COLUMNS = [
 
 function Scorecard() {
   const [open, setOpen] = useState(false)
-  const { data, error } = useSWR(open ? '/api/admin/twitter-scorecard?days=7' : null, fetcher, { revalidateOnFocus: false })
+  const [days, setDays] = useState(7)
+  const { data, error } = useSWR(open ? `/api/admin/twitter-scorecard?days=${days}` : null, fetcher, { revalidateOnFocus: false })
   return (
     <div style={{ marginTop: 10 }}>
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} style={{ fontSize: 12 }}>
         {open ? 'Hide account scorecard' : 'Account scorecard'}
       </button>
+      {open && [7, 30].map((d) => (
+        <button key={d} onClick={() => setDays(d)} aria-pressed={days === d}
+          style={{ fontSize: 12, marginLeft: 6, fontWeight: days === d ? 700 : 400 }}>
+          {d} days
+        </button>
+      ))}
       {open && error && <div style={{ color: '#f87171', fontSize: 12, marginTop: 6 }}>The scorecard did not load.</div>}
-      {open && !error && !data && <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>Comparing a week of posts...</div>}
+      {open && !error && !data && <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>Comparing posts...</div>}
       {open && data && (
         <div style={{ overflowX: 'auto', marginTop: 6 }}>
           <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
@@ -100,6 +107,35 @@ function Scorecard() {
   )
 }
 
+function SuggestedAccounts({ onAdd, adding }) {
+  const [open, setOpen] = useState(false)
+  const { data, error, mutate } = useSWR(open ? '/api/admin/twitter-suggested' : null, fetcher, { revalidateOnFocus: false })
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} style={{ fontSize: 12 }}>
+        {open ? 'Hide accounts worth adding' : 'Accounts worth adding'}
+      </button>
+      {open && error && <div style={{ color: '#f87171', fontSize: 12, marginTop: 6 }}>The suggestions did not load.</div>}
+      {open && data && !data.accounts.length && (
+        <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>
+          None yet. An account appears here once its posts have explained moves in three different stocks.
+        </div>
+      )}
+      {open && data && data.accounts.map((a) => (
+        <div key={a.handle} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 12, marginTop: 6 }}>
+          <b>@{a.handle}</b>
+          <span style={{ flex: 1, opacity: 0.7 }}>
+            {a.stocks} stocks, {a.posts} posts, {a.followers.toLocaleString()} followers ({a.tickers.join(', ')})
+          </span>
+          <button disabled={adding} onClick={async () => { await onAdd(a.handle); mutate() }} style={{ fontSize: 11 }}>
+            Follow
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export default function TwitterAccountsPanel() {
   const { data: accounts, mutate } = useSWR(
     '/api/admin/twitter-accounts',
@@ -114,14 +150,14 @@ export default function TwitterAccountsPanel() {
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState(null)
 
-  async function addAccount() {
-    if (!newHandle.trim()) return
+  async function addAccount(handle = newHandle) {
+    if (!handle.trim()) return
     setAdding(true)
     setError(null)
     const r = await fetch('/api/admin/twitter-accounts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ handle: newHandle.trim().replace(/^@/, '') }),
+      body: JSON.stringify({ handle: handle.trim().replace(/^@/, '') }),
     })
     setAdding(false)
     if (!r.ok) {
@@ -279,7 +315,7 @@ export default function TwitterAccountsPanel() {
           onKeyDown={(e) => e.key === 'Enter' && addAccount()}
           style={{ flex: 1, padding: '4px 8px', fontSize: 13 }}
         />
-        <button disabled={adding} onClick={addAccount}>
+        <button disabled={adding} onClick={() => addAccount()}>
           {adding ? 'Adding\u2026' : 'Add account'}
         </button>
       </div>
@@ -292,6 +328,7 @@ export default function TwitterAccountsPanel() {
         </div>
       )}
       <Scorecard />
+      <SuggestedAccounts onAdd={addAccount} adding={adding} />
     </div>
   )
 }
