@@ -43,9 +43,16 @@ export function themeEnds(board, n = 4) {
   return [...board.leaders.slice(0, n), ...board.laggards.slice(0, n).reverse()]
 }
 
-/** The biggest companies of the next report day: `{ rows, more }`. A company with no known size comes last. */
-export function biggestReports(view, n = 5) {
-  const all = Object.values(view.groups).flat().filter((r) => !r.reported).sort((a, b) => (b.capB ?? -1) - (a.capB ?? -1) || a.sym.localeCompare(b.sym))
+/** The parts of the report day still to come at an Eastern minute of the day. A morning report whose result has not been recorded
+ *  yet is late, not next; an evening one can land until 8 PM. */
+export function partsAhead(view, minute) {
+  if (view.dayKind !== 'today') return ['bmo', 'amc', 'tbd']
+  return minute < 9 * 60 + 30 ? ['bmo', 'amc', 'tbd'] : minute < 20 * 60 ? ['amc', 'tbd'] : []
+}
+
+/** The biggest companies still to report on the day: `{ rows, more }`. A company with no known size comes last. */
+export function biggestReports(view, minute, n = 5) {
+  const all = partsAhead(view, minute).flatMap((p) => view.groups[p] || []).filter((r) => !r.reported).sort((a, b) => (b.capB ?? -1) - (a.capB ?? -1) || a.sym.localeCompare(b.sym))
   return { rows: all.slice(0, n), more: Math.max(0, all.length - n) }
 }
 
