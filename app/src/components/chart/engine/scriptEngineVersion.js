@@ -673,9 +673,10 @@
  *  every-bar number (capture `atr-trend-bands-misu-rddt-1d-2026-11-15`: five labels at `na`); the per-bar run makes that drawing.
  *  (7) the per-bar lane keeps one block of state per call PATH: `h() => g()` called twice is two of `g`'s `var`s, not one
  *  stepped twice (`separateCallPaths`); (8) `ta.change(x)` above a later `x := …` compares what it was handed.
+ *  (9) an `na` condition skips the block a plot's `ta.*` call stands in, from the listing (`armGuardOf`'s rule, for a block).
  *  With no new document: `ta.rsi` / `ta.macd` hold over a gap in their source (both lanes and the server), a state's history
  *  before the first bar is `na` (`interpret.js::listingPass`), `ta.dev` / `ta.cci` keep the window they were handed
- *  (`vm.js`), an `na` guard is a skipped block (`blockRuns.js`).
+ *  (`vm.js`).
  *  Rails: engine/__tests__/generatedParity/generatedPine.test.js (every shrunk case), tests/test_generated_script_parity.py. */
 export const SCRIPT_ENGINE_VERSION = 130
 

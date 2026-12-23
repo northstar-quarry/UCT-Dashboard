@@ -1331,6 +1331,174 @@
      "seed": 1
     }
    ]
+  },
+  {
+   "cause": "v6: a crossing one bar back is false while its average warms up",
+   "engines": [
+    "formula",
+    "bar-by-bar"
+   ],
+   "source": "//@version=6\nindicator(\"generated\", overlay = true)\nc = ta.crossover(close, ta.sma(close, 5))\nplot(((not c[1]) ? 1 : 0), \"p\")\n",
+   "tree": {
+    "version": 6,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "bool",
+      "n": "c",
+      "e": {
+       "k": "call",
+       "f": "ta.crossover",
+       "args": [
+        {
+         "k": "name",
+         "n": "close"
+        },
+        {
+         "k": "call",
+         "f": "ta.sma",
+         "args": [
+          {
+           "k": "name",
+           "n": "close"
+          },
+          {
+           "k": "num",
+           "v": 5
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "cond",
+       "c": {
+        "k": "un",
+        "op": "not",
+        "e": {
+         "k": "hist",
+         "e": {
+          "k": "name",
+          "n": "c"
+         },
+         "o": {
+          "k": "num",
+          "v": 1
+         }
+        }
+       },
+       "a": {
+        "k": "num",
+        "v": 1
+       },
+       "b": {
+        "k": "num",
+        "v": 0
+       }
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    }
+   ],
+   "want": {
+    "p": [
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "cause": "a helper that reads its own history, in a label's price, inside an `if`",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\ng(p) =>\n    p[1]\nif close > open\n    label.new(bar_index, g(close), \"a\")\nplot(close, \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "func",
+      "name": "g",
+      "params": [
+       "p"
+      ],
+      "type": "float",
+      "body": [],
+      "ret": [
+       {
+        "k": "hist",
+        "e": {
+         "k": "name",
+         "n": "p"
+        },
+        "o": {
+         "k": "num",
+         "v": 1
+        }
+       }
+      ]
+     },
+     {
+      "k": "draw",
+      "kind": "label",
+      "c": {
+       "k": "bin",
+       "op": ">",
+       "a": {
+        "k": "name",
+        "n": "close"
+       },
+       "b": {
+        "k": "name",
+        "n": "open"
+       }
+      },
+      "y": {
+       "k": "ufn",
+       "f": "g",
+       "args": [
+        {
+         "k": "name",
+         "n": "close"
+        }
+       ]
+      },
+      "text": {
+       "k": "str",
+       "v": "a"
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "close"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 40,
+     "seed": 1
+    }
+   ]
   }
  ]
 }

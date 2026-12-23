@@ -25704,6 +25704,12 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
    *  ⛔ Only a `ta.*` written INSIDE the arm: a name bound above the ternary runs
    *  on every bar and reads as it always has. A test that is the same on every
    *  bar (`decidedTest`) runs one arm on every bar and is not this case. */
+  /** ⭐ ENGINE 130 — …or a call to one of the script's own functions that reads its own history (`g(p) => p[1]`): the same rule
+   *  (`armHistoryCallOf`'s; capture `vw-call-site-history`, rows H01-H05). */
+  const ownHistoryFnCall = (n) => {
+    const fns = typeof objectOpts.historyFns === 'function' ? objectOpts.historyFns() : null
+    return fns && fns.size ? armHistoryCallOf(n, fns) : null
+  }
   const armHistoryCall = (n, depth = 0) => {
     if (!n || typeof n !== 'object' || depth > 48) return null
     if (Array.isArray(n)) {
@@ -27236,7 +27242,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     // (bars 241, 341, 468, 570 and 655) at `na`: each `ta.atr(30)` had run three times at most. Not read here, the
     // drawing is counted as lost and the per-bar run makes it. Found by the generated-script hunt.
     if (!rawTrees && colourOpConditional && !colourOpFirstBarOnly && !(slot && isColourSlot(slot))
-      && armHistoryCall(node)) return null
+      && (armHistoryCall(node) || ownHistoryFnCall(node))) return null
     // ⭐⭐ ASKED BEFORE THE TEXT AND COLOUR SLOTS, DELIBERATELY. A cell whose
     // TEXT depends on the counter (`str.tostring(array.get(rvs, i))`) cannot be
     // served by a tree either, and letting it reach `textNodeOf` would build one
@@ -33944,7 +33950,7 @@ function translatePineResult(source, opts = {}) {
       envLog,
       walkStarts,
       topStatements: new Set(stmts),
-      mutableNames: reassigned,
+      historyFns: historyFnsOf, mutableNames: reassigned,
       // ⭐ Engine 51 — the member's knobs: a declared input (or one the member set) is
       // never read at its default by the static enum reader (`staticEnumValue`)
       declareInputs: opts.declareInputs || null,
@@ -38421,7 +38427,13 @@ export function conditionKindOf(node, table = TABLE) {
  *  `ta.crossover(close, ma) or close > open` was false on up bars, on all of the first 200 bars. A crossing carries no
  *  state, so the latch above is not touched. Found by the generated-script hunt. */
 const NA_FALSE_LOGIC_SITES = new Set(['and', 'or', 'not', '&&', '||', '!'])
-const isCrossing = (t) => !!t && t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder' || t.name === 'crossAny')
+const isCrossing = (t) => {
+  if (!t) return false
+  // `c[1]` is the crossing one bar back, as `v6BoolHistory` writes it (`na(close[1]) ? 0 : c[1]`)
+  if (t.type === 'offset') return isCrossing(t.args[0])
+  if (t.type === 'op' && t.name === '?:' && t.args[1].type === 'num' && t.args[2].type === 'offset') return isCrossing(t.args[2])
+  return t.type === 'call' && (t.name === 'crossOver' || t.name === 'crossUnder' || t.name === 'crossAny')
+}
 const NEVER_NA_OPS = new Set(['<', '<=', '>', '>=', '==', '!='])
 /** ⭐⭐ THE VERSION ISLAND'S BOUNDARY — can this resolved tree, the result of a function judged under Pine v5, be an
  *  `na` bool THERE (whatever this columnar lane holds for it)? Pine v5 (S1, F2's Q-NL): a comparison with an `na`

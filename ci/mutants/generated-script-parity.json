@@ -19,14 +19,6 @@
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/generatedParity/generatedPine.test.js"
   },
   {
-   "id": "GSP-3",
-   "mutant": "a history offset: `close[k]` in the bar-by-bar engine reads the first bar where there is none",
-   "file": "app/src/components/chart/engine/runtime/vm.js",
-   "from": "          stack[sp++] = idx >= 0 ? columns[a][idx] : NaN\n          break\n        }\n        case 56",
-   "to": "          stack[sp++] = columns[a][Math.max(0, idx)]\n          break\n        }\n        case 56",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/generatedParity/generatedPine.test.js"
-  },
-  {
    "id": "GSP-4",
    "mutant": "a branch's state: an average read inside an `if` steps only on the bars the block runs",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",

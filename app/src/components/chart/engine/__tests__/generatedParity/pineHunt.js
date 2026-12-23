@@ -148,6 +148,8 @@ function readsStateFromBefore(body) {
   let yes = false
   const states = new Set()
   walk(body, (n) => { if (n.k === 'decl' && n.mode === 'var' && n.e.k !== 'na') states.add(n.n) })
+  // `x := nz(x, 2)`: the same read, of the name by itself
+  walk(body, (n) => { if (n.k === 'set' && states.has(n.n) && JSON.stringify(n.e).includes(`"f":"nz","args":[{"k":"name","n":"${n.n}"}`)) yes = true })
   walk(body, (n) => {
     if ((n.k === 'hist' && n.e.k === 'name' && states.has(n.e.n)) || (n.k === 'ufn' && n.args.some((a) => a.k === 'name' && states.has(a.n)))) yes = true
   })
