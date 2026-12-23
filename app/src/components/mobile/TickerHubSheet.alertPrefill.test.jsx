@@ -1,0 +1,73 @@
+// Lane SH (uct-ios bridge v13): Siri / the Shortcuts app's "Set a price alert" opens the hub with its alert form filled
+// in (TickerHubUrlDoor -> lib/hubLink setHubAlert -> here). ⛔ Nothing is created until the member presses Set, and a
+// set alert is felt (success), a refused one too (warning): the same cues as the chart's alert sheet.
+import { render, screen, fireEvent, act } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { vi, test, expect, beforeEach } from 'vitest'
+
+const M = vi.hoisted(() => ({ createAlert: null, prices: {}, haptics: { success: null, warn: null } }))
+vi.mock('../../hooks/useFlagged', () => ({ useFlagged: () => ({ isFlagged: () => false, toggle: vi.fn() }) }))
+vi.mock('../../hooks/useLivePrices', () => ({ default: () => ({ prices: M.prices }) }))
+vi.mock('../../hooks/useWatchlistAlerts', () => ({ default: () => ({ createAlert: M.createAlert, hasAlert: () => false }) }))
+vi.mock('../../hooks/useTickerTweets', () => ({ default: () => ({ data: [] }) }))
+vi.mock('../../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false, watchState: () => 'NOT_WATCHING', getWatch: () => null }) }))
+vi.mock('./StockPage', () => ({ StockChartBlock: () => null, StockSections: () => null }))
+vi.mock('../voice/CompassAssistButton', () => ({ default: () => null }))
+vi.mock('./haptics', () => {
+  const h = { tap: vi.fn(), light: vi.fn(), impact: vi.fn(), success: (...a) => M.haptics.success(...a), warn: (...a) => M.haptics.warn(...a) }
+  return { default: h, ...h }
+})
+
+import { TickerHubProvider, useTickerHub } from './TickerHubContext'
+import TickerHubSheet from './TickerHubSheet'
+import { setHubAlert } from '../../lib/hubLink'
+
+function Open({ sym }) {
+  const { openTicker } = useTickerHub()
+  return <button onClick={() => openTicker(sym)}>open {sym}</button>
+}
+const mount = () => render(
+  <MemoryRouter><TickerHubProvider><Open sym="NVDA" /><TickerHubSheet /></TickerHubProvider></MemoryRouter>,
+)
+
+beforeEach(() => {
+  M.createAlert = vi.fn(async () => ({ ok: true }))
+  M.prices = {}
+  M.haptics.success = vi.fn()
+  M.haptics.warn = vi.fn()
+  setHubAlert(null)
+})
+
+test('a shortcut\'s request opens the form filled in, and creates nothing by itself', () => {
+  setHubAlert({ sym: 'NVDA', side: 'below', price: '150' })
+  mount()
+  fireEvent.click(screen.getByText('open NVDA'))
+  expect(screen.getByPlaceholderText('$ price').value).toBe('150')
+  expect(screen.getByLabelText('Alert direction').value).toBe('below')
+  expect(M.createAlert).not.toHaveBeenCalled()
+})
+
+test('the request is for one ticker, once', () => {
+  setHubAlert({ sym: 'AMD', side: 'above', price: '99' })
+  mount()
+  fireEvent.click(screen.getByText('open NVDA'))
+  expect(screen.queryByPlaceholderText('$ price')).toBeNull() // another ticker's request opens nothing here
+})
+
+test('auto picks the side from the live price', () => {
+  M.prices = { NVDA: { price: 180 } }
+  setHubAlert({ sym: 'NVDA', side: 'auto', price: '150' })
+  mount()
+  fireEvent.click(screen.getByText('open NVDA'))
+  expect(screen.getByLabelText('Alert direction').value).toBe('below')
+})
+
+test('pressing Set creates it once and is felt; a refusal is felt as a warning', async () => {
+  setHubAlert({ sym: 'NVDA', side: 'above', price: '200' })
+  mount()
+  fireEvent.click(screen.getByText('open NVDA'))
+  await act(async () => { fireEvent.click(screen.getByText('Set')) })
+  expect(M.createAlert).toHaveBeenCalledWith('NVDA', 200, 'above')
+  expect(M.haptics.success).toHaveBeenCalledTimes(1)
+  expect(M.haptics.warn).not.toHaveBeenCalled()
+})

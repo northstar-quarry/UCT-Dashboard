@@ -342,7 +342,7 @@ function SwitchRow({ inputKey, label, labelId, tip, tipId, active = true, value,
         aria-checked={!!value}
         aria-label={label}
         className={`${styles.switch} ${value ? styles.switchOn : ''}`}
-        onClick={() => onChange(!value)}
+        onClick={() => { haptics.tap(); onChange(!value) }}
         {...aria}
       >
         <span className={styles.knob} />
@@ -760,7 +760,7 @@ export default function MobileIndicatorSheet({ open, onClose, cs, onWrite, onBro
                 className={styles.switch}
                 checkedClassName={styles.switchOn}
                 knobClassName={styles.knob}
-                onClick={() => { haptics.tap(); onWrite({ ...cs, showChartIq: !cs?.showChartIq, preset: 'custom' }) }}
+                onClick={() => onWrite({ ...cs, showChartIq: !cs?.showChartIq, preset: 'custom' })}
               />
             </div>
           </>

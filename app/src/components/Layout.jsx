@@ -64,6 +64,8 @@ const LockScreenWatchHost = lazy(() => import('./mobile/LockScreenWatchHost').ca
 const ReviewPromptHost = lazy(() => import('./mobile/ReviewPromptHost').catch(() => ({ default: () => null })))
 // The phone app's offline pages (uct-ios bridge v11, lib/offlineSnapshot.js): only in a shell with `offline-snapshot`.
 const OfflineSnapshotWriter = lazy(() => import('./mobile/OfflineSnapshotWriter').catch(() => ({ default: () => null })))
+// uct-ios v13 'system-search': the member's stocks in the phone's own search (Spotlight, Siri, launcher shortcuts).
+const SystemSearchIndexer = lazy(() => import('./mobile/SystemSearchIndexer').catch(() => ({ default: () => null })))
 // Offline / reconnecting on phones and tablets (top-tier audit #5): drawn rarely, so off first load.
 const ConnectionBanner = lazy(() => import('./mobile/ConnectionBanner').catch(() => ({ default: () => null })))
 
@@ -393,6 +395,7 @@ export default function Layout({ children }) {
           {hasNativeCapability('live-activity') && <Suspense fallback={null}><LockScreenWatchHost /></Suspense>}
           {hasNativeCapability('store-review') && <Suspense fallback={null}><ReviewPromptHost /></Suspense>}
           {hasNativeCapability('offline-snapshot') && <Suspense fallback={null}><OfflineSnapshotWriter /></Suspense>}
+          {hasNativeCapability('system-search') && <Suspense fallback={null}><SystemSearchIndexer /></Suspense>}
           {/* parity:exempt the phone apps' first-run cards (notifications, Face ID, a phone's first open); the browser and
               the desktop app start from the site's own sign-up and Getting started (lane R2) */}
           {isMobileApp() && <AppOnboardingGate />}

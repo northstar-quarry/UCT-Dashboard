@@ -61,6 +61,9 @@ const NATIVE_FEATURE_METHODS = {
   // bridge v11: the member's last-seen pages (display-only, lib/offlineSnapshot.js) for an offline cold start; the shell
   // draws them read-only, marked as old, until the live site loads.
   'offline-snapshot': ['offline.save', 'offline.clear'],
+  // bridge v13 (uct-ios lane SH): the member's stocks in the phone's own search (iOS Spotlight + Siri's ticker
+  // suggestions; Android launcher shortcuts for the last 4). Fed by components/mobile/SystemSearchIndexer.jsx (lazy).
+  'system-search': ['systemSearch.viewed', 'systemSearch.setWatchlist', 'systemSearch.clear'],
 }
 
 const noop = () => {}
@@ -284,7 +287,15 @@ export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickAc
 /** The member changed something a Home Screen widget shows (a watchlist edit): the phone app refreshes its widgets
  *  (bridge v5 `widgets`; the shell coalesces, carries no data). A no-op everywhere else. */
 export const reloadNativeWidgets = () => fire('widgets', 'widgets.reload')
-export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]) }
+export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]); clearSystemSearch() }
+
+// The phone's own search (bridge v13, capability `system-search`). No-ops in a browser, the desktop app and an older app.
+/** The member opened this ticker ('NVDA' or { symbol, name }): it joins Spotlight / the launcher's recent shortcuts. */
+export const systemSearchViewed = (entry) => fire('system-search', 'systemSearch.viewed', [entry])
+/** Every symbol on the member's lists ([{ symbol, name? }] or ['NVDA']), for Spotlight. [] empties it. */
+export const setSystemSearchWatchlist = (items) => fire('system-search', 'systemSearch.setWatchlist', [Array.isArray(items) ? items : []])
+/** Sign-out, account deletion: the member's stocks leave the phone's search. */
+export const clearSystemSearch = () => fire('system-search', 'systemSearch.clear')
 
 // The lock-screen watch (bridge v7, capability `live-activity`; uct-ios docs/live-activity.md). Every call answers
 // null (or a no-op) in a browser, the desktop app and a phone app older than v7: callers go through

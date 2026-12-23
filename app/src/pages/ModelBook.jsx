@@ -1,3 +1,4 @@
+import { light as hapticLight } from '../components/mobile/haptics'
 import { dataUrlToBlob, saveFileOrSay } from '../lib/saveFile'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { useState, useEffect, useMemo, useRef } from 'react'
@@ -2026,7 +2027,7 @@ export default function ModelBook() {
         lpStart.current = { x: e.clientX, y: e.clientY }
         clear()
         lpTimer.current = setTimeout(() => {
-          try { navigator.vibrate?.(10) } catch { /* noop */ }
+          hapticLight()   // through the one haptics door (mobile/haptics.js): the phone apps feel it too
           lpFiredAt.current = e.timeStamp || performance.now()
           setStockCtx({ x: e.clientX, y: e.clientY, stock: s })
         }, 450)

@@ -90,6 +90,7 @@ import useTouchScrub from './chart/useTouchScrub'
 import { rangeSpec, rangeBarCount } from './chart/rangeTabs'
 import { readAngleSnap, saveAngleSnap } from './chart/angleSnap'
 import { haptic } from '../lib/nativeBridge'
+import { light as hapticLight } from './mobile/haptics'
 import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W, COMPACT_WATERMARK, compactWatermarkOpacity } from './chart/watermarkPrimitive'
 import { clusterDarkPoolPrints } from './chart/darkPoolCluster'
 import { useChartTickerMeta, useChartTickerIpo } from './chart/restedReaders'
@@ -20637,8 +20638,7 @@ function StockChartBody({
       lpTimer = setTimeout(() => {
         lpTimer = null
         if (activeToolRef.current) return              // tool armed mid-press
-        try { navigator.vibrate?.(10) } catch { /* noop */ }
-        haptic('light')                                // the iOS/Android app's haptic engine (bridge)
+        hapticLight()   // ONE cue: the app's haptic engine, else navigator.vibrate (mobile/haptics.js); both buzzed twice on Android
         lpFiredAt = performance.now()
         openMenuAt(cx, cy, null)
       }, LONG_PRESS_MS)

@@ -27,6 +27,11 @@
 // ⚠️ `aria-checked` is passed through as given, as every copy did. Pass a boolean:
 // an undefined `checked` renders no `aria-checked`, which is not a valid switch.
 
+// ⭐ Lane SH haptics audit (2026-12-23): a flip is felt the iOS way, one selection tick (UISwitch's own feel), through the
+// one haptics door (components/mobile/haptics.js: the phone app's engine, else navigator.vibrate, else nothing). It fires
+// only on a real click the caller has not cancelled, never on a disabled switch (a disabled button gets no click).
+import { tap as hapticTap } from '../mobile/haptics'
+
 export default function Switch({
   checked,
   className,
@@ -41,11 +46,16 @@ export default function Switch({
   role: _role,
   'aria-checked': _ariaChecked,
   children,
+  onClick,
   ...rest
 }) {
+  const click = (e) => {
+    onClick?.(e)
+    if (!e.defaultPrevented) hapticTap()
+  }
   const cls = [className, checked ? checkedClassName : null].filter(Boolean).join(' ')
   return (
-    <button type="button" role="switch" aria-checked={checked} className={cls || undefined} {...rest}>
+    <button type="button" role="switch" aria-checked={checked} className={cls || undefined} {...rest} onClick={click}>
       {knob === false ? children : <span className={knobClassName} />}
     </button>
   )

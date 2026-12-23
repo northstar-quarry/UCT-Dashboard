@@ -48,6 +48,18 @@ export function hubLinkHere(path, here, { touch = isTouchTier() } = {}) {
   return `${here.pathname}?${p.toString()}${here.hash || ''}`
 }
 
+// Lane SH: the price alert a phone shortcut asked for (lib/hubAlert.js), held from the hub door to the hub's mount.
+let pendingAlert = null
+/** TickerHubUrlDoor: { sym, side, price } for the hub it is about to open. */
+export const setHubAlert = (a) => { pendingAlert = a }
+/** TickerHubSheet: that request, once, if it is for `sym`. */
+export function takeHubAlert(sym) {
+  const a = pendingAlert
+  if (!a || a.sym !== sym) return null
+  pendingAlert = null
+  return a
+}
+
 const RESEARCH_PATH_RE = /^\/research\/([^/?#]+)\/?$/
 
 /** True on the touch tier (styles/breakpoints.js MQ.tabletDown: phone and tablet, the phone apps always). */

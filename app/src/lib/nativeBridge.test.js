@@ -285,3 +285,33 @@ describe('the iPad keyboard menu (bridge v10, key-commands)', () => {
     expect(keyCommands.onCommand).not.toHaveBeenCalled()
   })
 })
+
+describe('system-search on a phone shell (uct-ios bridge v13, lane SH)', () => {
+  const searchShell = () => ios({
+    bridgeVersion: 13,
+    capabilities: ['system-search', 'quick-actions', 'badge'],
+    systemSearch: { viewed: vi.fn(async () => ({ indexed: 1 })), setWatchlist: vi.fn(async () => ({ indexed: 1 })), clear: vi.fn(async () => true) },
+    quickActions: { setRecent: vi.fn(async () => ({ symbols: [] })) },
+    badge: { set: vi.fn(async () => {}), clear: vi.fn(async () => {}) },
+  })
+  it('passes the member\'s tickers through and clears them at sign-out', async () => {
+    const { systemSearchViewed, setSystemSearchWatchlist, forgetAppMember } = await import('./nativeBridge')
+    window.uctNative = searchShell()
+    systemSearchViewed('NVDA')
+    setSystemSearchWatchlist([{ symbol: 'AMD' }])
+    setSystemSearchWatchlist('junk')
+    forgetAppMember()
+    expect(window.uctNative.systemSearch.viewed).toHaveBeenCalledWith('NVDA')
+    expect(window.uctNative.systemSearch.setWatchlist.mock.calls).toEqual([[[{ symbol: 'AMD' }]], [[]]])
+    expect(window.uctNative.systemSearch.clear).toHaveBeenCalledTimes(1)
+  })
+  it('is a no-op in a browser and on an older shell, and a rejecting shell never breaks the page', async () => {
+    const { systemSearchViewed, clearSystemSearch } = await import('./nativeBridge')
+    expect(() => { systemSearchViewed('NVDA'); clearSystemSearch() }).not.toThrow()
+    window.uctNative = ios({ bridgeVersion: 12 })
+    expect(() => systemSearchViewed('NVDA')).not.toThrow()
+    window.uctNative = searchShell()
+    window.uctNative.systemSearch.viewed = vi.fn(async () => { throw new Error('native gone') })
+    expect(() => systemSearchViewed('NVDA')).not.toThrow()
+  })
+})

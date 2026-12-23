@@ -9,7 +9,7 @@
 // a Cancel deletion button. Off, it files the old support-ticket request.
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { clearOfflinePages } from '../lib/nativeBridge'
+import { clearOfflinePages, clearSystemSearch } from '../lib/nativeBridge'
 import { useAuth } from '../context/AuthContext'
 import AuthShell from '../components/auth/AuthShell'
 import styles from './AuthForm.module.css'
@@ -54,8 +54,9 @@ export default function AccountDelete() {
       else setDone({ kind: 'scheduled', at: r.scheduled_for })
       setPassword(''); setTotpCode(''); setConfirmation('')
       // The server signed this device out with every other one: drop the client's copy too.
-      // (uct-ios v11) ...and the phone app's offline copy of their pages, even if the sign-out below cannot run.
-      if (selfServe) { clearOfflinePages(); try { await logout() } catch { /* already signed out */ } }
+      // (uct-ios v11) ...and the phone app's offline copy of their pages, even if the sign-out below cannot run;
+      // (uct-ios v13) ...and their stocks in the phone's search (Spotlight, launcher shortcuts).
+      if (selfServe) { clearOfflinePages(); clearSystemSearch(); try { await logout() } catch { /* already signed out */ } }
     } catch (err) {
       setError(err.message)
     } finally {
