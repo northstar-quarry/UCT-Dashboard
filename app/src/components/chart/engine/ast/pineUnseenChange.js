@@ -2,7 +2,7 @@
 //
 // ⭐⭐ ENGINE 145 — A CHANGE TO A LIST THAT CLOSES AN `if` AND THAT NO LATER LINE READS IS NOT MADE (Pine 5 and 6).
 //
-// READ on TradingView (`hist-check-226` to `-228`, `-231` to `-236`, NYSE:RDDT 1D). The last line of an `if` or of a
+// READ on TradingView (`hist-check-226` to `-228`, `-231` to `-236`, `-238` to `-247`, NYSE:RDDT 1D). The last line of an `if` or of a
 // `switch` arm is the value of that block; when nothing takes the value and nothing further down the page reads the
 // list, the line is never run. `for v in a` over [1, 2, 3] with `if v == 1` / `a.set(1, 7)` walks 1, 2, 3 (226 a1), and
 // 1, 7, 3 when a line further down reads `a`, be it only its size (b1).
@@ -24,15 +24,17 @@
 //     in the list changed through its fields is no change to the list (h2). A value that makes a drawing is an effect of
 //     its own (227 b3).
 //
-//   · WHAT THE LOOP IS FOR (`hist-check-238` to `-245`). It is skipped only in a loop that hands on something read later: a
+//   · WHAT THE LOOP IS FOR (`hist-check-238` to `-247`). It is skipped only in a loop that hands on something read later: a
 //     name of its outside given a value (244 a2, a3), a second list or a record it changes (a9, a10), or its own value
-//     (a17). A loop that only draws makes the change (a1, a5 to a8, a11 to a14), as does one whose outside name nobody
-//     reads (a4) or, where the list is read by place, one whose outside name has nothing to do with it (a15).
+//     (a17; 246 m). A loop that only draws makes the change (a1, a5 to a8, a11 to a14), as does one whose outside name is
+//     read nowhere else (a4; 246 a1, a2, a13) or, where the list is read by place, one whose outside name has nothing to do
+//     with it (a15; 246 a8), though in Pine 5 any second list counts (246 a15: skipped in 5, made in 6). It is the loop the
+//     change stands in that decides, not one around it (246 a3 to a5, k).
 //   · READING A DRAWING (`line.get_y1`, itself or in a script function) in a condition the change stands under, in an arm
 //     above it, in the header of its loop or in its own arguments makes it (240 a6 to a8, a15, a16; 242 a12, a13, a24 to
 //     a26); in another `if`, in an arm below, through a name or as a `switch`'s subject it does not (240 a9; 242 a21 to
 //     a23, a27). No other call in the condition does (242 a11, a14 to a20), nor anything drawn elsewhere in the loop
-//     (240 a1 to a5, a10 to a14, a17 to a19; 242 a1 to a10).
+//     (240 a1 to a5, a10 to a14, a17 to a19; 242 a1 to a10), nor one read around the loop (246 a9, a10).
 //
 // Outside a loop nothing could tell such a change was skipped, so only changes inside one are looked at.
 //
@@ -353,7 +355,9 @@ export function withoutUnseenChanges(stmts, version) {
   /** What the innermost loop of `line` hands on that a line outside it reads and that comes from the list. */
   const handsOn = (line, group) => {
     const loop = line.loops[line.loops.length - 1]
+    // its own value is taken: by a name, or by the function it ends (244 a17, 246 m)
     if (loop.word !== 'for' && loop.word !== 'while') return true
+    if (loop.owner !== null && loop.st === loop.owner.sub[loop.owner.sub.length - 1]) return true
     const inside = lines.filter((l) => l.loops.includes(loop))
     const own = new Set(loop.word === 'for' ? loop.toks.slice(1, Math.max(1, loop.toks.findIndex((t) => t.value === 'in' || t.value === '=')))
       .map(identOf).filter(Boolean) : [])
@@ -366,7 +370,7 @@ export function withoutUnseenChanges(stmts, version) {
       const target = op > 0 ? rootOf(identOf(l.toks[op - 1])) : made > 0 ? identOf(l.toks[made - 1]) : list && rootOf(list)
       if (!target) continue
       if (made > 0) own.add(target)
-      gives.push({ target, l, from: list ? l.toks : l.toks.slice((op > 0 ? op : made) + 1) })
+      gives.push({ target, l, list: list !== null, from: list ? l.toks : l.toks.slice((op > 0 ? op : made) + 1) })
     }
     // what comes from the list: every name whose value or whose condition reads it, or reads such a name
     const from = new Set(group)
@@ -376,8 +380,8 @@ export function withoutUnseenChanges(stmts, version) {
       size = from.size
       for (const g of gives) if (uses(g.from) || g.l.blocks.some((b) => b.loops.includes(loop) && uses(b.toks))) from.add(g.target)
     }
-    return gives.some(({ target }) => {
-      if (own.has(target) || group.has(target) || !(all || from.has(target))) return false
+    return gives.some(({ target, list }) => {
+      if (own.has(target) || group.has(target) || !(all || from.has(target) || (list && version < 6))) return false
       const by = line.owner === null ? readersOf(new Set([target])) : new Set()
       return by === null || lines.some((l) => {
         if (l === loop || l.loops.includes(loop) || l.owner !== line.owner) return false
@@ -387,7 +391,7 @@ export function withoutUnseenChanges(stmts, version) {
     })
   }
   /** Is a drawing read on the way to this change? */
-  const pastADrawing = (line) => [line.loops[line.loops.length - 1], ...line.blocks]
+  const pastADrawing = (line) => line.blocks.slice(line.blocks.indexOf(line.loops[line.loops.length - 1]))
     .some((l) => (l.word !== 'switch' && draws(l.toks)) || l.arms.some((a) => draws(a.toks))) || draws(line.toks)
 
   const gone = new Set()

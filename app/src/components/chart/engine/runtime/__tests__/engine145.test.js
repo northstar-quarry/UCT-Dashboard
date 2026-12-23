@@ -86,8 +86,8 @@ describe('a change no later line reads is not made', () => {
     expect(off).toEqual([])
   })
   // each of these holds cells the run does not build yet, refused by name; every other cell is played alone, on every bar
-  const NOT_BUILT = { a7: [238, 239], a17: [240, 241, 244, 245], a15: [242, 243], a20: [242, 243], f: [244, 245], h: [244, 245] }
-  it.each([238, 239, 240, 241, 242, 243, 244, 245])('hist-check-%i: what the loop is for, and a drawing read on the way, cell by cell', (n) => {
+  const NOT_BUILT = { a7: [238, 239], a17: [240, 241, 244, 245], a15: [242, 243], a20: [242, 243], f: [244, 245], h: [244, 245], m: [246, 247] }
+  it.each([238, 239, 240, 241, 242, 243, 244, 245, 246, 247])('hist-check-%i: what the loop is for, and a drawing read on the way, cell by cell', (n) => {
     const cap = JSON.parse(fs.readFileSync(path.join(DIR, `hist-check-${n}-rddt-1d-2026-12-23.json`), 'utf8'))
     const bars = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v || 0 }))
     const read = new Map(cap.plotValues.rows.map((r) => [r[0], r]))

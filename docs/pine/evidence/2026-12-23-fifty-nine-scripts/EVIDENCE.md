@@ -29,9 +29,15 @@ With these rows, 49 more published library versions meet the rule of `tools/pine
 
 ## Which changes to a list are made
 
-`hist-check-226` to `-228` and `-231` to `-236`: nine readings, 188 plots, most of them one change each. A change that is the last line of an `if` (or of an arm) and that
-no line further down reads is never made on TradingView. The rule, each clause with the reading that shows it, is the header of
-`app/src/components/chart/engine/ast/pineUnseenChange.js`; `runtime/__tests__/engine145.test.js` replays all nine on every bar.
+`hist-check-226` to `-228`, `-231` to `-236` and `-238` to `-247`: nineteen readings, 422 plots, most of them one change each. A change that is
+the last line of an `if` (or of an arm) and that no line further down reads is not made on TradingView when its loop hands on something read
+later that comes from the list. A loop that only draws makes it, and so does one where a drawing is read on the way to the change. The rule,
+each clause with the reading that shows it, is the header of `app/src/components/chart/engine/ast/pineUnseenChange.js`;
+`runtime/__tests__/engine145.test.js` replays them all on every bar.
+
+The run does not build eight cells of these yet, each refused by name: a drawing list made by `array.from(label.new(…), …)` and changed as a
+method (238 a7), a drawing made inside `?:` in a loop (240 a17), `math.random` (242 a15), `label.all.size()` (242 a20), a loop's own value
+taken by a name (244 a17), a function that ends in `label.get_y(…)` (244 f, h), and one that ends in a loop (246 m).
 
 ## Known to differ still
 

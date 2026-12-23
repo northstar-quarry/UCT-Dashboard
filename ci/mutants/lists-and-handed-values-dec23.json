@@ -276,7 +276,7 @@
    "id": "UC-15",
    "mutant": "an outside name that has nothing to do with the list counts",
    "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
-   "from": "|| !(all || from.has(target))) return false",
+   "from": "|| !(all || from.has(target) || (list && version < 6))) return false",
    "to": ") return false",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
    "expectRed": "hist-check-244: what the loop is for, and a drawing read on the way, cell by cell"
@@ -288,7 +288,7 @@
    "from": "      return by === null || lines.some((l) => {",
    "to": "      return true || lines.some((l) => {",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
-   "expectRed": "hist-check-244: what the loop is for, and a drawing read on the way, cell by cell"
+   "expectRed": "hist-check-246: what the loop is for, and a drawing read on the way, cell by cell"
   },
   {
    "id": "UC-17",
@@ -316,6 +316,24 @@
    "to": "draws(l.toks)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
    "expectRed": "hist-check-242: what the loop is for, and a drawing read on the way, cell by cell"
+  },
+  {
+   "id": "UC-20",
+   "mutant": "a drawing read around the loop counts",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": "line.blocks.slice(line.blocks.indexOf(line.loops[line.loops.length - 1]))",
+   "to": "line.blocks",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-246: what the loop is for, and a drawing read on the way, cell by cell"
+  },
+  {
+   "id": "UC-21",
+   "mutant": "a second list counts as it does in Pine 6",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": " || (list && version < 6)",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-246: what the loop is for, and a drawing read on the way, cell by cell"
   }
  ]
 }
