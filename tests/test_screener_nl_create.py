@@ -123,6 +123,16 @@ def test_the_prompt_holds_every_field_and_the_data_s_values():
     assert "sector: Technology; Energy" in said
 
 
+def test_every_field_has_a_column_and_the_page_shows_it_the_same_way():
+    import re
+    from pathlib import Path
+    from api.services.screener import filters
+    assert [k for k in filters.FILTERS if nc._column(k) is None and k not in filters.RETIRED] == []
+    page = (Path(__file__).resolve().parents[1] / "app/src/pages/screener/focus/tableColumns.js").read_text(encoding="utf-8")
+    line = re.search(r"const SHOWN_AS = \{(.*)\}", page).group(1)
+    assert dict(re.findall(r"(\w+): '(\w+)'", line)) == nc.SHOWN_AS
+
+
 def test_the_tool_is_sent_strict():
     from api.services import door_call_shape
     assert door_call_shape.strict_schema(nc._TOOL["input_schema"])

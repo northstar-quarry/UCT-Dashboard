@@ -8,14 +8,14 @@ import { useDockedSettingsState } from '../../charts/density/widgetDock'
 import { headerScaleFor, useUctHeaderScale } from '../../charts/uctHeaderSlot'
 import gear from '../../charts/widgets/NewHighsLowsWidget.module.css'
 import { mergeNhnlSettings } from '../../charts/widgets/nhnlSettings'
-import { ROW_STYLES, SWITCHES } from '../focus/board/boardModel'
-import { TEXT_SIZES } from './widgetLook'
+import { SWITCHES } from '../focus/board/boardModel'
+import { LIST_STYLES, TEXT_SIZES } from './widgetLook'
 
 const NewsSettingsPanel = lazy(() => import('../../charts/widgets/NewsSettingsPanel'))
 const ON_OFF = [{ key: 'on', label: 'On' }, { key: 'off', label: 'Off' }]
 const SIZE = { label: 'Text size', rows: [{ key: 'fontSize', label: 'Size', type: 'segmented', options: TEXT_SIZES.map(([key, label]) => ({ key, label })) }] }
 const ROWS = { label: 'Rows', rows: [
-  { key: 'rows', label: 'Row style', type: 'segmented', options: ROW_STYLES.map(([key, label]) => ({ key, label })) },
+  { key: 'rows', label: 'Row style', type: 'segmented', options: LIST_STYLES.map(([key, label]) => ({ key, label })) },
   ...SWITCHES.map(([key, label]) => ({ key, label, type: 'segmented', options: ON_OFF })),
 ] }
 const SWITCH_KEYS = SWITCHES.map(([key]) => key)

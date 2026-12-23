@@ -41,8 +41,9 @@ KINDS = ("screen", "columns", "widget", "formula", "cannot")
 SHOW_ONLY = {"company": "Company name", "base_render": "Chart structure in words (its base)", "candle_label": "Today's candle pattern",
              "bar_character_label": "Today's bar in words", "prev_day_high": "Previous day's high", "prev_day_low": "Previous day's low",
              "prev_day_close": "Previous day's close"}
-#: a filter whose column holds a list is shown through the column that says it in words
-SHOWN_AS = {"base_structure": "base_render", "candle_type": "candle_label", "bar_character": "bar_character_label"}
+#: a filter whose column holds a list is shown through the column that says it in words. The table on the page has the
+#: same map (`app/src/pages/screener/focus/tableColumns.js`); a test holds the two together.
+SHOWN_AS = {"base_structure": "base_render", "candle_type": "candle_label", "bar_character": "bar_character_label", "pattern_engine_id": "pattern_engine_ids"}
 
 
 def model() -> str:

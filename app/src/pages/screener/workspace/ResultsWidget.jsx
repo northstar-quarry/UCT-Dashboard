@@ -2,7 +2,7 @@
 // board can have as many different ones as fit. The logic is the Screener page's own (useFocusScreen);
 // this file is only how it sits in a widget: the screen's name in the frame's title row, one line of
 // controls, the list, and one line under it.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useUctHeaderSlotAlways } from '../../charts/uctHeaderSlot'
 import { useWorkspace } from '../../charts/WorkspaceContext'
@@ -28,6 +28,11 @@ import useActs from './useActs'
 import { createWidgetHome, keptIn } from './widgetHome'
 import { WAITING, useBus, useScreenerBoard } from './screenBus'
 import { inkStyle, lookStyle } from './widgetLook'
+import { nextSort } from '../../../lib/presentation/dataGrid'
+import { describeColumns, tableLayout } from '../focus/tableColumns'
+import ColumnChooser from './ColumnChooser'
+import { TableHead, TableRow } from './TableRows'
+import tableCss from './Table.module.css'
 import useOpenSettings from './useOpenSettings'
 import WidgetSettings from './WidgetSettings'
 import { RESULTS } from './widgetTypes'
@@ -46,6 +51,7 @@ export default function ResultsWidget({ id, color, opts = null, onOptsChange }) 
   useEffect(() => { latest.current = { opts, onOptsChange } })
   const setOpts = useCallback(patch => {
     const next = cleanBag({ ...(latest.current.opts || {}), ...patch }) || {}
+    latest.current.opts = next // two changes in one step (the columns, then the screen that has them) keep both
     setMine(m => ({ key: keptKey(next), n: m.n }))
     latest.current.onOptsChange?.(next)
   }, [])
@@ -71,7 +77,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
     bus.use(id)
     setGroupSym(color, row.ticker)
   }, [bus, id, color, setGroupSym])
-  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && opts.rows !== 'chips', home, warm: drives, onMove })
+  const asTable = opts.rows === 'table'
+  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols })
   const { s, ed, sel, selected, listRows, rowsKey, pending, current, paneProps } = x
 
   // A NEW screen puts its first stock on the colour, from the leading list only. A refresh never does:
@@ -119,15 +126,30 @@ function OpenScreen({ id, color, opts, setOpts }) {
       <ScreenMenu landing={!x.landed} pool={x.pool} currentName={current?.name} currentId={current?.id} isEdited={x.isEdited}
         count={count} countPending={pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
         onApply={acts.chooseScreen}
-        onSaveChanges={current?.kind === 'saved' && x.isEdited ? x.saveChanges : null}
+        onSaveChanges={current?.kind === 'saved' && (x.isEdited || columnsChanged) ? x.saveChanges : null}
         onSaveAsNew={x.savedLoaded && !x.savedError ? x.saveAsScreen : null}
         onRename={current?.kind === 'saved' ? x.rename : null}
         onNewScreen={() => { ed.clearFilters(); ed.setLogic(null); x.setCurrent(null); x.openFilters() }}
         myScans={x.myScans} onUseScan={x.applyScanFilter} meta={x.meta} />
     </div>
   )
+  const [choosing, setChoosing] = useState(false)
+  const tableCols = useMemo(() => (x.tableKeys ? describeColumns(x.tableKeys, x.meta, x.rows) : null), [x.tableKeys, x.meta, x.rows])
+  // Chosen columns are kept by the widget and by its open screen, so they stay when another screen is opened
+  // here and go with this one when it is saved.
+  const setCols = keys => { ed.setColumns(keys); setOpts({ cols: keys || undefined }) }
+  const columnsChanged = !!tableCols && JSON.stringify(current?.spec?.columns || null) !== JSON.stringify(s.columns || null)
+  const shape = { logos: !!opts.logos, spark: !!opts.spark, place: !!x.rsRowShown?.place }
+  const layout = tableCols && tableLayout(tableCols, opts.widths, shape)
+  const table = tableCols && {
+    Row: TableRow, columns: tableCols, className: tableCss.list, style: { '--tcols': layout.cols, '--tmin': layout.min },
+    head: <TableHead columns={tableCols} sort={s.rank ? null : s.sort} widths={opts.widths} shape={shape} onColumns={setCols} onChoose={() => setChoosing(true)}
+      onWidths={w => setOpts({ widths: Object.keys(w).length ? w : undefined })}
+      onSort={(key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key))} />,
+  }
   const rows = opts.rows || 'line'
   const list = {
+    table,
     rows, head: false, logos: !!opts.logos, spark: !!opts.spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
   }
   const bar = (
@@ -136,6 +158,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
         Filters{x.filterCount > 0 && <span className={css.n}>{x.filterCount}</span>}
       </button>
       {x.listShowing && x.sortMenu}
+      {tableCols && <ColumnChooser keys={x.tableKeys} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={setCols} />}
       {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} />}
       {x.listShowing && x.newLineShows && x.newLine}
       <span className={css.ends}>

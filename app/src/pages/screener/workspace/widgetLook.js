@@ -5,7 +5,10 @@
 import { readableInk } from '../../../components/chart/chartThemes'
 import { dividerFor } from '../../../utils/dividerColor'
 import { mergeNhnlSettings } from '../../charts/widgets/nhnlSettings'
+import { ROW_STYLES } from '../focus/board/boardModel'
 
+// How a list draws its rows: the scan board's styles, and a table.
+export const LIST_STYLES = [...ROW_STYLES, ['table', 'Table']]
 export const TEXT_SIZES = [[10, 'Small'], [11, 'Standard'], [12, 'Large'], [13, 'Larger'], [14, 'Largest']]
 const STANDARD = 11
 const PALE_GOLD = '#7a5c16' // the app's gold on its light theme (styles/tokens.css)
@@ -36,7 +39,7 @@ export function lookStyle(saved) {
     const over = pct => `color-mix(in srgb, ${ink} ${pct}%, ${solid})`
     Object.assign(style, {
       background: gradient ? `linear-gradient(180deg, ${s.bgGradient.top}, ${s.bgGradient.bottom})` : s.bg,
-      '--bg': solid, '--scr-menu': solid, '--scr-card': over(4), '--scr-raised': over(7), '--scr-selected': over(13),
+      '--bg': solid, '--scr-pane': solid, '--scr-menu': solid, '--scr-card': over(4), '--scr-raised': over(7), '--scr-selected': over(13),
       ...(readableInk(solid) === readableInk('#ffffff') ? { '--ut-gold': PALE_GOLD, '--warn': PALE_GOLD } : {}),
       '--scr-line': dividerFor(solid) || over(12), '--scr-outline': dividerFor(solid, { strong: true }) || over(20),
     })

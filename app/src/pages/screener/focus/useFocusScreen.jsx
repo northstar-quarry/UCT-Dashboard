@@ -41,6 +41,7 @@ import { PAGE_HOME, POOL_KEYS, normalSpec, readNamed, rememberNamed } from './sc
 import useFocusSelection from './useFocusSelection'
 import useWatchlistTarget from './useWatchlistTarget'
 import { whyItsHere, whyColumns } from './whyItsHere'
+import { cleanColumns, columnsForScreen } from './tableColumns'
 import { describeEmptying } from './emptyUndo'
 import usePinnedScreens from './usePinnedScreens'
 import { RS_CONTROLS_PREF, RS_NOTE_PREF, RS_LEADERS_ID, controlsOf, applyOption, specWithChoices, choicesFor, withChoice, withoutChoices, controlStarterFor, placeOverride, offeredChoices, sortLabelOf, steadyOf } from './rsScreens'
@@ -78,7 +79,7 @@ const screenSigOf = sp => JSON.stringify({ f: sp?.filters || [], l: sp?.logic ||
 // `groupRows`: each setup's stocks together (the board's "Group by setup").
 // `warm`: this list drives a chart, so its stocks' bars are fetched ahead of the member.
 // `onMove`: told the row a click or a key moved to (useFocusSelection).
-export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, warm = true, onMove } = {}) {
+export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, warm = true, onMove, table = false, tableCols = null } = {}) {
   const navigate = useNavigate()
   const { meta, error: metaError, retry: retryMeta } = useScreenerMeta()
   const viewColumnsFor = useMemo(() => {
@@ -129,7 +130,14 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // have with a 400, and these exist only where the RS screens do. Keyed on the names, so the
   // live payload replacing a remembered copy of the same starter asks nothing again.
   const rsCols = rowColumns(rsRow).join(',')
-  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...(rsCols ? rsCols.split(',') : [])])], [s.filters, rsCols])
+  // A Results widget drawn as a table asks for its columns too (tableColumns.js says whose they are).
+  const tableOwn = useMemo(() => (table ? cleanColumns(s.columns) || cleanColumns(tableCols) : null), [table, s.columns, tableCols])
+  const tableKeys = useMemo(() => (table ? tableOwn || columnsForScreen(s.baseSpec, meta) : null), [table, tableOwn, s.baseSpec, meta])
+  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, rsCols, tableKeys])
+  // Rows already loaded do not hold a column asked for now, so the list is read again from its first page.
+  const columnsKey = columns.join(',')
+  const [loadedFor, setLoadedFor] = useState(columnsKey)
+  if (loadedFor !== columnsKey) { setLoadedFor(columnsKey); if (s.page > 1) s.resetPage() }
   // The screen's identity for the selection: a new screen starts at row 0; paging,
   // a live re-sort or a retry of the same screen keep the selected stock.
   const screenSig = screenSigOf(s.baseSpec)
@@ -360,8 +368,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const ed = useMemo(() => {
     const mine = fn => (...a) => { localEdit.current = true; acted.current = true; return fn(...a) }
     return { setFilter: mine(s.setFilter), clearFilters: mine(s.clearFilters), setLogic: mine(s.setLogic),
-      setSort: mine(s.setSort), applySpec: mine(s.applySpec) }
-  }, [s.setFilter, s.clearFilters, s.setLogic, s.setSort, s.applySpec])
+      setSort: mine(s.setSort), applySpec: mine(s.applySpec), setColumns: mine(s.setColumns) }
+  }, [s.setFilter, s.clearFilters, s.setLogic, s.setSort, s.applySpec, s.setColumns])
   const seenBase = useRef(s.baseSpec)
   const needsName = useRef(!arrivedBare.current && !current)
   useEffect(() => {
@@ -599,7 +607,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // ── exports ──────────────────────────────────────────────────────────────
   const [serverExport, setServerExport] = useState(null)
   useEffect(() => { let live = true; exportQuota().then(q => { if (live) setServerExport(q) }); return () => { live = false } }, [])
-  const exportBody = { ...s.baseSpec, columns }
+  const outColumns = tableKeys ? ['ticker', ...tableKeys] : columns // a table is exported as it is shown
+  const exportBody = { ...s.baseSpec, columns: outColumns }
   const serverExportAs = async format => {
     try {
       const out = await downloadExport('/api/exports/screener', { method: 'POST', format, body: exportBody })
@@ -610,8 +619,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const exportCsv = async () => {
     if (serverExport) { await serverExportAs('csv'); return }
     try {
-      const labels = Object.fromEntries(columns.map(c => [c, COLUMN_DEFS[c]?.label || c]))
-      const out = await exportScreen({ spec: exportBody, columns, labels, snapshotDate: listed?.snapshot_date })
+      const labels = Object.fromEntries(outColumns.map(c => [c, COLUMN_DEFS[c]?.label || c]))
+      const out = await exportScreen({ spec: exportBody, columns: outColumns, labels, snapshotDate: listed?.snapshot_date })
       say(`Exported ${fmtN(out.rows)} rows${out.truncated ? ' (capped at 5,000)' : ''}`)
     } catch { say('Export failed. Nothing was downloaded.') }
   }
@@ -667,7 +676,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     say('Saving…')
     say(await saveToNotebook(buildScreenerCapture({
       // With New only on, the capture is what is on screen: the new rows and their count.
-      meta, filters: s.filters, visibleColumns: columns, displayRows: listRows, livePrices: prices,
+      meta, filters: s.filters, visibleColumns: outColumns, displayRows: listRows, livePrices: prices,
       spec: { filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank },
       total: newOnlyOn ? listRows.length : shownTotal, snapshotDate: listed?.snapshot_date, snapshot: listed?.snapshot, scanReceipts,
     })))
@@ -846,6 +855,6 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     exportCsv, doors, saveAsScreen, saveChanges, rename, frozenList, standingAlert, toNotebook, hasResult, filterCount,
     selected, pool, lists, structures, sortLabel, sortMenu, density, setDensity, showCompany, setShowCompany, rsWaiting,
     drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, rsNoteOn, marketLine, rsMarketOn,
-    hideMarketLine, alertToggle, rsAlert, rsEmpty, rsEmptyActions, onOpen, paneProps,
+    tableKeys, tableOwn, hideMarketLine, alertToggle, rsAlert, rsEmpty, rsEmptyActions, onOpen, paneProps,
   }
 }
