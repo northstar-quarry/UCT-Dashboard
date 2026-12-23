@@ -233,6 +233,73 @@ export function instantField(field, ms, zone) {
   return p === null ? NaN : f(p)
 }
 
+/** ⭐⭐ ENGINE 139 — THE TIMEFRAMES A CLOCK IS READ ON WHEN ITS TIMEFRAME IS ONLY KNOWN WHILE THE SCRIPT RUNS (`timeframe.change(tf)` with
+ *  `tf` a function's parameter, an auto-chosen higher timeframe): one column each, the same one the timeframe written out answers, and
+ *  the text says which is read. A timeframe that is not here, or that this chart cannot answer, stops the script by name. */
+export const PICKED_TFS = Object.freeze(['', '1', '2', '3', '5', '10', '15', '20', '30', '45', '60', '90', '120', '180', '240', '360', '480',
+  '720', 'D', 'W', 'M', '3M', '6M', '12M'])
+const PICKED_AT = new Map(PICKED_TFS.map((code, i) => [code, i]))
+const PICKED_ALIAS = Object.freeze({ __proto__: null, '1D': 'D', 1440: 'D', '1W': 'W', '1M': 'M' })
+export const pickedTfAt = (text) => {
+  const code = String(text).trim().toUpperCase()
+  const i = PICKED_AT.get(PICKED_ALIAS[code] || code)
+  return i === undefined ? -1 : i
+}
+/** ⭐⭐ ENGINE 139 — A SESSION TEXT, READ: `{ spans: [{ start, end, wraps }], days }`, or a sentence saying why it is not one read here.
+ *  `days` is the set of Pine's weekdays (1 = Sunday), or null for every day; `weekdays` is what a text without a day list means before
+ *  Pine v5. The one grammar for a session known only while the script runs; `pine.js::sessionClockOf` holds the same one as a tree for a
+ *  session fixed before the first bar, and `clockAndRecords.test.js` holds the two equal on the captures. */
+const SESSIONS = new Map()
+export function sessionOf(text, weekdays) {
+  const key = `${weekdays ? 1 : 0}${text}`
+  if (SESSIONS.has(key)) return SESSIONS.get(key)
+  const read = () => {
+    const halves = /^([^:]*)(?::([1-7]+))?$/.exec(String(text).trim())
+    const windows = (halves ? halves[1].split(',') : []).map((one) => /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(one.trim()))
+    if (!windows.length || windows.some((w) => !w)) return `"${text}" is not a session read here (windows of HHMM-HHMM, then a colon and the days 1 to 7)`
+    const spans = []
+    for (const w of windows) {
+      const [sh, sm, eh0, em] = w.slice(1, 5).map(Number)
+      const eh = eh0 === 24 && em === 0 ? 0 : eh0
+      if (sh > 23 || eh > 23 || sm > 59 || em > 59) return `"${text}" names a time that does not exist`
+      const start = sh * 60 + sm
+      const end = eh * 60 + em
+      spans.push({ start, end: end === 0 ? 1440 : end, wraps: end <= start && end !== 0 })
+    }
+    const list = halves[2] ? [...new Set(halves[2].split('').map(Number))].sort() : weekdays || spans.length > 1 ? [2, 3, 4, 5, 6] : null
+    const days = list && list.length < 7 ? list : null
+    if (spans.length > 1 && (spans.some((s) => s.wraps) || (days && days.join('') !== '23456'))) {
+      return `"${text}" is several windows with a day list no reading here settles`
+    }
+    return { spans, days: days && new Set(days) }
+  }
+  const out = read()
+  if (SESSIONS.size < 256) SESSIONS.set(key, out)
+  return out
+}
+/** ⭐⭐ ENGINE 139 — `time(tf, session, zone)` / `time_close(…)` for the bar that opens at `ms`, in a zone that may keep daylight saving
+ *  (`hist-check-72` t5 to t11: London, Sydney, Chicago; NYSE:RDDT on 15 minutes with extended hours, 15 minutes and 1D). Bars of
+ *  `minutes` (0: the chart's own, `ownSecs` long; 1440: the window itself) are counted from the window's start in that zone; outside it the
+ *  answer is `na`. `closing` answers the end of that bar, cut short by the end of the window. */
+export function sessionInstant(ms, ownSecs, minutes, session, zone, closing) {
+  const p = partsIn(ms, zone)
+  if (p === null) return NaN
+  const now = p.h * 60 + p.min
+  const today = p.wd + 1
+  const on = (d) => session.days === null || session.days.has(d)
+  for (const { start, end, wraps } of session.spans) {
+    const inside = wraps ? (now >= start && on(today % 7 + 1)) || (now < end && on(today)) : now >= start && now < end && on(today)
+    if (!inside) continue
+    const since = (((now - start) % 1440) + 1440) % 1440 * 60
+    // (a chart of whole days holds no shorter bar: the window itself)
+    const grid = ownSecs >= 86400 ? 86400 : minutes > 0 ? minutes * 60 : ownSecs
+    const gone = since % grid
+    const left = (((end - now) % 1440) + 1440) % 1440 * 60
+    return ms + (closing ? Math.min(grid - gone, left) : -gone) * 1000
+  }
+  return NaN
+}
+
 const MONTHS = Object.freeze({ jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 })
 
 /** Pine's `timestamp(dateString)`: RFC 2822 (`"20 Feb 2020 15:30:00 +0200"`) or

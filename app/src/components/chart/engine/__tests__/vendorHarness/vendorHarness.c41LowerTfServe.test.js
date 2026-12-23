@@ -217,7 +217,7 @@ describe('C41 — NYSE:RDDT 1D: the same rows on ema-ribbon\'s own symbol, from 
 
   it('60 and 240 are BUILT from the 15-minute bars (as the product builds them), and graded', () => {
     for (const code of ['15', '60', '240']) {
-      expect(run.notes.some((n) => n.startsWith(`lower timeframe ${code}: built from the committed 15-minute capture(s) vw-bar-counters-rddt-15-2026-09-30.json`)), code).toBe(true)
+      expect(run.notes.some((n) => n.startsWith(`lower timeframe ${code}: built from the committed 15-minute capture(s) `) && n.includes('vw-bar-counters-rddt-15-2026-09-30.json')), code).toBe(true)
       expect(run.notes).toContain(`lower timeframe ${code}: served`)
     }
     for (const row of ['L02', 'L03', 'L05', 'L15', 'L16']) {

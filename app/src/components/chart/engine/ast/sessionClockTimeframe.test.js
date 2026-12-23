@@ -156,7 +156,7 @@ describe('⭐⭐ the member door answers the session clock on the chart\'s own g
   })
 })
 
-describe('⭐ U-BUILTIN T-D (2026-11-19) — a LITERAL "D": its 09:30 window is the day on any chart, any other window only on a daily one', () => {
+describe('⭐ U-BUILTIN T-D (2026-11-19) — a LITERAL "D": any window is read on any chart that serves the day', () => {
   // ⚰️ This block said `time("D", …)` "is `na` on hourly bars — a daily question on bars that are not daily".
   // TradingView answers it there: R2 of `vw-bt-time-1440-spy-60-2026-11-16` (`time("D", "0930-1600")`) is the
   // 09:30 session open on every regular-hours hourly bar, and our `na` was drawn by the script's own
@@ -185,11 +185,13 @@ describe('⭐ U-BUILTIN T-D (2026-11-19) — a LITERAL "D": its 09:30 window is 
     expect(win.every((v) => v === 0)).toBe(true)
   })
 
-  it('on hourly RTH bars the 09:30 window is in session exactly where the own form is (R2); another window is withheld', () => {
+  it('on hourly RTH bars the 09:30 window is in session exactly where the own form is (R2); another window is in on its own bars', () => {
     const { lit, own, win } = run(load(RTH))
     expect(lit).toEqual(own)
     expect(lit.filter((v) => v === 1).length).toBeGreaterThan(200)
-    // withheld by name on the hourly chart: blank on every bar, never a drawn 0 or 1
-    expect(win.every((v) => Number.isNaN(v))).toBe(true)
+    // ⚰️ (engine 139) withheld by name until `hist-check-51` and `-57` graded windows that start after the open: the 10:30 bar alone
+    const at = load(RTH).bars.rows.map(([t]) => new Date(t * 1000).toLocaleString('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }))
+    expect(win).toEqual(at.map((hm) => (hm >= '10:00' && hm < '11:00' ? 1 : 0)))
+    expect(win.filter((v) => v === 1).length).toBeGreaterThan(20)
   })
 })

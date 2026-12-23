@@ -144,9 +144,9 @@
    "cannot": "Zones as boxes that start at a past bar and extend to the right",
    "source": "//@version=5\nindicator(\"probe\", overlay=true)\nn = input.int(5, \"Bars each side\")\nph = ta.pivothigh(high, n, n)\nif not na(ph)\n    box.new(bar_index - n, ph, bar_index, ph - ta.atr(14), extend=extend.right, bgcolor=color.new(color.red, 85), border_color=color.red)\n",
    "runs": true,
-   "lane": "host",
-   "state": "runs",
-   "headline": "Runs on the chart; not in alerts, screens or scans"
+   "lane": "runtime",
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart, with 2 notes"
   },
   {
    "id": "weekday-table",

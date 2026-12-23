@@ -589,7 +589,10 @@ export function execute(program, ctx, limits, opts) {
   // removed. Only a drawing program pays for the boxed ring.
   const objectOps = program.objectOps || []
   // (engine 135) and so does one that holds text: `now[1]` of an enum or a string read `na` where nothing was drawn (`hist-check-35`)
+  // ⭐ (engine 139) and one that holds a record, a list, a map, a matrix or a built text: `na(k[1])` of a record answered `na` on every bar
+  // (`hist-check-73`)
   const boxedRings = objectOps.length > 0 || consts.some((c) => typeof c === 'string')
+    || [program.recordTypes, program.arrayOps, program.textOps].some((ops) => ops && ops.length > 0)
   const hist = boxedRings ? new Array(histTotal).fill(NaN) : new Float64Array(histTotal).fill(NaN)
   // How many bars have been committed, so a ring position is `(committed - k) % depth`.
   let committed = 0
