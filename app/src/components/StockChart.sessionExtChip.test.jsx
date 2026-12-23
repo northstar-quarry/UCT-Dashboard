@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, cleanup, screen } from '@testing-library/react'
+import { render, cleanup, screen, act } from '@testing-library/react'
 
 // The "Pre"/"Post" word beside the orange extended-hours price label.
 //
@@ -22,7 +22,7 @@ const created = []
 // Hoisted so the (hoisted) module mock can read it and a test can steer it: the
 // chip's layout BRANCHES on plot width, so a fixed-width harness could only ever
 // exercise one of the two behaviours.
-const h = vi.hoisted(() => ({ plotW: 600 }))
+const h = vi.hoisted(() => ({ plotW: 600, onSize: new Set() }))
 vi.mock('lightweight-charts', async (importOriginal) => {
   const actual = await importOriginal()
   const mkLine = (opts) => {
@@ -48,7 +48,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
       setVisibleRange: () => {}, scrollToPosition: () => {}, subscribeVisibleLogicalRangeChange: () => {},
       unsubscribeVisibleLogicalRangeChange: () => {}, timeToCoordinate: () => 0, coordinateToTime: () => null,
       resetTimeScale: () => {}, options: () => ({}), width: () => h.plotW,
-      subscribeSizeChange: () => {}, unsubscribeSizeChange: () => {},
+      subscribeSizeChange: (fn) => { h.onSize.add(fn) }, unsubscribeSizeChange: (fn) => { h.onSize.delete(fn) },
       subscribeVisibleTimeRangeChange: () => {}, unsubscribeVisibleTimeRangeChange: () => {},
     }),
     subscribeCrosshairMove: () => {}, unsubscribeCrosshairMove: () => {}, subscribeClick: () => {}, unsubscribeClick: () => {},
@@ -84,6 +84,7 @@ const bars = Array.from({ length: 40 }, (_, i) => ({
 beforeEach(() => {
   cleanup()
   h.plotW = 600
+  h.onSize.clear()
   created.length = 0
   vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({
     ok: true,
@@ -136,6 +137,34 @@ describe('the Pre/Post word sits on the price scale, not on the pane', () => {
     expect(y + parseFloat(chip.style.height)).toBeLessThanOrEqual(120 - 7)
     expect(Number.isInteger(x) && Number.isInteger(y), 'the same rounded pixels as before').toBe(true)
     expect(chip.style.pointerEvents).toBe('none')
+  })
+
+  it('follows the chart when it is RESIZED (a grid card going Large to Medium and back), and lets go of it on unmount', async () => {
+    const resize = (w) => act(() => { h.plotW = w; for (const fn of [...h.onSize]) fn() })
+    const { unmount } = render(<StockChart sym="AAPL" tf="5" sessionView="regular" />)
+    await vi.waitFor(() => expect(created.some((l) => l.options().title === 'Post')).toBe(true), { timeout: 4000 })
+    resize(360)
+    expect(await screen.findByTestId('session-ext-chip', {}, { timeout: 4000 })).toBeTruthy()
+    resize(510)
+    await vi.waitFor(() => expect(screen.queryByTestId('session-ext-chip')).toBeNull(), { timeout: 4000 })
+    unmount()
+    expect(h.onSize.size).toBe(0)
+  })
+
+  it('a small card (compactAxes) shows the close alone; the same card made wide shows the ext price too', async () => {
+    const ext = () => created.filter((l) => l.options().color === '#f5a623')
+    const daily = Array.from({ length: 40 }, (_, i) => ({ t: new Date(Date.UTC(2026, 7, 1 + i)).toISOString().slice(0, 10), o: 100, h: 101, l: 99, c: 100.5, v: 1000 }))
+    fetch.mockImplementation((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).includes('/api/bars') ? { bars: daily } : {}) }))
+    h.plotW = 260
+    render(<StockChart sym="AAPL" tf="D" sessionView="regular" compactAxes />)
+    // NON-VACUITY: the close's own tag is up, so the session tags are running
+    await vi.waitFor(() => expect(created.some((l) => l.options().color !== '#f5a623' && l.options().price === 100.5)).toBe(true), { timeout: 4000 })
+    const before = ext().length
+    await new Promise((r) => setTimeout(r, 60))
+    expect(screen.queryByTestId('session-ext-chip')).toBeNull()
+    act(() => { h.plotW = 510; for (const fn of [...h.onSize]) fn() })
+    await vi.waitFor(() => expect(ext().length).toBeGreaterThan(before), { timeout: 4000 })
+    expect(ext().at(-1).options().title).toBe('Post')
   })
 
   it('the placement loop writes the chip place only as a transform (never top/left)', async () => {

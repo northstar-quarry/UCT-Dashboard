@@ -2,7 +2,6 @@ import { lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useLay
 import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import StockChart from '../../../../components/StockChart'
 import ErrorBoundary from '../../../../components/ErrorBoundary'
-import CompanyLogo from '../../../../components/CompanyLogo'
 import Select from '../../../../components/ui/Select'
 import { PANE_LOOK } from '../../../../components/chart/pane/paneLook'
 import { mergeChartSettings, mergeSettingsOverride } from '../../../../components/chart/chartDefaults'
@@ -11,10 +10,9 @@ import { prefetchListDeep } from '../../../../utils/barsWarm'
 import { GRID_SORTS, sortGridRows } from './gridSort'
 import { DRILL_POPOVER_ATTR } from './scanFacets'
 import { claimMount, releaseMount, noteScroll } from './gridMountQueue'
-import ChartIdentityRow from '../../../../components/chart/pane/ChartIdentityRow'
-import { headerColors } from '../../../../components/chart/pane/headerDefaultColors'
-import { chartTypeCanvasEntry, chartHeaderStyleVars } from '../../../../components/chart/pane/headerChrome'
-import { headerScaleFor } from '../../../charts/uctHeaderSlot'
+import CellChartHeader from '../../../../components/chart/pane/CellChartHeader'
+import { useCellSession, useCellStats } from '../../../../components/chart/pane/useCellChart'
+import { headerMenuOwnsEscape, watchHeaderMenuEscape } from '../drillEscape'
 import UIcon from '../../../../components/ui/UIcon'
 import wsStyles from '../../../charts/ChartsWorkspace.module.css'
 import styles from './ScanDeck.module.css'
@@ -32,6 +30,8 @@ import styles from './ScanDeck.module.css'
 //    the sheet again.
 //  • The corner button ENLARGES the chart in place (the classic UCT chart); a card
 //    click no longer jumps to Focus.
+//  • (2026-12-22) A card's header is the Multi Chart board's (CellChartHeader): timeframe, chart type, date, the member's
+//    stats, session and settings all work on the card. A card's timeframe is its own until the toolbar's Daily / Weekly.
 //  • Smooth with 900+ names: only the rows on or near the screen exist at all
 //    (logos and charts included), charts are created one at a time nearest-first
 //    (gridMountQueue), and the bars for the rows just ahead are warmed.
@@ -45,32 +45,23 @@ const GEOM = { l: { min: 560, h: 400 }, m: { min: 400, h: 300 }, s: { min: 290, 
 const GAP = 10
 const PAD = 10
 const OVERSCAN_ROWS = 2   // rows kept alive above and below the screen
+const NO_CARD_TFS = Object.freeze({})
 const WARM_AHEAD_ROWS = 3 // rows whose bars are warmed past the bottom of the screen
 
 // ⛔ Breadth scan cells FIX volume to its own pane (the volumeOpts below say so):
 // the member's /charts Display in choice is not theirs to follow.
 const chartLook = { ...PANE_LOOK, volumeSeparatePane: true }
 
-// The full Chart Settings window, for the enlarged chart's gear. Loaded on first
+// The full Chart Settings window, for the cards' and the enlarged chart's gear. Loaded on first
 // open only.
 const ChartSettingsModal = lazy(() => import('../../../../components/chart/ChartSettingsModal'))
 
-const MiniChart = memo(function MiniChart({ sym, tf, settings, big = false, onPersist = null }) {
+const MiniChart = memo(function MiniChart({ sym, tf, settings, big = false, onPersist, sessionView = null, onDateNavApi = null,
+  onTfChange = null, onOpenSettings = null, nextEarningsHint = null, customStats = null, onCustomStats = null }) {
   // The scan day (Mark day / Replay), from the drill's workspace, as the Focus chart reads it.
   const ws = useContext(WorkspaceContext)
   const markDay = ws?.markDay || null
   const replayCutoff = ws?.replayCutoff || null
-  // A card borrows the grid's look (the Focus chart's template); an edit on a
-  // card (legend chip, right-click) stays on that card for the session, never in
-  // global settings. The enlarged chart's edits go to the grid's look instead
-  // (`onPersist`), the same place its settings gear writes.
-  // (Inline, not useSessionChartSettings: importing that would split it into a
-  // shared chunk the app's entry lists, which costs the Notebook byte budget.)
-  const [edited, setEdited] = useState(null)
-  const onSettingsPersist = useCallback((next) => {
-    const v = next && typeof next === 'object' ? next : null
-    if (onPersist) { if (v) onPersist(v) } else setEdited(v)
-  }, [onPersist])
   return (
     <ErrorBoundary fallback={<div className={styles.cardEmpty}>Chart unavailable</div>}>
       <StockChart
@@ -103,8 +94,17 @@ const MiniChart = memo(function MiniChart({ sym, tf, settings, big = false, onPe
         priceScaleTopMargin={0.1} priceScaleBottomMargin={0.08}
         hideExtHoursToolbarToggle
         // The Focus chart's look (its template), so a card and the big chart match.
-        settingsOverride={(!onPersist && edited) || settings || undefined}
-        onSettingsPersist={onSettingsPersist}
+        settingsOverride={settings || undefined}
+        // An edit on any card (legend chip, right-click, its header) is the member's main chart's edit, as on the Multi
+        // Chart board: every card draws that one look, so an edit kept on one card would only drift from it.
+        onSettingsPersist={onPersist}
+        sessionView={replayCutoff ? null : sessionView}
+        onDateNavApi={onDateNavApi}
+        onTfChange={onTfChange}
+        onOpenSettings={onOpenSettings}
+        nextEarningsHint={nextEarningsHint}
+        headerCustomStats={customStats}
+        onHeaderCustomStats={customStats ? onCustomStats : null}
         highlightBarTime={markDay || undefined}
         highlightColor={markDay ? ws.markDayColor : undefined}
         replayCutoff={replayCutoff}
@@ -124,32 +124,22 @@ const metaText = (row) => {
   return parts.join(' · ')
 }
 
-// ⭐ (owner 2026-12-20) A CARD'S HEADER IS THE OTHER CHART SPOTS' HEADER: the /charts ChartIdentityRow in the chart header's
-// own scope (`.widgetIntegrated`: ticker badge + logo, title, day change inks and sizes), drawn at the member's chart Text
-// size and painted with the canvas the cards draw, as the multi chart cells are. What stays the scan's: the move is the
-// DRILL DAY's (the row's % change, shown as the header shows a day change), sector · industry, and the Enlarge button.
+// ⭐ (owner 2026-12-20, 2026-12-22) A CARD'S HEADER IS THE MULTI CHART BOARD'S HEADER, look AND controls (CellChartHeader),
+// on the settings the cards draw. What stays the scan's: the move is the DRILL DAY's (the row's % change, shown as the header
+// shows a day change), sector · industry where the row has room for it (else on hover), and the Enlarge button.
 function useScanHead(settings) {
   const { prefs } = usePreferences()
   const ws = useContext(WorkspaceContext)
-  const theme = ws?.canvasTheme === 'sunrise' ? 'sunrise' : 'default'
-  return useMemo(() => {
-    // the settings the cards DRAW (the grid's look over the member's chart settings), so the header wears the chart's canvas
-    const cs = mergeSettingsOverride(mergeChartSettings(prefs.chart_settings), settings || null)
-    const hdr = cs.header || {}
-    return {
-      style: { ...(chartHeaderStyleVars(chartTypeCanvasEntry(cs, theme)) || {}), '--uhd-s': String(headerScaleFor(cs.textSize ?? 11, 11)) },
-      ink: headerColors(cs, ws?.canvasTheme || null),
-      colors: hdr.colors || {},
-      titleMode: hdr.titleMode,
-      showChange: hdr.showChange !== false,
-    }
-  }, [settings, prefs.chart_settings, theme, ws?.canvasTheme])
-}
-// The title by the member's Title setting (ticker / name / both), as the multi chart cell reads it.
-function headLabel(row, titleMode) {
-  const name = typeof row.name === 'string' && row.name.trim() ? row.name.trim() : null
-  if (titleMode === 'ticker' || !name || name === row.sym) return row.sym
-  return titleMode === 'both' ? `${row.sym} (${name})` : name
+  const canvasTheme = ws?.canvasTheme || null
+  const replaying = !!ws?.replayCutoff
+  return useMemo(() => ({
+    // what the cards DRAW (the grid's look over the member's chart settings); the header's own fields read the look over
+    // the defaults, as the main chart's header does (GridChartCell)
+    effectiveCs: mergeSettingsOverride(mergeChartSettings(prefs.chart_settings), settings || null),
+    headerCs: mergeChartSettings(settings || prefs.chart_settings),
+    canvasTheme,
+    replaying,
+  }), [settings, prefs.chart_settings, canvasTheme, replaying])
 }
 // The drill day's move in the header's day-change form, "+1.27 (+50.60%)", from the row's price and % change.
 function drillDayGain(row) {
@@ -157,31 +147,66 @@ function drillDayGain(row) {
   if (!Number.isFinite(pct) || !Number.isFinite(px) || pct <= -100) return null
   return { up: pct >= 0, pct, abs: px - px / (1 + pct / 100) }
 }
-function ScanHead({ row, head, onActivate = null, active = false, right }) {
+// One card's chart and header, wired as a Multi Chart cell's are: the header's stats, session switch and date navigator
+// act on this card's own chart; settings edits go to the member's main chart (`onPersist`).
+function useScanCard({ row, tf, head, onTf, onPersist, onSettings, statsOn }) {
+  const sym = row.sym
+  const name = typeof row.name === 'string' && row.name.trim() ? row.name.trim() : null
+  const { metaItems, shownCustomStats, onHeaderCustomStats, nextEarningsHintDate, isEcon } = useCellStats({
+    sym, headerCs: head.headerCs, enabled: statsOn, companyName: name || sym,
+  })
+  const { sessionView, session } = useCellSession({ sym, tf, effectiveCs: head.effectiveCs, persist: onPersist, isEcon })
+  const dateNavRef = useRef(null)
+  const onDateNavApi = useCallback((api) => { dateNavRef.current = api }, [])
+  const setTf = useCallback((next) => onTf(sym, next), [onTf, sym])
+  const openSettings = useCallback(() => onSettings(sym), [onSettings, sym])
+  return {
+    // Replay hides what came after the day, extended hours included: no session to switch then.
+    header: { row, name, tf, head, metaItems, isEcon, session: head.replaying ? null : session, dateNavRef, onTf: setTf, onPersist, openSettings },
+    chart: {
+      sym, tf, onPersist, sessionView, onDateNavApi, onTfChange: setTf, onOpenSettings: openSettings,
+      nextEarningsHint: nextEarningsHintDate, customStats: shownCustomStats, onCustomStats: onHeaderCustomStats,
+    },
+  }
+}
+
+function ScanHead({ row, name, tf, head, metaItems, isEcon, session, dateNavRef, onTf, onPersist, openSettings, onActivate = null, active = false, right }) {
   const meta = metaText(row)
   const dayGain = drillDayGain(row)
-  // A press on the header (not on one of its buttons) selects the card, as the old one-line header did.
-  const onClick = onActivate ? (e) => { if (!e.target.closest('button')) onActivate() } : undefined
+  // A press on the header (not on one of its controls, nor in a menu it opened) selects the card.
+  const onClick = onActivate
+    ? (e) => { if (e.currentTarget.contains(e.target) && !e.target.closest('button, input')) onActivate() }
+    : undefined
   return (
-    <div className={`${wsStyles.widgetIntegrated} ${styles.scanHead}`} style={head.style} onClick={onClick}
-      data-scan-head="" data-selected-head={active || undefined}>
-      <ChartIdentityRow
-        sym={row.sym}
-        displayLabel={headLabel(row, head.titleMode)}
-        labelColor={head.colors.title || null}
-        defaultLabelColor={head.ink.title}
-        logoSym={row.sym}
-        showChange={head.showChange && !!dayGain}
-        dayGain={dayGain}
-        dayGainColors={{ up: head.ink.dayChangeUp, down: head.ink.dayChangeDown }}
-        session={null}
-        showClock={false}
-        middleSlot={meta ? <span className={styles.scanHeadMeta} title={meta}>{meta}</span> : null}
-        rightSlot={right}
-        integratedHeaderLook
-        styles={wsStyles}
-      />
-    </div>
+    <CellChartHeader
+      className={styles.scanHead}
+      fitKey="breadth-grid"
+      rootProps={{ onClick, title: meta || undefined, 'data-scan-head': '', 'data-selected-head': active || undefined }}
+      sym={row.sym}
+      tf={tf}
+      headerCs={head.headerCs}
+      effectiveCs={head.effectiveCs}
+      canvasTheme={head.canvasTheme}
+      companyName={name}
+      metaItems={metaItems}
+      isEcon={isEcon}
+      onTf={onTf}
+      persist={onPersist}
+      session={session}
+      dateNavRef={dateNavRef}
+      note={meta || null}
+      // no day move for this row: the readout stays empty, never today's live change in its place
+      identity={dayGain ? { dayGain } : { showChange: false }}
+      rightSlot={(
+        <>
+          <button type="button" className={wsStyles.chartSettingsBtn} onClick={openSettings}
+            title="Chart settings: your main chart, which these charts follow" aria-label="Chart settings" aria-haspopup="dialog">
+            <UIcon name="gear" size={15} gold={false} />
+          </button>
+          {right}
+        </>
+      )}
+    />
   )
 }
 
@@ -273,7 +298,7 @@ function useMountTicket(cardRef, scrollRef) {
   return granted
 }
 
-const GridCard = memo(function GridCard({ row, tf, active, onActivate, onRelease, onExpand, settings, head, scrollRef }) {
+const GridCard = memo(function GridCard({ row, tf, active, onActivate, onRelease, onExpand, settings, head, scrollRef, onTf, onPersist, onSettings, statsFit }) {
   const cardRef = useRef(null)
   const activate = useCallback(() => onActivate(row.sym), [onActivate, row.sym])
   // Leaving the card lets the chart go. Mid-drag (a button held), wait for the
@@ -287,41 +312,56 @@ const GridCard = memo(function GridCard({ row, tf, active, onActivate, onRelease
   }, [active, onRelease, row.sym])
   const chartRef = useChartGate(active, activate)
   const granted = useMountTicket(cardRef, scrollRef)
+  // The stats are asked for once the card gets its chart, so a fast scroll past 900 names asks for none of them.
+  const { header, chart } = useScanCard({ row, tf, head, onTf, onPersist, onSettings, statsOn: granted && statsFit })
   return (
     <div ref={cardRef} className={`${styles.card} ${styles.cardFloat}`} data-selected={active || undefined}
       onPointerLeave={onPointerLeave}>
-      <ScanHead row={row} head={head} onActivate={activate} active={active} right={(
+      <ScanHead {...header} onActivate={activate} active={active} right={(
         <button type="button" className={styles.cellIconBtn} onClick={() => onExpand(row.sym)}
           title={`Enlarge ${row.sym}`} aria-label={`Enlarge ${row.sym} chart`}>
           <UIcon name="expand" size={14} />
         </button>
       )} />
       <div ref={chartRef} className={styles.cardChart} data-active={active || undefined}>
-        {granted ? <MiniChart sym={row.sym} tf={tf} settings={settings} /> : <div className={styles.cardEmpty} />}
+        {granted ? <MiniChart {...chart} settings={settings} /> : <div className={styles.cardEmpty} />}
       </div>
     </div>
   )
 })
 
-function ExpandedChart({ row, tf, settings, head, onSettingsChange, onClose }) {
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const gearRef = useRef(null)
+function ExpandedChart({ row, tf, settings, head, onTf, onPersist, onSettings, onClose }) {
+  const { header, chart } = useScanCard({ row, tf, head, onTf, onPersist, onSettings, statsOn: true })
   useEffect(() => {
+    const unwatch = watchHeaderMenuEscape()
     const onKey = (e) => {
-      // The settings window owns Escape while it is open.
-      if (e.key !== 'Escape' || settingsOpen) return
+      // The settings window and the header's menus own Escape while they are open.
+      if (e.key !== 'Escape' || headerMenuOwnsEscape(e)) return
       e.preventDefault()
       onClose()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, settingsOpen])
-  // The settings window edits the look the grid's charts draw with: the
-  // member's chart settings with the grid's template over them, exactly what
-  // StockChart resolves for these charts.
+    return () => { unwatch(); window.removeEventListener('keydown', onKey) }
+  }, [onClose])
+  return (
+    // The drill window ignores Escape while this attribute is on screen, so
+    // Escape closes the enlarged chart, not the whole window.
+    <div className={styles.expanded} role="dialog" aria-label={`${row.sym} chart`} {...{ [DRILL_POPOVER_ATTR]: '' }}>
+      <ScanHead {...header} right={(
+        <button type="button" className={styles.cellIconBtn} onClick={onClose} title="Back to the grid (Esc)" aria-label="Close enlarged chart">
+          <UIcon name="collapse" size={14} />
+        </button>
+      )} />
+      <div className={styles.expandedChart}>
+        <MiniChart {...chart} settings={settings} big />
+      </div>
+    </div>
+  )
+}
+
+// The full Chart Settings window, one for the sheet: it edits the look every card draws, the member's main chart's.
+function GridSettings({ tf, head, onChange, onClose }) {
   const { prefs, setPref } = usePreferences()
-  const modalCs = useMemo(() => mergeSettingsOverride(mergeChartSettings(prefs.chart_settings), settings || null),
-    [prefs.chart_settings, settings])
   const savedColors = useMemo(() => {
     try {
       const raw = prefs.chart_saved_colors
@@ -339,40 +379,19 @@ function ExpandedChart({ row, tf, settings, head, onSettingsChange, onClose }) {
     setPref('chart_saved_colors', JSON.stringify(savedColors.filter(c => String(c).toLowerCase() !== h)))
   }, [savedColors, setPref])
   return (
-    // The drill window ignores Escape while this attribute is on screen, so
-    // Escape closes the enlarged chart, not the whole window.
-    <div className={styles.expanded} role="dialog" aria-label={`${row.sym} chart`} {...{ [DRILL_POPOVER_ATTR]: '' }}>
-      <ScanHead row={row} head={head} right={(
-        <>
-          <button ref={gearRef} type="button" className={wsStyles.chartSettingsBtn} onClick={() => setSettingsOpen(true)}
-            title="Chart settings: your main chart, which these charts follow" aria-label="Chart settings" aria-haspopup="dialog">
-            <UIcon name="gear" size={15} gold={false} />
-          </button>
-          <button type="button" className={styles.cellIconBtn} onClick={onClose} title="Back to the grid (Esc)" aria-label="Close enlarged chart">
-            <UIcon name="collapse" size={14} />
-          </button>
-        </>
-      )} />
-      <div className={styles.expandedChart}>
-        <MiniChart sym={row.sym} tf={tf} settings={settings} big onPersist={onSettingsChange} />
-      </div>
-      {settingsOpen && (
-        <Suspense fallback={null}>
-          <ChartSettingsModal
-            open
-            onClose={() => setSettingsOpen(false)}
-            returnFocusRef={gearRef}
-            chartTf={tf}
-            settings={modalCs}
-            onChange={onSettingsChange}
-            savedColors={savedColors}
-            onSaveColor={saveColor}
-            onDeleteColor={deleteColor}
-            volumeOpts={{ volumeSeparatePane: true, blankVolume: false }}
-          />
-        </Suspense>
-      )}
-    </div>
+    <Suspense fallback={null}>
+      <ChartSettingsModal
+        open
+        onClose={onClose}
+        chartTf={tf}
+        settings={head.effectiveCs}
+        onChange={onChange}
+        savedColors={savedColors}
+        onSaveColor={saveColor}
+        onDeleteColor={deleteColor}
+        volumeOpts={{ volumeSeparatePane: true, blankVolume: false }}
+      />
+    </Suspense>
   )
 }
 
@@ -428,7 +447,13 @@ export default function ScanGrid({ rows, dir = 1, onSelect, toolbarStart = null,
   const sortId = useId()
   const [sortKey, setSortKey] = useState('pct')
   const [size, setSize] = useState('m')
-  const [tf, setTf] = useState('D')
+  const [tf, setSheetTf] = useState('D')
+  // A card's own timeframe (its header), by symbol, over the sheet's; the toolbar's Daily / Weekly puts every card back.
+  const [cardTfs, setCardTfs] = useState(NO_CARD_TFS)
+  const setTf = (k) => { setSheetTf(k); setCardTfs(NO_CARD_TFS) }
+  const setCardTf = useCallback((sym, next) => setCardTfs(m => (m[sym] === next ? m : { ...m, [sym]: next })), [])
+  const [settingsSym, setSettingsSym] = useState(null)
+  const closeSettings = useCallback(() => setSettingsSym(null), [])
   const [activeSym, setActiveSym] = useState(null)
   const [expandedSym, setExpandedSym] = useState(null)
   const scrollRef = useRef(null)
@@ -530,15 +555,20 @@ export default function ScanGrid({ rows, dir = 1, onSelect, toolbarStart = null,
                 style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: `${g.h}px`, paddingTop: padTop, paddingBottom: padBottom }}>
                 {shown.map(r => (
                   <div key={r.sym} data-grid-card="" className={styles.cardSlot}>
-                    <GridCard row={r} tf={tf} active={r.sym === activeSym}
-                      onActivate={onActivate} onRelease={onRelease} onExpand={onExpand} settings={gridCs} head={head} scrollRef={scrollRef} />
+                    <GridCard row={r} tf={cardTfs[r.sym] || tf} active={r.sym === activeSym}
+                      onActivate={onActivate} onRelease={onRelease} onExpand={onExpand} settings={gridCs} head={head} scrollRef={scrollRef}
+                      onTf={setCardTf} onPersist={changeGridCs} onSettings={setSettingsSym} statsFit={size !== 's'} />
                   </div>
                 ))}
               </div>
             )
             : <div className={styles.gridEmpty}>No stocks matched this filter.</div>}
         </div>
-        {expandedRow && <ExpandedChart row={expandedRow} tf={tf} settings={gridCs} head={head} onSettingsChange={changeGridCs} onClose={closeExpanded} />}
+        {expandedRow && (
+          <ExpandedChart key={expandedRow.sym} row={expandedRow} tf={cardTfs[expandedRow.sym] || tf} settings={gridCs} head={head}
+            onTf={setCardTf} onPersist={changeGridCs} onSettings={setSettingsSym} onClose={closeExpanded} />
+        )}
+        {settingsSym && <GridSettings tf={cardTfs[settingsSym] || tf} head={head} onChange={changeGridCs} onClose={closeSettings} />}
       </div>
     </div>
   )

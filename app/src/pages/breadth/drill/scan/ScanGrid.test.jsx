@@ -4,13 +4,14 @@
 //  • A click selects the card; it never jumps to Focus.
 //  • The corner button enlarges the chart; Escape closes it, not the window.
 //  • Only rows near the screen exist (900+ names must not build 900 cards).
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { vi, test, expect, beforeEach } from 'vitest'
 
 // A stand-in chart that records which events actually reach it.
 const reached = []
+const chartProps = {}   // the last props each symbol's chart got
 vi.mock('../../../../components/StockChart', () => ({
-  default: ({ sym }) => (
+  default: ({ sym, ...p }) => (chartProps[sym] = p,
     <div data-testid={`chart-${sym}`}
       onWheel={() => reached.push(`wheel:${sym}`)}
       onPointerDown={() => reached.push(`press:${sym}`)}
@@ -19,6 +20,18 @@ vi.mock('../../../../components/StockChart', () => ({
   ),
 }))
 vi.mock('../../../../components/CompanyLogo', () => ({ default: () => null }))
+// The member's header stats: records which symbols are asked for, answers one stat.
+const statsAsked = new Set()
+vi.mock('../../../../components/chart/pane/useHeaderStatItems', () => ({
+  default: ({ sym, enabled }) => {
+    if (enabled) statsAsked.add(sym)
+    return { metaItems: enabled ? [{ key: 'mcap', label: 'Market Cap', short: 'MC', value: '2.5T' }] : [], shownCustomStats: null, onHeaderCustomStats: () => {}, nextEarningsHintDate: '2027-02-02' }
+  },
+}))
+vi.mock('../../../../hooks/useEtfSymbols', () => ({ default: () => ({ isEtf: () => false }) }))
+vi.mock('../../../../hooks/useBreadthSymbols', () => ({ default: () => new Map() }))
+vi.mock('../../../../hooks/useMarketIndicators', () => ({ default: () => new Map() }))
+vi.mock('../../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false }) }))
 vi.mock('../../../../utils/prefetchBars', () => ({ prefetchListDeep: vi.fn() }))
 vi.mock('../../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, setPref: () => {} }) }))
 vi.mock('../../../../components/chart/ChartSettingsModal', () => ({
@@ -38,7 +51,7 @@ const ScanGrid = (await import('./ScanGrid')).default
 
 const rows = (n) => Array.from({ length: n }, (_, i) => ({ sym: `S${i}`, pct: 10 - i * 0.01, price: 10, sector: 'Tech', industry: i === 0 ? 'Semis' : 'tech' }))
 
-beforeEach(() => { reached.length = 0 })
+beforeEach(() => { reached.length = 0; statsAsked.clear() })
 
 test('an unselected chart never sees the wheel; the sheet scrolls instead', () => {
   render(<ScanGrid rows={rows(3)} />)
@@ -130,7 +143,7 @@ test('the enlarged chart has a settings gear; a change there reaches the host', 
   const onChange = vi.fn()
   render(<ScanGrid rows={rows(2)} onChartSettingsChange={onChange} />)
   fireEvent.click(screen.getByRole('button', { name: 'Enlarge S0 chart' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Chart settings' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'S0 chart' })).getByRole('button', { name: 'Chart settings' }))
   fireEvent.click(await screen.findByRole('button', { name: 'change' }))
   expect(onChange).toHaveBeenCalledWith({ textSize: 13 })
   // Escape belongs to the settings window while it is open: the chart stays big.
@@ -160,4 +173,68 @@ test('a press on the header (not its buttons) selects the card', () => {
   onSelect.mockClear()
   fireEvent.click(screen.getByRole('button', { name: 'Enlarge S0 chart' }))
   expect(onSelect.mock.calls).toEqual([['S0']])
+})
+
+// (owner 2026-12-22) "doesn't share the same functionality": a card's header has the Multi Chart board's controls, and they work.
+const headOf = (container, i = 0) => within(container.querySelectorAll('[data-scan-head]')[i])
+
+test('a card header has the timeframes, chart type, date, stats, session and settings of every other chart', () => {
+  const { container } = render(<ScanGrid rows={rows(2)} />)
+  const h = headOf(container)
+  for (const name of ['1D', '1W', 'More timeframes', 'Chart type: Candles', 'Pick a date or year', 'RTH', 'Chart settings', 'Enlarge S0 chart']) {
+    expect(h.getByRole('button', { name }), name).toBeTruthy()
+  }
+  expect(h.getByText('2.5T')).toBeTruthy()
+  // the chart's own next-earnings mark reads the date the header shows
+  expect(chartProps.S0.nextEarningsHint).toBe('2027-02-02')
+})
+
+test("a card's timeframe is its own; the toolbar's Daily / Weekly puts every card back", () => {
+  const { container } = render(<ScanGrid rows={rows(2)} />)
+  fireEvent.click(headOf(container).getByRole('button', { name: '1W' }))
+  expect([chartProps.S0.tf, chartProps.S1.tf]).toEqual(['W', 'D'])
+  // and it did not select the card, nor lose the timeframe when enlarged
+  expect(container.querySelectorAll('[data-selected]')).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Daily' }))
+  expect([chartProps.S0.tf, chartProps.S1.tf]).toEqual(['D', 'D'])
+})
+
+test('the chart type and an on-chart edit from a card go to the main chart, like every other chart', () => {
+  const onChange = vi.fn()
+  const { container } = render(<ScanGrid rows={rows(2)} onChartSettingsChange={onChange} />)
+  fireEvent.click(headOf(container).getByRole('button', { name: 'Chart type: Candles' }))
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /Line/ }))
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ chartType: 'line' }))
+  act(() => { chartProps.S1.onSettingsPersist({ textSize: 14 }) })
+  expect(onChange).toHaveBeenLastCalledWith({ textSize: 14 })
+})
+
+test('the gear on a card opens the settings window', async () => {
+  const onChange = vi.fn()
+  const { container } = render(<ScanGrid rows={rows(2)} onChartSettingsChange={onChange} />)
+  fireEvent.click(headOf(container, 1).getByRole('button', { name: 'Chart settings' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'change' }))
+  expect(onChange).toHaveBeenCalledWith({ textSize: 13 })
+  fireEvent.click(screen.getByRole('button', { name: 'done' }))
+  expect(screen.queryByRole('dialog', { name: 'Chart settings' })).toBeNull()
+})
+
+test('Escape in a menu of the enlarged chart closes the menu, not the chart', () => {
+  render(<ScanGrid rows={rows(2)} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Enlarge S0 chart' }))
+  const big = within(screen.getByRole('dialog', { name: 'S0 chart' }))
+  fireEvent.click(big.getByRole('button', { name: 'Chart type: Candles' }))
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+  expect(screen.queryByRole('menu', { name: 'Chart type' })).toBeNull()
+  expect(screen.getByRole('dialog', { name: 'S0 chart' })).toBeTruthy()
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+  expect(screen.queryByRole('dialog', { name: 'S0 chart' })).toBeNull()
+})
+
+test('small cards, too narrow for stats, ask for none', () => {
+  render(<ScanGrid rows={rows(2)} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Small' }))
+  statsAsked.clear()
+  fireEvent.click(screen.getByRole('button', { name: 'Weekly' }))
+  expect([...statsAsked]).toEqual([])
 })

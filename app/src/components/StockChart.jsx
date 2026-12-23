@@ -132,6 +132,7 @@ import { attachDragStartFollow } from './chart/dragStartFollow'
 import EarningsMarkerPopover from './chart/EarningsMarkerPopover'
 import IpoFirstTradeTag from './chart/IpoFirstTradeTag'
 import { createEarningsBadgePrimitive } from './chart/earningsBadgePrimitive'
+import { badgeScale } from './chart/badgeScale'
 import { ThinVolumeSeries } from './chart/thinVolumeSeries'
 import PatternOverlay from './chart/PatternOverlay'
 import ChartIqOverlay from './chart/chartIq/ChartIqOverlay'
@@ -6768,12 +6769,21 @@ function StockChartBody({
   const [extTagInline, setExtTagInline] = useState(true)
   useEffect(() => {
     const chart = chartRef.current
-    if (!chartReady || !chart) return
-    let w = 0
-    try { w = chart.timeScale().width() || 0 } catch { w = 0 }
-    if (!w) return                       // mid-swap: keep the current choice
-    const next = w >= SESSION_TAG_INLINE_MIN_PLOT_W
-    setExtTagInline((prev) => (prev === next ? prev : next))
+    if (!chartReady || !chart) return undefined
+    const read = () => {
+      let w = 0
+      try { w = chart.timeScale().width() || 0 } catch { w = 0 }
+      if (!w) return                       // mid-swap: keep the current choice
+      const next = w >= SESSION_TAG_INLINE_MIN_PLOT_W
+      setExtTagInline((prev) => (prev === next ? prev : next))
+    }
+    read()
+    // (2026-12-22) and on the chart's own resize: `overlayBounds` moves only while an index pane is up, so a breadth or
+    // Multi Chart card that changed size kept the layout of the size it was born at (the word cut off on wide cards, over
+    // the newest candles on narrow ones).
+    let ts = null
+    try { ts = chart.timeScale(); ts.subscribeSizeChange(read) } catch { return undefined }
+    return () => { try { ts.unsubscribeSizeChange(read) } catch { /* chart gone */ } }
   }, [chartReady, overlayBounds])
 
   // ── Today-pack: keep today's whole-market developing bar warm ─────────────
@@ -8746,10 +8756,11 @@ function StockChartBody({
         // badge WOULD occupy — pinned to the right edge, bottom row of the price pane
         // (mirrors earningsBadgePrimitive: x = plotW - w/2 - 4, rowTop = paneH - 6 - h)
         // — so the button sits identically whether or not a symbol has earnings.
-        const PILL_W = 20, PILL_H = 17, ROW_BOTTOM = 6
         let paneH = contH
         try { const panes = chart.panes?.(); if (panes && panes[0]?.getHeight) paneH = panes[0].getHeight() } catch { /* */ }
         const plotW = contW - axisW
+        const k = badgeScale(plotW, paneH)
+        const PILL_W = 20 * k, PILL_H = 17 * k, ROW_BOTTOM = 6 * k
         left = (plotW - PILL_W / 2 - 4) - BTN / 2
         top = (paneH - ROW_BOTTOM - PILL_H) - BTN - GAP
       }
@@ -11712,13 +11723,15 @@ function StockChartBody({
     if (!sessionTagsActive || !__heavy.filteredBars?.length) return null
     const effUp = boldCandles ? mbUp : modelBookLook ? BOLD_UP : cs.candles.upColor
     const effDown = boldCandles ? mbDown : modelBookLook ? BOLD_DOWN : cs.candles.downColor
-    return computeSessionTagLines({
+    const lines = computeSessionTagLines({
       rthBars: __heavy.filteredBars, extTitle: _extTagWord, extPrice,
       upColor: effUp, downColor: effDown, extColor: SESSION_EXT_COLOR,
     })
+    // A sheet's small card (compactAxes) has no room for the ext price and its word beside the close: the close alone.
+    return compactAxes && !extTagInline ? lines.filter((l) => l._sessionTag !== 'ext') : lines
   }
   const sessionTagLines = useMemo(() => _sessionTagLinesFor(sessionExtPrice),
-    [sessionTagsActive, filteredBars, _extTagWord, sessionExtPrice, boldCandles, modelBookLook, cs.candles.upColor, cs.candles.downColor])  // eslint-disable-line react-hooks/exhaustive-deps
+    [sessionTagsActive, filteredBars, _extTagWord, sessionExtPrice, compactAxes, extTagInline, boldCandles, modelBookLook, cs.candles.upColor, cs.candles.downColor])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Intraday (1m..1h) version of the Pre/Post tag. ONE tag only, by owner request:
   // during pre/post the price scale carries just the orange Pre/Post price — no
@@ -23221,7 +23234,8 @@ function StockChartBody({
             userSelect: 'none',
           }}
         >
-          {_extTagWord}
+          {/* the box is as wide as the price label under it: "Overnight" does not fit in it */}
+          {_extTagWord === 'Overnight' ? 'Night' : _extTagWord}
         </div>
       )}
       {/* ── Dark Pool volume profile bars — uses series.priceToCoordinate() to
