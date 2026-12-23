@@ -48,6 +48,8 @@ export const MIGRATED = {
  *  one `setHours`: the "Ends today" expiry it WRITES (behaviour, not text; see its own comment). */
 export const DATE_MIGRATED = {
   'components/mobile/stockPageModel.js': 0,
+  'components/research/sections/NewsSection.jsx': 0,
+  'utils/timeAgo.js': 0,
   'pages/charts/mobile/MobileAlertSheet.jsx': 0,
   'pages/charts/widgets/newsFeedModel.js': 0,
   'pages/today/Today.jsx': 0,
