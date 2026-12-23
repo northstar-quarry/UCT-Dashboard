@@ -4,11 +4,8 @@
  * ⭐ Since wave 13 lane 13H-2 the engine is `../notebook/BarReplay.jsx` — the one replay
  * engine, generalised from this file so a note chart's "what happened next" could reuse it
  * rather than grow a second one. What stays here is only what is particular to a TRADE: the
- * window around entry..exit, the entry/exit markers, and the running P&L. The invariants that
- * made this its own chart are BarReplay's now and unchanged: its own lightweight-charts
- * instance, NEVER a mode of StockChart (whose single-writer invariant a replay writer would
- * break — `singleWriterIndex.test.js`), created on open, destroyed on close, bars from the same
- * `/api/bars` rail.
+ * window around entry..exit, the entry/exit markers, and the running P&L. Since 2026-12-22 the chart is the
+ * member's main chart, fed the bars revealed so far (BarReplay, ReplayChart); bars come from the same `/api/bars` rail.
  *
  * Timeframe: 5-minute bars when the hold is short and recent enough for the intraday window to
  * cover it, else daily — stated in the header, never silently substituted. Entry/exit markers
@@ -16,7 +13,7 @@
  * (side-aware), realized at exit.
  */
 
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import BarReplay, { barTs } from '../notebook/BarReplay'
 import { money, moneySigned } from '../../../../lib/journal-2-0'
 
@@ -109,6 +106,7 @@ export default function TradeReplay({ trade, onClose }) {
     return { label, value: `${moneySigned(pnl)}${done ? ' realized' : ''}`, tone: pnl >= 0 ? 'pos' : 'neg' }
   }, [indexAt, entryTs, exitTs, trade.side, trade.exitPrice, trade.entryPrice, trade.shares])
 
+  const moments = useMemo(() => [entryTs, exitTs], [entryTs, exitTs])
   const priceLines = [{ price: trade.entryPrice, color: '#c9a84c', title: 'entry' }]
   if (trade.exitPrice != null) priceLines.push({ price: trade.exitPrice, color: '#8a8a8a', title: 'exit' })
 
@@ -122,6 +120,7 @@ export default function TradeReplay({ trade, onClose }) {
       priceLines={priceLines}
       markersAt={markersAt}
       statusAt={statusAt}
+      moments={moments}
       autoplay
       onClose={onClose}
     />

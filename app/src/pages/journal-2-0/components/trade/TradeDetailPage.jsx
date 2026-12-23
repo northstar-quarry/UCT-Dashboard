@@ -34,7 +34,6 @@ import { renderTradeCardPng } from '../../lib/tradeCardPng'
 import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
 import { outcomeModel, buildTradeMarkers, neighborIds } from './tradePageModel'
 import TradeScreenshots from './TradeScreenshots'
-import TradeReplay from './TradeReplay'
 import AdherenceChecklist from './AdherenceChecklist'
 import TagSuggestions from './TagSuggestions'
 import useTagSuggestions from '../../hooks/useTagSuggestions'
@@ -79,6 +78,8 @@ const ChartPane = lazyChunk(() => import('../../../../components/chart/pane/Char
 // trade page's own graph is unchanged with the feature dark.
 const PlanGradeCard = lazyChunk(() => import('./PlanGradeCard'))
 // Wave 13 lane 13I-2: before and after (dark behind notebook_visual_playbook_enabled).
+// Loaded when Replay is pressed: it carries the main chart's settings reader.
+const TradeReplay = lazyChunk(() => import('./TradeReplay'))
 const TradeBeforeAfter = lazyChunk(() => import('./TradeBeforeAfter'))
 
 // Exit-efficiency honest-state copy. EFFICIENCY_TITLE = the pending default
@@ -157,7 +158,7 @@ function ReplayButton({ trade }) {
       >
         ▶ Replay
       </button>
-      {open && <TradeReplay trade={trade} onClose={() => setOpen(false)} />}
+      {open && <Suspense fallback={null}><TradeReplay trade={trade} onClose={() => setOpen(false)} /></Suspense>}
     </>
   )
 }

@@ -20,6 +20,7 @@
  *   priceLines [{price, color, title}] fixed horizontal lines (entry/exit, plan levels)
  *   markersAt(idx, bars) -> markers    what to mark once playback has revealed `idx` bars
  *   statusAt(idx, bars) -> {label, value, tone}   the status row (tone: 'pos' | 'neg' | null)
+ *   moments [unix s]                   when the replayed thing happened (a trade's entry and exit)
  *   autoplay                           start playing on open (TradeReplay) or wait (a note)
  *
  * LANE FIN-A11Y (review R4, I-4): the window is the shared `Sheet`, not a hand-built
@@ -33,6 +34,9 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../../components/mobile/Sheet'
 import UIcon from '../../../../components/ui/UIcon'
+import useChartSurfaceSettings from '../../../../components/chart/pane/useChartSurfaceSettings'
+import { drawnInRth, isRthBar } from '../../../../components/chart/barTime'
+import { resolveShowExtended } from '../../../../utils/viewSession'
 import { lazyLeaf } from '../../lib/lazyChunk'
 import styles from './BarReplay.module.css'
 
@@ -67,8 +71,9 @@ const accentColor = () => (typeof window !== 'undefined'
 
 export default function BarReplay({
   symbol, tf, title, tfNote, windowBars, priceLines = [], markersAt = null, statusAt = null,
-  autoplay = true, onClose,
+  autoplay = true, moments = null, onClose,
 }) {
+  const [all, setAll] = useState(null)       // every bar the rail answered
   const [bars, setBars] = useState(null)
   const [startIdx, setStartIdx] = useState(0)
   const [error, setError] = useState(null)
@@ -83,27 +88,57 @@ export default function BarReplay({
   const linesKey = JSON.stringify(priceLines || [])
   const [lead, setLead] = useState([])       // the bars before the window (WARMUP)
 
+  // ⛔ THE STEPS ARE THE BARS THE CHART DRAWS. On a regular-hours chart the after-hours bars are not drawn, so a replay
+  // that kept them stepped through hours of nothing (seen 2026-12-22, a 5-minute replay from the close). The member's own
+  // hours setting decides, live (their RTH / EXT switch is in the replay's header), unless the trade itself was made
+  // outside regular hours: then its bars must show.
+  const { canvasCs } = useChartSurfaceSettings()
+  const outside = tf !== 'D' && tf !== 'W' && tf !== 'M' && (moments || []).some((s) => Number.isFinite(s) && !isRthBar(s))
+  const extended = outside || resolveShowExtended(canvasCs, null)
+  const extendedRef = useRef(extended)
+  extendedRef.current = extended
+
+  // Cut the window out of the bars the chart draws, and set the position WITH them, in one render. `keepAt` (a bar time)
+  // holds the member's place when the hours change under a running replay.
+  const place = (rows, keepAt = null) => {
+    const drawn = extendedRef.current ? rows : rows.filter(drawnInRth)
+    const w = windowRef.current ? windowRef.current(drawn) : { bars: drawn, startIdx: 0 }
+    if (w?.error) { setError(w.error); return }
+    const start = Math.max(0, Math.min(w.startIdx || 0, w.bars.length))
+    const at = w.bars.length ? drawn.indexOf(w.bars[0]) : 0
+    setError(null)
+    setStartIdx(start)
+    setIdx(keepAt == null ? start : Math.max(start, w.bars.filter((b) => barTs(b.t) <= keepAt).length))
+    setLead(at > 0 ? drawn.slice(Math.max(0, at - WARMUP), at) : [])
+    setBars(w.bars)
+  }
+  const placeRef = useRef(place)
+  placeRef.current = place
+  const nowAtRef = useRef(null)
+  nowAtRef.current = bars && idx > 0 ? barTs(bars[idx - 1].t) : null
+  const placedForRef = useRef(null)
+  useEffect(() => {
+    if (!all || placedForRef.current === extended) return
+    placedForRef.current = extended
+    placeRef.current(all, nowAtRef.current)
+  }, [all, extended])
+
   // ── Fetch + window the bars ─────────────────────────────────────────────
   useEffect(() => {
     let dead = false
     fetcher(`/api/bars/${encodeURIComponent(symbol)}?tf=${tf}&bars=5000`)
       .then((d) => {
         if (dead) return
-        const all = Array.isArray(d?.bars) ? d.bars : []
-        const w = windowRef.current ? windowRef.current(all) : { bars: all, startIdx: 0 }
-        if (w?.error) { setError(w.error); return }
+        const rows = Array.isArray(d?.bars) ? d.bars : []
         // ⛔ (2026-12-21) The position is set WITH the bars, in one render. It used to be set by the chart effect
         // below, a passive effect that ran a commit later: in between, the controls were live at idx 0 (the caller's
         // status already read "At the note"), and a Step pressed in that gap was then overwritten by the effect's
         // setIdx(startIdx). ChartPlanPanel.asOfDay.test.jsx lost its step that way in loaded full-suite runs
         // (49175754772, 48422326410), at different pinned hours: a race, not the clock.
-        const start = Math.max(0, Math.min(w.startIdx || 0, w.bars.length))
-        setStartIdx(start)
-        setIdx(start)
-        const at = w.bars.length ? all.indexOf(w.bars[0]) : 0
-        setLead(at > 0 ? all.slice(Math.max(0, at - WARMUP), at) : [])
+        placedForRef.current = extendedRef.current
+        placeRef.current(rows)
         setPlaying(!!autoplay && !reducedMotion())
-        setBars(w.bars)
+        setAll(rows)
       })
       .catch(() => { if (!dead) setError('Couldn’t load bars.') })
     return () => { dead = true }
@@ -154,7 +189,7 @@ export default function BarReplay({
         <div className={styles.chart}>
           {shown?.length > 0 && (
             <Suspense fallback={null}>
-              <ReplayChart symbol={symbol} tf={tf} bars={shown} visibleBars={Math.max(40, Math.min(bars.length, 160))} markers={marks} priceLines={lines} />
+              <ReplayChart symbol={symbol} tf={tf} bars={shown} extended={outside ? true : null} visibleBars={Math.max(40, Math.min(bars.length, 160))} markers={marks} priceLines={lines} />
             </Suspense>
           )}
         </div>

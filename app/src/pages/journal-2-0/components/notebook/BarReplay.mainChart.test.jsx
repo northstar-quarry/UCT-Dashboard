@@ -6,6 +6,9 @@ import { render, screen, fireEvent } from '@testing-library/react'
 const pane = vi.hoisted(() => ({ props: null }))
 vi.mock('../../../../components/chart/pane/ChartPane', () => ({ default: (props) => { pane.props = props; return <div data-testid="pane" /> } }))
 
+const main = vi.hoisted(() => ({ ext: true }))
+vi.mock('../../../../components/chart/pane/useChartSurfaceSettings', () => ({ default: () => ({ canvasCs: { extendedHoursShading: main.ext } }) }))
+
 import BarReplay from './BarReplay'
 
 const ALL = Array.from({ length: 600 }, (_, i) => ({ t: 1700000000 + i * 86400, o: 10, h: 11, l: 9, c: 10, v: 5 }))
@@ -13,6 +16,7 @@ const show = (props = {}) => render(<BarReplay symbol="NVDA" tf="D" title="NVDA 
   windowBars={(all) => ({ bars: all.slice(500, 520), startIdx: 3 })} {...props} />)
 beforeEach(() => {
   pane.props = null
+  main.ext = true
   document.documentElement.style.setProperty('--accent', '#7a5c16')
   global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ bars: ALL }) }))
 })
@@ -41,5 +45,43 @@ describe('the replay chart', () => {
     show({ priceLines: [{ price: 100, title: 'stop', color: '#ef4444' }, { price: 90, title: 'entry' }, { price: null }] })
     await screen.findByTestId('pane')
     expect(pane.props.stockChartProps.priceLines.map((l) => [l.title, l.color])).toEqual([['stop', '#ef4444'], ['entry', '#7a5c16']])
+  })
+})
+
+describe('intraday: the steps are the bars the chart draws', () => {
+  // Wed 2026-12-16, 5-minute bars 15:50 to 16:20 New York, then Thu 09:30 and 09:35
+  const at = (iso) => Date.parse(`${iso}-05:00`) / 1000
+  const times = ['2026-12-16T15:50:00', '2026-12-16T15:55:00', '2026-12-16T16:00:00', '2026-12-16T16:05:00', '2026-12-17T09:30:00', '2026-12-17T09:35:00'].map(at)
+  const five = (props) => {
+    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ bars: times.map((t) => ({ t, o: 1, h: 1, l: 1, c: 1, v: 1 })) }) }))
+    return show({ tf: '5', windowBars: (all) => ({ bars: all, startIdx: 2 }), ...props })
+  }
+  const drawn = () => pane.props.stockChartProps.barsOverride.map((b) => b.t)
+  const step = () => fireEvent.click(screen.getByRole('button', { name: 'Step forward one bar' }))
+
+  it('on a regular-hours chart a step from the close is the next open, never a hidden after-hours bar', async () => {
+    main.ext = false
+    five(); await screen.findByTestId('pane')
+    expect(drawn()).toEqual(times.slice(0, 2))
+    step()
+    expect(drawn().at(-1)).toBe(at('2026-12-17T09:30:00'))
+    expect(pane.props.stockChartProps.forceExtendedHours).toBeNull()
+  })
+
+  it('on an extended-hours chart it steps through them; switching to regular hours keeps the place', async () => {
+    const view = five(); await screen.findByTestId('pane')
+    step(); step(); step()
+    expect(drawn().at(-1)).toBe(at('2026-12-17T09:30:00'))
+    main.ext = false
+    view.rerender(<BarReplay symbol="NVDA" tf="5" title="NVDA replay" autoplay={false} onClose={() => {}} windowBars={(all) => ({ bars: all, startIdx: 2 })} />)
+    expect(drawn()).toEqual([times[0], times[1], times[4]])
+  })
+
+  it('a trade made after hours shows its after-hours bars whatever the setting', async () => {
+    main.ext = false
+    five({ moments: [at('2026-12-16T16:05:00'), at('2026-12-17T09:35:00')] }); await screen.findByTestId('pane')
+    step()
+    expect(drawn().at(-1)).toBe(at('2026-12-16T16:00:00'))
+    expect(pane.props.stockChartProps.forceExtendedHours).toBe(true)
   })
 })

@@ -11,11 +11,12 @@ import ChartPane from '../../../../components/chart/pane/ChartPane'
 
 const NO_MARKS = []
 
-export default function ReplayChart({ symbol, tf, bars, visibleBars, markers = null, priceLines = null }) {
+export default function ReplayChart({ symbol, tf, bars, visibleBars, extended = null, markers = null, priceLines = null }) {
   const tfCodes = useMemo(() => [tf], [tf])
   const stockChartProps = useMemo(() => ({
     height: '100%',
     barsOverride: bars,
+    forceExtendedHours: extended,   // BarReplay steps exactly the bars this draws (its `extended`)
     visibleBarsOverride: visibleBars,
     rightPadBars: 4,
     liveUpdates: false,
@@ -31,7 +32,7 @@ export default function ReplayChart({ symbol, tf, bars, visibleBars, markers = n
     annotations: NO_MARKS,        // never the member's later drawings on this ticker
     markers,
     priceLines,
-  }), [bars, visibleBars, markers, priceLines])
+  }), [bars, visibleBars, extended, markers, priceLines])
   return (
     <ChartPane sym={symbol} tf={tf} tfCodes={tfCodes} density="full" stored={null} liveFacts={false}
       stockChartProps={stockChartProps} />
