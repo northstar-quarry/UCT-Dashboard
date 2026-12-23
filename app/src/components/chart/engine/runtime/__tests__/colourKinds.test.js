@@ -67,7 +67,8 @@ describe('a name of the script\'s own is what the script gave it', () => {
     const shown = paintColoursFor(paint, 'i', new Map(Object.entries(r.cols).map(([k, v]) => [bindingKey('i', k), v])), BARS.length)
     const first = BARS.findIndex((b) => b.c > b.o)
     expect(shown.map((c) => (c === null || c.length === 9 && c.endsWith('00') ? null : c.toUpperCase().slice(0, 7)))).toEqual(BARS.map((_, i) => (i >= first ? '#00FF00' : null)))
-    expect(paste(src('close'), { bars: BARS }).declined || {}).toMatchObject({ code: 'runtime:colour' })
+    // a number, and a colour in one line with a number in another
+    for (const other of ['close', 'lime : c[1]\nc := close < 1 ? close']) expect(paste(src(other), { bars: BARS }).ok, other).toBe(false)
   })
 })
 
