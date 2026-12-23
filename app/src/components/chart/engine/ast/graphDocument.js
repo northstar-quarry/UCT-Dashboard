@@ -77,6 +77,11 @@ export function documentBytes(definition) {
  */
 function tagFromManifest(trees, manifest, scanPlot) {
   const placed = new Set()
+  // ⭐ Locators come in the order the tree is walked, so one mostly repeats the steps of the one before it: the walk
+  // starts where the two part (a third of one script's whole check went into walking the same steps again, 2026-12-23).
+  let lastKey = null
+  let lastSteps = []
+  let nodes = [] // nodes[i]: where the last locator stood after i steps
   for (const [pid, entry] of Object.entries(manifest)) {
     const locators = Array.isArray(entry.locators) ? entry.locators : []
     if (!locators.length) continue
@@ -84,7 +89,6 @@ function tagFromManifest(trees, manifest, scanPlot) {
     let ok = true
     for (const loc of locators) {
       const key = loc.treeIndex === null || loc.treeIndex === undefined ? scanPlot : loc.treeIndex
-      let node = trees[key]
       const all = Array.isArray(loc.astPath) ? loc.astPath : []
       // ⭐ 2026-09-26 — THE OFFSET-NODE SHAPE. A locator ending in `'value'` addresses
       // an offset node's own bare bar count (a plot displacement or a pivot's
@@ -94,15 +98,21 @@ function tagFromManifest(trees, manifest, scanPlot) {
       // for being an offset below. `compute_graph.locator_for_ast_path` does the same.
       const endsAtShift = all.length > 0 && all[all.length - 1] === 'value'
       const steps = endsAtShift ? all.slice(0, -1) : all
-      for (const step of steps) {
+      let at = 0
+      if (key === lastKey) {
+        const shared = Math.min(steps.length, lastSteps.length, nodes.length - 1)
+        while (at < shared && steps[at] === lastSteps[at]) at += 1
+      } else nodes = [trees[key]]
+      nodes.length = at + 1
+      lastKey = key
+      lastSteps = steps
+      let node = nodes[at]
+      for (; at < steps.length; at += 1) {
+        const step = steps[at]
         if (node === undefined || node === null) { node = undefined; break }
-        if (typeof step === 'number') {
-          if (!Array.isArray(node)) { node = undefined; break }
-          node = node[step]
-        } else {
-          if (!isPlainObject(node)) { node = undefined; break }
-          node = node[step]
-        }
+        if (typeof step === 'number' ? !Array.isArray(node) : !isPlainObject(node)) { node = undefined; break }
+        node = node[step]
+        nodes.push(node)
       }
       if (!isPlainObject(node) || node.type !== (endsAtShift ? 'offset' : 'num')) { ok = false; break }
       found.push(node)

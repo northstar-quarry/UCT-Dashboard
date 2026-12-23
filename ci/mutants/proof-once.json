@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "the checks of a translated document, each made once: a printed formula is proved by one walk, the budget class is asked once, a setting's places are walked from where the last one parted.",
+ "mutants": [
+  {
+   "id": "PO-1",
+   "mutant": "two numbers are the same whatever their value",
+   "file": "app/src/components/chart/engine/ast/parse.js",
+   "from": "      if (x !== y) return false\n      continue",
+   "to": "      continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⭐ agrees with the hashes"
+  },
+  {
+   "id": "PO-2",
+   "mutant": "an argument more goes unseen",
+   "file": "app/src/components/chart/engine/ast/parse.js",
+   "from": "    if (names.length !== Object.keys(y).length) return false\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⛔ another operator"
+  },
+  {
+   "id": "PO-3",
+   "mutant": "minus zero is zero",
+   "file": "app/src/components/chart/engine/ast/parse.js",
+   "from": "(x === 0 && y === 0 && !Object.is(x, y))",
+   "to": "false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⛔ it never says"
+  },
+  {
+   "id": "PO-4",
+   "mutant": "a tree that is not canonical is compared all the same",
+   "file": "app/src/components/chart/engine/ast/parse.js",
+   "from": "  assertCanonical(a)\n  const stack = [a, b]",
+   "to": "  const stack = [a, b]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⛔ it never says"
+  },
+  {
+   "id": "PO-5",
+   "mutant": "the budget class is asked once per plot",
+   "file": "app/src/components/chart/engine/nativeRegistry.js",
+   "from": "if (!docBudget) docBudget = { is: documentBudget(def.compute) }",
+   "to": "docBudget = { is: documentBudget(def.compute) }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⭐ the budget class is asked once"
+  },
+  {
+   "id": "PO-6",
+   "mutant": "the walk starts where the last one ended, whatever the steps",
+   "file": "app/src/components/chart/engine/ast/graphDocument.js",
+   "from": "while (at < shared && steps[at] === lastSteps[at]) at += 1",
+   "to": "at = shared",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⭐ neighbours, another tree"
+  },
+  {
+   "id": "PO-7",
+   "mutant": "the walk goes on in the tree of the last one",
+   "file": "app/src/components/chart/engine/ast/graphDocument.js",
+   "from": "      if (key === lastKey) {",
+   "to": "      if (nodes.length) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⭐ neighbours, another tree"
+  },
+  {
+   "id": "PO-8",
+   "mutant": "a walk that ended early counts as walked",
+   "file": "app/src/components/chart/engine/ast/graphDocument.js",
+   "from": "Math.min(steps.length, lastSteps.length, nodes.length - 1)",
+   "to": "Math.min(steps.length, lastSteps.length)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/proofOnce.test.js",
+   "expectRed": "⛔ a setting with one place that does not exist"
+  },
+  {
+   "id": "PO-9",
+   "mutant": "a kept read is served whatever fields it was kept under",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "now.serves.set(was, known = sameKeptFields(r, was, false))",
+   "to": "now.serves.set(was, known = true)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/keptReads.test.js",
+   "expectRed": "⭐⛔ every field a Resolver has is in the key"
+  }
+ ]
+}
