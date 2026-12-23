@@ -63,6 +63,7 @@ import { hostKnownDivergenceOf } from '../../engine/hostKnownDivergence'
 import { heldWithholdsOf, heldWithholdSentence, heldDrawingsNote, objectFamiliesOf, HELD_DIVERGENCE_GUARD,
   HELD_WITHHOLDS_STAMP, heldWithholdsStamp, heldRefusalReason } from '../../engine/heldWithholds'
 import { hostLaneCostOf } from '../../engine/hostLaneCost'
+import { blockRunsGateReadsBars } from '../../engine/blockRuns'
 import { sameDrawnSurface } from './costRoute'
 import { readsAsPercent, withPercentRead } from './declaredFormat'
 import { objectLossNote, RUN_HALF_DRAWING_SENTENCE } from '../../engine/ast/objectLoss'
@@ -2164,13 +2165,19 @@ function withOversizeKeep(answer, { source, id, name, t, no }) {
 function routeByCost({ host, source, id, name, t, no }) {
   if (!runtimePaneEnabled()) return host
   const cost = hostLaneCostOf(host.definition)
-  if (!cost.over) return host
+  // ⭐⭐ ENGINE 133 — …OR WHEN ITS CALLS SIT IN CODE THAT SKIPS BARS (`engine/blockRuns.js`). The formula lane refuses each
+  // such plot on every chart whose bars skip its block (`pine:block`), and the per-bar run counts the call as
+  // TradingView does (docs/pine/evidence/2026-12-22-history-per-run). ⚰️ `hist-check-9` drew 10 of its 17 plots.
+  const skips = blockRunsGateReadsBars(host.definition)
+  if (!cost.over && !skips) return host
   // ⛔ The refusal `runtimeLaneDefinition` builds on a decline is never read (the host answer stands),
   // so it carries no guard of its own: a code nobody can be shown is not minted. (A HELD refusal, below, is read.)
   const { heldFull, ...run } = runtimeLaneDefinition({
     source, id, name, t, no, routed: false, hostGuard: null, keepHeldFull: true,
-    hostReason: `its formula lane would hold the chart for about ${cost.stepsPerBar} steps a bar`,
-    drawnBecause: 'because drawn as formulas it would hold the chart for a noticeable time on every update',
+    hostReason: cost.over ? `its formula lane would hold the chart for about ${cost.stepsPerBar} steps a bar`
+      : 'one of its calculations sits in code that runs on some bars only',
+    drawnBecause: cost.over ? 'because drawn as formulas it would hold the chart for a noticeable time on every update'
+      : 'because one of its calculations sits in code that runs on some bars only, and is counted over those bars',
   }) || {}
   // ⭐⭐ e89 — A HELD WITHHOLD NEVER DECIDES THE LANE. Whether the script moves is decided WITHOUT the list (`heldFull`:
   // the run with its held withholds ignored, the picture the host document is compared with); once it moves, the list

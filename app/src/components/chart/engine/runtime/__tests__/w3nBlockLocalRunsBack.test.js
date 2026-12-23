@@ -14,11 +14,11 @@ import path from 'node:path'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 
 const REPO = path.resolve(process.cwd(), '..')
 const CAP = (sym) => JSON.parse(fs.readFileSync(path.join(REPO,
   `tests/fixtures/vendor/harness/vw-w3n-draw-block-history-d-${sym}-1d-2026-11-15.json`), 'utf8'))
-const R4 = 'runtime:conditional-history'
 const T = 120000
 const nn = (y) => (y == null || Number.isNaN(y) ? null : y)
 const close = (a, b) => (a === null || b === null ? a === b : Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)))
@@ -67,42 +67,53 @@ describe('W3N-D1d — a block local\'s [1] is the previous RUN, on every bar of 
   })
 })
 
-describe('W3N-D1d — only the shape witnessed; every other keeps its refusal by name', () => {
+describe('W3N-D1d — k BARS back, a skipped bar holding the last run\'s value: any k, any local, both builds', () => {
   const cap = CAP('rddt')
-  const bars = barsOf(cap.bars.rows).slice(0, 120)
-  const SRC = (...lines) => ['//@version=6', 'indicator("t", overlay = true)', ...lines].join('\n')
-  const refusal = (...lines) => run(SRC(...lines), bars, true).refused || null
-  // ⛔ TradingView reads k BARS back (a skipped bar carries the last run's value). Served at the captured offsets only
-  // (`condHistoryClaims.json`, graded by condHistoryClaims.test.js); any other is refused by name
-  it.each([11, 13, 64])('x[%i] is refused by name in the drawing build, and never answered with the k-th run back in the plot build', (k) => {
+  const bars = barsOf(cap.bars.rows)
+  const UP = bars.map((b) => b.c > b.o)
+  const SRC = (...lines) => ['//@version=6', 'indicator("t", overlay = true, max_labels_count = 500)', ...lines].join('\n')
+  const back = (x, k, ran = UP) => { let last = NaN; const held = x.map((v, i) => { if (ran[i]) last = v; return last }); return x.map((_, i) => (ran[i] && i >= k ? held[i - k] : NaN)) }
+  const cl2 = bars.map((b) => b.c * 2)
+  // ⭐ (engine 133) ⚰️ every offset past 10, and every local below, was refused by name: the rule is captured for any of them
+  // (`hist-check-1` … `-8`; k = 0 … 64 in `historyPerRun.test.js`)
+  it.each([11, 13, 64])('x[%i], in both builds', (k) => {
     const body = ['float p = na', 'if close > open', '    x = close * 2', `    p := x[${k}]`, 'plot(p)']
-    expect(refusal(...body)).toBe(R4)
-    let out
-    try { out = run(SRC(...body), bars, false) } catch (e) { out = { stopped: e.message } }
-    expect(out.refused || out.stopped, JSON.stringify(out).slice(0, 200)).toBeTruthy()
+    const want = back(cl2, k)
+    for (const draws of [true, false]) {
+      const got = run(SRC(...body), bars, draws)
+      expect(got.refused, got.why).toBeUndefined()
+      expect(offBars(want, got.plot).slice(0, 3)).toEqual([])
+    }
+    expect(offBars(cl2.map((_, i) => (UP[i] && i >= k ? cl2[i - k] : NaN)), want).length, 'the chart\'s own bar would be another number').toBeGreaterThan(100)
   })
+  const sma3 = perRun('ta.sma(close, 3)', UP, bars)
+  const hi3 = perRun('ta.highest(close, 3)', UP, bars)
   it.each([
-    ['read in a nested block', ['if close > open', '    x = close * 2', '    if volume > 0', '        label.new(bar_index, x[1], "x")']],
-    ['read in one arm of ?:', ['if close > open', '    x = close * 2', '    label.new(bar_index, high > low ? x[1] : na, "x")']],
-    ['a local carrying its own history', ['if close > open', '    x = ta.highest(close, 3)', '    label.new(bar_index, x[1], "x")']],
-    // `ta.sma` alone IS served per run here, so only this gate refuses its `[1]` (no capture shows the two together)
-    ['a local carrying a history this lane serves', ['if close > open', '    x = ta.sma(close, 3)', '    label.new(bar_index, x[1], "x")']],
-    // the one shape only the history gate stops: the local is built from ANOTHER local's `[1]`, which this reader serves
-    ['a local built from another local\'s previous run', ['if close > open', '    w = close * 2', '    x = w[1] + 1', '    label.new(bar_index, x[1], "x")']],
-    ['a bool local', ['if close > open', '    x = close > 1', '    label.new(bar_index, x[1] ? 1 : 0, "x")']],
-  ])('%s refuses runtime:conditional-history', (_n, body) => {
-    expect(refusal(...body)).toBe(R4)
+    ['read in a nested block', ['if close > open', '    x = close * 2', '    if volume > 0', '        label.new(bar_index, x[1], "x")'], back(cl2, 1)],
+    ['read in one arm of ?:', ['if close > open', '    x = close * 2', '    label.new(bar_index, high > low ? x[1] : na, "x")'], back(cl2, 1)],
+    ['a local carrying its own history', ['if close > open', '    x = ta.highest(close, 3)', '    label.new(bar_index, x[1], "x")'], back(hi3, 1)],
+    ['a local carrying an average', ['if close > open', '    x = ta.sma(close, 3)', '    label.new(bar_index, x[1], "x")'], back(sma3, 1)],
+    ['a local built from another local\'s past', ['if close > open', '    w = close * 2', '    x = w[1] + 1', '    label.new(bar_index, x[1], "x")'], back(back(cl2, 1).map((v) => v + 1), 1)],
+    // (off the listing, whether a run came before the first one is not known: blank)
+    ['a bool local', ['if close > open', '    x = close > 1', '    label.new(bar_index, x[1] ? 1 : 0, "x")'], UP.map((u, i) => (u ? (i > UP.indexOf(true) ? 1 : NaN) : NaN))],
+  ])('%s: every label', (_n, body, want) => {
+    const got = run(SRC(...body, 'plot(close)').replace(/, "x"\)/, ', str.tostring(bar_index))'), bars, true)
+    expect(got.refused, got.why).toBeUndefined()
+    expect(got.labels.length).toBeGreaterThan(100)
+    expect(got.labels.filter(([y, t]) => offBars([want[Number(t)]], [y]).length).slice(0, 3)).toEqual([])
   })
-  it('in one arm of ?: the plot build never answers it with a ring that steps only when the arm is taken', () => {
-    let out
-    try { out = run(SRC('float p = na', 'if close > open', '    x = close * 2', '    p := volume > 2e7 ? x[1] : na', 'plot(p)'), bars, false) } catch (e) { out = { stopped: e.message } }
-    expect(out.refused || out.stopped, JSON.stringify(out).slice(0, 200)).toBeTruthy()
+  it('in one arm of ?: in the plot build', () => {
+    const ran = bars.map((b, i) => UP[i] && b.v > 5e6)
+    const got = run(SRC('float p = na', 'if close > open', '    x = close * 2', '    p := volume > 5e6 ? x[1] : na', 'plot(p)'), bars, false)
+    expect(offBars(back(cl2, 1).map((v, i) => (ran[i] ? v : NaN)), got.plot).slice(0, 3)).toEqual([])
+    expect(ran.filter(Boolean).length).toBeGreaterThan(20)
+    expect(ran.filter((r, i) => !r && UP[i]).length).toBeGreaterThan(20)
   })
-  it('in a function body it is never answered with the previous run here: refused, or stopped by name as it runs', () => {
-    for (const objectsInRun of [false, true]) {
-      let out
-      try { out = run(SRC('f(c) =>', '    float p = na', '    if c', '        x = close * 2', '        p := x[1]', '    p', 'plot(f(close > open))'), bars, objectsInRun) } catch (e) { out = { stopped: e.message } }
-      expect(out.refused || out.stopped, `objectsInRun=${objectsInRun} ${JSON.stringify(out).slice(0, 200)}`).toBeTruthy()
+  it('in a function body: the call\'s own bars', () => {
+    for (const draws of [false, true]) {
+      const got = run(SRC('f(c) =>', '    float p = na', '    if c', '        x = close * 2', '        p := x[1]', '    p', 'plot(f(close > open))'), bars, draws)
+      expect(got.refused, got.why).toBeUndefined()
+      expect(offBars(back(cl2, 1), got.plot).slice(0, 3), `objectsInRun=${draws}`).toEqual([])
     }
   })
 })

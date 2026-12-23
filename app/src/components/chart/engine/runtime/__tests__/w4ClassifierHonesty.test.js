@@ -97,8 +97,8 @@ describe('B — a library member says it is a library member', () => {
   })
 
   it('⛔ a real missing builtin stays `undeclared`, with or without an import', () => {
-    expect(refusalOf(`${V5}${STATE}plot(ta.cog(x, 3))\n`).guard).toBe('runtime:call-undeclared-builtin-state')
-    expect(refusalOf(`${V5}${IMPORT}${STATE}plot(ta.cog(x, 3))\n`).guard).toBe('runtime:call-undeclared-builtin-state')
+    expect(refusalOf(`${V5}${STATE}plot(ta.nosuch(x, 3))\n`).guard).toBe('runtime:call-undeclared-builtin-state')
+    expect(refusalOf(`${V5}${IMPORT}${STATE}plot(ta.nosuch(x, 3))\n`).guard).toBe('runtime:call-undeclared-builtin-state')
     expect(refusalOf(`${V5}${STATE}plot(foo(x, 3))\n`).guard).toBe('runtime:call-undeclared-builtin-state')
   })
 })

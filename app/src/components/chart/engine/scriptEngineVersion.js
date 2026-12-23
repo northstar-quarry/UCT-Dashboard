@@ -700,10 +700,23 @@
  *  (`m.copy().get(0, 0)`), and a user function's result or untyped argument. (B) The operations that were missing: `mult`, `transpose`,
  *  `det`, `trace`, `rank`, `inv`, `pinv`, `diff`, `pow`, `median`, `mode`, `reverse`, `swap_rows`, `swap_columns`, `reshape`, `sort`,
  *  `concat`, `eigenvalues`, `eigenvectors`, `kron` and the `is_` questions. (C) `for row in m` / `for [i, row] in m`. (D) `na` cells, empty
- *  matrices, left-out arguments and defaults as read on TradingView. Three captures of 2026-12-22, `grid-check-1/2/3-rddt-1d`, every plot
+ *  matrices, left-out arguments and defaults as read on TradingView. Three captures of 2026-12-22, `grid-1/2/3-rddt-1d`, every plot
  *  MATCH; what none of them settles still stops by name (`runtime/matrices.js`, header). Rails: runtime/__tests__/matrixOperations.test.js,
  *  runtime/__tests__/collectionResults.test.js. */
-export const SCRIPT_ENGINE_VERSION = 132
+/** 133 = (pine/drawings-keep-with-ma-picker) RUNTIME LANE: HISTORY READ IN CODE THAT RUNS ON SOME BARS ONLY, in the plot build
+ *  and the drawing build, Pine v4 to v6. TradingView's rule, captured on nine readings (`hist-check-1` ... `-9`, NYSE:RDDT 1D):
+ *  a name's past is counted in BARS and a bar its code skipped carries the last value; averages, sums and extremes take the last
+ *  n RUNS; `ta.linreg` keeps n + 1 cells addressed by bar number; names of a function's body belong to the call, block-born
+ *  names to the block. Every `ta.*` but `ta.vwap(source)` and `ta.sar` follows it in an `if`, an arm of `?:`, a per-bar `switch`
+ *  and a function called in any of them, where the run used to stop by name. Also: `ta.variance`, `ta.mode`, one-argument
+ *  `ta.max` / `ta.min` and `ta.stdev(x, n, false)`; a drawing script that picks its average in a helper keeps its drawings; a
+ *  function called for its effect drops its own count of values; `math.round_to_mintick` of a run value in a script with no
+ *  drawing. HOST LANE: a drawing's settings are read as numbers, so a condition naming many no longer goes over the series cap
+ *  (all-chart-patterns lost 6 of 100 lines). MEMBER DOOR: a script the formula lane blanks part of because a block skips bars
+ *  (`pine:block`) is drawn bar by bar when the picture is the same (`hist-check-9`: 10 of 17 plots, now all). DRAWINGS: a v6 `box.new`
+ *  that names no colour is solid `#2962FF` with white text (`hist-check-3`; it was a 20% tint). MEMBERS: maps and matrices. Rails: runtime/__tests__/historyPerRun.test.js, held a second time by
+ *  perRunOracle.js; builder/memberPane/drawingOnlyScriptInputs.test.js. */
+export const SCRIPT_ENGINE_VERSION = 133
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

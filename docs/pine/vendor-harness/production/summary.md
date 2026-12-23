@@ -2,9 +2,9 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 569) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 117 graded on their trades, 0 broker run(s)
+Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 587) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 124 graded on their trades, 0 broker run(s)
 
-Graded at script engine **118**.
+Graded at script engine **133**.
 
 ```
 capture                                      symbol/tf        plots  verdict           first divergence / reason
@@ -25,6 +25,7 @@ vw-w4-arm-runs-rddt-1d-2026-11-16            NYSE:RDDT 1D     0      INCONCLUSIV
 vw-w4-arm-runs-spy-1d-2026-11-16             AMEX:SPY 1D      0      INCONCLUSIVE      capture failed validation: study is required; plotValues.fields must be ["time", ...study.plots ids in order] = ["time"]; plotValues.rows[0] must have 1 fields (+8508 more)
 vw-wsc-h2-change-offsets-block-rddt-1d-2026- NYSE:RDDT 1D     0      INCONCLUSIVE      capture failed validation: study is required; plotValues.fields must be ["time", ...study.plots ids in order] = ["time"]; plotValues.rows[0] must have 1 fields (+685 more)
 vw-wsc-h2-change-offsets-block-spy-1d-2026-1 AMEX:SPY 1D      0      INCONCLUSIVE      capture failed validation: study is required; plotValues.fields must be ["time", ...study.plots ids in order] = ["time"]; plotValues.rows[0] must have 1 fields (+8526 more)
+vw-wsc-h5-block-extremes-n-rddt-1d-2026-12-1 NYSE:RDDT 1D     0      INCONCLUSIVE      capture failed validation: study is required; plotValues.fields must be ["time", ...study.plots ids in order] = ["time"]; plotValues.rows[0] must have 1 fields (+685 more)
 vw-cross-whole-v4-rddt-1d-2026-12-12         NYSE:RDDT 1D     0      INCONCLUSIVE      capture failed validation: study is required; plotValues.fields must be ["time", ...study.plots ids in order] = ["time"]; plotValues.rows[0] must have 1 fields (+685 more)
 vw-cross-whole-v4-spy-1d-2026-12-12          AMEX:SPY 1D      0      INCONCLUSIVE      capture failed validation: study is required; plotValues.fields must be ["time", ...study.plots ids in order] = ["time"]; plotValues.rows[0] must have 1 fields (+8526 more)
 vw-cross-whole-v5-rddt-1d-2026-12-12         NYSE:RDDT 1D     0      INCONCLUSIVE      capture failed validation: study is required; plotValues.fields must be ["time", ...study.plots ids in order] = ["time"]; plotValues.rows[0] must have 1 fields (+685 more)
@@ -506,10 +507,10 @@ donchian-channels-spy-1d-2026-10-03          AMEX:SPY 1D      13     MATCH      
 double-topbottom-ultimate-os-rddt-1d-2026-11 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `zigzagvalues` is written at line 55 by a statement this lane does not model (inside a block, a function, or a call), so its slots are not known before the chart runs
 dual-view-htf-candlestick-patterns-theultima NYSE:RDDT 1D     1      DIVERGE           1 of 2 compared items diverge
     HTF MA                                   MATCH             cmp 632 ok 632 warm 0/0 steady 0/632 maxRel 0.00e+0
-    objects                                  DIVERGE       TradingView holds 436 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-removal-lost) — the object gate withheld the whole drawing program for a lost removal (coll:diverged, guard:copy, guard:loop, loop:bounds)
+    objects                                  DIVERGE       TradingView holds 436 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-removal-lost) — the object gate withheld the whole drawing program for a lost removal (coll:diverged, guard:copy, guard:delete, guard:loop, loop:bounds)
 dual-view-htf-candlestick-patterns-theultima AMEX:SPY 1D      1      DIVERGE           1 of 2 compared items diverge
     HTF MA                                   MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    objects                                  DIVERGE       TradingView holds 272 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-removal-lost) — the object gate withheld the whole drawing program for a lost removal (coll:diverged, guard:copy, guard:loop, loop:bounds)
+    objects                                  DIVERGE       TradingView holds 272 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-removal-lost) — the object gate withheld the whole drawing program for a lost removal (coll:diverged, guard:copy, guard:delete, guard:loop, loop:bounds)
 elliot-wave-detector-pro-rddt-1d-2026-11-14  NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `primaryPivots` is written at line 1674 by a statement this lane does not model (inside a block, a function, or a call), so its slots are not known before the chart runs
 elliot-wave-detector-pro-spy-1d-2026-11-14   AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `primaryPivots` is written at line 1674 by a statement this lane does not model (inside a block, a function, or a call), so its slots are not known before the chart runs
 elliot-wave-detector-pro-spy-60-2026-11-14   AMEX:SPY 60      0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `primaryPivots` is written at line 1674 by a statement this lane does not model (inside a block, a function, or a call), so its slots are not known before the chart runs
@@ -614,7 +615,7 @@ fibonacci-pivot-points-cc-spy-1d-2026-10-03  AMEX:SPY 1D      7      MATCH      
     S3                                       MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
     objects                                  MATCH         object counts and texts agree; colours agree on 14 paired slots; coordinates are NOT compared by v1
     paints                                   MATCH         1 paint agree bar for bar
-fibonacci-retracement-mtflog-rddt-1d-2026-11 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:statement): this Pine line is not a shape the translator reads (reached through `l_0236`)
+fibonacci-retracement-mtflog-rddt-1d-2026-11 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:statement): this Pine line is not a shape the translator reads — this Pine line is not a shape the translator reads (reached through `f_ret`)
 fibonacci-retracement-statistics-by-volprofe NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:prop-unreadable): this script has no plot or alert condition, and the table it draws at line 1213 is withheld: a colour, width, count or tooltip of this drawing is a value this door cannot read; the drawing is withheld rather than drawn with a default colour, width or count
 fibonacci-retracement-statistics-by-volprofe AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:prop-unreadable): this script has no plot or alert condition, and the table it draws at line 1213 is withheld: a colour, width, count or tooltip of this drawing is a value this door cannot read; the drawing is withheld rather than drawn with a default colour, width or count
 fibonacci-retracement-statistics-by-volprofe AMEX:SPY 60      0      INCONCLUSIVE      refused on our side: member door refused (pine:prop-unreadable): this script has no plot or alert condition, and the table it draws at line 1213 is withheld: a colour, width, count or tooltip of this drawing is a value this door cannot read; the drawing is withheld rather than drawn with a default colour, width or count
@@ -626,6 +627,9 @@ fvg-trend-rddt-1d-2026-09-27                 NYSE:RDDT D      0      INCONCLUSIV
 fvg-trend-rddt-1d-2026-11-17                 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `fvgCounter` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total
 fvg-trend-spy-1d-2026-11-17                  AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `fvgCounter` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total
 fx-market-sessions-rddt-1d-2026-11-15        NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `boitoki/AwesomeColor/9` is not in this engine's library registry, so its code cannot be compiled
+grid-1-rddt-1d-2026-12-22                    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `matrix.rows`
+grid-2-rddt-1d-2026-12-22                    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:type): a user-defined type is outside the node shapes this engine stores — `p.rows`
+grid-3-rddt-1d-2026-12-22                    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `matrix.min`
 h3-alma-v4-rddt-1d-2026-10-02                NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `for` (reached through `pine_alma`)
 h3-alma-v4-spy-1d-2026-10-02                 AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `for` (reached through `pine_alma`)
 h3-vwap-source-spy-1d-2026-10-02             AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:arity): the engine grammar declares a different signature for that name — `ta.vwap` was given a source this table cannot weigh: the session VWAP is carried for a price the bar itself holds (`close`, `open`, `high`, `low`, `hl2`, `hlc3`, `ohlc4`, `hlcc4`) — vwap() / vwapOf(series). A computed source can be `na` on a bar, and what TradingView's session sum does with an `na` term has not been measured. TO UNBLOCK: weigh a bar price, e.g. `ta.vwap(close)`
@@ -663,6 +667,56 @@ high-low-open-mid-ranges-spy-1d-2026-10-03   AMEX:SPY 1D      7      MATCH      
     objects                                  MATCH         object counts and texts agree; colours agree on 1588 paired slots; 16 slots on objects neither side draws not graded; coordinates are NOT compared by v1
 high_engagement__23-sweep-reversal-map-plus- NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `bearishActive` is read, before it is set, inside the update of another `var` that is itself read before it is set in this one's, so the two carry each other's previous bar and one accumulator holds only one
 high_engagement__23-sweep-reversal-map-plus- AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `bearishActive` is read, before it is set, inside the update of another `var` that is itself read before it is set in this one's, so the two carry each other's previous bar and one accumulator holds only one
+hist-check-1-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `z[1]` reads the history of a name declared inside a block that does not run on every bar: TradingView answers the value at the block's previous RUN, not the previous bar's (capture `vw-call-site-history`, rows C05 / D03), and that history is not kept here
+hist-check-18-rddt-1d-2026-12-22             NYSE:RDDT 1D     21     INCONCLUSIVE      13 of 22 items could not be compared
+    C01_highest10_cond                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (pine:block)
+    C02_lowest10_cond                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
+    C03_sma3_cond                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
+    C04_ema3_cond                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (pine:block)
+    C05_local_x1_cond                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (pine:block)
+    C06_bar_index1_cond                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    H01_param_src1_cond                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out7 (pine:block)
+    H02_local_x1_cond                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out8 (pine:block)
+    H03_sma3_cond                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out9 (pine:block)
+    H04_highest10_cond                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out10 (pine:block)
+    H05_bar_index1_cond                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out11 (pine:block)
+    H06_volume1_cond                         MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    D01_highest3_even                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out13 (pine:block)
+    D02_sma3_even                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out14 (pine:block)
+    D03_local_y1_even                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out15 (pine:block)
+    E01_highest10_every_bar                  MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E02_lowest10_every_bar                   MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E03_sma3_every_bar                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E04_ema3_every_bar                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E05_local_every_bar                      MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E06_highest3_every_bar                   MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    objects                                  MATCH         object counts and texts agree; colours agree on 48 paired slots; coordinates are NOT compared by v1
+hist-check-2-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `z[1]` reads the history of a name declared inside a block that does not run on every bar: TradingView answers the value at the block's previous RUN, not the previous bar's (capture `vw-call-site-history`, rows C05 / D03), and that history is not kept here
+hist-check-3-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `line.all` is read as an array here and nothing in this script creates it, so there are no slots to read
+hist-check-4-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `line.all` is read as an array here and nothing in this script creates it, so there are no slots to read
+hist-check-5-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `r` calls `ta.sma` inside a block that does not run on every bar, and that call sees only the bars its block runs on
+hist-check-6-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `r` calls `ta.sma` inside a block that does not run on every bar, and that call sees only the bars its block runs on
+hist-check-7-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `r` calls `sma` inside a block that does not run on every bar, and that call sees only the bars its block runs on
+hist-check-8-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `r` calls `ta.stoch` inside a block that does not run on every bar, and that call sees only the bars its block runs on
+hist-check-9-rddt-1d-2026-12-22              NYSE:RDDT 1D     17     INCONCLUSIVE      7 of 18 items could not be compared
+    X00_bar_index_CONTROL                    MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    X01_highest_bi_3_every_3rd               INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
+    X02_lowest_bi_3_every_3rd                INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
+    X03_lowest_bi_5_every_2nd                INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (pine:block)
+    X04_lowest_bi_3_up_bars                  INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (pine:block)
+    X05_highest_neg_bi_3_up_bars             INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out6 (pine:block)
+    X06_lowest_3_onearg_every_3rd            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out7 (pine:block)
+    X07_highest_3_onearg_every_3rd           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out8 (pine:block)
+    E01_highest_bi_3_every_bar               MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E02_lowest_bi_3_every_bar                MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E03_lowest_bi_5_every_bar                MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E06_lowest_3_every_bar                   MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E07_highest_3_every_bar                  MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E08_low_CONTROL                          MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E09_high_CONTROL                         MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    E10_up_bar_CONTROL                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    R01_bar_index_prev_run                   MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
 htf-candle-footprint-cartel-console-rddt-1d- NYSE:RDDT 1D     0      INCONCLUSIVE      1 of 1 items could not be compared
     objects                                  INCONCLUSIVE  our lines, labels are withheld by name (objects:not-carried: No line or label is shown on this chart: the script makes them in steps this chart can't follow yet, so none are drawn here, though TradingView may draw some.); our drawing is a disclosed partial (boxes 3 of 13 drawn): each one drawn pairs with a record of TradingView's and agrees on every field this capture can compare, but where it sits on the chart (x) is not in this capture (it predates the x table), so its place is not witnessed; the rest are withheld by name (objects:partial-unpositioned); every other object family's counts and texts agree
 htf-candle-footprint-cartel-console-spy-1d-2 AMEX:SPY 1D      0      INCONCLUSIVE      1 of 1 items could not be compared
@@ -957,7 +1011,7 @@ market-structure-by-leviathan-rddt-1d-2026-0 NYSE:RDDT 1D     0      MATCH      
 market-structure-by-leviathan-spy-1d-2026-10 AMEX:SPY 1D      0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 853 paired slots (251 theme-relative); coordinates are NOT compared by v1
 market-structure-inducements-ict-tradinfinde NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:no-output): the pasted script offers no plot and no alert condition to filter on
-market-structure-trend-targets-chartprime-rd NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:statement): this Pine line is not a shape the translator reads
+market-structure-trend-targets-chartprime-rd NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:tuple): this Pine call answers with several values at once and a column carries one — `trend` — `market_structure` is a function this script defines and this engine could not read, so none of its values can be handed out — this Pine line is not a shape the translator reads — this Pine line is not a shape the translator reads (reached through `market_structure`)
 mcclellan-indicators-rddt-1d-2026-09-28      NYSE:RDDT 1D     13     INCONCLUSIVE      1 of 15 items could not be compared
     Osc                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (pine:request) — This indicator reads `ADVN`: other-symbol:bare — `"ADVN"` names no exchange, and those letters also name a market index or commodity outside our bar store, so which instrument TradingView resolves it to cannot be settled here; what this indicator draws from it is not computed. It is a market breadth series (advancing / declining issues or volume), and this breadth symbol is not available yet.
     MSI                                      MATCH             cmp 632 ok 632 warm 0/0 steady 0/632 maxRel 0.00e+0
@@ -1981,6 +2035,13 @@ sessions-rddt-1d-2026-11-14                  NYSE:RDDT 1D     8      MATCH      
     Plot                                     MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
     paints                                   MATCH         4 paints agree bar for bar
+size-check-1-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door
+size-check-2-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `array.get`; strategy EXPECTED-REFUSAL at step 1: refused by door
+size-check-3-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door
+size-check-4-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door
+size-check-5-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door
+size-check-6-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door
+size-check-8-rddt-1d-2026-12-22              NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:strategy-call): a strategy order or `strategy.*` value comes from the simulated broker TradingView runs for a strategy (orders, fills, positions), which this engine does not simulate — `strategy.position_size`; strategy EXPECTED-REFUSAL at step 1: refused by door
 smart-money-breakout-channels-algoalpha-rddt NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TradingView/ta/10` is not in this engine's library registry, so its code cannot be compiled
 smart-money-breakouts-chartprime-rddt-1d-202 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `TradeisON` — and the fold stopped before it, at line 208: a Pine block spans several statements and this engine stores a single expression
 smart-money-concept-tradingfinder-major-mino NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:module): importing another script pulls in code this engine never sees — the library `TFlab/OrderBlockRefiner_TradingFinder/2` is not in this engine's library registry, so its code cannot be compiled
@@ -2722,52 +2783,6 @@ vw-bt-toradians-spy-1d-2026-11-16            AMEX:SPY 1D      8      DIVERGE    
     E2_minus_y_over_pi_180                   MATCH             cmp 8508 ok 8508 warm 0/0 steady 0/8508 maxRel 0.00e+0
     E3_minus_y_times_180_pi                  MATCH             cmp 8508 ok 8508 warm 0/0 steady 0/8508 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-vw-call-site-history-rddt-1d-2026-10-01      NYSE:RDDT 1D     21     INCONCLUSIVE      13 of 22 items could not be compared
-    C01_highest10_cond                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (pine:block)
-    C02_lowest10_cond                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
-    C03_sma3_cond                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
-    C04_ema3_cond                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (pine:block)
-    C05_local_x1_cond                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (pine:block)
-    C06_bar_index1_cond                      MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    H01_param_src1_cond                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out7 (pine:block)
-    H02_local_x1_cond                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out8 (pine:block)
-    H03_sma3_cond                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out9 (pine:block)
-    H04_highest10_cond                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out10 (pine:block)
-    H05_bar_index1_cond                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out11 (pine:block)
-    H06_volume1_cond                         MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    D01_highest3_even                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out13 (pine:block)
-    D02_sma3_even                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out14 (pine:block)
-    D03_local_y1_even                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out15 (pine:block)
-    E01_highest10_every_bar                  MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    E02_lowest10_every_bar                   MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    E03_sma3_every_bar                       MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 1.32e-15
-    E04_ema3_every_bar                       MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    E05_local_every_bar                      MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    E06_highest3_every_bar                   MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
-    objects                                  MATCH         object counts and texts agree; colours agree on 48 paired slots; coordinates are NOT compared by v1
-vw-call-site-history-spy-1d-2026-10-01       AMEX:SPY 1D      21     INCONCLUSIVE      13 of 22 items could not be compared
-    C01_highest10_cond                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (pine:block)
-    C02_lowest10_cond                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
-    C03_sma3_cond                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
-    C04_ema3_cond                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (pine:block)
-    C05_local_x1_cond                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (pine:block)
-    C06_bar_index1_cond                      MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    H01_param_src1_cond                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out7 (pine:block)
-    H02_local_x1_cond                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out8 (pine:block)
-    H03_sma3_cond                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out9 (pine:block)
-    H04_highest10_cond                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out10 (pine:block)
-    H05_bar_index1_cond                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out11 (pine:block)
-    H06_volume1_cond                         MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    D01_highest3_even                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out13 (pine:block)
-    D02_sma3_even                            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out14 (pine:block)
-    D03_local_y1_even                        INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out15 (pine:block)
-    E01_highest10_every_bar                  MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E02_lowest10_every_bar                   MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E03_sma3_every_bar                       MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 1.40e-15
-    E04_ema3_every_bar                       MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E05_local_every_bar                      MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E06_highest3_every_bar                   MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    objects                                  MATCH         object counts and texts agree; colours agree on 48 paired slots; coordinates are NOT compared by v1
 vw-candle-v4-colours-rddt-1d-2026-12-11      NYSE:RDDT 1D     25     MATCH             all 26 items agree
     A00_bar_index_CONTROL                    MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
     K1_default open                          MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
@@ -2916,44 +2931,6 @@ vw-clock-vwap-spy-5-ext-2026-09-28           AMEX:SPY 5       15     INCONCLUSIV
     V14_month_MUST_SPAN_SEVERAL_VALUES       MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 vw-colour-components-spy-1d-2026-10-01       AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:colour-value): a colour cannot be a value in a screened column — `color.r`: its components are served for a fixed colour (a Pine colour name, a `#RRGGBB` or `#RRGGBBAA` literal, `color.rgb` of literals, an `input.color` of one), for `color.new` of one with a literal transparency or a per-bar one that stays within 0-100, for a ternary of two such colours, for `color.from_gradient` between two fixed colours, and for `color.new(<that gradient>, <literal>)` — the colours the `vw-gradient` and `vw-colour-components` captures measured. This one is none of those (a gradient between gradients and a colour returned by a user function are measured and not served)
-vw-cond-window-extremes-rddt-1d-2026-10-02   NYSE:RDDT 1D     17     INCONCLUSIVE      7 of 18 items could not be compared
-    X00_bar_index_CONTROL                    MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    X01_highest_bi_3_every_3rd               INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
-    X02_lowest_bi_3_every_3rd                INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
-    X03_lowest_bi_5_every_2nd                INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (pine:block)
-    X04_lowest_bi_3_up_bars                  INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (pine:block)
-    X05_highest_neg_bi_3_up_bars             INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out6 (pine:block)
-    X06_lowest_3_onearg_every_3rd            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out7 (pine:block)
-    X07_highest_3_onearg_every_3rd           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out8 (pine:block)
-    E01_highest_bi_3_every_bar               MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E02_lowest_bi_3_every_bar                MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E03_lowest_bi_5_every_bar                MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E06_lowest_3_every_bar                   MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E07_highest_3_every_bar                  MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E08_low_CONTROL                          MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E09_high_CONTROL                         MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    E10_up_bar_CONTROL                       MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    R01_bar_index_prev_run                   MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
-    objects                                  MATCH         neither side draws an object
-vw-cond-window-extremes-spy-1d-2026-10-02    AMEX:SPY 1D      17     INCONCLUSIVE      7 of 18 items could not be compared
-    X00_bar_index_CONTROL                    MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    X01_highest_bi_3_every_3rd               INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
-    X02_lowest_bi_3_every_3rd                INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
-    X03_lowest_bi_5_every_2nd                INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (pine:block)
-    X04_lowest_bi_3_up_bars                  INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (pine:block)
-    X05_highest_neg_bi_3_up_bars             INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out6 (pine:block)
-    X06_lowest_3_onearg_every_3rd            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out7 (pine:block)
-    X07_highest_3_onearg_every_3rd           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out8 (pine:block)
-    E01_highest_bi_3_every_bar               MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E02_lowest_bi_3_every_bar                MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E03_lowest_bi_5_every_bar                MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E06_lowest_3_every_bar                   MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E07_highest_3_every_bar                  MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E08_low_CONTROL                          MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E09_high_CONTROL                         MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    E10_up_bar_CONTROL                       MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    R01_bar_index_prev_run                   MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    objects                                  MATCH         neither side draws an object
 vw-cs1-bool-na-v2-rddt-1d-2026-11-14         NYSE:RDDT 1D     21     INCONCLUSIVE      4 of 22 items could not be compared
     A00_bar_index_CONTROL                    MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
     A01_na_s                                 MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
@@ -6055,10 +6032,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 DIVERGE 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 DIVERGE 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 DIVERGE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 DIVERGE 192 rounding-equal bars (sub-tick 3)
-TOTAL 1191 captures — MATCH 257 · DIVERGE 143 · INCONCLUSIVE 791
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 189 captures) — MATCH 257 · DIVERGE 143 · INCONCLUSIVE 791
+TOTAL 1208 captures — MATCH 257 · DIVERGE 143 · INCONCLUSIVE 808
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 188 captures) — MATCH 257 · DIVERGE 143 · INCONCLUSIVE 808
 CHANGED BY OBJECT COLOUR (0): none
-WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 267 · DIVERGE 143 · INCONCLUSIVE 781
+WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 267 · DIVERGE 143 · INCONCLUSIVE 798
 CHANGED BY PAINTS (10): supertrend-strategy-alab-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-deep-aapl-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-deep-spy-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-is-rddt-1d-2026-11-18 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-state-rddt-1d-2026-12-11 MATCH → INCONCLUSIVE; vw-bgcolor-state-spy-1d-2026-12-11 MATCH → INCONCLUSIVE
 ```
 

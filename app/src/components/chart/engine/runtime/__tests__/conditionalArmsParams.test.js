@@ -35,6 +35,7 @@ import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { runtimeClockOpts } from '../../ast/pineRuntimeClock'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 import { runRefusalOf } from './condHistoryOutcome.js'
 
 const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
@@ -83,26 +84,27 @@ describe('1 — a `ta.*` in one arm of `?:` keeps that arm\'s runs: refused by n
   // ⭐ HIST-S3 — refused at build, or (now) drawn only while the arm has run on every bar and STOPPED by
   // name at the first skip: never a per-run number no capture shows, never the every-bar one (what a v5 arm IS captured
   // for, 2026-12-12, is `condHistoryClaims.json`)
-  it('a call no capture shows per run (`ta.wma`) and v5\'s `ta.change` are never drawn per run in a v5 arm: refused or stopped by name, on the column route and the slot route', () => {
+  // ⭐ (engine 133) and the rule is captured now (`hist-check-1` … `-8`): the arm's own runs, held to `perRunOracle.js`
+  it('`ta.wma` and v5\'s `ta.change` in a v5 arm are the arm\'s own runs\', on the column route and the slot route (⚰️ refused until engine 133)', () => {
     const v5 = (body) => `//@version=5\nindicator("t")\n${body}`
-    for (const body of [
-      'plot(close > open ? ta.wma(close, 5) : close)\n',                       // a column
-      'y = close > open ? ta.wma(close, 5) : close\nplot(y)\n',                // through a binding
-      'plot(bar_index % 2 == 0 ? ta.change(close) : na)\n',                    // K03
-      'var float s = 0.0\ns := s + 1\nplot(s > 3 ? ta.wma(close, 5) : close)\n', // the test reads a slot
-      'var float s = 0.0\ns := close > open ? ta.wma(close, 5) : s\nplot(s)\n',  // the arm reads a slot
-    ]) {
-      const r = notDrawnOf(v5(body))
-      expect(r && r.guard, body).toBe(R4)
-      expect(r.message).toMatch(/one arm of `\?:`/)
-    }
+    const wma = perRun('ta.wma(close, 5)', UP, BARS)
+    const else_ = (w, ran, other) => BARS.map((b, i) => (ran[i] ? w[i] : other(b)))
+    const late = BARS.map((_, i) => i > 2)
+    const even = BARS.map((_, i) => i % 2 === 0)
+    let s = 0
+    for (const [body, want] of [
+      ['plot(close > open ? ta.wma(close, 5) : close)\n', else_(wma, UP, (b) => b.c)],                       // a column
+      ['y = close > open ? ta.wma(close, 5) : close\nplot(y)\n', else_(wma, UP, (b) => b.c)],                // through a binding
+      ['plot(bar_index % 2 == 0 ? ta.change(close) : na)\n', perRun('ta.change(close)', even, BARS)],        // K03
+      ['var float s = 0.0\ns := s + 1\nplot(s > 3 ? ta.wma(close, 5) : close)\n', else_(perRun('ta.wma(close, 5)', late, BARS), late, (b) => b.c)], // the test reads a slot
+      ['var float s = 0.0\ns := close > open ? ta.wma(close, 5) : s\nplot(s)\n', wma.map((v, i) => { if (UP[i]) s = v; return s })],  // the arm reads a slot
+    ]) expect(offBars(want, run(v5(body))[0]).slice(0, 3), body).toEqual([])
   })
   it('v6 `and` / `or` skip their right operand: the lazy `?:` arm rules there; v5 evaluates both: served', () => {
     // coverage-b 4b: respelled `a ? b : false` (Q-CT1 vw-andor-history B01 / B02 / B04 MATCH, v6AndOrHistory.test.js);
-    // `ta.rising` is not served in an arm, so the run stops by name at the first bar the operand skips
-    const r = notDrawnOf(v6('plot(close > open and ta.rising(close, 2) ? 1 : 0)\n'))
-    expect(r && r.guard).toBe(R4)
-    expect(r.at).toBe('run')
+    // ⭐ (engine 133) ⚰️ `ta.rising` was not served in an arm: its runs are the operand's
+    const rises = perRun('ta.rising(close, 2)', UP, BARS)
+    expect(offBars(UP.map((u, i) => (u && rises[i] ? 1 : 0)), run(v6('plot(close > open and ta.rising(close, 2) ? 1 : 0)\n'))[0]).slice(0, 3)).toEqual([])
     expect(refusalOf('//@version=5\nindicator("t")\nplot(close > open and ta.rising(close, 2) ? 1 : 0)\n')).toBeNull()
   })
   it('SERVED: a test fixed before bar 0 takes one arm on every bar (input, chart timeframe, symbol text)', () => {
@@ -125,9 +127,10 @@ describe('1 — a `ta.*` in one arm of `?:` keeps that arm\'s runs: refused by n
     const [y] = run(v6(body))
     const [every] = run(v6('plot(ta.wma(close, 5))\n'))
     y.forEach((v, i) => expect(same(v, every[i]), `bar ${i}`).toBe(true))
-    // ⛔ the same switch on a PER-BAR text stays refused
-    const r = notDrawnOf(v6('m = close > open ? "WMA" : "SMA"\nv = switch m\n    \'SMA\' => ta.sma(close, 5)\n    \'WMA\' => ta.wma(close, 5)\nplot(v)\n'))
-    expect(r && r.guard).toBe(R4)
+    // ⭐ (engine 133, ⚰️ refused) the same switch on a PER-BAR text: each arm keeps its own runs
+    const r = run(v6('m = close > open ? "WMA" : "SMA"\nv = switch m\n    \'SMA\' => ta.sma(close, 5)\n    \'WMA\' => ta.wma(close, 5)\nplot(v)\n'))[0]
+    const [w, s] = [perRun('ta.wma(close, 5)', UP, BARS), perRun('ta.sma(close, 5)', UP.map((u) => !u), BARS)]
+    expect(offBars(BARS.map((_, i) => (UP[i] ? w[i] : s[i])), r).slice(0, 3)).toEqual([])
   })
   it('SERVED: a NAME in an arm is its own line\'s value, and chart history in an arm is the chart\'s', () => {
     expect(refusalOf(v6('ma = ta.sma(close, 5)\nplot(close > open ? ma : close)\n'))).toBeNull()
@@ -136,11 +139,9 @@ describe('1 — a `ta.*` in one arm of `?:` keeps that arm\'s runs: refused by n
 })
 
 describe('2 — a `ta.*` head that rewrites to offsets is the call site\'s too', () => {
-  it('`ta.mom` / `ta.roc` / `ta.swma` in a block are never drawn per run: refused or stopped by name (they were every-bar columns)', () => {
-    for (const c of ['ta.mom(close, 4)', 'ta.roc(close, 4)', 'ta.swma(close)']) {   // at 2 both are captured (condHistoryClaims.json)
-      const r = notDrawnOf(v6(`float y = na\nif close > open\n    y := ${c}\nplot(y)\n`))
-      expect(r && r.guard, c).toBe(R4)
-      expect(r.message).toContain(c.slice(0, c.indexOf('(')))
+  it('`ta.mom` / `ta.roc` / `ta.swma` in a block count bars, a skipped bar holding the last run\'s value (⚰️ refused until engine 133)', () => {
+    for (const c of ['ta.mom(close, 4)', 'ta.roc(close, 4)', 'ta.swma(close)']) {
+      expect(offBars(perRun(c, UP, BARS), run(v6(`float y = na\nif close > open\n    y := ${c}\nplot(y)\n`))[0]).slice(0, 3), c).toEqual([])
     }
   })
   it('… and stay served where they run on every bar, as does chart history in a block', () => {
@@ -190,24 +191,22 @@ describe('4 — a branch on a PARAMETER is the call site\'s', () => {
   // ⭐⭐ A4 (feat/a4-param-branch-checked, engine 92) — ⚰️ WAS refused at the call, naming the parameter. No
   // call site can fix a per-bar argument, so its copy CHECKS the branch to run on every call (HIST-S3,
   // `a4ParamBranchChecked.test.js`): never drawn off every call, it stops by name at the first call the branch skips.
-  it('a call passing a per-bar text is never drawn off every call: stopped by name where the branch skips', () => {
-    const r = notDrawnOf(v6(`${fn}plot(f(close > open ? "ATR" : "P"))\n`))
-    expect(r && r.guard).toBe(R4)
+  it('⭐ (engine 133, ⚰️ stopped by name) a call passing a per-bar text: the branch\'s own runs\'', () => {
+    const w = perRun('nz(ta.atr(3))', UP, BARS)
+    expect(offBars(BARS.map((b, i) => (UP[i] ? w[i] : b.h - b.l)), run(v6(`${fn}plot(f(close > open ? "ATR" : "P"))\n`))[0]).slice(0, 3)).toEqual([])
   })
   it('a `?:` on a parameter (MLExtensions\' filter_volatility) is the call site\'s too', () => {
     const fv = 'fv(simple int a, bool on) =>\n    on ? ta.atr(a) : 0.0\n'
     const [y] = run(v6(`${fv}plot(fv(3, true))\n`))
     const [every] = run(v6('plot(ta.atr(3))\n'))
     y.forEach((v, i) => expect(same(v, every[i]), `bar ${i}`).toBe(true))
-    // ⭐ A4 — a per-bar `on`: the copy checks the arm, and the run stops by name at the first bar it skips
-    const r = notDrawnOf(v6(`${fv}plot(fv(3, close > open))\n`))
-    expect(r && r.guard).toBe(R4)
-    expect(r.at).toBe('run')
-    expect(r.message).toMatch(/skips bar \d+ and runs again on bar \d+/)
+    // ⭐ (engine 133, ⚰️ stopped by name) a per-bar `on`: the arm's own runs
+    const w = perRun('ta.atr(3)', UP, BARS)
+    expect(offBars(BARS.map((_, i) => (UP[i] ? w[i] : 0)), run(v6(`${fv}plot(fv(3, close > open))\n`))[0]).slice(0, 3)).toEqual([])
   })
   // ⭐ HIST-S3 — no call site can fix a body LOCAL, so the branch is checked at run: it stops by name
-  it('a branch on a body LOCAL is never drawn per run: stopped by name where it skips (no call site can fix it)', () => {
-    const r = notDrawnOf(v6('g(x) =>\n    float y = na\n    k = x > 0\n    if k\n        y := ta.atr(3)\n    y\nplot(g(close - open))\n'))
-    expect(r && r.guard).toBe(R4)
+  it('⭐ (engine 133, ⚰️ stopped by name) a branch on a body LOCAL: the branch\'s own runs\'', () => {
+    const r = run(v6('g(x) =>\n    float y = na\n    k = x > 0\n    if k\n        y := ta.atr(3)\n    y\nplot(g(close - open))\n'))[0]
+    expect(offBars(perRun('ta.atr(3)', UP, BARS), r).slice(0, 3)).toEqual([])
   })
 })
