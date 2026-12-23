@@ -15144,7 +15144,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⚰️ It fell through to the refusal below (`runtime:input-state`) for EVERY request, weekly included, while the
         // same input read outside a request drew. ⛔ Only a bare bar series (`MEMBER_SOURCES`: the settings' own list);
         // a source input naming anything else (another indicator's output) keeps the refusal.
-        if (inRequestValue && node.name === 'input.source') {
+        // ⭐ A plain `input(close, …)` is the same input: Pine takes an input's kind from its default. ⛔ Not where the member set it:
+        // only `input.source` has a member's choice put in the default's place.
+        const chosen = typeof node.boundName === 'string' && inputs && Object.prototype.hasOwnProperty.call(inputs, node.boundName)
+        if (inRequestValue && (node.name === 'input.source' || (node.name === 'input' && !chosen && !atObjectDoor))) {
           const args = Array.isArray(node.args) ? node.args : []
           const named = args.find((a) => a && a.name === 'defval')
           const positional = args.find((a) => a && !a.name)
