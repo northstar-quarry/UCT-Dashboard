@@ -414,7 +414,7 @@ export const FUNCTIONS = [
     market: { panel: 'RsScreens', args: [{ kind: 'rsScreen', prop: 'screen' }] } },
   // TABLE (2026-12-23): build your own table: pick the stocks, the columns, the filters and your own formulas. A table is
   // a saved screen, read through the Screener's own scan door, so its numbers are the Screener's. `TABLE 12` opens a saved one.
-  { code: 'TABLE', label: 'Build your own table (your stocks, columns, filters and formulas)', group: 'Market',
+  { code: 'TABLE', label: 'Your own table (your stocks, columns, filters and formulas)', group: 'Market',
     market: { panel: 'BuildTable', args: [{ kind: 'savedTable', prop: 'tableId' }] } },
   // LEARN: the teaching UCT holds on one stock: Desk articles that chart it, Desk video moments
   // that mention it, Model Book appearances. Never the trader archive (owner ruling 2026-10-17).
@@ -1080,7 +1080,7 @@ const FUNCTION_WORDS = {
   H52: { example: 'H52 LOWS', keywords: ['52 week highs', '52 week lows', 'yearly highs', 'new 52 week highs'] },
   RSS: { example: 'RSS NHBP', keywords: ['rs screens', 'rs new highs', 'rs exit warnings', 'top rs rating'],
     note: 'Says so if the RS screens are switched off.' },
-  TABLE: { example: 'TABLE', keywords: ['build a table', 'custom table', 'my columns', 'my table', 'spreadsheet'],
+  TABLE: { example: 'TABLE', keywords: ['my table', 'custom table', 'my columns'],
     note: 'A table you save is also a screen on the Screener page.' },
   LEARN: { example: 'NVDA LEARN', keywords: ['lessons', 'desk articles', 'desk videos', 'learn about this stock'] },
   PERF: { example: 'PERF ALL', keywords: ['my stats', 'trading stats', 'win rate', 'expectancy', 'equity curve', 'my performance'] },

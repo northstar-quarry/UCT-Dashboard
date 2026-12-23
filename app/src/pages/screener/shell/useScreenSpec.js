@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SHARED_SCREEN_PARAM, sharedScreenReadUrl } from '../screenShareLink'
 import useDoorParam from '../../../hooks/useDoorParam'
-import { SPEC_PARAM, DEFAULT_SORT, DEFAULT_VIEW, encodeSpec, decodeSpec } from './specUrl'
+import { SAVED_SCREEN_PARAM, SPEC_PARAM, DEFAULT_SORT, DEFAULT_VIEW, encodeSpec, decodeSpec } from './specUrl'
 
 export const PAGE_SIZE = 100
-//: The address-space door for a member's own saved screen (`S:<id>` resolves here).
-export const SAVED_SCREEN_PARAM = 'savedScreen'
 export const REQUIRED_COLS = ['ticker', 'company', 'price', 'chg_pct_1d']
 
 const specToFilters = spec =>

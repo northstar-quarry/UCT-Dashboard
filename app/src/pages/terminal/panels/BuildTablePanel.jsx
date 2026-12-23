@@ -30,8 +30,7 @@ import ColumnPicker from '../../screener/shell/ColumnPicker'
 import FilterControl from '../../screener/shell/FilterControl'
 import IndicatorColumnsPicker from '../../screener/shell/IndicatorColumnsPicker'
 import VirtualResults from '../../screener/shell/VirtualResults'
-import { encodeSpec, SPEC_PARAM } from '../../screener/shell/specUrl'
-import { SAVED_SCREEN_PARAM } from '../../screener/shell/useScreenSpec'
+import { encodeSpec, SAVED_SCREEN_PARAM, SPEC_PARAM } from '../../screener/shell/specUrl'
 import { usePanelWriteBack } from './commandWriteBack'
 import {
   FORMULA_ROWS_MAX, NAME_MAX, ROW_MAX, ROW_STEP, TABLE_CODE, addableFilters, chipFilters, missingTickers, newTable, orderRows, parseTableId,
