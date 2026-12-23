@@ -280,6 +280,15 @@
    "to": "}",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
    "expectRed": "hist-check-80"
+  },
+  {
+   "id": "CO32",
+   "mutant": "a typed name declared without a colour is not one",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "(written.kind === 'text' || written.kind === 'colour') ? written : null",
+   "to": "(written.kind === 'text') ? written : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourKinds.test.js",
+   "expectRed": "another function has a number"
   }
  ]
 }

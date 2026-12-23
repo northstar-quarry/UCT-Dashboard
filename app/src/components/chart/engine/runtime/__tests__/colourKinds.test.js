@@ -36,6 +36,7 @@ describe('a colour handed on is that colour', () => {
     ['a setting in a record', ['type T', '    color a', '    color b', 't = T.new(input.color(#112233), color(#445566))', 'x = up ? t.a : t.b']],
     ['a parameter behind another name', ['f(a, b) =>', '    c = up ? a : b', '    color.new(c, 0)', 'x = f(#112233, #445566)']],
     ['a parameter beside one that sizes a window', ['f(a, b, n) =>', '    s = ta.sma(close, n)', '    c = up ? a : b', '    s > 0 ? color.new(c, 0) : c', 'x = f(#112233, #445566, 3)']],
+    ['a name typed `color` where another function has a number of that name', ['g() =>', '    float c = close', '    c', 'f() =>', '    color c = na', '    if up', '        c := #112233', '    else', '        c := #445566', '    color.new(c, 0)', 'x = g() > 0 ? f() : na']],
     ['a setting that is a colour, through `input`', ['type T', '    color a', 't = T.new(input(#112233))', 'x = up ? t.a : #445566']],
   ])('%s', (_n, lines) => {
     for (const v of [5, 6]) {
