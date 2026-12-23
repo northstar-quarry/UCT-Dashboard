@@ -77,7 +77,7 @@ function Declines({ list }) {
                   <>
                     <td className={tone(d.pct)}>{pct(d.pct)}{d.share < 0.995 ? <><br /><span className={styles.muted}>on {Math.round(d.share * 100)}% of your money</span></> : null}</td>
                     <td className={tone(d.change)}>{signedUsd(d.change)}</td>
-                    <td className={styles.phoneHide}>{d.worst ? <><PanelSymbol sym={d.worst.sym} className={styles.sym} /> {pct(d.worst.move)}</> : 'None fell'}</td>
+                    <td className={styles.phoneHide}>{d.worst ? <><PanelSymbol sym={d.worst.sym} className={styles.sym} /><span> {pct(d.worst.move)}</span></> : 'None fell'}</td>
                   </>
                 )}
               </tr>
