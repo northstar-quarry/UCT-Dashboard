@@ -16567,6 +16567,7 @@ JS_STEP_FLAGS = (
     "edit_lost", "stale_names", "reply_fidelity", "reply_fidelity_soft", "empty_reply", "mended_bar_color",
     "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",
     "false_limit", "salvaged", "rewrite_fallback", "cut_at_cap", "no_room_for_repair", "ttm_quarter_soft",
+    "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`
 )
 
 
