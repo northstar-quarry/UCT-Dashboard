@@ -183,7 +183,9 @@ def _reads_chart_clock(tree) -> bool:
     time-day:no-timeframe on bars with no timeframe)". The 48 ``D`` / ``change(D)`` / ``D rth`` /
     ``D window`` cases the regenerated fixture then carried (12e78f44a4) are withheld with no tf BY
     DESIGN, and a slice that did not know them called them clock-free."""
-    anchors, closes, owns, sixties, _folds, _nested, _leaves, _ranges, days, day_gates = ai._scan_chart_clock(tree)
+    anchors, closes, owns, sixties, _folds, _nested, _leaves, _ranges, days, day_gates, _of_day = ai._scan_chart_clock(tree)
+    # (engine 139: ``of_day`` -- ``hour``, ``time`` -- is answered by the bars themselves, an intraday alert's hold one; the
+    # door asks with no bars, so it is not one of these)
     return bool(anchors or closes or owns or sixties or days or day_gates)
 
 
