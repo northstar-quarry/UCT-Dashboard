@@ -88,7 +88,7 @@ def test_settings_timeframes_are_all_accepted():
 # ── accepted ─────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("key,value", (
-    [("theme", v) for v in ("dark", "oled", "light", "uct:slate", "uct:paper", "uct:mint", "midnight", "dim", "system")]
+    [("theme", v) for v in ("dark", "oled", "light", "auto", "uct:slate", "uct:paper", "uct:mint", "midnight", "dim", "system")]
     + [("default_chart_tf", v) for v in ("5", "30", "60", "D", "W", "1", "M")]
     + [("alert_sound", v) for v in ("on", "off")]
     + [("alert_sound_type", v) for v in auth_router._ALERT_SOUNDS]

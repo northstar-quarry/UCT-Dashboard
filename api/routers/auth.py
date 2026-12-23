@@ -3806,7 +3806,9 @@ def _validate_joystick_hub(raw: str) -> None:
 #   • Only NEW writes are checked; a value already stored is never touched or re-validated.
 #   • LEGACY values that Settings once offered are still accepted (an old preferences backup
 #     restores them; Layout.jsx renders them as the default theme).
-_APP_THEME_BASE = ("dark", "oled", "light")
+#: AppThemePicker.jsx's base cards. "auto" = System (follows the device: Light or OLED Black; 0c7ea9f332,
+#: 2026-12-22): a NEW value, never the retired "system" below, which keeps resolving as before.
+_APP_THEME_BASE = ("dark", "oled", "light", "auto")
 #: `app/src/styles/appThemes.js` APP_THEMES ids, stored as "uct:<id>".
 _APP_THEME_CATALOG = ("slate", "graphite", "carbon", "navy", "forest", "espresso", "plum", "nord",
                       "gunmetal", "bordeaux", "storm", "umber", "paper", "cream", "coolgray",
