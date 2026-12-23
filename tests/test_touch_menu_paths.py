@@ -114,6 +114,7 @@ MORE_DOOR_EXEMPT = {
     "components/chart/legend/IndicatorChip.jsx": "the chip itself is the door: a tap opens the same menu (role=button, aria-haspopup=menu); on the phone shell a tap opens the study's editor",
     "components/chart/ChartDrawingOverlay.jsx": "a tapped drawing shows DrawingQuickBar on a coarse pointer; its Style button opens the same DrawingContextMenu",
     "pages/journal-2-0/board/JournalWorkspace.jsx": "the visible Boards button opens BoardsPanel with the same verbs for the open board (rename, duplicate, move, delete)",
+    "pages/screener/workspace/BoardTabs.jsx": "the visible Layouts button beside the tabs has the same verbs for the open board (rename, duplicate, delete)",
     "pages/journal-2-0/components/accounts/AccountSelector.jsx": "the hold only offers Delete account; Journal > Accounts shows a visible Delete button per account",
     "components/voice/FloatingOrb.jsx": "OPEN: owner ruling 2026-12-19 (one floating control on touch); the first-run coachmark names the hold. A visible door needs an owner call",
     "pages/LiveFlow.jsx": "OPEN: Options Flow / Live Flow files are Ravi's (partner-owned); the chart hold has no visible door yet",

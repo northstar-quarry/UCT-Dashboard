@@ -1,5 +1,6 @@
 // The boards, as the Charts page draws its layouts: browser tabs on the top bar, + for a new one.
-// Right-click a tab (or hold it on touch) for rename, duplicate, move and delete; double-click renames.
+// Right-click a tab (or hold it on touch) for rename, duplicate, move and delete; double-click renames. The
+// Layouts menu beside the tabs has the same for the open board, in sight on every device.
 import { useEffect, useRef, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import { useLongPressBinder } from '../../../components/mobile/useLongPress'
@@ -9,6 +10,7 @@ import css from './Workspace.module.css'
 
 function TabMenu({ at, boards, api, onRename, onClose }) {
   const ref = useRef(null)
+  const [sure, setSure] = useState(false)
   useEffect(() => {
     ref.current.querySelector('button:not([disabled])')?.focus()
     const away = e => { if (!ref.current?.contains(e.target)) onClose() }
@@ -35,14 +37,15 @@ function TabMenu({ at, boards, api, onRename, onClose }) {
       {item('Move left', i <= 0, () => api.moveBoard(at.id, i - 1))}
       {item('Move right', i >= boards.length - 1, () => api.moveBoard(at.id, i + 1))}
       <div className={dock.menuDiv} />
-      {item('Delete', boards.length <= 1, () => api.deleteBoard(at.id), true)}
+      {sure ? item('Delete?', false, () => api.deleteBoard(at.id), true)
+        : <button type="button" role="menuitem" className={`${dock.menuItem} ${dock.menuDanger}`} disabled={boards.length <= 1} onClick={() => setSure(true)}>Delete</button>}
     </div>
   )
 }
 
-export default function BoardTabs({ boards, openId, api, onPick }) {
+// `naming` ({ id, text } or null) is the page's: the Layouts menu renames in the tab too.
+export default function BoardTabs({ boards, openId, api, onPick, naming, setNaming, onNew }) {
   const [menu, setMenu] = useState(null) // { id, x, y }
-  const [naming, setNaming] = useState(null) // { id, text }
   const strip = useRef(null)
   const press = useLongPressBinder()
   const rename = id => setNaming({ id, text: boards.find(b => b.id === id)?.name || '' })
@@ -53,7 +56,8 @@ export default function BoardTabs({ boards, openId, api, onPick }) {
     if (!tab) return
     const left = tab.offsetLeft - el.offsetLeft
     if (left < el.scrollLeft) el.scrollLeft = left
-    else if (left + tab.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = left + tab.offsetWidth - el.clientWidth
+    // one wider than the strip shows how its name starts
+    else if (left + tab.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.min(left, left + tab.offsetWidth - el.clientWidth)
   }, [openId, boards.length])
   const onKeyDown = i => e => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
@@ -81,7 +85,7 @@ export default function BoardTabs({ boards, openId, api, onPick }) {
         )))}
       </div>
       <button type="button" className={`${dock.ctl} ${css.plus}`} aria-label="New board" title="New board" disabled={boards.length >= MAX_BOARDS}
-        onClick={() => api.addBoard('New board')}><UIcon name="plus" size={14} gold={false} /></button>
+        onClick={onNew}><UIcon name="plus" size={14} gold={false} /></button>
       {menu && <TabMenu at={menu} boards={boards} api={api} onRename={rename} onClose={() => setMenu(null)} />}
     </div>
   )

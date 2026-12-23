@@ -184,10 +184,11 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const [page, setPage] = useState(null)
   const [slotEl, setSlotEl] = useState(null)
   const panelReset = useRef(null)
+  const dockedId = page?.startsWith('w:') ? page.slice(2).split('~')[0] : null
   const dock = useMemo(() => ({
-    open: id => setPage(id ? `w:${id}` : null), dockedId: page?.startsWith('w:') ? page.slice(2).split('~')[0] : null, slotEl,
+    open: id => setPage(id ? `w:${id}` : null), dockedId, slotEl,
     setPanelReset: fn => { panelReset.current = fn },
-  }), [page, slotEl])
+  }), [dockedId, slotEl, setPage])
   const optsFor = (key, opts) => {
     const [id, tabId] = String(key).split('~')
     if (!tabId) { acts.onOpts(id, opts); return }
@@ -196,6 +197,9 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   }
   const showTab = useCallback((id, index) => { const w = board.widgets.find(x => x.id === id); if (w) api.replaceWidget(id, setActiveWidgetTab(w, index)) }, [api, board.widgets])
 
+  const [naming, setNaming] = useState(null) // the board whose name is being typed in its tab: { id, text }
+  const nameBoard = id => setNaming({ id, text: boards.find(b => b.id === id)?.name || '' })
+  const newBoard = () => { const made = api.addBoard('New board'); if (made) setNaming({ id: made.id, text: made.name }) }
   const [adding, setAdding] = useState(false)
   const [sheet, setSheet] = useState(null) // 'methodology' | 'library'
   // The scan builder is the older page, for what only it has. It opens on the screen in use, through the
@@ -263,12 +267,12 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                 <h1 className="sr-only">Screener</h1>
                 <header className={styles.workspaceHeader}>
                   {modeTabs && <div className={css.modes}>{modeTabs}</div>}
-                  <BoardTabs boards={boards} openId={board.id} api={api} onPick={pickBoard} />
-                  <LayoutsMenu workspace={workspace} api={api} presets={presetsFor(tier)} onPick={pickBoard} />
+                  <BoardTabs boards={boards} openId={board.id} api={api} onPick={pickBoard} naming={naming} setNaming={setNaming} onNew={newBoard} />
+                  <LayoutsMenu workspace={workspace} api={api} presets={presetsFor(tier)} onPick={pickBoard} onRename={nameBoard} onNew={newBoard} />
                   <span className={styles.tbSep} aria-hidden="true" />
                   <AddWidgetMenu widgets={board.widgets} onAdd={type => addWidget(type)} open={adding} setOpen={setAdding} />
                   {door.available && <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!creating} data-guide="screener.create" title="Describe a list, a column or a widget in your own words" onClick={() => setCreating(true)}><UIcon name="sparkle" size={13} gold={false} />Create</button>}
-                  <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!page} onClick={() => setPage(p => (p ? null : 'looks'))}><UIcon name="sliders" size={13} gold={false} />Widget settings</button>
+                  <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!page} aria-label="Widget settings" title="Widget settings" onClick={() => setPage(p => (p ? null : 'looks'))}><UIcon name="sliders" size={13} gold={false} /><span className={css.wideOnly}>Widget settings</span></button>
                   <ToolsMenu items={[
                     ['screener', 'Scan builder', () => setBuilder({ sent: handToBuilder(bus.get(bus.main())?.acts.screenNow()) })],
                     ['book', 'Methodology', () => setSheet('methodology')],

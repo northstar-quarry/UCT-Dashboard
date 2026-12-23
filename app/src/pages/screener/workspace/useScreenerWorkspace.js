@@ -135,11 +135,13 @@ export default function useScreenerWorkspace(tier = null) {
     dropWidget: (id, rect) => apply(model.dropWidget, [id, rect, TYPES]),
     acceptBoxes: boxes => apply(model.acceptBoxes, [boxes, TYPES]),
     tidyBoard: () => apply(model.tidyBoard, []),
-    addBoard: name => apply(model.addBoard, [name, seed()]),
+    // Answers the board it made (null: the list is full), so the page can ask for its name.
+    addBoard: name => (apply(model.addBoard, [name, seed()]) ? stateRef.current.boards.at(-1) : null),
     addPresetBoard: preset => apply(model.addPresetBoard, [preset, seed(), TYPES]),
     duplicateBoard: id => apply(model.duplicateBoard, [id, seed()]),
     renameBoard: (id, name) => apply(model.renameBoard, [id, name]),
-    deleteBoard: id => apply(model.deleteBoard, [id]),
+    deleteBoard: id => apply(model.deleteBoard, [id, Date.now()]),
+    restoreBoard: id => apply(model.restoreBoard, [id, TYPES]),
     moveBoard: (id, to) => apply(model.moveBoard, [id, to]),
     resetBoard: id => apply(model.resetBoard, [id, ctx.presets, TYPES]),
     clearBoard: id => apply(model.clearBoard, [id]),
@@ -148,7 +150,7 @@ export default function useScreenerWorkspace(tier = null) {
     saveNow: () => { setSave('saving'); clearTimeout(timer.current); writeRef.current?.() },
   }), [apply, undo, ctx])
 
-  const workspace = useMemo(() => ({ ...state, board: model.currentBoard(state), canUndo: undoCount > 0, save: readFailed ? 'unread' : save,
+  const workspace = useMemo(() => ({ ...state, board: model.currentBoard(state), deleted: model.deletedBoards(state), canUndo: undoCount > 0, save: readFailed ? 'unread' : save,
     // the member's own boards are still being read: a page draws no board yet (the default ones would flash, and scan)
     waiting: !answered && !readFailed }), [state, undoCount, save, readFailed, answered])
   return [workspace, api]

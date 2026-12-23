@@ -39,6 +39,9 @@ export const MAX_TEXT = 8000
 export const MAX_BYTES = 524288
 export const FALLBACK_TYPE = Object.freeze({ w: 6, h: 8, minW: 2, minH: 3 })
 export const DEFAULT_COLOR = 'A'
+export const MAX_DELETED = 10
+// Where deleted boards wait, newest first: `settings.deleted = [{ at, board }]`, so the server's check needs no change.
+const DELETED = 'deleted'
 
 const COLORS = [...BASE_GROUPS, ...EXTRA_GROUPS, NOT_LINKED]
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -178,8 +181,14 @@ export function sanitize(raw, ctx = {}) {
 // What is written to the preferences, or null when it is over what the server stores: the caller
 // says so and keeps the last saved copy. Boards are never thrown away to make a save fit.
 export function serialize(state, ctx) {
-  const out = JSON.stringify({ v: VERSION, ...sanitize(state, ctx) })
-  return new TextEncoder().encode(out).length <= MAX_BYTES ? out : null
+  const clean = sanitize(state, ctx)
+  // Deleted boards give up their place first: they must never be why the boards in use cannot be saved.
+  for (let deleted = clean.settings[DELETED] || []; ; deleted = deleted.slice(0, -1)) {
+    const { [DELETED]: _all, ...settings } = clean.settings
+    const out = JSON.stringify({ v: VERSION, ...clean, settings: deleted.length ? { ...settings, [DELETED]: deleted } : settings })
+    if (new TextEncoder().encode(out).length <= MAX_BYTES) return out
+    if (!deleted.length) return null
+  }
 }
 
 export const currentBoard = state => state.boards.find(b => b.id === state.boardId) || state.boards[0]
@@ -308,12 +317,24 @@ export const renameBoard = (state, id, name) => withBoard(state, id, board => {
   const n = freeName(state, name, id)
   return n && n !== board.name ? { ...board, name: n } : board
 })
-// The last board is never deleted: the page always has one to show.
-export function deleteBoard(state, id) {
-  const at = state.boards.findIndex(b => b.id === id)
-  if (at < 0 || state.boards.length <= 1) return state
+// The last board is never deleted: the page always has one to show. A deleted one can be brought back.
+export function deleteBoard(state, id, at = 0) {
+  const i = state.boards.findIndex(b => b.id === id)
+  if (i < 0 || state.boards.length <= 1) return state
   const boards = state.boards.filter(b => b.id !== id)
-  return { ...state, boards, boardId: state.boardId === id ? boards[Math.max(0, at - 1)].id : state.boardId }
+  const next = { ...state, boards, boardId: state.boardId === id ? boards[Math.max(0, i - 1)].id : state.boardId }
+  const board = state.boards[i]
+  return board.widgets.length ? setSetting(next, DELETED, [{ at, board }, ...deletedBoards(next)].slice(0, MAX_DELETED)) : next
+}
+// A board back on the page (Undo) is not a deleted one, whatever the settings still say.
+export const deletedBoards = state => (Array.isArray(state.settings[DELETED]) ? state.settings[DELETED] : [])
+  .filter(d => isObj(d) && isObj(d.board) && idOk(d.board.id, 'b-') && text(d.board.name, MAX_NAME) && !state.boards.some(b => b.id === d.board.id))
+export function restoreBoard(state, id, types) {
+  const all = deletedBoards(state)
+  const board = cleanBoard(all.find(d => d.board.id === id)?.board, types)
+  if (!board || state.boards.length >= MAX_BOARDS) return state
+  const rest = all.filter(d => d.board.id !== id)
+  return setSetting(withNewBoard(state, { ...board, name: freeName(state, board.name) }), DELETED, rest.length ? rest : undefined)
 }
 export function moveBoard(state, id, to) {
   const at = state.boards.findIndex(b => b.id === id)

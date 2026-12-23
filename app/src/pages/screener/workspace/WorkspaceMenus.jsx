@@ -45,9 +45,16 @@ export function BarItem({ icon, label, hint, on = false, disabled = false, onCli
   )
 }
 
-export function LayoutsMenu({ workspace, api, presets, onPick }) {
+// The second press deletes. It forgets the first when the menu closes.
+function DeleteItem({ disabled, onDelete }) {
+  const [sure, setSure] = useState(false)
+  return <BarItem icon="trash" label={sure ? 'Delete this board?' : 'Delete'} disabled={disabled} onClick={sure ? onDelete : () => setSure(true)} />
+}
+const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+
+export function LayoutsMenu({ workspace, api, presets, onPick, onRename, onNew }) {
   const [open, setOpen] = useState(false)
-  const { boards, board, canUndo } = workspace
+  const { boards, board, canUndo, deleted } = workspace
   const full = boards.length >= MAX_BOARDS
   return (
     <BarMenu open={open} setOpen={setOpen} label={`Layouts, ${board.name}`} triggerClass={styles.tbTabList} guide="screener.layouts"
@@ -59,11 +66,16 @@ export function LayoutsMenu({ workspace, api, presets, onPick }) {
           {boards.map(b => <BarItem key={b.id} label={b.name} on={b.id === board.id} onClick={run(() => onPick(b.id))} />)}
           <div className={styles.addMenuGroupLabel}>Start from</div>
           {presets.map(p => <BarItem key={p.id} icon="board" label={p.name} hint={p.blurb} disabled={full} onClick={run(() => api.addPresetBoard(p))} />)}
-          <BarItem icon="plus" label="Blank board" disabled={full} onClick={run(() => api.addBoard('New board'))} />
+          <BarItem icon="plus" label="Blank board" disabled={full} onClick={run(onNew)} />
           <div className={styles.addMenuGroupLabel}>This board</div>
           <BarItem icon="refresh" label="Undo the last change" disabled={!canUndo} onClick={run(api.undo)} />
           <BarItem icon="columns" label="Fill the empty space" disabled={!board.widgets.length} onClick={run(api.tidyBoard)} />
           {board.preset && <BarItem icon="refresh" label="Back to how it started" disabled={!board.changed} onClick={run(() => api.resetBoard(board.id))} />}
+          <BarItem icon="edit" label="Rename" onClick={run(() => onRename(board.id))} />
+          <BarItem icon="copy" label="Duplicate" disabled={full} onClick={run(() => api.duplicateBoard(board.id))} />
+          <DeleteItem disabled={boards.length <= 1} onDelete={run(() => api.deleteBoard(board.id))} />
+          {deleted.length > 0 && <div className={styles.addMenuGroupLabel}>Recently deleted</div>}
+          {deleted.map(d => <BarItem key={d.board.id} icon="clock" label={`Bring back ${d.board.name}`} hint={d.at ? DAY.format(d.at) : undefined} disabled={full} onClick={run(() => api.restoreBoard(d.board.id))} />)}
         </>
       }}
     </BarMenu>

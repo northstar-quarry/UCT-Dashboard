@@ -184,6 +184,30 @@ describe('the list of boards', () => {
     s = m.deleteBoard(s, 'b-n1')
     expect(m.deleteBoard(s, 'b-1')).toBe(s)
   })
+  it('a deleted board can be brought back under a free name, as it was', () => {
+    let s = m.addBoard(boardOf([one()]), 'Two', 'n1')
+    s = m.deleteBoard(s, 'b-1', 5)
+    expect(m.deletedBoards(s).map(d => [d.at, d.board.name])).toEqual([[5, 'One']])
+    s = m.renameBoard(s, 'b-n1', 'One')
+    const back = m.restoreBoard(m.sanitize(m.serialize(s, CTX), CTX), 'b-1', TYPES) // through a save and a reload
+    expect(m.currentBoard(back)).toMatchObject({ id: 'b-1', name: 'One (2)', widgets: [one()] })
+    expect(m.deletedBoards(back)).toEqual([])
+    expect(m.restoreBoard(back, 'b-1', TYPES)).toBe(back)
+  })
+  it('keeps the last ten, never an empty board, and not one that Undo put back', () => {
+    let s = boardOf([one()])
+    for (let i = 0; i < 12; i++) s = m.deleteBoard(m.duplicateBoard(s, 'b-1', `n${i}`), `b-n${i}`, i)
+    expect(m.deletedBoards(s).map(d => d.at)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2])
+    expect(m.deletedBoards(m.deleteBoard(m.addBoard(boardOf([one()]), 'Empty', 'e'), 'b-e'))).toEqual([])
+    const before = m.duplicateBoard(boardOf([one()]), 'b-1', 'n')
+    expect(m.deletedBoards(m.undoTo(before, m.deleteBoard(before, 'b-n')))).toEqual([])
+  })
+  it('deleted boards go before the boards in use when both no longer fit', () => {
+    const heavy = id => ({ id, name: id, preset: null, changed: true, widgets: [{ ...one(), opts: { a: Array.from({ length: 40 }, () => 'x'.repeat(m.MAX_TEXT)) } }] })
+    const s = m.deleteBoard({ boardId: 'b-1', boards: [heavy('b-1'), heavy('b-2')], settings: {} }, 'b-2')
+    const kept = m.sanitize(m.serialize(s, CTX), CTX)
+    expect([kept.boards.map(b => b.id), m.deletedBoards(kept)]).toEqual([['b-1'], []])
+  })
   it('stops at the limit', () => {
     let s = boardOf([])
     for (let i = 0; i < m.MAX_BOARDS + 3; i++) s = m.addBoard(s, 'x', `n${i}`)

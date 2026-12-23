@@ -66,7 +66,8 @@ beforeEach(() => {
     return { ok: true, json: async () => ({ scans: specs.map(s => { const rows = net.scan(s); return { rows, total: rows.length, page: 1 } }) }) }
   })
 })
-afterEach(() => { for (const [k, d] of Object.entries(real)) if (d) Object.defineProperty(Element.prototype, k, d) })
+// A change waits half a second before it is saved; the page must still be there when it is.
+afterEach(async () => { await settle(550); for (const [k, d] of Object.entries(real)) if (d) Object.defineProperty(Element.prototype, k, d) })
 
 const open = (props = {}) => render(
   <MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}>
@@ -231,6 +232,18 @@ describe('the board', () => {
     expect(look).not.toBe('mine')
     expect((await saved())[0].opts.chartTabs[0].settings.background).toBe(look)
     expect(savedWidgets()[0].opts.settings).toBeUndefined()
+  })
+  test('a new board asks for its name in its tab, and the Layouts menu renames there too', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(screen.getByRole('button', { name: 'New board' }))
+    const type = (text, key = 'Enter') => { const box = screen.getByRole('textbox', { name: 'Board name' }); fireEvent.change(box, { target: { value: text } }); fireEvent.keyDown(box, { key }) }
+    type('Gappers')
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Mine', 'Gappers'])
+    fireEvent.click(screen.getByRole('button', { name: 'Layouts, Gappers' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    type('Movers')
+    expect(screen.getByRole('tab', { name: 'Movers' })).toHaveAttribute('aria-selected', 'true')
   })
   test('a widget added from a chart joins the colour of the list in use', async () => {
     net.prefs = board([W('w-c', 'chart', 0, 0, 12, 10, 'B'), W('w-r', RESULTS, 0, 10, 12, 10, 'B', keep(ONE))])

@@ -104,6 +104,7 @@ export function TableHead({ columns, sort, widths, shape, onSort, onColumns, onW
         return (
           <span key={c.key} role="columnheader" aria-sort={ariaSortFor(sort, c.key, 'none')} data-col={c.key} data-text={c.text ? '' : undefined} data-on={on ? '' : undefined}
             data-drop={lands} data-lifted={drop?.key === c.key ? '' : undefined} className={css.cell}
+            // touch-menu: the column's own ⋯ is always in sight on touch (Table.module.css) and opens this same menu
             onContextMenu={e => { e.preventDefault(); e.currentTarget.querySelector('[aria-haspopup="menu"]')?.click() }}>
             <button type="button" className={css.name} title={c.title || c.label} onPointerDown={e => down(e, c.key)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
               onKeyDown={e => keyDown(e, c.key)} onClick={() => { if (swallow.current) { swallow.current = false; return } onSort(c.key) }}>

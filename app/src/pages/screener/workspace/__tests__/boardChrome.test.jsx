@@ -3,13 +3,15 @@ import { useState } from 'react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import BoardTabs from '../BoardTabs'
+import { LayoutsMenu } from '../WorkspaceMenus'
 import ControlMenus from '../ControlMenus'
 import useActs from '../useActs'
 import { LEADERS } from '../../focus/__tests__/rsScreensFixture'
 
-const BOARDS = [{ id: 'a', name: 'Board' }, { id: 'b', name: 'Swing' }, { id: 'c', name: 'Gaps' }]
+const BOARDS = [{ id: 'a', name: 'Board', widgets: [] }, { id: 'b', name: 'Swing', widgets: [] }, { id: 'c', name: 'Gaps', widgets: [] }]
 const api = () => ({ renameBoard: vi.fn(), duplicateBoard: vi.fn(), moveBoard: vi.fn(), deleteBoard: vi.fn(), addBoard: vi.fn() })
-const tabs = (over = {}) => { const a = api(), onPick = vi.fn(); render(<BoardTabs boards={BOARDS} openId="b" api={a} onPick={onPick} {...over} />); return { a, onPick } }
+const Tabs = p => { const [naming, setNaming] = useState(null); return <BoardTabs naming={naming} setNaming={setNaming} {...p} /> }
+const tabs = (over = {}) => { const a = api(), onPick = vi.fn(); render(<Tabs boards={BOARDS} openId="b" api={a} onPick={onPick} {...over} />); return { a, onPick } }
 const menuOf = name => { fireEvent.contextMenu(screen.getByRole('tab', { name })); return within(screen.getByRole('menu')) }
 
 describe('the board tabs', () => {
@@ -39,12 +41,38 @@ describe('the board tabs', () => {
     expect(screen.queryByRole('menu')).toBeNull()
     fireEvent.click(menuOf('Gaps').getByRole('menuitem', { name: 'Duplicate' }))
     fireEvent.click(menuOf('Board').getByRole('menuitem', { name: 'Delete' }))
+    expect(a.deleteBoard).not.toHaveBeenCalled() // the first press only asks
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete?' }))
     expect([a.duplicateBoard.mock.calls, a.deleteBoard.mock.calls]).toEqual([[['c']], [['a']]])
     expect(menuOf('Board').getByRole('menuitem', { name: 'Move left' })).toBeDisabled()
   })
   it('never offer to delete the only board', () => {
     tabs({ boards: [BOARDS[1]] })
     expect(menuOf('Swing').getByRole('menuitem', { name: 'Delete' })).toBeDisabled()
+  })
+})
+
+describe('the Layouts menu', () => {
+  const draw = over => {
+    const a = { ...api(), restoreBoard: vi.fn() }, onRename = vi.fn()
+    render(<LayoutsMenu workspace={{ boards: BOARDS, board: BOARDS[1], canUndo: false, deleted: [{ at: Date.UTC(2026, 11, 20, 18), board: { id: 'b-9', name: 'Old swing' } }], ...over }} api={a} presets={[]} onPick={vi.fn()} onRename={onRename} onNew={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Layouts, Swing' }))
+    return { a, onRename }
+  }
+  const press = name => fireEvent.click(screen.getByRole('button', { name }))
+  const again = () => press('Layouts, Swing')
+  it('renames, copies and, on the second press, deletes the open board', () => {
+    const { a, onRename } = draw()
+    press('Rename'); again(); press('Duplicate'); again()
+    press('Delete'); again(); again() // closed in between: asked again
+    press('Delete'); expect(a.deleteBoard).not.toHaveBeenCalled()
+    press('Delete this board?')
+    expect([onRename.mock.calls, a.duplicateBoard.mock.calls, a.deleteBoard.mock.calls]).toEqual([[['b']], [['b']], [['b']]])
+  })
+  it('brings a deleted board back', () => {
+    const { a } = draw()
+    press(/Bring back Old swing\s*Dec 20/)
+    expect(a.restoreBoard).toHaveBeenCalledWith('b-9')
   })
 })
 
