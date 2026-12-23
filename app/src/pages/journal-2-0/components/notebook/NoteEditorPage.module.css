@@ -152,7 +152,7 @@
   color: var(--text-bright);
   font-size: 12px;
 }
-.lockBannerError { color: var(--danger-ink); }
+.lockBannerError { color: var(--error-ink); }
 .lockBannerBtn {
   margin-left: auto;
   background: transparent;
@@ -214,7 +214,7 @@
 .deleteBtn {
   background: transparent;
   border: 1px solid var(--loss-border);
-  color: var(--danger-ink);
+  color: var(--error-ink);
   padding: 5px 10px;
   border-radius: var(--radius-md);
   cursor: pointer;

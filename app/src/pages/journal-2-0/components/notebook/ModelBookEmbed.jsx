@@ -115,9 +115,9 @@ export default function ModelBookEmbed({ attrs, height = 320 }) {
             <dt>Setup</dt><dd>{setup.setup_type}</dd>
             <dt>Date</dt><dd>{isoDayText(setup.label_date)}</dd>
             {setup.grade ? <><dt>Grade</dt><dd>{setup.grade}</dd></> : null}
-            {price(setup.entry_price) ? <><dt>Entry</dt><dd>{price(setup.entry_price)}</dd></> : null}
-            {price(setup.stop_price) ? <><dt>Stop</dt><dd>{price(setup.stop_price)}</dd></> : null}
-            {price(setup.target_price) ? <><dt>Target</dt><dd>{price(setup.target_price)}</dd></> : null}
+            {/* privacy: price */ price(setup.entry_price) ? <><dt>Entry</dt><dd>{price(setup.entry_price)}</dd></> : null}
+            {/* privacy: price */ price(setup.stop_price) ? <><dt>Stop</dt><dd>{price(setup.stop_price)}</dd></> : null}
+            {/* privacy: price */ price(setup.target_price) ? <><dt>Target</dt><dd>{price(setup.target_price)}</dd></> : null}
           </dl>
         )}
         {setup?.notes ? <p className={styles.note}>{setup.notes}</p> : null}

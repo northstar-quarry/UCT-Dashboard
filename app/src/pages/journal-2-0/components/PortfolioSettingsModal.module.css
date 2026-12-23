@@ -478,7 +478,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 12px;
 }
 
@@ -491,13 +491,13 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 12px;
   line-height: 1.45;
 }
 
 .errorBannerSticky strong {
-  color: var(--loss);
+  color: var(--error);
   margin-right: 4px;
 }
 

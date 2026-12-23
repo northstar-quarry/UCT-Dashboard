@@ -243,7 +243,7 @@
   color: var(--text-muted);
   border-radius: 9px;
 }
-.overlayError { color: var(--br-down, var(--danger-ink)); }
+.overlayError { color: var(--br-down, var(--error-ink)); }
 
 /* ── Resize handles (pointer only) ───────────────────────────────────── */
 .resizeHandleRight,

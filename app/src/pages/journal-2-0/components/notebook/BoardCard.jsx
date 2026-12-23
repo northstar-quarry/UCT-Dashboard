@@ -66,10 +66,10 @@ function BoardCard({ card, mounted, onBarsReady, onFindSimilar }) {
       <div className={styles.levels}>
         {['entry', 'stop', 'target'].map((role) => (
           <span key={role} className={styles.level} data-role={role}>
-            <span className={styles.levelLabel}>{ROLE_LABEL[role]}</span> {money(card[role])}
+            <span className={styles.levelLabel}>{ROLE_LABEL[role]}</span> {/* privacy: price level */ money(card[role])}
           </span>
         ))}
-        {priceSourceText(card) && <span className={styles.last}>{priceSourceText(card)}</span>}
+        {/* privacy: price */ priceSourceText(card) && <span className={styles.last}>{priceSourceText(card)}</span>}
       </div>
       <div className={styles.chart} data-chart-mounted={mounted ? 'yes' : 'no'}>
         {mounted ? (

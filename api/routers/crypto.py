@@ -27,6 +27,9 @@ see a pair as an unknown symbol, as today.
 """
 from __future__ import annotations
 
+import asyncio
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 
@@ -63,6 +66,21 @@ def pair_bars_response(ticker, tf="D", bars=200, since="", to="") -> JSONRespons
         resp.headers["Retry-After"] = "3"
         resp.headers["X-Bars-Shed"] = "warming"
     return _no_store(resp)
+
+
+async def first_answer(run, fn, ticker, tf, *args, to=None):
+    """`fn(ticker, tf, *args)` through `run` (the bars route's own thread hop: (result, ms waited)); when a better
+    answer is about to land (`crypto_bars.catching_up`), wait for it on the event loop, at most
+    `crypto_bars.FIRST_ANSWER_WAIT_S`, and answer once more. No thread is held while waiting, and a pair somebody is
+    already viewing never waits. ⭐ (2026-12-23) Why: a coin's first chart was drawn two candles short."""
+    resp, ms = await run(fn, ticker, tf, *args)
+    if not crypto_bars.catching_up(ticker, tf, to):
+        return resp, ms
+    deadline = time.monotonic() + crypto_bars.FIRST_ANSWER_WAIT_S
+    while time.monotonic() < deadline and crypto_bars.catching_up(ticker, tf, to):
+        await asyncio.sleep(0.03)
+    again, more = await run(fn, ticker, tf, *args)
+    return again, ms + more
 
 
 def pair_history_response(ticker, tf="D", bars=60000) -> JSONResponse:

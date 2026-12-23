@@ -24,6 +24,7 @@ import { captureEnabled } from '../widgets/captureRelease'
 import styles from './TickerActions.module.css'
 import { writeListIntoCaches, addItemInCaches } from '../lib/watchlistCache'
 import { notePositiveMoment } from '../lib/reviewMoments'
+import { chartsLinkPath } from '../lib/chartDeepLink'
 
 // ─── Wave R (R-2e): "Send chart to note" ─────────────────────────────────────
 //
@@ -302,6 +303,16 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
 
   const body = (
     <>
+      {/* Open chart (lane M2): FIRST, so every long-press / right-click menu on a ticker reaches its chart.
+          `/charts?sym=` is the app's one chart deep link (lib/chartDeepLink.js): on touch /charts IS the phone
+          chart shell, on desktop the workspace; already on /charts, the workspace reads the link again and
+          points group A at the symbol. Rail: TickerActions.openChart.test.jsx. */}
+        <button
+          className={styles.item}
+          onClick={() => { navigate(chartsLinkPath({ symbol: sym })); onClose() }}
+        >
+          <UIcon name="equity" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Open chart
+        </button>
       {/* Full Research / Ask AI — the shared door into the canonical /research/:sym
           environment (ticker_explain.py), matching TickerPopup's goToResearch/
           goToAskAi exactly. This used to deep-link "Ask AI" to the separate,
@@ -447,6 +458,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
                   const refused = alertRefusal(await createAlert(sym, parseFloat(alertPrice), alertDir))
                   setAlertRefused(refused)
                   if (refused) return
+                  haptic('success')   // Lane AL (round 3, #3): a saved alert is felt in the phone apps (bridge); a no-op elsewhere
                   setAlertPrice(''); setShowAlert(false); onClose()
                 }}
               >Set</button>

@@ -534,7 +534,7 @@ def _withheld_reason(codes: Sequence[str]) -> str:
                      "symbol's first, which a window of bars cannot know")
     if any(c.startswith("time-") for c in codes):
         parts.append("it reads `time(<timeframe>)` / `time_close(<timeframe>)`, a "
-                     "clock the bars this lane is handed do not carry")
+                     "time that cannot be read on this alert's bars")
     if any(c.startswith("var-origin:") for c in codes):
         parts.append("it reads a `var` that holds what it was given on the symbol's "
                      "first bar, which a window of bars cannot know")
@@ -1024,7 +1024,11 @@ def _make_value_fn(def_id: str, plot_key: str,
             f"{address} {REFUSAL_FRAGMENTS['scalar']} ({', '.join(scalars_read)}): "
             "it is one number per symbol from the nightly snapshot, so an alert "
             "on it would arm and never fire. It works as a screen.")
-    withheld = _lane.whole_series_withheld(gate_tree, [], budget=budget, opts=lane_opts)
+    # ⭐⭐ (2026-12-23) A CLOCK IS ASKED ABOUT ON THE ALERT'S OWN BARS AND TIMEFRAME (`clock_why`), as the chart asks: this
+    # lane is told both now, so what only a timeframe settles is not refused before there is one.
+    clocked = _lane.needs_timeframe(tree)
+    withheld = tuple(c for c in _lane.whole_series_withheld(gate_tree, [], budget=budget, opts=lane_opts)
+                     if c not in _lane.CHART_TIMEFRAME_CODES)
     # ⭐⭐ P0 — AND A PLOT THAT READS A SERIES THIS LANE IS NEVER SUPPLIED. A
     # `sym('SPY', …)` or `ltf(…, '60')` evaluates off `opts["symbols"]` /
     # `opts["lowerTf"]`, and `lane_opts_for` supplies neither — so before P0 the
@@ -1152,7 +1156,7 @@ def _make_value_fn(def_id: str, plot_key: str,
             if merge_newest_unproven(bound, compute):
                 codes.append(_lane.TF_MERGE_NEWEST_CODE)
             codes += [c for c in _lane.whole_series_withheld(bound, [], budget=budget, opts=lane_opts)
-                      if c not in codes]
+                      if c not in codes and c not in _lane.CHART_TIMEFRAME_CODES]
             if codes:
                 why = (f"{address} {REFUSAL_FRAGMENTS['withheld']} ({', '.join(codes)}): at this setting the "
                        "indicator reads what the alert lane cannot answer ("
@@ -1184,8 +1188,9 @@ def _make_value_fn(def_id: str, plot_key: str,
         months, late = month_days(bars, tf, sym)
         if late is not None:
             return None
+        base = dict(lane_opts, **_lane.timeframe_opts_for(tree, tf))
         if not supplied_syms and not data_syms and not daily:
-            return dict(lane_opts, **months) if months else lane_opts
+            return dict(base, **months)
         if not tf:
             return None
         frames = dict(months)
@@ -1216,7 +1221,7 @@ def _make_value_fn(def_id: str, plot_key: str,
             if refused:
                 return None
             symbols.update(got)
-        return dict(lane_opts, symbols=symbols, **frames)
+        return dict(dict(base, symbols=symbols), **frames)
 
     month_syms = _lane.month_read_symbols(tree)
 
@@ -1273,7 +1278,20 @@ def _make_value_fn(def_id: str, plot_key: str,
 
     def daily_why(bars: list, params: Optional[Mapping], tf: Optional[str], sym: Optional[str]) -> Optional[tuple]:
         """``(code, sentence)`` when this plot's daily reads have nothing to be computed on here, or None."""
-        return daily_frame(bars, tf, sym, params)[1] if tf and daily_of(params) else month_days(bars, tf, sym)[1]
+        why = daily_frame(bars, tf, sym, params)[1] if tf and daily_of(params) else month_days(bars, tf, sym)[1]
+        return why or clock_why(bars, params, tf, sym)
+
+    def clock_why(bars: list, params: Optional[Mapping], tf: Optional[str], sym: Optional[str]) -> Optional[tuple]:
+        """``(code, sentence)`` when the clock this plot reads answers on no bar of this alert, or None: the chart's own
+        decision (``whole_series_withheld``), on these bars and this timeframe. ⚰️ A daily alert on `hour` armed, read
+        blank on every bar and never said so."""
+        run_tree, moved = tree_for(params) if clocked and tf and bars else (None, None)
+        run_opts = run_opts_for(bars, tf, sym, params) if run_tree is not None and not moved else None
+        if run_opts is None:
+            return None
+        codes = _lane.whole_series_withheld(tree_at_settings(run_tree, definition, params), bars,
+                                            _inputs_for(definition, params), budget, opts=run_opts)
+        return (", ".join(codes), _withheld_reason(codes).rstrip(".")) if codes else None
 
     def withheld(bars: list, params: Optional[Mapping] = None, tf: Optional[str] = None,
                  sym: Optional[str] = None) -> Optional[str]:
@@ -1392,6 +1410,8 @@ def _make_value_fn(def_id: str, plot_key: str,
     # ⭐⭐ Unit 8 -- the UCT data reads this plot reads: the evaluator passes the timeframe AND the symbol
     # (`call_series`), because a financial-door read is placed from the alert symbol's own document
     fn.reads_data = data_syms                           # type: ignore[attr-defined]
+    # (2026-12-23) it reads the chart's clock, calendar or timeframe: `call_series` hands it the alert's timeframe
+    fn.reads_clock = column.reads_clock = clocked       # type: ignore[attr-defined]
     column.reads_data = data_syms                       # type: ignore[attr-defined]
     # ⭐ (2026-12-12) the other symbols its daily reads name (``()``: the alert's own only), None when it reads none:
     # `call_series` hands it the symbol, and `alert_bars_freshness` keeps those daily series confirmed
@@ -2596,6 +2616,8 @@ def call_series(f: Any, bars: list, params: Mapping, *, tf: Optional[str] = None
         if alert_other_symbols.enabled():
             own = own or {"sym": sym}           # (2026-12-22) which of those symbols is the alert's own
         return f(bars, params, tf=tf, **own)
+    if getattr(f, "reads_clock", False):
+        return f(bars, params, tf=tf)
     return f(bars, params, **own)
 
 
@@ -3079,7 +3101,7 @@ def cross_lane_report(tree: Any, bars: list, inputs: Optional[Mapping] = None,
 
 
 def _gate_cross_lane(definition: Mapping[str, Any], def_id: str,
-                     bars: list) -> dict:
+                     bars: list, tf: Optional[str] = None) -> dict:
     """⭐ D-A2's RUNTIME HALF: THIS tree, THESE bars, BOTH lanes, 1e-9.
 
     ⚠️ THE MEASUREMENT IS A REFUSAL, NOT A FLAG. Recording a null `admitted_at`
@@ -3111,9 +3133,9 @@ def _gate_cross_lane(definition: Mapping[str, Any], def_id: str,
         # which names resolve — but a lane divergence that only appears at some
         # other knob setting is outside what this measurement covers.
         from api.services import ast_interpret as _lane
-        report = cross_lane_report(compute.get("ast"), bars,
-                                   _inputs_for(definition, None),
-                                   _lane.semantics_opts_for(definition))
+        # its timeframe too, as the plot is evaluated (`run_opts_for`)
+        opts = dict(_lane.semantics_opts_for(definition), **_lane.timeframe_opts_for(compute.get("ast"), tf))
+        report = cross_lane_report(compute.get("ast"), bars, _inputs_for(definition, None), opts)
     except AdmissionRefused:
         raise
     except Exception as exc:
@@ -3238,7 +3260,7 @@ def admit_user_definition(user_id: Any, def_id: str,
                 USER_FUNCS[scoped_key(user_id, address)] = fn
         return admitted
     _gate_budget(definition, def_id)
-    report = _gate_cross_lane(definition, def_id, bars)
+    report = _gate_cross_lane(definition, def_id, bars, tf)
 
     addresses = []
     with _REGISTRY_LOCK:

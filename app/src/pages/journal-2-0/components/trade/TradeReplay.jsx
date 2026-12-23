@@ -16,6 +16,7 @@
 import { useCallback, useMemo } from 'react'
 import BarReplay, { barTs } from '../notebook/BarReplay'
 import { money, moneySigned } from '../../../../lib/journal-2-0'
+import { hideIfPrivate } from '../../../../lib/privacyMode'
 
 const PAD_BEFORE = 20        // context bars before entry
 const PAD_AFTER = 10
@@ -72,13 +73,13 @@ export default function TradeReplay({ trade, onClose }) {
     if (entryIdx >= 0 && idx > entryIdx) {
       marks.push({
         time: bars[entryIdx].t, position: 'belowBar', color: '#22c55e',
-        shape: 'arrowUp', text: `${trade.side === 'Short' ? 'SHORT' : 'BUY'} ${money(trade.entryPrice)}`,
+        shape: 'arrowUp', text: `${trade.side === 'Short' ? 'SHORT' : 'BUY'} ${/* privacy: price (chart marker) */ money(trade.entryPrice)}`,
       })
     }
     if (exitIdx >= 0 && idx > exitIdx) {
       marks.push({
         time: bars[exitIdx].t, position: 'aboveBar', color: '#ef4444',
-        shape: 'arrowDown', text: `EXIT ${money(trade.exitPrice)}`,
+        shape: 'arrowDown', text: `EXIT ${/* privacy: price (chart marker) */ money(trade.exitPrice)}`,
       })
     }
     return marks
@@ -103,7 +104,7 @@ export default function TradeReplay({ trade, onClose }) {
       pnl = sign * (last.c - trade.entryPrice) * (trade.shares || 0)
       label = 'In trade'
     }
-    return { label, value: `${moneySigned(pnl)}${done ? ' realized' : ''}`, tone: pnl >= 0 ? 'pos' : 'neg' }
+    return { label, value: `${hideIfPrivate(moneySigned(pnl))}${done ? ' realized' : ''}`, tone: pnl >= 0 ? 'pos' : 'neg' }
   }, [indexAt, entryTs, exitTs, trade.side, trade.exitPrice, trade.entryPrice, trade.shares])
 
   // A trade logged with a date and no time is stored as exactly midnight UTC (positions.py): 7pm in New York, which is no

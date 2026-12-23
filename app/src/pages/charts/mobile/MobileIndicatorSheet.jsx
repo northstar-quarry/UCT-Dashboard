@@ -22,6 +22,7 @@ import { isInstanceTombstone } from '../../../components/chart/instanceShape'
 import { useChartIqAllowed } from '../../../components/chart/chartIq/chartIqGate'
 import Switch from '../../../components/ui/Switch'
 import { isMadeIndicator } from './madeIndicator'
+import MobileIndicatorTemplates from './MobileIndicatorTemplates'
 import styles from './MobileCharts.module.css'
 
 // Preset swatches for the phone param editors — the desktop ColorPicker's
@@ -767,6 +768,8 @@ export default function MobileIndicatorSheet({ open, onClose, cs, onWrite, onBro
         )}
 
         <div className={styles.sectionLabel}>More</div>
+        {/* ⭐ ROUND-3 #7 (lane CH): the desktop's indicator templates on the phone, same store and rules. */}
+        <MobileIndicatorTemplates cs={cs} onWrite={onWrite} registry={engineRegistry} />
         <button
           type="button"
           className={styles.row}

@@ -141,10 +141,10 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
         case 'sharesCol':
           return `${position.shares}`  // contracts
         case 'entry':
-          return money(position.entryPrice)  // premium per contract
+          return /* privacy: price (premium per contract) */ money(position.entryPrice)  // premium per contract
         case 'current':
           return position.optCurrent == null
-            ? DASH('Mark updates on each broker sync') : money(position.optCurrent)
+            ? DASH('Mark updates on each broker sync') : /* privacy: price */ money(position.optCurrent)
         case 'pnlDollar':
           return pnlCell(position.optPnlDollar, moneySigned)
         case 'pnlPercent':
@@ -214,11 +214,11 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
       case 'sharesCol':
         return fmtShares(position.shares, allowFractional)
       case 'entry':
-        return money(position.entryPrice)
+        return /* privacy: price */ money(position.entryPrice)
       case 'current':
-        return hasPrice ? money(current) : <span className={styles.dash}>—</span>
+        return hasPrice ? /* privacy: price */ money(current) : <span className={styles.dash}>—</span>
       case 'stop':
-        return noRealStop ? DASH('No stop set on this position') : money(active)
+        return noRealStop ? DASH('No stop set on this position') : /* privacy: price (the stop level) */ money(active)
       case 'pnlDollar':
         return pnlCell(pnlD, moneySigned)
       case 'pnlPercent':
@@ -229,7 +229,7 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
         if (noRealStop) return DASH('No stop set')
         return stopDist == null ? <span className={styles.dash}>—</span> : percent(stopDist, { dp: 1 })
       case 'riskDollar':
-        return noRealStop ? DASH('No stop set — risk undefined') : money(riskD)
+        return noRealStop ? DASH('No stop set — risk undefined') : /* privacy: riskDollar is in PRIVATE_COLUMNS, rendered in a data-private span */ money(riskD)
       case 'riskAcct':
         return noRealStop ? DASH('No stop set — risk undefined') : percent(riskAcctPct, { dp: 2 })
       case 'beSell':
@@ -352,8 +352,8 @@ function PhoneCard({ position, current, onEdit, onClose, onDelete, onOptionClose
   const pnlD = isOpt ? position.optPnlDollar : (hasPrice ? positionPnlDollar(position, current) : null)
   const pnlP = isOpt ? position.optPnlPercent : (hasPrice ? positionPnlPercent(position, current) : null)
   const curDisplay = isOpt
-    ? (position.optCurrent == null ? '—' : money(position.optCurrent))
-    : (hasPrice ? money(current) : '—')
+    ? (position.optCurrent == null ? '—' : /* privacy: price */ money(position.optCurrent))
+    : (hasPrice ? /* privacy: price */ money(current) : '—')
   const pnlCls = pnlD > 0 ? styles.pos : pnlD < 0 ? styles.neg : ''
 
   return (
@@ -400,11 +400,11 @@ function PhoneCard({ position, current, onEdit, onClose, onDelete, onOptionClose
       </div>
       <div className={styles.cardMeta}>
         {isOpt ? (
-          <><span data-private>{position.shares}</span> {position.shares === 1 ? 'contract' : 'contracts'} @ {money(position.entryPrice)}</>
+          <><span data-private>{position.shares}</span> {position.shares === 1 ? 'contract' : 'contracts'} @ {/* privacy: price; the contract count is marked */ money(position.entryPrice)}</>
         ) : (
           <>
-            <span data-private>{fmtShares(position.shares, allowFractional)}</span> @ {money(position.entryPrice)}
-            {' · '}stop {noRealStop ? '—' : money(active)}
+            <span data-private>{fmtShares(position.shares, allowFractional)}</span> @ {/* privacy: price; the share count is marked */ money(position.entryPrice)}
+            {' · '}stop {noRealStop ? '—' : /* privacy: price (the stop level) */ money(active)}
           </>
         )}
         {' · '}
