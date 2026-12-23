@@ -371,6 +371,9 @@ export const WITNESSED_TIME_DEFAULTS = Object.freeze([
   // a numeric offset, either sign (`+0000`, `+0530`, `+530`; `-0400`, `-400`, `-0530`: the spellings capture)
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? [+-]\\d{3,4}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? GMT[+-]\\d{1,2}$`),
+  // the month first, two digits of a day, the time to the second and no zone: GMT+0 (`Jan 01 2023 00:00:00` is 1672531200000 and
+  // `Jun 24 2023 00:00:00` 1687564800000, `atr-god-strategy-by-tradesmart-{rddt,spy}-1d-2026-11-15`, the inputs as listed)
+  /^[A-Z][a-z]{2} \d{2} \d{4} \d{2}:\d{2}:\d{2}$/,
   /^\d{4}-\d{2}-\d{2}$/,
   // ISO with no zone (GMT+0): `T` or a space, with or without seconds (r3; the spellings capture)
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/,
