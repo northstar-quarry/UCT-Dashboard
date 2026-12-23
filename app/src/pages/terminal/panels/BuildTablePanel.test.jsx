@@ -19,12 +19,13 @@ const META = { filters: [
   { key: 'sector', label: 'Sector', presets: [{ label: 'Any' }, { label: 'Technology', op: 'eq', value: 'Technology' }] },
   { key: 'rs_rank', label: 'RS Rank', type: 'range', allow_custom: true, presets: [{ label: 'Any' }, { label: 'Over 80', op: 'gte', min: 80 }] },
 ], views: [{ key: 'overview', label: 'Overview', columns: ['ticker', 'price'] }], picker_hidden: [] }
-let saved, scans, calls, scanAnswer
+const LOGIC = { op: 'and', rules: [{ key: 'rs_rank', op: 'gte', min: 90 }] }
+let saved, scans, calls, scanAnswer, alerts, alertsDown
 const reply = (body, status = 200) => Promise.resolve({ ok: status < 400, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) })
 beforeEach(() => {
   window.localStorage.clear()
   saved = [{ id: 12, name: 'Semis', updated_at: 1, spec: { terminal_table: true, filters: [{ key: 'rs_rank', op: 'gte', min: 80 }], sort: { key: 'rs_rank', dir: 'desc' }, columns: ['ticker', 'price'] } }]
-  scans = []; calls = []
+  scans = []; calls = []; alerts = []; alertsDown = false
   scanAnswer = () => reply({ total: 2, rows: [{ ticker: 'NVDA', price: 1 }, { ticker: 'AMD', price: 2 }], snapshot_date: '2026-12-22', page: 1 })
   vi.stubGlobal('fetch', vi.fn((url, opts = {}) => {
     const u = String(url), body = opts.body ? JSON.parse(opts.body) : null
@@ -37,6 +38,18 @@ beforeEach(() => {
       if (opts.method === 'PUT') { saved = saved.map((s) => (u.endsWith(`/${s.id}`) ? { ...s, ...body, updated_at: 9 } : s)); return reply(saved[0]) }
       saved = saved.filter((s) => !u.endsWith(`/${s.id}`)); return reply({ deleted: true })
     }
+    if (u.startsWith('/api/screener/spec-alerts')) {
+      if (alertsDown) return reply({}, 500)
+      if (!opts.method || opts.method === 'GET') return reply({ alerts })
+      calls.push([opts.method, u, body])
+      const m = /(\d+)\/(suspend|resume)$/.exec(u)
+      if (m) alerts = alerts.map((a) => (a.id === Number(m[1]) ? { ...a, suspended: m[2] === 'suspend' } : a))
+      else alerts = [...alerts, { id: 70 + alerts.length, suspended: false, ...body }]
+      return reply({})
+    }
+    if (u === '/api/screener/to-watchlist') { if (opts.method === 'POST') { calls.push(['POST', u, body]); return reply({ added: 2, matched: 2, truncated: false }) } return reply({ max: 500 }) }
+    if (u === '/api/screener/grammar' || (u === '/api/screener/compile' && !opts.method)) return reply({})
+    if (u === '/api/screener/compile') return reply({ criteria: 'rs_rank >= 90', logic: LOGIC, explanation: [{ depth: 0, text: 'RS rank 90 or more' }], assumptions: ['near highs means within 5%'] })
     return reply({})
   }))
 })
@@ -112,5 +125,56 @@ describe('TABLE', () => {
     scanAnswer = () => reply({ total: 0, rows: [], snapshot_date: '2026-12-22', page: 1 })
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect((await screen.findByTestId('terminal-table-empty')).textContent).toContain('No stock passes')
+  })
+
+  it('alert: on for the saved table, off again, and an edited table says the alert still watches the earlier one', async () => {
+    show({ tableId: 12 })
+    const btn = await screen.findByTestId('terminal-table-alert')
+    expect(btn.textContent).toBe('Alert me')
+    fireEvent.click(btn)
+    await waitFor(() => expect(screen.getByTestId('terminal-table-alert').getAttribute('aria-pressed')).toBe('true'))
+    expect(calls[0]).toEqual(['POST', '/api/screener/spec-alerts', { name: 'Semis', mode: 'both', saved_screen_id: 12, spec: { filters: [{ key: 'rs_rank', op: 'gte', min: 80 }] } }])
+    // another version is saved: the alert is not moved silently
+    pick('terminal-table-stocks', 'all')
+    pick('terminal-table-stocks', 'uct')
+    expect(screen.getByTestId('terminal-table-alert').disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('terminal-table-save'))
+    fireEvent.click(await screen.findByTestId('terminal-table-alert-update'))
+    await waitFor(() => expect(screen.queryByTestId('terminal-table-alert-update')).toBeNull())
+    expect(alerts.map((a) => a.suspended)).toEqual([true, false])
+    fireEvent.click(screen.getByTestId('terminal-table-alert'))
+    await waitFor(() => expect(screen.getByTestId('terminal-table-alert').textContent).toBe('Alert me'))
+    expect(alerts.every((a) => a.suspended)).toBe(true)
+  })
+
+  it('alert: none for an unsaved table or a fixed list, and a failed read is not "no alert"', async () => {
+    const first = show()
+    await screen.findByTestId('grid')
+    expect(screen.queryByTestId('terminal-table-alert')).toBeNull()
+    first.unmount()
+    alertsDown = true
+    show({ tableId: 12 })
+    expect(await screen.findByText(/Alerts could not be read/)).toBeTruthy()
+    expect(screen.queryByTestId('terminal-table-alert')).toBeNull()
+  })
+
+  it('makes a watchlist of the stocks, and a plain-English description becomes the rules of the scan', async () => {
+    const both = scanAnswer
+    scanAnswer = (q) => (q.logic ? reply({ total: 1, rows: [{ ticker: 'NVDA', price: 1 }], snapshot_date: '2026-12-22', page: 1 }) : both())
+    const { container } = show({ tableId: 12 })
+    fireEvent.click(await screen.findByTestId('terminal-table-watchlist'))
+    await screen.findByText('New watchlist "Semis" with 2 stocks.')
+    expect(calls[0][2]).toMatchObject({ name: 'Semis', spec: { filters: [{ key: 'rs_rank', op: 'gte', min: 80 }] } })
+    fireEvent.click(await screen.findByTestId('terminal-table-describe'))
+    fireEvent.change(await screen.findByLabelText('Describe it'), { target: { value: 'strong stocks near highs' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Write criteria' }))
+    expect(await screen.findByText(/near highs means within 5%/)).toBeTruthy()
+    await waitFor(() => expect(scans.at(-1).logic).toEqual(LOGIC))
+    await waitFor(() => expect(screen.getByTestId('grid').dataset.syms).toBe('NVDA'))
+    await expectNoAxeViolations(container)
+    fireEvent.click(screen.getByTestId('terminal-table-drop-rules'))
+    // the scan hook keeps this table's earlier answer, so the proof is the rows, not another request
+    await waitFor(() => expect(screen.getByTestId('grid').dataset.syms).toBe('NVDA,AMD'))
+    expect(screen.queryByTestId('terminal-table-drop-rules')).toBeNull()
   })
 })

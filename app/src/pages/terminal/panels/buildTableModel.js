@@ -201,3 +201,24 @@ export function readDraft(id, storage = globalThis.localStorage) {
 export function writeDraft(id, table, storage = globalThis.localStorage) {
   try { if (table) storage.setItem(draftKey(id), JSON.stringify(specOf(table))); else storage.removeItem(draftKey(id)) } catch { /* kept for the visit only */ }
 }
+
+// ── alert on a table ── (the server's standing screen alerts: which stocks joined or left, once overnight)
+/** What decides WHICH stocks a table holds: its filters, grouped rules and ranking. Columns and sorting never change that. */
+export function alertSpecOf(table) {
+  const { filters, sort, rank, logic } = scanBodyOf(table)
+  return { filters, ...(logic ? { logic } : {}), ...(rank ? { rank, ...(sort ? { sort } : {}) } : {}) }
+}
+/** A table that only names its stocks can never gain or lose one, so an alert on it would never speak. */
+export const canAlert = (table) => chipFilters(table).length > 0 || isObj(table.rest?.logic) || isObj(table.rest?.rank)
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v)
+/** The newest alert made for saved table `id`: { alert, stale } (stale: it still watches an earlier version), or null. */
+export function alertFor(alerts, id, table) {
+  const mine = (Array.isArray(alerts) ? alerts : []).filter((a) => a && Number(a.saved_screen_id) === Number(id))
+  const alert = [...mine].reverse().find((a) => !a.suspended) || mine[mine.length - 1] || null
+  return alert ? { alert, stale: JSON.stringify(sorted(alert.spec)) !== JSON.stringify(sorted(alertSpecOf(table))) } : null
+}
+/** Grouped rules set or (null) taken off. */
+export function withLogic(table, logic) {
+  const { logic: _was, ...rest } = table.rest || {}
+  return { ...table, rest: isObj(logic) ? { ...rest, logic } : rest }
+}

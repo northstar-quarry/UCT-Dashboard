@@ -30,13 +30,13 @@ import ColumnPicker from '../../screener/shell/ColumnPicker'
 import FilterControl from '../../screener/shell/FilterControl'
 import IndicatorColumnsPicker from '../../screener/shell/IndicatorColumnsPicker'
 import VirtualResults from '../../screener/shell/VirtualResults'
-import { encodeSpec, SPEC_PARAM } from '../../screener/shell/specUrl'
-import { SAVED_SCREEN_PARAM } from '../../screener/shell/useScreenSpec'
+import { encodeSpec, SAVED_SCREEN_PARAM, SPEC_PARAM } from '../../screener/shell/specUrl'
 import { usePanelWriteBack } from './commandWriteBack'
 import {
   FORMULA_ROWS_MAX, NAME_MAX, ROW_MAX, ROW_STEP, TABLE_CODE, addableFilters, chipFilters, missingTickers, newTable, orderRows, parseTableId,
-  parseTickers, readDraft, sameTable, savedGroups, scanBodyOf, scopeGroups, scopeOf, specOf, tableOf, withColumns, withFilter, withScope, writeDraft,
+  parseTickers, readDraft, sameTable, savedGroups, scanBodyOf, scopeGroups, scopeOf, specOf, tableOf, withColumns, withFilter, withLogic, withScope, writeDraft,
 } from './buildTableModel'
+import { AlertButton, DescribeButton, WatchlistButton } from './TableActions'
 import styles from './marketPanels.module.css'
 import own from './buildTable.module.css'
 
@@ -285,10 +285,13 @@ function TableEditor({ id, savedRec, saved, stored, onOpen, reload, remove }) {
             layouts={meta?.views} onApplyLayout={(cols) => setTable(withColumns(table, cols))} />
         </span>
         <IndicatorColumnsPicker className={styles.chip} value={table.indicators} onChange={(keys) => setTable({ ...table, indicators: keys })} />
+        <DescribeButton table={table} onChange={setTable} />
         <SaveBar key={id || 'new'} id={id} saved={savedRec} table={table} changed={changed}
           onRevert={() => { setTable(stored); setAdding([]) }}
           onSaved={async (newId, was) => { writeDraft(id, null); if (newId !== id) writeDraft(newId, null); await reload(was, newId); onOpen(newId) }}
           onDeleted={async () => { const r = await remove(id); if (r.ok) { writeDraft(id, null); onOpen(null) } return r }} />
+        <AlertButton key={`alert-${id || 'new'}`} id={id} name={savedRec?.name || 'My table'} table={table} changed={changed} />
+        <WatchlistButton name={savedRec?.name || 'My table'} table={table} />
         </> : null}
       </div>
       {metaError ? <p className={styles.note} role="status">The list of filters could not be read. <button type="button" className={styles.linkBtn} onClick={retryMeta}>Retry</button></p> : null}
@@ -308,7 +311,8 @@ function TableEditor({ id, savedRec, saved, stored, onOpen, reload, remove }) {
           })}
         </div>
       ) : null}
-      {table.rest.logic || table.rest.rank ? <p className={styles.lede}>This screen also has {table.rest.logic ? 'grouped rules' : 'its own ranking'}, kept as saved. Edit {table.rest.logic ? 'them' : 'it'} on the Screener page.</p> : null}
+      {table.rest.logic ? <p className={styles.lede}>This table also uses written rules. <button type="button" className={styles.linkBtn} data-testid="terminal-table-drop-rules" onClick={() => setTable(withLogic(table, null))}>Remove them</button></p> : null}
+      {table.rest.rank ? <p className={styles.lede}>This table also keeps its saved ranking. Edit it on the Screener page.</p> : null}
       <TableRows key={attempt} table={table} onChange={setTable} label={savedRec?.name || 'My table'} onRetry={() => setAttempt((n) => n + 1)} />
       <p className={styles.muted}>
         The same numbers as the Screener. Click a symbol to load it into the linked panels, or a column name to sort.{' '}

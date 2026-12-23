@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  DEFAULT_COLUMNS, addableFilters, chipFilters, formulaValue, missingTickers, newTable, orderRows, parseTableId, parseTickers, readDraft, sameTable,
-  savedGroups, scanBodyOf, scopeGroups, scopeOf, specOf, tableOf, withColumns, withFilter, withScope, writeDraft,
+  DEFAULT_COLUMNS, addableFilters, alertFor, alertSpecOf, canAlert, chipFilters, formulaValue, missingTickers, newTable, orderRows, parseTableId, parseTickers, readDraft, sameTable,
+  savedGroups, scanBodyOf, scopeGroups, scopeOf, specOf, tableOf, withColumns, withFilter, withLogic, withScope, writeDraft,
 } from './buildTableModel'
 
 const IND = 'ind:u_0123456789ab.out'
@@ -91,5 +91,25 @@ describe('small things', () => {
     writeDraft(4, null, st)
     expect(m.size).toBe(0)
     expect(readDraft(4, { getItem: () => { throw new Error('no') } })).toBeNull()
+  })
+})
+
+describe('an alert on a table', () => {
+  const t = withFilter(newTable(), 'rs_rank', { op: 'gte', min: 80 })
+  it('watches which stocks, never the columns or the sort', () => {
+    expect(alertSpecOf(t)).toEqual({ filters: t.filters })
+    expect(alertSpecOf(withColumns(t, ['price']))).toEqual(alertSpecOf(t))
+    expect(alertSpecOf({ ...t, rest: { rank: { top_n: 5 } } })).toMatchObject({ rank: { top_n: 5 }, sort: { key: 'rs_rank' } })
+  })
+  it('needs something a stock can start or stop passing', () => {
+    expect([canAlert(newTable()), canAlert(t), canAlert(withLogic(newTable(), { op: 'and' }))]).toEqual([false, true, true])
+    expect(withLogic(withLogic(t, { op: 'and' }), null)).toEqual(t)
+  })
+  it('finds the live alert of this table, and says when it watches an earlier version', () => {
+    const spec = { filters: [{ value: 'uct', op: 'eq', key: 'universe' }, { min: 80, key: 'rs_rank', op: 'gte' }] }   // the server sorts keys
+    const a = [{ id: 1, saved_screen_id: 4, suspended: false, spec }, { id: 2, saved_screen_id: 4, suspended: true, spec: {} }, { id: 3, saved_screen_id: 5, suspended: false, spec }]
+    expect(alertFor(a, 4, t)).toEqual({ alert: a[0], stale: false })
+    expect(alertFor(a, 4, newTable()).stale).toBe(true)
+    expect(alertFor(a, 9, t)).toBeNull()
   })
 })
