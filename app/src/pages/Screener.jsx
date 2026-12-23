@@ -4,7 +4,7 @@ import lazy from '../utils/lazyWithRetry'
 import { SkeletonTable } from '../components/Skeleton'
 import ErrorBoundary from '../components/ErrorBoundary'
 import UIcon from '../components/ui/UIcon'
-import { useInTerminalPanel } from '../components/terminal'
+import { useInTerminalPanel, usePanelFreshness } from '../components/terminal'
 import styles from './Screener.module.css'
 import focusMenus from './screener/focus/FocusMenus.module.css'
 import { AuthContext } from '../context/AuthContext'
@@ -102,6 +102,8 @@ export default function Screener({ embedded = false }) {
   const [searchParams] = useSearchParams()
   const [mode, setMode] = useState(() => (searchParams.get('tab') === 'options' ? 'options' : 'stocks'))
   const showOptions = optionsOn && mode === 'options'
+  // A terminal panel's header says where the numbers come from; the lists under it say which day they are of.
+  usePanelFreshness({ source: showOptions ? 'UCT, computed from Massive options data' : 'UCT nightly stock data' })
   // Owner-only Focus layout (SCREENER_FOCUS_LAYOUT_ENABLED). Never in an embedded widget or a terminal panel.
   // Phones (<=640) are admitted only behind SCREENER_FOCUS_PHONE_ENABLED (spec 2026-10-16 s3);
   // with that flag off (or at `admin` for a member, who reads false) a phone keeps the ResultCards page.
