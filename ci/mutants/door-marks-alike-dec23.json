@@ -1,0 +1,150 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-23) Two of the build's own marks that look alike are a finding (`door_marks_alike`): the side and pane, the measured colour distance, the text that tells marks apart, a mark at a price, the member's colour words, the first build only, the one colour a bar-coloured mark draws, the kill switch, the repair's words, the run and the turn's tags. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "MA-1",
+   "mutant": "the colour distance is shrunk far below the measured one",
+   "file": "api/services/door_marks_alike.py",
+   "from": "_distance(ca, cb) >= NEAR:",
+   "to": "_distance(ca, cb) >= 5:",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"test_the_colours_are_measured_against_NEAR\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-2",
+   "mutant": "marks on different sides or panes are judged together",
+   "file": "api/services/door_marks_alike.py",
+   "from": "                if wa != wb or ta != tb or",
+   "to": "                if ta != tb or",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"CONTROL_the_other_side\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-3",
+   "mutant": "marks that print different text are judged",
+   "file": "api/services/door_marks_alike.py",
+   "from": "if wa != wb or ta != tb or _distance",
+   "to": "if wa != wb or _distance",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"CONTROL_marks_that_print_different_text\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-4",
+   "mutant": "a mark at a price is given a side",
+   "file": "api/services/door_marks_alike.py",
+   "from": "    if pos == \"value\":",
+   "to": "    if pos == \"never\":",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"CONTROL_the_other_side\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-5",
+   "mutant": "colours the member gave are judged",
+   "file": "api/services/door_marks_alike.py",
+   "from": "        if colours_given(message):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"CONTROL_colours_the_member_gave\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-6",
+   "mutant": "one colour word counts as colours given",
+   "file": "api/services/door_marks_alike.py",
+   "from": "    return len(COLOUR_WORDS.findall(text)) >= 2 or",
+   "to": "    return len(COLOUR_WORDS.findall(text)) >= 1 or",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"test_one_colour_word_for_one_thing\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-7",
+   "mutant": "a follow-up is judged",
+   "file": "api/services/door_marks_alike.py",
+   "from": "        if not on() or earlier or not isinstance(meta, Mapping):",
+   "to": "        if not on() or not isinstance(meta, Mapping):",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"CONTROL_a_follow_up_is_never_judged\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-8",
+   "mutant": "a mark drawn in several colours is judged",
+   "file": "api/services/door_marks_alike.py",
+   "from": "        if len(drawn) > 1:",
+   "to": "        if len(drawn) > 99:",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"CONTROL_a_mark_that_draws_more_than_one_colour\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-9",
+   "mutant": "a bar-coloured mark is judged by its declared colour only",
+   "file": "api/services/door_marks_alike.py",
+   "from": "        if drawn:\n            return next(iter(drawn))",
+   "to": "        if False:\n            return next(iter(drawn))",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"test_a_bar_coloured_mark_is_judged_by_the_one_colour_it_draws\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-10",
+   "mutant": "a hidden mark is judged",
+   "file": "api/services/door_marks_alike.py",
+   "from": "            if spec.get(\"type\") != \"marker\" or spec.get(\"hidden\"):",
+   "to": "            if spec.get(\"type\") != \"marker\":",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"CONTROL_a_hidden_mark\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-11",
+   "mutant": "the kill switch cannot turn it off",
+   "file": "api/services/door_marks_alike.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"test_the_kill_switch\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-12",
+   "mutant": "the repair is not told the fix",
+   "file": "api/services/door_marks_alike.py",
+   "from": "detail=REPAIR.format(a=ka, b=kb))]",
+   "to": "detail=\"\")]",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"test_the_member_reads_the_fact_and_the_repair\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-13",
+   "mutant": "the check is never run on the chart's bars",
+   "file": "api/services/door_self_verify.py",
+   "from": "        v.findings += door_marks_alike.findings(reached[0], reached[1], message, earlier)",
+   "to": "        _unused = door_marks_alike.findings(reached[0], reached[1], message, earlier)",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"ON_A_RUN\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-14",
+   "mutant": "a build shipped with the finding is not tagged",
+   "file": "api/services/door_marks_alike.py",
+   "from": "            trace[\"marks_alike_said\"] = True",
+   "to": "            trace[\"marks_alike_said_\"] = True",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"a_repair_that_keeps_them_alike\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-15",
+   "mutant": "a repaired build is not tagged",
+   "file": "api/services/door_marks_alike.py",
+   "from": "        elif CODE in (trace.get(\"verify_repaired\") or []):",
+   "to": "        elif False:",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"the_pair_gets_the_one_repair\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "MA-16",
+   "mutant": "the turn never tags",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            door_marks_alike.tag(trace[\"js\"], verdict)",
+   "to": "            door_marks_alike.tag({}, verdict)",
+   "rail": "python -m pytest tests/test_door_marks_alike.py -q -p no:cacheprovider -k \"IN_THE_TURN\"",
+   "expectRed": "failed"
+  }
+ ]
+}

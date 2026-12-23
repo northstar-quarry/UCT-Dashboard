@@ -2330,6 +2330,7 @@ MEMBER_FACTS: Dict[str, Any] = {
         LEVEL_EVERY_BAR)},
     # ⭐⭐ (2026-12-21, set m ask M024) said in the member's terms, never as code: these win over a None above
     **door_finding_words.MEMBER_WORDS,
+    "marks-alike": None,                               # (2026-12-23) `door_marks_alike`: two own marks look alike
 }
 #: said in place of a fact that still reads like a note to the assistant
 NOT_AS_EXPECTED = "one part of it did not come out as expected"
@@ -3630,6 +3631,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                                    member_numbers(message, *(earlier or ())),
                                                    lambda on: ssl.run(source, rows, inputs=on, **given))
         v.advice = held_level + v.advice
+        from api.services import door_marks_alike     # (2026-12-23) two of the build's own marks that look alike
+        v.findings += door_marks_alike.findings(reached[0], reached[1], message, earlier)
         # ⭐⭐ (2026-12-21, rig P5784 ask N044: a trade planner told "its lines, labels, boxes and tables draw nothing" on its
         # empty slots, 3 of 3 in both arms) a silence that may wait on what the member types is run once more with a
         # sample typed in (`door_selfcheck_slots.waiting_on_member`): a silence the sample ends is no finding, and the
