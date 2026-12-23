@@ -2304,9 +2304,12 @@ def build_and_publish(**kw) -> dict:
             if i + 1 < len(cands):
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
         # (2026-12-23) THE EVENING D's CHAIN (ffseed_dfirst): devices that took the evening D hold its build and take this
-        # delta from it; a device still on the build before takes the evening entry's own delta first (engine.js `_chainStep`)
+        # delta from it; a device still on the build before takes the evening entry's own delta first (engine.js `_chainStep`).
+        # A same-session REBUILD chains onto the manifest its deltas are from (the recorded one: the evening manifest),
+        # never the session's own earlier build (review of #6190 F1)
         from api.services import ffseed_dfirst
-        ffseed_dfirst.chain_onto(tf, entry, v2_view(published) if v2 else published, asof.isoformat())
+        chain_base = first_base or published
+        ffseed_dfirst.chain_onto(tf, entry, v2_view(chain_base) if v2 else chain_base, asof.isoformat())
         _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-{tf}" if v2 else tf, data)
 
     def on_ext(tf, data, entry):
@@ -2339,7 +2342,11 @@ def build_and_publish(**kw) -> dict:
     # ⛔ THE BUILD DEVICES HOLD IS NEVER PRUNED BY THIS PUBLISH (2026-12-22): a build that died before its manifest left
     # a folder newer than it, and FFSEED_KEEP counts folders, so the next publish would delete the live build (and the
     # delta base of the session's later rebuilds with it)
-    m = _publish_manifest(built["manifest"], [b["build"] for b in (first_base, published) if b])
+    # (2026-12-23) ...nor an evening D a base names (ffseed_dfirst.held_builds): this build's D delta and chain are from it
+    from api.services import ffseed_dfirst
+    keep = [b["build"] for b in (first_base, published) if b]
+    keep += sorted(set().union(*(ffseed_dfirst.held_builds(b) for b in (first_base, published) if b)) - set(keep))
+    m = _publish_manifest(built["manifest"], keep)
     _clear_pending()
     _prune_cache(m["build"])
     _prove_no_rows_after_publish()

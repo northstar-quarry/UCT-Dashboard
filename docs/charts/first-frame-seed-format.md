@@ -576,17 +576,25 @@ own daily of the session is final (its mark `bars-final/daily.json`, written by 
 pass at or after 20:10 ET; the daily row moves with every snapshot poll until 20:00 ET, so nothing earlier is published).
 The manifest devices hold is republished with ONLY its D entries replaced (main and `v2`), each naming its OWN build:
 
-    {"build": "<A>", "asof": "<A's session>", "tfs": {"D": {..., "build": "<B>", "delta": {"base": "<A>", ...}},
+    {"build": "<A>", "asof": "<A's session>", "tfs": {"D": {..., "build": "<B>", "delta": {"base": "<A>", ...},
+     "splits": {"session": "<the next session>", ...}, "chain": [<A's D entry, "build": "<A>", its delta from A-1>]},
      "5": {... A's entry ...}, ...}, "dfirst": {"asof": "<the session>", "build": "<B>", "at": ..., "symbols": ...}}
 
 A device reads an entry's own `build` first (`engine.js` `_entryAt`, `due`), so it takes B's D by its delta and nothing
-else. The manifest's build, as-of, split list, absent list and every other entry stay A's (the split guard of B's D holds
-under A's list until midnight ET, then refuses until the night's build). The ext D and W / M are not republished.
+else. The manifest's build, as-of, split list, absent list and every other entry stay A's. An entry naming its own build
+may carry its own `splits` (the next session's list, read as the night's build reads it): the device keeps that list with
+the pack, so B's D holds after midnight ET like the night's; without one, the manifest's (A's) list decides and B's D
+refuses after midnight. A device two builds behind takes B's `chain` step (A's entry, by its delta from A-1) and then B.
+B holds only the tickers whose session row equals bars-api's rows file (`bars-final/daily-rows.json.gz`, its sha256 in
+the mark) and that the worker's own final pass made the vendor's; the others are not in B (they ask the server). The ext
+D and W / M are not republished. `heldAsof` (the successor look) counts D only when no other main pack is held.
 
 The night's build then diffs D against B (the build devices that read the evening manifest hold) and adds a `chain`:
 `"chain": [<B's D entry, its delta from A>]`. A device still on A, whose delta is refused as `other-base`, takes the step
 by ITS delta first, then the entry by its own (`engine.js` `_chainStep`; one hop; a step is taken by its delta or not at
 all, never its full pack). No URL changes meaning: B and the night's build have their own build ids and keys.
+A same-session rebuild of the night (the pre-open pass, a gated retry) diffs D against B as well and chains onto the
+recorded (evening) manifest, and no publish prunes a build a base's D entry names (`ffseed_dfirst.held_builds`).
 
 ### Layout
 

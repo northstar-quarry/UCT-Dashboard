@@ -23,7 +23,8 @@ ET = ZoneInfo("America/New_York")
 S = date(2026, 11, 20)                       # the evening's session (a Friday)
 A = "20261120T0131Z"                         # the build devices hold (as-of 11-19)
 AT_FINAL = datetime(2026, 11, 20, 20, 12, tzinfo=ET).timestamp()
-OK_PASS = {"asof": "2026-11-20", "mode": "on", "written": 3, "landed": 3, "raced": 0}
+OK_PASS = {"asof": "2026-11-20", "mode": "on", "written": 3, "landed": 3, "raced": 0, "kept": []}
+NEXT = {"session": "2026-11-23", "symbols": {}}            # the next session's split list (the evening D's own)
 
 
 def _days(end: date, n: int):
@@ -89,13 +90,34 @@ def test_only_a_proven_final_pass_reports_the_mark_and_the_parent_uploads_it(mon
         bls._final.update(day=20261120, written=2, differed=2, result="ok", held=5, at=AT_FINAL)
         return 2
     monkeypatch.setattr(bls, "_daily_final_once", proven)
-    assert bls._final_step(q, {}) == 2
-    assert q.got == [("final", 0, {"day": 20261120, "at": AT_FINAL, "written": 2, "differed": 2, "held": 5})]
+    rows = {"AAA": (1.0, 2.0, 0.5, 1.5, 100), "BBB": (3.0, 4.0, 2.5, 3.5, 7)}
+    asked = []
+    assert bls._final_step(q, {}, rows=lambda day: asked.append(day) or rows) == 2
+    assert asked == [20261120]
+    blob = bls.rows_blob(20261120, rows)
+    assert q.got == [("final", 0, {"day": 20261120, "at": AT_FINAL, "written": 2, "differed": 2, "held": 5,
+                                   "rows_gz": blob, "rows": 2})]
     puts = []
     monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, ct: puts.append((k, b)) or True)
     bls.apply_daily_report(q.got[0])
-    assert [k for k, _ in puts] == [bls.FINAL_MARK_KEY]
-    assert dfirst.final_mark_refusal(S, puts[0][1]) is None
+    # the rows file FIRST, then the mark naming its sha256: the worker reads back exactly the rows bars-api holds
+    assert [k for k, _ in puts] == [bls.FINAL_ROWS_KEY, bls.FINAL_MARK_KEY]
+    assert dfirst.final_mark_refusal(S, puts[1][1]) is None
+    got = dfirst.served_rows(S, puts[1][1], dict(puts).get)
+    assert got == rows
+    # NEGATIVE: rows that cannot be read: the mark names no rows file, so the worker has no rows (publishes nothing)
+    q3, puts3 = _Q(), []
+    assert bls._final_step(q3, {}, rows=lambda day: (_ for _ in ()).throw(RuntimeError("locked"))) == 2
+    assert "rows_gz" not in q3.got[0][2]
+    monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, ct: puts3.append((k, b)) or True)
+    bls.apply_daily_report(q3.got[0])
+    assert [k for k, _ in puts3] == [bls.FINAL_MARK_KEY]
+    assert dfirst.final_mark_refusal(S, puts3[0][1]) is None and dfirst.served_rows(S, puts3[0][1], dict(puts).get) is None
+    # NEGATIVE: a rows file whose bytes are not the ones the mark names, or of another day, is no rows file
+    assert dfirst.served_rows(S, puts[1][1], {bls.FINAL_ROWS_KEY: bls.rows_blob(20261120, {"AAA": rows["AAA"]})}.get) is None
+    other = bls.rows_blob(20261119, rows)
+    mark_other = bls.final_mark(20261120, AT_FINAL, 2, 2, 5, rows_sha256=hashlib.sha256(other).hexdigest(), rows=2)
+    assert dfirst.served_rows(S, mark_other, {bls.FINAL_ROWS_KEY: other}.get) is None
     # NEGATIVE: an unproven answer (-1) reports nothing, so no mark is ever written for it
     bls._reset_for_tests()
     q2 = _Q()
@@ -159,19 +181,40 @@ def r2(monkeypatch, tmp_path):
     old = _days(date(2026, 11, 19), 40)
     pb = fmt.PackBuilder("D", asof="2026-11-19", build=A, depth=350)
     pb.add_served("AAA", [_row(d, i) for i, d in enumerate(old)])
+    pb.add_served("BBB", [_row(d, i + 100) for i, d in enumerate(old)])
     base = pb.finish()
     pub = _published({"key": f"ffseed/{A}/D.ffs", "url": f"/api/seed/v1/{A}/D.ffs", "bytes": len(base),
-                      "sha256": hashlib.sha256(base).hexdigest(), "symbols": 1})
-    store.update({"ffseed/latest.json": json.dumps(pub).encode(), f"ffseed/{A}/D.ffs": base,
-                  bls.FINAL_MARK_KEY: _mark()})
-    table = {("AAA", "D"): [_row(d, i) for i, d in enumerate(old)][1:] + [_row(S, 40)]}
+                      "sha256": hashlib.sha256(base).hexdigest(), "symbols": 2})
+    store.update({"ffseed/latest.json": json.dumps(pub).encode(), f"ffseed/{A}/D.ffs": base})
+    table = {("AAA", "D"): [_row(d, i) for i, d in enumerate(old)][1:] + [_row(S, 40)],
+             ("BBB", "D"): [_row(d, i + 100) for i, d in enumerate(old)][1:] + [_row(S, 140)]}
     read = lambda sym, tf, count: (table.get((sym, tf), [])[-count:], len(table.get((sym, tf), [])))  # noqa: E731
-    return {"store": store, "puts": puts, "gets": gets, "base": base, "pub": pub, "table": table, "read": read}
+    out = {"store": store, "puts": puts, "gets": gets, "base": base, "pub": pub, "table": table, "read": read,
+           "stored": lambda ymd: _newest(table, ymd)}
+    _serve(out, _newest(table, 20261120))                 # bars-api serves what this store holds
+    return out
+
+
+def _newest(table, ymd):
+    """{ticker: (o, h, l, c, v)} of the session `ymd` in `table` (this store's rows, as bars_daily_settle.stored_day)"""
+    iso = f"{str(ymd)[:4]}-{str(ymd)[4:6]}-{str(ymd)[6:]}"
+    return {s: tuple(r[k] for k in "ohlcv") for (s, tf), rows in table.items() if tf == "D" for r in rows if r["t"] == iso}
+
+
+def _serve(r2, rows, *, sha=True):
+    """bars-api's rows file of the session and the mark naming it (bars_live_store's own writers)"""
+    blob = bls.rows_blob(20261120, rows)
+    r2["store"][bls.FINAL_ROWS_KEY] = blob
+    r2["store"][bls.FINAL_MARK_KEY] = bls.final_mark(20261120, AT_FINAL, 1, 1, len(rows),
+                                                     rows_sha256=hashlib.sha256(blob).hexdigest() if sha else None,
+                                                     rows=len(rows))
 
 
 def _evening(r2, **kw):
     kw.setdefault("final_pass", lambda asof: dict(OK_PASS))
-    return dfirst.run(S, at=AT_FINAL, parallel=False, symbols=["AAA"], read=r2["read"], min_symbols=1,
+    kw.setdefault("splits", lambda a, s: NEXT)
+    kw.setdefault("symbols", ["AAA", "BBB"])
+    return dfirst.run(S, at=AT_FINAL, parallel=False, read=r2["read"], min_symbols=1, stored=r2["stored"],
                       now=datetime(2026, 11, 21, 1, 25, tzinfo=timezone.utc), **kw)
 
 
@@ -188,7 +231,9 @@ def test_the_evening_d_replaces_only_the_d_entry_and_carries_its_delta(r2, monke
     pub = r2["pub"]
     assert (live["build"], live["asof"], live["splits"], live["absent"]) == (A, "2026-11-19", pub["splits"], pub["absent"])
     assert live["tfs"]["5"] == pub["tfs"]["5"] and live["ext"] == pub["ext"] and "build" not in live["tfs"]["5"]
-    assert live["dfirst"] == {"asof": "2026-11-20", "build": b, "at": int(AT_FINAL), "symbols": 1}
+    assert live["dfirst"] == {"asof": "2026-11-20", "build": b, "at": int(AT_FINAL), "symbols": 2}
+    # the evening D carries the NEXT session's split list (its own); no chain (the held D has no delta of its own)
+    assert d["splits"] == NEXT and "chain" not in d
     # the delta from what devices hold gives the evening pack exactly, the session's bar included
     new = r2["store"][d["key"]]
     got = dl.apply_delta(r2["base"], r2["store"][d["delta"]["key"]])["AAA"]
@@ -206,7 +251,8 @@ def test_a_split_on_the_session_is_a_replace_never_a_merge_across_bases(r2, monk
     pub = dict(r2["pub"], splits={"session": "2026-11-20", "symbols": {"AAA": 2.0}})
     r2["store"]["ffseed/latest.json"] = json.dumps(pub).encode()
     m = _evening(r2)
-    assert m["tfs"]["D"]["delta"]["ops"]["replace"] == 1 and m["tfs"]["D"]["delta"]["ops"]["merge"] == 0
+    assert m["tfs"]["D"]["delta"]["ops"]["replace"] == 1                 # AAA (BBB merges)
+    assert dl.OP_NAMES[dl.read_delta_trailer(r2["store"][m["tfs"]["D"]["delta"]["key"]])["symbols"]["AAA"][0]] == "replace"
     assert m["splits"] == pub["splits"]                     # the held list, as devices hold it
 
 
@@ -258,7 +304,7 @@ def test_the_nights_build_supersedes_with_a_delta_from_the_evening_and_a_chain_f
     # the vendor revised the session's volume after the evening read, and the night's passes added a quiet name
     r2["table"][("AAA", "D")][-1] = _row(S, 40, v=5)
     r2["table"][("QQQ", "D")] = [_row(d, i) for i, d in enumerate(_days(S, 30))]
-    night = ffseed.build_and_publish(tfs=["D"], symbols=["AAA", "QQQ"], asof=S, read=r2["read"], min_symbols=1,
+    night = ffseed.build_and_publish(tfs=["D"], symbols=["AAA", "BBB", "QQQ"], asof=S, read=r2["read"], min_symbols=1,
                                      ext_symbols=[], absent=lambda a, s: None,
                                      splits=lambda a, s: {"session": "2026-11-23", "symbols": {}},
                                      served_delisted=lambda syms: [],
@@ -268,7 +314,7 @@ def test_the_nights_build_supersedes_with_a_delta_from_the_evening_and_a_chain_f
     assert d["delta"]["base"] == b
     assert d["chain"] == [ev["tfs"]["D"]]                              # the evening entry, its delta from A
     store = r2["store"]
-    want = {s: fmt.decode_symbol(store[d["key"]], fmt.read_trailer(store[d["key"]]), s) for s in ("AAA", "QQQ")}
+    want = {s: fmt.decode_symbol(store[d["key"]], fmt.read_trailer(store[d["key"]]), s) for s in ("AAA", "BBB", "QQQ")}
     # a device on the evening build: one delta gives the night's pack, the late revision and the quiet name included
     evening_pack = store[ev["tfs"]["D"]["key"]]
     got = dl.apply_delta(evening_pack, store[d["delta"]["key"]])
@@ -279,7 +325,7 @@ def test_the_nights_build_supersedes_with_a_delta_from_the_evening_and_a_chain_f
     # a device on the build before: the chain step rebuilt from A IS the evening pack, so the night's delta then applies
     step = dl.apply_delta(r2["base"], store[d["chain"][0]["delta"]["key"]])
     ev_cols = fmt.decode_symbol(evening_pack, fmt.read_trailer(evening_pack), "AAA")
-    assert set(step) == {"AAA"} and all(np.array_equal(step["AAA"][k], ev_cols[k]) for k in fmt.COLUMNS)
+    assert set(step) == {"AAA", "BBB"} and all(np.array_equal(step["AAA"][k], ev_cols[k]) for k in fmt.COLUMNS)
 
 
 def test_NEGATIVE_no_chain_without_an_evening_d_of_this_session():
@@ -343,6 +389,146 @@ def test_the_nights_build_never_takes_the_evening_build_id():
 # ---- the device fixture is the server's -----------------------------------------------------------------------------
 # By MEANING, not bytes (gzip output differs between zlib builds): tests/test_ffseed_delta_js_fixture.py's rule.
 
+# ---- review of #6190 ----------------------------------------------------------------------------------------------
+
+def test_F3_mode_1_leaves_out_every_ticker_whose_row_is_not_the_servers(r2, monkeypatch):
+    """bars-api's row of BBB differs from this store's: BBB is not in the evening D (it asks the server, as before)"""
+    monkeypatch.setenv(dfirst.ENV, "1")
+    rows = _newest(r2["table"], 20261120)
+    rows["BBB"] = rows["BBB"][:4] + (rows["BBB"][4] + 3,)
+    _serve(r2, rows)
+    m = _evening(r2)
+    pack = r2["store"][m["tfs"]["D"]["key"]]
+    assert sorted(fmt.read_trailer(pack)["symbols"]) == ["AAA"] and m["dfirst"]["symbols"] == 1
+    # the delta from A takes BBB away on the device: no row of it is painted that is not the server's
+    assert sorted(dl.apply_delta(r2["base"], r2["store"][m["tfs"]["D"]["delta"]["key"]])) == ["AAA"]
+
+
+def test_F3_mode_1_leaves_out_every_ticker_the_workers_pass_left(r2, monkeypatch):
+    monkeypatch.setenv(dfirst.ENV, "1")
+    m = _evening(r2, final_pass=lambda asof: dict(OK_PASS, kept=["AAA"]))
+    assert sorted(fmt.read_trailer(r2["store"][m["tfs"]["D"]["key"]])["symbols"]) == ["BBB"]
+
+
+def test_F3_NEGATIVE_no_proven_rows_file_no_publish(r2, monkeypatch):
+    """no rows file: nothing published, and no pack even built (minutes of the night's worker for nothing)"""
+    monkeypatch.setenv(dfirst.ENV, "1")
+    built, real = [], ffseed.build
+    monkeypatch.setattr(ffseed, "build", lambda **kw: built.append(kw) or real(**kw))
+    _serve(r2, _newest(r2["table"], 20261120), sha=False)              # a mark that names no rows file
+    assert _evening(r2) is None and r2["puts"] == [] and built == []
+    _serve(r2, _newest(r2["table"], 20261120))
+    r2["store"][bls.FINAL_ROWS_KEY] = bls.rows_blob(20261120, {})       # bytes other than the ones the mark names
+    assert _evening(r2) is None and r2["puts"] == []
+
+
+def test_F3_dry_logs_the_compare_and_publishes_nothing(r2, monkeypatch, caplog):
+    monkeypatch.setenv(dfirst.ENV, "dry")
+    rows = _newest(r2["table"], 20261120)
+    rows["BBB"] = rows["BBB"][:4] + (rows["BBB"][4] + 3,)
+    _serve(r2, rows)
+    with caplog.at_level("WARNING", logger="api.services.ffseed_dfirst"):
+        assert _evening(r2, final_pass=lambda asof: dict(OK_PASS, kept=["AAA"])) is None
+    line = next(r.getMessage() for r in caplog.records if "dry compare" in r.getMessage())
+    assert "n=2 diff=1 only_worker=0 kept=1 kept_diff=0" in line and "BBB" in line
+    assert any("without 2 tickers" in r.getMessage() for r in caplog.records)
+    assert r2["puts"] == []
+
+
+def test_F3_the_workers_pass_names_every_row_it_did_not_make_the_vendors(monkeypatch):
+    from api.services import ffseed_daily_final as dfinal
+    held = {"SAME": (1.0, 2.0, 0.5, 1.5, 10), "WROTE": (1.0, 2.0, 0.5, 1.5, 10), "LEFT": (1.0, 2.0, 0.5, 1.5, 10),
+            "GONE": (1.0, 2.0, 0.5, 1.5, 10)}
+    vendor = [("SAME", 20261120, 1.0, 2.0, 0.5, 1.5, 10), ("WROTE", 20261120, 1.0, 2.0, 0.5, 1.5, 12),
+              ("LEFT", 20261120, 1.0, 2.0, 0.5, 1.5, 13)]
+    after = dict(held, WROTE=(1.0, 2.0, 0.5, 1.5, 12))
+    assert dfinal.kept(held, after, vendor) == ["GONE", "LEFT"]
+    assert dfinal.kept(held, held, vendor) == ["GONE", "LEFT", "WROTE"]           # dry: nothing was written
+
+
+def test_F7_a_restate_landing_while_the_evening_d_is_built_is_kept(r2, monkeypatch):
+    monkeypatch.setenv(dfirst.ENV, "1")
+    real = ffseed.build
+
+    def build(**kw):
+        out = real(**kw)
+        m = json.loads(r2["store"]["ffseed/latest.json"])
+        m["wm_from_d"] = {"symbols": ["AAA"]}                                  # ffseed.restate_wm, meanwhile
+        r2["store"]["ffseed/latest.json"] = json.dumps(m).encode()
+        return out
+    monkeypatch.setattr(ffseed, "build", build)
+    m = _evening(r2)
+    assert m["wm_from_d"] == {"symbols": ["AAA"]} and json.loads(r2["store"]["ffseed/latest.json"]) == m
+
+
+def test_F7_NEGATIVE_another_build_published_meanwhile_publishes_nothing(r2, monkeypatch):
+    monkeypatch.setenv(dfirst.ENV, "1")
+    real = ffseed.build
+
+    def build(**kw):
+        out = real(**kw)
+        m = json.loads(r2["store"]["ffseed/latest.json"])
+        m["build"] = "20261121T0300Z"
+        r2["store"]["ffseed/latest.json"] = json.dumps(m).encode()
+        return out
+    monkeypatch.setattr(ffseed, "build", build)
+    assert _evening(r2) is None
+    assert json.loads(r2["store"]["ffseed/latest.json"])["build"] == "20261121T0300Z"
+
+
+def test_F4_the_evening_d_chains_to_the_held_entry_when_it_has_a_delta():
+    held = {"key": f"ffseed/{A}/D.ffs", "sha256": "a" * 64, "delta": {"base": "Z1", "key": "zd"}, "chain": ["x"]}
+    pub = _published(held)
+    built = {"build": "B1", "tfs": {"D": {"key": "ffseed/B1/D.ffs", "delta": {"base": A, "key": "bd"}}}}
+    m = dfirst.compose(pub, built, S, 1.0)
+    assert m["tfs"]["D"]["chain"] == [{"key": f"ffseed/{A}/D.ffs", "sha256": "a" * 64, "delta": {"base": "Z1", "key": "zd"},
+                                       "build": A}]
+    # NEGATIVE: a held entry without a delta of its own, or a delta not from it: no step (a device takes what it can)
+    assert "chain" not in dfirst.compose(_published(), built, S, 1.0)["tfs"]["D"]
+    other = {"build": "B1", "tfs": {"D": {"key": "k", "delta": {"base": "Y9"}}}}
+    assert "chain" not in dfirst.compose(pub, other, S, 1.0)["tfs"]["D"]
+    # no split list read: the entry carries none of its own (devices keep the manifest's: fail closed after midnight)
+    assert "splits" not in m["tfs"]["D"]
+    assert dfirst.compose(pub, dict(built, splits=NEXT), S, 1.0)["tfs"]["D"]["splits"] == NEXT
+
+
+def test_F1_a_rebuild_of_the_session_after_the_evening_d_keeps_the_chain_and_never_prunes_the_evening_build(r2, monkeypatch):
+    """dfirst (B) -> the night (N) -> a same-session rebuild (P, the pre-open pass): P's D delta is from B and its chain
+    is B's entry, and no publish deletes B: a device on A takes two deltas at every step, never the full D"""
+    monkeypatch.setenv(dfirst.ENV, "1")
+    pruned = []
+    monkeypatch.setattr(ffseed, "prune", lambda keep, current, protect=(): pruned.append((current, tuple(protect))) or [])
+    ev = _evening(r2)
+    b = ev["dfirst"]["build"]
+    kw = dict(tfs=["D"], symbols=["AAA", "BBB"], asof=S, read=r2["read"], min_symbols=1, ext_symbols=[],
+              absent=lambda a, s: None, splits=lambda a, s: NEXT, served_delisted=lambda syms: [])
+    night = ffseed.build_and_publish(now=datetime(2026, 11, 21, 4, 31, tzinfo=timezone.utc), **kw)
+    assert night["tfs"]["D"]["delta"]["base"] == b and b in pruned[-1][1]
+    r2["table"][("AAA", "D")][-1] = _row(S, 40, v=9)                       # the vendor's revision the pre-open finds
+    p = ffseed.build_and_publish(now=datetime(2026, 11, 21, 7, 2, tzinfo=timezone.utc), **kw)
+    d = p["tfs"]["D"]
+    assert p["build"] == "20261121T0702Z" and d["delta"]["base"] == b
+    assert d["chain"] == [{k: v for k, v in ev["tfs"]["D"].items() if k != "chain"}]
+    assert pruned[-1][0] == p["build"] and b in pruned[-1][1] and A in pruned[-1][1]
+    store = r2["store"]
+    step = dl.apply_delta(r2["base"], store[d["chain"][0]["delta"]["key"]])           # a device on A: the step...
+    got = dl.apply_delta(store[ev["tfs"]["D"]["key"]], store[d["delta"]["key"]])       # ...then P's delta
+    want = store[d["key"]]
+    for s in ("AAA", "BBB"):
+        w = fmt.decode_symbol(want, fmt.read_trailer(want), s)
+        assert all(np.array_equal(got[s][k], w[k]) for k in fmt.COLUMNS), s
+        assert all(np.array_equal(step[s][k], fmt.decode_symbol(store[ev["tfs"]["D"]["key"]],
+                                                                   fmt.read_trailer(store[ev["tfs"]["D"]["key"]]), s)[k])
+                   for k in fmt.COLUMNS)
+    assert fmt.ints_to_served(got["AAA"], "D")[-1]["v"] == _row(S, 40, v=9)["v"]
+
+
+def test_F1_held_builds_names_the_evening_ds_build():
+    m = _published(dict(_published()["tfs"]["D"], build="B1"), v2={"tfs": {"D": {"key": "x", "build": "B2"}}})
+    assert dfirst.held_builds(m) == {"B1", "B2"}
+    assert dfirst.held_builds(_published()) == set() and dfirst.held_builds(None) == set()
+
+
 def _chain_fixture():
     import importlib.util
     root = Path(__file__).resolve().parents[1]
@@ -358,7 +544,8 @@ def test_the_committed_chain_fixture_is_proven_and_still_what_the_server_builds(
     fx, now = _chain_fixture()
     b = lambda s: base64.b64decode(s)  # noqa: E731
     P = {k: b(v) for k, v in fx["packs"].items()}
-    dl.verify_delta(P["A"], b(fx["deltas"]["AB"]), P["B"])          # raises unless A + delta == B, exactly
+    dl.verify_delta(P["Z"], b(fx["deltas"]["ZA"]), P["A"])          # raises unless Z + delta == A, exactly
+    dl.verify_delta(P["A"], b(fx["deltas"]["AB"]), P["B"])
     dl.verify_delta(P["B"], b(fx["deltas"]["BN"]), P["N"])
     for k in P:
         ta, tb = fmt.read_trailer(P[k]), fmt.read_trailer(b(now["packs"][k]))
@@ -366,8 +553,12 @@ def test_the_committed_chain_fixture_is_proven_and_still_what_the_server_builds(
         for sym in ta["symbols"]:
             assert fmt.read_served(P[k], sym, ta) == fmt.read_served(b(now["packs"][k]), sym, tb), (k, sym)
     night, evening = fx["night"]["tfs"]["D"], fx["evening"]["tfs"]["D"]
-    assert night["delta"]["base"] == fx["builds"]["B"] and night["chain"] == [evening]
+    assert night["delta"]["base"] == fx["builds"]["B"] and night["chain"] == [{k: v for k, v in evening.items() if k != "chain"}]
     assert evening["build"] == fx["builds"]["B"] and evening["delta"]["base"] == fx["builds"]["A"]
+    # the evening D's own chain: the held entry (build A, its delta from Z), one hop for a device two builds behind
+    held = fx["published"]["tfs"]["D"]
+    assert evening["chain"] == [dict(held, build=fx["builds"]["A"])] and held["delta"]["base"] == fx["builds"]["Z"]
+    assert evening["splits"] == {"session": "2026-11-23", "symbols": {}} and "splits" not in evening["chain"][0]
     assert fx["evening"]["build"] == fx["builds"]["A"] and fx["evening"]["dfirst"]["build"] == fx["builds"]["B"]
     for e, data, delta in ((evening, P["B"], b(fx["deltas"]["AB"])), (night, P["N"], b(fx["deltas"]["BN"]))):
         assert (e["bytes"], e["sha256"]) == (len(data), hashlib.sha256(data).hexdigest())

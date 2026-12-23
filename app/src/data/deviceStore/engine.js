@@ -961,11 +961,20 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       return false
     },
     /** (2026-12-09) The newest as-of session ('YYYY-MM-DD') any held MAIN timeframe file holds, or null (none held):
-     *  what the leader compares with the build it expects (successor.js). */
+     *  what the leader compares with the build it expects (successor.js). ⭐ (2026-12-23, review of #6190 F2) D counts
+     *  only when no other main file is held: an evening D (api/services/ffseed_dfirst.py) is as of the session while
+     *  every other pack is of the session before, and counting it would end the 3-minute look for the night's build at
+     *  the evening D. (Not the oldest file: a timeframe the newest build refused stays held, older, and the look would
+     *  then never end.) */
     heldAsof() {
       let m = null
-      for (const [slot, L] of live) if (!isSideSlot(slot) && L.asofMax && (m == null || L.asofMax > m)) m = L.asofMax
-      return m
+      let d = null
+      for (const [slot, L] of live) {
+        if (isSideSlot(slot) || !L.asofMax) continue
+        if (slot === 'D') d = L.asofMax
+        else if (m == null || L.asofMax > m) m = L.asofMax
+      }
+      return m ?? d
     },
     /**
      * Is a generation of `slot` held that NO LONGER passes the split guard today (every read of it answers 'split')?
@@ -1259,7 +1268,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const chain = Array.isArray(e.chain)
       ? e.chain.filter((s) => s && typeof s === 'object' && !Array.isArray(s.chain)).map((s) => _entryAt(manifest, s, tf, base))
       : undefined
-    return { build: manifest.build, ...e, tf, url, delta, splits: manifest?.splits, v1, chain }
+    // (2026-12-23) an entry naming its OWN build may carry its own split list (an evening D: the next session's list,
+    // while the manifest's is the held build's); otherwise the manifest's, as before
+    const splits = e.build !== undefined && e.build !== manifest?.build && Object.prototype.hasOwnProperty.call(e, 'splits') ? e.splits : manifest?.splits
+    return { build: manifest.build, ...e, tf, url, delta, splits, v1, chain }
   }
   /** What an ingest answers, as a caller reads it: an ext slot's result names its timeframe and says `ext`. */
   const _pub = (r) => (r && isExtSlot(r.tf) ? { ...r, tf: tfOfSlot(r.tf), ext: true } : r)

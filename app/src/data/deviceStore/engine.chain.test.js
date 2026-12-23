@@ -10,19 +10,25 @@ import FIX from './__fixtures__/ffseed_chain.json'
 import { createDeviceEngine } from './engine'
 import { memoryIO } from './io'
 import { trailerLengthOf, parseTrailer, decodeRecord, PACK_TAIL_BYTES } from './codec'
+import { successorDue } from './successor'
+import { seedPackOf, synthBars } from './testing/fixtures'
 
 const bytesOf = (b64) => new Uint8Array(Buffer.from(b64, 'base64'))
 /** 21:00 ET on the evening's session day (2026-11-20): every build's basis holds. */
 const NOW = () => Date.UTC(2026, 10, 21, 2, 0)
 const ORIGIN = 'https://x.test'
 const MANIFEST = `${ORIGIN}/api/seed/v1/latest.json`
-const P = { A: bytesOf(FIX.packs.A), B: bytesOf(FIX.packs.B), N: bytesOf(FIX.packs.N) }
+const P = { Z: bytesOf(FIX.packs.Z), A: bytesOf(FIX.packs.A), B: bytesOf(FIX.packs.B), N: bytesOf(FIX.packs.N) }
 const url = (b, tail) => `${ORIGIN}/api/seed/v1/${b}/${tail}`
-const { A, B, N } = FIX.builds
+const { Z, A, B, N } = FIX.builds
 const FILES = {
-  [url(A, 'D.ffs')]: P.A, [url(B, 'D.ffs')]: P.B, [url(N, 'D.ffs')]: P.N,
+  [url(Z, 'D.ffs')]: P.Z, [url(A, 'D.ffs')]: P.A, [url(B, 'D.ffs')]: P.B, [url(N, 'D.ffs')]: P.N,
+  [url(A, 'D.delta.ffs')]: bytesOf(FIX.deltas.ZA),
   [url(B, 'D.delta.ffs')]: bytesOf(FIX.deltas.AB), [url(N, 'D.delta.ffs')]: bytesOf(FIX.deltas.BN),
 }
+/** the manifest of Z (a device two builds behind holds it) */
+const HELD_Z = { v: 1, kind: 'ffseed', build: Z, asof: '2026-11-18', splits: { session: '2026-11-19', symbols: {} },
+  tfs: { D: { url: `/api/seed/v1/${Z}/D.ffs`, bytes: P.Z.length, sha256: createHash('sha256').update(P.Z).digest('hex') } } }
 
 function readAll(pack) {
   const tlen = trailerLengthOf(pack.subarray(pack.length - PACK_TAIL_BYTES), pack.length)
@@ -64,9 +70,9 @@ function fakeEdge(files) {
 }
 
 /** An engine that took `manifest` (a full download of what it names), the edge's calls then cleared. */
-async function holding(manifest, files = FILES) {
+async function holding(manifest, files = FILES, now = NOW) {
   const edge = fakeEdge(files)
-  const eng = createDeviceEngine({ now: NOW, io: memoryIO(), fetchFn: edge })
+  const eng = createDeviceEngine({ now, io: memoryIO(), fetchFn: edge })
   const r = await eng.ingestAll(manifest, { base: MANIFEST })
   edge.calls.length = 0
   return { eng, edge, r }
@@ -128,6 +134,54 @@ describe('the evening D (an entry naming its own build) and the night\'s chain',
     expect(edge.calls).toContain(url(N, 'D.ffs'))
     expect(edge.calls).not.toContain(url(B, 'D.ffs'))
     expect(colsOf(eng.read('QUIET', 'D'))).toEqual(readAll(P.N).QUIET)
+  })
+
+  it('two builds behind (on Z): the evening D\'s chain step is A (Z->A), then B (A->B): two deltas, never a full pack', async () => {
+    const { eng, edge } = await holding(HELD_Z)
+    expect(eng.info().tfs.D.build).toBe(Z)
+    const got = await eng.ingestAll(FIX.evening, { base: MANIFEST })
+    expect(got.map((r) => [r.status, r.via, r.chain])).toEqual([['ingested', 'delta', A]])
+    expect(edge.calls).toEqual([url(A, 'D.delta.ffs'), url(B, 'D.delta.ffs')])
+    expect(eng.info().tfs.D.build).toBe(B)
+    expect(colsOf(eng.read('AAA', 'D'))).toEqual(readAll(P.B).AAA)
+  })
+
+  it('after midnight ET the evening D still serves (its OWN split list, the next session\'s); without it, it refuses', async () => {
+    const clock = { t: NOW() }
+    const { eng } = await holding(FIX.published, FILES, () => clock.t)
+    await eng.ingestAll(FIX.evening, { base: MANIFEST })
+    clock.t = Date.UTC(2026, 10, 21, 5, 30)                         // 00:30 ET, the day after the session
+    expect(colsOf(eng.read('AAA', 'D'))).toEqual(readAll(P.B).AAA)
+    // NEGATIVE: the same evening D under the manifest's list (the held build's, of the session itself): 'split'
+    const bare = { ...FIX.evening, tfs: { D: { ...FIX.evening.tfs.D } } }
+    delete bare.tfs.D.splits
+    const c2 = { t: NOW() }
+    const { eng: e2 } = await holding(FIX.published, FILES, () => c2.t)
+    await e2.ingestAll(bare, { base: MANIFEST })
+    c2.t = Date.UTC(2026, 10, 21, 5, 30)
+    expect(e2.read('AAA', 'D')).toBeNull()
+  })
+
+  it('the look for the night\'s build keeps running while the evening D is held (heldAsof is not the evening D\'s)', async () => {
+    const day = Date.UTC(2026, 10, 19, 20, 55) / 1000
+    const five = seedPackOf({ AAA: synthBars(300, { step: 300, seed: 3, t0: day - 299 * 300 }) }, { tf: '5', build: A, asof: '2026-11-19' })
+    const e5 = { url: `/api/seed/v1/${A}/5.ffs`, bytes: five.length, sha256: sha(five) }
+    const files = { ...FILES, [url(A, '5.ffs')]: five }
+    const clock = { t: NOW() }
+    const { eng } = await holding({ ...FIX.published, tfs: { ...FIX.published.tfs, 5: e5 } }, files, () => clock.t)
+    expect(eng.heldAsof()).toBe('2026-11-19')
+    await eng.ingestAll({ ...FIX.evening, tfs: { ...FIX.evening.tfs, 5: e5 } }, { base: MANIFEST })
+    expect(eng.info().tfs.D.build).toBe(B)
+    expect(eng.heldAsof()).toBe('2026-11-19')
+    expect(successorDue(eng.heldAsof(), Date.UTC(2026, 10, 21, 3, 0))).toBe(true)        // 22:00 ET of the session
+    expect(successorDue(eng.heldAsof(), Date.UTC(2026, 10, 21, 5, 30))).toBe(true)       // 00:30 ET, after midnight
+    // the night's build held: its 5 and D both as of the session; the look ends
+    const n5 = seedPackOf({ AAA: synthBars(300, { step: 300, seed: 3, t0: day + 86400 - 299 * 300 }) }, { tf: '5', build: N, asof: '2026-11-20' })
+    const ne5 = { url: `/api/seed/v1/${N}/5.ffs`, bytes: n5.length, sha256: sha(n5) }
+    files[url(N, '5.ffs')] = n5
+    await eng.ingestAll({ ...FIX.night, tfs: { ...FIX.night.tfs, 5: ne5 } }, { base: MANIFEST })
+    expect(eng.heldAsof()).toBe('2026-11-20')
+    expect(successorDue(eng.heldAsof(), Date.UTC(2026, 10, 21, 5, 30))).toBe(false)
   })
 
   it('NEGATIVE: a step of another build than the delta\'s base, or one carrying a chain of its own, is never taken', async () => {

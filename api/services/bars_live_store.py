@@ -73,7 +73,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta
-from typing import Callable, Iterable, Optional
+from typing import Callable, Dict, Iterable, Optional
 from zoneinfo import ZoneInfo
 
 _log = logging.getLogger(__name__)
@@ -2376,21 +2376,56 @@ _final: dict = {"day": None, "tried_at": None, "written": 0, "differed": 0, "res
 # THIS pass has made the served rows the vendor's grouped daily. A stored fact on R2 (the worker cannot read this process),
 # written by the parent when the child reports a pass whose answer was proven ("ok"), never for an unproven one.
 FINAL_MARK_KEY = "bars-final/daily.json"
+# (2026-12-23, review of #6190 F3) BESIDE THE MARK, THE ROWS THIS PROCESS SERVES: every stored daily row of the session as
+# it stands right after the pass (`_session_rows`), so the worker can compare its own rows with the server's, ticker by
+# ticker, and leave out of the evening D every ticker whose row is not the server's (ffseed_dfirst.compare). Uploaded
+# BEFORE the mark, which names its sha256: a mark without one (rows unreadable, upload failed) gives the worker no rows,
+# and it then publishes nothing. ~12.6k rows, ~0.2 MB gzipped, once a night.
+FINAL_ROWS_KEY = "bars-final/daily-rows.json.gz"
 
 
-def final_mark(day: int, at: float, written: int, differed: int, held: int) -> bytes:
-    """The mark's bytes: {kind, day (YYYY-MM-DD), at (unix s of the pass), written, differed, held}."""
+def final_mark(day: int, at: float, written: int, differed: int, held: int,
+               rows_sha256: Optional[str] = None, rows: Optional[int] = None) -> bytes:
+    """The mark's bytes: {kind, day (YYYY-MM-DD), at (unix s of the pass), written, differed, held} and, when the rows
+    file is up, {rows_sha256, rows}."""
     d = str(int(day))
-    return json.dumps({"kind": "bars-daily-final", "day": f"{d[:4]}-{d[4:6]}-{d[6:]}", "at": float(at),
-                       "written": int(written), "differed": int(differed), "held": int(held)},
+    out = {"kind": "bars-daily-final", "day": f"{d[:4]}-{d[4:6]}-{d[6:]}", "at": float(at),
+           "written": int(written), "differed": int(differed), "held": int(held)}
+    if rows_sha256:
+        out.update(rows_sha256=str(rows_sha256), rows=int(rows or 0))
+    return json.dumps(out, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def _session_rows(day: int) -> Dict[str, tuple]:
+    """Every stored daily row of `day` (YYYYMMDD): {ticker: (o, h, l, c, v)}, the rows this process serves."""
+    from api.services import bars_sqlite
+    return {t: (float(o), float(h), float(l), float(c), int(v or 0)) for t, o, h, l, c, v in bars_sqlite._conn().execute(
+        "SELECT ticker, o, h, l, c, v FROM ohlcv WHERE tf='D' AND ts=?", (int(day),)).fetchall()}
+
+
+def rows_blob(day: int, rows: Dict[str, tuple]) -> bytes:
+    """The rows file's bytes (deterministic gzip of {day, rows: {ticker: [o, h, l, c, v]}})."""
+    import gzip
+    d = str(int(day))
+    body = json.dumps({"day": f"{d[:4]}-{d[4:6]}-{d[6:]}", "rows": {t: list(r) for t, r in rows.items()}},
                       sort_keys=True, separators=(",", ":")).encode("ascii")
+    return gzip.compress(body, mtime=0)
 
 
 def _publish_final_mark(info: dict) -> bool:
-    """Parent side: upload the mark of a proven pass. Never raises (no mark: the worker publishes no evening D)."""
+    """Parent side: upload the rows file (when the child sent it), then the mark of a proven pass naming it. Never raises
+    (no mark: the worker publishes no evening D)."""
     try:
+        import hashlib
         from api.services import data_sync
-        body = final_mark(info["day"], info["at"], info["written"], info["differed"], info["held"])
+        blob, sha = info.get("rows_gz"), None
+        if isinstance(blob, (bytes, bytearray)) and blob:
+            if data_sync.put_bytes(FINAL_ROWS_KEY, bytes(blob), "application/gzip"):
+                sha = hashlib.sha256(bytes(blob)).hexdigest()
+            else:
+                _log.warning("[bars-live] daily final %s: the rows file could not be uploaded", info.get("day"))
+        body = final_mark(info["day"], info["at"], info["written"], info["differed"], info["held"],
+                          rows_sha256=sha, rows=info.get("rows"))
         ok = bool(data_sync.put_bytes(FINAL_MARK_KEY, body, "application/json"))
         if not ok:
             _log.warning("[bars-live] daily final %s: the mark could not be uploaded", info.get("day"))
@@ -2529,12 +2564,19 @@ def _report_behind(q, last: dict, told: dict) -> None:
         q.put(("behind", today, names))
 
 
-def _final_step(q, last: dict, now: Optional[datetime] = None) -> int:
+def _final_step(q, last: dict, now: Optional[datetime] = None, rows: Optional[Callable[[int], Dict[str, tuple]]] = None) -> int:
     """The child's post-close pass (`_daily_final_once`) and, ONLY for a proven answer, its report to the parent, which
-    publishes the final mark (FINAL_MARK_KEY). Returns the pass's count (-1: unproven, nothing reported)."""
+    publishes the rows file and the final mark (FINAL_ROWS_KEY, FINAL_MARK_KEY). Returns the pass's count (-1: unproven,
+    nothing reported). The one report a night that is not a few bytes: the session's rows, gzipped (~0.2 MB)."""
     n = _daily_final_once(last) if now is None else _daily_final_once(last, now)
     if isinstance(n, int) and n >= 0 and _final.get("result") == "ok":
-        q.put(("final", 0, {k: _final[k] for k in ("day", "at", "written", "differed", "held")}))
+        info = {k: _final[k] for k in ("day", "at", "written", "differed", "held")}
+        try:
+            got = (rows or _session_rows)(int(info["day"]))
+            info.update(rows_gz=rows_blob(info["day"], got), rows=len(got))
+        except Exception as e:  # noqa: BLE001 - no rows file: the mark names none, the worker publishes no evening D
+            _log.warning("[bars-live] daily final %s: the session's rows could not be read (%s)", info.get("day"), e)
+        q.put(("final", 0, info))
     return n
 
 
