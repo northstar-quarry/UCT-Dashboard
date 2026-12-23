@@ -4126,7 +4126,7 @@ export function blockStatements(toks, indents, indent) {
       // An arm of a `switch` that ends in a comma, above the next arm: the comma ends the arm's statement and nothing follows it
       // (`'Dashed' => line.style_dashed ,` / `'Dotted' => …`, as a published script writes them). No statement holds a `=>`
       // after a comma, so the line below can only be the next arm.
-      if (firstOnLine && depth === 0 && ln === indent && isPunct(last, ',') && startsArm(toks, i)
+      if (firstOnLine && depth === 0 && ln === indent && isPunct(last, ',') && !isPunct(header[header.length - 2], ',') && startsArm(toks, i)
         && findTop(header, (t) => isPunct(t, '=>')) >= 0) { header.pop(); break }
       // ⛔ THE DANGLE TEST IS THE LAST CLAUSE, so it can only ever KEEP a
       // statement open — it never opens one the indent rule had already closed
