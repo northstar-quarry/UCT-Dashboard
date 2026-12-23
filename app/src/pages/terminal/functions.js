@@ -1069,7 +1069,7 @@ const FUNCTION_WORDS = {
   BRKO: { keywords: ['breakout', 'breakouts', 'pivot', 'tight', 'setups', 'near pivot'] },
   PLAN: { example: 'NVDA PLAN 203 195', keywords: ['plan', 'trade plan', 'buy point', 'stop', 'entry'] },
   MON: { keywords: ['watchlist', 'watchlists', 'monitor'] },
-  GRADE: { keywords: ['grade', 'compass', 'verdict', 'buy or skip'], note: 'Says so if grades are not available yet.' },
+  GRADE: { keywords: ['grade', 'compass', 'verdict', 'buy or skip'], note: 'Also lists the chart\'s own buy trigger, stop, room and size, and which checks they pass.' },
   UPDG: { example: 'UPDG DOWN', keywords: ['analyst actions', 'rating changes', 'target changes', 'upgrades and downgrades', 'analyst history'] },
   HILO: { example: 'HILO LOWS', keywords: ['new highs', 'new lows', 'highs and lows'],
     note: 'Says so if the live scanner is switched off or the market is closed.' },

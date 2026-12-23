@@ -40,7 +40,7 @@ const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
 const fmtR = (v) => (v === 0 ? '0R' : `${v > 0 ? '+' : ''}${v.toFixed(2)}R`)
 const fmtDollar = (v) => {
   if (v === 0) return '$0'
-  return `${v > 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`
+  return `${v > 0 ? '+' : '-'}$${/* privacy: formatter; its figures are marked where they render */ Math.abs(v).toFixed(2)}`
 }
 
 // GO/HOLD carry `taken`; SKIP carries `overridden` ("took it anyway").
@@ -108,7 +108,7 @@ export default function VerdictScorecard({ accountId, apiParams }) {
           <UIcon name="warning" size={16} className={styles.headlineGlyph} />
           <span className={styles.headlineText}>
             You overrode Compass's SKIP {headline.n} time{headline.n === 1 ? '' : 's'} — and
-            lost {headline.losses || 0} of the {headline.decisive || 0} you took to a decision ({fmtDollar(headline.netPnl || 0)}).
+            lost {headline.losses || 0} of the {headline.decisive || 0} you took to a decision (<span data-private>{fmtDollar(headline.netPnl || 0)}</span>).
           </span>
         </div>
       )}
@@ -165,7 +165,7 @@ function VerdictRow({ row }) {
         </span>
         <span className={styles.secStat}>Avg R {b.avgR != null ? fmtR(b.avgR) : '—'}</span>
         <span className={styles.secStat}>
-          Net P&amp;L {b.netPnl != null ? fmtDollar(b.netPnl) : '—'}
+          Net P&amp;L <span data-private>{b.netPnl != null ? fmtDollar(b.netPnl) : '—'}</span>
         </span>
         {isSkip && (row.obeyed || 0) > 0 && (
           <span className={styles.obeyed}>

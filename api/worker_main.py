@@ -157,7 +157,10 @@ BASE_WAITS_FOR_DELTA_SECONDS = 3600
 
 def _start_uploader():
     """Push a snapshot to R2 every SNAPSHOT_INTERVAL_SECONDS."""
-    from api.services import data_sync
+    from api.services import data_sync, data_sync_delta_child
+    # each delta is built in a process of its own; DATA_SYNC_DELTA_CHILD=0 keeps it in this one
+    data_sync.DELTA_BUILDER = (data_sync_delta_child.build
+                               if os.environ.get("DATA_SYNC_DELTA_CHILD", "1").strip() != "0" else None)
 
     # In delta mode the worker ships ONE full base per ET calendar day (cold-
     # start seed + drift backstop) and a tiny windowed delta every other cycle.

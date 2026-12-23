@@ -372,7 +372,7 @@
 }
 .editErr {
   min-width: 0;
-  color: var(--loss);
+  color: var(--error);
   font-size: var(--text-sm);
 }
 .editEmpty {
@@ -461,7 +461,7 @@
 }
 .opBtn:hover:not(:disabled) { background: var(--bg-elevated); color: var(--text-bright); }
 .opBtn:disabled { opacity: 0.3; cursor: default; }
-.opDanger:hover:not(:disabled) { color: var(--loss); }
+.opDanger:hover:not(:disabled) { color: var(--error); }
 .flipY { display: inline-flex; transform: scaleY(-1); }
 @media (max-width: 1024px) {
   .opBtn { width: var(--tap-min); height: var(--tap-min); }

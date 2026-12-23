@@ -45,7 +45,7 @@
   color: var(--text);
 }
 .error {
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .viewRow,
 .chipRow,
@@ -249,7 +249,7 @@
   border-color: var(--ut-gold);
 }
 .danger {
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .status {
   align-self: flex-start;

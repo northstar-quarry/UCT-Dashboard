@@ -39,7 +39,7 @@ const iso = (d) => d.toISOString().slice(0, 10)
 /** `n` daily bars from a UTC date. `days`: 'sessions' (the vendor's own session
  *  days — no weekend, no closure it applies), 'every' (every calendar day),
  *  'sat' / 'sun' (sessions plus that one weekend day). `drop` removes dates. */
-function dailyBars(start, n, { days = 'sessions', ints = false, drop = [] } = {}) {
+function dailyBars(start, n, { days = 'sessions', ints = false, blank = false, drop = [] } = {}) {
   const out = []
   const gone = new Set(drop)
   const d = new Date(Date.UTC(...start))
@@ -51,7 +51,7 @@ function dailyBars(start, n, { days = 'sessions', ints = false, drop = [] } = {}
     if (keep && !gone.has(iso(d))) {
       const i = out.length
       const c = 100 + Math.sin(i / 7) * 6 + i * 0.05
-      out.push({ t: ints ? ymd : iso(d), o: c - 0.4, h: c + 0.9, l: c - 0.9, c, v: 1000 + i })
+      out.push({ t: blank ? i + 1 : ints ? ymd : iso(d), o: c - 0.4, h: c + 0.9, l: c - 0.9, c, v: 1000 + i })
     }
     d.setUTCDate(d.getUTCDate() + 1)
   }
@@ -141,8 +141,11 @@ const BARSETS = {
   januaryMissing: () => dailyBars([2024, 11, 2], 45, { drop: Array.from({ length: 31 }, (_, k) => `2025-01-${String(k + 1).padStart(2, '0')}`) }),
   // sessions, with one Friday's bar (2025-01-17) missing: that week's last bar is a Thursday
   fridayMissing: () => dailyBars([2025, 0, 8], 40, { drop: ['2025-01-17'] }),
-  // the screen's stored key: a YYYYMMDD int, which the clock's unit gate refuses
+  // the store's key, a YYYYMMDD int: what the nightly scan and an alert are handed. The same dates as text beside it
   dateInts: () => dailyBars([2025, 0, 8], 30, { ints: true }),
+  dateText: () => dailyBars([2025, 0, 8], 30),
+  // a number that is no time at all: which the clock's unit gate refuses
+  noTime: () => dailyBars([2025, 0, 8], 30, { blank: true }),
   hourly: () => hourlyBars(40),
   // ⭐ C49 — 80 weekdays from Mon 1998-12-21 less the five NYSE holidays among them. Before
   // 2000 the vendor's calendar applies no closure, so each is a session it holds and the
@@ -245,6 +248,7 @@ const CASES = [
   ['na(W) · date ints · D (the scan sweep)', 'na(W)', 'dateInts', { tf: 'D' }],
   ['na(W) · date ints · no tf (a user-series alert)', 'na(W)', 'dateInts', null],
   ['change(W) · date ints · D (the scan sweep)', 'change(W)', 'dateInts', { tf: 'D' }],
+  ...['na(W)', 'change(W)', 'na(closeW)'].flatMap((k) => [[`${k} · date text · D`, k, 'dateText', { tf: 'D' }], [`${k} · no time · D`, k, 'noTime', { tf: 'D' }]]),
   // 40 hourly bars in a row run past 16:00: an intraday chart with bars outside the session
   ['change(W) · hourly · 60', 'change(W)', 'hourly', { tf: '60' }],
   // every day of the week: served, with the two named withholdings
@@ -316,6 +320,8 @@ const CASES = [
     [`${k} · weekdays · D`, k, 'weekdays', { tf: 'D' }],
     [`${k} · weekdays · no tf`, k, 'weekdays', null],
     [`${k} · date ints · D (the scan sweep)`, k, 'dateInts', { tf: 'D' }],
+    [`${k} · date text · D`, k, 'dateText', { tf: 'D' }],
+    [`${k} · no time · D`, k, 'noTime', { tf: 'D' }],
     [`${k} · rth 15m · 15`, k, 'rth15', { tf: '15' }],
     [`${k} · rth 60m · 60`, k, 'rth60', { tf: '60' }],
     [`${k} · rth 15m · 30 (no capture of that length)`, k, 'rth15', { tf: '30' }],
@@ -351,6 +357,8 @@ const CASES = [
     [`${k} · around the clock 60m · 60 · pine`, k, 'around60', { tf: '60', pineCompare: true }],
     [`${k} · weekdays · D · pine`, k, 'weekdays', { tf: 'D', pineCompare: true }],
     [`${k} · date ints · D (the scan sweep)`, k, 'dateInts', { tf: 'D' }],
+    [`${k} · date text · D`, k, 'dateText', { tf: 'D' }],
+    [`${k} · no time · D`, k, 'noTime', { tf: 'D' }],
     [`${k} · every day · D · pine`, k, 'everyDay', { tf: 'D', pineCompare: true }],
     [`${k} · weekly · W`, k, 'weekly', { tf: 'W' }],
   ]),
@@ -400,7 +408,7 @@ describe('C36 · the fixture is the member door\'s own trees over the bars this 
 describe('⭐ ENGINE 139 — bars that hold no time of day', () => {
   it('every formula that asks one is withheld by name there, and none answers a confident "no"', () => {
     for (const k of ['own 139', 'na(own) 139', 'sixty 139', 'D rth 139', 'na(D rth) 139', 'D wrap 139', 'na(hour)', 'regular', 'change(45)']) {
-      for (const [where, code] of [['weekdays · no tf (an alert)', 'time-day:no-timeframe'], ['date ints · D (the scan sweep)', 'time-clock:unreadable']]) {
+      for (const [where, code] of [['weekdays · no tf (an alert)', 'time-day:no-timeframe'], ['no time · D', 'time-clock:unreadable']]) {
         const c = byName.get(`${k} · ${where}`)
         expect(c.expected.every((v) => v === null), c.name).toBe(true)
         expect(c.codes, c.name).toEqual([code])
@@ -416,7 +424,7 @@ describe('⭐ ENGINE 139 — bars that hold no time of day', () => {
     const n = (value) => ({ type: 'num', value })
     const op = (name, ...args) => ({ type: 'op', name, args })
     const call = (name, ...args) => ({ type: 'call', name, args })
-    const ints = PARITY.cases.find((c) => c.name === 'na(hour) · date ints · D (the scan sweep)')
+    const ints = PARITY.cases.find((c) => c.name === 'na(hour) · no time · D')
     const ask = (ast) => evaluate(ast, PARITY.bars[ints.bars], ints.opts)
     const date = ask(op('?:', call('na', op('/', op('-', s('time'), { type: 'offset', value: 1, args: [s('time')] }), n(86400))), n(7), n(8)))
     expect(date.codes).toEqual([])
@@ -587,10 +595,21 @@ describe('C36 · the fixture is not vacuous', () => {
     expect(new Set(col('na(W) · weekdays · D'))).toEqual(new Set([222]))
   })
 
-  it('⛔ the three server contexts answer NOTHING — never the confident 111 / 0 they answered before the port', () => {
-    for (const name of ['na(W) · ISO dates · no tf (the screen backtest)', 'na(W) · date ints · D (the scan sweep)',
-      'na(W) · date ints · no tf (a user-series alert)', 'change(W) · date ints · D (the scan sweep)',
-      'na(closeW) · weekdays · no tf', 'na(closeW) · date ints · D (the scan sweep)']) {
+  it('⭐⭐ (2026-12-23) the store\'s date numbers answer what the same dates written as text do, for every formula here', () => {
+    const ints = PARITY.cases.filter((c) => c.name.endsWith(' · date ints · D (the scan sweep)'))
+    expect(ints.length).toBeGreaterThan(20)
+    for (const c of ints) {
+      const text = byName.get(c.name.replace('date ints · D (the scan sweep)', 'date text · D'))
+      expect([c.expected, c.codes], c.name).toEqual([text.expected, text.codes])
+    }
+    expect(ints.filter((c) => c.expected.some((v) => v !== null)).length).toBeGreaterThan(ints.length / 2)
+    expect(new Set(col('na(W) · date ints · D (the scan sweep)'))).toEqual(new Set([222]))
+  })
+
+  it('⛔ no timeframe, or no time, answers NOTHING — never the confident 111 / 0 they answered before the port', () => {
+    for (const name of ['na(W) · ISO dates · no tf (the screen backtest)', 'na(W) · no time · D',
+      'na(W) · date ints · no tf (a user-series alert)', 'change(W) · no time · D',
+      'na(closeW) · weekdays · no tf', 'na(closeW) · no time · D']) {
       expect(col(name).every((v) => v === null), name).toBe(true)
     }
   })
@@ -897,9 +916,8 @@ describe('C36 · the fixture is not vacuous', () => {
     expect(col('closeM · weekdays · D')[0]).toBe(Date.UTC(2024, 9, 31, 20, 0))   // Thu 2024-10-31 16:00 EDT
   })
 
-  it('⛔ bars with no readable clock (a date NUMBER): withheld whole and named — a blank clock is not "no weekend bars"', () => {
-    for (const name of ['na(W) · date ints · D (the scan sweep)', 'change(W) · date ints · D (the scan sweep)',
-      'na(closeW) · date ints · D (the scan sweep)']) {
+  it('⛔ bars with no readable clock (a number that is no time): withheld whole and named — a blank clock is not "no weekend bars"', () => {
+    for (const name of ['na(W) · no time · D', 'change(W) · no time · D', 'na(closeW) · no time · D']) {
       expect(col(name).every((v) => v === null), name).toBe(true)
       expect(codes(name), name).toEqual(['time-clock:unreadable'])
     }

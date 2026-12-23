@@ -63,6 +63,11 @@ def _fresh_memos(monkeypatch):
     monkeypatch.setattr(ba, "FILL_SHA256", None)
     ba._FILL.update(key=None, rows={}, error=None)
     ba._RATIO_MEMO.clear()
+    # The token also carries the served moving-average and intraday new-highs series, read from the data folder:
+    # none in CI, a real one on a PC that has it. These tests are about the authorities, so neither is there.
+    from api.services import breadth_ma_extra, breadth_nhnl_intraday
+    monkeypatch.setattr(breadth_ma_extra, "token", lambda: "")
+    monkeypatch.setattr(breadth_nhnl_intraday, "token", lambda: "")
     yield
 
 

@@ -450,7 +450,7 @@ class TestWidgetQuotes:
         _list(u["id"], "Core", ["NVDA"])
         body = _quotes_get(out["token"]).json()
         assert set(body) == {"v", "generated_at", "session", "session_label", "next_open", "refresh_after", "list",
-                             "rows", "as_of", "as_of_text", "url"}
+                             "rows", "as_of", "as_of_text", "url", "colors"}
         assert set(body["rows"][0]) == {"sym", "last", "chg_pct", "closed", "as_of", "url", "price_text", "chg_text", "tone"}
 
     def test_at_most_eight_rows(self, quotes):
@@ -572,6 +572,41 @@ class TestWidgetQuotes:
         finally:
             limiter.reset()
             limiter.enabled = was
+
+
+class TestWidgetColors:
+    """The member's up/down colour preference reaches both widget reads (lane WG2)."""
+
+    def test_the_palette_ids_are_the_preferences_own(self):
+        from api.routers import auth as auth_router
+        assert set(ax.UPDOWN_COLORS) == set(auth_router._CLOSED_VALUES["updown_colors"])
+        assert ax.UPDOWN_DEFAULT in ax.UPDOWN_COLORS
+
+    @pytest.mark.parametrize("pick", ["green-red", "blue-orange", "red-green"])
+    def test_quotes_and_summary_carry_the_pick(self, quotes, exposure, pick):
+        from api.services.auth_service import set_user_preference
+        u, s, out = _minted(paid=True)
+        _list(u["id"], "Core", ["NVDA"])
+        set_user_preference(u["id"], "updown_colors", pick)
+        assert _quotes_get(out["token"]).json()["colors"] == pick
+        assert _client().get("/api/app/widget/summary", headers=_bearer(out["token"])).json()["colors"] == pick
+
+    def test_unset_or_unknown_is_the_standard_pair(self, quotes):
+        from api.services.auth_service import set_user_preference
+        u, s, out = _minted(paid=True)
+        _list(u["id"], "Core", ["NVDA"])
+        assert _quotes_get(out["token"]).json()["colors"] == "green-red"
+        v, s2, out2 = _minted(paid=True)
+        set_user_preference(v["id"], "updown_colors", "purple-teal")
+        assert _quotes_get(out2["token"]).json()["colors"] == "green-red"
+
+    def test_another_members_pick_never_leaks(self, quotes):
+        from api.services.auth_service import set_user_preference
+        u, s, out = _minted(paid=True)
+        v, s2, out2 = _minted(paid=True)
+        set_user_preference(v["id"], "updown_colors", "blue-orange")
+        assert _quotes_get(out["token"]).json()["colors"] == "green-red"
+        assert _quotes_get(out2["token"]).json()["colors"] == "blue-orange"
 
 
 class TestWidgetLists:

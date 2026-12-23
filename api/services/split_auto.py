@@ -23,7 +23,10 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
     2-for-1 of 2026-12-07: 21.19 the day before, 20.34 that day). The vendor's own adjusted closes must not jump by
     anything like the split's factor; a jump part of the way, on a day of real news, is refused too, for a person to look
     at. Before the first trade since the split there is no jump to judge: it is applied, and the evening judges it. What
-    was written by then is never taken back by itself (after a wild first day it may be right): the alert says so.
+    was written by then stands (after a wild first day it may be right) and the alert says so, unless the price jumped by
+    the split's WHOLE factor (`NOT_MADE`): then the split was not made that day, and what was written for it is put back.
+    (IRE's 1-for-30, listed for 2026-12-22 and made on 12-23: the rows rescaled for the 22nd stood, the 22nd itself was
+    on the old scale, and on the 23rd /api/bars multiplied them all by 30 once more. 17.77 was drawn as 533.)
   * ALL OF A TICKER OR NOTHING: one timeframe refused and nothing of it is written, or its chart would change scale from
     one timeframe to the next. EXCEPT (2026-12-19, BARS_SPLIT_AUTO_ALONE): a PROVEN daily is not held back by another
     timeframe's refusal. The W/M seam audit of 12-19 (PR #5486's scratch) found 42 thin names with a 2026 split applied in
@@ -233,9 +236,15 @@ def require_applied(sym: str, events: Sequence, today: date) -> None:
 #: 12-10: 389 within 0.2; -0.34 to 0.37 the real ones on wild days; beyond: LAB 0.94, GCTK -1.0, and NXTC, ENVX, SMX.)
 RAN_ON = (-0.6, 0.4)
 
+#: ... and this near 1 there is no doubt: not made that day (called off, or put off). Asked only of a factor of NOT_MADE_BY
+#: or more: a small one (a 10% stock dividend) is an ordinary day's move.
+NOT_MADE = (0.85, 1.15)
+NOT_MADE_BY = 1.8
+
 
 def never_made(sym: str, events: Sequence, today: date) -> Optional[tuple]:
-    """(date, why) of a split of `sym` in the window that is not to be believed, or None. One vendor read."""
+    """(date, why, whether that is beyond doubt) of a split of `sym` in the window that is not to be believed, or None.
+    One vendor read."""
     first = (today - timedelta(days=WINDOW_DAYS)).isoformat()
     recent = [e for e in events if e[0] >= first]
     if not recent:
@@ -247,10 +256,12 @@ def never_made(sym: str, events: Sequence, today: date) -> Optional[tuple]:
         if not after:
             continue                                       # not traded since: there is nothing to judge yet
         if not before:
-            return ex, f"the vendor has no bar before its split of {ex}"
+            return ex, f"the vendor has no bar before its split of {ex}", False
         a, b = close[max(before)], close[min(after)]
-        if not RAN_ON[0] <= math.log(b / a) / math.log(ratio) <= RAN_ON[1]:
-            return ex, f"the split of {ex} (x{ratio:g}): the vendor's own adjusted closes go from {a:g} to {b:g} across it"
+        share = math.log(b / a) / math.log(ratio)
+        if not RAN_ON[0] <= share <= RAN_ON[1]:
+            sure = NOT_MADE[0] <= share <= NOT_MADE[1] and abs(math.log(ratio)) >= math.log(NOT_MADE_BY)
+            return ex, f"the split of {ex} (x{ratio:g}): the vendor's own adjusted closes go from {a:g} to {b:g} across it", sure
     return None
 
 
@@ -650,6 +661,11 @@ def _check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=Non
     if wrong:
         res["refused"]["split"] = wrong[1]
         stands = _written(sym, wrong[0])
+        if stands and wrong[2] and write and not (stop is not None and stop()):
+            got = _put_back(_log_rows(sym, wrong[0]))      # (not `undo`: the ticker is still ours when the split is made)
+            stands = _written(sym, wrong[0])
+            res["refused"]["split"] += f"; {got['restored']} rows rescaled for it were put back" + (
+                f", {got['kept']} written since are as they were" if got["kept"] else "")
         if stands:
             res["refused"]["split"] += f"; the {stands} rows already rescaled for it stand (undo {sym})"
         return res
@@ -801,8 +817,16 @@ def undo(syms: Sequence[str] = ()) -> dict:
     return _put_back(rows)
 
 
+def _log_rows(sym: str, since: str) -> list:
+    """[(at_ms, ticker, tf)] the check wrote of `sym` from the day before `since` on and nobody undid, newest first."""
+    from api.services import bars_sqlite
+    ms = int((datetime.fromisoformat(since).replace(tzinfo=_ET) - timedelta(days=1)).timestamp() * 1000)
+    return bars_sqlite._conn().execute("SELECT at_ms, ticker, tf FROM split_auto_log WHERE undone IS NULL AND ticker=? AND "
+                                       "at_ms>=? ORDER BY at_ms DESC", (sym, ms)).fetchall()
+
+
 def _written(sym: str, since: str) -> int:
-    """How many rows of `sym` the check wrote from the day before `since` on and nobody undid. Writes nothing."""
+    """How many rows that is. Writes nothing."""
     from api.services import bars_sqlite
     ms = int((datetime.fromisoformat(since).replace(tzinfo=_ET) - timedelta(days=1)).timestamp() * 1000)
     try:

@@ -5,6 +5,7 @@
  *                           it back from where it is.
  *   dragStart / dragMove / dragEnd   a bottom sheet's drag (grip or header): a flick dismisses on speed as well as
  *                           distance, the way iOS sheets do.
+ *   crossFade               a tab switch crossfades the page (View Transitions, 150 ms; styles/viewTransitions.css).
  *
  * ⛔ LOADED AFTER FIRST PAINT, NEVER IN THE ENTRY CHUNK (motionLoader.js). The Notebook's first-open byte budget is
  *    promotion-gating; this file costs it nothing, so the logic lives HERE and Sheet.jsx only calls it. Until it has
@@ -161,4 +162,31 @@ export function dragEnd(e, distance, key) {
   if (dismiss && v > 0) flung.set(key, v)
   else flung.delete(key)
   return dismiss
+}
+
+// The longest a tab switch waits for its page before the fade runs anyway (a chunk still loading): the old page stays
+// on screen meanwhile, exactly as without the fade (the navigation is a React transition), and the new one then simply
+// appears. ⛔ Never longer: during a View Transition's update the screen shows a snapshot.
+const PAGE_WAIT_MS = 250
+
+/**
+ * A tab switch: `go()` navigates, inside a View Transition whose root crossfade is 150 ms (styles/viewTransitions.css).
+ * The new snapshot is taken once the page has committed (<main>'s own children change) or PAGE_WAIT_MS has passed.
+ * Returns false, having done nothing, without the API or under Reduce Motion: the caller then navigates plainly.
+ */
+export function crossFade(go) {
+  if (typeof document.startViewTransition !== 'function' || reducedMotion()) return false
+  const main = document.getElementById('main-content')
+  document.startViewTransition(() => new Promise((resolve) => {
+    let timer = 0
+    let seen = null
+    const done = () => { seen?.disconnect(); clearTimeout(timer); resolve() }
+    if (main && typeof MutationObserver === 'function') {
+      seen = new MutationObserver(done)
+      seen.observe(main, { childList: true }) // the page's own nodes are <main>'s children (Layout.jsx)
+    }
+    timer = setTimeout(done, PAGE_WAIT_MS)
+    go()
+  }))
+  return true
 }

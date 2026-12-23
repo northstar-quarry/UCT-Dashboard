@@ -87,6 +87,7 @@ _now = time.time
 _lock = threading.Lock()
 _chart: Dict[str, float] = {}                 # pair -> last time a chart or header asked
 _first: Dict[str, float] = {}                 # pair -> when this viewing began (`connecting`)
+_tried: Dict[str, float] = {}                 # pair -> when an FMP read that asked for it last ENDED, priced or not
 _list: Dict[str, float] = {}                  # pair -> last time a list row asked
 _list_first: Dict[str, float] = {}            # pair -> when this listing began (`listed_for`)
 _flags: Dict[str, bool] = {"list_due": False}  # a list pair is new: the next tick carries the list pairs
@@ -205,6 +206,7 @@ def _wanted(now: float) -> Tuple[List[str], List[str]]:
         for p in [p for p, at in _chart.items() if now - at > VIEW_IDLE_S]:
             _chart.pop(p, None)
             _first.pop(p, None)
+            _tried.pop(p, None)
         for p in [p for p, at in _list.items() if now - at > LIST_IDLE_S]:
             _list.pop(p, None)
             _list_first.pop(p, None)
@@ -424,6 +426,17 @@ def connecting(pair: str, now: Optional[float] = None) -> bool:
         return False
 
 
+def first_price_due(pair: str, now: Optional[float] = None) -> bool:
+    """Is it worth HOLDING an answer for `pair`'s first price: connecting, and the first read that asks for it has
+    not ended yet? One read is the whole wait: FMP failing, or answering without the pair, ends it (`connecting` stays
+    true for its grace, because it also sets the chart's polling pace)."""
+    if not connecting(pair, now):
+        return False
+    with _lock:
+        first, tried = _first.get(pair), _tried.get(pair)
+    return first is not None and (tried is None or tried < first)
+
+
 def listed_for(pair: str, now: Optional[float] = None) -> Optional[float]:
     """Seconds since list rows began showing `pair` (None: no list shows it). `crypto_bars` starts a row's own
     quote read only when the feed has had this long and delivered nothing."""
@@ -464,6 +477,7 @@ def _poll(pairs: List[str], now: float) -> bool:
         with _lock:
             _status["failures"] = int(_status["failures"]) + 1
             _status["last_error"] = type(e).__name__
+            _tried.update(dict.fromkeys(pairs, _now()))
         return False
     rows = rows if isinstance(rows, list) else []
     rcv = _now()
@@ -481,6 +495,7 @@ def _poll(pairs: List[str], now: float) -> bool:
             except Exception as e:                # noqa: BLE001 - the tick is kept either way
                 logger.warning("[crypto_fmp_live] quote hand-off failed: %s", type(e).__name__)
     with _lock:
+        _tried.update(dict.fromkeys(pairs, rcv))
         _status["polls"] = int(_status["polls"]) + 1
         _status["last_pairs"] = got
         if got:
@@ -564,6 +579,7 @@ def _reset_for_tests() -> None:
     with _lock:
         _chart.clear()
         _first.clear()
+        _tried.clear()
         _list.clear()
         _list_first.clear()
         _flags["list_due"] = False

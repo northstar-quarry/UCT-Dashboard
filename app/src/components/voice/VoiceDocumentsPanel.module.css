@@ -44,7 +44,7 @@
   padding: 8px 12px;
   background: rgba(239, 68, 68, 0.12);
   border: 1px solid rgba(239, 68, 68, 0.4);
-  color: var(--loss);
+  color: var(--error);
   border-radius: var(--radius-sm);
   font-size: 12px;
   margin-bottom: 12px;
@@ -195,7 +195,7 @@
 .deleteBtn {
   background: rgba(239, 68, 68, 0.08);
   border: 1px solid rgba(239, 68, 68, 0.30);
-  color: var(--loss);
+  color: var(--error);
   border-radius: 3px;
   padding: 2px 8px;
   font-size: 10px;
