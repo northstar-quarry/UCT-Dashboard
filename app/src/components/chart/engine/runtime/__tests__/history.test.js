@@ -335,16 +335,15 @@ describe('⛔ what 2F-2A does NOT do — every wall named', () => {
     expect(() => runPine(`${head}var x = 0.0\nx := close\nplot((x + 1)[1])\n`)).not.toThrow()
   })
 
-  it('history over an EXPRESSION inside a BRANCH still refuses', () => {
-    const src = `${head}var x = 0.0\nx := close\nvar y = 0.0\nif close > 0\n    y := (x + 1)[1]\nplot(y)\n`
-    expect(refusalOf(src).guard).toBe('runtime:history-expression')
+  it('⭐ (engine 135, ⚰️ refused) history over an EXPRESSION inside a BRANCH: the branch holds it (`hist-check-10` `a_exp`)', () => {
+    const src = (y) => `${head}var x = 0.0\nx := close\nvar y = 0.0\n${y}plot(y)\n`
+    expect(runPine(src('if close > 0\n    y := (x + 1)[1]\n')).out).toEqual(runPine(src('y := (x + 1)[1]\n')).out)
   })
 
-  // W4-T7: a function body's own list now hoists (`w4FrameHoist.test.js`); a
-  // NESTED list inside the body still refuses.
-  it('history over an EXPRESSION inside a NESTED LIST of a FUNCTION still refuses', () => {
-    expect(refusalOf(`${head}f(v) =>\n    r = 0.0\n    if v > 0\n        r := (v + 1)[1]\n    r\nplot(f(close))\n`).guard)
-      .toBe('runtime:history-expression')
+  // W4-T7: a function body's own list hoists (`w4FrameHoist.test.js`), and since engine 135 so does a block inside it
+  it('⭐ (engine 135, ⚰️ refused) and inside a block of a FUNCTION', () => {
+    expect(runPine(`${head}f(v) =>\n    r = 0.0\n    if v > 0\n        r := (v + 1)[1]\n    r\nplot(f(close))\n`).out)
+      .toEqual(runPine(`${head}f(v) => (v + 1)[1]\nplot(f(close))\n`).out)
   })
 
   it('⭐ history over a FUNCTION-LOCAL value now EXECUTES — see udfHistory.test.js', () => {

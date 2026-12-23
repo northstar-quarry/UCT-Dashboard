@@ -139,7 +139,7 @@ describe('W3W4-D1 - the other kinds, and the shapes around them', () => {
     expect(offBars(perRun(text, UP, bars), ys, UP.map((u, i) => u && i >= ys.firstKept)).slice(0, 3)).toEqual([])
   })
   it.each([
-    ['sma in a loop body', ['for i = 0 to 1', '    if close > open', '        label.new(bar_index, ta.sma(close, 3) + i, "x")'], R4],
+    ['a built-in in a loop body that no column shows', ['for i = 0 to 1', '    if close > open', '        label.new(bar_index, ta.linreg(close, 3, 0) + i, "x")'], R4],
     // a name made in ONE block is not there in ANOTHER: Pine does not compile it
     ['a series bound in another branch', ['if close > open', '    s = ta.sma(close, 3)', 'if bar_index % 2 == 0', '    label.new(bar_index, s, "x")'], 'pine:undefined'],
   ])('⛔ %s', (_n, body, guard) => {

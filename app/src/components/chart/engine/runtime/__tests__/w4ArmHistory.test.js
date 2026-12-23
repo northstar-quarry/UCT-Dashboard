@@ -237,12 +237,20 @@ describe('3 — an arm keeps the history of the bars it is taken on: TradingView
     expect(offBars(every, w, UP).length).toBeGreaterThan(100)
   })
   it.each([
-    ['ta.sum(close, 5)', 'H1'], ['ta.sma(close[1] + close, 3)[1]', 'H9'], ['(close + open)[1]', 'H9'], ['fixnan(close)', 'not witnessed'],
+    ['ta.sum(close, 5)', 'H1'], ['ta.sma(close[1] + close, 3)[1]', 'H9'],
   ])('⛔ `%s` in an arm (%s): stopped by name at the first bar the arm skips (HIST-S3)', (call) => {
     expect(guardOf(ARM(call)), call).toBe(R4)
   })
-  it('a nested `?:` with history, and a function that keeps history (U01)', () => {
-    expect(guardOf(v6('up = close > open', 'plot(up ? (close > close[1] ? ta.sma(close, 3) : 0.0) : close)'))).toBe(R4)
+  // ⭐ (engine 135) ⚰️ refused, or stopped at the first skip: `hist-check-10` `r_exp`, `r_fix`
+  it('`(close + open)[1]` in an arm at the root is the bar before\'s; `fixnan` steps on the arm\'s bars', () => {
+    both(ARM('(close + open)[1]'), BARS.map((b, i) => (!UP[i] ? b.c : i ? BARS[i - 1].c + BARS[i - 1].o : NaN)))
+    let held = NaN
+    both(ARM('fixnan(close > open + 1 ? close : na)'), BARS.map((b, i) => { if (UP[i] && b.c > b.o + 1) held = b.c; return UP[i] ? held : b.c }))
+  })
+  it('a nested `?:` with history (engine 135: each arm its own runs), and a function that keeps history (U01)', () => {
+    const rose = BARS.map((b, i) => UP[i] && i > 0 && CLOSE[i] > CLOSE[i - 1])
+    const s = perRun('ta.sma(close, 3)', rose, BARS)
+    both(v6('up = close > open', 'plot(up ? (close > close[1] ? ta.sma(close, 3) : 0.0) : close)'), BARS.map((b, i) => (!UP[i] ? b.c : rose[i] ? s[i] : 0)))
     for (const k of [1, 2]) {
       const d = perRun(`ta.change(close, ${k})`, UP, BARS)
       both(v6(`f(x) => x - x[${k}]`, 'up = close > open', 'plot(up ? f(close) : 0.0)'), d.map((v, i) => (UP[i] ? v : 0)))
@@ -252,7 +260,7 @@ describe('3 — an arm keeps the history of the bars it is taken on: TradingView
     // ⚰️ these were lowered with `SELECT`, their arm's state stepping on every bar
     const vw = perRun('ta.valuewhen(close > close[1], close, 0)', UP, BARS)
     both(v6('plot(close > open ? ta.valuewhen(close > close[1], close, 0) : close)'), BARS.map((b, i) => (UP[i] ? vw[i] : b.c)))
-    expect(guardOf(v6('plot(close > open ? fixnan(close) : close)'))).toBe(R4)
+    both(v6('plot(close > open ? fixnan(close) : close)'), CLOSE)
     const colourOf = (body) => probeRuntimeProgram(v6(body)).outputs.find((o) => o.colour).colour
     expect(colourOf('plot(close, color = close > open ? (ta.sma(close, 3) > close ? color.red : color.blue) : color.gray)').refused)
       .toMatch(/conditional-history/)
@@ -272,22 +280,32 @@ describe('3 — an arm keeps the history of the bars it is taken on: TradingView
     const sma3 = run(v4('plot(sma(close, 3))')).out[0]
     expectRows(iffOut, sma3.map((v, i) => (UP[i] ? v : 0)), 'v4 iff')
   })
-  it('a `?:` not lowered at the root: function body, loop, varying block, call argument, offset', () => {
-    const shapes = [
-      v6('float acc = 0.0', 'for i = 0 to 1', '    acc += close > open ? ta.sma(close, 3) : close', 'plot(acc)'),
-      v6('float y = na', 'if close > close[1]', '    y := close > open ? ta.sma(close, 3) : close', 'plot(y)'),
-      v6('up = close > open', 't = up ? ta.sma(close, 5) : close', 'float y = na', 'if close > close[1]', '    y := t', 'plot(y)'),
-      // the same binding read at the root FIRST, then where its `?:` cannot be split
-      v6('up = close > open', 't = up ? ta.sma(close, 5) : close', 'plot(t)', 'float y = na', 'if close > close[1]', '    y := t', 'plot(y)'),
-      v6('up = close > open', 't = up ? ta.sma(close, 3) : close', 'plot(t)', 'plot(ta.sma(t, 5))'),
-      v6('up = close > open', 'plot(ta.sma(up ? ta.sma(close, 3) : close, 5))'),
-      v6('up = close > open', 'plot((up ? ta.sma(close, 3) : close)[1])'),
-      v6('up = close > open', 'plot(math.abs(up ? ta.sma(close, 3) : close))'),
-      // a `?:` whose test reads a slot is lowered off the column route (no block check
-      // there): inside a varying block and inside a loop it is still not the root
-      v6('var float s = 0.0', 's := s + 1', 'float acc = 0.0', 'for i = 0 to 1', '    acc += s > 3 ? ta.sma(close, 3) : close', 'plot(acc)'),
-    ]
-    for (const s of shapes) expect(guardOf(s), s).toBe(R4)
+  it('a `?:` not lowered at the root: function body, loop, varying block, call argument, offset (engine 135, ⚰️ refused)', () => {
+    const s3 = perRun('ta.sma(close, 3)', UP, BARS)
+    const s5 = perRun('ta.sma(close, 5)', UP, BARS)
+    const t3 = BARS.map((b, i) => (UP[i] ? s3[i] : b.c))
+    const t5 = BARS.map((b, i) => (UP[i] ? s5[i] : b.c))
+    const rise = BARS.map((_, i) => i > 0 && CLOSE[i] > CLOSE[i - 1])
+    const both3 = perRun('ta.sma(close, 3)', rise.map((r, i) => r && UP[i]), BARS)
+    // `t` is worked out at the root, on every bar, wherever it is read (`hist-check-10` `r_blk`, `r_win`, `r_back`, `r_arg`)
+    const t = 't = up ? ta.sma(close, 5) : close'
+    const inRise = t5.map((v, i) => (rise[i] ? v : NaN))
+    const window5 = (x) => { const w = []; return x.map((v) => { if (Number.isFinite(v)) w.push(v); return w.length < 5 ? NaN : w.slice(-5).reduce((a, b) => a + b, 0) / 5 }) }
+    for (const [src, want] of [
+      [v6('float acc = 0.0', 'for i = 0 to 1', '    acc += close > open ? ta.sma(close, 3) : close', 'plot(acc)'), t3.map((v) => 2 * v)],
+      [v6('float y = na', 'if close > close[1]', '    y := close > open ? ta.sma(close, 3) : close', 'plot(y)'), BARS.map((b, i) => (!rise[i] ? NaN : UP[i] ? both3[i] : b.c))],
+      [v6('up = close > open', t, 'float y = na', 'if close > close[1]', '    y := t', 'plot(y)'), inRise],
+      [v6('up = close > open', t, 'plot(t)', 'float y = na', 'if close > close[1]', '    y := t', 'plot(y)'), inRise, 1],
+      [v6('up = close > open', 't = up ? ta.sma(close, 3) : close', 'plot(t)', 'plot(ta.sma(t, 5))'), window5(t3), 1],
+      [v6('up = close > open', 'plot((up ? ta.sma(close, 3) : close)[1])'), BARS.map((_, i) => (i ? t3[i - 1] : NaN))],
+      [v6('up = close > open', 'plot(math.abs(up ? ta.sma(close, 3) : close))'), t3],
+      [v6('up = close > open', 'plot(ta.sma(up ? ta.sma(close, 3) : close, 5))'), window5(t3)],
+      [v6('var float s = 0.0', 's := s + 1', 'float acc = 0.0', 'for i = 0 to 1', '    acc += s > 3 ? ta.sma(close, 3) : close', 'plot(acc)'),
+        ((w) => BARS.map((b, i) => 2 * (i > 2 ? w[i] : b.c)))(perRun('ta.sma(close, 3)', BARS.map((_, i) => i > 2), BARS))],
+    ]) {
+      const r = run(src)
+      expect(offBars(want, r.out[r.out.length - 1]).slice(0, 3), src).toEqual([])
+    }
     // ⭐ (engine 133) served: in a function's body, and in a block when the test reads the script's own value
     const w = perRun('ta.sma(close, 5)', UP, BARS)
     both(v6('f(s) => s > open ? ta.sma(s, 5) : s', 'plot(f(close))'), BARS.map((b, i) => (UP[i] ? w[i] : b.c)))

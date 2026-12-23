@@ -4610,7 +4610,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // ⭐⭐⭐ ENGINE 133 — anywhere a line runs once a bar: a block and a function's body too (`perRunCall`: one state per call
   // site, stepped when the arm runs, which is what an arm at the root is). A name bound to such a `?:` is still read
   // only where it was made (`armHistoryGuard`): read elsewhere its arm would step on the reader's runs.
-  const lazyArmContext = (at) => lazyArmAt(at) && !atObjectDoor && loopDepth === 0 && !inRequestValue
+  // ⭐ ENGINE 135 — in a loop too, for the built-ins a loop holds one value a bar of (`armServable`, `PER_LOOP`).
+  const lazyArmContext = (at) => lazyArmAt(at) && !atObjectDoor && !inRequestValue
   const madeHere = (b) => (b.owner === undefined ? null : b.owner) === owner && (b.r4 || 0) === r4Level() && (b.region || 0) === r4Region
   /** ⭐ HIST-S3 — `?:` nodes lowered as a jump whose arms are CHECKED to run on every bar. */
   const everyBarArmNodes = new WeakSet()
@@ -4628,6 +4629,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (n.type === 'call') {
       const name = String(n.name || '')
       if (/^request\./.test(name)) return true      // as `lexArmHistory`: the requested symbol's own series
+      if (loopDepth > 0 && lexArmHistory({ ...n, args: [] }) && !(PER_LOOP.has(perRunKey(n)) && !fnByName.has(name))) return false
       if (fnByName.has(name)) {
         if (fnArmHistory(name) && !(ownFunctionRuns(name) || perRunFnServable(n, scope))) return false
       } else if (perRunName(perRunKey(n)) && Number(pineVersion) >= 4) {
@@ -4637,7 +4639,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       } else if (name.startsWith('ta.') || name === 'fixnan' || callHeadStateful(n)) return false
     }
     // (its own statement holds the expression: `perRunPast`)
-    if (n.type === 'offset' && n.arg && n.arg.type !== 'name' && (!stmtHoistSink || lexArmHistory(n.arg))) return false
+    if (n.type === 'offset' && n.arg && n.arg.type !== 'name' && (loopDepth > 0 || !stmtHoistSink || lexArmHistory(n.arg))) return false
     for (const k of Object.keys(n)) {
       if (k === 'tok') continue
       const v = n[k]
@@ -4669,6 +4671,24 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return Object.keys(n).some((k) => k !== 'tok' && n[k] && typeof n[k] === 'object' && walk(n[k], d + 1))
     }
     try { return walk(value) } finally { r4CulpritSeen = seen }
+  }
+  /** ⭐⭐⭐ ENGINE 135 — `ta.sma(up ? ta.sma(close, 3) : close, 5)`: the choice is a series of its own, worked out on the line
+   *  before and handed to the call by name (as `t0 = up ? … : …` then `ta.sma(t0, 5)` is: `hist-check-10` `r_win`). Null: no
+   *  argument holds one, or this line has no place for it (the caller refuses by name). */
+  const armArgumentsHeld = (node, scope) => {
+    if (loopDepth > 0 || !stmtHoistSink || pointwiseHere(node) || /^(request|plot|str)\b/.test(String(node.name || ''))) return null
+    const valueOf = (a) => (a && a.value !== undefined && !a.type ? a.value : a)
+    if (!(node.args || []).some((a) => armSeries(valueOf(a), scope))) return null
+    const args = []
+    for (const a of node.args) {
+      const v = valueOf(a)
+      if (!armSeries(v, scope) || holdsColour(v, scope)) { args.push(a); continue }
+      const hoisted = hoistCommittedSeries(v, scope, 'choice')
+      if (!hoisted) return null
+      const name = { type: 'name', name: hoisted.label, tok: v.tok || node.tok }
+      args.push(v === a ? name : { ...a, value: name })
+    }
+    return args.every((a, i) => a === node.args[i]) ? null : { ...node, args }
   }
   const pointwiseHere = (node) => {
     if (fnByName.has(node.name) || deferredFnRefusals.has(node.name)) return false
@@ -10802,6 +10822,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       ? `${label} src f${owner}.${frameHoistSeq++}`
       : `${label} src ${stmtHoistSink.length}`
     const at = sinkRegion.get(stmtHoistSink)
+    // ⛔ a NAME (`s[1]`, `strategy.position_size[1]`) has the past of the place it was made in, which a line declared in a block
+    // that skips bars would not hold: only an expression written in the block is the block's
+    if (at && (at.r4Cond > 0 || perRunBody) && srcNode.type === 'name') return null
     // ⛔ a `ta.*` inside it would then step on every run of the statement; no reading shows that for an arm
     if (at && r4Cond > at.r4Cond && lexArmHistory(srcNode)) return null
     const here = { r4Cond, r4Region, r4RegionCulprit, lazyArmRegion }
@@ -10899,6 +10922,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (perRunHere(node.tok) || perRunOnly(node, scope) || (node.type === 'call' && perLoopHere(node))) {
       const own = perRunCall(node, scope) || perRunBarIndex(node, scope) || perRunPast(node, scope)
       if (own !== null) return own
+    }
+    if (node.type === 'call') {
+      // ⛔ ENGINE 135 — a built-in in a loop that no column shows is refused here, by its own name, before it is taken apart
+      // into calls that ARE shown (`ta.linreg` is two averages, and in a block TradingView's reads something else)
+      if (loopDepth > 0 && !atObjectDoor && !inRequestValue && perRunName(perRunKey(node)) && !PER_LOOP.has(perRunKey(node)) && !fnByName.has(node.name)) {
+        r4Guard(`\`${node.name}\``, locate(node.tok), true)
+      }
+      const held = armArgumentsHeld(node, scope)
+      if (held !== null) return lowerExpr(held, scope, opts)
     }
     // ⭐⭐ (census wave 3, 2026-12-10) A SYMBOL'S TEXT IS A STRING CONSTANT IN THIS LANE TOO, read BEFORE the pure-subtree
     // column shortcut (a bare `syminfo.ticker` is a pure subtree, and the columnar lane cannot carry text), exactly as

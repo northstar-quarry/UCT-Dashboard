@@ -215,9 +215,9 @@ describe('⛔⛔ WHAT STILL REFUSES — every wall named', () => {
 
   // W4-T7: a function body's own statement list and result now hoist (served,
   // `w4FrameHoist.test.js`); a NESTED list inside the body still refuses.
-  it('⛔ history over an expression in a NESTED LIST of a function still refuses by name', () => {
-    expect(refusalOf(`${head}f(v) =>\n    r = 0.0\n    if v > 0\n        r := (v + 1)[1]\n    r\nplot(f(close))\n`).guard)
-      .toBe('runtime:history-expression')
+  it('⭐ (engine 135, ⚰️ refused) history over an expression in a block of a function is held by the block', () => {
+    expect(runPine(`${head}f(v) =>\n    r = 0.0\n    if v > 0\n        r := (v + 1)[1]\n    r\nplot(f(close))\n`).out)
+      .toEqual(runPine(`${head}plot((close + 1)[1])\n`).out)
   })
 
   // ⚰️ both WERE refused (`runtime:history-expression`): the hoist would change WHEN the expression
