@@ -599,6 +599,11 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
     switch (spec.kind) {
       case 'create': return create(name, spec, args, bar, heldNow, site)
       case 'all': {
+        // ⛔ ENGINE 146: a family this run withholds is one whose members it does not know (`collect`), so its list is not read
+        // either: `box.all.size()` past the cap answered 20 where TradingView held 26 (vw-draw-count-at-cap, bar 75).
+        if (withheldFams.has(spec.family)) {
+          throw new ObjectRunError(`\`${name}\` is read, and which drawings that list holds here is not known: ${withheldFams.get(spec.family)}`)
+        }
         const out = []
         for (const inst of live.values()) if (inst.family === spec.family) out.push(inst.handle)
         return out

@@ -75,6 +75,20 @@ describe('what TradingView printed', () => {
     const count = (f) => live.filter((o) => o.family === f).length
     expect(['line', 'box', 'polyline', 'table'].map(count)).toEqual([7, 4, 3, 1])
   })
+  it('past the cap: lines and labels counted as TradingView counted them, and boxes read through the past stop the run by name', () => {
+    const cap = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/vendor/harness/vw-draw-count-at-cap-rddt-1d-2026-11-16.json'), 'utf8'))
+    const bars = barsOf(cap)
+    const held = (title) => { const k = cap.study.plots.findIndex((p) => p.title === title); return cap.plotValues.rows.map((r) => r[k + 1]) }
+    const [head, tail] = [cap.source.text, 'plot(box.all.size(), "C02_boxes_held")\n']
+    expect(head.includes(tail)).toBe(true)
+    const { cols } = play(head.replace(tail, ''), bars)
+    expect(wrongBars(cols[3], held('C04_lines_held'))).toEqual([])
+    expect(wrongBars(cols[5], held('C06_labels_held'))).toEqual([])
+    // the boxes: this run would say 20 on bar 75 where the reading says 26, so it stops there and draws nothing
+    expect(held('C02_boxes_held')[75]).toBe(26)
+    expect(why(head)).toMatch(/`box\.all` is read, and which drawings that list holds here is not known: The script held more boxes/)
+    expect(wrongBars(play(head, bars.slice(0, 75)).cols[2], held('C02_boxes_held').slice(0, 75))).toEqual([])
+  })
   it('240: on a pass of a loop, the arm that is not taken makes nothing', () => {
     const cap = capture(240)
     const bars = barsOf(cap)

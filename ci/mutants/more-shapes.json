@@ -163,6 +163,15 @@
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
    "expectRed": "a fixed number included"
+  },
+  {
+   "id": "MS19",
+   "mutant": "a list of drawings this run does not know is counted all the same",
+   "file": "app/src/components/chart/engine/runtime/objectStore.js",
+   "from": "        if (withheldFams.has(spec.family)) {\n          throw new ObjectRunError(`\\`${name}\\` is read, and which",
+   "to": "        if (false) {\n          throw new ObjectRunError(`\\`${name}\\` is read, and which",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine146.test.js",
+   "expectRed": "past the cap"
   }
  ]
 }
