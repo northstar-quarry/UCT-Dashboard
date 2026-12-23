@@ -44,6 +44,8 @@ import { ScreenerBoardContext, WAITING, createScreenBus, readOnlyBus, useBus, us
 import ScreenerBoard, { BoardWidget } from './ScreenerBoard'
 import { SCREENER_HOST } from './screenerWidgets'
 import useActs from './useActs'
+import { createAsker } from './analysis/askAbout'
+import { fieldsWanted } from './analysis/asks'
 import useChartTools from './useChartTools'
 import useKeptSymbols, { SYMBOLS } from './useKeptSymbols'
 import useReplay from './useReplay'
@@ -71,17 +73,18 @@ const UNSAVED = {
   unread: 'Your boards could not be read, so changes here are not saved.',
 }
 
-// Every list on a board in reading order (a tab counts where its widget sits), and the colours that
-// have a chart in front: what decides who leads, and whose next stocks are fetched ahead.
+// Every list on a board in reading order (a tab counts where its widget sits), the colours that have a chart in front
+// (what decides who leads, and whose next stocks are fetched ahead), and every widget there is.
 function arrangementOf(widgets) {
-  const lists = [], charts = []
+  const lists = [], charts = [], all = []
   for (const w of inOrder(widgets)) {
     if (w.type === RESULTS) lists.push(w.id)
+    all.push(w.id, ...(w.wtabs || []).map(t => `${w.id}:${t.id}`))
     for (const t of w.wtabs || []) if (t.type === RESULTS) lists.push(`${w.id}:${t.id}`)
     const front = resolveActiveTab(w)
     if (front.type === 'chart') charts.push(front.color)
   }
-  return { lists, charts }
+  return { lists, charts, all }
 }
 
 // A widget as the settings window draws it, beside the options it is being set with. It is a second copy of one
@@ -149,8 +152,11 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
 
   // ── what the widgets share ──
   const [ask] = useState(() => createScanBatcher())
+  const [askAbout] = useState(() => createAsker())
+  const wants = JSON.stringify(fieldsWanted(board.widgets)) // as text, so a widget moved is not a change
+  const wanted = useMemo(() => JSON.parse(wants), [wants])
   const [places] = useState(() => new Map()) // list -> the stock it stands on, for when it is drawn again
-  useEffect(() => { const a = arrangementOf(board.widgets); bus.arrange(a.lists, a.charts) }, [bus, board.widgets])
+  useEffect(() => { const a = arrangementOf(board.widgets); bus.arrange(a.lists, a.charts, a.all) }, [bus, board.widgets])
   const [arrival, setArrival] = useState(() => readArrival())
   const wait = arrival?.wait
   useEffect(() => {
@@ -171,11 +177,12 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const newResults = (color, opts = null) => ({ color: /^[A-H]$/.test(color) ? color : 'A', opts: { rows: 'line', nth: arrangementOf(board.widgets).lists.length, ...(opts || {}) } })
   const shared = useActs({
     onKept: id => { if (arrival && id === mainList) { setArrival(null); clearArrivalFromAddress() } },
-    addResults: (color, opts = null) => put(RESULTS, newResults(color, opts)),
+    // `part`: the only part of the new list to show (screenBus.js).
+    addResults: (color, opts = null, part = null) => { put(RESULTS, newResults(color, opts)); joinPart.current = part },
   })
   // Read while a widget draws, so it is this render's answer and never the one before (the others are called later).
   const visitFor = useCallback(id => (arrival && id === mainList ? (arrival.wait ? WAITING : arrival) : null), [arrival, mainList])
-  const ofBoard = useMemo(() => ({ bus, ask, places, visitFor, ...shared }), [bus, ask, places, visitFor, shared])
+  const ofBoard = useMemo(() => ({ bus, ask, askAbout, wanted, places, visitFor, ...shared }), [bus, ask, askAbout, wanted, places, visitFor, shared])
   const pickBoard = useCallback(id => { setArrival(a => (a ? null : a)); clearArrivalFromAddress(); api.pickBoard(id) }, [api])
   const openScreen = (spec, item) => {
     const list = bus.get(bus.main())
@@ -243,11 +250,14 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const [refused, setRefused] = useState(null) // the widgets it was refused beside: any change to them takes the words away
   const fits = type => board.widgets.length < MAX_WIDGETS && !!roomFor(board.widgets, type, TYPES)
   // A list just added is the list in use: its first stock goes on the chart, and the next sentence is about it.
-  const before = useRef(null)
-  const put = (type, extra, chosen) => { before.current = type === RESULTS ? new Set(board.widgets.map(w => w.id)) : null; api.addWidget(type, extra, chosen) }
+  const before = useRef(null), joinPart = useRef(null)
+  const put = (type, extra, chosen) => { joinPart.current = null; before.current = type === RESULTS ? new Set(board.widgets.map(w => w.id)) : null; api.addWidget(type, extra, chosen) }
   useEffect(() => {
     const made = before.current && board.widgets.find(w => w.type === RESULTS && !before.current.has(w.id))
-    if (made) { before.current = null; bus.use(made.id) }
+    if (!made) return
+    before.current = null
+    bus.use(made.id)
+    if (joinPart.current) bus.show(made.id, joinPart.current.by, joinPart.current)
   }, [bus, board.widgets])
   const addWidget = (type, opts = null) => seat(type, type === RESULTS ? newResults(colorInUse(), opts) : { color: colorInUse(), ...(opts ? { opts } : {}) })
   const seat = (type, extra, commit = chosen => put(type, extra, chosen)) => {
@@ -394,7 +404,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                 {creating !== null && (
                   <Suspense fallback={null}>
                     <CreatePanel open={creating} onClose={() => setCreating(false)} bus={bus} door={door}
-                      place={{ fits, newList: opts => addWidget(RESULTS, opts), add: type => addWidget(type), formula: setFormula }} />
+                      place={{ fits, newList: opts => addWidget(RESULTS, opts), add: addWidget, formula: setFormula }} />
                   </Suspense>
                 )}
                 {formula && <Suspense fallback={null}><FormulaDoor words={formula} onClose={() => setFormula(null)} onScan={openScan} /></Suspense>}

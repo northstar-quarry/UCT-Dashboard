@@ -1,6 +1,6 @@
 // A plan as the Create panel shows it: a line for each part, and the screen without the parts taken out.
 import { describe, expect, test } from 'vitest'
-import { listOptions, openScreen, planParts, planSpec } from '../createPlan'
+import { aboutPlan, listOptions, onList, onNamed, openScreen, planParts, planSpec, screenItem } from '../createPlan'
 
 const meta = { filters: [
   { key: 'rs_rank', label: 'RS Rank', type: 'range', column: 'rs_rank', presets: [{ label: 'Any' }] },
@@ -47,11 +47,57 @@ describe('taking a part out', () => {
 
 test('a plan becomes a widget: its columns only when a table was asked for', () => {
   const spec = { filters: [] }
-  expect(listOptions(plan, spec, 'Mine', false)).toEqual({ spec, screen: { id: 'made-Mine', name: 'Mine', kind: 'made', spec } })
-  const table = listOptions(plan, spec, 'Mine', true)
+  expect(listOptions(plan, { ...screenItem('Mine'), spec }, false)).toEqual({ spec, screen: { id: 'made-Mine', name: 'Mine', kind: 'made', spec } })
+  const table = listOptions(plan, { ...screenItem('Mine'), spec }, true)
   expect([table.rows, table.cols, table.spec.columns]).toEqual(['table', ['short_ratio'], ['short_ratio']])
 })
 test('the open screen as the server reads it', () => {
   expect(openScreen('X', { filters: [{ key: 'price' }] }, ['price', 'gone'])).toEqual({ name: 'X', filters: [{ key: 'price' }], logic: null, sort: null, rank: null, columns: ['price'] })
   expect(openScreen('X', null)).toBeNull()
+})
+
+describe('a plan about screens by name', () => {
+  const GAPS = { id: 'gaps', name: 'Gap Movers', kind: 'starter', spec: { view: 'momentum', filters: [{ key: 'gap_pct', op: 'gte', min: 8 }, { key: 'price', op: 'gte', min: 3 }],
+    logic: { any: [{ key: 'rvol_live', op: 'gte', min: 3 }] }, sort: { key: 'gap_pct', dir: 'desc' } } }
+  const TIGHT = { id: 7, name: 'Tight', kind: 'saved', spec: { filters: [{ key: 'adr_pct', op: 'lte', max: 3 }] } }
+  const find = name => [GAPS, TIGHT].find(s => s.name === name)
+  const said = (over = {}) => ({ kind: 'screen', name: 'Tech gaps', screens: ['Gap Movers'], rules: [], columns: [], spec: { filters: [], logic: null, sort: null, rank: null }, ...over })
+
+  test('with nothing added it is that screen, opened as itself', () => {
+    const p = onNamed(said(), find), spec = planSpec(p)
+    expect([p.item, p.name]).toEqual([GAPS, 'Gap Movers'])
+    expect(aboutPlan(p, spec, 'x')).toBe(GAPS)
+    expect(listOptions(p, aboutPlan(p, spec, 'x'), false)).toEqual({ spec: GAPS.spec, screen: GAPS })
+    // A part taken out of it makes it another screen.
+    const less = aboutPlan(p, planSpec(p, new Set(['f1'])), 'Mine', new Set(['f1']))
+    expect([less.kind, less.name, less.spec.filters]).toEqual(['made', 'Mine', [GAPS.spec.filters[0]]])
+  })
+  test('what is added joins its rules, and wins where both have a rule for a field', () => {
+    const p = onNamed(said({ spec: { filters: [{ key: 'sector', op: 'in', values: ['Technology'] }, { key: 'price', op: 'gte', min: 10 }], logic: null, sort: null, rank: null } }), find)
+    expect(p.item).toBeUndefined()
+    expect(p.spec).toEqual({ filters: [GAPS.spec.filters[0], { key: 'sector', op: 'in', values: ['Technology'] }, { key: 'price', op: 'gte', min: 10 }],
+      logic: GAPS.spec.logic, sort: GAPS.spec.sort, rank: null })
+    expect(planParts(p, meta).map(x => x.text)).toContain('A rule of Gap Movers')
+  })
+  test('groups of rules from both must all hold; one side alone is not wrapped', () => {
+    const more = { any: [{ key: 'price', op: 'lt', max: 9 }] }
+    const p = onNamed(said({ rules: [{ text: 'Price is below 9', sub: [] }], spec: { filters: [], logic: more, sort: null, rank: null } }), find)
+    expect(p.spec.logic).toEqual({ all: [GAPS.spec.logic, more] })
+    expect(planParts(p, meta).filter(x => x.id[0] === 'l').map(x => x.text)).toEqual(['A rule of Gap Movers', 'Price is below 9'])
+  })
+  test('a ranking of its own replaces the order', () => {
+    const rank = { criteria: [{ key: 'market_cap' }], top_n: 20 }
+    expect(onNamed(said({ spec: { filters: [], logic: null, sort: null, rank } }), find).spec).toMatchObject({ sort: null, rank })
+  })
+  test('a screen that is gone is said by name', () => {
+    expect(onNamed(said({ screens: ['Old one'] }), find)).toMatchObject({ kind: 'cannot', say: 'There is no screen called Old one any more.' })
+  })
+  test('a widget about the list in use follows that list', () => {
+    const w = onNamed({ kind: 'widget', widget: 'screenGroups', screens: ['Gap Movers'], spec: null }, find)
+    expect(onList(w, 'Gap Movers')).toMatchObject({ item: null, spec: null })
+    expect(onList(w, 'Tight')).toBe(w)
+    const two = onNamed({ kind: 'widget', widget: 'screenCompare', screens: ['Gap Movers', 'Tight'] }, find)
+    expect(onList(two, 'Gap Movers')).toMatchObject({ named: [TIGHT], item: TIGHT })
+    expect(onList(two, 'Other').named).toEqual([GAPS, TIGHT])
+  })
 })

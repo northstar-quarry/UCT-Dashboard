@@ -54,6 +54,9 @@ import { installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
 import { WORKSPACE_PREF } from '../boardModel'
 import { RESULTS, SCREENS, WHY } from '../widgetTypes'
+import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
+
+preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
 
 const pastTable = { now: null }
 const compared = { now: [] }
@@ -253,6 +256,22 @@ describe('the board', () => {
     expect(look).not.toBe('mine')
     expect((await saved())[0].opts.chartTabs[0].settings.background).toBe(look)
     expect(savedWidgets()[0].opts.settings).toBeUndefined()
+  })
+  test('a stock clicked the moment the list is drawn stays the one on the chart', async () => {
+    net.prefs = board(SIDE)
+    // The click lands between the rows being drawn and what the list does after that, as a fast hand's can.
+    const clicked = new Promise(done => {
+      const look = new MutationObserver(() => {
+        const row = document.querySelector('[data-widget-id="w-r"] [data-testid="focus-row-AMD"]')
+        if (row) { look.disconnect(); row.click(); done() }
+      })
+      look.observe(document.body, { childList: true, subtree: true })
+    })
+    open()
+    await clicked
+    await settle(60)
+    expect(sym()).toBe('AMD')
+    expect(inWidget('w-r').getByTestId('focus-row-AMD')).toHaveAttribute('aria-selected', 'true')
   })
   test('a list drawn again, on another board or in its settings, is there at once, on the stock it stood on', async () => {
     const two = { id: 'b-2', name: 'Other', preset: null, changed: true, widgets: [W('w-c2', 'chart', 0, 0, 14, 20), W('w-r2', RESULTS, 14, 0, 10, 20, 'A', keep(TWO))] }

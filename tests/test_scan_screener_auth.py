@@ -100,7 +100,9 @@ ROOT = Path(__file__).resolve().parents[1]
 #: including verbatim source quotes.
 EXPECTED_SCANS_ROUTES = 17  # +1 2026-11-22: GET /api/scans/ipo-lockups (IPO LOCKUP), paid with the same
 #   `require_paid` as every other scan route (checked by the walk below, UNGATED == 0 on scans).
-EXPECTED_SCREENER_ROUTES = 33  # +1 2026-12-22: POST /api/screener/scan/batch (a Screener board of several
+EXPECTED_SCREENER_ROUTES = 34  # +1 2026-12-23: POST /api/screener/analyze (a board's analysis widgets: groups,
+#                              # spread, two lists compared). PAID like /scan, user id from the dependency.
+#                              # +1 2026-12-22: POST /api/screener/scan/batch (a Screener board of several
 #                              # screens in one request). PAID like /scan: each spec runs through the same run_scan
 #                              # with the same dependency-sourced user id.
 #                              # +3 2026-11-28: GET /api/screener/community-screens, GET /api/screener/asof/info,
@@ -194,6 +196,7 @@ BODY_SAMPLES = {
     ("POST", "/api/screener/count"): {"filters": [], "view": "overview"},
     ("POST", "/api/screener/count/batch"): {"specs": [{"filters": [], "view": "overview"}]},
     ("POST", "/api/screener/scan/batch"): {"specs": [{"filters": [], "view": "overview"}]},
+    ("POST", "/api/screener/analyze"): {"asks": [{"kind": "number"}]},
     ("POST", "/api/screener/alerts"): {"def_hash": "h", "def_id": "d",
                                        "name": "S", "mode": "both"},
     ("POST", "/api/screener/saved-screens"): {"name": "n", "spec": {"filters": []}},

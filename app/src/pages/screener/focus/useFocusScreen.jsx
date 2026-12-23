@@ -80,7 +80,10 @@ const screenSigOf = sp => JSON.stringify({ f: sp?.filters || [], l: sp?.logic ||
 // `groupRows`: each setup's stocks together (the board's "Group by setup").
 // `warm`: this list drives a chart, so its stocks' bars are fetched ahead of the member.
 // `onMove`: told the row a click or a key moved to (useFocusSelection).
-export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, warm = true, onMove, table = false, tableCols = null } = {}) {
+// `only`: the part of the list on show, [{ text, filters }], applied after its ranking and top N. A way of looking, never
+// part of the screen: saving, alerts and New today go on being about the whole of it. The same array until it changes.
+// `alsoRead`: columns asked for beside the list's own, one string.
+export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, warm = true, onMove, table = false, tableCols = null, only = null, alsoRead = '' } = {}) {
   const navigate = useNavigate()
   const { meta, error: metaError, retry: retryMeta } = useScreenerMeta()
   const viewColumnsFor = useMemo(() => {
@@ -134,14 +137,17 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A Results widget drawn as a table asks for its columns too (tableColumns.js says whose they are).
   const tableOwn = useMemo(() => (table ? cleanColumns(s.columns) || cleanColumns(tableCols) : null), [table, s.columns, tableCols])
   const tableKeys = useMemo(() => (table ? tableOwn || columnsForScreen(s.baseSpec, meta) : null), [table, tableOwn, s.baseSpec, meta])
-  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, rsCols, tableKeys])
-  // Rows already loaded do not hold a column asked for now, so the list is read again from its first page.
-  const columnsKey = columns.join(',')
+  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || []), ...(alsoRead ? alsoRead.split(',') : [])])], [s.filters, rsCols, tableKeys, alsoRead])
+  const part = useMemo(() => (only?.length ? only.flatMap(p => p.filters) : null), [only])
+  const partKey = part ? JSON.stringify(part) : ''
+  // Rows already loaded do not hold a column asked for now, so the list is read again from its first page. So it is
+  // when another part of it is on show.
+  const columnsKey = `${columns.join(',')}${partKey}`
   const [loadedFor, setLoadedFor] = useState(columnsKey)
   if (loadedFor !== columnsKey) { setLoadedFor(columnsKey); if (s.page > 1) s.resetPage() }
   // The screen's identity for the selection: a new screen starts at row 0; paging,
   // a live re-sort or a retry of the same screen keep the selected stock.
-  const screenSig = screenSigOf(s.baseSpec)
+  const screenSig = `${screenSigOf(s.baseSpec)}${partKey}`
   // Every spec handed to the scan remembers the screen it was built from, so an answer
   // is filed under the screen that ASKED for it, never under whatever is on screen when it
   // lands (an answer for A arriving after the member moved to B is A's, not B's).
@@ -151,10 +157,10 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     // puts `columns` in its spec once the filter registry has answered, so a registry answering
     // after the landing scan otherwise reorders the JSON and asks the same screen again.
     const { columns: _registryColumns, ...base } = s.scanSpec
-    const sp = { ...base, columns, ...(retryNonce ? { _retry: retryNonce } : {}) }
-    askedBy.current.set(sp, { sig: screenSig, filters: s.filters, logic: s.logic, rank: s.rank, baseSpec: s.baseSpec })
+    const sp = { ...base, ...(part ? { only: part } : {}), columns, ...(retryNonce ? { _retry: retryNonce } : {}) }
+    askedBy.current.set(sp, { sig: screenSig, filters: s.filters, logic: s.logic, rank: s.rank, baseSpec: s.baseSpec, part })
     return sp
-  }, [s.scanSpec, columns, retryNonce, screenSig, s.filters, s.logic, s.rank, s.baseSpec])
+  }, [s.scanSpec, part, columns, retryNonce, screenSig, s.filters, s.logic, s.rank, s.baseSpec])
   const { result, answeredSpec, isLoading, error } = useScreenerScan(landed ? scanSpec : null, { leading: true, refreshMs: LIVE_REFRESH_MS, ask: home.ask, together: home.together })
   // A widget's list says its own count, so a separate one is asked only while its filters are open.
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -180,12 +186,13 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const foldPage1 = (base, res, asked) => {
     let { prev, lastChange: change } = base
     const defs = Object.fromEntries((meta?.filters || []).map(f => [f.key, f]))
-    const desc = describeEmptying({ prevSpec: { filters: prev.filters }, prevTotal: prev.total,
+    // Part of a list says nothing about what the screen finds.
+    const desc = asked.part ? null : describeEmptying({ prevSpec: { filters: prev.filters }, prevTotal: prev.total,
       nextSpec: { filters: asked.filters }, nextTotal: res.total, defs })
     // A 0→0 step keeps the offer: the undo still goes back to the last screen with rows.
     change = desc ? { ...desc, undo: prev } : (res.total === 0 && base.total === 0 ? change : null)
     // the "took the list from N to 0" number is the count the member saw (S2: capped at top_n)
-    if (res.total > 0) prev = { filters: asked.filters, baseSpec: asked.baseSpec, total: capToTopN(res.total, asked) }
+    if (res.total > 0 && !asked.part) prev = { filters: asked.filters, baseSpec: asked.baseSpec, total: capToTopN(res.total, asked) }
     const { [asked.sig]: _used, ...dropped } = base.dropped
     return {
       ...base, result: res, listed: res, total: res.total, prev, lastChange: change, rows: res.rows || [], rowsKey: asked.sig,
@@ -616,7 +623,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const [serverExport, setServerExport] = useState(null)
   useEffect(() => { let live = true; exportQuota().then(q => { if (live) setServerExport(q) }); return () => { live = false } }, [])
   const outColumns = tableKeys ? ['ticker', ...tableKeys] : columns // a table is exported as it is shown
-  const exportBody = { ...s.baseSpec, columns: outColumns }
+  const shownSpec = part ? { ...s.baseSpec, only: part } : s.baseSpec // the stocks on show: what is exported, handed over and frozen
+  const exportBody = { ...shownSpec, columns: outColumns }
   const serverExportAs = async format => {
     try {
       const out = await downloadExport('/api/exports/screener', { method: 'POST', format, body: exportBody })
@@ -634,7 +642,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   }
 
   // Every stock of the open screen, not only the ones loaded so far. Throws when the server does not answer.
-  const everyTicker = async () => (await fetchAllRows({ ...s.baseSpec, columns: ['ticker'] })).rows.map(r => r.ticker)
+  const everyTicker = async () => (await fetchAllRows({ ...shownSpec, columns: ['ticker'] })).rows.map(r => r.ticker)
 
   // ── save outcomes (spec §8.1): each offered only when its door is open ───
   const doors = useSaveDoors()
@@ -672,7 +680,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const frozenList = async () => {
     const name = await askName({ title: "Save today's list", label: 'Watchlist name', initial: current?.name || 'Screen results' })
     if (!name) return
-    say(await saveFrozenList(s.baseSpec, name))
+    say(await saveFrozenList(shownSpec, name))
     refresh()
   }
   const standingAlert = async () => {
@@ -687,7 +695,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     say('Saving…')
     say(await saveToNotebook(buildScreenerCapture({
       // With New only on, the capture is what is on screen: the new rows and their count.
-      meta, filters: s.filters, visibleColumns: outColumns, displayRows: listRows, livePrices: prices,
+      meta, filters: s.filters, visibleColumns: outColumns, displayRows: listRows, livePrices: prices, only,
       spec: { filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank },
       total: newOnlyOn ? listRows.length : shownTotal, snapshotDate: listed?.snapshot_date, snapshot: listed?.snapshot, scanReceipts,
     })))

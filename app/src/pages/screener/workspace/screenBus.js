@@ -4,10 +4,17 @@
 // read the list that LEADS their colour: the one the member last used there, or the first in reading
 // order until they have used one. Only the leading list may put a stock on the colour by itself (when
 // a new screen arrives); any list may when the member picks a stock in it.
+//
+// A chart of a list can also show PART of it: pressing "Technology" in a Breakdown leaves only those stocks in the
+// list. That is a way of looking and never an edit: the list's screen stays as it is, saved or not. Each part belongs
+// to the widget it was pressed in, and a list shows what all of them have in common.
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react'
+
+export const WHOLE = Object.freeze([])
 
 export function createScreenBus() {
   const lists = new Map() // widget id -> what it said: { color, ...anything the readers use }
+  const parts = new Map() // widget id -> [{ by, text, filters, mark }]: the part of it on show, a new array for every change
   const used = {} // colour -> the id the member last used on it
   const subs = new Set()
   let order = []
@@ -28,18 +35,35 @@ export function createScreenBus() {
     say(id, value) { if (!same(lists.get(id), value)) { lists.set(id, value); tell() } },
     drop(id) { if (lists.delete(id)) tell() },
     use(id) { const c = lists.get(id)?.color; if (c && (used[c] !== id || lastUsed !== id)) { used[c] = id; lastUsed = id; tell() } },
-    // The board's own facts: its lists in reading order, and the colours that have a chart.
-    arrange(ids, chartColors) { order = ids; charts = new Set(chartColors); tell() },
+    parts: id => parts.get(id) || WHOLE,
+    // `by`: the widget it was pressed in; its last part goes. Without a part that is all; without `by` the whole list is back.
+    show(id, by = null, part = null) {
+      const had = parts.get(id) || WHOLE
+      const next = by == null ? WHOLE : [...had.filter(p => p.by !== by), ...(part ? [{ ...part, by }] : [])]
+      if (!had.length && !next.length) return
+      if (next.length) parts.set(id, next)
+      else parts.delete(id)
+      tell()
+    },
+    // The board's own facts: its lists in reading order, the colours that have a chart, and every widget on it
+    // (a part whose widget has left goes with it).
+    arrange(ids, chartColors, all = null) {
+      order = ids
+      charts = new Set(chartColors)
+      if (all) for (const [id, had] of [...parts]) { const left = had.filter(p => all.includes(p.by)); if (left.length !== had.length) { if (left.length) parts.set(id, left); else parts.delete(id) } }
+      tell()
+    },
   }
 }
 
 // The same bus to look through but not speak on: a second drawing of a widget (the settings window's
 // preview) has that widget's id, and must not answer for it or take it off when it goes.
 const nothing = () => {}
-export const readOnlyBus = bus => ({ ...bus, say: nothing, drop: nothing, use: nothing, arrange: nothing })
+export const readOnlyBus = bus => ({ ...bus, say: nothing, drop: nothing, use: nothing, show: nothing, arrange: nothing })
 
-// { bus, ask, places, visitFor(id), onKept(id), addResults(color, opts) } for the widgets of one board. `visitFor`
-// answers WAITING while the screen a link asked for is still being read. `copy`: this is the settings
+// { bus, ask, askAbout, wanted, places, visitFor(id), onKept(id), addResults(color, opts) } for the widgets of one board.
+// `askAbout` asks the questions of the widgets that draw a list (analysis/askAbout.js); `wanted`: colour -> the fields
+// they read off its selected stock. `visitFor` answers WAITING while the screen a link asked for is still being read. `copy`: this is the settings
 // window's drawing of a widget, which must leave the keyboard to the widget itself.
 export const WAITING = Object.freeze({ waiting: true })
 export const ScreenerBoardContext = createContext(null)
