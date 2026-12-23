@@ -10,11 +10,12 @@ export const TODAY_LAYOUT_KEY = 'today_layout'
 /** Every widget Today can show, in the default order. `to` is where the card's "Open" goes. */
 export const TODAY_WIDGETS = Object.freeze([
   { id: 'wire', title: 'Morning Wire', icon: 'wire', to: '/morning-wire', open: 'Read the Wire' },
-  { id: 'alerts', title: 'My alerts', icon: 'bell' },
+  // Lane AL (top-tier audit round 3, #3): My alerts opens the alert center and Movers the Screener; neither had a door.
+  { id: 'alerts', title: 'My alerts', icon: 'bell', to: '/alerts', open: 'All alerts' },
   { id: 'breadth', title: 'Breadth and exposure', icon: 'breadth', to: '/breadth', open: 'Breadth' },
   { id: 'watchlist', title: 'My watchlist', icon: 'flag', to: '/charts', open: 'Charts' },
   { id: 'uct20', title: 'UCT 20', icon: 'star', to: '/uct-20', open: 'Full list' },
-  { id: 'movers', title: 'Movers', icon: 'flame' },
+  { id: 'movers', title: 'Movers', icon: 'flame', to: '/screener', open: 'Screener' },
   { id: 'catalysts', title: 'Catalysts', icon: 'calendar', to: '/calendar', open: 'Calendar' },
 ])
 
