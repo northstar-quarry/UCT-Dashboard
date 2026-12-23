@@ -96,6 +96,8 @@ describe('⛔ and nothing else is', () => {
     for (const n of [20250230, 20251301, 20250100, 19000100, 20250115.5, 1, 99999999]) expect(barDateKey(n, 'D'), String(n)).toBe(null)
     const every = Array.from({ length: 30 }, (_, i) => bar(Number(new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10).replaceAll('-', '')), i))
     expect(keepsMidnightInstants(every, 'D')).toBe(false)
+    // read as seconds, 2014 to 2021 is one Saturday of 1970 and 2022 to 2030 its Sunday
+    expect(keepsMidnightInstants(Array.from({ length: 13 }, (_, i) => bar((2014 + i) * 10000 + 601, i)), 'D')).toBe(false)
     expect(run('dayofmonth', every)).toEqual(every.map((_, i) => i + 1))
   })
 })

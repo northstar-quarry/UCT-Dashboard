@@ -82,6 +82,9 @@ def test_the_stores_own_key_is_the_date_it_spells():
         assert ic.bar_date_key(n, "D") is None, n
     every = [bar(int((dt.date(2025, 1, 1) + dt.timedelta(days=i)).strftime("%Y%m%d")), i) for i in range(30)]
     assert ic.keeps_midnight_instants(every, "D") is False
+    # read as seconds, 2014 to 2021 is one Saturday of 1970 and 2022 to 2030 its Sunday: a long history looked round the clock
+    years = [bar(int(f"{y}0601"), y) for y in range(2014, 2027)]
+    assert ic.keeps_midnight_instants(years, "D") is False
     assert list(run("dayofmonth", every)) == [i + 1 for i in range(30)]
 
 
