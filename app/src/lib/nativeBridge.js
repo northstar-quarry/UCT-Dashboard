@@ -294,7 +294,9 @@ export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]
 // budget): systemSearch('viewed', 'NVDA' | { symbol, name }) - it joins Spotlight / the launcher's recent shortcuts;
 // systemSearch('setWatchlist', [{ symbol, name? }]) - every symbol on the member's lists, [] empties it;
 // systemSearch('clear') - sign-out, account deletion: the member's stocks leave the phone's search.
-export const systemSearch = (op, ...args) => fire('system-search', 'systemSearch.' + op, args)
+// The path comes from the feature table (checked against both contracts), so the page can call no other member.
+export const systemSearch = (op, ...args) =>
+  fire('system-search', NATIVE_FEATURE_METHODS['system-search'].find((m) => m.endsWith('.' + op)), args)
 
 // The lock-screen watch (bridge v7, capability `live-activity`; uct-ios docs/live-activity.md). Every call answers
 // null (or a no-op) in a browser, the desktop app and a phone app older than v7: callers go through
