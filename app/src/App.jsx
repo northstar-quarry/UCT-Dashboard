@@ -96,6 +96,8 @@ const AlertsCenter = lazy(() => import('./pages/AlertsCenter'))
 const PhoneAppUpdate = plainLazy(() => import('./components/PhoneAppUpdate').catch(() => ({ default: () => null })))
 // Lane X2: what changed on the member's other devices, re-read on focus / resume / every 60 s (lib/memberSync.js)
 const MemberSync = plainLazy(() => import('./components/MemberSync').catch(() => ({ default: () => null })))
+// Top-tier audit round 2 (Lane A): the member's up/down colours on <html>. Null render; nothing for a visitor.
+const DisplayPrefsHost = plainLazy(() => import('./components/a11y/DisplayPrefsHost').catch(() => ({ default: () => null })))
 const Landing = lazy(() => import('./pages/Landing'))
 const ComingSoon = lazy(() => import('./pages/ComingSoon'))
 const Login = lazy(() => import('./pages/Login'))
@@ -491,6 +493,7 @@ export default function App() {
         {/* Desktop-plan G2 measurement: one coarse usage report per member per day. Null render. */}
         <Suspense fallback={null}><DeskUsageReporter /></Suspense>
         <Suspense fallback={null}><MemberSync /></Suspense>
+        <Suspense fallback={null}><DisplayPrefsHost /></Suspense>
         {isDesktopApp() && <Suspense fallback={null}><DesktopBridgeSync /></Suspense>}
         {/* parity:counterpart every app shell gets its own update path here: phones the store, desktop restart/download */}
         {isNativeApp() && <Suspense fallback={null}><PhoneAppUpdate /></Suspense>}

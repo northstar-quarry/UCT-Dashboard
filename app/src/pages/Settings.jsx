@@ -66,6 +66,7 @@ import { changedSettings } from './settings/changedFromDefault'
 import { readOverrides } from '../lib/readShortcutOverrides'
 import { homeStatus, needsYou } from './settings/homeStatus'
 import { resolveSection } from './settings/sectionRoute'
+import DisplayCardLazy from './settings/DisplayCardLazy'
 import styles from './Settings.module.css'
 import { parseServerTime } from '../lib/serverTime'
 import { useBillingMode } from '../lib/billingMode'
@@ -1708,6 +1709,7 @@ const SEARCH_INDEX = [
   { card: 'prefsBackup',    section: 'privacy',     title: 'Back up your settings',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
   { card: 'disclaimers',    section: 'privacy',     title: 'Disclaimers and attributions', keywords: 'legal advice disclaimer market data tradingview attribution' },
   { card: 'appearance',     section: 'appearance',  title: 'App theme',                  keywords: 'theme dark oled black light classic custom uct app themes appearance colour color nord navy' },
+  { card: 'display',        section: 'appearance',  title: 'Up and down colours',        keywords: 'colour color blind colorblind deuteranopia protanopia red green blue orange up down gain loss accessibility a11y' },
   { card: 'shortcuts',      section: 'charts',      title: 'Keyboard shortcuts',         keywords: 'keyboard shortcuts hotkeys keys chords timeframe drawing tool custom rebind remap' },
   { card: 'chartPreview',   section: 'charts',      title: 'Chart preview',              keywords: 'preview look how my chart looks colours' },
   { card: 'chartDefaults',  section: 'charts',      title: 'Default chart timeframe',    keywords: 'default timeframe interval daily weekly minute opens charts' },
@@ -2486,6 +2488,7 @@ export default function Settings() {
     ],
     appearance: [
       card('appearance', appearanceCard),
+      card('display', <DisplayCardLazy />),
     ],
     charts: [
       card('chartPreview', chartKit.kit && <TileCard icon="chart" title="Your charts"><div className={styles.chartPreview}><ChartPreview settings={chartKit.kit.mergeChartSettings(prefs.chart_settings)} /></div><p className={styles.prefDesc}>Drawn from your settings below: change a colour, the type, grid or volume and it redraws here. The ⚙ on any chart edits the same settings.</p></TileCard>),
