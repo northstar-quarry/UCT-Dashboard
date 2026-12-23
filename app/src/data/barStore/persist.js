@@ -59,11 +59,15 @@ import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../componen
 import { deviceTfOf } from '../deviceStore/extHours'
 import { deviceDiagOn } from '../deviceStore/diag'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
+import { serverSkewMs } from '../../lib/serverClock'
 import { registerBarHolder } from '../../lib/barBudget'
 import { lastPress, ensurePressClock, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { createQuietGate, INPUT_QUIET_MS, INPUT_QUIET_HOLD_MAX_MS } from './inputQuiet'
 
 export const PERSIST_DEBOUNCE_MS = 1000
+/** (2026-12-23, review of #6224 F1) a saved W / M copy is held back as older than the device pack's build only when written more
+ *  than this before the build's stamp (the stamp's minute floor, and the store read that precedes it): persist `_savedBeforeBuild` */
+export const SAVE_BUILD_MARGIN_MS = 5 * 60 * 1000
 /** At most this many warm answers wait for their write (`writeSoon`); past it the oldest is written at once. Each one waiting
  *  holds a REFERENCE to its frozen snapshot (the store's own rows, never a copy), so this bounds what a fast scan keeps
  *  alive for a write after the store let it go. */
@@ -363,6 +367,8 @@ export function createPersist({
   steady = now,   // the steady clock (lib/serverClock steadyNow): how long ago
   lastInput = _lastPressOrInput, pressNow = () => Date.now(), quietMs = INPUT_QUIET_MS, holdMaxMs = INPUT_QUIET_HOLD_MAX_MS,
   yieldTask = nextTask,   // a later task (`_buildAhead`: a local copy's rows built ahead of its dispatch, a chunk a task)
+  // (2026-12-23, review of #6224 F1) is this page's server-clock skew known (lib/serverClock)? `_savedBeforeBuild` reads it
+  skewKnown = () => serverSkewMs() != null,
 } = {}) {
   // ⚡ (2026-12-02) THE INPUT-QUIET GATE (inputQuiet.js): a WARM hydrate's IndexedDB reads and every save's IndexedDB write
   // wait until the page has had no press or text input for `quietMs`, `holdMaxMs` at most. Nothing a display waits on is
@@ -780,6 +786,7 @@ export function createPersist({
    *  `builtAt`), or null: what `_savedBeforeBuild` holds a saved W / M copy to. Written once a whole copy is the entry's
    *  (`_deviceHit`: every W / M copy says `wholeFrom`), and read only while the entry still holds the device's rows. */
   const devBuilt = new Map()
+  const _skewKnown = () => { try { return skewKnown() === true } catch { return false } }
   const _noteBuilt = (key, at) => {
     devBuilt.delete(key)
     devBuilt.set(key, Number.isFinite(at) ? at : null)
@@ -798,8 +805,13 @@ export function createPersist({
    * and no server answer; saved after it (a correction since the build), it lands as before. A save time or a build
    * time that is unknown: as before (only a proven-older copy is held back). Pure over the maps. `tf` the key's.
    */
+  // ⛔ (2026-12-23, review of #6224 F1) ...ONLY WHERE THE TWO TIMES CAN BE COMPARED. A save is stamped on the server's clock
+  // only once this page knows its skew (lib/serverClock serverStampNow: the raw device clock before that), so while the skew
+  // is unknown the guard stands aside. And a pack's build stamp is its name, floored to the minute (`YYYYMMDDTHHMMZ`), taken
+  // after its store was read: a save within SAVE_BUILD_MARGIN_MS before the stamp may hold what the pack holds, or a later
+  // correction. Only a save older than that margin is held back.
   const _savedBeforeBuild = (key, held, at, tf) => (tf === 'W' || tf === 'M') && !!held && held.deviceRows === true
-    && !held.restSeen && Number.isFinite(at) && at < devBuilt.get(key)
+    && !held.restSeen && Number.isFinite(at) && at + SAVE_BUILD_MARGIN_MS < devBuilt.get(key) && _skewKnown()
   /** ...and the other order (2026-12-23): a device W / M copy whose pack was built after the saved copy the entry holds was
    *  written (`savedAt` of the key: the saved copy's, read before the device copy's stamps are noted) supersedes it like
    *  one built after the saved copy's history (reducer `_deviceOverSaved` 'built', told by the payload's `built_after_save`). */
@@ -1338,9 +1350,10 @@ export function createPersist({
         // is an epoch-summed number (bar_contract), so a copy saved in November read newer than December's build, replaced
         // the device's whole series and painted until the device copy took the key back (reducer `_deviceOverSaved` 'wm').
         // ⛔⛔ (2026-12-23) ...AND ONE WRITTEN BEFORE THE DEVICE COPY'S PACK WAS BUILT NEVER LANDS ON ITS ROWS (`_savedBeforeBuild`)
+        const olderThanBuild = _savedBeforeBuild(key, held0, e.savedAt, p.tf)
         const overWm = (deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
           && (!(tail.history_rev > held0.historyRev) || _wmEndsBefore(tail, held0, p.tf)))
-          || _savedBeforeBuild(key, held0, e.savedAt, p.tf)
+          || olderThanBuild
         if (!overWm) {
           registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
           _noteReplaced(key, held0, 'idb')
@@ -1349,7 +1362,9 @@ export function createPersist({
         // handoff's mem fast path, useDayFacts) see a disk copy once it is hydrated. With its
         // OWN stamp and envelope, never now (every age rule still judges it by its write
         // time), and only when mem held nothing for the key.
-        if (!m?.bars?.length) {
+        // ⛔ (2026-12-23, review of #6224 F3) ...never a copy held back as older than the device copy's build (`_savedBeforeBuild`):
+        // promoted, the synchronous readers read it, and after an eviction the next visit painted it before the device's
+        if (!m?.bars?.length && !olderThanBuild) {
           try { IO.memPutMonotonic(p.sym, p.cacheTf, e.bars, { savedAt: e.savedAt ?? null, meta: e.meta ?? null }) } catch { /* derived */ }
           if (!overWm) _noteSaved(key, e.savedAt)
         }

@@ -66,7 +66,7 @@ function memAfterDevice({ tf = 'W', savedAt, built = BUILT } = {}) {
   let record = null
   const DEV = { peek: vi.fn(() => hit), read: vi.fn(async () => hit) }
   const io = { memPeekEntry: () => record, memPutMonotonic: () => {}, idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
-  const persist = createPersist({ registry, io, device: DEV, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => true })
+  const persist = createPersist({ registry, io, device: DEV, idle: (fn) => fn(), lastInput: () => 0, skewKnown: () => skewOn, onScreen: () => true })
   persist.hydrateMem(K)
   const s0 = registry.peek(K)
   expect([s0?.source, weekV(s0, tf)], 'NON-VACUITY: the device copy first, the server\'s week').toEqual(['device', GOOD_V])
@@ -84,8 +84,9 @@ async function idbAfterDevice({ savedAt, built = BUILT } = {}) {
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
   const hit = hitOf('W', { built })
   const idbGet = () => new Promise((r) => setTimeout(() => r(recordOf(K, 'W', savedAt)), 30))
-  const io = { memPeekEntry: () => null, memPutMonotonic: () => {}, idbGet, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
-  const persist = createPersist({ registry, io, device: { peek: () => null, read: () => new Promise((r) => setTimeout(() => r(hit), 5)) }, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => true })
+  const memPut = vi.fn()
+  const io = { memPeekEntry: () => null, memPutMonotonic: memPut, idbGet, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
+  const persist = createPersist({ registry, io, device: { peek: () => null, read: () => new Promise((r) => setTimeout(() => r(hit), 5)) }, idle: (fn) => fn(), lastInput: () => 0, skewKnown: () => skewOn, onScreen: () => true })
   const seen = []
   const note = () => seen.push(weekV(registry.peek(K)))
   const done = persist.hydrate(K, { urgent: true })
@@ -93,7 +94,7 @@ async function idbAfterDevice({ savedAt, built = BUILT } = {}) {
   expect(registry.peek(K).source, 'NON-VACUITY: the device first').toBe('device')
   await vi.advanceTimersByTimeAsync(23); note()
   await vi.advanceTimersByTimeAsync(200); await done; note()
-  return { seen, source: registry.peek(K).source, savedAt: persist.savedAtOf(K) }
+  return { seen, source: registry.peek(K).source, savedAt: persist.savedAtOf(K), promoted: memPut.mock.calls.length }
 }
 
 /** S3 / N1: a mem record saved at `savedAt` holds the key (no chart shows it), then the device's copy is asked. The saved
@@ -105,7 +106,7 @@ async function deviceAfterSaved({ savedAt, built = BUILT } = {}) {
   const DEV = { peek: vi.fn(() => null), read: vi.fn(async () => hit) }
   const record = recordOf(K, 'W', savedAt, 40)
   const io = { memPeekEntry: () => record, memPutMonotonic: () => {}, idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
-  const persist = createPersist({ registry, io, device: DEV, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => false })
+  const persist = createPersist({ registry, io, device: DEV, idle: (fn) => fn(), lastInput: () => 0, skewKnown: () => skewOn, onScreen: () => false })
   persist.hydrateMem(K)
   const s0 = registry.peek(K)
   expect([s0.source, weekV(s0)], 'NON-VACUITY: the saved copy holds the key').toEqual(['mem', OLD_V])
@@ -122,7 +123,7 @@ async function deviceAfterIdb({ tf, savedAt, built = BUILT } = {}) {
   const hit = hitOf(tf, { built })
   const idbGet = () => new Promise((r) => setTimeout(() => r(recordOf(K, tf, savedAt, 40)), 5))
   const io = { memPeekEntry: () => null, memPutMonotonic: () => {}, idbGet, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
-  const persist = createPersist({ registry, io, device: { peek: () => null, read: () => new Promise((r) => setTimeout(() => r(hit), 30)) }, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => false })
+  const persist = createPersist({ registry, io, device: { peek: () => null, read: () => new Promise((r) => setTimeout(() => r(hit), 30)) }, idle: (fn) => fn(), lastInput: () => 0, skewKnown: () => skewOn, onScreen: () => false })
   const done = persist.hydrate(K, { urgent: true })
   await vi.advanceTimersByTimeAsync(10)
   expect(registry.peek(K).source, 'NON-VACUITY: the saved copy first').toBe('idb')
@@ -132,10 +133,11 @@ async function deviceAfterIdb({ tf, savedAt, built = BUILT } = {}) {
 }
 
 beforeAll(() => { installFakeIndexedDB() })
-beforeEach(() => { memClear(); vi.useFakeTimers(); vi.setSystemTime(NOW); setDeviceWmNamed(true) })
+beforeEach(() => { memClear(); vi.useFakeTimers(); vi.setSystemTime(NOW); setDeviceWmNamed(true); skewOn = true })
 afterEach(() => { vi.useRealTimers(); setDeviceWmNamed(false) })
 
 const BEFORE = BUILT - 14 * 3600e3      // 12-21 17:54Z: before the build
+let skewOn = true                       // the page's server-clock skew is known (persist `skewKnown`)
 const AFTER = BUILT + 3600e3            // 12-22 08:54Z: after it
 
 describe('a saved W / M copy and the device copy whose pack was built after it', () => {
@@ -184,7 +186,7 @@ describe('a saved W / M copy and the device copy whose pack was built after it',
     const hit = hitOf('W')
     let record = null
     const io = { memPeekEntry: () => record, memPutMonotonic: () => {}, idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
-    const persist = createPersist({ registry, io, device: { peek: () => hit, read: async () => hit }, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => true })
+    const persist = createPersist({ registry, io, device: { peek: () => hit, read: async () => hit }, idle: (fn) => fn(), lastInput: () => 0, skewKnown: () => skewOn, onScreen: () => true })
     persist.hydrateMem(K)
     const ans = rowsOf('W', goodV)
     registry.dispatch(K, { type: ACTION.REST_FULL, key: K, gen: registry.peek(K).gen, payload: { bars: ans.slice(0, -1), cache_key: 'k', history_rev: DEV_REV, series_rev: DEV_REV, contract: 1, complete_through: null, developing: ans.at(-1) } })
@@ -194,6 +196,19 @@ describe('a saved W / M copy and the device copy whose pack was built after it',
     persist.hydrateMem(K)
     expect(registry.peek(K).bars[0].t).toBe(ans[0].t - 10 * 7 * DAY)
   })
+  it('F1a (review of #6224) the page\'s server-clock skew unknown: the guard stands aside, an older copy lands as before', async () => {
+    skewOn = false
+    expect(weekV(memAfterDevice({ savedAt: BEFORE }).s), 'mem').toBe(OLD_V)
+    expect((await idbAfterDevice({ savedAt: BEFORE })).seen, 'idb').toEqual([GOOD_V, OLD_V, OLD_V])
+  })
+  it('F1b (review of #6224) a save within the margin before the build stamp lands; one older than it is held back', () => {
+    expect(weekV(memAfterDevice({ savedAt: BUILT - 2 * 60e3 }).s), 'two minutes before').toBe(OLD_V)
+    expect(weekV(memAfterDevice({ savedAt: BUILT - 10 * 60e3 }).s), 'ten minutes before').toBe(GOOD_V)
+  })
+  it('F3 (review of #6224) a copy held back at the IndexedDB door is not copied into the memory cache; one that lands is', async () => {
+    expect((await idbAfterDevice({ savedAt: BEFORE })).promoted, 'held back').toBe(0)
+    expect((await idbAfterDevice({ savedAt: AFTER })).promoted, 'CONTROL: landed').toBe(1)
+  })
   it('N5 the device\'s rows gone (an invalidate): an older saved copy lands', () => {
     const K = keyOf({ sym: 'QPUX', tf: 'W' })
     const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
@@ -201,7 +216,7 @@ describe('a saved W / M copy and the device copy whose pack was built after it',
     let record = null
     let dev = hit
     const io = { memPeekEntry: () => record, memPutMonotonic: () => {}, idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => null, idbPutHistory: async () => null }
-    const persist = createPersist({ registry, io, device: { peek: () => dev, read: async () => dev }, idle: (fn) => fn(), lastInput: () => 0, onScreen: () => true })
+    const persist = createPersist({ registry, io, device: { peek: () => dev, read: async () => dev }, idle: (fn) => fn(), lastInput: () => 0, skewKnown: () => skewOn, onScreen: () => true })
     persist.hydrateMem(K)
     expect(registry.peek(K).deviceRows, 'NON-VACUITY: the device\'s rows').toBe(true)
     registry.dispatch(K, { type: ACTION.INVALIDATE, key: K, reason: 'test' })
