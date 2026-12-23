@@ -7,6 +7,8 @@
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getBarStore } from './index'
+import { legacyBars } from './adapter'
+import { barsContentEqual, BARS_EQUAL_MAX } from '../../components/chart/doubleBuffer'
 import { awayNow, boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard, HIDDEN_CATCHUP_STARVE_MS, noteHiddenCatchUp, noteTransitionStarved, transitionsStarve, whenInputQuiet } from '../../components/chart/boardVisibility'
 
 /** (#3753) the snapshot fields a chart renders from besides its bars (useBarSnapshotBars `data` / `error`: the strategy
@@ -17,17 +19,55 @@ const DEV_FIELDS = ['t', 'o', 'h', 'l', 'c', 'v']
 /** Every snapshot field sameNonBarFields compares (a rail classifies each field the store's snapshot carries against
  *  this list: useBarSnapshot.snapshotFields.test.js). */
 export const SNAPSHOT_FIELDS_COMPARED = Object.freeze([...NON_BAR_FIELDS, 'newestForming', 'developing'])
+/** The compared fields but the developing bar's values: the marks, the forming flag, and a developing bar on both sides
+ *  or on neither (sameNonBarFields and redrawsNothing share it, so neither can forget a field the other compares). */
+function _sameMarks(a, b) {
+  for (const k of NON_BAR_FIELDS) if ((a[k] ?? null) !== (b[k] ?? null)) return false
+  const fa = a.newestForming ?? null, fb = b.newestForming ?? null
+  if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)) return false
+  return !(a.developing ?? null) === !(b.developing ?? null)
+}
+/** The marks equal and the developing bar, when there is one, of the SAME bucket: its values are the developing channel's
+ *  to paint (useBarSnapshotBars devFlushTakes), never a reason to render. */
+function _sameButDevValues(a, b) {
+  if (!_sameMarks(a, b)) return false
+  const da = a.developing ?? null, db = b.developing ?? null
+  return !da || da.t === db.t
+}
 /** Are two snapshots of one key the same in everything but their bars? */
 export function sameNonBarFields(a, b) {
   if (a === b) return true
   if (!a || !b) return false
-  for (const k of NON_BAR_FIELDS) if ((a[k] ?? null) !== (b[k] ?? null)) return false
-  const fa = a.newestForming ?? null, fb = b.newestForming ?? null
-  if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)) return false
+  if (!_sameMarks(a, b)) return false
   const da = a.developing ?? null, db = b.developing ?? null
-  if (!da !== !db) return false
   if (da && da !== db) for (const k of DEV_FIELDS) if (da[k] !== db[k]) return false
   return true
+}
+
+/** The most closed rows redrawsNothing compares (chart/doubleBuffer BARS_EQUAL_MAX: a longer pair is not compared, and
+ *  the change renders at once as before). */
+export const REDRAW_ROWS_MAX = BARS_EQUAL_MAX
+// (review of #6219, F4) the closed rows are compared by the ONE walker every "draws the same" rule uses (doubleBuffer
+// barsContentEqual: t/o/h/l/c/v, memoised per pair of frozen arrays, the same length bound)
+const _sameClosedRows = barsContentEqual
+/**
+ * ⚡ (2026-12-21, a rig build that tallied why each change of a shown chart's base rendered synchronously, after hours, 105
+ * switches on a two-chart board: 24 of 462 changes redrew nothing, 37 more were olderRowsOnly but for a bar that had
+ * ticked; each a synchronous render of the whole chart, ~20 ms on the low-end rig, 0.5-1.2 s after the press)
+ * DOES `next` REDRAW NOTHING OF THE CHART THAT RENDERED `shown`? Every CLOSED row
+ * equal by value (t/o/h/l/c/v, the whole of a drawn bar), every other field the chart renders from equal, and the
+ * developing bar, when there is one, of the SAME bucket: its values are the developing channel's to paint (it takes a
+ * flush of such a base: useBarSnapshotBars devFlushTakes). What moved is the store's own bookkeeping. On every switch the
+ * stream re-sends the last ~15 minutes of closed bars (lib/barsStreamManager), and a final that restates a row a LOCAL
+ * copy holds (the device's, which the switch painted) re-sources that row (reducer `_wins`: the row is the stream's now,
+ * so a later server answer competes with it by its rules): a new bars array, the same candles, once per final.
+ * A predicate of PRIORITY only, as olderRowsOnly: the render it defers reads the store's snapshot of now.
+ */
+export function redrawsNothing(shown, next) {
+  if (!shown || !next || shown === next || shown.key !== next.key) return false
+  if (!Array.isArray(shown.bars) || !Array.isArray(next.bars) || !shown.bars.length) return false
+  if (!_sameButDevValues(shown, next)) return false
+  return _sameClosedRows(shown.bars, next.bars)
 }
 
 /**
@@ -35,9 +75,36 @@ export function sameNonBarFields(a, b) {
  * @param {{depth?:number, session?:'rth'|'eth', priority?:'visible'|'urgent'|'grid'|'background', store?:object, wake?:'all'|'base'}} [opts]
  * @returns {import('./types').Snapshot|null}
  */
-/** (diagnostics and rails) how many shown-chart changes rendered as an older-rows transition */
-const _olderStats = { transitions: 0 }
+/** (diagnostics and rails) how many shown-chart changes rendered as an older-rows transition (`transitions`), and how
+ *  many as a transition because they redraw nothing (`quiet`: redrawsNothing) */
+const _olderStats = { transitions: 0, quiet: 0, skipped: 0 }
 export function olderRowsStats() { return { ..._olderStats } }
+
+/**
+ * ⚡⚡ (2026-12-23, R1 one render per chart per switch: the slow device re-rendered a shown chart ~4.6 times synchronously
+ * per switch, ~30 ms each there) DOES THE CHART THAT RENDERED `shown` DRAW `next` EXACTLY AS IT DRAWS `shown`? The same
+ * key; every field the chart renders from equal (sameNonBarFields: the compared marks, the newest row's forming flag, the
+ * developing bar BY VALUE); and the bars the chart is handed (adapter legacyBars, the developing row included) equal bar
+ * for bar by value (doubleBuffer barsContentEqual, memoised per pair of frozen arrays). Every other snapshot field is the
+ * store's bookkeeping, classified one by one with the reason it cannot change a drawn pixel
+ * (useBarSnapshot.snapshotFields.test.js IGNORED). The ONE authority for "draws the same": useBarSnapshotBars
+ * drawsSameBase (the developing channel's flush rule and the flip's deferred catch-up) is this.
+ * Such a change RENDERS NOTHING: the hook keeps returning `shown` (useSyncExternalStore then bails out) until a change
+ * that draws differently comes. A value comparison, never a heuristic: above BARS_EQUAL_MAX rows it answers no and the
+ * change renders as before.
+ */
+export function drawnEqual(shown, next) {
+  if (!shown || !next) return false
+  if (shown === next) return true
+  if (shown.key !== next.key) return false
+  if (!sameNonBarFields(shown, next)) return false
+  if (shown.bars === next.bars) return true
+  return barsContentEqual(legacyBars(shown), legacyBars(next))
+}
+/** drawnEqual that never throws (a throw answers no: the change renders as before) */
+function _drawnEqualSafe(shown, next) {
+  try { return drawnEqual(shown, next) } catch { return false }
+}
 
 /** (boardVisibility.forwardWhileCurrent `smallFromShown`) The most newest rows a SMALL catch-up adds. */
 export const SMALL_CATCHUP_ROWS = 8
@@ -67,13 +134,18 @@ export function smallCatchUp(shown, next) {
  * offset), the newest row unchanged by value, and every other rendered field the same. Such a change moves nothing on
  * screen (the rows are left of the render window), so the shown chart renders it as an interruptible TRANSITION. A
  * predicate of PRIORITY only: whatever it answers, the render reads the store's snapshot of now.
+ * ⛔ (2026-12-21, measured on the rig, after hours: 22 of 148 changes of a shown chart's base were a deep history joined
+ * under a developing bar that had TICKED since the chart's last render, each a synchronous full setData) THE DEVELOPING
+ * BAR IS COMPARED BY ITS BUCKET, NOT ITS VALUES. Its values move with every trade and are painted by the developing
+ * channel, never by this render; compared by value, the history of any symbol that trades joined synchronously, which
+ * is the case this rule was written for. A bar opened, closed or of another bucket is still no older-rows change.
  */
 export function olderRowsOnly(shown, next) {
   if (!shown || !next || shown === next) return false
   const a = shown.bars
   const b = next.bars
   if (a === b || !Array.isArray(a) || !Array.isArray(b) || !a.length || b.length <= a.length) return false
-  if (!sameNonBarFields(shown, next)) return false
+  if (!_sameButDevValues(shown, next)) return false
   const off = b.length - a.length
   if (a[0]?.t !== b[off]?.t) return false
   const x = a[a.length - 1], y = b[b.length - 1]
@@ -82,8 +154,18 @@ export function olderRowsOnly(shown, next) {
   return true
 }
 
-export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'visible', store = null, wake = 'all' } = {}) {
+export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'visible', store = null, wake = 'all', skipGate = null } = {}) {
   const s = store ?? getBarStore()
+  // ⛔⛔ (R1, review of its first run: useBarSnapshotBars.wmSavedCopy T8 stayed HELD, a blank chart, when the device's newer
+  // copy of the same candles landed) THE CHART'S RENDER READS MORE THAN ITS SNAPSHOT: holds and refusals, the request in
+  // flight, the edge's proof. `skipGate` (the chart's own: useBarSnapshotBars) says whether its LAST COMMIT drew the
+  // snapshot as is and nothing it reads beside the snapshot moved since; only then may a change that draws the same be
+  // skipped. No gate: never skipped.
+  // (review of #6219, F5) the gate of the last COMMIT (a render React discards never installs its gate); F1: NO GATE, NO
+  // SKIP (fail closed): a reader that does not say what it renders from beside the snapshot never has a change skipped
+  const gateRef = useRef(skipGate)
+  useLayoutEffect(() => { gateRef.current = skipGate })
+  const _gateOk = () => { const g = gateRef.current; if (typeof g !== 'function') return false; try { return g() === true } catch { return false } }
   // wake 'base': re-render only on BASE changes (the registry's split notify); the snapshot
   // returned is the one as of the last base change — a developing-bar tick never re-renders.
   const base = wake === 'base'
@@ -117,14 +199,26 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
     if (!key) return () => {}
     // ⚡ (2026-12-04) the SHOWN chart: a change that only adds older rows (olderRowsOnly) renders as a transition (React
     // yields to a key every few ms); every other change, and every catch-up a show or a flush runs, stays synchronous
+    // ⚡ (2026-12-21) ...and so does a BASE change that redraws nothing (redrawsNothing: the closed rows and every rendered
+    // field equal by value, the developing bar still the channel's). Each was a synchronous render of the whole chart in
+    // the stream frame's own task, one per restated final of the burst a switch's subscription brings, in front of the
+    // next key; as transitions the burst is ONE interruptible render, and a key that re-targets the chart drops it. Only
+    // the chart's base feed (`wake: 'base'`): a reader of every change (`all`) has no developing channel to paint for it.
     const cb = (...args) => {
       const sh = shownRef.current
-      let older = false
+      let older = false, quiet = false
       if (sh && sh.key === key && !(layer && boardHiddenNow(layer))) {
-        try { older = olderRowsOnly(sh.snap, base ? s.getBaseSnapshot(key) : s.getSnapshot(key)) } catch { older = false }
+        try {
+          const next = base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
+          // ⚡⚡ (R1) a change that draws nothing renders nothing: not a transition, no state bump; `get` keeps returning
+          // the shown snapshot for it (the same predicate, so React's own re-read agrees)
+          if (next !== sh.snap && _gateOk() && _drawnEqualSafe(sh.snap, next)) { _olderStats.skipped += 1; return }
+          older = olderRowsOnly(sh.snap, next)
+          quiet = !older && base && redrawsNothing(sh.snap, next)
+        } catch { older = false; quiet = false }
       }
-      if (!older) { syncCb(...args); return }
-      _olderStats.transitions += 1
+      if (!older && !quiet) { syncCb(...args); return }
+      if (older) _olderStats.transitions += 1; else _olderStats.quiet += 1
       const tick = ++idleSeqRef.current
       startTransition(() => setIdleTick(tick))
     }
@@ -196,7 +290,12 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
     // key). The deferred catch-up, or any store change, ends it (forwardWhileCurrent clears `deferring` first).
     const sh = shownRef.current
     if (sh && sh.key === key && fwdRef.current?.deferring?.()) return sh.snap
-    return base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
+    const now = base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
+    // ⚡⚡ (R1) THE SHOWN CHART KEEPS ITS SNAPSHOT WHILE THE STORE'S DRAWS THE SAME (drawnEqual): a new identity of the same
+    // drawing is never a render. Only a SHOWN chart of the SAME key (a key change, a hidden layer and its show read the
+    // store as before); the first change that draws differently is returned, and renders, as ever.
+    if (sh && sh.key === key && now !== sh.snap && !(layer && boardHiddenNow(layer)) && _gateOk() && _drawnEqualSafe(sh.snap, now)) return sh.snap
+    return now
   }, [s, key, base, layer])
   const snap = useSyncExternalStore(sub, get, get)
   useLayoutEffect(() => { shownRef.current = { key, snap } })

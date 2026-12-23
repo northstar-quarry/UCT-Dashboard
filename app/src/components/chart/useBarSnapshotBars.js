@@ -25,8 +25,7 @@
 // The full legacy-selector → rule map (and what is intentionally dropped) is in the P3-S1 PR
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
-import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
-import { barsContentEqual } from './doubleBuffer'
+import { useBarSnapshot, redrawsNothing, olderRowsOnly, drawnEqual } from '../../data/barStore/useBarSnapshot'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { windowHeldPastEnd } from '../../data/barStore/historyFeed'
@@ -226,7 +225,9 @@ export function drawsSameBase(base, nb) {
   if (base.key !== nb.key) return false
   const m = _drawnBaseMemo.get(base)
   if (m && m.nb === nb) return m.same
-  const same = sameNonBarFields(base, nb) && barsContentEqual(legacyBars(base), legacyBars(nb))
+  // (2026-12-23, R1) the proof is useBarSnapshot drawnEqual: ONE authority for "draws the same" (the hook's render skip,
+  // this channel rule and the flip's deferred catch-up)
+  const same = drawnEqual(base, nb)
   _drawnBaseMemo.set(base, { nb, same })
   return same
 }
@@ -234,11 +235,25 @@ export function drawsSameBase(base, nb) {
 /** Does the developing channel take the flush `s` for the chart that rendered `base` (of `key`)? The base it rendered;
  *  or the store's current base, when `s` belongs to it and it draws the same (drawsSameBase). Anything else is left to
  *  the render that brings its base. */
+// ⚡ (2026-12-21) ...or redraws nothing of it (useBarSnapshot redrawsNothing: the same closed rows by value, the developing
+// bar of the same bucket). Such a base renders as a transition now, and until that commits the chart still renders
+// `base`: a flush of the store's base then paints the same bucket onto the same closed rows, so the candle never stands
+// still behind a render the page has not reached (a busy page, a held key).
 export function devFlushTakes(base, s, key, store) {
   if (!base || !s || base.key !== key || s.key !== key || !s.restSeen) return false
   if (s.baseRev === base.baseRev) return true
   const nb = store?.getBaseSnapshot?.(key)
-  return !!nb && nb.baseRev === s.baseRev && drawsSameBase(base, nb)
+  // (...or only joins older rows in front of it, olderRowsOnly: the same newest rows, the same bucket)
+  return !!nb && nb.baseRev === s.baseRev && (drawsSameBase(base, nb) || redrawsNothing(base, nb) || olderRowsOnly(base, nb))
+}
+
+/** (R1, useBarSnapshot `skipGate`) May a change that draws the same as the chart's last commit be skipped? Only when that
+ *  commit (`st`, written after it) was of this key and SHOWED the snapshot's rows (no hold, no refusal), and the reads it
+ *  made beside the snapshot answer now as they did then: the request in flight, the edge's proof. */
+export function skipGateOpen(st, key, validatingNow, edgeNow) {
+  if (!st || st.key !== key || !st.showing) return false
+  if (validatingNow() !== st.validating) return false
+  return edgeNow() === st.edge
 }
 
 /** Daily value sanity of a LOCAL copy's last bar (the legacy `_idbDailyLastInsane`). */
@@ -410,7 +425,18 @@ export function useBarSnapshotBars({
   // ⛔ (#3753) A FIELD OF `snap` THIS HOOK RENDERS FROM MUST BE COMPARED by useBarSnapshot's sameNonBarFields
   // (SNAPSHOT_FIELDS_COMPARED): a flip that proved the bars defers the shown chart's catch-up only when every other field
   // is equal too. A new `snap.<field>` read here fails useBarSnapshot.snapshotFields.test.js until it is classified there.
-  const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base' })
+  // ⚡⚡ (2026-12-23, R1) a change that draws nothing renders nothing (useBarSnapshot drawnEqual), but only while THIS render's
+  // own reads beside the snapshot agree: the last commit showed the snapshot's rows (no hold, no refusal: `bars` handed),
+  // and the request in flight (`isValidating`, the LIVE badge's pending) and the edge's proof (edgeSettled: the chosen rows,
+  // the forming flag, the provisional edge) read now as they read then. Anything else: the change renders, as before.
+  // ⚠️ (review of #6219, F2) `isValidating` at an ANSWER'S OWN notify still reads true: the network dispatches the answer
+  // inside the request and clears `inflight` in its `.finally` (network.js). That render showed isValidating true before
+  // this rule too; what the gate catches is a LATER store change after the clear (then it differs and renders). It does
+  // not see the end of a fetch at the moment the fetch's answer lands.
+  const _skipStateRef = useRef(null)
+  const _skipGate = useCallback(() => skipGateOpen(_skipStateRef.current, key, () => store.network.inflight(key) > 0,
+    () => edgeSettled(key, { showExtended })), [key, store, showExtended])
+  const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base', skipGate: _skipGate })
   useEffect(() => {
     if (!key || isIntraday || !snap?.restSeen) return
     if (_wantDepth > (snap.depth || 0) && snap.status !== STATUS.UNAVAILABLE) {
@@ -1197,6 +1223,13 @@ export function useBarSnapshotBars({
   const retry = useLatestCallback(() => _revalidate({ again: true }))
   barsMutateRef.current = mutate
   const isValidating = key ? store.network.inflight(key) > 0 : false
+  // (R1 `_skipGate`: what this commit drew from beside its snapshot; written after the commit, never in the render)
+  const _skipShowing = !!key && !!snap && Array.isArray(bars) && bars.length > 0
+  useLayoutEffect(() => {
+    let edge = null
+    try { edge = key ? edgeSettled(key, { showExtended }) : null } catch { edge = Symbol('unread') }
+    _skipStateRef.current = { key, showing: _skipShowing, validating: isValidating, edge }
+  })
   const _histMutateRef = useRef(null)
   _histMutateRef.current = mutate
 

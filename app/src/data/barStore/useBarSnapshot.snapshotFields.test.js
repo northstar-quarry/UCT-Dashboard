@@ -12,6 +12,14 @@
 // deviceRefusalOf(snap, ...) :379, heldRowsWhole(..., snap) :738, newestBarIsFormingOf(snap) :851,
 // viewDevelopingOf(src, snap, ...) :953) reads fields F2 cannot see: those are covered only by F1 (every field the
 // reducer builds is classified), so a field such a helper reads must be one the reducer's snapshots carry.
+// ⚡⚡ (2026-12-23, R1 #6219, review F2) IGNORED NOW MEANS MORE: a change of the shown chart that moves ONLY ignored fields
+// (and draws the same bars) is NEVER RENDERED until a change that draws differently comes (useBarSnapshot drawnEqual),
+// not just deferred to the next store change. Each reason below was re-read under that meaning on 2026-12-23 and still
+// holds: every ignored field is either read by nothing that renders (the request / merge / history bookkeeping), or read
+// only by telemetry (`source`), a hold that a shown chart is never in (`sealedSpans` -> heldRowsWhole: a held chart is not
+// "showing", so the chart's gate shuts the skip), a depth ask equal bars answer equally (`depth`), or the developing
+// channel, which accepts a base that draws the same (`baseRev` / `devRev`: devFlushTakes). A new IGNORED field must hold
+// under the same meaning.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
