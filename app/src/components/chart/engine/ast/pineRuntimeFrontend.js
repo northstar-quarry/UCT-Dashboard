@@ -174,6 +174,7 @@ const STRATEGY_OCA_TYPES = Object.freeze({
 const ARRAY_READS_ELEMENT = new Set(['array.get', 'array.pop', 'array.shift',
   'array.first', 'array.last', 'array.remove'])
 import { COLOUR_FNS, producesColour, hexToPacked, objectHexToPacked, colourTypedNamesOf, COLOUR_COMPARABLE } from '../runtime/colours.js'
+import { writtenNaColours } from './colourOfNa.js'
 import { THEME_NAMES, packedThemeColour } from '../objectTheme.js'
 import { dailyExpressionAdmitted, DAILY_EXPRESSION_NOT_ADMITTED } from '../dailyExpressionGate.js'
 import { intradayHtfAdmitted } from '../intradayHtfGate.js'
@@ -5845,6 +5846,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     && Array.isArray(node.args) && node.args.length === 1 && !!node.args[0] && !node.args[0].name
     && isPlainNa(node.args[0].value !== undefined ? node.args[0].value : node.args[0], scope)
   const isBuiltinNa = (node, scope) => isPlainNa(node, scope) || colourNaCast(node, scope)
+  let writtenNaSeen = null
+  const writtenNa = () => writtenNaSeen || (writtenNaSeen = pineVersion >= 6 ? writtenNaColours(lexed.tokens || []) : { at: new Map(), held: new Set() })
+  const WRITTEN_NA_WHY = 'a written `na` handed on to `color.new` stays `na` in Pine v6 where any other colour that is `na` turns black, and which '
+    + 'of the two a call makes is not computed here'
+  /** ⭐⭐ v6 — an `na` WRITTEN OUT as the colour of `color.new` stays `na` (`colourOfNa.js`); before v6 it is black, as every other `na`
+   *  colour is in every version, and the run computes that. */
+  const writtenNaColour = (node, scope) => pineVersion !== null && pineVersion >= 6 && (isBuiltinNa(node, scope)
+    || (!!node && node.type === 'call' && node.name === 'color.new' && !definedNames.has(node.name) && writtenNaColour(argNode((node.args || [])[0]), scope)))
   /** ⭐⭐ U-BUILTIN B4b (2026-11-21) — `color(x)` IS `x` WHEN `x` HOLDS A COLOUR. The reference (v5 and v6,
    *  `color()`) returns "The value of the argument after casting to color": a colour cast to color is that colour,
    *  value and type. bolingger-bands-inside-bar-boxes draws every box with `border_color = color(bgColor)` (an
@@ -5959,6 +5968,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // led back into its own binding without end (measured: "Maximum call stack size
       // exceeded", b0NaSeed's control). A cycle answers "not shown to be a colour".
       if (!bound || bound.kind !== 'expr' || colourNamesInFlight.has(node.name)) return false
+      // ⭐ (the colours unit) `color never = na`, never given a colour: its type says it is one
+      if (!atObjectDoor && colourTypedNames.has(node.name)) return true
       colourNamesInFlight.add(node.name)
       try { return holdsColour(bound.node, scope) } finally { colourNamesInFlight.delete(node.name) }
     }
@@ -13171,6 +13182,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // before any path below counts or lowers the arguments.
         if (fnParamNamesByName.has(node.name)) node = bindNamedUserArgs(node, scope)
         if (fnDefaultsByName.has(node.name)) node = completeUserArgs(node, scope)
+        if (!atObjectDoor && pineVersion >= 6 && writtenNa().at.has(node.name)
+          && (node.args || []).some((a, i) => writtenNa().at.get(node.name).has(i) && writtenNaColour(argNode(a), scope))) {
+          throw new RuntimeRefusal('runtime:colour', WRITTEN_NA_WHY, locate(node.tok))
+        }
         let specIndex = null
         // ⭐⭐ ENGINE 130 — a function whose request reads a parameter compiles a copy for this call's fixed values
         const requestSpec = (() => {
@@ -13751,8 +13766,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // HERE. The VM sees a packed integer and cannot tell one from a price,
           // so `color.new(close, 50)` would otherwise pack a PRICE into a colour
           // and draw it — a plausible shade computed from the wrong thing.
-          // ⭐ `color.new(na, 50)` is `na`, whatever the transparency (`hist-check-100` a1-a3)
-          if (node.name === 'color.new' && !holdsColour(given[0], scope) && !(!atObjectDoor && isBuiltinNa(given[0], scope))) {
+          if (node.name === 'color.new' && !atObjectDoor && (isBuiltinNa(given[0], scope) || writtenNaColour(given[0], scope))) {
+            if (writtenNaColour(given[0], scope)) return naValue()
+          } else if (node.name === 'color.new' && !atObjectDoor && given[0].type === 'name' && owner === null && writtenNa().held.has(given[0].name)) {
+            throw new RuntimeRefusal('runtime:colour', WRITTEN_NA_WHY, locate(node.tok))
+          } else if (node.name === 'color.new' && !holdsColour(given[0], scope)) {
             throw colourRefusal('`color.new` takes a colour to recolour, and this is not one',
               locate(node.tok), given[0], scope)
           }

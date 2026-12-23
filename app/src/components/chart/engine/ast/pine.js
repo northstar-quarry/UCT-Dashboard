@@ -158,6 +158,7 @@ import {
 import { TEXT_DROPS_KEPT } from './objectLoss.js'
 import { wholeTransparency, unpackColor } from '../colorInt.js'
 import { hexToPacked, byteTransparency, gradientChannelTree, objectHexToPacked, GRADIENT_ZERO_COLOUR, fromGradient, packedToObjectHex } from '../runtime/colours.js'
+import { writtenNaColours } from './colourOfNa.js'
 import { THEME_NAMES, themeColourWithTransparency, parseThemeColour } from '../objectTheme.js'
 import { POINT_SIZE_ANCHORS } from '../objectPointSizes.js'
 import { VERSIONS_WITH_OBJECT_DEFAULTS } from '../objectDefaults.js'
@@ -26159,6 +26160,8 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     }
     return objectPineVersion
   }
+  let writtenNaNames
+  const writtenNaHeld = () => (writtenNaNames = writtenNaNames || writtenNaColours(lexPine(source).tokens).held)
   const undecidedTest = (n) => {
     let tree = null
     try { tree = canonicalOf(n) } catch { tree = null }
@@ -26228,6 +26231,13 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       // `color(x)` is Pine's cast: the colour `x` is.
       if (node.name === 'color' && plain && args.length === 1) return colorNodeOf(args[0].value, scope, depth + 1)
       if (node.name === 'color.new' && plain && args.length === 2) {
+        // ⭐⭐ v6 — an `na` WRITTEN OUT stays `na`; every other colour that is `na`, and in v5 / v4 a written one too, is black (`NEW_OF_NA`).
+        if (pineVersionOfObjects() >= 6) {
+          const base = args[0].value
+          if (isWrittenNaColour(base)) return { c: 'lit', hex: NA_OBJECT_COLOUR }
+          // ⛔ a name or an untyped parameter that holds one: not told apart here, so the run says it (`colourOfNa.js`)
+          if (base.type === 'name' && writtenNaHeld().has(base.name)) return null
+        }
         const of = colorNodeOf(args[0].value, scope, depth + 1)
         if (of) {
           const tn = args[1].value
@@ -35248,6 +35258,16 @@ function settledColourNode(node, env, ctx) {
   return cur
 }
 
+/** ⭐⭐ (2026-12-23) — A COLOUR THAT IS `na`, GIVEN A TRANSPARENCY, IS BLACK AT THAT TRANSPARENCY, AND IS PAINTED. `cut = up ? c : na` and
+ *  `color.new(cut, 50)`: on the bars `cut` is `na`, TradingView's background, bars, lines, fills and boxes are half-transparent black
+ *  (`hist-check-102` v6, `-103` v4), and so they are for a name that is `na` for good or by a setting. ⚰️ Nothing was painted there. */
+const NEW_OF_NA = '#000000'
+/** `na`, `color(na)` or `color.new` of one, written out. */
+const isWrittenNaColour = (n) => isNaColourLeaf(n) || (!!n && n.type === 'call' && (n.name === 'color' || n.name === 'color.new')
+  && isWrittenNaColour(((n.args || [])[0] || {}).value))
+/** Does this colour come to `na` before the first bar, without being the written word? (`color.new(na, 50)` is `na`: `hist-check-100`.) */
+const settlesOnNa = (node, env, ctx) => !!node && !isNaColourLeaf(node) && isNaColourLeaf(settledColourNode(node, env, ctx))
+
 /** ⭐⭐ 2026-09-28 (OWNER RULING 2) — AN `na` SELECTOR TAKES THE ELSE BRANCH.
  *
  *  Pine's rule for a colour conditional: when the condition is `na`, the result
@@ -35667,7 +35687,8 @@ function staticColourOf(node, env, depth = 0, ctx = null) {
     // null here exactly as it does anywhere else — `color.new(c, 30)` where
     // `c = cond ? green : red` stays dynamic, which its control pins.
     const base = ((node.args || [])[0] || {}).value
-    return staticColourOf(base, env, depth + 1, ctx)
+    const own = staticColourOf(base, env, depth + 1, ctx)
+    return own === null && settlesOnNa(base, env, ctx) ? NEW_OF_NA : own
   }
   // ⭐⭐ R35c — A SINGLE-EXPRESSION USER COLOUR HELPER IS SUBSTITUTED AND RE-WALKED.
   // The body is re-entered through THIS function, so every colour form it already
@@ -36355,8 +36376,8 @@ function securityColourRule(node, env, depth, ctx) {
 /** ⭐⭐ ENGINE 58 — `color.new(<a colour rule>, T)` WITH `T` FIXED BEFORE BAR 0 IS
  *  THE RULE, EVERY LEAF AT TRANSPARENCY `T`. Pine's `color.new` SETS a colour's
  *  transparency (it never stacks onto the base's), so each leaf the rule picks is
- *  painted at `1 − T/100`, whatever alpha the leaf carried; an `na` leaf stays the
- *  absent colour. ⚰️ The walker followed a name and a helper to a conditional but
+ *  painted at `1 − T/100`, whatever alpha the leaf carried; an `na` leaf is black at
+ *  that transparency (`NEW_OF_NA`). ⚰️ The walker followed a name and a helper to a conditional but
  *  stopped at `color.new`, so the plot drew in the pane's gold — measured on
  *  `uptrick-volatility-weighted-cloud` (`color.new(barCol, 0)`) and
  *  `volume-weighted-bands` (`color.new(trendCol, 60)`: TradingView `#5cf0d766`).
@@ -36393,7 +36414,7 @@ function colourNewOverRule(node, env, depth, ctx) {
     out.up = plain(inner.up)
     out.down = plain(inner.down)
   }
-  if (Array.isArray(inner.palette)) out.palette = inner.palette.map((e) => (e === TRANSPARENT_PALETTE_ENTRY ? e : plain(e)))
+  if (Array.isArray(inner.palette)) out.palette = inner.palette.map((e) => (e === TRANSPARENT_PALETTE_ENTRY ? NEW_OF_NA : plain(e)))
   return out
 }
 
