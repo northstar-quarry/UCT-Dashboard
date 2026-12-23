@@ -10,6 +10,8 @@ the fire-once gate, on the ma_cross fixture whose crosses an independent oracle 
 """
 from __future__ import annotations
 
+import datetime as dt
+
 import pytest
 
 from api.services import indicator_alert_evaluator as ev
@@ -110,3 +112,50 @@ def test_a_long_outage_catches_up_at_most_the_newest_bars_never_a_flood(monkeypa
     monkeypatch.setattr(ev, "CATCH_UP_MAX_BARS", 5)
     got = ev.catch_up_indices(BARS, "5", 40, through)
     assert got == [35, 36, 37, 38, 39, 40]
+
+
+# ── (2026-12-22) A WEEK CLOSES WITH ITS LAST SESSION, and the week an alert already fired for is not fired for again ──
+
+def _weeks():
+    friday = dt.date(2024, 3, 1)
+    return [dict(b, t=int((friday + dt.timedelta(days=7 * i)).strftime("%Y%m%d"))) for i, b in enumerate(BARS)]
+
+
+def _at(yyyymmdd, days, minutes=1):
+    day = dt.date(yyyymmdd // 10000, yyyymmdd // 100 % 100, yyyymmdd % 100) + dt.timedelta(days=days)
+    return ev._et_midnight_epoch(day) + 60 * minutes
+
+
+def _seven_days_on(t, tf, sym=None):
+    """The rule this replaced."""
+    return ev._et_midnight_epoch(ev._bar_calendar_date(t) + dt.timedelta(days=7))
+
+
+def test_a_weekly_alert_fires_once_its_week_ends_AND_NOT_AGAIN_for_a_week_the_old_rule_fired_on(tmp_db, delivered, feed, monkeypatch):
+    weeks, up = _weeks(), _crosses()
+    clock = {"now": 0.0}
+    monkeypatch.setattr(ev.time, "time", lambda: clock["now"])
+    ias.create(user_id="u1", sym="TEST", indicator="ma_cross", condition="cross_above", threshold=None, tf="W", params_json=PARAMS)
+    first, last = up[0], up[-1]
+    with monkeypatch.context() as old:
+        old.setattr(ev, "bar_close_epoch", _seven_days_on)
+        for k in range(first - 1, first + 1):                       # judged by the old rule, a week late, through `first`
+            feed["bars"], clock["now"] = weeks[:k + 2], _at(weeks[k]["t"], 7)
+            ev._run_one_cycle()
+    assert len(delivered) == 1, "CONTROL: the old rule fired for this week"
+    # the new rule from the next minute on: every week judged on the Saturday after it, one cycle and a repeat each
+    clock["now"] += 60
+    ev._run_one_cycle()
+    assert len(delivered) == 1, "the week it already fired for is not fired for again"
+    for k in range(first + 1, last + 1):
+        feed["bars"] = weeks[:k + 1]
+        clock["now"] = _at(weeks[k]["t"], -1, 18 * 60)                # Thursday evening: every week still prints (one ends on a holiday Friday)
+        before = len(delivered)
+        ev._run_one_cycle()
+        assert len(delivered) == before, weeks[k]["t"]
+        clock["now"] = _at(weeks[k]["t"], 1)                          # Saturday 00:01
+        ev._run_one_cycle()
+        ev._run_one_cycle()
+        assert len(delivered) == before + (k in up), weeks[k]["t"]
+    keys = sorted(f["fire_key"] for f in ias.list_fires("u1", 100))
+    assert keys == sorted(f"bar:{weeks[k]['t']}" for k in up)
