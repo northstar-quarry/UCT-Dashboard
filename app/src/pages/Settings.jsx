@@ -1829,11 +1829,11 @@ export default function Settings() {
   // "Changed from default" list all ask this one question.
   const isPhone = useIsPhone()
   const hiddenCard = (id) => cardHiddenOnPhone(id, isPhone)
-  // `notInApp`: a card the phone app draws elsewhere (notifyKinds: its own push row carries those switches).
+  // `notInApp`: a card the phone app draws elsewhere (notifyKinds: its own push row carries those switches). Whether
+  // this is the phone app never changes while the page is open, so it is no dependency of the memo.
   // parity:counterpart the phone app finds those switches in AppPushRow
-  const inPhoneApp = isMobileApp()
-  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability))
-    && !(e.notInApp && inPhoneApp) && !cardHiddenOnPhone(e.card, isPhone)), [isAdmin, isPhone, inPhoneApp])
+  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability)) && !(e.notInApp && isMobileApp())
+    && !cardHiddenOnPhone(e.card, isPhone)), [isAdmin, isPhone])
 
   // A SnapTrade portal return (?broker=connected) MUST land on the
   // Connections section: BrokerConnectionsCard owns that param's handling
