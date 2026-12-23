@@ -38,7 +38,7 @@ import time
 
 import pytest
 
-from api.services.screener import live_tier, query, snapshot_db
+from api.services.screener import grammar, list_universe, live_tier, query, snapshot_db
 
 # ─── the fixture, built so live and nightly answers are DISJOINT ─────────────
 #
@@ -769,3 +769,23 @@ def test_the_CONTROL_with_the_overlay_off_rvol_live_screens_NOTHING(served, monk
     assert query.run_scan(spec)["rows"] == []
     assert all(r.get("rvol_live") is None for r in
                query.run_scan({"page_size": 50, "columns": ["rvol_live"]})["rows"])
+
+
+# ═══ a pool that names its stocks: a watchlist, a `$TICKER` scope ═════════════
+
+@pytest.mark.parametrize("live", ["1", "0"])
+@pytest.mark.parametrize("which, want", [
+    ({"key": "tickers", "op": "in", "values": ["fader", "CROSSER"]}, ["CROSSER", "FADER"]),
+    ({"key": "list", "op": "in", "value": "flagged"}, ["CROSSER", "NOLIVE"]),
+    ({"key": "list", "op": "in", "value": "unflagged"}, ["FADER"]),
+])
+def test_a_screen_over_named_stocks_runs_whether_or_not_live_values_are_joined(served, monkeypatch, live, which, want):
+    """2026-12-23: 500 on the live site. The live table has a `ticker` of its own, so the bare name these three
+    clauses used was ambiguous whenever live values were joined, and every such screen failed."""
+    monkeypatch.setenv("SCREENER_LIVE_TIER_ENABLED", live)
+    monkeypatch.setenv(grammar.V2_FLAG, "1")
+    monkeypatch.setattr(list_universe, "resolve", lambda sel, user_id: (
+        ["CROSSER", "NOLIVE"], {"complement": sel == "unflagged", "label": sel}))
+    res = query.run_scan({"filters": [which], "page_size": 50}, user_id="u1")
+    assert sorted(r["ticker"] for r in res["rows"]) == want and res["total"] == len(want)
+    assert query.preview_count({"filters": [which]}, user_id="u1")["count"] == len(want)
