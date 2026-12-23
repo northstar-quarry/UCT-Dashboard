@@ -22164,26 +22164,31 @@ function StockChartBody({
     }
     frameYear(year)
   }
-  // `{ byDate: true }` (the date box's ◀ / ▶, owner 12-23): a press changes the DATE shown. With blank space right of the
-  // newest bar, one slot back still ends on that bar, so the first presses changed nothing the member could read: the
-  // step back then goes to the bar before the newest, at the right edge as "Go to date" puts it (+0.5 bar). And it is the
-  // member moving the view, as goToDateRightEdge's jump is: unlatched, a live commit's drift guard re-pinned a chart
-  // stepped 2-3% of its span back to the present. Without the option (UCT Agent's chartSetup.stepBars, which reads the
-  // window back) the window moves by exactly `dir` bars.
+  // The date box's ◀ / ▶ (owner 12-23): a press changes the DATE shown. With blank space right of the newest bar, one slot
+  // back still ends on that bar, so the first presses changed nothing the member could read: the step back then goes to
+  // the bar before the newest, at the right edge as "Go to date" puts it (+0.5 bar). And it is the member moving the view,
+  // as goToDateRightEdge's jump is: unlatched, a live commit's drift guard re-pinned a chart stepped 2-3% of its span
+  // back to the present. ⛔ The DEFAULT, because hosts reach this both through ChartPane and straight from onDateNavApi
+  // (multi chart cells, breadth cards). `{ exact: true }` (UCT Agent's chartSetup.stepBars, ChartPane viewDo, which reads
+  // the window back): the window moves by exactly `dir` bars, nothing latched.
+  // Returns the date (ms) of the bar the step puts at the right edge: the library applies a set range at its next draw, so
+  // a host that reads getDateMeta in the same task still sees the edge it stepped FROM (dateBoxNav pinned the chart to it).
   const stepBar = (dir, opts) => {
     try {
       const ts = chartRef.current?.timeScale()
       const cur = ts?.getVisibleLogicalRange()
-      if (!ts || !cur) return
+      if (!ts || !cur) return undefined
       let by = dir
-      const n = filteredBarsRef.current?.length || 0
-      if (opts?.byDate) userViewMovedRef.current = true
-      if (opts?.byDate && dir < 0 && n > 1) {
-        const { to } = candleFrameOf(ts, cur, candleSeriesRef.current, n)
-        if (to >= n) by = n - 1 + dir + 0.5 - to   // n - 1: the newest bar; from n on, only blank slots
+      const bars = filteredBarsRef.current
+      const n = bars?.length || 0
+      const { to } = candleFrameOf(ts, cur, candleSeriesRef.current, n)
+      if (!opts?.exact) {
+        userViewMovedRef.current = true
+        if (dir < 0 && n > 1 && to >= n) by = n - 1 + dir + 0.5 - to   // n - 1: the newest bar; from n on, only blank slots
       }
       ts.setVisibleLogicalRange({ from: cur.from + by, to: cur.to + by })
-    } catch { /* noop */ }
+      return n ? _dateToMs(bars[Math.max(0, Math.min(n - 1, Math.floor(to + by)))].t) : undefined
+    } catch { return undefined }
   }
   // Load the full history WITHOUT moving the view — so the dropdown's year list can
   // show every year the symbol has traded (not just the shallow loaded span).

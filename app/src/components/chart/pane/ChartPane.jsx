@@ -1733,7 +1733,7 @@ function ChartPane({
     // Time Navigator (top-bar date box) — delegate to StockChart's published API.
     goToDate: (ms) => dateNavApiRef.current?.goToDate?.(ms),
     goToYear: (y) => dateNavApiRef.current?.goToYear?.(y),
-    stepBar: (dir) => dateNavApiRef.current?.stepBar?.(dir, { byDate: true }),   // the ◀ / ▶ buttons; the Agent's step is viewDo's
+    stepBar: (dir) => dateNavApiRef.current?.stepBar?.(dir),
     ensureFullHistory: () => dateNavApiRef.current?.ensureFullHistory?.(),
     getDateMeta: (opts) => (dateNavApiRef.current?.getDateMeta?.(opts) || null),
     // (2026-12-06) the rest of a hidden pass's split, applied in the caller's task (StockChart finishSplit); true when there was one
@@ -1744,7 +1744,8 @@ function ChartPane({
         // chartReplay.playback: the Replay / Time Machine bar's own handlers (StockChart replayDo), read back via getDateMeta().replay
         : op === 'replay' ? dateNavApiRef.current?.replay : null
       if (!fn) return false
-      fn(arg)
+      if (op === 'stepBar') fn(arg, { exact: true })   // the Agent reads back exactly the bars it asked for; the buttons step by date
+      else fn(arg)
       return true
     },
     // ⭐ AGENT M1 — Create Indicator for UCT Agent (`ChartToolbar.openCreateIndicatorFor`):
