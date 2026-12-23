@@ -77,6 +77,23 @@ All NYSE:RDDT 1D, 692 bars from the listing, our own scripts, every plot held on
   threes and fives (they count from no bar the chart shows), weeks by twos and threes (they start again with the year, at a week these readings do not
   settle), and `24M`, which turned in January 2025 and again in January 2026.
 
+## Unmatched v6 blocks, the first bars, a chart's kind (`hist-check-50`, v6)
+
+NYSE:RDDT 1D, 692 bars from the listing, our own script. 33 of its 34 plots are held on every bar by `runtime/__tests__/settledLengths.test.js`.
+
+- **A v6 `bool` block that matches nothing is `false`**, never `na`: a `switch` without a default, an `if` without an `else`, at the end of a
+  function too, and the `bool` in a tuple (`not b` is 1). A number or a colour in the same tuple is `na`.
+- **A v6 `bool` before the first bar is `false`** (`b[1]` on bar 0).
+- **A global worked out from state, bound once**, is read in a function as it was at that function's call before (`g[1]`, `ta.sma(g, 3)`).
+- **`ta.obv` has no value on the first bar**, so `ta.obv - ta.obv[3]` has none on bar 3. We drew a number there.
+- `chart.is_standard` is 1 and `chart.is_heikinashi` 0 on candles. `close[barstate.islast ? 1 : 0]` is the bar before on the last bar only.
+- ⛔ Refused by name: `ticker.standard(…)` used as a text at the member's door (`x2`).
+
+**A length the script settles before the first bar** (a preset, the chart's timeframe, a `var` nothing changes, arithmetic a `round` ends) is the
+number it settles to. No reading is needed for that: the same test file holds each shape to its twin with the number written in it.
+v1 to v4 `rsi(up, down)` of two series is `100 - 100 / (1 + up / down)` (`hist-check-42`, e1). A second argument that moves in whole numbers may
+be a length, so it is refused.
+
 `runtime/__tests__/perRunOracle.js` is this list written a second time, apart from the engine; `historyPerRun.test.js` holds both to the readings.
 
 ## One rule TradingView has changed

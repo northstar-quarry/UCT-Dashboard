@@ -116,7 +116,9 @@ describe('the chart own timeframe is fixed for the call site', () => {
       + `timeinrange(res, sess) => time(res, sess) != 0
 plot(timeinrange(period, "0930-1000:23456") ? 1 : 0)
 `)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
+    // (engine 135 settles the choice for the symbol: "15", which a 5-minute chart cannot read a session on)
+    expect(r.guard).toBe('pine:function')
+    expect(r.message).toMatch(/chart's OWN timeframe/)
   })
   it('CONTROL: a v4 `var period` is a slot the script writes, never the chart timeframe', () => {
     const r = refuse5(`${HEAD4}${STATE}var string period = "15"

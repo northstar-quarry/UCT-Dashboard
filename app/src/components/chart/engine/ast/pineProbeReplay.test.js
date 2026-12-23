@@ -254,8 +254,9 @@ describe('C24 — the comparison probe is replayed, not resolved twice', () => {
       // Pre-STRAT-COLOR: [104, 1483, '5adeff2487d271ca'] both.
       // syminfo-type (ENGINE NUMBER PENDING): this script reads `syminfo.type` (lines 155-161), which now resolves as a
       // symbol-scoped name instead of refusing, so its Resolver walks further: 1430 -> 1480 steps (both paths alike).
+      // Engine 135: a length that may divide is worked out before the call reads it (`cutLengths`): 1480 -> 1494, same refusals.
       '72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt': {
-        plain: [92, 1480, '5e46caad2455e646'], manifest: [92, 1480, '5e46caad2455e646'] },
+        plain: [92, 1494, '30f78c3fddc03932'], manifest: [92, 1494, '30f78c3fddc03932'] },
     }
     const got = {}
     for (const name of Object.keys(PINNED)) {

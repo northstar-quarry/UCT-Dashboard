@@ -120,11 +120,12 @@ describe('⭐ F2 — the frame copy is the value at the call, per call site', ()
     expect(root.filter((x) => x !== null).length).toBe(N - 2)
   })
 
-  it('a global bound once keeps its refusal, naming the capture rows that decide it', () => {
-    const r = refusal('var float g = 0.0\ng += 1\nh = g * 2\nf() =>\n    h[1]\nplot(f())\n')
-    expect(r.guard).toBe('runtime:function-global-state')
-    expect(r.message).toMatch(/bound once/)
-    expect(r.message).toMatch(/W13/)
+  it('a global bound once is its value at the call before too (engine 135, ⚰️ refused until `hist-check-41` c1 to c6 and `-50` e1 to e3 read it)', () => {
+    const [every, some] = outs('var float g = 0.0\ng += 1\nh = g * 2\nf() =>\n    h[1]\nplot(f())\n'
+      + 'float r = na\nif bar_index % 3 == 0\n    r := f()\nplot(r)\n')
+    expect(every).toEqual(BARS.map((_, i) => (i === 0 ? null : 2 * i)))
+    // called every third bar: `h` as it was three bars ago
+    expect(some).toEqual(BARS.map((_, i) => (i % 3 !== 0 || i === 0 ? null : 2 * (i - 2))))
   })
 
   it('at the object door the global keeps the answer it had', () => {

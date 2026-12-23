@@ -1992,6 +1992,15 @@ export const PINE_MATH_CONSTANTS = Object.freeze({
   // Math.E`, `pineBuiltinsUnit.test.js`). A constant depends on nothing, so it is not strict-gated,
   // for the reason `math.pi` gives above.
   'math.e': () => cNum(Math.E),
+  // ⭐ ENGINE 135 — THE KIND OF CHART A SCRIPT IS HANDED. This engine gives a script the stock's own candles whatever the
+  // pane paints them as, which is what Pine calls a standard chart (`hist-check-50` x1, x3).
+  'chart.is_standard': () => cNum(1),
+  'chart.is_heikinashi': () => cNum(0),
+  'chart.is_renko': () => cNum(0),
+  'chart.is_linebreak': () => cNum(0),
+  'chart.is_kagi': () => cNum(0),
+  'chart.is_pnf': () => cNum(0),
+  'chart.is_range': () => cNum(0),
 })
 
 export const BUILTIN_CONSTANT_TREE = Object.freeze({
@@ -7274,13 +7283,25 @@ function historyBackRange(node, depth) {
  *  clock column or a recurrence's own binding reads one; a literal and a declared
  *  input (a `series` node carrying its `inputDefault`) do not; anything that is
  *  not plain arithmetic over those (`tf`, `sym`, an `offset`) does.
- *  `{any, onlyBarState}` — `onlyBarState` when every bar it reads is one of the
- *  `barstate.*` clock columns (`BUILTIN_BARSTATE_SERIES`, the manifest's roster).
  *  Iterative. */
-function barReadsOf(tree) {
-  const barState = new Set(Object.values(BUILTIN_BARSTATE_SERIES))
-  let any = false
-  let other = false
+/** ⭐⭐ ENGINE 135 — `rsi(up, down)` IN A v1–v4 SCRIPT: with two series and no length, Pine takes the two as averages already
+ *  made and answers `100 - 100 / (1 + up / down)` (v4 reference, `rsi(x, y)`; the values: `hist-check-42-rddt-1d-2026-12-22`, e1).
+ *  v5 dropped the form. */
+export const takesTwoSeries = (args, version) => Array.isArray(args) && args.length === 2 && version !== null && version <= 4
+  && args.every((a) => a && a.value && !a.name)
+export function rsiOfTwoSeries(args, tok) {
+  const num = (value) => ({ type: 'number', value, tok })
+  const bin = (op, left, right) => ({ type: 'binary', op, left, right, tok })
+  return bin('-', num(100), bin('/', num(100), bin('+', num(1), bin('/', args[0].value, args[1].value))))
+}
+/** Is every value of this tree a whole number, as far as it shows (`close > open ? 5 : 9`, `bar_index + 1`)? Such a second
+ *  argument may be a LENGTH that moves, which is another question. */
+const wholeNumbered = (n) => !!n && (n.type === 'num' ? Number.isInteger(n.value)
+  : n.type === 'series' ? n.name === 'barindex' || n.name === 'bar_index' || typeof n.inputDefault === 'number'
+    : n.type === 'op' && n.name === '?:' ? wholeNumbered(n.args[1]) && wholeNumbered(n.args[2])
+      : n.type === 'op' && ['+', '-', '*'].includes(n.name) ? n.args.every(wholeNumbered) : false)
+
+function readsAnyBar(tree) {
   const stack = [tree]
   const seen = new Set()
   while (stack.length) {
@@ -7290,14 +7311,12 @@ function barReadsOf(tree) {
     if (n.type === 'num') continue
     if (n.type === 'series') {
       if (typeof n.inputDefault === 'number') continue
-      any = true
-      if (!barState.has(n.name)) other = true
-      continue
+      return true
     }
-    if (n.type !== 'op' && n.type !== 'call') { any = true; other = true; continue }
+    if (n.type !== 'op' && n.type !== 'call') return true
     for (const a of n.args || []) stack.push(a)
   }
-  return { any, onlyBarState: any && !other }
+  return false
 }
 
 /** ⭐ C9 — the declaration's `max_bars_back = N` (code, never prose — the same
@@ -7348,6 +7367,11 @@ function foldWindow(node) {
   // fold to a whole number of at least 0 is left as it was, so it meets the same refusal as before.
   if (v === null && node && node.type === 'op' && node.name === '?:' && (node.args || []).length === 3) {
     const [selector, whenTrue, whenFalse] = node.args
+    // ⭐ engine 135 — `round(n * .001) == 0 ? 1 : round(n * .001)`: a test of settled numbers takes its arm here
+    const sides = selector && selector.type === 'op' && ['==', '!=', '>', '<', '>=', '<='].includes(selector.name)
+      ? selector.args.map((a) => constantValueOf(a)) : [null]
+    const settled = constantTestValue(sides.includes(null) ? selector : cOp(selector.name, sides.map(cNum)))
+    if (settled !== null) return foldWindow(settled !== 0 ? whenTrue : whenFalse)
     const a = foldWindow(whenTrue)
     const b = foldWindow(whenFalse)
     return a === whenTrue && b === whenFalse ? node : cOp('?:', [selector, a, b])
@@ -9226,6 +9250,7 @@ export class Resolver {
     /** Whether the newest bar in hand is still forming. Consulted ONLY to REFUSE an
      *  identity fold on an intraday base; never to produce a value. */
     this.newestBarIsForming = opts.newestBarIsForming === true
+    this.chartConsts = typeof opts.chartConsts === 'function' ? opts.chartConsts : null
     /** The member's own script, when the caller passed it — an offer quotes
      *  their text back rather than re-printing a tree, so what lands in the box
      *  is what they wrote. */
@@ -10745,7 +10770,15 @@ export class Resolver {
       const term = cCall('obvN', [cNum(i)])
       sum = sum === null ? term : cOp('+', [sum, term])
     }
-    return cOp(tableOp, [sum, cNum(0)])
+    return cOp(tableOp, [this.fromFirstChange(sum, n - 1), cNum(0)])
+  }
+
+  /** ⭐ ENGINE 135 — a running total starts at the SECOND bar (the first has no close before it, so Pine's total is `na`
+   *  there): `ta.obv - ta.obv[3]` is `na` on bar 3 too, where the sum of three changes is a number (`hist-check-50` v3).
+   *  On a chart only: a screen reads the newest bar. */
+  fromFirstChange(sum, lag) {
+    if (!this.strict || this.screen) return sum
+    return cOp('+', [sum, cOp('*', [cNum(0), { type: 'offset', value: lag, args: [cCall('change', [cSeries('close')])] }])])
   }
 
   /**
@@ -12721,7 +12754,7 @@ export class Resolver {
             // ⭐ `obv` AND `pvt` ARE THE SAME REWRITE onto their own bounded-delta
             // primitive — see `contextBoundedPlan`'s pvt branch and
             // `_functions_excluded.pvt`.
-            const change = cCall(bounded.kind === 'pvt' ? 'pvtN' : 'obvN', [cNum(bounded.lag)])
+            const change = this.fromFirstChange(cCall(bounded.kind === 'pvt' ? 'pvtN' : 'obvN', [cNum(bounded.lag)]), bounded.lag)
             // ⛔ THE DIFFERENCE IS THE VALUE, so `-` returns it directly rather
             // than comparing it to anything.
             return bounded.op === '-' ? change : cOp(boundedOp, [change, cNum(0)])
@@ -13204,13 +13237,9 @@ export class Resolver {
    *  script declares out of habit. A buffer
    *  past the lookback budget is refused by that budget, by name.
    *
-   *  ⛔ AN INDEX THAT MOVES ONLY WITH `barstate.*` STAYS REFUSED, by name
-   *  (`x[barstate.isrealtime ? 1 : 0]`, the non-repainting `security` idiom). The
-   *  rule was measured on closed bars; on the forming bar it is not. ⚠️ And
-   *  serving it carries `high_engagement__20-ehlers-fisher-transform` one wall on
-   *  (to `pine:state`), which mints its `Length` input — an append to the pinned
-   *  parameter map (`docs/pine/param-ids.json`), an owner-ruled act this lane
-   *  does not take. Deleting this arm is the whole change, once ruled.
+   *  ⭐ ENGINE 135 — an index that moves only with `barstate.*` (`x[barstate.isrealtime ? 1 : 0]`, the
+   *  non-repainting `security` idiom) is read like any other: `hist-check-50` x4, x5 (this bar's own on every closed
+   *  bar) and x6 (`barstate.islast ? 1 : 0`: the bar before, on the last bar alone).
    *
    *  ⭐ engine 83 (WS-C M4): a script that calls `max_bars_back(x, n)` is read like any other.
    *  TradingView drew `x[60]` and `ta.sma(x, 60)` after `max_bars_back(x, 50)` on every bar
@@ -13227,15 +13256,9 @@ export class Resolver {
    *    · a source the script REASSIGNS — its history is the value it held when
    *      each earlier bar finished, which the binding in scope here is not. */
   historyReadOf(node, back) {
-    const reads = barReadsOf(back)
-    if (constantValueOf(back) !== null || !reads.any) return null
+    if (constantValueOf(back) !== null || !readsAnyBar(back)) return null
     if (this.screen) return null
     const at = locate(node.n.tok || node.tok)
-    if (reads.onlyBarState) {
-      throw new PineRefusal('pine:offset-literal',
-        `${REFUSALS['pine:offset-literal']} — this one moves only with \`barstate.*\` (whether `
-        + 'the bar is still forming), and a per-bar index was measured on closed bars only', at)
-    }
     const arg = node.arg
     if (arg && arg.type === 'name' && (this.mutated.has(arg.name) || this.buildingRecurrence === arg.name)) {
       throw new PineRefusal('pine:state',
@@ -13764,6 +13787,11 @@ export class Resolver {
       // repair `dayofweek.friday` got on 2026-08-27, one namespace over: the bare
       // lane was swept when the clock landed and the dotted lane was not.
       if (own(BUILTIN_TIMEFRAME_ALIAS, name)) {
+        // ⭐ engine 135 — built for ONE chart (the run's build hands `chartConsts`), it is that chart's answer, a number a
+        // length can be chosen by (`len = timeframe.isintraday ? 9 : 21`). ⛔ Never inside a request: there it is the
+        // requested timeframe's (`requestPeriod`).
+        const settled = this.chartConsts && !this.requestPeriod ? this.chartConsts()[BUILTIN_TIMEFRAME_ALIAS[name]] : undefined
+        if (settled === 0 || settled === 1) return cNum(settled)
         return { type: 'series', name: BUILTIN_TIMEFRAME_ALIAS[name] }
       }
       // ⭐ 2026-11-17 — and the regular session's two (`BUILTIN_SESSION_ALIAS`), the same way
@@ -13853,6 +13881,7 @@ export class Resolver {
           `${REFUSALS['pine:builtin']} — \`${name}\`. ${BUILTIN_RULED[name]}`,
           locate(node.tok))
       }
+      if (ns === 'chart' && own(PINE_MATH_CONSTANTS, name)) return PINE_MATH_CONSTANTS[name]()
       if (own(CHART_RULED, name)) {
         throw new PineRefusal('pine:builtin',
           `${REFUSALS['pine:builtin']}: ${CHART_RULED[name]} — \`${name}\``,
@@ -17681,6 +17710,10 @@ export class Resolver {
     const bare = normaliseName(base)
     this.refuseBareModernSpelling(pineName, base, tok)
     args = this.cutLengths(bare, args, tok)
+    if (bare === 'rsi' && pineName === base && takesTwoSeries(args, this.pineV1 ? 1 : this.pineVersion)) {
+      const down = foldWindow(this.resolve(args[1].value))
+      if (constantValueOf(down) === null && readsAnyBar(down) && !wholeNumbered(down)) return this.resolve(rsiOfTwoSeries(args, tok))
+    }
     // ⭐ W1 (2026-11-02) — A v1–v4 SCRIPT'S BARE ONE-ARGUMENT `barssince(cond)` IS
     // PINE'S OWN, UNBOUNDED `barssince` — the function v5 renamed `ta.barssince`
     // (v4 reference: `barssince(condition) → series[integer]`, one parameter). The

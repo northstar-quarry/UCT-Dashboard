@@ -115,7 +115,9 @@ describe('C — what CBC-FMT\'s S10 capture and `hist-check-40` pin, and what is
     expect(formatPatternedNumber(999.5, 'H (#,###.##)')).toBe('H (999.5)')
     expect(formatPatternedNumber(1000, 'H (#,###.##)')).toBe('H (1,000)')
     expect(formatPatternedNumber(1234.5, '#,###.##')).toBe('1,234.5')
-    expect(formatPatternedNumber(12345, '#,##')).toBe('1,23,45')
+    // threes are what the readings show; any other count is withheld where a separator would appear
+    expect(formatPatternedNumber(12345, '#,##')).toBeNull()
+    expect(formatPatternedNumber(12, '#,##')).toBe('12')
     expect(formatPatternedNumber(1234.5678, '#,####.###')).toBe('1234.568')
   })
   it('a negative value under a literal prefix (Java puts the minus before it)', () => {

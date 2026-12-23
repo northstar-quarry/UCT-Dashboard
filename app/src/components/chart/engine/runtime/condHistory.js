@@ -249,16 +249,15 @@ function openStep(st, off, value, second, n, len, m) {
   if (count < span) return NaN
   if (kind === 'back') return v(len)
   const sum = (take, k = len) => { let t = 0; for (let q = 0; q < k; q += 1) t += take(q); return t }
-  if (kind === 'wma') return sum((q) => (len - q) * v(q)) / (len * (len + 1) / 2)
   if (kind === 'rank') {
     let hits = 0
     for (let q = 0; q <= len; q += 1) { if (Number.isNaN(v(q))) return NaN; if (q > 0 && v(q) <= value) hits += 1 }
     return 100 * hits / len
   }
-  if (kind === 'dev' || kind === 'cci') {
+  if (kind === 'cci') {
     const mean = sum(v) / len
     const dev = sum((q) => Math.abs(v(q) - mean)) / len
-    return kind === 'dev' ? dev : dev === 0 ? NaN : (value - mean) / (0.015 * dev)
+    return dev === 0 ? NaN : (value - mean) / (0.015 * dev)
   }
   if (kind === 'vwma') return sum((q) => v(q) * w(q)) / sum(w)
   if (kind === 'linreg') {
