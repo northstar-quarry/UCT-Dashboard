@@ -108,6 +108,33 @@
    "to": "  const fold = (tree) => foldBound(tree, bindConsts)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/drawingOnlyScriptInputs.test.js",
    "expectRed": "failed to evaluate"
+  },
+  {
+   "id": "PR13",
+   "mutant": "a script whose calls sit in code that skips bars stays on the formula lane",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  if (!cost.over && !skips) return host",
+   "to": "  if (!cost.over) return host",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
+   "expectRed": "is drawn bar by bar, and says why"
+  },
+  {
+   "id": "PR14",
+   "mutant": "a block on the timeframe alone moves too",
+   "file": "app/src/components/chart/engine/blockRuns.js",
+   "from": "    return n.type === 'series' ? !settings.has(n.name) : Object.values(n).some(reads)",
+   "to": "    return true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
+   "expectRed": "on the timeframe alone"
+  },
+  {
+   "id": "PR15",
+   "mutant": "a setting counts as a price",
+   "file": "app/src/components/chart/engine/blockRuns.js",
+   "from": "    return n.type === 'series' ? !settings.has(n.name) : Object.values(n).some(reads)",
+   "to": "    return n.type === 'series' || Object.values(n).some(reads)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
+   "expectRed": "own setting"
   }
  ]
 }

@@ -32,7 +32,7 @@ and v6. Every plotted value of every bar was compared; the rule below leaves 0 d
 
 ## One rule TradingView has changed
 
-`ta.highest` / `ta.lowest` in a block: the reading of 2026-10-02 (`vw-cond-window-extremes`) fits a ring of n + 1 cells. The same script read
+`ta.highest` / `ta.lowest` in a block: the reading of 2026-10-02 (`vw-cond-window-extremes`, now in `tests/fixtures/vendor/superseded`) fits a ring of n + 1 cells. The same script read
 again on 2026-12-22 (`hist-check-9`) does not (229, 344, 228, 228, 123 and 104 of 692 bars differ) and fits the last n runs, as the 2026-12-12
 reading does. The engine follows the newer ones. A call answers from bar n - 1 of the chart on, with the runs it has by then (seen on the one
 or two bars per plot where fewer than n runs had happened).
@@ -41,3 +41,13 @@ or two bars per plot where fewer than n runs had happened).
 
 `ta.vwap(source)`, `ta.sar`, `ta.*` in a loop, the history of an expression in a block (`(close + open)[1]`), a `?:` arm holding history inside a
 block or as an argument, and `fixnan` in an arm.
+
+## Which engine draws such a script
+
+The formula lane computes a call over every bar, so it refuses a plot whose block skips bars (`pine:block`). Until now the member door kept a
+script on that lane as long as any part of it could be drawn: `hist-check-9` showed 10 of its 17 plots. A script whose block depends on the
+bars is now offered to the bar-by-bar lane and moved when that lane draws the same picture (`memberPaneDefinition.js::routeByCost`,
+`blockRuns.js::blockRunsGateReadsBars`); `hist-check-9` then matches on all 18 items. A block that depends only on a setting or on the timeframe
+never skips a bar and runs again, so the built-in VWAP stays where it was. A chart that does not start at the listing still draws the formula
+form. Of 680 scripts (built-ins, reference and community), two more carry such a block and stay, each for a reason of its own
+(`runtime:history-dynamic-offset`, and a `?:` arm still refused).
