@@ -410,7 +410,7 @@ export function PanelTableHead({ table, testId = null }) {
 }
 
 /**
- * A plain table made sortable: `<table>`, the header row and the sorted rows, for a panel with no Columns menu.
+ * A plain table made sortable: the element, its header row and the sorted rows, for a panel with no Columns menu.
  *   <SortedTable columns={COLS} rows={rows} limit={12} className={…} aria-label="…">{(r, i) => <tr key={r.id}>…</tr>}</SortedTable>
  * `limit` cuts AFTER the sort, so a click on a header orders the whole list, never only the rows on screen.
  */
