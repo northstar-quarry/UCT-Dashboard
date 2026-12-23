@@ -185,6 +185,37 @@ def get_user_last_tweets(handle: str, since_id: Optional[str] = None) -> list[di
             for t in raw_tweets if isinstance(t, dict)]
 
 
+_user_ids: dict[str, str] = {}
+
+
+def get_own_page(handle: str) -> list[dict]:
+    """The newest posts on an account's own page, replies left out. SocialData only. Search never lists some posts
+    (2026-12-23: a @1ChartMaster chart, one of our own accounts' last 36); the page has them. Bills ~20 posts a call."""
+    uid = _user_ids.get(handle.lower())
+    if not uid:
+        r = _checked("/twitter/user/info", {"userName": handle})
+        uid = str((r.json().get("data") or {}).get("id") or "")
+        if not uid.isdigit():
+            raise TwitterApiTransientError(f"no user id for {handle}")
+        _user_ids[handle.lower()] = uid
+    raw = _extract_tweets(_checked("/twitter/user/timeline", {"userId": uid}).json())
+    return [_normalize_tweet(t, fallback_handle=handle) for t in raw
+            if isinstance(t, dict) and not t.get("isReply")
+            and str((t.get("author") or {}).get("userName") or "").lower() == handle.lower()]
+
+
+def _checked(path: str, params: dict):
+    try:
+        r = vendor_get(path, params, "tape")
+    except OSError as e:
+        raise TwitterApiTransientError(f"network error: {e}") from e
+    if r.status_code == 200:
+        return r
+    kind = {401: TwitterApiAuthError, 402: TwitterApiPaymentRequired, 429: TwitterApiRateLimited}.get(
+        r.status_code, TwitterApiTransientError)
+    raise kind(f"HTTP {r.status_code}: {r.text[:200]}")
+
+
 def _extract_tweets(body: dict) -> list:
     """Robustly extract the tweet list from the response body.
 
