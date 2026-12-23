@@ -68,6 +68,7 @@ import {
 import {
   usePriceAlertRows, activeAlertLevels, alertPriceLines, syncAlertPriceLines,
 } from './chart/priceAlertLines'
+import { chartPickHint, isCoarsePointer, isTouchPointerEvent, TAP_SLOP_PX } from './chart/touchWords'
 import { useAlertSpotlight, spotlightFor, mountSpotlightLine, includeLevelInAutoscale, spotlightOffScreen } from '../lib/alertSpotlight'
 import {
   useMyTradeFills, buildMyTradeMarkers, sameMyTrades, withMyTradeMarkers, EMPTY_MY_TRADES,
@@ -19043,7 +19044,10 @@ function StockChartBody({
       if (!st) return
       const { x: ex } = getPos(e)
       if (Math.abs(ex - st.startX) < 4) return   // a click, not a drag
-      const bA = barAtX(st.startX), bB = barAtX(ex)
+      reportPeriod(st.startX, ex)
+    }
+    const reportPeriod = (sx, ex) => {
+      const bA = barAtX(sx), bB = barAtX(ex)
       const a = ymdOf(bA?.t), b = ymdOf(bB?.t)
       if (a == null || b == null || a === b) return
       // earlier date first; % change is this chart symbol's own close-to-close move.
@@ -19051,8 +19055,34 @@ function StockChartBody({
       const pct = (cLo > 0 && cHi > 0) ? ((cHi - cLo) / cLo) * 100 : null
       onPeriodSelected?.(lo, hi, pct)
     }
+    // ⭐ TOUCH (ROUND-3 #7, lane CH): a finger drag is the chart's own pan, so a phone or an iPad marks the period
+    // with TWO TAPS — its first bar, then its last (the hint says so, touchWords.chartPickHint). A finger that moves
+    // more than TAP_SLOP_PX between down and up panned the chart and marks nothing. A mouse keeps the drag above.
+    let tapDown = null    // { id, x, y } of the finger that is down
+    let tapFirst = null   // { x } of the period's first tap
+    const offTouch = () => { window.removeEventListener('pointerup', onTouchUp); window.removeEventListener('pointercancel', onTouchCancel) }
+    const onTouchCancel = () => { tapDown = null; offTouch() }
+    const onTouchUp = (e) => {
+      const d = tapDown
+      if (!d || e.pointerId !== d.id) return
+      tapDown = null; offTouch()
+      const { x, y, w, h } = getPos(e)
+      if (Math.hypot(x - d.x, y - d.y) > TAP_SLOP_PX) return   // a pan, not a tap
+      if (!tapFirst) { tapFirst = { x }; drawBand(x, null, x, null, w, h); return }
+      const sx = tapFirst.x
+      tapFirst = null; clearBand()
+      reportPeriod(sx, Math.max(0, Math.min(w, x)))
+    }
     const onDown = (e) => {
-      if (e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return
+      if (isTouchPointerEvent(e)) {
+        if (e.isPrimary === false) return   // a second finger is a pinch, not a pick
+        const { x, y } = getPos(e)
+        tapDown = { id: e.pointerId, x, y }
+        window.addEventListener('pointerup', onTouchUp)
+        window.addEventListener('pointercancel', onTouchCancel)
+        return
+      }
+      if (e.button !== 0) return
       const chart = chartRef.current; if (!chart) return
       const { x, y } = getPos(e)
       let startLogical = null; try { startLogical = chart.timeScale().coordinateToLogical(x) } catch { return }
@@ -19072,6 +19102,7 @@ function StockChartBody({
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
+      offTouch()
       clearBand(); setPeriodDragging(false)
     }
   }, [periodSelect, chartReady, frozen, onPeriodSelected, canvasTheme, themeColors.crosshairColor])
@@ -19122,8 +19153,30 @@ function StockChartBody({
       const iso = isoAtX(Math.max(0, x))
       if (iso) onReplayCutoffPicked?.(iso)
     }
+    // ⭐ TOUCH (ROUND-3 #7, lane CH): a TAP picks the cutoff ("Tap the chart where price should cut off"). A finger
+    // that moves past TAP_SLOP_PX panned the chart and picks nothing; a mouse keeps its press-drag-release above.
+    let tapDown = null
+    const offTouch = () => { window.removeEventListener('pointerup', onTouchUp); window.removeEventListener('pointercancel', onTouchCancel) }
+    const onTouchCancel = () => { tapDown = null; offTouch() }
+    const onTouchUp = (e) => {
+      const d = tapDown
+      if (!d || e.pointerId !== d.id) return
+      tapDown = null; offTouch()
+      const { x, y } = getPos(e)
+      if (Math.hypot(x - d.x, y - d.y) > TAP_SLOP_PX) return   // a pan, not a tap
+      const iso = isoAtX(Math.max(0, x))
+      if (iso) onReplayCutoffPicked?.(iso)
+    }
     const onDown = (e) => {
-      if (e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return
+      if (isTouchPointerEvent(e)) {
+        if (e.isPrimary === false) return   // a second finger is a pinch, not a pick
+        const { x, y } = getPos(e)
+        tapDown = { id: e.pointerId, x, y }
+        window.addEventListener('pointerup', onTouchUp)
+        window.addEventListener('pointercancel', onTouchCancel)
+        return
+      }
+      if (e.button !== 0) return
       const chart = chartRef.current; if (!chart) return
       e.preventDefault()
       try { chart.applyOptions({ handleScroll: false, handleScale: false }) } catch { /* noop */ }
@@ -19138,6 +19191,7 @@ function StockChartBody({
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
+      offTouch()
       clearC(); setPeriodDragging(false)
     }
   }, [replayPick, chartReady, frozen, onReplayCutoffPicked])
@@ -24383,7 +24437,7 @@ function StockChartBody({
                 fontSize: 13, lineHeight: 1, cursor: 'pointer', padding: 0 }}
             >✕</button>
           </div>
-          <span style={{ fontSize: 11, color: '#c2c2c2', letterSpacing: '0.01em' }}>{replayPick ? 'Click the chart where price should cut off' : 'Click, hold, and drag across the chart'}</span>
+          <span style={{ fontSize: 11, color: '#c2c2c2', letterSpacing: '0.01em' }}>{chartPickHint(replayPick ? 'replay' : 'period', isCoarsePointer())}</span>
         </div>
       </>)}
       {/* Replay mode: an "Exit Replay Mode" pill centered in THIS chart's TOOLBAR row
