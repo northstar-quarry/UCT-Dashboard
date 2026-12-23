@@ -145,9 +145,10 @@ export function buildAssistantPineReference({ allowlist, doorNames, examples = [
     .map(([name, v]) => ({ name, call: v.probe }))
     .sort((a, b) => (a.name < b.name ? -1 : 1))
 
-  // ⛔ no `matrix.*` / `map.*` here: they are admitted for a member's own script and not offered to the assistant yet
-  // (`pine_authoring.NOT_FOR_THE_ASSISTANT`); their names join this list with their wording
+  // ⛔ no `matrix.*` / `map.*` among the arrays: a matrix is listed apart, only while `collections:matrix` is admitted
+  // (engine 133), and a map is not admitted at all, so none of its names is ever listed
   const arrays = sorted(keysOf(ARRAY_FNS).filter((k) => (k.startsWith('array.') || k === 'str.split') && has('collections:array')))
+  const matrices = sorted(keysOf(ARRAY_FNS).filter((k) => k.startsWith('matrix.') && has('collections:matrix')))
   const text = sorted([...keysOf(TEXT_FNS), ...keysOf(RUN_TEXT_FNS).filter((k) => !k.includes('/'))])
 
   const outputs = sorted([...keysOf(outputCalls), 'fill'])
@@ -180,6 +181,7 @@ export function buildAssistantPineReference({ allowlist, doorNames, examples = [
     values,
     text,
     arrays,
+    matrices,
     // ⛔ only names a script can CALL: CO-2 (#1984, engine 84) put an internal step in the table (`color comparable`,
     // `colours.js::COLOUR_COMPARABLE`, a name with a space), as `text` drops the run's internal `/` variants above
     colours: sorted(keysOf(COLOUR_FNS).filter((k) => !/\s/.test(k))),

@@ -98,3 +98,16 @@ def test_CONTROL_no_room_no_repair(conv, clean_env, model, lane, monkeypatch):
     client = model([pine_declines()])
     r = conv.converse(NAMED, user_id="u1", view=empty_view(0), chart=AAPL, admin=True, accepts=ACCEPTS_JS)
     assert tools_called(client) == [sc.TOOL_NAME] and r["ok"] is False and r["gate"] == sc.DECLINED_GATE
+
+
+def test_THE_REPAIR_writes_a_matrix_as_a_matrix_and_only_a_map_in_arrays():
+    """(engine 133) the assistant's document lists matrices (`pine_authoring`'s MATRICES), so the repair no longer tells it
+    to hold a matrix in one array; a map is still not served, and it is still two arrays."""
+    note = sc.NAMED_PINE_REPAIR
+    assert "A matrix is written as a Pine matrix" in note and "MATRICES" in note
+    assert "rows * columns" not in note and "r * columns + c" not in note        # the old matrix-in-an-array advice
+    assert "a map is not served here, so it is two arrays, keys and values" in note
+    # CONTROL: the document the note points at does list matrices, and no map
+    from api.services import pine_authoring
+    doc = pine_authoring.document()
+    assert "## MATRICES" in doc and "`matrix.new`" in doc and "`map.new" not in doc

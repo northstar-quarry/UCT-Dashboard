@@ -83,6 +83,17 @@ CAPABILITY_WORDS: Dict[str, str] = {
     "tuple-destructure": "tuple returns (`[a, b] = f()`)",
     "typed-array": "typed array declarations (`float[] xs`, `array<float>`)",
     "collections:array": "arrays (`array.*`)",
+    # (engine 133) the readings and the stops are `docs/pine/evidence/2026-12-22-matrix-grids` and `runtime/matrices.js`'s
+    # header; the names are the generated reference's `matrices`, printed under MATRICES
+    "collections:matrix": (
+        "matrices (`matrix.new<float>(rows, columns, value)`, the functions listed under MATRICES, `for row in m`). The "
+        "script stops by name, rather than guess, on: an index, count or range outside the matrix (or one that is `na`, "
+        "negative or fractional); an `na` cell in arithmetic (`min`, `max`, `avg`, `median`, `det` and `sum` take one, "
+        "and `get`, `set`, `copy`, `transpose` and the other functions that only move cells keep it); sizes that do not "
+        "fit, or a matrix that is not square where one must be; `inv` of a nearly singular matrix, `pinv` with dependent "
+        "rows or columns, `pow` below 1; `eigenvalues` / `eigenvectors` of a matrix that is not symmetric, and "
+        "`eigenvectors` past 2x2; `sort` with equal keys on different rows; a matrix of a type other than float, int, "
+        "bool or string made without a value. Maps (`map.*`) are not served"),
     "method-call": "method-call syntax on built-in types (`xs.push(v)`)",
     "method-def": "your own methods (`method add(Stack self, float x) => ...`, called as `s.add(x)`)",
     "udt": "your own types (`type Point` with fields, `Point.new(...)`)",
@@ -128,10 +139,6 @@ NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
     "strategy-decl": "the assistant writes indicators; a strategy is a different document with its own gates",
     "obj:linefill": ("admitted for a member's own pasted script on the runtime lane (PARITY UNIT LF); the assistant's "
                      "drawing vocabulary does not teach line fills yet, so it never writes one"),
-    # (2026-12-22) matrices: a wording ships with one value case, a script the assistant wrote with it on the live
-    # site and held by value (`tests/test_value_cases_capabilities.py`), and that can only be recorded once this is live
-    "collections:matrix": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered "
-                           "matrices with the first recorded value case"),
     # admit:request-other (2026-11-19): admitted for CLOSED-BAR HISTORY only (G6), so a script that reads another
     # timeframe or symbol is refused by name on every chart whose newest bar is forming, all session long
     "request-other": ("admitted for closed-bar history only: a script that requests another timeframe or symbol is "
@@ -1629,6 +1636,7 @@ def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[s
 
     out += _lines("TEXT", [", ".join(f"`{t}`" for t in ref.get("text") or [])])
     out += _lines("ARRAYS", [", ".join(f"`{a}`" for a in ref.get("arrays") or [])])
+    out += _lines("MATRICES", [", ".join(f"`{m}`" for m in ref["matrices"])] if ref.get("matrices") else [])
     out += _lines("COLOURS", [", ".join(f"`{c}`" for c in list(ref.get("colours") or []) + list(ref.get("colourNames") or []))])
     out += _lines("SYMBOL AND BAR STATE", [", ".join(f"`{s}`" for s in list(ref.get("symbol") or []) + list(ref.get("barstate") or []))])
 
