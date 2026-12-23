@@ -415,6 +415,15 @@
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
    "expectRed": "math.round by name"
+  },
+  {
+   "id": "SB47",
+   "mutant": "a script's own sar is linked to the built-in's source",
+   "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+   "from": "  if (at0.some((i) => definesHere(tokens, i))) return lexed\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+   "expectRed": "a function of its own by that name keeps it"
   }
  ]
 }
