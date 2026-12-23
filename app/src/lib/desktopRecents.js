@@ -36,6 +36,7 @@ function commit(sym, epoch) {
 
 /** The board now shows `sym` (ChartsTitleSync). Counted after DWELL_MS unless another symbol replaces it first. */
 export function noteDesktopTicker(sym) {
+  // parity:counterpart the phone apps get the same list through quick-actions (pages/charts/mobile/MobileChartsApp.jsx -> setQuickActionSymbols)
   if (!hasDesktopFeature('recent-symbols')) return
   const s = typeof sym === 'string' ? sym.trim().toUpperCase() : ''
   if (s === pending) return
