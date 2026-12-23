@@ -9,6 +9,7 @@ exactly rounded one misses 48,723. Evidence: docs/pine/evidence/2026-11-16-sma-e
 from __future__ import annotations
 
 import json
+import functools
 import math
 import pathlib
 
@@ -43,7 +44,7 @@ def test_sma_and_sum_are_bit_identical_to_tradingview(cap_id: str) -> None:
     assert _misses(ast_interpret.FN["sma"](closes, 5), t02) == 0
     assert _misses(ast_interpret.FN["sum"](closes, 5), t05) == 0
     # the fixture can tell the two sums apart: the left-to-right mean misses many bars
-    naive = [float("nan")] * 4 + [ast_interpret._window_mean_naive(closes, i - 4, i) for i in range(4, len(closes))]
+    naive = [float("nan")] * 4 + [functools.reduce(lambda a, b: a + b, closes[i - 4:i + 1], 0.0) / 5 for i in range(4, len(closes))]
     assert _misses(naive, t02) > 100
 
 

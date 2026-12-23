@@ -60,6 +60,7 @@ BATCHES: list[tuple[str, str, list[str]]] = [
         "tests/test_flow_heal_side.py",
         "tests/test_flow_heal_enrich.py",
         "tests/test_massive_ws_spot_fetch.py",
+        "tests/test_flow_print_conditions.py",
     ]),
     ("classification", "type_ priority, ML gate, tiers, curated qualification", [
         "tests/test_flow_classification.py",
@@ -70,9 +71,11 @@ BATCHES: list[tuple[str, str, list[str]]] = [
         "tests/test_ticker_types_generation.py",
         "tests/test_ticker_types_replica.py",
         "tests/test_live_massive_fair_ask_aggregate.py",
+        "tests/test_live_massive_ledger_multileg.py",
     ]),
     ("discord_push", "should_auto_push, cream ranking, card webhooks", [
         "tests/test_push_quality_gates.py",
+        "tests/test_flow_alert_link.py",
         "tests/test_cream_rank_side.py",
         "tests/test_cream_selection_audit_1009.py",
         "tests/test_cream_card_webhook.py",
@@ -94,6 +97,7 @@ BATCHES: list[tuple[str, str, list[str]]] = [
         "tests/test_recent_selfheal.py",
         "tests/test_cream_route_answers_at_once.py",
         "tests/test_live_massive_corrupt_page_resilience.py",
+        "tests/test_curated_feed_between_heavy_steps.py",
     ]),
     ("page_product", "the OptionsFlow page's server-side product and its caches", [
         "tests/test_flow_aggregate.py",

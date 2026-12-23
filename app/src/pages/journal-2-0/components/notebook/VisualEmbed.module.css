@@ -41,6 +41,7 @@
 .bandName, .bandNow { display: flex; align-items: center; flex: none; white-space: nowrap; }
 .bandName { width: 68px; justify-content: flex-end; color: var(--text-muted); }
 .bandNow { width: 48px; color: var(--text-bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bandNow[data-held] { color: var(--text-muted); font-style: italic; }
 .cells { flex: 1; display: grid; }
 .cells i { border-right: 1px solid transparent; background-clip: padding-box; background-color: color-mix(in srgb, var(--text) 9%, transparent); }
 .cells i[data-tier='a'] { background-color: color-mix(in srgb, var(--text) 18%, transparent); }

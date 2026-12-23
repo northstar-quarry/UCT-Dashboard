@@ -3132,8 +3132,8 @@ function copyColumns(out) {
  *  THE OBJECT RAIL (`runHalfObjectRail.js`, registered through `runHalfRailSeam.js`): at every
  *  create site the host draws, the run's objects made at the same source call must be the host's
  *  (`run-half:object-rail`, `run-half:host-object-withheld`), and a run half with nothing
- *  comparable is refused (`run-half:no-comparable-objects`) unless recorded evidence admits its
- *  script. A drawing-only script (no plot mapped) is therefore never served on its gates alone.
+ *  comparable AND nothing of its own to draw is refused (`run-half:no-comparable-objects`), so the
+ *  member keeps the sentence that names what is missing.
  *  ⭐⭐ PARITY UNIT 1 (`objects`, 2026-11-18) — when the host document DRAWS an object program, a
  *  drawing the run makes at a call that program lost (or in a family the host withholds whole on these
  *  bars) is the run's to draw, on the gates above (`runHalfObjectRail.js`, the lost-drawings rule);
@@ -3191,8 +3191,9 @@ function withRunHalf(def, out, bars, inputs, ctx) {
   }
   // ⛔⛔ ENGINE 54 — THE OBJECT RAIL (`runHalfObjectRail.js`): the run's drawings at every
   // create site the host draws must BE the host's, object for object, on these bars. With no
-  // plot mapped the column rail above compared nothing; this one never compares nothing (no
-  // comparable object is its own refusal, `run-half:no-comparable-objects`).
+  // plot mapped the column rail above compared nothing. Where the host draws none of them, what the
+  // run draws is drawn (2026-12-23); a run that draws nothing is its own refusal,
+  // `run-half:no-comparable-objects`.
   // ⭐ SETTINGS PARITY (2c) — A SETTING ONLY THE DRAWINGS READ HAS BEEN MOVED: the host object program
   // folded it at the author's default, so it is no picture of this chart (`objectReaderFor` reads
   // nothing) and nothing here can be compared with it. The drawings are served on the evidence the

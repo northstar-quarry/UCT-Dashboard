@@ -3,7 +3,7 @@
 import lazy from '../../../utils/lazyWithRetry'
 import ResultsWidget from './ResultsWidget'
 import { ScreensWidget, WhyWidget } from './ReadersWidgets'
-import { COMPARE, GROUPS, HEAT, MENU_TYPES, NUMBERS, PLOT, RESULTS, SCREENER_WIDGETS, SCREENS, SPREAD, WHY } from './widgetTypes'
+import { COMPARE, DAYS, GROUPS, HEAT, MENU_TYPES, NUMBERS, PLOT, RESULTS, SCREENER_WIDGETS, SCREENS, SPREAD, WHY } from './widgetTypes'
 
 // The ones that draw a list come together, when the first of them is on a board.
 const drawn = name => lazy(() => import('./analysis/widgets').then(m => ({ default: m[name] })))
@@ -18,6 +18,7 @@ const parts = {
   [SPREAD]: about('Spread'),
   [PLOT]: about('ListScatter'),
   [HEAT]: about('HeatMap'),
+  [DAYS]: about('MatchDays'),
   [COMPARE]: about('CompareScreens'),
 }
 export const SCREENER_HOST = Object.freeze({

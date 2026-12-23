@@ -338,17 +338,15 @@ describe('⛔ the bind\'s other gates (review 2: X5, X7)', () => {
 describe('⛔ a refused run half over a host picture with no drawings still says why (review 3)', () => {
   // the original fixture: the host program loses EVERY drawing (`definition.objects` is null)
   const SRC0 = SRC.replace(`${LF}    line.new(bar_index - 1, low, bar_index, high)`, '')
-  it('⭐ ENGINE 54 — nothing the host draws to compare: refused (no comparable object), the sentence said', () => {
+  it('nothing the host draws to compare: the run\'s drawings are drawn (2026-12-23); a run that draws nothing is refused, by name', () => {
     const d = door(SRC0)
     expect(d.runHalf, JSON.stringify(d.runHalfDeclined)).toBeTruthy()
-    expect(runHalfOf(bind(install(d.definition)))).toEqual({ state: 'refused', code: 'run-half:no-comparable-objects' })
+    expect(runHalfOf(bind(install(d.definition)))).toEqual({ state: 'served', code: null })
+    const none = door(SRC0.replace('if close[i] > open[i]', 'if close[i] > open[i] + 1e9'))
+    expect(none.runHalf, JSON.stringify(none.runHalfDeclined)).toBeTruthy()
+    expect(runHalfOf(bind(install(none.definition)))).toEqual({ state: 'refused', code: 'run-half:no-comparable-objects' })
   })
   it('the member reads the refusal sentence, and a layer the run drew before is emptied', () => {
-    // ⭐ ENGINE 54 — a run half with nothing comparable is refused (above); the Part 2 hook
-    // admits it on recorded evidence, which is what lets this chart draw the run's labels first
-    setRunHalfObjectEvidence([{ sha256: runtimeSourceHash(SRC0), captures: [
-      { capture: 'a', verdict: 'MATCH', objectsV2: true, runtimeOn: true },
-      { capture: 'b', verdict: 'MATCH', objectsV2: true, runtimeOn: true }] }])
     const d = door(SRC0)
     expect(d.runHalf, JSON.stringify(d.runHalfDeclined)).toBeTruthy()
     expect(d.definition.objects).toBeFalsy()
@@ -374,7 +372,6 @@ describe('⛔ a refused run half over a host picture with no drawings still says
     expect(t).toContain(runHalfRefusedSentence('pane:not-graded'))
     expect(t).not.toMatch(GUARD_TOKEN)
     binder.teardown()
-    setRunHalfObjectEvidence([])
   })
 })
 

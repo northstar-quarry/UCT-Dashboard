@@ -7375,7 +7375,7 @@ async def lifespan(app: FastAPI):
                 _t.sleep(data_sync.SNAPSHOT_INTERVAL_SECONDS)
                 try:
                     if data_sync.DELTA_ENABLED:
-                        ts = data_sync.sync_with_deltas()
+                        ts = data_sync.sync_with_deltas(base_waits=True)
                         if ts:
                             print(f"[data_sync] synced via base+deltas through {ts}")
                     elif _legacy_replace:

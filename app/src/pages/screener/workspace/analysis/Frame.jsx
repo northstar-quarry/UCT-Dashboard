@@ -28,8 +28,9 @@ export function Picture({ about, got, box, size, notes, legend, always = false, 
   const { answer: a, asked, late, error } = got
   const failed = error && (!a || late)
   const ready = a && !failed && size !== null
-  const said = ready && a.n > 0 && notes ? notes(a, asked).filter(Boolean) : []
-  const key = ready && a.n > 0 ? legend?.(a, asked) : null
+  const some = ready && a.n !== 0 // past days have no such number
+  const said = some && notes ? notes(a, asked).filter(Boolean) : []
+  const key = some ? legend?.(a, asked) : null
   return (
     <>
       <div ref={box} className={css.picture} aria-busy={!ready || late} data-late={ready && late ? '' : undefined}>
@@ -37,25 +38,26 @@ export function Picture({ about, got, box, size, notes, legend, always = false, 
           : !ready ? <Wait />
             : a.n === 0 && !always ? <Say text={`No stock is in ${about.name} right now.`} /> : children(a, asked)}
       </div>
-      {ready && (about.own || key || said.length > 0) && (
+      {ready && ((about.own && a.snapshot_date) || key || said.length > 0) && (
         <div className={css.foot}>
           {key}
           <span title={said.join('. ') || undefined}>{said.join(' · ')}</span>
-          {about.own && <DataReceipt snapshotDate={a.snapshot_date} live={a.snapshot?.live} premarket={a.snapshot?.premarket} coverage={a.coverage} />}
+          {about.own && a.snapshot_date && <DataReceipt snapshotDate={a.snapshot_date} live={a.snapshot?.live} premarket={a.snapshot?.premarket} coverage={a.coverage} />}
         </div>
       )}
     </>
   )
 }
 
-/** The widget around its picture. `controls(about, set)`: its line of choices; `children(about, set)`: the picture. */
-export default function Frame({ type, id, color, opts = null, onOptsChange, controls = null, children }) {
+/** The widget around its picture. `controls(about, set)`: its line of choices; `children(about, set)`: the picture. `past`:
+ *  it draws the past itself, so it stays as it is while the list is on another day. */
+export default function Frame({ type, id, color, opts = null, onOptsChange, controls = null, past = false, children }) {
   const about = useAbout({ type, id, color, opts })
   const [tries, setTries] = useState(0)
   // Set to something else, it has no part to light up any more.
   const set = patch => { if (about.lit) about.whole(); onOptsChange?.(cleanBag({ ...(opts || {}), ...patch }) || {}) }
   const row = useUctHeaderSlotAlways('screenAnalysis')
-  const { screens, own, list, day, name } = about
+  const { screens, own, list, name } = about, day = past ? null : about.day
   const head = (
     <div className={css.head} style={inkStyle(opts?.settings)}>
       <PickOne label={`What this is about: ${name || 'no list yet'}. Change`} title="What this is about" className={css.source} find="Find a screen" value={own ? screens.keyOf(own) : 'list'}
@@ -69,7 +71,7 @@ export default function Frame({ type, id, color, opts = null, onOptsChange, cont
   if (!own && !list) {
     body = <Say text="This draws the list of a Results widget. There is none on this color yet." button="Add a Results widget" onClick={about.addList} />
   } else if (day) {
-    body = <Say text={`${name} is showing ${fmtDay(day)}. This draws today's list.`} button="Back to today" onClick={list.today} />
+    body = <Say text={`${name} is showing ${fmtDay(day)}. This draws today's list.`} button="Back to today" onClick={() => list.acts.day(null)} />
   } else if (about.noFields) {
     body = <Say text="The list of fields could not be loaded." button="Retry" onClick={about.retryFields} />
   } else if (!about.spec || !about.fields.ready) {
