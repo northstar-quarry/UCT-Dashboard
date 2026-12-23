@@ -2,7 +2,7 @@
 // `screener_workspace_enabled`). This page is the shell: the top bar, the open board, what is popped
 // out or floating, and the wiring its widgets share. boardModel.js holds the boards' rules,
 // useScreenerWorkspace.js their saving, screenBus.js what the lists tell the widgets beside them.
-import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import lazy from '../../../utils/lazyWithRetry'
 import { AgentDockButton } from '../../../agent/AgentProvider'
 import useFollowMainChart from '../../../components/chart/pane/useFollowMainChart'
@@ -131,7 +131,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   // Which ones are kept, so a reload (which closes every window) can offer them again.
   const keepAway = useCallback(ids => { setAway(ids); api.setSetting(WINDOWS, ids.length ? ids : undefined) }, [api])
   const awayNow = useRef(away)
-  useEffect(() => { awayNow.current = away })
+  useLayoutEffect(() => { awayNow.current = away })
   const back = useCallback(id => { if (awayNow.current.includes(id)) keepAway(awayNow.current = awayNow.current.filter(x => x !== id)) }, [keepAway])
   const wereAway = away.length || !Array.isArray(settings[WINDOWS]) ? [] : board.widgets.filter(w => settings[WINDOWS].includes(w.id))
   const placed = widgets.filter(w => !away.includes(w.id))
@@ -187,7 +187,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   // The chart tools need a chart: with none in front on the board, one is added. False while the member is still asked
   // where it goes, or when there is no room (which is said).
   const needChart = () => arrangementOf(board.widgets).charts.length > 0 || addWidget('chart')
-  useEffect(() => { replayDoor.current = () => { if (needChart()) replay.setAsking(true) } })
+  useLayoutEffect(() => { replayDoor.current = () => { if (needChart()) replay.setAsking(true) } })
   const setTf = tf => {
     const at = o => ({ ...(o || {}), tf })
     for (const w of widgets) {

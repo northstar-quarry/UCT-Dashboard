@@ -2,7 +2,7 @@
 // board can have as many different ones as fit. The logic is the Screener page's own (useFocusScreen);
 // this file is only how it sits in a widget: the screen's name in the frame's title row, one line of
 // controls, the list, and one line under it.
-import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import UIcon from '../../../components/ui/UIcon'
 import lazy from '../../../utils/lazyWithRetry'
@@ -60,7 +60,7 @@ export default function ResultsWidget({ id, color, opts = null, onOptsChange }) 
   const key = keptKey(opts)
   if (key !== mine.key) setMine({ key, n: mine.n + 1 })
   const latest = useRef(null)
-  useEffect(() => { latest.current = { opts, onOptsChange } })
+  useLayoutEffect(() => { latest.current = { opts, onOptsChange } })
   const setOpts = useCallback(patch => {
     const next = cleanBag({ ...(latest.current.opts || {}), ...patch }) || {}
     latest.current.opts = next // two changes in one step (the columns, then the screen that has them) keep both
