@@ -16,7 +16,7 @@ import { readResearchNotices } from '../pages/research/notices/researchNoticeFla
 import { readMemberInterestSurfaces } from '../lib/memberInterest'
 import { readCalendarDepth } from '../pages/calendar/depth/calendarDepthFlags'
 import { fetchRiding503, failureDetail } from '../lib/retryAfter503'
-import { forgetAppMember, sessionRecover, sessionSignOut } from '../lib/nativeBridge'
+import { clearOfflinePages, forgetAppMember, sessionRecover, sessionSignOut } from '../lib/nativeBridge'
 import { ownerIs, adoptMemberStorage, sealMemberStorageLazy, notePageMember, reloadForNewMember } from '../lib/persistence/memberOwner'
 import { unregisterThisDevice } from '../lib/appPush'
 import { BillingUnavailableError, billingMode, setBillingModes } from '../lib/billingMode'
@@ -590,9 +590,13 @@ export function AuthProvider({ children }) {
     // (owner decision D4) ...and the app icon forgets them too: no unread count, no symbols in the long-press menu.
     // Fire-and-forget no-ops outside a shell with the capability.
     forgetAppMember()
+    // (uct-ios v11, lane R3) ...and its offline copy of their pages (Today, lists, last chart) goes. Again after the
+    // logout request below, so a save that raced this one cannot outlive the sign-out. A no-op without the capability.
+    clearOfflinePages()
     // (iOS PR-9) ...and this iPhone stops receiving the member's alerts (a shared phone). Same bound, same no-op rules.
     await Promise.race([unregisterThisDevice(), new Promise((r) => setTimeout(r, 2000))])
     await fetchRiding503('/api/auth/logout', { method: 'POST' })
+    clearOfflinePages()
     // (review of #3733) ...and AGAIN here: while the request was out the member was still the list's owner
     // (useUserDefinitions `_defsCacheOwner`), so a list read answering in that window (a mount, the 15 s poll, a mutate)
     // wrote the kept list back. From setUser(null) on nobody owns it and nothing writes it

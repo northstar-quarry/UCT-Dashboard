@@ -15,6 +15,7 @@
 import { columnErrors, withColumnErrors, otherSymbolReport, withOtherSymbolReport } from '../astColumns.js'
 import { runtimeObjectsOf, withRuntimeObjects } from '../runtime/runtimeObjects.js'
 import { SCRIPT_PAGE_BARS } from './scriptLimits.js'
+import { movedDrawings } from '../calcBarsWindow.js'
 
 export const SCRIPT_WINDOW_CODE = 'script:newest-bars'
 const NOTE_KEY = '__scriptWindowNote'
@@ -43,15 +44,6 @@ export function scriptWindowSentence(t, count, fitted = false) {
     + 'Nothing is drawn before that, and a running total or count starts there.'
 }
 
-const BAR_KEYS = Object.freeze({ label: ['x'], box: ['left', 'right'], line: ['x1', 'x2'] })
-function shifted(payload, by) {
-  return { ...payload, live: payload.live.map((o) => {
-    const props = { ...o.props }
-    for (const k of BAR_KEYS[o.family] || []) if (typeof props[k] === 'number') props[k] += by
-    return { ...o, props, createdBar: typeof o.createdBar === 'number' ? o.createdBar + by : o.createdBar }
-  }) }
-}
-
 const _widened = new WeakMap()     // a run's columns -> the last chart they were put back on
 /** A run's answer over `win` (the newest bars of `bars`) put back on `bars`: each value on the candle it was computed for,
  *  nothing before the window, drawings moved by the same count. An answer with no column (computing, refused) is itself. */
@@ -69,7 +61,7 @@ export function onChartBars(cols, win, bars, fitted = false) {
   }
   const errs = columnErrors(cols)
   if (Object.keys(errs).length) out = withColumnErrors(out, { ...errs })
-  if (drawn) withRuntimeObjects(out, shifted(drawn, by))
+  if (drawn) withRuntimeObjects(out, movedDrawings(drawn, by))
   withOtherSymbolReport(out, otherSymbolReport(cols))     // (2026-12-13) a read that had no data is still said
   Object.defineProperty(out, NOTE_KEY, { value: { code: SCRIPT_WINDOW_CODE, reason: scriptWindowSentence(win[0].t, win.length, fitted) }, enumerable: false })
   _widened.set(cols, { by, first: win[0], out, fitted })

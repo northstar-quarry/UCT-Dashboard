@@ -102,3 +102,68 @@ test('describeAlert: a sloped line never hands a flat level to the chart', () =>
   expect(describeAlert({ ...ARMED, alert_type: 'trendline' })).toMatchObject({ sloped: true, bound: true })
   expect(describeAlert(null)).toBeNull()
 })
+
+// ── Lane R1 (2026-12-22): the desktop half of the phone sheet's options ───────────────────────────────────────────
+const MOVE = { id: 'm1', sym: 'NVDA', target_price: 5, direction: 'above', is_active: 1, alert_type: 'pct_move', drawing_id: null, repeat: 0, expires_at: null }
+const MOVE_FIRED = { ...MOVE, id: 'm2', is_active: 0, triggered_at: '2026-12-18T19:31:00+00:00', repeat: 1 }
+const TIMED = { ...ARMED, id: 't1', repeat: 1, expires_at: '2026-12-29T12:00:00+00:00' }
+
+test('the card reads the full list (a % move alert set on a phone opens here too)', async () => {
+  rows = [MOVE]
+  act(() => setAlertSpotlight({ id: 'm1', sym: 'NVDA' }))
+  ui()
+  await screen.findByText('Alerts when it is up 5% on the day')
+  expect(calls[0].url).toBe('/api/watchlist-alerts?active_only=false&include_moves=true')
+  // ⛔ a percent is never a price on the chart: no flat line for a move alert
+  expect(getAlertSpotlight().price).toBeNull()
+  expect(screen.getByRole('button', { name: 'Up' })).toBeTruthy()
+  expect(screen.getByLabelText('Move in percent').value).toBe('5')
+})
+
+test('an armed alert edits once / every time and its expiry; an untouched option is never sent', async () => {
+  rows = [TIMED]
+  act(() => setAlertSpotlight({ id: 't1', sym: 'NVDA' }))
+  ui()
+  await screen.findByText('every time · until Dec 29')
+  expect(screen.getByLabelText('Goes off').value).toBe('every')
+  expect(screen.getByLabelText('Expires').value).toBe('keep')
+  // level only: the body is the card's old two keys
+  fireEvent.change(screen.getByLabelText('Alert price'), { target: { value: '141' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+  expect(calls.find((c) => c.method === 'PATCH').body).toEqual({ target_price: 141, direction: 'above' })
+})
+
+test('Goes off and Expires changed: Save sends exactly those', async () => {
+  rows = [TIMED]
+  act(() => setAlertSpotlight({ id: 't1', sym: 'NVDA' }))
+  ui()
+  await screen.findByText('every time · until Dec 29')
+  fireEvent.change(screen.getByLabelText('Goes off'), { target: { value: 'once' } })
+  fireEvent.change(screen.getByLabelText('Expires'), { target: { value: 'never' } })
+  const save = screen.getByRole('button', { name: 'Save' })
+  expect(save.disabled, 'an option change alone is a change').toBe(false)
+  await act(async () => { fireEvent.click(save) })
+  expect(calls.find((c) => c.method === 'PATCH').body).toEqual({ target_price: 140, direction: 'above', repeat: false, expires_at: null })
+})
+
+test('a new expiry on an alert that had none rides on Save', async () => {
+  act(() => setAlertSpotlight({ id: 'a1', sym: 'NVDA' }))
+  ui()
+  await screen.findByText('Armed')
+  expect(screen.getByLabelText('Expires').value).toBe('never')
+  fireEvent.change(screen.getByLabelText('Expires'), { target: { value: 'week' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+  const body = calls.find((c) => c.method === 'PATCH').body
+  expect(Object.keys(body).sort()).toEqual(['direction', 'expires_at', 'target_price'])
+  expect(Date.parse(body.expires_at)).toBeGreaterThan(Date.now() + 6 * 86400e3)
+})
+
+test('"Set again" on a fired % move alert sets a new % move alert, every time kept', async () => {
+  rows = [MOVE_FIRED]
+  act(() => setAlertSpotlight({ id: 'm2', sym: 'NVDA' }))
+  ui()
+  await screen.findByText('Was up 5% on the day')
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Set again' })) })
+  expect(calls.find((c) => c.method === 'POST').body).toEqual({ sym: 'NVDA', target_price: 5, direction: 'above', alert_type: 'pct_move', repeat: true })
+  expect(getAlertSpotlight()).toMatchObject({ id: 'n2', price: null })
+})

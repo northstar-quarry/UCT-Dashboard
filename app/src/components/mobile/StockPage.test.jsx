@@ -23,6 +23,7 @@ const chartProps = { wrapClassName: 'box', stockChartProps: { height: 'var(--hub
 const tab = (name) => screen.getByRole('tab', { name })
 
 beforeEach(() => {
+  localStorage.clear()
   pane.last = null
   pane.api.frameRange.mockClear()
   market.current = { isOpen: true }
@@ -63,6 +64,33 @@ describe('the stock page chart (audit #13): range tabs under the hub chart', () 
     fireEvent.click(tab('3 months'))
     act(() => { pane.last.onTfChange('W') })
     expect(screen.getAllByRole('tab').some((t) => t.getAttribute('aria-selected') === 'true')).toBe(false)
+  })
+})
+
+// Lane R1 #3 (2026-12-22): the stock page remembers the member's last range on this device.
+describe('the stock page remembers the last range (Lane R1 #3)', () => {
+  it('a range picked is the one the next stock page opens on: its interval from the FIRST paint, its tab lit', () => {
+    const first = wrap(<StockChartBlock sym="NVDA" row={null} chartProps={chartProps} />)
+    fireEvent.click(tab('1 week'))
+    expect(localStorage.getItem('uct.stockPage.range')).toBe('1W')
+    first.unmount()
+    const tfs = []
+    pane.last = null
+    wrap(<StockChartBlock sym="AMD" row={null} chartProps={chartProps} />)
+    tfs.push(pane.last.tf)
+    expect(tfs[0], 'the very first render is already on the range\'s interval (no daily chart first)').toBe('30')
+    expect(tab('1 week').getAttribute('aria-selected')).toBe('true')
+  })
+  it('its own key: a stock page pick never moves the phone chart\'s remembered range, and a junk value opens the daily chart', () => {
+    localStorage.setItem('uct.charts.mobileRange', '5Y')
+    wrap(<StockChartBlock sym="NVDA" row={null} chartProps={chartProps} />)
+    expect(screen.getByTestId('pane').dataset.tf, 'the phone chart\'s range is not the stock page\'s').toBe('D')
+    fireEvent.click(tab('1 year'))
+    expect(localStorage.getItem('uct.charts.mobileRange')).toBe('5Y')
+    localStorage.setItem('uct.stockPage.range', 'BOGUS')
+    pane.last = null
+    wrap(<StockChartBlock sym="AMD" row={null} chartProps={chartProps} />)
+    expect(pane.last.tf).toBe('D')
   })
 })
 
