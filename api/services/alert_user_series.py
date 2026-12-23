@@ -2090,7 +2090,6 @@ def _period_start_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: 
     up, below a day on the symbol's daily bars."""
     from api.services import script_server_lane as ssl
     from api.services import ast_interpret as _lane
-    from api.services import alert_daily_supply
     if k["base"] not in read_fns:
         return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the start of a period is read without declaring the timeframe '{k['tf']}'"}
     frame = None
