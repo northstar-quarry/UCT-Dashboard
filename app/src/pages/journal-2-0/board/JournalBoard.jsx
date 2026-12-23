@@ -1,7 +1,8 @@
 // One journal board, drawn (boardModel.js holds the rules). Twelve columns that scroll with the page;
-// widgets settle upward. Locked until Customize is on; then a widget's bar drags it, its corners
-// resize it, and the arrow keys do both. On a phone it is one column in reading order with no
-// dragging: a board is arranged on a bigger screen.
+// widgets settle upward. As on a Charts board, a widget's bar drags it and its corners resize it at any time
+// (`movable`); "Move with the arrow keys" in its menu does both from the keyboard. On a tablet a finger on a bar is
+// usually scrolling, so there the member turns moving on first (`edit`). On a phone it is one column in reading order
+// with no dragging: a board is arranged on a bigger screen.
 //
 // As on a Charts board, one slot can hold several widgets as tabs, a widget can float over the board, and a widget
 // can open in its own window (Charts' PopoutWindow: a portal, so it keeps this page's data and stops with it).
@@ -78,7 +79,7 @@ function TabStrip({ tabs, open, api, edit, onAddTab, hostId }) {
 }
 
 // `slot`: { host, tabs } when this frame shows a grid slot; `floating`: the floating box's drag and close.
-function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, drill = true, slot = null, onAddTab, onPop, popped = false, onUnpop, floating = null, getBoardEl = () => null, focused = false }) {
+function WidgetFrame({ w, card, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, onAddTab, onPop, popped = false, onUnpop, floating = null, getBoardEl = () => null, focused = false }) {
   const def = widgetDef(w.type)
   const title = widgetTitle(w)
   const own = !def?.ownDates && RANGE_KEYS.includes(w.opts?.range) ? w.opts.range : null
@@ -86,13 +87,13 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
   const { setFilter, clearFilters } = api
   const partFilters = useMemo(() => (def?.follows ? { view: own ? { ...view, range: own } : view, set: setFilter, clear: clearFilters } : null),
     [def, own, view, setFilter, clearFilters])
-  // The frame's own look (widgetLook.js). While customizing, the title bar is always there: it is the drag handle.
+  // The frame's own look (widgetLook.js). While moving on a tablet the title bar is always there: it is the drag handle.
   const frame = lookOf(def?.part ? 'part' : 'number', w.opts)
   const tabbed = slot && slot.tabs.length > 1
   const bare = frame.head === false && !edit && !tabbed && !floating
   // Its own colours and layout (widgetColours.js): CSS variables on the card, data-dn-* for the shared look sheet.
   const ownLook = frameLook(w.opts)
-  const grip = edit && !phone && !floating
+  const grip = movable && !phone && !floating
   const onBarKey = (e) => {
     const dir = KEY_DIRS[e.key]
     if (!dir || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return
@@ -113,13 +114,13 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
       data-floating={floating ? '' : undefined} data-tabbed={tabbed ? '' : undefined}
       style={ownLook.style} data-own-colours={ownLook.style ? '' : undefined} {...ownLook.attrs}>
       <header className={`${s.wHead} ${grip ? s.wBar : ''} ${floating ? s.wFloatBar : ''}`} data-uct-header=""
-        {...(grip ? { tabIndex: 0, role: 'group', onKeyDown: onBarKey, 'aria-label': `${title} widget. Arrow keys move it, Shift and an arrow key resize it.` } : {})}
+        {...(grip ? { tabIndex: edit ? 0 : -1, role: 'group', onKeyDown: onBarKey, 'aria-label': `${title} widget. Arrow keys move it, Shift and an arrow key resize it.` } : {})}
         {...(floating ? { onPointerDown: floating.onGrab } : {})}>
-        {(grip || floating) && <span className={s.wGrip} aria-hidden="true">⋮⋮</span>}
+        {((grip && (edit || bare)) || floating) && <span className={s.wGrip} aria-hidden="true">⋮⋮</span>}
         {/* The widget's glyph before its name, as on every Charts board widget (the name stays the heading). */}
         <span className={s.wIcon} aria-hidden="true" data-uct-icon=""><UIcon name={widgetIcon(def)} size={15} gold={false} /></span>
         {tabbed
-          ? <><h3 className="sr-only">{title}</h3><TabStrip tabs={slot.tabs} open={w} api={api} edit={edit && !phone} onAddTab={onAddTab} hostId={slot.host.id} /></>
+          ? <><h3 className="sr-only">{title}</h3><TabStrip tabs={slot.tabs} open={w} api={api} edit={movable && !phone} onAddTab={onAddTab} hostId={slot.host.id} /></>
           : <h3 className={s.wTitle}>{title}</h3>}
         {own && <span className={s.wTag}>{rangeLabel(own)}</span>}
         {(def?.unfiltered ? view.scope : def?.openNow && (view.scope?.mistakes?.length || view.scope?.emotions?.length)) && <span className={s.wTag} data-testid="own-filters" title={OWN_FILTERS_HINT}>{OWN_FILTERS}</span>}
@@ -132,6 +133,7 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
           {onSettings && <WidgetMenu title={title} items={[
             !phone && slot && !tabbed && onAddTab && { label: 'Add a tab here', name: `Add a tab to ${title}`, icon: 'plus', run: el => onAddTab(slot.host.id, el) },
             !phone && !floating && { label: 'Float over the board', name: `Float ${title} over the board`, icon: 'pin', run: float },
+            grip && { label: 'Move with the arrow keys', name: `Move ${title} with the arrow keys`, icon: 'expand', run: el => el?.closest('section')?.querySelector('header')?.focus() },
             onPop && !phone && !popped && { label: 'Open in its own window', name: `Open ${title} in its own window`, icon: 'popOut', run: () => onPop(w.id) },
             !edit && { label: 'Remove from the board', name: `Remove ${title} from the board`, icon: 'trash', run: () => api.removeWidget(w.id), danger: true },
           ].filter(Boolean)} />}
@@ -239,7 +241,7 @@ function FloatingFrame({ w, api, children }) {
 
 // `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
 // `ghost`: { w, h } of a widget about to be added, drawn where it will land. `popped`: ids open in their own window.
-export default function JournalBoard({ board, cards, view, edit, api, onSettings, phone = false, failure = null, gap = GAP, drill = true,
+export default function JournalBoard({ board, cards, view, edit = false, movable = edit, api, onSettings, phone = false, failure = null, gap = GAP, drill = true,
   ghost = null, popped = null, onPop = null, onUnpop = null, onBlocked = null, onAddTab = null, focusId = null, pageLook = null }) {
   const widgets = board.widgets
   const placed = useMemo(() => widgets.filter(isPlaced), [widgets])
@@ -280,7 +282,7 @@ export default function JournalBoard({ board, cards, view, edit, api, onSettings
     const tabs = extra.floating ? null : tabsOf(widgets, w.id)
     const shown = extra.floating ? w : openTab(widgets, w.id) || w
     return (
-      <WidgetFrame w={shown} card={cards[shown.id] || (failure ? { message: failure } : undefined)} view={view} edit={edit} api={api}
+      <WidgetFrame w={shown} card={cards[shown.id] || (failure ? { message: failure } : undefined)} view={view} edit={edit} movable={movable} api={api}
         onSettings={onSettings} onSaid={setSaid} phone={phone} drill={drill} slot={tabs ? { host: w, tabs } : null} onAddTab={onAddTab}
         onPop={onPop} popped={isPopped(shown.id)} onUnpop={onUnpop} getBoardEl={getBoardEl} focused={focusId === shown.id || focusId === w.id} {...extra} />
     )
@@ -312,9 +314,10 @@ export default function JournalBoard({ board, cards, view, edit, api, onSettings
   }
   return (
     <div ref={boardRef} className={s.board} data-edit={edit ? '' : undefined} data-testid="journal-board">
-      {edit && <div className="sr-only" role="status" aria-live="polite" data-testid="board-said">{said}</div>}
+      {movable && <div className="sr-only" role="status" aria-live="polite" data-testid="board-said">{said}</div>}
       <Grid className={s.grid} layout={layout} cols={COLS} rowHeight={ROW_H} margin={[gap, gap]} containerPadding={[0, 0]}
-        isDraggable={edit} isResizable={edit} compactType="vertical" useCSSTransforms={!edit}
+        isDraggable={movable} isResizable={movable} compactType="vertical"
+        useCSSTransforms={false} /* as on Charts: a transform blurs a chart's canvas under fractional display scaling */
         draggableHandle={`.${s.wBar}`} draggableCancel="button, input, [role='tab']" resizeHandles={['se', 'sw']}
         onDragStop={onStop} onResizeStop={onStop}>
         {placed.map(w => <div key={w.id} className={s.cell}>{frame(w)}</div>)}

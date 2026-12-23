@@ -1,5 +1,5 @@
 // The Journal as a workspace of boards (dark behind `journal_workspace_enabled`). This page is the
-// shell: the boards' tabs, the filter bar every widget follows, Customize, the widget picker and a
+// shell: the boards' tabs, the filter bar every widget follows, the widget picker and a
 // widget's own settings. boardModel.js holds the rules, useJournalBoards.js the saved state, and
 // useBoardData.js loads a whole board in one request.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
@@ -11,7 +11,7 @@ import { useIsPhone, useIsTablet } from '../../../hooks/useBreakpoint'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import { DEFS_URL, getJson } from '../lib/builtWidgets'
-import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, isDocked, isFloating, isPlaced, stripScroll, tabsOf } from './boardModel'
+import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, isDocked, isFloating, isPlaced, stripScroll } from './boardModel'
 import { GROUPS, RANGES, TYPES as TYPE_SIZES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { SAVED_GROUP, SAVED_TYPE } from './parts'
 import { LOOK_FROM_OPTIONS, LOOK_KEYS, OPEN_ON, PALETTES, SESSION_NAMES, isCustom, lookOf, stored } from './workspaceSettings'
@@ -50,20 +50,20 @@ async function vocabulary(url) {
 }
 
 // A floating panel: Escape closes it and focus goes back to whatever opened it.
-function Panel({ title, onClose, children, foot, testId, opener, wide = false, rail = null }) {
+function Panel({ title, onClose, children, foot, testId, opener, wide = false }) {
   const ref = useRef(null)
   useEffect(() => {
-    ref.current?.querySelector('input, button')?.focus()
+    ref.current?.querySelector('input, button')?.focus({ preventScroll: true })
     return () => { if (opener?.isConnected) opener.focus() }
   }, [opener])
   return (
-    <div ref={ref} className={`${s.panel}${wide ? ` ${s.panelWide}` : ''}${rail ? ` ${s.panelRail}` : ''}`} role="dialog" aria-label={title} data-testid={testId}
+    <div ref={ref} className={`${s.panel}${wide ? ` ${s.panelWide}` : ''}`} role="dialog" aria-label={title} data-testid={testId}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <div className={s.panelHead}>
         <h2 className={s.panelTitle}>{title}</h2>
         <button type="button" className={s.wBtn} style={{ opacity: 1 }} aria-label="Close" onClick={onClose}>×</button>
       </div>
-      {rail ? <div className={s.panelSplit}>{rail}<div className={s.panelBody}>{children}</div></div> : <div className={s.panelBody}>{children}</div>}
+      <div className={s.panelBody}>{children}</div>
       {foot && <div className={s.panelFoot}>{foot}</div>}
     </div>
   )
@@ -442,39 +442,6 @@ function WhatThisShows({ card }) {
   )
 }
 
-// The keys a member sets on a widget. One of them set (or a name of its own) marks it in the rail as changed.
-const CUSTOM_KEYS = new Set([...Object.keys(RESET_LOOK), ...Object.keys(RESET_COLOURS), 'range', 'table', 'drill'])
-const isCustomised = w => Boolean(w.title) || Object.keys(w.opts || {}).some(k => CUSTOM_KEYS.has(k))
-// Every widget on the board, as the Charts settings window's rail lists them: a slot's tabs under it, the floating
-// ones after the grid. A dot marks one that has its own settings (the in-use dot, UCT Signature 2b).
-function WidgetRail({ board, current, onPick }) {
-  const [q, setQ] = useState('')
-  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const hit = w => words.every(x => `${widgetTitle(w)} ${widgetDef(w.type)?.name || ''}`.toLowerCase().includes(x))
-  const rows = []
-  for (const w of [...board.widgets.filter(isPlaced)].sort((a, b) => a.y - b.y || a.x - b.x)) {
-    rows.push([w, 0])
-    for (const t of tabsOf(board.widgets, w.id).slice(1)) rows.push([t, 1])
-  }
-  for (const w of board.widgets.filter(isFloating)) rows.push([w, 0, 'Floating'])
-  const shown = rows.filter(([w]) => hit(w))
-  return (
-    <nav className={s.rail} aria-label="Widgets on this board">
-      <input className={`${s.input} ${s.search}`} type="search" value={q} placeholder="Find a widget" aria-label="Find a widget on this board" onChange={e => setQ(e.target.value)} />
-      <div className={s.railList}>
-        {shown.map(([w, depth, note]) => (
-          <button key={w.id} type="button" className={s.railRow} aria-current={w.id === current ? 'true' : undefined} data-depth={depth || undefined}
-            onClick={e => onPick(w.id, e.currentTarget)}>
-            <span className={s.railName}>{widgetTitle(w)}</span>
-            {note && <span className={s.rowCount}>{note}</span>}
-            {isCustomised(w) && <span className={s.railDot} data-in-use="" title="Has its own settings" aria-label="has its own settings" />}
-          </button>
-        ))}
-        {!shown.length && <p className={s.wNote}>No widget matches that.</p>}
-      </div>
-    </nav>
-  )
-}
 // Where the widget lives: a slot of its own, a tab in another widget's slot, floating, or its own window.
 function Placement({ widget, board, api, onPop, popped }) {
   const others = board.widgets.filter(w => isPlaced(w) && w.id !== widget.id && w.id !== widget.opts?.dock)
@@ -503,7 +470,7 @@ function Placement({ widget, board, api, onPop, popped }) {
   )
 }
 
-function WidgetSettings({ widget, card, api, onClose, opener, board, onPick, onShow, onPop, popped = false, phone = false }) {
+function WidgetSettings({ widget, card, api, onClose, opener, board, onShow, onPop, popped = false, phone = false }) {
   const def = widgetDef(widget.type)
   const [title, setTitle] = useState(widget.title || '')
   const name = widgetTitle(widget)
@@ -515,8 +482,7 @@ function WidgetSettings({ widget, card, api, onClose, opener, board, onPick, onS
   const fine = lookOfWidget(kind, widget.opts)
   const setLook = (key, value) => api.setWidget(widget.id, { opts: { [key]: storedLook(key, value) } })
   return (
-    <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings"
-      rail={board && !phone ? <WidgetRail board={board} current={widget.id} onPick={onPick} /> : null}
+    <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings" wide
       foot={<>
         <button type="button" className={s.quiet} onClick={() => { setTitle(''); api.setWidget(widget.id, { title: '', opts: { range: undefined, table: undefined, drill: undefined, ...RESET_LOOK, ...RESET_COLOURS } }) }}>Reset</button>
         <span>
@@ -705,7 +671,11 @@ export default function JournalWorkspace() {
   if ((boards.settings.symbol || '') !== symbolSeen) { setSymbolSeen(boards.settings.symbol || ''); setSymbol(boards.settings.symbol || '') }
   const close = () => setOpen(null)
   const show = (kind, e, id) => setOpen(o => (o && o.kind === kind && o.id === id ? null : { kind, id, opener: e?.currentTarget || null }))
-  const edit = boards.edit && !phone
+  // A desktop board is always movable, as a Charts board is. On a tablet the member turns moving on first.
+  const edit = tablet && boards.edit
+  const movable = !phone && (!tablet || edit)
+  // On a wide screen an open window stands beside the board, which makes room for it: nothing is covered.
+  const beside = !phone && Boolean(open)
   const filters = filterCount(boards.settings)
   const openWidget = open?.kind === 'widget' ? board.widgets.find(w => w.id === open.id) : null
   const openList = open?.kind === 'list' ? LISTS.find(l => l.key === open.id) : null
@@ -781,7 +751,7 @@ export default function JournalWorkspace() {
           {/* The Charts board's top bar: a quiet glyph before each word (the glyphs are decoration; the words name them). */}
           <button type="button" className={s.btn} aria-expanded={open?.kind === 'boards'} onClick={e => show('boards', e)}><UIcon name="board" size={14} gold={false} />Boards</button>
           {boards.canUndo && <button type="button" className={s.btn} onClick={() => api.undo()}><UIcon name="refresh" size={14} gold={false} />Undo</button>}
-          {!phone && <button type="button" className={s.btn} aria-pressed={boards.edit} onClick={() => api.setEdit(!boards.edit)}><UIcon name={boards.edit ? 'check' : 'edit'} size={14} gold={false} />{boards.edit ? 'Done' : 'Customize'}</button>}
+          {tablet && <button type="button" className={s.btn} aria-pressed={boards.edit} onClick={() => api.setEdit(!boards.edit)}><UIcon name={boards.edit ? 'check' : 'edit'} size={14} gold={false} />{boards.edit ? 'Done moving' : 'Move widgets'}</button>}
           <button type="button" className={s.btn} aria-expanded={open?.kind === 'picker'} onClick={e => show('picker', e)}><UIcon name="plus" size={14} gold={false} />Add widget</button>
           <button type="button" className={s.btn} aria-expanded={open?.kind === 'settings'} onClick={e => show('settings', e)}><UIcon name="sliders" size={14} gold={false} />Settings</button>
           {/* The Charts board's own screenshot: copy or download the board as a picture. */}
@@ -789,11 +759,12 @@ export default function JournalWorkspace() {
         </div>
       </div>
 
-      <JournalBoard board={board} cards={data.cards} view={view} edit={edit} api={api} phone={phone}
+      <div className={s.stage} data-beside={beside ? '' : undefined}>
+      <JournalBoard board={board} cards={data.cards} view={view} edit={edit} movable={movable} api={api} phone={phone}
         failure={data.error && !data.refreshing ? data.error.message : null} gap={jl.gap} drill={look.drill}
         onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))}
         ghost={open?.kind === 'picker' && !open.into ? ghost : null} popped={openWindows} onPop={phone || tablet ? null : pop} onUnpop={unpop} onBlocked={drop}
-        onAddTab={(hostId, el) => setOpen({ kind: 'picker', into: hostId, opener: el })} focusId={focusId}
+        onAddTab={(hostId, el) => setOpen({ kind: 'picker', into: hostId, opener: el })} focusId={focusId || openWidget?.id}
         pageLook={{ attrs: { 'data-palette': look.palette, ...jl.attrs }, style: jl.themeStyle }} />
 
       {tabMenu && <TabMenu menu={tabMenu} boards={boards} api={api} onRename={startRename} onClose={() => setTabMenu(null)} />}
@@ -802,10 +773,11 @@ export default function JournalWorkspace() {
         into={open.into ? board.widgets.find(w => w.id === open.into) || null : null} onGhost={setGhost} onShow={showOnBoard} />}
       {open?.kind === 'boards' && <BoardsPanel key={board.id} boards={boards} api={api} onClose={close} opener={open.opener} />}
       {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} card={data.cards[openWidget.id]} api={api} onClose={close} opener={open.opener}
-        board={board} phone={phone} onPick={id => setOpen(o => ({ kind: 'widget', id, opener: o?.opener || null }))} onShow={showOnBoard}
+        board={board} phone={phone} onShow={phone || tablet ? showOnBoard : null}
         onPop={phone || tablet ? null : pop} popped={openWindows.has(openWidget.id)} />}
       {openList && <ListFilter list={openList} chosen={Array.isArray(boards.settings[openList.key]) ? boards.settings[openList.key] : []}
         onToggle={v => api.setSetting(openList.key, toggled(boards.settings[openList.key], v))} onClose={close} opener={open.opener} />}
+      </div>
     </div>
   )
 }

@@ -12,7 +12,7 @@ vi.mock('../../../hooks/usePreferences', () => ({
 vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'acc-1' }) }))
 vi.mock('../../../hooks/useBreakpoint', () => ({ useIsPhone: () => false, useIsTablet: () => false, useIsTouch: () => false }))
 vi.mock('react-grid-layout', () => {
-  const Grid = ({ children }) => <div data-testid="grid">{children}</div>
+  const Grid = ({ children, isDraggable, isResizable, useCSSTransforms }) => <div data-testid="grid" data-on={[isDraggable, isResizable, useCSSTransforms].join()}>{children}</div>
   return { default: Grid, WidthProvider: C => C }
 })
 vi.mock('react-grid-layout/css/styles.css', () => ({}))
@@ -92,6 +92,11 @@ const draw = () => render(
   </SWRConfig>,
 )
 const lastCards = () => posts[posts.length - 1].cards
+// Every widget's own menu removes it: a board is always open to change, as on Charts.
+const removeFirst = () => {
+  fireEvent.click(screen.getAllByRole('button', { name: /^More for / })[0])
+  fireEvent.click(screen.getByRole('menuitem', { name: /^Remove .* from the board$/ }))
+}
 
 beforeEach(() => { prefs.value = {}; prefs.setPref = vi.fn(); prefs.setPrefMerged = vi.fn(); prefs.loading = false; prefs.readFailed = false; fakeServer() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -156,14 +161,28 @@ describe('the Journal workspace', () => {
     expect(screen.getAllByTestId('board-widget')).toHaveLength(before)
   })
 
-  it('removes a widget only while customizing', async () => {
+  it('is always open to change on a desktop: no mode to turn on, and one way to remove a widget', async () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
+    expect(screen.queryByRole('button', { name: /Customize|Move widgets|Done moving/ })).toBeNull()
+    expect(screen.getByTestId('grid').dataset.on).toBe('true,true,false')      // dragged, resized, and never by a transform
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
     const before = screen.getAllByTestId('board-widget').length
-    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    removeFirst()
     expect(screen.getAllByTestId('board-widget')).toHaveLength(before - 1)
+  })
+
+  it('moves a widget from the keyboard, from its own menu', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    const bar = screen.getByRole('group', { name: /^Net P&L widget/ })
+    expect(bar.tabIndex).toBe(-1)                                   // not one more Tab stop on every widget
+    fireEvent.click(screen.getByRole('button', { name: 'More for Net P&L' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move Net P&L with the arrow keys' }))
+    expect(document.activeElement).toBe(bar)
+    fireEvent.keyDown(bar, { key: 'ArrowRight' })
+    expect(screen.getByTestId('board-said').textContent).toBe('Net P&L moved right.')
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
   })
 
   it('gives a widget a range of its own and asks the engine for it', async () => {
@@ -192,14 +211,13 @@ describe('the Journal workspace', () => {
     fireEvent.click(within(panel).getByRole('button', { name: /^Card(?! colour)/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'No card' }))
     expect(frame().getAttribute('data-card')).toBe('bare')
-    // While customizing, the title bar is back: it is the handle a widget is moved by.
     fireEvent.click(within(panel).getByRole('button', { name: 'Reset' }))
     expect(frame().getAttribute('data-head')).toBeNull()
     expect(frame().getAttribute('data-card')).toBeNull()
     expect(within(panel).getByRole('checkbox', { name: /Show the title/ }).getAttribute('aria-checked')).toBe('true')
   })
 
-  it('a widget with no title keeps its title bar while customizing', async () => {
+  it('a widget with no title can still be moved: the dots beside its buttons are its handle', async () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
     fireEvent.click(screen.getByRole('button', { name: 'Settings for Net P&L' }))
@@ -207,16 +225,14 @@ describe('the Journal workspace', () => {
     fireEvent.click(within(screen.getByTestId('widget-settings')).getByRole('button', { name: 'Done' }))
     const frame = () => screen.getAllByTestId('board-widget').find(w => w.getAttribute('aria-label') === 'Net P&L')
     expect(frame().getAttribute('data-head')).toBe('off')
-    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
-    expect(frame().getAttribute('data-head')).toBeNull()
+    expect(frame().querySelector('header').textContent).toContain('⋮⋮')
   })
 
   it('saves the boards after a change, and never before the stored ones were read', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     prefs.loading = true
     const view = draw()
-    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
-    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    removeFirst()
     await act(async () => { vi.advanceTimersByTime(1000) })
     expect(prefs.setPref).not.toHaveBeenCalled()
     view.unmount()
@@ -224,8 +240,7 @@ describe('the Journal workspace', () => {
 
     prefs.loading = false
     draw()
-    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
-    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    removeFirst()
     await act(async () => { vi.advanceTimersByTime(1000) })
     expect(prefs.setPref).toHaveBeenCalledTimes(1)
     expect(prefs.setPref.mock.calls[0][0]).toBe(BOARDS_PREF)
@@ -243,8 +258,7 @@ describe('the Journal workspace', () => {
       </SWRConfig>
     )
     const view = render(tree())
-    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
-    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    removeFirst()
     prefs.loading = false
     prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }], settings: {} }) }
     view.rerender(tree())
@@ -266,8 +280,7 @@ describe('the Journal workspace', () => {
       </SWRConfig>
     )
     const view = render(tree())
-    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
-    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    removeFirst()
     await act(async () => { vi.advanceTimersByTime(1000) })
     prefs.loading = false
     view.rerender(tree())
@@ -280,8 +293,7 @@ describe('the Journal workspace', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     prefs.readFailed = true
     const view = draw()
-    fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
-    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    removeFirst()
     await act(async () => { vi.advanceTimersByTime(1000) })
     view.unmount()
     expect(prefs.setPref).not.toHaveBeenCalled()
@@ -614,7 +626,7 @@ describe('the Journal workspace', () => {
     sample.on = true
     try {
       draw()
-      await waitFor(() => expect(screen.getByRole('status').textContent).toBe(EXAMPLE_NOTE))
+      await waitFor(() => expect(screen.getAllByText(EXAMPLE_NOTE)).toHaveLength(1))
       expect(screen.queryByTestId('example-tag')).toBeNull()
     } finally { sample.on = false }
   })
@@ -668,7 +680,7 @@ describe('the Journal workspace', () => {
     expect(posts).toHaveLength(0)
   })
 
-  describe('tabs in a slot, floating, its own window, and the settings window\'s rail', () => {
+  describe('tabs in a slot, floating, its own window, and the settings window beside the board', () => {
     const seed = (widgets) => { prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'One', widgets }] }) } }
     const saved = () => JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards[0].widgets
     const settle = () => act(async () => { await new Promise(r => setTimeout(r, 600)) })
@@ -688,20 +700,19 @@ describe('the Journal workspace', () => {
       expect(within(screen.getAllByTestId('board-widget')[0]).getAllByRole('tab')[0].getAttribute('aria-selected')).toBe('true')
     })
 
-    it('the settings window lists every widget, marks the changed ones, switches between them, and places one', async () => {
+    it('opens a widget\'s settings beside the board, rings that widget, and goes to another by its own button', async () => {
       seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3, title: 'Mine' }, { id: 'w-2', type: 'win-rate', x: 3, y: 0, w: 3, h: 3 }])
-      draw()
+      const { container } = draw()
+      const ringed = () => [...container.querySelectorAll('[data-focused]')].map(e => e.getAttribute('aria-label'))
+      expect(container.querySelector('[data-beside]')).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Settings for Mine' }))
-      const win = screen.getByTestId('widget-settings')
-      const rail = within(win).getByRole('navigation', { name: 'Widgets on this board' })
-      const rows = within(rail).getAllByRole('button')
-      expect(rows.map(r => r.textContent)).toEqual(['Mine', 'Win rate'])
-      expect(rows[0].getAttribute('aria-current')).toBe('true')
-      expect(within(rows[0]).getByLabelText('has its own settings')).toBeTruthy()
-      expect(within(rows[1]).queryByLabelText('has its own settings')).toBeNull()
-      fireEvent.click(rows[1])
+      const stage = container.querySelector('[data-beside]')
+      expect([...stage.children].map(e => e.dataset.testid)).toEqual(['journal-board', 'widget-settings'])
+      expect(ringed()).toEqual(['Mine'])
+      fireEvent.click(screen.getByRole('button', { name: 'Settings for Win rate' }))
       const next = screen.getByTestId('widget-settings')
       expect(next.getAttribute('aria-label')).toBe('Win rate')
+      expect(ringed()).toEqual(['Win rate'])
       const place = within(next).getByTestId('widget-place')
       fireEvent.click(within(place).getByRole('button', { name: /^Put in a tab of/ }))
       fireEvent.click(await screen.findByRole('option', { name: 'Mine' }))
@@ -736,10 +747,10 @@ describe('the Journal workspace', () => {
       const more = screen.getByRole('button', { name: 'More for Net P&L' })
       fireEvent.click(more)
       const items = within(screen.getByTestId('widget-menu')).getAllByRole('menuitem')
-      expect(items.map(i => i.textContent)).toEqual(['Add a tab here', 'Float over the board', 'Open in its own window', 'Remove from the board'])
+      expect(items.map(i => i.textContent)).toEqual(['Add a tab here', 'Float over the board', 'Move with the arrow keys', 'Open in its own window', 'Remove from the board'])
       expect(document.activeElement).toBe(items[0])
       fireEvent.keyDown(items[0], { key: 'ArrowUp' })
-      expect(document.activeElement).toBe(items[3])
+      expect(document.activeElement).toBe(items[4])
       fireEvent.keyDown(items[3], { key: 'Escape' })
       expect(screen.queryByTestId('widget-menu')).toBeNull()
       expect(document.activeElement).toBe(more)
@@ -823,7 +834,7 @@ describe('the Journal workspace', () => {
       } finally { window.innerHeight = was; delete Element.prototype.scrollIntoView }
     })
 
-    it('shows where a widget will land while the picker points at it, and adds one as a tab from Customize', async () => {
+    it('shows where a widget will land while the picker points at it, and adds one as a tab', async () => {
       seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }])
       draw()
       fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
@@ -834,7 +845,6 @@ describe('the Journal workspace', () => {
       fireEvent.mouseLeave(row)
       expect(screen.queryByTestId('ghost')).toBeNull()
       fireEvent.click(within(picker).getByRole('button', { name: 'Close' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
       fireEvent.click(screen.getByRole('button', { name: 'More for Net P&L' }))
       fireEvent.click(screen.getByRole('menuitem', { name: 'Add a tab to Net P&L' }))
       const tabPicker = screen.getByTestId('widget-picker')

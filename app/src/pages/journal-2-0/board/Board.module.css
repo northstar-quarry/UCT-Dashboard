@@ -55,6 +55,10 @@
 .board { min-width: 0; }
 .grid { min-height: 60px; }
 .cell { min-width: 0; }
+/* The corners a widget is resized by: a light mark, shown on the widget under the pointer (a Charts board's corners). */
+.cell > :global(.react-resizable-handle) { width: 16px; height: 16px; background-image: none; opacity: 0; transition: opacity 0.12s ease; z-index: 3; }
+.cell > :global(.react-resizable-handle)::after { width: 7px; height: 7px; border-color: #a9a59b; }
+.cell:hover > :global(.react-resizable-handle), .board[data-edit] .cell > :global(.react-resizable-handle) { opacity: 1; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .stackItem { display: flex; min-width: 0; }
 .stackItem > .w { flex: 1; }
@@ -270,6 +274,9 @@
 /* With no title bar the controls float over the content: shown on hover or focus (and always on touch, below). */
 .w[data-head='off'] .wBtn { pointer-events: auto; margin: 0; background: #1a1b1f; opacity: 0; }
 .w[data-head='off']:hover .wBtn, .w[data-head='off']:focus-within .wBtn, .board[data-edit] .w[data-head='off'] .wBtn { opacity: 1; }
+/* With no title bar the dots beside its buttons are what it is dragged by, shown with them. */
+.w[data-head='off'] .wBar > .wGrip { display: inline-flex; align-items: center; height: 26px; padding: 0 8px; border-radius: 6px; background: #1a1b1f; pointer-events: auto; opacity: 0; }
+.w[data-head='off']:hover .wBar > .wGrip, .w[data-head='off']:focus-within .wBar > .wGrip { opacity: 1; }
 .w[data-head='off'] .wBtn:hover { background: #222327; }
 .w[data-head='off'] .wBody { padding-top: 14px; }
 .w[data-card='filled'] { background: var(--jb-card, #1a1b1f); border-color: rgba(248, 247, 243, 0.05); }
@@ -352,18 +359,15 @@
 /* ── "Show on board" from the widget settings window: a short ring around the widget. ── */
 .w[data-focused] { outline: 2px solid color-mix(in srgb, var(--text, #ededed) 55%, transparent); outline-offset: 2px; }
 
-/* ── The widget settings window with its rail (the Charts settings window: every widget on the board, left). ── */
-.panelRail { width: min(720px, calc(100vw - 32px)); }
-.panelSplit { display: flex; min-height: 0; flex: 1; }
-.panelSplit > .panelBody { flex: 1; min-width: 0; }
-.rail { width: 210px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 8px 10px 10px; border-right: 1px solid rgba(255, 255, 255, 0.06); min-height: 0; }
-.railList { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; }
-.railRow { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 8px; border: 0; border-radius: 7px; background: transparent; color: #a9a59b; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
-.railRow[data-depth] { padding-left: 22px; }
-.railRow:hover { background: rgba(255, 255, 255, 0.04); color: #ededed; }
-.railRow[aria-current='true'] { background: #2c2e33; color: #ededed; font-weight: 600; }
-.railName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.railDot[data-in-use] { width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold); flex: none; }
+/* ── A window beside the board: from 1200 px up it takes its own column and stays in view while the page scrolls, so
+   the widget being changed is never under it. Its end stops above the Compass button in the corner. ── */
+.stage { min-width: 0; }
+.stage > [data-testid='journal-board'] { min-width: 0; }
+@media (min-width: 1200px) {
+  .stage[data-beside] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+  .stage[data-beside] > .panel { position: sticky; top: 10px; right: auto; max-height: calc(100vh - 240px); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.28); }
+}
+
 .showOn { align-self: flex-start; }
 
 /* ── A board tab's right-click menu, and a tab being renamed (the Charts layout dock). ── */
