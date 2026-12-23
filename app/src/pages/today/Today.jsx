@@ -34,6 +34,7 @@ import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
 import NewsWidget, { NEWS_URL } from './NewsWidget'
 import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
+  FLAGGED_CHOICE, setTodayWatchlist,
 } from './todayLayout'
 import styles from './Today.module.css'
 import { wireLead } from './wireLead'
@@ -226,28 +227,75 @@ export function primaryWatchlist(lists) {
 
 const FLAG_HINT = 'Flag a ticker on any chart (the flag button) and it shows here with its price.'
 
-function WatchlistWidget() {
+const listSyms = (wl) => [...new Set((Array.isArray(wl?.items) ? wl.items : [])
+  .map((it) => String(it?.sym || it?.ticker || '').toUpperCase()).filter(Boolean))]
+
+/** Every list the card can switch to (Lane AL, round 3 #10): Flagged when anything is flagged, then the member's own
+ *  lists in the server's order. `value` is what `today_layout.watchlist` stores. */
+export function watchlistOptions(flaggedSyms, lists) {
+  const out = flaggedSyms?.length ? [{ value: FLAGGED_CHOICE, name: 'Flagged' }] : []
+  for (const wl of userListRows(lists)) {
+    if (wl && typeof wl === 'object' && wl.id != null) out.push({ value: String(wl.id), name: String(wl.name || 'Watchlist') })
+  }
+  return out
+}
+
+/** What the card shows for the member's `choice`: that list when it still exists, else the default (Flagged when
+ *  anything is flagged, else the first own list with tickers). null when there is nothing at all. */
+export function pickWatchlist(choice, flaggedSyms, lists) {
+  const flagged = flaggedSyms?.length ? { value: FLAGGED_CHOICE, name: 'Flagged', syms: flaggedSyms } : null
+  if (choice === FLAGGED_CHOICE && flagged) return flagged
+  if (choice != null && choice !== FLAGGED_CHOICE) {
+    const wl = userListRows(lists).find((x) => x && x.id != null && String(x.id) === String(choice))
+    if (wl) return { value: String(wl.id), name: String(wl.name || 'Watchlist'), syms: listSyms(wl), id: wl.id }
+  }
+  if (flagged) return flagged
+  const best = primaryWatchlist(lists)
+  return best ? { value: String(best.id), name: best.name, syms: best.syms, id: best.id } : null
+}
+
+function WatchlistWidget({ choice = null, onChoose }) {
   const auth = useContext(AuthContext)
   const { flagged } = useFlagged()
   const flaggedSyms = useMemo(() => (flagged || []).slice(0, 8), [flagged])
   // The app shell's own key and fetcher: LogoPrewarm already polls it at the app root, so this shares that one
-  // cache entry and adds no request and no polling site of its own.
-  const { data: lists, error: listsError, mutate: mutateLists } = useSWR(auth?.user && !flaggedSyms.length ? USER_LISTS_URL : null, userListsFetcher, {
+  // cache entry and adds no request and no polling site of its own. Read with flags too: the switcher lists them.
+  const { data: lists, error: listsError, mutate: mutateLists } = useSWR(auth?.user ? USER_LISTS_URL : null, userListsFetcher, {
     revalidateOnFocus: false,
   })
-  const list = useMemo(() => primaryWatchlist(lists), [lists])
-  const listSyms = useMemo(() => (list ? list.syms.slice(0, 8) : []), [list])
-  if (flaggedSyms.length) return <QuoteRows syms={flaggedSyms} empty={FLAG_HINT} />
+  const shown = useMemo(() => pickWatchlist(choice, flaggedSyms, lists), [choice, flaggedSyms, lists])
+  const options = useMemo(() => watchlistOptions(flaggedSyms, lists), [flaggedSyms, lists])
+  const syms = useMemo(() => (shown ? shown.syms.slice(0, 8) : []), [shown])
+  // A list the member picked waits for the lists (it cannot be shown before they answer); Flagged shows at once.
+  const waitingForChoice = choice != null && choice !== FLAGGED_CHOICE && lists === undefined
+  if (!waitingForChoice && shown?.value === FLAGGED_CHOICE) {
+    return <ListBody shown={shown} options={options} onChoose={onChoose} syms={syms} />
+  }
   // A failed read is said, with Retry: it held the placeholder for ever.
   if (auth?.user && lists === undefined && listsError) {
     return <ErrorState compact testId="today-watchlist-error" message="Your watchlists could not be read right now." onRetry={() => mutateLists()} />
   }
   if (auth?.user && lists === undefined) return <div className={styles.skeleton} aria-busy="true" />
-  if (!list) return <QuoteRows syms={[]} empty={FLAG_HINT} />
+  if (!shown) return <QuoteRows syms={[]} empty={FLAG_HINT} />
+  return <ListBody shown={shown} options={options} onChoose={onChoose} syms={syms} />
+}
+
+// The card's first line names the list, and with two or more to choose from it IS the switcher: a dropdown in the
+// same line (the same height either way, so the line turning into a switcher moves nothing).
+function ListBody({ shown, options, onChoose, syms }) {
+  const flaggedList = shown.value === FLAGGED_CHOICE
   return (
-    <div data-today-watchlist={list.id ?? ''}>
-      <div className={styles.kicker}>{list.name}</div>
-      <QuoteRows syms={listSyms} empty={`${list.name} has no tickers yet. Add some from Watchlists, or flag one on any chart.`} />
+    <div data-today-watchlist={flaggedList ? FLAGGED_CHOICE : (shown.id ?? '')}>
+      <div className={`${styles.kicker} ${styles.wlHead}`}>
+        {options.length > 1 && onChoose ? (
+          <select className={styles.wlPick} aria-label="Watchlist to show" value={shown.value}
+            onChange={(e) => onChoose(e.target.value)}>
+            {options.map((o) => <option key={o.value} value={o.value}>{o.name}</option>)}
+          </select>
+        ) : <span>{shown.name}</span>}
+      </div>
+      <QuoteRows syms={syms} empty={flaggedList ? FLAG_HINT
+        : `${shown.name} has no tickers yet. Add some from Watchlists, or flag one on any chart.`} />
     </div>
   )
 }
@@ -343,6 +391,7 @@ export default function Today() {
     setLocal(next)
     setPref('today_layout', JSON.stringify(next)) // literal for the S5 CP2 rail: TODAY_LAYOUT_KEY
   }, [setPref])
+  const chooseList = useCallback((value) => change(setTodayWatchlist(layout, value)), [change, layout])
 
   // Pull to refresh: every widget's own read, re-read in place (never a page reload). The alerts card's feed is keyed
   // `[url, userId]` (the bell's key), so it is matched by its url.
@@ -376,7 +425,9 @@ export default function Today() {
         <div className={styles.grid} style={settling ? { visibility: 'hidden' } : undefined} data-today-settling={settling ? '' : undefined}>
           {widgets.map((w) => {
             const Body = BODIES[w.id]
-            return <Card key={w.id} w={w}><Body /></Card>
+            // The watchlist card's list is part of the layout (today_layout.watchlist), so the choice syncs with it.
+            const extra = w.id === 'watchlist' ? { choice: layout.watchlist ?? null, onChoose: chooseList } : null
+            return <Card key={w.id} w={w}><Body {...extra} /></Card>
           })}
           {!widgets.length && (
             <p className={styles.muted}>Every widget is hidden. <button type="button" className={styles.linkBtn} onClick={() => setEditing(true)}>Customize</button> to bring some back.</p>

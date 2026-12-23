@@ -3038,6 +3038,22 @@
       ],
       "note": "ARMED FOR EVERYONE: released to all members on the owner's word (2026-11-17, \"let me know when its fully complete and live for everyone and done\"). The owner set it to 1 on web himself on 2026-11-17 at about 18:42Z (13:42 ET), in one command with SCREENER_LAYOUT_GALLERY_ENABLED; `railway variables --kv` then read 1 and the site answered from a fresh boot at 18:45Z. That is the service's configuration plus a new boot, not a read of the running process, and it was looked at on the live site as the owner (an admin), not as an ordinary member. Before it, from 2026-11-17 about 08:00Z, the value was admin (the owner's preview). To take it back from members without losing anything they stored, set admin; to turn it off, 0. The Screener as a customizable widget board on a desktop (owner direction 2026-11-17: \"a full customizable widget area just like our charts page but specifically for scanning\", 1-3 presets first). With it on, the Focus layout's list view becomes a board of widgets (Results, Chart, Why it's here, News, Screens) on the Charts board's 24x20 grid: three presets (Board, Three columns, List first), the member's own saved layouts, Customize (drag, resize, add, remove), row styles and switches, all stored in the member's preference screener_scan_board. Pinned screens become tabs; the view switch keeps List and Charts, the More menu offers the older page as \"Scan builder\" and no Map view (owner 2026-11-17: no table and no heat map as options), a Table or Map view remembered from an earlier visit opens the board, and Customize also works by keyboard (arrow keys move a widget, Shift + arrow keys resize it). Phones and tablets keep today's page. Values: unset/0 off, admin = owner preview, 1 = everyone; read per request (api/routers/auth.py SCREENER_FLAGS), payload key screener_scan_board_enabled. Needs SCREENER_FOCUS_LAYOUT_ENABLED (the board lives in the Focus layout). Rollback: set 0; a stored layout is kept and ignored. Publishing layouts to the community is a later release and is not in this flag."
     },
+    "SCREENER_WORKSPACE_ENABLED": {
+      "member_facing": {
+        "label": "Screener boards",
+        "where": "Screener"
+      },
+      "status": "dark",
+      "since": "2026-12-22",
+      "where": [],
+      "default": "unset (off)",
+      "values": [
+        "0",
+        "admin",
+        "1"
+      ],
+      "note": "DARK on purpose: the Screener workspace is being built in stages and is armed only at its rollout step. Read PER REQUEST in api/routers/auth.py::_screener_flags (the SCREENER_FLAGS table, parsed by _breadth_dc_scope): unset or 0 = off, admin = admins only, 1 = every member who has the Screener. On: /api/auth/me carries screener_workspace_enabled true and /screener draws boards of widgets in the Charts board's frame (app/src/pages/screener/workspace/), several boards, any number of Results widgets each with a screen of its own (POST /api/screener/scan/batch). Off: /screener is exactly what the other Screener flags make it. The first visit carries the member's scan board and saved layouts over by READING screener_scan_board; that key is never written or deleted by the workspace, so turning this off gives the old board back untouched. The preference keys screener_workspace and screener_workspace_tablet are accepted either way. Rollback: unset or 0, no deploy. Tests: tests/test_screener_focus_flag.py, tests/test_screener_workspace_preference.py. Create (plain words to a checked plan, POST /api/screener/create) shows on these boards only while the plain-English door is open (SCREENER_NL_COMPILE_ENABLED and SCREENER_LOGIC_ENABLED); it calls claude-opus-5-5 unless SCREENER_CREATE_MODEL names another."
+    },
     "SCREENER_LAYOUT_GALLERY_ENABLED": {
       "member_facing": {
         "label": "Community scan layouts",
@@ -4720,6 +4736,22 @@
       "where": [],
       "owner": "owner",
       "note": "DARK until armed after the edge Worker with the /api/seed/v1/eth/<build>/ext/ paths is deployed: the extended-hours EXT packs (api/services/ffseed_eth.py THE EXT PACKS). With FFSEED_ETH_ENABLED=1 and the main build's ext packs on (FFSEED_EXT=1), every extended-hours publish of the worker also builds, per timeframe, a pack of the ext universe's extended-hours rows (the tickers of the device's x-slot packs, most traded first by 20-session dollar volume), ffseed/eth/<build>/ext/<tf>.ffs with its delta, named in eth/latest.json under `ext`. The main extended packs are built, proven and uploaded first and unchanged; an ext pack only beside a main one of its timeframe; any failure publishes the main ones without them. Reads stop at FFSEED_ETH_EXT_DEADLINE_S (600 s); FFSEED_ETH_EXT_SYMBOLS (0 = all) caps them; not begun within that budget of the quiet gap's end. The pre-open re-publish carries them. Devices keep them under slots y1/y5/y15/y30/y60 and read one through the e slot for a ticker the main extended pack does not hold (app/src/data/deviceStore/engine.js), giving up their room first. Arm: deploy the edge Worker from master (npx wrangler@4.166.0 deploy in edge/bars-edge-router), then railway variables --service worker --set FFSEED_ETH_EXT=1 and a worker redeploy (the variable is read per publish, from the process environment). Rollback: unset or 0 (the next publish names none; devices drop theirs). Rails: tests/test_ffseed_eth.py (THE EXT PACKS), app/src/data/deviceStore/engine.ethExtPacks.test.js, edge seed.test.mjs."
+    },
+    "FFSEED_D_FIRST": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed_dfirst.py::mode, read once per night on the worker at the start of ffseed._nightly (before the 1m / intraday passes)",
+      "kind": "mode",
+      "status": "dark",
+      "since": "2026-12-23",
+      "default": "unset = 0 (off)",
+      "values": [
+        "0",
+        "dry",
+        "1"
+      ],
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK until armed after review: the session's EVENING D pack (api/services/ffseed_dfirst.py). Armed (1), at the start of the night's build, once bars-api's mark bars-final/daily.json says its daily of the session is the vendor's grouped daily (written by bars_live_store after its proven final pass, at or after 20:10 ET; the daily row moves with every poll until 20:00 ET, half days too) AND the worker's own final daily pass (FFSEED_DAILY_FINAL) landed every row, it builds the D pack alone and republishes the held manifest with ONLY its D entries replaced (their own build; delta required, else nothing is published), so devices take the session's daily ~3-7 h before the night's build. The night's build stays the authority: its D delta is from the evening build plus a one-step chain for devices on the build before (engine.js _chainStep). It leaves out of the evening D every ticker whose session row is not bars-api's (its rows file bars-final/daily-rows.json.gz, named by sha256 in the mark) or that the worker's final pass left as it was. dry: every check runs and is logged, with the line '[ffseed-dfirst] dry compare as-of ...: n= diff= only_worker= kept= kept_diff=' (THE GATE before 1: read it for one night), nothing is built or published. ORDER: web (engine.js) and bars-api (the mark) deployed first, the web build live about a day (an old tab ignores chain and takes the full D once), then railway variables --service worker --set FFSEED_D_FIRST=dry, a manual worker deploy after 05:30Z and that night's [ffseed] published, read '[ffseed-dfirst] ... DRY, every check holds' and the dry compare line, then set 1. ROLLBACK: unset (the next night's build supersedes as before). Rails: tests/test_ffseed_dfirst.py, app/src/data/deviceStore/engine.chain.test.js."
     },
     "FFSEED_1M_DEPTH": {
       "repo": "uct-dashboard",

@@ -10,6 +10,7 @@ ONE expression builder serves SELECT, WHERE and ORDER BY alike, and the one
 above `live_tier_state` for why the surface reads the tier's own facts rather
 than recomputing any of its gates.
 """
+import contextlib
 import datetime as _dt
 import threading
 import time
@@ -841,7 +842,7 @@ def _scan_clauses(f, clauses, params, scan_joins):
             scan_joins.append({"def_hash": h, "as_of": latest, "applied": True})
 
 
-def _list_clauses(f, clauses, params, list_joins, user_id):
+def _list_clauses(f, clauses, params, list_joins, user_id, overlay):
     """The my_lists universe: a member's own watchlist / flag / colour as a
     `ticker IN (…)` pre-filter.
 
@@ -897,7 +898,7 @@ def _list_clauses(f, clauses, params, list_joins, user_id):
             # here is CORRECT, and it is disclosed in the receipt.
             return
         placeholders = ",".join("?" for _ in union)
-        clauses.append(f"UPPER(ticker) NOT IN ({placeholders})")
+        clauses.append(f"UPPER({overlay.col_expr('ticker')}) NOT IN ({placeholders})")
         params.extend(union)
         return
     if not union:
@@ -905,7 +906,7 @@ def _list_clauses(f, clauses, params, list_joins, user_id):
         clauses.append("1=0")
         return
     placeholders = ",".join("?" for _ in union)
-    clauses.append(f"UPPER(ticker) IN ({placeholders})")
+    clauses.append(f"UPPER({overlay.col_expr('ticker')}) IN ({placeholders})")
     params.extend(union)
 
 
@@ -916,7 +917,7 @@ _ARITH_SQL = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "
 _MAX_TICKERS = 500
 
 
-def _ticker_clauses(f, clauses, params):
+def _ticker_clauses(f, clauses, params, overlay):
     """`$AAPL $MSFT` -> `UPPER(ticker) IN (?, ?)`. An empty set is ZERO rows
     (K1: never the whole universe)."""
     if f.get("op") != "in":
@@ -927,7 +928,7 @@ def _ticker_clauses(f, clauses, params):
     if not vals:
         clauses.append("1=0")
         return
-    clauses.append(f"UPPER(ticker) IN ({','.join('?' for _ in vals)})")
+    clauses.append(f"UPPER({overlay.col_expr('ticker')}) IN ({','.join('?' for _ in vals)})")
     params.extend(vals)
 
 
@@ -1026,7 +1027,7 @@ def build_where(filter_specs, scan_joins=None, overlay=None, *,
             # session — never read off the client-supplied spec. A spec that
             # could name its own user_id would let any member screen any other
             # member's watchlist.
-            _list_clauses(f, clauses, params, list_joins, user_id)
+            _list_clauses(f, clauses, params, list_joins, user_id, overlay)
             continue
         if key == _UNIVERSE_KEY:
             _universe_clauses(f, clauses, params, overlay)
@@ -1039,7 +1040,7 @@ def build_where(filter_specs, scan_joins=None, overlay=None, *,
                 raise ValueError("Ticker scopes and arithmetic criteria are not "
                                  "switched on yet, so this screen was not run.")
             if key == _TICKERS_KEY:
-                _ticker_clauses(f, clauses, params)
+                _ticker_clauses(f, clauses, params, overlay)
             else:
                 _arith_clauses(f, clauses, params, overlay, known)
             continue
@@ -2294,7 +2295,11 @@ def _stale_block(conn, plan):
             "cutoff": _ymd_text(stale["cutoff"])}
 
 
-def run_scan(spec, user_id=None, user=None):
+def run_scan(spec, user_id=None, user=None, conn=None, overlay=None):
+    """One screen's rows. ``conn`` / ``overlay`` let a caller running several screens for one
+    page (:func:`run_scan_batch`) open ONE connection and decide the overlay ONCE, exactly as
+    ``preview_count`` does for the count batch. Omitted, this opens its own connection and
+    decides its own overlay, as it always has; passing them changes no answer."""
     spec = spec or {}
     # TEMPORARY (2026-09-05) -- natural-load contention attribution. See
     # api/services/screener/contention_trace_temp.py. `reset_stages()` is a
@@ -2303,13 +2308,13 @@ def run_scan(spec, user_id=None, user=None):
     # blocks + this reset_stages() call once the observation window is done.
     contention_trace_temp.reset_stages()
     with contention_trace_temp.stage("run_scan_total"):
-        with snapshot_db.connect() as conn:
+        with (snapshot_db.connect() if conn is None else contextlib.nullcontext(conn)) as conn:
             # ⛔ ONE DECISION PER STATEMENT. The overlay is resolved once and threaded
             # through the SELECT, the WHERE, the ORDER BY and the description, so
             # they cannot disagree about which values are being served.
             with contention_trace_temp.stage("build_dynamic_plan"):
-                plan = build_scan_sql(spec, _overlay(conn, user), user_id=user_id,
-                                      conn=conn)
+                plan = build_scan_sql(spec, overlay if overlay is not None else _overlay(conn, user),
+                                      user_id=user_id, conn=conn)
             with contention_trace_temp.stage("sql_execute_fetch"):
                 rows = conn.execute(plan["sql"], plan["params"]).fetchall()
             # 🔴 THE DATE MUST DESCRIBE THE ROWS BEING SERVED, so the SAME `where`,
@@ -2415,6 +2420,47 @@ def run_scan(spec, user_id=None, user=None):
             "scan_joins": plan["scan_joins"],
             "list_joins": plan["list_joins"],
             "rank": rank_receipt}
+
+
+#: How many screens one request may run, and how many rows each may bring back. A board draws up
+#: to this many Results widgets at once; a longer list pages through `/scan` as it always has.
+SCAN_BATCH_MAX = 12
+SCAN_BATCH_ROWS = 200
+
+
+class ScanBatchUnavailable(RuntimeError):
+    """Every slot of a batch whose database could not be opened. Already logged once by
+    ``run_scan_batch``; the route must not log it per slot."""
+
+
+def run_scan_batch(specs, user_id=None, user=None):
+    """``run_scan`` for each spec, in order, over ONE connection and ONE overlay decision.
+
+    A board of several screens asks once instead of once per widget, and every widget on it reads
+    the same overlay: two lists on one board can never disagree about whether live values are
+    being served. Each slot is the scan's own answer or the exception that spec raised, so one
+    bad screen never empties its neighbours. A page longer than ``SCAN_BATCH_ROWS`` is a
+    ``ValueError`` in its slot, never a silently shorter list."""
+    try:
+        conn = snapshot_db.connect()
+    except Exception:  # noqa: BLE001 -- logged ONCE here, not once per slot
+        import logging
+        logging.getLogger(__name__).exception(
+            "[screener] scan batch could not open the snapshot database")
+        return [ScanBatchUnavailable() for _ in specs]
+    out = []
+    try:
+        overlay = _overlay(conn, user)
+        for spec in specs:
+            try:
+                if int((spec or {}).get("page_size") or 0) > SCAN_BATCH_ROWS:
+                    raise ValueError(f"one screen on a board can ask for at most {SCAN_BATCH_ROWS} rows at a time")
+                out.append(run_scan(spec, user_id=user_id, user=user, conn=conn, overlay=overlay))
+            except Exception as e:  # noqa: BLE001 -- one screen, not the board
+                out.append(e)
+    finally:
+        conn.close()
+    return out
 
 
 # ═══════════════════════════════════════════════════════════════════════════

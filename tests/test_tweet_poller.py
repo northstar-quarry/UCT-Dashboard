@@ -156,6 +156,47 @@ def test_the_own_pages_job_never_moves_the_search_cursor_or_raises(own, monkeypa
     assert tweet_poller.backfill_own_posts() == 0
 
 
+def test_the_own_pages_job_runs_in_the_jobs_process_and_the_leader_steps_aside(monkeypatch):
+    from api.services import jobs_split as js
+    runs = []
+    monkeypatch.setattr(tweet_poller, "backfill_own_posts", lambda: runs.append(1) or 0)
+    monkeypatch.delenv(js.ENV_MOVED, raising=False)
+    monkeypatch.delenv(js.ENV_KEEP, raising=False)
+    monkeypatch.delenv(js.ENV_ON, raising=False)
+    monkeypatch.setattr(js, "handed_back", lambda: False)
+    tweet_poller.own_pages_on_leader()
+    assert runs == [1]                                             # no jobs process: the leader's job does it
+    monkeypatch.setenv(js.ENV_ON, "1")
+    tweet_poller.own_pages_on_leader()
+    assert runs == [1] and js.jobs_runs(tweet_poller.OWN_PAGES_JOB)
+    monkeypatch.setattr(js, "handed_back", lambda: True)
+    tweet_poller.own_pages_on_leader()
+    assert runs == [1, 1]                                          # handed back: the leader's again
+    monkeypatch.setattr(twitterapi_io, "polling_enabled", lambda: False)
+    assert js.starter(tweet_poller.OWN_PAGES_JOB)() is False       # the poller's own switch stops it here too
+
+
+def test_the_own_pages_slots_are_the_leaders_and_a_failed_run_does_not_end_them(monkeypatch):
+    from datetime import datetime, timedelta
+    from pathlib import Path
+    et = tweet_poller._ET
+    clock = [datetime(2026, 12, 23, 18, 20, tzinfo=et)]
+    ran = []
+
+    def sleep(s):
+        clock[0] += timedelta(seconds=s)
+
+    def body():
+        ran.append(clock[0].strftime("%d %H:%M"))
+        raise RuntimeError("vendor down")
+    monkeypatch.setattr(tweet_poller, "backfill_own_posts", body)
+    tweet_poller._own_pages_loop(now=lambda: clock[0], sleep=sleep, runs=3)
+    assert ran == ["23 21:20", "24 06:20", "24 09:20"]             # strictly after 18:20, and over midnight
+    src = Path("api/main.py").read_text(encoding="utf-8")
+    assert 'add_job(_tw_own, trigger=CronTrigger(hour="6-21/3", minute="20", timezone=_ET)' in src
+    assert tweet_poller.OWN_PAGES_HOURS_ET == (6, 9, 12, 15, 18, 21) and tweet_poller.OWN_PAGES_MINUTE == 20
+
+
 def test_without_socialdata_the_own_pages_job_asks_nothing(own, monkeypatch):
     monkeypatch.setattr(twitterapi_io, "piece_live", lambda p: False)
     assert tweet_poller.backfill_own_posts() == 0 and own[1] == []

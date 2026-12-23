@@ -38,7 +38,8 @@ export function ScreenTabs({ starters = [], saved = [], pinned = [], currentId, 
   )
 }
 
-export function ScreenSidebar({ starters = [], saved = [], pinned = [], currentId, onApply }) {
+// `framed: false` (the Screener workspace): the widget's own frame draws the edge and the name.
+export function ScreenSidebar({ starters = [], saved = [], pinned = [], currentId, onApply, framed = true }) {
   const all = resolve(starters, saved)
   const pinnedIds = [...new Set(pinned.map(String))]
   const pinnedItems = pinnedIds.map(id => all.find(it => String(it.id) === id)).filter(Boolean)
@@ -49,8 +50,8 @@ export function ScreenSidebar({ starters = [], saved = [], pinned = [], currentI
     saved.length ? { key: 'mine', label: 'My screens', items: saved.map(x => ({ ...x, kind: 'saved' })).filter(notPinned) } : null,
   ].filter(x => x && x.items.length)
   return (
-    <nav className={s.side} aria-label="Screens">
-      <div className={s.sideTitle}>Screens</div>
+    <nav className={framed ? s.side : s.plain} aria-label="Screens">
+      {framed && <div className={s.sideTitle}>Screens</div>}
       <div className={s.sideScroll}>
         {sections.map(sec => (
           <section key={sec.key} className={s.sideSec}>

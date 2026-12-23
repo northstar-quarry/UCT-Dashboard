@@ -77,7 +77,22 @@ SPLIT_RULES = {
 }
 
 
-def classify_new(c: dict) -> tuple:
+def bridged_by_count(c: dict, B) -> tuple | None:
+    """The issuer's own count from BEFORE the split, times the factor, is the count after it: the split is applied once
+    and the rest of the change is real issuance (KUST: 0.63M -> 6,506,860 on 2026-08-14 -> /10 -> 650,967)."""
+    if B is None:
+        return None
+    after = c["after"]["obs"][4]
+    for as_of, raw, accn in B.execute("SELECT as_of, raw_value, accession FROM observation WHERE issuer_id=? AND class_key=? "
+                                      "AND as_of>? AND as_of<? AND raw_value>0 ORDER BY as_of DESC",
+                                      (c["issuer"], c["class"], c["before"]["obs"][0], c["split_ex"])):
+        if after and abs(raw * c["split_ratio"] / after - 1) <= 0.02:
+            return ("A", "PROVEN_CORRECT", "BRIDGED_BY_PRE_SPLIT_COUNT",
+                    f"{raw:.0f} on {as_of} ({accn}) x {c['split_ratio']:g} = {raw * c['split_ratio']:.0f}, after {after:.0f}")
+    return None
+
+
+def classify_new(c: dict, B=None) -> tuple:
     """A split-multiple case of the final build that is not one of the accepted shadow's 31 (a factor newly applied)."""
     b, a = c["before"]["served_sessions"], c["after"]["served_sessions"]
     if b == 0 or a == 0:
@@ -88,7 +103,7 @@ def classify_new(c: dict) -> tuple:
         return PRICE_ONLY
     if step and abs(math.log(step / r)) < abs(math.log(step)):
         return ("A", "PROVEN_CORRECT", "BARS_CARRY_FACTOR", f"adjusted close steps x{step:.3f} with factor {r:g}: units cancel")
-    return ("E", "UNRESOLVED_REVIEW", "MANUAL", "needs review")
+    return bridged_by_count(c, B) or ("E", "UNRESOLVED_REVIEW", "MANUAL", "needs review")
 
 
 def _bkey(c):
@@ -105,6 +120,7 @@ def main(argv=None) -> int:
     acc = json.load(open(a.accepted_splits))
     fin = split_dossier(a.build, a.data)
     fin_by = {_bkey(c): c for c in fin}
+    B = sqlite3.connect(a.build)
     cases = []
     for c in acc:
         k = _bkey(c)
@@ -122,7 +138,7 @@ def main(argv=None) -> int:
     for c in fin:
         if _bkey(c) in seen:
             continue
-        cls, disp, rule, why = classify_new(c)
+        cls, disp, rule, why = classify_new(c, B)
         cases.append({"cohort": "FINAL_BUILD_NEW", "ticker": c["ticker"], "issuer": c["issuer"], "class_key": c["class"],
                       "split_ex": c["split_ex"], "split_ratio": c["split_ratio"], "classification": cls, "disposition": disp,
                       "rule": rule, "evidence": why, "final_build": c, "verified_in_final_build": disp != "UNRESOLVED_REVIEW"})
