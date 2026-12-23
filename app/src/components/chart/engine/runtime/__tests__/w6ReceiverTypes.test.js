@@ -239,7 +239,8 @@ describe('⛔ 5. what still refuses, by name', () => {
     expect(r.message).toMatch(/same receiver type/)
   })
   it('a member off an expression whose type is not known keeps the shared resolver\'s refusal', () => {
-    const r = refusal('type Z\n    float s = 0\ng(a) => a.get(0).s\nvar zs = array.new<Z>()\nzs.push(Z.new(close))\nplot(g(zs))\n')
+    // (engine 144: a parameter written without a type is known from the call, `smallGapsReadings.test.js`; a field it has not is refused)
+    const r = refusal('type Z\n    float s = 0\ng(a) => a.get(0).q\nvar zs = array.new<Z>()\nzs.push(Z.new(close))\nplot(g(zs))\n')
     expect(r.guard).toBe('pine:member')
   })
 })

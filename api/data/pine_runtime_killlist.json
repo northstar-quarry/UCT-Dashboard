@@ -731,7 +731,8 @@
       "reason": "a probe script of an infinite value: five of its 30 reads (`math.min`, `==`, `math.sign`, a list's sum and largest value) differ, because this chart's columns hold no infinity where TradingView's do",
       "evidence": {
         "capture": "hist-check-113-rddt-1d-2026-12-23",
-        "verdict": "DIVERGE"
+        "verdict": "INCONCLUSIVE",
+        "lanes": "host lane DIVERGE (five of its 30 plots); on the host known-divergence list since, so the door asks the runtime lane, INCONCLUSIVE"
       },
       "liftWhen": "the engine keeps an infinite value through these five reads, then a runtime-on re-grade to MATCH on hist-check-113-rddt-1d-2026-12-23",
       "addedBy": "engine 142 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
@@ -743,10 +744,23 @@
       "reason": "a probe script of an infinite value: five of its 30 reads (`math.min`, `==`, `math.sign`, a list's sum and largest value) differ, because this chart's columns hold no infinity where TradingView's do",
       "evidence": {
         "capture": "hist-check-114-rddt-1d-2026-12-23",
-        "verdict": "DIVERGE"
+        "verdict": "INCONCLUSIVE",
+        "lanes": "host lane DIVERGE (five of its 30 plots); on the host known-divergence list since, so the door asks the runtime lane, INCONCLUSIVE"
       },
       "liftWhen": "the engine keeps an infinite value through these five reads, then a runtime-on re-grade to MATCH on hist-check-114-rddt-1d-2026-12-23",
       "addedBy": "engine 142 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
+    },
+    {
+      "slug": "hist-check-213",
+      "sha256": "66058ea3494e287bddab21f30daa905d649737ec738e7952fb2fdc0cdb95f3bf",
+      "source": "tools/visual_conformance/probes/hist-check-213.pine",
+      "reason": "a probe script of v5 crossings: one of its 11 plots, `ta.crossover(close, gap) == false`, reads 1 on every bar on TradingView, where the same expression in hist-check-214 reads 0 on a bar with a missing side; what in the script decides it is not found",
+      "evidence": {
+        "capture": "hist-check-213-rddt-1d-2026-12-23",
+        "verdict": "DIVERGE"
+      },
+      "liftWhen": "the reason TradingView answers this script otherwise is found and built, then a runtime-on re-grade to MATCH on hist-check-213-rddt-1d-2026-12-23",
+      "addedBy": "engine 144 (2026-12-23): a newly graded capture the RUNTIME lane draws under capability admission grades DIVERGE (the REACH stop rule)"
     }
   ]
 }
