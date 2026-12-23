@@ -3,12 +3,12 @@ import { listRecents, pushRecent } from './mobileRecents'
 beforeEach(() => localStorage.clear())
 
 describe('mobileRecents — the phone search rail', () => {
-  test('newest first, deduped, capped at 12', () => {
+  test('newest first, deduped, capped at 20 (the server list, search_recents)', () => {
     for (const s of ['AAPL', 'NVDA', 'AAPL', 'TSLA']) pushRecent(s)
     expect(listRecents()).toEqual(['TSLA', 'AAPL', 'NVDA'])
-    for (let i = 0; i < 15; i++) pushRecent(`T${i}`)
-    expect(listRecents()).toHaveLength(12)
-    expect(listRecents()[0]).toBe('T14')
+    for (let i = 0; i < 25; i++) pushRecent(`T${i}`)
+    expect(listRecents()).toHaveLength(20)
+    expect(listRecents()[0]).toBe('T24')
   })
 
   test('normalizes case/whitespace and refuses synthetic pseudo-tickers', () => {

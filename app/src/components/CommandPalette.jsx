@@ -844,7 +844,7 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
 
   return createPortal(
     <div className={styles.backdrop} onClick={close}>
-      {kit && <kit.PaletteSearchData open={open} tickers={quoteTickers} onHeld={setHeld} onQuoteOf={setQuoteOf} />}
+      {kit && <kit.PaletteSearchData open={open} tickers={quoteTickers} onHeld={setHeld} onQuoteOf={setQuoteOf} recents={recents} onRecents={setRecents} />}
       <div
         className={styles.dialog}
         onClick={e => e.stopPropagation()}
