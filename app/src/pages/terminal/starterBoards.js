@@ -43,6 +43,18 @@ export const STARTER_ABOUT_MAX = 180
  */
 export const STARTER_BOARDS = Object.freeze([
   {
+    id: 'market-page',
+    name: 'Market',
+    about: 'The whole market on one page, with sectors, movers, themes, what changed on your names, options money and the next reports.',
+    commands: ['FRONT'],
+  },
+  {
+    id: 'all-tools',
+    name: 'Tools',
+    about: 'Every tool in plain words with a search box, for when you know what you want to find out but not where it is.',
+    commands: ['TOOLS'],
+  },
+  {
     id: 'market-open',
     name: 'Market open',
     about: 'The first look at the session, with new highs and lows of the day, sectors ranked, analyst upgrades and downgrades, and themes rotating in and out.',

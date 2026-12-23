@@ -29,6 +29,7 @@ import { APP_THEMES } from '../../../../styles/appThemes'
 
 const SRC = join(process.cwd(), 'src')
 export const TOKENS_CSS = join(SRC, 'styles', 'tokens.css')
+export const SIGNATURE_CSS = join(SRC, 'styles', 'signature.css')
 const posix = (p) => p.split(sep).join('/')
 
 /** The stylesheets the terminal owns: everything under pages/terminal and components/terminal. */
@@ -94,8 +95,9 @@ function customProps(body) {
   return map
 }
 
-/** name -> custom-property Map, for all 21 themes. Catalog themes = base + inline tokens. */
-export function allThemes(css = readFileSync(TOKENS_CSS, 'utf8')) {
+/** name -> custom-property Map, for all 21 themes. Catalog themes = base + inline tokens. The Signature names
+ *  (styles/signature.css, `.uct-sig`: the full pages) are derived from those, so each theme carries them too. */
+export function allThemes(css = readFileSync(TOKENS_CSS, 'utf8'), signature = readFileSync(SIGNATURE_CSS, 'utf8')) {
   const text = stripComments(css)
   const root = customProps(blockBody(text, ':root {'))
   const oled = new Map([...root, ...customProps(blockBody(text, '[data-theme="oled"] {'))])
@@ -103,6 +105,13 @@ export function allThemes(css = readFileSync(TOKENS_CSS, 'utf8')) {
   const themes = { dark: root, oled, light }
   for (const t of APP_THEMES) {
     themes[`uct:${t.id}`] = new Map([...(t.family === 'light' ? light : oled), ...Object.entries(t.tokens)])
+  }
+  const sig = stripComments(signature)
+  const sigDark = customProps(blockBody(sig, '.uct-sig {'))
+  const sigLight = customProps(blockBody(sig, "[data-theme='light'] .uct-sig {"))
+  const isLight = new Set(['light', ...APP_THEMES.filter((t) => t.family === 'light').map((t) => `uct:${t.id}`)])
+  for (const [name, vars] of Object.entries(themes)) {
+    themes[name] = new Map([...vars, ...sigDark, ...(isLight.has(name) ? sigLight : [])])
   }
   return themes
 }
