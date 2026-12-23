@@ -50,7 +50,7 @@ function hitOf(tf, { built = BUILT } = {}) {
     // (a W / M copy states the history its exceptions were read at, deviceStore/resample.composeExceptions; a D copy none)
     wholeFrom: rows[0].t, ...(tf === 'D' ? null : { historyRev: DEV_REV }), ...(built == null ? null : { builtAt: built }) }
 }
-const recordOf = (K, tf, savedAt, n = 30) => ({ bars: rowsOf(tf, oldV, n), savedAt, meta: { v: 1, key: K, cacheKey: 'k', historyRev: SAVED_REV, seriesRev: SAVED_REV } })
+const recordOf = (K, tf, savedAt, n = 30) => ({ bars: rowsOf(tf, oldV, n), savedAt, meta: { v: 1, key: K, cacheKey: 'k', historyRev: SAVED_REV, seriesRev: SAVED_REV, ...(stampedRec ? { serverStamped: true } : null) } })
 /** The volume of the disputed week (day, for D) as the entry holds it (a closed row, or the forming bar). */
 const weekV = (s, tf = 'W') => {
   const t = rowsOf(tf, goodV)[WEEK].t
@@ -133,11 +133,12 @@ async function deviceAfterIdb({ tf, savedAt, built = BUILT } = {}) {
 }
 
 beforeAll(() => { installFakeIndexedDB() })
-beforeEach(() => { memClear(); vi.useFakeTimers(); vi.setSystemTime(NOW); setDeviceWmNamed(true); skewOn = true })
+beforeEach(() => { memClear(); vi.useFakeTimers(); vi.setSystemTime(NOW); setDeviceWmNamed(true); skewOn = true; stampedRec = false })
 afterEach(() => { vi.useRealTimers(); setDeviceWmNamed(false) })
 
 const BEFORE = BUILT - 14 * 3600e3      // 12-21 17:54Z: before the build
 let skewOn = true                       // the page's server-clock skew is known (persist `skewKnown`)
+let stampedRec = false                  // the saved record says it was stamped on the server's clock (meta `serverStamped`)
 const AFTER = BUILT + 3600e3            // 12-22 08:54Z: after it
 
 describe('a saved W / M copy and the device copy whose pack was built after it', () => {
@@ -196,17 +197,41 @@ describe('a saved W / M copy and the device copy whose pack was built after it',
     persist.hydrateMem(K)
     expect(registry.peek(K).bars[0].t).toBe(ans[0].t - 10 * 7 * DAY)
   })
-  it('F1a (review of #6224) the page\'s server-clock skew unknown: the guard stands aside, an older copy lands as before', async () => {
+  it('C1 (review of #6230) COLD LOAD: the skew unknown, the device paints, an older saved copy (no server stamp) lands: the device copy stays', async () => {
     skewOn = false
-    expect(weekV(memAfterDevice({ savedAt: BEFORE }).s), 'mem').toBe(OLD_V)
-    expect((await idbAfterDevice({ savedAt: BEFORE })).seen, 'idb').toEqual([GOOD_V, OLD_V, OLD_V])
-    expect(await deviceAfterSaved({ savedAt: BEFORE }), 'the other order').toEqual({ source: 'mem', v: OLD_V, same: true })
+    const mem = memAfterDevice({ savedAt: BEFORE })
+    expect([weekV(mem.s), mem.seen.includes(OLD_V)], 'mem').toEqual([GOOD_V, false])
+    expect((await idbAfterDevice({ savedAt: BEFORE })).seen, 'idb').toEqual([GOOD_V, GOOD_V, GOOD_V])
+    expect((await deviceAfterSaved({ savedAt: BEFORE })).source, 'the other order').toBe('device')
   })
-  it('F1b (review of #6224) a save within the margin before the build stamp lands; one older than it is held back', async () => {
-    expect(await deviceAfterSaved({ savedAt: BUILT - 2 * 60e3 }), 'the other order, two minutes before').toEqual({ source: 'mem', v: OLD_V, same: true })
-    expect((await deviceAfterSaved({ savedAt: BUILT - 10 * 60e3 })).source, 'the other order, ten minutes before').toBe('device')
+  it('F1b a server-stamped save within the 5-minute margin before the build lands; one 10 minutes before is held back', async () => {
+    stampedRec = true
     expect(weekV(memAfterDevice({ savedAt: BUILT - 2 * 60e3 }).s), 'two minutes before').toBe(OLD_V)
     expect(weekV(memAfterDevice({ savedAt: BUILT - 10 * 60e3 }).s), 'ten minutes before').toBe(GOOD_V)
+    expect(await deviceAfterSaved({ savedAt: BUILT - 2 * 60e3 }), 'the other order, two minutes before').toEqual({ source: 'mem', v: OLD_V, same: true })
+    expect((await deviceAfterSaved({ savedAt: BUILT - 10 * 60e3 })).source, 'the other order, ten minutes before').toBe('device')
+  })
+  it('F1c a save with no server stamp is held to the 60-minute margin: 30 minutes before the build lands, 2 hours before is held back', async () => {
+    expect(weekV(memAfterDevice({ savedAt: BUILT - 30 * 60e3 }).s), 'thirty minutes before').toBe(OLD_V)
+    expect(weekV(memAfterDevice({ savedAt: BUILT - 120 * 60e3 }).s), 'two hours before').toBe(GOOD_V)
+    expect(await deviceAfterSaved({ savedAt: BUILT - 30 * 60e3 }), 'the other order, thirty minutes before').toEqual({ source: 'mem', v: OLD_V, same: true })
+    expect((await deviceAfterSaved({ savedAt: BUILT - 120 * 60e3 })).source, 'the other order, two hours before').toBe('device')
+  })
+  it('F1d a copy written while the skew is known says serverStamped; one written while it is unknown does not', async () => {
+    vi.useRealTimers()
+    const metaWritten = async (known) => {
+      skewOn = known
+      const K = keyOf({ sym: 'QPUX', tf: 'W' })
+      const st = Object.freeze({ key: K, tf: 'W', bars: rowsOf('W', goodV), restSeen: true, sealedSpans: [], completeThrough: null, baseRev: 1, gen: 1, cacheKey: 'k', historyRev: DEV_REV })
+      const registry = { peek: () => st, getSnapshot: () => st, subscribe: () => () => {} }
+      const memPut = vi.fn(), idbPut = vi.fn(async () => null)
+      const io = { memPeekEntry: () => null, memPutMonotonic: memPut, idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: idbPut, idbPutHistory: async () => null }
+      const persist = createPersist({ registry, io, device: null, skewKnown: () => skewOn })
+      expect(await persist.writeOnce(K), 'NON-VACUITY: written').toBe(true)
+      return [memPut.mock.calls[0]?.[3]?.meta?.serverStamped ?? null, idbPut.mock.calls[0]?.[3]?.meta?.serverStamped ?? null]
+    }
+    expect(await metaWritten(true), 'known').toEqual([true, true])
+    expect(await metaWritten(false), 'unknown').toEqual([null, null])
   })
   it('F3 (review of #6224) a copy held back at the IndexedDB door is not copied into the memory cache; one that lands is', async () => {
     expect((await idbAfterDevice({ savedAt: BEFORE })).promoted, 'held back').toBe(0)
