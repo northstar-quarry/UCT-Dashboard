@@ -1600,6 +1600,10 @@ function _deviceOverSaved(state, p, source) {
     const last = raw && typeof raw === 'object' ? normT(raw.t ?? raw.time, state.tf) : NaN
     const tail = Math.max(state.bars.length ? state.bars[state.bars.length - 1].t : -Infinity, state.developing ? state.developing.t : -Infinity)
     if (finite(last) && last > tail) return 'wm'
+    // ⛔⛔ (2026-12-23, CLEAN1222 "stale saved W / M copy") ...OR ITS PACK WAS BUILT AFTER THE SAVED COPY WAS WRITTEN (persist
+    // `_builtAfterSave`: the save's own time, a fact, where the saved copy's history_rev is an epoch-summed number no build can
+    // be read against): the saved rows are an older look at the server than the device's, 'built' as below
+    if (p.built_after_save === true) return 'built'
   }
   return deviceBuiltSince(p.built_at, state) ? 'built' : null
 }
