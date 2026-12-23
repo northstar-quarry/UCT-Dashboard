@@ -46,23 +46,24 @@ export function sanitizeWidgetTabs(widget) {
 // The label a tab shows: a user's custom name wins; otherwise an auto label that,
 // for a watchlist tab, is the SELECTED list's name (so it reads "Flagged" / "AI
 // Leaders" instead of a generic "Watchlist"). Falls back to the widget-type label.
-export function tabLabel(type, opts, customName) {
+// `types`: a page's own widget types (hostWidgets.js), for a tab the Charts registry has no name for.
+export function tabLabel(type, opts, customName, types) {
   if (customName && String(customName).trim()) return String(customName).trim()
   if (type === 'watchlist') {
     if (opts?.watchKey === 'flagged') return 'Flagged'   // the flagged shadow list
     const n = opts?.watchName && String(opts.watchName).trim()
     if (n) return n
   }
-  return WIDGET_TAB_LABEL[type] || type
+  return WIDGET_TAB_LABEL[type] || types?.[type]?.label || type
 }
 
 // The UI tab list: the base tab first, then every extra tab.
 // Each entry = { id, isMain, type, label }.
-export function widgetTabList(widget) {
+export function widgetTabList(widget, types) {
   const w = widget && typeof widget === 'object' ? widget : {}
   const { tabs } = sanitizeWidgetTabs(widget)
-  const main = { id: '__main__', isMain: true, type: w.type, label: tabLabel(w.type, w.opts, w.mainTabName) }
-  const extras = tabs.map(t => ({ id: t.id, isMain: false, type: t.type, label: tabLabel(t.type, t.opts, t.name) }))
+  const main = { id: '__main__', isMain: true, type: w.type, label: tabLabel(w.type, w.opts, w.mainTabName, types) }
+  const extras = tabs.map(t => ({ id: t.id, isMain: false, type: t.type, label: tabLabel(t.type, t.opts, t.name, types) }))
   return [main, ...extras]
 }
 
@@ -180,8 +181,8 @@ export function patchWidgetTabOpts(widget, tabId, opts) {
 // changes its group id, its links or its settings. Each entry carries `index`, its storage
 // index (what setActiveWidgetTab takes). Unknown ids are dropped; a tab missing from the
 // order (a new one) keeps its natural place at the end.
-export function orderedWidgetTabList(widget) {
-  const list = widgetTabList(widget).map((t, i) => ({ ...t, index: i }))
+export function orderedWidgetTabList(widget, types) {
+  const list = widgetTabList(widget, types).map((t, i) => ({ ...t, index: i }))
   const order = Array.isArray(widget?.wtabOrder) ? widget.wtabOrder : null
   if (!order || !order.length) return list
   const byId = new Map(list.map(t => [t.id, t]))

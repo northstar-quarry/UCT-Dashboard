@@ -710,6 +710,7 @@ SCREENER_FLAGS = {
     "SCREENER_SCAN_BOARD_ENABLED": False,     # enablement: the Screener as a customizable widget board (desktop)
     "SCREENER_LAYOUT_GALLERY_ENABLED": False,  # enablement: sharing scan-board layouts with the community
     "SCREENER_SCAN_BOARD_TABLET_ENABLED": False,  # enablement: the scan board on tablets (needs the board flag too)
+    "SCREENER_WORKSPACE_ENABLED": False,      # enablement: the Screener as a Charts-style workspace of boards
 }
 
 
@@ -3644,6 +3645,12 @@ _PREFERENCE_KEYS = {
     # the same change as its writer, so a saved layout never answers 400.
     "screener_scan_board": _PREF_OPAQUE,
     "screener_scan_board_tablet": _PREF_OPAQUE,
+    # The Screener workspace (2026-12-22, SCREENER_WORKSPACE_ENABLED): a member's boards (which widgets,
+    # where, with what screens and settings), written by screener/workspace/useScreenerWorkspace.js; a
+    # tablet keeps its own. Named schema: the SHAPE and the sizes are checked
+    # (`_validate_screener_workspace`), never the widget types or what their options mean.
+    "screener_workspace": "screener_workspace",
+    "screener_workspace_tablet": "screener_workspace",
     # Written server-side by `ticker_tag_service.set_shared_tag_colors`, not
     # through this endpoint — listed so a client that ever writes it directly
     # is not refused for a key the product already owns.
@@ -3992,6 +3999,19 @@ def _validate_journal_boards(raw) -> None:
         raise HTTPException(status_code=400, detail=board_prefs.REFUSAL)
 
 
+# ── screener_workspace (Screener workspace) ───────────────────────────────────────
+# The rule and its ceilings live in `api/services/screener/workspace_prefs.py`; this is the door.
+def _validate_screener_workspace(raw) -> None:
+    """Raise HTTPException(400), with the one sentence, unless `raw` is a workspace the client could
+    have saved (`workspace_prefs.check`)."""
+    from api.services.screener import workspace_prefs
+
+    try:
+        workspace_prefs.check(raw)
+    except workspace_prefs.WorkspaceRefused:
+        raise HTTPException(status_code=400, detail=workspace_prefs.REFUSAL)
+
+
 # P5 (R-P5-5): the starter-pack offer's seen state. Exactly the two shapes the offer writes:
 #   {"v": 1, "state": "installed", "pack": <a starter_packs.PACKS key>, "at": <ISO time>}
 #   {"v": 1, "state": "dismissed", "at": <ISO time>}
@@ -4109,6 +4129,8 @@ def _validate_preference(key: str, value: str) -> None:
         _validate_page_layout(value)
     elif schema == "journal_boards":
         _validate_journal_boards(value)
+    elif schema == "screener_workspace":
+        _validate_screener_workspace(value)
     elif schema == "notebook_starter_pack":
         _validate_starter_pack(value)
     elif schema == "notebook_tips":

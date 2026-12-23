@@ -23,6 +23,7 @@ import { HubProvider } from '../hub/HubContext'
 import MoreSheet from './mobile/MoreSheet'
 import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
+import { useScreenerWorkspaceFlag } from '../pages/screener/workspace/workspaceFlag'
 import { MoreSheetContext } from './mobile/MoreSheetContext'
 import { TickerHubProvider } from './mobile/TickerHubContext'
 import TickerHubSheet from './mobile/TickerHubSheet'
@@ -123,6 +124,7 @@ export default function Layout({ children }) {
   const navigationType = useNavigationType()
   const onCharts = /^\/charts(\/|$)/.test(pathname)
   const onBreadth = /^\/breadth(\/|$)/.test(pathname)
+  const onScreenerBoards = useScreenerWorkspaceFlag() && /^\/screener(\/|$)/.test(pathname)
   usePageTracking()
   usePageTitle()
   const { prefs } = usePreferences(true, { keys: PREF_KEYS })
@@ -197,8 +199,8 @@ export default function Layout({ children }) {
   const hubActive = useHubActive()
   // Mount decisions only (never layout): whether the help menu must be mounted to answer More's "Help & feedback".
   const isTouch = useIsTouch()
-  // Desktop keeps the "?" off Charts and Breadth (their own corners); touch mounts it everywhere (see the mount).
-  const feedbackOffHere = !isTouch && (onCharts || onBreadth)
+  // Desktop keeps the "?" off Charts, Breadth and the Screener's boards (their own corners); touch mounts it everywhere (see the mount).
+  const feedbackOffHere = !isTouch && (onCharts || onBreadth || onScreenerBoards)
 
   // F4 / A2R-01 (WCAG 2.4.1): "Skip to main content" moves focus to <main>, which takes focus
   // only programmatically (tabIndex -1). ⛔ Focused here, never by the anchor's own jump: a bare
