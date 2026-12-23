@@ -73,8 +73,13 @@ describe('useRowLadder on a hidden layer', () => {
     reads = 0
     expect(owedFitStats().onShow).toBe(0)
     await act(async () => { show(); await Promise.resolve() })
-    expect(result.current, 'the pane shown before idle time was not fitted on the show').toBe(5)
-    expect(reads).toBeGreaterThan(0)
+    // ⚡ (2026-12-23, R2a) the show's microtask reads once and takes ONE step; the step's re-read waits for the show's
+    // frame (a forced layout of the board inside the press's task otherwise), which steps on before its paint
+    expect(reads, 'the owed fit was not read on the show').toBe(1)
+    expect(result.current).toBe(3)
+    expect(frames.length, 'the step\'s re-read asked for the frame').toBe(1)
+    act(() => { runFrame() })
+    expect(result.current, 'the pane shown before idle time was not fitted before the show\'s paint').toBe(5)
     // (2026-12-13, the rig's diagnostics) counted: a fit the show paid for
     expect(owedFitStats().onShow).toBe(1)
   })
@@ -112,9 +117,13 @@ describe('useRowLadder on a hidden layer', () => {
     frames = []
     reads = 0
     await act(async () => { show(); await Promise.resolve() })
-    expect(reads).toBeGreaterThan(0)
+    expect(reads, 'the show that is not aimed read its fit in the task, as measured best (#5399)').toBe(1)
+    // (2026-12-23, R2a) one step there; its re-read goes to the frame, before the paint
+    expect(result.current).toBe(3)
+    expect(frames.length).toBe(1)
+    act(() => { runFrame() })
     expect(result.current).toBe(5)
-    expect(frames.length, 'a frame was asked for a show that is not aimed').toBe(0)
+    expect(frames.length).toBe(0)
   })
   it('H2d an aimed pane hidden again before its show\'s frame reads nothing in it; an unmount cancels the frame request', async () => {
     const { result, rerender, unmount } = mount(2)

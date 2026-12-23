@@ -925,6 +925,9 @@ function ChartPane({
     const until = ladderBoard ? ladderBoard.typedAimUntil : null
     return Number.isFinite(until) && (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < until
   })
+  // (review of #3350, A1) the EXACT width: a fit cached at 466 px must never answer for 465 (a 1 px clip); only the
+  // start-level memory is bucketed
+  const ladderSigNow = () => ladderClipSig(fitWidth, rowLevel, sym, effHeaderLabel, rowFitSig(identityRef.current), rowFitSig(tfBarRef.current))
   useRowLadder({
     hiddenNow: ladderHidden,
     aimedNow: ladderAimed,
@@ -955,15 +958,23 @@ function ChartPane({
     // 46329845263): remembered per (chart, content, width bucket), so the same row at the same width never re-tries it
     onDescentFailed: (l) => rememberFutileRefit(chartId, ladderContent, fitWidth, l),
     skipRefit: () => futileRefitAt(chartId, ladderContent, fitWidth) === rowLevel,
+    // ⚡ (2026-12-23, R2a) the row the fit reads: a read deferred to the frame is also taken on its ResizeObserver delivery
+    // when the commit was made inside a frame (useRowLadder's frame-phase safety net)
+    fitEl: () => identityRef.current,
+    // ...and a read whose answer is already known for this very row (the signature below) reads no layout: it is taken at
+    // once, in the commit, as before
+    clipKnown: () => {
+      const sig = ladderSigNow()
+      const last = ladderFitRef.current
+      return (!!last && last.sig === sig) || ladderClipAt(chartId, sig) !== undefined
+    },
     isClipped: () => {
       // ⭐ (2026-11-21, the switch-task trace) the layout read only when the row's text, the timeframe strip's,
       // the width or the level moved since the last read; otherwise the last answer stands (it was taken on this
       // very row). This ran on every ChartPane render: 62-78 forced layouts over 8 switches on the owner's board.
       const row = identityRef.current
       const tf = tfBarRef.current
-      // (review of #3350, A1) the EXACT width: a fit cached at 466 px must never answer for 465 (a 1 px clip); only the
-      // start-level memory is bucketed
-      const sig = ladderClipSig(fitWidth, rowLevel, sym, effHeaderLabel, rowFitSig(row), rowFitSig(tf))
+      const sig = ladderSigNow()
       const last = ladderFitRef.current
       if (last && last.sig === sig) return last.clipped
       // the same row on this chart before this pane mounted (`_ladderClips`): the answer it read stands
