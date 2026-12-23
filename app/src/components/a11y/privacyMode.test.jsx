@@ -169,4 +169,18 @@ describe('the surfaces carry the mark', () => {
       expect(src, f.join('/')).toMatch(/privacy \? ', P&L hidden'/)
     }
   })
+  it('no chart marks data-private: the dots set visibility visible, which a kept chart board must never contain', () => {
+    const { readdirSync } = require('node:fs')
+    const walk = (d, out = []) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, e.name)
+        if (e.isDirectory()) walk(p, out); else if (/\.(jsx?|tsx?)$/.test(e.name) && !/\.test\./.test(e.name)) out.push(p)
+      }
+      return out
+    }
+    const src = join(process.cwd(), 'src')
+    const chart = [...walk(join(src, 'components', 'chart')), ...walk(join(src, 'pages', 'charts'))]
+    expect(chart.length).toBeGreaterThan(50)
+    expect(chart.filter((p) => /data-private/.test(readFileSync(p, 'utf8')))).toEqual([])
+  })
 })
