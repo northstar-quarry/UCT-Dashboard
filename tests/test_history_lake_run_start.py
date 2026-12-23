@@ -292,14 +292,17 @@ def test_the_same_business_is_its_name_not_its_first_letters():
     company and Actuate Therapeutics, Allegiant Bancorp and Allegion are other companies; an LBO's re-IPO is not."""
     other, same = [], []
     for old, new in (("Armada Acquisition Corp. II Class A Ordinary Shares", "Armada Acquisition Corp. III Class A"),
-                     ("ACTUATE CORPORATION", "Actuate Therapeutics, Inc. Common stock"),
                      ("ALLEGIANT BANCORP INC", "Allegion Public Limited Company")):
         other.append(I.holder_says(held("2010-01-04", "1", old), {"name": new, "cik": "2"}))
+    # (2026-12-23, the false-cut audit) a SIMILAR name is DOUBT too: Actuate the software company and Actuate
+    # Therapeutics are two companies, but only a reviewed verdict may say so (DELL INC / Dell Technologies is one)
+    assert I.holder_says(held("2010-01-04", "1", "ACTUATE CORPORATION"),
+                         {"name": "Actuate Therapeutics, Inc. Common stock", "cik": "2"}) == I.DOUBT
     for old, new in (("SS & C TECHNOLOGIES INC", "SS&C Technologies Holdings, Inc."),
                      ("SEANERGY MARITIME  HLDG CORP COM STK (MH )", "Seanergy Maritime Holdings Corp."),
                      ("KINDER MORGAN,INC", "Kinder Morgan, Inc.")):
         same.append(I.holder_says(held("2010-01-04", "1", old), {"name": new, "cik": "2"}))
-    assert other == [False, False, False] and same == [I.DOUBT] * 3
+    assert other == [False, False] and same == [I.DOUBT] * 3
     # a fund or a note under its issuer's CIK, another name: the CIK is the issuer's, the record cannot say (DARK)
     fund = held("2016-03-29", "1100663", "ISHARES IBONDS MAR 2016 CORPORATE EX-FINANCIALS ETF", "INDEX")
     assert I.holder_says(fund, {"name": "iShares iBonds Dec 2036 Term Corporate ETF", "cik": "1100663"}) is None

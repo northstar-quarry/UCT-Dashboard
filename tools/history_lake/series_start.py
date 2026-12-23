@@ -83,6 +83,60 @@ def holder_candidates(indexes: Dict[str, dict], records: Iterable[dict]) -> Dict
     return {t: et_day(d["last"]) for t, d in sorted(runs.items())}
 
 
+#: A round trip's tolerance (calendar days): another symbol's own bars begin from 2 days before to ROUND_TRIP_START_DAYS
+#: after the last bar before the gap and end within ROUND_TRIP_END_DAYS before the run's first bar (QQQQ: 2004-12-01 to
+#: 2011-03-22 around QQQ's 2004-11-30 / 2011-03-23).
+ROUND_TRIP_START_DAYS = 6
+ROUND_TRIP_END_DAYS = 8
+
+
+def round_trips(indexes: Dict[str, dict], records: Iterable[dict]) -> Dict[str, List[str]]:
+    """{symbol: [other symbols whose whole own life fills its gap]} for every symbol asked about (`holder_candidates`'s
+    runs): the candidates for a ROUND TRIP (QQQ -> QQQQ -> QQQ, 2026-12-23). Dates alone prove nothing (warrants and
+    units of unrelated SPACs fit some gaps too): `holders` reads each candidate's record IN the gap (`via`), and only
+    today's ids there keep the history (identity._proven)."""
+    import bisect
+    runs = identity.current_runs(indexes, list(records), gap_days=HOLDER_MIN_DAYS)
+    life = {}
+    for t, doc in indexes.items():
+        spans = identity._own_spans(doc)
+        if spans:
+            life[t] = (spans[0][0], max(last for _f, last in spans))
+    starts = sorted((f, t) for t, (f, _l) in life.items())
+    firsts = [f for f, _t in starts]
+    out: Dict[str, List[str]] = {}
+    for t, run in sorted(runs.items()):
+        lo = bisect.bisect_left(firsts, run["last"] - 2 * 86400)     # QQQQ's first bar: QQQ's last day, 2004-11-30
+        hi = bisect.bisect_right(firsts, run["last"] + ROUND_TRIP_START_DAYS * 86400)
+        got = [x for _f, x in starts[lo:hi] if x != t
+               and run["first"] - ROUND_TRIP_END_DAYS * 86400 <= life[x][1] <= run["first"]]
+        if got:
+            out[t] = sorted(got)
+    return out
+
+
+def via_reads(holders: Dict[str, dict], trips: Dict[str, List[str]], read: Callable[[str, str], Optional[dict]],
+              back: Dict[str, str]) -> int:
+    """Adds `via` to each holder record with round-trip candidates: the vendor's records of up to three of them, as of
+    the middle of the gap (`back`: {symbol: the run's first day}), those with ids. Returns how many were read."""
+    n = 0
+    for t, xs in trips.items():
+        h = holders.get(t)
+        if h is None or t not in back:
+            continue
+        a, b = _dt.date.fromisoformat(h["asof"]), _dt.date.fromisoformat(back[t])
+        mid = (a + (b - a) / 2).isoformat()
+        got = []
+        for x in xs[:3]:
+            res = read(x, mid) or {}
+            n += 1
+            if res.get("cik") or res.get("composite_figi"):
+                got.append(dict(sym=x, asof=mid, **_ref(res)))
+        if got:
+            h["via"] = got
+    return n
+
+
 def needs_current(indexes: Dict[str, dict], records: Iterable[dict], candidates: Iterable[str]) -> List[str]:
     """The candidates with no events record at all: their CURRENT reference record is read too (`current`), the ids a
     prior holder is compared with (a noisy record carries its own)."""
@@ -318,7 +372,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not args.env:
             raise SystemExit("holders needs --env")
         cands = holder_candidates(indexes, records)
-        doc = holders_doc(cands, vendor_asof(_key(args.env)), today, current=needs_current(indexes, records, cands))
+        read = vendor_asof(_key(args.env))
+        doc = holders_doc(cands, read, today, current=needs_current(indexes, records, cands))
+        runs = identity.current_runs(indexes, records, gap_days=HOLDER_MIN_DAYS)
+        n_via = via_reads(doc["holders"], round_trips(indexes, records), read,
+                          {t: et_day(r["first"]) for t, r in runs.items()})
+        print(f"{n_via} round-trip record(s) read")
         out = args.out or identity.HOLDERS_FILE
         _write(out, doc, indent=1)
         print(f"{len(cands)} symbols asked, {len(doc['holders'])} answered -> {out}")
