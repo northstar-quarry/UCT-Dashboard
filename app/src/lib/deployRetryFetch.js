@@ -28,12 +28,21 @@
 //   * While a probe waits, window gets `uct:deploy-retry` events ({ detail: { active, url } }) for an optional, quiet
 //     indicator; nothing listens by default.
 // Off with localStorage 'uct.deployRetry.disabled' = '1'.
+//   * (2026-12-23, Lane CT) the FRONT DOOR's gap answer (502 + `X-Front-Gap`, after its hold ran out) carries
+//     `Retry-After`: the next try waits that long (capped at RETRY_AFTER_CAP_MS, plus a little jitter so members do not
+//     come back in lockstep) instead of the shorter jitter. And every gap answer this wrapper sees, on ANY same-origin
+//     path (live prices and bars fail fast through the door, so they are often the first to say it), is reported to
+//     lib/gapReadTimeout.js, so a read's own give-up timer knows a deploy is in progress and waits through it.
+
+import { noteFrontGap } from './gapReadTimeout'
 
 export const DEPLOY_BUDGET_MS = 45000
 export const NETWORK_BUDGET_MS = 6000
 export const MAX_ATTEMPTS = 10
 export const CLIENT_BACKOFF_MS = [400, 800, 1600, 3200, 5000]
 export const OPT_OUT_HEADER = 'X-No-Deploy-Retry'
+export const RETRY_AFTER_CAP_MS = 10_000
+export const RETRY_AFTER_JITTER_MS = 400
 const RETRY_STATUS = new Set([502, 503])
 const BARS_PATHS = ['/api/bars', '/api/hist/', '/api/seed/']
 
@@ -47,6 +56,14 @@ export function shouldRetryResponse(resp) {
   if (h && h.get && h.get('x-site-edge-retry')) return false
   if (resp.status === 503 && h && (h.get('retry-after') || h.get('x-bars-shed'))) return false
   return true
+}
+
+/** The front door's gap answer's `Retry-After`, in ms (capped), or 0 when the answer is not that or names no delay. */
+export function frontGapRetryAfterMs(resp) {
+  const h = resp && resp.headers
+  if (!resp || resp.status !== 502 || !h || !h.get || !h.get('x-front-gap')) return 0
+  const n = Number(h.get('retry-after'))
+  return Number.isFinite(n) && n > 0 ? Math.min(n * 1000, RETRY_AFTER_CAP_MS) : 0
 }
 
 function requestFacts(input, init, origin) {
@@ -123,7 +140,7 @@ function waitForProbe(p, signal) {
 export function makeRetryFetch(baseFetch, {
   origin, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), random = Math.random,
   deployBudgetMs = DEPLOY_BUDGET_MS, networkBudgetMs = NETWORK_BUDGET_MS, maxAttempts = MAX_ATTEMPTS,
-  emit = () => {}, disabled = () => false, isOffline = () => false, offline = null,
+  emit = () => {}, disabled = () => false, isOffline = () => false, offline = null, onFrontGap = () => {},
 } = {}) {
   let probe = null           // the page's one in-flight retrying request: Promise<void> that settles when it ends
 
@@ -136,7 +153,8 @@ export function makeRetryFetch(baseFetch, {
       for (let attempt = 1; ; attempt++) {
         const budget = err ? networkBudgetMs : deployBudgetMs
         const cap = CLIENT_BACKOFF_MS[Math.min(attempt - 1, CLIENT_BACKOFF_MS.length - 1)]
-        const delay = Math.floor(random() * cap)                       // full jitter
+        const ra = err ? 0 : frontGapRetryAfterMs(resp)                // the door said when: honour it
+        const delay = ra ? ra + Math.floor(random() * RETRY_AFTER_JITTER_MS) : Math.floor(random() * cap)   // full jitter
         if (attempt >= maxAttempts || isOffline() || now() - t0 + delay > budget
             || (facts.signal && facts.signal.aborted)) {
           if (err) throw err
@@ -164,8 +182,14 @@ export function makeRetryFetch(baseFetch, {
 
   return async function retryFetch(input, init) {
     const facts = disabled() ? null : requestFacts(input, init, origin)
+    const sameOrigin = !!(facts && facts.url.origin === origin)
     const [sendInput, sendInit] = stripOptOut(input, init)
-    const send = () => baseFetch(sendInput, sendInit)
+    const send = () => baseFetch(sendInput, sendInit).then((r) => {
+      if (sameOrigin && r && r.status === 502 && r.headers && r.headers.get && r.headers.get('x-front-gap')) {
+        try { onFrontGap() } catch { /* a reporter must never break a request */ }
+      }
+      return r
+    })
     if (!isRetryable(facts, origin)) return send()
     if (probe) {                                       // the page is riding out a failure: wait for the probe
       await waitForProbe(probe, facts.signal)
@@ -200,11 +224,13 @@ export function makeRetryFetch(baseFetch, {
   }
 }
 
-export function installDeployRetryFetch(win = typeof window !== 'undefined' ? window : undefined) {
+export function installDeployRetryFetch(win = typeof window !== 'undefined' ? window : undefined,
+  onFrontGap = () => noteFrontGap()) {
   if (!win || !win.fetch || win.fetch.__uctDeployRetry) return
   const base = win.fetch.bind(win)
   const wrapped = makeRetryFetch(base, {
     origin: win.location.origin,
+    onFrontGap,
     emit: (detail) => { try { win.dispatchEvent(new CustomEvent('uct:deploy-retry', { detail })) } catch { /* ignore */ } },
     disabled: () => { try { return win.localStorage.getItem('uct.deployRetry.disabled') === '1' } catch { return false } },
     isOffline: () => { try { return win.navigator && win.navigator.onLine === false } catch { return false } },

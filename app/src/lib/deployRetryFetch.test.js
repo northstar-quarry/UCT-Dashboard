@@ -2,7 +2,8 @@
 // one probe per page, 504, opt-out, the bars path).
 import { describe, it, expect, vi } from 'vitest'
 import { makeRetryFetch, shouldRetryResponse, isRetryable, installDeployRetryFetch, DEPLOY_BUDGET_MS,
-  NETWORK_BUDGET_MS, MAX_ATTEMPTS, CLIENT_BACKOFF_MS, OPT_OUT_HEADER } from './deployRetryFetch'
+  NETWORK_BUDGET_MS, MAX_ATTEMPTS, CLIENT_BACKOFF_MS, OPT_OUT_HEADER, RETRY_AFTER_CAP_MS, RETRY_AFTER_JITTER_MS,
+  frontGapRetryAfterMs } from './deployRetryFetch'
 
 const ORIGIN = 'https://uctintelligence.com'
 const res = (status, headers = {}) => new Response(`s${status}`, { status, headers })
@@ -270,5 +271,38 @@ describe('deployRetryFetch', () => {
     expect(shouldRetryResponse(res(502))).toBe(true)
     expect(shouldRetryResponse(res(504))).toBe(false)
     expect(isRetryable({ method: 'GET', url: new URL('/api/x', ORIGIN), accept: '', signal: null }, ORIGIN)).toBe(true)
+  })
+
+  // (2026-12-23, Lane CT) the front door's gap 502 says when to ask again, and every gap answer is reported so a read's
+  // own give-up timer (lib/gapReadTimeout.js) knows a deploy is in progress.
+  it('the front door\'s gap 502 + Retry-After: the next try waits that long (plus a little jitter), capped', async () => {
+    const gap = (ra) => res(502, { 'X-Front-Gap': '1', 'Retry-After': ra })
+    const c = clock()
+    const { base, calls } = scripted(gap('2'), res(200))
+    const r = await makeRetryFetch(base, { origin: ORIGIN, ...c, random: () => 0 })('/api/x')
+    expect(r.status).toBe(200)
+    expect(calls.length).toBe(2)
+    expect(c.sleeps).toEqual([2000])              // not the first jitter step's [0, 400)
+    const c2 = clock()
+    const s2 = scripted(gap('600'), res(200))
+    await makeRetryFetch(s2.base, { origin: ORIGIN, ...c2, random: () => 0.5 })('/api/x')
+    expect(c2.sleeps).toEqual([RETRY_AFTER_CAP_MS + RETRY_AFTER_JITTER_MS / 2])
+    expect(frontGapRetryAfterMs(res(502, { 'Retry-After': '2' }))).toBe(0)        // not the door's: no delay named
+    expect(frontGapRetryAfterMs(res(503, { 'X-Front-Gap': '1', 'Retry-After': '2' }))).toBe(0)
+  })
+
+  it('every same-origin gap answer is reported, on a path it does not retry too (bars fail fast through the door)', async () => {
+    const onFrontGap = vi.fn()
+    const gap = res(502, { 'X-Front-Gap': '1', 'Retry-After': '2' })
+    const { base } = scripted(gap)
+    const r = await make(base, { onFrontGap })('/api/bars?sym=SPY')
+    expect(r.status).toBe(502)
+    expect(onFrontGap).toHaveBeenCalledTimes(1)
+    const s2 = scripted(res(502, { 'X-UCT-App': '1' }), res(200))
+    await make(s2.base, { onFrontGap })('/api/x')                                   // the app's own 502: not a gap
+    expect(onFrontGap).toHaveBeenCalledTimes(1)
+    const s3 = scripted(res(502, { 'X-Front-Gap': '1' }))
+    await make(s3.base, { onFrontGap })('https://other.example.com/api/x')          // another origin's answer: ignored
+    expect(onFrontGap).toHaveBeenCalledTimes(1)
   })
 })
