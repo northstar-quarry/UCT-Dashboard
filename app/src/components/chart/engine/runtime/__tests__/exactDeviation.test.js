@@ -73,3 +73,14 @@ describe.each([120, 121, 122, 123, 124])('hist-check-%s, built-in by built-in', 
     ours.forEach((v, i) => (Number.isNaN(theirs[i]) ? expect(v).toBeNaN() : expect(Math.abs(v - theirs[i])).toBeLessThanOrEqual(2e-15 * Math.max(1, Math.abs(theirs[i])))))
   })
 })
+
+// The same readings off a value the run itself keeps, whose window the run holds bar by bar (`condHistory.js`).
+describe('hist-check-121 and -122 over a value the run keeps', () => {
+  it.each([[121, 'a6'], [121, 'a7'], [121, 'b5'], [121, 'b6'], [121, 'b7'], [121, 'e6'], [122, 'a4'], [122, 'a5'], [122, 'a6'], [122, 'a7'], [122, 'b2'], [122, 'b3']])('%s %s', (n, title) => {
+    const of = reading(n)
+    const lines = read(`tools/visual_conformance/probes/hist-check-${n}.pine`).split('\n')
+    const plot = lines.find((l) => l.startsWith('plot(') && l.includes(`"${title}"`)).replace('close', 'kept')
+    expect(plot).toContain('kept')
+    expect(apart(run([lines[0], lines[1], 'float kept = na', 'if close > 0', '    kept := close', plot].join('\n'), barsOf(of))[0], vendor(title, of))).toBe(0)
+  })
+})

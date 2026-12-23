@@ -700,10 +700,8 @@ const MAP_FNS = buildMapFns({ CollectionError })
  *     the result? (⭐ settled 2026-12-23 for the statistics, `hist-check-124`: left out);
  *   · `array.sort` over an `na` element (where does it land?) or over text (codepoint
  *     or locale order, and case?);
- *   · `array.join` of numbers (how a float is formatted), and with no separator (the
- *     entry names no default);
- *   · an unbiased estimate over one element (n − 1 = 0), a covariance of two arrays of
- *     different sizes, a percentile outside (0, 100], an `na` `biased`;
+ *   · `array.join` of whole numbers alone (`joinedElements`);
+ *   · a covariance of two arrays of different sizes, a percentile outside 0 to 100, an `na` `biased`;
  *   · `array.lastindexof` of `na` (only `indexof`'s answer is measured);
  *   · `array.every` / `array.some` of an EMPTY array, and in a script older than v6;
  *  (The three binary searches were here too until the UDT unit served them from their own
@@ -742,6 +740,32 @@ const divisorOf = (n, biased, what) => {
   if (biased) return n
   if (n < 2) throw unpinned(`${what} with \`biased = false\` over ${n} element${n === 1 ? '' : 's'} (n − 1 = 0)`)
   return n - 1
+}
+
+/** ⭐⭐ (2026-12-23) A number as `array.join` writes it, MEASURED (`hist-check-124`, `-125`): every digit of the double, always
+ *  a decimal (`2.0`), an exponent below 0.001 and from 10,000,000 up (`9.0E-4`, `1.0E7`), an `na` as `NaN`. It is not
+ *  `str.tostring`'s, which rounds to ten decimals and writes `2`. */
+const joinedNumber = (v) => {
+  if (Number.isNaN(v)) return 'NaN'
+  const size = Math.abs(v)
+  if (size === 0) return '0.0'
+  if (!Number.isFinite(v)) throw unpinned('array.join over an infinite value')
+  if (size >= 1e-3 && size < 1e7) return Number.isInteger(v) ? `${v}.0` : `${v}`
+  const [digits, power] = v.toExponential().split('e')
+  return `${digits.includes('.') ? digits : `${digits}.0`}E${Number(power)}`
+}
+/** ⛔ A list of whole numbers is written `1,2` when it is an `array<int>` and `1.0,2.0` when it is an `array<float>`, and a
+ *  run's numbers carry no such mark: one fraction in the list proves the second, and without it the join stops by name. */
+const joinedElements = (arr) => {
+  const numbers = arr.filter((v) => typeof v === 'number' && !Number.isNaN(v))
+  if (numbers.length && numbers.every(Number.isInteger)) {
+    throw unpinned('array.join over whole numbers (`1` in a list of ints, `1.0` in a list of floats: the run cannot tell which)')
+  }
+  return arr.map((v) => {
+    if (typeof v === 'string') return v
+    if (typeof v !== 'number') throw unpinned('array.join over an element that is neither a text nor a number')
+    return joinedNumber(v)
+  })
 }
 
 /** ⭐⭐ (2026-12-23) `array.variance` / `array.stdev`, MEASURED: an `na` is left out, whole numbers give their fraction
@@ -852,12 +876,9 @@ const W6T5_MEMBERS = {
   'array.join': {
     args: ['array', 'string'], returns: 'string', minArgs: 1, maxArgs: 2,
     fn: (a, budget) => {
-      if (a.length < 2) throw unpinned('array.join with no separator (the entry names no default)')
       budget.charge('ARRAY_OPERATIONS', a[0].length)
-      for (const v of a[0]) {
-        if (typeof v !== 'string') throw unpinned('array.join over a non-text element (how a number is formatted)')
-      }
-      return a[0].join(a[1])
+      // ⭐ (2026-12-23) no separator writes the elements side by side (`hist-check-124`)
+      return joinedElements(a[0]).join(a.length < 2 ? '' : a[1])
     },
   },
   'array.variance': {

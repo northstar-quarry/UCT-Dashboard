@@ -267,17 +267,17 @@
    "id": "BI-3",
    "mutant": "the exponential average in its old form",
    "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "smoothStepOf((prev, v, n, k) => prev + k * (v - prev), true)",
-   "to": "smoothStepOf((prev, v, n, k) => prev * (1 - k) + v * k, true)",
+   "from": "smoothStepOf((prev, v, n, k) => prev + k * (v - prev))",
+   "to": "smoothStepOf((prev, v, n, k) => prev * (1 - k) + v * k)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
    "expectRed": "a7"
   },
   {
    "id": "BI-4",
-   "mutant": "the exponential average starts from the running sum",
+   "mutant": "the exponential average's seed forgets its sum's remainder",
    "file": "app/src/components/chart/engine/ast/interpret.js",
-   "from": "prev + k * (v - prev), true)",
-   "to": "prev + k * (v - prev))",
+   "from": ": (st[o + 2] + st[o + 3]) / n",
+   "to": ": st[o + 2] / n",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/exactDeviation.test.js",
    "expectRed": "c8"
   },
@@ -376,9 +376,27 @@
    "mutant": "the server's money flow adds plainly",
    "file": "api/services/ast_interpret.py",
    "from": "pmf = _exact_sum(up, i - period + 1, i)",
-   "to": "pmf = sum(up[i - period + 1:i + 1])",
+   "to": "pmf = __import__('functools').reduce(lambda a, b: a + b, up[i - period + 1:i + 1])",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_interpret.py -k built_ins_are",
    "expectRed": "test_the_built_ins_are_tradingviews_to_the_last_digit"
+  },
+  {
+   "id": "JN-1",
+   "mutant": "a joined number has no decimal",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "Number.isInteger(v) ? `${v}.0` : `${v}`",
+   "to": "`${v}`",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w6ArrayMembers.test.js",
+   "expectRed": "2.0, -3.0"
+  },
+  {
+   "id": "JN-2",
+   "mutant": "whole numbers alone are joined as floats",
+   "file": "app/src/components/chart/engine/runtime/collections.js",
+   "from": "numbers.length && numbers.every(Number.isInteger)",
+   "to": "false",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w6ArrayMembers.test.js",
+   "expectRed": "whole numbers alone stop"
   }
  ]
 }

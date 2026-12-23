@@ -108,9 +108,25 @@ describe('⭐ array.join — "concatenating all the elements of an array, separa
     expect(len).toEqual(per((_, i) => (i % 2 === 0 ? 4 : 3) + 2 + 1 + 2 + 2))
     expect(eq).toEqual(per(() => 1))
   })
-  it('⛔ numbers stop by name (how a float is formatted is W6-A1), and so does a missing separator', () => {
-    expect(() => runPine('a = array.from(close, open)\nplot(str.length(array.join(a, ",")))')).toThrow(/array\.join over a non-text element.*W6-A1/)
-    expect(() => runPine('a = array.from("a", "b")\nplot(str.length(array.join(a)))')).toThrow(/array\.join with no separator.*W6-A1/)
+  // `hist-check-124` and `-125`, TradingView's own labels (125's row 4 leaves out a literal of 17 digits it reads as 0.3)
+  const said = [
+    ['3.1, na, 1.2, 7.7, 2.4', '|', '3.1|NaN|1.2|7.7|2.4'],
+    ['1.23456789, 100000000.5, 0.0000012', ' ', '1.23456789 1.000000005E8 1.2E-6'],
+    ['2.0, -3.0, 0.0, 100.0, 0.5', ',', '2.0,-3.0,0.0,100.0,0.5'],
+    ['10000000.0, 9999999.0, 123456789.0, 12345678.5, 1000000000000.0', ',', '1.0E7,9999999.0,1.23456789E8,1.23456785E7,1.0E12'],
+    ['0.001, 0.0009, 0.00012345, 0.1', ',', '0.001,9.0E-4,1.2345E-4,0.1'],
+    ['1 / 3, 2 / 3, 1.0 / 3, 10 / 4, 7.0 / 2', ',', '0.3333333333333333,0.6666666666666666,0.3333333333333333,2.5,3.5'],
+    ['-0.0, 1e21, 1.5e-10', ',', '0.0,1.0E21,1.5E-10'],
+  ]
+  it.each(said)('%s', (list, by, text) => {
+    expect(runPine(`a = array.from(${list})\nplot(a.join("${by}") == "${text}" ? 1 : 0)`)[0]).toEqual(per(() => 1))
+  })
+  it('a list of `na`s, and no separator', () => {
+    expect(runPine('a = array.new<float>(3, na)\nplot(a.join(",") == "NaN,NaN,NaN" ? 1 : 0)')[0]).toEqual(per(() => 1))
+    expect(runPine('a = array.from(3.3, 1.1, 9.7)\nplot(a.join() == "3.31.19.7" ? 1 : 0)')[0]).toEqual(per(() => 1))
+  })
+  it('⛔ whole numbers alone stop by name: `1` in a list of ints, `1.0` in a list of floats', () => {
+    expect(() => runPine('a = array.from(1, 2)\nplot(str.length(array.join(a, ",")))')).toThrow(/array\.join over whole numbers.*W6-A1/)
   })
 })
 
