@@ -122,6 +122,10 @@ def describe(*, source: Any = None, alert: Optional[dict] = None, sym: Any = Non
         return None
 
 
+#: Bell row types whose `data.research_url` is the exact chart a View chart button opens.
+_EXACT_CHART_SOURCES = ("price_alert", "price_alert_expired")
+
+
 def for_bell_row(row: Any) -> Optional[dict]:
     """The buttons of one bell row, for the DESKTOP app (uct-desktop capability `notification-actions`), or None.
 
@@ -130,6 +134,8 @@ def for_bell_row(row: Any) -> Optional[dict]:
     draws for the same alert. It is `describe` fed from the row, with exactly the inputs the fire sites pass it
     (`watchlist_alert_service`): the row is the `alert`, its `type` the source, its `data.symbol` the ticker, its
     `data` the data, and a price alert's `data.research_url` (its exact chart, `/charts?sym=..&alert=<id>`) the chart.
+    An expired price alert's notice (`watchlist_alert_service.expiry_notice`, Lane R1) gets the same View chart +
+    Dismiss, on phones and the desktop alike; it is quiet (no push, no toast), so these serve the row, not a banner.
     One rule, one authority: a change to `describe` reaches the phones and the desktop together.
     Never raises: the feed must load with or without its buttons."""
     try:
@@ -137,7 +143,9 @@ def for_bell_row(row: Any) -> Optional[dict]:
             return None
         d = row.get("data") if isinstance(row.get("data"), dict) else {}
         source = row.get("type")
-        chart = d.get("research_url") if source == "price_alert" else None
+        # A price alert's row, and an expired price alert's notice (Lane R1), name their exact chart: the alert's own
+        # card on it (`/charts?sym=..&alert=<id>`), where the expired one is renewed. Neither can be snoozed.
+        chart = d.get("research_url") if source in _EXACT_CHART_SOURCES else None
         return describe(source=source, alert=row, sym=d.get("symbol"), data=d, chart=chart)
     except Exception as e:  # noqa: BLE001 -- the feed matters more than its buttons
         _logger.warning("alert actions: could not describe a bell row (%s)", type(e).__name__)
@@ -163,6 +171,28 @@ def clean(actions: Any) -> Optional[dict]:
     elif category == CATEGORY_SNOOZE:
         out["category"] = CATEGORY_ALERT  # no target, no Snooze button
     return out
+
+
+def symbol_of(actions: Any) -> Optional[str]:
+    """The one ticker a notification with buttons is about (its View chart path's `sym`), or None. Lane RN threads
+    those notifications by symbol and draws that symbol's small chart on them: a notification earns both by being
+    about ONE real ticker, which is exactly what `describe` already decided when it gave it a chart button."""
+    acts = clean(actions)
+    if not acts:
+        return None
+    try:
+        from urllib.parse import parse_qs, urlsplit
+        sym = (parse_qs(urlsplit(acts["chart"]).query).get("sym") or [None])[0]
+    except Exception:  # noqa: BLE001
+        return None
+    sym = str(sym or "").strip().upper()
+    return sym if re.match(r"^[A-Z0-9^][A-Z0-9.\-^:]{0,19}$", sym) else None
+
+
+def thread_of(actions: Any) -> Optional[str]:
+    """`sym:NVDA` for a notification about one ticker (iPhone `thread-id`, Android group), else None (the category)."""
+    sym = symbol_of(actions)
+    return f"sym:{sym}" if sym else None
 
 
 def device_draws_buttons(device: Optional[dict]) -> bool:
@@ -191,6 +221,18 @@ def _mark_read(alert_id: Optional[str], user_id: str) -> bool:
         return False
 
 
+def _sync_other_phones(user_id: str, read: bool) -> None:
+    """A Dismiss on one phone (or the desktop toast) read a bell row: the member's other phones' badges follow
+    (lane RN). The phone that pressed it sets its own badge from this call's `unread`. Never raises."""
+    if not read:
+        return
+    try:
+        from api.services import app_push
+        app_push.sync_badge(user_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def perform(user: dict, *, action: Any, alert_id: Any = None, target: Any = None,
             minutes: Any = None) -> dict[str, Any]:
     """Run one notification button for `user`. Raises ActionError(400 / 404).
@@ -215,6 +257,7 @@ def perform(user: dict, *, action: Any, alert_id: Any = None, target: Any = None
         if aid is None:
             raise ActionError(400, "dismiss needs alert_id")
         read = _mark_read(aid, uid)
+        _sync_other_phones(uid, read)
         return {"ok": True, "read": read, "unread": _unread(uid)}
 
     if action == "snooze":
@@ -233,6 +276,7 @@ def perform(user: dict, *, action: Any, alert_id: Any = None, target: Any = None
         except ValueError as e:
             raise ActionError(400, str(e)) from e
         read = _mark_read(aid, uid)
+        _sync_other_phones(uid, read)
         return {"ok": True, "read": read, "snooze_until": out.get("snooze_until"), "unread": _unread(uid)}
 
     raise ActionError(400, "action must be dismiss or snooze")

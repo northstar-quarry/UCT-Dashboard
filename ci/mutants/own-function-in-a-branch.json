@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "A script's own function called in an if or a ?: keeps the history of its own runs, only where captured.",
+ "about": "A script's own function called in an if or a ?: keeps the history of its own runs, only where captured. (OF11 deleted 2026-12-22: engine 133 serves a function that branches inside and keeps history, on hist-check-1 to -18, so the guard it removed is gone; `ci/mutants/per-run-133.json` holds the rule that replaced it.) OF6 left at engine 135: an own function on the right of a v6 `and` / `or` is captured (`hist-check-13`) and served.",
  "mutants": [
   {
    "id": "OF1",
@@ -24,8 +24,8 @@
    "id": "OF3",
    "mutant": "the drawing build still refuses every such function",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (!ownFunctionRuns(node.name)) conditionalHistoryGuard(",
-   "to": "conditionalHistoryGuard(",
+   "from": "if (fnArmHistory(name) && !(ownFunctionRuns(name) || perRunFnServable(n, scope))) return false",
+   "to": "if (fnArmHistory(name)) return false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
    "expectRed": "vw-cond-own-function"
   },
@@ -46,15 +46,6 @@
    "to": "ownMarkOf(fn).proven && ",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js",
    "expectRed": "never a wrong value"
-  },
-  {
-   "id": "OF6",
-   "mutant": "an own function on the right of a v6 `and` runs per call site (not captured)",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "fnArmHistory(name) && (n.inShortCircuit === true || ",
-   "to": "fnArmHistory(name) && (",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/conditionalReviewFollowups.test.js",
-   "expectRed": "right of v6"
   },
   {
    "id": "OF7",
@@ -91,15 +82,6 @@
    "to": "OWN_FN_WRONG.has(v) ||",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/conditionalReviewFollowups.test.js",
    "expectRed": "uncaptured built-in (barssince, valuewhen) is refused"
-  },
-  {
-   "id": "OF11",
-   "mutant": "a function that branches inside and keeps history is served in an if block",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": " || (ownMarkOf(fn).branchy && (fnAnyHistory(fn) || fn.persistCount > 0))",
-   "to": "",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/conditionalReviewFollowups.test.js",
-   "expectRed": "branches inside and keeps history"
   }
  ]
 }

@@ -47,8 +47,8 @@
     "`substituted` {sha256: [names]} for the member door to disclose. No such record exists yet.",
     "",
     "RS RATING L8 (2026-11-15): RUN-HALF OBJECT EVIDENCE, FROM THESE SAME RECORDS. A host document whose",
-    "run half draws what the host draws none of (run-half:no-comparable-objects) is drawn only on recorded",
-    "evidence: a capture entry may carry `objectsV2: \"MATCH\"` (or the grade it got), the objects-v2 grade",
+    "run half draws what the host draws none of was drawn only on recorded evidence until 2026-12-23 (the",
+    "browser draws it now: engine/runHalfObjectRail.js); the evidence stays recorded: a capture entry may carry `objectsV2: \"MATCH\"` (or the grade it got), the objects-v2 grade",
     "of the RUN's drawings in docs/pine/vendor-harness/runtime-on/verdicts.json (tests/",
     "test_pine_run_half_evidence.py holds every such claim to that file). For each SERVED record those",
     "entries are served by /api/user-definitions/runtime-kill as `run_half_evidence` (absent when none)",
@@ -585,6 +585,16 @@
         {"capture": "wyckoff-accumulation-distribution-spy-1d-2026-10-02", "script": "Wyckoff Accumulation Distribution", "community": true, "verdict": "MATCH", "runtimePane": "on"}
       ],
       "note": "the array namespace (array.*, array<T>, x[] types, built-ins that return an array), drawn by the run and graded MATCH (WS-I Part 2 review C1). Evidence: the runtime-on harness verdicts of 2026-11-13 at 5885720335 (VENDOR_HARNESS_RUNTIME_ON=1; docs/pine/vendor-harness/runtime-on/verdicts.json is that run), each capture drawn by the runtime lane (capabilityAdmission.measure.test.js CAPADMIT_MODE=lanes)."
+    },
+    "collections:matrix": {
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 133, "rowSha256": "002e7e832e85875a7ab9526f8642fac3e3f2f3388f8e6cecc4c5d56855b37e9a"},
+      "evidence": [
+        {"capture": "one-sided-gaussian-support-resistance-rate-loxx-rddt-1d-2026-11-14", "script": "OSGSRR [Loxx]", "community": true, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "grid-1-rddt-1d-2026-12-22", "script": "Grid Check 1", "community": false, "verdict": "MATCH", "runtimePane": "on"}
+      ],
+      "note": "matrix.new and every `matrix.*` operation, and `for row in m` / `for [i, row] in m`, drawn by the run and graded MATCH on TradingView captures of a community script and of our own check (its file's name; the id inside it says grid-1): docs/pine/evidence/2026-12-22-matrix-grids. What TradingView was not read for still stops by name (runtime/matrices.js, header)."
     },
     "switch": {
       "status": "conformant",

@@ -111,7 +111,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 13px;
 }
 
@@ -210,6 +210,5 @@
   color: #f8f7f3;
 }
 :global([data-jboard-part]) .stat {
-  background: rgba(248, 247, 243, 0.035);
-  border-color: transparent;
+  background: transparent;
 }

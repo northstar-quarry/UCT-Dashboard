@@ -631,7 +631,7 @@ export function snapshotCommand(kind, params) {
       // The insert, and final review M-2's writability check, run in the module the fetch loads (first-open
       // bytes). `pos` is read when it runs, so anything typed meanwhile is mapped through.
       // Review N-2: a throw inside the insert says the failed sentence (it replaces the busy toast, never strands it).
-      const landed = await widgetsFetch().then((m) => withInsertDoor(via, () => m.landSnapshot(editor, kind.id, { ...res.payload, ...params }, () => pos, kind.title)),
+      const landed = await widgetsFetch().then((m) => withInsertDoor(via, () => m.landSnapshot(editor, kind.as || kind.id, { ...res.payload, ...params }, () => pos, kind.title)),
         lost).catch(() => ({ ok: false, message: failed }))
       // Review m-3: the insert's chunk lost while offline is said as offline (lost() names no sentence for it).
       if (landed.reason) landed.message = offline
@@ -1023,14 +1023,10 @@ export function widgetItems(query) {
             ? 'Insert a chart anchored at that date'
             : 'Insert a frozen chart snapshot',
           command: ({ editor, range }) => {
-            // settings: the user's RESOLVED own-chart blob, stamped into
-            // editor storage by NoteEditorPage — frozen at insert so a March
-            // embed never repaints when the user re-themes in April. Node
-            // payload comes from chartInsertNodes — ONE builder shared with
-            // the widget palette, never a second hand-written copy.
-            const settings = editor.storage?.uctJournalWidgets?.chartSettings
+            // Node payload comes from chartInsertNodes — ONE builder shared with the widget palette, never a second
+            // hand-written copy. The look is the member's main chart, drawn live, so nothing about it is stored here.
             editor.chain().focus().deleteRange(range)
-              .insertContent(chartInsertNodes('chart', args, settings))
+              .insertContent(chartInsertNodes('chart', args))
               .caretAfterWidgetEmbed()
               .run()
           },
@@ -1067,9 +1063,8 @@ export function widgetItems(query) {
         title: `MTF stack — ${args.symbol} · ${args.tfs.map(tfText).join(' / ')}${args.day ? ` @ ${fmtDayTitle(args.day)}` : ''}`,
         description: args.day ? 'Three charts, top-down, anchored at that date' : 'Three frozen charts, top-down',
         command: ({ editor, range }) => {
-          const settings = editor.storage?.uctJournalWidgets?.chartSettings
           editor.chain().focus().deleteRange(range)
-            .insertContent(chartInsertNodes('mtf', args, settings))
+            .insertContent(chartInsertNodes('mtf', args))
             .caretAfterWidgetEmbed()
             .run()
         },
@@ -1096,9 +1091,8 @@ export function widgetItems(query) {
         title: `Before / after — ${args.symbol} @ ${fmtDayTitle(args.day)}${tfSuffix}`,
         description: `Two half-width ${args.tf === 'D' ? 'dailies' : `${tfText(args.tf)} charts`}: window ending that day vs now`,
         command: ({ editor, range }) => {
-          const settings = editor.storage?.uctJournalWidgets?.chartSettings
           editor.chain().focus().deleteRange(range)
-            .insertContent(chartInsertNodes('compare', args, settings))
+            .insertContent(chartInsertNodes('compare', args))
             .caretAfterWidgetEmbed()
             .run()
         },
@@ -1147,7 +1141,6 @@ function vsItems(rest) {
     title: `Versus — ${args.symbol} vs ${VS_KEYWORD_TITLE[bench] || bench}${at}${tfSuffix}`,
     description: 'Two half-width charts frozen at the same moment',
     command: async ({ editor, range }) => {
-      const settings = editor.storage?.uctJournalWidgets?.chartSettings
       editor.chain().focus().deleteRange(range).run()
       let benchmark = bench
       let label = null
@@ -1176,7 +1169,7 @@ function vsItems(rest) {
         }
       }
       editor.chain().focus()
-        .insertContent(chartInsertNodes('vs', { ...args, benchmark, label }, settings))
+        .insertContent(chartInsertNodes('vs', { ...args, benchmark, label }))
         .caretAfterWidgetEmbed()
         .run()
     },

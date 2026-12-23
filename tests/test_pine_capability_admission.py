@@ -50,10 +50,12 @@ USER = "u-capadmit"
 #: ⭐ THE CASE THIS SLICE EXISTS FOR: the graded ADX script with one comment line added, as a
 #: member's own copy would be. Same capabilities, a different sha256, so the allowlist misses it.
 MEMBER_COPY = ADX["compute"]["source"] + "\n// my own copy\n"
-#: A script using a capability the committed registry does NOT admit (`collections:matrix`: no
-#: runtime-drawn MATCH capture). It was `switch` until U3 admitted switch, then `udt` until U3b did.
-UNADMITTED_CAP = "collections:matrix"
-UNADMITTED_SCRIPT = ("//@version=5\nindicator('u')\nm = matrix.new<float>(2, 2, close)\n"
+#: A script using a capability the committed registry does NOT admit (`obj:polyline`: no
+#: runtime-drawn MATCH capture). It was `switch` until U3 admitted switch, then `udt` until U3b did, then
+#: `collections:matrix` until its readings came (2026-12-22).
+UNADMITTED_CAP = "obj:polyline"
+UNADMITTED_SCRIPT = ("//@version=5\nindicator('u')\nvar polyline p = na\n"
+                     "p := polyline.new(array.from(chart.point.from_index(0, low), chart.point.from_index(1, high)))\n"
                      "plot(close)\n")
 
 
@@ -136,7 +138,13 @@ def test_the_member_copy_misses_the_allowlist_and_uses_only_admitted_capabilitie
 
 
 def test_the_committed_admitted_set_is_the_evidence_supported_one():
-    assert rt.admitted_capabilities()["admitted"] == sorted([
+    # (engine 143) a promoted library whose every construct is admitted needs no row of its own here: the names below are
+    # this registry's, and anything else admitted is a promoted library (tests/test_pine_library_pinning.py holds each).
+    registry = json.loads((ROOT / "api/data/pine_runtime_allowlist.json").read_text(encoding="utf-8"))["capabilities"]
+    promoted = json.loads((ROOT / "tools/pine_library/promotion_allowlist.json").read_text(encoding="utf-8"))["promote"]
+    admitted = rt.admitted_capabilities()["admitted"]
+    assert {c for c in admitted if c not in registry} <= {"library:" + r["path"] for r in promoted}
+    assert [c for c in admitted if c in registry] == sorted([
         "core", "reassign", "ternary", "if-block", "var", "fn-single", "fn-multi", "for",
         "compound-assign", "history-expr", "tuple-destructure",
         # U1 (2026-11-15): object families on objects v2 runtime-on MATCH with records paired;
@@ -153,8 +161,10 @@ def test_the_committed_admitted_set_is_the_evidence_supported_one():
         "method-def",
         # coordinator rulings 2026-11-13: the one evidence rule, no exceptions in either direction;
         # distinct script families, at least one community script (generics: probes only, out);
-        # the array namespace on its own evidence (matrix and map have none)
+        # the array namespace on its own evidence
         "while", "typed-array", "method-call", "collections:array",
+        # matrices (2026-12-22): OSGSRR [Loxx] (community) and our Grid Check 1, both MATCH at engine 133
+        "collections:matrix",
         # COND-TA (U2, engine 58, 2026-11-15): conditional ta.* is exact-or-refused-by-name on the
         # runtime lane; 7 captures / 4 community scripts (`ast/condTaLanes.test.js` for the machinery)
         "conditional-ta",
@@ -322,20 +332,26 @@ def test_C3_an_id_outside_the_vocabulary_counts_missing(tmp_path, monkeypatch, o
         rt._reset_capability_cache(persisted=True)
 
 
-def test_C1_a_matrix_or_map_script_is_withheld(on, monkeypatch):
-    """The collection namespaces are admitted on their own evidence: matrix and map have none."""
+def test_C1_a_matrix_script_is_admitted_and_a_map_script_is_withheld_by_name(on, monkeypatch):
+    """The collection namespaces are admitted on their own evidence. Matrix since 2026-12-22; map has no COMMITTED community
+    capture yet (swiftedge MATCHes and is held by its licence), so a script with a map is withheld by name."""
     # fresh detector runs back to back: this rail is admission POLICY, not the duty cycle (the GATE
     # rails test the cool-down). Without this the 2nd run can land inside the 1st one's cool-down
     # (2 x its run time, no floor) and answer pending: red on every Linux runner, green on Windows.
     monkeypatch.setattr(rt, "DETECTOR_DUTY_CYCLE", 1.0)
-    for body, cap in (("m = matrix.new<float>(2, 2)\n", "collections:matrix"),
-                      ("var mp = map.new<string, float>()\n", "collections:map")):
-        ok, missing = rt.capability_admitted(MEMBER_COPY + body)
-        assert not ok and cap in missing, (cap, missing)
+    assert rt.capability_admitted(MEMBER_COPY + "m = matrix.new<float>(2, 2)\n") == (True, [])
+    assert rt.capability_admitted(MEMBER_COPY + "var mp = map.new<string, float>()\n") == (False, ["collections:map"])
     gauss = (ROOT / "corpus" / "committed").glob("one-sided-gaussian-support-resistance-rate-loxx__*.pine")
-    src = next(gauss).read_text(encoding="utf-8")
-    ok, missing = rt.capability_admitted(src)
-    assert not ok and "collections:matrix" in missing
+    assert rt.capability_admitted(next(gauss).read_text(encoding="utf-8")) == (True, [])
+
+
+def test_C1_CONTROL_a_matrix_script_is_withheld_by_a_row_that_is_not_admitted(tmp_path, monkeypatch, on):
+    def drop(doc):
+        doc["capabilities"]["collections:matrix"]["admitted"] = False
+        return doc
+    _registry_file(tmp_path, monkeypatch, drop)
+    ok, missing = rt.capability_admitted(MEMBER_COPY + "m = matrix.new<float>(2, 2)\n")
+    assert not ok and missing == ["collections:matrix"]
 
 
 def test_A2_an_unreadable_source_withholds(on):
@@ -623,7 +639,8 @@ def test_G6_the_admitted_set_names_it_history_only(tmp_path, monkeypatch):
     _with_realtime_row(tmp_path, monkeypatch, scope="closed-bar-history")
     rep = rt.admitted_capabilities()
     # (2026-11-19) request-other is admitted for closed-bar history too (admit:request-other, G6)
-    assert "realtime-state" in rep["admitted"] and rep["historyOnly"] == ["realtime-state", "request-events", "request-financial", "request-other"]
+    # (engine 143) and so is a library whose code uses one of them
+    assert "realtime-state" in rep["admitted"] and [c for c in rep["historyOnly"] if not c.startswith("library:")] == ["realtime-state", "request-events", "request-financial", "request-other"]
 
 
 def test_G6_the_door_answers_history_only_for_a_script_that_reads_bar_state(tmp_path, monkeypatch, store, on):
@@ -707,7 +724,11 @@ def test_G6_varip_without_the_scope_the_door_withholds_it(tmp_path, monkeypatch,
 # ═══ A8 — every evidence id is a real capture graded MATCH, drawn by the run ═══
 
 def _verdicts():
-    return {r["id"]: r for r in json.loads(VERDICTS_RT.read_text(encoding="utf-8"))["results"]}
+    """Rows by capture id, and by the fixture's file name where the two differ (`grid-check-1-...` holds id `grid-1-...`):
+    evidence names the file, which test_pine_runtime_switch_on.py opens."""
+    rows = json.loads(VERDICTS_RT.read_text(encoding="utf-8"))["results"]
+    by_id = {r["id"]: r for r in rows}
+    return {**by_id, **{stem: r for r in rows if (stem := Path(r["file"]).stem) not in by_id}}
 
 
 def _phantoms(registry: dict) -> list:
@@ -1185,7 +1206,9 @@ DRAW1_KILLED_SLUGS = {"heat-map-seasons", "htf-candle-footprint-cartel-console",
                       "vw-tf-format-number-patterns", "vw-tf-tick-format-idiom", "vw-tf-tick-format-idiom-v4",
                       "vw-tf-tostring-built-fmt",
                       # E105 (2026-11-28): a table script its minute request no longer refuses at the door
-                      "advanced-custom-multi-ma-signals-emasmavwmavwap"}
+                      "advanced-custom-multi-ma-signals-emasmavwmavwap",
+                      # engine 138: the run draws it; one colour hangs on the day of `timenow`
+                      "mtf-key-levels-support-and-resistance"}
 
 
 #: The contraction-box-doji-lines kill (DRAW-1: SPY daily held one line more than TradingView, 205 vs 204 and 201 vs
@@ -1340,7 +1363,8 @@ def test_DRAW1_every_newly_admitted_object_script_with_a_DIVERGE_capture_is_kill
 #: kill, MEASURED on the committed snapshots: our own probe only (its capture -spy-1d-2026-11-16 re-grades MATCH runtime-on
 #: at engine 93; production stays DIVERGE, refused by name on the host lane). A community script here is a member-served
 #: change and needs its own ruling.
-DRAW1_HOST_EXEMPT_SLUGS = {"vw-w3-loop-helper-text"}
+#: Engine 135 adds vw-w3-str-repeat-length on the same terms (runtime-on MATCH, production refused by name on the host lane).
+DRAW1_HOST_EXEMPT_SLUGS = {"vw-w3-loop-helper-text", "vw-w3-str-repeat-length"}
 
 
 def test_DRAW1_a_host_listed_source_the_runtime_lane_draws_MATCH_is_not_a_kill():
@@ -1373,7 +1397,11 @@ REQUEST_OTHER_KILLED_SLUGS = {"artemis-oscillator-pro", "average-day-range-adr-p
                               # engine 92 follow-up (coordinator ruling 2026-11-21, C)
                               "vw-req-w-closure-day",
                               # E105 (2026-11-28): the per-chart minute read lets these through the door; each grades DIVERGE
-                              "advanced-custom-multi-ma-signals-emasmavwmavwap", "vw-request-htf-alignment"}
+                              "advanced-custom-multi-ma-signals-emasmavwmavwap", "vw-request-htf-alignment",
+                              # engine 135: the run draws it; it reads a week and a month still forming
+                              "vw-request-htf-forming",
+                              # engine 138: the run draws it; one colour hangs on the day of `timenow`
+                              "mtf-key-levels-support-and-resistance"}
 #: ⭐ T4 B2 (engine 95, e95): `vold-market-breadth` left this set, not the kill list. It reads a `USI:` spelling, so the
 #: detector (v4) declares `request-breadth` beside `request-other`, and `request-breadth` is pending: `request-other` alone no
 #: longer admits it, so the scan above cannot name it. Its kill stays (api/data/pine_runtime_killlist.json): the day
@@ -1519,9 +1547,9 @@ def test_the_import_rule_is_one_rule_for_the_server_and_the_census():
     assert rt.capability_admitted(src) == (True, [])
     assert ca.admission_row(src, admitted)["admitted"] is True
     # CONTROL: a version with no row of its own leaves `import` (and that version) missing on both
-    other = src.replace("import TradingView/ta/7", "import TradingView/ta/9")
-    assert rt.missing_capabilities(pc.capabilities_of(other), admitted) == ["import", "library:TradingView/ta/9"]
-    assert ca.admission_row(other, admitted)["missing"] == ["import", "library:TradingView/ta/9"]
+    other = src.replace("import TradingView/ta/7", "import TradingView/ta/999")
+    assert rt.missing_capabilities(pc.capabilities_of(other), admitted) == ["import", "library:TradingView/ta/999"]
+    assert ca.admission_row(other, admitted)["missing"] == ["import", "library:TradingView/ta/999"]
 
 
 def test_A8_a_library_rows_evidence_was_graded_with_that_version(monkeypatch):

@@ -72,6 +72,11 @@
 .row:hover {
   background: var(--bg-hover);
 }
+/* The row the board's chart is showing (lib/boardChart.js). */
+.row[data-on-chart] {
+  background: var(--bg-hover);
+  box-shadow: inset 2px 0 0 var(--ut-gold);
+}
 
 .td {
   padding: 9px 12px;
@@ -150,13 +155,13 @@
 }
 
 .actionBtnDanger {
-  color: var(--loss);
+  color: var(--error);
   border-color: var(--loss-border);
 }
 
 .actionBtnDanger:hover:not(:disabled) {
   background: var(--loss-bg);
-  color: var(--loss);
+  color: var(--error);
 }
 
 .empty {
@@ -319,6 +324,6 @@
 }
 
 .cardBtnDanger {
-  color: var(--loss, #ef4444);
+  color: var(--error, #ef4444);
   border-color: rgba(239, 68, 68, 0.35);
 }

@@ -44,9 +44,39 @@ _FOREGROUND = frozenset({"tape", "capture"})     # served up to the whole daily 
 _CAPTURE_TIMEOUT_S = 20.0                        # a member is waiting on this one
 WEB_DAILY_USD = 1.0                              # this service's share of the $3 a day the owner approved
 
+
+
+class SharedBudget(socialdata.Budget):
+    """One day's spend counted by several processes: web's leader and its jobs process both buy tweets (2026-12-23).
+    The base class reads its file once a day, so each would keep its own total and write it over the other's. Here
+    every look reads the file again, and an addition holds an OS lock across the read and the write."""
+
+    def _roll(self, now: float) -> None:
+        day, usd = self._day, self._usd
+        self._day = ""                                       # never answer from memory alone
+        super()._roll(now)
+        if self._day == day:
+            self._usd = max(self._usd, usd)                  # an unreadable file never lowers the day
+
+    def note(self, items: int, now: float | None = None) -> float:
+        if not self.path:
+            return super().note(items, now)
+        try:
+            lock = open(f"{self.path}.lock", "a+")
+        except OSError:
+            return super().note(items, now)
+        with lock:                                           # closing it releases the lock
+            try:
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            except (ImportError, OSError):                   # a Windows dev box: the threading lock alone
+                pass
+            return super().note(items, now)
+
+
 _data_dir = os.environ.get("DATA_DIR", "/data")
-socialdata.configure(WEB_DAILY_USD, os.path.join(_data_dir, "socialdata_spend.json")
-                     if os.path.isdir(_data_dir) else None)
+socialdata.BUDGET = SharedBudget(float(os.environ.get("SOCIALDATA_DAILY_USD") or WEB_DAILY_USD),
+                                 os.path.join(_data_dir, "socialdata_spend.json") if os.path.isdir(_data_dir) else None)
 
 
 def piece_live(piece: str) -> bool:
@@ -60,6 +90,13 @@ def piece_live(piece: str) -> bool:
         return piece in LIVE_PIECES
     chosen = {p.strip().lower() for p in raw.split(",")}
     return "all" in chosen or piece in chosen
+
+
+def polling_enabled() -> bool:
+    """Should the tweet poll jobs be registered? The old vendor's switch decides when it is set, SocialData's key when
+    it is not."""
+    flag = (os.environ.get("TWITTERAPI_IO_ENABLED") or "").strip().lower()
+    return flag in ("1", "true", "yes") if flag else piece_live("tape")
 
 
 def vendor_get(path: str, params: dict, piece: str, timeout: Optional[float] = None):
@@ -176,6 +213,37 @@ def get_user_last_tweets(handle: str, since_id: Optional[str] = None) -> list[di
     raw_tweets = _extract_tweets(body)
     return [_normalize_tweet(t, fallback_handle=handle)
             for t in raw_tweets if isinstance(t, dict)]
+
+
+_user_ids: dict[str, str] = {}
+
+
+def get_own_page(handle: str) -> list[dict]:
+    """The newest posts on an account's own page, replies left out. SocialData only. Search never lists some posts
+    (2026-12-23: a @1ChartMaster chart, one of our own accounts' last 36); the page has them. Bills ~20 posts a call."""
+    uid = _user_ids.get(handle.lower())
+    if not uid:
+        r = _checked("/twitter/user/info", {"userName": handle})
+        uid = str((r.json().get("data") or {}).get("id") or "")
+        if not uid.isdigit():
+            raise TwitterApiTransientError(f"no user id for {handle}")
+        _user_ids[handle.lower()] = uid
+    raw = _extract_tweets(_checked("/twitter/user/timeline", {"userId": uid}).json())
+    return [_normalize_tweet(t, fallback_handle=handle) for t in raw
+            if isinstance(t, dict) and not t.get("isReply")
+            and str((t.get("author") or {}).get("userName") or "").lower() == handle.lower()]
+
+
+def _checked(path: str, params: dict):
+    try:
+        r = vendor_get(path, params, "tape")
+    except OSError as e:
+        raise TwitterApiTransientError(f"network error: {e}") from e
+    if r.status_code == 200:
+        return r
+    kind = {401: TwitterApiAuthError, 402: TwitterApiPaymentRequired, 429: TwitterApiRateLimited}.get(
+        r.status_code, TwitterApiTransientError)
+    raise kind(f"HTTP {r.status_code}: {r.text[:200]}")
 
 
 def _extract_tweets(body: dict) -> list:

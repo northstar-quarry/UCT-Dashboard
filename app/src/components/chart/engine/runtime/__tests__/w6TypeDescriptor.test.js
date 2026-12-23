@@ -27,7 +27,8 @@ const BARS = Array.from({ length: N }, (_, i) => (
 const SERIES = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((b) => b[k])))
 const head = '//@version=6\nindicator("t", overlay = true)\n'
 
-const build = (src, opts = {}) => buildRuntimeIr(head + src, { bars: BARS, inputs: {}, ...opts })
+// (`exprTypeProbe` keeps the declarations nothing reads, which a member's run leaves out: `pineUnread.js`)
+const build = (src, opts = {}) => buildRuntimeIr(head + src, { bars: BARS, inputs: {}, exprTypeProbe: true, ...opts })
 /** The descriptor of the slot named `name` (the first one), or `undefined`. */
 const tyOf = (built, name) => {
   expect(built.ok, built.ok ? '' : `${built.refusal.guard}: ${built.refusal.message}`).toBe(true)
@@ -83,8 +84,8 @@ describe('⭐⭐ the descriptor for each declaration form', () => {
     expect(tyOf(build('var bool b = na\nb := close > open\nplot(b ? 1 : 0)\n'), 'b')).toEqual({ kind: 'bool' })
   })
 
-  it('⛔ a written `string` / `color` does not type an `na` slot (master read those off the initialiser)', () => {
-    expect(tyOf(build('var string s = na\nplot(close)\n'), 's')).toBeUndefined()
+  it('⭐ a written `string` types an `na` slot (engine 135: a missing text is the empty one); ⛔ `color` does not', () => {
+    expect(tyOf(build('var string s = na\nplot(close)\n'), 's')).toEqual({ kind: 'text' })
     expect(tyOf(build('var color c = na\nplot(close)\n'), 'c')).toBeUndefined()
   })
 
@@ -108,12 +109,12 @@ describe('⭐ the method form reads the receiver\'s own family (`methodNsOf`)', 
   })
   it('a matrix receiver refuses naming `matrix.*`, a map receiver `map.*` — never an `array.*` member', () => {
     // ⭐ W6-T7 serves `matrix.rows`, so the method form is ADMITTED under its own family
-    // (an `na` matrix then stops at run, `w6Matrix.test.js`); `matrix.det` is not held.
+    // (an `na` matrix then stops at run, `w6Matrix.test.js`); `matrix.cube` is no member.
     expect(build('var matrix<float> m = na\nplot(m.rows())\n').ok).toBe(true)
-    const m = build('var matrix<float> m = na\nplot(m.det())\n')
+    const m = build('var matrix<float> m = na\nplot(m.cube())\n')
     expect(m.ok).toBe(false)
     expect(m.refusal.guard).toBe('runtime:array')
-    expect(m.refusal.message).toContain('`matrix.det`')
+    expect(m.refusal.message).toContain('`matrix.cube`')
     // ⛔ a map's `get` is NOT `array.get`: answered as an array it would be ADMITTED
     // ⭐ W6-T8 serves `map.*`: each is ADMITTED under the MAP family, and the `na` map then
     // stops naming the map member (`array.get` would say "the array is `na`")
@@ -128,9 +129,9 @@ describe('⭐ the method form reads the receiver\'s own family (`methodNsOf`)', 
     expect(() => run(pm)).toThrow(/`map\.size`: the map is `na`/)
   })
   it('an alias of a matrix is a matrix', () => {
-    const b = build('var matrix<float> m = na\nm2 = m\nplot(m2.det())\n')
+    const b = build('var matrix<float> m = na\nm2 = m\nplot(m2.cube())\n')
     expect(b.ok).toBe(false)
-    expect(b.refusal.message).toContain('`matrix.det`')
+    expect(b.refusal.message).toContain('`matrix.cube`')
   })
 })
 

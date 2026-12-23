@@ -4,11 +4,8 @@
  * ⭐ Since wave 13 lane 13H-2 the engine is `../notebook/BarReplay.jsx` — the one replay
  * engine, generalised from this file so a note chart's "what happened next" could reuse it
  * rather than grow a second one. What stays here is only what is particular to a TRADE: the
- * window around entry..exit, the entry/exit markers, and the running P&L. The invariants that
- * made this its own chart are BarReplay's now and unchanged: its own lightweight-charts
- * instance, NEVER a mode of StockChart (whose single-writer invariant a replay writer would
- * break — `singleWriterIndex.test.js`), created on open, destroyed on close, bars from the same
- * `/api/bars` rail.
+ * window around entry..exit, the entry/exit markers, and the running P&L. Since 2026-12-22 the chart is the
+ * member's main chart, fed the bars revealed so far (BarReplay, ReplayChart); bars come from the same `/api/bars` rail.
  *
  * Timeframe: 5-minute bars when the hold is short and recent enough for the intraday window to
  * cover it, else daily — stated in the header, never silently substituted. Entry/exit markers
@@ -16,9 +13,10 @@
  * (side-aware), realized at exit.
  */
 
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import BarReplay, { barTs } from '../notebook/BarReplay'
 import { money, moneySigned } from '../../../../lib/journal-2-0'
+import { hideIfPrivate } from '../../../../lib/privacyMode'
 
 const PAD_BEFORE = 20        // context bars before entry
 const PAD_AFTER = 10
@@ -75,13 +73,13 @@ export default function TradeReplay({ trade, onClose }) {
     if (entryIdx >= 0 && idx > entryIdx) {
       marks.push({
         time: bars[entryIdx].t, position: 'belowBar', color: '#22c55e',
-        shape: 'arrowUp', text: `${trade.side === 'Short' ? 'SHORT' : 'BUY'} ${money(trade.entryPrice)}`,
+        shape: 'arrowUp', text: `${trade.side === 'Short' ? 'SHORT' : 'BUY'} ${/* privacy: price (chart marker) */ money(trade.entryPrice)}`,
       })
     }
     if (exitIdx >= 0 && idx > exitIdx) {
       marks.push({
         time: bars[exitIdx].t, position: 'aboveBar', color: '#ef4444',
-        shape: 'arrowDown', text: `EXIT ${money(trade.exitPrice)}`,
+        shape: 'arrowDown', text: `EXIT ${/* privacy: price (chart marker) */ money(trade.exitPrice)}`,
       })
     }
     return marks
@@ -106,9 +104,12 @@ export default function TradeReplay({ trade, onClose }) {
       pnl = sign * (last.c - trade.entryPrice) * (trade.shares || 0)
       label = 'In trade'
     }
-    return { label, value: `${moneySigned(pnl)}${done ? ' realized' : ''}`, tone: pnl >= 0 ? 'pos' : 'neg' }
+    return { label, value: `${hideIfPrivate(moneySigned(pnl))}${done ? ' realized' : ''}`, tone: pnl >= 0 ? 'pos' : 'neg' }
   }, [indexAt, entryTs, exitTs, trade.side, trade.exitPrice, trade.entryPrice, trade.shares])
 
+  // A trade logged with a date and no time is stored as exactly midnight UTC (positions.py): 7pm in New York, which is no
+  // moment it was made at, so it must not count as an after-hours trade.
+  const moments = useMemo(() => [entryTs, exitTs].filter((ts) => ts != null && ts % 86400 !== 0), [entryTs, exitTs])
   const priceLines = [{ price: trade.entryPrice, color: '#c9a84c', title: 'entry' }]
   if (trade.exitPrice != null) priceLines.push({ price: trade.exitPrice, color: '#8a8a8a', title: 'exit' })
 
@@ -122,6 +123,7 @@ export default function TradeReplay({ trade, onClose }) {
       priceLines={priceLines}
       markersAt={markersAt}
       statusAt={statusAt}
+      moments={moments}
       autoplay
       onClose={onClose}
     />

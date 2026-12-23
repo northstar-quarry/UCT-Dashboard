@@ -17,6 +17,8 @@ const FEATURE_METHODS = {
   'badge': ['setBadge'],
   'alert-notify': ['showNotification'],
   'quick-actions': ['onOpenPath'],
+  // 0.1.25 (Lane DK): the Jump List's "Recent tickers", the twin of the phones' quickActions.setRecent.
+  'recent-symbols': ['setRecentSymbols'],
 }
 
 const noop = () => {}
@@ -185,4 +187,21 @@ export function onDesktopOpenPath(cb) {
     const path = asPath(e && typeof e === 'object' ? e.path : e)
     if (path) cb({ path })
   }))
+}
+
+// The page's copy of that list (lib/desktopRecents.js), and a count of sign-outs: [] drops the copy HERE, so the
+// sign-out path (nativeBridge.forgetAppMember, first load) never loads desktopRecents.js (Notebook byte budget).
+export const DESKTOP_RECENTS_KEY = 'uct.desktop.recentTickers'
+export let desktopRecentsEpoch = 0
+
+/** The member's recently viewed tickers, newest first, for the desktop Jump List ([] forgets them, here too). The
+ *  shell keeps tickers only and the first six. A no-op outside a shell with `recent-symbols`. */
+export function setDesktopRecentSymbols(symbols) {
+  const list = Array.isArray(symbols) ? symbols.slice(0, 12) : []
+  if (!list.length) {
+    desktopRecentsEpoch++
+    try { localStorage.removeItem(DESKTOP_RECENTS_KEY) } catch { /* nothing kept */ }
+  }
+  if (!hasDesktopFeature('recent-symbols')) return
+  try { getBridge().setRecentSymbols(list) } catch { /* decoration */ }
 }

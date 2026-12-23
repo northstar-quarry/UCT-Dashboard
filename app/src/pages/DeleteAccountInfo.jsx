@@ -21,6 +21,7 @@
 import { Link } from 'react-router-dom'
 import styles from './Legal.module.css'
 import { CONTACT } from './Help'
+import { platformCopy } from '../lib/appPlatformCopy'
 
 export const DELETION = Object.freeze({
   app: 'UCT Intelligence',
@@ -36,6 +37,9 @@ export const DELETION = Object.freeze({
 
 export default function DeleteAccountInfo() {
   const mail = `mailto:${CONTACT.email}?subject=${encodeURIComponent('Delete my UCT Intelligence account')}`
+  // In a browser (Play's data-deletion URL) every app is named, unchanged; inside a phone app only that app is
+  // (App Store 2.3.10, lib/appPlatformCopy.js).
+  const pc = platformCopy()
   return (
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
@@ -47,7 +51,7 @@ export default function DeleteAccountInfo() {
       <div className={styles.prose}>
         <p>
           This page explains how to delete your {DELETION.app} account and the data stored with it. It
-          applies to the website, the desktop app and the iPhone, iPad and Android apps, which all use the
+          applies to the website, the desktop app and {pc.apps}, which all use the
           same account. {DELETION.app} is operated by {CONTACT.operator} ({CONTACT.where}). You do not need
           the app installed to delete your account.
         </p>
@@ -59,7 +63,7 @@ export default function DeleteAccountInfo() {
           </li>
           <li>
             On the website or in the desktop app, go to <strong>Settings &gt; Account &amp; security &gt;
-            Delete account</strong>. In the iPhone, iPad or Android app, go to <strong>More &gt; Settings
+            Delete account</strong>. In {pc.inApp ? 'this app' : 'the iPhone, iPad or Android app'}, go to <strong>More &gt; Settings
             &gt; Delete account</strong>. Once you are signed in, this link opens the same
             screen: <Link to="/account/delete">uctintelligence.com/account/delete</Link>.
           </li>

@@ -98,3 +98,10 @@
   .close { min-width: var(--tap-min, 44px); }
   .price { font-size: 16px; } /* 16 px: WebKit does not zoom the page into the field */
 }
+
+/* Lane R1: a % move alert's percent sign inside the field, and the options row under the level. */
+.priceWrap { position: relative; }
+.pct::after { content: '%'; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--text-muted, #9a9890); pointer-events: none; }
+.pct .price { padding-right: 22px; }
+.edit { flex-wrap: wrap; }
+.options { flex: 1 1 100%; }

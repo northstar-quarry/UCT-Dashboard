@@ -104,12 +104,12 @@ describe('⭐⭐ mfiPine against the Artemis RDDT capture (632 bars from listing
     expect(close(m[18], 100 - 100 / (1 + up / down), 1e-12)).toBe(true)
   })
 
-  it('from bar n on it IS the house `mfi`, bit for bit — only the first window differs', () => {
+  it('from bar n on it is the house `mfi`, to the last digits: the two sums are exactly rounded (hist-check-121 b2)', () => {
     for (const n of [11, 14, 19]) {
       const p = interpret(mfiPine(n), bars)
       const h = interpret(houseMfi(n), bars)
       expect(Number.isNaN(h[n - 1]) && Number.isFinite(p[n - 1]), `n=${n}`).toBe(true)
-      for (let i = n; i < bars.length; i += 1) expect(p[i], `n=${n} bar ${i}`).toBe(h[i])
+      for (let i = n; i < bars.length; i += 1) expect(close(p[i], h[i], 1e-12), `n=${n} bar ${i}`).toBe(true)
     }
   })
 

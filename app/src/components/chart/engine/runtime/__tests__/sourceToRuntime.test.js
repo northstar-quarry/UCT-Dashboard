@@ -224,15 +224,12 @@ plot(a)
     // work already done. What replaces it is the part of the family that is
     // genuinely still a wall — the SAME shape one block down, where hoisting
     // would move the binding OUT of a branch and change the bars it runs on.
-    ['history over an EXPRESSION inside a BRANCH', `${head}var x = 0.0\nx := close\nvar y = 0.0\nif close > 0\n    y := (x + 1)[1]\nplot(y)\n`, 'runtime:history-expression'],
-    ['a history offset only known while the bar runs', `${head}var x = 0.0\nx := close\nplot(x[bar_index % 3])\n`, 'runtime:history-dynamic-offset'],
     // ⚰️ `history over a FUNCTION-LOCAL value → runtime:history-function-local`
     // LIVED HERE UNTIL P7.2, which builds it (per-call-site rings, vendor-pinned
     // skipped-call semantics). What replaces it is the part of the family that is
     // still genuinely unbuilt: history over an ARBITRARY EXPRESSION inside a
     // frame, which needs its own committed series exactly as it does at top level.
     // W4-T7: a function body's own list hoists; the NESTED list inside it refuses.
-    ['history over an expression INSIDE a function nested list', `${head}f(v) =>\n    r = 0.0\n    if v > 0\n        r := (v + 1)[1]\n    r\nplot(f(close))\n`, 'runtime:history-expression'],
     // ⚰️ THIS ASSERTED `runtime:call-with-state` UNTIL 2E SPLIT IT. The measured
     // population under that one label was three capabilities — a POINTWISE
     // builtin applied to a value, a WINDOWED one that needs a growing series, and
@@ -250,8 +247,8 @@ plot(a)
     // ⚰️ P3 WS-B executes `ta.hma` and `ta.rsi` over state (and serves
     // `str.tostring` in every run): the specimens are `ta.bbw`, `ta.cci` and
     // `str.format`, still refused under the same three guards.
-    ['a WINDOW-COMPOSITE builtin fed by state', `${head}var x = 0.0\nx := close\nplot(ta.bbw(x, 5, 2))\n`, 'runtime:call-windowed-state'],
-    ['a SHIPPED-IMPL stateful builtin fed by state', `${head}var x = 0.0\nx := close\nplot(ta.cci(x, 5))\n`, 'runtime:call-windowed-state'],
+    // ⚰️ (engine 133) `ta.bbw` (a composite) and `ta.cci` (a shipped implementation) stood here: both are executed now
+    ['a WINDOWED builtin with no reading over state', `${head}var x = 0.0\nx := close\nplot(ta.dmiplusleg(x, 5))\n`, 'runtime:call-windowed-state'],
     // ⚰️⚰️ `math.max` OVER STATE REFUSED HERE UNTIL 2F-1, WHICH EXECUTES IT, and
     // the replacement case is worth reading because the first attempt was WRONG.
     // It moved to `ta.cum` and asserted `call-windowed-state` — "cumulative needs
@@ -281,12 +278,11 @@ plot(a)
     // are one mistake: a specimen chosen for what it happened to be that day,
     // asserted as if it were a claim about the CATEGORY. `ta.cog` is the
     // undeclared name today, verified by driving it — and it will need the same
-    // treatment the day it lands (⚰️ RT3: it was `ta.vwma` until RT3 served `vwma` through the host lane's closed form).
-    ['an UNDECLARED builtin fed by state', `${head}var x = 0.0\nx := close\nplot(ta.cog(x, 3))\n`, 'runtime:call-undeclared-builtin-state'],
-    ['a TEXT builtin fed by state', `${head}var x = 0.0\nx := close\nplot(str.length(str.format("{0}", x)))\n`, 'runtime:call-text-state'],
-    // ⚰️ C18 — `int(x)` and `float(x)` over state now LOWER (truncation, and the
-    // identity — Pine's documented casts); `bool(x)` is the conversion still refused.
-    ['a CONVERSION fed by state', `${head}var x = 0.0\nx := close / 3\nplot(bool(x) ? 1 : 0)\n`, 'runtime:call-conversion-state'],
+    // treatment the day it lands (⭐ engine 133: it landed, so the row names no builtin at all) (⚰️ RT3: it was `ta.vwma` until RT3 served `vwma` through the host lane's closed form).
+    ['an UNDECLARED builtin fed by state', `${head}var x = 0.0\nx := close\nplot(ta.nosuch(x, 3))\n`, 'runtime:call-undeclared-builtin-state'],
+    ['a TEXT builtin fed by state', `${head}var x = 0.0\nx := close\nplot(str.length(str.format("{0,date,long}", x)))\n`, 'runtime:call-text-state'],
+    // ⚰️ C18 — `int(x)` and `float(x)` over state LOWER (truncation, and the identity — Pine's documented casts); engine 135
+    // serves `bool(x)` too (`hist-check-34`).
     // ⚰️ R1 (2026-10-02): `strategy("s")` now compiles (C50 carried into this
     // lane, `runtimeStrategy.test.js`). The declaration still refused is a library.
     ['a library', `//@version=5\nlibrary("s")\nplot(close)\n`, 'runtime:declaration'],

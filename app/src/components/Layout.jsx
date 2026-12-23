@@ -20,9 +20,15 @@ import NotebookHubSection from '../hub/sections/NotebookHubSection'
 import HomeHubSection from '../hub/sections/HomeHubSection'
 import useHubActive from '../hub/useHubActive'
 import { HubProvider } from '../hub/HubContext'
-import MoreSheet from './mobile/MoreSheet'
+// Lane BY (2026-12-23): the More sheet is a lazy door, off the Notebook's first open (its byte budget gates promotion).
+// It renders nothing while closed (every fetch inside waits for `open`), so nothing on screen changes: on touch it is
+// warmed first in the idle tab warm (lib/idleWarm.js, signed in, touch) and again on the More tab's press, so the first
+// tap finds it loaded and lazyDoor resolves it in the same frame (no fallback). Rail: components/Layout.moreSheetLazy.test.jsx.
+import { DoorBoundary, DoorBody } from './lazyDoor'
+import { moreDoor, warmMore } from './mobile/moreDoor'
 import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
+import { useScreenerWorkspaceFlag } from '../pages/screener/workspace/workspaceFlag'
 import { MoreSheetContext } from './mobile/MoreSheetContext'
 import { TickerHubProvider } from './mobile/TickerHubContext'
 import TickerHubSheet from './mobile/TickerHubSheet'
@@ -37,7 +43,8 @@ import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
 import { syncStatusBar, syncThemeColor } from '../lib/statusBar'
-import { hasNativeCapability } from '../lib/nativeBridge'
+import { hasNativeCapability, isMobileApp } from '../lib/nativeBridge'
+import AppOnboardingGate from './mobile/AppOnboardingGate'
 import { rememberScroll, flushScrollMemo, savedScroll, restoreScroll } from '../lib/scrollMemo'
 import { wireStatusBarTap } from '../lib/statusBarTap'
 // X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
@@ -61,6 +68,8 @@ const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() 
 const LockScreenWatchHost = lazy(() => import('./mobile/LockScreenWatchHost').catch(() => ({ default: () => null })))
 // The phone app's store-rating bookkeeping (uct-ios lane A1, lib/reviewPrompt.js): only in a shell with `store-review`.
 const ReviewPromptHost = lazy(() => import('./mobile/ReviewPromptHost').catch(() => ({ default: () => null })))
+// The phone app's offline pages (uct-ios bridge v11, lib/offlineSnapshot.js): only in a shell with `offline-snapshot`.
+const OfflineSnapshotWriter = lazy(() => import('./mobile/OfflineSnapshotWriter').catch(() => ({ default: () => null })))
 // Offline / reconnecting on phones and tablets (top-tier audit #5): drawn rarely, so off first load.
 const ConnectionBanner = lazy(() => import('./mobile/ConnectionBanner').catch(() => ({ default: () => null })))
 
@@ -120,6 +129,7 @@ export default function Layout({ children }) {
   const navigationType = useNavigationType()
   const onCharts = /^\/charts(\/|$)/.test(pathname)
   const onBreadth = /^\/breadth(\/|$)/.test(pathname)
+  const onScreenerBoards = useScreenerWorkspaceFlag() && /^\/screener(\/|$)/.test(pathname)
   usePageTracking()
   usePageTitle()
   const { prefs } = usePreferences(true, { keys: PREF_KEYS })
@@ -179,7 +189,10 @@ export default function Layout({ children }) {
   // mobile More sheet (a transient menu) closes on a change of page (adjusted in render)
   const [morePageKey, setMorePageKey] = useState(pageKey)
   if (morePageKey !== pageKey) { setMorePageKey(pageKey); if (moreOpen) setMoreOpen(false) }
-  const openMore = () => setMoreOpen(true)
+  const openMore = () => { warmMore(); setMoreOpen(true) }
+  // A chunk that failed to load (offline) is tried again on the next opening: closed and never loaded, the door is not
+  // rendered at all, so each opening mounts a fresh boundary, and reset() gives it a fresh lazy.
+  const toggleMore = () => { warmMore(); moreDoor.reset(); setMoreOpen((v) => !v) }
 
   // The visible NavBar/MobileNav search triggers (2026-09-03 discoverability
   // slice) open the SAME palette the Ctrl/Cmd+K hotkey does — CommandPalette
@@ -194,8 +207,8 @@ export default function Layout({ children }) {
   const hubActive = useHubActive()
   // Mount decisions only (never layout): whether the help menu must be mounted to answer More's "Help & feedback".
   const isTouch = useIsTouch()
-  // Desktop keeps the "?" off Charts and Breadth (their own corners); touch mounts it everywhere (see the mount).
-  const feedbackOffHere = !isTouch && (onCharts || onBreadth)
+  // Desktop keeps the "?" off Charts, Breadth and the Screener's boards (their own corners); touch mounts it everywhere (see the mount).
+  const feedbackOffHere = !isTouch && (onCharts || onBreadth || onScreenerBoards)
 
   // F4 / A2R-01 (WCAG 2.4.1): "Skip to main content" moves focus to <main>, which takes focus
   // only programmatically (tabIndex -1). ⛔ Focused here, never by the anchor's own jump: a bare
@@ -380,8 +393,12 @@ export default function Layout({ children }) {
           </HubProvider>
           {/* The touch tab bar: an IN-FLOW last row of the column shell (AppTabBar.module.css), so <main> ends where it
               begins. Display none at >= 1025 px and on the full-screen phone chart. */}
-          <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} />
-          <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
+          <AppTabBar onMore={toggleMore} onMoreIntent={warmMore} moreOpen={moreOpen} onSearch={openPalette} />
+          {(moreOpen || moreDoor.loaded()) && (
+            <DoorBoundary door={moreDoor} fallback={() => null}>
+              <Suspense fallback={null}><DoorBody door={moreDoor} open={moreOpen} onClose={() => setMoreOpen(false)} /></Suspense>
+            </DoorBoundary>
+          )}
           <TickerHubSheet />
           {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}
           <Suspense fallback={null}><ContinuityHost /></Suspense>
@@ -389,6 +406,10 @@ export default function Layout({ children }) {
           {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {hasNativeCapability('live-activity') && <Suspense fallback={null}><LockScreenWatchHost /></Suspense>}
           {hasNativeCapability('store-review') && <Suspense fallback={null}><ReviewPromptHost /></Suspense>}
+          {hasNativeCapability('offline-snapshot') && <Suspense fallback={null}><OfflineSnapshotWriter /></Suspense>}
+          {/* parity:exempt the phone apps' first-run cards (notifications, Face ID, a phone's first open); the browser and
+              the desktop app start from the site's own sign-up and Getting started (lane R2) */}
+          {isMobileApp() && <AppOnboardingGate />}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />

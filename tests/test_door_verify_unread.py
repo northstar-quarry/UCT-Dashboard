@@ -36,8 +36,8 @@ def _stub(monkeypatch, uso):
     from api.services import alert_user_series as aus
     real = aus._script_reads_supply
 
-    def supply(definition, read_fns, bars, tf, sym=None):
-        got = real(definition, read_fns, bars, tf, sym)
+    def supply(definition, read_fns, bars, tf, sym=None, **k):
+        got = real(definition, read_fns, bars, tf, sym, **k)
         if got and not uso:
             inner = got["read"]
             got = {**got, "read": lambda key: {"v": [None] * len(bars)} if key.startswith("USO|") else inner(key)}

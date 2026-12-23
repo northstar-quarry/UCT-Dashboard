@@ -164,7 +164,7 @@ describe('L6 — one answer per parse node per translation', () => {
     const fns = new Set()
     const levels = chain(40)
     const before = armHistoryWalkStats.visits
-    for (const lv of levels) { expect(armHistoryCallOf(lv.no, fns)).toEqual(levels.indexOf(lv) === 0 ? null : { name: 'ta.sma', udf: false }) }
+    for (const lv of levels) { expect(armHistoryCallOf(lv.no, fns)).toEqual(levels.indexOf(lv) === 0 ? null : { name: 'ta.sma', udf: false, written: true }) }
     const visits = armHistoryWalkStats.visits - before
     // 40 ternaries, each with a test, a yes and (at the bottom) the leaf: ~121 nodes
     expect(visits).toBeLessThanOrEqual(130)
@@ -180,7 +180,7 @@ describe('L6 — one answer per parse node per translation', () => {
     // from the top the call sits 80 levels down, past the cap of 64
     expect(armHistoryCallOf(levels[79], fns)).toBeNull()
     // from 20 levels down it is within reach, and the earlier capped walk did not poison it
-    expect(armHistoryCallOf(levels[20], fns)).toEqual({ name: 'ta.sma', udf: false })
+    expect(armHistoryCallOf(levels[20], fns)).toEqual({ name: 'ta.sma', udf: false, written: true })
   })
 })
 

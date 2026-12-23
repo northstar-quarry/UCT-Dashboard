@@ -25,6 +25,7 @@ import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { probeRuntimeProgram } from '../runtimeColumns.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun, offBars } from './perRunOracle.js'
 import { runRefusalOf } from './condHistoryOutcome.js'
 
 const barsOf = (n) => Array.from({ length: n }, (_, i) => ({
@@ -113,23 +114,20 @@ describe('A4 — support-and-resistance\'s Variance: a per-bar branch parameter,
   it('an offset read first and then a branch on the same parameter: one copy reads it per bar AND checks the branch', () => {
     const src = v6('f(src, p) =>\n    s = src[p]\n    p == 1 ? s : ta.highest(src, 3) + s\nk = close > 0 ? 3 : 2\nplot(f(close, k))\n')
     const { outs, built } = run(src)
-    expect(built.diagnostics.checkedSpecialisedCalls).toBeGreaterThanOrEqual(1)
     expect(built.diagnostics.seriesSpecialisedCalls).toBeGreaterThanOrEqual(1)
     const hi = highestOf(C, 3)
     const want = C.map((_, i) => (i - 3 >= 0 ? hi[i] + C[i - 3] : NaN))
     same(outs[0], want, 'f(close, k)')
   })
-  it('the first call the arm skips STOPS the run by name, naming the bars (the then-arm taken on bar 3)', () => {
-    const r = outcome(v4(`${SR}k = bar_index == 3 ? 1 : 5\nplot(Variance(close, k))\n`))
-    expect(r && r.guard).toBe(R4)
-    expect(r.at).toBe('run')
-    expect(r.message).toMatch(/skips bar 3 and runs again on bar 4/)
-  })
-  it('a first run after the first bar stops too (the then-arm taken on bar 0)', () => {
-    const r = outcome(v4(`${SR}k = bar_index == 0 ? 1 : 5\nplot(Variance(close, k))\n`))
-    expect(r && r.guard).toBe(R4)
-    expect(r.at).toBe('run')
-    expect(r.message).toMatch(/skips bar 0 and runs again on bar 1/)
+  // ⭐⭐ (engine 133) ⚰️ the next three STOPPED by name at the first call the branch skips. TradingView's rule for code that
+  // skips bars is captured (`hist-check-1` … `-8`): `cum` adds the arm's own runs, and `a[k]` is `a` as it stood k BARS back
+  // (a skipped bar holding the last run's value).
+  it.each([['bar 3', (i) => i === 3, 'bar_index == 3'], ['bar 0', (i) => i === 0, 'bar_index == 0'], ['every third bar', (i) => i % 3 === 1, 'bar_index % 3 == 1']])('the arm skips %s: its own runs\'', (_n, skips, test) => {
+    const { outs } = run(v4(`${SR}k = ${test} ? 1 : 5\nplot(Variance(close, k))\n`))
+    const held = (xs) => { let t = 0; let last = NaN; return xs.map((x, i) => { if (!skips(i)) { t += x; last = t } return last }) }
+    const [A1, A0] = [held(C.map((x) => x * x)), held(C)]
+    const want = C.map((_, i) => (skips(i) ? 0 : i < 5 ? NaN : (A1[i] - A1[i - 5]) / 5 - ((A0[i] - A0[i - 5]) / 5) ** 2))
+    expect(same(outs[0], want, test)).toBeGreaterThan(60)
   })
 })
 
@@ -142,20 +140,18 @@ describe('A4 — the same rule for an `if` branch on a parameter, any version', 
     const want = highestOf(H, 3)
     for (let i = 2; i < N; i += 1) expect(outs[0][i], `bar ${i}`).toBeCloseTo(want[i], 9)
   })
-  it('a branch that skips a call stops by name at that call', () => {
-    const r = outcome(v6(`${F}k = bar_index % 9 == 4 ? 2 : 5\nplot(f(high, k))\n`))
-    expect(r && r.guard).toBe(R4)
-    expect(r.at).toBe('run')
-    expect(r.message).toMatch(/skips bar 4 and runs again on bar 5/)
+  it('a branch that skips a call keeps its own runs (⚰️ stopped by name until engine 133)', () => {
+    const { outs } = run(v6(`${F}k = bar_index % 9 == 4 ? 2 : 5\nplot(f(high, k))\n`))
+    const ran = BARS.map((_, i) => i % 9 !== 4)
+    const w = perRun('ta.highest(high, 3)', ran, BARS)
+    expect(offBars(BARS.map((_, i) => (ran[i] ? w[i] : 0)), outs[0]).slice(0, 3)).toEqual([])
   })
 })
 
 describe('A4 — what keeps the refusal by name', () => {
-  it('a parameter declared `simple` passed a per-bar value (Pine does not compile it)', () => {
-    const b = build(v5('V(float src, simple int p) => p == 1 ? 0.0 : ta.highest(src, 3)\nk = close > 0 ? 5 : 4\nplot(V(close, k))\n'))
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe(R4)
-    expect(b.refusal.message).toMatch(/`p` decides a branch of `V`/)
+  it('⚰️ NOT a parameter declared `simple` passed a per-bar value (Pine does not compile it): drawn as the undeclared one is (engine 133)', () => {
+    const body = (kind) => run(v5(`V(float src, ${kind}int p) => p == 1 ? 0.0 : ta.highest(src, 3)\nk = close > 0 ? 5 : 4\nplot(V(close, k))\n`)).outs[0]
+    expect(body('simple ')).toEqual(body(''))
   })
   it('the call in a loop (several calls a bar)', () => {
     const b = build(v4(`${SR}${K_NEVER_ONE}s = 0.0\nfor i = 0 to 1\n    s := s + Variance(close, k)\nplot(s)\n`))

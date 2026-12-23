@@ -1,0 +1,81 @@
+//@version=6
+indicator("Hist Check 50")
+k = bar_index % 4
+b1 = switch k
+    1 => close > open
+    2 => true
+b2 = if k == 1
+    close > open
+else if k == 2
+    true
+n1 = switch k
+    1 => close
+    2 => open
+c1 = switch k
+    1 => color.red
+    2 => color.blue
+[t1, t2] = switch k
+    1 => [close, true]
+    2 => [open, false]
+var bool b3 = true
+if k == 3
+    b3 := b1
+plot(b1 ? 1 : 0, "b1")
+plot(not b1 ? 1 : 0, "b2")
+plot(b1 == false ? 1 : 0, "b3")
+plot(not b2 ? 1 : 0, "b4")
+plot(b2 == b1 ? 1 : 0, "b5")
+plot(n1, "n1")
+plot(na(c1) ? -1 : color.r(c1), "c1")
+plot(t1, "t1")
+plot(not t2 ? 1 : 0, "t2")
+plot(not b3 ? 1 : 0, "b6")
+plot(b1[1] == false ? 1 : 0, "b7")
+fb(int x) =>
+    if x == 1
+        close > open
+plot(not fb(k) ? 1 : 0, "f1")
+fs(int x) =>
+    switch x
+        1 => close > open
+        2 => true
+plot(not fs(k) ? 1 : 0, "f2")
+float s = 0.0
+s := nz(s[1]) * 0.5 + close
+once = s * 2
+own(float x) =>
+    var float y = 0.0
+    y := nz(y[1]) * 0.5 + x
+    y
+two = own(close)
+g1() => once[1]
+g2() => ta.sma(two, 3)
+g3() => two[2]
+float o1 = na
+float o2 = na
+float o3 = na
+if close > open
+    o1 := g1()
+    o2 := g2()
+    o3 := g3()
+plot(o1, "o1")
+plot(o2, "o2")
+plot(o3, "o3")
+plot(g1(), "e1")
+plot(g2(), "e2")
+plot(g3(), "e3")
+plot(ta.sma(ta.obv, 5) - ta.obv, "v1")
+plot(ta.highest(ta.obv, 5) - ta.obv, "v2")
+plot(ta.obv - ta.obv[3], "v3")
+plot(ta.rsi(ta.obv, 5), "v4")
+plot(ta.ema(ta.obv, 5) - ta.obv, "v5")
+plot(ta.obv, "v6")
+plot(ta.stdev(ta.obv, 5), "v7")
+plot(chart.is_standard ? 1 : 0, "x1")
+plot(ticker.standard(syminfo.tickerid) == syminfo.tickerid ? 1 : 0, "x2")
+plot(chart.is_heikinashi ? 1 : 0, "x3")
+plot(close[barstate.isrealtime ? 1 : 0], "x4")
+plot(close[barstate.isconfirmed ? 0 : 1], "x5")
+plot(close[barstate.islast ? 1 : 0], "x6")
+plot(barstate.isrealtime ? 1 : 0, "x7")
+plot(barstate.isconfirmed ? 1 : 0, "x8")

@@ -10,6 +10,8 @@ import { useSearchParams } from 'react-router-dom'
 import useJ2Calendar from '../hooks/useJ2Calendar'
 import { useFeatureFlag } from '../featureFlags'
 import { renderMonthCardPng } from '../lib/monthCardPng'
+import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
+import PrivacyShareNote from '../../../components/a11y/PrivacyShareNote'
 import { downloadBlob, copyBlobToClipboard } from '../../../components/chart/chartScreenshot'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useScope from '../hooks/useScope'
@@ -162,9 +164,11 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
  *  whole PNG-export family; inline error, never a crash. */
 function MonthCardActions({ year, month, days, totals }) {
   const flagOn = useFeatureFlag('tradePng')
+  const privacy = usePrivacyOn()   // privacy mode holds an image of the member's amounts
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   if (!flagOn) return null
+  if (privacy) return <div className={styles.monthCardRow}><PrivacyShareNote /></div>
   const label = `${MONTH_NAMES[(month || 1) - 1]} ${year}`
 
   const run = async (deliver) => {

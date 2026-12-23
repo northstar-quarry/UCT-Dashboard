@@ -3,13 +3,16 @@
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
-import { vi, beforeEach, expect, test } from 'vitest'
+import { vi, afterEach, beforeEach, describe, expect, test } from 'vitest'
+const hotkeys = vi.hoisted(() => ({}))
 vi.mock('../../../../components/StockChart', () => ({
-  default: p => { p.onBarsReady?.(); return <div data-testid="stockchart" data-sym={p.sym} data-tf={p.tf} /> },
+  default: p => { p.onBarsReady?.(); hotkeys[p.sym] = p.hotkeysActive; return <div data-testid="stockchart" data-sym={p.sym} data-tf={p.tf} /> },
 }))
 // (the warms are stubbed; a cell turning the page switches ticker through the real switch, which reads the rest)
 vi.mock('../../../../utils/prefetchBars', async (importOriginal) => ({ ...(await importOriginal()), prefetchGridWarm: () => {}, prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {} }))
 import ScreenerChartGrid from '../ScreenerChartGrid'
+import { fitLayout } from '../useScreenerGrid'
+import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import SymbolSearch from '../../../../components/chart/SymbolSearch'
 import { createRef } from 'react'
 import { registerShortcuts } from '../../../command/shortcutRegistry'
@@ -117,4 +120,71 @@ test('Escape with the Symbol Search modal open over the layout menu closes only 
   fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' })
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Symbol search' })).not.toBeInTheDocument())
   expect(screen.getByRole('dialog', { name: 'Grid size' })).toBeInTheDocument()
+})
+
+// One list on a Screener board shown as charts (workspace/ResultsWidget.jsx).
+describe('as a list on a board', () => {
+  const box = { clientWidth: 700, clientHeight: 480 }
+  const real = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)]))
+  beforeEach(() => { for (const [k, value] of Object.entries(box)) Object.defineProperty(Element.prototype, k, { configurable: true, get: () => value }) })
+  afterEach(() => { for (const [k, d] of Object.entries(real)) Object.defineProperty(Element.prototype, k, d) })
+  const ui = own => <MemoryRouter><AuthContext.Provider value={{ user: { role: 'member' } }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <ScreenerChartGrid rows={rows(9)} total={9} hasMore={false} onLoadMore={() => {}} resetKey="k" own={{ layout: undefined, onLayout: () => {}, onPick: () => {}, to: null, keys: true, ...own }} />
+  </SWRConfig></AuthContext.Provider></MemoryRouter>
+  const syms = () => screen.getAllByTestId('stockchart').map(c => c.dataset.sym)
+
+  test('it opens on as many charts as fit, and its own size is the widget\'s, not the page\'s', async () => {
+    localStorage.setItem('uct.screener.gridLayout', '3x3')
+    const onLayout = vi.fn()
+    const { rerender } = render(ui({ onLayout }))
+    await waitFor(() => expect(syms()).toEqual(['R0', 'R1', 'R2', 'R3']))
+    expect(screen.queryByRole('button', { name: 'Fit to size' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Charts shown: as many as fit' }))
+    fireEvent.click(screen.getByLabelText('1 × 3 · 3 charts'))
+    expect(onLayout).toHaveBeenCalledWith('1x3')
+    expect(localStorage.getItem('uct.screener.gridLayout')).toBe('3x3')
+    rerender(ui({ onLayout, layout: '1x3' }))
+    await waitFor(() => expect(syms()).toEqual(['R0', 'R1', 'R2']))
+    fireEvent.click(screen.getByRole('button', { name: 'Fit to size' }))
+    expect(onLayout).toHaveBeenLastCalledWith(null)
+  })
+  test('a chart that is pressed says its stock, and a stock picked elsewhere turns to its page', async () => {
+    const onPick = vi.fn()
+    const { rerender } = render(ui({ onPick, to: 'R1' }))
+    await waitFor(() => expect(syms()).toHaveLength(4))
+    fireEvent.pointerDown(screen.getAllByTestId('stockchart')[2])
+    expect(onPick).toHaveBeenCalledWith('R2')
+    rerender(ui({ onPick, to: 'R6' }))
+    await waitFor(() => expect(syms()).toEqual(['R4', 'R5', 'R6', 'R7']))
+    fireEvent.click(screen.getByRole('button', { name: 'Previous charts' }))
+    await waitFor(() => expect(syms()).toEqual(['R0', 'R1', 'R2', 'R3'])) // paging away is not undone by the stock still picked
+  })
+  test('PageDown is for the list in use only', async () => {
+    const { rerender } = render(ui({ keys: false }))
+    await waitFor(() => expect(syms()).toHaveLength(4))
+    fireEvent.keyDown(document.body, { key: 'PageDown' })
+    expect(screen.getByText(/1–4 of 9/)).toBeInTheDocument()
+    rerender(ui({ keys: true }))
+    fireEvent.keyDown(document.body, { key: 'PageDown' })
+    await waitFor(() => expect(screen.getByText(/5–8 of 9/)).toBeInTheDocument())
+  })
+  test('beside other charts the keyboard goes to the one under the pointer', async () => {
+    const turn = { current: 'the big chart' }, onLayout = vi.fn()
+    const { unmount } = render(<WorkspaceContext.Provider value={{ activeChartRef: turn }}>{ui({ onLayout })}</WorkspaceContext.Provider>)
+    await waitFor(() => expect(syms()).toHaveLength(4))
+    const hot = () => ['R0', 'R1', 'R2', 'R3'].map(s => hotkeys[s]())
+    const cycle = () => fireEvent.keyDown(document.body, { code: 'Backslash', key: '\\', altKey: true })
+    cycle()
+    expect(onLayout).not.toHaveBeenCalled()
+    expect(hot()).toEqual([false, false, false, false])
+    fireEvent.pointerEnter(screen.getByTestId('focus-chart-grid'))
+    expect(hot()).toEqual([true, false, false, false])
+    cycle()
+    expect(onLayout).toHaveBeenCalledTimes(1)
+    unmount()
+    expect(turn.current).toBeNull()
+  })
+  test('how many fit', () => {
+    expect([[300, 200], [700, 480], [816, 357], [1070, 780], [1600, 1200], [0, 0]].map(([w, h]) => fitLayout(w, h))).toEqual(['1x1', '2x2', '1x2', '3x3', '3x3', '1x1'])
+  })
 })

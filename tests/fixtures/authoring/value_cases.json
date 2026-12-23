@@ -10,6 +10,7 @@
   "switch"
  ],
  "capabilities_held_by_a_reference_script": [
+  "conditional-ta",
   "for-in",
   "max_bars_back",
   "obj:getter",
@@ -197,7 +198,7 @@
    "answer": {
     "turn": "script",
     "script": {
-     "pine": "//@version=5\nindicator(\"Percent from the 50 day average\", overlay=true)\nfloat ma = ta.sma(close, 50)\nvar label lb = na\nif barstate.islast\n    label.delete(lb)\n    lb := label.new(bar_index, high, str.tostring((close / ma - 1) * 100, \"#.00\") + \"%\")\n"
+     "pine": "//@version=5\nindicator(\"Percent from the 50 day average\", overlay=true)\nfloat ma = ta.sma(close, 50)\nvar label lb = na\nif barstate.islast\n    label.delete(lb)\n    lb := label.new(bar_index, high, str.tostring((close / ma - 1) * 100, \"0.00\") + \"%\")\n"
     }
    }
   },
@@ -247,6 +248,10 @@
    "refused": {
     "guard": "pine:block",
     "why": "A CORRECT NAMED REFUSAL, kept as a specimen. The assistant is told it may write a ta.sma / ta.ema call inside an `if` block at the top level of the script. This script does exactly that (ta.sma(volume, 10) inside `if close > close[1]`), and the engine refuses its plot by name, rightly: the block does not run on every bar, so the call would see only the bars its block runs on. The fault is the WORDING, which invites a script the engine does not run. When the capability is worded as what the gate admits (a ta call in a block that runs on every bar), a reference script written to that wording holds it. Until then conditional-ta is held by nothing."
+   },
+   "engine_fixed": {
+    "by": "#6096 (a built-in inside an `if` keeps the history of the bars its block runs on, as TradingView does)",
+    "since_engine": 133
    },
    "answer": {
     "turn": "script",

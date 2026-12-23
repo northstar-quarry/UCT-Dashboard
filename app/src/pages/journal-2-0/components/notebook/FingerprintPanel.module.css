@@ -25,7 +25,7 @@
 .source { color: var(--text-muted); }
 .warn { margin: 0 0 6px; color: var(--warn); }
 .note { margin: 8px 0 0; color: var(--text); }
-.error { margin: 8px 0 0; color: var(--danger-ink); }
+.error { margin: 8px 0 0; color: var(--error-ink); }
 
 .table { width: 100%; border-collapse: collapse; margin: 6px 0; font-variant-numeric: tabular-nums; }
 .table th, .table td { text-align: left; padding: 3px 6px; border-top: 1px solid var(--border); vertical-align: top; }

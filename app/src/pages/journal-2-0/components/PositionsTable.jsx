@@ -34,6 +34,7 @@ import { useIsPhone } from '../../../hooks/useBreakpoint'
 import ThesisChip from './notebook/ThesisChip'
 import useThesisChips from '../hooks/useThesisChips'
 import { thesisChipsEnabled } from '../lib/thesisChips'
+import { pickOfPosition, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import styles from './PositionsTable.module.css'
 
 export const POSITIONS_COLUMNS = [
@@ -54,6 +55,10 @@ export const POSITIONS_COLUMNS = [
   { key: 'heat', label: 'Heat', align: 'right', tooltip: '(current − activeStop) × shares, clamped ≥ 0. Unrealized open P&L above active stop.' },
   { key: 'actions', label: 'Actions', nonHideable: true, align: 'right', tooltip: null },
 ]
+
+// Privacy mode (lib/privacyMode.js): the member's own size and money, masked as "••••" while it is on. Prices
+// (entry, current, stop) and percents stay.
+export const PRIVATE_COLUMNS = new Set(['sharesCol', 'pnlDollar', 'riskDollar', 'beSell', 'heat'])
 
 // Whether to round shares to 4dp (fractional) or to nearest whole share.
 // Derived per-position from the position's own share count: a position
@@ -93,8 +98,11 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
   // its open logic via TickerPopup's separate controlled-mode API.
   const chartTriggerWrapRef = useRef(null)
   const actionsCellRef = useRef(null)
+  const toChart = useBoardPick()       // beside a chart that follows, the row goes to it
+  const onChart = useBoardPickedId()
   const handleRowClick = (e) => {
     if (actionsCellRef.current?.contains(e.target)) return
+    if (toChart?.(pickOfPosition(position))) return
     chartTriggerWrapRef.current?.querySelector('button')?.click()
   }
   const optAcctPct = (position.optMarketValue != null && accountSize)
@@ -137,10 +145,10 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
         case 'sharesCol':
           return `${position.shares}`  // contracts
         case 'entry':
-          return money(position.entryPrice)  // premium per contract
+          return /* privacy: price (premium per contract) */ money(position.entryPrice)  // premium per contract
         case 'current':
           return position.optCurrent == null
-            ? DASH('Mark updates on each broker sync') : money(position.optCurrent)
+            ? DASH('Mark updates on each broker sync') : /* privacy: price */ money(position.optCurrent)
         case 'pnlDollar':
           return pnlCell(position.optPnlDollar, moneySigned)
         case 'pnlPercent':
@@ -210,11 +218,11 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
       case 'sharesCol':
         return fmtShares(position.shares, allowFractional)
       case 'entry':
-        return money(position.entryPrice)
+        return /* privacy: price */ money(position.entryPrice)
       case 'current':
-        return hasPrice ? money(current) : <span className={styles.dash}>—</span>
+        return hasPrice ? /* privacy: price */ money(current) : <span className={styles.dash}>—</span>
       case 'stop':
-        return noRealStop ? DASH('No stop set on this position') : money(active)
+        return noRealStop ? DASH('No stop set on this position') : /* privacy: price (the stop level) */ money(active)
       case 'pnlDollar':
         return pnlCell(pnlD, moneySigned)
       case 'pnlPercent':
@@ -225,7 +233,7 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
         if (noRealStop) return DASH('No stop set')
         return stopDist == null ? <span className={styles.dash}>—</span> : percent(stopDist, { dp: 1 })
       case 'riskDollar':
-        return noRealStop ? DASH('No stop set — risk undefined') : money(riskD)
+        return noRealStop ? DASH('No stop set — risk undefined') : /* privacy: riskDollar is in PRIVATE_COLUMNS, rendered in a data-private span */ money(riskD)
       case 'riskAcct':
         return noRealStop ? DASH('No stop set — risk undefined') : percent(riskAcctPct, { dp: 2 })
       case 'beSell':
@@ -294,6 +302,7 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
       className={styles.row}
       /* Joystick hub carrier (§3.4) — the table surface. Bare position/strategy id. */
       data-hub-pos={String(position.id)}
+      data-on-chart={toChart && onChart === String(position.id) ? '' : undefined}
       onClick={handleRowClick}
       // Seam: PositionsTable was a bare `<tr onClick>` -- a keyboard/switch-
       // control member could not open ANY position on this paid core
@@ -319,7 +328,7 @@ function Row({ position, current, accountSize, visibleColumns, onEdit, onClose, 
           key={c.key}
           className={`${styles.td} ${c.align === 'right' ? styles.tdRight : styles.tdLeft}`}
         >
-          {cellFor(c.key)}
+          {PRIVATE_COLUMNS.has(c.key) ? <span data-private>{cellFor(c.key)}</span> : cellFor(c.key)}
         </td>
       ))}
     </tr>
@@ -348,8 +357,8 @@ function PhoneCard({ position, current, onEdit, onClose, onDelete, onOptionClose
   const pnlD = isOpt ? position.optPnlDollar : (hasPrice ? positionPnlDollar(position, current) : null)
   const pnlP = isOpt ? position.optPnlPercent : (hasPrice ? positionPnlPercent(position, current) : null)
   const curDisplay = isOpt
-    ? (position.optCurrent == null ? '—' : money(position.optCurrent))
-    : (hasPrice ? money(current) : '—')
+    ? (position.optCurrent == null ? '—' : /* privacy: price */ money(position.optCurrent))
+    : (hasPrice ? /* privacy: price */ money(current) : '—')
   const pnlCls = pnlD > 0 ? styles.pos : pnlD < 0 ? styles.neg : ''
 
   return (
@@ -387,7 +396,7 @@ function PhoneCard({ position, current, onEdit, onClose, onDelete, onOptionClose
         </div>
         <div className={styles.cardFigures}>
           <span className={styles.cardPrice}>{curDisplay}</span>
-          <span className={`${styles.cardPnl} ${pnlCls}`}>
+          <span className={`${styles.cardPnl} ${pnlCls}`} data-private>
             {pnlD == null ? '—' : moneySigned(pnlD)}
             {/* both branches produce RATIOS (positionPnlPercent + optPnlPercent) */}
             {pnlP != null && <> ({percent(pnlP, { signed: true, dp: 1, isRatio: true })})</>}
@@ -396,11 +405,11 @@ function PhoneCard({ position, current, onEdit, onClose, onDelete, onOptionClose
       </div>
       <div className={styles.cardMeta}>
         {isOpt ? (
-          <>{position.shares} {position.shares === 1 ? 'contract' : 'contracts'} @ {money(position.entryPrice)}</>
+          <><span data-private>{position.shares}</span> {position.shares === 1 ? 'contract' : 'contracts'} @ {/* privacy: price; the contract count is marked */ money(position.entryPrice)}</>
         ) : (
           <>
-            {fmtShares(position.shares, allowFractional)} @ {money(position.entryPrice)}
-            {' · '}stop {noRealStop ? '—' : money(active)}
+            <span data-private>{fmtShares(position.shares, allowFractional)}</span> @ {/* privacy: price; the share count is marked */ money(position.entryPrice)}
+            {' · '}stop {noRealStop ? '—' : /* privacy: price (the stop level) */ money(active)}
           </>
         )}
         {' · '}

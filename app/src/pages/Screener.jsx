@@ -10,12 +10,15 @@ import focusMenus from './screener/focus/FocusMenus.module.css'
 import { AuthContext } from '../context/AuthContext'
 import OptionsScreener from './screener/options/OptionsScreener'
 import HowToChecklist from '../components/howTo/HowToChecklist'
-import { useIsPhone } from '../hooks/useBreakpoint'
+import { useIsPhone, useIsTablet } from '../hooks/useBreakpoint'
+import { useScreenerWorkspaceFlag } from './screener/workspace/workspaceFlag'
 
 // Each mode is its own chunk: a member downloads only the layout they render (the Focus layout
-// is owner-only behind a flag, so most members never need its code, and vice versa).
-const ScannerShell = lazy(() => import('./screener/shell/ScannerShell'))
+// is every member's page; the older one is left to a widget, a terminal panel and the flag's off side).
 const FocusScreener = lazy(() => import('./screener/focus/FocusScreener'))
+// Through doors of their own: this chunk would otherwise carry the names of all their files, and a phone loads it.
+const ScannerShell = lazy(() => import('./screener/shell/door').then(m => m.open()))
+const ScreenerWorkspace = lazy(() => import('./screener/workspace/door').then(m => m.open()))
 
 // ── ScannerShell error fallback — defense-in-depth (the stress-sweep's
 // blank-root finding traced to the SPA's static asset delivery, not a React
@@ -104,6 +107,11 @@ export default function Screener({ embedded = false }) {
   const focusOn = auth?.screenerFocusLayoutEnabled === true && !embedded && !inPanel
     && (!isPhone || auth?.screenerFocusPhoneEnabled === true)
 
+  // The boards of widgets (SCREENER_WORKSPACE_ENABLED). They take the Focus layout's place on a desktop and a
+  // tablet; a phone keeps the phone page. A tablet has boards of its own, so turning it into one starts afresh.
+  const workspaceOn = useScreenerWorkspaceFlag() && focusOn && !isPhone
+  const tier = useIsTablet() ? 'tablet' : null
+
   const containerCls = `${styles.containerFull} ${embedded ? styles.pageEmbedded : ''}`.trim()
   const showHeading = !embedded && !inPanel && !focusOn
   // 2026-11-16 (UCT Signature): in the Focus layout the Stocks | Options switch is the first thing
@@ -151,7 +159,8 @@ export default function Screener({ embedded = false }) {
           fallback={<ScannerShellErrorFallback onRetry={() => setShellKey(k => k + 1)} />}
         >
           <Suspense fallback={<SkeletonTable rows={12} cols={6} />}>
-            {focusOn ? <FocusScreener modeTabs={modeTabs} /> : <ScannerShell embedded={embedded} />}
+            {workspaceOn ? <ScreenerWorkspace key={tier || 'desktop'} tier={tier} modeTabs={modeTabs} />
+              : focusOn ? <FocusScreener modeTabs={modeTabs} /> : <ScannerShell embedded={embedded} />}
           </Suspense>
         </ErrorBoundary>
       )}

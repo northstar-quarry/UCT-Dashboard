@@ -103,6 +103,12 @@ li:last-child > .row {
   z-index: 1;
 }
 
+/* Beside a chart: the whole row is a button to it, and the arrow opens the position. */
+button.rowCover { border: 0; background: transparent; padding: 0; }
+.rowOpen { position: relative; z-index: 2; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 44px; color: var(--text-muted); border-radius: var(--radius-md); }
+.rowOpen:hover { color: var(--text-bright); background: var(--bg-hover); }
+.row[data-on-chart] { background: var(--bg-hover); box-shadow: inset 2px 0 0 var(--ut-gold); }
+
 .chipSlot {
   position: relative;
   z-index: 2;
@@ -144,6 +150,7 @@ li:last-child > .row {
   align-items: flex-end;
   gap: 3px;
   min-width: 92px;
+  margin-left: auto;   /* where the sparkline is not drawn (a phone) the price still sits at the edge */
 }
 
 /* Robinhood-style solid price pill — green up / red down. */

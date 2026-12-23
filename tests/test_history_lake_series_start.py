@@ -108,12 +108,14 @@ def test_only_a_symbol_dark_before_its_current_run_is_dark():
             "2024-03": e("2024-03-28", "2024-03-28")}}}
         return set(I.dark_symbols({"MMA": doc}, [MMA]))
     assert edge(150) == {"MMA"} and edge(149) == set()
-    # an entry that spans the run's first day hides where its bars stop: never dark, whatever is quiet AFTER it
-    # (here the symbol prints nothing for 248 days after 2024-03-29: that is not a handover before the run)
+    # an entry that spans the event day: the run is where the BARS start it (2026-12-22, the BEZ shape: the event day
+    # can sit inside the current run), and what is quiet AFTER the event day is never read (here the symbol prints
+    # nothing for 248 days after 2024-03-29: that is not a handover before the run)
     spans = {"MMA": {"v": 1, "symbol": "MMA", "series": {"1": {
         "2003-09": e("2003-09-10", "2003-09-30"), "2024Q1": e("2024-01-02", "2024-03-29"),
         "2024-12": e("2024-12-02", "2024-12-31")}}}}
-    assert I.dark_symbols(spans, [MMA]) == {}
+    assert I.dark_symbols(spans, [MMA]) == {"MMA": {"last": I.et_midnight("2003-09-30") + 16 * 3600,
+                                                    "first": I.et_midnight("2024-01-02") + 9 * 3600 + 1800}}
     # a stitched entry is another symbol's piece: it is never read as this symbol's own bars
     stitched = lake()
     stitched["MMA"]["series"]["1"] = {"2024-03": e("2024-03-28", "2024-03-28"),
@@ -121,11 +123,18 @@ def test_only_a_symbol_dark_before_its_current_run_is_dark():
     assert I.dark_symbols(stitched, [MMA]) == {}
 
 
+def full(records, idx, **k):
+    """identity.plan as the publish and the table call it: the bars' runs and the dark set from them."""
+    runs = I.current_runs(idx, records)
+    k.setdefault("dark", I.dark_symbols(idx, records, runs=runs))
+    return I.plan(records, have=idx.keys(), runs=runs, **k)
+
+
 def test_the_plan_cuts_on_a_second_proof_and_never_on_doubt():
     idx = lake()
     base = I.plan(RECORDS, have=idx.keys())
     assert base == {}                                        # the events alone name nobody: the known limit
-    p = I.plan(RECORDS, have=idx.keys(), holders=HOLDERS, dark=I.dark_symbols(idx, RECORDS))
+    p = full(RECORDS, idx, holders=HOLDERS)
     assert p == {"B": {"since": "2025-05-09", "cut": True, "segments": [], "proof": "holder"},
                  "MMA": {"since": "2024-03-28", "cut": True, "segments": [], "proof": "dark"}}
     # RGA's prior holder is RGA; a holder with no CIK and no FIGI cannot tell; a record dated on or after the run
@@ -133,21 +142,24 @@ def test_the_plan_cuts_on_a_second_proof_and_never_on_doubt():
     for h in ({"asof": "2025-01-24", "name": "?", "cik": None, "composite_figi": None},
               {"asof": "2025-05-09", "name": "Barnes Group Inc.", "cik": "0000009984", "composite_figi": None},
               {"asof": "2025-01-24", "name": "Barrick", "cik": "0000756894", "composite_figi": "BBG00OTHER00"}):
-        assert "B" not in I.plan(RECORDS, have=idx.keys(), holders={"B": h}), h
+        assert "B" not in full(RECORDS, idx, holders={"B": h}), h
     # DARK alone cuts nothing (review of #5858): a symbol nobody asked the vendor about is left as it is
-    assert I.plan(RECORDS, have=idx.keys(), dark=I.dark_symbols(idx, RECORDS)) == {}
-    assert "MMA" not in I.plan(RECORDS, have=idx.keys(), holders={"B": HOLDERS["B"]}, dark={"MMA"})
-    # a FIGI settles it only where a CIK is missing
-    assert I.plan(RECORDS, have=idx.keys(), holders={"B": {"asof": "2025-01-24", "cik": None,
-                                                           "composite_figi": "BBG000BCSCB1"}})["B"]["proof"] == "holder"
+    assert full(RECORDS, idx) == {}
+    assert "MMA" not in full(RECORDS, idx, holders={"B": HOLDERS["B"]}, dark={"MMA"})
+    # a FIGI alone never names another entity (2026-12-23, QQQ: a FIGI changes with a ticker change): with a CIK
+    # missing, the record cannot say, and B, dark 104 days, is not cut
+    assert "B" not in full(RECORDS, idx, holders={"B": {"asof": "2025-01-24", "cik": None,
+                                                        "composite_figi": "BBG000BCSCB1"}})
     # a noisy record is never planned, whatever the proofs say
-    assert "A" not in I.plan(RECORDS, have=idx.keys(), dark={"A"},
-                             holders={"A": {"asof": "2004-01-30", "cik": "1", "composite_figi": None}})
+    # (2026-12-22: a noisy record's EVENTS are never read; its symbol is judged on the bars and the holder record alone
+    # when its bars are recent. A's stopped in 2012: never judged.)
+    assert "A" not in full(RECORDS, idx, dark={"A"},
+                           holders={"A": {"asof": "2004-01-30", "cik": "1", "composite_figi": None}})
 
 
 def test_apply_starts_the_cut_symbols_at_their_run_and_leaves_every_other_index_alone():
     idx = lake()
-    plans = I.plan(RECORDS, have=idx.keys(), holders=HOLDERS, dark=I.dark_symbols(idx, RECORDS))
+    plans = full(RECORDS, idx, holders=HOLDERS)
     st = I.apply(idx, plans)
     assert sorted(idx["MMA"]["series"]["1"]) == ["2024-03", "2024-04"]
     assert sorted(idx["MMA"]["series"]["15"]) == ["2024"]
@@ -170,7 +182,9 @@ def test_publish_lists_them_dry_by_default_and_applies_them_only_when_switched_o
     assert P.proven_plans(lake(), RECORDS, "dry", say=said.append) == {}
     assert P.proven_plans(lake(), RECORDS, "yes", say=said.append) == {}       # an unknown value is dry
     said.clear()
-    on = P.proven_plans(lake(), RECORDS, "1", say=said.append)
+    with pytest.raises(P.BuildError):                     # (2026-12-23) "1" needs the liquid ranking: fails closed
+        P.proven_plans(lake(), RECORDS, "1", say=said.append)
+    on = P.proven_plans(lake(), RECORDS, "1", say=said.append, liquid={})
     assert set(on) == {"B", "MMA"} and said[0].startswith("identity: 2 symbols")
     said.clear()
     assert P.proven_plans(lake(), RECORDS, "0", say=said.append) == {} and said == []
@@ -188,6 +202,13 @@ def test_publish_reads_the_switch_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.delenv(P.PROVEN_ENV, raising=False)
     assert P.main(argv) == 0 and seen["MMA"] == lake()["MMA"]                  # dry: the index as built
     monkeypatch.setenv(P.PROVEN_ENV, "1")
+    seen.clear()
+    assert P.main(argv) == 2 and seen == {}              # (2026-12-23) "1" needs the liquid ranking (fails closed)
+    import gzip
+    (tmp_path / "raw" / "2026").mkdir(parents=True)
+    with gzip.open(tmp_path / "raw" / "2026" / "2026-12-22.csv.gz", "wt", encoding="utf-8") as f:
+        f.write("ticker,volume,open,close,high,low,window_start,transactions\nSPY,10,1,500,1,1,0,1\n")
+    argv += ["--liquid-raw", str(tmp_path / "raw")]
     assert P.main(argv) == 0 and sorted(seen["MMA"]["series"]["1"]) == ["2024-03", "2024-04"]
     assert seen["RGA"] == lake()["RGA"] and seen["WEN"] == lake()["WEN"]
 
@@ -211,19 +232,28 @@ def test_the_same_company_keeps_its_history_however_long_it_was_away():
     dark = I.dark_symbols(idx, recs)
     assert set(dark) == {"HTZ", "INT"}
     assert I.holder_says(HTZ_THEN, HTZ) is True
-    p = I.plan(recs, have=idx.keys(), holders={"HTZ": HTZ_THEN, "INT": INT_THEN}, dark=dark)
+    p = full(recs, idx, holders={"HTZ": HTZ_THEN, "INT": INT_THEN})
     assert "HTZ" not in p                                   # Hertz's own shares, the same CIK: nothing is cut
     # the same ids are not yet the same company: INT's CURRENT record carries World Fuel Services' ids
     assert I.holder_says(INT_THEN, INT) is None
     assert p == {"INT": {"since": "2026-07-10", "cut": True, "segments": [], "proof": "dark"}}
-    # ... and each condition of "the same company" is needed: its own shares, the same name, listed by that day
-    for change in ({"type": "ETF"}, {"type": None}, {"name": "Rental Car Intermediate Holdings"}, {"name": None},
-                   {"list_date": "2021-06-30"}):
+    # ... and each condition of "the same company" is needed: its own shares, the same name, listed by that day.
+    # Another NAME, or a record not listed by that day, cannot say: DARK cuts.
+    for change in ({"name": "Rental Car Intermediate Holdings"}, {"name": None}, {"list_date": "2021-06-30"}):
         h = dict(HTZ_THEN, **change)
         assert I.holder_says(h, HTZ) is None, change
-        assert I.plan(recs, have=idx.keys(), holders={"HTZ": h}, dark=dark)["HTZ"]["proof"] == "dark", change
+        assert full(recs, idx, holders={"HTZ": h})["HTZ"]["proof"] == "dark", change
+    # The same NAME with ids that cannot prove it (no share type, a fund's type, ANOTHER CIK: identity follows the
+    # business, not the CIK, review of #6041) is DOUBT: never cut, listed.
+    for change in ({"type": "ETF"}, {"type": None}, {"cik": "0000047129"}, {"cik": "0000047129", "type": None}):
+        h = dict(HTZ_THEN, **change)
+        assert I.holder_says(h, HTZ) == I.DOUBT, change
+        doubts = {}
+        assert "HTZ" not in full(recs, idx, holders={"HTZ": h}, doubts=doubts), change
+        assert doubts["HTZ"]["asof"] == "2020-10-29" and "same name" in doubts["HTZ"]["why"], change
     assert I.holder_says(dict(HTZ_THEN, list_date="2006-11-16"), HTZ) is True
-    assert I.holder_says(dict(HTZ_THEN, cik="0000047129"), HTZ) is False        # another CIK: another company
+    # another CIK AND another name: another company
+    assert I.holder_says(dict(HTZ_THEN, cik="0000047129", name="Rental Car Intermediate Holdings"), HTZ) is False
     assert I.holder_says(None, HTZ) is None
 
 
@@ -234,7 +264,7 @@ def test_a_failure_in_the_new_proofs_never_fails_the_publish(monkeypatch):
         raise ValueError("a torn index")
     monkeypatch.setattr(I, "dark_symbols", boom)
     said = []
-    assert P.proven_plans(lake(), RECORDS, "1", say=said.append) == base
+    assert P.proven_plans(lake(), RECORDS, "1", say=said.append, liquid={}) == base
     assert len(said) == 1 and "could not be computed (ValueError: a torn index)" in said[0]
     assert "only the cuts the events prove" in said[0]
 
@@ -269,7 +299,7 @@ def test_the_server_table_is_the_lakes_plan_and_survives_the_cut_being_published
     assert doc["start"] == {"2024-03-28": "MMA", "2025-05-09": "B"}
     assert doc["counts"] == {"events": 0, "holder": 1, "dark": 1} and doc["stitched"] == {}
     # once the lake has applied the cuts, the indexes hold no earlier bar to measure: their identity block says it
-    I.apply(idx, I.plan(RECORDS, have=idx.keys(), holders=HOLDERS, dark=I.dark_symbols(idx, RECORDS)))
+    I.apply(idx, full(RECORDS, idx, holders=HOLDERS))
     assert S.starts(idx, RECORDS, {}) == found
 
 
@@ -284,7 +314,7 @@ def test_the_table_names_the_day_a_stitched_series_begins():
     doc = S.table_doc(found, "2026-12-22")
     assert doc["start"] == {"2026-07-10": "INT"} and doc["stitched"] == {"2024-01-02": "INT"}
     # ... and it still does once the lake has published the cut and the stitch
-    I.apply(idx, I.plan([renamed], have=idx.keys(), holders={"INT": INT_THEN}, dark=I.dark_symbols(idx, [renamed])))
+    I.apply(idx, full([renamed], idx, holders={"INT": INT_THEN}))
     assert S.starts(idx, [renamed], {}) == found
 
 
@@ -314,14 +344,17 @@ def test_the_table_keeps_its_version_and_rollbacks_and_a_rollback_is_recorded(tm
     assert S.MAX_VERSION == B.MAX_VERSION
     out = tmp_path / "t.json"
     found = {"B": {"since": "2025-05-09", "proof": "holder"}}
-    S._write(out, S.table_doc(found, "2026-12-22", version=3, rolled_back=[2]), indent=0)
+    v = max(3, json.loads(S.TABLE.read_text(encoding="utf-8"))["version"])     # never behind the repo's own table
+    S._write(out, S.table_doc(found, "2026-12-22", version=v, rolled_back=[2]), indent=0)
     assert S.main(["rolled-back", "--out", str(out)]) == 0
     doc = json.loads(out.read_text(encoding="utf-8"))
-    assert doc["version"] == 3 and doc["rolled_back"] == [2, 3]
+    assert doc["version"] == v and doc["rolled_back"] == [2, v]
     with pytest.raises(SystemExit):
         S.table_doc(found, "2026-12-22", version=S.MAX_VERSION + 1)
     with pytest.raises(SystemExit):
         S.main(["table", "--out", str(out)])                                  # (table needs its inputs)
+    with pytest.raises(SystemExit, match="needs --liquid-raw"):       # (review of #6233, F7) and the liquid rule
+        S.main(["table", "--index", str(out), "--events", str(out), "--out", str(out)])
 
 
 def test_a_rewrite_never_moves_the_version_back_or_loses_a_rollback(tmp_path, monkeypatch):
@@ -337,11 +370,13 @@ def test_a_rewrite_never_moves_the_version_back_or_loses_a_rollback(tmp_path, mo
     assert S._history(fresh) == (5, {3, 4})
     assert S._history(lagging) == (5, {3, 4})
     monkeypatch.setattr(S, "read_indexes", lambda p: {})
-    monkeypatch.setattr(S, "starts", lambda *a: found)
+    monkeypatch.setattr(S.identity, "liquid_symbols", lambda p: {})
+    monkeypatch.setattr(S, "starts", lambda *a, **k: found)
     monkeypatch.setattr(S.identity, "load_records", lambda p: [])
     monkeypatch.setattr(S.identity, "load_holders", lambda *a: {})
     for out, nxt, want in ((fresh, False, 5), (lagging, True, 6)):
-        argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl"), "--out", str(out)]
+        argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl"), "--out", str(out),
+                "--liquid-raw", str(tmp_path)]
         assert S.main(argv + (["--next-version"] if nxt else [])) == 0
         doc = json.loads(out.read_text(encoding="utf-8"))
         assert (doc["version"], doc["rolled_back"]) == (want, [3, 4]), out.name
@@ -352,7 +387,8 @@ def test_a_rewrite_never_moves_the_version_back_or_loses_a_rollback(tmp_path, mo
     assert json.loads(repo.read_text(encoding="utf-8"))["rolled_back"] == [3, 4, 5]
 
 
-def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_keeps_a_tombstone(tmp_path, monkeypatch):
+def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_keeps_a_tombstone(tmp_path, monkeypatch,
+                                                                                                  capsys):
     """Review of #5949 r2, F4/F5: at the same version a device keeps its "whole from" claims at the old start (a short
     chart), and a leaving symbol's history term would fall to 0. The tool bumps the version for either, and keeps the
     leaving symbol in `retired` (its term stays); a symbol back in the table leaves `retired`."""
@@ -362,12 +398,13 @@ def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_
     S._write(repo, S.table_doc(was, "2026-12-22", version=5, rolled_back=[4], retired=["E"]), indent=0)
     monkeypatch.setattr(S, "TABLE", repo)
     monkeypatch.setattr(S, "read_indexes", lambda p: {})
+    monkeypatch.setattr(S.identity, "liquid_symbols", lambda p: {})
     monkeypatch.setattr(S.identity, "load_records", lambda p: [])
     monkeypatch.setattr(S.identity, "load_holders", lambda *a: {})
-    argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl")]
+    argv = ["table", "--index", str(tmp_path), "--events", str(tmp_path / "e.jsonl"), "--liquid-raw", str(tmp_path)]
 
     def run(found):
-        monkeypatch.setattr(S, "starts", lambda *a: found)
+        monkeypatch.setattr(S, "starts", lambda *a, **k: found)
         assert S.main(argv) == 0
         return json.loads(repo.read_text(encoding="utf-8"))
     same = run(dict(was))
@@ -375,7 +412,10 @@ def test_a_symbol_leaving_or_a_start_moving_earlier_forces_the_next_version_and_
     later = run({**was, "B": {"since": "2025-06-02", "proof": "holder"}})
     assert later["version"] == 5                                                # a start moving LATER: no bump
     assert S.widened(later, {**was})[1] == ["B"]
+    capsys.readouterr()
     earlier = run(dict(was))                                                    # B back to 05-09: earlier
+    said = capsys.readouterr().out                                              # (r3, N6: the switch rule, said)
+    assert "FORCED" in said and "NEVER while 0" in said, said
     assert earlier["version"] == 6
     stitched = run({**was, "D": {"since": "2024-06-03", "proof": "dark", "from": "2019-01-02"}})
     assert stitched["version"] == 7                                             # the stitched start moved earlier

@@ -11,6 +11,7 @@ import { describe, it, expect } from 'vitest'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { perRun } from './perRunOracle.js'
 
 const N = 300
 const BARS = Array.from({ length: N }, (_, i) => {
@@ -75,13 +76,15 @@ describe('RT5 — the run keeps what its drawing calls make', () => {
   })
 })
 
-describe('RT5 — conditional-call history refuses by name', () => {
-  // ⭐ L4d (re-pinned): `ta.sma` / `ta.ema` / `ta.rma` in a block are WITNESSED for a drawing
-  // (W3N-D1a/b/c, `l4dDrawingHistory.test.js`) and served per call site; any other kind refuses.
-  it('a ta call no capture witnesses for a drawing (`ta.wma`) inside a block that does not run every bar refuses', () => {
-    const r = build('if bar_index % 2 == 0\n    s = ta.wma(close, 3)\n    label.new(bar_index, s)\n')
-    expect(r.ok).toBe(false)
-    expect(r.refusal.guard).toBe('runtime:conditional-history')
+describe('RT5 — a call in a block that skips bars reads its own runs', () => {
+  const EVEN = BARS.map((_, i) => i % 2 === 0)
+  // ⭐ (engine 133) ⚰️ `ta.wma` there was refused: TradingView's rule is captured (`hist-check-3`, `-4`)
+  it('`ta.wma` inside a block that does not run every bar: the runs\' value on every label', () => {
+    const { fin } = run('if bar_index % 2 == 0\n    s = ta.wma(close, 3)\n    label.new(bar_index, s)\n')
+    const w = perRun('ta.wma(close, 3)', EVEN, BARS)
+    const labels = ofFamily(fin, 'label')
+    expect(labels.length).toBeGreaterThan(40)
+    for (const l of labels) expect(l.props.y).toBeCloseTo(w[l.props.x], 9)
   })
   it('L4d: `ta.sma` there builds and reads the sma over the RUNS (every other bar), not over every bar', () => {
     const { fin } = run('if bar_index % 2 == 0\n    s = ta.sma(close, 3)\n    label.new(bar_index, s)\n')
@@ -102,11 +105,13 @@ describe('RT5 — conditional-call history refuses by name', () => {
   // ⚰️ (2026-12-12, feat/own-functions-in-a-branch) `f(x) => x[1]` called in an `if` is one state per call site, k bars back with a skipped bar holding
   // the last run's value (`vw-cond-own-function-v5` / `-v6` row B0, `prev`): it builds now, and a body it was not shown
   // for still refuses
-  it('a function body with captured history builds in a block; one with uncaptured history refuses', () => {
-    expect(build('f(x) =>\n    x[1]\nif bar_index % 2 == 0\n    label.new(bar_index, f(close))\n').ok).toBe(true)
-    const r = build('f(x) =>\n    x[2]\nif bar_index % 2 == 0\n    label.new(bar_index, f(close))\n')
-    expect(r.ok).toBe(false)
-    expect(r.refusal.guard).toBe('runtime:conditional-history')
+  it('a function\'s `x[k]` called in a block: k bars back, a skipped bar holding the last call\'s value (⚰️ k = 2 refused until engine 133)', () => {
+    for (const k of [1, 2, 3]) {
+      const { fin } = run(`f(x) =>\n    x[${k}]\nif bar_index % 2 == 0\n    label.new(bar_index, f(close))\n`)
+      const labels = ofFamily(fin, 'label')
+      expect(labels.length).toBeGreaterThan(40)
+      for (const l of labels) if (l.props.x > k) expect(l.props.y, `k ${k} bar ${l.props.x}`).toBeCloseTo(BARS[(l.props.x - k) - ((l.props.x - k) % 2)].c, 9)
+    }
   })
 
   it('control: the same function called on EVERY bar builds and reads the bar before', () => {

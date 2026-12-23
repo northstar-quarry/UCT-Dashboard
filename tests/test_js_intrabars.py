@@ -49,3 +49,32 @@ def test_THE_CHECK_RUNS_A_WEEKLY_BUILD_ON_ITS_DAYS(monkeypatch):
     watched = dsv.watched(given, empty)
     watched["reads"]["read"]("|D|close[]")
     assert empty == set()
+
+
+def test_A_MONTHLY_RETURN_ON_A_WEEKLY_CHART_IS_THE_MONTHS_OWN(monkeypatch):
+    """⭐⭐ (2026-12-22, set x X051, a heatmap of monthly returns on a weekly chart) January ran from the week ended Friday 27
+    December to the one ended Friday 31 January. The server's check of the build measures the months the chart draws."""
+    import datetime as dt
+    days, d = [], dt.date(2019, 11, 1)
+    while d <= dt.date(2020, 3, 13):
+        if d.weekday() < 5:
+            days.append(d.isoformat())
+        d += dt.timedelta(days=1)
+    daily = [{"t": t, "o": 100.0, "h": 300.0, "l": 50.0, "c": 100.0 + 0.7 * j + 5 * (j % 4), "v": 1} for j, t in enumerate(days)]
+    close = {b["t"]: b["c"] for b in daily}
+    weeks = {}
+    for b in daily:
+        weeks[dt.date.fromisoformat(b["t"]).isocalendar()[:2]] = b                       # each week's last day, dated by it
+    weekly = [dict(b) for b in weeks.values()]
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: list(daily) if tf == "D" else [])
+    src = ("indicator({ timeframes: ['D'], outputs: { m: {}, y: {} }, compute(bar) { return { m: bar.ta.periodReturn('M', 1), "
+           "y: bar.ta.periodReturn('Y', 0) } } })")
+    out = ssl.run(src, weekly, **dsv.js_supply(src, "AAPL", "W")(weekly))["columns"]
+    end = {m: close[max(t for t in days if t.startswith(m))] for m in ("2019-11", "2019-12", "2020-01", "2020-02")}
+    feb = next(i for i, b in enumerate(weekly) if b["t"].startswith("2020-02"))
+    want = (end["2020-01"] / end["2019-12"] - 1) * 100
+    fridays = [b["c"] for b in weekly if b["t"] < "2020-01"][-1], [b["c"] for b in weekly if b["t"] < "2020-02"][-1]
+    assert abs(out["m"][feb] - want) < 1e-9
+    assert abs((fridays[1] / fridays[0] - 1) * 100 - want) > 1                          # CONTROL: the weekly closes give another month
+    assert abs(out["y"][-1] - (weekly[-1]["c"] / end["2019-12"] - 1) * 100) < 1e-9
+    assert out["m"][0] is None                                                           # the chart's first month has nothing before it

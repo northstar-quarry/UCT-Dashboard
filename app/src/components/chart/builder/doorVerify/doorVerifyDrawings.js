@@ -24,7 +24,7 @@
 /* global process */ // (a bare `node` process: the bundle's entry, never a browser module)
 import { answer as engineAnswer, checkedOf, columnsFrom, DOOR_VERIFY_ID, metaOf, formulaDefinition, pineDefinition, symbolOf } from '../../engine/doorVerify/doorVerifyEntry.js'
 import { fetchableOtherSymbols } from '../../engine/otherSymbols.js'
-import { dailyReadNeeds, dailyReadSupplyFor } from '../../engine/dailyReadSupply.js'
+import { dailyReadNeeds, dailyReadSupplyFor, scriptIntrabarNeeds, scriptIntrabarSupplyFor } from '../../engine/dailyReadSupply.js'
 import { frameKey } from '../../engine/mtfProjection.js'
 import { SOURCE_STATUS } from '../../engine/secondaryBars.js'
 import { isBelowADay } from '../../engine/ast/interpret.js'
@@ -316,7 +316,8 @@ function definitionOf(req, where) {
 // chart fetches the symbol's DAILY bars beside its own (`dailyReadSupply.js`); this check had none, so every such build was
 // skipped (`daily-read:no-daily-bars`), unsaid. The symbols are named to the server (`dailyNeeds`), it sends their daily
 // bars (`dailyBars`), and the chart's own supply places them: the last FINISHED day on each bar.
-const dailyNeedsOf = (def, where) => (isBelowADay(where.tf) ? dailyReadNeeds(def, where.sym) : [])
+// (2026-12-22) and a month read on a weekly chart, on the days inside each week (`scriptIntrabarNeeds`).
+const dailyNeedsOf = (def, where) => (isBelowADay(where.tf) ? dailyReadNeeds(def, where.sym) : scriptIntrabarNeeds(def, where.sym, where.tf))
 const dailyBarsOf = (req) => (req && req.dailyBars && typeof req.dailyBars === 'object' ? req.dailyBars : null)
 
 function dailyFrameOf(def, where, req) {
@@ -324,6 +325,10 @@ function dailyFrameOf(def, where, req) {
   if (!sent || !dailyNeedsOf(def, where).length) return {}
   const frames = new Map(Object.entries(sent).map(([k, bars]) => [frameKey('D', k),
     { status: SOURCE_STATUS.AVAILABLE, bars, newestBarIsForming: req.dailyNewestFinal !== true }]))
+  if (!isBelowADay(where.tf)) {
+    const intra = scriptIntrabarSupplyFor(def, frames, where.sym, where.tf)
+    return intra && !intra.pending ? { intrabarDays: intra.bars, intrabarSymbols: intra.symbols } : {}
+  }
   const daily = dailyReadSupplyFor(def, frames, where.sym, where.tf, {}, { symbol: symbolOf(where) })
   return daily && daily.frame ? { dailyFrame: daily.frame } : {}
 }
@@ -364,6 +369,13 @@ export function suppliedAnswer(req, out) {
   } catch {
     return null
   }
+}
+
+/** (2026-12-22) A month read on a weekly chart answers without the days inside its weeks too (the weeks are grouped), so
+ *  nothing fails: the days are asked for all the same, and the build is checked on what the member's chart draws. */
+function monthsOnDaysAnswer(req, out) {
+  if (!out || out.ok !== true || !req || req.lane !== 'formula' || req.tf !== 'W') return null
+  return suppliedAnswer(req, { ok: false, skip: 'daily-read:no-daily-bars' })
 }
 
 /** ⭐⭐ (2026-12-11, gallery market-direction-ftd) WHAT THE CHART DOES NOT DRAW IS A FACT ABOUT THE SCRIPT, NOT ABOUT A RUN:
@@ -481,6 +493,8 @@ function answerOf(req) {
     if (supplied) return withheldOnSkip(req, supplied)
   }
   if (out && out.ok === false) return withheldOnSkip(req, out)
+  const months = monthsOnDaysAnswer(req, out)
+  if (months) return months.ok === true ? months : withheldOnSkip(req, months)
   try {
     if (!out || out.ok !== true || !req || (req.lane !== 'pine' && req.lane !== 'formula')) return out
     const bars = Array.isArray(req.bars) ? req.bars : []

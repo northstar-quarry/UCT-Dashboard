@@ -38,6 +38,9 @@ import { mergeNhnlSettings, nhnlDefaultsForTheme, nhnlWidgetStyleVars } from './
 import { ScopeControl, AddTickerBar, makeListHelpers } from './VolumeScanLists'
 import chrome from './NewHighsLowsWidget.module.css'
 import styles from './VolumeScanWidget.module.css'
+import JournalDoor from './JournalDoor'
+import { byTierDesc, volumeScanUrl, buildVolumeScanCapture } from './captures/volumescanCapture'
+import { fmtStamp } from './captures/boardOpts'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
@@ -71,19 +74,6 @@ const DOLLAR_TIERS = [{ at: 1e6, suffix: 'M', decimals: 1 }, { at: 1e3, suffix: 
 export const fmtDollar = (d) => {
   if (typeof d !== 'number' || d <= 0) return ''
   return formatCompact(d, { tiers: DOLLAR_TIERS, prefix: '$', absent: '' })
-}
-
-// Rank so the strongest tier is ALWAYS on top: lit rows first, then tier DESC (a
-// T5 print outranks a T2 no matter its sustained RVOL), then the underlying signal
-// strength (eff / RVOL) as the tiebreak. Pending placeholders are kept out of this
-// (appended last by the caller).
-const byTierDesc = (a, b) => {
-  const la = a.lit ? 1 : 0, lb = b.lit ? 1 : 0
-  if (la !== lb) return lb - la
-  const ta = a.tier || 0, tb = b.tier || 0
-  if (ta !== tb) return tb - ta
-  const ea = a.eff ?? a.rvol ?? 0, eb = b.eff ?? b.rvol ?? 0
-  return eb - ea
 }
 
 // Extreme-surge alert: a white triple-pulse the moment the server flags a row as a
@@ -122,13 +112,14 @@ function Row({ e, onPick, logos, onContext }) {
   const desc = e.pending
     ? `${e.sym} — added to your list (waiting for the first reading)`
     : `${e.sym} — ${e.rvol}× relative volume (last ~10m)${e.rvol_day != null ? `, ${e.rvol_day}× on the day` : ''}${e.burst ? `, ${e.burst}× burst` : ''}, ${fmtPct(e.move)} in the last few min (${fmtPct(e.pct)} on day) at $${fmtPrice(e.price)}${e.dvol ? ` · ${fmtDollar(e.dvol)} traded in the last min` : ''}${e.lit ? '' : ' — below criteria'}`
+  const Tag = onPick ? 'button' : 'div'   // a note's row is plain text
   const row = (
-    <button
-      type="button"
+    <Tag
+      type={onPick ? 'button' : undefined}
       role={onContext ? undefined : 'listitem'}
       className={`${styles.row} ${cls}`}
       data-chrome-row=""
-      onClick={() => onPick(e.sym)}
+      onClick={onPick ? () => onPick(e.sym) : undefined}
       {...(onContext ? rowPress : {})}
       aria-label={desc}
     >
@@ -145,7 +136,7 @@ function Row({ e, onPick, logos, onContext }) {
           </>
         )}
       </span>
-    </button>
+    </Tag>
   )
   if (!onContext) return row
   // A list's row has a menu: on touch its visible ⋯ door opens it (the same onContext the hold and right-click run).
@@ -157,16 +148,10 @@ function Row({ e, onPick, logos, onContext }) {
   )
 }
 
-export default function VolumeScanWidget({ color, opts, onOptsChange }) {
+// `frozen`: what a note captured (captures/volumescanCapture.js), drawn by this same widget with nothing live.
+export default function VolumeScanWidget({ color, opts, onOptsChange, frozen = null }) {
   const { setGroupSym } = useWorkspace() || {}
-  const minRvol = Number(opts?.minRvol) || 2
-  const minBurst = opts?.minBurst == null ? 3 : Number(opts.minBurst)
-  const minMove = opts?.minMove == null ? 0.25 : Number(opts.minMove)
-  // Min $-volume traded in the last minute, in $thousands. Undefined = let the
-  // server pick a session-aware default (thinner for pre/post).
-  const minDollarK = opts?.minDollarK == null ? '' : Number(opts.minDollarK)
-
-  const showLogos = opts?.showLogos === true   // company logos next to tickers (default OFF)
+  const showLogos = frozen ? frozen.showLogos === true : opts?.showLogos === true   // company logos next to tickers (default OFF)
 
   const onPick = useCallback((sym) => {
     if (color && sym) setGroupSym?.(color, sym)
@@ -209,7 +194,6 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
     },
     [setPref, opts, onOptsChange])
   const listHelpers = useMemo(() => makeListHelpers(lists, activeListId, commitLists), [lists, activeListId, commitLists])
-  useWidgetDoor(() => ({ options: () => ({ list: [{ value: null, label: 'Top 1,000' }, ...lists.map(l => ({ value: l.id, label: l.name }))] }) }))
   // One-time migration: lists used to live per-widget in opts.volLists — move any still
   // there up to the account so a pre-existing list isn't lost on the next widget close.
   const migratedRef = useRef(false)
@@ -244,26 +228,23 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
     return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('wheel', onWheel, true) }
   }, [ctxMenu])
 
-  const dollarQ = (minDollarK !== '' && Number.isFinite(minDollarK) && minDollarK > 0)
-    ? `&min_dollar=${Math.round(minDollarK * 1000)}` : ''
-  const symsQ = (activeList && activeList.syms.length)
-    ? `&syms=${encodeURIComponent(activeList.syms.join(','))}` : ''
   // Show every name in scope (ranked by surge); the criteria only decide colour. An empty
   // custom list fetches nothing (null URL) — the empty-state + add-bar show instead.
-  const url = customEmpty ? null
-    : `/api/volume-scan/live?show_all=1&limit=300&min_rvol=${minRvol}&min_burst=${minBurst}&min_move=${minMove}${dollarQ}${symsQ}`
-  const { data, error, mutate } = useMobileSWR(url, fetcher, {
+  const url = frozen ? null : volumeScanUrl(opts, activeList)
+  const { data: live, error, mutate } = useMobileSWR(url, fetcher, {
     refreshInterval: 2000,       // feel live; server accumulates every ~2.5s
     dedupingInterval: 1200,
     marketHoursOnly: true,
     revalidateOnFocus: false,
   })
 
+  const data = frozen || live
   const rows = data?.rows || []
   // For a custom list, drive the visible rows off the LIST itself so add/remove is
   // instant: keep the server-ranked rows that are still on the list, then append any
   // just-added names as pending placeholders (filled in on the next ~2s poll).
   const displayRows = useMemo(() => {
+    if (frozen) return rows
     // Highest tier always on top (see byTierDesc), whatever order the server ranked in.
     if (!activeList) return [...rows].sort(byTierDesc)
     const want = activeList.syms
@@ -272,10 +253,14 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
     const presentSet = new Set(present.map(r => r.sym))
     const pending = want.filter(s => !presentSet.has(s)).map(s => ({ sym: s, rvol: null, lit: false, pending: true }))
     return [...present, ...pending]
-  }, [rows, activeList])
+  }, [rows, activeList, frozen])
   const window = data?.window || 'rth'
   const isActive = window !== 'closed'
   const stamp = WINDOW_LABEL[window] || ''
+  const canSend = !frozen && isActive && displayRows.some(r => !r.pending)
+  const buildCapture = () => (canSend
+    ? { capture: buildVolumeScanCapture({ rows: displayRows, data: live }, { listName: activeList?.name, showLogos }), label: 'Volume surge' } : null)
+  useWidgetDoor(() => ({ options: () => ({ list: [{ value: null, label: 'Top 1,000' }, ...lists.map(l => ({ value: l.id, label: l.name }))] }), capture: () => { const b = buildCapture(); return b && { kind: 'volumescan', ...b } } }))
 
   return (
     <div ref={rootRef} className={chrome.wrap} style={styleVars}>
@@ -297,6 +282,14 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
       {/* Toolbar: LIVE + time on the left, gear on the right, the scope pill CENTERED
           between two flex spacers — so it sits mid-toolbar when wide and packs back
           toward LIVE as the widget narrows. */}
+      {frozen ? (
+        <div className={chrome.toolbar}>
+          <span className={chrome.live}>Volume Surge</span>
+          <span className={chrome.asof}>{frozen.listName}{frozen.total > rows.length ? ` · top ${rows.length} of ${frozen.total}` : ''}</span>
+          <span className={chrome.spacer} />
+          <span className={chrome.stamp}>{fmtStamp(frozen.asof)}</span>
+        </div>
+      ) : (
       <div className={chrome.toolbar} data-chrome="subrow">
         <span className={`${chrome.live} ${isActive ? chrome.liveOn : ''}`}>
           <span className={chrome.dot} aria-hidden="true" />{stamp}
@@ -305,6 +298,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
         <span className={chrome.spacer} />
         <ScopeControl lists={lists} activeId={activeListId} helpers={listHelpers} themeVars={panelThemeVars} />
         <span className={chrome.spacer} />
+        <JournalDoor widgetId="volumescan" what="this surge list" ready={canSend} build={buildCapture} />
         <UctCtrlPortal><button
           ref={gearRef}
           type="button"
@@ -316,6 +310,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
           <UIcon name="gear" size={13} gold={false} />
         </button></UctCtrlPortal>
       </div>
+      )}
 
       {!isActive ? (
         <div className={chrome.empty}>
@@ -331,7 +326,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
               <span className={styles.headSym}>SYMBOL</span>
               <span className={styles.headSurge}>SIGNAL</span>
             </div>
-            {customEmpty ? (
+            {customEmpty && !frozen ? (
               <div className={styles.none}>This list is empty — add tickers below to start scanning it.</div>
             ) : error && !data ? (
               <div className={styles.none} role="alert">
@@ -344,12 +339,12 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
               </div>
             ) : (
               displayRows.map((e) => (
-                <Row key={e.sym} e={e} onPick={onPick} logos={showLogos}
-                  onContext={activeList ? onRowContext : undefined} />
+                <Row key={e.sym} e={e} onPick={frozen ? null : onPick} logos={showLogos}
+                  onContext={activeList && !frozen ? onRowContext : undefined} />
               ))
             )}
           </div>
-          {activeList && <AddTickerBar list={activeList} helpers={listHelpers} />}
+          {activeList && !frozen && <AddTickerBar list={activeList} helpers={listHelpers} />}
           {/* TERM-047: the backend's four-count receipt (dark: absent -> renders nothing). */}
           <CoverageLine coverage={data?.coverage ?? null} density="widget" />
         </>

@@ -1,0 +1,140 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "PR1",
+   "mutant": "the mean of a mean deviation divided by n + 1",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  return exactSum(_runs, 0, n - 1) / n\n",
+   "to": "  return exactSum(_runs, 0, n - 1) / (n + 1)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  },
+  {
+   "id": "PR2",
+   "mutant": "centre of gravity weighted by runs from 0",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "(v, q) => (q + 1) * v) / total",
+   "to": "(v, q) => q * v) / total",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  },
+  {
+   "id": "PR3",
+   "mutant": "a line fit reads na, not the stale cell, where the call did not run",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "function linregInit(st, off, n) { st.fill(0, off, off + n + 1) }",
+   "to": "function linregInit(st, off, n) { st.fill(NaN, off, off + n + 1) }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  },
+  {
+   "id": "PR4",
+   "mutant": "a line fit keeps n cells, not n + 1",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  const size = n + 1\n  st[off + (bar % size)] = value",
+   "to": "  const size = n\n  st[off + (bar % size)] = value",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  },
+  {
+   "id": "PR5",
+   "mutant": "the most frequent value is the largest of a tie",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "if (run > most) { most = run; best = s[i] }",
+   "to": "if (run >= most) { most = run; best = s[i] }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "row 3"
+  },
+  {
+   "id": "PR6",
+   "mutant": "a nearest-rank percentile one place low",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "Math.ceil(m[1] / 100 * n) - 1)]",
+   "to": "Math.ceil(m[1] / 100 * n) - 2)]",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  },
+  {
+   "id": "PR7",
+   "mutant": "a pivot answers where its own bar did not run",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "  if (at < 0) return NaN\n",
+   "to": "  if (at < 0) at = Math.min(m[0], count - 1)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  },
+  {
+   "id": "PR8",
+   "mutant": "a supertrend's line is the other band",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "const line = direction === -1 ? lower : upper",
+   "to": "const line = direction === -1 ? upper : lower",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "every column"
+  },
+  {
+   "id": "PR9",
+   "mutant": "ta.max of one argument keeps the smallest",
+   "file": "app/src/components/chart/engine/runtime/condHistory.js",
+   "from": "runMax: Object.freeze({ cells: () => 1, init: (st, off) => { st[off] = NaN }, step: everStep((v, w) => v > w) })",
+   "to": "runMax: Object.freeze({ cells: () => 1, init: (st, off) => { st[off] = NaN }, step: everStep((v, w) => v < w) })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "row 4"
+  },
+  {
+   "id": "PR10",
+   "mutant": "a call for its effect drops one value whatever it answers",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          out.push(exprStmt(lowered, arityOfLowered(lowered)))",
+   "to": "          out.push(exprStmt(lowered, 1))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "drops its own count"
+  },
+  {
+   "id": "PR11",
+   "mutant": "tick rounding of a run value is left to the drawing build",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        if ((node.name === 'math.round_to_mintick'",
+   "to": "        if (objectsInRun && (node.name === 'math.round_to_mintick'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
+   "expectRed": "rounded to the tick"
+  },
+  {
+   "id": "PR12",
+   "mutant": "a drawing's settings are counted as series again",
+   "file": "app/src/components/chart/engine/objectColumns.js",
+   "from": "  const fold = (tree) => settle(foldBound(tree, bindConsts))",
+   "to": "  const fold = (tree) => foldBound(tree, bindConsts)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/drawingOnlyScriptInputs.test.js",
+   "expectRed": "failed to evaluate"
+  },
+  {
+   "id": "PR13",
+   "mutant": "a script whose calls sit in code that skips bars stays on the formula lane",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  if (!cost.over && !skips) return host",
+   "to": "  if (!cost.over) return host",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
+   "expectRed": "is drawn bar by bar, and says why"
+  },
+  {
+   "id": "PR14",
+   "mutant": "a block on the timeframe alone moves too",
+   "file": "app/src/components/chart/engine/blockRuns.js",
+   "from": "    return n.type === 'series' ? !settings.has(n.name) : Object.values(n).some(reads)",
+   "to": "    return true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
+   "expectRed": "on the timeframe alone"
+  },
+  {
+   "id": "PR15",
+   "mutant": "a setting counts as a price",
+   "file": "app/src/components/chart/engine/blockRuns.js",
+   "from": "    return n.type === 'series' ? !settings.has(n.name) : Object.values(n).some(reads)",
+   "to": "    return n.type === 'series' || Object.values(n).some(reads)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/routeByCost.test.js",
+   "expectRed": "own setting"
+  }
+ ]
+}

@@ -173,7 +173,10 @@ export function probeRuntimeProgram(source, { objectsInRun = false } = {}) {
   } catch (err) {
     return { ok: false, refusal: { guard: 'runtime:build', message: String((err && err.message) || err) } }
   }
-  if (!built.ok) return { ok: false, refusal: built.refusal || { guard: 'runtime:build', message: '' } }
+  if (!built.ok) {
+    return { ok: false, refusal: built.refusal || { guard: 'runtime:build', message: '' },
+      ...((built.diagnostics || {}).requestParamsUnfixed ? { requestParamsUnfixed: built.diagnostics.requestParamsUnfixed } : {}) }
+  }
   let program
   try {
     // ⭐⭐ RT3 — lowered as the member door's FALLBACK document runs: from the
@@ -199,6 +202,8 @@ export function probeRuntimeProgram(source, { objectsInRun = false } = {}) {
     // ⭐ RS RATING L5 — the host's reading of each request (`pineRuntimeFrontend.js`), so the
     // member door can ask whether a run's requests are servable by the host's rules
     requestTargets: (program.requests || []).map((r) => r.target || null),
+    // ⭐ ENGINE 130 — the calls that hand a request's symbol or timeframe a value not fixed for the whole run
+    ...((built.diagnostics || {}).requestParamsUnfixed ? { requestParamsUnfixed: built.diagnostics.requestParamsUnfixed } : {}),
     // ⭐ RT5 — how many drawing operations the build lowered (0 unless asked).
     objectOps: (program.objectOps || []).length,
     // ⭐⭐ ENGINE 54 — each drawing-making op's source call and family (`objectSiteKey`), so the
@@ -1100,7 +1105,7 @@ function computeOffListing(def, rows, ctx, opts) {
   const plain = { ...def, meta: { ...def.meta, runtimeHistory: undefined } }
   const never = () => (listingUnserved(ctx) ? refusal(RUNTIME_LISTING_UNVERIFIED_GUARD, LISTING_UNVERIFIED_REFUSAL)
     : refusal(RUNTIME_WARMUP_GUARD, "this script is drawn bar by bar from its first bar, and "
-    + "this chart's history does not start at the symbol's first bar. Run from two different first bars, "
+    + "this chart's history is not known to start at the symbol's first bar. Run from two different first bars, "
     + "its values never came to agree, so what it would show here depends on where the chart begins, which "
     + 'TradingView does not share. Nothing is drawn rather than a guess. TO UNBLOCK: a chart whose loaded '
     + "history reaches the listing (a daily chart of a symbol listed within the bars it loads) draws it."))
@@ -1170,7 +1175,7 @@ function computeOffListing(def, rows, ctx, opts) {
             + 'drawings worked out from the listing have only been checked against TradingView on daily charts. Its plots '
             + 'are drawn.' }
         : { status: 'WITHHELD', live: [], guard: RUNTIME_HISTORY_GUARD,
-          reason: "its drawings are not drawn on a chart whose history does not start at the symbol's first bar: "
+          reason: "its drawings are not drawn on a chart whose history is not known to start at the symbol's first bar: "
             + `run from two different first bars, it ends with different drawings (${verdict.why}), so where `
             + 'they land depends on where the chart begins. Its plots are drawn.' })
     }

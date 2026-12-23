@@ -22,7 +22,8 @@ ranged read of the pack's tail returns without the pieces. So one run:
      uploads the rebuilt packs first, the indexes last (publish.upload). ⛔ A pack it did not rebuild is
      NEVER uploaded: only a trailer of it is on the runner;
   7. reads SPY's live index back: its newest 1m bar must reach the newest folded day, or the run fails;
-  8. only then writes the ledger and `<prefix>state/runner.json` back to R2.
+  8. only then writes the ledger and `<prefix>state/runner.json` back to R2, then the day digests of the days it
+     folded (`state/digests/<day>.json.gz`, day_digest.py: the arbiter's per-day digest for bars-api's parity pass).
 
 LAG ALERT. Every run ends with the lag check: the lake (SPY's live index, the authority members read)
 more than one trading session behind the vendor's newest day file is exit 3 and a red run; the workflow
@@ -253,7 +254,7 @@ def _build(raw: Path, tree: Path, days: List[str], jobs: int) -> int:
     extra = ["--spike-repairs", str(spike)] if (spike / spike_repairs.ETAGS).exists() else []
     with open(Path(tree).parent / "build.log", "wb") as out:
         return subprocess.run([sys.executable, str(HERE / "build.py"), "--raw", str(raw), "--out", str(tree),
-                               "--days", ",".join(days), "--packs", "--jobs", str(jobs), *extra],
+                               "--days", ",".join(days), "--packs", "--jobs", str(jobs), "--digests", *extra],
                               stdout=out, stderr=subprocess.STDOUT).returncode
 
 
@@ -405,7 +406,7 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     indexes = merge_indexes(per_pack)
     log(f"{len(per_pack)} packs ({len(local)} rebuilt), {len(indexes):,} symbols")
     publish.stamp_indexes(indexes, rows, through)
-    st = identity.apply(indexes, identity.plan(identity.load_records(events), have=indexes.keys()))
+    st = identity.apply(indexes, identity_plans(indexes, events, state, log))
     log(f"identity: {st['cut']} cut, {st['stitched']} stitched")
 
     def put_file(key, path, ctype):
@@ -431,9 +432,27 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     state.put_json("runner.json", {"published_through": through, "at": time.time(), "runner": holder,
                                    "days": days, "built_at": built_at})
     log(f"[lake-cloud] published through {through} ({len(days)} days, {len(local)} packs)")
+    # the arbiter's day digests of the days folded (build.py --digests): state/digests/, never served
+    state.put_digests(tree / "digests", days, log=log)
     code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
     log(f"[lake-cloud] {msg}")
     return code
+
+
+def identity_plans(indexes: Dict[str, dict], events: Path, state, log=print) -> Dict[str, dict]:
+    """(review of #6233, F5) The SAME identity plan the PC's publish applies (publish.proven_plans), from the PC's
+    identity reference in lake_state (publish.IDENTITY_REF: its LAKE_IDENTITY_PROVEN mode and liquid ranking) and the
+    repo's holder and keep files. Until this, a cloud publish after a proven PC publish put every HOLDER / DARK-cut
+    piece back. No reference (a PC that never wrote one) is "dry", which is what such a PC publishes; this runner's own
+    environment never chooses (one authority: the PC's). A reference that fails its hash raises (nothing published)."""
+    try:
+        ref = json.loads(state.get_ref(publish.IDENTITY_REF))
+    except lake_state.RefMismatch as e:
+        if "not in the reference manifest" not in str(e):
+            raise
+        ref = {"mode": "dry", "liquid": None}
+    return publish.proven_plans(indexes, identity.load_records(events), ref.get("mode"), say=log,
+                                liquid=ref.get("liquid"))
 
 
 def compare_live(work: Path, bucket: str, prefix: str, *, sample: int = 200, seed: int = 7) -> int:
@@ -456,7 +475,7 @@ def compare_live(work: Path, bucket: str, prefix: str, *, sample: int = 200, see
     events = Path(work) / "ref" / identity.EVENTS_FILE
     events.parent.mkdir(parents=True, exist_ok=True)
     r2.download_file(bucket, f"{prefix}{STATE}{identity.EVENTS_FILE}", str(events))
-    identity.apply(indexes, identity.plan(identity.load_records(events), have=indexes.keys()))
+    identity.apply(indexes, identity_plans(indexes, events, lake_state.LakeState(r2, bucket, prefix), log))
     syms = sorted(indexes)
     pick = ["SPY", "AAPL"] + random.Random(seed).sample(syms, min(sample, len(syms)))
     same = differ = missing = 0

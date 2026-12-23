@@ -51,7 +51,11 @@ def test_the_reference_is_readable_and_is_the_generators():
 
 def test_every_worked_example_ran_and_a_runtime_one_is_admitted_by_the_server_today():
     admitted = set(runtime_definitions.admitted_capabilities()["admitted"])
-    assert set(REF["admitted"]) == admitted, "the reference was generated from another admission table"
+    # (engine 143) a library opened by its constructs is in the promotion list and not in the table the reference is
+    # generated from; no library is offered to the assistant (`pa.not_offered`), so the reference need not name it
+    beside = admitted - set(REF["admitted"])
+    assert all(pa.not_offered(c) and c.startswith("library:") for c in beside), beside
+    assert set(REF["admitted"]) == admitted - beside, "the reference was generated from another admission table"
     examples = pa.worked_examples()
     assert len(examples) == len(REF["examples"]) >= 10
     lanes = set()
@@ -633,7 +637,8 @@ def _rule_five(ref=None):
 
 def test_the_references_finished_bars_list_is_the_servers_own():
     from api.services import runtime_definitions as rd
-    assert sorted(pa.history_only()) == sorted(rd.admitted_capabilities()["historyOnly"])
+    # (engine 143) a library whose code reads one of them waits too, and is never offered to the assistant
+    assert sorted(pa.history_only()) == sorted(c for c in rd.admitted_capabilities()["historyOnly"] if not c.startswith("library:"))
     assert "realtime-state" in pa.history_only(), "nothing is admitted for finished bars only: rule 5 has changed its meaning"
     # every one of them is either WORDED in rule 5 or not offered to the assistant at all
     for cap in pa.history_only():

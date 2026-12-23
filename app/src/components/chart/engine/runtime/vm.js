@@ -25,7 +25,7 @@
 import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
-import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, CLOCK_FIELDS } from './program.js'
+import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 // ⭐ W6-T8 — a map's values hold drawings too (Pine's collector, `heldNow`)
@@ -169,7 +169,8 @@ export function makeContext({ bars, series, columns, confirmed = true }) {
  *  weekly read it lagged the bar that closes the week.
  *  ⛔ A nested request is handed no supply: it is recorded in `requested` and answers `na`,
  *  and the caller refuses a run that recorded one (`runtimeColumns.js`). */
-/** The bar fields `runRequest` hands a request's series in, by `READ_SERIES` index (`SERIES_NAMES` order). */
+/** The bar fields `runRequest` hands a request's series in, by `READ_SERIES` index (`SERIES_NAMES` order); after them come the
+ *  two moments of a requested bar (engine 138: `REQUEST_SERIES_NAMES`, `supply.moments`). */
 const REQUEST_SERIES_KEYS = Object.freeze(['o', 'h', 'l', 'c', 'v'])
 const _bareFields = new WeakMap()
 let _bareFieldPickOff = false
@@ -191,7 +192,7 @@ export function bareFieldsOf(program, entry, results) {
   if (pc >= 0 && Number.isInteger(results) && results >= 1) {
     const reads = []
     while (pc < max && at(pc, 0) === OP.READ_SERIES) { reads.push(at(pc, 1)); pc += 1 }
-    let ok = reads.length === results && reads.every((s) => s >= 0 && s < REQUEST_SERIES_KEYS.length)
+    let ok = reads.length === results && reads.every((s) => s >= 0 && s < REQUEST_SERIES_NAMES.length)
     for (let k = results - 1; ok && k >= 0; k -= 1) {
       ok = pc < max && at(pc, 0) === OP.EMIT && at(pc, 1) === k
       pc += 1
@@ -212,6 +213,8 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     : otherBars
   const bars = supply.runBars
   const n = bars.length
+  // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of the requested bars (ms), where the supply was asked for them (`requestSupply.js`)
+  const moments = supply.moments ? [supply.moments.open, supply.moments.close] : null
   // ⭐⭐ PERF (Fred RS 5m profile, 2026-11-19) — A BARE-FIELD REQUEST NEEDS NO SUB-RUN. Fred RS's four requests
   // are each `close` (region: READ_SERIES 3 · EMIT 0 · HALT), yet each ran a full VM sub-run over the OTHER series'
   // whole history: the program's every ring, persist and output allocated at the source's length and committed on
@@ -229,11 +232,12 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
     const out = []
     for (let k = 0; k < results; k += 1) {
       const key = REQUEST_SERIES_KEYS[fields[k]]
+      const at = key === undefined ? moments[fields[k] - REQUEST_SERIES_KEYS.length] : null
       const col = new Float64Array(ctx.bars).fill(NaN)
       for (let i = 0; i < ctx.bars; i += 1) {
         const j = supply.index[i]
         if (j >= 0 && j < n) {
-          const v = +bars[j][key]
+          const v = at ? at[j] : +bars[j][key]
           col[i] = Number.isFinite(v) ? v : NaN
         }
       }
@@ -244,10 +248,11 @@ function runRequest(program, site, otherBars, ctx, budget, requested, requestCac
   const pick = (k) => Float64Array.from(bars.map((b) => b[k]))
   const sub = execute(program, {
     bars: n,
-    series: [pick('o'), pick('h'), pick('l'), pick('c'), pick('v')],
+    series: [pick('o'), pick('h'), pick('l'), pick('c'), pick('v'), ...(moments || [])],
     columns: ctx.columns,
     confirmed: true,
-    barTimes: bars.map((b) => b.t),
+    // (a clock field reads the moment the requested bar opens: `dayofweek` of a week is its first session's)
+    barTimes: moments ? Array.from(moments[0], (ms) => ms / 1000) : bars.map((b) => b.t),
     requestBars: plain ? ctx.requestBars : undefined,
   }, undefined, {
     entry: site.entry, budget, requested, requestCache, requestDepth, now,
@@ -328,10 +333,10 @@ function regionScope(program, entry) {
   const rings = new Set()
   const outs = new Set()
   const seen = new Set()
-  const work = [{ from: entry, historyBase: 0, windowBase: 0 }]
+  const work = [{ from: entry, historyBase: 0, windowBase: 0, callBase: 0 }]
   while (work.length) {
     const w = work.pop()
-    const key = `${w.from}|${w.historyBase}|${w.windowBase}`
+    const key = `${w.from}|${w.historyBase}|${w.windowBase}|${w.callBase}`
     if (seen.has(key)) continue
     seen.add(key)
     const to = endOf(w.from)
@@ -345,9 +350,10 @@ function regionScope(program, entry) {
         if (Number.isInteger(win.historySlot)) rings.add(w.historyBase + win.historySlot)
       } else if (op === OP.CALL) {
         const fn = fns[a]
-        const site = sites[code[pc * 3 + 2]]
+        const site = sites[w.callBase + code[pc * 3 + 2]]
         if (!fn || !site || !Number.isInteger(fn.entry)) return null
-        work.push({ from: fn.entry, historyBase: site.historyBase || 0, windowBase: site.windowBase || 0 })
+        work.push({ from: fn.entry, historyBase: site.historyBase || 0, windowBase: site.windowBase || 0,
+          callBase: site.callBase || 0 })
       } else if (op === OP.EMIT) outs.add(a)
       else if (!SCOPE_PLAIN_OPS.has(op)) return null
     }
@@ -583,7 +589,11 @@ export function execute(program, ctx, limits, opts) {
   // so the delete would find `na`, do nothing, and leave a line TradingView
   // removed. Only a drawing program pays for the boxed ring.
   const objectOps = program.objectOps || []
-  const boxedRings = objectOps.length > 0
+  // (engine 135) and so does one that holds text: `now[1]` of an enum or a string read `na` where nothing was drawn (`hist-check-35`)
+  // ⭐ (engine 139) and one that holds a record, a list, a map, a matrix or a built text: `na(k[1])` of a record answered `na` on every bar
+  // (`hist-check-73`)
+  const boxedRings = objectOps.length > 0 || consts.some((c) => typeof c === 'string')
+    || [program.recordTypes, program.arrayOps, program.textOps].some((ops) => ops && ops.length > 0)
   const hist = boxedRings ? new Array(histTotal).fill(NaN) : new Float64Array(histTotal).fill(NaN)
   // How many bars have been committed, so a ring position is `(committed - k) % depth`.
   let committed = 0
@@ -788,6 +798,20 @@ export function execute(program, ctx, limits, opts) {
       : FINITE_WINDOW[w.fn].na === 'ffill' ? new Float64Array(w.span).fill(NaN) : null))
   const winArg = winPlan.map((w) => FINITE_WINDOW[w.fn].arg === true)
   const winObsN = new Int32Array(winPlan.length)
+  // ⭐⭐⭐ ENGINE 135 — A SITE IN A LOOP KEEPS ONE VALUE A BAR (`hist-check-9` / `-10`): the first pass of a bar saves the
+  // site's state, every later pass starts from it again, so what the next bar sees is the last pass's. `loopBar` is the bar
+  // the save belongs to; a run put back to an earlier bar forgets it (`forgetLoops`).
+  const loopSites = (plan, size) => plan.map((e, i) => (e.loop === true ? { bar: -1, cells: new Float64Array(size(i)), n: 0 } : null))
+  const winLoop = loopSites(winPlan, (i) => (winObs[i] ? winObs[i].length : 0))
+  const carLoop = loopSites(carPlan, carCellsOf)
+  const car2Loop = loopSites(car2Plan, (i) => car2Spec[i].cells(car2Plan[i].n))
+  const forgetLoops = () => { for (const set of [winLoop, carLoop, car2Loop]) for (const s of set) if (s) s.bar = -1 }
+  const passFrom = (save, state, off, bar) => {
+    const { cells } = save
+    if (save.bar === bar) { state.set(cells, off); return }
+    save.bar = bar
+    for (let k = 0; k < cells.length; k += 1) cells[k] = state[off + k]
+  }
   const winReduce = winPlan.map((w) => {
     const spec = FINITE_WINDOW[w.fn]
     if (!spec) throw new VmError(`no finite-window reducer for \`${w.fn}\``)
@@ -824,6 +848,7 @@ export function execute(program, ctx, limits, opts) {
   const frCarriedBase = new Int32Array(depthLimit + 1)
   const frCarried2Base = new Int32Array(depthLimit + 1)
   const frWindowBase = new Int32Array(depthLimit + 1)
+  const frCallBase = new Int32Array(depthLimit + 1)
   const frFn = new Int32Array(depthLimit + 1)
 
   /** ⭐ RT5 — what holds a drawing right now, for Pine's collector (C7): a
@@ -1019,6 +1044,7 @@ export function execute(program, ctx, limits, opts) {
     for (let k = 0; k < nOut; k += 1) outputs[k][sn.bar] = sn.out[k]
     if (store && sn.store) store.restore(sn.store)
     committed = sn.committed
+    forgetLoops()
   }
   // ⭐⭐ (item 3) — RESUMED OVER A NEW SUPPLY: every sub-run the checkpointed run had made by bar cp is made again,
   // over THIS run's supply, in the order it first reached them, before bar cp + 1 — the cache, the MEMORY account
@@ -1065,6 +1091,7 @@ export function execute(program, ctx, limits, opts) {
     let carriedBase = 0
     let carried2Base = 0
     let windowBase = 0
+    let callBase = 0
     for (;;) {
       const base = pc * 3
       const op = code[base]
@@ -1148,18 +1175,18 @@ export function execute(program, ctx, limits, opts) {
           // bar is how a warm-up window silently becomes a real number, which is
           // exactly what `READ_HIST` refuses to do with a constant offset.
           //
-          // ⚠️ `n | 0` IS NOT USED. It turns 2.7 into 2 and NaN into 0 — the
-          // second of which would read bar 0 and call it an answer.
+          // ⚠️ `n | 0` IS NOT USED: it turns NaN into 0 with nothing said.
           // ⭐⭐ C29 (C9, measured 2026-09-30, `vw-offset-na-spy-1d`): an `na`
           // offset is NOT unanswerable — TradingView reads the CURRENT bar
           // (`close[na]` is `close` on all 100 na-offset bars, no error).
           const raw = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
-          // ⭐ A1 — a STRICT read (operand -1, a copy that reads a parameter per bar) stops by name on a negative or
-          // fractional offset, as `READ_HIST_SLOT_DYN`'s strict ring does: what Pine answers there is not captured
-          if (b < 0 && (!Number.isInteger(n) || n < 0)) {
-            throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — [${n}]: a history offset read on this bar `
-              + 'is negative or not a whole number, and what Pine answers for one is not captured')
+          // ⭐⭐ ENGINE 135 — A FRACTION IS CUT TO A WHOLE NUMBER (`hist-check-15` / `-16`: `x[k / 2]`, v5 and v6; `-17`:
+          // `x[math.abs(close - open)]`; 692 bars each, 0 misses, where rounding misses 235 and 350)
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)
+          // ⭐ a STRICT read (operand -1) stops by name on a negative offset, as TradingView does (`hist-check-14`, RE10008)
+          if (b < 0 && raw < 0) {
+            throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — [${raw}]: a history offset is negative on this bar. `
+              + 'TradingView stops the script there too: a script can only look back')
           }
           // ⭐⭐ WS-C — PAST PINE'S HISTORY BUFFER IS AN ERROR, NEVER AN ANSWER.
           // `b` is a DECLARED `max_bars_back` (0 = Pine's 5,000 ceiling). The
@@ -1178,20 +1205,17 @@ export function execute(program, ctx, limits, opts) {
           // ⭐⭐ RT3 — a variable's past at an offset only known while the bar
           // runs, under a depth the front end PROVED (`offsetRange`). The rules
           // are `READ_HIST_DYN`'s: an `na` offset reads the current bar (C29,
-          // measured), a negative or fractional one is `na`, and one that reaches
+          // measured), a fraction is cut, a negative one is `na` or stops, and one that reaches
           // before bar 0 is `na` — never a clamp. `x[0]` is the LIVE value.
           const raw = stack[--sp]
           const live = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
-          if (!Number.isInteger(n) || n < 0) {
-            // ⭐⭐ A1 — A STRICT RING (an offset read per bar from a call site's argument, whose bottom
-            // and wholeness nothing proved before bar 0) STOPS BY NAME here: what Pine answers for a
-            // negative or fractional history offset is not captured (DY1 covers the fractional half),
-            // and `na` would be this lane's guess drawn as an answer.
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)   // (a fraction is cut: see READ_HIST_DYN)
+          if (raw < 0) {
+            // ⭐⭐ A STRICT RING (nothing proved the offset's bottom before bar 0) STOPS BY NAME here, as TradingView does
+            // (`hist-check-13`: "The history-referencing length for the expression must be a value between 0 and 5000")
             if (histPlan[historyBase + a].strict === true) {
-              throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — \`${histPlan[historyBase + a].name}\`[${n}]: `
-                + 'a history offset read on this bar is negative or not a whole number, and what Pine '
-                + 'answers for one is not captured')
+              throw new VmError(`pc ${pc - 1}: runtime:history-dynamic-offset — \`${histPlan[historyBase + a].name}\`[${raw}]: `
+                + 'a history offset is negative on this bar. TradingView stops the script there too: a script can only look back')
             }
             stack[sp++] = NaN
             break
@@ -1221,7 +1245,7 @@ export function execute(program, ctx, limits, opts) {
         }
         case 57 /* OP.READ_SERIES_HIST_DYN */: {
           const raw = stack[--sp]
-          const n = Number.isNaN(raw) ? 0 : raw
+          const n = Number.isNaN(raw) ? 0 : Math.trunc(raw)
           if (Number.isInteger(n) && n > (b > 0 ? b : 5000)) {
             throw new VmError(`pc ${pc - 1}: a history offset of ${n} reaches past Pine's history buffer `
               + `of ${b > 0 ? b : 5000} bars (max_bars_back) — TradingView stops the script on this read`)
@@ -1237,8 +1261,11 @@ export function execute(program, ctx, limits, opts) {
         case 13 /* OP.DIV */: { const y = stack[--sp]; stack[sp - 1] = DIV(stack[sp - 1], y); break }
         case 14 /* OP.NEG */: stack[sp - 1] = NEG(stack[sp - 1]); break
         case 75 /* OP.CONCAT */: {
-          const y = stack[--sp]
-          const x = stack[sp - 1]
+          let y = stack[--sp]
+          let x = stack[sp - 1]
+          // a missing text is the empty one (`text.js::'text/held'`)
+          if (x !== x) x = ''
+          if (y !== y) y = ''
           // ⛔ BOTH SIDES MUST ALREADY BE STRINGS. Pine's `+` across a string
           // and a number is a TYPE ERROR, not an implicit conversion, so
           // coercing here would accept a script TradingView rejects and then
@@ -1328,7 +1355,8 @@ export function execute(program, ctx, limits, opts) {
         case 62 /* OP.JUMP_IF_INIT */: if (initialised[persistBase + a]) pc = b; break
         case 70 /* OP.CALL */: {
           const fn = program.functions[a]
-          const site = program.callSites[b]
+          // ⭐⭐⭐ the entry of THIS PATH: the outer call says where its inner calls' entries start (`callPaths.js`)
+          const site = program.callSites[callBase + b]
           if (depth + 1 > pkDepth) { pkDepth = depth + 1; if (pkDepth > capDepth) budget.peak('CALL_DEPTH', pkDepth) }
           if (++cCall > capCall) { bc.CALL_COUNT = cCall - 1; budget.charge('CALL_COUNT', 1) }
           const newBase = localsTop
@@ -1360,6 +1388,8 @@ export function execute(program, ctx, limits, opts) {
           carried2Base = site.carried2Base || 0
           frWindowBase[depth - 1] = windowBase
           windowBase = site.windowBase
+          frCallBase[depth - 1] = callBase
+          callBase = site.callBase || 0
           pc = fn.entry
           break
         }
@@ -1460,8 +1490,9 @@ export function execute(program, ctx, limits, opts) {
           sp -= b
           for (let i = 0; i < b; i += 1) {
             const kind = spec.args[i]
-            const v = stack[sp + i]
+            let v = stack[sp + i]
             if (kind === 'any') continue
+            if (kind === 'string' && v !== v) v = stack[sp + i] = '' // a missing text is the empty one
             // ⛔ ONE KIND VOCABULARY ACROSS BOTH TABLES. `typeof []` is
             // "object", so a member who handed `str.length` the result of
             // `str.split` was told "got object" — a JavaScript word for a Pine
@@ -1502,6 +1533,7 @@ export function execute(program, ctx, limits, opts) {
                 `\`${op.fn}\`: the ${want} is \`na\` (no ${want} was assigned to it before this call); `
                 + 'Pine stops the script here with a runtime error')
             }
+            if (want === 'string' && stack[sp + i] !== stack[sp + i]) stack[sp + i] = '' // a missing text is the empty one
             if (want !== 'any' && kindOf(stack[sp + i]) !== want) {
               throw new VmError(
                 `pc ${pc - 1}: \`${op.fn}\` argument ${i + 1} takes ${want === 'array' ? 'an' : 'a'} `
@@ -1582,6 +1614,12 @@ export function execute(program, ctx, limits, opts) {
           }
           const live = stack[--sp]
           const policy = winNa[wi]
+          if (winLoop[wi] !== null && winObs[wi]) {
+            const save = winLoop[wi]
+            if (save.bar === committed) winObsN[wi] = save.n
+            else save.n = winObsN[wi]
+            passFrom(save, winObs[wi], 0, committed)
+          }
 
           if (policy === 'skip' && w.dynamic === true) {
             // ⭐ THE SAME MEASURED RULE (the last `span` FINITE observations, answering even ON the
@@ -1690,6 +1728,7 @@ export function execute(program, ctx, limits, opts) {
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
           // ⭐ W4 T10 — `m` is the plan entry's SECOND number where a member needs
           // one (`ta.pivothigh`'s `rightbars`); every other member ignores it.
+          if (carLoop[ci] !== null) passFrom(carLoop[ci], carState, carOffset[ci], committed)
           stack[sp++] = carSpec[ci].step(carState, carOffset[ci], v, carPlan[ci].n, carAlpha[ci], carPlan[ci].m)
           break
         }
@@ -1707,8 +1746,9 @@ export function execute(program, ctx, limits, opts) {
           const v2src = stack[--sp]
           const v2cond = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
+          if (car2Loop[c2] !== null) passFrom(car2Loop[c2], car2State, car2Offset[c2], committed)
           stack[sp++] = car2Spec[c2].step(
-            car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third)
+            car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third, car2Plan[c2].m)
           break
         }
                 case 71 /* OP.RET */: {
@@ -1752,6 +1792,7 @@ export function execute(program, ctx, limits, opts) {
           carriedBase = frCarriedBase[depth]
           carried2Base = frCarried2Base[depth]
           windowBase = frWindowBase[depth]
+          callBase = frCallBase[depth]
           break
         }
         case 40 /* OP.EMIT */: {

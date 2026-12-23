@@ -150,3 +150,20 @@ test('an account whose only lists are prebuilt still gets the inline "New list" 
   await screen.findByText(/no lists yet/i)
   expect(screen.getByPlaceholderText(/new list/i)).toBeInTheDocument()
 })
+
+// Lane R1 #3 (2026-12-22): the stock page's own "Add to list" button opens this menu ON its list picker.
+test('a menu opened on its list picker (`section: "list"`) shows the lists from its first frame', async () => {
+  global.fetch = vi.fn(async (url) => (url === LISTS_URL
+    ? { ok: true, json: async () => [{ id: 'a', name: 'Momentum' }] }
+    : { ok: true, json: async () => ({}) }))
+  renderMenu({ menu: { ...MENU, section: 'list' } })
+  expect(screen.queryByRole('button', { name: /^\+ add to list$/i }), 'no second click needed').toBeNull()
+  expect(screen.getByRole('textbox', { name: 'New list name' })).toBeTruthy()
+  await screen.findByRole('button', { name: 'Momentum' })
+})
+
+test('CONTROL: a menu opened the ordinary way keeps its picker closed until asked', () => {
+  renderMenu()
+  expect(screen.getByRole('button', { name: /^\+ add to list$/i })).toBeTruthy()
+  expect(screen.queryByRole('textbox', { name: 'New list name' })).toBeNull()
+})

@@ -261,12 +261,10 @@ describe('⭐⭐ the session clock, through the columnar lane\'s own reading', (
     expect(inSession(a)).toEqual(want)
     expect(inSession(b)).toEqual([0, 0, 0, 1, 1, 1, 0, 0])
   })
-  it('⛔ a session only known while the bar runs keeps a refusal', () => {
-    const b = build(`${HEAD5}var string s = "0930-1000"\ns := close > 0 ? "0930-1000" : "1000-1100"\nplot(not na(time(timeframe.period, s)) ? 1 : 0)\n`)
-    expect(b.ok).toBe(false)
-    // the session arm's own sentence: the clock lowering hands the call back
-    // rather than rebuilding it with a session it cannot read
-    expect(b.refusal.guard).toBe('runtime:statement')
-    expect(b.refusal.message).toMatch(/a session has to reach the engine as a literal/)
+  // ⚰️ (engine 139) refused until the run read the clock itself, bar by bar
+  it('a session only known while the bar runs is read on that bar', () => {
+    const [o] = runAll(`${HEAD5}var string s = ""\ns := bar_index % 2 == 0 ? "0930-1000:23456" : "0945-1000:23456"\nplot(not na(time(timeframe.period, s)) ? 1 : 0)\n`)
+    const late = [0, 0, 0, 1, 1, 1, 0, 0]
+    expect(inSession(o)).toEqual(want.map((v, i) => (i % 2 === 0 ? v : late[i])))
   })
 })

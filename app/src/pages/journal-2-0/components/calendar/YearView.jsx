@@ -6,6 +6,7 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { cellBackground, fmtSignedDollar, fmtSignedPct, fmtSignedR, todayET } from '../../lib/calendar'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import styles from './YearView.module.css'
 
 const MONTH_NAMES = [
@@ -47,6 +48,7 @@ function buildYearGrid(year) {
 
 export default function YearView({ year, days = [], mode = 'pct' }) {
   const navigate = useNavigate()
+  const privacy = usePrivacyOn()   // privacy mode: the tooltip leaves the dollars out
   const cols = useMemo(() => buildYearGrid(year), [year])
   const summaryByDate = useMemo(() => {
     const m = {}
@@ -97,14 +99,14 @@ export default function YearView({ year, days = [], mode = 'pct' }) {
             const bg = cellBackground(value, mode)
             const isToday = cell.date === today
             const tooltip = summary
-              ? `${cell.date} · ${fmtSignedDollar(summary.pnlDollar)} · ${fmtSignedPct(summary.pnlPercent)} · ${fmtSignedR(summary.rSum)}`
+              ? `${cell.date}${privacy ? '' : ` · ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(summary.pnlDollar)}`} · ${fmtSignedPct(summary.pnlPercent)} · ${fmtSignedR(summary.rSum)}`
               : `${cell.date} · no trades`
             return (
               <button
                 key={cell.date}
                 type="button"
                 className={`${styles.cell} ${isToday ? styles.today : ''} ${summary?.hasNotes ? styles.hasNotes : ''}`}
-                style={{ background: bg !== 'transparent' ? bg : undefined }}
+                style={{ background: bg !== 'transparent' ? bg : undefined }} data-private-tone
                 onClick={() => navigate(`/journal-2-0/calendar/${cell.date}`)}
                 title={tooltip}
                 aria-label={tooltip}
@@ -136,7 +138,7 @@ function Legend({ mode }) {
           <span
             key={i}
             className={styles.legendCell}
-            style={{ background: bg !== 'transparent' ? bg : 'var(--bg-surface)' }}
+            style={{ background: bg !== 'transparent' ? bg : 'var(--bg-surface)' }} data-private-tone
             title={labels[i]}
           />
         )

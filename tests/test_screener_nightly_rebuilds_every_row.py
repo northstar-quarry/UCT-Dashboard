@@ -6,6 +6,8 @@ nightly rebuilt the stalest third and RS rank / volume vs avg / ratings were up 
 old. These tests pin the three halves of the fix: the default covers every target, each run
 leaves a receipt an HTTP reader can see, and a short run raises an alert instead of a log line.
 """
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import importlib
 
 import pytest
@@ -166,8 +168,6 @@ def test_a_crashing_nightly_still_alerts(monkeypatch):
 # -- the watchdog: a nightly KILLED partway writes no receipt -------------------
 
 def _et(y, mo, d, h, mi=0):
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
     return datetime(y, mo, d, h, mi, tzinfo=ZoneInfo("America/New_York"))
 
 
@@ -187,7 +187,10 @@ def test_the_watchdog_names_a_nightly_that_never_finished(started, why):
     assert main._nightly_missing(last, now) == why
 
 
-def _run_watchdog(monkeypatch, last, in_flight=False, behind=0):
+seen_trigger: list = []
+
+
+def _run_watchdog(monkeypatch, last, in_flight=False, behind=0, at=(6, 0)):
     import api.main as main
     from api.services import chart_health_alerts
     from api.services.screener import snapshot_builder, snapshot_db
@@ -207,7 +210,8 @@ def _run_watchdog(monkeypatch, last, in_flight=False, behind=0):
     assert main.register_screener_jobs(_FakeScheduler()) is True
     func, kw = jobs["screener_nightly_watchdog"]
     assert kw.get("misfire_grace_time", 0) >= 3600 and kw.get("coalesce") is True
-    func()
+    func(datetime.now(ZoneInfo("America/New_York")).replace(hour=at[0], minute=at[1]))
+    seen_trigger.append(kw["trigger"])
     return seen
 
 
@@ -219,12 +223,32 @@ def test_the_registered_watchdog_alerts_when_no_build_finished_today(monkeypatch
     assert "has not finished" in msg and "still running" in msg
 
 
+def test_the_last_call_before_the_open_pages(monkeypatch):
+    """Only a critical reaches Discord (`_should_page_discord`), so the 06:00 warning alone told nobody."""
+    seen = _run_watchdog(monkeypatch, {"id": 1, "started_at": 1.0}, at=(9, 25))
+    assert len(seen) == 1
+    key, sev, msg = seen[0]
+    assert key.startswith("screener_nightly_missing:") and sev == "critical" and "by 09:25 ET" in msg
+
+
+def test_the_watchdog_fires_at_0600_and_again_after_the_resume_window_closes(monkeypatch):
+    import api.main as main
+    assert main.SNAPSHOT_RESUME_END_ET < main.NIGHTLY_LAST_CALL_ET < (9, 30)
+    _run_watchdog(monkeypatch, {"id": 1, "started_at": 1.0})
+    et, fires = ZoneInfo("America/New_York"), []
+    now = datetime(2026, 12, 23, 3, 0, tzinfo=et)                     # a Wednesday
+    for _ in range(3):
+        now = seen_trigger[-1].get_next_fire_time(None, now)
+        fires.append((now.day, now.hour, now.minute))
+        now += timedelta(minutes=1)
+    assert fires == [(23, 6, 0), (23, 9, 25), (24, 6, 0)]
+
+
 def test_CONTROL_the_watchdog_is_quiet_after_a_build_that_started_today(monkeypatch):
     # Today's 03:00 ET exactly, so the answer does not depend on the hour the suite runs.
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
     today_3 = datetime.now(ZoneInfo("America/New_York")).replace(hour=3, minute=0, second=0, microsecond=0)
-    assert _run_watchdog(monkeypatch, {"id": 2, "started_at": today_3.timestamp()}) == []
+    for at in ((6, 0), (9, 25)):
+        assert _run_watchdog(monkeypatch, {"id": 2, "started_at": today_3.timestamp()}, at=at) == []
 
 
 def test_the_receipt_keeps_the_rs_step_timing(tmp_path, monkeypatch):

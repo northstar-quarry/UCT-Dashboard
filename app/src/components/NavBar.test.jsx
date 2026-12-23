@@ -172,19 +172,42 @@ test.each([
   }
 })
 
-// QA pass 2 (2026-12-21), owner decision 3: the iPad app shows this rail in landscape. Where the client may not sell,
-// a locked row is not a link to /subscribe and reads "Not included in your current plan".
-test('in the phone apps a locked rail row is neutral and links nowhere', () => {
+// Owner decision 2026-12-22 (App Store 3.1.1 / 3.1.3(b); top-tier audit round 2, R-1), superseding QA pass 2's
+// "Not included in your current plan" row: the iPad app shows this rail in landscape, and there a locked row is LEFT
+// OUT. No row, no lock badge, no plan name, no link to buy. The website keeps every locked row (the test above).
+test('in the phone apps a locked rail row is not drawn at all, and no plan is named', () => {
   window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
   try {
     const { container } = renderWithProviders(<NavBar />)
-    const wire = screen.getByRole('link', { name: 'Morning Wire — Not included in your current plan' })
-    expect(wire).toHaveAttribute('aria-disabled', 'true')
-    expect(wire).not.toHaveAttribute('href')
-    expect(screen.getByRole('link', { name: 'Settings — Not included in your current plan' })).not.toHaveAttribute('href')
+    expect(screen.getByTestId('nav-sidebar')).toBeInTheDocument()
+    for (const item of NAV_ITEMS) {
+      expect(screen.queryByRole('link', { name: new RegExp(`^${item.label}`) }), item.to).toBeNull()
+    }
+    expect(screen.queryByRole('link', { name: /^settings/i })).toBeNull()
     expect(container.querySelector('a[href="/subscribe"]')).toBeNull()
-    expect(container.textContent).not.toMatch(/unlock with pro/i)
+    expect(container.querySelector('[aria-disabled="true"]')).toBeNull()
+    expect(container.textContent).not.toMatch(/unlock with pro|not included|\bfree\b|\bpro\b/i)
+    // the account card still opens Settings, without a plan name
+    expect(screen.getByRole('link', { name: /^Account: / }).getAttribute('aria-label')).not.toMatch(/free|pro/i)
   } finally {
     delete window.uctNative
+  }
+})
+
+// Lane AL (top-tier audit round 3, #3): the bell is not in this rail, so the rail carries its own door to /alerts.
+test('the rail links a paid member to the alert center, outside the measured NAV_ITEMS', async () => {
+  vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({
+    ok: true, status: 200,
+    json: () => Promise.resolve(String(url).startsWith('/api/auth/me')
+      ? { user: { id: 1, email: 'p@local', role: 'admin', email_verified: true }, plan: 'lifetime' }
+      : {}),
+  })))
+  try {
+    renderWithProviders(<NavBar />, { route: '/charts' })
+    const link = await screen.findByRole('link', { name: /^alerts$/i })
+    expect(link).toHaveAttribute('href', '/alerts')
+    expect(NAV_ITEMS.some((i) => i.to === '/alerts'), 'a NAV_ITEMS route needs a viewport measurement').toBe(false)
+  } finally {
+    vi.unstubAllGlobals()
   }
 })

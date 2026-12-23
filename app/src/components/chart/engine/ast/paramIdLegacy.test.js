@@ -37,10 +37,13 @@ const LANE = {
 }
 const mapOf = (t) => Object.fromEntries((t.inputParams || []).map((p) => [p.id, p.sourceName]))
 
+/** The key of a script: its tokens as written (`pineSpelling.js` hands the lanes a later spelling of some). */
+const keyOf = (script) => { const { tokens } = lexPine(read(script)); return scriptKey(tokens.written || tokens) }
+
 /** A lane's frozen list differs from the pinned lane's: the scripts the per-lane
  *  map exists for. */
 function laneDiffers(script, lane) {
-  const enc = LEGACY_PARAM_IDS[scriptKey(lexPine(read(script)).tokens)]
+  const enc = LEGACY_PARAM_IDS[keyOf(script)]
   const a = decodeLegacyLane(enc, 0)
   const b = decodeLegacyLane(enc, LEGACY_LANES.indexOf(lane))
   return JSON.stringify(a) !== JSON.stringify(b)
@@ -83,7 +86,7 @@ describe('C46 — the frozen legacy map does not change', () => {
     const wrong = []
     const seen = new Set()
     for (const script of scripts) {
-      const key = scriptKey(lexPine(read(script)).tokens)
+      const key = keyOf(script)
       const pinnedIds = PINNED[script].threw ? [] : Object.keys(PINNED[script])
       const lane0 = decodeLegacyLane(LEGACY_PARAM_IDS[key], 0) || []
       // dense: the pinned ids are exactly 1..k, and the entry lists k distinct ordinals

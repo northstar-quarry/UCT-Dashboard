@@ -206,7 +206,7 @@ describe('⭐ timenow and its five calendar fields are declared, fetch-anchored 
       // ⚰️ …AND AGAIN 2026-09-28: the session clock is served on the chart pane
       // for the chart's OWN timeframe (vw-time-session). This script asks it of
       // a timeframe argument that is not the chart's, which stays refused.
-      ['initial-balance-ib-and-previous-day-week-high-low-close__M0u1uaug4Q.pine', 'pine:function', /OWN timeframe/],
+      ['initial-balance-ib-and-previous-day-week-high-low-close__M0u1uaug4Q.pine', 'pine:function', /its timeframe does not fold to a literal/],
       // ⚰️ WAS pine:function-def /f_round_up_to_tick/. Moved 2026-09-28
       // (`pineHostWalls5.test.js`): a body ending in a declaration now returns
       // what it declares, so `f_round_up_to_tick` folds and the script meets its

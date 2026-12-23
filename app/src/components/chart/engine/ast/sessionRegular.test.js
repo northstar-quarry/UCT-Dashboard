@@ -251,11 +251,18 @@ describe('an opening range on bars it cannot be read from', () => {
     expect(run(call('sessionOpen'), daily, 'D')).toEqual([10, 12, 14])
   })
 
-  it('⛔ a key that is not an instant is blank, whatever the timeframe says (the server sweep\'s integer day)', () => {
+  it('⛔ a key that is not an instant is blank, and an integer day is one on daily bars only', () => {
     const swept = [{ t: 20251125, o: 10, h: 13, l: 9, c: 12, v: 100 }, { t: 20251126, o: 12, h: 15, l: 11, c: 14, v: 100 }]
-    for (const tf of ['D', '5', undefined]) {
+    for (const tf of ['5', undefined]) {
       expect(clean(computeSessionRegular(swept, tf, 'high'))).toEqual([null, null])
       expect(clean(computeSessionRegular(swept, tf, 'high', 30))).toEqual([null, null])
     }
+    // (2026-12-23) on daily bars that integer IS a day, read as the same date written as text
+    const text = [{ ...swept[0], t: '2025-11-25' }, { ...swept[1], t: '2025-11-26' }]
+    for (const minutes of [undefined, 30]) {
+      expect(clean(computeSessionRegular(swept, 'D', 'high', minutes))).toEqual(clean(computeSessionRegular(text, 'D', 'high', minutes)))
+    }
+    expect(clean(computeSessionRegular(swept, 'D', 'high'))).toEqual([13, 15])
+    expect(clean(computeSessionRegular(swept.map((x, i) => ({ ...x, t: i + 1 })), 'D', 'high'))).toEqual([null, null])
   })
 })

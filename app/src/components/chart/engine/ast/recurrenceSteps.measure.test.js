@@ -130,8 +130,9 @@ describe('⭐⭐ the deepest recurrence any real script declares', () => {
     // `pine:function` walls were `ta.percentile_nearest_rank` and `ta.alma`), and each carries a
     // recurrence that was always there behind the wall; at 250 too, so the deepest
     // warm-up does not move.
+    // ⭐ ENGINE 135 (2026-12-23): SIX — `long_tail__03-heikin-ashi-lag-meter` (its `chart.is_*` reads translate); at 250 too.
     expect(maxWarmup).toBe(250)
-    expect(perScript.size).toBe(5)
+    expect(perScript.size).toBe(6)
     expect(v2Warmups).toContain(250)
     // ⛔ AND THE CAP IS A REAL BOUND ON IT, not an accident of this corpus:
     // `warmup` is an `int` window like any other, so `budget:lookback` already

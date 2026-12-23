@@ -69,7 +69,7 @@ export default function WeekView({ year, week, days = [], mode = 'pct', basis = 
             <div
               key={date}
               className={`${styles.dayCard} ${isToday ? styles.today : ''}`}
-              style={{ background: bg !== 'transparent' ? bg : undefined }}
+              style={{ background: bg !== 'transparent' ? bg : undefined }} data-private-tone
             >
               <button
                 type="button"
@@ -84,7 +84,7 @@ export default function WeekView({ year, week, days = [], mode = 'pct', basis = 
               </button>
               {showPnl ? (
                 <div className={styles.summary}>
-                  <div className={styles.pnl}>{fmtSignedDollar(summary.pnlDollar)}</div>
+                  <div className={styles.pnl} data-private>{fmtSignedDollar(summary.pnlDollar)}</div>
                   <div className={styles.subtle}>
                     {fmtSignedPct(summary.pnlPercent)}
                     {summary.tradeCount > 0 ? ` · ${fmtSignedR(summary.rSum)}` : ''}

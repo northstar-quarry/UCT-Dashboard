@@ -80,7 +80,7 @@ const fmtPF = (v) => (v >= 5 ? '5.0+' : Number(v).toFixed(2))
 const fmtDollar = (v) => {
   if (v === 0) return '$0'
   const sign = v > 0 ? '+' : '-'
-  return `${sign}$${Math.abs(v).toFixed(2)}`
+  return `${sign}$${/* privacy: formatter; its figures are marked where they render */ Math.abs(v).toFixed(2)}`
 }
 const fmtR = (v) => {
   if (v === 0) return '0R'
@@ -270,8 +270,8 @@ function SetupCard({ s, onOpen, adherenceOn }) {
 
       {adherenceOn && showSplit && (
         <div className={styles.adhSplit}>
-          Adhered exp {fmtDollar(adhered.expectancy)} (n={adhered.n}) &middot; Broke
-          rules {fmtDollar(broke.expectancy)} (n={broke.n})
+          Adhered exp <span data-private>{fmtDollar(adhered.expectancy)}</span> (n={adhered.n}) &middot; Broke
+          rules <span data-private>{fmtDollar(broke.expectancy)}</span> (n={broke.n})
         </div>
       )}
 

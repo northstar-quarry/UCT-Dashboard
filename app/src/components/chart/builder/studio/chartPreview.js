@@ -77,7 +77,7 @@ export function withCalcFrame(instance, calcTf) {
 }
 
 /** Does any OTHER instance point at one of `ids` (a guest in its pane, `@<id>`)? */
-function hostsAGuest(list, ids) {
+export function hostsAGuest(list, ids) {
   return list.some((i) => i && !ids.has(i.instanceId) && ids.size
     && [...ids].some((id) => JSON.stringify(i).includes(`@${id}`)))
 }

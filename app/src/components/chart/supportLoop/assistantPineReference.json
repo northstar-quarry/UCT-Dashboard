@@ -3,6 +3,7 @@
  "version": 1,
  "admitted": [
   "collections:array",
+  "collections:matrix",
   "compound-assign",
   "conditional-ta",
   "core",
@@ -1530,7 +1531,9 @@
   "str.endswith",
   "str.length",
   "str.lower",
+  "str.match",
   "str.pos",
+  "str.repeat",
   "str.replace",
   "str.replace_all",
   "str.startswith",
@@ -1538,7 +1541,9 @@
   "str.tonumber",
   "str.tostring",
   "str.trim",
-  "str.upper"
+  "str.upper",
+  "text/held",
+  "timeframe.from_seconds"
  ],
  "arrays": [
   "array.abs",
@@ -1564,6 +1569,7 @@
   "array.max",
   "array.median",
   "array.min",
+  "array.mode",
   "array.new",
   "array.new_bool",
   "array.new_box",
@@ -1574,7 +1580,9 @@
   "array.new_line",
   "array.new_linefill",
   "array.new_string",
+  "array.percentile_linear_interpolation",
   "array.percentile_nearest_rank",
+  "array.percentrank",
   "array.pop",
   "array.push",
   "array.range",
@@ -1587,6 +1595,7 @@
   "array.some",
   "array.sort",
   "array.sort_indices",
+  "array.standardize",
   "array.stdev",
   "array.sum",
   "array.unshift",
@@ -1740,8 +1749,8 @@
   },
   {
    "id": "fill-with-var",
-   "state": "runs-withheld",
-   "standing": true
+   "state": "runs-with-notes",
+   "standing": false
   },
   {
    "id": "hline",
@@ -1760,8 +1769,8 @@
   },
   {
    "id": "untitled-fill-anchor",
-   "state": "runs-withheld",
-   "standing": true
+   "state": "runs-with-notes",
+   "standing": false
   }
  ],
  "examples": [

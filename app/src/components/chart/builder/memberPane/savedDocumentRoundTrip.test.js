@@ -71,6 +71,7 @@ const build = (script, { e3 = false } = {}) => {
     source: fs.readFileSync(path.join(REPO, script), 'utf8'), id: 'u_member-pane-c46', enumInputs: false,
   })
   if (built.ok) {
+    SHARED_BAND.set(built.definition, (built.rows || []).filter((r) => r && r.sharedBand === true).map((r) => r.key))
     MINTED.set(built.definition, new Set((built.rows || []).filter((r) => r && typeof r.conditionFor === 'string').map((r) => r.key)))
   }
   return built
@@ -81,7 +82,7 @@ const build = (script, { e3 = false } = {}) => {
  *  hidden condition column that ONLY the paint reads; the document a member saved is the
  *  rest of today's computation, byte for byte. So the comparison takes those columns out —
  *  and only those: a column a plot or a fill also reads existed before and stays. */
-const paintOnlyKeys = (definition) => {
+const paintOnlyKeys = (definition, keysOf = definition) => {
   const used = new Set()
   for (const p of definition.plots || []) {
     if (typeof p.colorMode === 'string' && p.colorMode.startsWith('column:')) used.add(p.colorMode.slice(7))
@@ -108,10 +109,14 @@ const paintOnlyKeys = (definition) => {
     const k = f.colorMode.slice(7)
     if (alphaOnly && !otherReads.has(k)) out.add(k)
   }
+  // ⭐⭐ ENGINE 129 — …AND A COLUMN MINTED FOR A BAND WHOSE FIRST PLOT ALREADY CARRIED ONE (`rows[].sharedBand`). The band
+  // was dropped with nothing said (artemis's); its columns are minted LAST, so every key a saved document holds is where
+  // it was. Only a column the door names so.
+  for (const k of (SHARED_BAND.get(keysOf) || [])) out.add(k)
   return out
 }
-const computeBeforePaints = (definition) => {
-  const keys = paintOnlyKeys(definition)
+const computeBeforePaints = (definition, keysOf = definition) => {
+  const keys = paintOnlyKeys(definition, keysOf)
   if (!keys.size) return definition.compute
   const c = JSON.parse(JSON.stringify(definition.compute))
   for (const k of keys) {
@@ -132,6 +137,8 @@ const computeBeforePaints = (definition) => {
 /** The condition columns the DOOR minted (`rows[].conditionFor`), per built document —
  *  never an author's own hidden row, whose locators were always there. */
 const MINTED = new WeakMap()
+/** …and those of them minted for a band whose first plot already carried one (`rows[].sharedBand`, engine 129). */
+const SHARED_BAND = new WeakMap()
 const conditionColumnKeys = (definition) => MINTED.get(definition) || new Set()
 const savedLocators = (definition, locators) => {
   const keys = conditionColumnKeys(definition)
@@ -161,7 +168,7 @@ const asSaved = (definition, staleFn, unedited) => {
     if (definition.compute.treesHash !== undefined) compute.treesHash = treesHash(trees)
     d = { ...definition, compute }
   }
-  const c0 = computeBeforePaints(d)
+  const c0 = computeBeforePaints(d, keysOf)
   const manifest = c0.paramManifest
     ? Object.fromEntries(Object.entries(c0.paramManifest).map(([id, e]) => [id, { ...e, locators: savedLocators(keysOf, e.locators) }]))
     : c0.paramManifest

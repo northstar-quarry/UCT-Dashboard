@@ -26,6 +26,12 @@ budget (CLAUDE.md, "First-open bytes are a budget").
    line, not a speed proof: it catches a route that started loading something huge or stalls,
    never a 10 ms change. Real phone numbers come from the perf beacon (`client: ios`).
 
+3. FIRST TAB TAP (`--base URL --auth`, ADVISORY, no budget line): the way a member meets the tab bar. A fresh page
+   on /today (the phone home), 3 s to read it, then each tab button is pressed like a finger does it (pointerdown +
+   touchstart, ~90 ms, click) and timed from the click to the end of DOM activity, like 2. It also records whether
+   the page's empty loading box (`#main-content [aria-busy="true"]`, the route Suspense fallback) appeared: the
+   "empty box" of ROUND-3's device check 5. One fresh page per tab, so each tap is that tab's FIRST.
+
 Exit: 0 within budget, 1 over budget (named, with both numbers), 3 unevaluable.
 """
 from __future__ import annotations
@@ -195,6 +201,73 @@ def measure_switches(budgets: dict, base: str, auth: bool, storage_state: str | 
             "problems": problems}
 
 
+TAP_JS = r"""
+async ([sel, prefix, quiet, maxWait, holdMs]) => {
+  const btn = document.querySelector(sel);
+  if (!btn) return { absent: true };
+  let blank = false;
+  const isBlank = () => !!document.querySelector('#main-content [aria-busy="true"]');
+  let last = performance.now();
+  const mo = new MutationObserver(() => { last = performance.now(); if (!blank && isBlank()) blank = true; });
+  mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  const opts = { bubbles: true, cancelable: true, composed: true };
+  try { btn.dispatchEvent(new PointerEvent('pointerdown', { ...opts, pointerType: 'touch', isPrimary: true })); } catch (e) {}
+  try { btn.dispatchEvent(new TouchEvent('touchstart', opts)); } catch (e) { btn.dispatchEvent(new Event('touchstart', opts)); }
+  await new Promise((r) => setTimeout(r, holdMs));
+  const t0 = performance.now();
+  last = t0;
+  btn.click();
+  const here = () => location.pathname === prefix || location.pathname.startsWith(prefix + '/');
+  await new Promise((resolve) => {
+    const tick = () => {
+      const now = performance.now();
+      if ((now - last >= quiet && here()) || now - t0 > maxWait) return resolve();
+      setTimeout(tick, 50);
+    };
+    setTimeout(tick, 50);
+  });
+  mo.disconnect();
+  return { ms: Math.round(last - t0), blank, path: location.pathname, timedOut: performance.now() - t0 > maxWait };
+}
+"""
+
+TAP_TABS = [("charts", "/charts"), ("journal", "/journal"), ("community", "/community"), ("flow", "/options-flow")]
+TAP_HOME = "/today"
+TAP_HOLD_MS = 90
+TAP_READ_MS = 3000
+
+
+def measure_tab_taps(base: str, auth: bool, storage_state: str | None) -> dict:
+    """Section 3 of the module doc: each tab's FIRST tap from a fresh /today page. Advisory: printed and written to
+    the JSON, never a breach (a shared runner's milliseconds are a reading, not a gate)."""
+    from playwright.sync_api import sync_playwright
+
+    ma = _load("mobile_audit")
+    taps: dict[str, dict] = {}
+    with sync_playwright() as p:
+        browser = p.webkit.launch()
+        vp = ma.VIEWPORTS["phone390"]
+        ctx = browser.new_context(viewport={"width": vp["width"], "height": vp["height"]},
+                                  device_scale_factor=3, is_mobile=True, has_touch=True,
+                                  user_agent=ma.IPHONE_UA, reduced_motion="reduce",
+                                  storage_state=storage_state or None)
+        first = True
+        for key, prefix in TAP_TABS:
+            page = ctx.new_page()
+            if first and auth and not storage_state:
+                ma.do_login(page, base)
+            page.goto(base + TAP_HOME, wait_until="domcontentloaded", timeout=30000)
+            if first:
+                ma._dismiss_intro(page)
+                first = False
+            page.wait_for_timeout(TAP_READ_MS)
+            sel = f'[data-app-tabbar] [data-tab="{key}"]'
+            taps[key] = page.evaluate(TAP_JS, [sel, prefix, QUIET_MS, MAX_WAIT_MS, TAP_HOLD_MS])
+            page.close()
+        browser.close()
+    return taps
+
+
 def check_switches(budgets: dict, measured: dict) -> list[str]:
     sw = budgets["switch"]
     line = sw["max_ms"]
@@ -215,6 +288,7 @@ def main(argv=None) -> int:
     ap.add_argument("--storage-state")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--json", help="write the measurements here")
+    ap.add_argument("--no-taps", action="store_true", help="skip the advisory first-tab-tap reading (section 3)")
     args = ap.parse_args(argv)
     if not args.dist and not args.base:
         ap.error("give --dist, --base or both")
@@ -239,6 +313,16 @@ def main(argv=None) -> int:
             breaches += check_switches(budgets, out["switch"])
             for r, ms in out["switch"]["median"].items():
                 print(f"  switch -> {r:16} median {ms} ms  {out['switch']['samples'][r]}")
+            if not args.no_taps:
+                try:
+                    out["tab_taps"] = measure_tab_taps(args.base.rstrip("/"), args.auth, args.storage_state)
+                except Exception as e:  # noqa: BLE001 — advisory: a failed reading is reported, never a breach
+                    out["tab_taps"] = {"error": str(e)}
+                    print(f"  first tab tap: not measured ({e})")
+                for k, t in out["tab_taps"].items():
+                    if isinstance(t, dict) and not t.get("absent"):
+                        print(f"  first tap -> {k:10} {t.get('ms')} ms  empty box: {'YES' if t.get('blank') else 'no'}"
+                              f"{'  (timed out)' if t.get('timedOut') else ''}")
     except nb.Unevaluable as e:
         print(f"UNEVALUABLE: {e}", file=sys.stderr)
         return 3

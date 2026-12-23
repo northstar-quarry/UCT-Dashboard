@@ -66,3 +66,69 @@ test('a FULL swipe to the left edge is the long swipe even under longThreshold; 
   expect(onSwipeLeft).toHaveBeenLastCalledWith(false)
   expect(onSwipeLeft).toHaveBeenCalledTimes(2)
 })
+
+// Lane M (top-tier audit round 2): iOS's trailing actions and a symmetric long swipe.
+function RevealProbe({ onSwipeLeft, onSwipeRight }) {
+  const { offset, open, close, pending, props } = useSwipeAction({ onSwipeLeft, onSwipeRight, reveal: 80 })
+  return (
+    <div>
+      <div data-testid="row" data-offset={offset} data-open={String(open)} data-pending={pending || ''} {...props}>row</div>
+      {open && <button data-swipe-action="" onClick={close}>Remove</button>}
+      <p>elsewhere</p>
+    </div>
+  )
+}
+const swipeOn = (row, x0, x1) => {
+  fireEvent.pointerDown(row, { pointerType: 'touch', clientX: x0, clientY: 10 })
+  fireEvent.pointerMove(row, { clientX: x1, clientY: 10 })
+  fireEvent.pointerUp(row, { clientX: x1, clientY: 10 })
+}
+
+test('with `reveal`, a short swipe left fires nothing and stays open at -reveal; a long one still fires', () => {
+  const onSwipeLeft = vi.fn()
+  render(<RevealProbe onSwipeLeft={onSwipeLeft} />)
+  const row = screen.getByTestId('row')
+  swipeOn(row, 200, 120) // dx -80
+  expect(onSwipeLeft).not.toHaveBeenCalled()
+  expect(row.dataset.open).toBe('true')
+  expect(row.dataset.offset).toBe('-80')
+  // Open is a resting state, not a release in progress: no pending action (no tint, and the row's slide still eases).
+  expect(row.dataset.pending).toBe('')
+  fireEvent.pointerDown(screen.getByText('elsewhere'))
+  expect(row.dataset.open).toBe('false')
+  expect(row.dataset.offset).toBe('0')
+  swipeOn(row, 230, 40) // dx -190: past longThreshold
+  expect(onSwipeLeft).toHaveBeenCalledWith(true)
+})
+
+test('with `reveal`, reaching the left edge is NOT the full swipe (the swipe area is at the left: it would always be)', () => {
+  const onSwipeLeft = vi.fn()
+  render(<RevealProbe onSwipeLeft={onSwipeLeft} />)
+  swipeOn(screen.getByTestId('row'), 110, 30) // dx -80 ending within the edge
+  expect(onSwipeLeft).not.toHaveBeenCalled()
+  expect(screen.getByTestId('row').dataset.open).toBe('true')
+})
+
+test('a press on the revealed action does not close it; the press that closes a row on the row itself is spent', () => {
+  const onSwipeRight = vi.fn()
+  render(<RevealProbe onSwipeLeft={() => {}} onSwipeRight={onSwipeRight} />)
+  const row = screen.getByTestId('row')
+  swipeOn(row, 200, 120)
+  fireEvent.pointerDown(screen.getByText('Remove'))
+  expect(row.dataset.open).toBe('true')
+  swipeOn(row, 100, 200) // closes it, and is not also a swipe right
+  expect(row.dataset.open).toBe('false')
+  expect(onSwipeRight).not.toHaveBeenCalled()
+})
+
+test('a long swipe RIGHT (or one reaching the right edge) fires onSwipeRight(true); a short one (false)', () => {
+  const onSwipeRight = vi.fn()
+  render(<Probe onSwipeRight={onSwipeRight} />)
+  const row = screen.getByTestId('row')
+  swipeOn(row, 100, 180)
+  expect(onSwipeRight).toHaveBeenLastCalledWith(false)
+  swipeOn(row, 100, 260)
+  expect(onSwipeRight).toHaveBeenLastCalledWith(true)
+  swipeOn(row, window.innerWidth - 120, window.innerWidth - 20) // dx 100, at the right edge
+  expect(onSwipeRight).toHaveBeenLastCalledWith(true)
+})

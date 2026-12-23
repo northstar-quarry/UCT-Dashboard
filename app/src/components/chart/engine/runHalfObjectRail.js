@@ -26,16 +26,15 @@
 //                                    compared site the host has more), whatever the reason:
 //                                    a warm-up, a collector, a branch the run did not take
 //   run-half:uncompared-site         the run draws an object at a site the rail did not compare (a
-//                                    call the host program lost, a family the host draws none of),
-//                                    and the host document carries NO object program of its own
-//                                    (see below); else only the Part 2 evidence hook admits it
+//                                    call the host program lost, a family the host draws none of)
+//                                    and names no call
 //   run-half:no-comparable-objects   nothing to compare: the host draws none of the run's
 //                                    sites (the verdict `removes`, a family the host withholds
 //                                    whole), or the compared sites hold no object on either
-//                                    side, and the host document carries NO object program of its
-//                                    own. The Part 2 hook (`runHalfRailSeam.runHalfEvidenceAdmits`)
-//                                    may admit such a script on recorded objects-v2 evidence;
-//                                    with none, refused.
+//                                    side, the host document carries NO object program of its
+//                                    own, and the run draws nothing. The Part 2 hook
+//                                    (`runHalfRailSeam.runHalfEvidenceAdmits`) may admit such a
+//                                    script on recorded objects-v2 evidence; with none, refused.
 //
 // ⭐⭐ PARITY UNIT 1 (`objects`, 2026-11-18) — A DRAWING THE HOST PROGRAM LOST IS THE RUN'S TO DRAW.
 // When the host document DRAWS an object program (`definition.objects` with a create site: the
@@ -50,11 +49,14 @@
 // host's, the run must equal them), and at every site the host DOES draw, the host's own objects
 // (a run that withholds one, or makes it differently, is refused as before). So nothing the host
 // draws is ever taken away, and the plots never leave the host lane.
-// ⛔ A host document with NO object program (`definition.objects` absent: the verdict `removes`,
-// a lost removal the host withholds WHOLE by name, or every drawing lost) is NOT admitted this way:
-// a by-name withholding is not traded for an unproven run (measured: a `removes` host's run kept 0
-// of TradingView's 52 objects and said nothing, `fabio-style ... rddt 1d 2026-11-15`). It stays on
-// the Part 2 evidence hook. ⛔ The document is the host's either way: the server lanes (alerts,
+// ⭐⭐ (2026-12-23) A host document with NO object program (`definition.objects` absent: the verdict `removes`, a lost
+// removal the host withholds WHOLE by name, or every drawing lost) IS ADMITTED THE SAME WAY, once the run has drawn
+// something. The drawings of a script the run draws WHOLE (`compute.kind: 'runtime'`) have never been compared with
+// anything either, and of the 36 captures where the host withholds everything and the run draws, 35 agree with
+// TradingView (docs/pine/vendor-harness, `production` against `runtime-on`). ⛔ A run that draws NOTHING there is still
+// refused, so the member keeps the sentence that names what is missing (measured: a `removes` host's run kept 0 of
+// TradingView's 52 objects, `fabio-style ... rddt 1d 2026-11-15`).
+// ⛔ The document is the host's either way: the server lanes (alerts,
 // scans, backtests, `param_inputs.specialize`) read its formula half exactly as before.
 //
 // ⭐⭐ (2026-12-12, canary strategy-003) A TABLE CELL THE HOST PROGRAM LOST IS THE RUN'S TO WRITE, by the same rule, one
@@ -200,6 +202,31 @@ function hostCreateSites(program) {
   return out
 }
 
+const COORDINATES = new Set(['x', 'y', 'x1', 'y1', 'x2', 'y2', 'left', 'top', 'right', 'bottom'])
+/** ⭐⭐ (2026-12-23) The families the host program can move after it made them, or null when a step's family is not known.
+ *  `line.new(na, na, na, na)` kept in a list and placed on the last bar (`line.set_xy1(array.get(ls, j), …)`) is the common
+ *  way to draw a curve: a host program that lost those calls holds every line and places none, so it draws nothing, and the
+ *  run that places them was refused as "drawn by one lane and not the other" (500 lines TradingView draws, none here). */
+function familiesPlaced(program) {
+  const of = { reg: new Map(), coll: new Map(), site: new Map(hostCreateSites(program).map((c) => [c.site, c.family])) }
+  for (const g of (program && program.regs) || []) of.reg.set(g.id, g.family)
+  for (const c of (program && program.colls) || []) of.coll.set(c.id, c.family)
+  const out = new Set()
+  let known = true
+  const walk = (ops) => {
+    for (const op of ops || []) {
+      if (!op) continue
+      if (op.k === 'update' && Object.keys(op.props || {}).some((k) => COORDINATES.has(k))) {
+        const fam = op.target && of[op.target.r] ? of[op.target.r].get(op.target.id) : undefined
+        if (fam) out.add(fam); else known = false
+      }
+      if (Array.isArray(op.body)) walk(op.body)
+    }
+  }
+  walk(program && program.ops)
+  return known ? out : null
+}
+
 /** The `col,row` addresses the host program's table ops write, or null when they are not all known from the program. */
 function hostCellAddresses(program) {
   const out = new Set()
@@ -241,13 +268,13 @@ export function runHalfObjectVerdict({ program, hostRun, sites, payload, bars, t
   // never admitted this way (only the Part 2 hook, as before).
   const live = payload && Array.isArray(payload.live) ? payload.live : []
   const unnamed = live.find((o) => !(o && typeof o.site === 'string'))
-  const lostIsRuns = hostCreateSites(program).length > 0 && !unnamed
+  const lostIsRuns = (hostCreateSites(program).length > 0 || live.length > 0) && !unnamed
   // the Part 2 hook first (a recorded admission names itself), then the lost-drawings rule
   const admittedBy = () => (runHalfEvidenceAdmits(sourceSha256) ? 'evidence' : (lostIsRuns ? RUN_HALF_ADMITTED_LOST : null))
   const nothing = (why) => {
     const by = admittedBy()
     if (by) return { ok: true, compared: 0, admittedBy: by }
-    return unnamed && hostCreateSites(program).length > 0
+    return unnamed
       ? refuse(RUN_HALF_UNCOMPARED_SITE, `a ${unnamed.family || 'drawing'} of the run names no call`)
       : refuse(RUN_HALF_NO_COMPARABLE_OBJECTS, why)
   }
@@ -304,6 +331,9 @@ export function runHalfObjectVerdict({ program, hostRun, sites, payload, bars, t
   const hPos = new Map(host.map((x, i) => [x.o.id, i]))
   const rPos = new Map(run.map((x, i) => [x.o.id, i]))
   const written = hostCellAddresses(program)
+  const placed = familiesPlaced(program)
+  // a family no step of the host's moves: one of its drawings the host shows nowhere is a call it lost (a fill, by its lines)
+  const neverPlaced = (family) => placed !== null && !placed.has(family === 'linefill' ? 'line' : family)
   let lostCells = 0
   for (let i = 0; i < host.length; i += 1) {
     const h = host[i]
@@ -315,6 +345,10 @@ export function runHalfObjectVerdict({ program, hostRun, sites, payload, bars, t
       const hr = hRows.get(h.o.id)
       const rr = rRows.get(r.o.id)
       if (!hr || !rr) {
+        // ⭐⭐ ENGINE 135 — a text the host holds back (a format chosen as the script runs) is a drawing it LOST, not one it says
+        // is not there: the run's stands, as at a site the host never carried
+        if (rr && !hr && h.o.props && h.o.props.text === null) continue
+        if (rr && !hr && neverPlaced(h.o.family)) continue
         if (hr || rr) return refuse(RUN_HALF_OBJECT_RAIL, `${at}: drawn by one lane and not the other`)
         continue
       }

@@ -22,6 +22,7 @@ import { isInstanceTombstone } from '../../../components/chart/instanceShape'
 import { useChartIqAllowed } from '../../../components/chart/chartIq/chartIqGate'
 import Switch from '../../../components/ui/Switch'
 import { isMadeIndicator } from './madeIndicator'
+import MobileIndicatorTemplates from './MobileIndicatorTemplates'
 import styles from './MobileCharts.module.css'
 
 // Preset swatches for the phone param editors — the desktop ColorPicker's
@@ -342,7 +343,7 @@ function SwitchRow({ inputKey, label, labelId, tip, tipId, active = true, value,
         aria-checked={!!value}
         aria-label={label}
         className={`${styles.switch} ${value ? styles.switchOn : ''}`}
-        onClick={() => onChange(!value)}
+        onClick={() => { haptics.tap(); onChange(!value) }}
         {...aria}
       >
         <span className={styles.knob} />
@@ -760,13 +761,15 @@ export default function MobileIndicatorSheet({ open, onClose, cs, onWrite, onBro
                 className={styles.switch}
                 checkedClassName={styles.switchOn}
                 knobClassName={styles.knob}
-                onClick={() => { haptics.tap(); onWrite({ ...cs, showChartIq: !cs?.showChartIq, preset: 'custom' }) }}
+                onClick={() => onWrite({ ...cs, showChartIq: !cs?.showChartIq, preset: 'custom' })}
               />
             </div>
           </>
         )}
 
         <div className={styles.sectionLabel}>More</div>
+        {/* ⭐ ROUND-3 #7 (lane CH): the desktop's indicator templates on the phone, same store and rules. */}
+        <MobileIndicatorTemplates cs={cs} onWrite={onWrite} registry={engineRegistry} />
         <button
           type="button"
           className={styles.row}

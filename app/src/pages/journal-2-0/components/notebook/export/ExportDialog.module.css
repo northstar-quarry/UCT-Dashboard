@@ -109,7 +109,7 @@
   .spinner { animation: none; }
 }
 .successIcon { color: var(--gain); }
-.errorIcon { color: var(--danger-ink); }
+.errorIcon { color: var(--error-ink); }
 
 /* The touch tier: every control is a finger target, phone AND tablet. */
 @media (max-width: 1024px) {

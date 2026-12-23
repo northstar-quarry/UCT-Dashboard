@@ -31,6 +31,9 @@ import NhnlSettingsPanel from './NhnlSettingsPanel'
 import NhnlUniverseMenu, { NHNL_UNIVERSE_PICKS } from './NhnlUniverseMenu'
 import { mergeNhnlSettings, nhnlDefaultsForTheme, nhnlWidgetStyleVars } from './nhnlSettings'
 import styles from './NewHighsLowsWidget.module.css'
+import JournalDoor from './JournalDoor'
+import { nhnlUniverses, nhnlActive, nhnlUrl, nhnlHasRows, buildNhnlCapture, NHNL_FILTER } from './captures/nhnlCapture'
+import { fmtStamp } from './captures/boardOpts'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 
@@ -55,14 +58,16 @@ function FlashOverlay({ count }) {
 
 // A stock row — the flat universe list OR a nested row inside an expanded group.
 // Ticker + running count; clicking charts it.
+// In a note (no `onPick`) the row is plain text, not a button.
 function StockRow({ e, tone, maxCount, onPick, nested }) {
+  const Tag = onPick ? 'button' : 'div'
   return (
-    <button
-      type="button"
+    <Tag
+      type={onPick ? 'button' : undefined}
       role="listitem"
       data-chrome-row=""
       className={`${styles.row}${nested ? ' ' + styles.subRow : ''}`}
-      onClick={() => onPick(e.sym)}
+      onClick={onPick ? () => onPick(e.sym) : undefined}
       title={`${e.sym} — ${e.count} ${tone === 'up' ? 'new high' : 'new low'}${e.count === 1 ? '' : 's'} today`}
     >
       <span className={styles.bar}
@@ -71,7 +76,7 @@ function StockRow({ e, tone, maxCount, onPick, nested }) {
       <span className={styles.arrow}>{tone === 'up' ? '▲' : '▼'}</span>
       <span className={styles.sym}>{e.sym}</span>
       <span className={styles.count}>{e.count}</span>
-    </button>
+    </Tag>
   )
 }
 
@@ -151,16 +156,9 @@ function descFromPick(sel) {
   const s = sel.scope || 'all'
   return { key: s === 'all' ? 'all' : s, label: sel.label || (s === 'all' ? 'UCT Universe' : s), scope: s }
 }
-// Migrate a legacy single selection (pre-tabs opts) into a one-pill descriptor.
-function legacyDesc(opts) {
-  if (opts?.etf) return { key: `etf:${opts.etf}`, label: opts.uniLabel || opts.etf, etf: opts.etf }
-  if (opts?.watchlist) return { key: `wl:${opts.watchlist}`, label: opts.uniLabel || 'Watchlist', watchlist: opts.watchlist }
-  if (opts?.value && opts?.scope) return { key: `cat:${opts.scope}:${opts.value}`, label: opts.uniLabel || opts.value, scope: opts.scope, value: opts.value }
-  const s = opts?.scope || 'all'
-  return { key: s === 'all' ? 'all' : s, label: s === 'all' ? 'UCT Universe' : s, scope: s }
-}
 
-export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
+// `frozen`: what a note captured (captures/nhnlCapture.js), drawn by this same widget with nothing live and nothing to press.
+export default function NewHighsLowsWidget({ color, opts, onOptsChange, frozen = null }) {
   const { setGroupSym } = useWorkspace() || {}
 
   const onPick = useCallback((sym) => {
@@ -171,16 +169,10 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
   // of saved universes (pills) + an active index; the ＋ opens the grouped menu. Each
   // universe is the whole UCT universe, a group-by dim (sector/industry/theme), a
   // category (one industry), an ETF's holdings, or a watchlist. ──
-  const universes = useMemo(() => {
-    if (Array.isArray(opts?.universes) && opts.universes.length) return opts.universes
-    return [legacyDesc(opts)]
-  }, [opts?.universes, opts?.scope, opts?.value, opts?.etf, opts?.watchlist, opts?.uniLabel])
-  const activeIdx = Math.min(Math.max(0, opts?.activeUniverse ?? 0), universes.length - 1)
+  const universes = useMemo(() => nhnlUniverses(opts),
+    [opts?.universes, opts?.scope, opts?.value, opts?.etf, opts?.watchlist, opts?.uniLabel])
+  const activeIdx = nhnlActive(opts, universes)
   const cur = universes[activeIdx] || universes[0]
-  const scope = cur.scope || 'all'
-  const uniValue = cur.value || null
-  const etfUni = cur.etf || null
-  const watchlistUni = cur.watchlist || null
 
   const patch = useCallback((p) => onOptsChange?.({ ...(opts || {}), ...p }), [opts, onOptsChange])
   const addUniverse = useCallback((sel) => {
@@ -194,20 +186,6 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
     const next = universes.filter((_, j) => j !== i)
     patch({ universes: next, activeUniverse: Math.min(activeIdx, next.length - 1) })
   }, [universes, activeIdx, patch])
-
-  useWidgetDoor(() => {
-    const items = [...universes.map(u => ({ label: u.label, sel: null })), ...NHNL_UNIVERSE_PICKS.filter(p => !universes.some(u => u.key === descFromPick(p).key)).map(p => ({ label: p.label, sel: p }))]
-    return {
-      read: () => ({ universes: universes.map(u => u.label) }),
-      options: () => ({ universe: universes.map((u, i) => ({ value: i, label: u.label })), universes: items.map(x => ({ value: x.label, label: x.label })) }),
-      write: (key, labels) => {
-        if (key !== 'universes') return
-        const gone = universes.findIndex(u => !labels.includes(u.label))
-        if (gone >= 0) removeUniverse(gone)
-        else { const add = items.find(x => labels.includes(x.label) && x.sel); if (add) addUniverse(add.sel) }
-      },
-    }
-  })
 
   // ── Appearance settings (per-widget opts.settings — same model as News /
   // Watchlist; this is also what the "Apply to: All widgets" chart-theme patches). ──
@@ -228,22 +206,29 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
     () => (styleVars['--nh-bg'] ? menuThemeVars(settings.bgMode === 'gradient' ? settings.bgGradient?.top : settings.bg) : null) || null,
     [styleVars, settings])
 
-  const filterQS = 'min_price=0&min_count=1'
-  // ETF / watchlist restriction wins and is a flat view (no group); otherwise a
-  // group-by dim becomes the &group= param.
-  const restrictQ = etfUni ? `&etf=${encodeURIComponent(etfUni)}`
-    : watchlistUni ? `&watchlist=${encodeURIComponent(watchlistUni)}` : ''
-  const scopeQ = restrictQ ? '' : (scope !== 'all' ? `&group=${scope}` : '')
-  // A picked category (e.g. one industry) → flat leaderboard of that category's stocks.
-  const valueQ = (!restrictQ && scope !== 'all' && uniValue) ? `&value=${encodeURIComponent(uniValue)}` : ''
-  const url = `/api/nhnl/live?limit=150&${filterQS}${scopeQ}${valueQ}${restrictQ}`
   // Base for a group's inline expansion (Side appends &group=&value=&limit=10).
-  const drillBase = `/api/nhnl/live?${filterQS}`
-  const { data, error, mutate } = useMobileSWR(url, fetcher, {
+  const drillBase = `/api/nhnl/live?${NHNL_FILTER}`
+  const { data: live, error, mutate } = useMobileSWR(frozen ? null : nhnlUrl(cur), fetcher, {
     refreshInterval: 2000,       // feel live; server accumulates every ~2s
     dedupingInterval: 1200,
     marketHoursOnly: true,       // 10x-slow the poll when the market is closed
     revalidateOnFocus: false,
+  })
+  const data = frozen || live
+  const buildCapture = () => (!frozen && nhnlHasRows(live) ? { capture: buildNhnlCapture(live, cur.label), label: 'New highs / lows' } : null)
+  useWidgetDoor(() => {
+    const items = [...universes.map(u => ({ label: u.label, sel: null })), ...NHNL_UNIVERSE_PICKS.filter(p => !universes.some(u => u.key === descFromPick(p).key)).map(p => ({ label: p.label, sel: p }))]
+    return {
+      read: () => ({ universes: universes.map(u => u.label) }),
+      options: () => ({ universe: universes.map((u, i) => ({ value: i, label: u.label })), universes: items.map(x => ({ value: x.label, label: x.label })) }),
+      write: (key, labels) => {
+        if (key !== 'universes') return
+        const gone = universes.findIndex(u => !labels.includes(u.label))
+        if (gone >= 0) removeUniverse(gone)
+        else { const add = items.find(x => labels.includes(x.label) && x.sel); if (add) addUniverse(add.sel) }
+      },
+      capture: () => { const b = buildCapture(); return b && { kind: 'nhnl', ...b } },
+    }
   })
 
   const highs = data?.highs || []
@@ -271,6 +256,13 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
           themeVars={panelThemeVars}
         />
       )}
+      {frozen ? (
+        <div className={styles.toolbar}>
+          <span className={styles.live}>{frozen.label || 'New Highs / Lows'}</span>
+          <span className={styles.spacer} />
+          <span className={styles.stamp}>{fmtStamp(frozen.asof)}</span>
+        </div>
+      ) : (
       <div className={styles.toolbar} data-chrome="subrow">
         {/* Universe TAB strip (switch / delete) + a ＋ that opens the grouped menu —
             identical to the Market Map widget. */}
@@ -292,6 +284,7 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
           <NhnlUniverseMenu activeKey={cur.key} onPick={addUniverse} addClassName={styles.uniAdd} />
         </div>
         <span className={styles.spacer} />
+        <JournalDoor widgetId="nhnl" what="these highs and lows" ready={nhnlHasRows(live)} build={buildCapture} />
         <UctCtrlPortal><button
           ref={gearRef}
           type="button"
@@ -303,6 +296,7 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
           <UIcon name="gear" size={13} gold={false} />
         </button></UctCtrlPortal>
       </div>
+      )}
 
       {error && !data ? (
         <div className={styles.empty} role="alert">
@@ -322,9 +316,9 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
       ) : (
         <div className={styles.panels}>
           <Side title="NEW HIGHS" tone="up" events={highs} total={highsTotal}
-            onPick={onPick} groupView={groupView} dim={dim} drillBase={drillBase} />
+            onPick={frozen ? null : onPick} groupView={groupView && !frozen} dim={dim} drillBase={drillBase} />
           <Side title="NEW LOWS" tone="down" events={lows} total={lowsTotal}
-            onPick={onPick} groupView={groupView} dim={dim} drillBase={drillBase} />
+            onPick={frozen ? null : onPick} groupView={groupView && !frozen} dim={dim} drillBase={drillBase} />
         </div>
       )}
     </div>

@@ -35,11 +35,6 @@ function run(src, inputs = {}) {
 }
 const same = (a, b) => a.length === b.length
   && a.every((v, i) => (Number.isNaN(v) ? Number.isNaN(b[i]) : Math.abs(v - b[i]) <= 1e-9 * Math.max(1, Math.abs(b[i]))))
-const refusal = (src) => {
-  const b = build(src)
-  expect(b.ok, 'expected a refusal').toBe(false)
-  return b.refusal
-}
 
 // `decl` is written in the body before the loop; `bound` is the loop's `to`
 const fn = (decl, bound) => `f(src, length) =>\n    s = 0.0\n${decl}    for j = 0 to ${bound}\n`
@@ -113,16 +108,27 @@ plot(g(close, 7))
   })
 })
 
-describe('⛔ still refused, by name: what the call site cannot fix', () => {
+describe('⭐ what no call site can fix is read bar by bar', () => {
+  // ⚰️ Refused by name until engine 135 (`openHistoryOffset.test.js` has TradingView's readings): the loop's mean, by hand
+  const c = BARS.map((b) => b.c)
   it.each([
-    ['a `var` local', '    var periods = length - 1\n'],
-    ['a local the body reassigns', '    periods = length - 1\n    periods := periods + 1\n'],
-    ['a division (T17)', '    periods = math.floor((length - 1) / 2)\n'],
-    ['a remainder (T17)', '    periods = length % 4\n'],
-    ['a local only known while the bar runs', '    periods = bar_index % 4\n'],
-    ['a local read from a series', '    periods = int(close) % 3\n'],
-  ])('%s', (_, decl) => {
-    expect(refusal(two(decl, 'periods')).guard).toBe('runtime:history-dynamic-offset')
+    ['a `var` local', '    var periods = length - 1\n', (len) => len - 1],
+    ['a local the body reassigns', '    periods = length - 1\n    periods := periods + 1\n', (len) => len],
+    ['a division', '    periods = math.floor((length - 1) / 2)\n', (len) => Math.floor((len - 1) / 2)],
+    ['a remainder', '    periods = length % 4\n', (len) => len % 4],
+    ['a local only known while the bar runs', '    periods = bar_index % 4\n', (_, i) => i % 4],
+    ['a local read from a series', '    periods = int(close) % 3\n', (_, i) => Math.trunc(c[i]) % 3],
+  ])('%s', (_, decl, reach) => {
+    const got = run(two(decl, 'periods'))
+    ;[3, 7].forEach((len, k) => {
+      const want = c.map((_c, i) => {
+        let s = 0
+        for (let j = 0; j <= reach(len, i); j += 1) s += i - j >= 0 ? c[i - j] : NaN
+        return s / len
+      })
+      expect(same(got[k], want), `length ${len}`).toBe(true)
+      expect(want.filter(Number.isFinite).length).toBeGreaterThan(15)
+    })
   })
 
   it('⭐ A1 (2026-11-20): a call site whose length is only known while the bar runs is read per bar', () => {
@@ -136,9 +142,10 @@ describe('⛔ still refused, by name: what the call site cannot fix', () => {
     expect(got.filter((v) => !Number.isNaN(v)).length).toBeGreaterThan(N / 2)
   })
 
-  it('the offset `src[zxLag]` with `zxLag = math.floor((len - 1) / 2)` stays refused', () => {
-    const src = `${head}g(src, len) =>\n    zxLag = math.floor((len - 1) / 2)\n    src[zxLag]\nplot(g(close, 7))\n`
-    expect(refusal(src).guard).toBe('runtime:history-dynamic-offset')
+  it('the offset `src[zxLag]` with `zxLag = math.floor((len - 1) / 2)`', () => {
+    const [a] = run(`${head}g(src, len) =>\n    zxLag = math.floor((len - 1) / 2)\n    src[zxLag]\nplot(g(close, 7))\n`)
+    const [ra] = run(`${head}plot(close[3])\n`)
+    expect(same(a, ra)).toBe(true)
   })
 
   it('control: the same bodies with the hole removed compile', () => {
