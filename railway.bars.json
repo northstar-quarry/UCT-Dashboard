@@ -381,6 +381,7 @@
       "api/services/ticker_resolver.py",
       "api/services/ticker_search_index.py",
       "api/services/tier_origin_gate.py",
+      "api/services/to_window_verdict_store.py",
       "api/services/todaypack.py",
       "api/services/trade_conditions.py",
       "api/services/tradingview_session.py",
