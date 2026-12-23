@@ -734,6 +734,26 @@
  *  matches nothing is `false`, a v5 `bool(na)` is `na`; an input's text, a list, a number, a date and a volume print as TradingView prints
  *  them; a function sees a global as of its last call. (E) `timeframe.change` of 2 to 12 months. What the readings leave open is refused by
  *  name. Rails: runtime/__tests__/{historyPerRunArms,openHistoryOffset,requestBuiltUp,settledLengths,fracLength,missingTextAndPasts}.test.js. */
+/** 138 = (pine/requests-look-ahead) RUNTIME LANE: WHICH BARS A REQUEST READS, on six readings of 2026-12-22 (`hist-check-60`, `-61` on
+ *  RDDT and SPY, `-62`, `-74`, `-75`). (A) The timeframe may be any text settled before the first bar: a parameter each call fixes, lines
+ *  that choose it (`if` / `switch`), a field of a settings object, joined text, `timeframe.from_seconds`; look-ahead with it. What is not
+ *  one text is refused by its own reason. (B) On a daily chart "3M", "6M", "12M" and "4D", "5D", "10D", "2W" are read (`requestPeriods.js`:
+ *  calendar periods; sessions, and weeks from the first Monday, counted from each January). (C) `time` and `time_close` of a requested bar;
+ *  `gaps = barmerge.gaps_on`; `calc_bars_count` of a period above the chart's own. (D) A name declared in a block ends with the block. Still
+ *  refused by name: other lengths, `time` of the long periods, gaps and `calc_bars_count` at or below the chart's own period. Rails:
+ *  runtime/__tests__/{requestPeriodCaptures,requestSettledNames,requestSettledFunctions,blockNames}.test.js. */
+/** 139 = (pine/clock-and-records) SESSION CLOCKS, THE PAST OF A RECORD'S FIELD, AND WHAT A DRAWING PRINTS FROM A CALL IN A BLOCK, on eighteen
+ *  readings of 2026-12-22/23 (`hist-check-51` ... `-76`, docs/pine/evidence/2026-12-23-clock-and-records/EVIDENCE.md). (A) `time` and
+ *  `time_close` with any number of minutes, a window, several windows, days, a zone that keeps daylight saving, `session.regular` /
+ *  `session.extended`, `bars_back`, and a window only known while the script runs; `timeframe.change` of minutes. (B) `b.h[n]` of a record's
+ *  field counts bars wherever it is written, and a function's or a built-in's own runs; `na(k[1])` of a record is asked of the record; a
+ *  guard's other side is not run. (C) A `ta.*` call, a function with a past, or `(a + b)[1]` written in an `if`, a later condition, an arm,
+ *  a loop counts its own runs in a drawing too: the fast engine hands it to the bar-by-bar one. What the readings leave open is refused by
+ *  name. (D) `timeframe.change(tf)`, `time(tf)` and `time_close(tf)` with a timeframe only known while the script runs (a function's
+ *  parameter, one chosen by an `if`). (E) Bars that hold no time of day (a
+ *  saved indicator's alert or scan on daily rows keyed by a date) withhold `time`, `hour` and a session window by name, in both engines:
+ *  they read a confident "outside the window". Rails: runtime/__tests__/{clockAndRecords,drawingCallsCountRuns}.test.js,
+ *  ast/periodAnchorParity.test.js and its Python twin. (F) A LEVEL THAT IS TAKEN AWAY ONLY WHERE IT IS CROSSED (`if not na(top) and ta.crossover(close, top)` … `top := na`, the structure breaks of Smart Money Concepts) keeps the fast lane: `ast/levelCross.js` proves from the script's own lines that the call reads the same by bars and by runs, and hands every other shape to the run (`levelCross.test.js`; all 650 objects of the SPY capture and all of RDDT's keep TradingView's own ids). (G) WHERE THE CLOCK READINGS ARE SERVED (`interpret.js::dayClockGateNode`, `ast_interpret.py::is_day_clock_gate`): everywhere `time("D")` is, withheld by name on a chart that trades around the clock and on an overnight bar, in both lanes and in the run. */
 /** 140 = (pine/bounded-state-reads) TWO CHANGES. (A) FORMULA LANE: A NAME THAT GROWS TOO LARGE TO WRITE OUT REFUSES BY NAME. A read
  *  of a name is replaced by its formula, so flags and `var`s that read each other through nested `if`s double at every link: one
  *  published market-structure script ran 86 s and broke with the host's own `RangeError`. Past 100,000 terms

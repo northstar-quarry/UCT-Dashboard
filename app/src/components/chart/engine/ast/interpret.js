@@ -61,6 +61,7 @@ import {
 // contract and `budget.test.js` proves it from a graph whose ENTRY is that file.
 import { assertBudget, REFUSALS as BUDGET_REFUSALS } from './budget.js'
 import { TRADINGVIEW_CLOSURES_FROM, TRADINGVIEW_UNAPPLIED_CLOSURES } from '../../../../lib/marketClock/tradingViewSession.js'
+import { isRequestLongPeriod, longPeriodBucket, requestedBarMoments } from '../requestPeriods.js'
 // ⭐⭐ Q-CLOSURE — the NYSE's full closures and the dataset's horizon (`sessionKeying`'s S2), read off the one calendar
 import { HOLIDAY_ROWS, EARLY_CLOSE_ROWS, horizon as calendarHorizon } from '../../../../lib/marketClock/sessionCalendar.js'
 import { EXACT_CMP, PINE_CMP, compareRange, compareNarrow, pineGt, pineLt, pineLe } from '../pineCompare.js'
@@ -90,7 +91,7 @@ import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import {
   computeRSI, computeMACD, computeATR, computeADX, computeStochastic,
   computeCCI, computeWilliamsR, computeMFI, computeDonchian, computeIchimoku,
-  computeClock, computeVWAP, computeAVWAP, computeOBV, computePVT, AVWAP_MIN_INSTANT,
+  computeClock, barOpenInstants, computeVWAP, computeAVWAP, computeOBV, computePVT, AVWAP_MIN_INSTANT,
   CLOCK_PERIOD_SECONDS, computePeriodCalendar,
   computeSessionRegular, openingRangeRefusal, OPENING_RANGE_BARS_LONGER, OPENING_RANGE_BARS_DO_NOT_DIVIDE,
 } from '../../indicators.js'
@@ -782,7 +783,8 @@ export function tfBucket(iso, code) {
   if (code === 'W') return isoWeekKey(iso)
   // ⭐ C47 — the calendar quarter: months 1–3, 4–6, 7–9, 10–12 (see
   // `TF_LIVE_RESAMPLABLE` for the two captures that witness it).
-  if (code === '3M') return `${iso.slice(0, 4)}-Q${Math.floor((Number(iso.slice(5, 7)) - 1) / 3) + 1}`
+  // ⭐⭐⭐ ENGINE 138 — with the half, the year, 4 / 5 / 10 sessions and the fortnight a request may name (`requestPeriods.js`)
+  if (isRequestLongPeriod(code)) return longPeriodBucket(iso, code)
   return iso.slice(0, 7)                             // YYYY-MM
 }
 
@@ -7008,6 +7010,38 @@ export function dayAnchorNode(ms) {
   const secs = ccOp('+', [ccLeaf('dayopentime'), ccNum(SESSION_OPEN_SECONDS)])
   return ms ? ccOp('*', [secs, ccNum(1000)]) : secs
 }
+/** ⭐⭐ ENGINE 139 — the open, in seconds, of the `minutes`-long bar each bar sits in: such bars are counted from the open of the day's
+ *  session (`hist-check-51`, `-57`), which is the anchor above. Written over the anchor, so the chart-clock mask serves it and withholds
+ *  it, and the evaluator reads 04:00 on an extended-hours chart, exactly as for `time("D")`. */
+export const minuteBarOpenNode = (minutes) => dayClockGateNode(minuteBarOpen(minutes))
+function minuteBarOpen(minutes) {
+  const length = () => ccNum(minutes * 60)
+  return ccOp('+', [dayAnchorNode(false), ccOp('*', [
+    ccCall('floor', [ccOp('/', [ccOp('-', [ccLeaf('time'), dayAnchorNode(false)]), length()])]), length()])])
+}
+/** ⭐⭐ ENGINE 139 — the end of that bar, cut short by the end of the day's session: the exchange's own close on a regular-hours chart and
+ *  20:00 on an extended-hours one, 17:00 on a half day (`hist-check-57` b7, 1,272 bars, Friday 27 November 2026 among them). A chart of
+ *  whole days answers its own bar's close (`hist-check-51` b9, b10, RDDT 1D). `dayclosetime` is blank outside regular hours, so on an
+ *  extended chart the half days are the exchange's three: the Friday after Thanksgiving, 24 December and 3 July. */
+export function minuteBarCloseNode(minutes, ms) {
+  const end = ccOp('?:', [ccOp('<', [ccLeaf('periodseconds'), ccNum(CLOCK_PERIOD_SECONDS.D)]),
+    ccCall('min', [ccOp('+', [minuteBarOpen(minutes), ccNum(minutes * 60)]), dayClose()]), ccLeaf('timeclose')])
+  return dayClockGateNode(ms ? ccOp('*', [end, ccNum(1000)]) : end)
+}
+/** ⭐ ENGINE 139 — is this bar's day one on which the exchange closes at 13:00: the Friday after Thanksgiving, 24 December, 3 July. */
+export function halfDayNode() {
+  const on = (month, day) => ccOp('&&', [ccOp('==', [ccLeaf('month'), ccNum(month)]), ccOp('==', [ccLeaf('dayofmonth'), ccNum(day)])])
+  const blackFriday = ccOp('&&', [ccOp('&&', [ccOp('==', [ccLeaf('month'), ccNum(11)]), ccOp('==', [ccLeaf('dayofweek'), ccNum(6)])]),
+    ccOp('&&', [ccOp('>=', [ccLeaf('dayofmonth'), ccNum(23)]), ccOp('<=', [ccLeaf('dayofmonth'), ccNum(29)])])])
+  return ccOp('||', [blackFriday, ccOp('||', [on(12, 24), on(7, 3)])])
+}
+/** ⭐ ENGINE 139 — `time_close("D")`: that close of the day (`hist-check-72` t12: 20:00 on an extended-hours chart, on every bar of 1,322). */
+export const dayCloseNode = (ms) => dayClockGateNode(ms ? ccOp('*', [dayClose(), ccNum(1000)]) : dayClose())
+function dayClose() {
+  const extended = ccOp('<', [ccOp('-', [dayAnchorNode(false), ccLeaf('dayopentime')]), ccNum(SESSION_OPEN_SECONDS)])
+  const halfDay = halfDayNode()
+  return ccOp('?:', [extended, ccOp('+', [dayAnchorNode(false), ccOp('?:', [halfDay, ccNum(46800), ccNum(57600)])]), ccLeaf('dayclosetime')])
+}
 const DAY_ANCHOR_SHAPES = [true, false].map((ms) => dayAnchorNode(ms))
 /** Is this node the `time("D")` anchor tree above — node for node? */
 export function isDayAnchor(node) {
@@ -7036,6 +7070,21 @@ const SESSION_DAY_GATE_COND = ccOp('==', [ccNum(CLOCK_PERIOD_SECONDS.D), ccLeaf(
 export function isSessionDayGate(node) {
   return !!node && node.type === 'op' && node.name === '?:' && Array.isArray(node.args) && node.args.length === 3
     && matchesShape(node.args[0], SESSION_DAY_GATE_COND) && matchesShape(node.args[2], ccNa())
+}
+
+/** ⭐⭐ ENGINE 139 — A CLOCK READING THAT HOLDS WHEREVER THE DAY'S SESSION DOES: `dayopentime == dayopentime ? child : na`, the child as
+ *  written wherever a bar has a day. What the shape carries is WHERE it is served: every chart that serves `time("D")` (`DAY_SERVED_KINDS`),
+ *  withheld by name on one that trades around the clock (TradingView reads the exchange's zone there, and this engine New York) and on an
+ *  OVERNIGHT bar of an extended-hours chart, which carries the value of the last bar TradingView holds, so a read one bar back is exact.
+ *  `pine.js` puts `time(<minutes or a day>, <session>)`, the bars of a number of minutes and the day's close behind it. */
+export function dayClockGateNode(child) {
+  return ccOp('?:', [ccOp('==', [ccLeaf('dayopentime'), ccLeaf('dayopentime')]), child, ccNa()])
+}
+const DAY_CLOCK_GATE_COND = ccOp('==', [ccLeaf('dayopentime'), ccLeaf('dayopentime')])
+/** Is this node the gate above (any child)? */
+export function isDayClockGate(node) {
+  return !!node && node.type === 'op' && node.name === '?:' && Array.isArray(node.args) && node.args.length === 3
+    && matchesShape(node.args[0], DAY_CLOCK_GATE_COND) && matchesShape(node.args[2], ccNa())
 }
 
 /** ⭐⭐ U-BUILTIN T-D EXT (2026-11-20) — `time("D", session)` FOR A WINDOW OF ONE DAY IN THE EXCHANGE'S ZONE:
@@ -7166,6 +7215,7 @@ function dayRegimeServes(kind, opts) {
  *  Anything else is withheld by name (`time-session:day-on-other-chart`). Unlike the anchor this asks no Pine
  *  evaluation: the value read through the gate is the gated tree's own, the same formula whoever evaluates it. */
 function sessionDayGateServed(gate, kind) {
+  if (isDayClockGate(gate)) return DAY_SERVED_KINDS.includes(kind)
   const w = sessionDayWindowOf(gate)
   if (!w) return false
   if (kind === 'extended') return w.start * 60 >= EXTENDED_OPEN_SECONDS && w.start * 60 < EXTENDED_CLOSE_SECONDS
@@ -7365,9 +7415,9 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + 'chart there is no answer to copy: what this indicator draws from `time("D")` is withheld on them (and, for a '
     + 'value read further back, on the bars that read them), and every other bar draws. What would settle it: '
     + 'nothing to capture; TradingView shows no such bar.',
-  [DAY_NO_TIMEFRAME]: () => '`time("D")` and `time("D", session)` are read on a chart: the open of the '
+  [DAY_NO_TIMEFRAME]: () => '`time("D")`, a session window and the time of day (`time`, `hour`) are read on a chart: the open of the '
     + 'session a bar is in, and whether the bar falls in a window of that day. These bars state no timeframe '
-    + '(an alert or a scan reading a saved indicator), so neither has an answer here, and everything this '
+    + '(an alert or a scan reading a saved indicator), so none has an answer here, and everything this '
     + 'indicator draws from them is withheld rather than read as `na`. On a chart it draws. What would settle '
     + 'it: nothing to capture; the bars need their timeframe.',
   [DAY_SESSION_OTHER_CHART]: (tf) => '`time("D", session)` is the start of the window on the bar\'s day, measured '
@@ -7404,7 +7454,7 @@ export const CHART_CLOCK_WITHHELD = Object.freeze({
     + `timeframe is ${tfSpelled(tf)}, so everything this indicator draws from them is withheld on this chart `
     + 'rather than assumed. What would settle it here: the `vw-time-tf` probe measured on this timeframe.',
   'time-clock:unreadable': () => `${ANCHOR_SPELLED}, ${CLOSE_SPELLED}, \`time(timeframe.period)\` and `
-    + '`time("60")` are placed by each bar\'s own date and time. These bars carry no clock this engine can read '
+    + '`time("60")`, a session window and `hour` are placed by each bar\'s own date and time. These bars carry no clock this engine can read '
     + '(they are keyed by a date number, not a date, or reach back before 1883), so the day of the week a bar '
     + 'falls on — and whether the symbol trades weekends — cannot be told, and everything this indicator draws '
     + 'from them is withheld. What would settle it: nothing to capture — the bars\' own keys.',
@@ -7679,6 +7729,11 @@ export const SESSION_CLOCK_LEAVES = Object.freeze(['time', 'hour', 'minute', 'ti
  *  under `tf` / `tf_live` / `sym` — and the base periods of its gated requests
  *  (`requestBaseOf`), which are walked THROUGH: the request's own tree may read a
  *  clock of its own. */
+/** Days between two times, `(time - time[1]) / 86400`: the `time` in it is a DATE. A formula made for daily rows reads it
+ *  and falls back by itself where a bar holds none (`post_earnings_adr_recipe.json`); every other clock read asks the
+ *  time of day (`scan.ofDay`). */
+const countsDays = (node) => node.type === 'op' && node.name === '/' && !!node.args && !!node.args[1] && node.args[1].value === 86400
+
 function scanChartClock(tree) {
   const anchors = []
   const closes = []
@@ -7686,17 +7741,20 @@ function scanChartClock(tree) {
   const sixties = []
   const folds = []
   const leaves = []
+  let ofDay = false
   const ranges = []
   // ⭐ U-BUILTIN T-D — the `time("D")` anchor and the `time("D", session)` gate
   const days = []
   const dayGates = []
   let nested = false
-  const stack = [[tree, false]]
+  const stack = [[tree, false, false]]
   const seen = new Set()
+  const seenAsDate = new Set()   // (one node object can stand in both places)
   while (stack.length) {
-    const [node, under] = stack.pop()
-    if (!node || typeof node !== 'object' || seen.has(node)) continue
-    seen.add(node)
+    const [node, under, date] = stack.pop()
+    const met = date ? seenAsDate : seen
+    if (!node || typeof node !== 'object' || met.has(node)) continue
+    met.add(node)
     if (isDayAnchor(node)) {
       if (under) nested = true
       days.push(node)
@@ -7707,9 +7765,11 @@ function scanChartClock(tree) {
       dayGates.push(node)
       continue
     }
+    if (isDayClockGate(node)) dayGates.push(node)   // (read on: its child holds the anchor and the clock leaves)
     // a time-of-day leaf (`SESSION_CLOCK_LEAVES`) — read, never descended into
     if (node.type === 'series' && SESSION_CLOCK_LEAVES.includes(node.name)) {
       leaves.push(node)
+      if (!date || node.name !== 'time') ofDay = true
       continue
     }
     if (isPeriodAnchor(node)) {
@@ -7742,9 +7802,10 @@ function scanChartClock(tree) {
     // C41: an `ltf` child runs on the symbol's INTRADAY series, another clock, so a
     // chart-clock node under one is nested exactly as it is under a request.
     const into = under || node.type === 'sym' || node.type === 'tf' || node.type === 'tf_live' || node.type === TF_MERGE || node.type === LTF
-    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into])
+    const asDate = date || countsDays(node)
+    if (Array.isArray(node.args)) for (const a of node.args) stack.push([a, into, asDate])
   }
-  return { anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, dayGates }
+  return { anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, dayGates, ofDay }
 }
 
 /** One clock leaf (or small clock tree) over the chart's own bars, as a column. */
@@ -7852,7 +7913,11 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   // ⭐ 2026-11-17 — an opening range is asked about on a chart that STATES its timeframe. An
   // unstated one is the server's daily consumers: the reader itself answers nothing there.
   const ranged = scan.ranges.length > 0 && typeof tf === 'string' && tf !== ''
-  if (!clocked && !scan.folds.length && !dayLeaves && !ranged) return null
+  // ⭐ ENGINE 139 — bars that hold no time of day (a date number; a date and no timeframe stated, as a saved pane's alert
+  // reads them) leave `time` and `hour` blank, and `na(time(timeframe.period, "0930-1600"))` read a confident "outside" on
+  // every bar: said by name. One bar settles it (`barOpenInstants`, the clock's own rule: the key's kind is the same on every bar).
+  const noClock = scan.ofDay && Array.isArray(bars) && bars.length > 0 && barOpenInstants(bars.slice(0, 1), tf) === null
+  if (!clocked && !scan.folds.length && !dayLeaves && !ranged && !noClock) return null
   const why = []
   const add = (code) => { if (!why.includes(code)) why.push(code) }
   if (ranged) {
@@ -7865,6 +7930,7 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   // another timeframe: those are not the bars it asked for (`requestBaseNode`). An
   // unstated timeframe is the server's daily consumers, and is served as it always was.
   if (typeof tf === 'string' && tf && scan.folds.some((base) => base !== tf)) add('request:other-timeframe')
+  if (noClock) add(typeof tf === 'string' && tf !== '' ? 'time-clock:unreadable' : DAY_NO_TIMEFRAME)
   if (!clocked) {
     // a tree reading only plain clock leaves: withheld on an FX-shaped daily chart,
     // and nothing else changes for it (it reported no regime before, and still does)
@@ -7911,8 +7977,8 @@ function chartClockWhole(tree, bars, inputs, budget, scalars, opts) {
   if (day && day.kind === 'around-the-clock') add(DAY_EXCHANGE_ZONE)
   else if (day) {
     if (scan.days.length && !dayRegimeServes(day.kind, opts)) add(DAY_OFF_SESSION)
-    if (scan.dayGates.length && tf !== 'D' && !scan.dayGates.every((g) => sessionDayGateServed(g, day.kind))) {
-      add(DAY_SESSION_OTHER_CHART)
+    if (scan.dayGates.length && tf !== 'D') {
+      for (const g of scan.dayGates) if (!sessionDayGateServed(g, day.kind)) add(isDayClockGate(g) ? DAY_OFF_SESSION : DAY_SESSION_OTHER_CHART)
     }
   }
   nameChartClock(opts, why, tf)
@@ -8323,7 +8389,7 @@ export function barIndexMask(tree, bars, inputs, budget, scalars, opts) {
     // them is read, whatever TradingView's longer history says; `ta.barssince` starts again at a certain true. Carried forever, the length of a 100-slot list
     // (`artemis-oscillator-pro`'s "100 bars") was withheld on every bar though the last 998 are certain. The rule is
     // `witnessMask`'s own, asked with every such test of the tree as an uncertain place; a bar is withheld where BOTH rules withhold it
-    // (each is a bound from above). Rail: `barIndexCounted.test.js`; Python twin: `ast_interpret.bar_index_mask`.
+    // (each is a bound from above). Rail: `barIndexShift.test.js`; Python twin: `ast_interpret.bar_index_mask`.
     const doubt = doubtOf(t)
     const reached = unbounded ? carried() : null
     let last = -Infinity
@@ -10945,8 +11011,8 @@ export function tfLiveReads(isos, code, at) {
  *  ⛔ NOTHING HERE IS A SECOND RULE: every decision is a call into a function the host lane
  *  draws with. `opts`: `tf`, `newestBarIsForming`, `historyFromListing`, `chartClockSink`
  *  (receives each withheld code and its sentence).
- *  @returns {{runBars: object[], index: number[], withheld: Float64Array}} */
-export function requestAlignment({ chartBars, srcBars, code = null, other = null, live = false, opts = {} }) {
+ *  @returns {{runBars: object[], index: number[], withheld: Float64Array, moments?: {open: Float64Array, close: Float64Array}}} */
+export function requestAlignment({ chartBars, srcBars, code = null, other = null, live = false, gapsOn = false, moments = false, opts = {} }) {
   const n = Array.isArray(chartBars) ? chartBars.length : 0
   const src = Array.isArray(srcBars) ? srcBars : []
   let runBars = src
@@ -10997,7 +11063,16 @@ export function requestAlignment({ chartBars, srcBars, code = null, other = null
   ].filter(Boolean)
   const withheld = new Float64Array(n)
   for (const m of masks) for (let i = 0; i < n; i++) if (m[i]) withheld[i] = 1
-  return { runBars, index, withheld }
+  // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` (`hist-check-74`, 692 of 692 bars): a value stands only on the chart bar where it
+  // is new, the period's last one with look-ahead off and its first with it on; every other bar is `na`. ⛔ The newest bar
+  // of a chart still moving is not in the capture, so it is withheld.
+  if (gapsOn) {
+    for (let i = n - 1; i > 0; i--) if (index[i] === index[i - 1]) index[i] = -1
+    if (n && !(opts && opts.newestBarIsForming === false)) withheld[n - 1] = 1
+  }
+  // ⭐⭐⭐ ENGINE 138 — `time` and `time_close` of each requested bar, where the request reads them (`requestedBarMoments`)
+  const when = moments ? requestedBarMoments(code !== null ? runBars.map((b) => b.t) : barDays(runBars), code === null ? 'D' : code) : null
+  return { runBars, index, withheld, ...(when ? { moments: when } : {}) }
 }
 
 /** Withhold (`NaN`) the bars `symAlignmentMask` names — see there. A COPY: the

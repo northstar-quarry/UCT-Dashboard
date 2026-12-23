@@ -8873,6 +8873,19 @@ def is_session_day_gate(node: Any) -> bool:
             and _matches_shape(args[2], _cc_na()))
 
 
+_DAY_CLOCK_GATE_COND = _cc_op("==", [_cc_leaf("dayopentime"), _cc_leaf("dayopentime")])
+
+
+def is_day_clock_gate(node: Any) -> bool:
+    """``interpret.js::isDayClockGate`` (engine 139): ``dayopentime == dayopentime ? child : na``, a clock reading
+    served wherever ``time("D")`` is."""
+    if not isinstance(node, dict) or node.get("type") != "op" or node.get("name") != "?:":
+        return False
+    args = node.get("args")
+    return (isinstance(args, list) and len(args) == 3 and _matches_shape(args[0], _DAY_CLOCK_GATE_COND)
+            and _matches_shape(args[2], _cc_na()))
+
+
 #: U-BUILTIN T-D EXT (2026-11-20) -- ``interpret.js::DAY_EXCHANGE_ZONE`` / ``DAY_OVERNIGHT``: a chart that
 #: trades around the clock (withheld whole) and an overnight bar of an extended-hours chart (withheld per bar).
 DAY_EXCHANGE_ZONE = "time-day:exchange-zone"
@@ -9003,6 +9016,8 @@ def _day_regime_serves(kind: str, opts: Any) -> bool:
 
 def _session_day_gate_served(gate: Any, kind: str) -> bool:
     """``interpret.js::sessionDayGateServed`` (no Pine evaluation asked: the gated tree's own value)."""
+    if is_day_clock_gate(gate):
+        return kind in _DAY_SERVED_KINDS
     w = session_day_window_of(gate)
     if w is None:
         return False
@@ -9130,6 +9145,13 @@ def _chart_clock_regime_of(bars: List[dict], inputs, budget, scalars, opts) -> d
     return chart_clock_regime(tf, dow, hour, minute)
 
 
+def _counts_days(node: dict) -> bool:
+    """``(time - time[1]) / 86400``: the ``time`` in it is a DATE (``interpret.js::countsDays``)."""
+    args = node.get("args")
+    return (node.get("type") == "op" and node.get("name") == "/" and isinstance(args, list) and len(args) > 1
+            and isinstance(args[1], dict) and args[1].get("value") == 86400)
+
+
 def _scan_chart_clock(tree: Any):
     anchors: List[dict] = []
     closes: List[dict] = []
@@ -9142,13 +9164,14 @@ def _scan_chart_clock(tree: Any):
     days: List[dict] = []
     day_gates: List[dict] = []
     nested = False
-    stack = [(tree, False)]
+    of_day = False
+    stack = [(tree, False, False)]
     seen = set()
     while stack:
-        node, under = stack.pop()
-        if not isinstance(node, dict) or id(node) in seen:
+        node, under, date = stack.pop()
+        if not isinstance(node, dict) or (id(node), date) in seen:
             continue
-        seen.add(id(node))
+        seen.add((id(node), date))
         if is_day_anchor(node):
             nested = nested or under
             days.append(node)
@@ -9157,9 +9180,12 @@ def _scan_chart_clock(tree: Any):
             nested = nested or under
             day_gates.append(node)
             continue
+        if is_day_clock_gate(node):  # read on: its child holds the anchor and the clock leaves
+            day_gates.append(node)
         # a time-of-day leaf (``SESSION_CLOCK_LEAVES``) -- read, never descended into
         if node.get("type") == "series" and node.get("name") in SESSION_CLOCK_LEAVES:
             leaves.append(node)
+            of_day = of_day or not date or node["name"] != "time"
             continue
         if is_period_anchor(node):
             nested = nested or under
@@ -9189,11 +9215,12 @@ def _scan_chart_clock(tree: Any):
         # C41 (`interpret.js::scanChartClock`): an `ltf` child runs on the symbol's
         # intraday series, another clock -- nested exactly as under a request
         into = under or node.get("type") in ("tf", "tf_live", "tf_merge", "sym", "ltf")
+        dated = date or _counts_days(node)
         args = node.get("args")
         if isinstance(args, list):
             for a in args:
-                stack.append((a, into))
-    return anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, day_gates
+                stack.append((a, into, dated))
+    return anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, day_gates, of_day
 
 
 def _date_keyed(bars) -> bool:
@@ -9213,7 +9240,7 @@ def _name_chart_clock(opts, codes) -> None:
 def _chart_clock_whole(tree: Any, bars: List[dict], inputs, budget, scalars, opts) -> Optional[dict]:
     """``interpret.js::chartClockWhole`` -- the whole-series decision, made before
     anything is evaluated: ``None`` when the tree holds no chart-clock node."""
-    anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, day_gates = _scan_chart_clock(tree)
+    anchors, closes, owns, sixties, folds, nested, leaves, ranges, days, day_gates, of_day = _scan_chart_clock(tree)
     clocked = bool(anchors or closes or owns or sixties or days or day_gates)
     tf = (opts or {}).get("tf")
     # 2026-10-31 -- a time-of-day leaf is asked about on a DAILY chart only, the one
@@ -9223,7 +9250,11 @@ def _chart_clock_whole(tree: Any, bars: List[dict], inputs, budget, scalars, opt
     # (``interpret.js::chartClockWhole``); an unstated one is the daily consumers, where the
     # reader itself answers nothing
     ranged = bool(ranges) and isinstance(tf, str) and tf != ""
-    if not clocked and not folds and not day_leaves and not ranged:
+    # ENGINE 139 -- bars that hold no time of day leave ``time`` and ``hour`` blank: said by name
+    # (``interpret.js::chartClockWhole``, ``noClock``)
+    no_clock = of_day and bool(bars) and math.isnan(
+        _clock_column(_cc_leaf("hour"), bars[:1], inputs, budget, scalars, opts)[0])
+    if not clocked and not folds and not day_leaves and not ranged and not no_clock:
         return None
     why: List[str] = []
 
@@ -9240,6 +9271,8 @@ def _chart_clock_whole(tree: Any, bars: List[dict], inputs, budget, scalars, opt
     # timeframe (``interpret.js::requestBaseNode``). An unstated timeframe is served.
     if isinstance(tf, str) and tf and any(base != tf for base in folds):
         add("request:other-timeframe")
+    if no_clock:
+        add("time-clock:unreadable" if isinstance(tf, str) and tf != "" else DAY_NO_TIMEFRAME)
     if not clocked:
         if day_leaves and _chart_clock_regime_of(
                 bars, inputs, budget, scalars, opts)["kind"] == "one-weekend-day":
@@ -9286,8 +9319,9 @@ def _chart_clock_whole(tree: Any, bars: List[dict], inputs, budget, scalars, opt
     elif day is not None:
         if days and not _day_regime_serves(day["kind"], opts):
             add(DAY_OFF_SESSION)
-        if day_gates and tf != "D" and not all(_session_day_gate_served(g, day["kind"]) for g in day_gates):
-            add(DAY_SESSION_OTHER_CHART)
+        for g in day_gates if tf != "D" else []:
+            if not _session_day_gate_served(g, day["kind"]):
+                add(DAY_OFF_SESSION if is_day_clock_gate(g) else DAY_SESSION_OTHER_CHART)
     _name_chart_clock(opts, why)
     return {"anchors": anchors, "closes": closes, "why": why, "regime": regime,
             "every_day": kind == "every-day", "days": days, "day_gates": day_gates}

@@ -311,6 +311,10 @@ export const OP_NAME = Object.freeze(
  *  is a wire fact: it is baked into every lowered program, so appending is safe
  *  and reordering silently re-points every saved artifact. */
 export const SERIES_NAMES = Object.freeze(['open', 'high', 'low', 'close', 'volume'])
+/** ⭐⭐⭐ ENGINE 138 — and the two a REQUEST's region may read beside them: the moments a requested bar opens and closes, in
+ *  milliseconds as Pine's `time` and `time_close` are (`requestPeriods.js`). Appended, so every number above keeps its place.
+ *  ⛔ Only `vm.js::runRequest` hands them; the front end writes them in a request's value alone. */
+export const REQUEST_SERIES_NAMES = Object.freeze([...SERIES_NAMES, 'time', 'time_close'])
 
 /** The ET clock fields the runtime lane serves, in the order it indexes them.
  *  ⛔ A wire fact like `SERIES_NAMES`: appending is safe, reordering re-points
@@ -598,11 +602,11 @@ export function validateProgram(p) {
     if (op === OP.CONST && (a < 0 || a >= p.consts.length)) {
       throw new ProgramError(`pc ${pc}: CONST ${a} outside ${p.consts.length} consts`)
     }
-    if (op === OP.READ_SERIES_HIST && (a < 0 || a >= SERIES_NAMES.length)) {
-      throw new ProgramError(`pc ${pc}: READ_SERIES_HIST ${a} outside ${SERIES_NAMES.length} series`)
+    if (op === OP.READ_SERIES_HIST && (a < 0 || a >= REQUEST_SERIES_NAMES.length)) {
+      throw new ProgramError(`pc ${pc}: READ_SERIES_HIST ${a} outside ${REQUEST_SERIES_NAMES.length} series`)
     }
-    if (op === OP.READ_SERIES && (a < 0 || a >= SERIES_NAMES.length)) {
-      throw new ProgramError(`pc ${pc}: READ_SERIES ${a} outside ${SERIES_NAMES.length} series`)
+    if (op === OP.READ_SERIES && (a < 0 || a >= REQUEST_SERIES_NAMES.length)) {
+      throw new ProgramError(`pc ${pc}: READ_SERIES ${a} outside ${REQUEST_SERIES_NAMES.length} series`)
     }
     if ((op === OP.READ_COLUMN || op === OP.READ_HIST) && (a < 0 || a >= p.columns.length)) {
       throw new ProgramError(`pc ${pc}: ${OP_NAME[op]} ${a} outside ${p.columns.length} columns`)

@@ -32,7 +32,7 @@
       "id": "AR5",
       "mutant": "a name's past in a block is held by the block",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "    if (at && (at.r4Cond > 0 || perRunBody) && srcNode.type === 'name') return null\n",
+      "from": "    if (at && (at.r4Cond > 0 || perRunBody) && srcNode.type === 'name' && !isFieldPath(srcNode, scope)) return null\n",
       "to": "",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
       "expectRed": "refuses in words"
@@ -104,8 +104,8 @@
       "id": "OH5",
       "mutant": "a block's name is blank on a skipped bar",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "              slotHistoryGuard(varSlot, at)\n              if (slotLoop[varSlot] > 0 ||",
-      "to": "              if (slotLoop[varSlot] > 0 ||",
+      "from": "              slotHistoryGuard(varSlot, at)\n            }\n            return boundedSlotOffset(",
+      "to": "            }\n            return boundedSlotOffset(",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
       "expectRed": "openHistoryOffset"
     },
@@ -131,8 +131,8 @@
       "id": "OH4",
       "mutant": "both arms of a choice are read",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "          return acts || openReads > before || readsMatrix(node.yes",
-      "to": "          return acts || readsMatrix(node.yes",
+      "from": "return acts || openReads > before ? { ...chosen, lazy: true }",
+      "to": "return acts ? { ...chosen, lazy: true }",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/openHistoryOffset.test.js",
       "expectRed": "openHistoryOffset"
     }

@@ -13,7 +13,7 @@
 import { COND_KERNELS } from './condHistory.js'
 import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
-import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, CLOCK_FIELDS } from './program.js'
+import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
 import { COLOUR_FNS, colourArgKind } from './colours.js'
 import { isMap } from './maps.js'
@@ -100,6 +100,7 @@ export function executeTainted(program, ctx, limits, opts) {
   budget.peak('HISTORY_VALUES', histTotal)
   const objectOps = program.objectOps || []
   const boxedRings = objectOps.length > 0 || consts.some((c) => typeof c === 'string')
+    || [program.recordTypes, program.arrayOps, program.textOps].some((ops) => ops && ops.length > 0)
   const hist = boxedRings ? new Array(histTotal).fill(NaN) : new Float64Array(histTotal).fill(NaN)
   let committed = 0
   const scopeRings = scope ? scope.rings : null
