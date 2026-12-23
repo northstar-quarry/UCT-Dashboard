@@ -508,6 +508,12 @@ export const ARG_KINDS = {
     },
     describe: (v) => (v === 'all' ? 'all accounts' : `account ${v}`),
   },
+  /** SINCE's span (panels/sinceModel.js SINCE_WORDS; pinned by sinceModel.test.js). */
+  sinceSpan: {
+    takes: 'DAY, WEEK or MONTH',
+    parse: (tok) => ({ DAY: 'day', WEEK: 'week', MONTH: 'month' }[String(tok ?? '').trim().toUpperCase()] || null),
+    describe: (v) => (v === 'day' ? 'since the last session' : `over the past ${v}`),
+  },
   /** FLWL's list: Cream of the Crop or the open flow board (panels/flowListsModel.js LIST_WORDS). */
   flowList: {
     takes: 'CREAM or OPEN',
