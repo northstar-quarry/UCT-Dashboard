@@ -16,9 +16,10 @@
 //   * a WRITE is never extended (`idempotent: false`): only a read can wait without anything happening twice;
 //   * offline: no probe, the timer fires (the member's own network is down, not a deploy).
 // It never retries anything itself: the ride-through (lib/deployRetryFetch.js) owns retries, and honours Retry-After.
-// ⛔ BYTES: import this from ONE chunk's code only (today strategyWindow.js). A second importer in another chunk makes it a
-// shared chunk of its own, and every chunk that opens either one then names that file in its preload list: measured
-// +158 B on Notebook first open with two importers plus deployRetryFetch. And it imports NOTHING from the entry chunk
+// ⛔ BYTES: STATICALLY import this from ONE chunk's code only (today strategyWindow.js). A second static importer in
+// another chunk makes it a shared chunk of its own, and every chunk that opens either one then names that file in its
+// preload list: measured +158 B on Notebook first open with two importers plus deployRetryFetch. Any other caller
+// loads it with a DYNAMIC `import()` (components/terminal/SecurityHeadline.jsx `armSnapshotTimeout`, 2026-12-23). And it imports NOTHING from the entry chunk
 // (lib/serverGap.js is there): such an import makes the entry export the name, +9 B measured.
 
 export const GAP_READ_CEILING_MS = 40_000

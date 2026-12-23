@@ -60,9 +60,40 @@ export const EARNINGS_SESSION = {
   amc: { abbr: 'AMC', long: 'after the market closes' },
 }
 
-const snapshotFetcher = ([url, tickers, session]) => {
+export const SNAPSHOT_TIMEOUT_MS = 10_000
+
+/** The headline's give-up timer: a plain SNAPSHOT_TIMEOUT_MS abort, made deploy-gap aware (lib/gapReadTimeout.js: a
+ *  read still out while the front door holds it through a deploy waits for the held answer) once that module loads.
+ *  ⛔ BYTES: a DYNAMIC import, never a static one. A second static importer turns gapReadTimeout into a shared chunk
+ *  that every route's preload list names (+158 B on Notebook first open, #6234). The read starts at once; the module
+ *  arrives in milliseconds and takes over the timer with the time that is left (a failed load keeps the plain one).
+ *  The snapshot POST is a READ (it changes nothing), so it may wait. Rail: SecurityHeadline.gapTimeout.test.jsx. */
+export function armSnapshotTimeout(onTimeout, {
+  timeoutMs = SNAPSHOT_TIMEOUT_MS, load = () => import('../../lib/gapReadTimeout'), now = () => Date.now(),
+} = {}) {
+  const t0 = now()
+  let cancelled = false
+  let cancelGap = null
+  let plain = setTimeout(onTimeout, timeoutMs)
+  Promise.resolve().then(load).then((m) => {
+    if (cancelled || plain == null) return
+    clearTimeout(plain)
+    plain = null
+    const spent = now() - t0
+    cancelGap = m.armGapReadTimeout(onTimeout, Math.max(0, timeoutMs - spent),
+      { ceilingMs: Math.max(0, m.GAP_READ_CEILING_MS - spent) })
+  }, () => { /* the plain timer stays */ })
+  return () => {
+    cancelled = true
+    if (plain != null) clearTimeout(plain)
+    plain = null
+    if (cancelGap) cancelGap()
+  }
+}
+
+export const snapshotFetcher = ([url, tickers, session]) => {
   const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
-  const t = ac ? setTimeout(() => ac.abort(), 10000) : null
+  const cancel = ac ? armSnapshotTimeout(() => ac.abort()) : null
   return fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -70,7 +101,7 @@ const snapshotFetcher = ([url, tickers, session]) => {
     signal: ac?.signal,
   })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .finally(() => { if (t) clearTimeout(t) })
+    .finally(() => { if (cancel) cancel() })
 }
 
 const fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
