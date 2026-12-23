@@ -89,3 +89,20 @@ Next (owner go 2026-12-22): a "use as my main chart" choice, the other note widg
   this chart") comes first; choosing a main chart clears that link, so the last thing the member picked wins. A board where
   nobody chose keeps its top-left chart as lead.
 - **Rail:** `widgetLook.rail.test.jsx` reads the widget types from `WORKSPACE_WIDGETS` and the note widgets from their folder.
+
+## Part 6 — every widget on Charts can go into a note (2026-12-23)
+
+- **Seven new note widgets:** New Highs / Lows, H/L Pulse, Volume Surge, Options Flow tape, Market Map, Stock Profile, Period
+  Sort. Each has a Send to Journal button on Charts and a `/` insert in a note.
+- **One builder per kind** (`charts/widgets/captures/<kind>Capture.js`): the button and the `/` insert call the same function,
+  so both save the same thing. A `/` insert uses the options of the member's own widget on the board.
+- **Six draw as themselves.** The widget takes a `frozen` prop (what the note saved) and fetches nothing. Period Sort is the
+  full Watchlists table on Charts, so its copy draws as the shared `FrozenList`.
+- **What is saved is bounded:** 100 rows for Volume Surge and Period Sort, 1,000 points for Market Map (the furthest from the
+  middle), 480 points for H/L Pulse (averaged; peaks come from every reading).
+- **Canvas ink.** H/L Pulse and Market Map take their axis text from the widget's canvas (`canvasInk.js`), not the site theme.
+- **Four stay out of the Charts add menu** (the owner hid them 2026-11-13); they are still offered in a note, as News is.
+- **Rail:** `captures/boardCaptures.test.jsx` reads the widget types from `WORKSPACE_WIDGETS`: a widget added to Charts fails
+  there until a note can hold it.
+- **First-load budget.** The new code loads on demand (`boardLists.js`, `boardPlots.js`); only the catalogue rows are in the
+  first open, and the catalogue writes its shared values once to pay for them.
