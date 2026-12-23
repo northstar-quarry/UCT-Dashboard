@@ -30,12 +30,10 @@ vi.mock('./editor/PreviewPane', () => ({
 
 import ConverseBox from './ConverseBox'
 
-/** The door's own line, read from the door (so this test follows any rewording of it). */
+/** The door's own line (`BENCH_REWRITTEN_LINE`), from the fixture the door's own test holds to it. */
 function benchRewrittenLine() {
-  const src = fs.readFileSync(path.resolve(process.cwd(), '../api/services/definition_conversation.py'), 'utf8')
-  const m = src.match(/\nBENCH_REWRITTEN_LINE = \(([\s\S]*?)\)\n/)
-  if (!m) throw new Error('BENCH_REWRITTEN_LINE not found')
-  return [...m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]).join('')
+  // (a committed copy, pinned to the door's constant by tests/test_bench_edit_only_a_script_holds.py)
+  return JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../tests/fixtures/bench_rewritten_line.json'), 'utf8')).line
 }
 const LINE = benchRewrittenLine()
 

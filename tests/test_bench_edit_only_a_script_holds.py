@@ -166,3 +166,13 @@ def test_THE_CASE_once_the_window_put_it_in_place_the_next_edit_changes_the_scri
     assert r["ok"] is True and r["turn"] == "js"
     assert "the rewrite before this edit" in str(client.calls[0]["messages"])
     assert "indicator you are editing is unchanged" not in r["reply"]
+
+
+def test_the_browser_suites_copy_of_the_line_is_the_line():
+    """(2026-12-22, #6033) the two browser suites that check the member reads this line once read it from
+    `tests/fixtures/bench_rewritten_line.json`, not from this module (the vitest gate's read set names `tests/fixtures`,
+    not the door). The copy is the constant, so a rewording here fails by name until the fixture follows."""
+    import json
+    import pathlib
+    fixture = json.loads((pathlib.Path(__file__).parent / "fixtures" / "bench_rewritten_line.json").read_text(encoding="utf-8"))
+    assert fixture["line"] == dc.BENCH_REWRITTEN_LINE

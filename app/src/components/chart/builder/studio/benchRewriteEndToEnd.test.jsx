@@ -2,7 +2,7 @@
 // `useIndicatorConversation`, `authoringSession`, `authoringState`) with the JavaScript sandbox itself (`settleJs`, real,
 // on a small chart of our own). ONLY THE DOOR IS STUBBED (the network turn), plus the save door and the mark worker, which
 // are network and a worker. A member with a formula on the chart sends an edit, and the door answers with the bench written
-// again as a script marked `replaces_bench`, carrying the door's own line (read from the door's source).
+// again as a script marked `replaces_bench`, carrying the door's own line (`tests/fixtures/bench_rewritten_line.json`, pinned to the constant by the door's test).
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react'
 import fs from 'node:fs'
@@ -31,12 +31,10 @@ import { ORIGINAL_BACK_LINE } from '../authoring/authoringSession'
 import { newAuthoringState, applyTurn } from '../authoring'
 import { storeConversation, attachConversation } from '../conversationSave'
 
-/** The door's own line, read from the door, so this test follows any rewording of it. */
+/** The door's own line (`BENCH_REWRITTEN_LINE`), from the fixture the door's own test holds to it. */
 function benchRewrittenLine() {
-  const src = fs.readFileSync(path.resolve(process.cwd(), '../api/services/definition_conversation.py'), 'utf8')
-  const m = src.match(/\nBENCH_REWRITTEN_LINE = \(([\s\S]*?)\)\n/)
-  if (!m) throw new Error('BENCH_REWRITTEN_LINE not found')
-  return [...m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]).join('')
+  // (a committed copy, pinned to the door's constant by tests/test_bench_edit_only_a_script_holds.py)
+  return JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../tests/fixtures/bench_rewritten_line.json'), 'utf8')).line
 }
 const LINE = benchRewrittenLine()
 
