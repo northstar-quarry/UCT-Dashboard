@@ -162,6 +162,10 @@
 .root:is([data-visual='week'], [data-visual='cotmap'], [data-visual='crowded'], [data-visual='similar'], [data-visual='indexes'])[data-sized] { min-height: var(--h); }
 .root[data-visual='map']:not([data-sized]) { height: 540px; }
 
+/* "Extreme greed" between the two ends needs the room their second words take. */
+@container (max-width: 860px) {
+  .ends i { display: none; }
+}
 @container (max-width: 640px) {
   .week { grid-template-columns: 1fr; }
   .day, .day:first-child { padding: 0 0 var(--space-xs); border-left: 0; border-bottom: 1px solid var(--border); }
@@ -172,7 +176,7 @@
   .months::after { display: none; }
   .crowdRow { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-xs) var(--space-lg); }
   .crowdTrack { grid-row: 2; }
-  .crowdDate, .ends i { display: none; }
+  .crowdDate { display: none; }
   .cotSector thead th:not(:first-child) { width: 40px; }
   .tiles { grid-template-columns: 1fr 1fr; }
 }
