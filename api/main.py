@@ -9721,6 +9721,10 @@ async def lifespan(app: FastAPI):
             # Nights, weekends, and the safety net: since_id makes the overlap free.
             _scheduler.add_job(_tw_poll, trigger=CronTrigger(minute="0", timezone=_ET),
                                id="tweet_poll_slow", max_instances=1, replace_existing=True)
+            # Our own accounts' pages, for the odd post the search never lists (~$0.07 a day).
+            from api.services.tweet_poller import backfill_own_posts as _tw_own
+            _scheduler.add_job(_tw_own, trigger=CronTrigger(hour="6-21/3", minute="20", timezone=_ET),
+                               id="tweet_poll_own_pages", max_instances=1, replace_existing=True)
         # THE EXPIRY JOBS ARE NOT PART OF THE POLLER. They used to be registered inside the `if`
         # above, so switching the poller off also switched off the 7-day expiry and the check for
         # posts removed at the source: what was already stored would then have been kept and

@@ -303,6 +303,28 @@ def poll_all_via_search(accounts: list[dict], overlap_s: int = _OVERLAP_S) -> li
     return summaries
 
 
+def backfill_own_posts() -> int:
+    """Store any post of OUR accounts (is_official) that the roster search never listed. Returns how many. Never raises.
+    Only what is missing is stored, so a post is never announced, labelled or counted twice."""
+    if not twitterapi_io.piece_live("tape"):
+        return 0
+    added, oldest = 0, time.time() - 7 * 86400
+    for a in tweet_store.list_accounts(enabled_only=True):
+        if not a.get("is_official"):
+            continue
+        try:
+            missing = [t for t in twitterapi_io.get_own_page(a["handle"])
+                       if (t.get("created_at") or 0) >= oldest and not tweet_store.get_tweet(str(t["id"]))]
+            added += _store_tweets(a["handle"], missing, None)[0]
+        except twitterapi_io.TwitterApiError as e:
+            logger.warning("[tweet_poll] own page of %s: %s", a["handle"], e)
+        except Exception:
+            logger.exception("[tweet_poll] own page of %s", a["handle"])
+    if added:
+        logger.info("[tweet_poll] own pages: %d posts the search never listed", added)
+    return added
+
+
 _search_lock = threading.Lock()
 
 
