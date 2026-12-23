@@ -3,7 +3,8 @@
 WHY (2026-12-23). A member's own script is drawn when every construct it uses is admitted; nobody captures that script on
 TradingView first. A library is the same Pine, linked into the script at its pinned code, yet each version waited for two
 captures of its own, so 8 versions of the hundreds in use were served. Sixty popular scripts that import a library were read on
-TradingView with every version linked: none showed a number that a library's code made wrong.
+TradingView with every version linked: 41 match in full, 11 could not be compared, 8 differ, and none of the 8 was traced to
+a library's own code (seven are named gaps of the importing script; one, a colour on 27 opening bars, is not explained yet).
 
 THE RULE a row with `"admittedBy": "constructs"` meets (held by tests/test_pine_library_pinning.py):
   * pinned by the sha256 of the code that was read, under a licence the store serves, not denied, held out or never promoted;
