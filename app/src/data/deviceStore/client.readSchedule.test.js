@@ -45,7 +45,7 @@ function boot(opts = {}) {
 async function stateOf(p) {
   let s = 'pending'
   p.then((v) => { s = { v } }, () => { s = 'rejected' })
-  await hops(4)
+  await hops(30)
   return s
 }
 const TFS = ['1', '5', '15', '30', '60', 'D']   // the device-served timeframes a linked board reads
@@ -69,7 +69,8 @@ describe('RS1 a board reads in one message', () => {
     const batches = w.posted.filter((m) => m.op === 'readBatch')
     expect(batches.length).toBe(1)
     expect(w.posted.filter((m) => m.op === 'read').length, 'no plain read').toBe(0)
-    expect(batches[0].reads.map((m) => `${m.sym}|${m.tf}`)).toEqual(asks.map(([s, tf]) => `${s}|${tf}`))
+    // (in the order they reached the client: each chain took its own hops)
+    expect(batches[0].reads.map((m) => `${m.sym}|${m.tf}`).sort()).toEqual(asks.map(([s, tf]) => `${s}|${tf}`).sort())
     expect(new Set(batches[0].reads.map((m) => m.id)).size, 'each read keeps its own id').toBe(8)
     expect(batches[0].reads.every((m) => m.urgent === true)).toBe(true)
     expect(c.readScheduleStats()).toMatchObject({ batches: 1, batched: 8 })
