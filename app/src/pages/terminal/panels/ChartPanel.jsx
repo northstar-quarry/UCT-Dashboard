@@ -162,23 +162,25 @@ function StockBody({ sym, tf, liveUpdates }) {
 // A frame render that changes nothing the chart reads (the header taking the name on screen) does not render the chart.
 const ChartBody = memo(function ChartBody({ sym, tf, liveUpdates, chartProps }) {
   if (chartProps == null) return <StockBody sym={sym} tf={tf} liveUpdates={liveUpdates} />
-  // The two switches CurrencyPairPanel sets are passed BY NAME, never spread: a spread of an object
+  // The switches CurrencyPairPanel sets are passed BY NAME, all four of them (2026-12-22: `roundTheClock` and
+  // `forceExtendedHours` were left out here, and a small coin's chart read 0.00), never spread: a spread of an object
   // built in another file could carry a settingsOverride with no onSettingsPersist sink, which
   // settingsScope.rail.test.js (rule 1) forbids. An unset switch reaches StockChart as undefined,
   // exactly as when it was absent.
-  const { breadthSeries, watermarkName } = chartProps
-  return <SeriesChart sym={sym} tf={tf} liveUpdates={liveUpdates} breadthSeries={breadthSeries} watermarkName={watermarkName} />
+  const { breadthSeries, watermarkName, forceExtendedHours, roundTheClock } = chartProps
+  return <SeriesChart sym={sym} tf={tf} liveUpdates={liveUpdates} breadthSeries={breadthSeries} watermarkName={watermarkName}
+    forceExtendedHours={forceExtendedHours} roundTheClock={roundTheClock} />
 })
 
 // A breadth / currency series in the panel: the member's chart look and settings too (owner 2026-12-19).
-function SeriesChart({ sym, tf, liveUpdates, breadthSeries, watermarkName }) {
+function SeriesChart({ sym, tf, liveUpdates, breadthSeries, watermarkName, forceExtendedHours, roundTheClock }) {
   const own = useOwnChartLook()
   return (
     <div className={styles.chartPanel} data-testid="terminal-chart-panel" data-tf={tf}>
       <PaintMemberContext.Provider value={null}>
         <StockChart {...own.look} settingsOverride={own.settingsOverride} onSettingsPersist={own.onSettingsPersist} viewLockKey={null}
           sym={sym} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={liveUpdates}
-          breadthSeries={breadthSeries} watermarkName={watermarkName} />
+          breadthSeries={breadthSeries} watermarkName={watermarkName} forceExtendedHours={forceExtendedHours} roundTheClock={roundTheClock} />
       </PaintMemberContext.Provider>
     </div>
   )

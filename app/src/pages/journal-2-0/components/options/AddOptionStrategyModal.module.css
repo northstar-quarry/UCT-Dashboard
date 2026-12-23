@@ -431,7 +431,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--loss);
+  color: var(--error);
   font-size: 12px;
 }
 

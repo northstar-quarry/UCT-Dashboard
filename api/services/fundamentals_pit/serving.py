@@ -73,8 +73,13 @@ def _db_conn():
     return S.connect(os.environ.get("FUNDAMENTALS_PIT_DB_PATH"), readonly=True)
 
 
+def _sec_ticker(symbol: str) -> str:
+    """The SEC's spelling of a ticker: a share class takes a dash (BRK-B, BF-B), members type BRK.B."""
+    return symbol.strip().upper().replace(".", "-").replace("/", "-")
+
+
 def cik_for(symbol: str, version: int = DERIVATION_VERSION) -> int | None:
-    sym = symbol.upper()
+    sym = _sec_ticker(symbol)
     if _mode() == "db":
         from . import store as S
         def load():
@@ -150,7 +155,7 @@ class Source:
     def cik_for(self, symbol: str) -> int | None:
         if self.kind == "v4" or _mode() == "db":
             return cik_for(symbol, self.version)
-        return (self.manifest.get("tickers") or {}).get(symbol.upper())
+        return (self.manifest.get("tickers") or {}).get(_sec_ticker(symbol))
 
     def object_sha(self, cik: int) -> str | None:
         return None if self.manifest is None else self.manifest["companies"].get(str(cik))

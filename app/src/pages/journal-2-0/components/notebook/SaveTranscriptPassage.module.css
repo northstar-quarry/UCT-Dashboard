@@ -91,7 +91,7 @@
 .error {
   margin: 0;
   font-size: 13px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .turns {
   list-style: none;

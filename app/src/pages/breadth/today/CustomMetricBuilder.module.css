@@ -55,7 +55,7 @@
 }
 .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 13%, transparent); }
 .starter:disabled, .btn:disabled { opacity: 0.45; cursor: default; }
-.error { margin: 0; font: 500 12.5px/1.4 var(--font-sans); color: var(--danger-ink); }
+.error { margin: 0; font: 500 12.5px/1.4 var(--font-sans); color: var(--error-ink); }
 /* what will be counted: a card, written from the rule */
 .readback {
   margin: 0; padding: 11px 12px; border-radius: 9px; background: var(--bg-elevated);

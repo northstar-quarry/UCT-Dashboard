@@ -148,11 +148,11 @@ export default function GoalProgress({ account, progress: progressProp = null })
                 />
               </div>
               <div className={styles.cardFoot}>
-                <span className={`${styles.pnl} ${pnl >= 0 ? styles.pos : styles.neg}`}>
+                <span data-private className={`${styles.pnl} ${pnl >= 0 ? styles.pos : styles.neg}`}>
                   {moneySigned(pnl)}
                 </span>
                 <span className={styles.target}>
-                  / {money(target)} {isDefault && <span className={styles.defaultTag}>default</span>}
+                  / <span data-private>{money(target)}</span> {isDefault && <span className={styles.defaultTag}>default</span>}
                 </span>
               </div>
             </div>

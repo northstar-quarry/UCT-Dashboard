@@ -217,6 +217,9 @@ const MEASURED = [
   // data): 443px with every column showing and its cells wrapped (443 + 29). From the step down the commercials and
   // funds columns fold together, as they do on a phone; from 481 to 780px all six show and nothing scrolls.
   ['CotPanel.jsx', 'COT (the board)', [472], [480]],
+  // COINS, measured 2026-12-22 on production at 525px (199 coins, live prices): 467.7px with the snug cells on, 515.7
+  // without, where the 24h volume was cut 15px short (467.7 + 29). Below the step Market value and 24h volume fold.
+  ['CryptoBoardPanel.jsx', 'COINS', [497], [510]],
 ]
 /** RSS draws five screens in one table, each with its own columns: every screen names its own step (rsScreensModel.js). */
 const RSS_MEASURED = { starter_rs_leaders: [552, 570], starter_rs_nh_before_price: [513, 530], starter_rs_new_high: [511, 530],
@@ -360,7 +363,7 @@ describe('the fold ladder: a table folds only from its own step down', () => {
       expect([code, need, step, step - need >= 5]).toEqual([code, need, step, true])
       expect([code, need, step, step - need <= 30]).toEqual([code, need, step, true])
     }
-    expect(pairs.length).toBe(27)   // 27 since COT's board took its funds column (2026-11-22; 26 since MKTH, 25 since INS)
+    expect(pairs.length).toBe(28)   // 28 since COINS (2026-12-22); 27 since COT's board took its funds column (2026-11-22; 26 since MKTH, 25 since INS)
   })
 
   it('RSS: each of its five screens names its own step, and a screen nobody measured names none', () => {
@@ -794,8 +797,8 @@ describe('desktop panels, part 4: ALRT, BRKO, SENT and SCAT in a snug panel, and
     expect(ruleFor(market, `${SNUG} .snugCells td`)).toBe(ruleFor(names, `${FOLD} .table td`).match(/padding-inline: [^;]+;/)?.[0])
   })
 
-  it('the three panels opt in on the <table>, and nobody who was not measured does', () => {
-    const want = { 'AlertsPanel.jsx': 1, 'BreakoutPanel.jsx': 1, 'SentimentPanel.jsx': 2 }
+  it('the measured panels opt in on the <table>, and nobody who was not measured does', () => {
+    const want = { 'AlertsPanel.jsx': 1, 'BreakoutPanel.jsx': 1, 'SentimentPanel.jsx': 2, 'CryptoBoardPanel.jsx': 1 }
     for (const f of fs.readdirSync(PANELS).filter((n) => /\.jsx$/.test(n) && !/\.test\./.test(n))) {
       expect([f, uses(read(f), 'snugCells')]).toEqual([f, want[f] || 0])
     }
