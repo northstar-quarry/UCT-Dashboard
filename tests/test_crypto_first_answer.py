@@ -40,7 +40,7 @@ def setup(monkeypatch, tmp_path):
     monkeypatch.setattr(crypto_bars, "_DISK_DIR", str(tmp_path / "c"))
     monkeypatch.setattr(crypto_bars, "_ensure_list", lambda: None)
     monkeypatch.setattr(crypto_bars, "_live_watch", lambda pair: None)
-    monkeypatch.setattr(crypto_fmp_live, "connecting", lambda pair, now=None: False)
+    monkeypatch.setattr(crypto_fmp_live, "first_price_due", lambda pair, now=None: False)
     yield
     crypto_bars._reset_for_tests()
     assert refused == []
@@ -117,7 +117,7 @@ def test_nothing_held_and_the_first_build_running_is_catching_up(clock):
 
 def test_the_first_live_price_on_its_way_is_catching_up(clock, monkeypatch):
     hold("1", NOW - 5, minutes(50, NOW))
-    monkeypatch.setattr(crypto_fmp_live, "connecting", lambda pair, now=None: True)
+    monkeypatch.setattr(crypto_fmp_live, "first_price_due", lambda pair, now=None: True)
     assert crypto_bars.catching_up(PAIR, "1") is True
 
 
@@ -189,6 +189,38 @@ def test_end_to_end_a_one_minute_chart_has_no_hole_on_its_first_answer(clock, jo
     assert {b - a for a, b in zip(ts, ts[1:])} == {60}
 
 
+# ── the first price is waited for once ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize("answer", ["error", "without the pair"])
+def test_one_failed_read_ends_the_wait_and_keeps_the_pace(monkeypatch, answer):
+    """(review) with FMP failing, every poll of the first 10 seconds was held 0.9 s for a price that was not coming."""
+    monkeypatch.undo()
+    crypto_fmp_live._reset_for_tests()
+    t = Clock(NOW)
+    monkeypatch.setattr(crypto_fmp_live, "_now", t)
+    monkeypatch.setattr(crypto_fmp_live, "active", lambda: True)
+    monkeypatch.setattr(crypto_fmp_live, "_charge", lambda *a, **k: None)
+    monkeypatch.setitem(crypto_fmp_live._worker, "thread", "starting")
+    crypto_fmp_live._chart[PAIR] = crypto_fmp_live._first[PAIR] = NOW
+
+    def quotes(pairs, timeout=None):
+        t.now += 0.3
+        if answer == "error":
+            raise TimeoutError
+        return SimpleNamespace(value=[])
+    monkeypatch.setattr(fc, "get_crypto_quotes", quotes)
+    try:
+        assert crypto_fmp_live.first_price_due(PAIR) is True
+        crypto_fmp_live._poll([PAIR], NOW)
+        assert crypto_fmp_live.first_price_due(PAIR) is False
+        assert crypto_fmp_live.connecting(PAIR) is True                       # the chart still asks quickly
+        t.now += 60
+        crypto_fmp_live._chart[PAIR] = crypto_fmp_live._first[PAIR] = t.now   # viewed again later: one more try
+        assert crypto_fmp_live.first_price_due(PAIR) is True
+    finally:
+        crypto_fmp_live._reset_for_tests()
+
+
 # ── a refresh reads the days it needs ───────────────────────────────────────────────────
 
 def test_a_refresh_of_a_held_copy_reads_from_its_newest_day(clock, vendor):
@@ -199,18 +231,53 @@ def test_a_refresh_of_a_held_copy_reads_from_its_newest_day(clock, vendor):
 
 def test_just_after_midnight_the_day_before_is_read_again(clock, vendor):
     clock.now = dt.datetime(2026, 11, 18, 5, 3, tzinfo=UTC).timestamp()       # 00:03 New York
-    hold("1", clock.now - 60, minutes(50, clock.now - 60))
+    key = hold("1", clock.now - 60, minutes(50, clock.now - 60))
+    crypto_bars._held[key]["deep_at"] = clock.now
     crypto_bars._refresh_intraday(PAIR, "1")
     assert vendor == [("1min", "2026-11-17", "2026-11-18")]
 
 
 def test_the_default_depth_is_read_with_nothing_held_and_again_every_hour(clock, vendor):
     crypto_bars._refresh_intraday(PAIR, "1")
-    clock.now += 60
+    for _ in range(crypto_bars.DEEP_REREAD_S // 30 + 1):                      # viewed all along: a refresh every 30 s
+        clock.now += 30
+        crypto_bars._refresh_intraday(PAIR, "1")
+    deep = [i for i, c in enumerate(vendor) if c[1] is None]
+    assert deep == [0, crypto_bars.DEEP_REREAD_S // 30]
+
+
+def test_a_copy_that_is_behind_reads_the_tail_first_and_the_deep_read_follows(clock, vendor):
+    """(review) reopened 90 minutes later the deep read was due, and it is slower than the wait for it."""
     crypto_bars._refresh_intraday(PAIR, "1")
-    clock.now += crypto_bars.DEEP_REREAD_S
+    clock.now += 5400
     crypto_bars._refresh_intraday(PAIR, "1")
-    assert [c[1] for c in vendor] == [None, "2026-11-17", None]
+    clock.now += 25
+    crypto_bars._refresh_intraday(PAIR, "1")
+    clock.now += 25
+    crypto_bars._refresh_intraday(PAIR, "1")
+    assert [c[1] for c in vendor] == [None, "2026-11-17", None, "2026-11-17"]
+
+
+def test_the_preload_keeps_when_the_default_depth_was_read(clock, vendor):
+    """(review) a preloaded coin's deep read was stamped as done by a tail read, so it never ran."""
+    key = crypto_bars._ikey(PAIR, "1")
+    assert crypto_bars.preload_intraday(PAIR, "1") == "done"                  # nothing held: the default depth
+    assert crypto_bars._load_disk_key(key)["deep_at"] == NOW
+    clock.now += 600
+    assert crypto_bars.preload_intraday(PAIR, "1") == "done"                  # a top-up is not one
+    held = crypto_bars._load_disk_key(key)
+    assert (held["deep_at"], held["saved_at"]) == (NOW, NOW + 600)
+    assert [c[1] for c in vendor] == [None, "2026-11-17"]
+
+
+def test_a_copy_that_never_had_a_deep_read_gets_one_once_it_is_current(clock, vendor):
+    hold("1", NOW - 600, minutes(50, NOW - 600))                              # as an older build wrote it: no deep_at
+    crypto_bars._refresh_intraday(PAIR, "1")
+    clock.now += 25
+    crypto_bars._refresh_intraday(PAIR, "1")
+    clock.now += 25
+    crypto_bars._refresh_intraday(PAIR, "1")
+    assert [c[1] for c in vendor] == ["2026-11-17", None, "2026-11-17"]
 
 
 def test_a_copy_too_far_behind_reads_the_default_depth(clock, vendor):

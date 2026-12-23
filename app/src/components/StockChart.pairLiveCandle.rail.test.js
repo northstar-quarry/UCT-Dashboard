@@ -35,6 +35,12 @@ describe('a pair\'s forming candle is painted from the store', () => {
     expect(src).toMatch(/const roundTheClock = roundTheClockProp \|\| _pairId\n/)
     expect(src).toMatch(/const forceExtendedHours = _pairId \? true : forceExtendedHoursProp\n/)
     expect(src).not.toMatch(/_storeLive = [^\n]*(_pairId|roundTheClock\b(?!Prop))/)
+    // (review) the bar polls' pace and the page's session are the host's word too: a frozen chart is not polled live, and a
+    // coin beside regular-hours stocks does not move their warms to the extended keys
+    expect(src).toMatch(/\n {4}roundTheClock: roundTheClockProp,/)
+    expect(src).toMatch(/const pageShowExtended = resolveShowExtended\(cs, forceExtendedHoursProp\)\n/)
+    expect(src).toMatch(/setPrefetchShowExtended\(pageShowExtended\)/)
+    expect(src).not.toMatch(/setPrefetchShowExtended\(showExtended\)/)
   })
   it('the session preview (the 4 PM freeze, the ext candle, the Pre/Post tags) never runs for a pair', () => {
     expect(src).toMatch(/const _sessionActive = sessionView != null && _isDWM && !roundTheClock\n/)

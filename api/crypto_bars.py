@@ -923,18 +923,22 @@ def _tail_window(tf: str, series: List[dict], now: float) -> Tuple[Optional[str]
 
 def _refresh_intraday(pair: str, tf: str) -> bool:
     """The newest bars merged onto the held series: the days since its newest bar (`_tail_window`), or FMP's default
-    depth when nothing usable is held and once every `DEEP_REREAD_S` while the pair is viewed. A copy the preload
-    wrote carries no `deep_at`: its first view reads the tail (fast), and the deep read follows an hour later."""
+    depth when nothing usable is held and once every `DEEP_REREAD_S` while the pair is viewed.
+    ⛔ A copy that is BEHIND always reads the tail first, whatever is due: a member is waiting on it (`catching_up`)
+    and the deep read is slower than that wait. The deep read then runs on the next refresh, on a current copy, which
+    nobody waits for. `deep_at` moves only when the default depth was really read (None: never, so it is due)."""
     key = _ikey(pair, tf)
     now = _now()
     deep_at = now
     try:
         held = _ientry(pair, tf)
-        held_deep = _num((held or {}).get("deep_at"))
+        held_deep, saved = _num((held or {}).get("deep_at")), _num((held or {}).get("saved_at"))
+        deep_due = held_deep is None or now - held_deep >= DEEP_REREAD_S
+        behind = saved is None or now - saved > BEHIND_S
         frm = to = None
-        if held_deep is None or now - held_deep < DEEP_REREAD_S:
+        if behind or not deep_due:
             frm, to = _tail_window(tf, (held or {}).get("series") or [], now)
-            if frm is not None and held_deep is not None:
+            if frm is not None:
                 deep_at = held_deep
         new = _read_intraday(pair, tf, frm, to)
         series = None if new is None else _merge_tail((held or {}).get("series") or [], new,
@@ -1160,7 +1164,8 @@ def preload_intraday(pair: str, tf: str) -> str:
         if not merged:
             _failed_at[key] = now
             return "failed"
-        entry = {"saved_at": now, "series": merged}
+        # when the default depth was last read is kept (a top-up is not one): a member's refresh knows when it is due
+        entry = {"saved_at": now, "deep_at": now if frm is None else (held or {}).get("deep_at"), "series": merged}
         _save_disk_key(key, entry)
         with _lock:
             if key in _held:
@@ -1450,7 +1455,7 @@ def catching_up(symbol, tf, to=None) -> bool:
         if running and (saved is None or (now - saved > BEHIND_S and int(saved) // step < int(now) // step)):
             return True
         from api.services import crypto_fmp_live
-        return crypto_fmp_live.connecting(pair)
+        return crypto_fmp_live.first_price_due(pair)
     except Exception:                             # noqa: BLE001 - no wait, the answer already served stands
         return False
 

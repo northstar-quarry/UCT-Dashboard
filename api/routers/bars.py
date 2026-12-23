@@ -2945,6 +2945,16 @@ async def _history_thread(fn, *args, **kwargs):
     return await _anyio.to_thread.run_sync(_partial(fn, *args, **kwargs), limiter=_history_limiter())
 
 
+async def _history_thread_timed(fn, *args):
+    """`fn(*args)` on THIS route's own pool: (its result, the ms it waited for a thread), as `_bars_thread` answers."""
+    t0, waited = _time.perf_counter(), [0.0]
+
+    def run():
+        waited[0] = (_time.perf_counter() - t0) * 1000.0
+        return fn(*args)
+    return await _history_thread(run), waited[0]
+
+
 # ⛔⛔ THE ORIGIN'S HISTORY SERVE: OWN LIMITER, ONE BUILD PER URL, A SHORT MEMO (2026-11-28 cloud sweep).
 # Deep W/M history took 5-22 s of web app time (Server-Timing `app=`) on cold URLs while the same read costs 30-100 ms
 # cold and 5-10 ms warm on a store copy, and the time did NOT follow the rows (CS: 0 rows, 12.3 s; VET W: 845 rows,
@@ -3118,8 +3128,7 @@ async def get_bars_history(
     from api.routers import crypto as _crypto
     if _crypto.serves(ticker, _access):
         # off the event loop (a whole history is built and rendered), and waits for a cold pair's first build
-        _resp, _ms = await _crypto.first_answer(functools.partial(_bars_thread, False), _crypto.pair_history_response,
-                                                ticker, tf, bars)
+        _resp, _ms = await _crypto.first_answer(_history_thread_timed, _crypto.pair_history_response, ticker, tf, bars)
         return _stamp_bars_wait(_resp, _ms)
     origin = os.environ.get("BARS_HISTORY_ORIGIN_URL", "").rstrip("/")
     fell_back = False

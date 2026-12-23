@@ -2117,7 +2117,8 @@ import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepL
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
-import { steadyPriceDecimals, readoutIsUp } from '../lib/priceDecimals'
+import { steadyPriceDecimals } from '../lib/priceDecimals'
+import { readoutIsUp } from './chart/readoutIsUp'
 import { isPairShaped } from '../lib/cryptoPairs'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
@@ -6815,15 +6816,18 @@ function StockChartBody({
   // `_sessQ`), viewSession and every 60 vs 60e read would follow it. A chart on a hidden LAYER publishes nothing; it
   // publishes in the task its layer is shown (a flip: the new front's), and whenever its session changes while shown.
   // A chart with no layer handle (or an <Activity> board's) publishes as before.
-  const showOvernight = resolveShowOvernight(cs, forceExtendedHours)
+  // ⛔ and a coin says nothing its host did not: its own forced hours (`_pairId`) are not the page's session. A coin in a
+  // grid of regular-hours stocks would have moved every stock warm and hand-off to the extended keys.
+  const showOvernight = resolveShowOvernight(cs, forceExtendedHoursProp)
+  const pageShowExtended = resolveShowExtended(cs, forceExtendedHoursProp)
   useEffect(() => (showOvernight ? holdOvernightView() : undefined), [showOvernight])
   useEffect(() => {
     const vis = boardVisibility
-    const publish = () => { if (!boardHiddenNow(vis)) setPrefetchShowExtended(showExtended) }
+    const publish = () => { if (!boardHiddenNow(vis)) setPrefetchShowExtended(pageShowExtended) }
     publish()
     if (!vis || !vis.layer || typeof vis.subscribe !== 'function') return undefined
     return vis.subscribe(publish)
-  }, [showExtended, boardVisibility])
+  }, [pageShowExtended, boardVisibility])
   // Latest showExtended, read by the live-tick writers (which are callbacks and
   // would otherwise close over a stale value). When false (RTH), the live path
   // must not paint pre/post-market intraday bars — mirroring the sessionBars fetch
@@ -10097,7 +10101,7 @@ function StockChartBody({
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (2026-12-04) a currency pair: its D/W/M bars follow the server's live cadence (useLegacyChartBars `_pairDailyLive`)
-    roundTheClock,
+    roundTheClock: roundTheClockProp,   // (the host's word: it paces the polls, and a frozen chart's coin is not polled live)
     // (owner, 2026-11-27) the date box's anchor: an intraday chart reads the window ending at the date (the key the
     // switch's range-at-date request prepared: chart/viewDate.js)
     viewWindow: _anchorViewWindow,
