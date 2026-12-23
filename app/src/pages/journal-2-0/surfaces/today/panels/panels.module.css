@@ -99,7 +99,7 @@
   margin: 8px 0 0;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--loss);
+  color: var(--error);
 }
 
 @media (max-width: 1024px) {

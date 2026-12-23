@@ -73,7 +73,7 @@
 
 .error { padding: 4px 0; }
 .errorTitle {
-  color: var(--loss);
+  color: var(--error);
   font-weight: 600;
   margin-bottom: 4px;
 }
