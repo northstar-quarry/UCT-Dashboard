@@ -342,7 +342,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const presentRef = useRef(null)
   const dateNav = useMemo(() => createDateBoxNav({
     meta: () => paneRef.current?.getDateMeta?.() || null,
-    stepPane: (dir) => { paneRef.current?.stepBar?.(dir) },
+    stepPane: (dir) => paneRef.current?.stepBar?.(dir),
     setDate: setViewDate,
     getDate: () => viewDateRef.current,
     tf,

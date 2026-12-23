@@ -129,7 +129,7 @@ describe('1D — the product\'s ISO-date daily bars, all 8,473 SPY sessions', ()
       expect(rows[k].refusal.guard, k).toBe(guard)
     }
     expect(rows.K01.formula).toMatch(/timeclose \* 1000/)
-    expect(rows.K02.formula).toMatch(/dayclosetime \* 1000/)
+    expect(rows.K02.formula).toMatch(/dayclosetime/)   // (engine 139: 20:00 on an extended-hours chart, `dayCloseNode`)
     for (const [k, name] of [['K04', 'sessionfirst'], ['K05', 'weekfirst'], ['K06', 'monthfirst'], ['K16', 'weekfirst']]) {
       expect(rows[k].formula, k).toContain(`(isfirst ? 0 : ${name})`)
     }
@@ -340,11 +340,14 @@ describe('the door — CONTROLS that were refusals before C8', () => {
   const V6 = '//@version=6\nindicator("t")\n'
   const tr = (body, opts = { strict: true, basePeriod: 'D' }) => translatePine(`${V6}${body}\n`, opts)
 
-  it('⭐ bare `time_close` is `timeclose * 1000`, and `time_close("D")` is `dayclosetime * 1000`', () => {
+  // (engine 139: `time_close("D")` is `interpret.js::dayCloseNode`, the exchange's close by day and 20:00 with extended hours)
+  const DAY_CLOSE = `${tr('plot(time_close("D"))').outputs[0].formula}`
+  it('⭐ bare `time_close` is `timeclose * 1000`, and `time_close("D")` is the close of the day', () => {
+    expect(DAY_CLOSE).toMatch(/: dayclosetime\) \* 1000 : 0 \/ 0$/)
     for (const [body, formula] of [
       ['plot(time_close)', 'timeclose * 1000'],
-      ['plot(time_close("D"))', 'dayclosetime * 1000'],
-      ['plot(time_close("1D"))', 'dayclosetime * 1000'],
+      ['plot(time_close("D"))', DAY_CLOSE],
+      ['plot(time_close("1D"))', DAY_CLOSE],
       ['plot(time_close - time_close[1])', 'timeclose * 1000 - (timeclose * 1000)[1]'],
     ]) {
       const t = tr(body)
@@ -367,10 +370,8 @@ describe('the door — CONTROLS that were refusals before C8', () => {
       // `"3M"` / `"12M"` are measured too and stay refused: no quarterly bar to read.
       ['plot(time_close("3M"))', /resamples only weeks and months/],
       ['plot(time_close("12M"))', /resamples only weeks and months/],
-      ['plot(time_close("60"))', /only "D"/],
-      ['plot(time_close("D", "0930-1600"))', /exactly one argument/],
+      // ⚰️ (engine 139) `"60"`, a session and `bars_back` left this list: `hist-check-57` b1-b7 and `hist-check-72`
       ['plot(time_close(timeframe.period))', /does not fold to a literal/],
-      ['plot(time_close(timeframe = "D", bars_back = 1))', /only argument read here is `timeframe`/],
     ]) {
       const t = tr(body)
       expect(t.ok, body).toBe(false)

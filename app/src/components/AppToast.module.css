@@ -19,7 +19,7 @@
 }
 
 .error {
-  border-color: var(--loss, var(--accent));
+  border-color: var(--error, var(--accent));
 }
 
 .msg {

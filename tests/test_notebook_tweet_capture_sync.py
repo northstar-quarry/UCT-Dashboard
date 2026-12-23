@@ -932,7 +932,7 @@ def test_a_failed_file_delete_does_not_undo_the_removal(notebook, x, clock, monk
 
 def test_both_jobs_sit_beside_the_tweet_cleanup_job():
     src = (Path(__file__).resolve().parents[1] / "api" / "main.py").read_text(encoding="utf-8")
-    block = src[src.index('if os.environ.get("TWITTERAPI_IO_ENABLED"'):src.index("[scheduler] tweet poll jobs registered")]
+    block = src[src.index("if _tw_io.polling_enabled():"):src.index("[scheduler] tweet poll jobs registered")]
     for minute, job in (("10", "run_sweep"), ("25", "run_confirm")):
         m = re.search(rf"{job},\s*trigger=CronTrigger\(hour=3, minute={minute}, timezone=_ET\),[^)]*max_instances=1", block)
         assert m, job

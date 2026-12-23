@@ -118,7 +118,18 @@ _HEALTH_PATH = os.environ.get("CALENDAR_SOURCE_HEALTH_PATH", "/data/calendar_sou
 _HEALTH_KEEP_DAYS = 14
 _health: dict[str, dict[str, dict]] = {}
 _health_lock = threading.Lock()
-_LAST_RUN: dict = {"sources_failed": [], "stats": {}}
+_LAST_RUN: dict = {"sources_failed": [], "covered": [], "stats": {}}
+
+# NASDAQ RESTS (2026-12-23). It stopped answering servers on 12-17 (it hangs until the timeout), and every build asked
+# it again for each of up to 21 days, 6 s apiece: 100 to 400 dead calls a day, inside a pass that can sit on a request.
+# After _NQ_MISSES failures in a row nobody asks for _NQ_REST_S; then one call asks, and the rest wait for its answer.
+_NQ_MISSES, _NQ_REST_S = 3, 3600.0
+_nq = {"misses": 0, "until": 0.0}
+_nq_lock = threading.Lock()
+
+
+class _Resting(RuntimeError):
+    """Nasdaq is not being asked just now: neither an answer nor a new failure."""
 
 
 def _et_day() -> str:
@@ -175,6 +186,14 @@ def last_run_failures() -> list[str]:
     return list(_LAST_RUN.get("sources_failed") or [])
 
 
+def _ew_answers() -> bool:
+    """EarningsWhispers, the other list of company-CONFIRMED dates, holds an answer for every day last asked of it."""
+    now = time.time()
+    with _cache_lock:
+        held = [v for (kind, _k), (until, v) in _cache.items() if kind == "ew" and until > now]
+    return bool(held) and all(v is not None for v in held)
+
+
 def quality(days: dict, source: str = "") -> dict:
     """The honest state of one built week, for readers that must not ship a
     degraded card (Sunday Scans, the event-calendar poster).
@@ -183,7 +202,10 @@ def quality(days: dict, source: str = "") -> dict:
                    carry a known time and are counted separately)
     `unconfirmed`  rows still on an unconfirmed (`date_est`) date
     `degraded`     the build is missing a primary provider, a resolver source
-                   failed outright, or more than 3 times are unknown"""
+                   failed outright, or more than 3 times are unknown. Nasdaq
+                   failing while EarningsWhispers answered every day is not:
+                   both list company-confirmed dates (`sources_failed` still
+                   names it)"""
     tbd = dmh = unconf = 0
     for day in (days or {}).values():
         if not isinstance(day, dict):
@@ -203,8 +225,9 @@ def quality(days: dict, source: str = "") -> dict:
         reasons.append("both primary calendars failed")
     elif source == "range_fmp":
         reasons.append("Finnhub missing from the build")
-    if failed:
-        reasons.append("source failed: " + ", ".join(failed))
+    missed = [k for k in failed if k not in (_LAST_RUN.get("covered") or [])]
+    if missed:
+        reasons.append("source failed: " + ", ".join(missed))
     if tbd > 3:
         reasons.append(f"{tbd} unknown times")
     return {"degraded": bool(reasons), "reasons": reasons, "tbd": tbd,
@@ -225,6 +248,8 @@ def _cached(kind: str, key: str, fetch):
     try:
         val, ttl = fetch(), _OK_TTL[kind]
         _note(kind, True)
+    except _Resting:                  # not asked, so not counted and not cached
+        return None
     except Exception as exc:          # noqa: BLE001
         _logger.info("session resolver: %s %s failed: %s", kind, key, exc)
         val, ttl = None, _FAIL_TTL
@@ -271,9 +296,28 @@ def _cik_for(sym: str) -> str | None:
 
 # ── Nasdaq: confirmed (date, session) per symbol over a window ─────────────
 
+def _nasdaq_ask(ds: str) -> dict:
+    with _nq_lock:
+        if _nq["misses"] >= _NQ_MISSES:
+            if time.time() < _nq["until"]:
+                raise _Resting()
+            _nq["until"] = time.time() + _NQ_REST_S       # this call asks; the others rest on
+    try:
+        got = _nasdaq_fetch(ds)
+    except Exception:
+        with _nq_lock:
+            _nq["misses"] += 1
+            if _nq["misses"] >= _NQ_MISSES:
+                _nq["until"] = time.time() + _NQ_REST_S
+        raise
+    with _nq_lock:
+        _nq.update(misses=0, until=0.0)
+    return got
+
+
 def _nasdaq_day(ds: str) -> dict[str, str]:
     def fetch():
-        rows = ((_nasdaq_fetch(ds) or {}).get("data") or {}).get("rows") or []
+        rows = ((_nasdaq_ask(ds) or {}).get("data") or {}).get("rows") or []
         return {(r.get("symbol") or "").strip().upper(): _NASDAQ_TIME[r.get("time")]
                 for r in rows if r.get("time") in _NASDAQ_TIME}
     return _cached("nasdaq", ds, fetch) or {}
@@ -555,7 +599,7 @@ def resolve_tbd_sessions(days: dict, today_str: str | None = None, *,
     """Verify every unconfirmed row in `days`. Mutates `days`; returns per-
     outcome counts. Never raises."""
     stats = Counter()
-    _LAST_RUN.update(sources_failed=[], stats={})
+    _LAST_RUN.update(sources_failed=[], covered=[], stats={})
     if not is_enabled():
         return stats
     before = _health_counts()
@@ -565,7 +609,8 @@ def resolve_tbd_sessions(days: dict, today_str: str | None = None, *,
         after = _health_counts()
         failed = sorted(k for k, (ok, fail) in after.items()
                         if fail > before.get(k, (0, 0))[1] and ok == before.get(k, (0, 0))[0])
-        _LAST_RUN.update(sources_failed=failed, stats=dict(stats))
+        covered = ["nasdaq"] if "nasdaq" in failed and "ew" not in failed and _ew_answers() else []
+        _LAST_RUN.update(sources_failed=failed, covered=covered, stats=dict(stats))
         if after != before:
             _persist_health()
     return stats

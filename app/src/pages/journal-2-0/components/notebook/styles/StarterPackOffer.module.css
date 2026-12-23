@@ -10,7 +10,7 @@
 .quiet { border: none; background: none; color: var(--accent); }
 .pack:disabled, .quiet:disabled { opacity: 0.45; cursor: default; }
 .result { margin: 0; font-size: 13px; color: var(--text); }
-.error { margin: 0; font-size: 13px; color: var(--danger-ink); }
+.error { margin: 0; font-size: 13px; color: var(--error-ink); }
 @media (max-width: 1024px) {
   .pack, .quiet { min-height: var(--tap-min); min-width: var(--tap-min); }
 }

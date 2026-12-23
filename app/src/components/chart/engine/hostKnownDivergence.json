@@ -186,6 +186,132 @@
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-40-rddt-1d-2026-12-22 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
+   "slug": "hist-check-52",
+   "sha256": "3c71e8cb9499ebefd2e558607208d96c5493a15467552fc30d7ccd52658f9432",
+   "title": "Hist Check 52",
+   "source": "tools/visual_conformance/probes/hist-check-52.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-52-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 386 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0); scattered, last at bar 1312",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-52-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 386 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-52-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-53",
+   "sha256": "1d9c99a2ff1881ff4b422414987582b9747c6f198c1085d4707e15455db5f9b9",
+   "title": "Hist Check 53",
+   "source": "tools/visual_conformance/probes/hist-check-53.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-53-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 386 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0); scattered, last at bar 1312",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-53-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 386 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-53-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-54",
+   "sha256": "380f5d51a0ba4f981f940bc87f065ac8423f8b64477d07054dbc8f668f632fb3",
+   "title": "Hist Check 54",
+   "source": "tools/visual_conformance/probes/hist-check-54.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-54-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 544 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0); scattered, last at bar 1312",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-54-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 544 steady-state bars disagree; first at bar 3 (value: vendor 1 vs ours 0) — scattered, last at bar 1312"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-54-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-55",
+   "sha256": "ba887576da4b67df4fd16e8af90eb1337510d5454b086f5cbbe5e1ee3e867f3e",
+   "title": "Hist Check 55",
+   "source": "tools/visual_conformance/probes/hist-check-55.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-55-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 544 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0); scattered, last at bar 1311",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-55-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 544 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0) — scattered, last at bar 1311"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-55-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-58",
+   "sha256": "c5b35605240b88e84b0ffeee3aa48b3063017ac30e4694eabd264e0e0522236d",
+   "title": "Hist Check 58",
+   "source": "tools/visual_conformance/probes/hist-check-58.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-58-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 386 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0); scattered, last at bar 1311",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-58-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 386 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0) — scattered, last at bar 1311"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-58-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "hist-check-59",
+   "sha256": "69f377957f58f2d742b7ba6c959244bb0a691cdc6907663cd28862733a903512",
+   "title": "Hist Check 59",
+   "source": "tools/visual_conformance/probes/hist-check-59.pine",
+   "reason": "on a captured BITSTAMP:BTCUSD 60 chart (capture hist-check-59-btcusd-60-2026-12-23) it draws something that differs from TradingView: plot `a1`: 386 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0); scattered, last at bar 1311",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "hist-check-59-btcusd-60-2026-12-23",
+      "symbol": "BITSTAMP:BTCUSD",
+      "timeframe": "60",
+      "kind": "drawn",
+      "firstDiverging": "plot `a1`: 386 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 0) — scattered, last at bar 1311"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of hist-check-59-btcusd-60-2026-12-23 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
    "slug": "htf-candle-footprint-cartel-console",
    "sha256": "e0db92075b2e1421b0c47c26b26de7ad5fe52fd6313971d6edbf6a28c9d4b538",
    "title": "HTF Candle Footprint [Cartel Console]",

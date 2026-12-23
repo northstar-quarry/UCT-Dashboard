@@ -271,9 +271,17 @@ span.metric:hover { background-color: transparent; }
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 4px 6px;
+  padding: 4px 22px 4px 8px;
   max-width: 220px;
+  /* Our box and arrow (.metric's), not the browser's: Safari kept its own white button under our light text */
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--dr-faint, var(--ink-faint)) 50%), linear-gradient(135deg, var(--dr-faint, var(--ink-faint)) 50%, transparent 50%);
+  background-position: calc(100% - 11px) 55%, calc(100% - 7px) 55%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
 }
+.select option { background: var(--bg-elevated); color: var(--text); }
 .charts { flex: 1 1 auto; min-height: 0; display: grid; gap: 1px; background: var(--border); }
 .charts[data-layout='1'] { grid-template-columns: 1fr; }
 .charts[data-layout='dw'] { grid-template-columns: 1fr 1fr; }

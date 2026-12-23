@@ -8,11 +8,15 @@
 // ⛔ NEVER A FAKE VERDICT. While Compass grading is off on the server (BRAIN_TOOLS_ENABLED, or the
 // Brain Pack not installed) the route answers `available: false` and this panel says
 // "Grade not available yet." — it never draws a verdict it was not handed.
+//
+// Below the verdict, GradeLevels lists the chart's own trigger, stop, room and size (Chart IQ) and the
+// checks they pass (2026-12-23): Compass has no confirmed setup with an entry and a stop to grade yet.
 import { useEffect, useState } from 'react'
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelSkeleton, PanelState, usePanelFreshness, panelAsOf } from '../../../components/terminal'
 import { formatCurrency, formatDateTimeEt, formatPercent } from '../../../lib/presentation/presentationPrimitives'
 import styles from '../TerminalShell.module.css'
+import GradeLevels from './GradeLevels'
 
 /** What each verdict means, in plain words (the word itself is always shown — never colour alone). */
 export const VERDICT_TEXT = {
@@ -34,7 +38,13 @@ export const FLAG_TEXT = {
   pending_acquisition: 'Pending acquisition: the stock is pinned to its buyout price',
 }
 
+/** SKIP because no confirmed setup exists is not a judgement on the stock, so it is not worded as one (2026-12-23). */
+export const NO_SETUP_TEXT = 'No confirmed setup, so Compass gives this stock no grade.'
+
 export function flagText(f) { return FLAG_TEXT[f] || String(f) }
+
+/** The rule text has no left margin to hang a bullet in, so its lists are drawn without one. */
+const PLAIN_LIST = { listStyle: 'none', margin: 0, padding: 0 }
 
 const VERDICT_INK = { GO: 'var(--success-ink)', SKIP: 'var(--danger-ink)' }
 
@@ -108,15 +118,17 @@ export default function GradePanel({ sym }) {
     ['Account risk', d.account_risk_pct != null ? formatPercent(Number(d.account_risk_pct), { decimals: 1 }) : null],
     ['First target', d.first_target != null ? formatCurrency(Number(d.first_target)) : null],
   ]
+  // With no confirmed setup every level is empty: the regime line says all there is, not eight lines of "none".
+  const shown = flags.includes('no_setup') ? rows.filter(([, value]) => value != null) : rows
   return (
     <div className={styles.help} data-testid="terminal-grade">
       <p className={styles.helpSyntax} data-testid="terminal-grade-verdict">
         <strong>{sym}</strong>{' '}
         <strong style={{ color: VERDICT_INK[d.verdict] }}>{d.verdict}</strong>
-        {': '}{VERDICT_TEXT[d.verdict] || ''}
+        {': '}{flags.includes('no_setup') ? NO_SETUP_TEXT : VERDICT_TEXT[d.verdict] || ''}
       </p>
       <dl className={styles.helpRule} data-testid="terminal-grade-fields">
-        {rows.map(([label, value]) => (
+        {shown.map(([label, value]) => (
           <div key={label}>
             <dt className={styles.helpScope} style={{ display: 'inline' }}>{label}: </dt>
             <dd style={{ display: 'inline', margin: 0, fontVariantNumeric: 'tabular-nums' }}>{value ?? 'none'}</dd>
@@ -125,17 +137,19 @@ export default function GradePanel({ sym }) {
       </dl>
       {d.basis && <p className={styles.helpRule} data-testid="terminal-grade-basis">{d.basis}</p>}
 
+      {flags.includes('pending_acquisition') ? null : <GradeLevels sym={sym} regime={d.regime} />}
+
       <h3 className={styles.helpGroup}>Hard flags</h3>
       {flags.length === 0
         ? <p className={styles.helpRule} data-testid="terminal-grade-no-flags">None raised.</p>
         : (
-          <ul className={styles.helpRule} data-testid="terminal-grade-flags">
+          <ul className={styles.helpRule} style={PLAIN_LIST} data-testid="terminal-grade-flags">
             {flags.map((f) => <li key={f}>{flagText(f)}</li>)}
           </ul>
         )}
 
       <h3 className={styles.helpGroup}>Sources</h3>
-      <ul className={styles.helpRule} data-testid="terminal-grade-sources">
+      <ul className={styles.helpRule} style={PLAIN_LIST} data-testid="terminal-grade-sources">
         {sources.map((s) => <li key={s}>{s}</li>)}
       </ul>
       <p className={styles.helpScope} data-testid="terminal-grade-footnote">

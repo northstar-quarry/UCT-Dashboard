@@ -68,7 +68,7 @@
 
 .err,
 .pending {
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 .retry {
