@@ -37,13 +37,14 @@ function Picture({ layout }) {
   )
 }
 
-function Card({ item, line, here, children }) {
+function Card({ item, line, here, phone, children }) {
+  const made = item.layout.for
   return (
     <li className={css.card}>
       <Picture layout={item.layout} />
       <h4>{item.name}</h4>
       <p>{line}</p>
-      <p className={css.names}>{here ? said(here) : item.layout.for === 'phone' ? 'Made on a phone, for phones.' : 'This board cannot be opened here.'}</p>
+      <p className={css.names}>{here ? `${phone && made !== 'phone' ? 'On a phone: ' : ''}${said(here)}` : made === 'phone' ? 'Made on a phone, for phones.' : phone ? 'Made for a wider screen.' : 'This board cannot be opened here.'}</p>
       <div className={css.acts}>{children}</div>
     </li>
   )
@@ -146,7 +147,7 @@ export default function CommunityBoards({ view, setView, board, full, phone, eac
 
   return (
     <Sheet open={!!view} onClose={close} variant="auto" maxWidth={view === 'share' ? 620 : 900} title={view === 'share' ? 'Share this board' : 'Community boards'}
-      ariaLabel={view === 'share' ? 'Share this board' : 'Community boards'} bodyClassName={css.body}>
+      ariaLabel={view === 'share' ? 'Share this board' : 'Community boards'}>
       <div ref={body} tabIndex={-1} className={css.in}>
         {view === 'share' && (
           <Share key={board.id} board={board} phone={phone} eachOwn={eachOwn} onBack={() => setView('browse')}
@@ -164,7 +165,7 @@ export default function CommunityBoards({ view, setView, board, full, phone, eac
               <section aria-label="For review">
                 <h3>For review</h3>
                 <ul>{queue.map(i => (
-                  <Card key={i.id} item={i} here={here(i)} line={`by ${i.author} · ${waiting(i)}`}>
+                  <Card key={i.id} item={i} here={here(i)} phone={phone} line={`by ${i.author} · ${waiting(i)}`}>
                     {i.hidden ? admin(i, 'unhide', 'List it again', 'Listed') : i.status === 'pending' ? [admin(i, 'approve', 'Approve', 'Approved', true), admin(i, 'decline', 'Decline', 'Declined')]
                       : [admin(i, 'hide', 'Hide', 'Hid'), i.reports > 0 && admin(i, 'dismiss', 'Dismiss reports', 'Dismissed the reports on')]}
                     {takeIt(i)}
@@ -176,7 +177,7 @@ export default function CommunityBoards({ view, setView, board, full, phone, eac
               <section aria-label="Shared by you">
                 <h3>Shared by you</h3>
                 <ul>{mine.map(i => (
-                  <Card key={i.id} item={i} here={here(i)} line={i.hidden ? 'Hidden by UCT' : STATUS[i.status] || times(i.uses || 0)}>
+                  <Card key={i.id} item={i} here={here(i)} phone={phone} line={i.hidden ? 'Hidden by UCT' : STATUS[i.status] || times(i.uses || 0)}>
                     <Sure className={css.quiet} words="Stop sharing" sure="Stop sharing it?" disabled={busy === i.id} onClick={() => act(i, () => unpublishLayout(i.id), `“${i.name}” is no longer shared.`)} />
                   </Card>
                 ))}</ul>
@@ -186,7 +187,7 @@ export default function CommunityBoards({ view, setView, board, full, phone, eac
               {(mine.length > 0 || (isAdmin && queue.length > 0)) && <h3>Shared by members</h3>}
               {others.length === 0 ? <p className={css.empty}>{mine.length ? 'No one else has shared a board yet.' : 'No one has shared a board yet. Yours could be the first.'}</p> : (
                 <ul>{others.map(i => (
-                  <Card key={i.id} item={i} here={here(i)} line={`by ${i.author} · ${times(i.uses || 0)}`}>
+                  <Card key={i.id} item={i} here={here(i)} phone={phone} line={`by ${i.author} · ${times(i.uses || 0)}`}>
                     {takeIt(i)}
                     <Report item={i} busy={busy === i.id} onReport={why => act(i, () => reportLayout(i.id, why), 'Reported. Thank you.')} />
                   </Card>

@@ -9,7 +9,7 @@ import { MAX_BOARDS, addPresetBoard, cleanWidgets } from '../boardModel'
 import { toShared } from '../sharedBoard'
 import useCommunity from '../useCommunity'
 import { LayoutsMenu } from '../WorkspaceMenus'
-import { DAYS, NUMBERS, PHONE_TYPES, RESULTS, TYPES } from '../widgetTypes'
+import { DAYS, GROUPS, NUMBERS, PHONE_TYPES, RESULTS, TYPES } from '../widgetTypes'
 
 const W = (type, x, y, w, h, more) => ({ id: `w-${type}`, type, x, y, w, h, color: 'A', ...more })
 const layout = (...widgets) => toShared({ widgets })
@@ -72,8 +72,8 @@ describe('community boards', () => {
   })
   it('made on a phone are for phones: not offered on a computer, and named there as what they are', async () => {
     const strip = toShared({ widgets: cleanWidgets([W(RESULTS, 0, 0, 24, 1), W(NUMBERS, 0, 1, 24, 1)], PHONE_TYPES) }, { phone: true })
-    server.items.push(item('p1', 'On the train', { layout: strip }))
-    server.mine = [item('p2', 'My strip', { mine: true, layout: strip })]
+    server.items.push(item('p1', 'On the train', { layout: strip }), item('a2', 'By group', { layout: layout(W('chart', 0, 0, 12, 20), W(RESULTS, 12, 0, 12, 10), W(GROUPS, 12, 10, 12, 10)) }))
+    server.mine = [item('p2', 'My strip', { mine: true, layout: strip }), item('m2', 'My desk', { mine: true })]
     const { unmount } = draw()
     let win = await open(); await win.findByText('Swing desk')
     expect(win.queryByText('On the train')).toBeNull()
@@ -81,9 +81,10 @@ describe('community boards', () => {
     unmount()
     draw({ phone: true, boards: [{ ...OWN, widgets: cleanWidgets(OWN.widgets, PHONE_TYPES) }] })
     win = await open(); await win.findByText('On the train')
-    // a computer's board says what is left of it on a phone
-    expect(cards(win, 'Shared by members').map(c => c.querySelector('p + p').textContent)).toEqual(['Results', 'Results, Numbers'])
-    fireEvent.click(within(cards(win, 'Shared by members')[1]).getByRole('button', { name: 'Use this board' }))
+    // a computer's board says what is left of it on a phone, and is not offered when that is only its list
+    expect(cards(win, 'Shared by members').map(c => c.querySelector('p + p').textContent)).toEqual(['Results, Numbers', 'On a phone: Results, Breakdown'])
+    expect(cards(win, 'Shared by you').map(c => c.querySelector('p + p').textContent)).toEqual(['Results, Numbers', 'Made for a wider screen.'])
+    fireEvent.click(within(cards(win, 'Shared by members')[0]).getByRole('button', { name: 'Use this board' }))
     expect(state.boards[1].widgets.map(w => [w.type, w.y])).toEqual([[RESULTS, 0], [NUMBERS, 1]])
   })
   it('do not add a board to a member who has every one there can be, and say so', async () => {

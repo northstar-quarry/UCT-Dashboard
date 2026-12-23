@@ -1,5 +1,4 @@
 /* Community boards (CommunityBoards.jsx). Signature values (--scr-*, focus/FocusMenus.module.css). */
-.body { padding-top: 0; }
 .in { display: flex; flex-direction: column; gap: 18px; color: var(--scr-text); font: 500 13px/1.45 var(--font-sans); outline: none; }
 .in p, .in h3, .in h4, .in ul, .in dl, .in dd { margin: 0; padding: 0; }
 .in button { font: inherit; cursor: pointer; }

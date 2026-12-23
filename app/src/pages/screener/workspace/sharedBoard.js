@@ -51,14 +51,15 @@ export function toShared(board, { phone = false, eachOwn = false } = {}) {
 const FORMER = { results: RESULTS, details: WHY, screens: SCREENS, chart: 'chart', news: 'news' }
 
 /** A shared board's widgets, ready for a board here (`api.addPresetBoard({ name, widgets })`), or null when this page
- *  cannot draw it: none of its widgets is known here, or it is a phone's one column and this is not a phone. */
+ *  cannot draw it: none of its widgets is known here, or it is a phone's one column and this is not a phone. A board made
+ *  for a wider screen is offered on a phone when more than its list is left of it there. */
 export function fromShared(layout, { types, phone = false }) {
   if (!layout || !Array.isArray(layout.widgets) || (layout.for === 'phone' && !phone)) return null
   const older = layout.v !== SHARED_VERSION
   const raw = layout.widgets.map(w => (older
     ? { type: FORMER[w?.type], x: w?.x, y: w?.y, w: w?.w, h: w?.h, color: 'A', ...bag(pick(w?.opts, ['rows'])) }
     : { ...w, wtabs: (w?.tabs || []).map((t, n) => ({ ...t, id: `t-${n + 1}` })) })).map((w, i) => ({ ...w, id: `w-${i + 1}` }))
-  if (phone && layout.for !== 'phone') return asColumn({ widgets: cleanWidgets(raw, {}) }, types)?.widgets || null
+  if (phone && layout.for !== 'phone') { const left = asColumn({ widgets: cleanWidgets(raw, {}) }, types)?.widgets; return left?.length > 1 ? left : null }
   const known = raw.filter(w => types[w.type]).map(w => (w.wtabs ? { ...w, wtabs: w.wtabs.filter(t => types[t.type]) } : w))
   const widgets = cleanWidgets(known, types).map(w => { const { id: _, ...rest } = w; return rest })
   return widgets.length ? widgets : null

@@ -81,6 +81,8 @@ describe('a shared board, here', () => {
     expect(fromShared(phone, WIDE)).toBeNull()
     expect(fromShared(phone, PHONE)).toHaveLength(1)
     expect(fromShared({ v: 2, for: 'wide', widgets: [{ type: 'screenOfTomorrow', x: 0, y: 0, w: 5, h: 5, color: 'A' }] }, WIDE)).toBeNull()
+    // a list alone is no board to open: every phone board starts with one
+    expect(fromShared(toShared({ widgets: [W('w-1', RESULTS, 0, 0, 8, 20), W('w-2', 'chart', 8, 0, 16, 20)] }), PHONE)).toBeNull()
     expect(fromShared({ v: 2, for: 'wide', widgets: [{ type: 'chart', x: 0, y: 0, w: 5, h: 5, color: 'A' }] }, PHONE)).toBeNull()
     for (const bad of [null, {}, { v: 2 }, { v: 2, for: 'wide', widgets: [null] }, { widgets: [null] }]) expect(fromShared(bad, WIDE)).toBeNull()
   })
