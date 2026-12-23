@@ -53,6 +53,8 @@ a count and a sum. Never a series.
 """
 from __future__ import annotations
 
+import json
+import sys
 from array import array
 from dataclasses import dataclass, field
 from datetime import date
@@ -543,6 +545,53 @@ class Study:
                     sig.ret[h].append(_NAN if r is None else r)
                 sig.cell.append(cellk[i])
                 sig.phase.append(phase[i])
+
+    # ── carried over a restart ─────────────────────────────────────────────────────────────────
+
+    def _arrays(self) -> List[array]:
+        """Every number the study holds in bulk, in ONE fixed order (`dump` writes it, `load` reads it)."""
+        out: List[array] = []
+        for t in (self._all, *self._out):
+            out += [*t.cell_n, *t.cell_s]
+        for sg in self._sig:
+            out += [*sg.ret, sg.cell, sg.phase]
+        return out
+
+    def dump(self, fh) -> None:
+        """Write everything `add` has built up: one JSON line, then the raw arrays. `load` gives back a study that
+        goes on exactly where this one stood (JSON keeps a float whole: it writes the shortest text that reads back
+        to the same number)."""
+        arrays = self._arrays()
+        doc = {"setups": [s.id for s in self.setups], "horizons": list(self.horizons), "frm": self.frm, "to": self.to,
+               "max_signals": self.max_signals, "dates": self._dates, "capped": self._capped, "cover": self._cover,
+               "scanned": self.symbols_scanned, "first_day": self.first_day, "last_day": self.last_day,
+               "base": [t.base for t in (self._all, *self._out)], "lengths": [len(a) for a in arrays],
+               "types": "".join(a.typecode for a in arrays), "order": sys.byteorder}
+        fh.write(json.dumps(doc, separators=(",", ":")).encode("utf-8") + b"\n")
+        for a in arrays:
+            a.tofile(fh)
+
+    @classmethod
+    def load(cls, fh, phases: PhaseMap, setups: Sequence[Setup] = LIBRARY) -> "Study":
+        """The study `dump` wrote. Raises ValueError or EOFError when the bytes are not a whole one of these setups."""
+        doc = json.loads(fh.readline().decode("utf-8"))
+        if doc["setups"] != [s.id for s in setups] or doc["order"] != sys.byteorder:
+            raise ValueError("a study of other setups")
+        study = cls(phases, doc["frm"], doc["to"], setups, doc["horizons"], doc["max_signals"])
+        study._dates = list(doc["dates"])
+        study._date_idx = {d: i for i, d in enumerate(study._dates)}
+        study._capped, study._cover = list(doc["capped"]), [dict(x) for x in doc["cover"]]
+        study.symbols_scanned, study.first_day, study.last_day = doc["scanned"], doc["first_day"], doc["last_day"]
+        for t, base in zip((study._all, *study._out), doc["base"]):
+            t.base = base
+        arrays = study._arrays()
+        if "".join(a.typecode for a in arrays) != doc["types"] or len(arrays) != len(doc["lengths"]):
+            raise ValueError("a study of another shape")
+        for a, n in zip(arrays, doc["lengths"]):
+            a.fromfile(fh, n)
+        if fh.read(1):
+            raise ValueError("more bytes than the study has")
+        return study
 
     # ── the answer ─────────────────────────────────────────────────────────────────────────────
 

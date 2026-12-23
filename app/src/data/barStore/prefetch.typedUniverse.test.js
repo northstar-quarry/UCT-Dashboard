@@ -200,6 +200,28 @@ describe('intraday: a known ticker asks at once (no pack read, no lake index wai
     expect(w.server.open().filter((c) => !c.q.history).map((c) => `${c.q.sym} ${c.q.tf}`)).toEqual(['CRBG 5'])
     await w.server.drain()
   })
+
+  // ⭐ (2026-12-23, typed gap T2) A UNIT, WARRANT, RIGHT OR PREFERRED (the search index's `other` list, lib/tickerUniverse) IS
+  // KNOWN LIKE A SHARE: its own tail and its linked charts' leave at the keystroke, the lake's index is never asked to vouch.
+  // CONTROL: a symbol in neither list waits on the index and sends nothing it does not vouch for.
+  // Mutation proof (remote runs): lib/tickerUniverse `_rebuild` without `_other` -> UO1 red.
+  it('UO1 an `other` symbol: its tail and its linked chart asked at once, the lake index never asked; CONTROL: in neither, the index is', async () => {
+    const w = await boot()
+    await w.tu.ensureCommonShares({ fetchImpl: async () => ({ ok: true, json: async () => ({ ready: true, rows: [['ZZSM', 'NYSE']], other: ['IDACU'] }) }) })
+    const asked = []
+    w.store.lakeHas = (sym) => { asked.push(sym); return new Promise(() => {}) }   // an index that never answers
+    w.pf.warmTypedSymbol('IDACU', '5', { alsoTfs: ['15'] })
+    await settle(w)
+    expect(w.server.open().filter((c) => !c.q.history).map((c) => `${c.q.sym} ${c.q.tf}`).sort()).toEqual(['IDACU 15', 'IDACU 5'])
+    expect(asked, 'the lake index is never the authority for it').toEqual([])
+    await w.server.drain()
+    w.pf.warmTypedSymbol('IDACX', '5', { alsoTfs: ['15'] })
+    await settle(w)
+    await vi.advanceTimersByTimeAsync(500)
+    await settle(w)
+    expect(asked, 'CONTROL: a symbol in neither list asks the index').toEqual(['IDACX'])
+    expect(w.server.calls.filter((c) => c.q.sym === 'IDACX'), 'CONTROL: and sends nothing it did not vouch for').toEqual([])
+  })
 })
 
 // (2026-11-28) the linked charts' fetches ride the typed text; a prime another caller joined is detached, never aborted

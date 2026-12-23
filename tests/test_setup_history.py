@@ -189,6 +189,89 @@ def test_the_build_never_holds_two_stocks_bars_at_once(monkeypatch):
     assert len(alive) == 18                                     # both shapes were tracked for every stock
 
 
+class _Killed(BaseException):
+    """The process ending: nothing in the build may catch it."""
+
+
+def _plain(ans):
+    return {k: v for k, v in ans.items() if k not in ("built_at", "build")}
+
+
+def _stop_after(monkeypatch, n):
+    """A build that writes where it stands after every stock and is ended after the `n`th."""
+    monkeypatch.setattr(S, "CHECKPOINT_S", 0.0)
+    left = [n]
+
+    def pause(_s):
+        if left[0] == 0:
+            raise _Killed()
+        left[0] -= 1
+    with pytest.raises(_Killed):
+        S.build_study(symbols=SYMS, pause=pause)
+
+
+def test_a_build_a_restart_ended_goes_on_and_gives_the_answer_an_unbroken_one_gives(monkeypatch, tmp_path):
+    monkeypatch.setattr(S, "_read_bars", _reader())
+    whole, _ = S.build_study(symbols=SYMS, pause=lambda s: None)
+    assert whole["build"]["restarts"] == 0 and S.unfinished() is None
+    _stop_after(monkeypatch, 2)
+    assert S.unfinished() == pytest.approx(2 / 3)
+    seen = []
+    monkeypatch.setattr(S, "_read_bars", _reader(seen))
+    # what the world looks like after the restart does not matter: the build keeps the one it began with
+    monkeypatch.setattr(S, "evening_key", lambda now: DAYS[-5])
+    monkeypatch.setattr(S, "_market", lambda wait_s: pytest.fail("asked for the declines again"))
+    ans, note = S.build_study(symbols=["OTHER"], pause=lambda s: None)
+    assert [s for s, _n in seen] == SYMS[2:]
+    assert _plain(ans) == _plain(whole)
+    assert ans["build"]["signals_stored"] == whole["build"]["signals_stored"] > 0
+    assert ans["build"]["restarts"] == 1 and "restarts=1" in note
+    assert S.unfinished() is None and not (tmp_path / "setup_history" / S.PARTIAL[1]).exists()
+
+
+def test_a_checkpoint_of_another_week_library_or_engine_or_a_torn_one_is_not_used(monkeypatch, tmp_path):
+    monkeypatch.setattr(S, "_read_bars", _reader())
+    _stop_after(monkeypatch, 2)
+    path = tmp_path / "setup_history" / S.PARTIAL[1]
+    good = path.read_bytes()
+    assert S.unfinished(SATURDAY + timedelta(days=7)) is None
+    for name in ("library_version", "_engine"):
+        with monkeypatch.context() as m:
+            m.setattr(S, name, lambda: "another")
+            assert S.unfinished() is None and S._load_partial(S.week_key(SATURDAY)) is None
+    for bad in (good[:-9], good + b"x", b"{torn", b""):
+        path.write_bytes(bad)
+        assert S._load_partial(S.week_key(SATURDAY)) is None
+    seen = []
+    monkeypatch.setattr(S, "_read_bars", _reader(seen))
+    S.build_study(symbols=SYMS, pause=lambda s: None)
+    assert [s for s, _n in seen] == SYMS                          # begun again from the first stock
+
+
+def test_a_build_that_has_read_less_never_overwrites_one_that_has_read_more(monkeypatch, tmp_path):
+    monkeypatch.setattr(S, "_read_bars", _reader())
+    _stop_after(monkeypatch, 2)
+    head, study = S._load_partial(S.week_key(SATURDAY))
+    S._save_partial({**head, "done": 1}, study)
+    assert S.unfinished() == pytest.approx(2 / 3)
+
+
+def test_a_checkpoint_that_cannot_be_written_never_stops_the_build(monkeypatch):
+    monkeypatch.setattr(S, "_read_bars", _reader())
+    monkeypatch.setattr(S, "CHECKPOINT_S", 0.0)
+    monkeypatch.setattr(S.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("full")))
+    ans, _ = S.build_study(symbols=SYMS, pause=lambda s: None)
+    assert ans["status"] == "ok" and S.unfinished() is None
+
+
+def test_going_on_needs_only_the_time_that_is_left_to_read():
+    late = _et(2031, 6, 10, 6, 30)
+    assert not S.build_window_open(late) and not S.build_window_open(late, 0.5)
+    assert S.build_window_open(late, 0.9)
+    assert not S.build_window_open(_et(2031, 6, 10, 6, 50), 0.99)   # never under the quarter hour
+    assert not S.build_window_open(TUESDAY_NOON, 0.99)
+
+
 def test_with_no_index_declines_held_the_build_stops_and_says_so(monkeypatch):
     monkeypatch.setattr(S, "_read_bars", _reader())
     monkeypatch.setattr(S, "_market", lambda wait_s: _market("computing"))

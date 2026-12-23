@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (859)
+## Member session reads (860)
 
 ### Limits
 
@@ -183,6 +183,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/analyst-actions` | paid | research | date, full=0, limit |
 | GET | `/api/analyst/{sym}` | paid | research | {sym}, debug=0 |
 | GET | `/api/app/device-login` | member | auth |  |
+| GET | `/api/app/live-activity/available` | member | auth |  |
 | GET | `/api/app/push/available` | member | auth |  |
 | GET | `/api/app/push/config` | paid | auth |  |
 | GET | `/api/app/push/prefs` | paid | auth |  |
@@ -976,7 +977,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/voice/usage` | member | voice |  |
 | GET | `/api/volume-scan/live` | paid | market-analytics | limit=100, min_price=1.0, max_price=20000.0, min_liq=100000.0, min_rvol=2.0, min_move=0.25, min_dollar, min_burst=3.0, syms, show_all=False |
 | GET | `/api/volume-scan/status` | paid | market-analytics |  |
-| GET | `/api/watchlist-alerts` | member | member-workspace | active_only=True |
+| GET | `/api/watchlist-alerts` | member | member-workspace | active_only=True, include_moves=False |
 | GET | `/api/watchlist/dates` | member | member-workspace |  |
 | GET | `/api/watchlist/load/{day}` | member | member-workspace | {day} |
 | GET | `/api/watchlists` | member | member-workspace | include_items=True, include_prebuilt=True |

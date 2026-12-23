@@ -50,6 +50,14 @@ def tweets_for_ticker(sym: str = Depends(sym_path),
     return [_public(r) for r in tweet_store.tweets_for_ticker(sym, hours=hours)]
 
 
+@router.get("/popular/{sym}")
+def popular_posts(sym: str = Depends(sym_path), user=Depends(get_current_user)):
+    """Popular posts from all of X about one stock (last 24 hours), beyond the accounts we follow. Paid, cached 90
+    minutes and capped per day: `state` says whether an empty list means "nobody posted"."""
+    from api.services.catalyst import social_search
+    return social_search.popular(sym)
+
+
 @router.get("/tape")
 def tape(hours: int = Query(12, ge=1, le=72),
          limit: int = Query(15, ge=1, le=100),

@@ -217,10 +217,12 @@ describe('a membership read is the membership tree (the install budget)', () => 
 })
 
 describe('what still refuses, by name', () => {
-  it('a v1-v3 session with no day list: no reference text states the default', () => {
-    const r = refusalOf(`${V3}plot(na(time(period, "0930-1600")) ? 0 : 1)`)
-    expect(r.guard).toBe('pine:function')
-    expect(r.message).toMatch(/no day list[\s\S]*not stated by any reference text/)
+  // ⚰️ (engine 139) v1 to v3 were refused for want of a reading: TradingView answers Monday to Friday, as in v4
+  // (`hist-check-53` v3, `-58` v2, `-59` v1, on BITSTAMP:BTCUSD 60)
+  it('SERVED since engine 139: a v1-v3 session with no day list is Monday to Friday', () => {
+    const own = outputsOf(`${V3}plot(na(time(period, "0930-1600")) ? 0 : 1)`)[0].formula
+    expect(own).toBe(outputsOf(`${V3}plot(na(time(period, "0930-1600:23456")) ? 0 : 1)`)[0].formula)
+    expect(own).not.toBe(outputsOf(`${V3}plot(na(time(period, "0930-1600:1234567")) ? 0 : 1)`)[0].formula)
   })
   it('bare `period` from v4 on (TradingView: "Undeclared identifier \'period\'"), and it says what to write', () => {
     for (const src of [`${V4}plot(na(time(period, "0930-1600:23456")) ? 0 : 1)`,
@@ -238,7 +240,7 @@ describe('what still refuses, by name', () => {
     const own = outputsOf(`${V6}plot(na(time(timeframe.period, "0930-1000:23456")) ? 0 : 1)`)[0].formula
     expect(outputsOf(`${V6}plot(na(time("", "0930-1000:23456")) ? 0 : 1)`)[0].formula).toBe(own)
     // CONTROL: another literal is still another timeframe
-    expect(refusalOf(`${V6}plot(na(time("W", "0930-1000:23456")) ? 0 : 1)`).message).toMatch(/OWN timeframe/)
+    expect(refusalOf(`${V6}plot(na(time("W", "0930-1000:23456")) ? 0 : 1)`).message).toMatch(/this asks for "W"/)
   })
   it('CONTROL: a same-day session is untouched — the same tree it always was', () => {
     const [o] = outputsOf(`${V6}plot(time(timeframe.period, "0930-1000:23456") / 1000)`)
