@@ -1,0 +1,228 @@
+// A Results widget: one screen and the stocks it finds. It holds its own screen (its options), so a
+// board can have as many different ones as fit. The logic is the Screener page's own (useFocusScreen);
+// this file is only how it sits in a widget: the screen's name in the frame's title row, one line of
+// controls, the list, and one line under it.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useUctHeaderSlotAlways } from '../../charts/uctHeaderSlot'
+import { useWorkspace } from '../../charts/WorkspaceContext'
+import { scanErrorText } from '../shell/scanErrorText'
+import FlaggedActions from '../shell/FlaggedActions'
+import useFocusScreen from '../focus/useFocusScreen'
+import { FloatMenusContext } from '../focus/floatMenus'
+import ScreenMenu from '../focus/ScreenMenu'
+import FiltersDrawer from '../focus/FiltersDrawer'
+import SaveMenu from '../focus/SaveMenu'
+import DataReceipt from '../focus/DataReceipt'
+import ResultList from '../focus/ResultList'
+import WhyNotHere from '../focus/WhyNotHere'
+import { capToTopN } from '../focus/counts'
+import { ListSkeleton, EmptyState, ErrorState } from '../focus/FocusStates'
+import { RsEmptyState, RsMarketLine } from '../focus/RsScreenParts'
+import Menu, { MenuItem, MenuDivider, MenuHeading } from '../focus/Menu'
+import { RS_ALERT_FAILED, RS_ALERT_LABEL } from '../focus/rsAlerts'
+import { ROW_STYLES, SWITCHES } from '../focus/board/boardModel'
+import focus from '../focus/FocusScreener.module.css'
+import { cleanBag } from './boardModel'
+import ControlMenus from './ControlMenus'
+import useActs from './useActs'
+import { createWidgetHome, keptIn } from './widgetHome'
+import { WAITING, useBus, useScreenerBoard } from './screenBus'
+import css from './Widgets.module.css'
+
+// What is kept, as text: a widget that finds something else in its options than it last wrote (Undo,
+// another window, a link) starts again on it.
+const keptKey = opts => JSON.stringify(keptIn(cleanBag(opts)))
+
+export default function ResultsWidget({ id, color, opts = null, onOptsChange }) {
+  const { visitFor } = useScreenerBoard()
+  const [mine, setMine] = useState(() => ({ key: keptKey(opts), n: 0 }))
+  const key = keptKey(opts)
+  if (key !== mine.key) setMine({ key, n: mine.n + 1 })
+  const latest = useRef(null)
+  useEffect(() => { latest.current = { opts, onOptsChange } })
+  const setOpts = useCallback(patch => {
+    const next = cleanBag({ ...(latest.current.opts || {}), ...patch }) || {}
+    setMine(m => ({ key: keptKey(next), n: m.n }))
+    latest.current.onOptsChange?.(next)
+  }, [])
+  if (visitFor?.(id) === WAITING) return <div className={css.results}><div className={css.body}><ListSkeleton /></div></div>
+  return <OpenScreen key={mine.n} id={id} color={color} opts={opts || {}} setOpts={setOpts} />
+}
+
+function OpenScreen({ id, color, opts, setOpts }) {
+  const { bus, ask, visitFor, onKept } = useScreenerBoard()
+  const [home] = useState(() => createWidgetHome({ opts, ask, visit: visitFor?.(id) || null, keep: next => { setOpts(next); onKept?.(id) } }))
+  const lead = useBus(bus, b => b.lead(color) === id)
+  const drives = useBus(bus, b => b.drives(id))
+  const main = useBus(bus, b => b.main() === id) // what is said once a board is said here
+  const { groupSyms, setGroupSym } = useWorkspace()
+  const linked = groupSyms?.[color] || null
+
+  // A stock picked here (a click, an arrow key) goes on the colour in the same task as the press, so a
+  // chart beside it switches at once; picking makes this the list its colour follows.
+  const following = useRef(false)
+  const onMove = useCallback(row => {
+    if (following.current) return
+    bus.use(id)
+    setGroupSym(color, row.ticker)
+  }, [bus, id, color, setGroupSym])
+  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && opts.rows !== 'chips', home, warm: drives, onMove })
+  const { s, ed, sel, selected, listRows, rowsKey, pending, current, paneProps } = x
+
+  // A NEW screen puts its first stock on the colour, from the leading list only. A refresh never does:
+  // when the selected stock leaves the list, the chart stays on what the member was looking at.
+  const announced = useRef(null)
+  const ticker = selected?.ticker || null
+  useEffect(() => {
+    if (!lead || !ticker || pending || announced.current === rowsKey) return
+    announced.current = rowsKey
+    setGroupSym(color, ticker)
+  }, [lead, ticker, pending, rowsKey, color, setGroupSym])
+  // The colour moved to a stock this list holds (typed on the chart, picked in another list): it is
+  // selected here too. Only when the colour moves, so a refresh never pulls the selection about.
+  useEffect(() => {
+    if (!linked || linked === ticker) return
+    const i = listRows.findIndex(r => r.ticker === linked)
+    if (i < 0) return
+    following.current = true
+    sel.select(i)
+    following.current = false
+  }, [linked]) // eslint-disable-line react-hooks/exhaustive-deps -- see above
+
+  const acts = useActs({
+    chooseScreen: (spec, item) => { bus.use(id); x.chooseScreen(spec, item) },
+    openFilters: () => x.openFilters(), flag: paneProps.onFlag, watch: paneProps.onWatch, refresh: x.refresh,
+    screenNow: () => ({ filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank, logic: s.logic }),
+    select: t => { const i = listRows.findIndex(r => r.ticker === t); if (i >= 0) sel.select(i) },
+  })
+  useEffect(() => {
+    bus.say(id, {
+      color, acts, row: selected, livePx: paneProps.livePx, liveChg: paneProps.liveChg, why: paneProps.why, theme: paneProps.theme,
+      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending,
+      saved: x.saved, starters: x.starters,
+      screenId: current?.id ?? null, screenName: current?.name || 'Custom screen', pinned: x.effectivePinned,
+      rows: x.rows, total: x.total, current, edited: x.isEdited, filters: s.filters, loading: x.isLoading,
+    })
+  })
+  useEffect(() => () => bus.drop(id), [bus, id])
+
+  const row = useUctHeaderSlotAlways('screenResults')
+  const count = pending ? null : x.shownTotal
+  const head = (
+    <div className={css.head}>
+      <ScreenMenu landing={!x.landed} pool={x.pool} currentName={current?.name} currentId={current?.id} isEdited={x.isEdited}
+        count={count} countPending={pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
+        onApply={acts.chooseScreen}
+        onSaveChanges={current?.kind === 'saved' && x.isEdited ? x.saveChanges : null}
+        onSaveAsNew={x.savedLoaded && !x.savedError ? x.saveAsScreen : null}
+        onRename={current?.kind === 'saved' ? x.rename : null}
+        onNewScreen={() => { ed.clearFilters(); ed.setLogic(null); x.setCurrent(null); x.openFilters() }}
+        myScans={x.myScans} onUseScan={x.applyScanFilter} meta={x.meta} />
+    </div>
+  )
+  const rows = opts.rows || 'line'
+  const list = {
+    rows, head: false, logos: !!opts.logos, spark: !!opts.spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
+  }
+  const bar = (
+    <div className={css.bar}>
+      <button type="button" className={focus.linkBtn} data-guide="screener.filters" onClick={() => x.openFilters()}>
+        Filters{x.filterCount > 0 && <span className={css.n}>{x.filterCount}</span>}
+      </button>
+      {x.listShowing && x.sortMenu}
+      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} />}
+      {x.listShowing && x.newLineShows && x.newLine}
+      <span className={css.ends}>
+      {main && <FlaggedActions />}
+      <SaveMenu triggerClassName={`${focus.linkBtn} ${css.quiet}`} canSaveScreen={x.savedLoaded && !x.savedError} canFrozenList={x.doors.promote && x.hasResult && !pending && x.total > 0}
+        canAlert={x.doors.alert} canNotebook={x.hasResult && !pending} count={count} hasResult={x.hasResult}
+        onSaveScreen={x.saveAsScreen} onFrozenList={x.frozenList} onAlert={x.standingAlert} onNotebook={x.toNotebook} />
+      <Menu label="More for this list" trigger="⋯" triggerClassName={`${focus.linkBtn} ${css.quiet}`} align="right" width={250} testId="results-more">
+        <MenuHeading>Rows</MenuHeading>
+        {ROW_STYLES.map(([k, name]) => <MenuItem key={k} hint={rows === k ? '✓' : undefined} onSelect={() => setOpts({ rows: k })}>{name}</MenuItem>)}
+        <MenuDivider />
+        {SWITCHES.map(([k, name]) => <MenuItem key={k} hint={opts[k] ? 'on' : 'off'} onSelect={() => setOpts({ [k]: opts[k] ? undefined : true })}>{name}</MenuItem>)}
+        <MenuDivider />
+        {x.rsAlert && <MenuItem hint={x.rsAlert.on ? 'on' : 'off'} onSelect={async () => { const r = await x.rsAlert.set(!x.rsAlert.on).catch(() => null); if (!r?.ok) x.say(RS_ALERT_FAILED) }}>{RS_ALERT_LABEL}</MenuItem>}
+        {x.liveSortEligible && <MenuItem hint={x.liveSortOn ? 'on' : 'off'} onSelect={() => x.setLiveSortOn(v => !v)}>Re-sort by live price</MenuItem>}
+        <MenuItem onSelect={x.exportCsv}>Export CSV</MenuItem>
+        {x.serverExport && <MenuItem onSelect={() => x.serverExportAs('xlsx')}>Export Excel</MenuItem>}
+      </Menu>
+      </span>
+    </div>
+  )
+  let body
+  if (x.error) {
+    // The list is unmounted on a scan error, as on the page: mounted, it would ask for more in a loop.
+    body = <ErrorState message={scanErrorText(x.error)} onRetry={() => x.setRetryNonce(n => n + 1)} />
+  } else if (!x.result) {
+    body = <ListSkeleton />
+  } else if (x.total === 0) {
+    const empty = x.rsWaiting || x.rsEmpty
+    body = empty ? <RsEmptyState text={empty.text} actions={x.rsWaiting ? undefined : x.rsEmptyActions} pending={pending} />
+      : <EmptyState filterCount={x.filterCount} lastChange={x.lastChange} onUndo={x.undoLast} onOpenFilters={() => x.openFilters()} pending={pending}
+        spec={x.answered.shown?.baseSpec || null} meta={x.meta} coverage={x.listed?.coverage || null}
+        onRemoveFilter={k => ed.setFilter(k, null)} onRemoveLogic={() => ed.setLogic(null)} />
+  } else {
+    body = (
+      <ResultList idBase={`list-${id.replace(/[^A-Za-z0-9_-]/g, '-')}`} rows={listRows} index={sel.index} onSelect={sel.select} onKeyDown={x.onListKeyDown} livePrices={x.prices} radar={x.radar}
+        sortLabel={x.sortLabel} total={x.newOnlyOn ? listRows.length : x.shownTotal} hasMore={x.listHasMore} onLoadMore={s.loadMore} isLoading={x.isLoading}
+        showCompany={!!opts.company} pending={pending} structures={x.structures} newSet={x.newSet} rsRow={x.rsRowShown} themes={x.rsRow ? x.themeData : null}
+        board={list} title={current?.name || 'Custom screen'}
+        headBelow={<>
+          {x.rsRow?.list && (
+            <WhyNotHere screenKey={rowsKey} filters={x.shown.filters} logic={x.shown.logic} rank={x.shown.rank}
+              filterList={x.shown.baseSpec?.filters || s.baseSpec.filters} metaFilters={x.meta?.filters}
+              rows={x.rows} listRows={listRows} hasMore={x.hasMore} onFound={sel.select} steady={x.rsSteady} />
+          )}
+          <span className={css.spacer} />
+          <DataReceipt snapshotDate={x.listed?.snapshot_date} live={x.listed?.snapshot?.live} premarket={x.listed?.snapshot?.premarket} coverage={x.listed?.coverage}
+            notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, ...x.drops].filter(Boolean)} />
+        </>} />
+    )
+  }
+  return (
+    <FloatMenusContext.Provider value={true}>
+      <div ref={pageRef} className={css.results} data-testid={`results-${id}`} data-lead={lead ? '' : undefined}
+        onKeyDownCapture={x.markTouched} onPointerDownCapture={x.markTouched} onWheelCapture={x.markTouched}>
+        {row ? createPortal(head, row) : head}
+        {bar}
+        {(x.rsMarketOn && main) && <div className={css.note}><RsMarketLine text={x.marketLine.text} state={x.marketLine.state} onHide={x.hideMarketLine} /></div>}
+        {x.metaError && !x.meta && (
+          <div className={css.note} role="alert"><span>Filters couldn&apos;t be loaded.</span><button type="button" className={focus.btn} onClick={x.retryMeta}>Retry</button></div>
+        )}
+        <div className={css.body}>{body}</div>
+      </div>
+      <Overlays x={x} from={pageRef} />
+    </FloatMenusContext.Provider>
+  )
+}
+
+// What opens over the page: outside the widget's frame, which would clip it.
+function Overlays({ x, from }) {
+  const { s, ed, toast, watch } = x
+  const [body, setBody] = useState(null) // the window this widget is in: its own when popped out
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- known only once the widget is in a document
+  useEffect(() => { setBody(from.current?.ownerDocument.body || document.body) }, [from])
+  if (!body) return null
+  return createPortal(
+    <FloatMenusContext.Provider value={false}>
+      <FiltersDrawer open={x.filtersOpen} onClose={() => x.setFiltersOpen(false)} meta={x.meta} filters={s.filters} logic={s.logic}
+        onSetFilter={ed.setFilter} onClear={() => { ed.clearFilters(); ed.setLogic(null) }} onSetLogic={ed.setLogic}
+        count={capToTopN(x.count, s.baseSpec)} countLoading={x.countLoading} countError={x.countError} lists={x.lists} />
+      {x.nameDialog}
+      {toast && (
+        <div className={focus.toast} role="status" aria-live="polite" data-testid="focus-toast"
+          onMouseEnter={x.holdToast} onMouseLeave={x.armToast} onFocus={x.holdToast} onBlur={x.armToast}>
+          <span>{toast.msg}</span>
+          {toast.changeList && watch.lists.length > 1 && (
+            <Menu label="Change list" trigger="Change list" triggerClassName={focus.toastBtn} align="right" width={220}>
+              <MenuHeading>W adds to</MenuHeading>
+              {watch.lists.map(l => <MenuItem key={l.id} onSelect={() => x.pickList(l)} hint={String(l.id) === String(watch.target?.id) ? 'now' : undefined}>{l.name}</MenuItem>)}
+            </Menu>
+          )}
+        </div>
+      )}
+    </FloatMenusContext.Provider>, body)
+}

@@ -1,0 +1,239 @@
+// The Screener as boards, whole: what its widgets do for each other. The network is the Screener page's own
+// harness; the chart is a stand-in that shows the stock its colour is on, because this is about the wiring.
+import { act, fireEvent, screen, render, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { SWRConfig } from 'swr'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+vi.mock('../../../charts/widgets/ChartWidget', async () => {
+  const { useWorkspace } = await import('../../../charts/WorkspaceContext')
+  return { default: function Chart({ color, opts, onOptsChange }) {
+    const { groupSyms, setGroupSym } = useWorkspace()
+    return (
+      <div data-testid={`chart-${color}`} data-sym={groupSyms[color] || ''}>
+        <button onClick={() => setGroupSym(color, 'TSLA')}>type TSLA on {color}</button>
+        <button onClick={() => onOptsChange({ ...opts, tf: 'W' })}>weekly {color}</button>
+        <button onClick={() => onOptsChange({ ...opts, settings: { ...opts.settings, background: 'edited' } })}>recolour {color}</button>
+        <i data-testid={`bg-${color}`}>{opts?.settings?.background}</i>
+      </div>
+    )
+  } }
+})
+vi.mock('../../../../components/StockChart', () => ({ default: () => null }))
+vi.mock('../../shell/ScannerShell', () => ({ default: () => <div data-testid="scan-builder" /> }))
+vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
+vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
+vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {} }))
+import ScreenerWorkspace from '../ScreenerWorkspace'
+import { AuthContext } from '../../../../context/AuthContext'
+import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
+import { __resetCountCache } from '../../focus/useLazyCounts'
+import { encodeSpec } from '../../shell/specUrl'
+import { stateOfSpec } from '../../shell/useScreenSpec'
+import { installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests__/rsHarness'
+import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
+import { WORKSPACE_PREF } from '../boardModel'
+import { RESULTS, SCREENS, WHY } from '../widgetTypes'
+
+const [ONE, TWO] = PLAIN_STARTERS
+const row = (ticker, price) => ({ ticker, company: `${ticker} Inc`, price, chg_pct_1d: 1, rs_rank: 90 })
+const LISTS = { [JSON.stringify(ONE.spec.filters)]: [row('NVDA', 100), row('AMD', 90)], [JSON.stringify(TWO.spec.filters)]: [row('MU', 80), row('TSLA', 70)] }
+const W = (id, type, x, y, w, h, color = 'A', opts) => ({ id, type, x, y, w, h, color, ...(opts ? { opts } : {}) })
+const keep = s => ({ spec: s.spec, screen: { id: s.id, name: s.name, kind: 'starter', spec: s.spec } })
+const board = (widgets, over = {}) => ({ [WORKSPACE_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'Mine', preset: null, changed: true, widgets }], ...over }) })
+const SIDE = [W('w-c', 'chart', 0, 0, 14, 20), W('w-r', RESULTS, 14, 0, 10, 10, 'A', keep(ONE)), W('w-y', WHY, 14, 10, 10, 10)]
+
+let batches
+const box = { clientWidth: 1200, clientHeight: 800 }
+const real = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)]))
+beforeEach(() => {
+  __resetCountCache(); __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear(); resetNet()
+  window.history.replaceState(null, '', '/screener')
+  for (const [k, value] of Object.entries(box)) Object.defineProperty(Element.prototype, k, { configurable: true, get: () => value })
+  net.starters = PLAIN_STARTERS
+  net.scan = body => LISTS[JSON.stringify(body.filters)] || [row('IBM', 10)]
+  net.prefs = board(SIDE)
+  pin([ONE.id, TWO.id])
+  installFetch()
+  batches = []
+  const plain = globalThis.fetch
+  globalThis.fetch = vi.fn(async (u, o) => {
+    if (String(u) !== '/api/screener/scan/batch') return plain(u, o)
+    const { specs } = JSON.parse(o.body)
+    batches.push(specs.length)
+    return { ok: true, json: async () => ({ scans: specs.map(s => { const rows = net.scan(s); return { rows, total: rows.length, page: 1 } }) }) }
+  })
+})
+afterEach(() => { for (const [k, d] of Object.entries(real)) if (d) Object.defineProperty(Element.prototype, k, d) })
+
+const open = (props = {}) => render(
+  <MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' } }}>
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ScreenerWorkspace {...props} /></SWRConfig>
+  </AuthContext.Provider></MemoryRouter>)
+const widget = id => document.querySelector(`[data-widget-id="${id}"]`)
+const inWidget = id => within(widget(id))
+const rowOf = async (id, t) => { await waitFor(() => expect(widget(id)).not.toBeNull()); return inWidget(id).findByTestId(`focus-row-${t}`) }
+const sym = (color = 'A') => screen.getAllByTestId(`chart-${color}`)[0].dataset.sym
+// The grid writes percentages of its width (the body's, less 6 px a side) until something moves, then pixels.
+const px = v => Math.round(v.endsWith('%') ? parseFloat(v) * (box.clientWidth - 12) / 100 : parseFloat(v))
+const boxes = () => [...document.querySelectorAll('[data-widget-id]')].map(el => [el.dataset.widgetId, ...['left', 'top', 'width', 'height'].map(k => px(el.style[k]))].join(' '))
+const saved = async () => { await waitFor(() => expect(prefPosts(WORKSPACE_PREF).length).toBeGreaterThan(0), { timeout: 3000 }); return prefPosts(WORKSPACE_PREF).at(-1).boards[0].widgets }
+const settle = ms => act(() => new Promise(r => setTimeout(r, ms)))
+
+describe('a list and the widgets on its colour', () => {
+  test('its first stock goes on the chart, and "Why it\'s here" is about that stock', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    await waitFor(() => expect(sym()).toBe('NVDA'))
+    expect(widget('w-y')).toHaveTextContent('NVDA')
+  })
+  test('a stock picked in the list moves both, and nothing is saved for it', async () => {
+    open()
+    fireEvent.click(await rowOf('w-r', 'AMD'))
+    await waitFor(() => expect(sym()).toBe('AMD'))
+    expect(widget('w-y')).toHaveTextContent('AMD Inc')
+    await settle(700)
+    expect(prefPosts(WORKSPACE_PREF)).toEqual([])
+  })
+  test('a stock typed on the chart that the list does not hold is never explained as another one', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    await waitFor(() => expect(sym()).toBe('NVDA'))
+    fireEvent.click(screen.getByText('type TSLA on A'))
+    await waitFor(() => expect(widget('w-y')).toHaveTextContent(`TSLA is not in ${ONE.name}.`))
+    fireEvent.click(inWidget('w-y').getByRole('button', { name: 'Back to NVDA' }))
+    await waitFor(() => expect(sym()).toBe('NVDA'))
+  })
+  test('two lists on one colour: the first leads, until the member picks in the other', async () => {
+    net.prefs = board([W('w-1', RESULTS, 0, 0, 6, 20, 'A', keep(ONE)), W('w-a', 'chart', 6, 0, 12, 12), W('w-y', WHY, 6, 12, 12, 8), W('w-2', RESULTS, 18, 0, 6, 20, 'A', keep(TWO))])
+    open()
+    await rowOf('w-1', 'NVDA'); const other = await rowOf('w-2', 'MU')
+    await settle(50)
+    expect(sym()).toBe('NVDA')
+    fireEvent.click(other)
+    await waitFor(() => expect(sym()).toBe('MU'))
+    expect(widget('w-y')).toHaveTextContent('MU Inc') // and the reasons are that list's now
+  })
+  test('another colour is left alone', async () => {
+    net.prefs = board([W('w-1', RESULTS, 0, 0, 6, 20, 'A', keep(ONE)), W('w-a', 'chart', 6, 0, 6, 20), W('w-2', RESULTS, 12, 0, 6, 20, 'B', keep(TWO)), W('w-b', 'chart', 18, 0, 6, 20, 'B')])
+    open()
+    fireEvent.click(await rowOf('w-2', 'TSLA'))
+    await waitFor(() => expect([sym('A'), sym('B')]).toEqual(['NVDA', 'TSLA']))
+    expect(batches).toEqual([2]) // and the two screens were one request
+  })
+})
+
+describe('the board', () => {
+  test('two bare lists open on two different pinned screens', async () => {
+    net.prefs = board([W('w-1', RESULTS, 0, 0, 12, 20), W('w-2', RESULTS, 12, 0, 12, 20, 'A', { nth: 1 })])
+    open()
+    await rowOf('w-1', 'NVDA')
+    await rowOf('w-2', 'MU')
+  })
+  test('closing a widget moves nothing else, and Undo brings it back where it was', async () => {
+    open()
+    await rowOf('w-r', 'NVDA')
+    const was = boxes()
+    fireEvent.click(inWidget('w-y').getByRole('button', { name: 'Close widget' }))
+    expect(boxes()).toEqual(was.filter(b => !b.startsWith('w-y ')))
+    fireEvent.click(document.querySelector('[data-guide="screener.layouts"]'))
+    fireEvent.click(within(document.querySelector('[data-bar-menu]')).getByText(/^Undo/))
+    expect(boxes().sort()).toEqual(was.sort())
+    await saved()
+  })
+  test('a widget is added from the menu, and saved', async () => {
+    net.prefs = board([W('w-r', RESULTS, 0, 0, 10, 20, 'A', keep(ONE))])
+    open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(document.querySelector('[data-guide="screener.addWidget"]'))
+    fireEvent.click(document.querySelector(`[data-add-widget="${SCREENS}"]`))
+    await waitFor(() => expect(document.querySelectorAll(`[data-widget-id][data-widget-type="${SCREENS}"]`)).toHaveLength(1))
+    expect((await saved()).map(w => w.type)).toEqual([RESULTS, SCREENS])
+  })
+  // The chart here is the member's own Charts chart (owner 2026-12-19).
+  const MAIN = { preset: 'custom', background: 'mine' }
+  const onCharts = () => { net.prefs = { ...net.prefs, charts_workspace_layout: JSON.stringify({ widgets: [{ id: 'c1', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 'A', opts: { settings: MAIN } }] }) } }
+  const chartsWrites = () => fetch.mock.calls.filter(([u, o]) => String(u).startsWith('/api/auth/preferences') && o?.method === 'POST').map(([, o]) => JSON.parse(o.body)).filter(b => /^chart/.test(b.key))
+  test('the chart is drawn as on Charts and keeps only its own timeframe here', async () => {
+    onCharts(); open()
+    await rowOf('w-r', 'NVDA')
+    expect(screen.getByTestId('bg-A')).toHaveTextContent('mine')
+    fireEvent.click(screen.getByText('weekly A'))
+    expect((await saved()).find(w => w.id === 'w-c').opts).toEqual({ tf: 'W' })
+    expect(chartsWrites()).toEqual([])
+  })
+  test('changing its settings changes the chart on Charts', async () => {
+    onCharts(); open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(screen.getByText('recolour A'))
+    await waitFor(() => expect(chartsWrites().map(b => [b.key, JSON.stringify(b.value).includes('edited')])).toEqual([['charts_workspace_layout', true]]), { timeout: 3000 })
+  })
+  test('a pop-up the browser blocks leaves the widget on the board', async () => {
+    const was = window.open
+    window.open = vi.fn(() => null)
+    open()
+    await rowOf('w-r', 'NVDA')
+    await act(async () => { fireEvent.click(inWidget('w-y').getByRole('button', { name: 'Pop out widget' })) })
+    expect(window.open).toHaveBeenCalled()
+    await waitFor(() => expect(widget('w-y')).not.toBeNull())
+    window.open = was
+  })
+  test('on a merged board nothing can be dragged, and it says how to undo that', async () => {
+    net.prefs = board(SIDE, { settings: { merged: true } })
+    open()
+    await rowOf('w-r', 'NVDA')
+    expect(document.querySelectorAll('.react-draggable').length).toBe(0)
+    expect(screen.getByRole('button', { name: 'Unmerge Widgets' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
+describe('a link', () => {
+  const link = s => window.history.replaceState(null, '', `/screener?s=${encodeSpec(stateOfSpec(s.spec))}`)
+  test('opens in the first list, and what the member kept is untouched', async () => {
+    link(TWO)
+    open()
+    await rowOf('w-r', 'MU')
+    await settle(700)
+    expect(prefPosts(WORKSPACE_PREF)).toEqual([])
+  })
+  test('is kept, and leaves the address, once the member changes something in it', async () => {
+    link(TWO)
+    open()
+    await rowOf('w-r', 'MU')
+    fireEvent.click(inWidget('w-r').getByRole('button', { name: /Change screen/ }))
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^Open ${ONE.name}`) }))
+    await rowOf('w-r', 'NVDA')
+    expect((await saved()).find(w => w.id === 'w-r').opts.screen.name).toBe(ONE.name)
+    expect(window.location.search).toBe('')
+  })
+})
+
+describe('the settings window', () => {
+  test('draws a second copy of a widget that says and moves nothing on the board', async () => {
+    open()
+    fireEvent.click(await rowOf('w-r', 'AMD'))
+    await waitFor(() => expect(sym()).toBe('AMD'))
+    fireEvent.click(screen.getByRole('button', { name: /Widget settings/ }))
+    const win = await screen.findByRole('dialog', {}, { timeout: 8000 })
+    await waitFor(() => expect(within(win).queryAllByTestId('focus-row-NVDA').length).toBeGreaterThan(0), { timeout: 5000 })
+    await settle(100)
+    expect(sym()).toBe('AMD')
+    expect(widget('w-y')).toHaveTextContent('AMD Inc')
+    fireEvent.click(within(win).getAllByTestId('focus-row-NVDA')[0])
+    expect(sym()).toBe('AMD')
+    fireEvent.keyDown(win, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(widget('w-y')).toHaveTextContent('AMD Inc') // the copy going did not take the list with it
+  })
+})
+
+test('the scan builder is a door away and comes back to the same board', async () => {
+  open()
+  await rowOf('w-r', 'NVDA')
+  fireEvent.click(document.querySelector('[data-guide="screener.tools"]'))
+  fireEvent.click(screen.getByText('Scan builder'))
+  expect(await screen.findByTestId('scan-builder')).toBeInTheDocument()
+  expect(window.location.search).toContain('s=')
+  fireEvent.click(screen.getByRole('button', { name: /Back to my boards/ }))
+  await rowOf('w-r', 'NVDA')
+  expect(window.location.search).toBe('')
+})

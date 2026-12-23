@@ -126,6 +126,13 @@ def test_a_page_longer_than_a_board_may_ask_for_is_refused_not_shortened():
     assert str(top) in out[0]["error"] and out[1]["total"] == 4
 
 
+def test_the_page_never_asks_for_more_than_the_server_takes():
+    import pathlib
+    import re
+    text = (pathlib.Path(__file__).parents[1] / "app/src/pages/screener/workspace/scanBatch.js").read_text(encoding="utf-8")
+    assert int(re.search(r"export const BATCH_MAX = (\d+)", text).group(1)) == scr_query.SCAN_BATCH_MAX
+
+
 def test_the_number_of_screens_is_bounded():
     c, most = _client(PAID), scr_query.SCAN_BATCH_MAX
     assert c.post(URL, json={"specs": [{"filters": []}] * most}).status_code == 200

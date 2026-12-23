@@ -1,0 +1,56 @@
+// The two widgets that read a Results widget: why the selected stock is there, and every screen by
+// group. Both follow the list that leads their colour (screenBus.js).
+import { useWorkspace } from '../../charts/WorkspaceContext'
+import DetailsCard from '../focus/board/DetailsCard'
+import { ScreenSidebar } from '../focus/board/ScreenNav'
+import useSavedScreens from '../hooks/useSavedScreens'
+import usePinnedScreens from '../focus/usePinnedScreens'
+import usePreferences from '../../../hooks/usePreferences'
+import focus from '../focus/FocusScreener.module.css'
+import { useBus, useScreenerBoard } from './screenBus'
+import css from './Widgets.module.css'
+
+const useLead = color => {
+  const { bus } = useScreenerBoard()
+  return useBus(bus, b => b.get(b.lead(color)))
+}
+
+export function WhyWidget({ color }) {
+  const v = useLead(color)
+  const { groupSyms } = useWorkspace()
+  const linked = groupSyms?.[color] || null
+  const { addResults } = useScreenerBoard()
+  if (!v) {
+    return (
+      <div className={css.empty}>
+        <p>This says why the stock you pick in a Results widget is there. There is no Results widget on this colour yet.</p>
+        <button type="button" className={focus.btn} onClick={() => addResults(color)}>Add a Results widget</button>
+      </div>
+    )
+  }
+  // The chart can be on a stock the list does not hold (one typed on the chart). The reasons shown are
+  // never another stock's.
+  if (linked && v.row && linked !== v.row.ticker && !v.busy) {
+    return (
+      <div className={css.empty}>
+        <p><b>{linked}</b> is not in {v.screenName}.</p>
+        <button type="button" className={focus.btn} onClick={() => v.acts.select(v.row.ticker)}>Back to {v.row.ticker}</button>
+      </div>
+    )
+  }
+  return (
+    <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy}
+      onOpenFilters={v.acts.openFilters} onFlag={v.acts.flag} onWatch={v.acts.watch} />
+  )
+}
+
+export function ScreensWidget({ color }) {
+  const v = useLead(color)
+  const { addResults } = useScreenerBoard()
+  const { saved, starters } = useSavedScreens()
+  const { prefs } = usePreferences()
+  const [pinned] = usePinnedScreens(prefs, starters)
+  // With no list on this colour the screen opens in a new one.
+  const open = (spec, item) => (v ? v.acts.chooseScreen(spec, item) : addResults(color, { spec, screen: { id: item.id, name: item.name, kind: item.kind, spec } }))
+  return <ScreenSidebar framed={false} starters={starters} saved={saved} pinned={pinned} currentId={v?.screenId} onApply={open} />
+}

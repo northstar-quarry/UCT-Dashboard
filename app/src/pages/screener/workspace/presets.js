@@ -12,7 +12,7 @@ export const PRESETS = Object.freeze([
   { id: 'board', name: 'Board', starter: true, blurb: 'A big chart, your results, and why each stock is there.',
     widgets: [W('chart', 0, 0, 17, 20), W(RESULTS, 17, 0, 7, 12, 'A', { rows: 'line' }), W(WHY, 17, 12, 7, 8)] },
   { id: 'compare', name: 'Two screens', starter: true, blurb: 'Two screens side by side, each with a chart of its own.',
-    widgets: [W(RESULTS, 0, 0, 5, 20, 'A', { rows: 'line' }), W('chart', 5, 0, 14, 10), W('chart', 5, 10, 14, 10, 'B'), W(RESULTS, 19, 0, 5, 20, 'B', { rows: 'line' })] },
+    widgets: [W(RESULTS, 0, 0, 5, 20, 'A', { rows: 'line' }), W('chart', 5, 0, 14, 10), W('chart', 5, 10, 14, 10, 'B'), W(RESULTS, 19, 0, 5, 20, 'B', { rows: 'line', nth: 1 })] },
   { id: 'three', name: 'Three columns', blurb: 'Screens always visible, then results, then the chart with news under it.',
     widgets: [W(SCREENS, 0, 0, 4, 20), W(RESULTS, 4, 0, 7, 20, 'A', { rows: 'line' }), W('chart', 11, 0, 13, 15), W('news', 11, 15, 13, 5)] },
   { id: 'list', name: 'List first', blurb: 'A wide list to read down; the chart and the reasons beside it.',

@@ -234,6 +234,13 @@ export function replaceWidget(state, id, next, types) {
     return edited(board, board.widgets.map(w => (w.id === id ? made : w)))
   })
 }
+// Did the frame change the BOARD (a tab added or closed, a colour, a type), or did a widget write its
+// own state (its screen, its timeframe, which tab is in front)? Only the first is a step for Undo.
+const shapeOf = w => JSON.stringify([w.type, w.color, w.mainTabName || null, w.wtabOrder || null, (w.wtabs || []).map(t => [t.id, t.type, t.color, t.name || null])])
+export const isBoardEdit = (state, id, next) => {
+  const src = currentBoard(state).widgets.find(w => w.id === id)
+  return !!src && isObj(next) && shapeOf(src) !== shapeOf({ ...next, color: next.color ?? src.color })
+}
 export const setWidget = (state, id, patch, types) => {
   const src = currentBoard(state).widgets.find(w => w.id === id)
   return src && isObj(patch) ? replaceWidget(state, id, { ...src, ...patch }, types) : state
@@ -321,6 +328,22 @@ export const resetBoard = (state, id, presets, types) => withBoard(state, id, bo
   return preset && board.changed ? { ...boardFromPreset(preset, board.id, types), name: board.name } : board
 })
 export const clearBoard = (state, id) => withBoard(state, id, board => (board.widgets.length ? edited(board, []) : board))
+
+// Undo goes back through what a member did to their BOARDS. What a widget wrote about itself since
+// (the screen it has open, its timeframe) and the page's settings are not steps to undo, so they stay
+// as they are now: undoing a move must not also put back the screen that was open before it.
+export function undoTo(prev, now) {
+  const byId = new Map(now.boards.flatMap(b => b.widgets.map(w => [`${b.id} ${w.id}`, w])))
+  const optsOf = (was, is) => { const { opts: _was, ...rest } = was; return is.opts ? { ...rest, opts: is.opts } : rest }
+  const boards = prev.boards.map(b => ({ ...b, widgets: b.widgets.map(w => {
+    const is = byId.get(`${b.id} ${w.id}`)
+    if (!is || is.type !== w.type) return w
+    const tabs = w.wtabs && w.wtabs.map(t => { const cur = is.wtabs?.find(x => x.id === t.id && x.type === t.type); return cur ? { ...t, opts: cur.opts } : t })
+    return { ...optsOf(w, is), ...(tabs ? { wtabs: tabs } : {}) }
+  }) }))
+  const boardId = boards.some(b => b.id === now.boardId) ? now.boardId : prev.boardId
+  return { ...prev, boards, boardId, settings: now.settings }
+}
 
 export function setSetting(state, key, value) {
   if (!typeOk(key)) return state

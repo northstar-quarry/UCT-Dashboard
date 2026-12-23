@@ -1,0 +1,258 @@
+// The Screener as boards of widgets, on the Charts page's frame, grid, menus and look (dark behind
+// `screener_workspace_enabled`). This page is the shell: the top bar, the open board, what is popped
+// out or floating, and the wiring its widgets share. boardModel.js holds the boards' rules,
+// useScreenerWorkspace.js their saving, screenBus.js what the lists tell the widgets beside them.
+import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import lazy from '../../../utils/lazyWithRetry'
+import { AgentDockButton } from '../../../agent/AgentProvider'
+import { useScreenerAgentHost } from '../../../agent/hosts/usePageAgentHosts'
+import useFollowMainChart from '../../../components/chart/pane/useFollowMainChart'
+import Sheet from '../../../components/mobile/Sheet'
+import { SkeletonTable } from '../../../components/Skeleton'
+import UIcon from '../../../components/ui/UIcon'
+import useDoorParam from '../../../hooks/useDoorParam'
+import usePreferences from '../../../hooks/usePreferences'
+import useDrillWorkspace from '../../breadth/drill/drillWorkspace'
+import { HostWidgetsContext } from '../../charts/hostWidgets'
+import PopoutShell from '../../charts/popout/PopoutShell'
+import PopoutWindow from '../../charts/popout/PopoutWindow'
+import { chartTypeCanvasEntry, widgetOwnChrome } from '../../charts/widgetChrome'
+import { patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab } from '../../charts/widgetTabs'
+import { WorkspaceContext } from '../../charts/WorkspaceContext'
+import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
+import WidgetHost from '../../charts/WidgetHost'
+import { WidgetDockContext } from '../../charts/density/widgetDock'
+import { WidgetLookContext } from '../../charts/density/WidgetSettingsSection'
+import '../../charts/density/boardDensity.css'
+import styles from '../../charts/ChartsWorkspace.module.css'
+import { SAVED_SCREEN_PARAM } from '../shell/useScreenSpec'
+import '../focus/FocusMenus.module.css'
+import { backFromBuilder, clearArrivalFromAddress, handToBuilder, readArrival, savedScreen } from './arrival'
+import BoardTabs from './BoardTabs'
+import { inOrder } from './boardModel'
+import useBoardLook from './boardLook'
+import { presetsFor } from './presets'
+import { createScanBatcher } from './scanBatch'
+import { ScreenerBoardContext, WAITING, createScreenBus, readOnlyBus, useBus, useScreenerBoard } from './screenBus'
+import ScreenerBoard, { BoardWidget } from './ScreenerBoard'
+import { SCREENER_HOST } from './screenerWidgets'
+import useActs from './useActs'
+import useScreenerWorkspace from './useScreenerWorkspace'
+import { AddWidgetMenu, LayoutsMenu, ToolsMenu } from './WorkspaceMenus'
+import { RESULTS, typeMeta, typeName } from './widgetTypes'
+import css from './Workspace.module.css'
+
+const WidgetSettingsWindow = lazy(() => import('../../charts/density/WidgetSettingsWindow'))
+const MethodologyPanel = lazy(() => import('../../../components/screener/MethodologyPanel'))
+const StructureProvenance = lazy(() => import('../../../components/screener/StructureProvenance'))
+const ScannerShell = lazy(() => import('../shell/ScannerShell'))
+const SHOT_EXCLUDE = [styles.rzHandle, styles.rzPlaceholder]
+const NO_CHROME = Object.freeze({})
+const UNSAVED = {
+  'too-big': 'These boards are too big to save. Remove a widget or a board.',
+  unread: 'Your boards could not be read, so changes here are not saved.',
+}
+
+// Every list on a board in reading order (a tab counts where its widget sits), and the colours that
+// have a chart in front: what decides who leads, and whose next stocks are fetched ahead.
+function arrangementOf(widgets) {
+  const lists = [], charts = []
+  for (const w of inOrder(widgets)) {
+    if (w.type === RESULTS) lists.push(w.id)
+    for (const t of w.wtabs || []) if (t.type === RESULTS) lists.push(`${w.id}:${t.id}`)
+    const front = resolveActiveTab(w)
+    if (front.type === 'chart') charts.push(front.color)
+  }
+  return { lists, charts }
+}
+
+// A widget as the settings window draws it, beside the options it is being set with. It is a second copy of one
+// on the board, so it reads what that one reads and changes nothing: not the list's place on the bus, not
+// the colour's stock, not the kept screen.
+const nothing = () => {}
+function Preview({ widget }) {
+  const live = useContext(WorkspaceContext), board = useScreenerBoard()
+  // `groupSyms` and `groupTfs` are getters: copied as they are, never read here.
+  const quiet = useMemo(() => Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(live), setGroupSym: { value: nothing, enumerable: true } }), [live])
+  const ofBoard = useMemo(() => ({ ...board, bus: readOnlyBus(board.bus), visitFor: nothing, onKept: nothing, addResults: nothing }), [board])
+  return (
+    <WorkspaceContext.Provider value={quiet}>
+      <ScreenerBoardContext.Provider value={ofBoard}>
+        <WidgetHost widget={widget} merged={false} uctFrame preview onRemove={nothing} onColorChange={nothing} onReplaceWidget={nothing} onOptsChange={nothing} />
+      </ScreenerBoardContext.Provider>
+    </WorkspaceContext.Provider>
+  )
+}
+
+// What UCT Agent may read here, and the door it opens a saved screen through: the list in use.
+function AgentBridge({ bus }) {
+  const v = useBus(bus, b => b.get(b.main()))
+  useScreenerAgentHost({
+    rows: v?.rows || [], total: v?.total ?? 0, current: v?.current || null, edited: !!v?.edited, filters: Object.keys(v?.filters || {}),
+    loading: v ? !!v.loading : true, saved: v?.saved || [], starters: v?.starters || [], applyScreen: v?.acts.chooseScreen, quickChoices: true, refresh: v?.acts.refresh,
+  })
+  return null
+}
+
+export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
+  const [workspace, api] = useScreenerWorkspace(tier)
+  const { board, boards, settings, save, waiting } = workspace
+  const { prefs } = usePreferences()
+  const chartsTheme = prefs?.charts_theme || 'default'
+  const merged = settings.merged === true
+  const { density, attrs, gap, look } = useBoardLook(merged)
+
+  // Every chart here draws the member's own /charts chart, and an edit to its settings goes there.
+  const { withMain, splitOpts } = useFollowMainChart()
+  const widgets = useMemo(() => board.widgets.map(w => (w.type === 'chart' ? withMain(w) : w)), [board.widgets, withMain])
+  const widgetCanvasById = useMemo(() => Object.fromEntries(widgets.map(w => [w.id, widgetOwnChrome(w, chartsTheme)]).filter(([, c]) => c)), [widgets, chartsTheme])
+  const widgetCanvasByType = useMemo(() => ({ ...NO_CHROME, chart: chartTypeCanvasEntry(prefs?.chart_settings, chartsTheme) }), [prefs?.chart_settings, chartsTheme])
+  const live = useDrillWorkspace({ chartsTheme, widgetCanvasByType, widgetCanvasById })
+
+  // ── what the widgets share ──
+  const [bus] = useState(createScreenBus)
+  const [ask] = useState(() => createScanBatcher())
+  useEffect(() => { const a = arrangementOf(board.widgets); bus.arrange(a.lists, a.charts) }, [bus, board.widgets])
+  const [arrival, setArrival] = useState(() => readArrival())
+  const wait = arrival?.wait
+  useEffect(() => {
+    if (!wait) return undefined
+    let here = true
+    wait().catch(() => null).then(got => { if (here) setArrival(got) })
+    return () => { here = false }
+  }, [wait])
+  const mainList = arrangementOf(board.widgets).lists[0] || null
+  const shared = useActs({
+    visitFor: id => (arrival && id === mainList ? (arrival.wait ? WAITING : arrival) : null),
+    onKept: id => { if (arrival && id === mainList) { setArrival(null); clearArrivalFromAddress() } },
+    addResults: (color, opts = null) => api.addWidget(RESULTS, { color: /^[A-H]$/.test(color) ? color : 'A', opts: { rows: 'line', nth: arrangementOf(board.widgets).lists.length, ...(opts || {}) } }),
+  })
+  // `arrival` is in the value on purpose: a widget waiting for a shared screen draws when it is here.
+  const ofBoard = useMemo(() => ({ bus, ask, arrival, ...shared }), [bus, ask, arrival, shared])
+  const pickBoard = useCallback(id => { setArrival(a => (a ? null : a)); clearArrivalFromAddress(); api.pickBoard(id) }, [api])
+  const openScreen = (spec, item) => {
+    const list = bus.get(bus.main())
+    if (list) list.acts.chooseScreen(spec, item)
+    else shared.addResults('A', { spec, screen: { ...item, spec } })
+  }
+  useDoorParam(SAVED_SCREEN_PARAM, id => {
+    savedScreen(id).then(rec => openScreen(rec.spec, { id: rec.id, name: rec.name, kind: 'saved', spec: rec.spec }))
+      .catch(err => console.warn('[screener] savedScreen door:', err?.message || err))
+  }, { ready: !waiting })
+
+  // ── widgets in a window of their own. This visit only; closing the window puts the widget back in
+  //    its place. (Charts' Float button is switched off there, so there is none here.) ──
+  const [away, setAway] = useState([]) // ids
+  const back = useCallback(id => setAway(a => (a.includes(id) ? a.filter(x => x !== id) : a)), [])
+  const placed = widgets.filter(w => !away.includes(w.id))
+  const acts = useActs({
+    onRemove: id => { back(id); api.removeWidget(id) },
+    onColor: (id, color) => api.setWidget(id, { color }),
+    onOpts: (id, opts) => api.setOpts(id, board.widgets.find(w => w.id === id)?.type === 'chart' ? splitOpts(opts) : opts),
+    onReplace: (id, next) => { if (next) api.replaceWidget(id, next.type === 'chart' ? { ...next, opts: splitOpts(next.opts) } : next) },
+    onPopOut: id => setAway(a => (a.includes(id) ? a : [...a, id])),
+  })
+
+  // ── Widget settings: the Charts page's own window ──
+  const [page, setPage] = useState(null)
+  const [slotEl, setSlotEl] = useState(null)
+  const panelReset = useRef(null)
+  const dock = useMemo(() => ({
+    open: id => setPage(id ? `w:${id}` : null), dockedId: page?.startsWith('w:') ? page.slice(2).split('~')[0] : null, slotEl,
+    setPanelReset: fn => { panelReset.current = fn },
+  }), [page, slotEl])
+  const optsFor = (key, opts) => {
+    const [id, tabId] = String(key).split('~')
+    if (!tabId) { acts.onOpts(id, opts); return }
+    const w = board.widgets.find(x => x.id === id)
+    if (w) acts.onReplace(id, patchWidgetTabOpts(w, tabId, opts))
+  }
+  const showTab = useCallback((id, index) => { const w = board.widgets.find(x => x.id === id); if (w) api.replaceWidget(id, setActiveWidgetTab(w, index)) }, [api, board.widgets])
+
+  const [adding, setAdding] = useState(false)
+  const [sheet, setSheet] = useState(null) // 'methodology' | 'library'
+  // The scan builder is the older page, for what only it has. It opens on the screen in use, through the
+  // address, and a different screen it comes back with opens in the first Results widget.
+  const [builder, setBuilder] = useState(null) // { sent }
+  const builderApi = useRef(null)
+  const closeBuilder = () => {
+    builderApi.current?.flush() // a change made in the last moment is not in the address yet
+    setArrival(backFromBuilder(builder.sent))
+    setBuilder(null)
+  }
+  const [body, setBody] = useState(null)
+  const addWidget = type => (type === RESULTS ? shared.addResults('A') : api.addWidget(type))
+
+  if (builder) {
+    return (
+      <div className={`${styles.workspace} ${css.page}`} data-testid="screener-builder">
+        <header className={styles.workspaceHeader}>
+          <button type="button" className={styles.tbSoft} onClick={closeBuilder}><UIcon name="chevronLeft" size={13} gold={false} />Back to my boards</button>
+        </header>
+        <div className={css.builder}><Suspense fallback={<SkeletonTable rows={12} cols={6} />}><ScannerShell apiRef={builderApi} /></Suspense></div>
+      </div>
+    )
+  }
+
+  return (
+    <HostWidgetsContext.Provider value={SCREENER_HOST}>
+      <WorkspaceContext.Provider value={live}>
+        <WidgetLookContext.Provider value={look}>
+          <WidgetDockContext.Provider value={dock}>
+            <ScreenerBoardContext.Provider value={ofBoard}>
+              <div className={`${styles.workspace} ${css.page}`} data-testid="screener-workspace" data-charts-theme={chartsTheme} {...attrs}>
+                <h1 className="sr-only">Screener</h1>
+                <header className={styles.workspaceHeader}>
+                  {modeTabs && <div className={css.modes}>{modeTabs}</div>}
+                  <BoardTabs boards={boards} openId={board.id} api={api} onPick={pickBoard} />
+                  <LayoutsMenu workspace={workspace} api={api} presets={presetsFor(tier)} onPick={pickBoard} />
+                  <span className={styles.tbSep} aria-hidden="true" />
+                  <AddWidgetMenu widgets={board.widgets} onAdd={addWidget} open={adding} setOpen={setAdding} />
+                  <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!page} onClick={() => setPage(p => (p ? null : 'looks'))}><UIcon name="sliders" size={13} gold={false} />Widget settings</button>
+                  <ToolsMenu items={[
+                    ['screener', 'Scan builder', () => setBuilder({ sent: handToBuilder(bus.get(bus.main())?.acts.screenNow()) })],
+                    ['book', 'Methodology', () => setSheet('methodology')],
+                    ['library', 'Structure library', () => setSheet('library')],
+                  ]} />
+                  <span className={styles.tbSpacer}>{UNSAVED[save] && <span className={css.said} role="status">{UNSAVED[save]}</span>}</span>
+                  <WorkspaceShotButton getBoard={() => body} layoutName={board.name} excludeClasses={SHOT_EXCLUDE} />
+                  <button type="button" className={styles.tbIcon} aria-pressed={merged} aria-label={merged ? 'Unmerge Widgets' : 'Merge Widgets'}
+                    title={merged ? 'Unmerge widgets: unlock the board and restore widget borders' : 'Merge widgets: lock the board in place, remove all borders, and blend every widget together'}
+                    onClick={() => api.setSetting('merged', merged ? undefined : true)}><UIcon name="columns" size={16} gold={false} /></button>
+                  <AgentDockButton className={styles.tbSoft} />
+                </header>
+                <div className={styles.workspaceRow}>
+                  <div className={styles.workspaceMainCol}>
+                    <main ref={setBody} className={`${styles.workspaceBody} ${merged ? styles.workspaceBodyMerged : ''}`}>
+                      {waiting ? <div className={css.waiting}><SkeletonTable rows={12} cols={6} /></div>
+                        : body && <ScreenerBoard key={board.id} widgets={placed} api={api} acts={acts} gap={gap} merged={merged} body={body} onAdd={() => setAdding(true)} />}
+                    </main>
+                  </div>
+                </div>
+                {!waiting && widgets.filter(w => away.includes(w.id)).map(w => (
+                  <PopoutWindow key={w.id} title={`UCT — ${typeName(w.type)}`} width={900} height={700} onClose={() => back(w.id)} onBlocked={() => back(w.id)}>
+                    <PopoutShell theme={chartsTheme}><BoardWidget widget={w} acts={acts} merged={false} /></PopoutShell>
+                  </PopoutWindow>
+                ))}
+                {page && (
+                  <Suspense fallback={null}>
+                    <WidgetSettingsWindow page={page} setPage={setPage} onClose={() => setPage(null)} widgets={placed} labelOf={typeName} iconOf={t => typeMeta(t).icon || 'board'}
+                      density={density} densityDom={attrs} theme={chartsTheme} setSlotEl={setSlotEl} onOptsFor={optsFor} onShowTab={showTab} onPanelReset={() => panelReset.current?.()}
+                      renderPreview={w => <Preview widget={w} />} />
+                  </Suspense>
+                )}
+                <Sheet open={sheet === 'methodology'} onClose={() => setSheet(null)} variant="auto" title="Methodology" ariaLabel="Methodology" maxWidth={880}>
+                  {sheet === 'methodology' && <Suspense fallback={null}><MethodologyPanel /></Suspense>}
+                </Sheet>
+                <Sheet open={sheet === 'library'} onClose={() => setSheet(null)} variant="auto" title="Structure library" ariaLabel="Structure library" maxWidth={880}>
+                  {sheet === 'library' && <Suspense fallback={null}><StructureProvenance /></Suspense>}
+                </Sheet>
+                <AgentBridge bus={bus} />
+              </div>
+            </ScreenerBoardContext.Provider>
+          </WidgetDockContext.Provider>
+        </WidgetLookContext.Provider>
+      </WorkspaceContext.Provider>
+    </HostWidgetsContext.Provider>
+  )
+}

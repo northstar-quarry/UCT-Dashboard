@@ -32,6 +32,7 @@ export default function useScreenerWorkspace(tier = null) {
   const [ready] = useState(() => !loading && !readFailed)
   const [state, setState] = useState(() => read(ready ? prefs : null))
   const [undoCount, setUndoCount] = useState(0)
+  const [answered, setAnswered] = useState(ready)
   // 'saved' | 'saving' | 'too-big' | 'unread' (the preferences could not be read, so nothing is saved)
   const [save, setSave] = useState('saved')
   const stateRef = useRef(state)
@@ -70,6 +71,7 @@ export default function useScreenerWorkspace(tier = null) {
     // Once per mount, when an external store (the preferences) answers.
     /* eslint-disable react-hooks/set-state-in-effect */
     setUndoCount(0)
+    setAnswered(true)
     setSave('saved')
     setState(next)
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -110,9 +112,7 @@ export default function useScreenerWorkspace(tier = null) {
     const prev = undoRef.current.pop()
     if (!prev) return false
     setUndoCount(undoRef.current.length)
-    // The board the member is looking at stays open when it still exists.
-    const open = stateRef.current.boardId
-    commit(prev.boards.some(b => b.id === open) ? { ...prev, boardId: open } : prev)
+    commit(model.undoTo(prev, stateRef.current))
     return true
   }, [commit])
 
@@ -121,7 +121,7 @@ export default function useScreenerWorkspace(tier = null) {
     addWidget: (type, extra) => apply(model.addWidget, [type, seed(), TYPES, extra]),
     removeWidget: id => apply(model.removeWidget, [id]),
     duplicateWidget: id => apply(model.duplicateWidget, [id, seed(), TYPES]),
-    replaceWidget: (id, next) => apply(model.replaceWidget, [id, next, TYPES]),
+    replaceWidget: (id, next) => apply(model.replaceWidget, [id, next, TYPES], model.isBoardEdit(stateRef.current, id, next)),
     // A widget writing its own state (its open screen, its timeframe) is not an edit to undo.
     setOpts: (id, opts) => apply(model.setWidget, [id, { opts }, TYPES], false),
     setWidget: (id, patch) => apply(model.setWidget, [id, patch, TYPES]),
@@ -140,6 +140,8 @@ export default function useScreenerWorkspace(tier = null) {
     undo,
   }), [apply, undo, ctx])
 
-  const workspace = useMemo(() => ({ ...state, board: model.currentBoard(state), canUndo: undoCount > 0, save: readFailed ? 'unread' : save }), [state, undoCount, save, readFailed])
+  const workspace = useMemo(() => ({ ...state, board: model.currentBoard(state), canUndo: undoCount > 0, save: readFailed ? 'unread' : save,
+    // the member's own boards are still being read: a page draws no board yet (the default ones would flash, and scan)
+    waiting: !answered && !readFailed }), [state, undoCount, save, readFailed, answered])
   return [workspace, api]
 }
