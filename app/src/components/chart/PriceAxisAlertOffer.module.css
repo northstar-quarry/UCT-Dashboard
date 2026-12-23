@@ -1,0 +1,41 @@
+/* "Set alert at 189.20" — the offer a hold on the phone chart's price axis raises (ROUND-3 #7, lane CH).
+ * UCT Signature: a graphite chip with a hairline; gold only on the level being offered. Fixed-position overlay, so
+ * it never moves the chart's layout (no CLS). */
+.offer {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 12px;
+  background: #111214;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 32px -14px rgba(0, 0, 0, 0.8);
+  transform: translateY(-50%);
+  font-family: 'Instrument Sans', system-ui, sans-serif;
+}
+.set {
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: #1a1b1f;
+  color: #ededed;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.level { color: var(--ut-gold); font-variant-numeric: tabular-nums; }
+.dismiss {
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: #a9a59b;
+  font-size: 15px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
