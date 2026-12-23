@@ -55,6 +55,7 @@ import {
   MY_HISTORY_CODE, NO_R_TEXT, TRADES_SHOWN, historySentence, historyStats, holdingRows, journalRows, myHistoryCommandArgs,
   notesRead, notesUrl, optionsRead, optionsUrl, positionsRead, positionsUrl, rCoverageSentence, tradeRows, tradesRead, tradesUrl,
 } from './myHistoryModel'
+import { SortedTable } from '../../../components/terminal/PanelTable'
 import styles from './marketPanels.module.css'
 import own from './performancePanel.module.css'
 
@@ -172,9 +173,16 @@ function HoldingList({ sym: s, rows, accountNames }) {
   )
 }
 
+const TRADE_COLUMNS = [
+  { key: 'closed', label: 'Closed', type: 'text', firstDir: 'desc', sort: (r) => r.closed, required: true, title: 'The day the trade was closed, and under it the day it was opened' },
+  { key: 'trade', label: 'Trade', phoneHide: true, thClass: styles.wrapCell, title: 'The side and size, and under them your entry price and your exit price' },
+  { key: 'result', label: 'Result', sort: (r) => r.result, title: "Profit or loss as the Journal's trade list shows it: before fees for a stock trade, after fees for an option trade" },
+  { key: 'r', label: 'R', sort: (r) => r.r, title: 'The result against the stop you logged. A trade with no stop logged has no R.' },
+  { key: 'setup', label: 'Setup', type: 'text', sort: (r) => r.setup, phoneHide: true, thClass: styles.wrapCell },
+]
+
 function ClosedTrades({ sym: s, list, stats, optionsRead: optionsOk }) {
   const [all, setAll] = useState(false)
-  const shown = all ? list : list.slice(0, TRADES_SHOWN)
   const total = stats.summary.totalTrades
   const coverage = rCoverageSentence(stats.r, total, count)
   return (
@@ -206,19 +214,10 @@ function ClosedTrades({ sym: s, list, stats, optionsRead: optionsOk }) {
       ) : null}
 
       <div className={styles.tableBox} data-fold="590">
-        <table className={styles.table} data-testid="terminal-myh-trades-table"
-          aria-label={`Your closed trades on ${s}, newest close first, ${list.length} ${list.length === 1 ? 'trade' : 'trades'}`}>
-          <thead>
-            <tr>
-              <th scope="col" title="The day the trade was closed, and under it the day it was opened">Closed</th>
-              <th scope="col" className={`${styles.wrapCell} ${styles.phoneHide}`} title="The side and size, and under them your entry price and your exit price">Trade</th>
-              <th scope="col" title="Profit or loss as the Journal's trade list shows it: before fees for a stock trade, after fees for an option trade">Result</th>
-              <th scope="col" title="The result against the stop you logged. A trade with no stop logged has no R.">R</th>
-              <th scope="col" className={`${styles.wrapCell} ${styles.phoneHide}`}>Setup</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r) => (
+        <SortedTable className={styles.table} data-testid="terminal-myh-trades-table"
+          aria-label={`Your closed trades on ${s}, ${list.length} ${list.length === 1 ? 'trade' : 'trades'}`}
+          columns={TRADE_COLUMNS} rows={list} limit={all ? null : TRADES_SHOWN}>
+          {(r) => (
               <tr key={r.key} data-testid="terminal-myh-trade-row" data-kind={r.isOption ? 'option' : 'stock'}>
                 <td>
                   {day(r.closed) || 'No close date'}
@@ -236,9 +235,8 @@ function ClosedTrades({ sym: s, list, stats, optionsRead: optionsOk }) {
                 <td className={tone(r.r)} data-testid="terminal-myh-trade-r">{r.r === null ? NO_R_TEXT[r.rWhy] : journalR(r.r)}</td>
                 <td className={`${styles.wrapCell} ${styles.phoneHide}`}>{r.setup || 'No setup tag'}</td>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            )}
+        </SortedTable>
       </div>
       {list.length > TRADES_SHOWN ? (
         <div className={styles.toolbar}>
