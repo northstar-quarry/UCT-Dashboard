@@ -13648,6 +13648,8 @@ app.include_router(what_if_router.router)  # /api/research/what-if
 
 from api.routers import since_change as since_change_router  # noqa: E402  (SINCE: what changed on a list of stocks between two sessions, paid)
 app.include_router(since_change_router.router)  # /api/research/since
+from api.routers import table_test as table_test_router  # noqa: E402  (TABLE's "Test it": a member's own table since 2006, paid)
+app.include_router(table_test_router.router)  # /api/research/table-test, /{key}, /internal/take, /internal/note
 from api.routers import screener_new_today as screener_new_today_router  # noqa: E402  (dark)
 app.include_router(screener_new_today_router.router)
 from api.routers import screener_nl as screener_nl_router  # noqa: E402  (FT-024/030, dark)
