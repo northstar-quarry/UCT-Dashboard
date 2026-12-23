@@ -11753,7 +11753,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const c = constantArgOf(arg, scope)
     if (typeof c.text === 'string' || typeof c.ownTf === 'string') return null
     // (a function's own parameter is a text here whatever it is declared: nothing else may stand in a timeframe's place)
-    const param = arg.type === 'name' && c.frameName === arg.name && untypedOrText(arg, scope)
+    // …and so is a name whose block chose it (`TF = if big` / `"M"`), which carries no type of its own (`runPickedTf`)
+    const param = arg.type === 'name' && untypedOrText(arg, scope)
     return param || holdsText(arg, scope) ? arg : null
   }
   const runPickedTf = (node, scope) => {
@@ -11772,7 +11773,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
     })
     if (Object.keys(missing).length === PICKED_TFS.length) throw last
-    return textCall('time/picked', [lowerExpr(arg, scope), str(node.name), str(Object.keys(missing).length ? JSON.stringify(missing) : ''), ...values])
+    // ⛔ a block that chose nothing leaves its name missing, and no reading shows a missing timeframe: the run stops by name
+    const untyped = arg.type === 'name' && constantArgOf(arg, scope).frameName !== arg.name && !holdsText(arg, scope)
+    const code = untyped ? textCall('timeframe/chosen', [lowerExpr(arg, scope)]) : lowerExpr(arg, scope)
+    return textCall('time/picked', [code, str(node.name), str(Object.keys(missing).length ? JSON.stringify(missing) : ''), ...values])
   }
   /** The lowering, or `null` when the call is not one of these shapes (the
    *  arms below then answer or refuse it as before). */
