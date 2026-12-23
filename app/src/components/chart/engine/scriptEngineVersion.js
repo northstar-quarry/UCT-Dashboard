@@ -734,7 +734,17 @@
  *  matches nothing is `false`, a v5 `bool(na)` is `na`; an input's text, a list, a number, a date and a volume print as TradingView prints
  *  them; a function sees a global as of its last call. (E) `timeframe.change` of 2 to 12 months. What the readings leave open is refused by
  *  name. Rails: runtime/__tests__/{historyPerRunArms,openHistoryOffset,requestBuiltUp,settledLengths,fracLength,missingTextAndPasts}.test.js. */
-export const SCRIPT_ENGINE_VERSION = 135
+/** 140 = (pine/bounded-state-reads) TWO CHANGES. (A) FORMULA LANE: A NAME THAT GROWS TOO LARGE TO WRITE OUT REFUSES BY NAME. A read
+ *  of a name is replaced by its formula, so flags and `var`s that read each other through nested `if`s double at every link: one
+ *  published market-structure script ran 86 s and broke with the host's own `RangeError`. Past 100,000 terms
+ *  (`pine.js::PINE_WRITTEN_OUT_MAX`) the name is `pine:budget`, found once and remembered, and the script is offered to the bar-by-bar
+ *  run, which writes nothing out. No committed script reaches the bound. (B) BOTH LANES: UNDER A CALL WITH A MEMORY A WARM-UP'S DOUBT
+ *  ENDS WHERE THE MEMORY DOES. Off the listing `ta.valuewhen(bar_index > 1, x, 99)` was withheld on every bar; it is certain once 100
+ *  certain bars follow the last uncertain one, `ta.barssince` from a certain true (`interpret.js::barIndexMask`, the rule of
+ *  `witnessMask`; Python twin `ast_interpret.bar_index_mask`). Moves one committed script on daily bars: artemis-oscillator-pro's
+ *  table draws its last cell. No document moves. Rails: builder/memberPane/writtenOutBound.test.js, engine/ast/barIndexShift.test.js,
+ *  tests/test_ast_bar_index_shift_parity.py. */
+export const SCRIPT_ENGINE_VERSION = 140
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
