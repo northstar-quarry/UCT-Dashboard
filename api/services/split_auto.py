@@ -14,6 +14,11 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
     the ticker is refused;
   * the few others (a thin after-hours print the vendor does not hold) take the one factor that continues the proven
     rows beside them, and are counted as inferred. More than UNRESOLVED_SHARE left unplaced refuses the ticker.
+    BRACKETED (2026-12-23): one whose nearest proven row BEFORE it and nearest proven row AFTER it, each on its own and
+    within BRACKET_DAYS, name the same factor counts as proven for the two halves (of all the rows, and of the rows it
+    would CHANGE). Once the rows the vendor holds are right, the stray prints it does not hold are ALL that is left to
+    change, and a thin ETF has more of them than of the others: those two rules refused such a series every night for
+    good (67 intraday series on bars-api, charts that jump by the split's factor and back). PROVEN_OF_HELD stands.
   * THE PRICE RAN ON ACROSS IT (`never_made`): the vendor can list, and adjust for, a split that never happened (LAB's
     2-for-1 of 2026-12-07: 21.19 the day before, 20.34 that day). The vendor's own adjusted closes must not jump by
     anything like the split's factor; a jump part of the way, on a day of real news, is refused too, for a person to look
@@ -81,6 +86,10 @@ PROVEN_OF_HELD, PROVEN_OF_ALL = 0.75, 0.5
 #: continuity with the proven rows beside it: the best factor within this log distance, and this much better than the next
 NEAR, CLEAR = 0.35, 0.2
 UNRESOLVED_SHARE = 0.01
+#: a move is a split's factor, for `_steps`, to this much of its log
+STEP_TOL = 0.1
+#: how far, in days, the proven rows on the two sides of a guessed one may be and still prove it (`_bracketed`)
+BRACKET_DAYS = 7
 #: the days older than the vendor's: where their chain back from its first day breaks, and how far a day may be from the
 #: day after it where no other factor comes within as much again (an 8-for-1 is never a day's move; a 2-for-1 can be)
 GAP_DAYS, ODD_RUN, WILD = 45, 5, 1.0
@@ -247,6 +256,28 @@ def never_made(sym: str, events: Sequence, today: date) -> Optional[tuple]:
 
 # ---- the judgement -----------------------------------------------------------------------------------------------
 
+def _continues(close: float, ref: float, cands: Sequence) -> Optional[float]:
+    """The one factor of `cands` that puts `close` beside the price `ref` (today's scale), or None: too far, or two do."""
+    d = sorted((abs(math.log(close / f / ref)), f) for f in cands)
+    return d[0][1] if d[0][0] <= NEAR and (len(d) == 1 or d[1][0] - d[0][0] >= CLEAR) else None
+
+
+def _bracketed(rows: Sequence, out: Sequence, seen: set, cands: Sequence, todo: Sequence) -> int:
+    """How many of the rows `todo` have the factor given them (`out`) named by BOTH the nearest proven row (`seen`)
+    before them and the nearest one after, each on its own, neither more than BRACKET_DAYS away."""
+    want, sides = set(todo), {i: 0 for i in todo}
+    for order in (range(len(rows)), range(len(rows) - 1, -1, -1)):
+        at = None
+        for i in order:
+            if i in seen:
+                at = i
+            elif i in want and at is not None:
+                far = abs((date.fromisoformat(rows[i][0]) - date.fromisoformat(rows[at][0])).days)
+                if far <= BRACKET_DAYS and _continues(rows[i][2], rows[at][2] / out[at], cands[i]) == out[i]:
+                    sides[i] += 1
+    return sum(1 for n in sides.values() if n == 2)
+
+
 def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
     """([factor of each row], rows the vendor proved, rows inferred). `rows` = [(session iso, key, close)], oldest first;
     `vendor` = {key: adjusted close}. Raises ValueError when the proof is not good enough to write anything."""
@@ -274,28 +305,32 @@ def judge(rows: Sequence, vendor: dict, events: Sequence) -> tuple:
         return out, 0, 0
     seen = {i for i in old if out[i] is not None}
     proven = len(seen)
-    if not proven or proven < PROVEN_OF_HELD * held or proven < PROVEN_OF_ALL * len(old):
-        raise ValueError(f"{proven} of the {held} rows the vendor holds agree, of {len(old)} stored "
-                         f"({rows[old[0]][0]}..{rows[old[-1]][0]})")
+    weak = (f"{proven} of the {held} rows the vendor holds agree, of {len(old)} stored "
+            f"({rows[old[0]][0]}..{rows[old[-1]][0]})")
+    if not proven or proven < PROVEN_OF_HELD * held:
+        raise ValueError(weak)
 
     def settle(order, step):
         for i in order:
             j = i + step
             if out[i] is not None or not 0 <= j < n or out[j] is None:
                 continue
-            ref = rows[j][2] / out[j]
-            d = sorted((abs(math.log(rows[i][2] / f / ref)), f) for f in cands[i])
-            if d[0][0] <= NEAR and (len(d) == 1 or d[1][0] - d[0][0] >= CLEAR):
-                out[i] = d[0][1]
+            out[i] = _continues(rows[i][2], rows[j][2] / out[j], cands[i])
     settle(range(n), -1)                                  # from the proven row before it, then from the one after
     settle(range(n - 1, -1, -1), 1)
     left = [i for i in old if out[i] is None]
+    if proven < PROVEN_OF_ALL * len(old):                 # (fewer than half are the vendor's: a thin name)
+        beside = _bracketed(rows, out, seen, cands, [i for i in old if i not in seen and out[i] is not None])
+        if proven + beside < PROVEN_OF_ALL * len(old):
+            raise ValueError(weak)
     if len(left) > max(2, UNRESOLVED_SHARE * len(old)):
         raise ValueError(f"{len(left)} of {len(old)} rows could not be placed ({rows[left[0]][0]}..{rows[left[-1]][0]})")
     for i in left:                                        # a stray few: the factor of the row before, else as stored
         out[i] = out[i - 1] if i and out[i - 1] in cands[i] else 1.0
     changed = [i for i in old if out[i] != 1.0]
     sure = sum(1 for i in changed if i in seen)
+    if sure < PROVEN_OF_ALL * len(changed):
+        sure += _bracketed(rows, out, seen, cands, [i for i in changed if i not in seen])
     if sure < PROVEN_OF_ALL * len(changed):
         raise ValueError(f"{sure} of the {len(changed)} rows it would change are proven "
                          f"({rows[changed[0]][0]}..{rows[changed[-1]][0]})")
@@ -473,6 +508,8 @@ def _daily_plan(sym: str, events: Sequence) -> tuple:
         facts.next = float(stored[len(old)]["c"])
     rows = [(_iso(b["t"]), int(b["t"]), float(b["c"])) for b in old]
     vendor = _daily(sym, rows[0][0], rows[-1][0])
+    if not any(r[1] in vendor for r in rows) and _runs_on(rows, stored[len(old):], events):
+        return [], facts, stored
     n = next((i for i, r in enumerate(rows) if r[1] in vendor), 0)      # the vendor's first day of ours
     f, proven, inferred = judge(rows[n:], vendor, events)
     if n:
@@ -483,6 +520,22 @@ def _daily_plan(sym: str, events: Sequence) -> tuple:
     fixed = _scaled(old, f)
     by = {int(b["t"]): b for b in fixed}
     return fixed, facts, [by.get(int(b["t"]), b) for b in stored]
+
+
+def _runs_on(rows: Sequence, after: Sequence, events: Sequence) -> bool:
+    """A daily the vendor holds no day of before the split (a mutual fund: its days come from another provider) that is
+    on today's scale already: from the first stored day after the split back, every close continues the next at factor
+    1.0 and at no other. Nothing of it is changed; it is what its W and M are judged by. A step anywhere: no."""
+    if not rows or not after:
+        return False
+    ref, day = float(after[0]["c"]), date.fromisoformat(_iso(after[0]["t"]))
+    from api.services import split_heal_rows as shr
+    for s, _k, c in reversed(rows):
+        cands = {float(f"{f:.10g}") for f in shr.candidates(s, events)}
+        if (day - date.fromisoformat(s)).days > BRACKET_DAYS or _continues(c, ref, cands) != 1.0:
+            return False
+        ref, day = c, date.fromisoformat(s)
+    return True
 
 
 def _period_plan(sym: str, tf: str, events: Sequence, days: list) -> tuple:
@@ -517,7 +570,8 @@ def _period_plan(sym: str, tf: str, events: Sequence, days: list) -> tuple:
         start = bars_fetch._wm_period_start(tf, k)
         if not start < ex <= ended[k]:
             continue
-        new = _period_bar(sym, tf, k, [x for x in days if start <= int(x["t"]) <= ended[k]], int(days[-1]["t"]))
+        own, last = [x for x in days if start <= int(x["t"]) <= ended[k]], int(days[-1]["t"])
+        new = _period_bar(sym, tf, k, own, last) or _thin_period_bar(sym, tf, k, own, start, min(ended[k], last))
         if new is None:
             short = f"{_iso(k)}, the period of the split: the daily does not hold all of it"
         elif any(abs(float(b[x]) / float(new[x]) - 1.0) > 0.1 for x in "ohlc"):
@@ -531,13 +585,56 @@ def _period_bar(sym: str, tf: str, k: int, own: list, last: int) -> Optional[dic
     from api.services import bars_fetch
     if not own or not bars_fetch._wm_period_rows_complete(tf, k, [(int(b["t"]),) for b in own], last):
         return None
+    return _made_of(sym, tf, k, own)
+
+
+def _thin_period_bar(sym: str, tf: str, k: int, own: list, start: int, end: int) -> Optional[dict]:
+    """The same for a ticker that did not trade every session of it (a fund, a thin name): complete when the daily holds
+    every day of `start`..`end` that the VENDOR has a bar for, and it has one."""
+    if not own:
+        return None
+    held = {d for d in _daily(sym, _iso(start), _iso(end)) if start <= d <= end}
+    return _made_of(sym, tf, k, own) if held and held <= {int(b["t"]) for b in own} else None
+
+
+def _made_of(sym: str, tf: str, k: int, own: list) -> Optional[dict]:
+    """The W or M bar `k` of the daily rows `own`."""
+    from api.services import bars_fetch
     iso = [{"t": _iso(b["t"]), **{x: b[x] for x in "ohlc"}, "v": b["v"] or 0} for b in own]
     made = (bars_fetch._resample_weekly_iso if tf == "W" else bars_fetch._resample_monthly_iso)(iso, sym)
     return next(({"t": k, **{x: float(p[x]) for x in "ohlc"}, "v": int(p["v"] or 0)} for p in made
                  if int(p["t"].replace("-", "")) == k), None)
 
 
+def _steps(sym: str, tf: str, events: Sequence, since: str) -> int:
+    """How many times the stored `tf` moves, from one close to the next, by the factor of a split since `since`: the jump
+    a member sees. (It repairs nothing: it says which of the refused tickers DRAW a wrong scale, for the alert.)"""
+    from api.services import bars_sqlite
+    want = [abs(math.log(r)) for d, r in events if d >= since]
+    closes = bars_sqlite.iter_ts_close(sym, tf) if tf in INTRADAY else ((b["t"], b["c"]) for b in _rows_of(sym, tf))
+    n, last = 0, None
+    for _t, c in closes:
+        if not c or c <= 0:
+            continue
+        if last is not None:
+            move = abs(math.log(c / last))
+            n += any(abs(move - w) <= STEP_TOL * max(1.0, w) for w in want)
+        last = c
+    return n
+
+
 def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None) -> dict:
+    """`_check`, and for a refused ticker "steps": {tf: how many times it still moves by a split's factor}."""
+    res = _check(sym, today, write=write, room=room, stop=stop)
+    if res["refused"]:
+        held = [tf for tf in ("D", "W", "M") + INTRADAY
+                if tf in res["refused"] or any(x in res["refused"] for x in _NEVER_ALONE)]
+        since, events = (today - timedelta(days=WINDOW_DAYS)).isoformat(), _events(sym, today)
+        res["steps"] = {tf: n for tf in held if (n := _steps(sym, tf, events, since))}
+    return res
+
+
+def _check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None) -> dict:
     """One ticker: {"rows": {tf: rows on the old scale}, "refused": {tf: why}, "facts": {tf: in words}, "split": [[date,
     ratio]]}. With `write` they are rescaled, unless any timeframe is refused: all of a ticker or nothing. `stop()` is
     asked before the first write; true raises OutOfTime (a ticker begun is finished)."""
@@ -908,8 +1005,12 @@ def summary(st: Optional[dict] = None) -> dict:
     st = st or _load()
     alone = left_alone()
     t = {s: x for s, x in (st.get("tickers") or {}).items() if _norm(s) not in alone}
+    # (refused, and no timeframe of it moves by the split's factor: nothing wrong is drawn, it only cannot be PROVEN. An
+    # entry of before 2026-12-23 has no "steps": it is counted as wrong, as it was)
+    unproven = {s for s, x in t.items() if x["state"] == "refused" and x.get("steps") == {}}
     return {"pass": st.get("pass"), "attempts": st.get("attempts"), "done": st.get("done"),
-            "unrepaired": sorted(s for s, x in t.items() if x["state"] in ("refused", "failed")),
+            "unrepaired": sorted(s for s, x in t.items() if x["state"] in ("refused", "failed") and s not in unproven),
+            "unproven": sorted(unproven),
             "waiting": sorted(s for s, x in t.items() if x["state"] == "waiting"),
             "late": sorted(s for s, x in t.items() if x.get("late") and time.time() - x["checked"] < RECHECK_GAP_S),
             "left_alone": sorted(alone)}
@@ -929,6 +1030,8 @@ def _alert(st: dict, now: datetime, ended: str) -> None:
     def names(xs):
         return f"{len(xs)} ({', '.join(xs[:12])}{', ...' if len(xs) > 12 else ''})"
     parts = [f"still on the old scale: {names(wrong)}"] if wrong else []
+    if wrong and s["unproven"]:
+        parts.append(f"no jump on the chart but not provable: {len(s['unproven'])}")
     if s["late"]:
         parts.append(f"{'repaired' if mode() == 'on' else 'needs repair (dry run)'} late: {names(s['late'])}")
     if unread:

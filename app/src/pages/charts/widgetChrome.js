@@ -90,7 +90,7 @@ export function widgetOwnChrome(widget, chartsTheme) {
     if (own.canvasBottom && own.canvasBottom !== own.canvas) entry.bottom = canvasEntry(own.canvasBottom)
     return entry
   }
-  if (surrogate.type === 'news' || surrogate.type === 'notebook' || surrogate.type === 'profile' || surrogate.type === 'alerts' || surrogate.type === 'calendar' || surrogate.type === 'optionsflow' || surrogate.type === 'nhnl' || surrogate.type === 'nhnlPulse' || surrogate.type === 'volumescan' || surrogate.type === 'scatter' || surrogate.type === 'tradeExchangeNews' || surrogate.type === 'researchLibrary' || SCREENER_OWN.has(surrogate.type)) {
+  if (surrogate.type === 'news' || surrogate.type === 'notebook' || surrogate.type === 'profile' || surrogate.type === 'alerts' || surrogate.type === 'calendar' || surrogate.type === 'optionsflow' || surrogate.type === 'nhnl' || surrogate.type === 'nhnlPulse' || surrogate.type === 'volumescan' || surrogate.type === 'scatter' || surrogate.type === 'tradeExchangeNews' || surrogate.type === 'researchLibrary' || surrogate.type === 'indexes' || surrogate.type === 'marketcontext' || SCREENER_OWN.has(surrogate.type)) {
     const mergeFn = surrogate.type === 'news'
       ? mergeNewsWidgetSettings
       : (surrogate.type === 'tradeExchangeNews' || surrogate.type === 'researchLibrary') ? mergeTxnWidgetSettings
@@ -98,15 +98,15 @@ export function widgetOwnChrome(widget, chartsTheme) {
         : surrogate.type === 'alerts' ? mergeAlertsWidgetSettings
           : surrogate.type === 'calendar' ? mergeCalendarWidgetSettings
             : surrogate.type === 'optionsflow' ? mergeOptionsFlowWidgetSettings
-              : (surrogate.type === 'nhnl' || surrogate.type === 'nhnlPulse' || surrogate.type === 'volumescan' || surrogate.type === 'scatter' || SCREENER_OWN.has(surrogate.type)) ? mergeNhnlSettings : mergeProfileWidgetSettings
+              : (surrogate.type === 'nhnl' || surrogate.type === 'nhnlPulse' || surrogate.type === 'volumescan' || surrogate.type === 'scatter' || surrogate.type === 'indexes' || surrogate.type === 'marketcontext' || SCREENER_OWN.has(surrogate.type)) ? mergeNhnlSettings : mergeProfileWidgetSettings
     const own = simpleOwnCanvas(surrogate.opts?.settings, mergeFn)
     if (!own) return null
     const entry = canvasEntry(own.canvas)
     if (own.canvasBottom && own.canvasBottom !== own.canvas) entry.bottom = canvasEntry(own.canvasBottom)
     return entry
   }
-  if (surrogate.type === 'watchlist' || surrogate.type === 'scanner') {
-    // Scanner reuses the watchlist settings blob (opts.settings), so its frame /
+  if (surrogate.type === 'watchlist' || surrogate.type === 'scanner' || surrogate.type === 'periodsort') {
+    // Scanner (and Period Sort) reuses the watchlist settings blob (opts.settings), so its frame /
     // header / dividers follow ITS canvas the same way a watchlist widget's do.
     const own = watchlistOwnCanvas(surrogate)
     if (!own) return null

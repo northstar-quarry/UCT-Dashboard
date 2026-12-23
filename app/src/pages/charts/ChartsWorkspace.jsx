@@ -60,7 +60,7 @@ import { BoardChartsContext, boardChartCount } from './boardCharts'
 import { patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, tagAppTheme, resolveGlobalPrefSettings, themeWithAppSurface } from '../../components/chart/chartThemes'
 import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/dividerColor'
 import { widgetOwnChrome, chartTypeCanvasEntry } from './widgetChrome'
-import { matchChartOn, leadChartLook, leadChartWidget, applyLookToWidgets, globalPrefWrites, pickLook, placeGlobalPrefWidgets, followsChart } from './matchChartLook'
+import { matchChartOn, leadChartLook, leadChartId, applyLookToWidgets, globalPrefWrites, pickLook, placeGlobalPrefWidgets, followsChart } from './matchChartLook'
 import MergedSeamOverlay from './MergedSeamOverlay'
 import { computeSeams, freeEdges } from './mergedSeams'
 import WidgetHost from './WidgetHost'
@@ -1914,7 +1914,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const openReplayRef = useRef(null)
   // The link as the controls read it: on (default) / off, and which chart leads right now.
   const matchChartOnNow = matchChartOn(layout)
-  const matchChartLeadId = matchChartOnNow ? (leadChartWidget(layout.widgets, layout.matchChart?.chartId)?.id ?? null) : null
+  const matchChartLeadId = matchChartOnNow ? leadChartId(layout, prefs?.charts_default_chart_widget ?? null) : null
   const matchChartState = useMemo(
     () => ({ on: matchChartOnNow, chartId: matchChartLeadId != null ? String(matchChartLeadId) : null }),
     [matchChartOnNow, matchChartLeadId],
@@ -2245,6 +2245,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (!chooseMainChart(board, defaultChartWidgetRef.current, key) || typeof setPrefMerged !== 'function') return false
     // merged onto the list as it stands when the write lands: another tab may have chosen for another layout
     setPrefMerged('charts_default_chart_widget', (current) => chooseMainChart(board, current, key))
+    // the board's widgets follow the chart just chosen, not one the board was pinned to before ("Match the chart")
+    setLayout(prev => {
+      if (!matchChartOn(prev) || prev.matchChart?.chartId == null) return prev
+      const next = { ...prev, matchChart: { on: true, chartId: null } }
+      scheduleSave(next)
+      return next
+    })
     return true
   }
   // ⭐ (owner 2026-12-19) every surface that draws "my chart" (a popup over this page included) writes
@@ -2398,7 +2405,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       const cur = prev.matchChart || null
       // No chart named (the switch was flipped from a widget's ⚙): keep the one already followed,
       // else pin today's top-left chart so the board doesn't change leads when charts move.
-      const pinned = chartId != null ? String(chartId) : (cur?.chartId ?? (leadChartWidget(prev.widgets, null)?.id ?? null))
+      const pinned = chartId != null ? String(chartId) : (cur?.chartId ?? leadChartId(prev, defaultChartWidgetRef.current))
       // Off is RECORDED ({ on: false }): with the link on by default, a missing record means on.
       const nextMc = on ? { on: true, chartId: pinned != null ? String(pinned) : null } : { on: false }
       if (JSON.stringify(cur) === JSON.stringify(nextMc)) return prev
@@ -2409,8 +2416,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   }, [scheduleSave])
   setMatchChartRef.current = setMatchChart
   const matchChartLookTheme = useMemo(
-    () => (matchChartOn(layout) ? leadChartLook(layout, mergeChartSettings(prefs.chart_settings)) : null),
-    [layout, prefs.chart_settings],
+    () => (matchChartOn(layout) ? leadChartLook(layout, mergeChartSettings(prefs.chart_settings), prefs.charts_default_chart_widget ?? null) : null),
+    [layout, prefs.chart_settings, prefs.charts_default_chart_widget],
   )
   const matchChartSig = matchChartLookTheme ? JSON.stringify(matchChartLookTheme) : ''
   // Each global look pref is MERGED (setPrefMerged): only the look keys + the app-theme stamp

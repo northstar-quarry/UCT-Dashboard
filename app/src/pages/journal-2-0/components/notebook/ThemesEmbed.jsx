@@ -1,4 +1,5 @@
 import FrozenList from './FrozenList'
+import { useThemesLook } from './useBoardWidgetLook'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
 
 /**
@@ -13,6 +14,7 @@ const PERIOD_LABEL = { '1d': 'Today', '1w': '1W', '1m': '1M', '3m': '3M', '1y': 
 
 export default function ThemesEmbed({ attrs, height = 320 }) {
   const params = attrs?.params || {}
+  const look = useThemesLook()
   const period = PERIOD_LABEL[params.period] || params.period || ''
   return (
     // Wave 8 (8A): a figure named by the embed's own caption -- the same
@@ -23,6 +25,7 @@ export default function ThemesEmbed({ attrs, height = 320 }) {
         subtitle={`${Array.isArray(params.rows) ? params.rows.length : 0} themes`}
         asOf={asOfText(attrs?.capturedAt)}
         rows={params.rows}
+        look={look}
       />
     </div>
   )
