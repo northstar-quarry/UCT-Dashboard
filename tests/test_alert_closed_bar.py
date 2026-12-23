@@ -395,12 +395,47 @@ def test_the_daily_boundary_survives_a_DST_transition():
     assert ev.bar_close_epoch(20261101, "D") - _unix(2026, 11, 1) == 25 * 3600
 
 
-def test_a_monthly_bar_closes_on_the_CALENDAR_month_not_thirty_days():
-    """`+30 days` is wrong for eleven months of twelve, and for February by two."""
-    assert ev.bar_close_epoch(20260201, "M") == _unix(2026, 3, 1)
-    assert ev.bar_close_epoch(20261201, "M") == _unix(2027, 1, 1)
-    assert ev.bar_close_epoch(20260701, "M") == _unix(2026, 8, 1)
-    assert ev.bar_close_epoch(20260401, "W") == _unix(2026, 4, 8)
+def test_a_monthly_bar_closes_with_the_months_last_session():
+    """(2026-12-22) Dated by its 1st, closed when its last session's own daily bar is. ⚰️ It was the next month's 1st: a
+    month that ends on a Friday was judged two days after its last session."""
+    assert ev.bar_close_epoch(20260201, "M") == _unix(2026, 2, 28)      # Fri Feb 27 is the last session
+    assert ev.bar_close_epoch(20260101, "M") == _unix(2026, 1, 31)      # Fri Jan 30
+    assert ev.bar_close_epoch(20260701, "M") == _unix(2026, 8, 1)       # Fri Jul 31
+    assert ev.bar_close_epoch(20261201, "M") == _unix(2027, 1, 1)       # Thu Dec 31
+    for month, last in ((20260201, 20260227), (20260101, 20260130), (20261201, 20261231)):
+        assert ev.bar_close_epoch(month, "M") == ev.bar_close_epoch(last, "D")
+
+
+def test_a_weekly_bar_closes_with_the_weeks_last_session_NOT_SEVEN_DAYS_AFTER_ITS_DATE():
+    """(2026-12-22) The store dates a week by its FRIDAY (production: 373,655 weekly rows since June, every one). ⚰️ Seven days
+    were added to that, so a weekly alert fired a week after the week it was about."""
+    friday = ev.bar_close_epoch(20260807, "W")
+    assert friday == _unix(2026, 8, 8) == ev.bar_close_epoch(20260807, "D")
+    bars = [{"t": 20260731}, {"t": 20260807}, {"t": 20260814}]
+    assert ev.closed_bar_index(bars, "W", _unix(2026, 8, 14, 18, 30)) == 1      # Friday evening: this week still prints
+    assert ev.closed_bar_index(bars, "W", _unix(2026, 8, 15, 0, 1)) == 2
+    # decided by the week the date is IN: a week dated by its Monday, or any day of it, closes at the same instant
+    assert {ev.bar_close_epoch(t, "W") for t in (20260803, 20260805, 20260807, "2026-08-09")} == {friday}
+
+
+def test_a_HOLIDAY_FRIDAY_ends_the_week_on_thursday():
+    """Good Friday (2026-04-03) and Christmas Day 2026: dated by the holiday Friday, ended by Thursday's session."""
+    assert ev.bar_close_epoch(20260403, "W") == _unix(2026, 4, 3) == ev.bar_close_epoch(20260402, "D")
+    assert ev.bar_close_epoch(20261225, "W") == _unix(2026, 12, 25)
+    bars = [{"t": 20260327}, {"t": 20260403}]
+    assert ev.closed_bar_index(bars, "W", _unix(2026, 4, 2, 18, 30)) == 0
+    assert ev.closed_bar_index(bars, "W", _unix(2026, 4, 3, 0, 1)) == 1
+    # a holiday inside the week changes nothing: Labor Day's week still ends on its Friday
+    assert ev.bar_close_epoch(20260911, "W") == _unix(2026, 9, 12)
+
+
+def test_a_symbol_that_trades_every_day_closes_its_week_after_sunday():
+    """BTC's weekly row, dated Friday, still moves on Saturday and Sunday: judged earlier it would repaint."""
+    assert ev.bar_close_epoch(20260807, "W", "BTC") == _unix(2026, 8, 10)
+    assert ev.bar_close_epoch(20260101, "M", "ETH") == _unix(2026, 2, 1)
+    bars = [{"t": 20260731}, {"t": 20260807}]
+    sunday = _unix(2026, 8, 9, 12, 0)
+    assert (ev.closed_bar_index(bars, "W", sunday, "BTC"), ev.closed_bar_index(bars, "W", sunday, "SPY")) == (0, 1)
 
 
 def test_an_unresolvable_encoding_is_never_assumed_closed():
