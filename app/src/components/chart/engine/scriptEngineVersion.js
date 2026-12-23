@@ -805,8 +805,9 @@
  *  found, not the chart's bars; and `fill(plot(a), plot(b))` on a line of its own lost both plots and the fill, `fill(plot1 = …)` the fill.
  *  (E) Served: a pivot with no bars on one side or with named counts, a list in a record's field called as a statement, drawings in nested
  *  arms of `?:`, records and drawings out of a `switch` or an `if`, records read through a parameter without a type, a global's past in a
- *  function's loop, writes after a comma. A choice on a line of its own runs only as the last line of an `if` block. Read on TradingView:
- *  hist-check-80 to 82, 100 to 109 and 130. Rails: runtime/__tests__/{colourReadings,colourKinds,smallGapsReadings}.test.js,
+ *  function's loop, writes after a comma. (F) Up to v5 a crossing is `na` on a bar where a side is missing, and from the listing
+ *  `false` on the first bar that knows both. A choice on a line of its own runs only as the last line of an `if` block. Read on TradingView:
+ *  hist-check-80 to 82, 100 to 109, 130, 131, 207, 213 and 214. Rails: runtime/__tests__/{colourReadings,colourKinds,smallGapsReadings}.test.js,
  *  ast/colourOfNa.test.js; mutants ci/mutants/{colours,small-gaps}.json. */
 export const SCRIPT_ENGINE_VERSION = 144
 
