@@ -20,8 +20,7 @@
    "src/components/DeletionBanner.jsx",
    "src/components/DeskUsageReporter.jsx",
    "src/components/PhoneAppUpdate.jsx",
-   "src/lib/recovery.js",
-   "src/components/ResumeRevalidate.jsx"
+   "src/lib/recovery.js"
   ],
   "baseline_gz": 66396,
   "max_gz": 69715,

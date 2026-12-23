@@ -1,5 +1,5 @@
 // app/src/components/ResumeRevalidate.jsx — the return-to-the-app refresh (lib/resumeRevalidate.js), on the touch tier and
-// inside the phone app. Mounted lazily by Layout, so the entry pays nothing; renders nothing.
+// inside the phone app. Rides the lazy MemberSync leaf (signed in only), so the entry pays nothing; renders nothing.
 //
 // A desktop browser is left out on purpose: there a window regains focus all day, and focus revalidation is off app-wide
 // for exactly that storm (App.jsx SWR_CONFIG). The desktop app has its own return path (MemberSync, deskVisibility).
