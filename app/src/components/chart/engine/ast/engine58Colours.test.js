@@ -269,7 +269,7 @@ describe('C3 — an unread author colour is never drawn in the sheet gold', () =
     const q = presOf('//@version=5\nindicator("t")\nc = close > open ? color.new(color.teal, 50) : color.red\nplot(close, color = color.new(c, 0))\n')
     expect(q.colorUp).toBe('#00897B')
     expect(q.opacity).toBeUndefined()
-    // ⭐ ENGINE 143 — an N-way chain with an `na` leaf paints that leaf BLACK at the transparency (`hist-check-104`: `bgcolor(color.new(cut,
+    // ⭐ ENGINE 144 — an N-way chain with an `na` leaf paints that leaf BLACK at the transparency (`hist-check-104`: `bgcolor(color.new(cut,
     // 50))` reads 0x80000000 on every bar `cut` is `na`). ⚰️ It was pinned as "the leaf stays absent", which no capture showed.
     const r = presOf('//@version=5\nindicator("t")\nc = close > open ? color.teal : close < open ? color.red : na\nplot(close, color = color.new(c, 60))\n')
     expect(r.colorPalette).toEqual(['#00897B', '#FF5252', '#000000'])

@@ -101,7 +101,7 @@ bgcolor(close > open ? color.green : na, transp = 90)
 })
 
 describe('RT6 — what an `na` operand makes, as TradingView answers it', () => {
-  // ⭐ ENGINE 143 — `hist-check-100` (a4-a7), `-102` (b3, b4) and `-104`. ⚰️ Each was pinned as `na`, which no capture showed.
+  // ⭐ ENGINE 144 — `hist-check-100` (a4-a7), `-102` (b3, b4) and `-104`. ⚰️ Each was pinned as `na`, which no capture showed.
   it('`color.new(na, t)` is black at `t`, `color.new(c, na)` is `c` at 100, a `na` channel is 0', () => {
     expect(COLOUR_FNS['color.new'].fn([NaN, 40])).toBe(hexToPacked('#000000', 40))
     expect(COLOUR_FNS['color.new'].fn([hexToPacked('#ff0000'), NaN])).toBe(hexToPacked('#ff0000', 100))
