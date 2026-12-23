@@ -12,6 +12,7 @@ import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
 import CompassAssistButton from '../voice/CompassAssistButton'
 import UIcon from '../ui/UIcon'
+import haptics from './haptics'
 import styles from './TickerHubSheet.module.css'
 import Input from '../ui/Input'
 import Select from '../ui/Select'
@@ -142,6 +143,7 @@ function TickerHubBody({ sym, onClose }) {
     const refused = alertRefusal(await createAlert(sym, p, alertDir))
     setAlertRefused(refused)
     if (refused) return
+    haptics.success()  // Lane AL (round 3, #3): a saved alert is felt, as in the phone alert sheet
     setAlertPrice('')
     setAlertOpen(false)
   }

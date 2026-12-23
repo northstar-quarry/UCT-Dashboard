@@ -86,7 +86,8 @@ def test_bar_open_instant_reads_a_date_before_1990_and_keeps_the_number_floor():
     # before the epoch too (KO's weekly store reaches 1962)
     assert ic.bar_open_instant("1962-01-05", "D") == -252063000.0
     # the NUMBER door keeps its floor
-    assert ic.bar_open_instant(20250101, "D") is None
+    assert ic.bar_open_instant(20250102, "D") == ic.bar_open_instant("2025-01-02", "D")  # a date, not a second
+    assert ic.bar_open_instant(20250102, "60") is None
     assert ic.bar_open_instant(31788000, "D") is None
     # New York local mean time: unreadable through Sunday 1883-11-18, read from the 19th
     assert ic.bar_open_instant("1883-11-17", "D") is None

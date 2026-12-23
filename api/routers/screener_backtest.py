@@ -1006,6 +1006,8 @@ def _run_engine(tree: dict, symbols: list[str], *, start: int, end: int,
     # engine 78 (#1858) -- a Pine document's replay compares within TradingView's epsilon
     if pine_compare:
         opts = dict(opts or {}, **pine_compare)
+    # (2026-12-23) ⚰️ a screen on `month` or `dayofweek` was never told these are daily bars: blank, so "no" on every one
+    opts = dict(opts or {}, **ast_interpret.timeframe_opts_for(tree, tf)) or None
     # W5-T15 -- ONE engine call for both: a runtime replay differs only in WHERE the column
     # comes from (the service, through `_RuntimeReplay`) and the lead it is charged
     replay = _RuntimeReplay(runtime, symbols, tf, read_bars, want) if runtime is not None else None

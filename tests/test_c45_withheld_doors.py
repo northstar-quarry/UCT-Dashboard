@@ -117,14 +117,11 @@ def test_the_offset_node_this_file_writes_is_a_canonical_one():
 
 
 @pytest.mark.parametrize("tree,alert,sweep", [
-    (WEEK, ("time-anchor:not-daily",), ("time-clock:unreadable",)),
-    (WEEK_CHANGED, ("time-anchor:not-daily",), ("time-clock:unreadable",)),
-    (WEEK_CLOSE, ("time-close:not-daily",), ("time-clock:unreadable",)),
-    # C49 (d90da574b1, 2026-10-01): `time(<period>)` reads the vendor's session calendar, so
-    # the bar's OWN time needs a readable clock like an anchor does; the probe bars give none,
-    # and `test_the_question_agrees_with_what_interpret_does_on_the_same_bars` holds the sweep
-    # withholding it to what interpret computes on those bars.
-    (OWN_TIME, ("time-own:chart-unwitnessed",), ("time-clock:unreadable",)),
+    # (2026-12-23) the sweep's store dates are dates, so its clock reads; with no timeframe and no bars nothing can
+    (WEEK, ("time-anchor:not-daily",), ()),
+    (WEEK_CHANGED, ("time-anchor:not-daily",), ()),
+    (WEEK_CLOSE, ("time-close:not-daily",), ()),
+    (OWN_TIME, ("time-own:chart-unwitnessed",), ()),
     (ABOVE_AVERAGE, (), ()),
     (CLOSE, (), ()),
 ])
@@ -191,7 +188,8 @@ def _reads_chart_clock(tree) -> bool:
 
 def test_the_question_is_not_vacuous_and_can_answer_no():
     cases = [ANCHOR[n]["ast"] for n in ANCHOR]
-    sweep = [ai.whole_series_withheld(t, ai.DATE_KEYED_PROBE_BARS, opts={"tf": "D"}) for t in cases]
+    blank = [dict(b, t=i + 1) for i, b in enumerate(ai.DATE_KEYED_PROBE_BARS)]      # bars that hold no time
+    sweep = [ai.whole_series_withheld(t, blank, opts={"tf": "D"}) for t in cases]
     alert = [ai.whole_series_withheld(t, []) for t in cases]
     assert sum(1 for c in sweep if c) >= 40 and sum(1 for c in sweep if not c) >= 5
     # ⚠️ OVER THE TREES THAT READ A CLOCK. C49 (53e817beaf) added `request.security` cases to
@@ -224,11 +222,15 @@ def test_the_probe_bars_are_the_sweeps_shape():
 
 
 def test_CONTROL_before_the_gate_the_sweep_answered_no_number_on_every_bar():
-    """What the member's scan did every night: computed, and answered nothing."""
+    """What the member's scan did every night: computed, and answered nothing. (2026-12-23) A new week is read now: the
+    first session of each, on the store's own dates."""
     tree = op("!=", WEEK_CHANGED, num(0))
-    column = ai.interpret(tree, date_bars(), {}, opts={"tf": scan_definition.SWEEP_TF})
-    assert column == [None] * 320
-    # ...and a Pine document's `bar_index % 3 == 0`, once the sweep is told what it means
+    bars = date_bars()
+    column = ai.interpret(tree, bars, {}, opts={"tf": scan_definition.SWEEP_TF})
+    assert column[0] is None and sum(column[1:]) == 64                    # 320 weekdays from Tue 2024-01-02
+    monday = [i for i, b in enumerate(bars) if __import__("datetime").datetime.strptime(str(b["t"]), "%Y%m%d").weekday() == 0]
+    assert [i for i, v in enumerate(column) if v] == monday
+    # a Pine document's `bar_index % 3 == 0`, once the sweep is told what it means
     column = ai.interpret(INDEX_MOD, date_bars(), {}, opts=_sweep_opts(definition(INDEX_MOD, meta=PINE)))
     assert column == [None] * 320
     # ⚰️ before C45 the sweep read the window's own count: a confident 0/1 that is
@@ -236,13 +238,16 @@ def test_CONTROL_before_the_gate_the_sweep_answered_no_number_on_every_bar():
     assert ai.interpret(INDEX_MOD, date_bars(), {}, opts={"tf": "D"})[:4] == [1.0, 0.0, 0.0, 1.0]
 
 
-def test_assert_scannable_refuses_a_period_clock_by_name():
-    tree = op("!=", WEEK_CHANGED, num(0))
-    with pytest.raises(scan_definition.ScanRefused) as exc:
-        scan_definition.assert_scannable(definition(tree))
-    assert exc.value.gate == "withheld"
-    assert "time-clock:unreadable" in str(exc.value)
-    assert "carry a date and no clock" in str(exc.value)
+def test_assert_scannable_admits_a_period_clock_and_the_day_of_the_week():
+    assert scan_definition.assert_scannable(definition(op("!=", WEEK_CHANGED, num(0))))["yields"] == "bool"
+    # ⚰️ admitted before too, and answered "no" for every stock: the date was blank and `blank >= 1` is 0
+    month = op(">=", {"type": "series", "name": "month"}, num(1))
+    friday = op("==", {"type": "series", "name": "dayofweek"}, num(6))
+    for tree in (month, friday):
+        assert scan_definition.assert_scannable(definition(tree))["yields"] == "bool"
+    bars = date_bars(20)
+    assert ai.interpret(month, bars, {}, opts={"tf": "D"}) == [1.0] * 20
+    assert [b["t"] for b, v in zip(bars, ai.interpret(friday, bars, {}, opts={"tf": "D"})) if v] == [20240105, 20240112, 20240119, 20240126]
 
 
 def test_assert_scannable_refuses_a_pine_documents_absolute_bar_index_by_name():
@@ -325,13 +330,17 @@ def _doc(tree, meta=None) -> dict:
             "plots": [{"key": "value"}]}
 
 
-def test_the_alert_door_refuses_a_period_clock_by_name():
-    with pytest.raises(aus.AdmissionRefused) as exc:
-        aus._make_value_fn("u_c45c45c45c45", "value", _doc(WEEK_CHANGED))
-    assert exc.value.gate == "withheld"
-    assert aus.REFUSAL_FRAGMENTS["withheld"] in str(exc.value)
-    assert "time-anchor:not-daily" in str(exc.value)
-    assert "would arm and never fire" in str(exc.value)
+def test_the_alert_door_reads_a_period_clock_on_the_alerts_own_timeframe():
+    """(2026-12-23) admitted, and asked on the alert's bars: a daily one answers, a 30-minute one is refused by name."""
+    fn = aus._make_value_fn("u_c45c45c45c45", "value", _doc(op("!=", WEEK_CHANGED, num(0))))
+    bars = date_bars(60)
+    assert fn.withheld(bars, {}, "D", "SPY") is None and fn.daily_why(bars, {}, "D", "SPY") is None
+    assert aus.call_series(fn.column, bars, {}, tf="D", sym="SPY") == ai.interpret(
+        op("!=", WEEK_CHANGED, num(0)), bars, {}, opts={"tf": "D"})
+    half_hours = [dict(b, t=1704205800 + 1800 * i) for i, b in enumerate(bars)]
+    code, why = fn.daily_why(half_hours, {}, "30", "SPY")
+    assert code == "time-anchor:not-daily" and "cannot be read on this alert's bars" in why
+    assert "time-anchor:not-daily" in fn.withheld(half_hours, {}, "30", "SPY")
 
 
 def test_the_alert_door_refuses_a_pine_documents_bar_index_and_admits_the_typed_one():
@@ -375,7 +384,7 @@ def test_one_withheld_plot_does_not_take_its_siblings_down(monkeypatch):
     monkeypatch.setattr(aus, "_gate_requirements", lambda r, d: None)
     monkeypatch.setattr(aus, "_gate_repaint", lambda r, d: None)
     monkeypatch.setattr(aus, "_gate_budget", lambda d, i: None)
-    monkeypatch.setattr(aus, "_gate_cross_lane", lambda d, i, bars: {"compared": 1, "rel_tol": 1e-9})
+    monkeypatch.setattr(aus, "_gate_cross_lane", lambda d, i, bars, tf=None: {"compared": 1, "rel_tol": 1e-9})
     aus.forget()
     try:
         admitted = aus.admit_user_definition("user-c45", "u_c45c45c45c45", bars=date_bars(40))
@@ -403,7 +412,7 @@ def test_an_admission_with_nothing_withheld_returns_the_shape_it_always_did(monk
     monkeypatch.setattr(aus, "_gate_requirements", lambda r, d: None)
     monkeypatch.setattr(aus, "_gate_repaint", lambda r, d: None)
     monkeypatch.setattr(aus, "_gate_budget", lambda d, i: None)
-    monkeypatch.setattr(aus, "_gate_cross_lane", lambda d, i, bars: {"compared": 1, "rel_tol": 1e-9})
+    monkeypatch.setattr(aus, "_gate_cross_lane", lambda d, i, bars, tf=None: {"compared": 1, "rel_tol": 1e-9})
     aus.forget()
     try:
         admitted = aus.admit_user_definition("user-c45", "u_c45c45c45c45", bars=date_bars(40))

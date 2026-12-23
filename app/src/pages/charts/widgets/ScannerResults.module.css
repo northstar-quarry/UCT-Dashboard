@@ -124,6 +124,8 @@
   white-space: nowrap;
   overflow: hidden;
 }
+/* the coverage receipt under it lines up with the count, not with the widget's edge */
+.scanFooter + div { padding: 0 16px 6px; }
 /* Count uses the widget's Text Color (same var + font as the row data). */
 .scanCount { font-weight: 600; color: var(--wl-sym, var(--text-bright)); flex: 0 0 auto; }
 .scanUpdated { overflow: hidden; text-overflow: ellipsis; }
