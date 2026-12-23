@@ -6,6 +6,7 @@ import { isHiddenDeskKey } from '../deskKeyGate'
 import ChartPane from '../../../components/chart/pane/ChartPane'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
 import { useWorkspace } from '../WorkspaceContext'
+import { HostWidgetsContext } from '../hostWidgets'
 import { BoardChartsContext } from '../boardCharts'
 import { ChartHostOverlayContext } from './chartHostOverlay'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
@@ -174,6 +175,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const navigate = useNavigate()
   // T3 integrated header: non-null only for a single chart on the /charts board grid.
   const widgetChrome = useContext(WidgetChromeContext)
+  const host = useContext(HostWidgetsContext)   // a page's own widget types, in "Add widget" too; null on /charts
   const { createAlert } = useWatchlistAlerts()
   // Imperative handle on the pane: the right-click menu opens its settings
   // modal, and the leverage picker routes its symbol change through it so the
@@ -1553,14 +1555,14 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 <button type="button" className={styles.chartCtxItem} onClick={() => setCtxSub(null)}>‹ Back</button>
                 <div className={styles.menuDivider} />
                 <div style={{ maxHeight: Math.max(160, window.innerHeight - ctxMenu.y - 16), overflowY: 'auto' }}>
-                  {ADD_WIDGET_TYPES.map(t => (
+                  {(host?.tabTypes || ADD_WIDGET_TYPES).map(t => (
                     <button
                       key={t}
                       type="button"
                       className={styles.chartCtxItem}
                       onClick={() => { floatNewWidget?.(t, { x: ctxMenu.rawX, y: ctxMenu.rawY }); closeCtx() }}
                     >
-                      <UIcon name={catalogMeta(t).icon} size={14} className={styles.chartCtxIcon} />{ADD_WIDGET_LABELS[t] || t}
+                      <UIcon name={host?.types[t]?.icon || catalogMeta(t).icon} size={14} className={styles.chartCtxIcon} />{ADD_WIDGET_LABELS[t] || host?.types[t]?.label || t}
                     </button>
                   ))}
                 </div>
@@ -1720,9 +1722,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                   )}
                 </div>
                 <div className={styles.chartCtxLabel} aria-hidden="true">Add</div>
-                <button type="button" className={styles.chartCtxItem} data-menu-id="add-widget" onClick={() => setCtxSub('add')}>
-                  <UIcon name="plus" size={14} className={styles.chartCtxIcon} />Add widget<span className={styles.chartCtxCaret} aria-hidden="true">▸</span>
-                </button>
+                {/* a page with a fixed set of widgets (the breadth drill) has no board to add to: no row there */}
+                {floatNewWidget !== null && (
+                  <button type="button" className={styles.chartCtxItem} data-menu-id="add-widget" onClick={() => setCtxSub('add')}>
+                    <UIcon name="plus" size={14} className={styles.chartCtxIcon} />Add widget<span className={styles.chartCtxCaret} aria-hidden="true">▸</span>
+                  </button>
+                )}
                 {/* /charts integrated header has no New-chart-tab button (owner 11-11) — the
                     door lives here instead, so chart tabs stay creatable. Once a tab exists
                     the tab strip's own + takes over, exactly as before. */}

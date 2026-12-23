@@ -29,6 +29,7 @@ import { SAVED_SCREEN_PARAM } from '../shell/useScreenSpec'
 import useDescribe from '../focus/useDescribe'
 import '../focus/FocusMenus.module.css'
 import { backFromBuilder, clearArrivalFromAddress, handToBuilder, readArrival, savedScreen } from './arrival'
+import { themeAllChartWidgets } from '../../../components/chart/chartThemes'
 import { boardColors, dress, undress, withValues } from './boardColors'
 import BoardTabs from './BoardTabs'
 import { MAX_WIDGETS, inOrder, roomFor } from './boardModel'
@@ -41,6 +42,7 @@ import { ScreenerBoardContext, WAITING, createScreenBus, readOnlyBus, useBus, us
 import ScreenerBoard, { BoardWidget } from './ScreenerBoard'
 import { SCREENER_HOST } from './screenerWidgets'
 import useActs from './useActs'
+import useKeptSymbols, { SYMBOLS } from './useKeptSymbols'
 import useScreenerWorkspace from './useScreenerWorkspace'
 import { AddWidgetMenu, LayoutsMenu, ToolsMenu } from './WorkspaceMenus'
 import { RESULTS, TYPES, typeMeta, typeName } from './widgetTypes'
@@ -55,6 +57,7 @@ const FormulaDoor = lazy(() => import('./FormulaDoor'))
 const SHOT_EXCLUDE = [styles.rzHandle, styles.rzPlaceholder]
 const NO_CHROME = Object.freeze({})
 const NO_ROOM = 'There is no room left on this board for that widget. Close or shrink one first.'
+const WINDOW_BLOCKED = 'Your browser blocked the pop-out window. Allow pop-ups for this site, then try again.'
 const UNSAVED = {
   'too-big': 'These boards are too big to save. Remove a widget or a board.',
   unread: 'Your boards could not be read, so changes here are not saved.',
@@ -118,9 +121,14 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const widgetCanvasByType = useMemo(() => ({ ...NO_CHROME, chart: chartTypeCanvasEntry(prefs?.chart_settings, chartsTheme) }), [prefs?.chart_settings, chartsTheme])
   const drill = useDrillWorkspace({ chartsTheme, widgetCanvasByType, widgetCanvasById })
   const matching = settings.match !== false
+  const doors = useActs({
+    floatNewWidget: type => addWidget(type),
+    // Main charts share the look of the /charts chart, so one of them writes it for all; a chart in a tab has its own.
+    applyThemeToAllCharts: theme => themeAllChartWidgets(widgets, theme, mainSettings).widgets.forEach((w, i) => { if (w !== widgets[i]) acts.onReplace(w.id, w) }),
+  })
   const live = useMemo(() => withValues(drill, {
-    matchChart: { on: matching, chartId: null }, setMatchChart: on => api.setSetting('match', on ? undefined : false),
-  }), [drill, matching, api])
+    ...doors, matchChart: { on: matching, chartId: null }, setMatchChart: on => api.setSetting('match', on ? undefined : false),
+  }), [drill, doors, matching, api])
 
   // ── what the widgets share ──
   const [bus] = useState(createScreenBus)
@@ -135,6 +143,10 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
     return () => { here = false }
   }, [wait])
   const mainList = arrangementOf(board.widgets).lists[0] || null
+  const keepSymbols = useCallback(kept => api.setSetting(SYMBOLS, kept), [api])
+  useKeptSymbols({ store: drill.groupSymsStore, setGroupSym: drill.setGroupSym, bus, boards, board, saved: settings[SYMBOLS], waiting, keep: keepSymbols })
+  // A widget added joins the list in use, so it is about the stock being looked at.
+  const colorInUse = () => bus.get(bus.main())?.color
   const newResults = (color, opts = null) => ({ color: /^[A-H]$/.test(color) ? color : 'A', opts: { rows: 'line', nth: arrangementOf(board.widgets).lists.length, ...(opts || {}) } })
   const shared = useActs({
     visitFor: id => (arrival && id === mainList ? (arrival.wait ? WAITING : arrival) : null),
@@ -165,7 +177,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
     onColor: (id, color) => api.setWidget(id, { color }),
     onOpts: (id, opts) => { const w = stored(id); if (w) api.setOpts(id, w.type === 'chart' ? splitOpts(opts) : undress(w, { ...w, opts }, colors).opts) },
     onReplace: (id, next) => { if (next) api.replaceWidget(id, undress(stored(id), next.type === 'chart' ? { ...next, opts: splitOpts(next.opts) } : next, colors)) },
-    onPopOut: id => setAway(a => (a.includes(id) ? a : [...a, id])),
+    onPopOut: id => { setNote(null); setAway(a => (a.includes(id) ? a : [...a, id])) },
   })
 
   // ── Widget settings: the Charts page's own window ──
@@ -209,7 +221,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
     if (made) { before.current = null; bus.use(made.id) }
   }, [bus, board.widgets])
   const addWidget = (type, opts = null) => {
-    const extra = type === RESULTS ? newResults('A', opts) : undefined
+    const extra = type === RESULTS ? newResults(colorInUse(), opts) : { color: colorInUse() }
     const room = roomFor(board.widgets, type, TYPES)
     setNote(null)
     setRefused(room ? null : board.widgets)
@@ -262,7 +274,11 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                     ['book', 'Methodology', () => setSheet('methodology')],
                     ['library', 'Structure library', () => setSheet('library')],
                   ]} />
-                  <span className={styles.tbSpacer}>{(UNSAVED[save] || refusal || note) && <span className={css.said} role="status">{UNSAVED[save] || refusal || note}</span>}</span>
+                  <span className={styles.tbSpacer}>{(save === 'failed' || UNSAVED[save] || refusal || note) && (
+                    <span className={css.said} role="status">
+                      {save === 'failed' ? <button type="button" className={styles.tbStateSave} onClick={api.saveNow}>Couldn’t save — retry</button> : UNSAVED[save] || refusal || note}
+                    </span>
+                  )}</span>
                   <WorkspaceShotButton getBoard={() => body} layoutName={board.name} excludeClasses={SHOT_EXCLUDE} />
                   <button type="button" className={styles.tbIcon} aria-pressed={merged} aria-label={merged ? 'Unmerge Widgets' : 'Merge Widgets'}
                     title={merged ? 'Unmerge widgets: unlock the board and restore widget borders' : 'Merge widgets: lock the board in place, remove all borders, and blend every widget together'}
@@ -279,7 +295,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                   </div>
                 </div>
                 {!waiting && widgets.filter(w => away.includes(w.id)).map(w => (
-                  <PopoutWindow key={w.id} title={`UCT — ${typeName(w.type)}`} width={900} height={700} onClose={() => back(w.id)} onBlocked={() => back(w.id)}>
+                  <PopoutWindow key={w.id} title={`UCT — ${typeName(w.type)}`} width={900} height={700} onClose={() => back(w.id)} onBlocked={() => { back(w.id); setNote(WINDOW_BLOCKED) }}>
                     <PopoutShell theme={chartsTheme}><BoardWidget widget={w} acts={acts} merged={false} /></PopoutShell>
                   </PopoutWindow>
                 ))}

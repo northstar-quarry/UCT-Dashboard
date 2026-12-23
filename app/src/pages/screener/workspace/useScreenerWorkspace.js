@@ -33,7 +33,7 @@ export default function useScreenerWorkspace(tier = null) {
   const [state, setState] = useState(() => read(ready ? prefs : null))
   const [undoCount, setUndoCount] = useState(0)
   const [answered, setAnswered] = useState(ready)
-  // 'saved' | 'saving' | 'too-big' | 'unread' (the preferences could not be read, so nothing is saved)
+  // 'saved' | 'saving' | 'failed' | 'too-big' | 'unread' (the preferences could not be read, so nothing is saved)
   const [save, setSave] = useState('saved')
   const stateRef = useRef(state)
   const undoRef = useRef([])
@@ -41,6 +41,7 @@ export default function useScreenerWorkspace(tier = null) {
   const timer = useRef(null)
   const dirty = useRef(false)
   const writeRef = useRef(null)
+  const writes = useRef(0)
   useEffect(() => {
     writeRef.current = () => {
       // `hydrated` is never set when the read failed, so this one guard covers both.
@@ -49,9 +50,15 @@ export default function useScreenerWorkspace(tier = null) {
       if (out === null) { setSave('too-big'); return }
       dirty.current = false
       // Two calls with the key written out, so the server's preference-key rail can read both.
-      if (tablet) setPref(WORKSPACE_PREF_TABLET, out)
-      else setPref(WORKSPACE_PREF, out)
-      setSave('saved')
+      const sent = tablet ? setPref(WORKSPACE_PREF_TABLET, out) : setPref(WORKSPACE_PREF, out)
+      const mine = ++writes.current
+      // Said as saved only when the server has it. A later write holds everything an earlier one did, so the
+      // last one answers for both; a change still waiting for its turn keeps "saving".
+      const answer = ok => {
+        if (mine !== writes.current) return
+        if (!ok) { dirty.current = true; setSave('failed') } else if (!dirty.current) setSave('saved')
+      }
+      Promise.resolve(sent).then(ok => answer(ok !== false), () => answer(false))
     }
   })
   const arm = useCallback(() => {
@@ -138,6 +145,7 @@ export default function useScreenerWorkspace(tier = null) {
     clearBoard: id => apply(model.clearBoard, [id]),
     setSetting: (key, value) => apply(model.setSetting, [key, value], false),
     undo,
+    saveNow: () => { setSave('saving'); clearTimeout(timer.current); writeRef.current?.() },
   }), [apply, undo, ctx])
 
   const workspace = useMemo(() => ({ ...state, board: model.currentBoard(state), canUndo: undoCount > 0, save: readFailed ? 'unread' : save,

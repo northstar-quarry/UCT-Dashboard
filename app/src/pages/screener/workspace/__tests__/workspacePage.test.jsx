@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 vi.mock('../../../charts/widgets/ChartWidget', async () => {
   const { useWorkspace } = await import('../../../charts/WorkspaceContext')
   return { default: function Chart({ color, opts, onOptsChange }) {
-    const { groupSyms, setGroupSym } = useWorkspace()
+    const { groupSyms, setGroupSym, floatNewWidget, applyThemeToAllCharts } = useWorkspace()
     return (
       <div data-testid={`chart-${color}`} data-sym={groupSyms[color] || ''}>
         <button onClick={() => setGroupSym(color, 'TSLA')}>type TSLA on {color}</button>
         <button onClick={() => onOptsChange({ ...opts, tf: 'W' })}>weekly {color}</button>
         <button onClick={() => onOptsChange({ ...opts, settings: { ...opts.settings, background: 'edited' } })}>recolour {color}</button>
+        <button onClick={() => floatNewWidget('themes', { x: 1, y: 1 })}>add beside {color}</button>
+        <button onClick={() => applyThemeToAllCharts(CHART_THEME_BY_ID.graphite)}>graphite everywhere {color}</button>
         <i data-testid={`bg-${color}`}>{opts?.settings?.background}</i>
       </div>
     )
@@ -24,6 +26,7 @@ vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices
 vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
 vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {} }))
 import ScreenerWorkspace from '../ScreenerWorkspace'
+import { CHART_THEME_BY_ID } from '../../../../components/chart/chartThemes'
 import { AuthContext } from '../../../../context/AuthContext'
 import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
 import { __resetCountCache } from '../../focus/useLazyCounts'
@@ -113,6 +116,17 @@ describe('a list and the widgets on its colour', () => {
     fireEvent.click(other)
     await waitFor(() => expect(sym()).toBe('MU'))
     expect(widget('w-y')).toHaveTextContent('MU Inc') // and the reasons are that list's now
+  })
+  test('a stock typed where no list leads is there again after a reload', async () => {
+    net.prefs = board([W('w-r', RESULTS, 0, 0, 8, 20, 'A', keep(ONE)), W('w-b', 'chart', 8, 0, 8, 20, 'B'), W('w-n', 'chart', 16, 0, 8, 20, 'N')])
+    const first = open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(screen.getByText('type TSLA on B'))
+    fireEvent.click(screen.getByText('type TSLA on N:w-n'))
+    await waitFor(() => expect(prefPosts(WORKSPACE_PREF).at(-1)?.settings.symbols).toEqual({ B: 'TSLA', 'N:w-n': 'TSLA' }), { timeout: 3000 })
+    first.unmount()
+    open()
+    await waitFor(() => expect([screen.getByTestId('chart-B').dataset.sym, screen.getByTestId('chart-N:w-n').dataset.sym]).toEqual(['TSLA', 'TSLA']))
   })
   test('another colour is left alone', async () => {
     net.prefs = board([W('w-1', RESULTS, 0, 0, 6, 20, 'A', keep(ONE)), W('w-a', 'chart', 6, 0, 6, 20), W('w-2', RESULTS, 12, 0, 6, 20, 'B', keep(TWO)), W('w-b', 'chart', 18, 0, 6, 20, 'B')])
@@ -204,7 +218,38 @@ describe('the board', () => {
     await act(async () => { fireEvent.click(inWidget('w-y').getByRole('button', { name: 'Pop out widget' })) })
     expect(window.open).toHaveBeenCalled()
     await waitFor(() => expect(widget('w-y')).not.toBeNull())
+    expect(screen.getByText(/Your browser blocked the pop-out window/)).toBeInTheDocument()
     window.open = was
+  })
+  test('"All charts" gives the theme to the Charts chart and to a chart in a tab here', async () => {
+    net.prefs = board([W('w-c', 'chart', 0, 0, 12, 20, 'A', { chartTabs: [{ id: 't1', sym: 'QQQ', settings: { background: 'tab' } }] }), W('w-r', RESULTS, 12, 0, 12, 20, 'A', keep(ONE))])
+    onCharts(); open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(screen.getByText('graphite everywhere A'))
+    await waitFor(() => expect(chartsWrites().at(-1)?.key).toBe('charts_workspace_layout'), { timeout: 3000 })
+    const look = JSON.parse(chartsWrites().at(-1).value).widgets[0].opts.settings.background
+    expect(look).not.toBe('mine')
+    expect((await saved())[0].opts.chartTabs[0].settings.background).toBe(look)
+    expect(savedWidgets()[0].opts.settings).toBeUndefined()
+  })
+  test('a widget added from a chart joins the colour of the list in use', async () => {
+    net.prefs = board([W('w-c', 'chart', 0, 0, 12, 10, 'B'), W('w-r', RESULTS, 0, 10, 12, 10, 'B', keep(ONE))])
+    open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(screen.getByText('add beside B'))
+    await waitFor(() => expect(document.querySelectorAll('[data-widget-id]')).toHaveLength(3))
+    expect((await saved()).at(-1)).toMatchObject({ type: 'themes', color: 'B' })
+  })
+  test('a save that fails is said, and Retry sends it again', async () => {
+    net.saveFails = true
+    open()
+    await rowOf('w-r', 'NVDA')
+    fireEvent.click(screen.getByText('weekly A'))
+    const retry = await screen.findByRole('button', { name: /Couldn.t save/ }, { timeout: 3000 })
+    net.saveFails = false
+    fireEvent.click(retry)
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Couldn.t save/ })).toBeNull(), { timeout: 3000 })
+    expect(JSON.parse(net.prefs[WORKSPACE_PREF]).boards[0].widgets.find(w => w.id === 'w-c').opts).toEqual({ tf: 'W' })
   })
   test('on a merged board nothing can be dragged, and it says how to undo that', async () => {
     net.prefs = board(SIDE, { settings: { merged: true } })
