@@ -6,8 +6,8 @@ import {
   createRoutePrefetcher,
   attachRoutePrefetch,
   rememberModule,
-  idleWarm,
 } from './routePrefetch'
+import { idleWarm } from './lib/idleWarm'
 
 function makeImporters(paths = ['/journal', '/options-flow', '/community', '/charts']) {
   const calls = []
