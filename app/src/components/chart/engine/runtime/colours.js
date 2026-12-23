@@ -300,7 +300,24 @@ function withTransparency(packed, transparency) {
  *  chart's answer, not this run's). ⛔ Its name has a space, so no Pine source can call it. */
 export const COLOUR_COMPARABLE = 'color comparable'
 
+/** ⭐⭐ engine 147 — the internal step a plot's, a band's or a paint's `transp =` takes when it is read from a setting
+ *  (`transp = input(40)`): the run fades the colour itself, so the member's setting is the one drawn (the page could
+ *  only store its default). It is a STYLE transparency: over an OPAQUE colour only (the front end asks for it nowhere
+ *  else), and a bar whose colour is `na` stays undrawn, where `color.new(na, t)` is black. ⛔ Whole and 0 to 100, as a
+ *  written one must be; anything else stops by name. */
+export const COLOUR_STYLE_FADE = 'style transparency'
+
 export const COLOUR_FNS = Object.freeze({
+  [COLOUR_STYLE_FADE]: {
+    args: ['number', 'number'], returns: 'colour', minArgs: 2, maxArgs: 2,
+    fn: (a) => {
+      const t = Number(a[1])
+      if (!Number.isInteger(t) || t < 0 || t > TRANSPARENCY_MAX) {
+        throw new ColourError('a `transp =` that is not a whole number from 0 to 100')
+      }
+      return Number.isNaN(Number(a[0])) ? NaN : withTransparency(a[0], t)
+    },
+  },
   [COLOUR_COMPARABLE]: {
     args: ['number'], returns: 'colour', minArgs: 1, maxArgs: 1,
     fn: (a) => {
@@ -405,7 +422,7 @@ export const COLOUR_FNS = Object.freeze({
   },
 })
 
-export const COLOUR_NAMES = Object.freeze(Object.keys(COLOUR_FNS).filter((n) => n !== COLOUR_COMPARABLE))
+export const COLOUR_NAMES = Object.freeze(Object.keys(COLOUR_FNS).filter((n) => n !== COLOUR_COMPARABLE && n !== COLOUR_STYLE_FADE))
 
 /** Does this builtin PRODUCE a colour? */
 export const producesColour = (name) => (

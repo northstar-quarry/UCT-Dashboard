@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
+import { hexToPacked } from '../colours.js'
 
 const N = 6
 const BARS = Array.from({ length: N }, (_, i) => ({ t: 1700000000 + i * 86400, o: 100, h: 102 + i, l: 98, c: 100 + i, v: 1000 }))
@@ -41,5 +42,62 @@ describe('a `for` bound that reads one field of a record while the body writes a
     const b = build(`${TYPE}cut(Zone k) =>\n    k.upTo := 1\n    0\ncount(Zone k) =>\n    for i = 0 to k.upTo\n        k.hits += cut(k)\n    k.hits\n${MAKE}plot(count(z))\n`)
     expect(b.ok).toBe(false)
     expect(b.refusal.guard).toBe('runtime:loop')
+  })
+})
+
+describe('a `transp =` read from a setting is applied by the run', () => {
+  // A published v4 band: `fill(a, b, color=hullColor, transp=transpSwitch)` over `transpSwitch = input(40)`.
+  const V4 = (body) => `//@version=4\nstudy("t", overlay=true)\ntp = input(40)\nc = close > open ? color.lime : close < 0 ? na : color.red\n${body}`
+  const built = (src, inputs = {}) => {
+    const b = buildRuntimeIr(src, { bars: BARS, inputs, plotColours: true })
+    expect(b.ok, b.ok ? '' : `${b.refusal.guard}: ${b.refusal.message}`).toBe(true)
+    return b
+  }
+  const outs = (b) => {
+    const program = lowerIrProgram(b.ir)
+    return execute(program, { bars: N, series: SERIES, columns: program.columns, confirmed: true, barTimes: BARS.map((x) => x.t) }).outputs
+  }
+  const LIME = (t) => hexToPacked('#00E676', t)
+
+  it('a band: every bar carries the setting, and the page has nothing left to fade', () => {
+    const b = built(V4('p = plot(high)\nq = plot(low)\nfill(p, q, color=c, transp=tp)\n'))
+    const i = b.ir.outputs.findIndex((o) => o.call === 'fill')
+    expect(b.ir.outputs[i].transp).toBe(0)
+    expect(b.ir.outputs[i].fixedColour).toBeUndefined()
+    // bar 0 closes at its open: not above, so red
+    expect(Array.from(outs(b)[i])).toEqual([hexToPacked('#FF5252', 40), ...Array(N - 1).fill(LIME(40))])
+  })
+
+  it('a one-colour band too: its constant is not stored beside the faded one', () => {
+    const b = built(V4('p = plot(high)\nq = plot(low)\nfill(p, q, color=color.lime, transp=tp)\n'))
+    const i = b.ir.outputs.findIndex((o) => o.call === 'fill')
+    expect(b.ir.outputs[i].fixedColour).toBeUndefined()
+    expect(Array.from(outs(b)[i])).toEqual(Array(N).fill(LIME(40)))
+  })
+
+  it('a plot and a background', () => {
+    const b = built(V4('plot(close, color=c, transp=tp)\nbgcolor(c, transp=tp)\n'))
+    const o = outs(b)
+    const plot = b.ir.outputs.find((x) => x.call === 'plot')
+    expect(plot.transp).toBe(0)
+    expect(o[plot.colour.output][3]).toBe(LIME(40))
+    const bg = b.ir.outputs.findIndex((x) => x.call === 'bgcolor')
+    expect(b.ir.outputs[bg].transp).toBe(0)
+    expect(o[bg][3]).toBe(LIME(40))
+  })
+
+  it('a bar whose colour is `na` stays undrawn, where `color.new` would be black', () => {
+    const b = built(V4('d = close > 102 ? color.lime : na\nbgcolor(d, transp=tp)\n'))
+    const i = b.ir.outputs.findIndex((x) => x.call === 'bgcolor')
+    expect(Array.from(outs(b)[i])).toEqual([NaN, NaN, NaN, LIME(40), LIME(40), LIME(40)])
+  })
+
+  it('a colour that may carry its own transparency keeps the named reason, and a written number is untouched', () => {
+    const own = built(V4('d = color.new(color.lime, 20)\nbgcolor(d, transp=tp)\n'))
+    expect(own.ir.outputs.find((x) => x.call === 'bgcolor').transp).toBe('unread')
+    const plain = built(V4('bgcolor(c, transp=60)\n'))
+    const i = plain.ir.outputs.findIndex((x) => x.call === 'bgcolor')
+    expect(plain.ir.outputs[i].transp).toBe(60)
+    expect(outs(plain)[i][3]).toBe(LIME(0))
   })
 })

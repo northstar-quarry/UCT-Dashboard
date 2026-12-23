@@ -2107,6 +2107,7 @@ export function keepAnotherWaySentence(bytes, cap = DOCUMENT_BYTE_BUDGET) {
  * cap is 65,536, and no tree encoding fits (its 149 drawing ops alone are ~60 KB). The door drew it, offered Add, and
  * the store then answered 400 with its own internal sentence: a picture a member could preview and never keep.
  *
+ * (engine 147: untouched where it is whole; see `run-half:size` below for one that lost drawings.)
  * `oversize` rides on such an answer, measured by the store's own count (`storedBytesOf`):
  *   · `saveAs` — with the runtime pane on, the RUNTIME-lane document of the same script (`runtimeLaneDefinition`,
  *     offered as any host refusal is), when that lane builds it and it fits ITS cap: Add saves it, and the pane shows
@@ -2133,6 +2134,9 @@ function withOversizeKeep(answer, { source, id, name, t, no }) {
     // this by a few bytes, and a document that then fails is refused by the store in its own member sentence
     const keepBytes = pyJsonBytes(keep)
     if (keepBytes <= RUNTIME_DOCUMENT_BYTE_BUDGET) {
+      // ⭐ engine 147 — a host picture that lost drawings, whose run half the size alone kept out, is not shown beside a
+      // kept form that draws them all: the preview IS the kept form (camarilla: 45 plots of 45, its bar colours too)
+      if (answer.runHalfDeclined && answer.runHalfDeclined.code === 'run-half:size') return run
       return { ...answer, oversize: { ...base, saveAs: {
         definition: keep, notes: run.notes || [], bytes: keepBytes, lead: keepAnotherWaySentence(bytes),
         budget: keepStepBudgetSentence(),

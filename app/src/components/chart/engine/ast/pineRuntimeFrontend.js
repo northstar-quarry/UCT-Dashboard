@@ -177,7 +177,7 @@ const STRATEGY_OCA_TYPES = Object.freeze({
 
 const ARRAY_READS_ELEMENT = new Set(['array.get', 'array.pop', 'array.shift',
   'array.first', 'array.last', 'array.remove'])
-import { COLOUR_FNS, producesColour, hexToPacked, objectHexToPacked, colourTypedNamesOf, COLOUR_COMPARABLE } from '../runtime/colours.js'
+import { COLOUR_FNS, producesColour, hexToPacked, objectHexToPacked, colourTypedNamesOf, COLOUR_COMPARABLE, COLOUR_STYLE_FADE } from '../runtime/colours.js'
 import { writtenNaColours } from './colourOfNa.js'
 import { THEME_NAMES, packedThemeColour } from '../objectTheme.js'
 import { dailyExpressionAdmitted, DAILY_EXPRESSION_NOT_ADMITTED } from '../dailyExpressionGate.js'
@@ -15417,6 +15417,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return 'unread'
   }
+  /** ⭐⭐ engine 147 — a `transp =` that is not written as a number, over a provably opaque colour, is applied by the run
+   *  (`colours.js::COLOUR_STYLE_FADE`), so a setting it reads stays the member's. `desc.transp` is then 0: nothing is left
+   *  for the page to fade. Returns the faded colour, or null where the call says something else (`'unread'` stays). */
+  const fadedByRun = (transpNode, colourNode, colourIr, scope, desc) => {
+    if (desc.transp !== 'unread' || !transpNode || transpNode.type === 'number' || desc.colourOpaque !== true) return null
+    let t
+    try { t = lowerExpr(transpNode, scope) } catch { return null }
+    desc.transp = 0
+    delete desc.fixedColour
+    return colourCall(COLOUR_STYLE_FADE, [colourIr, t])
+  }
+  const transpNodeOf = (callName, args) => callArg(args, 'transp',
+    isLegacyPineVersion(pineVersion) ? (callName === 'fill' ? 3 : TRANSP_POSITION_LEGACY[callName]) : undefined)
   /** Is this colour expression OPAQUE on every bar, provably, from the source?
    *  A style transparency (`transp =`, v4 `bgcolor`'s default 90) is folded into
    *  an opaque colour only — a colour carrying its own transparency is a case no
@@ -15514,12 +15527,20 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // a paint: its colour IS the value already emitted
       desc.transp = transpOf(callName, args)
       desc.colourOpaque = opaqueColour(colourNode, scope)
+      const painted = out[out.length - 1]
+      const faded = painted && fadedByRun(transpNodeOf(callName, args), colourNode, painted.value, scope, desc)
+      if (faded) painted.value = faded
       return
     }
     if (!PLOT_COLOUR_CALLS.has(callName) || !colourNode) return
     desc.transp = transpOf(callName, args)
     desc.colourOpaque = opaqueColour(colourNode, scope)
     emitColourField(colourNode, scope, out, desc, 'colour')
+    const last = colourEmits[colourEmits.length - 1]
+    if (last && last.desc === desc) {
+      const faded = fadedByRun(transpNodeOf(callName, args), colourNode, last.stmt.value, scope, desc)
+      if (faded) last.stmt.value = faded
+    }
   }
 
   /** W4-T13 - lower ONE colour expression into a deferred colour output and record it on
@@ -15855,8 +15876,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       throw new RuntimeRefusal('runtime:colour',
         '`fill()` paints with a colour, and this is not one', at)
     }
-    outputs.push(describeFill(args, positional, colourNode, scope, { call: 'fill', upper, lower, ...(hiddenByDisplay ? { hidden: true } : {}) }, at))
-    out.push(emit(outputs.length - 1, lowerExpr(colourNode, scope)))
+    const band = describeFill(args, positional, colourNode, scope, { call: 'fill', upper, lower, ...(hiddenByDisplay ? { hidden: true } : {}) }, at)
+    outputs.push(band)
+    const colourIr = lowerExpr(colourNode, scope)
+    out.push(emit(outputs.length - 1, fadedByRun(transpNodeOf('fill', args), colourNode, colourIr, scope, band) || colourIr))
   }
 
   // ⚰️ A REFUSAL WITH `line: null` IS NOT AN ACCEPTABLE FINAL STATE.
