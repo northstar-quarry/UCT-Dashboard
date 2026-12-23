@@ -78,6 +78,7 @@ THE PARTS OF A SCREEN
 - pool: "uct" for liquid tradeable stocks only, "all" for the whole market, "default" when the request does not say.
 - tickers: symbols the person named, to search only among them. lists: names of the person's own watchlists they mentioned, as written. "flagged" is one of them.
 - columns: fields worth reading beside each stock for this request, at most eight, or empty. The symbol is always shown. Always include fields the person asked to see.
+- as_table: true only when the person asked to see particular numbers beside the stocks, or for a table.
 - notes: one short plain sentence for each threshold or reading you chose yourself, and for anything you left out. Empty when you chose nothing.
 - say: only for cannot. One sentence.
 
@@ -112,6 +113,7 @@ _TOOL = {
             "tickers": {"type": "array", "items": {"type": "string"}},
             "lists": {"type": "array", "items": {"type": "string"}},
             "columns": {"type": "array", "items": {"type": "string"}},
+            "as_table": {"type": "boolean"},
             "widget": {"type": "string"},
             "fields": {"type": "array", "items": {"type": "string"}},
             "formula": {"type": "string"},
@@ -279,6 +281,17 @@ def _column(key: str) -> str | None:
     return key if key in snapshot_db.COLUMNS and (key in SHOW_ONLY or key in SHOWN_AS.values() or key in filters.FILTERS) else None
 
 
+def _parts(tree: dict) -> list[dict]:
+    """The rules that must all hold, one by one: what a member can take out on its own."""
+    return list(tree["all"]) if "all" in tree else [tree]
+
+
+def _said(node: dict) -> dict:
+    """{"text", "sub"}: one rule in words, and the lines under it when it is a group."""
+    head, *under = grammar.explain(node)
+    return {"text": head["text"], "sub": ["\u2003" * (r["depth"] - 1) + r["text"] for r in under]}
+
+
 def check(raw: dict, *, screen: dict | None, widgets: list[dict], user_id=None) -> tuple[dict, list[str]]:
     """The model's plan -> (what the page places, what is wrong with it). `problems` empty = every part runs."""
     problems: list[str] = []
@@ -302,7 +315,7 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], user_id=None) 
             problems.append(f"'{key}' is not a column{_near(key, [*filters.FILTERS, *SHOW_ONLY])}")
         elif col not in columns:
             columns.append(col)
-    plan["columns"] = columns[:MAX_COLUMNS]
+    plan.update(columns=columns[:MAX_COLUMNS], as_table=bool(raw.get("as_table") and columns))
     if kind == "columns":
         return plan, problems or ([] if columns else ["columns is empty"])
     if kind == "widget":
@@ -314,7 +327,7 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], user_id=None) 
 
     from_open = bool(raw.get("from_open") and screen)
     flat: list[dict] = []
-    tree, rules = None, []
+    tree = said_tree = None
     kept, kept_tree = [], None
     if from_open:
         _rules, kept, kept_tree = _split_open(screen)
@@ -322,15 +335,17 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], user_id=None) 
         try:
             said_tree = grammar.parse(text("criteria"))
             logic.validate(said_tree)
-            tree, rules = settle_values(said_tree, problems), grammar.explain(said_tree)
+            tree = settle_values(said_tree, problems)
         except ValueError as e:
             problems.append(f"criteria: {e}")
             tree = None
     simple = nl_compile.flatten_to_filters(tree) if tree else None
     if simple:
         flat, tree = simple, None
+    rules = [_said(n) for n in _parts(said_tree)] if tree else []
     if kept_tree:
-        tree = {"all": [kept_tree, tree]} if tree else kept_tree
+        rules = [{"text": "Your own calculation or scan, as it was", "sub": []} for _ in _parts(kept_tree)] + rules
+        tree = {"all": _parts(kept_tree) + (_parts(tree) if tree else [])}
     pool = raw.get("pool")
     if pool in ("all", "uct"):
         flat.append({"key": "universe", "op": "eq", "value": pool})
@@ -369,7 +384,7 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], user_id=None) 
     if kind == "screen" and not has_screen and not (from_open or pool in ("all", "uct")):
         problems.append("a screen needs at least one rule, ranking, order, ticker or list")
     if kind == "screen" or (text("criteria") or rank or tickers or lists):
-        plan.update(spec=spec, rules=rules, from_open=from_open, kept=bool(kept or kept_tree))
+        plan.update(spec=spec, rules=rules, lists=lists, from_open=from_open, kept=bool(kept or kept_tree))
     return plan, problems
 
 

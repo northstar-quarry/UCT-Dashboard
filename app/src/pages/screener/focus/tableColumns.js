@@ -3,17 +3,22 @@
 // WHOSE COLUMNS: the open screen's own (`spec.columns`, saved with the screen), else the ones this widget was
 // given, else the ones that fit the screen: what it ranks and sorts by and the numbers its rules read.
 import { COLUMN_DEFS } from '../columnDefs'
+import { DEFAULT_VIEW } from '../shell/specUrl'
 import { columnTypes } from './sortKeys'
 
 export const MAX_COLUMNS = 30
 export const [MIN_WIDTH, MAX_WIDTH] = [44, 480]
 const FILLERS = ['rs_rank', 'vol_ratio', 'market_cap', 'industry']
 const FULL = 7
+const VIEW_FULL = 10
 // a filter whose own column is a list of codes is shown by the column that says it in words (the server's
 // plain-English plans use the same map: api/services/screener/nl_create.py SHOWN_AS, held by its test)
 const SHOWN_AS = { base_structure: 'base_render', candle_type: 'candle_label', bar_character: 'bar_character_label', pattern_engine_id: 'pattern_engine_ids' }
 const known = k => Object.prototype.hasOwnProperty.call(COLUMN_DEFS, k) && k !== 'ticker'
 export const shownAs = key => { const k = SHOWN_AS[key] || key; return known(k) ? k : null }
+// an order only the engine reads (the rating before it is ranked 1 to 99), shown and arrowed as the column members know
+const ORDERED_AS = { rs_rating_score: 'rs_rank' }
+export const sortShownAs = sort => (sort && ORDERED_AS[sort.key] ? { ...sort, key: ORDERED_AS[sort.key] } : sort)
 
 /** A kept list as one that can be drawn: columns that exist, once each. Null when nothing is left. The server
  *  refuses a whole scan over one name it does not have, so a name from an older build must never reach it. */
@@ -32,9 +37,12 @@ function* leavesOf(node) {
 const varies = (rule, type) => type !== 'bool' && !(type === 'enum' && (rule.values ? rule.values.length : 1) < 2)
 
 export function columnsForScreen(spec, meta) {
+  // A screen that names a view of its own (UCT RS Leaders) has columns picked for it on the server.
+  const view = spec?.view && spec.view !== DEFAULT_VIEW ? (meta?.views || []).find(v => v.key === spec.view)?.columns : null
+  if (view) return cleanColumns(['price', 'chg_pct_1d', sortShownAs(spec.sort)?.key, ...view.filter(k => k !== 'company')]).slice(0, VIEW_FULL)
   const types = columnTypes(meta)
   const rules = [...(spec?.filters || []), ...leavesOf(spec?.logic)].filter(r => r?.key && varies(r, types.get(r.key)))
-  const about = [...(spec?.rank?.criteria || []).map(c => c.key), spec?.sort?.key, ...rules.flatMap(r => [r.key, r.other])]
+  const about = [...(spec?.rank?.criteria || []).map(c => c.key), sortShownAs(spec?.sort)?.key, ...rules.flatMap(r => [r.key, r.other])]
   const own = cleanColumns(['price', 'chg_pct_1d', ...about.filter(Boolean)])
   return [...own, ...FILLERS.filter(k => !own.includes(k)).slice(0, Math.max(0, FULL - own.length))]
 }

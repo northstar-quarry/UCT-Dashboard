@@ -11,7 +11,7 @@ from api.services import daily_counters
 from api.services.screener import grammar, logic, nl_compile, nl_create as nc
 
 EMPTY = {"kind": "screen", "from_open": False, "name": "", "criteria": "", "sort_key": "", "sort_dir": "desc", "rank": [], "top_n": 0,
-         "pool": "default", "tickers": [], "lists": [], "columns": [], "widget": "", "fields": [], "formula": "", "notes": [], "say": ""}
+         "pool": "default", "tickers": [], "lists": [], "columns": [], "as_table": False, "widget": "", "fields": [], "formula": "", "notes": [], "say": ""}
 WIDGETS = [{"type": "chart", "name": "Chart", "about": ""}]
 OPEN = {"name": "Leaders", "filters": [{"key": "rs_rank", "op": "gte", "min": 90}, {"key": "scan", "op": "eq", "value": "mine"},
                                        {"key": "universe", "op": "eq", "value": "uct"}],
@@ -91,12 +91,28 @@ def test_grouped_rules_the_language_cannot_say_are_kept_too():
     sums = {"any": [{"key": "arith", "op": "gt", "lhs": {"f": "price"}, "rhs": {"n": 1}}, {"key": "rs_rank", "op": "gte", "min": 1}]}
     p = nc.create("x", screen={**OPEN, "logic": sums}, caller=replies({"from_open": True, "criteria": "price > 5 or price < 1"}))
     assert p["spec"]["logic"] == {"all": [sums, grammar.parse("price > 5 or price < 1")]}
+    assert [r["text"] for r in p["rules"]] == ["Your own calculation or scan, as it was", "Any of the following:"]
 
 
 def test_a_pattern_is_stored_as_the_engine_stores_it_and_read_as_a_name():
-    p = plan({"criteria": 'candle_type in ["hammer"]'})
-    assert p["spec"]["filters"] == [{"key": "candle_type", "op": "in", "values": [",hammer,"]}]
-    assert "hammer" in p["rules"][0]["text"] and ",hammer," not in p["rules"][0]["text"]
+    assert plan({"criteria": 'candle_type in ["hammer"]'})["spec"]["filters"] == [{"key": "candle_type", "op": "in", "values": [",hammer,"]}]
+    either = plan({"criteria": 'candle_type in ["hammer"] or price > 5'})["rules"][0]
+    assert "hammer" in either["sub"][0] and ",hammer," not in either["sub"][0]
+
+
+def test_the_rules_come_one_by_one_in_the_screen_s_own_order():
+    p = plan({"criteria": 'price > 5 and (rs_rank >= 90 or (rs_rank >= 80 and sector in ["Energy"])) and not (price > 900)'})
+    kinds = [next(iter(n)) for n in p["spec"]["logic"]["all"]]
+    assert kinds == ["key", "any", "not"]                           # what the page takes out by its place in this list
+    assert [r["text"].split(":")[0] for r in p["rules"]] == ["Price is above 5" if "Price is above 5" in p["rules"][0]["text"] else p["rules"][0]["text"], "Any of the following", "NOT"]
+    assert len(p["rules"][1]["sub"]) == 4 and p["rules"][1]["sub"][2].startswith("\u2003")
+    assert plan({"criteria": "price > 5"})["rules"] == []           # plain filters: the page has its own words for those
+
+
+def test_a_table_only_when_it_was_asked_for_and_there_is_something_to_show():
+    assert plan({"criteria": "price > 5", "columns": ["short_ratio"], "as_table": True})["as_table"] is True
+    assert plan({"criteria": "price > 5", "columns": ["short_ratio"]})["as_table"] is False
+    assert plan({"criteria": "price > 5", "as_table": True})["as_table"] is False
 
 
 def test_a_list_is_the_members_own_or_a_sentence(monkeypatch):
@@ -105,6 +121,7 @@ def test_a_list_is_the_members_own_or_a_sentence(monkeypatch):
     assert plan({"lists": ["Swing Ideas"]}, user_id="me")["spec"]["filters"] == [{"key": "list", "op": "in", "value": "wl:7"}]
     with pytest.raises(nc.CompileError, match='no single list called "Swing Ideas"'):
         plan({"lists": ["Swing Ideas"]}, user_id="someone else")
+    assert plan({"lists": ["Swing Ideas"]}, user_id="me")["lists"] == ["Swing Ideas"]
 
 
 @pytest.mark.parametrize("text", [

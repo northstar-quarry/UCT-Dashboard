@@ -574,9 +574,9 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   }, [keep, s.baseSpec, current])
   // ...and it follows the screen it names. A saved screen changed elsewhere (another widget, the phone)
   // changes here while this copy is unedited; edited here, it stays as it is and reads as edited. One
-  // that was deleted leaves its filters behind under no name.
+  // that was deleted leaves its filters behind under no name. One the Create box made was never on the server.
   useEffect(() => {
-    if (!keep || landPhase !== 'final' || !savedLoaded || savedError || !current) return
+    if (!keep || landPhase !== 'final' || !savedLoaded || savedError || !current || current.kind === 'made') return
     const srv = [...starters, ...saved].find(it => String(it.id) === String(current.id))
     if (!srv) { setCurrent(null); return }
     if (sameScreen(srv, current)) { if (srv.name !== current.name) setCurrent({ ...current, name: srv.name }); return }

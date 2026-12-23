@@ -1,7 +1,7 @@
 // Which columns a Results table has, and how wide they are.
 import { describe, expect, test } from 'vitest'
 import { COLUMN_DEFS } from '../../columnDefs'
-import { MAX_COLUMNS, cleanColumns, columnGroups, columnsForScreen, describeColumns, moveColumn, tableLayout } from '../tableColumns'
+import { MAX_COLUMNS, cleanColumns, columnGroups, columnsForScreen, describeColumns, moveColumn, sortShownAs, tableLayout } from '../tableColumns'
 
 const meta = {
   categories: [{ key: 'descriptive', label: 'Descriptive' }, { key: 'technical', label: 'Technical' }, { key: 'none', label: 'Empty' }],
@@ -36,6 +36,13 @@ describe('columns nobody chose follow the screen', () => {
     expect(columnsForScreen({ filters: [{ key: 'sector', op: 'in', values: ['Technology', 'Energy'] }], sort: { key: 'rs_rank' } }, meta))
       .toEqual(['price', 'chg_pct_1d', 'rs_rank', 'sector', 'vol_ratio', 'market_cap', 'industry'])
     expect(columnsForScreen(null, null)).toEqual(['price', 'chg_pct_1d', 'rs_rank', 'vol_ratio', 'market_cap', 'industry'])
+  })
+  test('a screen with a view of its own shows the columns picked for it, and never the raw score it is ordered by', () => {
+    const views = [{ key: 'rs_leaders', columns: ['ticker', 'company', 'price', 'chg_pct_1d', 'rs_rank', 'rs_setup', 'adr_pct', 'rs_flag', 'pct_vs_ema8', 'pct_vs_ema21', 'market_cap', 'vol_ratio'] }]
+    const spec = { filters: [{ key: 'gross_margin', op: 'gte', min: 1 }], view: 'rs_leaders', sort: { key: 'rs_rating_score', dir: 'desc' } }
+    expect(columnsForScreen(spec, { ...meta, views })).toEqual(['price', 'chg_pct_1d', 'rs_rank', 'rs_setup', 'adr_pct', 'rs_flag', 'pct_vs_ema8', 'pct_vs_ema21', 'market_cap', 'vol_ratio'])
+    expect(columnsForScreen({ ...spec, view: 'overview' }, meta)).toEqual(['price', 'chg_pct_1d', 'rs_rank', 'gross_margin', 'vol_ratio', 'market_cap', 'industry'])
+    expect([sortShownAs(spec.sort), sortShownAs(null)]).toEqual([{ key: 'rs_rank', dir: 'desc' }, null])
   })
 })
 

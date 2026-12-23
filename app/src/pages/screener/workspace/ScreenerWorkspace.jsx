@@ -26,11 +26,14 @@ import { WidgetLookContext } from '../../charts/density/WidgetSettingsSection'
 import '../../charts/density/boardDensity.css'
 import styles from '../../charts/ChartsWorkspace.module.css'
 import { SAVED_SCREEN_PARAM } from '../shell/useScreenSpec'
+import useDescribe from '../focus/useDescribe'
 import '../focus/FocusMenus.module.css'
 import { backFromBuilder, clearArrivalFromAddress, handToBuilder, readArrival, savedScreen } from './arrival'
 import { boardColors, dress, undress, withValues } from './boardColors'
 import BoardTabs from './BoardTabs'
-import { inOrder, roomFor } from './boardModel'
+import { MAX_WIDGETS, inOrder, roomFor } from './boardModel'
+import { createPlan } from './createApi'
+import { screenItem } from './createPlan'
 import useBoardLook from './boardLook'
 import { presetsFor } from './presets'
 import { createScanBatcher } from './scanBatch'
@@ -47,6 +50,8 @@ const WidgetSettingsWindow = lazy(() => import('../../charts/density/WidgetSetti
 const MethodologyPanel = lazy(() => import('../../../components/screener/MethodologyPanel'))
 const StructureProvenance = lazy(() => import('../../../components/screener/StructureProvenance'))
 const ScannerShell = lazy(() => import('../shell/ScannerShell'))
+const CreatePanel = lazy(() => import('./CreatePanel'))
+const FormulaDoor = lazy(() => import('./FormulaDoor'))
 const SHOT_EXCLUDE = [styles.rzHandle, styles.rzPlaceholder]
 const NO_CHROME = Object.freeze({})
 const NO_ROOM = 'There is no room left on this board for that widget. Close or shrink one first.'
@@ -134,7 +139,7 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const shared = useActs({
     visitFor: id => (arrival && id === mainList ? (arrival.wait ? WAITING : arrival) : null),
     onKept: id => { if (arrival && id === mainList) { setArrival(null); clearArrivalFromAddress() } },
-    addResults: (color, opts = null) => api.addWidget(RESULTS, newResults(color, opts)),
+    addResults: (color, opts = null) => put(RESULTS, newResults(color, opts)),
   })
   // `arrival` is in the value on purpose: a widget waiting for a shared screen draws when it is here.
   const ofBoard = useMemo(() => ({ bus, ask, arrival, ...shared }), [bus, ask, arrival, shared])
@@ -193,17 +198,37 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
   const [body, setBody] = useState(null)
   // From the Add widget menu. One that others must give up room for is shown first (AddGhost.jsx).
   const [pending, setPending] = useState(null) // { board, type, extra, place, mutations }
+  const [note, setNote] = useState(null)
   const [refused, setRefused] = useState(null) // the widgets it was refused beside: any change to them takes the words away
-  const addWidget = type => {
-    const extra = type === RESULTS ? newResults('A') : undefined
+  const fits = type => board.widgets.length < MAX_WIDGETS && !!roomFor(board.widgets, type, TYPES)
+  // A list just added is the list in use: its first stock goes on the chart, and the next sentence is about it.
+  const before = useRef(null)
+  const put = (type, extra, chosen) => { before.current = type === RESULTS ? new Set(board.widgets.map(w => w.id)) : null; api.addWidget(type, extra, chosen) }
+  useEffect(() => {
+    const made = before.current && board.widgets.find(w => w.type === RESULTS && !before.current.has(w.id))
+    if (made) { before.current = null; bus.use(made.id) }
+  }, [bus, board.widgets])
+  const addWidget = (type, opts = null) => {
+    const extra = type === RESULTS ? newResults('A', opts) : undefined
     const room = roomFor(board.widgets, type, TYPES)
+    setNote(null)
     setRefused(room ? null : board.widgets)
     if (!room) return
     if (room.resize.length) setPending({ board: board.id, type, extra, place: room.box, mutations: room.resize })
-    else api.addWidget(type, extra)
+    else put(type, extra)
   }
-  const placePending = () => { api.addWidget(pending.type, pending.extra, { box: pending.place, resize: pending.mutations }); setPending(null) }
+  const placePending = () => { put(pending.type, pending.extra, { box: pending.place, resize: pending.mutations }); setPending(null) }
   const refusal = refused === board.widgets ? NO_ROOM : null
+
+  // ── Create: plain words to a plan, and from the plan to the board (CreatePanel.jsx) ──
+  const door = useDescribe(!waiting, createPlan)
+  const [creating, setCreating] = useState(null) // null: not opened yet; the panel keeps its plan while it is closed
+  const [formula, setFormula] = useState(null) // the words the formula builder opens with
+  const openScan = scan => {
+    if (!scan) { setNote('Your formula is saved. It has no yes or no for each stock, so there is no list to open.'); return }
+    const spec = { filters: [{ key: 'scan', op: 'in', value: scan.hash, label: scan.name }] }
+    addWidget(RESULTS, { spec, screen: { ...screenItem(scan.name), spec } })
+  }
 
   if (builder) {
     return (
@@ -229,14 +254,15 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                   <BoardTabs boards={boards} openId={board.id} api={api} onPick={pickBoard} />
                   <LayoutsMenu workspace={workspace} api={api} presets={presetsFor(tier)} onPick={pickBoard} />
                   <span className={styles.tbSep} aria-hidden="true" />
-                  <AddWidgetMenu widgets={board.widgets} onAdd={addWidget} open={adding} setOpen={setAdding} />
+                  <AddWidgetMenu widgets={board.widgets} onAdd={type => addWidget(type)} open={adding} setOpen={setAdding} />
+                  {door.available && <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!creating} data-guide="screener.create" title="Describe a list, a column or a widget in your own words" onClick={() => setCreating(true)}><UIcon name="sparkle" size={13} gold={false} />Create</button>}
                   <button type="button" className={styles.tbSoft} aria-haspopup="dialog" aria-expanded={!!page} onClick={() => setPage(p => (p ? null : 'looks'))}><UIcon name="sliders" size={13} gold={false} />Widget settings</button>
                   <ToolsMenu items={[
                     ['screener', 'Scan builder', () => setBuilder({ sent: handToBuilder(bus.get(bus.main())?.acts.screenNow()) })],
                     ['book', 'Methodology', () => setSheet('methodology')],
                     ['library', 'Structure library', () => setSheet('library')],
                   ]} />
-                  <span className={styles.tbSpacer}>{(UNSAVED[save] || refusal) && <span className={css.said} role="status">{UNSAVED[save] || refusal}</span>}</span>
+                  <span className={styles.tbSpacer}>{(UNSAVED[save] || refusal || note) && <span className={css.said} role="status">{UNSAVED[save] || refusal || note}</span>}</span>
                   <WorkspaceShotButton getBoard={() => body} layoutName={board.name} excludeClasses={SHOT_EXCLUDE} />
                   <button type="button" className={styles.tbIcon} aria-pressed={merged} aria-label={merged ? 'Unmerge Widgets' : 'Merge Widgets'}
                     title={merged ? 'Unmerge widgets: unlock the board and restore widget borders' : 'Merge widgets: lock the board in place, remove all borders, and blend every widget together'}
@@ -270,6 +296,13 @@ export default function ScreenerWorkspace({ modeTabs = null, tier = null }) {
                 <Sheet open={sheet === 'library'} onClose={() => setSheet(null)} variant="auto" title="Structure library" ariaLabel="Structure library" maxWidth={880}>
                   {sheet === 'library' && <Suspense fallback={null}><StructureProvenance /></Suspense>}
                 </Sheet>
+                {creating !== null && (
+                  <Suspense fallback={null}>
+                    <CreatePanel open={creating} onClose={() => setCreating(false)} bus={bus} door={door}
+                      place={{ fits, newList: opts => addWidget(RESULTS, opts), add: type => addWidget(type), formula: setFormula }} />
+                  </Suspense>
+                )}
+                {formula && <Suspense fallback={null}><FormulaDoor words={formula} onClose={() => setFormula(null)} onScan={openScan} /></Suspense>}
                 <AgentBridge bus={bus} />
               </div>
             </ScreenerBoardContext.Provider>

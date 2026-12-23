@@ -17,6 +17,7 @@ import DataReceipt from '../focus/DataReceipt'
 import ResultList from '../focus/ResultList'
 import WhyNotHere from '../focus/WhyNotHere'
 import { capToTopN } from '../focus/counts'
+import { POOL_KEYS } from '../focus/screenHome'
 import { ListSkeleton, EmptyState, ErrorState } from '../focus/FocusStates'
 import { RsEmptyState, RsMarketLine } from '../focus/RsScreenParts'
 import Menu, { MenuItem, MenuDivider, MenuHeading } from '../focus/Menu'
@@ -29,7 +30,7 @@ import { createWidgetHome, keptIn } from './widgetHome'
 import { WAITING, useBus, useScreenerBoard } from './screenBus'
 import { inkStyle, lookStyle } from './widgetLook'
 import { nextSort } from '../../../lib/presentation/dataGrid'
-import { describeColumns, tableLayout } from '../focus/tableColumns'
+import { cleanColumns, columnsForScreen, describeColumns, sortShownAs, tableLayout } from '../focus/tableColumns'
 import ColumnChooser from './ColumnChooser'
 import { TableHead, TableRow } from './TableRows'
 import tableCss from './Table.module.css'
@@ -105,6 +106,22 @@ function OpenScreen({ id, color, opts, setOpts }) {
     chooseScreen: (spec, item) => { bus.use(id); x.chooseScreen(spec, item) },
     openFilters: () => x.openFilters(), flag: paneProps.onFlag, watch: paneProps.onWatch, refresh: x.refresh,
     screenNow: () => ({ filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank, logic: s.logic }),
+    // For the Create box: the open screen as it is asked of the server, and a plan put into this list. `add`: columns
+    // put in front of the ones shown, where they are seen in a narrow list too. A `spec` without an `item` is a change
+    // to the open screen, not another one.
+    specNow: () => [s.baseSpec, x.tableKeys || s.columns],
+    place: ({ spec = null, item = null, columns = null, add = null }) => {
+      bus.use(id)
+      const shown = x.tableKeys || cleanColumns(s.columns) || cleanColumns(opts.cols) || columnsForScreen(s.baseSpec, x.meta)
+      const cols = add ? cleanColumns([...add, ...shown]) : cleanColumns(columns)
+      if (cols) setOpts({ rows: 'table', cols })
+      if (!spec) { ed.setColumns(cols); return }
+      const whole = cols || (!item && s.columns) ? { ...spec, columns: cols || s.columns } : spec
+      if (item) x.chooseScreen(whole, { ...item, spec: whole })
+      else ed.applySpec(whole)
+      // Changing screens keeps the pool the list is on; a plan says its own, and one that says none means the whole market.
+      for (const k of POOL_KEYS) if (!spec.filters.some(f => f.key === k)) ed.setFilter(k, null)
+    },
     select: t => { const i = listRows.findIndex(r => r.ticker === t); if (i >= 0) sel.select(i) },
   })
   useEffect(() => {
@@ -143,7 +160,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const layout = tableCols && tableLayout(tableCols, opts.widths, shape)
   const table = tableCols && {
     Row: TableRow, columns: tableCols, className: tableCss.list, style: { '--tcols': layout.cols, '--tmin': layout.min },
-    head: <TableHead columns={tableCols} sort={s.rank ? null : s.sort} widths={opts.widths} shape={shape} onColumns={setCols} onChoose={() => setChoosing(true)}
+    head: <TableHead columns={tableCols} sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.widths} shape={shape} onColumns={setCols} onChoose={() => setChoosing(true)}
       onWidths={w => setOpts({ widths: Object.keys(w).length ? w : undefined })}
       onSort={(key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key))} />,
   }
