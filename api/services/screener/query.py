@@ -841,7 +841,7 @@ def _scan_clauses(f, clauses, params, scan_joins):
             scan_joins.append({"def_hash": h, "as_of": latest, "applied": True})
 
 
-def _list_clauses(f, clauses, params, list_joins, user_id):
+def _list_clauses(f, clauses, params, list_joins, user_id, overlay):
     """The my_lists universe: a member's own watchlist / flag / colour as a
     `ticker IN (…)` pre-filter.
 
@@ -897,7 +897,7 @@ def _list_clauses(f, clauses, params, list_joins, user_id):
             # here is CORRECT, and it is disclosed in the receipt.
             return
         placeholders = ",".join("?" for _ in union)
-        clauses.append(f"UPPER(ticker) NOT IN ({placeholders})")
+        clauses.append(f"UPPER({overlay.col_expr('ticker')}) NOT IN ({placeholders})")
         params.extend(union)
         return
     if not union:
@@ -905,7 +905,7 @@ def _list_clauses(f, clauses, params, list_joins, user_id):
         clauses.append("1=0")
         return
     placeholders = ",".join("?" for _ in union)
-    clauses.append(f"UPPER(ticker) IN ({placeholders})")
+    clauses.append(f"UPPER({overlay.col_expr('ticker')}) IN ({placeholders})")
     params.extend(union)
 
 
@@ -916,7 +916,7 @@ _ARITH_SQL = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "
 _MAX_TICKERS = 500
 
 
-def _ticker_clauses(f, clauses, params):
+def _ticker_clauses(f, clauses, params, overlay):
     """`$AAPL $MSFT` -> `UPPER(ticker) IN (?, ?)`. An empty set is ZERO rows
     (K1: never the whole universe)."""
     if f.get("op") != "in":
@@ -927,7 +927,7 @@ def _ticker_clauses(f, clauses, params):
     if not vals:
         clauses.append("1=0")
         return
-    clauses.append(f"UPPER(ticker) IN ({','.join('?' for _ in vals)})")
+    clauses.append(f"UPPER({overlay.col_expr('ticker')}) IN ({','.join('?' for _ in vals)})")
     params.extend(vals)
 
 
@@ -1026,7 +1026,7 @@ def build_where(filter_specs, scan_joins=None, overlay=None, *,
             # session — never read off the client-supplied spec. A spec that
             # could name its own user_id would let any member screen any other
             # member's watchlist.
-            _list_clauses(f, clauses, params, list_joins, user_id)
+            _list_clauses(f, clauses, params, list_joins, user_id, overlay)
             continue
         if key == _UNIVERSE_KEY:
             _universe_clauses(f, clauses, params, overlay)
@@ -1039,7 +1039,7 @@ def build_where(filter_specs, scan_joins=None, overlay=None, *,
                 raise ValueError("Ticker scopes and arithmetic criteria are not "
                                  "switched on yet, so this screen was not run.")
             if key == _TICKERS_KEY:
-                _ticker_clauses(f, clauses, params)
+                _ticker_clauses(f, clauses, params, overlay)
             else:
                 _arith_clauses(f, clauses, params, overlay, known)
             continue
