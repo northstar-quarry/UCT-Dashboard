@@ -1,7 +1,7 @@
 // Theme-variable overrides for a widget given look settings by density/BasicLookSettings (Indexes, Market Context), and
 // for a list saved in a note (FrozenList).
-import { mergeNhnlSettings } from '../widgets/nhnlSettings'
-import { dividerFor, luminance, parseColor, toolbarFor } from '../../../utils/dividerColor'
+import { mergeNhnlSettings, NHNL_LIGHT_OVERRIDES } from '../widgets/nhnlSettings'
+import { chromeFor, dividerFor, luminance, parseColor, toolbarFor } from '../../../utils/dividerColor'
 
 /** Theme-variable overrides for a customized widget; null (follow the theme) until it is changed. */
 export function basicLookStyle(saved) {
@@ -14,7 +14,7 @@ export function basicLookStyle(saved) {
   const canvas = gradient ? s.bgGradient.top : s.bg
   const rgb = parseColor(canvas)
   const light = !!rgb && luminance(rgb) > 0.5
-  const ink = s.textColor || (light ? '#14181d' : '#f8f7f3')
+  const ink = s.textColor || (chromeFor(canvas)?.textStrong || 'var(--text-bright)')
   const surface = toolbarFor(canvas)
   return {
     background: gradient ? `linear-gradient(180deg, ${s.bgGradient.top}, ${s.bgGradient.bottom})` : s.bg,
@@ -23,8 +23,8 @@ export function basicLookStyle(saved) {
     '--text': ink,
     '--text-bright': ink,
     '--text-muted': `color-mix(in srgb, ${ink} ${light ? 72 : 62}%, transparent)`,
-    '--success-ink': s.upColor || (light ? '#1a703f' : '#3ad684'),
-    '--danger-ink': s.downColor || (light ? '#b42318' : '#e87878'),
+    '--success-ink': s.upColor || (light ? NHNL_LIGHT_OVERRIDES.upColor : 'var(--gain)'),
+    '--danger-ink': s.downColor || (light ? NHNL_LIGHT_OVERRIDES.downColor : 'var(--loss)'),
     '--fs-xs': `${fs}px`,
     '--fs-sm': `${fs + 1}px`,
     '--fs-md': `${fs + 4}px`,
