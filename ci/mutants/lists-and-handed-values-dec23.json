@@ -96,8 +96,8 @@
    "id": "UC-6",
    "mutant": "a `var` list is treated as made anew each bar",
    "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
-   "from": "            if (isP(l.toks[op], ':=') || !group.has(target) || left.some((t) => /^var(ip)?$/.test(identOf(t) || ''))) return null",
-   "to": "            if (isP(l.toks[op], ':=') || !group.has(target)) return null",
+   "from": "if (left.some((t) => identOf(t) === 'var')) held.add(target)\n            else if (",
+   "to": "if (",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
    "expectRed": "a `var` list is read by the next bar"
   },
@@ -145,6 +145,42 @@
    "to": "MUTATOR_OPS.has(h[i].value[0])",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
    "expectRed": "version 6: a name written again further down is read as it stood at the call"
+  },
+  {
+   "id": "UC-9",
+   "mutant": "the condition of an `else if` it stands under is not looked at",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": "      || line.blocks.some((l) => l.word === 'else' && sees(l))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-233: every plot on every bar, as read"
+  },
+  {
+   "id": "UC-10",
+   "mutant": "a function that reads the list is read where it is written, not where it is called",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": " || l.toks.some((t) => readers.has(identOf(t)))",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-233: every plot on every bar, as read"
+  },
+  {
+   "id": "UC-11",
+   "mutant": "a `var` list given anew on every bar is kept in Pine 6 too",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": "version < 6 || !fresh.has(n)",
+   "to": "true",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-234: every plot on every bar, as read"
+  },
+  {
+   "id": "UC-12",
+   "mutant": "a copy is a list of its own",
+   "file": "app/src/components/chart/engine/ast/pineUnseenChange.js",
+   "from": "(member === 'slice' || member === 'copy') && !defs.has(member)) return [rootOf(v)]",
+   "to": "(member === 'slice' || member === 'copy') && !defs.has(member)) return member === 'copy' ? [] : [rootOf(v)]",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-233: every plot on every bar, as read"
   },
   {
    "id": "CH-3",
@@ -208,6 +244,15 @@
    "to": "",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
    "expectRed": "a length with a settled choice inside it"
+  },
+  {
+   "id": "SP-7",
+   "mutant": "a list picked by a choice between two new ones is no list",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (node.type === 'ternary') return !atObjectDoor && (holdsArray(",
+   "to": "    if (node.type === 'ternary') return false && (holdsArray(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine145.test.js",
+   "expectRed": "hist-check-233: every plot on every bar, as read"
   }
  ]
 }

@@ -272,8 +272,8 @@ describe('W6-T10 N2 an enum in a collection\'s type template', () => {
   it('an enum KEY is its member (engine 135, `hist-check-35` m1 / m2)', () => {
     expect(out0(`${D}m = map.new<E, float>()\nm.put(E.a, 3)\nplot(m.size() + (m.contains(E.b) ? 10 : 0))`)).toEqual(ones(1))
   })
-  it('an enum array or matrix with no initial value stops the run by name (its fill is unmeasured)', () => {
-    expect(() => runAll(`${D}a = array.new<E>(2)\nplot(a.size())`)).toThrow(/array\.new<E>\(2\) with no initial value/)
+  it('a sized enum array starts missing (engine 145, `hist-check-237`); a matrix of them stops by name (unmeasured)', () => {
+    expect(runAll(`${D}a = array.new<E>(2)\nplot(a.size())\nplot(na(a.get(1)) ? 1 : 0)`)).toEqual([ones(2), ones(1)])
     expect(() => runAll(`${D}m = matrix.new<E>(1, 1)\nplot(m.rows())`)).toThrow(/matrix\.new<E>\(1, 1\) with no initial value.*W6-M1/)
   })
 })

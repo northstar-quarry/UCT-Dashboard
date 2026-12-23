@@ -2,27 +2,32 @@
 //
 // ⭐⭐ ENGINE 145 — A CHANGE TO A LIST THAT CLOSES AN `if` AND THAT NO LATER LINE READS IS NOT MADE (Pine 5 and 6).
 //
-// READ on TradingView (`hist-check-226` to `-228`, `-231`, `-232`, NYSE:RDDT 1D). The last line of an `if` or of a
+// READ on TradingView (`hist-check-226` to `-228`, `-231` to `-236`, NYSE:RDDT 1D). The last line of an `if` or of a
 // `switch` arm is the value of that block; when nothing takes the value and nothing further down the page reads the
 // list, the line is never run. `for v in a` over [1, 2, 3] with `if v == 1` / `a.set(1, 7)` walks 1, 2, 3 (226 a1), and
 // 1, 7, 3 when a line further down reads `a`, be it only its size (b1).
 //   · POSITION decides, not which change it is: every one read there was skipped (`push`, `insert`, `remove`, `pop`,
 //     `clear`, `reverse`, `fill`: 231 a2 to a4, a10 to a14; a map's `put`, a matrix's `set`: m1, x1), and written
 //     straight in the loop each was made (231 a1, a17, c1, c2; 227 a3, a5, a6). With a line after it in the block it is
-//     made (a8); of two on one line only the last is skipped (a16); an `else`, an inner `if` or an arm is the same (a6,
-//     a9, a15).
-//   · "FURTHER DOWN": a read above it in the same loop does not count (226 c1, f1), one below it does (c2), one before
-//     the loop does not (d1). A `while` reads its condition again after the body, so that counts (f2). A `var` list is
-//     read by the next bar (e1).
+//     made (a8); of two on one line only the last is skipped (a16). Any arm counts (231 a6, a9, a15; 235 b1 to b17).
+//   · "FURTHER DOWN": a read above it in the same loop does not count (226 c1, f1; the `if`'s own condition, 233 a1, a2,
+//     a4, a5; its own arguments, a6), one below it does (c2), one before the loop does not (d1). The condition of an
+//     `else if` it stands under counts (233 a3); so does a `while`'s, read again after the body (f2). A function that
+//     reads the list reads it where it is called (233 f1, f2).
+//   · ONE LIST UNDER MANY NAMES: an alias (233 c2), a slice (219 h1, 223 l1 to l3), and a copy too (233 c1: the change to
+//     the copy was made because the ORIGINAL is read later; 235 c1: nothing reads it, skipped). A list in a record is
+//     read by any later read of the record, whichever field (235 h1, h2; 233 h1).
+//   · A `var` list or record is read by the next bar (226 e1, 235 h3), except in Pine 6 one given a new list on every bar
+//     first (233 and 235 e1, e2: made in 5, skipped in 6). One the function was handed is changed as written (231 b3,
+//     b4; 235 h4).
 //   · A script function whose only effect is such a change goes with it (g1), unless its value is used (g2). A record
 //     in the list changed through its fields is no change to the list (h2). A value that makes a drawing is an effect of
-//     its own (227 b3). Slices of one list are one list here (219 h1, 223 l1 to l3 and m1 to m3).
-//   · A list the function was handed (231 b4), or an `array.copy` of one (b3), is changed as written.
+//     its own (227 b3).
 //
 // Outside a loop nothing could tell such a change was skipped, so only changes inside one are looked at.
 //
-// ⛔ NARROW ON PURPOSE: the list is one this same function (or the script's top level) made for itself on this bar, with
-// a name nothing gives a second value, and that no other code is handed. Anything else is changed as it is written.
+// ⛔ NARROW ON PURPOSE: where a list comes from has to be plain from the lines that name it. Anything else is changed as
+// it is written.
 import { changesNothing } from './pineUnread.js'
 import { COLLECTION_MUTATORS } from './forInRule.js'
 import { readFunctionDefs, definitionHeader } from './objectFnInline.js'
@@ -34,6 +39,8 @@ const CLOSES = new Set([')', ']', '}'])
 /** A value that MAKES a drawing is an effect of its own (`-227` b3): the change that holds one is made. */
 const DRAWS = /^(line|label|box|table|linefill|polyline)\./
 const MAKES = /^(array\.(new(_[a-z]+)?|from)|map\.new|matrix\.new)$/
+/** A copy counts as the list it was copied from (233 c1). */
+const SAME = /^(array|map|matrix)\.(copy|slice)$/
 const HOLDERS = /^(array|map|matrix)\./
 
 /** The first `=`, `:=`, `=>` … of `want` outside every bracket, or -1. */
@@ -71,6 +78,13 @@ const closeOf = (toks, open) => {
 const identOf = (t) => (t && t.kind === 'ident' ? String(t.value) : null)
 const plain = (v) => v !== null && !v.includes('.')
 
+const rootOf = (v) => (v === null ? null : v.split('.')[0])
+/** Is `w` a member that only reads `list` (`list.get`, `list.size`)? */
+const readsOf = (w, list, defs) => {
+  const member = w.slice(w.lastIndexOf('.') + 1)
+  return w === `${list}.${member}` && !COLLECTION_MUTATORS.has(member) && member !== 'put' && !defs.has(member)
+}
+
 /** `X.push(…)` or `array.push(X, …)` alone on its line, its arguments changing nothing: the list's name, else null. */
 function changedList(toks, defs) {
   const v = identOf(toks[0])
@@ -81,12 +95,12 @@ function changedList(toks, defs) {
   if (!(COLLECTION_MUTATORS.has(member) || member === 'put') || defs.has(member)) return null
   const byName = HOLDERS.test(v)
   const list = byName ? identOf(toks[2]) : v.slice(0, dot)
-  if (!plain(list) || (byName && !(isP(toks[3], ',') || isP(toks[3], ')')))) return null
+  if (list === null || (byName && !(isP(toks[3], ',') || isP(toks[3], ')')))) return null
   for (let i = byName ? 3 : 2; i < toks.length; i += 1) {
     const w = identOf(toks[i])
     if (w === null) continue
-    if (w === list || w.startsWith(`${list}.`)) return null
-    if (isP(toks[i + 1], '(') && !changesNothing(w) && !(w.endsWith('.new') && !DRAWS.test(w))) return null
+    if (w === list) return null
+    if (isP(toks[i + 1], '(') && !changesNothing(w) && !readsOf(w, list, defs) && !(w.endsWith('.new') && !DRAWS.test(w))) return null
   }
   return list
 }
@@ -99,7 +113,7 @@ function onlyChangesItsLists(def, defs) {
     const toks = st.header || []
     if ((st.sub && st.sub.length) || topAt(toks, ['=', ':=', '=>']) >= 0) return false
     const list = changedList(toks, defs)
-    if (list !== null) return params.has(list)
+    if (list !== null) return plain(list) && params.has(list)
     return toks.every((t, i) => !(t.kind === 'ident' && isP(toks[i + 1], '(')) || changesNothing(String(t.value)))
   })
 }
@@ -119,20 +133,58 @@ function changedByCall(toks, defs) {
   return names.length ? names : null
 }
 
-/** Does this right-hand side make a new list, or look at one (`Y.slice(…)`)? `{ of }` names the one it looks at. */
-function madeList(toks, defs) {
+/** The names whose list (or record) this right-hand side can be: none when it makes a new one, null when it cannot be told. */
+function sourcesOf(toks, defs) {
   const v = identOf(toks[0])
-  if (v === null || !isP(toks[1], '(') || closeOf(toks, 1) !== toks.length - 1) return null
-  if (MAKES.test(v)) return { of: null }
-  if (v === 'array.slice') return plain(identOf(toks[2])) ? { of: identOf(toks[2]) } : null
+  if (!toks.length) return null
+  const q = topAt(toks, ['?'])
+  if (q > 0) {
+    let depth = 0
+    let c = -1
+    for (let i = q + 1, open = 0; i < toks.length && c < 0; i += 1) {
+      if (toks[i].kind !== 'punct') continue
+      if (OPENS.has(toks[i].value)) depth += 1
+      else if (CLOSES.has(toks[i].value)) depth -= 1
+      else if (depth === 0 && toks[i].value === '?') open += 1
+      else if (depth === 0 && toks[i].value === ':') { if (open) open -= 1; else c = i }
+    }
+    const arms = c < 0 ? [null] : [sourcesOf(toks.slice(q + 1, c), defs), sourcesOf(toks.slice(c + 1), defs)]
+    return arms.includes(null) ? null : arms.flat()
+  }
+  if (v === null) return null
+  if (toks.length === 1) return v === 'na' ? [] : [rootOf(v)]
+  if (!isP(toks[1], '(') || closeOf(toks, 1) !== toks.length - 1) return null
+  if (MAKES.test(v) || v === 'str.split') return []
+  if (SAME.test(v)) {
+    const of = toks.slice(2, -1)
+    const comma = topAt(of, [','])
+    return sourcesOf(comma < 0 ? of : of.slice(0, comma), defs)
+  }
   const dot = v.lastIndexOf('.')
-  if (dot > 0 && plain(v.slice(0, dot)) && !defs.has(v.slice(dot + 1))) {
-    if (v.endsWith('.slice')) return { of: v.slice(0, dot) }
+  const member = v.slice(dot + 1)
+  if (dot > 0 && (member === 'slice' || member === 'copy') && !defs.has(member)) return [rootOf(v)]
+  if (dot > 0 && member === 'new' && !DRAWS.test(v)) {
+    // a record: its lists are the ones it is given
+    const out = []
+    for (let i = 2, from = 2, depth = 0; i < toks.length; i += 1) {
+      const end = i === toks.length - 1
+      if (!end && isP(toks[i], ',') && depth === 0) { /* an argument ends here */ } else if (!end) {
+        if (toks[i].kind === 'punct') depth += OPENS.has(toks[i].value) ? 1 : (CLOSES.has(toks[i].value) ? -1 : 0)
+        continue
+      }
+      const arg = toks.slice(from + (isP(toks[from + 1], '=') ? 2 : 0), i)
+      from = i + 1
+      if (!arg.length || !arg.some((t) => t.kind === 'ident')) continue
+      const s = sourcesOf(arg, defs)
+      if (s === null) return null
+      out.push(...s)
+    }
+    return out
   }
   const def = defs.get(v)
   if (def && !def.overloaded && def.body.length === 1 && !(def.body[0].sub || []).length && toks.length === 3) {
     const b = def.body[0].header || []
-    if (MAKES.test(identOf(b[0]) || '') && isP(b[1], '(') && closeOf(b, 1) === b.length - 1) return { of: null }
+    if (MAKES.test(identOf(b[0]) || '') && isP(b[1], '(') && closeOf(b, 1) === b.length - 1) return []
   }
   return null
 }
@@ -145,7 +197,7 @@ export function withoutUnseenChanges(stmts, version) {
   // one entry per line, down the page: `owner` is the function it stands in (null: the top level)
   const lines = []
   // `closes`: the last line of this list is the value of an `if` or of a `switch` arm
-  const walk = (list, owner, loops, closes) => {
+  const walk = (list, owner, loops, closes, blocks) => {
     for (const [n, st] of (list || []).entries()) {
       const toks = st.header || []
       const isDef = owner === null && !!definitionHeader(toks, h)
@@ -155,12 +207,14 @@ export function withoutUnseenChanges(stmts, version) {
       // the part that closes the line: what stands after an arm's arrow, or after the last comma
       const cut = lastTop(toks, arrow)
       const last = arrow >= 0 || (closes && n === list.length - 1)
-      lines.push({ st, toks, act: last ? toks.slice(cut + 1) : [], cut, owner: own, loops, word, at: lines.length })
+      lines.push({ st, toks, act: last ? toks.slice(cut + 1) : [], cut, owner: own, loops, blocks, word, at: lines.length })
+      const line = lines[lines.length - 1]
       const loop = word === 'for' || word === 'while' || toks.some((t, i) => i > 0 && (t.value === 'for' || t.value === 'while') && t.kind === 'ident')
-      if (st.sub && st.sub.length) walk(st.sub, own, loop && !isDef ? [...loops, lines[lines.length - 1]] : isDef ? [] : loops, !loop && !isDef && (word === 'if' || word === 'else' || arrow >= 0))
+      if (st.sub && st.sub.length) walk(st.sub, own, loop && !isDef ? [...loops, line] : isDef ? [] : loops,
+        !loop && !isDef && (word === 'if' || word === 'else' || arrow >= 0), isDef ? [] : [...blocks, line])
     }
   }
-  walk(stmts, null, [], false)
+  walk(stmts, null, [], false, [])
   const changes = []
   for (const l of lines) {
     if (!l.loops.length || (l.st.sub && l.st.sub.length) || !l.act.length) continue
@@ -185,67 +239,100 @@ export function withoutUnseenChanges(stmts, version) {
     }
     return givenBy.get(def)
   }
-  /** Every name for the lists `name` can be in this function, or null when that cannot be told. */
-  const namesOf = (name, owner) => {
-    const group = new Set([name])
+  const reads = (l, group) => l.toks.some((t) => group.has(rootOf(identOf(t))))
+  /** The functions that read a list of the script's top level, themselves or through another; null when one may change it. */
+  const readersOf = (group) => {
+    const by = new Set()
     for (let grew = true; grew;) {
       grew = false
-      for (const l of lines) {
-        if (l.owner !== owner) {
-          // a function may read a list of the script's top level; a function's own list is seen nowhere else
-          const own = owner === null ? givenIn(l.owner) : null
-          if (own && l.toks.some((t) => { const n = (identOf(t) || '').split('.')[0]; return group.has(n) && !own.has(n) })) return null
-          continue
-        }
-        if (isChange.has(l)) continue
-        const op = topAt(l.toks, ['=', ':='])
-        const overList = l.word === 'for' && l.toks.some((t) => identOf(t) === 'in')
-        if (op > 0 && !overList) {
-          const left = l.toks.slice(0, op)
-          const right = l.toks.slice(op + 1)
-          const target = identOf(left[left.length - 1])
-          if (left.some((t) => group.has((identOf(t) || '').split('.')[0]))) {
-            // the name is given once, by a plain line that makes a list or looks at another
-            if (isP(l.toks[op], ':=') || !group.has(target) || left.some((t) => /^var(ip)?$/.test(identOf(t) || ''))) return null
-            const made = madeList(right, defs)
-            if (!made) return null
-            if (made.of !== null && !group.has(made.of)) { group.add(made.of); grew = true }
-            continue
+      for (const [name, def] of defs) {
+        if (by.has(name)) continue
+        for (const l of lines) {
+          if (!l.owner || !l.owner.header || identOf(l.owner.header[0]) !== name && !(identOf(l.owner.header[0]) === 'method' && identOf(l.owner.header[1]) === name)) continue
+          const own = givenIn(l.owner)
+          const hit = l.toks.findIndex((t) => group.has(rootOf(identOf(t))) && !own.has(rootOf(identOf(t))))
+          if (hit >= 0) {
+            const w = identOf(l.toks[hit])
+            const fn = hit >= 2 && isP(l.toks[hit - 1], '(') ? identOf(l.toks[hit - 2]) : null
+            const looks = (m) => !COLLECTION_MUTATORS.has(m) && m !== 'put' && m !== 'slice' && m !== 'copy' && !defs.has(m)
+            const ok = plain(w) ? fn !== null && HOLDERS.test(fn) && looks(fn.slice(fn.indexOf('.') + 1))
+              : isP(l.toks[hit + 1], '(') && looks(w.slice(w.lastIndexOf('.') + 1))
+            if (!ok || def.overloaded) return null
           }
-          const made = madeList(right, defs)
-          if (made && made.of !== null && group.has(made.of)) {
-            if (!plain(target) || isP(l.toks[op], ':=') || left.some((t) => /^var(ip)?$/.test(identOf(t) || ''))) return null
-            group.add(target); grew = true
-            continue
-          }
-        }
-        // handed on by its bare name anywhere but to a member of `array` that reads or changes it, or to a `for … in`
-        for (let i = 0; i < l.toks.length; i += 1) {
-          const w = identOf(l.toks[i])
-          if (w === null) continue
-          if (group.has(w)) {
-            const fn = i >= 2 && isP(l.toks[i - 1], '(') ? identOf(l.toks[i - 2]) : null
-            const reads = fn !== null && HOLDERS.test(fn) && fn !== 'array.slice'
-            if (!reads && !(overList && identOf(l.toks[i - 1]) === 'in')) return null
-          } else if (w.endsWith('.slice') && group.has(w.slice(0, -6))) return null
+          if (hit >= 0 || l.toks.some((t) => by.has(identOf(t)))) { by.add(name); grew = true; break }
         }
       }
     }
-    // each of them is made in this function
-    const made = (n) => lines.some((l) => l.owner === owner && !isChange.has(l) && topAt(l.toks, ['=']) > 0
-      && identOf(l.toks[topAt(l.toks, ['=']) - 1]) === n && l.word !== 'for')
-    return [...group].every(made) ? group : null
+    return by
+  }
+  /** Every name for the lists `name` can be in the function `line` stands in, or null when that cannot be told. */
+  const namesOf = (name, line) => {
+    const { owner } = line
+    const group = new Set([name])
+    const fresh = new Set()
+    const held = new Set()
+    for (let size = 0; size !== group.size;) {
+      size = group.size
+      for (const l of lines) {
+        if (l.owner !== owner || isChange.has(l)) continue
+        const overList = l.word === 'for' && l.toks.some((t) => identOf(t) === 'in')
+        const op = overList || l.st === owner ? -1 : topAt(l.toks, ['=', ':='])
+        if (op > 0) {
+          const left = l.toks.slice(0, op)
+          const target = rootOf(identOf(left[left.length - 1]))
+          const src = (l.st.sub || []).length ? null : sourcesOf(l.toks.slice(op + 1), defs)
+          if (left.some((t) => group.has(rootOf(identOf(t))))) {
+            if (src === null || !group.has(target)) return null
+            for (const s of src) group.add(s)
+            if (left.some((t) => identOf(t) === 'varip')) return null
+            if (left.some((t) => identOf(t) === 'var')) held.add(target)
+            else if (isP(l.toks[op], ':=') && !l.blocks.length && l.at < (line.blocks[0] || line).at) fresh.add(target)
+            continue
+          }
+          if (src !== null && src.some((s) => group.has(s))) {
+            if (target === null || isP(left[left.length - 1], ']')) return null
+            group.add(target)
+            continue
+          }
+        }
+        // handed on, whole or as a record's field, anywhere but to a member that reads it, or to a `for … in`
+        const calls = []
+        for (let i = 0; i < l.toks.length; i += 1) {
+          if (isP(l.toks[i], '(')) calls.push({ fn: identOf(l.toks[i - 1]), first: i + 1 })
+          else if (isP(l.toks[i], ')')) calls.pop()
+          const w = identOf(l.toks[i])
+          if (w === null || !group.has(rootOf(w))) continue
+          const call = calls[calls.length - 1] || null
+          const reader = call !== null && call.fn !== null && HOLDERS.test(call.fn) && !SAME.test(call.fn) && call.first === i
+          if (plain(w)) {
+            if (!reader && !(overList && identOf(l.toks[i - 1]) === 'in')) return null
+          } else if (isP(l.toks[i + 1], '(')) {
+            if (/\.(slice|copy)$/.test(w) || defs.has(w.slice(w.lastIndexOf('.') + 1))) return null
+          } else if (!reader && call !== null && call.fn !== null
+            && (defs.has(call.fn) || HOLDERS.test(call.fn) || /\.(new|push|set|unshift|insert|put|concat)$/.test(call.fn))) return null
+        }
+      }
+    }
+    // a `var` keeps its list for the next bar, unless (Pine 6) every bar gives it a new one first
+    if ([...held].some((n) => version < 6 || !fresh.has(n))) return null
+    // each of them is given its list in this function
+    const given = (n) => lines.some((l) => l.owner === owner && l.st !== owner && l.word !== 'for' && !isChange.has(l)
+      && topAt(l.toks, ['=']) > 0 && identOf(l.toks[topAt(l.toks, ['=']) - 1]) === n)
+    return [...group].every(given) ? group : null
   }
 
-  const readsAny = (toks, group) => toks.some((t) => group.has((identOf(t) || '').split('.')[0]))
   const gone = new Set()
   for (const { line, lists } of changes) {
-    const groups = lists.map((n) => namesOf(n, line.owner))
+    const groups = lists.map((n) => namesOf(rootOf(n), line))
     // a name handed to such a function that is no list of this function's own (a number, say) keeps the call
     if (groups.some((g) => g === null)) continue
     const group = new Set(groups.flatMap((g) => [...g]))
-    const later = lines.some((l) => l.at > line.at && l.owner === line.owner && !isChange.has(l) && readsAny(l.toks, group))
-    const again = line.loops.some((l) => !(l.word === 'for' && l.toks.some((t) => identOf(t) === 'in')) && readsAny(l.toks, group))
+    const readers = line.owner === null ? readersOf(group) : new Set()
+    if (readers === null) continue
+    const sees = (l) => reads(l, group) || l.toks.some((t) => readers.has(identOf(t)))
+    const later = lines.some((l) => l.at > line.at && l.owner === line.owner && !isChange.has(l) && sees(l))
+    const again = line.loops.some((l) => !(l.word === 'for' && l.toks.some((t) => identOf(t) === 'in')) && sees(l))
+      || line.blocks.some((l) => l.word === 'else' && sees(l))
     if (!later && !again) gone.add(line.st)
   }
   if (!gone.size) return stmts

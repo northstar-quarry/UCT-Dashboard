@@ -793,7 +793,16 @@
  *  of empty lines placed on the last bar: where the page's engine lost the calls that place them, the run's lines are shown. Readings:
  *  hist-check-200, -201 (NYSE:RDDT 1D). Rails: runtime/__tests__/nestedBlockPast.test.js, linesPlacedByTheRun.test.js,
  *  tests/test_pine_library_pinning.py; faults: ci/mutants/nested-block-past-dec23.json. */
-export const SCRIPT_ENGINE_VERSION = 143
+/** 145 = (pine/run-gaps) FIFTY-NINE COMMUNITY SCRIPTS READ BESIDE TRADINGVIEW: 11 matched, 25 do. (A) VALUES THAT WERE WRONG IN THE RUN: a
+ *  built-in with a memory (`ta.change(x)`) compares with the value it was HANDED at that call, not the one the variable ended the bar with; a
+ *  change to a list that closes an `if` inside a loop and that nothing later reads is not made, which is what TradingView does
+ *  (`ast/pineUnseenChange.js`); a missing number sorts as the largest, and text by its character codes; a sized list with no first value holds
+ *  `false` for a bool in v6 and a missing number. (B) NOW DRAWN: `array.slice` as the live window it is (`runtime/slices.js`), a function
+ *  handed the list a loop walks, table cells written after a merge, `chart.point` where a drawing takes one, enum titles as text, time zone
+ *  and session, `"""text over lines"""`, a settled choice inside a length, a write after a comma. (C) Polylines, maps, enums and `varip` (on
+ *  finished bars) are open to members on openly licensed scripts that match in full. Readings: hist-check-202 to 206, 216 to 232 (NYSE:RDDT
+ *  1D). Rails: runtime/__tests__/engine145.test.js; faults: ci/mutants/lists-and-handed-values-dec23.json. */
+export const SCRIPT_ENGINE_VERSION = 145
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

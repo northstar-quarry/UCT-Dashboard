@@ -2,12 +2,15 @@
 //
 // ⭐⭐ ENGINE 145 — LISTS, AND WHAT A BUILT-IN IS HANDED, as read on TradingView (NYSE:RDDT 1D, 2026-12-23):
 //   1. a slice is a window on its list, live both ways (`hist-check-218`, `-219`, `-222` … `-225`; `runtime/slices.js`);
-//   2. a change to a list that closes an `if` in a loop and that no later line reads is not made (`-226` to `-228`, `-231`,
-//      `-232`; `ast/pineUnseenChange.js`);
+//   2. a change to a list that closes an `if` in a loop and that no later line reads is not made (`-226` to `-228`, `-231`
+//      to `-236`; `ast/pineUnseenChange.js`);
 //   3. what a sized list starts as, and where `na` and text sort (`-217`);
 //   4. `ta.change` compares the value it was handed (`-229`, `-230`);
 //   5. enum choices, fields of records and helpers in loops (`-216`), and four spellings community scripts use.
 // The captures are graded whole with every other one (`vendorHarness`); here each rule is held to its edges.
+import fs from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
 import { describe, it, expect } from 'vitest'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { withoutUnseenChanges } from '../../ast/pineUnseenChange.js'
@@ -63,6 +66,25 @@ describe('a slice is a window on its list', () => {
 })
 
 describe('a change no later line reads is not made', () => {
+  const DIR = path.resolve(process.cwd(), '..', 'tests/fixtures/vendor/harness')
+  it.each([226, 227, 228, 231, 232, 233, 234, 235, 236])('hist-check-%i: every plot on every bar, as read', (n) => {
+    const cap = JSON.parse(fs.readFileSync(path.join(DIR, `hist-check-${n}-rddt-1d-2026-12-23.json`), 'utf8'))
+    const bars = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v || 0 }))
+    const built = buildRuntimeIr(cap.source.text, { bars, inputs: {}, ...RUN })
+    expect(built.ok, built.refusal && built.refusal.message).toBe(true)
+    const program = lowerIrProgram(built.ir, { historyFromListing: true })
+    const { outputs } = execute(program, { bars: bars.length, columns: program.columns, confirmed: true,
+      series: ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars.map((b) => b[k]))) })
+    const read = new Map(cap.plotValues.rows.map((r) => [r[0], r]))
+    const off = []
+    cap.study.plots.forEach((p, k) => {
+      const at = cap.plotValues.fields.indexOf(p.id)
+      const bad = bars.findIndex((b, i) => read.has(b.t) && Math.abs((read.get(b.t)[at] ?? NaN) - outputs[k][i]) > 1e-9)
+      if (bad >= 0) off.push(`${p.title} bar ${bad}: ${read.get(bars[bad].t)[at]} not ${outputs[k][bad]}`)
+    })
+    expect(cap.study.plots.length).toBeGreaterThan(10)
+    expect(off).toEqual([])
+  })
   const walk = (body, after = '', make = 'a = array.from(1.0, 2.0, 3.0)') => `${make}\nfloat r = 0\nfor v in a\n${body}\n${after}\nplot(r)`
   const SET = '    r := r * 10 + v\n    if v == 1\n        a.set(1, 7)'
   it.each([5, 6])('version %i: a `set` and a `push` in the walk, read afterwards or not', (v) => {

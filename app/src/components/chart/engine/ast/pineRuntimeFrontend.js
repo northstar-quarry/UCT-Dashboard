@@ -128,7 +128,7 @@ import { makeTy, tyOfTypeWord, bindingTy, isCollectionTy, elemTy, udtNameOf, ele
 // ⭐⭐ IMP-1 — this lane reads the RUNTIME set (G01-G07 graded on this lane); the host lane keeps C48's.
 import {
   FOR_IN_SNAPSHOT_SOURCES, FOR_IN_LIVE_WITNESSED_RUNTIME, COLLECTION_MUTATORS, REASSIGN_OPS,
-  bodyMayWriteList, mapChangeTargets, isOwnNewMap, forInMutationRefusal, forInHelperHeldRefusal, heldListMutation, forInHeldListRefusal, heldListReach,
+  bodyMayWriteList, mapChangeTargets, isOwnNewMap, forInMutationRefusal, heldListMutation, forInHeldListRefusal, heldListReach,
 } from './forInRule.js'
 import { readFunctionDefs } from './objectFnInline.js'
 // ⭐⭐ RT5 — the run's own drawings: the store's op table is the one authority
@@ -6895,6 +6895,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const bound = env.get(node.name)
       return !!(bound && bound.kind === 'expr' && holdsArray(bound.node, scope))
     }
+    // ⭐ ENGINE 145 — a list picked by a choice (`g = up ? array.from(1) : array.from(2)`, `hist-check-233` g1)
+    if (node.type === 'ternary') return !atObjectDoor && (holdsArray(node.yes, scope) || holdsArray(node.no, scope))
     return false
   }
 
@@ -17716,14 +17718,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // ⛔ AT THE OBJECT DOOR the host object lane serves `for … in`; the door keeps refusing it
   // (`objectDoorRefuses`) until measure-pair proves its output identical.
   let forInFnDefs = null
-  // ⛔⛔ IMP-1 — G07 GATE. `vw-forin-collections-2` G07 (a helper handed the walked list shifts it:
-  // 3 passes, live) MATCHes through this lane (`vendorHarness.impForInGRows.test.js`, with the
-  // test-only `opts.forInHelpersServed`). It stays SHUT because the one sample script it frees,
-  // `market-structure-break-order-block`, then draws 25 "MSB" labels where its capture
-  // (`market-structure-break-order-block-rddt-1d-2026-11-14`) holds 7: a divergence in that script's
-  // `market` state outside the walk (queue row Q-IMP-H, capture-queue-2026-11-16-imp.md). Flip it
-  // when that row is settled.
-  const FOR_IN_HELPER_SERVED = true
   const lowerForIn = (st, toks, first, scope, out) => {
     const refuse = (why) => {
       note('runtime:loop')
@@ -17797,15 +17791,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!forInFnDefs) forInFnDefs = readFunctionDefs(stmts, { isPunct })
     const rule = { isPunct, isDefined: (m) => definedNames.has(m), fnDefs: forInFnDefs }
     // ⭐ C48 — a body that changes its own list walks it LIVE; ⭐ IMP-1: by the runtime set or a
-    // reassignment of the list's name (G06). ⛔ G07 HELD (`FOR_IN_HELPER_SERVED`): a helper handed
-    // the list is read (`followHelpers`); one that changes it by more than that set keeps the
-    // generic sentence, every other one refuses by its own (master refused both).
+    // reassignment of the list's name (G06). ⭐ ENGINE 145: or by a function handed the list (G07) that
+    // changes it by no more than that set (`followHelpers`).
     const rtWalk = { ...rule, allowed: FOR_IN_LIVE_WITNESSED_RUNTIME, reassignKeepsWalk: true }
-    if (!family && bodyMayWriteList(st.sub, src, rtWalk)) {
-      if (bodyMayWriteList(st.sub, src, { ...rtWalk, followHelpers: true })) {
-        refuse(forInMutationRefusal(src, FOR_IN_LIVE_WITNESSED_RUNTIME))
-      }
-      if (!(FOR_IN_HELPER_SERVED || opts.forInHelpersServed === true)) refuse(forInHelperHeldRefusal(src))
+    if (!family && bodyMayWriteList(st.sub, src, rtWalk)
+      && bodyMayWriteList(st.sub, src, { ...rtWalk, followHelpers: true })) {
+      refuse(forInMutationRefusal(src, FOR_IN_LIVE_WITNESSED_RUNTIME))
     }
     // …and handing the element to a function that changes a list held in one of its fields (at
     // any depth of its calls): the element is a reference, so that is a write through `x` too.
