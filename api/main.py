@@ -13545,6 +13545,8 @@ from api.routers import web_push as web_push_router  # noqa: E402  (BRK-04, dark
 app.include_router(web_push_router.router)
 from api.routers import app_push as app_push_router  # noqa: E402  (iOS app PR-8, dark)
 app.include_router(app_push_router.router)
+from api.routers import notification_kinds as notification_kinds_router  # noqa: E402  (Lane E2: the kinds switches on web + desktop)
+app.include_router(notification_kinds_router.router)
 from api.routers import device_login as device_login_router  # noqa: E402  (iOS app PR-10, dark)
 app.include_router(device_login_router.router)
 from api.routers import app_extensions as app_extensions_router  # noqa: E402  (iOS/Android lane X11: widgets + share)
