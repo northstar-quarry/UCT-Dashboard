@@ -27,3 +27,16 @@ export function lowerTfServingEnabled() {
   if (!_gate) return false
   try { return _gate() === true } catch { return false }
 }
+
+let _gate5 = null
+
+/** ⭐ "closes only" (2026-12-22) — the 5-minute bars' OWN switch, registered the same way and off the same way. */
+export function registerLowerTf5Gate(fn) {
+  _gate5 = typeof fn === 'function' ? fn : null
+}
+
+/** May a read at 5 minutes be served too? Never on its own: the gate above is asked first (`lowerTfRefusal`). */
+export function lowerTf5ServingEnabled() {
+  if (!_gate5) return false
+  try { return _gate5() === true } catch { return false }
+}

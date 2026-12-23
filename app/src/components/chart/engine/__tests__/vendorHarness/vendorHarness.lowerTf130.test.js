@@ -19,6 +19,9 @@ const on = (cap, lines) => runOurSide({ ...cap, source: { ...cap.source, text: p
 beforeAll(() => { vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1') })
 afterAll(() => { vi.unstubAllEnvs() })
 vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
+// ⭐⭐ "closes only" (2026-12-22) — this file grades the RULE on TRADINGVIEW'S OWN bars, so what holds of OUR bars
+// (`lowerTfProven.js`: closes only, at 15 / 60 / 240) is set aside here. The product's scope: `lowerTfClosesOnly.test.js`.
+vi.mock('../../lowerTfProven.js', async (orig) => ({ ...(await orig()), lowerTfCodeUnproven: () => null, lowerTfSeriesUnproven: () => null }))
 vi.setConfig({ testTimeout: 300000 })
 
 const CAP = load('vw-lower-tf-1-30-spy-1d-2026-10-02.json')

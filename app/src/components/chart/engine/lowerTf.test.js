@@ -11,6 +11,8 @@ import { describe, it, expect, afterAll, vi } from 'vitest'
 // (`lowerTfGate.js`, default OFF). Everything here is about the SERVED read, so the
 // gate is on for the file; the flag-off behaviour has its own cases.
 vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
+// …and the 5-minute bars' own switch (`lowerTfProven.js`, "closes only"): this file reads "5" beside "60"
+vi.stubEnv('VITE_PINE_LOWER_TF_5_ENABLED', '1')
 afterAll(() => { vi.unstubAllEnvs() })
 import {
   LOWER_TF_REFUSAL as R, LOWER_TF_WITNESS, LOWER_TF_CODE_WITNESS, LOWER_TF_CHART_WITNESS, LOWER_TF_SOURCE,
