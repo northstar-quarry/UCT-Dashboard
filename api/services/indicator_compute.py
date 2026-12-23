@@ -2060,6 +2060,7 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
                   confirmed: Optional[bool] = None,
                   mode: str = BARSTATE_MODE_CALENDAR,
                   historical: Optional[bool] = None,
+                  unconfirmed: bool = False,
                   ) -> Dict[str, List[MaybeNum]]:
     """The clock columns for a bar series, aligned to ``bars``.
 
@@ -2087,6 +2088,10 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
     ⛔ AND AN ABSENT ``tf`` FAILS CLOSED, NEVER TO A DEFAULT. A guessed ``"D"``
     makes ``isdaily`` a confident 1 on a 5-minute chart, which is a wrong answer
     wearing a right one's clothes; ``None`` is "nobody told me".
+
+    ``unconfirmed`` -- the newest bar has closed but its evening confirmation has
+    not come (D / W / M; ``newest_bar_is_forming`` False only, ignored otherwise).
+    Screens, alerts, scans and backtests do not send it: they evaluate closed bars.
     """
     n = len(bars)
     cols: Dict[str, List[MaybeNum]] = {name: [None] * n for name in CLOCK_COLUMNS}
@@ -2202,21 +2207,27 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
             cols["isnew"] = [1.0 if i < last_i else None for i in range(n)]
     elif newest_bar_is_forming is not None:
         forming = bool(newest_bar_is_forming)
+        # ⭐ THE EVENING OF A CLOSED DAILY BAR (``barstate-evening-2026-12-23.json``):
+        # closed, not confirmed yet, and the last confirmed history bar is the one
+        # before it. Mirrors ``computeClock``'s ``unconfirmed``.
+        evening = not forming and unconfirmed is True
         last_i = n - 1
         cols["isrealtime"] = [1.0 if (forming and i == last_i) else 0.0
                               for i in range(n)]
-        cols["isconfirmed"] = [1.0 - v for v in cols["isrealtime"]]
-        # ⚠️ ``ishistory`` IS AN ALIAS OF ``isconfirmed`` HERE AND IS NOT ONE IN
+        cols["ishistory"] = [1.0 - v for v in cols["isrealtime"]]
+        # ⚠️ ``ishistory`` IS AN ALIAS OF ``isconfirmed`` HERE (but for the evening) AND IS NOT ONE IN
         # PINE. TradingView distinguishes a bar the chart loaded as history from
         # one it watched form; this engine evaluates a STATIC FETCH, where every
         # closed bar arrived the same way, so the distinction has no referent.
         # Recorded rather than hidden -- ``divergences.json`` and
         # ``closedTable.json::_barstate``.
-        cols["ishistory"] = list(cols["isconfirmed"])
+        cols["isconfirmed"] = list(cols["ishistory"])
+        if evening:
+            cols["isconfirmed"][last_i] = 0.0
         # The newest bar that is not still forming: the last bar normally, the
         # one before it while the last is forming, and NO bar when a 1-bar
-        # series is still forming.
-        lch = last_i - 1 if forming else last_i
+        # series is still forming. An unconfirmed newest bar is passed over too.
+        lch = last_i - 1 if (forming or evening) else last_i
         cols["islastconfirmedhistory"] = [1.0 if (lch >= 0 and i == lch) else 0.0
                                           for i in range(n)]
         # ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): a fetched history bar runs once and

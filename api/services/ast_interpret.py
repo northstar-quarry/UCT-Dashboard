@@ -5756,7 +5756,7 @@ def _interpret_months_on_days(ast, bars, inputs, budget, scalars, opts) -> List[
     leaf_tree = _with_daily_leaves(ast, reads, None, _is_month_read, _reads_month_here)
     child_opts = {k: v for k, v in opts.items() if k not in (
         "monthDays", "symbols", "frames", DAILY_READ_COLUMNS, "historyFromListing", "listingStart", "barIndexAbsolute", "lowerTf",
-        "prefixProbe")}
+        "prefixProbe", "newest_bar_unconfirmed")}
     child_opts.update(tf=DAILY_READ, newestBarIsForming=None, chartClockSink={})
     columns: Dict[str, List[float]] = {}
     for node, name in reads:
@@ -5797,7 +5797,7 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
         child_bars = supply["bars"] if supply else (bars if isinstance(bars, list) else [])
         child_opts = dict(opts or {})
         for k in ("frames", DAILY_READ_COLUMNS, "historyFromListing", "listingStart", "barIndexAbsolute",
-                  "lowerTf", "prefixProbe", "chartClockSink"):
+                  "lowerTf", "prefixProbe", "chartClockSink", "newest_bar_unconfirmed"):
             child_opts.pop(k, None)
         child_opts["tf"] = DAILY_READ
         child_opts["symbols"] = (supply.get("symbols") or None) if supply else None
@@ -9777,7 +9777,10 @@ def _interpret_column(ast: Any, bars: List[dict],
                 _o["early_closes"] if "early_closes" in _o
                 else _nyse_early_closes(),
             )
-        clock_cols = compute_clock(bars, _o.get("tf"), forming)
+        # ``newest_bar_unconfirmed``: the chart's own closed D / W / M bar before its evening confirmation (the twin of
+        # ``newestBarUnconfirmed``). Screens, alerts, scans and backtests do not send it: they evaluate closed bars.
+        clock_cols = compute_clock(bars, _o.get("tf"), forming,
+                                   unconfirmed=_o.get("newest_bar_unconfirmed") is True)
         for name in TABLE.get(CLOCK_SECTION) or {}:
             col = clock_cols.get(name)
             if col is None:
@@ -10081,7 +10084,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             # HTF code so a nested clock or `tf` reads the right base.
             child = _to_column(
                 interpret(n["args"][0], htf, inputs=inputs, budget=budget,
-                          scalars=scalars, opts=dict(opts or {}, tf=code)),
+                          scalars=scalars, opts=dict(opts or {}, tf=code, newest_bar_unconfirmed=None)),
                 len(htf))
 
             # \u26d4\u26d4 THE LAST *CLOSED* BAR, AND THIS LINE IS THE REPAINT STORY. A base
@@ -10157,7 +10160,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             # its listing here and not in the chart lane.
             child = _to_column(
                 interpret(n["args"][0], series, inputs=inputs, budget=budget,
-                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None, **(
+                          scalars=scalars, opts=dict(opts or {}, historyFromListing=None, newest_bar_unconfirmed=None, **(
                               # the months of THIS symbol are its own days' (``_interpret_months_on_days``)
                               {"monthDays": {"bars": ((opts["monthDays"].get("symbols") or {}).get(ticker))}}
                               if (opts or {}).get("monthDays") else {}))),
