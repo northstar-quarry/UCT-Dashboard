@@ -73,26 +73,32 @@ describe('a built-in through a function of one line', () => {
       }
     }
   }, T)
-  it('⛔⛔ never a wrong value: what is not proven refuses or stops', () => {
-    const c = cap('rddt'); const bars = barsOf(c)
-    for (const [name, body, arg] of [['pivothigh', 'ta.pivothigh(x, 2, 2)', 'high'], ['pivotlow', 'ta.pivotlow(x, 2, 2)', 'low'], ['stoch', 'ta.stoch(x, high, low, 5)', 'close'],
-      ['cross', 'ta.cross(x, ta.sma(close, 3)) ? 1 : 0', 'close'], ['atr', 'ta.atr(5)', 'close'], ['vwma', 'ta.vwma(x, 4)', 'close'], ['linreg', 'ta.linreg(x, 4, 0)', 'close'],
-      ['highest4', 'ta.highest(x, 4)', 'high'], ['hma', 'ta.hma(x, 4)', 'close'], ['cci', 'ta.cci(x, 5)', 'close'], ['sma over the chart\'s own close', 'ta.sma(close, 4)', 'close']]) {
+  // ⭐ (engine 133) ⚰️ each of these was refused: TradingView's own column for the direct call is what the function answers
+  it.each(['rddt', 'spy'])('and every other captured built-in, through a function (%s)', (sym) => {
+    const c = cap(sym); const bars = barsOf(c)
+    for (const [name, body, arg, params = 'x'] of [['pivothigh', 'ta.pivothigh(x, 2, 2)', 'high'], ['pivotlow', 'ta.pivotlow(x, 2, 2)', 'low'], ['stoch', 'ta.stoch(x, high, low, 5)', 'close'],
+      ['cross', 'ta.cross(x, m) ? 1 : 0', 'close, m3', 'x, m'], ['atr', 'ta.atr(5)', 'close'], ['vwma', 'ta.vwma(x, 4)', 'close'], ['linreg', 'ta.linreg(x, 4, 0)', 'close'],
+      ['highest4', 'ta.highest(x, 4)', 'high'], ['hma', 'ta.hma(x, 4)', 'close'], ['cci', 'ta.cci(x, 5)', 'close'], ['sma', 'ta.sma(close, 4)', 'close']]) {
       for (const [bname, more] of BUILDS) {
         for (const form of ['if', 'arm']) {
-          expect(typeof draw(`${HEAD}own(x) => ${body}\n${inBranch(form, `own(${arg})`)}`, bars, more), `${name}, ${form}, ${bname}`).toBe('string')
+          expect(misses(draw(`${HEAD}m3 = ta.sma(close, 3)\nown(${params}) => ${body}\n${inBranch(form, `own(${arg})`)}`, bars, more), column(c, bars, titleOf(c, name, form), rows(c))), `${name}, ${form}, ${bname}`).toBe(0)
         }
       }
     }
   }, T)
-  it('⛔ and neither is the history of an expression, a running offset, a drawing, an older Pine version or a loop', () => {
+  it('the past of an expression is the call\'s own, as a name\'s is; ⛔ a running offset, and `x[k]` in a drawing\'s loop, are not proven', () => {
     const bars = barsOf(cap('rddt'))
     const arm = (body, v = 6) => draw(`${v === 6 ? HEAD : HEAD.replace('=6', `=${v}`)}own(x) => ${body}\n${inBranch('arm', 'own(close)')}`, bars, { objectTrees: [] })
-    for (const body of ['(x * 2)[1]', 'x[bar_index % 3]', 'bar_index[1]']) expect(typeof arm(body), body).toBe('string')
+    expect(typeof arm('x[bar_index % 3]')).toBe('string')
+    // (engine 133: `bar_index[1]` in a function is the bar of the call before, a skipped bar carrying it; `(x * 2)[1]` is `y = x * 2` then `y[1]`)
+    let held = NaN
+    const before = (of) => { held = NaN; return bars.map((b, i) => { const v = held; if (b.c > b.o) held = of(b, i); return b.c > b.o ? v : NaN }) }
+    for (const [body, of] of [['(x * 2)[1]', (b) => b.c * 2], ['bar_index[1]', (_b, i) => i]]) expect(misses(arm(body), before(of)), body).toBe(0)
     expect(Array.isArray(arm('x[1]'))).toBe(true)
-    // an offset fixed before the first bar but not written as a number (an input) was not captured
+    // an offset fixed before the first bar by an input is that many bars back, as one written as a number is
     const fromInput = draw(`${HEAD}k = input.int(3)\nown(x) => x[k]\n${inBranch('arm', 'own(close)')}`, bars, { objectTrees: [] })
-    expect(typeof fromInput, 'x[k], k an input').toBe('string')
+    const three = bars.map((b, i) => { let j = i - 3; while (j >= 0 && !(bars[j].c > bars[j].o)) j -= 1; return b.c > b.o && j >= 0 ? bars[j].c : NaN })
+    expect(misses(fromInput, three), 'x[k], k an input').toBe(0)
     const loop = `${HEAD}own(x) => x[1]\nfloat s = 0.0\nfor i = 0 to 2\n    s += own(close)\nplot(s)\n`
     expect(typeof draw(loop, bars, { objectsInRun: true })).toBe('string')
   })

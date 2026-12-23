@@ -11,6 +11,7 @@ and v6. Every plotted value of every bar was compared; the rule below leaves 0 d
 | hist-check-5, -6 | averages, sums, extremes, changes and crossings in a block (v5, v6) |
 | hist-check-7 | the same in Pine v4 |
 | hist-check-9 | `vw-cond-window-extremes` again: highest and lowest in a block, with a source and without |
+| hist-check-10 | 44 rows: built-ins in loops, VWAP and SAR, choices (`?:`, v6 `and` / `or`) in a block and read elsewhere, the past of an expression |
 | hist-check-8 | deviations, ranks, fits, pivots, trend lines, range and bands in a block |
 
 `vw-wsc-h5-block-extremes-n` (2026-12-12, RDDT) adds `ta.highest` / `ta.lowest` with a length that changes.
@@ -28,6 +29,18 @@ and v6. Every plotted value of every bar was compared; the rule below leaves 0 d
    written is 0. A pivot answers where the bar `right` bars back ran and is the extreme of the last n runs. `ta.supertrend` is its published body
    with its own averages counted in runs.
 
+6. **A built-in in a loop** keeps one value a bar: every pass works from that pass's input and the bars before, and the last pass's value is what
+   later bars see. In a loop inside a block the bars are the block's runs. `ta.valuewhen` alone counts every pass. (`hist-check-10` `l_*`, `m_*`,
+   `n_*`; `vw-wsc-h8-ta-in-loop`, `while` too.)
+7. **A choice inside a block** gives each arm its own runs, nested or handed straight to another call; `fixnan` in an arm keeps the last value the arm saw.
+   A name bound to a choice is one series, worked out where it is written: `t = up ? ta.sma(close, 5) : close` read in a block, by `ta.sma(t, 3)` or as
+   `t[1]` is the same series everywhere.
+8. **`(close + open)[1]`** belongs to the statement it is written in: the bar before, a skipped bar carrying the statement's last value. An arm does not
+   make it the arm's (`a_armexp`), and at the root it is every bar's (`r_exp`). (`vw-wsc-h9-expr-history-block` agrees.)
+9. **`ta.vwap(source, anchor)` in a block** sums over the block's runs and starts again when the anchor is true on a run; an anchor on a skipped bar is
+   not remembered. `ta.vwap(source)` on daily bars and above is the bar's own source, whatever ran.
+10. **The right side of v6 `and` / `or`** keeps the history of the bars it runs on, through a script's own function too.
+
 `runtime/__tests__/perRunOracle.js` is this list written a second time, apart from the engine; `historyPerRun.test.js` holds both to the readings.
 
 ## One rule TradingView has changed
@@ -39,8 +52,10 @@ or two bars per plot where fewer than n runs had happened).
 
 ## Still refused by name
 
-`ta.vwap(source)`, `ta.sar`, `ta.*` in a loop, the history of an expression in a block (`(close + open)[1]`), a `?:` arm holding history inside a
-block or as an argument, and `fixnan` in an arm.
+`ta.sar` where the code skips bars: TradingView starts it on the chart's second bar and nowhere else, so it is blank for good (`b_sar`, `s_fn`), and a
+blank line helps nobody. `ta.vwap(source)` in such code on an intraday chart, and in a loop the built-ins item 6 does not list (`ta.linreg`, `ta.cci`,
+the ranks and fits): no reading shows them. Everything in items 6 to 10 was refused until engine 135; `runtime/__tests__/historyPerRunArms.test.js`
+holds 42 rows of `hist-check-10` and both older readings in both builds.
 
 ## Which engine draws such a script
 

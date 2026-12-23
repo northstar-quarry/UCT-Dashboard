@@ -166,6 +166,17 @@ export function executeTainted(program, ctx, limits, opts) {
       : FINITE_WINDOW[w.fn].na === 'ffill' ? new Float64Array(w.span).fill(NaN) : null))
   const winArg = winPlan.map((w) => FINITE_WINDOW[w.fn].arg === true)
   const winObsN = new Int32Array(winPlan.length)
+  const loopSites = (plan, size) => plan.map((e, i) => (e.loop === true ? { bar: -1, cells: new Float64Array(size(i)), n: 0 } : null))
+  const winLoop = loopSites(winPlan, (i) => (winObs[i] ? winObs[i].length : 0))
+  const carLoop = loopSites(carPlan, carCellsOf)
+  const car2Loop = loopSites(car2Plan, (i) => car2Spec[i].cells(car2Plan[i].n))
+  const forgetLoops = () => { for (const set of [winLoop, carLoop, car2Loop]) for (const s of set) if (s) s.bar = -1 }
+  const passFrom = (save, state, off, bar) => {
+    const { cells } = save
+    if (save.bar === bar) { state.set(cells, off); return }
+    save.bar = bar
+    for (let k = 0; k < cells.length; k += 1) cells[k] = state[off + k]
+  }
   const winReduce = winPlan.map((w) => {
     const spec = FINITE_WINDOW[w.fn]
     if (!spec) throw new VmError(`no finite-window reducer for \`${w.fn}\``)
@@ -319,6 +330,7 @@ export function executeTainted(program, ctx, limits, opts) {
     for (let k = 0; k < nOut; k += 1) outputs[k][sn.bar] = sn.out[k]
     if (store && sn.store) store.restore(sn.store)
     committed = sn.committed
+    forgetLoops()
   }
   if (resume) {
     for (const e of resume.requests || []) {
@@ -726,6 +738,12 @@ export function executeTainted(program, ctx, limits, opts) {
           }
           const live = stack[--sp]
           const policy = winNa[wi]
+          if (winLoop[wi] !== null && winObs[wi]) {
+            const save = winLoop[wi]
+            if (save.bar === committed) winObsN[wi] = save.n
+            else save.n = winObsN[wi]
+            passFrom(save, winObs[wi], 0, committed)
+          }
 
           if (policy === 'skip' && w.dynamic === true) {
             const obs = winObs[wi]
@@ -799,6 +817,7 @@ export function executeTainted(program, ctx, limits, opts) {
           const ci = carriedBase + a
           const v = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
+          if (carLoop[ci] !== null) passFrom(carLoop[ci], carState, carOffset[ci], committed)
           stack[sp++] = carSpec[ci].step(carState, carOffset[ci], v, carPlan[ci].n, carAlpha[ci], carPlan[ci].m)
           break
         }
@@ -808,8 +827,9 @@ export function executeTainted(program, ctx, limits, opts) {
           const v2src = stack[--sp]
           const v2cond = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
+          if (car2Loop[c2] !== null) passFrom(car2Loop[c2], car2State, car2Offset[c2], committed)
           stack[sp++] = car2Spec[c2].step(
-            car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third)
+            car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third, car2Plan[c2].m)
           break
         }
                 case 71 /* OP.RET */: { while (rTop > 0 && rDepth[rTop - 1] >= depth) { for (let _k = rSp[rTop - 1]; _k < sp; _k += 1) ts[_k] = 2; rTop -= 1 } rJT = rTop > 0 ? rJoin[rTop - 1] : -3; const _rf = program.functions[frFn[depth - 1]]; for (let _k = 0; _k < _rf.historyCount; _k += 1) theld[historyBase + _k] = rTop > 0 ? 2 : (_rf.historyPersist[_k] ? tp[persistBase + _rf.historySlots[_k]] : tl[localsBase + _rf.historySlots[_k]]) } {
