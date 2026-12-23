@@ -201,6 +201,7 @@ export const SURFACES = Object.freeze({
   // tour explainer and other surfaces, never a surface of its own.
   'components/notebook/PoliteStatus.jsx': { exempt: 'a hidden live region with no markup of its own to audit; each surface that renders it is audited with it in place' },
   'components/notebook/BarReplay.jsx': { recipe: 'bar-replay' },
+  'components/notebook/ReplayChart.jsx': { exempt: 'hands its props to the shared ChartPane; no markup or control of its own (the dialog around it is audited as bar-replay)' },
   'components/notebook/FundamentalsEmbed.jsx': { recipe: 'embed-fundamentals' },
   'components/notebook/IndexesEmbed.jsx': { recipe: 'embed-indexes' },
   'components/notebook/MarketContextEmbed.jsx': { recipe: 'embed-market-context' },

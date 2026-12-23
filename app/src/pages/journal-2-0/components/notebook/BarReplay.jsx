@@ -31,17 +31,30 @@
  * the icons are `UIcon`, and playback never starts by itself under reduced motion.
  */
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import Sheet from '../../../../components/mobile/Sheet'
 import UIcon from '../../../../components/ui/UIcon'
 import useChartSurfaceSettings from '../../../../components/chart/pane/useChartSurfaceSettings'
 import { drawnInRth, isRthBar } from '../../../../components/chart/barTime'
 import { resolveShowExtended } from '../../../../utils/viewSession'
 import { lazyLeaf } from '../../lib/lazyChunk'
+import { reportError } from '../../../../lib/errorBeacon'
 import styles from './BarReplay.module.css'
 
 // The chart engine loads when a replay opens, never with the page that offers one.
 const ReplayChart = lazyLeaf(() => import('./ReplayChart'))
+
+// A chart that cannot load costs the member the chart, never the note or trade page behind it.
+class ChartCatch extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(error, info) { reportError(error, { kind: 'boundary', componentStack: info?.componentStack }) }
+  render() {
+    return this.state.failed
+      ? <p className={styles.err} role="alert">The chart couldn’t load. Reload the page to try again.</p>
+      : this.props.children
+  }
+}
 
 export const SPEEDS = [1, 2, 4, 8]
 const BASE_MS = 350          // per bar at 1×
@@ -195,9 +208,11 @@ export default function BarReplay({
 
         <div className={styles.chart}>
           {shown?.length > 0 && (
+            <ChartCatch>
             <Suspense fallback={null}>
               <ReplayChart symbol={symbol} tf={tf} stored={ownChartSource} onStore={write} bars={shown} extended={outside ? true : null} visibleBars={Math.max(40, Math.min(bars.length, 160))} markers={marks} priceLines={lines} />
             </Suspense>
+            </ChartCatch>
           )}
         </div>
 

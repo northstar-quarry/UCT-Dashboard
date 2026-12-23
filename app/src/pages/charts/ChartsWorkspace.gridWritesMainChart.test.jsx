@@ -22,9 +22,10 @@ vi.mock('react-grid-layout', () => ({
 }))
 
 const setPref = vi.fn()
+const setPrefMerged = vi.fn()
 let mockPrefs = {}
 vi.mock('../../hooks/usePreferences', () => ({
-  default: () => ({ prefs: mockPrefs, setPref, setPrefMerged: vi.fn(), loading: false }),
+  default: () => ({ prefs: mockPrefs, setPref, setPrefMerged, loading: false }),
   parsePref: (raw, fallback) => {
     if (raw == null) return fallback
     if (typeof raw !== 'string') return raw
@@ -115,7 +116,7 @@ describe('"Use as my main chart" (2026-12-22)', () => {
     render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
     pass(2000)
     expect(board.ws, 'no widget rendered: vacuous').toBeTruthy()
-    setPref.mockClear()
+    setPref.mockClear(); setPrefMerged.mockClear()
   }
 
   test('the board names its main chart, saves a choice under its own key, and refuses a chart it does not hold', () => {
@@ -124,7 +125,11 @@ describe('"Use as my main chart" (2026-12-22)', () => {
     act(() => { expect(board.ws.chooseMainChart('not-here')).toBe(false) })
     expect(setPref).not.toHaveBeenCalled()
     act(() => { expect(board.ws.chooseMainChart('c2')).toBe(true) })
-    expect(setPref.mock.calls.filter(([k]) => k === 'charts_default_chart_widget').map(([, v]) => JSON.parse(v))).toEqual([['c2']])
+    const picks = setPrefMerged.mock.calls.filter(([k]) => k === 'charts_default_chart_widget')
+    expect(picks).toHaveLength(1)
+    expect(picks[0][1](undefined)).toEqual(['c2'])
+    // merged onto what is stored when the save lands: a choice another tab made for another layout stays
+    expect(picks[0][1]('["other-layout"]')).toEqual(['c2', 'other-layout'])
     expect(layoutSaves()).toEqual([])          // a choice moves nothing on the board
   })
 

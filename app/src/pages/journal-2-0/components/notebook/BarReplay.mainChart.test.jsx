@@ -3,8 +3,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 
-const pane = vi.hoisted(() => ({ props: null }))
-vi.mock('../../../../components/chart/pane/ChartPane', () => ({ default: (props) => { pane.props = props; return <div data-testid="pane" /> } }))
+const pane = vi.hoisted(() => ({ props: null, broken: false }))
+vi.mock('../../../../components/chart/pane/ChartPane', () => ({ default: (props) => { if (pane.broken) throw new Error('chunk'); pane.props = props; return <div data-testid="pane" /> } }))
 
 const main = vi.hoisted(() => ({ ext: true, own: { background: '#fcf3cf' }, write: () => {} }))
 vi.mock('../../../../components/chart/pane/useChartSurfaceSettings', () => ({ default: () => ({ canvasCs: { extendedHoursShading: main.ext }, ownChartSource: main.own, write: main.write }) }))
@@ -16,6 +16,7 @@ const show = (props = {}) => render(<BarReplay symbol="NVDA" tf="D" title="NVDA 
   windowBars={(all) => ({ bars: all.slice(500, 520), startIdx: 3 })} {...props} />)
 beforeEach(() => {
   pane.props = null
+  pane.broken = false
   main.ext = true
   document.documentElement.style.setProperty('--accent', '#7a5c16')
   global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ bars: ALL }) }))
@@ -48,6 +49,17 @@ describe('the replay chart', () => {
     expect(pane.props.stockChartProps.markers).toHaveLength(1)                        // 3 bars shown: it is the third
     fireEvent.change(screen.getByLabelText('Replay position'), { target: { value: '2' } })
     expect(pane.props.stockChartProps.markers).toEqual([])
+  })
+
+  it('a chart that cannot load says so inside the replay, and the page behind it stands', async () => {
+    pane.broken = true
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<><p>the note</p><BarReplay symbol="NVDA" tf="D" title="NVDA replay" autoplay={false} onClose={() => {}}
+      windowBars={(all) => ({ bars: all.slice(500, 520), startIdx: 3 })} /></>)
+    expect(await screen.findByRole('alert')).toHaveTextContent('The chart couldn’t load. Reload the page to try again.')
+    expect(screen.getByText('the note')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Close replay' })).toBeInTheDocument()
+    quiet.mockRestore()
   })
 
   it('a price line keeps its own colour; one without takes the site accent as a real colour', async () => {

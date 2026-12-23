@@ -2565,9 +2565,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   }, [scheduleSave, setPref])
   // "Use as my main chart" (a chart's right-click menu): from here every other chart in the app follows that one.
   chooseMainChartRef.current = (key) => {
-    const next = chooseMainChart(layoutRef.current, defaultChartWidgetRef.current, key)
-    if (!next) return false
-    setPref('charts_default_chart_widget', JSON.stringify(next))
+    const board = layoutRef.current
+    if (!chooseMainChart(board, defaultChartWidgetRef.current, key) || typeof setPrefMerged !== 'function') return false
+    // merged onto the list as it stands when the write lands: another tab may have chosen for another layout
+    setPrefMerged('charts_default_chart_widget', (current) => chooseMainChart(board, current, key))
     return true
   }
   // ⭐ (owner 2026-12-19) every surface that draws "my chart" (a popup over this page included) writes
