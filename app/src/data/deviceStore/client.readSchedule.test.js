@@ -12,7 +12,8 @@
 //   RS2c a completion the member is not on (the second name) waits too; typed back to it, it is handed over at once
 //   RS3 under a flood (one `replies` message: names typed through + the top), the top's asker gets its answer first and the
 //       held ones do not run in that task
-//   RS4 a held answer asked for in earnest (an urgent read of the key, Enter's) is handed over at once
+//   RS4a a read asked for in earnest while out (an urgent read of the key, Enter's) is handed over the moment it lands
+//   RS4b ...and one already held is handed over at once
 //   RS5 dispose hands every held answer over (its copy, not null)
 //   RS6 the key '0' (readSchedule false): no batch, nothing held
 //   RS7 a null from another chart's lane does not end the typing session
@@ -177,7 +178,7 @@ describe('RS3 under a flood the name typed now goes first', () => {
 })
 
 describe('RS4-RS7', () => {
-  it('RS4 a held answer asked for in earnest is handed over at once', async () => {
+  it('RS4a a read asked for in earnest while it is out is handed over the moment it lands', async () => {
     const { w, c } = boot()
     noteTypedNames({ top: 'MS' })
     const p = c.getBars('MS', 'D', { urgent: true })
@@ -186,7 +187,10 @@ describe('RS4-RS7', () => {
     c.getBars('MS', 'D', { urgent: true })
     w.answer('MS', 'D')
     expect(typeof (await stateOf(p))).toBe('object')
-    // ...and one already held: an urgent getBars that the cache does not answer (newerThan) hands it over
+  })
+
+  it('RS4b a held answer asked for in earnest (an urgent read the cache does not answer) is handed over at once', async () => {
+    const { w, c } = boot()
     noteTypedNames({ top: 'MSF' })
     const q = c.getBars('MSF', 'D', { urgent: true })
     noteTypedNames({ top: 'MSFT' })
