@@ -17,7 +17,8 @@
 // sheet. Nothing here is in the entry or the palette's always-mounted chunk.
 import { createElement, useEffect } from 'react'
 import { SWRConfig, useSWRConfig } from 'swr'
-import usePreferences, { PREFS_URL, parsePref, beginPrefsOp } from '../hooks/usePreferences'
+import usePreferences from '../hooks/usePreferences'
+import { beginPrefsOp } from './prefsSession'
 import { listRecents, RECENTS_KEY } from '../pages/charts/mobile/mobileRecents'
 
 export const SEARCH_RECENTS_KEY = 'search_recents'
@@ -29,6 +30,9 @@ export const SEARCH_RECENT_SYMBOL = /^[A-Z0-9^][A-Z0-9.\-^=:/_!]{0,23}$/
 export const RECENTS_BASE_KEY = 'uct.charts.mobileRecents.base'
 /** A pick is written this long after the last one, so a burst of picks is one request. */
 export const WRITE_DEBOUNCE_MS = 1500
+/** usePreferences' PREFS_URL, the SWR key of the preferences the app shell read (pinned equal by the test). Spelled here,
+ *  not imported: many suites mock usePreferences with a few exports, and a missing one throws when it is read. */
+export const PREFS_KEY = '/api/auth/preferences'
 
 /** Pure: a value as a clean list (strings that are symbols, uppercase as stored, no repeats, capped); null = not a list. */
 export function cleanRecents(v) {
@@ -66,7 +70,9 @@ export function mergeRecents(server, local, base) {
 /** The stored preference as a list: [] when unset or cleared, null when it holds something else (left alone). */
 export function readServerRecents(raw) {
   if (raw === undefined || raw === null || raw === '') return []
-  return cleanRecents(parsePref(raw, null))
+  let v = raw
+  if (typeof raw === 'string') { try { v = JSON.parse(raw) } catch { return null } }
+  return cleanRecents(v)
 }
 
 function readBase() {
@@ -80,7 +86,7 @@ function writeLocal(key, list) {
 }
 
 // ─── one sync at a time, for the page (it outlives the surface that asked: a pick closes the palette) ──────────────
-let ctx = null          // { readRaw, setPrefMerged, onRecents, ready }
+let ctx = null          // { readPrefs, setPrefMerged, onRecents, ready }
 let timer = null
 let inFlight = false
 let failed = false      // the last write did not land: wait for a pick, an open or `online` before trying again
@@ -93,8 +99,11 @@ export function scheduleRecentsSync(delay = 0) {
 /** One run: bring the local copy and the server's into step. Returns the promise of the write, if one was sent. */
 export function syncRecentsNow() {
   const c = ctx
-  if (!c || !c.ready || inFlight || failed) return undefined
-  const server = readServerRecents(c.readRaw())
+  if (!c || !c.ready || inFlight || failed || typeof c.setPrefMerged !== 'function') return undefined
+  // nothing before the app's own read has put the account's preferences in the cache
+  const prefs = c.readPrefs()
+  if (!prefs || typeof prefs !== 'object') return undefined
+  const server = readServerRecents(prefs[SEARCH_RECENTS_KEY])
   if (server === null) return undefined                    // not a list: never saved over
   const local = capped(listRecents())
   const base = readBase()
@@ -143,7 +152,7 @@ function SyncInner({ recents, onRecents }) {
   const raw = prefs?.[SEARCH_RECENTS_KEY]
   const ready = !loading && !readFailed && !provisional
   useEffect(() => {
-    ctx = { readRaw: () => cache.get(PREFS_URL)?.data?.[SEARCH_RECENTS_KEY], setPrefMerged, onRecents, ready }
+    ctx = { readPrefs: () => cache?.get?.(PREFS_KEY)?.data, setPrefMerged, onRecents, ready }
     if (ready) scheduleRecentsSync(0)
   }, [cache, setPrefMerged, onRecents, ready, raw])
   // a pick or a Clear here: written through, debounced (keyed on the list's value: a reader may hand a new array

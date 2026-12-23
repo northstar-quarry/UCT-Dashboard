@@ -3,7 +3,7 @@ import { render, waitFor, cleanup } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import {
   cleanRecents, mergeRecents, readServerRecents, syncRecentsNow, SearchRecentsSync,
-  SEARCH_RECENTS_KEY, SEARCH_RECENTS_MAX, RECENTS_BASE_KEY,
+  SEARCH_RECENTS_KEY, SEARCH_RECENTS_MAX, RECENTS_BASE_KEY, PREFS_KEY,
   __resetRecentsSyncForTests, __setRecentsSyncContextForTests,
 } from './searchRecentsSync'
 import { listRecents, pushRecent, clearRecents, RECENTS_KEY } from '../pages/charts/mobile/mobileRecents'
@@ -17,7 +17,7 @@ function fakeServer(initial, { ok = true } = {}) {
   const s = { raw: initial === undefined ? undefined : JSON.stringify(initial), posts: [], ok }
   s.ctx = {
     ready: true,
-    readRaw: () => s.raw,
+    readPrefs: () => (s.raw === undefined ? {} : { [SEARCH_RECENTS_KEY]: s.raw }),
     onRecents: vi.fn(),
     setPrefMerged: vi.fn(async (key, updater) => {
       const cur = s.raw === undefined ? undefined : JSON.parse(s.raw)
@@ -44,6 +44,10 @@ describe('the list rules (pure)', () => {
     expect(readServerRecents('')).toEqual([])
     expect(readServerRecents('{"a":1}')).toBeNull()
     expect(readServerRecents('["NVDA"]')).toEqual(['NVDA'])
+  })
+
+  test('the SWR key read is the one usePreferences fills', () => {
+    expect(PREFS_KEY).toBe(PREFS_URL)
   })
 
   test('the local list keeps as many as the server does', () => {
@@ -142,6 +146,18 @@ describe('a sync run', () => {
     await syncRecentsNow()
     expect(s.ctx.setPrefMerged).not.toHaveBeenCalled()
     expect(listRecents()).toEqual(['TSLA'])
+    expect(base()).toBeNull()
+  })
+
+  test('nothing runs while the cache holds no preferences, or with no writer (a suite that mocks usePreferences)', async () => {
+    setLocal(['TSLA'])
+    const s = fakeServer([])
+    s.ctx.readPrefs = () => undefined
+    __setRecentsSyncContextForTests(s.ctx)
+    await syncRecentsNow()
+    expect(s.ctx.setPrefMerged).not.toHaveBeenCalled()
+    __setRecentsSyncContextForTests({ ...fakeServer([]).ctx, setPrefMerged: undefined })
+    expect(() => syncRecentsNow()).not.toThrow()
     expect(base()).toBeNull()
   })
 
