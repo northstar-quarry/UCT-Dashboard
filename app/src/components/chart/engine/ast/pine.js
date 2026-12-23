@@ -33617,7 +33617,9 @@ function translatePineResult(source, opts = {}) {
       } = foldDisplacement(resolver, seriesArg, offsetSettings)
       const resolvedBase = resolver.resolve(seriesArg.value)
       // ⭐ ENGINE 56 (A3) — a v1-v5 `bool` PLOTTED is `na` where it is `na` (S1: `close > na_s`)
-      const plottedNa = out.kind === 'plot' && !writtenLogic(seriesArg.value) ? boolNaFlagOf(resolvedBase, resolver.pineVersion) : null
+      // (a crossing drawn by itself keeps its one call from v5 on, where Pine plots no `bool`: no reading, and a formula a member reads)
+      const plainCross = Number(resolver.pineVersion) >= 5 && resolvedBase.type === 'call' && String(resolvedBase.name).startsWith('cross')
+      const plottedNa = out.kind === 'plot' && !plainCross && !writtenLogic(seriesArg.value) ? boolNaFlagOf(resolvedBase, resolver.pineVersion) : null
       const base = plottedNa ? boolNaValue(plottedNa, resolvedBase) : resolvedBase
       // ⭐⭐ e98 E3 — an offset a SETTING decides is never put in the tree: the drawing moves, the series does not
       // (Pine User Manual v4, `plot` annotation: "the shift is only cosmetic; the actual values in the series are not
