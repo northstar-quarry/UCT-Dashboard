@@ -69,11 +69,14 @@ describe('DisplayPrefsHost (app root)', () => {
     expect(DISPLAY_PREF_KEYS).toEqual(['updown_colors'])
   })
 
-  it('is mounted lazily at the app root, beside the other member hosts', () => {
+  it('rides the lazy MemberSync leaf at the app root, so the entry bundle pays nothing for it', () => {
     const app = readFileSync(join(SRC, 'App.jsx'), 'utf8')
-    expect(app).toMatch(/const DisplayPrefsHost = plainLazy\(\(\) => import\('\.\/components\/a11y\/DisplayPrefsHost'\)/)
-    expect(app).toMatch(/<Suspense fallback=\{null\}><DisplayPrefsHost \/><\/Suspense>/)
-    expect(app).not.toMatch(/^import DisplayPrefsHost/m)
+    expect(app).toMatch(/const MemberSync = plainLazy\(\(\) => import\('\.\/components\/MemberSync'\)/)
+    expect(app).toMatch(/<Suspense fallback=\{null\}><MemberSync \/><\/Suspense>/)
+    expect(app).not.toMatch(/DisplayPrefsHost/)
+    const leaf = readFileSync(join(SRC, 'components', 'MemberSync.jsx'), 'utf8')
+    expect(leaf).toMatch(/import DisplayPrefsHost from '\.\/a11y\/DisplayPrefsHost'/)
+    expect(leaf).toMatch(/return <DisplayPrefsHost \/>/)
   })
 })
 
