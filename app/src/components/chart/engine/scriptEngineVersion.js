@@ -703,7 +703,9 @@
  *  and a function called in any of them, where the run used to stop by name. Also: `ta.variance`, `ta.mode`, one-argument
  *  `ta.max` / `ta.min` and `ta.stdev(x, n, false)`; a drawing script that picks its average in a helper keeps its drawings; a
  *  function called for its effect drops its own count of values; `math.round_to_mintick` of a run value in a script with no
- *  drawing. Rails: runtime/__tests__/historyPerRun.test.js, held a second time by perRunOracle.js. */
+ *  drawing. HOST LANE: a drawing's settings are read as numbers, so a condition naming many no longer goes over the series cap
+ *  (all-chart-patterns lost 6 of 100 lines). Rails: runtime/__tests__/historyPerRun.test.js, held a second time by
+ *  perRunOracle.js; builder/memberPane/drawingOnlyScriptInputs.test.js. */
 export const SCRIPT_ENGINE_VERSION = 133
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

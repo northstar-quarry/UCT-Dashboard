@@ -99,6 +99,15 @@
    "to": "        if (objectsInRun && (node.name === 'math.round_to_mintick'",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/historyPerRun.test.js",
    "expectRed": "rounded to the tick"
+  },
+  {
+   "id": "PR12",
+   "mutant": "a drawing's settings are counted as series again",
+   "file": "app/src/components/chart/engine/objectColumns.js",
+   "from": "  const fold = (tree) => settle(foldBound(tree, bindConsts))",
+   "to": "  const fold = (tree) => foldBound(tree, bindConsts)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/drawingOnlyScriptInputs.test.js",
+   "expectRed": "failed to evaluate"
   }
  ]
 }
